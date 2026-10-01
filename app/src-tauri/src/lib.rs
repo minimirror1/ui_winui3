@@ -34,6 +34,12 @@ pub fn run() {
                 commands::diagnostics::run_demo_loop(taps).await;
             });
 
+            let backend_traffic_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                commands::server_monitor::run_backend_traffic_emit_loop(backend_traffic_handle)
+                    .await;
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -79,6 +85,9 @@ pub fn run() {
             commands::serial::serial_connect,
             commands::serial::serial_disconnect,
             commands::serial::serial_status,
+            commands::server_monitor::traffic_backend_clear_counts,
+            commands::server_monitor::traffic_backend_demo_record,
+            commands::server_monitor::traffic_backend_snapshot,
             commands::settings::get_app_settings,
             commands::settings::get_time_sync_status,
             commands::settings::ping_payload_preview,

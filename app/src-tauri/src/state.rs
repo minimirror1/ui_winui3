@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use acc_backend::BackendTrafficTap;
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::{AppSettings, BackendSettings};
 use acc_core::time_sync::NetworkTimeService;
@@ -43,6 +44,10 @@ pub struct AppState {
     pub backend_settings_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
     pub traffic: TrafficHandles,
+    /// `IBackendTrafficTap` — shared with every `BackendServerCatalogClient` built in
+    /// `commands/backend.rs`, and read by `commands/server_monitor.rs`'s snapshot/clear commands
+    /// and emit loop (Phase 9j).
+    pub backend_traffic: Arc<BackendTrafficTap>,
     /// **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R2). `device_save_file` 이 요구하는
     /// 저장 허가 토큰의 발급소. 이 세션에서 온전히 읽힌 (장치, 경로) 만 들어 있어서,
     /// 프런트엔드가 어떤 상태를 들고 있든 읽어본 적 없는 파일은 저장할 수 없다.
@@ -92,6 +97,7 @@ impl AppState {
                 comraw: Arc::new(TrafficTap::with_capture(DEFAULT_CAPACITY, false)),
                 demo_enabled: Arc::new(AtomicBool::new(false)),
             },
+            backend_traffic: Arc::new(BackendTrafficTap::new()),
             file_save_guard: Mutex::new(FileSaveGuard::new()),
             relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
             time: NetworkTimeService::with_default_servers(),

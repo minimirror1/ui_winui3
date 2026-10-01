@@ -221,7 +221,7 @@
 | 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` | `routes/backend-settings/RegistrationWizard/` | `backend_create_store/update_store/create_pc/update_pc/create_object/update_object` | Vitest(`invariantFloat`/`validation`/`index.test.tsx`) | `TESTING` | Phase 9i. 위도/경도는 `parseInvariantFloat`(InvariantCulture 등가) 로 파싱. 부분 생성 시 롤백 없음(현행 유지 + 다이얼로그에 경고 문구) |
 | 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `backend_save_settings`(재사용) | Vitest(`mappingEditor.test.ts`/`MappingDialog.test.tsx`) | `TESTING` | Phase 9i. 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종. 새 커맨드를 만들지 않고 9h 의 `backend_save_settings` 를 재사용(작업 지시가 허용) |
 | API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅(`shell/useBackendApiKeyBoot.ts`) | `api_key_get_presence`, `api_key_set` | Vitest(`useBackendApiKeyBoot.test.tsx`/`ApiKeyPromptDialog.test.tsx`) | `TESTING` | Phase 9i. "나중에" 시 백엔드 태스크 미기동 동작 유지(`backendSettingsStore.backendTasksAllowed` 게이트). `XamlRoot` 대기 우회 코드 불필요 |
-| 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_*` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest, `ServerMonitorPageXamlTests` 이식 불가 | `NOT_STARTED` | TSV 내보내기 포맷 유지 |
+| 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_snapshot/clear_counts/demo_record` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest(20건), `ServerMonitorPageXamlTests` 이식 불가 | `TESTING` | Phase 9j. TSV 내보내기 포맷 유지(`lib/backendTraffic.ts::formatTrafficEntries`). 상태 패널/카운트 카드/트래픽 리스트(가상화) + 전체복사/선택복사/저장. 아래 "Phase 9j verification" 참고 |
 | 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | `serial://traffic`, `traffic_serial_*` | `TrafficList.test.tsx`, `PacketRow.test.tsx`, `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. `@tanstack/react-virtual` 로 10,000행 가상화(5,000행에서 뷰포트+overscan 분만 마운트되는 것을 테스트로 고정). 배칭은 **두 단계** — Rust 가 75ms/500건으로 모아 emit 하고(`run_flush_loop`), 프런트가 다시 75ms/500건으로 store 에 밀어 넣는다(큐 상한 2,000). `ObservableCollection` 3종은 제거: 필터는 `select*` + `useMemo` 라 "트리밍 시 깜빡임" 회피 코드(`architecture.md` 파리티 규칙 13)가 불필요해졌다 |
 | 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다 |
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
@@ -1145,3 +1145,99 @@ C# 보다 강해진 지점이 셋이다.
 - 실기 검증(실제 백엔드로 Store/PC/Object 생성·수정, Windows Credential Manager 경로의 API
   키 시작 프롬프트 수동 확인)은 미실시 — 이 샌드박스에는 Windows 호스트도 도달 가능한
   백엔드도 없다.
+
+## Phase 9j verification
+
+- Port written against `UI/Views/ServerMonitorPage.xaml` + `.xaml.cs`,
+  `UI/ViewModels/ServerMonitorViewModel.cs`, `ServerMonitorViewModelTests.cs` (이식),
+  `ServerMonitorPageXamlTests.cs`(이식 불가 — XAML 구조 테스트), Phase 7의
+  `acc-backend::{BackendTrafficTap, BackendTrafficState, BackendTrafficEntry,
+  BackendTrafficCounts, BackendTrafficSnapshot, TrafficTap}`. §4.2 item 10 행을
+  `NOT_STARTED` → `TESTING` 으로 갱신(2026-10-02 KST). 운영시간(§4.2 item 11), Release Notes
+  (§4.2 item 12), Phase 10 백그라운드 서비스 기동 루프/SSE 연결, 설정 저장 실패 토스트는
+  작업 지시 범위 밖 — 그대로 `NOT_STARTED`/이연.
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (245건 = 기존 225 + 신규 20: `lib/backendTraffic.test.ts` 8 / `stores/serverMonitorStore
+  .test.ts` 7 / `routes/server-monitor/ServerMonitorPage.test.tsx` 5 — 9i 까지의 225건은
+  전부 그대로 녹색).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**(회귀 없음 —
+  이번 작업도 네 크레이트의 기존 소스를 전혀 건드리지 않았다; 새 Rust 로직은 전부 앱
+  크레이트의 `commands/server_monitor.rs`/`commands/backend.rs`/`state.rs`/`lib.rs` 에 있다).
+  `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+- 앱 크레이트가 이 환경에서 여전히 빌드되지 않아(9a–9i 와 동일한 `glib-2.0`/`pkg-config` 부재 —
+  `sudo apt-get install pkg-config libglib2.0-dev` 재시도 결과도 동일하게 패키지 저장소에
+  없음) `cargo check -p animatronics-control-center`/`#[ts(export)]` 를 실행할 수 없었다.
+  `rustfmt --check`로 이번에 수정/신규 작성한 `commands/server_monitor.rs`,
+  `commands/backend.rs`, `state.rs`, `lib.rs`, `commands/mod.rs` 는 전부 diff 없이 통과
+  (`commands/device.rs` 에서 나오는 드리프트는 이 phase 가 건드리지 않은 기존 포맷 차이이며
+  손대지 않았다). 참조하는 `acc-backend` 쪽 타입(`BackendTrafficTap`/`BackendTrafficEntry`/
+  `BackendTrafficCounts`/`BackendTrafficSnapshot`/`TrafficTap`/`HttpMethod`)은 크레이트의
+  `cargo test`/`cargo clippy` 로 검증됐으므로, 남은 미검증 범위는 9h/9i 때와 동일하게 앱
+  크레이트가 그 타입들을 올바르게 조립했는지뿐이다.
+- 신규 DTO 5종(`BackendTrafficPhaseDto`, `BackendTrafficEntryDto`, `BackendTrafficCountsDto`,
+  `BackendTrafficStatusDto`, `BackendTrafficBatchDto`) 모두 camelCase + 자기 파일, 기존
+  10여종과 같은 생성 형식(헤더 주석 + 단일 `export type`/`export enum`-style 유니온)으로
+  손으로 작성 — 앱 크레이트가 빌드되는 환경에서 `cargo test -p animatronics-control-center`
+  로 재생성 결과와 일치하는지 확인 필요(9h 때부터 열려 있는 동일 미검증 항목).
+
+### Rust — 공유 tap + `traffic_backend_*` 3개 커맨드
+
+- `AppState`(`state.rs`)에 `backend_traffic: Arc<acc_backend::BackendTrafficTap>` 필드 추가,
+  `AppState::new` 에서 생성. `commands/backend.rs` 의 catalog 커맨드 9곳 전부
+  (`backend_save_settings`/`backend_get_store_list`/`backend_get_store_detail`/
+  `backend_create_store`/`backend_update_store`/`backend_create_pc`/`backend_update_pc`/
+  `backend_create_object`/`backend_update_object`) 가 `BackendServerCatalogClient::new(...,
+  None)` 대신 새 헬퍼 `traffic_tap(&state)`(`Some(state.backend_traffic.clone())`)를 넘긴다 —
+  이제 실제 카탈로그 호출이 성공하든 실패하든 전부 탭에 기록되어 서버 모니터가 본다.
+- 신규 `commands/server_monitor.rs`: `traffic_backend_snapshot`(상태+카운트+엔트리 한 번에),
+  `traffic_backend_clear_counts`(카운트만, 엔트리 보존 — `BackendTrafficTap::clear_counts` 가
+  이미 크레이트 테스트로 고정), `traffic_backend_demo_record`(동기 요청/응답 1쌍을 탭에
+  기록 — 실제 서버 접촉은 절대 하지 않으며 메시지에 "demo traffic, no server contacted" 를
+  명시해 가짜 성공처럼 보이지 않게 함).
+- `run_backend_traffic_emit_loop`(`lib.rs` 의 `setup()` 에서 기동): 75ms 마다
+  `BackendTrafficTap::change_count()` 를 폴링해 바뀐 경우에만 `backend://traffic-changed` 로
+  전체 배치(`BackendTrafficBatchDto`)를 emit — 시리얼 모니터의 `run_flush_loop` 처럼 레코드를
+  드레인/배칭할 필요는 없다(링이 최대 100건이라 스냅샷 자체가 가벼움); 폴링만 배칭해서 버스트
+  중 매 레코드마다 emit 하지 않도록 한다. `shell/useTrafficEvents.ts`/`stores/trafficStore.ts`
+  가 이미 기대하던 페이로드 없는 "pulse" 구독과도 호환 — 리스너는 페이로드를 쓰지 않고
+  이벤트 발생 자체만 본다.
+- `BackendTrafficStatusDto` 에 `serverUrl` 필드를 얹어 `backend_get_settings` 를 한 번 더
+  부르지 않고 상태 패널의 Server URL 행까지 한 트립으로 해결(작업 지시가 "스냅샷의 얇은
+  필드" 로 명시적으로 허용한 선택).
+
+### 프런트엔드 — `routes/server-monitor/`
+
+- `ServerMonitorPage.tsx` + `StatusPanel`/`CountCards`/`TrafficList`/`TrafficRow`/`Toolbar`/
+  `export.ts`/`useServerTrafficEvents.ts` + `stores/serverMonitorStore.ts`. 스텁
+  `index.tsx` 를 실제 페이지로 교체.
+- **동기화 전략은 WinUI 의 `SyncTrafficEntries` 프리픽스 diffing 대신 전체 교체** — 문서화된
+  의도적 단순화(작업 지시가 "≤100건이면 전체 교체 허용"으로 명시). 시리얼 모니터의
+  10,000행 가상 리스트가 "트리밍 시 깜빡임"을 피하려 diffing 을 유지하는 것과 달리, 백엔드
+  탭은 링이 최대 100건이고 REST 호출 빈도가 낮아 전체 교체의 비용이 무시할 만하다.
+- 트래픽 리스트는 `@tanstack/react-virtual` 재사용(패턴은 시리얼 모니터와 동일), 엔트리가
+  바뀔 때마다 스크롤을 맨 아래로 고정(`ScrollTrafficListToLastItemAfterLayout` 대응).
+  Time/Phase/Method/Path/Status/Duration/Message 7열, 포맷은 `lib/backendTraffic.ts`
+  (`timestampText`=`HH:mm:ss.fff`, `dateTimeText`=`yyyy-MM-dd HH:mm:ss`, 상태/소요시간은
+  없으면 `"-"`).
+- Connection 행의 "Online"/"Offline" 은 와이어로 내려오는 문자열이 아니라
+  `status.isServerOnline` 불리언을 i18n 키(`ServerMonitor_Status_Online/Offline`)로 매핑한
+  값 — 언어를 바꿔도 판정 로직은 그대로, 라벨만 바뀐다.
+- 선택(복수)은 `ServerTrafficEntryViewModel` 객체 참조 대신 `entries` 배열의 인덱스
+  `Set<number>` 로 구현(전체 교체 전략과 짝) — "Copy selected" 버튼은 아무것도 선택되지
+  않으면 비활성화.
+- 툴바: Copy all/Copy selected(클립보드) 는 WinUI 최소 요건, Save(파일, `traffic_export_log`
+  재사용 — 시리얼 모니터와 동일 패턴으로 `fs` scope 확장 없이 사용자가 고른 경로에 씀)와
+  Demo(`traffic_backend_demo_record` 1회 호출)는 작업 지시가 허용한 추가 기능.
+- TSV 포맷은 `lib/backendTraffic.ts::formatTrafficEntries` — 레거시
+  `ServerMonitorViewModelTests.FormatTrafficEntries_ProducesTabSeparatedCopyText` 픽스처를
+  바이트 단위로 고정(헤더/구분자/`NormalizeCell`/`TrimEnd` 전부). en/ko i18n 키 26개 추가,
+  양쪽 키 집합 동일(275개로 증가) 확인.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 9j)
+
+- 운영시간(§4.2 item 11), Release Notes(§4.2 item 12), Phase 10 백그라운드 서비스 기동
+  루프(`StartBackendServices`)/SSE 연결, 설정 저장 실패 토스트 — 작업 지시 범위 밖, 그대로
+  `NOT_STARTED`.
+- 실기 검증(실제 백엔드 트래픽이 탭을 거쳐 페이지에 뜨는지, 긴 세션에서 100건 링 롤오버가
+  화면에서 매끄러운지)은 미실시 — 이 샌드박스에는 도달 가능한 백엔드가 없다. `traffic_backend
+  _demo_record` 로 로컬 수동 확인만 가능.

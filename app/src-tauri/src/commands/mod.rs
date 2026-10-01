@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod files;
 pub mod power;
 pub mod serial;
+pub mod server_monitor;
 pub mod settings;
 
 /// Sample DTO proving the Rust -> `src/ipc/*.ts` type-generation pipeline. Each `#[ts(export)]`

@@ -7,8 +7,10 @@
 //! list (served by the same `BackendSettingsDto`). Phase 9i adds the catalog mutation commands
 //! (`backend_create_store`/`backend_update_store`/`backend_create_pc`/`backend_update_pc`/
 //! `backend_create_object`/`backend_update_object`) that the registration wizard and the mapping
-//! editor dialog drive — see `BackendRegistrationViewModel` in the legacy source. The server
-//! monitor is still deferred — see `docs/migration-status.md`.
+//! editor dialog drive — see `BackendRegistrationViewModel` in the legacy source. Phase 9j wires
+//! every [`BackendServerCatalogClient`] built here with the shared `AppState::backend_traffic`
+//! tap (via [`traffic_tap`]), which `commands/server_monitor.rs` reads back out for the Server
+//! Monitor page.
 //!
 //! **Policy change vs WinUI** (deliberate, see `BackendSettingsViewModel.BackendApiKey`): the
 //! plaintext API key never crosses the IPC boundary in either direction. `api_key_set` writes
@@ -25,6 +27,8 @@
 //! is left in place — the frontend only surfaces a warning (`BackendRegistration_PartialCreateWarning`),
 //! it does not attempt to undo the earlier step.
 
+use std::sync::Arc;
+
 use acc_backend::catalog::BackendServerCatalogClient;
 use acc_backend::compare::compare;
 use acc_backend::config::BackendConfig;
@@ -38,6 +42,7 @@ use acc_backend::http::ReqwestTransport;
 use acc_backend::snapshot::{
     BackendLocalSettingsSnapshot, BackendServerObjectSnapshot, BackendServerSnapshot,
 };
+use acc_backend::TrafficTap;
 use acc_core::secret::{ApiKeyStore, KeyringApiKeyStore};
 use acc_core::settings::{BackendServerObjectMappingSource, BackendSettings};
 use serde::{Deserialize, Serialize};
@@ -315,7 +320,7 @@ pub async fn backend_save_settings(
 
     let config = build_config(&core_settings);
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let result = client
         .update_pc_metadata(
             &core_settings.store_id,
@@ -350,7 +355,7 @@ pub async fn backend_get_store_list(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let result = client.get_store_list(&country_code).await;
 
     if !result.success {
@@ -385,7 +390,7 @@ pub async fn backend_get_store_detail(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let result = client.get_store_detail(&store_id).await;
 
     if !result.success {
@@ -467,6 +472,12 @@ pub fn backend_compare(
             })
             .collect(),
     }
+}
+
+/// The shared tap every catalog client reports into — `commands/server_monitor.rs` reads the same
+/// `Arc` back out to drive the Server Monitor page (Phase 9j).
+fn traffic_tap(state: &AppState) -> Option<Arc<dyn TrafficTap>> {
+    Some(state.backend_traffic.clone())
 }
 
 /// `BackendConfig` for the catalog client — the API key is read fresh from the credential store
@@ -692,7 +703,7 @@ pub async fn backend_create_store(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let payload = BackendStoreCreateRequest {
         store_name: request.store_name,
         country_code: request.country_code,
@@ -730,7 +741,7 @@ pub async fn backend_update_store(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let payload = BackendStoreUpdateRequest {
         store_name: request.store_name,
         country_code: request.country_code,
@@ -762,7 +773,7 @@ pub async fn backend_create_pc(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let payload = BackendPcCreateRequest {
         pc_name: request.pc_name,
         sw_version: request.sw_version,
@@ -798,7 +809,7 @@ pub async fn backend_update_pc(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let payload = BackendPcUpdateRequest {
         pc_name: request.pc_name,
         sw_version: request.sw_version,
@@ -826,7 +837,7 @@ pub async fn backend_create_object(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let payload = BackendObjectCreateRequest {
         object_name: request.object_name,
         object_operation_time: request.object_operation_time.into(),
@@ -862,7 +873,7 @@ pub async fn backend_update_object(
         build_config(&settings)
     };
     let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, None);
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
     let payload = BackendObjectUpdateRequest {
         object_name: request.object_name,
         object_operation_time: request.object_operation_time.map(Into::into),
