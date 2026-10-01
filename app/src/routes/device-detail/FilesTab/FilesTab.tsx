@@ -1,0 +1,75 @@
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { buildFileTree } from "./fileTree";
+import { FileTree } from "./FileTree";
+import { FileEditor } from "./FileEditor";
+
+/**
+ * Port of the Files tab (`DeviceDetailPage.xaml:842-924`): the listing on the left, the editor on
+ * the right, and the verification dialog.
+ *
+ * The listing itself is loaded by the page when the device is selected, as
+ * `LoadDeviceSnapshotAsync` does — the Overview tab's Data Points field reads it too — so this
+ * component only ever asks for a refresh.
+ */
+export function FilesTab({ deviceId }: { deviceId: number }) {
+  const { t } = useTranslation();
+  const files = useDeviceDetailStore((state) => state.files);
+  const statusMessage = useDeviceDetailStore((state) => state.filesStatusMessage);
+  const isFileLoading = useDeviceDetailStore((state) => state.isFileLoading);
+  const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
+  const verificationResult = useDeviceDetailStore((state) => state.verificationResult);
+  const isVerificationDialogOpen = useDeviceDetailStore((state) => state.isVerificationDialogOpen);
+  const closeVerificationDialog = useDeviceDetailStore((state) => state.closeVerificationDialog);
+  const fetchFiles = useDeviceDetailStore((state) => state.fetchFiles);
+  const selectFile = useDeviceDetailStore((state) => state.selectFile);
+
+  const tree = useMemo(() => buildFileTree(files), [files]);
+
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[300px_1fr]">
+      <div className="flex flex-col gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3">
+        <div className="flex items-center justify-between">
+          <Button variant="ghost" className="gap-2" onClick={() => void fetchFiles(deviceId, true)}>
+            <RefreshCw size={16} aria-hidden="true" />
+            {t("DeviceDetail_Refresh")}
+          </Button>
+          {isFileLoading && (
+            <Loader2
+              role="status"
+              aria-label={t("DeviceDetail_FileLoading")}
+              size={16}
+              className="animate-spin text-[hsl(var(--muted-foreground))]"
+            />
+          )}
+        </div>
+
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">{statusMessage}</p>
+
+        <FileTree
+          nodes={tree}
+          selectedPath={selectedFile?.path ?? null}
+          onSelect={(node) => void selectFile(deviceId, node)}
+        />
+      </div>
+
+      <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
+        <FileEditor deviceId={deviceId} />
+      </div>
+
+      <Dialog open={isVerificationDialogOpen} onOpenChange={closeVerificationDialog}>
+        <DialogHeader>
+          <DialogTitle>{t("DeviceDetail_VerifyDialogTitle")}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm">{verificationResult}</p>
+        <DialogFooter>
+          <Button onClick={closeVerificationDialog}>{t("DeviceDetail_VerifyDialogOK")}</Button>
+        </DialogFooter>
+      </Dialog>
+    </div>
+  );
+}

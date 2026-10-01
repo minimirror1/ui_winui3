@@ -7,6 +7,7 @@ import { DeviceHeader } from "./DeviceHeader";
 import { MotionControlCard } from "./MotionControlCard";
 import { FileInfoCard } from "./FileInfoCard";
 import { MotorGrid } from "./MotorGrid";
+import { FilesTab } from "./FilesTab";
 import { useMotorPolling } from "./useMotorPolling";
 
 const TABS = ["overview", "power", "files"] as const;
@@ -19,9 +20,9 @@ const TAB_LABEL_KEY: Record<DetailTab, string> = {
 };
 
 /**
- * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, and the
- * Overview tab (motion control, file info, motor grid). Files/Power are placeholders here —
- * Phase 9e/9f.
+ * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, the Overview
+ * tab (motion control, file info, motor grid) and the Files tab. Power is still a placeholder —
+ * Phase 9f.
  */
 export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
@@ -31,8 +32,16 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const device = useDeviceDetailStore((state) => state.device);
   const loadError = useDeviceDetailStore((state) => state.loadError);
 
+  // `LoadDeviceSnapshotAsync` — status, then the file listing. The listing is not the Files
+  // tab's own business: the Overview tab's Data Points field is `ApplyMotionFileSummary`'s only
+  // real output, so it has to be loaded with the device rather than when the tab is opened.
+  // Motors are the third step, loaded by `useMotorPolling`.
   useEffect(() => {
-    void useDeviceDetailStore.getState().loadDevice(deviceId);
+    void (async () => {
+      const store = useDeviceDetailStore.getState();
+      await store.loadDevice(deviceId);
+      await store.fetchFiles(deviceId);
+    })();
     return () => useDeviceDetailStore.getState().reset();
   }, [deviceId]);
 
@@ -79,7 +88,9 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
         </div>
       )}
 
-      {tab !== "overview" && (
+      {tab === "files" && <FilesTab deviceId={deviceId} />}
+
+      {tab === "power" && (
         <p className="text-sm text-[hsl(var(--muted-foreground))]">{t(TAB_LABEL_KEY[tab])}</p>
       )}
     </div>

@@ -33,7 +33,7 @@ describe("DeviceDetailPage", () => {
     expect(screen.getByText("모터")).toBeInTheDocument();
   });
 
-  it("switches to the Files/Power placeholders and stops showing the Overview cards", async () => {
+  it("switches to the Files tab and stops showing the Overview cards", async () => {
     render(
       <MemoryRouter>
         <DeviceDetailPage deviceId={3} />
@@ -45,6 +45,7 @@ describe("DeviceDetailPage", () => {
 
     expect(screen.getByRole("tab", { name: "파일" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
+    expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
   });
 
   it("shows the load error when the device cannot be reached (no Tauri backend)", async () => {

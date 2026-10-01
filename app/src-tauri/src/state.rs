@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::AppSettings;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
+use acc_protocol::firmware::FileSaveGuard;
 
 /// In-memory connection state. No live `SerialPortLink` is held yet — `serial_connect` only
 /// probes that the port opens — so this is what `serial_status` and the Connection section
@@ -35,6 +36,11 @@ pub struct AppState {
     pub settings_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
     pub traffic: TrafficHandles,
+    /// **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R2). `device_save_file` 이 요구하는
+    /// 저장 허가 토큰의 발급소. 이 세션에서 온전히 읽힌 (장치, 경로) 만 들어 있어서,
+    /// 프런트엔드가 어떤 상태를 들고 있든 읽어본 적 없는 파일은 저장할 수 없다.
+    /// 자세한 설명은 `commands/files.rs` 의 모듈 문서에.
+    pub file_save_guard: Mutex<FileSaveGuard>,
 }
 
 impl AppState {
@@ -63,6 +69,7 @@ impl AppState {
                 comraw: Arc::new(TrafficTap::with_capture(DEFAULT_CAPACITY, false)),
                 demo_enabled: Arc::new(AtomicBool::new(false)),
             },
+            file_save_guard: Mutex::new(FileSaveGuard::new()),
         }
     }
 }

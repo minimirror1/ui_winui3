@@ -24,7 +24,7 @@ use crate::state::{AppState, SerialConnectionState};
 
 /// The byte pipe a device command drives: either nothing (virtual mode never touches it) or a
 /// real, already-open port. Lets one `SerialService<_, _>` type serve both modes.
-enum AnyLink {
+pub(crate) enum AnyLink {
     Virtual,
     Real(SerialPortLink),
 }
@@ -207,7 +207,7 @@ pub struct ScanProgressPayload {
 /// Builds a service from the current connection settings. Virtual mode never fails; a real
 /// connection fails cleanly if no port was ever probed via `serial_connect`, or if that port is
 /// no longer reachable.
-fn build_service(
+pub(crate) fn build_service(
     serial: &SerialConnectionState,
 ) -> Result<SerialService<AnyLink, SystemClock>, String> {
     let config = SerialConfig {
@@ -237,7 +237,7 @@ fn build_service(
     Ok(service)
 }
 
-fn current_serial(state: &AppState) -> SerialConnectionState {
+pub(crate) fn current_serial(state: &AppState) -> SerialConnectionState {
     let serial = state.serial.lock().expect("serial mutex poisoned");
     SerialConnectionState {
         connected: serial.connected,

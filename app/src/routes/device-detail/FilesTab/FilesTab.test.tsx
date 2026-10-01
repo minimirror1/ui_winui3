@@ -1,0 +1,227 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { deviceGetFile, deviceGetFiles, deviceSaveFile, deviceVerifyFile } from "@/ipc/device";
+import type { FileEntryDto } from "@/ipc/FileEntryDto";
+import type { GetFileDto } from "@/ipc/GetFileDto";
+import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { FilesTab } from "./FilesTab";
+
+vi.mock("@/ipc/device", () => ({
+  devicePing: vi.fn(),
+  deviceScan: vi.fn(),
+  deviceGetMotors: vi.fn(),
+  deviceGetMotorState: vi.fn(),
+  deviceMotionCtrl: vi.fn(),
+  deviceGetFiles: vi.fn(),
+  deviceGetFile: vi.fn(),
+  deviceSaveFile: vi.fn(),
+  deviceVerifyFile: vi.fn(),
+}));
+
+const getFiles = vi.mocked(deviceGetFiles);
+const getFile = vi.mocked(deviceGetFile);
+const saveFile = vi.mocked(deviceSaveFile);
+const verifyFile = vi.mocked(deviceVerifyFile);
+
+const ENTRIES: FileEntryDto[] = [
+  { name: "Setting", path: "Setting", isDirectory: true, parentIndex: -1, size: 0 },
+  { name: "MT_ST.TXT", path: "Setting/MT_ST.TXT", isDirectory: false, parentIndex: 0, size: 11 },
+];
+
+function read(overrides: Partial<GetFileDto> = {}): GetFileDto {
+  return {
+    success: true,
+    path: "Setting/MT_ST.TXT",
+    content: "Value=1100",
+    receivedBytes: 10,
+    deviceFileSize: 11,
+    isTruncated: false,
+    isSaveBlocked: false,
+    saveBlockWarning: "",
+    statusMessage: "Loaded file: Setting/MT_ST.TXT",
+    errorDetail: "",
+    saveToken: "token",
+    ...overrides,
+  };
+}
+
+/** Opens `Setting/` and clicks `MT_ST.TXT`, which is what triggers the GET_FILE. */
+async function openTheFile() {
+  fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("treeitem", { name: /MT_ST\.TXT/ }));
+  });
+}
+
+describe("FilesTab", () => {
+  beforeEach(() => {
+    getFiles.mockReset();
+    getFile.mockReset();
+    saveFile.mockReset();
+    verifyFile.mockReset();
+    saveFile.mockResolvedValue({
+      success: true,
+      statusMessage: "Saved file: Setting/MT_ST.TXT",
+      errorDetail: "",
+      confirmedPath: "Setting/MT_ST.TXT",
+    });
+    useDeviceDetailStore.setState({
+      files: ENTRIES,
+      filesStatusMessage: "Loaded 2 file entries.",
+    });
+  });
+
+  afterEach(() => {
+    // `act` 로 감싸는 이유: 이 훅은 RTL 의 자동 cleanup 보다 먼저 돌아서, 아직 마운트된
+    // 트리를 다시 그리게 만든다.
+    act(() => useDeviceDetailStore.getState().reset());
+  });
+
+  it("shows the restored tree and the listing's status line, directories collapsed", () => {
+    render(<FilesTab deviceId={3} />);
+
+    expect(screen.getByText("Loaded 2 file entries.")).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: /Setting/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.queryByRole("treeitem", { name: /MT_ST\.TXT/ })).not.toBeInTheDocument();
+  });
+
+  it("starts with no file selected and the editor disabled", () => {
+    render(<FilesTab deviceId={3} />);
+
+    expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
+    expect(screen.getByLabelText("파일 내용")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
+  });
+
+  it("loads the clicked file's content into the editor", async () => {
+    getFile.mockResolvedValue(read());
+    render(<FilesTab deviceId={3} />);
+
+    await openTheFile();
+
+    expect(getFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", 11);
+    expect(screen.getByLabelText("파일 내용")).toHaveValue("Value=1100");
+    expect(screen.getByRole("button", { name: "장치에 저장" })).toBeEnabled();
+  });
+
+  it("does not read a directory — clicking one only expands it", async () => {
+    render(<FilesTab deviceId={3} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
+    });
+
+    expect(getFile).not.toHaveBeenCalled();
+    expect(screen.getByRole("treeitem", { name: /Setting/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("warns and disables Save when the device cut the content short", async () => {
+    getFile.mockResolvedValue(
+      read({
+        content: "Val",
+        receivedBytes: 3,
+        deviceFileSize: 11,
+        isTruncated: true,
+        isSaveBlocked: true,
+        saveBlockWarning: "장치가 파일을 잘라서 보냈습니다. 11바이트 중 3바이트만 수신했습니다.",
+        saveToken: null,
+      }),
+    );
+    render(<FilesTab deviceId={3} />);
+
+    await openTheFile();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("저장 차단됨");
+    expect(screen.getByRole("alert")).toHaveTextContent("11바이트 중 3바이트만 수신했습니다");
+    expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
+    // 내용은 보여준다 — 막는 것은 쓰기뿐이다.
+    expect(screen.getByLabelText("파일 내용")).toHaveValue("Val");
+  });
+
+  it("warns and disables Save when the content could not be read at all", async () => {
+    getFile.mockResolvedValue(
+      read({
+        success: false,
+        path: "",
+        content: "",
+        receivedBytes: 0,
+        isSaveBlocked: true,
+        saveBlockWarning: "파일 내용을 읽지 못해 온전한지 확인할 수 없습니다. 저장이 차단됩니다.",
+        statusMessage: "Failed to load file content: No response from device.",
+        errorDetail: "No response from device.",
+        saveToken: null,
+      }),
+    );
+    render(<FilesTab deviceId={3} />);
+
+    await openTheFile();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("저장이 차단됩니다");
+    expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "검증" })).toBeEnabled();
+  });
+
+  it("saves the edited content and shows the device's confirmation", async () => {
+    getFile.mockResolvedValue(read());
+    render(<FilesTab deviceId={3} />);
+    await openTheFile();
+
+    fireEvent.change(screen.getByLabelText("파일 내용"), { target: { value: "Value=1200" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+    });
+
+    expect(saveFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", "Value=1200", "token");
+    expect(screen.getByText("Saved file: Setting/MT_ST.TXT")).toBeInTheDocument();
+  });
+
+  it("opens the verification dialog with the device's verdict and closes it again", async () => {
+    getFile.mockResolvedValue(read());
+    verifyFile.mockResolvedValue({
+      success: true,
+      matched: true,
+      resultMessage: "Content Matches Device",
+      errorDetail: "",
+    });
+    render(<FilesTab deviceId={3} />);
+    await openTheFile();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "검증" }));
+    });
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("검증 결과");
+    expect(dialog).toHaveTextContent("Content Matches Device");
+
+    fireEvent.click(screen.getByRole("button", { name: "확인" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("refreshes the listing and clears the open file", async () => {
+    getFile.mockResolvedValue(read());
+    getFiles.mockResolvedValue({
+      success: true,
+      entries: ENTRIES,
+      statusMessage: "Loaded 2 file entries.",
+      errorDetail: "",
+      motionDataCount: 0,
+    });
+    render(<FilesTab deviceId={3} />);
+    await openTheFile();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+    });
+
+    expect(getFiles).toHaveBeenCalledWith(3);
+    expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
+  });
+});

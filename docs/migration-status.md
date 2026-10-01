@@ -165,12 +165,12 @@
 | 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`, `device_get_motor_state` (패치 병합은 Rust `apply_patches` 재사용, 백엔드에서 수행) | Vitest (5건: 폴링 시작/중단/언마운트 3건 포함) | `DONE` | **개요 탭에서만 폴링** — `useMotorPolling` 훅이 Overview 탭이 마운트된 동안만 존재, 언마운트(탭 전환/페이지 이탈)가 곧 중단 조건. 간격 250~5000ms(`MotorPollingIntervals` 프리셋 그대로). 모터별 `MoveMotorCommand`(드래그로 모터 직접 구동)는 이번 단계 범위 밖 — 포지션 슬라이더는 읽기 전용 |
-| 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable` (현행 동작 그대로 — GET_FILES 이식 전까지는 항상 `Unavailable`) |
+| 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/` | `device_power_ctrl`, `device_error_clear` | **전용 회귀 테스트 필수** | `NOT_STARTED` | **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + CanExecute 가드. Rust 측에서도 해제 상태 검증 권장 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | — | `NOT_STARTED` | **현행은 `—` 하드코딩 자리표시자.** 기능 추가 금지 — 자리표시자 그대로 이식 |
 | 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest (pointer 이벤트) | `NOT_STARTED` | 임계값(끝에서 6px), 미달 복귀, capture lost 리셋, CSS 셔머 |
-| 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | `react-arborist` 또는 자체 | `FilesTab/FileTree.tsx` | `device_get_files` | Vitest | `NOT_STARTED` | `ParentIndex` 기반 트리 복원 로직 이식 |
-| 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/FileEditor.tsx` | `device_get_file`, `device_save_file`, `device_verify_file` | **`VerifyFileProtocolTests` 이식 + 안전 회귀 테스트** | `NOT_STARTED` | **안전 로직 3종 필수**: 잘림 차단 / 읽기 실패 차단 / 선택 변경 경합 방지 |
+| 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
+| 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
 | 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/index.tsx` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/index.test.tsx`) | `DONE` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. `serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행 — 실제 I/O 를 쥐고 있는 `acc-xbee::SerialService` 오케스트레이션은 후속 단계. 문서가 가리키던 `ConnectionSection.tsx` 분리는 섹션이 하나뿐인 동안 보류, 통신/Ping 섹션 추가 시 분리 예정. **마지막 포트 자동연결 → 성공 시 범위 스캔 흐름은 아직 미연결**(이연) |
 | 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch` | Vitest | `NOT_STARTED` | `NumberBox` 소수 1자리 정규화, 클램프(0.1~60), payload hex 미리보기 |
@@ -607,3 +607,83 @@
      초당 수천 프레임 실측(R5)은 트래픽 소스가 붙은 뒤에 해야 한다.
   4. 분리 창은 네이티브 데코레이션 — `MicaBackdrop` 과 `AppWindowTitleBar` 색 12종 미이식.
   5. 패킷 내보내기에서 `key=value` 상세 블록 1줄 축소(위 행 비고 참고).
+
+---
+
+## Phase 9e verification
+
+- Port written against `UI/Views/DeviceDetailPage.xaml:842-924` (+`.xaml.cs` 의
+  `FileTreeView_ItemInvoked`), `UI/ViewModels/DeviceDetailViewModel.cs:346-492` / `:523-575` /
+  `:715-745` / `:892-917`, `Core/Protocol/{FirmwareFileTruncationCheck,FirmwareFileRequestValidation,
+  FirmwareFileContentFormatting,SaveFileResponseProjection}.cs`, `Core/Models/FileSystemItem.cs`,
+  `Core/Utilities/MotionFileSummary.cs`;
+  §6 의 파일 트리 행과 파일 편집/저장/검증 행은 orchestrator 검토 대기로 `TESTING`
+  (2026-10-01 KST).
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (110건 = 기존 71 + 신규 39: `stores/deviceDetailStore.files.test.ts` 22 /
+  `routes/device-detail/FilesTab/FilesTab.test.tsx` 9 /
+  `routes/device-detail/FilesTab/fileTree.test.ts` 8).
+- `cargo test -p acc-protocol` → **PASS** (149건 = 기존 120 + 신규 29:
+  `tests/firmware_file_safety.rs` 22 신규 파일, `tests/verify_file_protocol.rs` 에 VERIFY_FILE
+  응답 투영 7건 추가). `cargo test -p acc-core` / `-p acc-xbee` → **PASS** (146 / 99, 회귀 없음).
+- `cargo clippy -p acc-core -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+  `-p acc-protocol` 은 Phase 6b 메모에 적힌 기존 `tests/firmware_file_truncation.rs:89`
+  `assertions_on_constants` 로 여전히 실패한다(이번 작업과 무관, 손대지 않음); 그 lint 를
+  `-A` 로 끄면 신규 코드 포함 **PASS**. `rustfmt --check` 는 이번 신규/수정 파일 전부 통과 —
+  `commands/device.rs:216,223`(`build_service`, 이번에 가시성만 바꿈)의 기존 drift 는 그대로 둠.
+
+### 안전 로직 3종 (migration-plan R2) — 어디서 막는가
+
+판정은 전부 Rust 에 있다. 프런트엔드는 그 판정을 **표시**하고, 백엔드는 같은 판정을 **집행**한다.
+
+| 안전 로직 | 판정 위치 | 집행 위치 | 테스트 |
+|---|---|---|---|
+| 잘림 차단 | `firmware::evaluate_get_file_response` → `inspect_truncation`, 입력은 와이어 `content_len` | `device_get_file` 이 토큰을 발급하지 않음 + UI 의 Save 비활성 | `firmware_file_safety.rs` (재인코딩 길이 대조군 포함), `firmware_file_truncation.rs`(기존, 약화 없음), `deviceDetailStore.files.test.ts`, `FilesTab.test.tsx` |
+| 읽기 실패 차단 | `firmware::try_ok_payload` 의 `Err` → `READ_FAILURE_SAVE_BLOCK_WARNING` | 동일 (토큰 미발급 + 기존 토큰 `revoke`) | `firmware_file_safety.rs`, `deviceDetailStore.files.test.ts` (IPC 자체가 throw 하는 경로 포함) |
+| 선택 변경 경합 | 프런트: 응답 도착 시 `selectedFile.path` 재확인(C# `ReferenceEquals` 대응) | `FileSaveGuard` 토큰이 (장치, 경로) 단위 — A 의 토큰으로 B 를 저장할 수 없다 | `deviceDetailStore.files.test.ts` (늦게 온 load / 저장 중 선택 변경), `firmware_file_safety.rs` (토큰 격리) |
+
+C# 보다 강해진 지점이 둘이다.
+
+1. **토큰 가드.** C# 의 `CanSaveFile`은 `!IsFileSaveBlocked` 하나뿐이라 뷰모델 상태를 잘못
+   들고 있으면 그대로 우회된다. 실제로 C# 에는 구멍이 있다 — 응답을 기다리는 동안 선택을
+   바꾸면 `SelectedFile.Path` 는 새 파일인데 `FileContent` 는 이전 파일이고
+   `IsFileSaveBlocked` 는 그대로 `false` 라서, 저장이 새 파일을 이전 파일의 내용으로 덮어쓴다.
+   `FileSaveGuard` 는 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 토큰을 발급하고
+   `device_save_file` 이 그 토큰을 요구하므로, UI 가 어떤 상태를 들고 있어도 읽어본 적 없는
+   파일과 잘려서 읽힌 파일은 저장할 수 없다.
+2. **선택 변경 즉시 내용 비움.** C# 은 로드가 돌아올 때까지 이전 파일의 내용을 편집기에
+   남겨둔다. 여기서는 선택이 바뀌는 순간 내용·허가를 비우고 로드가 끝날 때까지 저장을 막는다.
+
+### 커맨드 / DTO 표면
+
+- `device_get_files` → `FileListingDto`(flat + `parentIndex`, `motionDataCount`),
+  `device_get_file` → `GetFileDto`(+`saveToken`), `device_save_file` → `SaveFileDto`,
+  `device_verify_file` → `VerifyFileDto`. 트리 복원은 프런트(`buildFileTree`) — 평면 목록을
+  그대로 넘기고 `FileEntryDto.size` 가 절단 판정 입력으로 되돌아온다.
+- `AppState.file_save_guard: Mutex<FileSaveGuard>` 추가. 목록을 다시 받으면
+  (`device_get_files`) 그 장치의 토큰을 전부 버린다 — 파일 크기가 바뀌었을 수 있고 그 크기가
+  절단 판정의 기준이다.
+- `acc-xbee` 는 건드리지 않았다. 파일 4종은 `send_binary_query` + `acc-protocol` 인코더/투영
+  조합으로 충분해서 `SerialService` 에 메서드를 더하지 않았다(모터 쪽과 달리 중간 파싱 계층이
+  필요 없다).
+- i18n 신규 4키(`DeviceDetail_FileContent` / `_FileLoading` / `_FileSaveBlocked` /
+  `_NoFileSelected`). XAML 이 하드코딩하던 "저장 차단됨" / "No File Selected" 를 포함한다 —
+  전자는 한국어만 있어 영어 로케일에서 그대로 노출되던 문자열이다.
+
+### 이식하지 않은 것 / 남은 이연
+
+- **`src-tauri` 앱 크레이트는 이 환경에서 컴파일 검증을 못 했다.** `glib-2.0` / `pkg-config` 가
+  없어 `cargo build` 가 링크 전 단계에서 멈춘다(Phase 9a–9d 와 같은 조건이라 과제의 검증
+  명령에도 app 크레이트가 없다). `commands/files.rs` 는 `rustfmt --check` 로 파싱만 확인했고,
+  타입 검증은 **Windows/실기 빌드에서 처음 이루어진다**. 같은 이유로 `ts-rs` export 테스트도
+  돌지 못해 `src/ipc/{FileEntryDto,FileListingDto,GetFileDto,SaveFileDto,VerifyFileDto}.ts` 5개는
+  **생성 형식을 그대로 맞춰 손으로 작성**했다 — 앱 크레이트가 빌드되는 환경에서
+  `cargo test -p animatronics-control-center` 를 한 번 돌려 재생성 결과와 일치하는지 확인해야
+  한다.
+- 파일 목록은 Files 탭이 아니라 **장치 선택 시점에** 불러온다(`LoadDeviceSnapshotAsync` 와 같은
+  순서: ping → files → motors). 개요 탭의 데이터 포인트가 이 목록의 유일한 실제 산출물이라
+  탭을 열 때로 미룰 수 없다.
+- `IsFileLoading` 은 좌측 패널의 작은 스피너로만 보인다(XAML 은 탭 전체를 덮는 `ProgressRing`).
+- 다중 fragment 전송 실증은 **여전히 미달성**이다. 2047바이트까지의 SAVE_FILE 요청은
+  `acc-link` 의 fragment 경로를 타야 하지만, 가상 모드는 `VirtualDeviceManager` 가 in-process
+  로 답하고 실장치 경로는 Phase 6b 의 탭 이음매 이연과 같은 이유로 실측 전이다(R1).

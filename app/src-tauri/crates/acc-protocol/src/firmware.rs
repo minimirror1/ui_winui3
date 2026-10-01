@@ -57,6 +57,91 @@ pub fn inspect_truncation(device_file_size: i64, received_bytes: i64) -> Truncat
     }
 }
 
+/// 내용을 읽어내지 못했을 때 저장을 막으며 보여줄 경고.
+///
+/// **안전 로직 — 회귀 금지.** 읽기가 실패하면 장치의 원본이 무엇인지 알 수 없다. 이 상태에서
+/// 저장을 허용하면 편집기에 남아 있던(혹은 비어 있는) 내용이 원본을 덮어쓴다.
+pub const READ_FAILURE_SAVE_BLOCK_WARNING: &str =
+    "파일 내용을 읽지 못해 온전한지 확인할 수 없습니다. 저장이 차단됩니다.";
+
+/// `LoadFileContentAsync` 의 응답 처리 결과 — 편집기에 그대로 적용할 수 있는 형태.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GetFileResult {
+    /// True when the content below can be trusted as what the device holds.
+    pub success: bool,
+    /// Path the device echoed back; empty on failure.
+    pub path: String,
+    /// Decoded content for the editor. Shown even when truncated — the user should see what
+    /// arrived — but [`Self::is_save_blocked`] then forbids writing it back.
+    pub content: String,
+    /// Wire `content_len`, the only length the truncation check may use.
+    pub received_bytes: i64,
+    /// Size GET_FILES reported for this path, echoed back for the UI.
+    pub device_file_size: i64,
+    /// True when the device cut the content short.
+    pub is_truncated: bool,
+    /// True when saving must be refused — truncated *or* unreadable.
+    pub is_save_blocked: bool,
+    /// Warning to show next to the blocked editor; empty when nothing is wrong.
+    pub save_block_warning: String,
+    /// `FilesStatusMessage`.
+    pub status_message: String,
+    /// Failure detail for `RegisterLoadError("Files", …)`; empty on success.
+    pub error_detail: String,
+}
+
+/// `LoadFileContentAsync` 의 응답 처리 — 저장 차단 여부까지 정해서 돌려준다.
+///
+/// **안전 로직 — 회귀 금지.** 절단 판정의 입력은 여기서 고른다. 반드시 와이어의 `content_len`
+/// ([`deserializer::GetFileResponse::content_byte_length`]) 을 쓴다 — `content` 를 다시 UTF-8 로
+/// 인코딩한 길이는 멀티바이트 문자가 중간에서 잘렸을 때 U+FFFD 치환 때문에 오히려 늘어나서
+/// 절단을 놓친다. 프런트엔드가 길이를 다시 재서 판정할 여지를 남기지 않으려고 판정 자체를
+/// 이 안에 두었다.
+///
+/// 읽기에 실패하면(무응답 / 헤더 불량 / 오류 상태) 내용이 온전한지 확인할 방법이 없으므로
+/// 그 자체로 저장을 막는다. `requested_path` 는 상태 문구에만 쓴다 — 응답이 echo 한 경로는
+/// C# 과 마찬가지로 내용 판정에 쓰지 않는다 (명령·장치 단위 상관 키와 게이트가 응답을
+/// 묶어 준다).
+pub fn evaluate_get_file_response(
+    response_bytes: Option<&[u8]>,
+    requested_path: &str,
+    device_file_size: i64,
+) -> GetFileResult {
+    let payload = match try_ok_payload(response_bytes) {
+        Ok(payload) => payload,
+        Err(detail) => {
+            return GetFileResult {
+                success: false,
+                path: String::new(),
+                content: String::new(),
+                received_bytes: 0,
+                device_file_size,
+                is_truncated: false,
+                is_save_blocked: true,
+                save_block_warning: READ_FAILURE_SAVE_BLOCK_WARNING.to_owned(),
+                status_message: format!("Failed to load file content: {detail}"),
+                error_detail: detail,
+            };
+        }
+    };
+
+    let response = deserializer::parse_get_file_response(&payload);
+    let truncation = inspect_truncation(device_file_size, response.content_byte_length as i64);
+
+    GetFileResult {
+        success: true,
+        path: response.path,
+        content: response.content,
+        received_bytes: truncation.received_bytes,
+        device_file_size: truncation.device_file_size,
+        is_truncated: truncation.is_truncated,
+        is_save_blocked: truncation.is_truncated,
+        save_block_warning: truncation.warning_message,
+        status_message: format!("Loaded file: {requested_path}"),
+        error_detail: String::new(),
+    }
+}
+
 /// `FirmwareFileRequestValidation.ValidationResult`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationResult {
@@ -116,6 +201,50 @@ pub struct SaveFileResponseResult {
     pub confirmed_path: String,
 }
 
+/// `DeviceDetailViewModel.TryGetOkPayload` — the payload of a successful response, or the
+/// message to show the user.
+///
+/// 응답의 `cmd` 는 확인하지 않는다 — C# 과 같고, 어느 명령의 응답인지는 이미 상관 키가
+/// 맞춰 놓았다.
+///
+/// **읽기 실패는 저장을 막는 입력이다.** `Err` 가 나오면 내용이 온전한지 알 수 없으므로
+/// 호출자는 저장을 차단해야 한다 (`device_get_file` → 프런트엔드의 `isFileSaveBlocked`).
+pub fn try_ok_payload(response_bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let Some(response_bytes) = response_bytes else {
+        return Err("No response from device.".to_owned());
+    };
+
+    let Some(header) = deserializer::try_parse_response_header(response_bytes) else {
+        return Err("Invalid response header.".to_owned());
+    };
+
+    let payload_start = RESPONSE_HEADER_SIZE;
+    let payload_len = usize::from(header.payload_len);
+    if response_bytes.len() < payload_start + payload_len {
+        return Err("Incomplete response payload.".to_owned());
+    }
+
+    let payload = &response_bytes[payload_start..payload_start + payload_len];
+    if header.is_ok() {
+        return Ok(payload.to_vec());
+    }
+
+    if payload.is_empty() {
+        let status_label = header.status_label();
+        let command_label = header.command_label();
+        return Err(format!(
+            "Device returned {status_label} for {command_label}."
+        ));
+    }
+
+    let (code, message) = deserializer::parse_error_response(payload);
+    Err(if message.trim().is_empty() {
+        error_text::describe(code, header.cmd)
+    } else {
+        message
+    })
+}
+
 /// `Evaluate` — turns a raw SAVE_FILE response into a UI verdict.
 ///
 /// A path that does not match byte-for-byte is treated as a failure: the device may have
@@ -124,38 +253,12 @@ pub fn evaluate_save_file_response(
     response_bytes: Option<&[u8]>,
     expected_path: &str,
 ) -> SaveFileResponseResult {
-    let Some(response_bytes) = response_bytes else {
-        return failure("No response from device.");
+    let payload = match try_ok_payload(response_bytes) {
+        Ok(payload) => payload,
+        Err(detail) => return failure(&detail),
     };
 
-    let Some(header) = deserializer::try_parse_response_header(response_bytes) else {
-        return failure("Invalid response header.");
-    };
-
-    let payload_start = RESPONSE_HEADER_SIZE;
-    let payload_len = usize::from(header.payload_len);
-    if response_bytes.len() < payload_start + payload_len {
-        return failure("Incomplete response payload.");
-    }
-
-    let payload = &response_bytes[payload_start..payload_start + payload_len];
-    if !header.is_ok() {
-        let status_label = header.status_label();
-        let command_label = header.command_label();
-        let mut error = format!("Device returned {status_label} for {command_label}.");
-        if !payload.is_empty() {
-            let (code, message) = deserializer::parse_error_response(payload);
-            error = if message.trim().is_empty() {
-                error_text::describe(code, header.cmd)
-            } else {
-                message
-            };
-        }
-
-        return failure(&error);
-    }
-
-    let confirmed_path = deserializer::parse_save_file_response(payload);
+    let confirmed_path = deserializer::parse_save_file_response(&payload);
     if confirmed_path != expected_path {
         return failure("invalid device response.");
     }
@@ -174,5 +277,170 @@ fn failure(detail: &str) -> SaveFileResponseResult {
         status_message: format!("Failed to save file: {detail}"),
         error_detail: detail.to_owned(),
         confirmed_path: String::new(),
+    }
+}
+
+/// `DeviceDetailViewModel.VerifyFileAsync`'s response half.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyFileResponseResult {
+    /// True when the device answered with a well-formed VERIFY_FILE response for this path.
+    /// Says nothing about whether the content matched — read [`Self::matched`] for that.
+    pub success: bool,
+    /// The device's match flag; always false when [`Self::success`] is false.
+    pub matched: bool,
+    /// `VerificationResult` — the line the verification dialog shows.
+    pub result_message: String,
+    /// Failure detail; empty when [`Self::success`] is true.
+    pub error_detail: String,
+}
+
+/// `VerifyFileAsync`'s response handling — the match flag, but only once the response is
+/// confirmed to be a well-formed VERIFY_FILE answer for the path that was sent.
+///
+/// The path check matters as much as it does for SAVE_FILE: a response that confirms a
+/// different path tells us nothing about the file the user is looking at, and
+/// [`deserializer::parse_verify_file_response`] on its own would still hand back a flag.
+///
+/// C# only surfaced a status line / load error for the `TryGetOkPayload` failures and left the
+/// malformed-response cases to the dialog alone; here every failure carries `error_detail` so
+/// the caller can report all of them the same way.
+pub fn evaluate_verify_file_response(
+    response_bytes: Option<&[u8]>,
+    expected_path: &str,
+) -> VerifyFileResponseResult {
+    let payload = match try_ok_payload(response_bytes) {
+        Ok(payload) => payload,
+        Err(detail) => return verify_failure(&detail),
+    };
+
+    // `path_len(2) + 최소 0바이트 경로 + 일치 플래그(1)` 보다 짧으면 읽을 것이 없다.
+    if payload.len() < 3 {
+        return verify_failure("invalid device response.");
+    }
+
+    // 마지막 1바이트(일치 플래그)를 떼고 경로만 읽는다 — C# `payload[..^1]`.
+    let confirmed_path = deserializer::parse_save_file_response(&payload[..payload.len() - 1]);
+    if confirmed_path != expected_path {
+        return verify_failure("invalid device response.");
+    }
+
+    let matched = deserializer::parse_verify_file_response(&payload);
+    VerifyFileResponseResult {
+        success: true,
+        matched,
+        result_message: if matched {
+            "Content Matches Device".to_owned()
+        } else {
+            "Content Mismatch".to_owned()
+        },
+        error_detail: String::new(),
+    }
+}
+
+fn verify_failure(detail: &str) -> VerifyFileResponseResult {
+    VerifyFileResponseResult {
+        success: false,
+        matched: false,
+        result_message: format!("Verification failed: {detail}"),
+        error_detail: detail.to_owned(),
+    }
+}
+
+// ── GET_FILES 목록에서 뽑아내는 요약 ──────────────────────────────────
+
+/// `MotionFileSummary.CountMotionDataFiles` — `Media/MT_*.CSV` 의 개수.
+///
+/// 디렉터리 항목은 호출자가 걸러서 넘긴다 (C# `entries.Where(e => !e.IsDirectory)`).
+pub fn count_motion_data_files<'a>(paths: impl IntoIterator<Item = &'a str>) -> i32 {
+    let mut count = 0;
+
+    for path in paths {
+        if path.trim().is_empty() {
+            continue;
+        }
+
+        let normalized = path.replace('\\', "/");
+        if !normalized.to_ascii_lowercase().starts_with("media/") {
+            continue;
+        }
+
+        let file_name = match normalized.rfind('/') {
+            Some(slash) => &normalized[slash + 1..],
+            None => normalized.as_str(),
+        };
+        let lowered = file_name.to_ascii_lowercase();
+        if lowered.starts_with("mt_") && lowered.ends_with(".csv") {
+            count += 1;
+        }
+    }
+
+    count
+}
+
+// ── 저장 허가 토큰 ────────────────────────────────────────────────────
+
+/// 이 세션에서 **온전히 읽힌** 파일만 저장을 허가하는 토큰 발급소.
+///
+/// **안전 로직 — 회귀 금지** (migration-plan R2). C# 은 `IsFileSaveBlocked` 라는 뷰모델
+/// 플래그 하나로만 막아서, 프런트엔드의 실수 하나면 우회된다. 실제로 C# 에는 구멍이 있다:
+/// 응답을 기다리는 동안 선택을 바꾸면 `SelectedFile.Path` 는 새 파일인데 `FileContent` 는
+/// 이전 파일의 것이고 `IsFileSaveBlocked` 는 그대로 `false` 라, 저장이 새 파일을 이전 파일의
+/// 내용으로 덮어쓴다.
+///
+/// 그래서 판정을 백엔드로 내렸다. 토큰은 [`Self::issue`] 로만 나오고, 그 호출은
+/// `device_get_file` 이 절단도 읽기 실패도 아니라고 확인한 경로에만 있다. 토큰 없이 들어온
+/// 저장은 [`Self::authorize`] 가 거부하므로, UI 가 어떤 상태를 들고 있든 "읽어본 적 없는
+/// 파일" 과 "잘려서 읽힌 파일" 은 저장할 수 없다.
+#[derive(Debug, Default)]
+pub struct FileSaveGuard {
+    tokens: std::collections::HashMap<(i32, String), String>,
+    issued: u64,
+}
+
+/// [`FileSaveGuard::authorize`] 가 거부할 때의 사유.
+pub const SAVE_NOT_AUTHORIZED: &str =
+    "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하세요.";
+
+impl FileSaveGuard {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 온전히 읽혔음을 기록하고, 저장할 때 제시해야 하는 토큰을 돌려준다.
+    ///
+    /// 같은 경로를 다시 읽으면 토큰이 새로 발급되고 이전 토큰은 더 이상 통하지 않는다 —
+    /// 저장은 항상 가장 최근에 읽어낸 내용을 근거로만 허가된다.
+    pub fn issue(&mut self, device_id: i32, path: &str) -> String {
+        self.issued += 1;
+        let token = format!("{device_id}:{}:{}", self.issued, path.len());
+        self.tokens
+            .insert((device_id, path.to_owned()), token.clone());
+        token
+    }
+
+    /// 읽기가 실패했거나 잘렸을 때 — 이전에 발급한 토큰을 무효화한다.
+    ///
+    /// 한 번 온전히 읽었다가 다시 읽을 때 잘려서 온 경우, 예전 토큰이 살아 있으면 잘린
+    /// 내용으로 저장할 수 있게 된다.
+    pub fn revoke(&mut self, device_id: i32, path: &str) {
+        self.tokens.remove(&(device_id, path.to_owned()));
+    }
+
+    /// 파일 목록을 새로 받았을 때 — 그 장치의 토큰을 모두 버린다.
+    ///
+    /// 목록이 바뀌면 파일 크기도 바뀌었을 수 있고, 절단 판정의 기준이 그 크기다.
+    pub fn revoke_device(&mut self, device_id: i32) {
+        self.tokens.retain(|(id, _), _| *id != device_id);
+    }
+
+    /// 저장을 허가할지 판정한다. `Err` 면 호출자는 장치에 아무것도 보내지 않아야 한다.
+    pub fn authorize(&self, device_id: i32, path: &str, token: &str) -> Result<(), String> {
+        let issued = self.tokens.get(&(device_id, path.to_owned()));
+        if issued.is_some_and(|issued| issued == token) {
+            Ok(())
+        } else {
+            Err(SAVE_NOT_AUTHORIZED.to_owned())
+        }
     }
 }
