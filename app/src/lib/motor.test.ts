@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angleToRaw, rawToAngle, type MotorRange } from "./motor";
+import { angleToRaw, formatPositionDisplay, rawToAngle, type MotorRange } from "./motor";
 
 /** Port of `acc-protocol/tests/motor_state.rs`'s raw↔angle cases. */
 const RANGE: MotorRange = { minAngle: 0, maxAngle: 180, minRaw: 0, maxRaw: 3072 };
@@ -28,5 +28,22 @@ describe("motor raw/angle conversion", () => {
 
     expect(rawToAngle(empty, 1234)).toBeCloseTo(1234, 1);
     expect(angleToRaw(empty, 55)).toBeCloseTo(55, 1);
+  });
+});
+
+/** Port of `acc-protocol/tests/motor_state.rs`'s `position_display` cases. */
+describe("formatPositionDisplay", () => {
+  it("shows angle and raw data together", () => {
+    expect(formatPositionDisplay(RANGE, 2048)).toBe("120.0°(2048)");
+  });
+
+  it("keeps one decimal for fractional raw values", () => {
+    expect(formatPositionDisplay(RANGE, 2048.5)).toBe("120.0°(2048.5)");
+  });
+
+  it("falls back to the raw value without a usable range", () => {
+    const empty: MotorRange = { minAngle: 0, maxAngle: 0, minRaw: 0, maxRaw: 0 };
+
+    expect(formatPositionDisplay(empty, 1234)).toBe("1234.0°(1234)");
   });
 });

@@ -169,6 +169,15 @@
   검증(2026-10-02 ~06:37 KST): `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test`
   **446** (Phase 18 384 + 62: `lib/color.test.ts` 32 + `lib/status.test.ts` 12 +
   `lib/format.test.ts` 18; 파일 74→77).
+- Phase 20(`positionDisplay` 낙관적 갱신) 구현·검증 완료 → §6 의 "장치 상세 — 모터 그리드 + 폴링" 행
+  비고에 Phase 16 "남은 갭" 을 닫았다고 추가 — 아래 "Phase 20 verification" 참고. `lib/motor.ts`
+  에 `formatPositionDisplay`(+ `formatOneDecimal`/`formatRawValue`/`roundHalfEven` 내부 헬퍼,
+  `acc_protocol::motors::{position_display, format_one_decimal, format_raw_value}` 포팅) 를
+  추가하고, `deviceDetailStore.ts::moveMotor` 의 낙관적 `set(...)` 에 `positionDisplay` 를
+  같이 갱신하도록 배선했다(Rust/C# 미변경). 오케스트레이터 검증(2026-10-02 ~06:53 KST):
+  `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test` **451** (Phase 19 446 + 5:
+  `lib/motor.test.ts` formatPositionDisplay 3 + `stores/deviceDetailStore.motors.test.ts` 2;
+  파일 77→78).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -290,7 +299,10 @@
 드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
 `encode_move` + `send_binary_command` 로 MOVE 를 fire-and-forget 전송(응답 대기/재핑 없음,
 `MoveMotorAsync` 그대로). 각도↔raw 변환은 신규 `app/src/lib/motor.ts` 가
-`acc_protocol::motors::MotorState` 의 순수 함수를 그대로 이식 |
+`acc_protocol::motors::MotorState` 의 순수 함수를 그대로 이식. **Phase 20 — `positionDisplay`
+낙관적 갱신으로 Phase 16 "남은 갭" 을 닫음**: `lib/motor.ts::formatPositionDisplay` 가
+`position_display`/`format_one_decimal`/`format_raw_value` 를 포팅, `moveMotor` 의 낙관적
+`set(...)` 에서 `position`/`anglePosition` 과 함께 갱신 |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 21건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 7 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
@@ -2677,4 +2689,63 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
 - G1/G2, 운영시간 뒤로가기 버튼, ARM64, 골든 COM 캡처, 현장 파일럿, `legacy-winui/` 동결, 실제
   keyring `PasswordVault`, 업데이터 pubkey/host, panic hook, `positionDisplay` 폴리시,
   IPC 토스트 변경(Phase 18 완료) — 작업 지시대로 전부 건드리지 않았다.
+
+---
+
+## Phase 20 verification (`positionDisplay` 낙관적 갱신)
+
+### ✅ 실행 검증 완료 (2026-10-02 ~06:53 KST, 오케스트레이터)
+
+구현 Claude 세션에서는 `cargo`/`pnpm` 권한이 거부되어 "실행 검증 불가"만 남겼고, 오케스트레이터가
+아래 명령으로 확정했다:
+
+```bash
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+cd app && pnpm typecheck && pnpm lint && pnpm test
+```
+
+### 실행 결과 (확정)
+
+- **`cargo test`** (`acc-backend`/`acc-core`/`acc-protocol`/`acc-xbee`): **564 passed**
+  (Phase 19 과 동일 — 이번 슬라이스는 Rust 미변경; ignored 3 doc-tests).
+- **`cargo clippy ... -D warnings`**: **PASS** (`acc-backend`/`acc-core`/`acc-xbee`).
+- **`pnpm typecheck` / `pnpm lint`**: **PASS**.
+- **`pnpm test`**: **451 passed** (78 files; Phase 19 446 + 5 —
+  `lib/motor.test.ts` formatPositionDisplay **3** + `stores/deviceDetailStore.motors.test.ts` **2**).
+  구현자가 손으로 센 케이스 수(5)와 실측이 일치했다.
+- **앱 크레이트**: 이 호스트에서 여전히 전체 빌드 스킵(gio-sys / 이전 Phase 들과 동일).
+
+### 구현 요약
+
+1. **`lib/motor.ts`**: `roundHalfEven`(`acc_protocol::wire::round_half_even` 포팅, banker's
+   rounding) + `formatOneDecimal`(.NET `"0.0"` 서식, midpoint away-from-zero —
+   `acc_protocol::motors::format_one_decimal` 과 동일한 스케일-후-반올림 방식) +
+   `formatRawValue`(정수 raw 는 소수점 없이, 아니면 `formatOneDecimal`) 내부 헬퍼 3개와,
+   공개 `formatPositionDisplay(range, position)` 를 추가했다 — `rawToAngle` 로 각도를 구하고
+   `"{angle}°({raw})"` 를 반환한다(`MotorState.PositionDisplay`/`position_display()` 동치).
+2. **`deviceDetailStore.ts::moveMotor`**: 낙관적 `set(...)` 블록에 `positionDisplay:
+   formatPositionDisplay(motor, position)` 한 줄을 추가했다 — `position`/`anglePosition` 과
+   같은 소스(커밋된 raw `position`)에서 계산하므로 셋이 항상 일치한다. IPC 호출/에러 처리,
+   폴링 재동기화 경로는 손대지 않았다.
+3. Rust(`acc-protocol`)/C#(`legacy-winui`)/IPC(`device_move_motor`)/`MotorGrid.tsx` 는
+   무변경 — 작업 지시대로 TS 전용 슬라이스.
+
+### 테스트 (실측)
+
+- `lib/motor.test.ts` — 신규 `describe("formatPositionDisplay")` 블록 **3건** (기존
+  raw↔angle 변환 5건은 무변경): `acc-protocol/tests/motor_state.rs` 의
+  `position_display_shows_angle_and_raw_data_together`(`"120.0°(2048)"`) /
+  `position_display_keeps_one_decimal_for_fractional_raw_values`(`"120.0°(2048.5)"`) 와
+  동일 케이스, 그리고 범위 없음(raw 그대로 통과) 케이스 1건.
+- `stores/deviceDetailStore.motors.test.ts` — 신규 파일, **2건**: `moveMotor` 성공 시
+  `position`/`anglePosition`/`positionDisplay` 가 함께 갱신되는지, 그리고 IPC 호출이
+  실패해도(fire-and-forget) 낙관적 `positionDisplay` 가 유지되는지.
+- 합계 신규 **5건** — typecheck/lint/vitest 전부 PASS.
+
+### 남은 갭 / 다음 단계로 이연
+
+- G1/G2, panic hook/`main.rs`, ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`,
+  골든 COM, 현장 파일럿, `ConnectionConverters` 호출부 재배선(Phase 19 "안 배선함"), 토스트
+  리워크, 어떤 제품 결정 사항도 — 작업 지시대로 전부 건드리지 않았다.
 
