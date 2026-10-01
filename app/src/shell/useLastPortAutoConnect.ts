@@ -1,0 +1,59 @@
+import { useEffect, useRef } from "react";
+import { getAppSettings } from "@/ipc/settings";
+import { resolveAutoConnectPort } from "@/lib/autoConnect";
+import { useConnectionStore } from "@/stores/connectionStore";
+import { useDeviceStore } from "@/stores/deviceStore";
+
+/**
+ * Port of `SettingsViewModel`'s boot sequence (~304, 486-546): once settings load, auto-connect
+ * to the last-used port when the toggle allows it, then run the configured-range scan — mirroring
+ * `StartLastPortAutoConnectIfEnabled()` -> `ConnectIfDisconnectedCoreAsync(autoScanAfterConnect:
+ * true)` -> `_dashboardViewModel.ScanConfiguredRangeAsync(ScanStartId, ScanEndId)`. The manual
+ * Connect button (`ConnectionSection`/`ConnectionPopover`) never scans after connecting — only
+ * this boot path does, same as WinUI's `autoScanAfterConnect: false` on the manual command.
+ *
+ * Runs once per app session: no Tauri backend, a disabled toggle, virtual mode, or a last port
+ * that is not currently enumerated all leave this silent, same spirit as `useBackendApiKeyBoot`.
+ * A connect failure also skips the scan, since `ConnectIfDisconnectedCoreAsync`'s catch block
+ * never reaches its own `ScanConfiguredRangeAsync` call either.
+ */
+export function useLastPortAutoConnect() {
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+
+    void (async () => {
+      const settings = await getAppSettings().catch(() => null);
+      if (!settings) {
+        return;
+      }
+
+      const availablePorts = await useConnectionStore.getState().refreshPorts();
+
+      const resolved = resolveAutoConnectPort({
+        autoConnectEnabled: settings.isLastPortAutoConnectEnabled,
+        virtualMode: settings.isVirtualModeEnabled,
+        lastComPort: settings.lastComPort,
+        availablePorts,
+      });
+
+      if (!resolved) {
+        return;
+      }
+
+      const status = await useConnectionStore
+        .getState()
+        .connect(resolved.port, settings.lastBaudRate || 115_200, false);
+
+      if (!status?.connected) {
+        return;
+      }
+
+      await useDeviceStore.getState().scan(settings.scanStartId, settings.scanEndId);
+    })();
+  }, []);
+}

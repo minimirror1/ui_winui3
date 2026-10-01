@@ -5,6 +5,7 @@ import { AppShell } from "./shell/AppShell";
 import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
 import { useBackendServices } from "./shell/useBackendServices";
+import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
 import { useThemeStore } from "./stores/themeStore";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
 import DashboardRoute from "./routes/dashboard";
@@ -21,6 +22,7 @@ export default function App() {
   useApplyTheme();
   const { promptOpen, dismiss } = useBackendApiKeyBoot();
   useBackendServices();
+  useLastPortAutoConnect();
 
   useEffect(() => {
     void useThemeStore.getState().hydrate();
