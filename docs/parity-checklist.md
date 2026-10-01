@@ -64,9 +64,9 @@ cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
 | 2 | 파일 읽기 실패 시에도 저장 차단 | `acc-protocol/tests/firmware_file_safety.rs` (`get_file_blocks_saving_when_there_was_no_response`, `..._on_an_error_status`, `..._frame_is_shorter_than_its_own_header_says`, `a_truncated_read_hands_out_no_token_for_the_guard_to_honour`) · `deviceDetailStore.files.test.ts` (`a failed read blocks saving` 4건) | 4+4 | `COVERED` |
 | 3 | 응답 대기 중 선택 변경 시 다른 파일 상태 오염 금지 | `deviceDetailStore.files.test.ts` (`a selection change is not clobbered by an in-flight request` 4건, 그중 `never writes the selected file with another file's content`) · `firmware_file_safety.rs` (`guard_refuses_another_path_with_the_same_token`, `guard_invalidates_the_old_token_when_the_same_path_is_read_again`) | 4+2 | `COVERED` |
 | 4 | 릴레이 안전 잠금 (슬라이드-투-언락 + 15초 자동 재잠금 + `CanExecute` 가드) | `acc-protocol/tests/relay_unlock_guard.rs` (전 7건) · `app/src/stores/deviceDetailStore.power.test.ts` (13건) · `app/src/components/SlideToUnlock.test.tsx` (10건) · `PowerTab/PowerTab.test.tsx` | 7+13+10 | `COVERED` |
-| 5 | 장치 ID 단위 명령 직렬화 | `acc-xbee/tests/gate.rs` (4건 — 게이트 자체) · 배선은 **§4-1 GAP** | 4 | `GAP` |
+| 5 | 장치 ID 단위 명령 직렬화 | `acc-xbee/tests/gate.rs` (4건 — 게이트 자체) · **신규** `acc-xbee/tests/serial_service.rs` (`a_shared_gate_is_one_gate_for_every_service_built_from_it`, `a_shared_gate_blocks_a_second_service_on_the_same_device` — 서비스 간 공유) · `build_service` 가 `AppState::command_gate` 를 꽂는 배선은 앱 크레이트 → §4-1 | 4+2 | `PARTIAL` |
 | 6 | Fragment 활동 시 응답 타임아웃 연장 | `acc-xbee/tests/serial_service.rs` (`fragment_activity_keeps_extending_the_response_timeout`, `a_gap_longer_than_the_response_timeout_gives_up`, `a_lost_response_fragment_is_recovered_by_a_nack`) | 3 | `COVERED` |
-| 7 | PING 페이로드 시간 = SNTP 보정 UTC + IANA 오프셋(DST) | `acc-core/tests/ping_time_settings.rs` (16) · `ping_time_zone_settings.rs` (8) · `network_time_service.rs` (12) · `acc-xbee/tests/serial_service.rs` (`ping_carries_the_injected_time_payload`) — 주입 지점은 **§4-2 GAP** | 16+8+12+1 | `GAP` |
+| 7 | PING 페이로드 시간 = SNTP 보정 UTC + IANA 오프셋(DST) | `acc-core/tests/ping_time_settings.rs` (16) · `ping_time_zone_settings.rs` (8) · `network_time_service.rs` (12) · `acc-xbee/tests/serial_service.rs` (`ping_carries_the_injected_time_payload`, **신규** `every_ping_rebuilds_its_time_payload_from_the_source`) · `build_service` 가 실제 클로저를 꽂는 배선은 앱 크레이트 → §4-2 | 16+8+12+2 | `PARTIAL` |
 | 8 | 운영시간 체크섬 검증 (FNV-1a 32bit) | `acc-protocol/tests/operating_hours_protocol.rs` (`compute_checksum_is_stable_and_order_independent`, `..._changes_when_a_window_changes`, `..._treats_a_blank_modified_at_as_absent`, `parse_set_operate_time_response_returns_checksum` 포함 14건) | 14 | `COVERED` |
 | 9 | 운영시간 서버 실패 시 로컬 캐시 폴백 + "캐시에서 로드됨" 표시 | `acc-core/tests/operating_hours_cache.rs` (8) · `app/src/stores/operatingHoursStore.test.ts` (`loadFromServer surfaces the cache-fallback flag` 등 2건) · **신규** `app/src/routes/operating-hours/ServerPane.test.tsx` (4) — 폴백 분기 `load_cache_or_failure` 자체는 앱 크레이트 | 8+2+4 | `PARTIAL` |
 | 10 | API 키 미설정 시 백엔드 백그라운드 서비스 미시작 | `acc-backend/tests/service_supervisor.rs` (`backend_tasks_allowed_needs_both_the_boot_gate_and_a_key`, `start_without_an_api_key_starts_nothing`, `start_with_the_boot_gate_shut_starts_nothing` 포함 9건) · `app/src/shell/useBackendServices.test.tsx` (5) | 9+5 | `COVERED` |
@@ -76,7 +76,8 @@ cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
 | 14 | 파일 경로/내용 길이 제한 (path ≤127B, content ≤2047B, 프레임 ≤4096B) | `acc-protocol/tests/firmware_protocol_limit.rs` (`validate_file_request_rejects_*`, `..._counts_utf8_bytes_not_characters` 포함 8건) · `firmware_file_truncation.rs` (`firmware_content_limit_leaves_room_within_device_frame_ceiling`, `..._matches_the_firmware_buffer_contract`) · `acc-link/tests/transmitter.rs` (`MessageTooLarge`) · `acc-xbee/tests/service.rs` (`a_message_over_the_ceiling_is_rejected_without_touching_the_port`) | 8+2+2+1 | `COVERED` |
 | 15 | 브로드캐스트 `tar_id=0xFF` 는 응답 없음 | `acc-core/tests/virtual_device_manager_protocol.rs` (`broadcast_requests_are_answered_with_silence`) · **신규** `backend_settings_source.rs::a_normalized_scan_range_never_reaches_the_broadcast_id` (저장된 스캔 범위가 브로드캐스트 슬롯에 닿지 않음) · 실장치 침묵 확인은 §3 | 2 | `COVERED` |
 
-**집계**: 15개 중 `COVERED` 12, `PARTIAL` 1 (#9), `GAP` 2 (#5, #7).
+**집계**: 15개 중 `COVERED` 12, `PARTIAL` 3 (#5, #7, #9), `GAP` 0.
+#5·#7 은 Phase 25 에서 `GAP` → `PARTIAL` 로 올라갔다 (§4).
 
 ### 13번에 대한 메모
 
@@ -99,7 +100,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 |---|---|---|---|---|---|
 | 장치 카드 그리드 | `DashboardPage.xaml(.cs)`, `DashboardViewModel.cs` | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | Vitest 4건 | 스캔 결과 장치 수·ID·상태 도트 색 분류가 같다 | `COVERED` |
 | Play/Stop 버튼 | `// TODO: connect play/stop command` | 동일하게 미구현 | Vitest `DeviceCard.test.tsx` | **클릭해도 아무 일 없음**(§11-1 기본안) | `COVERED` |
-| 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | `routes/dashboard/TimeSyncBadge.tsx` | Vitest 1건 | 1초 티커 동작. 🟢 인터넷 동기 상태는 §4-2 와 함께 해소 | `PARTIAL` |
+| 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | `routes/dashboard/TimeSyncBadge.tsx` | Vitest 1건 | 1초 티커 동작. 🟢 인터넷 동기 상태는 **아직 🟡 고정** — §4-2(Phase 25)가 PING 에 시간을 실어 보내는 쪽은 해소했지만 이 배지는 **별개** 다: 백엔드 `get_time_sync_status`/`time_sync_now` 는 이미 등록돼 있고, `stores/timeSyncStore.ts` 가 그것을 호출하지 않고 `new Date()` 로만 티킹하는 프런트엔드 배선 한 조각이 빠져 있다 | `PARTIAL` |
 | 장치 스캔 다이얼로그 | `ScanDialog.xaml`, `ScanDialogViewModel.cs` | `routes/dashboard/ScanDialog.tsx` | Vitest 4건 | 시작/끝 ID 가 설정에서 시딩, 진행률 증가, **취소 없음**(§11-9 기본안) | `COVERED` |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297` | 정책 함수만 (`acc-xbee::status_policy`) | cargo 7건 | 정책 함수 동일. **구동 루프 미구현** — migration-status §7 `NOT_STARTED` | `GAP`(기존 이연) |
 
@@ -206,46 +207,66 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 
 ## 4. 확인된 패리티 갭
 
-Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직은 이미 이식·테스트돼 있고,
-그것을 호출하는 **앱 크레이트 배선이 빠졌다**. 앱 크레이트가 이 호스트에서 빌드되지 않아
-(§0 "게이트 실행") 고치더라도 컴파일 검증을 할 수 없으므로, Phase 13 에서는 **기록만 한다**.
+Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직은 이미 이식·테스트돼 있었고,
+그것을 호출하는 **앱 크레이트 배선이 빠져 있었다**. **Phase 25 에서 둘 다 배선했다** →
+`GAP` → `PARTIAL`. `PARTIAL` 로 남는 이유는 단 하나다: 앱 크레이트가 이 호스트에서
+빌드되지 않아(§0 "게이트 실행") `build_service` 자체는 코드 리뷰로만 확인됐다.
+배선이 의존하는 계약은 전부 호스트에서 돌아가는 크레이트 테스트로 고정했다.
 
-### 4-1. §10-5 — 장치 ID 단위 명령 게이트가 커맨드 간에 작동하지 않는다
+### 4-1. §10-5 — 장치 ID 단위 명령 게이트가 커맨드 간에 작동하지 않는다 → Phase 25 배선
 
 - **현행(WinUI)**: `SerialService` 가 DI 싱글턴이고 `DeviceCommandGate` 를 하나 들고 있다.
   같은 장치로 가는 두 명령은 전역적으로 직렬화된다.
-- **Tauri**: `DeviceCommandGate` 는 `SerialService` 의 필드이고
-  (`app/src-tauri/crates/acc-xbee/src/serial.rs:92`), `build_service()`
-  (`app/src-tauri/src/commands/device.rs:210`) 는 **커맨드 호출마다 새 `SerialService` 를 만든다**
-  (호출 지점 18곳: `device.rs`/`power.rs`/`files.rs`/`ops.rs`/`background.rs`).
-  새 서비스 = 빈 게이트 → 동시에 들어온 두 IPC 호출이 같은 장치에 겹쳐 나갈 수 있다.
-- **영향**: RF 충돌, 응답 오배달(장치 A 응답을 B 로 인식) — architecture.md §10-5 가 막으려던 바로 그것.
-  실장치 모드에서는 `SerialPortLink::open` 이 같은 COM 포트를 두 번 열지 못해 **우연히** 두 번째
-  호출이 실패로 막히지만, 이는 게이트가 아니라 OS 의 포트 배타 접근이고 에러 경로가 다르다.
-- **해소 조건**: "상시 연결 유지"(`SerialService` 를 `AppState` 가 소유) 작업과 같은 묶음이다.
-  migration-status §7 의 `장치 상태 폴링` / `모터 상태 폴링` 행이 `NOT_STARTED` 인 것과 같은 선행 조건.
-- **고칠 때의 회귀 테스트**: `acc-xbee/tests/gate.rs` 가 게이트 자체를 이미 고정하고 있으므로,
-  추가로 필요한 것은 "두 커맨드가 같은 게이트를 본다"는 앱 크레이트 테스트 1건이다.
+- **Phase 13 당시 Tauri**: `DeviceCommandGate` 는 `SerialService` 가 **직접 소유한** 필드였고,
+  `build_service()` 는 커맨드 호출마다 새 `SerialService` 를 만들었다 (호출 지점 18곳).
+  새 서비스 = 빈 게이트 → 동시에 들어온 두 IPC 호출이 같은 장치에 겹쳐 나갈 수 있었다.
+  실장치 모드에서 `SerialPortLink::open` 이 같은 COM 포트를 두 번 열지 못해 **우연히** 두 번째
+  호출이 막히기도 했지만, 그것은 게이트가 아니라 OS 의 포트 배타 접근이고 에러 경로가 다르다.
+- **Phase 25 해소**: 게이트 소유권을 `Arc<DeviceCommandGate>` 로 바꾸고
+  (`crates/acc-xbee/src/serial.rs`, `SerialService::with_shared_gate`),
+  `AppState::command_gate` 에서 한 번만 만들어
+  (`app/src-tauri/src/state.rs`) `build_service` 가 만드는 **모든** 서비스에 꽂는다
+  (`app/src-tauri/src/commands/device.rs`). 서비스는 여전히 호출마다 새로 만들지만
+  장치별 세마포어 맵은 하나다.
+- **호스트에서 고정한 것**: `acc-xbee/tests/serial_service.rs` 2건 —
+  `a_shared_gate_is_one_gate_for_every_service_built_from_it` (한 서비스가 만든 세마포어를
+  다른 서비스가 본다 / 공유하지 않은 서비스는 빈 맵을 유지한다),
+  `a_shared_gate_blocks_a_second_service_on_the_same_device` (퍼밋이 잡혀 있는 동안 공유
+  서비스의 같은 장치 명령은 진입하지 못하고, 다른 장치 ID 와 **사설 게이트 서비스**(옛 모양)는
+  막히지 않는다 — 옛 버그를 그대로 문서화).
+- **남은 것**: `build_service` 호출 18곳의 배선 자체 (앱 크레이트, 컴파일 검증 불가) 와,
+  `serial_connect` 가 포트를 계속 들고 있게 하는 **상시 연결 유지**. 후자는 게이트 패리티의
+  전제가 **아니다**(게이트는 포트와 무관하게 동작한다) — COM 배타성 이상의 이유가 있을 때
+  별도로 다룰 후속 작업이다. `serial_connect` 는 지금도 "탐색 전용" 이다.
 
-### 4-2. §10-7 — PING 페이로드에 시간이 실리지 않는다
+### 4-2. §10-7 — PING 페이로드에 시간이 실리지 않는다 → Phase 25 배선
 
-- **현행(WinUI)**: `SerialService.PingDeviceAsync` 가
+- **현행(WinUI)**: `SerialService.BuildTimedPingRequestPacket` 이
   `PingTimePayloadFactory.Create(PingCountryCode, PingTimeZoneId, _networkTimeService.UtcNow)` 로
-  12바이트 시간 페이로드를 만들어 PING 에 싣는다. 장치가 이것으로 시계를 맞춘다.
-- **Tauri**: `acc_xbee::SerialService` 는 `PingTimeSource` 주입을 받도록 이식돼 있고
-  (`serial.rs:75`), 페이로드 생성 함수(`acc_core::timezone` + `create_ping_time_payload`)와
-  SNTP 보정 시계(`acc_core::time_sync::NetworkTimeService::utc_now`)도 둘 다 이식·테스트돼 있다.
-  그런데 `build_service()` 가 **두 분기 모두 `Box::new(|| None)` 을 넘긴다**
-  (`app/src-tauri/src/commands/device.rs:219,232`) → PING 은 항상 페이로드 없이 나간다.
-- **영향**: 장치 시계가 갱신되지 않는다. `acc-xbee/tests/serial_service.rs` 의
-  `ping_without_a_time_source_is_payload_less` 가 지금 상태를 정확히 기술한다.
-  부수적으로 대시보드 시간 동기화 배지가 🟡("PC 시계")에서 올라가지 못하는 원인과 같은 뿌리다.
-- **참고**: `commands/ops.rs:388` 의 `current_utc_offset_minutes` 주석이
-  "PING 페이로드가 이미 쓰는 것과 같은 조합" 이라고 적고 있는데, **PING 쪽이 아직 그렇지 않다.**
-  운영시간 경로만 그 조합을 쓴다.
-- **해소**: `build_service` 가 `&AppState` 를 받아 `settings.ping_country_code` /
-  `ping_time_zone_id` / `state.time.utc_now()` 를 클로저에 묶으면 된다. 그 이상의 로직은 필요 없다.
-  §4-1 과 같은 함수를 고치므로 한 번에 처리하는 편이 낫다.
+  12바이트 시간 페이로드를 만들어 **모든** PING 에 싣는다 (`SerialService.cs:355-365`,
+  조건 분기 없음). 장치가 이것으로 시계를 맞춘다.
+- **Phase 13 당시 Tauri**: 주입 지점(`PingTimeSource`), 페이로드 생성 함수
+  (`acc_core::timezone::create_ping_time_payload`), SNTP 보정 시계
+  (`acc_core::time_sync::NetworkTimeService::utc_now`) 가 전부 이식·테스트돼 있었는데
+  `build_service()` 가 **두 분기 모두 `Box::new(|| None)` 을 넘겼다** → PING 은 항상
+  페이로드 없이 나갔다.
+- **Phase 25 해소**: `commands::device::ping_time_source(&AppState)` 가
+  `Arc<Mutex<AppSettings>>` + `Arc<NetworkTimeService>` 핸들을 쥔 클로저를 만들어
+  가상/실장치 **두 분기 모두**에 꽂는다. 값을 미리 스냅샷하지 않고 **PING 마다 다시 읽는다** —
+  설정 화면이 국가 코드/타임존을 바꿀 수 있고 "지금" 은 어차피 움직이기 때문이다.
+  잠금 순서도 고정했다: 설정 락 안에서 두 문자열만 복사한 뒤
+  (`ping_time_inputs`) 락을 놓고 `utc_now()` 를 부른다.
+- **호스트에서 고정한 것**: 페이로드 자체는 이미 `acc-core` 36건이 고정하고 있고,
+  `acc-xbee/tests/serial_service.rs` 에 `every_ping_rebuilds_its_time_payload_from_the_source`
+  (소스를 PING 마다 다시 읽는다 — 한 번 캡처해 두면 깨진다) 를 추가했다.
+  `ping_without_a_time_source_is_payload_less` 는 **주입이 없을 때** 의 동작으로 남겨 뒀다
+  (테스트 전용 경로이며, 더 이상 앱의 동작이 아니다).
+- **남은 것**: `ping_time_source` / `build_service` 배선의 컴파일·런타임 검증 (앱 크레이트).
+  대시보드 시간 동기화 배지(§2.1)는 이것과 **별개** 다 — 페이로드 주입은 해소됐지만, 배지가
+  🟢 로 올라가려면 `time_sync` 상태를 UI 로 흘리는 신호가 따로 필요하다.
+- **덧붙여 고친 것**: `commands/ops.rs::current_utc_offset_minutes` 의 "PING 페이로드가 이미
+  쓰는 것과 같은 조합" 이라는 주석은 Phase 13 시점에 거짓이었다. 이제 참이고, 두 경로가
+  같은 `ping_time_inputs` 스냅샷을 쓰도록 바꿨다.
 
 ---
 
@@ -254,13 +275,15 @@ Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직�
 ### 5.1 전환 전제조건 (전부 충족돼야 전환)
 
 1. §0 의 네 게이트 통과 (vitest / cargo test / clippy / typecheck+lint).
-2. §1 의 15개 항목에 `GAP` 이 없다 — 현재 §4-1, §4-2 두 건이 **미해소**.
+2. §1 의 15개 항목에 `GAP` 이 없다 — Phase 25 에서 §4-1·§4-2 를 배선해 **충족**.
+   남은 `PARTIAL` 3건(#5·#7·#9)은 앱 크레이트가 이 호스트에서 빌드되지 않는 제약이고,
+   §3 D1(Windows 빌드)에서 확인한다.
 3. §3 의 D1–D7 완료.
 4. §11 BLOCKED 중 전환에 영향 있는 항목 결정: #13(ARM64), #2·#5(이식 제외 확정),
    #11·#12(알림/키 노출 방침).
 5. §3 D10 파일럿 2주 무사고.
 
-> 현재 시점에서 **전환 가능 상태가 아니다.** 1번은 통과, 2번은 2건 미해소, 3·4·5번은 미착수.
+> 현재 시점에서 **전환 가능 상태가 아니다.** 1·2번은 통과, 3·4·5번은 미착수.
 
 ### 5.2 기본 자세 — "WinUI 를 계속 쓴다"
 

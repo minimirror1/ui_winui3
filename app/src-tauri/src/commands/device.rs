@@ -6,20 +6,25 @@
 //! settings rather than keeping one alive in `AppState`: virtual-mode responses do not depend on
 //! any state the service itself holds (see `acc_core::VirtualDeviceManager`'s module doc), and a
 //! real port is opened fresh so a stale/disconnected port fails the command cleanly instead of
-//! wedging a shared connection. A longer-lived connection is left for the phase that wires up
-//! continuous status polling.
+//! wedging a shared connection.
+//!
+//! The state that must *not* be per-call is injected instead — the device command gate, the two
+//! traffic taps and the PING time source all come from `AppState`, see [`build_service`]. Making
+//! `serial_connect` hold one open port (C#'s singleton `ISerialService`) is still open.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_core::device::{Device as CoreDevice, DeviceCardStatus, MotionState};
-use acc_core::traffic::TrafficTap;
+use acc_core::settings::AppSettings;
+use acc_core::timezone;
 use acc_protocol::motors::MotorState as CoreMotorState;
 use acc_protocol::{motors, serializer::encode_move, BinaryMotionAction, HOST_ID};
 use acc_xbee::port::{SerialLink, SerialPortLink, DEFAULT_BAUD_RATE};
+use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
 
 use crate::events::DEVICE_SCAN_PROGRESS;
@@ -207,31 +212,85 @@ pub struct ScanProgressPayload {
     pub progress: f64,
 }
 
+/// `PingTimePayloadFactory`'s two `AppSettings` inputs, read out from under the settings lock.
+///
+/// Snapshotted rather than read in place because the other half of the payload is
+/// `AppState::time`'s SNTP-corrected "now", and `NetworkTimeService` takes its own lock — so the
+/// settings lock is always released before that call rather than held across it.
+pub(crate) struct PingTimeInputs {
+    /// `AppSettings::ping_country_code`.
+    pub country_code: String,
+    /// `AppSettings::ping_time_zone_id`.
+    pub time_zone_id: String,
+}
+
+pub(crate) fn ping_time_inputs(settings: &Mutex<AppSettings>) -> PingTimeInputs {
+    let settings = settings.lock().expect("settings mutex poisoned");
+    PingTimeInputs {
+        country_code: settings.ping_country_code.clone(),
+        time_zone_id: settings.ping_time_zone_id.clone(),
+    }
+}
+
+/// `PingTimePayloadFactory.Create(settings.PingCountryCode, settings.PingTimeZoneId, utcNow)` as
+/// the [`PingTimeSource`] `SerialService` calls for every PING it builds.
+///
+/// The closure owns handles to the settings and the time service rather than a snapshot of their
+/// values, so each PING carries the *current* country/timezone and a freshly corrected clock
+/// reading — the Settings page can change either between two PINGs (Phase 25, parity GAP G2;
+/// before it, both branches of [`build_service`] passed `Box::new(|| None)` and PING never
+/// carried a time payload at all).
+fn ping_time_source(state: &AppState) -> PingTimeSource {
+    let settings = Arc::clone(&state.settings);
+    let time = Arc::clone(&state.time);
+
+    Box::new(move || {
+        let inputs = ping_time_inputs(&settings);
+        Some(timezone::create_ping_time_payload(
+            &inputs.country_code,
+            Some(&inputs.time_zone_id),
+            time.utc_now(),
+        ))
+    })
+}
+
 /// Builds a service from the current connection settings. Virtual mode never fails; a real
 /// connection fails cleanly if no port was ever probed via `serial_connect`, or if that port is
 /// no longer reachable.
 ///
-/// `traffic_tap` is `AppState.traffic.serial` — every service built here shares that one
-/// `Arc<TrafficTap>`, so the Serial Monitor sees real protocol traffic instead of only the demo
-/// generator, even though a fresh `SerialService` is constructed per call (Phase 23; the
-/// long-lived-service work itself is G1, out of scope here).
+/// Three things are shared with `AppState` rather than created per call, so that a fresh
+/// `SerialService` per IPC/polling call still behaves like C#'s singleton `ISerialService`:
 ///
-/// `comraw_tap` is `AppState.traffic.comraw` — the raw API Mode 2 wire bytes. Virtual mode never
-/// opens a COM port, so it is only attached on the real-link branch; faking ComRaw traffic for a
-/// link that writes and reads nothing would just be noise (Phase 24).
+/// * `AppState::command_gate` — the `DeviceCommandGate`, so "one command in flight per device"
+///   holds *between* two concurrent calls and not just inside one of them (Phase 25, GAP G1).
+/// * `AppState::traffic.serial` — so the Serial Monitor sees real protocol traffic instead of
+///   only the demo generator (Phase 23). `AppState::traffic.comraw` carries the raw API Mode 2
+///   wire bytes and is only attached on the real-link branch: virtual mode never opens a COM
+///   port, so faking ComRaw traffic for a link that writes and reads nothing would just be noise
+///   (Phase 24).
+/// * `AppState::{settings, time}` — via [`ping_time_source`], on both branches (Phase 25, G2).
+///
+/// What is still *not* shared is the open port itself: `serial_connect` only probes, and each
+/// call here opens its own `SerialPortLink`, so a stale port fails the command cleanly instead of
+/// wedging a shared connection. See this module's doc.
 pub(crate) fn build_service(
-    serial: &SerialConnectionState,
-    traffic_tap: Arc<TrafficTap>,
-    comraw_tap: Arc<TrafficTap>,
+    state: &AppState,
 ) -> Result<SerialService<AnyLink, SystemClock>, String> {
+    let serial = current_serial(state);
     let config = SerialConfig {
         virtual_mode: serial.virtual_mode,
         ..SerialConfig::default()
     };
 
     let mut service = if serial.virtual_mode {
-        SerialService::new(config, AnyLink::Virtual, SystemClock::new(), Box::new(|| None))
-            .with_traffic_tap(traffic_tap)
+        SerialService::new(
+            config,
+            AnyLink::Virtual,
+            SystemClock::new(),
+            ping_time_source(state),
+        )
+        .with_shared_gate(Arc::clone(&state.command_gate))
+        .with_traffic_tap(state.traffic.serial.clone())
     } else {
         let port = serial
             .port
@@ -244,17 +303,18 @@ pub(crate) fn build_service(
             config,
             AnyLink::Real(link),
             SystemClock::new(),
-            Box::new(|| None),
+            ping_time_source(state),
         )
-        .with_traffic_tap(traffic_tap)
-        .with_comraw_tap(comraw_tap)
+        .with_shared_gate(Arc::clone(&state.command_gate))
+        .with_traffic_tap(state.traffic.serial.clone())
+        .with_comraw_tap(state.traffic.comraw.clone())
     };
 
     service.connect().map_err(|err| err.to_string())?;
     Ok(service)
 }
 
-pub(crate) fn current_serial(state: &AppState) -> SerialConnectionState {
+fn current_serial(state: &AppState) -> SerialConnectionState {
     let serial = state.serial.lock().expect("serial mutex poisoned");
     SerialConnectionState {
         connected: serial.connected,
@@ -271,12 +331,7 @@ pub async fn device_ping(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let device = service
@@ -297,12 +352,7 @@ pub async fn device_scan(
     start_id: i32,
     end_id: i32,
 ) -> Result<Vec<DeviceDto>, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let start = start_id.clamp(1, i32::from(u8::MAX));
     let end = end_id.clamp(start, i32::from(u8::MAX));
@@ -345,12 +395,7 @@ pub async fn device_get_motors(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Vec<MotorDto>, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motors = service
@@ -370,12 +415,7 @@ pub async fn device_get_motor_state(
     device_id: i32,
     motors: Vec<MotorDto>,
 ) -> Result<Vec<MotorDto>, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let mut current: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
@@ -398,12 +438,7 @@ pub async fn device_motion_ctrl(
     action: String,
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let action = parse_motion_action(&action)?;
@@ -430,12 +465,7 @@ pub async fn device_move_motor(
     motor_id: i32,
     position: f64,
 ) -> Result<(), String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motor_id = motor_id.clamp(0, i32::from(u8::MAX)) as u8;

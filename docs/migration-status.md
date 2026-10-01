@@ -217,6 +217,24 @@
   verification 참고. 오케스트레이터 실측(2026-10-02 ~07:57 KST): cargo **575**(570+5;
   `transport.rs` 7→11, `service.rs` 13→14), clippy hostable crates clean, pnpm typecheck/lint
   PASS, vitest **456**(TS 무변경).
+- Phase 25(G1/G2 패리티 갭 해소 — `build_service` 게이트 공유 + 실제 `PingTimeSource`) 구현 완료 →
+  `parity-checklist.md` §1-5 / §1-7 이 `GAP` → `PARTIAL`, §4-1 / §4-2 가 "Phase 25 배선" 으로,
+  §5.1-2 전환 전제조건이 **충족** 으로 갱신됐다 — 아래 "Phase 25 verification" 참고.
+  **G1**: `acc_xbee::SerialService` 의 `gate` 필드를 `Arc<DeviceCommandGate>` 로 바꾸고
+  체이닝 빌더 `with_shared_gate(Arc<DeviceCommandGate>)` 를 추가, `AppState::command_gate` 에서
+  한 번만 만든 게이트를 `build_service` 가 만드는 모든 서비스에 꽂는다 — 서비스는 여전히 호출마다
+  새로 만들지만 장치별 세마포어 맵은 하나다(C# `AddSingleton<ISerialService>` 가 공짜로 주던 것).
+  **G2**: `commands::device::ping_time_source(&AppState)` 가 `Arc<Mutex<AppSettings>>` +
+  `Arc<NetworkTimeService>` 를 쥔 클로저를 만들어 가상/실장치 **두 분기 모두**에 꽂는다 —
+  PING 마다 `ping_country_code`/`ping_time_zone_id` 를 다시 읽고(설정이 바뀔 수 있다) 설정 락을
+  놓은 뒤 `utc_now()` 를 부른다. C# `BuildTimedPingRequestPacket` 과 같이 **조건 분기 없이 항상**
+  시간 페이로드를 싣는다. `build_service` 시그니처는 `(&AppState)` 하나로 줄었고(탭 2개 +
+  `SerialConnectionState` 인자가 사라졌다) 호출 지점 18곳을 전부 갱신했다. Phase 23/24 의
+  탭 배선은 그대로다. **상시 연결 유지**(`serial_connect` 가 포트를 들고 있기)는 명시적 범위
+  밖이고 게이트 패리티의 전제도 아니다 — 여전히 "탐색 전용" 이다.
+  이번 세션도 `cargo`/`pnpm` 권한이 거부되어 자체 실행 검증을 못 했다 — 아래 verification 참고.
+  오케스트레이터 실측(2026-10-02 ~08:18 KST): cargo **578**(575+3; `serial_service.rs` 신규 3건),
+  clippy hostable crates clean, pnpm typecheck/lint PASS, vitest **456**(TS 무변경).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -268,7 +286,7 @@
 | 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`Mutex<HashMap<u8, Arc<Semaphore>>>`) | `tests/gate.rs` (신규 동시성 4건) | `DONE` | Phase 6a. `SemaphoreSlim(1,1)` → tokio `Semaphore(1)`(FIFO). `DashMap` 대신 std `Mutex` + 기존 `tokio` 로 신규 lock 항목 없음. 동일 id 직렬화 / 다른 id 병행 / 도착 순서 / 패닉 시 해제(C# `finally` 대응) 고정. **누락 시 RF 충돌 / 응답 오배달** |
 | 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `correlation.rs` | `tests/correlation.rs` (신규 9건) | `DONE` | Phase 6a. 키 `(srcId, cmd)` 를 문자열 `"3:1"` 대신 `ResponseKey` 구조체로, `Pong→Ping` 되돌림, fragment 활동 시 `SlidingDeadline` 연장(마감은 `now >= deadline`). `session_timeout_ms` = Ping 2s / 그 외 30s — C# `LongTimeoutCommands` 가 읽히지 않는 사실까지 보존. `TaskCompletionSource` 는 대기자 소유로 남기고 여기서는 키 집합만 관리 — Phase 6b 의 `serial.rs` 가 그 대기자다 |
 | XBee 서비스 (Fragment 라우팅 / 페이싱 / DONE 대기) | `Infrastructure/XBeeService.cs` | `acc-xbee` | — | `service.rs`, `clock.rs` | `tests/service.rs` (신규 13건) | `DONE` | Phase 6b. C# 이벤트 구독 7개 → `pump()` 한 함수의 라우팅(RF→수신기, NACK/DONE→송신기, SendNack/SendDone→전송, 완료 메시지→`ServiceEvent`). `SendPlan` 프레임 간 지연(10/15/20/30ms)과 NACK 재전송 5프레임마다 20ms 휴지를 주입된 `Clock` 으로 소비 — 테스트는 수동 시계라 무슬립. DONE 대기는 `min(호출자 예산, 30s)`, NACK 10라운드 초과 시 즉시 false(C# `CompleteTxSession(false)` 동작). `cleanup_expired_sessions` 는 500ms 간격으로 틱. `DispatcherQueue` UI 마샬링은 미이식(프런트로 이동) |
-| 시리얼 서비스 (가상·실장치 분기 / PING / 스캔) | `Infrastructure/SerialService.cs` | `acc-xbee` | — | `serial.rs` | `tests/serial_service.rs` (신규 17건) | `DONE` | Phase 6b. 가상 모드는 `acc-core::VirtualDeviceManager` + 20ms 지연 + 주소 0, 실장치 모드는 게이트 → 상관 키 등록 → 브로드캐스트 전송 → 슬라이딩 마감 대기. **Fragment 활동 시 응답 타임아웃 연장**을 전용 테스트 2건(200ms 간격은 통과 / 500ms 간격은 None, 응답 타임아웃 300ms)으로 고정. `PingDeviceAsync` → `ping_device`(PONG→`Device` 투영), `ScanDevicesAsync` → `scan_devices`. `ISettingsService` 는 `SerialConfig` 2필드로 축소, PING 시간 페이로드는 `PingTimeSource` 주입(타임존 카탈로그/SNTP 미이식). 임계구역이 동기라 Tauri 연결 시 전용 스레드 필요 — README 참고. 운영시간 2개 호출은 Phase 8 로 이연(`ok_payload` 공개) |
+| 시리얼 서비스 (가상·실장치 분기 / PING / 스캔) | `Infrastructure/SerialService.cs` | `acc-xbee` | — | `serial.rs` | `tests/serial_service.rs` (신규 17건) | `DONE` | Phase 6b. 가상 모드는 `acc-core::VirtualDeviceManager` + 20ms 지연 + 주소 0, 실장치 모드는 게이트 → 상관 키 등록 → 브로드캐스트 전송 → 슬라이딩 마감 대기. **Fragment 활동 시 응답 타임아웃 연장**을 전용 테스트 2건(200ms 간격은 통과 / 500ms 간격은 None, 응답 타임아웃 300ms)으로 고정. `PingDeviceAsync` → `ping_device`(PONG→`Device` 투영), `ScanDevicesAsync` → `scan_devices`. `ISettingsService` 는 `SerialConfig` 2필드로 축소, PING 시간 페이로드는 `PingTimeSource` 주입(~~타임존 카탈로그/SNTP 미이식~~ → 카탈로그·SNTP 는 Phase 8 에서, **실제 소스 주입은 Phase 25**(G2)에서 완료. 게이트도 Phase 25 에서 `Arc<DeviceCommandGate>` 공유로 바뀌었다(G1)). 임계구역이 동기라 Tauri 연결 시 전용 스레드 필요 — README 참고. 운영시간 2개 호출은 Phase 8 로 이연(`ok_payload` 공개) |
 | 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs`, `virtual_fs.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 + 신규 | `DONE` | Phase 5c. 명령 13종 전부(ping/move/motion/power/error_clear/모터 2종/파일 4종/운영시간 2종) + 브로드캐스트 무응답. `Func<DateTimeOffset>` → `UnixSecondsProvider`(unix 초). 파일시스템은 C# `Dictionary` 삽입순서 의존이라 `Vec` 로 유지, 크기는 UTF-16 단위. `acc-xbee` 불필요 |
 
 ---
@@ -329,7 +347,7 @@
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
 | 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. `device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성(가상 모드는 상태가 없어 문제 없음; 실장치는 매번 포트를 열어 끊긴 연결을 깨끗이 에러로 반환) — 상시 연결 유지는 상태 폴링 단계로 이연. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성 |
-| 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/TimeSyncBadge.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) | Vitest (1건) | `DONE` | Phase 9b. **동작 변경**: `INetworkTimeService`/SNTP 가 아직 Tauri 에 안 묶여 있어(`acc-core::time_sync` 참고) 배지가 항상 🟡 "PC 시계" 상태만 표시 — 🟢 인터넷 동기 상태는 그 서비스가 연결되는 단계에서 추가. 1초 `setInterval` 티커는 유지 |
+| 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/TimeSyncBadge.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) | Vitest (1건) | `DONE` | Phase 9b. **동작 변경**: 배지가 항상 🟡 "PC 시계" 상태만 표시 — 🟢 인터넷 동기 상태는 미구현. 1초 `setInterval` 티커는 유지. **Phase 25 기준 정확한 원인**: `INetworkTimeService`/SNTP 자체는 이미 묶여 있다(`AppState::time`, `get_time_sync_status`/`time_sync_now` 커맨드 등록됨, Phase 25 에서 PING 시간 페이로드에도 실린다 — G2). 빠진 것은 **프런트엔드 배선 한 조각**이다: `stores/timeSyncStore.ts` 가 `getAppSettings().pingTimeZoneId` 만 읽고 `get_time_sync_status` 를 호출하지 않아 `new Date()`(PC 시계)로만 티킹한다. G1/G2 와는 **별개** 의 후속 작업 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
 | 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용 |
@@ -349,7 +367,7 @@
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
-| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx`, `lib/autoConnect.ts`, `shell/useLastPortAutoConnect.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect`, `get_app_settings`, `device_scan` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) + Vitest(`lib/autoConnect.test.ts` 8, `shell/useLastPortAutoConnect.test.tsx` 7) | `TESTING` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. `serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행 — 실제 I/O 를 쥐고 있는 `acc-xbee::SerialService` 오케스트레이션은 후속 단계(G1/G2, 여전히 `BLOCKED`/미착수). Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **Phase 17 — 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 배선 완료**: 부팅 시 `useLastPortAutoConnect` 가 `get_app_settings` 로딩 후 `autoConnect.ts::resolveAutoConnectPort` 가드(토글 on, 가상모드 아님, `lastComPort` 비공백, 현재 포트 목록에 대소문자 무시로 존재)를 통과하면 `connectionStore.connect` 로 연결하고, **연결 성공 시에만** `deviceStore.scan(scanStartId, scanEndId)` 를 호출한다. 수동 Connect(`ConnectionSection`/`ConnectionPopover`)는 여전히 스캔하지 않는다 — `autoScanAfterConnect: false` 와 동치. `serial_connect` 가 여전히 프로브 전용이라는 위 갭은 그대로 남는다 |
+| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx`, `lib/autoConnect.ts`, `shell/useLastPortAutoConnect.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect`, `get_app_settings`, `device_scan` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) + Vitest(`lib/autoConnect.test.ts` 8, `shell/useLastPortAutoConnect.test.tsx` 7) | `TESTING` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. `serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행 — 실제 I/O 를 쥐고 있는 `acc-xbee::SerialService` 오케스트레이션은 후속 단계 — **Phase 25 에서 G1(게이트 공유)/G2(PING 시간 소스)는 해소됐지만, `serial_connect` 가 포트를 계속 쥐는 "상시 연결 유지" 는 여전히 미착수**다. Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **Phase 17 — 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 배선 완료**: 부팅 시 `useLastPortAutoConnect` 가 `get_app_settings` 로딩 후 `autoConnect.ts::resolveAutoConnectPort` 가드(토글 on, 가상모드 아님, `lastComPort` 비공백, 현재 포트 목록에 대소문자 무시로 존재)를 통과하면 `connectionStore.connect` 로 연결하고, **연결 성공 시에만** `deviceStore.scan(scanStartId, scanEndId)` 를 호출한다. 수동 Connect(`ConnectionSection`/`ConnectionPopover`)는 여전히 스캔하지 않는다 — `autoScanAfterConnect: false` 와 동치. `serial_connect` 가 여전히 프로브 전용이라는 위 갭은 그대로 남는다 |
 | 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251`, `SettingsViewModel.cs:116-153,371-467` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch`, `ping_payload_preview` | Vitest 7건(`CommunicationSection.test.tsx`) | `TESTING` | Phase 9g. `responseTimeoutSeconds`/`pingIntervalSeconds` 는 `NumberBox` 와 동일하게 소수 1자리로 반올림 후 [0.1, 60] 클램프(`blur` 커밋), 스캔 범위는 [1,254] 클램프 + start/end 스왑 — 두 클램프 모두 프런트(즉시 피드백)와 `settings_patch`(저장 경계, `commands/settings.rs::clamp_seconds`) 양쪽에 있다. 시간대 선택은 국가 코드를 함께 갱신해 하나의 패치로 저장한다(반대로 국가 코드를 직접 타이핑해도 시간대는 자동으로 바뀌지 않음 — 레거시의 양방향 자동 매칭 중 이 방향만 생략, Select 가 시간대 선택의 주 경로). 페이로드 미리보기는 `acc_core::timezone::{format_preview_now, format_payload_hex_preview}` 가 "지금" 기준으로 매번 재계산(헤더 제외 12바이트 hex) |
 | 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `get_time_sync_status`, `time_sync_now` | Vitest 4건(`TimeSyncCard.test.tsx`) + Rust 3건(`network_time_service.rs` 신규) | `TESTING` | Phase 9g. 1초 티커는 "지금 시각" 줄만 다시 그리고(`useEffect` 클린업으로 언마운트 시 정지) 재동기화는 하지 않는다 — WinUI `StartTimeSyncTicker`/`StopTimeSyncTicker` 그대로. `time_sync_now` 는 `acc_core::time_sync::NetworkTimeService::synchronize`(실 UDP, 서버 3종 순차 시도, 서버당 3초 타임아웃)를 호출해 PC 시계는 그대로 두고 보정값만 갖는다 — 이 샌드박스처럼 인터넷이 없으면 전부 실패해 `isSynchronized: false` + `lastError` 로 **정직하게** 내려간다(성공 위장 없음). 상태는 `time://sync-status` 로도 emit 해 대시보드 배지가 나중에 구독할 수 있다 |
 | 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | `settings_patch`(언어만 — 테마는 기존 `set_theme`/`useThemeStore` 재사용) | RTL 3건(`AppSection.test.tsx`) | `TESTING` | Phase 9g. **테마 재시작 다이얼로그 제거**(의도된 동작 변경, §5). 테마는 Phase 9a 의 `useThemeStore`/`useApplyTheme` 를 그대로 재사용(새 IPC 없음). 언어는 여전히 `localStorage`(`i18n/index.ts`)가 부팅 시점의 1차 소스이고, 이 화면에서 바꾸면 `i18n.changeLanguage` 와 `settings_patch({ language })` 를 함께 호출해 `app-settings.json` 에도 반영한다(부팅 시 설정 파일을 읽는 것은 이후 단계). 시리얼 모니터 "열기" 는 `useNavigate("/serial-monitor")` — 레거시의 별도 창 대신 기존 라우트로 이동 |
@@ -2156,6 +2174,13 @@ API 키 존재 여부만 노출(§11-12 권장안), 시리얼 모니터 별도 �
   이라고 적고 있는데 **사실과 다르다**(운영시간 경로만 그 조합을 쓴다). G2 를 고칠 때 함께
   정리할 자리로 적어 둔다.
 
+> **Phase 25 에서 G1·G2 둘 다 배선됐다** — 아래 "Phase 25 verification" 참고.
+> 위 표와 불릿은 Phase 13 감사 시점의 기록으로 남겨 둔다. 단, 위 "해소 방안" 불릿 중
+> **① 장수명 `SerialService` 를 `AppState` 가 소유** 는 결과적으로 **불필요** 했다:
+> 게이트는 포트 소유권과 무관하므로 `Arc<DeviceCommandGate>` 공유만으로 §10-5 가 성립한다.
+> `serial_connect` 는 여전히 탐색 전용이다. G1 이 §7 폴링 루프를 선행 조건으로 적은 것도
+> Phase 15 에서 이미 해소됐다(루프 자체는 그때 들어왔다).
+
 ### 4. 전환 / 롤백
 
 [parity-checklist.md §5](./parity-checklist.md) 에 신설. `release-process.md` 가 "어떻게
@@ -3296,4 +3321,180 @@ trip. **Claude session verification gap (honest):** `cargo`/`pnpm` (including
 confirmed by contrast with `git`/`grep`/`find`/file tools, which worked normally — so Claude ran
 none of the suite commands; the implementation above was checked by manual borrow-checker/type
 tracing only. **Orchestrator re-measurement (2026-10-02 ~07:57 KST):** cargo **575** (+5 vs Phase 23), clippy hostable crates clean, vitest **456** unchanged, typecheck/lint PASS. App-crate compile still host-blocked.
+
+---
+
+## Phase 25 verification (G1/G2 패리티 갭 해소 — 게이트 공유 + 실제 `PingTimeSource`)
+
+`parity-checklist.md` §4 가 Phase 13 감사에서 **확인만 해 두었던** 두 건을 배선한다. 둘 다 순수
+로직은 이미 이식·테스트돼 있었고 빠진 것은 앱 크레이트의 호출 배선이었다.
+
+| # | §10 | Phase 13 당시 증상 | Phase 25 |
+|---|---|---|---|
+| G1 | §10-5 장치 ID 단위 명령 직렬화 | `DeviceCommandGate` 가 `SerialService` 의 소유 필드이고 `build_service()` 는 IPC/폴링 호출마다 새 서비스를 만들었다 → 매번 **빈 게이트** → 같은 장치로 가는 두 명령이 겹칠 수 있었다 | `Arc<DeviceCommandGate>` 를 `AppState` 가 소유하고 모든 서비스에 주입 |
+| G2 | §10-7 PING 시간 페이로드 | `build_service()` 가 가상/실장치 **두 분기 모두** 페이로드 없는 소스(`\|\| None`)를 넘겼다 → PING 은 항상 페이로드 없이 나갔다 | 설정 + SNTP 보정 시계를 매 PING 다시 읽는 실제 클로저 주입 |
+
+`parity-checklist.md` 쪽 갱신: §1-5·§1-7 `GAP` → `PARTIAL`(집계 `COVERED` 12 / `PARTIAL` 3 /
+`GAP` 0), §4-1·§4-2 를 "Phase 25 배선" 으로 다시 쓰고, §5.1-2 전환 전제조건을 **충족** 으로,
+§2.1 시간 동기화 배지 행의 합격 기준에서 "§4-2 와 함께 해소" 라는 잘못된 묶음을 떼어냈다.
+
+### 이번 세션 실행 검증 — `cargo`/`pnpm` 권한 거부 (Claude)
+
+Phase 21–24 와 동일한 제약이 반복됐다: 이번 세션에서도 `cargo test`, `cargo check`,
+`cargo --version` 전부 권한 거부로 실행하지 못했다(`git diff`/`git diff --stat` 도 거부됐고,
+`rg`/`sed`/`Read`/`Edit` 는 정상 동작). **따라서 아래 구현·테스트 내용은 전부 코드
+리딩(타입/차용 검사기 수작업 추적 + 호출 지점 `rg` 전수 조사)으로만 확인한 것이고, 이 절에
+실측 통과 수치는 없다.** Phase 24 기준선은 cargo **575** / vitest **456**(79 files) 이며,
+이번 슬라이스는 `acc-xbee` 테스트 3건 추가 + TS 무변경이므로 **cargo 578 / vitest 456 유지**가
+기대치였다.
+
+**오케스트레이터 실측 (2026-10-02 ~08:18 KST):**
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **578** passed / 0 failed
+  (+3 vs Phase 24; `serial_service.rs` 공유 게이트 2 + PING 소스 재빌드 1)
+- `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` → clean
+- `cd app && pnpm typecheck && pnpm lint && pnpm test` → typecheck/lint PASS, vitest **456**
+  passed (79 files; TS 무변경)
+- 앱 크레이트(`animatronics-control-center`) 전체 `cargo check` 는 호스트 `gio-sys`/`pkg-config`
+  제약으로 미실행(의도적).
+
+변경 파일 목록(전부 기존 파일 수정 — 신규 파일 없음):
+
+| 파일 | 변경 |
+|---|---|
+| `app/src-tauri/crates/acc-xbee/src/serial.rs` | `gate: DeviceCommandGate` → `Arc<DeviceCommandGate>`, 기본값은 `Arc::new(DeviceCommandGate::new())`(기존 `SerialService::new` 시그니처 무변경) · 체이닝 빌더 `with_shared_gate(Arc<DeviceCommandGate>)` 추가 · `gate()` 는 `&DeviceCommandGate` 그대로(deref 강제) · `PingTimeSource` / 모듈 doc 의 "아직 이식 안 됨" 문구를 실제 배선 지점으로 교체 |
+| `app/src-tauri/crates/acc-xbee/tests/serial_service.rs` | 신규 3건(아래 "3. 테스트") + 헬퍼 `connected_virtual_service`/`connected_sharing`/`power_on_packet`/`payload_at` |
+| `app/src-tauri/src/state.rs` | `command_gate: Arc<DeviceCommandGate>` 필드 추가(`AppState::new` 에서 1회 생성) · `settings: Mutex<AppSettings>` → `Arc<Mutex<…>>`, `time: NetworkTimeService` → `Arc<NetworkTimeService>`(PING 클로저가 `'static` 핸들을 소유해야 하므로) |
+| `app/src-tauri/src/commands/device.rs` | `PingTimeInputs`/`ping_time_inputs(&Mutex<AppSettings>)`/`ping_time_source(&AppState)` 추가 · `build_service(&AppState)` 로 시그니처 축소 + 두 분기에 `.with_shared_gate(...)` 와 실제 `ping_time_source(state)` 주입 · `current_serial` 을 사설 함수로 되돌림(이제 이 파일 안에서만 쓴다) · 모듈 doc 갱신 |
+| `app/src-tauri/src/commands/ops.rs` | `build_service` 호출 5곳 갱신 · `current_utc_offset_minutes` 가 `ping_time_inputs` 스냅샷을 쓰도록 + **거짓이던 주석** 수정 |
+| `app/src-tauri/src/commands/files.rs` | `build_service` 호출 4곳 갱신 + `current_serial` import 제거 |
+| `app/src-tauri/src/commands/power.rs` | `build_service` 호출 2곳 갱신 + `current_serial` import 제거 |
+| `app/src-tauri/src/polling.rs` | `build_service` 호출 2곳 갱신 + import 정리 + 모듈 doc 의 "G1 은 이 phase 에서 그대로" 문구 교체 |
+| `app/src-tauri/src/background.rs` | SSE 전원 명령 싱크의 `build_service` 호출 1곳 갱신 + import 정리 |
+| `docs/parity-checklist.md` | §1-5·§1-7 행 + 집계 + §2.1 배지 행 + §4 전체 + §5.1-2 |
+| `docs/migration-status.md` | 요약 Phase 25 항목 + 이 절 |
+
+### 1. G1 — 게이트 소유권 (`Arc<DeviceCommandGate>`)
+
+- `gate.rs` 는 **건드리지 않았다.** `DeviceCommandGate` 는 이미 `&self` 메서드만 가진
+  내부 가변 타입(`Mutex<HashMap<u8, Arc<Semaphore>>>`)이라 `Arc` 로 감싸는 것만으로 공유된다.
+- `SerialService::new` 시그니처를 바꾸지 않은 것이 중요하다 — `acc-xbee/tests/serial_service.rs`
+  의 기존 생성 지점과 `virtual_service`/`real_service` 헬퍼가 무변경으로 컴파일되고, 공유하지
+  않으면 사설 게이트를 그대로 갖는다(옛 동작 = 테스트 기본값).
+- `with_shared_gate` 는 Phase 23 의 `with_traffic_tap` / Phase 24 의 `with_comraw_tap` 과 같은
+  모양(`#[must_use]` + `mut self` 체이닝)을 따랐다 — 세 번째 패턴을 만들지 않았다.
+- `gate()` 가 `&self.gate`(`&Arc<DeviceCommandGate>`) 를 `&DeviceCommandGate` 반환형으로 내는
+  것은 deref 강제이며, 기존 호출부(`tracked_devices()` 카운트)는 무변경이다.
+
+### 2. G2 — `ping_time_source` 와 잠금 순서
+
+- C# 을 다시 확인했다: `SerialService.cs:355-365` 의 `BuildTimedPingRequestPacket` 은
+  **조건 분기 없이** 모든 PING 에 시간 페이로드를 싣는다. 설정 플래그로 끄는 경로가 없으므로
+  Rust 쪽도 두 분기 모두에 꽂는 것이 패리티다(가상 모드도 포함 —
+  `VirtualDeviceManager::handle_ping` 은 payload 를 무시하므로 가상 응답은 영향 없다).
+- **값이 아니라 핸들을 캡처한다.** `Arc<Mutex<AppSettings>>` + `Arc<NetworkTimeService>` 를
+  들고 PING 마다 다시 읽으므로, 설정 화면이 국가 코드/타임존을 바꾸면 **다음** PING 부터
+  반영된다. 한 번 스냅샷해 두면 설정 변경이 영원히 무시되는 버그가 된다.
+- 잠금 순서: `ping_time_inputs` 가 설정 락 안에서 두 `String` 만 복사하고 락을 **놓은 뒤**
+  `NetworkTimeService::utc_now()`(자체 `Mutex`)를 부른다 — 두 락을 겹쳐 쥐지 않는다.
+- 데드락 재확인: `state.settings.lock()` 을 쥔 채 `.await` 하는 지점이 있으면 `std::sync::Mutex`
+  는 재진입이 아니므로 PING 클로저가 같은 스레드에서 다시 잠그다 멈출 수 있다. `rg` 로
+  `settings.lock()` 전수 조사 — `commands/settings.rs`(6곳) / `commands/serial.rs`(1) /
+  `background.rs`(1) / `polling.rs`(2) 전부 **동기 함수 또는 블록 스코프** 안에서 잠그고 놓는다.
+  겹치는 경로 없음.
+- `AppSettings::ping_country_code` 는 `settings_patch` 에서
+  `timezone::normalize_country_code_or_default` 로 정규화돼 저장되고, `create_ping_time_payload`
+  도 한 번 더 정규화하므로 `encode_ping_with_time` 의 "쓸 수 없는 국가 코드" 오류 경로는 실질적
+  으로 닿지 않는다 — 닿아도 `build_ping_packet` 이 페이로드 없는 PING 으로 폴백한다(기존 동작).
+- 공유 헬퍼: `ping_time_inputs` 를 `current_utc_offset_minutes`(운영시간 UTC 오프셋)와
+  PING 클로저가 **같이** 쓴다. 두 경로가 같은 설정 필드를 다르게 읽는 드리프트를 막는 것이
+  목적이고, Phase 13 이 "거짓" 이라고 지적한 그 주석을 참으로 만드는 부분이다.
+
+### 3. 테스트 (`acc-xbee/tests/serial_service.rs`, 신규 3건)
+
+| 테스트 | 고정하는 것 |
+|---|---|
+| `a_shared_gate_is_one_gate_for_every_service_built_from_it` | 한 서비스가 장치 N 명령으로 만든 세마포어를 **다른** 서비스가 `tracked_devices()` 로 본다. 공유하지 않은 서비스는 빈 맵을 유지한다(= 옛 모양). 슬립 없음 |
+| `a_shared_gate_blocks_a_second_service_on_the_same_device` | 퍼밋이 잡혀 있는 동안 공유 서비스의 **같은 장치** 명령은 진입하지 못하고, **다른 장치 ID** 와 **사설 게이트 서비스** 는 막히지 않는다(옛 버그를 그대로 문서화). 퍼밋을 놓으면 통과한다 |
+| `every_ping_rebuilds_its_time_payload_from_the_source` | `PingTimeSource` 를 PING 마다 다시 읽는다 — 소스를 바꾸면 두 번째 PING 패킷이 달라진다. `ping_time_source` 가 값이 아니라 핸들을 캡처해야 하는 이유를 크레이트 레벨에서 고정 |
+
+- **퍼밋을 왜 `Arc` 에서 직접 잡는가**: 가상 모드 명령은 중간에 멈출 지점이 없어 "다른 서비스의
+  명령이 진행 중" 상태를 만들 수 없다. 대신 `SerialService::send_binary_command` 가 쓰는 것과
+  **같은** `gate.acquire(device_id)` 로 퍼밋을 쥐어 같은 상태를 재현하고, 테스트 doc 에 그렇게
+  적었다.
+- **타이밍 의존**: 막히는 쪽은 영원히 완료될 수 없으므로 `tokio::time::timeout(50ms)` 창은
+  "진행으로 오해되지 않을 만큼" 이면 되고, 통과하는 쪽은 시계를 건드리지 않고 즉시 끝난다.
+  기존 `tests/gate.rs` 가 이미 실제 슬립을 쓰는 스타일이라 `test-util`/`start_paused` 를 위해
+  `Cargo.toml` 을 고치지는 않았다.
+- `ping_without_a_time_source_is_payload_less` 는 **지우지 않았다** — `PingTimeSource` 가
+  `None` 을 돌려줄 때의 동작은 여전히 계약이다. 다만 그것이 더 이상 앱의 동작이 아니라는 점은
+  `parity-checklist.md` §4-2 에 적었다.
+
+### 4. `build_service` 시그니처 축소
+
+- 기존: `build_service(&SerialConnectionState, Arc<TrafficTap>, Arc<TrafficTap>)`.
+  여기에 게이트와 PING 입력을 더하면 인자가 5개가 되므로, 반대로 **`&AppState` 하나**로 줄였다 —
+  18개 호출 지점 전부가 이미 `&AppState`(또는 `State<'_, AppState>`, deref 강제)를 들고 있었고,
+  `current_serial(state)` 는 `build_service` 안으로 들어갔다. 호출 지점은 6줄 → 1줄이 된다.
+- 그 결과 `current_serial` 이 `device.rs` 전용이 되어 `pub(crate)` 를 떼고, 이를 import 하던
+  4개 파일의 `use` 를 정리했다(내 변경이 만든 orphan 만 제거 — 기존 dead code 는 손대지 않았다).
+- `rg -n "build_service" src/` 전수 재확인: `device.rs` 6 / `ops.rs` 5 / `files.rs` 4 /
+  `power.rs` 2 / `polling.rs` 2 / `background.rs` 1 = **18곳**, 전부 갱신됐다.
+  (Phase 23/24 비고가 "21곳" 이라 적은 것은 doc 주석의 문자열 언급까지 센 수치다.)
+- Phase 23 `with_traffic_tap`(항상) / Phase 24 `with_comraw_tap`(실장치 분기만) 배선은 **그대로**
+  유지했다 — 탭 기록 지점(`record_tx`/`record_rx`)도 건드리지 않았다.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 25)
+
+- **상시 연결 유지 / `SerialService` 싱글턴 수명** — 명시적 범위 밖. `serial_connect` 는 여전히
+  **탐색 전용** 이고 포트를 들고 있지 않다. 게이트 패리티의 전제가 아니므로(게이트는 포트와
+  무관하게 동작) `GAP` 으로 다시 열지 않았지만, COM 배타성 이상의 이유가 있으면 후속 슬라이스로
+  다룬다 — `parity-checklist.md` §4-1 "남은 것" 에 적었다.
+- **대시보드 시간 동기화 배지 🟡 → 🟢** — G2 는 PING 에 시간을 **실어 보내는** 쪽을 고쳤다.
+  배지가 올라가려면 `time_sync` 상태를 UI 로 흘리는 별도 신호가 필요하다. §2.1 행의 합격 기준을
+  그렇게 다시 적었고, 고쳤다고 주장하지 않았다.
+- **앱 크레이트 컴파일 / `cargo test -p animatronics-control-center`** — 호스트 제약으로 계속
+  미검증(`gio-sys`/`pkg-config` 누락). `state.rs` 의 `Arc` 래핑이 기존 `state.settings.lock()` /
+  `state.time.utc_now()` 호출부 전부와 호환되는지는 `rg` 전수 + deref 강제 추적으로만 확인했다
+  (메서드 호출뿐이고 `&Mutex<…>` / `&NetworkTimeService` 를 직접 넘기는 지점은 없었다).
+- ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`, 골든 COM, 현장 파일럿, §11 BLOCKED,
+  `thiserror`/`AppError` 중앙화, `ConnectionConverters` 재배선, DeviceCard 색 전환 — 작업
+  지시대로 전부 건드리지 않았다.
+
+### English summary
+
+Closed the two parity GAPs `parity-checklist.md` §4 had only recorded. **G1**: `SerialService`'s
+`gate` field became `Arc<DeviceCommandGate>` with a chainable `with_shared_gate()` builder
+(`SerialService::new`'s signature is unchanged, so a service built without it keeps its own
+private gate — the old shape, which the tests use as a control). `AppState` now owns one
+`command_gate`, created once in `AppState::new`, and `build_service` injects it into every
+per-call service, so "one command in flight per device" holds *between* concurrent IPC/polling
+calls the way C#'s `AddSingleton<ISerialService>` gave for free. `gate.rs` itself was not
+touched — `DeviceCommandGate` already had interior mutability and `&self` methods. **G2**:
+`commands::device::ping_time_source(&AppState)` builds the real `PingTimeSource` from
+`AppSettings::{ping_country_code, ping_time_zone_id}` and `AppState::time.utc_now()` via
+`acc_core::timezone::create_ping_time_payload`, installed on **both** the virtual and real
+branches — matching C#'s `BuildTimedPingRequestPacket` (`SerialService.cs:355-365`), which is
+unconditional. The closure captures `Arc` handles rather than values and re-reads them on every
+PING, because the Settings page can change the country/timezone; the settings lock is released
+(after cloning the two strings in `ping_time_inputs`) before `NetworkTimeService::utc_now` takes
+its own, and an `rg` sweep confirmed no call site holds the settings lock across an `.await`.
+`AppState::{settings, time}` are now `Arc`-wrapped purely so that `'static` closure can own them;
+every existing `state.settings.lock()` / `state.time.*()` call site is unchanged (method calls
+only, deref coercion). `build_service` shrank to `build_service(&AppState)` — the two tap args
+and the `SerialConnectionState` arg are gone, `current_serial` moved inside and back to private —
+and all **18** call sites across `device.rs`/`ops.rs`/`files.rs`/`power.rs`/`polling.rs`/
+`background.rs` were updated; Phase 23/24 tap wiring is untouched. Also fixed the comment on
+`ops.rs::current_utc_offset_minutes` that claimed PING already used the same inputs (it did not),
+and made both paths read through the shared `ping_time_inputs` snapshot. Three new tests in
+`acc-xbee/tests/serial_service.rs`: two for the shared gate (same device map across services, and
+exclusion — with a private-gate service as the control that documents the old bug) and one
+pinning that the PING time payload is rebuilt per PING rather than captured once. **Claude session
+verification gap (honest):** `cargo` (including `cargo --version`) and `pnpm` were denied by this
+session's permission policy, same as Phases 21–24, and so was `git diff`; `rg`/`sed`/file tools
+worked normally. Claude ran none of the suite commands — everything above was checked by manual
+type/borrow tracing plus exhaustive `rg` of call sites. No measured counts were claimed by the Claude session;
+against the Phase 24 baseline (cargo **575**, vitest **456**/79 files) the expectation was cargo
+**578** (+3 `acc-xbee` tests) and vitest **456** unchanged (no TS touched). Orchestrator
+re-measurement (2026-10-02 ~08:18 KST): cargo **578** passed, clippy hostable crates clean,
+pnpm typecheck/lint PASS, vitest **456** (79 files). App-crate compile remains host-blocked.
 

@@ -12,8 +12,9 @@
 //! The loop/orchestration logic itself lives in `acc_xbee::{status_poll, motor_poll}`, tested
 //! there against fakes; everything here is the adapter the module docs of those two modules
 //! anticipate — building a `SerialService` per tick (the same per-command pattern
-//! `commands::device` already uses, see its module doc on why `build_service`/G1 stays that way
-//! for this phase) and turning a poll's result into an emitted event.
+//! `commands::device` already uses, see `build_service`'s doc for what those per-tick services
+//! share with `AppState` so a sweep cannot overlap an IPC command on the same device) and
+//! turning a poll's result into an emitted event.
 //!
 //! **Motor polling has no Rust-held "current motors" of its own.** Unlike the device roster
 //! (`AppState::device_roster`), the merge target for GET_MOTOR_STATE patches
@@ -36,7 +37,7 @@ use acc_xbee::status_poll::{self, DeviceStatusPingSink, DeviceStatusSink, Status
 use acc_xbee::SerialError;
 
 use crate::background::TauriSpawner;
-use crate::commands::device::{build_service, current_serial, DeviceDto, MotorDto};
+use crate::commands::device::{build_service, DeviceDto, MotorDto};
 use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
 
@@ -52,15 +53,10 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
 
         Box::pin(async move {
             let state = app.state::<AppState>();
-            let serial = current_serial(&state);
             // A port that will not even open is `PingDeviceAsync`'s "not connected" branch, not
             // a sweep failure — see `build_service`'s own doc on why this is a fresh service per
             // tick rather than a long-lived connection.
-            let Ok(mut service) = build_service(
-                &serial,
-                state.traffic.serial.clone(),
-                state.traffic.comraw.clone(),
-            ) else {
+            let Ok(mut service) = build_service(&state) else {
                 return Ok(None);
             };
 
@@ -176,12 +172,7 @@ impl MotorStatusSink for AppMotorStatusSink {
 
         Box::pin(async move {
             let state = app.state::<AppState>();
-            let serial = current_serial(&state);
-            let Ok(mut service) = build_service(
-                &serial,
-                state.traffic.serial.clone(),
-                state.traffic.comraw.clone(),
-            ) else {
+            let Ok(mut service) = build_service(&state) else {
                 return Ok(Vec::new());
             };
 

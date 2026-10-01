@@ -30,7 +30,7 @@ use acc_protocol::serializer::{
 };
 use acc_protocol::{BinaryCommand, HOST_ID};
 
-use crate::commands::device::{build_service, current_serial};
+use crate::commands::device::build_service;
 use crate::state::AppState;
 
 /// `BinaryDeserializer.FileEntry` — the flat listing, `parent_index` included so the frontend
@@ -125,12 +125,7 @@ pub async fn device_get_files(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<FileListingDto, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_get_files(HOST_ID, target);
@@ -188,12 +183,7 @@ pub async fn device_get_file(
     path: String,
     device_file_size: i32,
 ) -> Result<GetFileDto, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_get_file(HOST_ID, target, &path);
@@ -260,12 +250,7 @@ pub async fn device_save_file(
         return Ok(save_failure(&validation.error_message));
     }
 
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_save_file(HOST_ID, target, &path, &content_for_device);
@@ -306,12 +291,7 @@ pub async fn device_verify_file(
         });
     }
 
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_verify_file(HOST_ID, target, &path, &content_for_device);

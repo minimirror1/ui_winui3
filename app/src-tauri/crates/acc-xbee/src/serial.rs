@@ -12,8 +12,9 @@
 //!   asynchronously and the wait that follows blocks. Drive a `SerialService` from a dedicated
 //!   thread (or `spawn_blocking`) when it is wired into Tauri.
 //! * **Settings are a struct, not a service.** Only two of `ISettingsService`'s fields reach this
-//!   file, and the timezone catalog / SNTP clock that feed the PING time payload are not ported
-//!   yet, so the payload is injected. See `README.md`.
+//!   file, and the PING time payload — which needs the timezone catalog and the SNTP-corrected
+//!   clock on top of two more settings fields — is injected as a [`PingTimeSource`] instead. See
+//!   `README.md`.
 
 use std::sync::Arc;
 
@@ -72,9 +73,11 @@ impl Default for SerialConfig {
 /// Supplies PING's optional 12-byte local-time payload.
 ///
 /// C# builds it from the settings' country code and IANA timezone against the SNTP-corrected
-/// clock (`PingTimePayloadFactory.Create`); neither the catalog nor the time service is ported
-/// yet (Phase 8), so it is injected here the way `acc-core` injects its own clock. `None` sends
-/// a payload-less PING.
+/// clock (`PingTimePayloadFactory.Create`). Both halves live in `acc-core`
+/// (`timezone::create_ping_time_payload`, `time_sync::NetworkTimeService`), but they read app
+/// state this crate has no handle on, so the payload is injected the way `acc-core` injects its
+/// own clock — the app layer supplies the real closure (`commands::device::ping_time_source`),
+/// and a test supplies a fixed one. `None` sends a payload-less PING.
 pub type PingTimeSource = Box<dyn Fn() -> Option<PingTimePayload> + Send + Sync>;
 
 /// `SerialService.ReceivedBinaryResponse`.
@@ -92,7 +95,11 @@ pub struct SerialService<L: SerialLink, C: Clock> {
     xbee: XBeeService<L, C>,
     clock: C,
     virtual_devices: VirtualDeviceManager,
-    gate: DeviceCommandGate,
+    /// `DeviceCommandGate` — shared rather than owned, because C# registers `ISerialService` as
+    /// a singleton while the Tauri layer builds a fresh service per command. One
+    /// `Arc<DeviceCommandGate>` handed to every such service is what makes "one command in
+    /// flight per device" hold across them; see [`SerialService::with_shared_gate`].
+    gate: Arc<DeviceCommandGate>,
     correlator: ResponseCorrelator,
     ping_time: PingTimeSource,
     virtual_connected: bool,
@@ -114,7 +121,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             xbee,
             clock,
             virtual_devices: VirtualDeviceManager::new(),
-            gate: DeviceCommandGate::new(),
+            gate: Arc::new(DeviceCommandGate::new()),
             correlator: ResponseCorrelator::new(),
             ping_time,
             virtual_connected: false,
@@ -140,6 +147,18 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     #[must_use]
     pub fn with_comraw_tap(mut self, tap: Arc<TrafficTap>) -> Self {
         self.xbee = self.xbee.with_comraw_tap(tap);
+        self
+    }
+
+    /// Replaces this service's private [`DeviceCommandGate`] with a shared one, so every service
+    /// built from the same gate serialises commands per device id between them — the exclusion
+    /// C#'s singleton `SerialService` gets for free, which a per-call service otherwise loses.
+    ///
+    /// Optional and chainable off [`SerialService::new`]; a service built without it gets its own
+    /// empty gate, which only serialises its own calls (Phase 25).
+    #[must_use]
+    pub fn with_shared_gate(mut self, gate: Arc<DeviceCommandGate>) -> Self {
+        self.gate = gate;
         self
     }
 
@@ -199,7 +218,8 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     }
 
     /// The per-device gate, for its
-    /// [`tracked_devices`](DeviceCommandGate::tracked_devices) count.
+    /// [`tracked_devices`](DeviceCommandGate::tracked_devices) count. Shared with every other
+    /// service built from the same [`SerialService::with_shared_gate`] handle.
     pub fn gate(&self) -> &DeviceCommandGate {
         &self.gate
     }

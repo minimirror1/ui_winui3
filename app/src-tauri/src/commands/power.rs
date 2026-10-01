@@ -28,7 +28,7 @@ use ts_rs::TS;
 use acc_protocol::relay::RelayUnlockGuard;
 use acc_protocol::BinaryPowerAction;
 
-use crate::commands::device::{build_service, current_serial, DeviceDto};
+use crate::commands::device::{build_service, DeviceDto};
 use crate::state::AppState;
 
 /// `IsRelayUnlocked` + `RelayAutoLockSecondsRemaining` — 백엔드가 들고 있는 해제 유효창을
@@ -104,12 +104,7 @@ pub async fn device_power_ctrl(
         return Ok(refused);
     }
 
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let target = clamp_device_id(device_id);
     service
@@ -141,12 +136,7 @@ pub async fn device_error_clear(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
-    let serial = current_serial(&state);
-    let mut service = build_service(
-        &serial,
-        state.traffic.serial.clone(),
-        state.traffic.comraw.clone(),
-    )?;
+    let mut service = build_service(&state)?;
 
     let target = clamp_device_id(device_id);
     service

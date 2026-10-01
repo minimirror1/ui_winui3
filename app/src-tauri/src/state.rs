@@ -11,6 +11,7 @@ use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
 use acc_protocol::relay::RelayUnlockGuard;
+use acc_xbee::DeviceCommandGate;
 
 use crate::background::TauriSpawner;
 
@@ -39,7 +40,10 @@ pub struct TrafficHandles {
 /// Phase 5+ adds `backend`, `time`, `ops` fields here (see docs/architecture.md §2.2) as the
 /// corresponding `acc-*` crates get wired in.
 pub struct AppState {
-    pub settings: Mutex<AppSettings>,
+    /// `Arc` only so the PING time payload closure every `build_service` call installs can own a
+    /// handle to it and re-read `ping_country_code`/`ping_time_zone_id` on every PING
+    /// (`commands::device::ping_time_source`); `state.settings.lock()` reads the same as before.
+    pub settings: Arc<Mutex<AppSettings>>,
     pub settings_file: PathBuf,
     /// `backend-settings.json` — the Backend Settings page's draft (Phase 9h). The API key is
     /// never here; it lives in the platform credential store (`acc_core::secret`).
@@ -84,7 +88,15 @@ pub struct AppState {
     /// `INetworkTimeService` — `time_sync_now` 가 트리거하는 SNTP 보정. PC 시계는 절대
     /// 건드리지 않는다: [`acc_core::time_sync::NetworkTimeService::utc_now`] 가 PC 시계에
     /// 보정값을 더해서 돌려준다. 자체 `Mutex` 를 들고 있으므로 바깥에서 한 번 더 감싸지 않는다.
-    pub time: NetworkTimeService,
+    /// `Arc` 인 이유는 [`AppState::settings`] 와 같다 — PING 시간 페이로드 클로저가
+    /// 핸들을 소유해야 한다.
+    pub time: Arc<NetworkTimeService>,
+    /// **안전 로직 — 회귀 금지** (`docs/parity-checklist.md` §4 G1). `DeviceCommandGate` 를
+    /// 여기 한 곳에서만 만들어서 `build_service` 가 만드는 모든 `SerialService` 에 나눠 준다.
+    /// C# 은 `ISerialService` 자체가 싱글턴이라 게이트도 자연히 하나였지만, 여기서는 IPC/폴링
+    /// 호출마다 서비스를 새로 만들기 때문에 게이트를 공유하지 않으면 같은 장치로 가는 명령
+    /// 두 개가 겹칠 수 있다. COM 포트 배타성이 우연히 직렬화해 주는 것은 게이트가 아니다.
+    pub command_gate: Arc<DeviceCommandGate>,
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
     started_at: Instant,
@@ -109,7 +121,7 @@ impl AppState {
         };
 
         Self {
-            settings: Mutex::new(settings),
+            settings: Arc::new(Mutex::new(settings)),
             settings_file,
             backend_settings: Mutex::new(backend_settings),
             backend_settings_file,
@@ -129,7 +141,8 @@ impl AppState {
             motor_polling: Mutex::new(acc_xbee::polling::LoopSupervisor::new()),
             file_save_guard: Mutex::new(FileSaveGuard::new()),
             relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
-            time: NetworkTimeService::with_default_servers(),
+            time: Arc::new(NetworkTimeService::with_default_servers()),
+            command_gate: Arc::new(DeviceCommandGate::new()),
             started_at: Instant::now(),
         }
     }

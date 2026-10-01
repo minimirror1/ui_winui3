@@ -7,7 +7,8 @@
 
 mod support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
@@ -18,12 +19,16 @@ use acc_protocol::{
     REQUEST_HEADER_SIZE,
 };
 use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
-use acc_xbee::{Clock, SerialConfig, SerialService};
+use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialService};
+use tokio::time::timeout;
 
 use support::{ManualClock, PeerLink, ScriptedLink, PEER_ADDRESS};
 
 /// A device id the simulator keeps stable state for; device 1 is its square-wave fixture.
 const DEVICE_ID: u8 = 2;
+
+/// A second device id, for the "other devices are unaffected" half of the gate assertions.
+const OTHER_DEVICE_ID: u8 = 3;
 
 fn no_ping_time() -> PingTimeSource {
     Box::new(|| None)
@@ -373,6 +378,118 @@ async fn a_lost_response_fragment_is_recovered_by_a_nack() {
     assert_eq!(service.xbee().nacks_sent(), 1);
 }
 
+// ── the shared device command gate ──────────────────────────────────────
+//
+// `commands::device::build_service` constructs a fresh `SerialService` per IPC call and per
+// polling tick, so "one command in flight per device" only holds if the gate is shared between
+// those services — C# gets that for free from `AddSingleton<ISerialService>`. These two tests
+// are the Phase 25 proof for parity GAP G1; the real COM port's own exclusivity may accidentally
+// serialise the I/O, but that is not the gate and it does nothing in virtual mode.
+
+/// A service with a private gate — the shape every `build_service` call produced before Phase 25.
+fn connected_virtual_service(clock: &ManualClock) -> SerialService<ScriptedLink, ManualClock> {
+    let mut service = virtual_service(clock);
+    service.connect().expect("virtual connect cannot fail");
+    service
+}
+
+fn connected_sharing(
+    clock: &ManualClock,
+    gate: &Arc<DeviceCommandGate>,
+) -> SerialService<ScriptedLink, ManualClock> {
+    let mut service = virtual_service(clock).with_shared_gate(Arc::clone(gate));
+    service.connect().expect("virtual connect cannot fail");
+    service
+}
+
+fn power_on_packet(device_id: u8) -> Vec<u8> {
+    encode_power_ctrl(HOST_ID, device_id, BinaryPowerAction::On)
+}
+
+#[tokio::test]
+async fn a_shared_gate_is_one_gate_for_every_service_built_from_it() {
+    let clock = ManualClock::new();
+    let gate = Arc::new(DeviceCommandGate::new());
+    let mut first = connected_sharing(&clock, &gate);
+    let second = connected_sharing(&clock, &gate);
+    let private = connected_virtual_service(&clock);
+
+    first
+        .send_binary_command(DEVICE_ID, &power_on_packet(DEVICE_ID))
+        .await
+        .expect("no serial error");
+
+    assert_eq!(
+        second.gate().tracked_devices(),
+        1,
+        "the second service must see the semaphore the first one created"
+    );
+    assert_eq!(
+        private.gate().tracked_devices(),
+        0,
+        "a service built without `with_shared_gate` keeps its own empty map"
+    );
+}
+
+/// The exclusion itself. The permit is taken off the shared handle rather than by running a
+/// command on another service, because a virtual-mode command has no suspension point to park
+/// at — but it is the very same `gate.acquire(device_id)` that
+/// `SerialService::send_binary_command` takes, so holding it reproduces "a command is in flight
+/// on the other service".
+///
+/// The timeouts are the one timing-dependent part: the blocked case can never complete, so its
+/// window only has to be long enough not to be mistaken for progress, and the unblocked cases
+/// finish without touching the clock at all.
+#[tokio::test]
+async fn a_shared_gate_blocks_a_second_service_on_the_same_device() {
+    const WINDOW: Duration = Duration::from_millis(50);
+
+    let clock = ManualClock::new();
+    let gate = Arc::new(DeviceCommandGate::new());
+    let mut shared = connected_sharing(&clock, &gate);
+    let mut private = connected_virtual_service(&clock);
+
+    let permit = gate.acquire(DEVICE_ID).await;
+
+    assert!(
+        timeout(
+            WINDOW,
+            shared.send_binary_command(DEVICE_ID, &power_on_packet(DEVICE_ID))
+        )
+        .await
+        .is_err(),
+        "sharing the gate must make this command wait for the held permit"
+    );
+    assert!(
+        timeout(
+            WINDOW,
+            shared.send_binary_command(OTHER_DEVICE_ID, &power_on_packet(OTHER_DEVICE_ID))
+        )
+        .await
+        .is_ok(),
+        "the gate is per device id — another device must not be held up"
+    );
+    assert!(
+        timeout(
+            WINDOW,
+            private.send_binary_command(DEVICE_ID, &power_on_packet(DEVICE_ID))
+        )
+        .await
+        .is_ok(),
+        "the pre-Phase-25 shape: a private gate lets a second command overlap the first"
+    );
+
+    drop(permit);
+
+    timeout(
+        WINDOW,
+        shared.send_binary_command(DEVICE_ID, &power_on_packet(DEVICE_ID)),
+    )
+    .await
+    .expect("the gate is free again")
+    .expect("no serial error");
+}
+
 // ── packet construction and response parsing ────────────────────────────
 
 #[tokio::test]
@@ -409,6 +526,64 @@ async fn ping_carries_the_injected_time_payload() {
         packet,
         encode_ping_with_time(HOST_ID, DEVICE_ID, &payload).expect("a valid country code")
     );
+}
+
+/// The app's [`PingTimeSource`] reads `AppSettings` and the SNTP-corrected clock *inside* the
+/// closure (`commands::device::ping_time_source`) rather than snapshotting them once, because the
+/// Settings page can change the country/timezone between two PINGs — and "now" moves regardless.
+/// This pins the contract the service side of that relies on: the payload is rebuilt per PING.
+#[tokio::test]
+async fn every_ping_rebuilds_its_time_payload_from_the_source() {
+    let clock = ManualClock::new();
+    let source: Arc<Mutex<PingTimePayload>> = Arc::new(Mutex::new(payload_at("kr", 540, 30)));
+    let service = SerialService::new(
+        SerialConfig {
+            virtual_mode: true,
+            ..SerialConfig::default()
+        },
+        ScriptedLink::silent(clock.clone()),
+        clock.clone(),
+        Box::new({
+            let source = Arc::clone(&source);
+            move || Some(source.lock().expect("payload mutex").clone())
+        }),
+    );
+
+    let first = service
+        .build_request_packet(DEVICE_ID, BinaryCommand::Ping)
+        .expect("PING is buildable");
+
+    // "The settings changed, and a minute passed."
+    *source.lock().expect("payload mutex") = payload_at("us", -300, 31);
+
+    let second = service
+        .build_request_packet(DEVICE_ID, BinaryCommand::Ping)
+        .expect("PING is buildable");
+
+    assert_ne!(
+        first, second,
+        "a source read once at construction time would send the stale payload forever"
+    );
+    assert_eq!(
+        second,
+        encode_ping_with_time(HOST_ID, DEVICE_ID, &payload_at("us", -300, 31))
+            .expect("a valid country code")
+    );
+}
+
+fn payload_at(country_code: &str, utc_offset_minutes: i32, minute: u32) -> PingTimePayload {
+    PingTimePayload::new(
+        country_code,
+        LocalTimestamp {
+            year: 2026,
+            month: 10,
+            day: 1,
+            hour: 9,
+            minute,
+            second: 0,
+            utc_offset_minutes,
+        },
+    )
 }
 
 #[tokio::test]

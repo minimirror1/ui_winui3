@@ -42,7 +42,7 @@ use acc_protocol::operating_hours::OperatingHoursSchedule;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::backend::{build_config, traffic_tap};
-use crate::commands::device::{build_service, current_serial};
+use crate::commands::device::build_service;
 use crate::commands::ops;
 use crate::commands::settings::TimeSyncStatusDto;
 use crate::events::TIME_SYNC_STATUS;
@@ -102,13 +102,7 @@ impl PowerCommandSink for SerialPowerSink {
             // A service per command, same as every other device command in this app — see
             // `commands/device.rs`'s module doc on why no long-lived connection is held.
             let state = app.state::<AppState>();
-            let serial = current_serial(&state);
-            let mut service = build_service(
-                &serial,
-                state.traffic.serial.clone(),
-                state.traffic.comraw.clone(),
-            )
-            .map_err(TransportError::new)?;
+            let mut service = build_service(&state).map_err(TransportError::new)?;
 
             service
                 .send_binary_command(clamp_device_id(device_id), &packet)
