@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as invokeWithToast } from "./invoke";
 import type { OperatingHoursCompareResultDto } from "./OperatingHoursCompareResultDto";
 import type { OperatingHoursDayDto } from "./OperatingHoursDayDto";
 import type { OperatingHoursDeviceReadDto } from "./OperatingHoursDeviceReadDto";
@@ -14,7 +15,7 @@ export function opsLoadFromServer(): Promise<OperatingHoursLoadResultDto> {
 
 /** `OperatingHoursSource.SaveAsync` — push the edited days, then re-load the canonical state. */
 export function opsPushToServer(days: OperatingHoursDayDto[]): Promise<OperatingHoursLoadResultDto> {
-  return invoke<OperatingHoursLoadResultDto>("ops_push_to_server", { days });
+  return invokeWithToast<OperatingHoursLoadResultDto>("ops_push_to_server", { days });
 }
 
 /** `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME. */
@@ -27,7 +28,7 @@ export function opsSendToDevice(
   deviceId: number,
   days: OperatingHoursDayDto[],
 ): Promise<OperatingHoursWriteResultDto> {
-  return invoke<OperatingHoursWriteResultDto>("ops_send_to_device", { deviceId, days });
+  return invokeWithToast<OperatingHoursWriteResultDto>("ops_send_to_device", { deviceId, days });
 }
 
 /** `OperatingHoursDeviceSyncService.SyncRangeAsync` — SET_OPERATE_TIME to every device in range. */
@@ -36,7 +37,7 @@ export function opsSendToDeviceRange(
   endDeviceId: number,
   days: OperatingHoursDayDto[],
 ): Promise<OperatingHoursWriteResultDto[]> {
-  return invoke<OperatingHoursWriteResultDto[]>("ops_send_to_device_range", {
+  return invokeWithToast<OperatingHoursWriteResultDto[]>("ops_send_to_device_range", {
     startDeviceId,
     endDeviceId,
     days,
@@ -48,7 +49,7 @@ export function opsCompareDevice(
   deviceId: number,
   days: OperatingHoursDayDto[],
 ): Promise<OperatingHoursCompareResultDto> {
-  return invoke<OperatingHoursCompareResultDto>("ops_compare_device", { deviceId, days });
+  return invokeWithToast<OperatingHoursCompareResultDto>("ops_compare_device", { deviceId, days });
 }
 
 /** `OperatingHoursSyncViewModel.CompareAllDevicesAsync`. */
@@ -57,7 +58,7 @@ export function opsCompareDeviceRange(
   endDeviceId: number,
   days: OperatingHoursDayDto[],
 ): Promise<OperatingHoursCompareResultDto[]> {
-  return invoke<OperatingHoursCompareResultDto[]>("ops_compare_device_range", {
+  return invokeWithToast<OperatingHoursCompareResultDto[]>("ops_compare_device_range", {
     startDeviceId,
     endDeviceId,
     days,

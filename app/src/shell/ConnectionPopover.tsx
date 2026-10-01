@@ -65,7 +65,8 @@ export function ConnectionPopover() {
     try {
       await setVirtualMode(enabled);
     } catch {
-      // No Tauri backend — the toggle above already reflects the choice.
+      // `ipc/invoke.ts` already toasted this (Phase 18) — the toggle above already reflects the
+      // choice regardless.
     }
   };
 

@@ -140,6 +140,14 @@
   ConnectionPopover)는 그대로 스캔하지 않는다. 오케스트레이터 검증(2026-10-02 ~06:01 KST):
   `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test` **358**
   (`lib/autoConnect.test.ts` 8 + `shell/useLastPortAutoConnect.test.tsx` 7).
+- Phase 18(사용자 액션/뮤테이션 IPC 토스트 확장) 구현·검증 완료 → §5 "에러 처리 중앙화"/§6 "설정 —
+  저장 실패 알림" 두 행 비고를 갱신 — 아래 "Phase 18 verification" 참고. `ipc/invoke.ts` 자체는
+  변경하지 않고 `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.ts` 의
+  사용자 액션/뮤테이션 커맨드만 `invokeWithToast` 로 바꿨다(부팅/폴링/읽기 전용 커맨드는 의도적으로
+  그대로 둔 무음 허용목록 — 아래 verification 에 전부 나열). Rust 미변경. 오케스트레이터
+  검증(2026-10-02 ~06:24 KST): `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test`
+  **384** (Phase 17 358 + toast 테스트 26:
+  `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.toast.test.ts`).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -242,7 +250,7 @@
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
 | 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `IMPLEMENTING` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. `ConnectionConverters` 16종은 미착수 |
-| 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | 중앙 토스트 매퍼 | `ipc/invoke.ts`, `components/Toaster.tsx`, `stores/toastStore.ts` | (기존 Tauri 커맨드 에러 그대로 — 신규 `AppError` 타입 없음) | Vitest 3건(`ipc/invoke.test.ts`) + 3건(`Toaster.test.tsx`) | `TESTING` | Phase 14a. **`thiserror`/`AppError` 는 만들지 않았다** — 백엔드 쪽 중앙 에러 타입 설계는 범위 밖이라 프런트 전용으로 좁혔다. `ipc/invoke.ts` 는 `@tauri-apps/api/core` 의 `invoke` 를 감싸 실패 시 `stores/toastStore.ts` 에 토스트를 쌓고 **다시 던진다**(현행의 무음 `catch {}` 는 이식하지 않음 — 의도된 동작 변경). 토스트 UI 는 새 의존성 없이 `components/ui/dialog.tsx` 와 같은 no-Radix 컨벤션으로 직접 작성(`sonner` 미설치). 전체 `ipc/*.ts` 를 이 래퍼로 바꾸지 않고 `settings_patch` 하나만 연결했다(아래 "설정 — 저장 실패 알림" 행) |
+| 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | 중앙 토스트 매퍼 | `ipc/invoke.ts`, `components/Toaster.tsx`, `stores/toastStore.ts` | (기존 Tauri 커맨드 에러 그대로 — 신규 `AppError` 타입 없음) | Vitest 3건(`ipc/invoke.test.ts`) + 3건(`Toaster.test.tsx`) + Phase 18 신규 6개 파일(`ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.toast.test.ts`) | `TESTING` | Phase 14a. **`thiserror`/`AppError` 는 만들지 않았다** — 백엔드 쪽 중앙 에러 타입 설계는 범위 밖이라 프런트 전용으로 좁혔다. `ipc/invoke.ts` 는 `@tauri-apps/api/core` 의 `invoke` 를 감싸 실패 시 `stores/toastStore.ts` 에 토스트를 쌓고 **다시 던진다**(현행의 무음 `catch {}` 는 이식하지 않음 — 의도된 동작 변경). 토스트 UI 는 새 의존성 없이 `components/ui/dialog.tsx` 와 같은 no-Radix 컨벤션으로 직접 작성(`sonner` 미설치). Phase 14a 는 `settings_patch` 하나만 연결했었다 — **Phase 18 에서 `ipc/*.ts` 의 사용자 액션/뮤테이션 커맨드 전반으로 확장**: `ipc/invoke.ts` 자체는 무변경, `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.ts` 의 함수별로 바꿨다. 토스트로 옮긴 것 — `device.ts`: `devicePing`(사용자가 장치를 열 때, 폴러 아님)/`deviceScan`(Start Scan 버튼)/`deviceMotionCtrl`/`deviceMoveMotor`/`deviceGetFiles`/`deviceGetFile`/`deviceSaveFile`/`deviceVerifyFile`/`deviceRelayUnlock`/`deviceRelayLock`/`devicePowerCtrl`/`deviceErrorClear`; `serial.ts`: `serialConnect`/`serialDisconnect`; `operatingHours.ts`: `opsPushToServer`/`opsSendToDevice`/`opsSendToDeviceRange`/`opsCompareDevice`/`opsCompareDeviceRange`; `backend.ts`: `backendSaveSettings`/`apiKeySet`/`backendCreateStore`/`backendUpdateStore`/`backendCreatePc`/`backendUpdatePc`/`backendCreateObject`/`backendUpdateObject`; `serverMonitor.ts`: `trafficBackendClearCounts`/`trafficBackendDemoRecord`; `settings.ts`: `setVirtualMode`/`setLastPortAutoConnect`/`timeSyncNow`/`settingsOpenFile`/`settingsOpenFolder`(`settingsPatch` 는 Phase 14a 부터 이미 토스트). **무음 허용목록(의도적으로 그대로 둠)** — 부팅/폴링/순수 읽기: `getAppSettings`/`setTheme`/`pingPayloadPreview`/`getTimeSyncStatus`, `listSerialPorts`/`serialStatus`, `deviceGetMotors`/`deviceGetMotorState`/`deviceMotorPollingEnsure`/`deviceMotorPollingStop`, `opsLoadFromServer`/`deviceGetOperatingHours`(작업 지시 열거에 없음 — 읽기 성격이 `backendGetStoreDetail` 류와 더 가깝다고 판단해 §6 행 비고에 없는 채로 유지), `backendGetSettings`/`backendGetStoreList`/`backendGetStoreDetail`/`backendCompare`/`apiKeyGetPresence`, `trafficBackendSnapshot`. **의도적 예외 1건** — `backendTasksSetAllowed` 는 작업 지시 예시에 "UI 토글 시 토스트" 로 나오지만, 유일한 호출부(`useBackendServices`)가 키가 이미 저장된 모든 부팅에서도 똑같이 실행돼 매 실행마다 토스트가 뜨게 되므로 무음으로 남겼다(`ipc/backend.ts` 주석에 사유 기록). 호출부의 기존 `.catch(() => {})`/빈 `catch` 는 UI 상태를 갱신하는 곳은 그대로 뒀고(버튼 재활성화/인라인 배너), 아무 것도 하지 않던 주석 몇 곳만 "토스트가 이미 떴다" 는 사실에 맞게 고쳤다(`deviceDetailStore.ts` 의 `applyMotion`/`moveMotor`, `ConnectionSection.tsx`/`ConnectionPopover.tsx` 의 가상모드/자동연결 토글, `routes/settings/index.tsx` 의 파일/폴더 열기, `TimeSyncCard.tsx`, `ScanDialog.tsx`) — catch 블록 자체는 지우지 않았다(언핸들드 리젝션 방지가 여전히 필요) |
 | 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) | `main.rs` panic hook | Vitest 3건(`ErrorBoundary.test.tsx`) | `TESTING` | Phase 14a. **프런트 절반만.** React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다. `main.rs` 의 Rust panic hook은 **여전히 `NOT_STARTED`**(러스트 크레이트를 건드리지 않는 이번 슬라이스의 호스트 제약) — §8 "전역 panic / 에러 수집" 행도 같은 이유로 완료가 아니다 |
 
 ---
@@ -274,7 +282,7 @@
 | 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `get_time_sync_status`, `time_sync_now` | Vitest 4건(`TimeSyncCard.test.tsx`) + Rust 3건(`network_time_service.rs` 신규) | `TESTING` | Phase 9g. 1초 티커는 "지금 시각" 줄만 다시 그리고(`useEffect` 클린업으로 언마운트 시 정지) 재동기화는 하지 않는다 — WinUI `StartTimeSyncTicker`/`StopTimeSyncTicker` 그대로. `time_sync_now` 는 `acc_core::time_sync::NetworkTimeService::synchronize`(실 UDP, 서버 3종 순차 시도, 서버당 3초 타임아웃)를 호출해 PC 시계는 그대로 두고 보정값만 갖는다 — 이 샌드박스처럼 인터넷이 없으면 전부 실패해 `isSynchronized: false` + `lastError` 로 **정직하게** 내려간다(성공 위장 없음). 상태는 `time://sync-status` 로도 emit 해 대시보드 배지가 나중에 구독할 수 있다 |
 | 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | `settings_patch`(언어만 — 테마는 기존 `set_theme`/`useThemeStore` 재사용) | RTL 3건(`AppSection.test.tsx`) | `TESTING` | Phase 9g. **테마 재시작 다이얼로그 제거**(의도된 동작 변경, §5). 테마는 Phase 9a 의 `useThemeStore`/`useApplyTheme` 를 그대로 재사용(새 IPC 없음). 언어는 여전히 `localStorage`(`i18n/index.ts`)가 부팅 시점의 1차 소스이고, 이 화면에서 바꾸면 `i18n.changeLanguage` 와 `settings_patch({ language })` 를 함께 호출해 `app-settings.json` 에도 반영한다(부팅 시 설정 파일을 읽는 것은 이후 단계). 시리얼 모니터 "열기" 는 `useNavigate("/serial-monitor")` — 레거시의 별도 창 대신 기존 라우트로 이동 |
 | 설정 — 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `tauri-plugin-opener` | 버튼(`routes/settings/index.tsx` 헤더) | `settings_open_file`, `settings_open_folder` | 수동(샌드박스에 데스크톱 환경 없어 자동화 불가) | `TESTING` | Phase 9g. `notepad.exe`/`explorer.exe` 하드코딩 제거 — `tauri_plugin_opener::OpenerExt::open_path` 가 OS 기본 핸들러로 연다(플러그인은 9a 부터 이미 등록돼 있었음). 파일이 없으면 열기 전에 `AppSettings::save` 로 먼저 생성 — WinUI 와 동일 |
-| 설정 — 저장 실패 알림 | `SettingsService.cs` 무음 `catch {}` | 토스트 | `ipc/settings.ts` 의 `settingsPatch` → `ipc/invoke.ts` | `settings_patch` (기존 커맨드, 변경 없음) | `ipc/invoke.test.ts` (일반 래퍼 3건) | `TESTING` | Phase 14a. **동작 변경 지점** — `settingsPatch`(`routes/settings/AppSection.tsx` 언어 변경, `CommunicationSection.tsx` 일괄) 만 `ipc/invoke.ts` 를 통하도록 바꿔, 저장 실패 시 토스트가 뜬다. 두 호출부의 `.catch(() => {})` 는 그대로 — 토스트가 이미 뜬 뒤 거기서 추가로 할 일이 없어서다. `get_app_settings`/`set_theme` 등 나머지 `ipc/settings.ts` 함수는 바꾸지 않았다(부팅 시 "백엔드 없음" 무음 폴백이 의도된 동작이라 토스트를 켜면 테스트/웹 프리뷰에서 매번 뜬다) |
+| 설정 — 저장 실패 알림 | `SettingsService.cs` 무음 `catch {}` | 토스트 | `ipc/settings.ts` 의 `settingsPatch` → `ipc/invoke.ts` | `settings_patch` (기존 커맨드, 변경 없음) | `ipc/invoke.test.ts` (일반 래퍼 3건) + `ipc/settings.toast.test.ts`(Phase 18, 5건) | `TESTING` | Phase 14a. **동작 변경 지점** — `settingsPatch`(`routes/settings/AppSection.tsx` 언어 변경, `CommunicationSection.tsx` 일괄) 만 `ipc/invoke.ts` 를 통하도록 바꿔, 저장 실패 시 토스트가 뜬다. 두 호출부의 `.catch(() => {})` 는 그대로 — 토스트가 이미 뜬 뒤 거기서 추가로 할 일이 없어서다. `get_app_settings`/`set_theme` 등 나머지 `ipc/settings.ts` 함수는 바꾸지 않았다(부팅 시 "백엔드 없음" 무음 폴백이 의도된 동작이라 토스트를 켜면 테스트/웹 프리뷰에서 매번 뜬다). **Phase 18 — 형제 뮤테이션도 토스트로 확장**: `setVirtualMode`/`setLastPortAutoConnect`(`ConnectionSection.tsx`/`ConnectionPopover.tsx` 토글)/`timeSyncNow`(`TimeSyncCard.tsx` 의 지금 동기화 버튼)/`settingsOpenFile`/`settingsOpenFolder`(`routes/settings/index.tsx` 헤더 버튼) 모두 `invokeWithToast` 로 바뀌었다. `getAppSettings`/`setTheme`/`pingPayloadPreview`/`getTimeSyncStatus` 는 여전히 무음 — 부팅/주기 읽기라는 판단은 그대로다 |
 | 설정 — XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100,555-576` | — | — | — | — | `BLOCKED` | **XAML 바인딩 없음**(미사용). 이식 제외 여부 사용자 확인 필요 |
 | 백엔드 설정 — 서버 선택 캐스케이드 | `UI/Views/BackendSettingsPage.xaml:88-125`, `BackendSettingsViewModel.cs:174-268` | React | `routes/backend-settings/ServerPanel.tsx` | `backend_get_store_list/detail` | `BackendSettingsViewModelTests` → Vitest | `TESTING` | Phase 9h. 재진입 억제 플래그 → `useBackendSettingsStore` 의 명시적 `cascadeStatus` 상태 머신 + 세대 카운터로 재설계 — 아래 "Phase 9h verification" 참고 |
 | 백엔드 설정 — 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | React | `routes/backend-settings/ConnectionSection.tsx` | `api_key_set`, `api_key_get_presence` | Vitest | `TESTING` | Phase 9h. **API 키 평문을 프런트로 내리지 않도록 정책 변경** — `api_key_get_presence` 는 불리언만, `api_key_set` 은 받기만 하고 절대 돌려주지 않는다 |
@@ -2472,4 +2480,84 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
   `ConnectionConverters` 대량 포팅, `ipc/invoke` 토스트 전면 확장, `positionDisplay` 폴리시,
   panic hook — 작업 지시대로 전부 건드리지 않았다.
 - `git push` 하지 않음. 커밋은 오케스트레이터 검증 후 수행.
+
+---
+
+## Phase 18 verification (사용자 액션/뮤테이션 IPC 토스트 확장)
+
+### ✅ 실행 검증 완료 (2026-10-02 ~06:24 KST, 오케스트레이터)
+
+구현 Claude 세션에서는 `cargo`/`pnpm` 권한이 거부되어 "실행 검증 불가"만 남겼고, 오케스트레이터가
+아래 명령으로 확정했다:
+
+```bash
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+cd app && pnpm typecheck && pnpm lint && pnpm test
+```
+
+### 실행 결과 (확정)
+
+- **`cargo test`** (`acc-backend`/`acc-core`/`acc-protocol`/`acc-xbee`): **564 passed**
+  (Phase 17 과 동일 — 이번 슬라이스는 Rust 미변경).
+- **`cargo clippy ... -D warnings`**: **PASS** (`acc-backend`/`acc-core`/`acc-xbee`).
+- **`pnpm typecheck` / `pnpm lint`**: **PASS**.
+- **`pnpm test`**: **384 passed** (74 files; Phase 17 358 + 26 —
+  `ipc/device.toast.test.ts` **6** + `serial.toast.test.ts` **3** +
+  `operatingHours.toast.test.ts` **4** + `backend.toast.test.ts` **5** +
+  `serverMonitor.toast.test.ts` **3** + `settings.toast.test.ts` **5**).
+- **앱 크레이트**: 이 호스트에서 여전히 전체 빌드 스킵(gio-sys / 이전 Phase 들과 동일).
+
+### 구현 요약
+
+1. **`ipc/invoke.ts` 는 무변경.** Phase 14a 가 만든 토스트+재던지기 래퍼(`invokeWithToast`
+   로 각 파일에서 `invoke as invokeWithToast` 로 임포트)를 그대로 재사용했다 — 새 래퍼, 새
+   `AppError` 타입, 새 의존성 전부 추가하지 않았다.
+2. **대상 6개 파일의 사용자 액션/뮤테이션 커맨드만 전환** — §5 "에러 처리 중앙화" 행 비고에
+   함수명 전체 목록을 적었다(여기서 중복하지 않는다). 각 파일은 바뀌지 않는 읽기/폴링 함수를
+   위해 `@tauri-apps/api/core` 의 `invoke` 를 그대로 남겨두고, 바뀐 함수만 `invokeWithToast` 를
+   쓰도록 두 임포트를 나란히 뒀다 — `ipc/settings.ts` 의 기존 `settingsPatch` 패턴과 동일한
+   모양이다.
+3. **무음 허용목록은 작업 지시의 예시를 그대로 따랐고, 예외 1건만 직접 판단했다** —
+   `backendTasksSetAllowed`. 작업 지시는 이것을 "UI 에서 토글할 때" 토스트 예시로 들었지만,
+   실제 유일한 호출부 `shell/useBackendServices.ts` 는 API 키가 이미 저장되어 있는 **모든
+   부팅**에서도 똑같이 실행된다(`useBackendApiKeyBoot` 가 presence 를 감지해 게이트를 열면
+   그 효과가 돈다) — UI 토글로만 열리는 경로와 분리돼 있지 않다. 백엔드가 닿지 않는 매
+   실행마다 토스트가 뜨는 쪽보다, 기존처럼 조용히 아무 일도 하지 않는 쪽이 작업 지시의
+   "부팅마다 뜨는 것은 피하라" 원칙에 더 맞는다고 판단해 무음으로 남기고 `ipc/backend.ts` 의
+   doc 주석에 사유를 적었다. `deviceGetOperatingHours` 도 작업 지시의 토스트 목록 5개
+   (`opsPushToServer`/`opsSendToDevice`/`opsSendToDeviceRange`/`opsCompareDevice`/
+   `opsCompareDeviceRange`) 에 없어 열거되지 않은 채로 무음을 유지했다 — 읽기 성격이
+   `backendGetStoreDetail` 류와 더 가깝다고 보고 범위를 넓히지 않았다.
+4. **호출부의 기존 `catch`/`.catch()` 는 거의 손대지 않았다.** UI 상태(인라인 배너, 버튼
+   재활성화)를 쓰는 catch — `deviceDetailStore.ts` 의 `setPower`/`unlockRelay`/
+   `clearDeviceError`/`saveFile`/`verifyFile`/`selectFile`/`fetchFiles`/`loadDevice`,
+   `connectionStore.ts` 의 `connect`/`disconnect`, `backendSettingsStore.ts`/
+   `RegistrationWizard/index.tsx` 의 `statusMessage` 류, `operatingHoursStore.ts` 의
+   각 액션 — 는 전부 그대로 뒀다(토스트 + 재던지기가 있어도 그 catch 는 여전히 실행된다).
+   아무 것도 하지 않던 빈 `catch`/`.catch(() => {})` 는 **지우지 않았다** — fire-and-forget
+   호출(`void x().catch(() => {})`)에서 지우면 언핸들드 프로미스 거부가 생기므로, 대신 주석만
+   "이제 `ipc/invoke.ts` 가 토스트를 띄운다" 는 사실에 맞게 고쳤다: `deviceDetailStore.ts` 의
+   `applyMotion`/`moveMotor`, `ConnectionSection.tsx`/`ConnectionPopover.tsx` 의 가상모드/
+   자동연결 토글 핸들러, `routes/settings/index.tsx` 의 파일/폴더 열기 버튼,
+   `TimeSyncCard.tsx::handleSyncNow`, `ScanDialog.tsx::handleStartScan`.
+5. **테스트 — 6개 신규 `*.toast.test.ts` 파일**, `ipc/invoke.test.ts`/`diagnostics.test.ts` 와
+   같은 컨벤션(`@tauri-apps/api/core` 를 `vi.mock`, `useToastStore.setState({ toasts: [] })` 로
+   리셋). 각 파일에 토스트 1건 이상 + 무음 1건(파일별 silent allowlist 중 하나) 단언을 넣었다.
+
+### 남은 갭 / 다음 단계로 이연
+
+- G1/G2, 운영시간 뒤로가기 버튼, ARM64, 골든 COM 캡처, 현장 파일럿, `legacy-winui/` 동결, 실제
+  keyring `PasswordVault`, 업데이터 pubkey/host, `ConnectionConverters` 대량 포팅,
+  `positionDisplay` 폴리시, panic hook, G1/G2 — 작업 지시대로 전부 건드리지 않았다.
+- `backendTasksSetAllowed` 를 토스트로 돌리고 싶다면, 부팅 경로와 명시적 UI 토글 경로를 먼저
+  분리해야 한다(현재는 같은 효과(effect)가 둘 다를 담당).
+- 실행 검증은 오케스트레이터가 위 명령으로 확정함(2026-10-02 ~06:24 KST).
+
+### 의도적으로 손대지 않은 것
+
+- `ipc/invoke.ts` 자체(래퍼 로직), G1/G2, 운영시간 뒤로가기 버튼, ARM64, `legacy-winui/` 동결,
+  실제 keyring `PasswordVault`, 업데이터 pubkey/host, `ConnectionConverters` 대량 포팅,
+  `positionDisplay` 폴리시, panic hook, Rust 전체(변경 0줄) — 작업 지시대로 전부 건드리지 않았다.
+- `git push` 하지 않음, `git commit` 하지 않음. 커밋은 오케스트레이터 검증 후 수행.
 

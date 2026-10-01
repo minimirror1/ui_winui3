@@ -230,8 +230,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       const device = await deviceMotionCtrl(deviceId, action, timeSeconds);
       if (device) set({ device });
     } catch {
-      // No Tauri backend, or the device stopped answering — nothing to show for a single
-      // fire-and-forget command; the next status refresh will reflect reality.
+      // `ipc/invoke.ts` already toasted this (Phase 18) — just keep the fire-and-forget command
+      // from becoming an unhandled rejection; the next status refresh will reflect reality.
     }
   };
 
@@ -312,8 +312,9 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       try {
         await deviceMoveMotor(deviceId, motorId, position);
       } catch {
-        // Fire-and-forget, matching `SendBinaryCommandAsync` — nothing to show for a single
-        // failed command; the next status refresh reflects reality.
+        // `ipc/invoke.ts` already toasted this (Phase 18) — fire-and-forget, matching
+        // `SendBinaryCommandAsync`, so the optimistic update above stands; the next status
+        // refresh reconciles it.
       }
     },
 

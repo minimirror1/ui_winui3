@@ -24,7 +24,8 @@ export default function SettingsRoute() {
             variant="outline"
             onClick={() =>
               void settingsOpenFolder().catch(() => {
-                // No Tauri backend (tests / web preview) — nothing to open.
+                // `ipc/invoke.ts` already toasted this (Phase 18) — just keep the click handler
+                // from becoming an unhandled rejection.
               })
             }
           >
@@ -35,7 +36,8 @@ export default function SettingsRoute() {
             variant="outline"
             onClick={() =>
               void settingsOpenFile().catch(() => {
-                // No Tauri backend — nothing to open.
+                // `ipc/invoke.ts` already toasted this (Phase 18) — just keep the click handler
+                // from becoming an unhandled rejection.
               })
             }
           >

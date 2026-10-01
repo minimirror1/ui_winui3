@@ -47,7 +47,8 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
     try {
       setStatus(await timeSyncNow());
     } catch {
-      // No Tauri backend — the card keeps showing its last known status.
+      // `ipc/invoke.ts` already toasted this (Phase 18) — the card keeps showing its last known
+      // status.
     } finally {
       setSyncing(false);
     }

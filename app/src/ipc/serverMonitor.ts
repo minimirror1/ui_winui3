@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as invokeWithToast } from "./invoke";
 import type { BackendTrafficBatchDto } from "./BackendTrafficBatchDto";
 import type { BackendTrafficCountsDto } from "./BackendTrafficCountsDto";
 
@@ -11,10 +12,10 @@ export function trafficBackendSnapshot(): Promise<BackendTrafficBatchDto> {
 
 /** `ClearCountsCommand` — resets the four counters only; the traffic log is untouched. */
 export function trafficBackendClearCounts(): Promise<BackendTrafficCountsDto> {
-  return invoke<BackendTrafficCountsDto>("traffic_backend_clear_counts");
+  return invokeWithToast<BackendTrafficCountsDto>("traffic_backend_clear_counts");
 }
 
 /** Records one synthetic request/response pair, for exercising the page with no reachable backend. */
 export function trafficBackendDemoRecord(): Promise<void> {
-  return invoke<void>("traffic_backend_demo_record");
+  return invokeWithToast<void>("traffic_backend_demo_record");
 }

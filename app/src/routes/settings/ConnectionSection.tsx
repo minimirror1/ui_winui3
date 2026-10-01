@@ -68,7 +68,8 @@ export function ConnectionSection() {
     try {
       await setVirtualMode(enabled);
     } catch {
-      // No Tauri backend — the UI toggle above already reflects the choice.
+      // `ipc/invoke.ts` already toasted this (Phase 18) — the UI toggle above already reflects
+      // the choice regardless.
     }
   };
 
@@ -77,7 +78,8 @@ export function ConnectionSection() {
     try {
       await setLastPortAutoConnect(enabled);
     } catch {
-      // No Tauri backend — the UI toggle above already reflects the choice.
+      // `ipc/invoke.ts` already toasted this (Phase 18) — the UI toggle above already reflects
+      // the choice regardless.
     }
   };
 

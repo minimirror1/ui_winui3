@@ -15,11 +15,11 @@ export function setTheme(theme: string): Promise<AppSettingsDto> {
 }
 
 export function setVirtualMode(enabled: boolean): Promise<AppSettingsDto> {
-  return invoke<AppSettingsDto>("set_virtual_mode", { enabled });
+  return invokeWithToast<AppSettingsDto>("set_virtual_mode", { enabled });
 }
 
 export function setLastPortAutoConnect(enabled: boolean): Promise<AppSettingsDto> {
-  return invoke<AppSettingsDto>("set_last_port_auto_connect", { enabled });
+  return invokeWithToast<AppSettingsDto>("set_last_port_auto_connect", { enabled });
 }
 
 /**
@@ -44,13 +44,13 @@ export function getTimeSyncStatus(): Promise<TimeSyncStatusDto> {
 }
 
 export function timeSyncNow(): Promise<TimeSyncStatusDto> {
-  return invoke<TimeSyncStatusDto>("time_sync_now");
+  return invokeWithToast<TimeSyncStatusDto>("time_sync_now");
 }
 
 export function settingsOpenFile(): Promise<void> {
-  return invoke<void>("settings_open_file");
+  return invokeWithToast<void>("settings_open_file");
 }
 
 export function settingsOpenFolder(): Promise<void> {
-  return invoke<void>("settings_open_folder");
+  return invokeWithToast<void>("settings_open_folder");
 }

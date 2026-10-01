@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as invokeWithToast } from "./invoke";
 import type { DeviceDto } from "./DeviceDto";
 import type { FileListingDto } from "./FileListingDto";
 import type { GetFileDto } from "./GetFileDto";
@@ -16,11 +17,11 @@ export type PowerAction = "On" | "Off";
 
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
 export function devicePing(deviceId: number): Promise<DeviceDto | null> {
-  return invoke<DeviceDto | null>("device_ping", { deviceId });
+  return invokeWithToast<DeviceDto | null>("device_ping", { deviceId });
 }
 
 export function deviceScan(startId: number, endId: number): Promise<DeviceDto[]> {
-  return invoke<DeviceDto[]>("device_scan", { startId, endId });
+  return invokeWithToast<DeviceDto[]>("device_scan", { startId, endId });
 }
 
 /** `LoadMotorsForDeviceAsync` — GET_MOTORS as a full motor-state snapshot. */
@@ -71,7 +72,7 @@ export function deviceMotionCtrl(
   action: MotionAction,
   timeSeconds?: number,
 ): Promise<DeviceDto | null> {
-  return invoke<DeviceDto | null>("device_motion_ctrl", {
+  return invokeWithToast<DeviceDto | null>("device_motion_ctrl", {
     deviceId,
     action,
     timeSeconds: timeSeconds ?? null,
@@ -87,12 +88,12 @@ export function deviceMoveMotor(
   motorId: number,
   position: number,
 ): Promise<void> {
-  return invoke<void>("device_move_motor", { deviceId, motorId, position });
+  return invokeWithToast<void>("device_move_motor", { deviceId, motorId, position });
 }
 
 /** `LoadFilesForDeviceAsync` — GET_FILES as the flat `parentIndex` listing. */
 export function deviceGetFiles(deviceId: number): Promise<FileListingDto> {
-  return invoke<FileListingDto>("device_get_files", { deviceId });
+  return invokeWithToast<FileListingDto>("device_get_files", { deviceId });
 }
 
 /**
@@ -108,7 +109,7 @@ export function deviceGetFile(
   path: string,
   deviceFileSize: number,
 ): Promise<GetFileDto> {
-  return invoke<GetFileDto>("device_get_file", { deviceId, path, deviceFileSize });
+  return invokeWithToast<GetFileDto>("device_get_file", { deviceId, path, deviceFileSize });
 }
 
 /**
@@ -124,7 +125,7 @@ export function deviceSaveFile(
   content: string,
   saveToken: string,
 ): Promise<SaveFileDto> {
-  return invoke<SaveFileDto>("device_save_file", { deviceId, path, content, saveToken });
+  return invokeWithToast<SaveFileDto>("device_save_file", { deviceId, path, content, saveToken });
 }
 
 /** `VerifyFileAsync` — VERIFY_FILE against the editor's content; read-only, so no token. */
@@ -133,7 +134,7 @@ export function deviceVerifyFile(
   path: string,
   content: string,
 ): Promise<VerifyFileDto> {
-  return invoke<VerifyFileDto>("device_verify_file", { deviceId, path, content });
+  return invokeWithToast<VerifyFileDto>("device_verify_file", { deviceId, path, content });
 }
 
 /**
@@ -145,12 +146,12 @@ export function deviceVerifyFile(
  * without it, so a frontend that mishandles `isRelayUnlocked` still cannot switch the relay.
  */
 export function deviceRelayUnlock(deviceId: number): Promise<RelayLockDto> {
-  return invoke<RelayLockDto>("device_relay_unlock", { deviceId });
+  return invokeWithToast<RelayLockDto>("device_relay_unlock", { deviceId });
 }
 
 /** `LockRelay` — auto-lock reached, device changed, or the Power tab was left. */
 export function deviceRelayLock(deviceId: number): Promise<RelayLockDto> {
-  return invoke<RelayLockDto>("device_relay_lock", { deviceId });
+  return invokeWithToast<RelayLockDto>("device_relay_lock", { deviceId });
 }
 
 /**
@@ -160,10 +161,10 @@ export function deviceRelayLock(deviceId: number): Promise<RelayLockDto> {
  * window is closed, whatever the caller believes about it.
  */
 export function devicePowerCtrl(deviceId: number, action: PowerAction): Promise<PowerCtrlDto> {
-  return invoke<PowerCtrlDto>("device_power_ctrl", { deviceId, action });
+  return invokeWithToast<PowerCtrlDto>("device_power_ctrl", { deviceId, action });
 }
 
 /** `ClearErrorAsync` — ERROR_CLEAR plus the re-ping. Needs no unlock: it never moves the relay. */
 export function deviceErrorClear(deviceId: number): Promise<DeviceDto | null> {
-  return invoke<DeviceDto | null>("device_error_clear", { deviceId });
+  return invokeWithToast<DeviceDto | null>("device_error_clear", { deviceId });
 }

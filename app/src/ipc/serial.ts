@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as invokeWithToast } from "./invoke";
 import type { SerialConnectionStatus } from "./SerialConnectionStatus";
 import type { SerialConnectRequest } from "./SerialConnectRequest";
 
@@ -8,11 +9,11 @@ export function listSerialPorts(): Promise<string[]> {
 }
 
 export function serialConnect(request: SerialConnectRequest): Promise<SerialConnectionStatus> {
-  return invoke<SerialConnectionStatus>("serial_connect", { request });
+  return invokeWithToast<SerialConnectionStatus>("serial_connect", { request });
 }
 
 export function serialDisconnect(): Promise<SerialConnectionStatus> {
-  return invoke<SerialConnectionStatus>("serial_disconnect");
+  return invokeWithToast<SerialConnectionStatus>("serial_disconnect");
 }
 
 export function serialStatus(): Promise<SerialConnectionStatus> {

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as invokeWithToast } from "./invoke";
 import type { BackendComparisonDto } from "./BackendComparisonDto";
 import type { BackendLocalSnapshotDto } from "./BackendLocalSnapshotDto";
 import type { BackendMutationResultDto } from "./BackendMutationResultDto";
@@ -22,7 +23,7 @@ export function backendGetSettings(): Promise<BackendSettingsDto> {
 }
 
 export function backendSaveSettings(settings: BackendSettingsDto): Promise<BackendSaveResultDto> {
-  return invoke<BackendSaveResultDto>("backend_save_settings", { settings });
+  return invokeWithToast<BackendSaveResultDto>("backend_save_settings", { settings });
 }
 
 export function backendGetStoreList(countryCode: string): Promise<BackendStoreSummaryDto[]> {
@@ -53,7 +54,7 @@ export function apiKeyGetPresence(): Promise<boolean> {
 
 /** A blank `apiKey` deletes the stored credential. */
 export function apiKeySet(apiKey: string): Promise<boolean> {
-  return invoke<boolean>("api_key_set", { apiKey });
+  return invokeWithToast<boolean>("api_key_set", { apiKey });
 }
 
 // ── registration wizard / mapping dialog mutations (Phase 9i) ─────────────
@@ -61,21 +62,21 @@ export function apiKeySet(apiKey: string): Promise<boolean> {
 export function backendCreateStore(
   request: BackendStoreCreateRequestDto,
 ): Promise<BackendStoreCreateResponseDto> {
-  return invoke<BackendStoreCreateResponseDto>("backend_create_store", { request });
+  return invokeWithToast<BackendStoreCreateResponseDto>("backend_create_store", { request });
 }
 
 export function backendUpdateStore(
   storeId: string,
   request: BackendStoreUpdateRequestDto,
 ): Promise<BackendMutationResultDto> {
-  return invoke<BackendMutationResultDto>("backend_update_store", { storeId, request });
+  return invokeWithToast<BackendMutationResultDto>("backend_update_store", { storeId, request });
 }
 
 export function backendCreatePc(
   storeId: string,
   request: BackendPcCreateRequestDto,
 ): Promise<BackendPcAddResponseDto> {
-  return invoke<BackendPcAddResponseDto>("backend_create_pc", { storeId, request });
+  return invokeWithToast<BackendPcAddResponseDto>("backend_create_pc", { storeId, request });
 }
 
 export function backendUpdatePc(
@@ -83,7 +84,7 @@ export function backendUpdatePc(
   pcId: string,
   request: BackendPcUpdateRequestDto,
 ): Promise<BackendMutationResultDto> {
-  return invoke<BackendMutationResultDto>("backend_update_pc", { storeId, pcId, request });
+  return invokeWithToast<BackendMutationResultDto>("backend_update_pc", { storeId, pcId, request });
 }
 
 export function backendCreateObject(
@@ -91,14 +92,18 @@ export function backendCreateObject(
   pcId: string,
   request: BackendObjectCreateRequestDto,
 ): Promise<BackendObjectCreateResponseDto> {
-  return invoke<BackendObjectCreateResponseDto>("backend_create_object", { storeId, pcId, request });
+  return invokeWithToast<BackendObjectCreateResponseDto>("backend_create_object", {
+    storeId,
+    pcId,
+    request,
+  });
 }
 
 export function backendUpdateObject(
   objectId: string,
   request: BackendObjectUpdateRequestDto,
 ): Promise<BackendMutationResultDto> {
-  return invoke<BackendMutationResultDto>("backend_update_object", { objectId, request });
+  return invokeWithToast<BackendMutationResultDto>("backend_update_object", { objectId, request });
 }
 
 /**
@@ -106,6 +111,11 @@ export function backendUpdateObject(
  * services. Returns how many tasks started: `3` when a key is stored, `0` when Rust's
  * "no API key, no backend task" gate (`docs/architecture.md` §10 item 10) refused, or when they
  * were already running. `false` stops them.
+ *
+ * Stays on the bare `invoke` (Phase 18, `docs/migration-status.md` §5): its only call site
+ * (`useBackendServices`) fires on every boot where a key is already stored, not just from an
+ * explicit UI toggle, so routing it through the toast wrapper would toast on every launch without
+ * a reachable backend.
  */
 export function backendTasksSetAllowed(allowed: boolean): Promise<number> {
   return invoke<number>("backend_tasks_set_allowed", { allowed });

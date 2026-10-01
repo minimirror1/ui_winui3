@@ -55,7 +55,8 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
       await useDeviceStore.getState().scan(startId, endId);
     } catch {
       // A failed scan (e.g. real mode with no port connected) has no dedicated error UI here,
-      // matching the legacy dialog, which has none either — the dashboard just stays empty.
+      // matching the legacy dialog, which has none either — `ipc/invoke.ts` toasts it instead
+      // (Phase 18), and the dashboard just stays empty.
     }
     onOpenChange(false);
   };
