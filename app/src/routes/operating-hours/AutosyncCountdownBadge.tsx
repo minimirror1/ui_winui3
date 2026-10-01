@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { OPS_AUTOSYNC_COUNTDOWN_EVENT } from "@/ipc/events";
 
 /**
- * Documented payload for `ops://autosync-countdown` — no Rust emitter calls `app.emit()` with it
- * yet (`events.rs` declares the constant, `acc-backend::ops_autosync` never fires it; Phase 10
- * scoped the countdown badge itself out, `docs/migration-status.md` §7). This component is the
- * frontend half only: it listens for the event and, once one arrives, runs the local 1s ticker
- * that `OperatingHoursSyncPage.xaml.cs:33-55`'s `DispatcherQueueTimer` did after
- * `CountdownStartRequested`. Until a backend emitter exists it renders nothing — an honest
- * "no countdown" rather than a fabricated one.
+ * Payload for `ops://autosync-countdown`, emitted by `ops_load_from_server`
+ * (`commands/ops.rs`) on a successful load — the Rust-side mirror of
+ * `CountdownStartRequested?.Invoke(this, 60)` (`OperatingHoursSyncViewModel.cs:323`). This
+ * component is the frontend half: it listens for the event and, once one arrives, runs the local
+ * 1s ticker that `OperatingHoursSyncPage.xaml.cs:33-55`'s `DispatcherQueueTimer` did after
+ * `CountdownStartRequested`. Before the first event it renders nothing — an honest "no countdown"
+ * rather than a fabricated one.
  */
 interface AutosyncCountdownPayload {
   secondsRemaining: number;

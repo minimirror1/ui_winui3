@@ -28,6 +28,7 @@ use acc_backend::catalog::BackendServerCatalogClient;
 use acc_backend::dto::BackendStoreUpdateRequest;
 use acc_backend::http::ReqwestTransport;
 use acc_backend::operating_hours::{operate_times_from_days, schedule_from_store_detail};
+use acc_backend::ops_autosync::AutosyncCountdownPayload;
 use acc_core::ops_cache;
 use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
@@ -39,12 +40,17 @@ use acc_protocol::serializer::{encode_get_operate_time, encode_set_operate_time}
 use acc_protocol::{BinaryCommand, HOST_ID};
 use acc_xbee::{SerialService, SystemClock};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::device::{build_service, current_serial, AnyLink};
+use crate::events::OPS_AUTOSYNC_COUNTDOWN;
 use crate::state::AppState;
+
+/// `CountdownStartRequested?.Invoke(this, 60)` — `OperatingHoursSyncViewModel.cs:323`, the fixed
+/// 60-second window `AutosyncCountdownBadge` counts down from.
+const AUTOSYNC_COUNTDOWN_SECONDS: u32 = 60;
 
 // ── DTOs ────────────────────────────────────────────────────────────────
 
@@ -218,11 +224,26 @@ pub struct OperatingHoursCompareResultDto {
 /// failure (missing store id, transport error, non-success response, empty `operate_times`, or a
 /// malformed `"HH:mm"` the server sent). A successful server load also refreshes the cache, same
 /// as C#'s `_cache.SaveAsync` after a good read.
+///
+/// `LoadFromServerAsync`'s trailing `CountdownStartRequested?.Invoke(this, 60)`
+/// (`OperatingHoursSyncViewModel.cs:323`) fires here too, on the same `result.Success` the page's
+/// `AutosyncCountdownBadge` already listens for — see `events::OPS_AUTOSYNC_COUNTDOWN`'s module
+/// doc and `docs/migration-status.md` §7.
 #[tauri::command]
 pub async fn ops_load_from_server(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<OperatingHoursLoadResultDto, String> {
-    Ok(load_from_server_or_cache(&state).await)
+    let result = load_from_server_or_cache(&state).await;
+    if result.success {
+        let _ = app.emit(
+            OPS_AUTOSYNC_COUNTDOWN,
+            AutosyncCountdownPayload {
+                seconds_remaining: AUTOSYNC_COUNTDOWN_SECONDS,
+            },
+        );
+    }
+    Ok(result)
 }
 
 /// `OperatingHoursSource.SaveAsync` — read-modify-write: re-fetch the store detail for every field

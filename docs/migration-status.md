@@ -110,6 +110,10 @@
   (`pnpm typecheck`/`lint` PASS, `pnpm test` **323건** PASS(기존 305 + 신규 18) —
   아래 "Phase 14a verification" 참고). Rust 미변경(Cargo 542 유지). 백엔드
   `ops://autosync-countdown` emitter 와 ConnectionPopover↔Settings 공유 store 는 이연.
+- Phase 14b(`ops://autosync-countdown` emitter + ConnectionPopover↔Settings 공유 store) 완료 →
+  Phase 14a 가 이연했던 두 갭을 모두 메웠다 — 아래 "Phase 14b verification" 참고. 자동동기화
+  카운트다운 행은 §7, 연결 상태 버튼 행은 §6 업데이트. 앱 크레이트는 여전히 이 호스트에서
+  빌드되지 않아 `ops_load_from_server` 의 `emit` 호출부 자체는 수동 테스트 불가.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -206,7 +210,7 @@
 |---|---|---|---|---|---|---|---|
 | 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `DONE` | Phase 9a. `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성(`App.test.tsx`). Dashboard/Settings 메인 메뉴 + 푸터 아이콘(Serial/Server Monitor, Backend Settings, Operating Hours) |
 | 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고) |
-| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) | `TESTING` | Phase 14a. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). 두 화면이 각자 `serial_status`/`serial_connect`/`serial_disconnect` 를 직접 부르는 로컬 상태라 공유 store 는 아니다(`useSerialConnection` 훅으로 호출부만 공유) — Settings 페이지에서 연결해도 팝오버는 **다음에 열 때** 갱신된다(아키텍처 문서가 이미 지목한 "Zustand store 분리" 갭, 이번 슬라이스 범위 밖) |
+| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소 |
 | 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — 다만 그 탭에 기록하는 쪽이 아직 데모 생성기와 `traffic_record` 뿐이다(`acc-xbee::SerialService` 에 탭 이음매 없음) |
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
@@ -279,7 +283,7 @@
 | 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `TESTING` | **이미 Phase 9a 에서 구현 완료** — §5 "시리얼/서버 트래픽 인디케이터" 행과 동일 구현(`shell/RailIndicators.tsx` + `stores/trafficStore.ts`, 300ms 활동창 타임아웃 + `transition-colors`). Phase 14a 는 이 행의 상태만 정정했다(재구현 없음). **다만 전용 테스트가 없다** — `trafficStore.ts`/`RailIndicators.tsx` 를 직접 겨누는 Vitest 파일이 아직 없어 `DONE` 이 아니라 `TESTING` 으로 둔다 |
 | 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `stores/serialMonitorStore.ts` | `acc-core::traffic` + `commands/diagnostics.rs` | `serialMonitorStore.test.ts` (배칭 7건) | `DONE` | Phase 9c. **R5 완화.** Rust `run_flush_loop` 가 `tokio::time::interval(75ms)` 로 탭을 drain 해 배치 1건씩 emit 하고, 프런트가 다시 75ms/500건으로 store 에 넣는다. 일시정지 중에는 프런트 큐에 쌓이고(상한 2,000, 오래된 것부터 버림) 재개 시 즉시 flush. 실측 성능 테스트는 실제 트래픽 소스가 붙은 뒤로 이연 |
 | 1초 티커 3종 (배지/현재시각/릴레이) | `DashboardViewModel.cs:72-78`, `SettingsViewModel.cs:205-219`, `DeviceDetailViewModel.cs:793-809` | 프런트 `setInterval` | `routes/dashboard/TimeSyncBadge.tsx`, `routes/settings/TimeSyncCard.tsx`, `routes/device-detail/PowerTab/PowerTab.tsx` | — | Vitest | `TESTING` | **이미 Phase 9b/9f/9g 에서 구현 완료** — Phase 14a 는 상태만 정정했다(재구현 없음). 셋 다 언마운트 시 `clearInterval` 하는 `useEffect` 클린업이 있다. 테스트 깊이는 다르다: `TimeSyncCard.test.tsx`/`PowerTab.test.tsx` 는 `vi.useFakeTimers()` + `advanceTimersByTime` + `unmount()` 로 틱·정리를 직접 검증하지만, `TimeSyncBadge.test.tsx` 는 최초 렌더 텍스트만 보고 1초 틱 자체는 검증하지 않는다 — 그래서 `DONE` 이 아니라 `TESTING` 이다 |
-| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55` | 프런트 타이머 | `routes/operating-hours/AutosyncCountdownBadge.tsx` | `ops://autosync-countdown`(이벤트 상수는 `events.rs` 에 있지만 **아무도 `emit` 하지 않는다**) | Vitest 3건(`AutosyncCountdownBadge.test.tsx`) | `TESTING` | Phase 14a. **프런트 전용 — 백엔드 emitter 는 이연.** `ops_autosync.rs` 가 매시 자동동기화는 돌리지만(§7 위 행) 60초 카운트다운 이벤트는 쏘지 않는다(그렙으로 확인: `OPS_AUTOSYNC_COUNTDOWN` 상수 선언 1곳, 호출 0곳). 택1 지시 중 **"문서화된 이벤트 모양을 따르는 정직한 프런트 카운트다운"** 쪽을 골랐다: `listen("ops://autosync-countdown", …)` 로 구독하고, 이벤트가 오면(`{ secondsRemaining }`) 그때부터 1초씩 깎는 로컬 타이머를 돌린다(`CountdownStartRequested` → `DispatcherQueueTimer` 와 같은 모양). 이벤트가 없으면 **아무것도 렌더링하지 않는다** — 60초를 혼자 세는 가짜 타이머를 만들지 않았다. 백엔드 emitter 연결은 §7 바로 위 행(운영시간 자동 동기화)과 같은 작업으로 이연 |
+| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55`, `OperatingHoursSyncViewModel.cs:306-324` | 프런트 타이머 + Rust emit | `routes/operating-hours/AutosyncCountdownBadge.tsx` | `ops://autosync-countdown` — `commands/ops.rs::ops_load_from_server` 가 성공 시 `{ secondsRemaining: 60 }` 를 emit (`acc_backend::ops_autosync::AutosyncCountdownPayload`) | Vitest 3건(`AutosyncCountdownBadge.test.tsx`, 미변경) + `acc-backend` 1건(`countdown_payload_serializes_as_camel_case`) | `TESTING` | Phase 14a 프런트 + Phase 14b 백엔드 emitter. **택1: "LoadFromServer 커맨드 직결" 쪽을 골랐다**(`run_once`/매시 루프 쪽이 아니다) — WinUI 의 `CountdownStartRequested` 가 페이지의 `LoadFromServerAsync` **커맨드**에서만 발화하고(§7 위 행 `OperatingHoursAutoSyncService.cs` 의 매시 루프는 이 이벤트를 쏘지 않는다), `ops_load_from_server` 가 바로 그 버튼의 Rust 쪽 짝이기 때문. 배치 범위는 `result.success`(캐시 폴백 포함) 그대로 — WinUI 도 `!result.Success \|\| result.Schedule is null` 만 걸러내고 캐시/서버 구분 없이 발화한다. 페이로드 타입은 `acc-backend`(Tauri 비의존)에 두고, 실제 `app.emit()` 은 앱 크레이트 커맨드에서 — `acc-backend` 가 Tauri 를 모르는 제약은 그대로 유지. 아직 `TESTING`인 이유: 수동 "서버에서 불러오기" 클릭 경로는 이 호스트에서 실기기/Windows 없이 끝까지 못 검증(앱 크레이트 빌드 불가) |
 
 ---
 
@@ -2172,3 +2176,37 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
 - **ConnectionPopover ↔ Settings 페이지 상태 동기화** — 두 화면이 각자 상태를 들고 있다.
   Zustand store 통합은 `architecture.md` 가 이미 지목한 별도 과제.
 - **G1/G2 / `build_service` / 장치·모터 폴링 루프** — 작업 지시가 범위 밖으로 명시.
+
+---
+
+## Phase 14b verification (`ops://autosync-countdown` emitter + connection store)
+
+Phase 14a 가 이연했던 두 갭을 메웠다. (1) `ops_load_from_server` 성공 시
+`ops://autosync-countdown` emit, (2) ConnectionPopover ↔ Settings 공유 Zustand store.
+
+### 명령어 (오케스트레이터 검증 — 2026-10-02 04:50 KST)
+
+```bash
+cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+cd app && pnpm typecheck && pnpm lint && pnpm test
+```
+
+- **`cargo test`**: **543건 PASS** (Phase 13/14a 베이스라인 542 + 신규 1:
+  `countdown_payload_serializes_as_camel_case`).
+- **`cargo clippy ... -D warnings`**: PASS (`acc-backend`/`acc-core`/`acc-xbee`).
+- **`pnpm typecheck` / `pnpm lint`**: PASS.
+- **`pnpm test`**: **328건 PASS / 62 파일** (Phase 14a 베이스라인 323 + 신규 5:
+  `stores/connectionStore.test.ts`).
+- **앱 크레이트**: 이 호스트에서 여전히 빌드 불가 — `ops_load_from_server` 의 실제
+  `app.emit` 경로는 단위 테스트·타입 수준만 검증했고 수동 클릭 E2E 는 Windows 필요.
+
+### 구현 요약
+
+1. **Emitter**: `acc_backend::ops_autosync::AutosyncCountdownPayload { seconds_remaining }`
+   (`camelCase` JSON). 호출부 = `commands/ops.rs::ops_load_from_server` (WinUI
+   `LoadFromServerAsync` → `CountdownStartRequested` 패리티). 매시 `run_once` 루프는
+   건드리지 않음.
+2. **Store**: `stores/connectionStore.ts` — `useSerialConnection` 얇은 래퍼,
+   `ConnectionSection` 최소 적응(보드레이트/자동연결/가상모드는 로컬 유지).
+

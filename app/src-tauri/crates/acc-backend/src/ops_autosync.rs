@@ -31,10 +31,22 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Timelike};
 
 use acc_protocol::operating_hours::OperatingHoursSchedule;
+use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::BackendConfig;
 use crate::http::BoxFuture;
+
+/// `ops://autosync-countdown`'s payload — `CountdownStartRequested`'s argument
+/// (`OperatingHoursSyncViewModel.cs:323`). Owned here, next to the other `acc-backend` types the
+/// app crate emits, even though the emit call itself happens in `commands/ops.rs` (this crate has
+/// no Tauri dependency to call `app.emit()` with — see this module's doc). `camelCase` so the
+/// field matches the TS listener's `secondsRemaining` without a frontend-side rename.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutosyncCountdownPayload {
+    pub seconds_remaining: u32,
+}
 
 /// One hour in nanoseconds — the length of the window [`delay_to_next_top_of_hour`] measures from.
 const HOUR_NANOS: u64 = 3_600 * 1_000_000_000;

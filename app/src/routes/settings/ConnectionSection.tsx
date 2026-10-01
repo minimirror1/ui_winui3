@@ -4,49 +4,41 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { getAppSettings, setLastPortAutoConnect, setVirtualMode } from "@/ipc/settings";
-import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
-import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
+import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
 
 /** `SettingsViewModel.AvailableBaudRates`. */
 const BAUD_RATES = [9600, 14400, 19200, 38400, 57600, 115200];
 
-const INITIAL_STATUS: SerialConnectionStatus = {
-  connected: false,
-  port: null,
-  baudRate: null,
-  virtualMode: false,
-};
-
 /**
  * Port of `SettingsPage.xaml`'s Connection section (`SettingsViewModel.ConnectCoreAsync`) —
  * port/baud/auto-connect/virtual-mode + connect toggle. Split out of `routes/settings/index.tsx`
  * once the Communication section landed alongside it (Phase 9g), per the note that had been
- * sitting in `docs/migration-status.md` since Phase 9a.
+ * sitting in `docs/migration-status.md` since Phase 9a. Status/ports/connect/disconnect come from
+ * `stores/connectionStore.ts` (Phase 14b) so a connection made here shows up in
+ * `shell/ConnectionPopover.tsx` without reopening it, and vice versa; baud rate, auto-connect,
+ * and virtual-mode toggling stay local — the popover never exposes them.
  */
 export function ConnectionSection() {
   const { t } = useTranslation();
-  const [ports, setPorts] = useState<string[]>([]);
+  const ports = useConnectionStore((state) => state.ports);
+  const status = useConnectionStore((state) => state.status);
+  const connecting = useConnectionStore((state) => state.connecting);
+  const error = useConnectionStore((state) => state.error);
+  const refreshPorts = useConnectionStore((state) => state.refreshPorts);
+  const refreshStatus = useConnectionStore((state) => state.refreshStatus);
+  const connect = useConnectionStore((state) => state.connect);
+  const disconnect = useConnectionStore((state) => state.disconnect);
+
   const [selectedPort, setSelectedPort] = useState("");
   const [baudRate, setBaudRate] = useState(115_200);
   const [virtualMode, setVirtualModeState] = useState(false);
   const [autoConnect, setAutoConnect] = useState(false);
-  const [status, setStatus] = useState<SerialConnectionStatus>(INITIAL_STATUS);
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const refreshPorts = async () => {
-    try {
-      const names = await listSerialPorts();
-      setPorts(names);
-      setSelectedPort((current) => current || names[0] || "");
-    } catch {
-      setPorts([]);
-    }
-  };
 
   useEffect(() => {
-    void refreshPorts();
+    void refreshPorts().then((names) => {
+      setSelectedPort((current) => current || names[0] || "");
+    });
 
     getAppSettings()
       .then((settings) => {
@@ -59,26 +51,16 @@ export function ConnectionSection() {
         // No Tauri backend (tests / web preview) — form keeps its component-local defaults.
       });
 
-    serialStatus()
-      .then(setStatus)
-      .catch(() => {
-        // Same fallback as above.
-      });
+    void refreshStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleConnectToggle = async () => {
-    setError(null);
-    setConnecting(true);
-    try {
-      const next = status.connected
-        ? await serialDisconnect()
-        : await serialConnect({ port: selectedPort, baudRate, virtualMode });
-      setStatus(next);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setConnecting(false);
+    if (status.connected) {
+      await disconnect();
+      return;
     }
+    await connect(selectedPort, baudRate, virtualMode);
   };
 
   const handleVirtualModeChange = async (enabled: boolean) => {

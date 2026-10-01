@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use acc_backend::http::BoxFuture;
 use acc_backend::ops_autosync::{
-    delay_to_next_top_of_hour, OperatingHoursAutoSyncService, OperatingHoursDeviceSync,
-    OperatingHoursScheduleSource,
+    delay_to_next_top_of_hour, AutosyncCountdownPayload, OperatingHoursAutoSyncService,
+    OperatingHoursDeviceSync, OperatingHoursScheduleSource,
 };
 use acc_protocol::operating_hours::{OperatingHoursDay, OperatingHoursSchedule};
 use chrono::{FixedOffset, TimeZone};
@@ -231,4 +231,18 @@ async fn run_syncs_once_immediately_then_stops_on_cancel() {
 
     assert_eq!(source.load_count(), 1);
     assert_eq!(device_sync.calls().len(), 1);
+}
+
+/// `ops://autosync-countdown`'s payload must serialize with the TS listener's field name
+/// (`AutosyncCountdownBadge.tsx`'s `secondsRemaining`), not Rust's `seconds_remaining`.
+#[test]
+fn countdown_payload_serializes_as_camel_case() {
+    let payload = AutosyncCountdownPayload {
+        seconds_remaining: 60,
+    };
+
+    assert_eq!(
+        serde_json::to_string(&payload).expect("serializable"),
+        r#"{"secondsRemaining":60}"#,
+    );
 }

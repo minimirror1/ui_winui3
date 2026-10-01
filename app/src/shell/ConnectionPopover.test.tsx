@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
 import { setVirtualMode } from "@/ipc/settings";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { ConnectionPopover } from "./ConnectionPopover";
 
 vi.mock("@/ipc/serial", () => ({
@@ -25,6 +26,7 @@ const DISCONNECTED = { connected: false, port: null, baudRate: null, virtualMode
 
 describe("shell — ConnectionPopover", () => {
   beforeEach(() => {
+    useConnectionStore.setState(connectionInitialState);
     listPortsMock.mockReset().mockResolvedValue(["COM3", "COM4"]);
     connectMock.mockReset();
     disconnectMock.mockReset();
