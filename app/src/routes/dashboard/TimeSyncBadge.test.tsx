@@ -1,7 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
+import { getAppSettings, getTimeSyncStatus } from "@/ipc/settings";
+import type { TimeSyncStatusDto } from "@/ipc/TimeSyncStatusDto";
+
+vi.mock("@/ipc/settings", () => ({
+  getAppSettings: vi.fn(),
+  getTimeSyncStatus: vi.fn(),
+}));
+
+const getAppSettingsMock = vi.mocked(getAppSettings);
+const getTimeSyncStatusMock = vi.mocked(getTimeSyncStatus);
+
+const UNSYNCED: TimeSyncStatusDto = {
+  isSynchronized: false,
+  syncedServer: null,
+  lastSyncUtc: null,
+  correctionSeconds: 0,
+  lastError: null,
+};
 
 async function flushIpc() {
   await act(async () => {
@@ -10,8 +28,14 @@ async function flushIpc() {
 }
 
 describe("TimeSyncBadge", () => {
-  it("shows the PC-clock badge with the formatted local time (no network time service wired yet)", async () => {
-    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z") });
+  beforeEach(() => {
+    getAppSettingsMock.mockReset().mockRejectedValue(new Error("no backend"));
+    getTimeSyncStatusMock.mockReset().mockResolvedValue(UNSYNCED);
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date(), status: UNSYNCED });
+  });
+
+  it("shows the PC-clock badge with the formatted local time when never synced", async () => {
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 
     render(<TimeSyncBadge />);
     await flushIpc();
@@ -21,5 +45,69 @@ describe("TimeSyncBadge", () => {
     expect(badge).toHaveTextContent("KR Korea");
     expect(badge).toHaveTextContent("15:30:45");
     expect(badge).toHaveTextContent("UTC+09:00");
+  });
+
+  it("falls back to the honest PC-clock badge when get_time_sync_status fails", async () => {
+    getTimeSyncStatusMock.mockReset().mockRejectedValue(new Error("command error"));
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
+
+    render(<TimeSyncBadge />);
+    await flushIpc();
+
+    const badge = screen.getByTitle("PC 시계 사용 중");
+    expect(badge).toHaveTextContent("🟡");
+  });
+
+  it("shows the internet-synced badge using the corrected time once get_time_sync_status reports a sync", async () => {
+    getTimeSyncStatusMock.mockReset().mockResolvedValue({
+      isSynchronized: true,
+      syncedServer: "time.windows.com",
+      lastSyncUtc: "2026-01-15T06:30:00.000Z",
+      correctionSeconds: 5,
+      lastError: null,
+    });
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
+
+    render(<TimeSyncBadge />);
+    await flushIpc();
+
+    const badge = screen.getByTitle("인터넷 시간 동기화됨");
+    expect(badge).toHaveTextContent("🟢");
+    expect(badge).toHaveTextContent("15:30:50");
+  });
+
+  it("keeps ticking using the corrected instant once a sync status is pushed in (e.g. from time://sync-status)", async () => {
+    vi.useFakeTimers();
+    try {
+      useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date(), status: UNSYNCED });
+      render(<TimeSyncBadge />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      useTimeSyncStore.getState().setStatus({
+        isSynchronized: true,
+        syncedServer: "time.windows.com",
+        lastSyncUtc: new Date().toISOString(),
+        correctionSeconds: 5,
+        lastError: null,
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const beforeTick = screen.getByTitle("인터넷 시간 동기화됨");
+      expect(beforeTick).toHaveTextContent("🟢");
+      const textBeforeTick = beforeTick.textContent;
+
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      const afterTick = screen.getByTitle("인터넷 시간 동기화됨");
+      expect(afterTick.textContent).not.toBe(textBeforeTick);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -9,3 +9,5 @@ export const DEVICE_STATUS_CHANGED_EVENT = "device://status-changed";
 export const DEVICE_MOTOR_STATE_EVENT = "device://motor-state";
 /** Emitted by `ops_load_from_server` on a successful load — see `AutosyncCountdownBadge`. */
 export const OPS_AUTOSYNC_COUNTDOWN_EVENT = "ops://autosync-countdown";
+/** Emitted by `time_sync_now` and the hourly SNTP background loop — see `useTimeSyncEvents`. */
+export const TIME_SYNC_STATUS_EVENT = "time://sync-status";

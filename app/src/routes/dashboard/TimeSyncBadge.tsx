@@ -4,14 +4,17 @@ import { formatBadgeTime } from "@/lib/time";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 
 /**
- * Port of `DashboardViewModel.TimeSyncBadgeText` + its `DispatcherQueueTimer` ticker. No
- * `INetworkTimeService` is wired up yet (see `useTimeSyncStore`), so this always shows the
- * 🟡 "PC clock" state rather than the 🟢 "internet time" one the legacy badge can also report.
+ * Port of `DashboardViewModel.TimeSyncBadgeText` + its `DispatcherQueueTimer` ticker. Reflects
+ * `useTimeSyncStore`'s `status` (`get_time_sync_status` on mount, `time://sync-status` afterwards
+ * via `useTimeSyncEvents`): 🟢 once SNTP has synced, displaying the corrected instant
+ * (`now + correctionSeconds`); 🟡 "PC clock" otherwise — including the no-backend/web-preview
+ * case, where `correctionSeconds` stays `0` and the corrected instant collapses back to `now`.
  */
 export function TimeSyncBadge() {
   const { t } = useTranslation();
   const timeZoneId = useTimeSyncStore((state) => state.timeZoneId);
   const now = useTimeSyncStore((state) => state.now);
+  const status = useTimeSyncStore((state) => state.status);
 
   useEffect(() => {
     void useTimeSyncStore.getState().hydrate();
@@ -22,14 +25,16 @@ export function TimeSyncBadge() {
     return () => clearInterval(id);
   }, []);
 
-  const text = formatBadgeTime(timeZoneId, now, t("TimeSync_DstActive"));
+  const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
+  const text = formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"));
+  const title = t(status.isSynchronized ? "TimeSync_Badge_Synced" : "TimeSync_Badge_PcClock");
 
   return (
     <span
       className="inline-flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs"
-      title={t("TimeSync_Badge_PcClock")}
+      title={title}
     >
-      🟡 {text}
+      {status.isSynchronized ? "🟢" : "🟡"} {text}
     </span>
   );
 }

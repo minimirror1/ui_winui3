@@ -100,7 +100,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 |---|---|---|---|---|---|
 | 장치 카드 그리드 | `DashboardPage.xaml(.cs)`, `DashboardViewModel.cs` | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | Vitest 4건 | 스캔 결과 장치 수·ID·상태 도트 색 분류가 같다 | `COVERED` |
 | Play/Stop 버튼 | `// TODO: connect play/stop command` | 동일하게 미구현 | Vitest `DeviceCard.test.tsx` | **클릭해도 아무 일 없음**(§11-1 기본안) | `COVERED` |
-| 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | `routes/dashboard/TimeSyncBadge.tsx` | Vitest 1건 | 1초 티커 동작. 🟢 인터넷 동기 상태는 **아직 🟡 고정** — §4-2(Phase 25)가 PING 에 시간을 실어 보내는 쪽은 해소했지만 이 배지는 **별개** 다: 백엔드 `get_time_sync_status`/`time_sync_now` 는 이미 등록돼 있고, `stores/timeSyncStore.ts` 가 그것을 호출하지 않고 `new Date()` 로만 티킹하는 프런트엔드 배선 한 조각이 빠져 있다 | `PARTIAL` |
+| 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | 1초 티커 동작 + 🟢/🟡 전환. **Phase 26 에서 닫힘**: `stores/timeSyncStore.ts::hydrate()` 가 기동 시 `get_time_sync_status` 를 읽고, `useTimeSyncEvents.ts` 가 `time://sync-status`(`time_sync_now`/1시간 SNTP 루프 공통 emit)를 구독해 같은 스토어에 반영한다 — Mock 으로 synced/미동기화/호출 실패 세 경로를 모두 검증. 인터넷/백엔드가 없으면 정직하게 🟡 로 남는다(가짜 🟢 없음) | `COVERED` |
 | 장치 스캔 다이얼로그 | `ScanDialog.xaml`, `ScanDialogViewModel.cs` | `routes/dashboard/ScanDialog.tsx` | Vitest 4건 | 시작/끝 ID 가 설정에서 시딩, 진행률 증가, **취소 없음**(§11-9 기본안) | `COVERED` |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297` | 정책 함수만 (`acc-xbee::status_policy`) | cargo 7건 | 정책 함수 동일. **구동 루프 미구현** — migration-status §7 `NOT_STARTED` | `GAP`(기존 이연) |
 
@@ -262,8 +262,10 @@ Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직�
   `ping_without_a_time_source_is_payload_less` 는 **주입이 없을 때** 의 동작으로 남겨 뒀다
   (테스트 전용 경로이며, 더 이상 앱의 동작이 아니다).
 - **남은 것**: `ping_time_source` / `build_service` 배선의 컴파일·런타임 검증 (앱 크레이트).
-  대시보드 시간 동기화 배지(§2.1)는 이것과 **별개** 다 — 페이로드 주입은 해소됐지만, 배지가
-  🟢 로 올라가려면 `time_sync` 상태를 UI 로 흘리는 신호가 따로 필요하다.
+  대시보드 시간 동기화 배지(§2.1)는 이것과 **별개**였다 — 페이로드 주입(G2)과 배지 신호는
+  서로 다른 배선이다. **Phase 26 에서 배지 쪽도 닫혔다**: `stores/timeSyncStore.ts` 가 기동 시
+  `get_time_sync_status` 를 읽고, 신규 `useTimeSyncEvents.ts` 가 `time://sync-status`
+  (`time_sync_now`/1시간 루프 공통 emit)를 구독해 반영한다 — §2.1 참고.
 - **덧붙여 고친 것**: `commands/ops.rs::current_utc_offset_minutes` 의 "PING 페이로드가 이미
   쓰는 것과 같은 조합" 이라는 주석은 Phase 13 시점에 거짓이었다. 이제 참이고, 두 경로가
   같은 `ping_time_inputs` 스냅샷을 쓰도록 바꿨다.

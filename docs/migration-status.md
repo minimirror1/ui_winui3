@@ -235,6 +235,23 @@
   이번 세션도 `cargo`/`pnpm` 권한이 거부되어 자체 실행 검증을 못 했다 — 아래 verification 참고.
   오케스트레이터 실측(2026-10-02 ~08:18 KST): cargo **578**(575+3; `serial_service.rs` 신규 3건),
   clippy hostable crates clean, pnpm typecheck/lint PASS, vitest **456**(TS 무변경).
+- Phase 26(대시보드 `TimeSyncBadge` 를 `get_time_sync_status` 에 배선) 구현 완료 → §6
+  "대시보드 — 시간 동기화 배지" 행이 `DONE`(프런트엔드 배선 포함) 으로, `parity-checklist.md`
+  §2.1 시간 동기화 배지 행이 `PARTIAL` → `COVERED` 로, §4-2 "남은 것" 의 배지 관련 문구가
+  "닫힘" 으로 갱신됐다 — 프런트엔드 전용(Rust 무변경) 이라 아래 "Phase 26 verification" 참고.
+  `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 외에 `get_time_sync_status` 도
+  호출해(둘 다 무음 — 기존 "부팅/주기 읽기" 허용목록과 동일한 성격) 기동 시 상태를 채우고, 신규
+  `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(`time_sync_now` 수동 동기화
+  버튼과 1시간 SNTP 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를
+  갱신한다 — `TimeSyncCard.tsx` 는 **전혀 건드리지 않았다**: 커맨드가 이미 이벤트를 emit 하고
+  있었으므로 배지가 구독하는 것만으로 두 호출부가 한 상태로 수렴한다. 배지는
+  `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now.getTime() + correctionSeconds*1000`
+  (미동기화 시 0이라 `now` 와 동일)으로 보정된 시각을 표시한다 — `TimeSyncCard.tsx` 의 기존
+  보정 계산과 같은 식이다. 인터넷/백엔드가 없으면(이벤트도 안 오고 `get_time_sync_status` 도
+  실패) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드
+  주입과는 **별개** 의 신호다. Claude 세션은 `pnpm` 권한 거부로 자체 검증 불가 → 오케스트레이터
+  실측(2026-10-02 ~08:35 KST): typecheck/lint PASS, vitest **466**(456+10; 81 files), cargo
+  **578**(무변동)/clippy hostable crates clean.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -347,7 +364,7 @@
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
 | 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. `device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성(가상 모드는 상태가 없어 문제 없음; 실장치는 매번 포트를 열어 끊긴 연결을 깨끗이 에러로 반환) — 상시 연결 유지는 상태 폴링 단계로 이연. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성 |
-| 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/TimeSyncBadge.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) | Vitest (1건) | `DONE` | Phase 9b. **동작 변경**: 배지가 항상 🟡 "PC 시계" 상태만 표시 — 🟢 인터넷 동기 상태는 미구현. 1초 `setInterval` 티커는 유지. **Phase 25 기준 정확한 원인**: `INetworkTimeService`/SNTP 자체는 이미 묶여 있다(`AppState::time`, `get_time_sync_status`/`time_sync_now` 커맨드 등록됨, Phase 25 에서 PING 시간 페이로드에도 실린다 — G2). 빠진 것은 **프런트엔드 배선 한 조각**이다: `stores/timeSyncStore.ts` 가 `getAppSettings().pingTimeZoneId` 만 읽고 `get_time_sync_status` 를 호출하지 않아 `new Date()`(PC 시계)로만 티킹한다. G1/G2 와는 **별개** 의 후속 작업 |
+| 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
 | 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용 |
@@ -3497,4 +3514,99 @@ against the Phase 24 baseline (cargo **575**, vitest **456**/79 files) the expec
 **578** (+3 `acc-xbee` tests) and vitest **456** unchanged (no TS touched). Orchestrator
 re-measurement (2026-10-02 ~08:18 KST): cargo **578** passed, clippy hostable crates clean,
 pnpm typecheck/lint PASS, vitest **456** (79 files). App-crate compile remains host-blocked.
+
+## Phase 26 verification (대시보드 `TimeSyncBadge` → `get_time_sync_status` 배선)
+
+Phase 25 가 명시적으로 남겨 둔 "프런트엔드 배선 한 조각" 을 닫는다. 백엔드는 무변경이다 —
+`get_time_sync_status`/`time_sync_now` 커맨드와 `time://sync-status` emit(`time_sync_now` 자체 +
+1시간 SNTP 백그라운드 루프)은 전부 Phase 9g/10 에서 이미 등록돼 있었다. 빠진 것은
+`stores/timeSyncStore.ts` 가 그 커맨드/이벤트를 **읽지 않는다는** 점뿐이었다.
+
+### 설계: 가져오기(hydrate) + 구독(event), 둘 다
+
+- **기동 시 정확성**: `hydrate()` 가 `get_app_settings` 와 함께 `get_time_sync_status` 도
+  호출한다(기존 "부팅/주기 읽기 무음 허용목록" 과 같은 성격이라 `invokeWithToast` 가 아니라
+  평범한 `invoke` 를 그대로 쓴다 — `ipc/settings.ts` 는 Phase 18 때부터 이미 그렇게 돼 있었고
+  이번에 바꾸지 않았다). 라우트가 다시 마운트되거나, 이전에 이미 동기화가 끝나 있었는데
+  `time://sync-status` 이벤트를 놓친 경우를 커버한다.
+- **그 이후의 신선도**: 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status` 를
+  구독해 `timeSyncStore.setStatus()` 로 밀어 넣는다. 이 이벤트는 Settings 페이지의 `time_sync_now`
+  버튼(`commands/settings.rs:245`)과 1시간 SNTP 루프(`background.rs`) 양쪽에서 **이미** emit 되고
+  있었으므로, 배지 쪽은 구독만 하면 된다 — `routes/settings/TimeSyncCard.tsx` 는 **한 글자도
+  건드리지 않았다.** 두 호출부가 서로 다른 상태를 들고 갈라지는 구조(예: `TimeSyncCard`→로컬
+  `useState`, 대시보드→별도 폴링)를 만들지 않기 위해 "스토어 하나 + 이벤트 하나" 로 수렴시켰다 —
+  작업 지시의 "두 개의 서로 다른 진실 공급원을 피하라" 를 그대로 따른 것이다.
+- **티커의 "지금"**: `TimeSyncBadge` 의 1초 `setInterval` 은 그대로 PC 시계를 틱(`tick()` →
+  `new Date()`)하지만, 렌더링 시점에 `now.getTime() + status.correctionSeconds * 1000` 으로
+  보정한다 — `TimeSyncCard.tsx` 가 이미 쓰고 있던 것과 같은 식이다. 미동기화 상태에서는
+  `correctionSeconds` 가 `0` 이라 보정된 값이 `now` 와 같다 — "동기화 전엔 PC 시계, 후엔 보정된
+  시각" 을 if 분기 없이 하나의 식으로 표현한다.
+- **정직한 실패**: `get_time_sync_status` 호출도 이벤트 구독도 실패/무이벤트면 `status` 는
+  초기값(`isSynchronized: false`)에 머문다 — 배지는 🟡 "PC 시계 사용 중" 을 보여준다. 가짜 🟢
+  를 만들지 않는다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/ipc/events.ts` | `TIME_SYNC_STATUS_EVENT = "time://sync-status"` 상수 추가(기존 `background.rs`/`commands/settings.rs` 의 `events::TIME_SYNC_STATUS` 를 미러링) |
+| `app/src/stores/timeSyncStore.ts` | `status: TimeSyncStatusDto` 필드 + `setStatus()` 액션 추가. `hydrate()` 가 `get_time_sync_status` 도 호출(실패 시 기존 미동기화 기본값 유지, `getAppSettings` 실패와 서로 독립적인 `try/catch`) |
+| `app/src/stores/timeSyncStore.test.ts` | 신규, 5건 — `hydrate()` 의 synced/완전 실패/부분 실패(zone 성공, status 실패) 3경로, `setStatus()`, `tick()` |
+| `app/src/routes/dashboard/TimeSyncBadge.tsx` | `status` 를 구독해 🟢/🟡 아이콘·타이틀(기존 i18n 키 `TimeSync_Badge_Synced`/`TimeSync_Badge_PcClock` 그대로 사용, 신규 문구 없음) 을 고르고, 표시 시각을 `now + correctionSeconds` 로 보정 |
+| `app/src/routes/dashboard/TimeSyncBadge.test.tsx` | `@/ipc/settings` 를 모킹하도록 재작성, 4건 — 미동기화, `get_time_sync_status` 실패 시 정직한 폴백, 동기화됨(보정 시각 포함), 이벤트로 받은 상태로 티커가 계속 돈다 |
+| `app/src/routes/dashboard/useTimeSyncEvents.ts` | 신규 — `useDeviceStatusEvents.ts` 와 같은 모양(`listen` + unlisten cleanup)으로 `time://sync-status` 를 `timeSyncStore.setStatus()` 에 연결 |
+| `app/src/routes/dashboard/useTimeSyncEvents.test.ts` | 신규, 2건 — `useDeviceStatusEvents.test.ts` 와 같은 모킹 패턴(`listen` mock) |
+| `app/src/routes/dashboard/DashboardPage.tsx` | `useTimeSyncEvents()` 호출 한 줄 추가(`useDeviceStatusEvents()` 바로 옆) |
+| `docs/migration-status.md` | 요약 Phase 26 항목 + §6 배지 행 + 이 절 |
+| `docs/parity-checklist.md` | §2.1 배지 행(`PARTIAL`→`COVERED`) + §4-2 "남은 것" 문구 |
+
+`TimeSyncCard.tsx`/`ipc/settings.ts`/Rust 쪽(`commands/settings.rs`, `background.rs`, `events.rs`)
+은 전부 무변경이다 — 이번 슬라이스는 순수 프런트엔드 소비자 추가다.
+
+### 작업 지시 대비 범위 확인
+
+- G1/G2/`build_service`/`SerialService` 게이트·`PingTimeSource` 배선(Phase 25) — 손대지 않음.
+- 상시 연결 유지/`serial_connect` 의 포트 보유 — 범위 밖, 그대로 이연.
+- ARM64, 운영시간 뒤로가기 버튼, `PasswordVault`, 골든 COM, 현장 파일럿, §11 BLOCKED — 건드리지
+  않음.
+- Rust `NetworkTimeService`/SNTP 프로토콜 — 무변경.
+- 배지 UI/CSS 재설계 — 상태 배선 이외에는 손대지 않음(아이콘·타이틀·텍스트 조합 로직만 변경).
+
+### 오케스트레이터 실측 검증 (2026-10-02 ~08:35 KST)
+
+Claude 세션은 `pnpm` 권한 거부로 자체 실행 검증을 못 했고, 기대치만 `it(...)` 카운트로
+적어 두었다. 오케스트레이터가 같은 워킹 트리에서 실측했다:
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **466** passed / 81 files (456→466, +10; 기대치와 일치) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **578** (Rust 무변경, Phase 25 기준선 유지) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **clean** |
+
+Dirty 범위는 Phase 26 프런트엔드/문서만이었다(`timeSyncStore`/`TimeSyncBadge`/`useTimeSyncEvents`/
+`events.ts`/`DashboardPage.tsx`/`migration-status.md`/`parity-checklist.md`). 예상 밖 dirty
+파일 없음.
+
+### English summary
+
+Closes the frontend gap Phase 25 explicitly left open: the badge stayed 🟡 "PC clock" forever
+because `stores/timeSyncStore.ts` never called `get_time_sync_status`, even though the backend
+command and its `time://sync-status` emit (from both the manual `time_sync_now` button and the
+hourly SNTP background loop) were already wired. No Rust was touched this slice. `hydrate()` now
+also calls `get_time_sync_status` (same silent-invoke allowlist tier as `getAppSettings`) so the
+badge is accurate on mount/remount; a new `routes/dashboard/useTimeSyncEvents.ts` hook (shaped
+like the existing `useDeviceStatusEvents.ts`) subscribes to `time://sync-status` and pushes
+updates into the same store's `setStatus()`. Because that event already fires from the Settings
+page's manual-sync button, `TimeSyncCard.tsx` needed **zero changes** — the smallest wiring that
+avoids two divergent sources of truth, as the task asked for. The badge picks 🟢/🟡 off
+`status.isSynchronized` (reusing the existing `TimeSync_Badge_Synced`/`TimeSync_Badge_PcClock` i18n
+keys — no new copy) and renders `now + correctionSeconds * 1000` each tick, which collapses back
+to plain `now` when unsynchronized (`correctionSeconds` is `0`), matching `TimeSyncCard.tsx`'s
+existing formula. If both the initial fetch and the event subscription come up empty (no backend,
+web preview), the badge honestly stays 🟡 — no fabricated green. **Orchestrator-measured
+(2026-10-02 ~08:35 KST):** `pnpm typecheck`/`lint` PASS, vitest **466**/81 files (+10), cargo
+**578** unchanged, clippy hostable crates clean. Claude's earlier expected counts matched the
+measured totals; the permission-denied gap is closed.
 

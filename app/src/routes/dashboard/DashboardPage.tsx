@@ -7,6 +7,7 @@ import { DeviceCard } from "./DeviceCard";
 import { ScanDialog } from "./ScanDialog";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
+import { useTimeSyncEvents } from "./useTimeSyncEvents";
 
 /**
  * Port of `DashboardPage.xaml` / `DashboardViewModel`. The `CommandBar` becomes a plain header
@@ -22,6 +23,7 @@ export default function DashboardRoute() {
   const isScanning = useDeviceStore((state) => state.isScanning);
 
   useDeviceStatusEvents();
+  useTimeSyncEvents();
 
   return (
     <div className="space-y-4">
