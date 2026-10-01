@@ -1,5 +1,8 @@
+import { useEffect } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./shell/AppShell";
+import { useApplyTheme } from "./shell/useApplyTheme";
+import { useThemeStore } from "./stores/themeStore";
 import DashboardRoute from "./routes/dashboard";
 import DeviceDetailRoute from "./routes/device-detail";
 import SettingsRoute from "./routes/settings";
@@ -10,6 +13,12 @@ import SerialMonitorRoute from "./routes/serial-monitor";
 import ReleaseNotesRoute from "./routes/release-notes";
 
 export default function App() {
+  useApplyTheme();
+
+  useEffect(() => {
+    void useThemeStore.getState().hydrate();
+  }, []);
+
   return (
     <HashRouter>
       <Routes>

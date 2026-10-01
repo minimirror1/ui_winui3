@@ -1,15 +1,95 @@
-import { Outlet } from "react-router";
+import { NavLink, Outlet } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { Activity, Clock, LayoutDashboard, Server, Settings as SettingsIcon } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { TitleBar } from "./TitleBar";
 import { RailIndicators } from "./RailIndicators";
 
-/** Replaces the WinUI `NavigationView`: sidebar + routed content. */
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
+    isActive
+      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
+      : "text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]",
+  );
+
+const railIconLinkClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    "flex h-9 w-9 items-center justify-center rounded-md transition-colors",
+    isActive
+      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
+      : "text-[hsl(var(--foreground))] opacity-70 hover:bg-[hsl(var(--muted))] hover:opacity-100",
+  );
+
+/** Replaces the WinUI `NavigationView`: sidebar + routed content (`MainWindow.xaml`). */
 export function AppShell() {
+  const { t } = useTranslation();
+
   return (
     <div className="flex h-screen flex-col">
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
-        <nav className="w-48 shrink-0 border-r border-[hsl(var(--border))] py-2">
-          <RailIndicators />
+        <nav className="flex w-48 shrink-0 flex-col justify-between border-r border-[hsl(var(--border))] py-2">
+          <ul className="space-y-1 px-2">
+            <li>
+              <NavLink to="/dashboard" className={navLinkClass}>
+                <LayoutDashboard size={16} />
+                {t("Nav_Dashboard")}
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/settings" className={navLinkClass}>
+                <SettingsIcon size={16} />
+                {t("Nav_Settings")}
+              </NavLink>
+            </li>
+          </ul>
+
+          <div className="space-y-2 px-2">
+            <RailIndicators />
+            <ul className="flex flex-col items-center gap-1">
+              <li>
+                <NavLink
+                  to="/serial-monitor"
+                  className={railIconLinkClass}
+                  title={t("SerialMonitor_Title")}
+                  aria-label={t("SerialMonitor_Title")}
+                >
+                  <Activity size={16} />
+                </NavLink>
+              </li>
+              <li>
+                <NavLink
+                  to="/server-monitor"
+                  className={railIconLinkClass}
+                  title={t("ServerMonitor_Title", { defaultValue: "Server Monitor" })}
+                  aria-label={t("ServerMonitor_Title", { defaultValue: "Server Monitor" })}
+                >
+                  <Server size={16} />
+                </NavLink>
+              </li>
+              <li>
+                <NavLink
+                  to="/settings/backend"
+                  className={railIconLinkClass}
+                  title={t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
+                  aria-label={t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
+                >
+                  <SettingsIcon size={16} />
+                </NavLink>
+              </li>
+              <li>
+                <NavLink
+                  to="/operating-hours"
+                  className={railIconLinkClass}
+                  title={t("OperatingHours_Title", { defaultValue: "Operating Hours Sync" })}
+                  aria-label={t("OperatingHours_Title", { defaultValue: "Operating Hours Sync" })}
+                >
+                  <Clock size={16} />
+                </NavLink>
+              </li>
+            </ul>
+          </div>
         </nav>
         <main className="flex-1 overflow-auto p-4">
           <Outlet />

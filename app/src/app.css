@@ -1,6 +1,14 @@
 @import "tailwindcss";
 
 /*
+ * Tailwind v4 defaults `dark:` to a `prefers-color-scheme` media query. The app picks the
+ * effective theme in JS instead (`shell/useApplyTheme.ts`, so "Default" can follow the OS without
+ * a restart) and toggles a `.dark` class on `<html>` — this variant makes `dark:` react to that
+ * class rather than the media query.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
  * Theme tokens. Placeholder values for Phase 4 scaffold — Phase 5 consolidates the
  * brushes from the 5 legacy ThemeDictionaries (legacy-winui/.../UI/Themes) into these
  * CSS variables.
@@ -9,15 +17,24 @@
   --background: 0 0% 100%;
   --foreground: 240 10% 4%;
   --border: 240 6% 90%;
+  --primary: 217 91% 60%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 240 6% 94%;
+  --muted-foreground: 240 4% 46%;
 }
 
 .dark {
   --background: 240 10% 4%;
   --foreground: 0 0% 98%;
   --border: 240 4% 16%;
+  --primary: 217 91% 60%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 240 4% 16%;
+  --muted-foreground: 240 5% 65%;
 }
 
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
+  transition: background-color 150ms ease, color 150ms ease;
 }

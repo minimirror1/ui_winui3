@@ -1,12 +1,16 @@
 use serde::Serialize;
-use tauri::Manager;
 use ts_rs::TS;
 
-/// Sample DTO proving the Rust -> `src/ipc/bindings.ts` type-generation pipeline. Real
-/// command DTOs land in Phase 5+ alongside each feature (see docs/architecture.md §3.2/§3.4).
+pub mod serial;
+pub mod settings;
+
+/// Sample DTO proving the Rust -> `src/ipc/*.ts` type-generation pipeline. Each `#[ts(export)]`
+/// DTO gets its own file (named after the type) under `src/ipc/` — see `docs/architecture.md`
+/// §3.2/§3.4 — because `ts-rs` overwrites its `export_to` target on every run rather than
+/// merging, so independent types cannot safely share one generated file.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../src/ipc/bindings.ts")]
+#[ts(export, export_to = "../../src/ipc/AppInfo.ts")]
 pub struct AppInfo {
     pub version: String,
 }

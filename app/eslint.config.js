@@ -5,7 +5,16 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "src-tauri", "src/ipc/bindings.ts"] },
+  {
+    ignores: [
+      "dist",
+      "src-tauri",
+      "src/ipc/AppInfo.ts",
+      "src/ipc/AppSettingsDto.ts",
+      "src/ipc/SerialConnectRequest.ts",
+      "src/ipc/SerialConnectionStatus.ts",
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
