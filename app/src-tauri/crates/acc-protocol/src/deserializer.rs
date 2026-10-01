@@ -1,0 +1,459 @@
+//! Port of `legacy-winui/.../Core/Protocol/BinaryDeserializer.cs`.
+//!
+//! STM32 → PC 방향 응답 디코딩. 부분/절단 응답을 던지지 않고 흘려보내는 C# 동작을 유지한다 —
+//! 장치는 잘린 프레임에도 `BIN_STATUS_OK` 를 붙여 보내므로 파서가 관대해야 한다.
+
+use crate::error::ProtocolError;
+use crate::motors::MotorStatePatch;
+use crate::operating_hours::{
+    decode_day_of_week, OperatingHoursDay, OperatingHoursDeviceSchedule,
+};
+use crate::proto::{
+    BinaryErrorCode, PongStatus, PowerStatus, RequestHeader, ResponseHeader,
+    OPERATING_HOURS_PAYLOAD_SIZE, PONG_PAYLOAD_SIZE, REQUEST_HEADER_SIZE, RESPONSE_HEADER_SIZE,
+};
+use crate::wire::{read_i16_le, read_u16_le, read_u32_le};
+
+// ── 응답 헤더 파싱 ────────────────────────────────────────────────────
+
+/// `TryParseResponseHeader`.
+pub fn try_parse_response_header(data: &[u8]) -> Option<ResponseHeader> {
+    if data.len() < RESPONSE_HEADER_SIZE {
+        return None;
+    }
+
+    Some(ResponseHeader {
+        src_id: data[0],
+        tar_id: data[1],
+        cmd: data[2],
+        status: data[3],
+        payload_len: read_u16_le(&data[4..]),
+    })
+}
+
+// ── 요청 헤더 파싱 (가상 장치용) ───────────────────────────────────────
+
+/// `TryParseRequestHeader`.
+pub fn try_parse_request_header(data: &[u8]) -> Option<RequestHeader> {
+    if data.len() < REQUEST_HEADER_SIZE {
+        return None;
+    }
+
+    Some(RequestHeader {
+        src_id: data[0],
+        tar_id: data[1],
+        cmd: data[2],
+        payload_len: read_u16_le(&data[3..]),
+    })
+}
+
+// ── §4.1 PONG 응답 ────────────────────────────────────────────────────
+
+/// `TryParsePongResponse`. The two trailing bytes (power, error) are optional.
+pub fn try_parse_pong_response(payload: &[u8]) -> Option<PongStatus> {
+    if payload.len() != PONG_PAYLOAD_SIZE
+        && payload.len() != PONG_PAYLOAD_SIZE + 1
+        && payload.len() != PONG_PAYLOAD_SIZE + 2
+    {
+        return None;
+    }
+
+    Some(PongStatus {
+        state: payload[0],
+        init_state: payload[1],
+        current_ms: read_u32_le(&payload[2..]),
+        total_ms: read_u32_le(&payload[6..]),
+        power_status: decode_power_status(payload),
+        has_error: decode_error_status(payload),
+    })
+}
+
+/// `ParsePongResponse` — the throwing overload.
+pub fn parse_pong_response(payload: &[u8]) -> Result<PongStatus, ProtocolError> {
+    try_parse_pong_response(payload).ok_or(ProtocolError::InvalidPongPayload)
+}
+
+/// `DecodePowerStatus` — absent byte means OFF, and only `0x01` means ON.
+fn decode_power_status(payload: &[u8]) -> PowerStatus {
+    if payload.len() <= PONG_PAYLOAD_SIZE {
+        return PowerStatus::Off;
+    }
+
+    if payload[PONG_PAYLOAD_SIZE] == 0x01 {
+        PowerStatus::On
+    } else {
+        PowerStatus::Off
+    }
+}
+
+/// `DecodeErrorStatus` — any non-zero byte after the power byte means "errored".
+fn decode_error_status(payload: &[u8]) -> bool {
+    let offset = PONG_PAYLOAD_SIZE + 1;
+    payload.len() > offset && payload[offset] != 0x00
+}
+
+// ── §4.5 GET_MOTOR_STATE 응답 ─────────────────────────────────────────
+
+/// `ParseMotorStateResponse` — partial responses are kept, not rejected.
+pub fn parse_motor_state_response(payload: &[u8]) -> Vec<MotorStatePatch> {
+    const ENTRY_SIZE: usize = 6;
+
+    let mut result = Vec::new();
+    if payload.is_empty() {
+        return result;
+    }
+
+    let motor_count = usize::from(payload[0]);
+    let mut offset = 1usize;
+
+    for _ in 0..motor_count {
+        if offset + ENTRY_SIZE > payload.len() {
+            break;
+        }
+
+        result.push(MotorStatePatch {
+            id: i32::from(payload[offset]),
+            position: Some(f64::from(read_u16_le(&payload[offset + 1..]))),
+            velocity: Some(f64::from(read_u16_le(&payload[offset + 3..])) / 100.0),
+            status: Some(decode_motor_status(payload[offset + 5]).to_owned()),
+            ..MotorStatePatch::default()
+        });
+        offset += ENTRY_SIZE;
+    }
+
+    result
+}
+
+// ── §4.4 GET_MOTORS 응답 ──────────────────────────────────────────────
+
+/// `ParseGetMotorsResponse` — the full 17-byte-per-motor snapshot.
+pub fn parse_get_motors_response(payload: &[u8]) -> Vec<MotorStatePatch> {
+    const ENTRY_SIZE: usize = 17;
+
+    let mut result = Vec::new();
+    if payload.is_empty() {
+        return result;
+    }
+
+    let motor_count = usize::from(payload[0]);
+    let mut offset = 1usize;
+
+    for _ in 0..motor_count {
+        if offset + ENTRY_SIZE > payload.len() {
+            break;
+        }
+
+        result.push(MotorStatePatch {
+            id: i32::from(payload[offset]),
+            group_id: Some(i32::from(payload[offset + 1])),
+            sub_id: Some(i32::from(payload[offset + 2])),
+            motor_type: Some(decode_motor_type(payload[offset + 3]).to_owned()),
+            status: Some(decode_motor_status(payload[offset + 4]).to_owned()),
+            position: Some(f64::from(read_u16_le(&payload[offset + 5..]))),
+            velocity: Some(f64::from(read_u16_le(&payload[offset + 7..])) / 100.0),
+            min_angle: Some(f64::from(read_i16_le(&payload[offset + 9..])) / 10.0),
+            max_angle: Some(f64::from(read_i16_le(&payload[offset + 11..])) / 10.0),
+            min_raw: Some(f64::from(read_u16_le(&payload[offset + 13..]))),
+            max_raw: Some(f64::from(read_u16_le(&payload[offset + 15..]))),
+        });
+        offset += ENTRY_SIZE;
+    }
+
+    result
+}
+
+// ── §4.6 GET_FILES 응답 ───────────────────────────────────────────────
+
+/// One entry of a GET_FILES listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEntry {
+    /// `flags & 0x01`.
+    pub is_directory: bool,
+    /// Index of the containing directory in the same listing; negative for a root entry.
+    pub parent_index: i32,
+    /// Size the device reports, bytes.
+    pub size: u64,
+    /// Leaf name.
+    pub name: String,
+    /// Full device path.
+    pub path: String,
+}
+
+/// `ParseGetFilesResponse` — stops at the first entry the buffer cannot hold in full.
+pub fn parse_get_files_response(payload: &[u8]) -> Vec<FileEntry> {
+    let mut result = Vec::new();
+    if payload.len() < 2 {
+        return result;
+    }
+
+    let entry_count = read_u16_le(payload);
+    let mut offset = 2usize;
+
+    for _ in 0..entry_count {
+        // C# guards with `offset < payload.Length` as well, which this subsumes.
+        if offset + 8 > payload.len() {
+            break;
+        }
+
+        let flags = payload[offset];
+        let is_directory = (flags & 0x01) != 0;
+        let parent_index = i32::from(read_i16_le(&payload[offset + 1..]));
+        let size = u64::from(read_u32_le(&payload[offset + 3..]));
+        let name_len = usize::from(payload[offset + 7]);
+        offset += 8;
+
+        if offset + name_len > payload.len() {
+            break;
+        }
+        let name = decode_utf8(&payload[offset..offset + name_len]);
+        offset += name_len;
+
+        if offset + 2 > payload.len() {
+            break;
+        }
+        let path_len = usize::from(read_u16_le(&payload[offset..]));
+        offset += 2;
+
+        if offset + path_len > payload.len() {
+            break;
+        }
+        let path = decode_utf8(&payload[offset..offset + path_len]);
+        offset += path_len;
+
+        result.push(FileEntry {
+            is_directory,
+            parent_index,
+            size,
+            name,
+            path,
+        });
+    }
+
+    result
+}
+
+// ── §4.7 GET_FILE 응답 ────────────────────────────────────────────────
+
+/// `ParseGetFileResponse` result.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GetFileResponse {
+    /// Path the device echoed back.
+    pub path: String,
+    /// File content, invalid UTF-8 replaced with U+FFFD as `Encoding.UTF8.GetString` does.
+    pub content: String,
+    /// 와이어에 실려 온 content 바이트 수. 절단 판정에는 이 값을 쓴다 — `content` 를 다시
+    /// UTF-8 로 인코딩한 길이는 멀티바이트 문자가 잘렸을 때 U+FFFD 치환 때문에 늘어난다.
+    pub content_byte_length: usize,
+}
+
+/// `ParseGetFileResponse` — a short buffer yields empty fields and a zero length, never an error.
+pub fn parse_get_file_response(payload: &[u8]) -> GetFileResponse {
+    if payload.len() < 2 {
+        return GetFileResponse::default();
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    if payload.len() < 2 + path_len + 2 {
+        return GetFileResponse::default();
+    }
+
+    let path = decode_utf8(&payload[2..2 + path_len]);
+    let content_offset = 2 + path_len;
+    let content_len = usize::from(read_u16_le(&payload[content_offset..]));
+    if payload.len() < content_offset + 2 + content_len {
+        return GetFileResponse {
+            path,
+            ..GetFileResponse::default()
+        };
+    }
+
+    let content_start = content_offset + 2;
+    GetFileResponse {
+        path,
+        content: decode_utf8(&payload[content_start..content_start + content_len]),
+        content_byte_length: content_len,
+    }
+}
+
+// ── §4.8 SAVE_FILE 응답 ───────────────────────────────────────────────
+
+/// `ParseSaveFileResponse` — the path the device confirmed, or `""`.
+pub fn parse_save_file_response(payload: &[u8]) -> String {
+    if payload.len() < 2 {
+        return String::new();
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    if payload.len() < 2 + path_len {
+        return String::new();
+    }
+
+    decode_utf8(&payload[2..2 + path_len])
+}
+
+// ── §4.9 VERIFY_FILE 응답 ─────────────────────────────────────────────
+
+/// `ParseVerifyFileResponse` — the trailing match flag, and `false` for anything malformed.
+///
+/// 길이가 `path_len + 3` 과 정확히 같아야 한다. 느슨하게 보면 경로 바이트를 플래그로 읽어
+/// "일치함" 으로 오판할 수 있다.
+pub fn parse_verify_file_response(payload: &[u8]) -> bool {
+    if payload.len() < 3 {
+        return false;
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    let match_offset = 2 + path_len;
+    if payload.len() != match_offset + 1 {
+        return false;
+    }
+
+    payload[match_offset] != 0
+}
+
+// ── SET_OPERATE_TIME / GET_OPERATE_TIME 응답 ──────────────────────────
+
+/// `TryParseOperatingHoursPayload` / `ParseOperatingHoursPayload` collapsed into one `Result`.
+pub fn parse_operating_hours_payload(
+    payload: &[u8],
+) -> Result<OperatingHoursDeviceSchedule, ProtocolError> {
+    if payload.len() != OPERATING_HOURS_PAYLOAD_SIZE {
+        return Err(ProtocolError::InvalidOperatingHoursPayload);
+    }
+
+    if payload[0] != 1 {
+        return Err(ProtocolError::UnsupportedOperatingHoursVersion);
+    }
+
+    let timezone_offset_minutes = i32::from(read_i16_le(&payload[1..]));
+    let checksum = read_u32_le(&payload[3..]);
+    let day_count = payload[7];
+    if day_count != 7 {
+        return Err(ProtocolError::OperatingHoursDayCountMismatch);
+    }
+
+    let mut days = Vec::with_capacity(7);
+    let mut offset = 8usize;
+    for _ in 0..day_count {
+        days.push(OperatingHoursDay::new(
+            decode_day_of_week(payload[offset])?,
+            read_u16_le(&payload[offset + 1..]),
+            read_u16_le(&payload[offset + 3..]),
+        ));
+        offset += 5;
+    }
+
+    Ok(OperatingHoursDeviceSchedule {
+        timezone_offset_minutes,
+        checksum,
+        days,
+    })
+}
+
+/// `ParseSetOperateTimeResponse` — the checksum the device stored, or 0.
+pub fn parse_set_operate_time_response(payload: &[u8]) -> u32 {
+    if payload.len() < 4 {
+        return 0;
+    }
+
+    read_u32_le(payload)
+}
+
+// ── §4.2 MOVE / §4.3 MOTION_CTRL 응답 ─────────────────────────────────
+
+/// `ParseMoveResponse` — `(device_id, motor_id)`, `(0, 0)` when too short.
+pub fn parse_move_response(payload: &[u8]) -> (u8, u8) {
+    if payload.len() >= 2 {
+        (payload[0], payload[1])
+    } else {
+        (0, 0)
+    }
+}
+
+/// `ParseMotionCtrlResponse` — `(raw action byte, device_id)`.
+///
+/// The C# fallback is `(BinaryMotionAction.Play, 0)`, and `Play` is `0x00`, so a short payload
+/// reads back as `(0, 0)` either way.
+pub fn parse_motion_ctrl_response(payload: &[u8]) -> (u8, u8) {
+    if payload.len() >= 2 {
+        (payload[0], payload[1])
+    } else {
+        (0, 0)
+    }
+}
+
+// ── §4.10 ERROR 응답 ──────────────────────────────────────────────────
+
+/// `ParseErrorResponse` — `(raw error-code byte, message)`.
+pub fn parse_error_response(payload: &[u8]) -> (u8, String) {
+    if payload.is_empty() {
+        return (BinaryErrorCode::Unknown.as_u8(), String::new());
+    }
+
+    let code = payload[0];
+    if payload.len() < 2 {
+        return (code, String::new());
+    }
+
+    let msg_len = usize::from(payload[1]);
+    if payload.len() < 2 + msg_len {
+        return (code, String::new());
+    }
+
+    (code, decode_utf8(&payload[2..2 + msg_len]))
+}
+
+// ── Enum 디코딩 헬퍼 ──────────────────────────────────────────────────
+
+/// `DecodeMotorType` — firmware names, `"Unknown"` for anything else.
+pub const fn decode_motor_type(value: u8) -> &'static str {
+    match value {
+        0x00 => "Null",
+        0x01 => "RC",
+        0x02 => "AC",
+        0x03 => "BL",
+        0x04 => "ZER",
+        0x05 => "DXL",
+        0x06 => "AC2",
+        _ => "Unknown",
+    }
+}
+
+/// `DecodeMotorStatus` — firmware names, `"Unknown"` for anything else.
+pub const fn decode_motor_status(value: u8) -> &'static str {
+    match value {
+        0x00 => "Normal",
+        0x01 => "Error",
+        0x02 => "Overload",
+        0x03 => "Disconnected",
+        _ => "Unknown",
+    }
+}
+
+/// `EncodeMotorType` — unknown names fall back to `Null`, as in C#.
+pub fn encode_motor_type(motor_type: &str) -> u8 {
+    match motor_type {
+        "RC" => 0x01,
+        "AC" => 0x02,
+        "BL" => 0x03,
+        "ZER" => 0x04,
+        "DXL" => 0x05,
+        "AC2" => 0x06,
+        _ => 0x00,
+    }
+}
+
+/// `EncodeMotorStatus` — unknown names fall back to `Normal`, as in C#.
+pub fn encode_motor_status(status: &str) -> u8 {
+    match status {
+        "Error" => 0x01,
+        "Overload" => 0x02,
+        "Disconnected" => 0x03,
+        _ => 0x00,
+    }
+}
+
+/// `Encoding.UTF8.GetString` — invalid sequences become U+FFFD rather than an error.
+pub(crate) fn decode_utf8(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}

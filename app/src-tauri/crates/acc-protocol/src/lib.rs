@@ -1,16 +1,31 @@
-//! Pure logic: binary serialization/deserialization, decoders, operating-hours and motor
-//! logic. No I/O (mirrors `legacy-winui/.../Core/Protocol/*`). Implemented in Phase 5+.
+//! Pure logic for the Animatronics Control Center binary protocol: wire enums, encoders,
+//! decoders, the serial-monitor packet decoder, the firmware file-safety checks, and the
+//! operating-hours / motor values those carry.
+//!
+//! This is a faithful port of `legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Protocol/*.cs`
+//! (plus `Core/Motors/*` and the device-facing half of `Core/OperatingHours/*`). It performs no
+//! I/O and knows nothing about serial ports, XBee, or fragmentation — those live in `acc-link`
+//! and `acc-xbee`.
+//!
+//! Byte-for-byte compatibility with the firmware is the whole point, so where C# behaviour
+//! depends on a .NET detail (banker's rounding in `Math.Round`, `Encoding.UTF8.GetString`
+//! replacing invalid sequences, `(Enum)byte` casts keeping undefined values) the port reproduces
+//! that detail rather than the more obvious Rust equivalent. Deviations are listed in `README.md`.
 
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+#![forbid(unsafe_code)]
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod deserializer;
+pub mod error;
+pub mod error_text;
+pub mod firmware;
+pub mod motors;
+pub mod operating_hours;
+pub mod packet_decoder;
+pub mod proto;
+pub mod serializer;
 
-    #[test]
-    fn it_works() {
-        assert_eq!(add(2, 2), 4);
-    }
-}
+mod wire;
+
+pub use error::ProtocolError;
+pub use packet_decoder::BinaryPacketDecodeResult;
+pub use proto::*;

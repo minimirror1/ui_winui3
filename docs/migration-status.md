@@ -17,7 +17,9 @@
 ## 현재 시점 요약 (2026-10-01, Phase 1–3 완료)
 
 - 분석 산출물 4개 문서 작성 완료 → 관련 행은 `DONE`.
-- 코드 이식은 **전부 `NOT_STARTED`**. Phase 4(스캐폴드)가 다음 작업이다.
+- Phase 4(스캐폴드) 완료, Phase 5a(`acc-protocol` 이식) 검증 완료 → 프로토콜 행은 `DONE`
+  (`cargo test` 120건 / `clippy -D warnings` PASS — 아래 "Phase 5a verification" 참고).
+  Phase 5b(`acc-link`) 이하는 `NOT_STARTED`.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -45,17 +47,18 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 바이너리 프로토콜 정의(enum/헤더/상수) | `Core/Protocol/BinaryProtocol.cs` | `acc-protocol` | — | `crates/acc-protocol/src/proto.rs` | `BinaryProtocolCompatibilityTests` 이식 | `NOT_STARTED` | cmd 14종, 오류코드 8종, `DeviceFrameMaxBytes=4096`, path ≤127B / content ≤2047B |
-| 바이너리 인코더 | `Core/Protocol/BinarySerializer.cs` | `acc-protocol` | — | `serializer.rs` | MSTest 인코딩 기대 hex 이식 | `NOT_STARTED` | LE, packed, velocity ×100 고정소수점 |
-| 바이너리 디코더 | `Core/Protocol/BinaryDeserializer.cs` | `acc-protocol` | — | `deserializer.rs` | MSTest 이식 | `NOT_STARTED` | `TryParseResponseHeader`, `ParseGetFilesResponse`(ParentIndex 트리) 등 |
-| 패킷 디코더(모니터용) | `Core/Protocol/BinaryPacketDecoder.cs` (560줄) | `acc-protocol` | 표시만 | `packet_decoder.rs` | `BinaryPacketDecoderTests` 이식 | `NOT_STARTED` | 시리얼 모니터 "Packets" 탭의 핵심. 파싱 오류 카운트 포함 |
-| 오류 코드 → 문구 | `Core/Protocol/BinaryProtocolErrorText.cs` | `acc-protocol` + i18n | `i18n` 키 | `error_text.rs` | 신규 단위 테스트 | `NOT_STARTED` | 문구를 i18n 으로 뺄지 Rust 에 둘지 결정 필요 |
-| 펌웨어 파일 잘림 검사 | `Core/Protocol/FirmwareFileTruncationCheck.cs` | `acc-protocol` | 경고 표시 | `firmware.rs` | `FirmwareFileTruncationTests` 이식 | `NOT_STARTED` | **안전 로직 — 회귀 금지** |
-| 펌웨어 요청 검증(경로/내용 길이) | `Core/Protocol/FirmwareFileRequestValidation.cs`, `FirmwareFileContentFormatting.cs` | `acc-protocol` | — | `firmware.rs` | `FirmwareProtocolLimitTests` 이식 | `NOT_STARTED` | CRLF→장치 형식 정규화 포함 |
-| 저장 응답 투영 | `Core/Protocol/SaveFileResponseProjection.cs` | `acc-protocol` | 상태 문구 | `firmware.rs` | MSTest 이식 | `NOT_STARTED` | |
-| 모터 상태 병합 | `Core/Motors/{MotorStatePatch,MotorStateMerger}.cs` | `acc-protocol` | — | `motors.rs` | `MotorStateMergerTests` 이식 | `NOT_STARTED` | "있으면 patch, 없으면 추가" |
-| 모터 raw↔각도 변환 | `Core/Models/MotorState.cs:57-113` | `acc-protocol` + TS | `lib/motor.ts` (슬라이더 표시) | `motors.rs` | `MotorStateTests` 이식 | `NOT_STARTED` | 양방향 + 클램프. 슬라이더 편집에 필수 |
-| PONG → Device 투영 | `Core/Models/FirmwareStatusProjection.cs` | `acc-protocol` | — | `status.rs` | `FirmwareStatusProjectionTests` 이식 | `NOT_STARTED` | 가상모드 접미사 "(Virtual)" 포함 |
+| 바이너리 프로토콜 정의(enum/헤더/상수) | `Core/Protocol/BinaryProtocol.cs` | `acc-protocol` | — | `crates/acc-protocol/src/proto.rs` | `tests/binary_protocol_compatibility.rs` | `DONE` | Phase 5a. cmd 15종(`SetOperateTime`/`GetOperateTime` 포함), 오류코드 8종, `DEVICE_FRAME_MAX_BYTES=4096`, path ≤127B / content ≤2047B. `wire_enum!` 가 `from_u8`(타입 변환) + `label`(C# `ToString()` 문자열, 미정의 바이트는 10진수)을 생성해 `(Enum)byte` 캐스트 동작을 유지 |
+| 바이너리 인코더 | `Core/Protocol/BinarySerializer.cs` | `acc-protocol` | — | `serializer.rs` | `tests/binary_serializer.rs`, `tests/binary_protocol_compatibility.rs` | `DONE` | Phase 5a. LE, packed, velocity ×100 고정소수점. `Math.Round` 는 banker's rounding 이므로 `wire::round_half_even` 사용(`f64::round` 쓰면 `.5` 에서 raw 1스텝 어긋남) |
+| 바이너리 디코더 | `Core/Protocol/BinaryDeserializer.cs` | `acc-protocol` | — | `deserializer.rs` | `tests/binary_deserializer.rs`, `tests/firmware_file_truncation.rs` | `DONE` | Phase 5a. `try_parse_response_header`, `parse_get_files_response`(ParentIndex 트리) 등. 잘린 프레임을 거부하지 않는 C# 관용성 유지 |
+| 패킷 디코더(모니터용) | `Core/Protocol/BinaryPacketDecoder.cs` (560줄) | `acc-protocol` | 표시만 | `packet_decoder.rs` | `tests/binary_packet_decoder.rs` | `DONE` | Phase 5a. 시리얼 모니터 "Packets" 탭의 핵심. 파싱 오류 카운트 포함. detail 줄 구분자만 CRLF→LF 로 변경(프런트 전달용, README 에 기록) |
+| 오류 코드 → 문구 | `Core/Protocol/BinaryProtocolErrorText.cs` | `acc-protocol` + i18n | `i18n` 키 | `error_text.rs` | `tests/firmware_protocol_limit.rs` | `DONE` | Phase 5a 에서는 Rust 에 유지 — 패킷 디코더가 `description=` 줄에 그대로 싣는다. i18n 키 추출은 Phase 6 UI 작업에서 재검토 |
+| 펌웨어 파일 잘림 검사 | `Core/Protocol/FirmwareFileTruncationCheck.cs` | `acc-protocol` | 경고 표시 | `firmware.rs` | `tests/firmware_file_truncation.rs` | `TESTING` | **안전 로직 — 회귀 금지.** 판정 입력은 반드시 와이어 `content_len`(`GetFileResponse::content_byte_length`); 재인코딩 길이는 U+FFFD 때문에 커져서 절단을 놓친다(대조군 테스트 포함) |
+| 펌웨어 요청 검증(경로/내용 길이) | `Core/Protocol/FirmwareFileRequestValidation.cs`, `FirmwareFileContentFormatting.cs` | `acc-protocol` | — | `firmware.rs` | `tests/firmware_protocol_limit.rs` | `DONE` | Phase 5a. CRLF→장치 형식 정규화 포함 |
+| 저장 응답 투영 | `Core/Protocol/SaveFileResponseProjection.cs` | `acc-protocol` | 상태 문구 | `firmware.rs` | `tests/save_file_response_projection.rs` (신규) | `DONE` | Phase 5a. MSTest 전용 클래스가 없어 4가지 판정(무응답/헤더불량/오류상태/경로불일치)을 신규 테스트로 고정 |
+| 운영시간 페이로드 인코딩/디코딩 | `Core/Protocol/BinarySerializer.cs`, `BinaryDeserializer.cs`, `Core/OperatingHours/OperatingHoursSchedule.cs` | `acc-protocol` | — | `operating_hours.rs` | `tests/operating_hours_protocol.rs` | `DONE` | Phase 5a. 43B 고정 페이로드 + FNV-1a 32 체크섬. `FromStoreDetail`/`FromBackend`(백엔드 DTO 파싱)는 `acc-backend` 로 이연 |
+| 모터 상태 병합 | `Core/Motors/{MotorStatePatch,MotorStateMerger}.cs` | `acc-protocol` | — | `motors.rs` | `tests/motor_state.rs` | `DONE` | Phase 5a. "있으면 patch, 없으면 추가". `ObservableCollection` → `Vec<MotorState>` (변경 통지는 프런트로 이동). `maxRaw` 기본값 180 quirk 보존 |
+| 모터 raw↔각도 변환 | `Core/Models/MotorState.cs:57-113` | `acc-protocol` + TS | `lib/motor.ts` (슬라이더 표시) | `motors.rs` | `tests/motor_state.rs` | `DONE` | Phase 5a. 양방향 + 클램프. 슬라이더 편집에 필수. `lib/motor.ts` 쪽은 Phase 6 |
+| PONG → Device 투영 | `Core/Models/FirmwareStatusProjection.cs` | `acc-core` | — | `status.rs` | `FirmwareStatusProjectionTests` 이식 | `NOT_STARTED` | 가상모드 접미사 "(Virtual)" 포함. `Device` 모델에 의존해 Phase 5b(`acc-core`)로 이연. PONG 페이로드 파싱 부분만 `tests/binary_protocol_compatibility.rs` 에 선이식 |
 | CRC16 | `Core/Link/Crc16.cs` | `acc-link` | — | `crc16.rs` | 신규 벡터 테스트 | `NOT_STARTED` | |
 | Fragment 프로토콜 v1 | `Core/Link/FragmentProtocol.cs` | `acc-link` | — | `fragment.rs` | 신규 + 골든 캡처 | `NOT_STARTED` | 헤더 13B, payload ≤30B, msg ≤10KB, frag 500ms / 세션 30s / NACK 200ms / 10라운드 |
 | Fragment 송신기 | `Core/Link/FragmentTransmitter.cs` | `acc-link` | — | `transmitter.rs` | 루프백 테스트 | `NOT_STARTED` | NACK 재전송, DONE 대기 |
@@ -257,3 +260,12 @@
 - Rust pure crates: `cargo check -p acc-protocol -p acc-link` **PASS** (rustc 1.98.1 via rustup).
 - Full `cargo check` for Tauri app binary **BLOCKED** on this Linux host (missing `pkg-config`, glib/webkit, openssl-dev). Windows CI / Windows host required for `tauri build` NSIS.
 - Icons placeholder PNGs/ICO added under `app/src-tauri/icons/`.
+
+## Phase 5a verification (acc-protocol)
+
+- Port written and MSTest expectations translated; protocol rows above promoted to `DONE` after
+  orchestrator verification (2026-10-01 KST).
+- `cargo test -p acc-protocol` → **PASS** (120 tests across 10 files).
+- `cargo clippy -p acc-protocol -- -D warnings` → **PASS**.
+- `acc-protocol` depends on `thiserror = "2"` (2.0.21 already in `Cargo.lock`). `rstest`/`insta`
+  deliberately avoided so offline lock resolution stays intact.

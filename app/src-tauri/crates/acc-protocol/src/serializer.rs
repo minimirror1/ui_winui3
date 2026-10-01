@@ -1,0 +1,224 @@
+//! Port of `legacy-winui/.../Core/Protocol/BinarySerializer.cs`.
+//!
+//! PC → STM32 방향 요청 인코딩. 모든 함수는 완전한 패킷(헤더+페이로드)을 반환한다.
+//! Everything is little endian and tightly packed, with no alignment padding.
+
+use crate::error::ProtocolError;
+use crate::operating_hours::{encode_day_of_week, OperatingHoursSchedule};
+use crate::proto::{
+    BinaryCommand, BinaryMotionAction, BinaryPowerAction, PingTimePayload,
+    OPERATING_HOURS_PAYLOAD_SIZE, PING_TIME_FORMAT_LOCAL, PING_TIME_PAYLOAD_SIZE,
+    REQUEST_HEADER_SIZE,
+};
+use crate::wire::round_half_even;
+
+// ── 공통 헤더 빌더 ────────────────────────────────────────────────────
+
+/// `BuildRequest` — `src(1) tar(1) cmd(1) payload_len(2, LE)` followed by the payload.
+fn build_request(src_id: u8, tar_id: u8, cmd: BinaryCommand, payload: &[u8]) -> Vec<u8> {
+    let length = (payload.len() as u16).to_le_bytes();
+    let mut buf = Vec::with_capacity(REQUEST_HEADER_SIZE + payload.len());
+    buf.extend_from_slice(&[src_id, tar_id, cmd.as_u8(), length[0], length[1]]);
+    buf.extend_from_slice(payload);
+    buf
+}
+
+// ── 명령별 인코딩 ──────────────────────────────────────────────────────
+
+/// §4.1 PING — payload 없음.
+pub fn encode_ping(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::Ping, &[])
+}
+
+/// §4.1 PING with the optional 12-byte local-time payload.
+pub fn encode_ping_with_time(
+    src_id: u8,
+    tar_id: u8,
+    time_payload: &PingTimePayload,
+) -> Result<Vec<u8>, ProtocolError> {
+    let country_code = normalize_country_code(&time_payload.country_code)?;
+    let timestamp = time_payload.timestamp;
+    let mut payload = [0u8; PING_TIME_PAYLOAD_SIZE];
+
+    payload[0] = PING_TIME_FORMAT_LOCAL;
+    payload[1] = country_code[0];
+    payload[2] = country_code[1];
+    payload[3..5].copy_from_slice(&fit_u16(timestamp.year, "year")?.to_le_bytes());
+    payload[5] = fit_u8(timestamp.month, "month")?;
+    payload[6] = fit_u8(timestamp.day, "day")?;
+    payload[7] = fit_u8(timestamp.hour, "hour")?;
+    payload[8] = fit_u8(timestamp.minute, "minute")?;
+    payload[9] = fit_u8(timestamp.second, "second")?;
+    payload[10..12].copy_from_slice(
+        &fit_i16(timestamp.utc_offset_minutes, "utc_offset_min")?.to_le_bytes(),
+    );
+
+    Ok(build_request(src_id, tar_id, BinaryCommand::Ping, &payload))
+}
+
+/// §4.2 MOVE — `motor_id(1) + pos(2)`.
+pub fn encode_move(src_id: u8, tar_id: u8, motor_id: u8, pos_raw: f64) -> Vec<u8> {
+    let position = round_half_even(pos_raw).clamp(0.0, 65535.0) as u16;
+    let mut payload = [0u8; 3];
+    payload[0] = motor_id;
+    payload[1..3].copy_from_slice(&position.to_le_bytes());
+    build_request(src_id, tar_id, BinaryCommand::Move, &payload)
+}
+
+/// §4.3 MOTION_CTRL — `action(1)`, plus `time_ms(4)` for SEEK with a time.
+pub fn encode_motion_ctrl(
+    src_id: u8,
+    tar_id: u8,
+    action: BinaryMotionAction,
+    time_seconds: Option<f64>,
+) -> Vec<u8> {
+    let mut payload = [action.as_u8(), 0, 0, 0, 0];
+    let mut length = 1usize;
+    if let (BinaryMotionAction::Seek, Some(seconds)) = (action, time_seconds) {
+        let time_ms = round_half_even(seconds * 1000.0).clamp(0.0, f64::from(u32::MAX)) as u32;
+        payload[1..5].copy_from_slice(&time_ms.to_le_bytes());
+        length = 5;
+    }
+
+    build_request(src_id, tar_id, BinaryCommand::MotionCtrl, &payload[..length])
+}
+
+/// POWER_CTRL — `action(1)`.
+pub fn encode_power_ctrl(src_id: u8, tar_id: u8, action: BinaryPowerAction) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::PowerCtrl, &[action.as_u8()])
+}
+
+/// ERROR_CLEAR — payload 없음.
+pub fn encode_error_clear(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::ErrorClear, &[])
+}
+
+/// §4.4 GET_MOTORS — payload 없음.
+pub fn encode_get_motors(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::GetMotors, &[])
+}
+
+/// §4.5 GET_MOTOR_STATE — payload 없음.
+pub fn encode_get_motor_state(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::GetMotorState, &[])
+}
+
+/// §4.6 GET_FILES — payload 없음.
+pub fn encode_get_files(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::GetFiles, &[])
+}
+
+/// §4.7 GET_FILE — `path_len(2) + path`.
+pub fn encode_get_file(src_id: u8, tar_id: u8, path: &str) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let mut payload = Vec::with_capacity(2 + path_bytes.len());
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    build_request(src_id, tar_id, BinaryCommand::GetFile, &payload)
+}
+
+/// §4.8 SAVE_FILE — `path_len(2)+path + content_len(2)+content`.
+pub fn encode_save_file(src_id: u8, tar_id: u8, path: &str, content: &str) -> Vec<u8> {
+    encode_path_content(src_id, tar_id, BinaryCommand::SaveFile, path, content)
+}
+
+/// §4.9 VERIFY_FILE — SAVE_FILE 요청과 동일 구조.
+pub fn encode_verify_file(src_id: u8, tar_id: u8, path: &str, content: &str) -> Vec<u8> {
+    encode_path_content(src_id, tar_id, BinaryCommand::VerifyFile, path, content)
+}
+
+/// SET_OPERATE_TIME — fixed 43-byte schedule payload.
+pub fn encode_set_operate_time(
+    src_id: u8,
+    tar_id: u8,
+    schedule: &OperatingHoursSchedule,
+    timezone_offset_minutes: i32,
+) -> Result<Vec<u8>, ProtocolError> {
+    let mut payload = [0u8; OPERATING_HOURS_PAYLOAD_SIZE];
+    payload[0] = 1;
+    payload[1..3].copy_from_slice(
+        &fit_i16(timezone_offset_minutes, "timezone_offset_min")?.to_le_bytes(),
+    );
+    payload[3..7].copy_from_slice(&schedule.checksum.to_le_bytes());
+    payload[7] = 7;
+
+    let mut offset = 8usize;
+    for day in &schedule.days {
+        // C# would throw IndexOutOfRangeException past the fixed buffer; report it instead.
+        if offset + 5 > OPERATING_HOURS_PAYLOAD_SIZE {
+            return Err(ProtocolError::ScheduleTooLong);
+        }
+
+        payload[offset] = encode_day_of_week(&day.day_of_week)?;
+        payload[offset + 1..offset + 3].copy_from_slice(&day.open_minutes.to_le_bytes());
+        payload[offset + 3..offset + 5].copy_from_slice(&day.close_minutes.to_le_bytes());
+        offset += 5;
+    }
+
+    Ok(build_request(
+        src_id,
+        tar_id,
+        BinaryCommand::SetOperateTime,
+        &payload,
+    ))
+}
+
+/// GET_OPERATE_TIME — payload 없음.
+pub fn encode_get_operate_time(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::GetOperateTime, &[])
+}
+
+/// `EncodePathContent` — shared SAVE_FILE / VERIFY_FILE request body.
+fn encode_path_content(
+    src_id: u8,
+    tar_id: u8,
+    cmd: BinaryCommand,
+    path: &str,
+    content: &str,
+) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let content_bytes = content.as_bytes();
+    let mut payload = Vec::with_capacity(2 + path_bytes.len() + 2 + content_bytes.len());
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    payload.extend_from_slice(&(content_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(content_bytes);
+    build_request(src_id, tar_id, cmd, &payload)
+}
+
+/// `NormalizeCountryCode` — exactly two ASCII letters, upper-cased.
+fn normalize_country_code(country_code: &str) -> Result<[u8; 2], ProtocolError> {
+    let bytes = country_code.as_bytes();
+    if bytes.len() != 2 || !bytes[0].is_ascii_alphabetic() || !bytes[1].is_ascii_alphabetic() {
+        return Err(ProtocolError::InvalidCountryCode);
+    }
+
+    Ok([
+        bytes[0].to_ascii_uppercase(),
+        bytes[1].to_ascii_uppercase(),
+    ])
+}
+
+/// C# `checked((ushort)value)`.
+fn fit_u16(value: i32, field: &'static str) -> Result<u16, ProtocolError> {
+    u16::try_from(value).map_err(|_| ProtocolError::ValueOutOfRange {
+        field,
+        value: i64::from(value),
+    })
+}
+
+/// C# `checked((byte)value)`.
+fn fit_u8(value: u32, field: &'static str) -> Result<u8, ProtocolError> {
+    u8::try_from(value).map_err(|_| ProtocolError::ValueOutOfRange {
+        field,
+        value: i64::from(value),
+    })
+}
+
+/// C# `checked((short)value)`.
+fn fit_i16(value: i32, field: &'static str) -> Result<i16, ProtocolError> {
+    i16::try_from(value).map_err(|_| ProtocolError::ValueOutOfRange {
+        field,
+        value: i64::from(value),
+    })
+}
