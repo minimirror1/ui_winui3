@@ -1,7 +1,8 @@
 # Migration Status — 기능별 진행 현황
 
 관련 문서: [migration-plan.md](./migration-plan.md) · [architecture.md](./architecture.md) ·
-[xaml-inventory.md](./xaml-inventory.md) · [feature-inventory.md](./feature-inventory.md)
+[xaml-inventory.md](./xaml-inventory.md) · [feature-inventory.md](./feature-inventory.md) ·
+[parity-checklist.md](./parity-checklist.md)
 
 ## 상태 값
 
@@ -92,6 +93,18 @@
   (신규 12건) / `cargo test -p animatronics-control-center` 12건 / `clippy --all-targets -D warnings`
   PASS — 아래 "Phase 9c verification" 참고). **실제 트래픽 소스는 계속 이연**(`SerialService` 탭
   이음매 없음) — 데모 생성기와 `traffic_record` 로 구동한다.
+- Phase 13 (1차 슬라이스 — 패리티 검증, Linux 가능 범위) 완료 → §10 의 `안전 로직 회귀 스위트` /
+  `화면별 패리티 체크리스트` / `전환·롤백 절차` 3개 행은 `TESTING`
+  (`pnpm typecheck`/`lint` PASS, `pnpm test` 305건 PASS(기존 300 + 신규 5) /
+  `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` 542건(기존 541 + 신규 1) /
+  `clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -D warnings` PASS — 아래
+  "Phase 13 verification" 참고). 신규 [docs/parity-checklist.md](./parity-checklist.md):
+  `architecture.md` §10 의 15개 항목 → 테스트 경로 매핑표(**`COVERED` 12 / `PARTIAL` 1 /
+  `GAP` 2**) + 7개 영역 화면 패리티 체크리스트 + 전환/롤백 절차. **UI 디자인/픽셀 비교는 비범위.**
+  전용 안전 스위트를 새로 만들지 않고 기존 스위트에 매핑하고 결손 3곳만 보강했다.
+  **확인된 갭 2건**(§10-5 명령 게이트가 커맨드 간 미작동, §10-7 PING 시간 페이로드 미주입)은
+  둘 다 앱 크레이트 배선 문제라 **문서화만** 했다 — 그 크레이트가 이 호스트에서 빌드되지 않는다.
+  골든 캡처 / 설정 이관 실기 / 현장 파일럿 / `legacy-winui/` 동결은 전부 환경 부재로 미착수.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -297,12 +310,13 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 안전 로직 회귀 스위트 | `architecture.md §10` 15개 항목 | 전용 테스트 스위트 | Vitest | `cargo test` | 자체 | `NOT_STARTED` | 실패 시 릴리즈 차단 게이트로 사용 |
-| 프로토콜 골든 캡처 비교 | 현행 앱 시리얼 모니터 로그 | `tests/golden/*.txt` | — | `cargo test` | 자체 | `NOT_STARTED` | 두 앱의 원시 바이트 대조 |
-| 화면별 패리티 체크리스트 | 이 문서 §6 | `docs/parity-checklist.md` (신규) | — | — | 육안 | `NOT_STARTED` | |
-| 설정 이관 실기 검증 | — | — | — | `acc-core/migrate.rs` | 실기 | `NOT_STARTED` | **R4.** 현행 설정이 있는 PC 에서 확인 |
-| 현장 파일럿 | — | — | — | — | 2주 무사고 | `NOT_STARTED` | |
-| `legacy-winui/` 동결 | — | `legacy-winui/README.md` | — | — | — | `NOT_STARTED` | 전환 완료 후 |
+| 안전 로직 회귀 스위트 | `architecture.md §10` 15개 항목 | 기존 스위트에 매핑 + 결손 보강 | Vitest | `cargo test` | `docs/parity-checklist.md` §1 의 매핑표 | `TESTING` | Phase 13. 15개 항목 → 테스트 경로 1:1 매핑 완료. **`COVERED` 12 / `PARTIAL` 1(#9) / `GAP` 2(#5, #7)**. 전용 스위트를 새로 만들지 않고 기존 스위트(`firmware_file_safety`, `relay_unlock_guard`, `gate`, `serial_service`, `operating_hours_protocol`, `operating_hours_cache`, `service_supervisor`, `backend_settings_source`, `virtual_device_manager_*`, `traffic_tap` + Vitest 스토어/컴포넌트)에 매핑하고 결손 3건만 보강(신규 5건). 실패 시 릴리즈 차단 게이트로 사용. **`DONE` 아님** — §4 의 두 갭이 남아 있다 |
+| 프로토콜 골든 캡처 비교 | 현행 앱 시리얼 모니터 로그 | `tests/golden/*.txt` | — | `cargo test` | 자체 | `NOT_STARTED` | 실장치 COM 캡처가 필요해 이 호스트에서 **불가**. 캡처·배치·대조 절차는 `docs/parity-checklist.md` §3 D1 에 적었다. 기대 바이트를 추정으로 만들지 않는다 |
+| 화면별 패리티 체크리스트 | 이 문서 §6 | `docs/parity-checklist.md` (신규) | — | — | 육안 + 테스트 경로 | `TESTING` | Phase 13. 7개 영역(대시보드/장치 상세/설정/백엔드/시리얼 모니터/운영시간·릴리즈노트/셸·배경·패키징) 작성. 각 행에 WinUI 참조 · Tauri 위치 · 검증 방법 · 합격 기준 · 상태. **UI 픽셀/디자인 비교는 명시적 비범위** |
+| 설정 이관 실기 검증 | — | — | — | `acc-core/migrate.rs` | 실기 | `NOT_STARTED` | **R4.** 현행 설정이 있는 PC 에서 확인 — `parity-checklist.md` §3 D4 |
+| 현장 파일럿 | — | — | — | — | 2주 무사고 | `NOT_STARTED` | 전제조건(`parity-checklist.md` §5.1) 5개 중 1개만 충족 — 착수 불가 |
+| `legacy-winui/` 동결 | — | `legacy-winui/README.md` | — | — | — | `NOT_STARTED` | 전환 완료 후. 파일럿 미완이라 **선언하지 않았고, 트리도 건드리지 않았다** |
+| 전환 / 롤백 절차 | — | `docs/parity-checklist.md` §5 | — | — | — | `TESTING` | Phase 13. 전환 전제조건 5개 · "기본 앱은 WinUI" 병행 운영 방침 · Tauri 롤백 7단계 · 되돌릴 수 없어지는 지점. 장치에 남는 영구 변화는 운영시간/릴레이 2종뿐이고 둘 다 WinUI 로 복구 가능 |
 
 ---
 
@@ -1919,3 +1933,142 @@ rm -rf src-tauri/icons/android src-tauri/icons/ios   # 데스크톱 전용
   그대로 두었고, 비밀값이 CI secret 으로 가야 한다는 요구만 문서화했다.
 - **운영시간 헤더 뒤로 버튼** — `BLOCKED` 그대로, 손대지 않았다.
 - **Phase 13 (패리티 체크리스트 / 파일럿 / `legacy-winui/` 동결)** — 범위 밖.
+
+---
+
+## Phase 13 verification (slice 1 — Linux-hostable)
+
+`migration-plan.md` [Phase 13 — 패리티 검증 및 전환](./migration-plan.md) 중 **이 호스트에서
+가능한 부분**: §2.4-2 기능 패리티 체크리스트와 §2.4-3 안전 로직 회귀 스위트를 만들고,
+전환/롤백 절차를 문서화한다. 산출물은 [docs/parity-checklist.md](./parity-checklist.md) 다.
+
+**이 슬라이스는 감사 + 매핑 + 결손 보강(테스트 5건)까지다.** 실장치 골든 캡처 / Windows 설치
+왕복 / 설정 이관 실기 / 현장 파일럿 / `legacy-winui/` 동결은 전부 환경이 없어 **하지 않았고**,
+`parity-checklist.md` §3 에 "무엇이 필요하고 어떻게 하는가" 로 남겼다. 사용자 지시에 따라
+**UI 디자인/픽셀 비교는 범위에서 제외**했다 — 로직/기능 패리티만 본다.
+
+### 명령어
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd src-tauri
+cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
+cargo fmt --check -p acc-core
+```
+
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**, **305건**
+  (Phase 12 의 300 + 신규 5 — `src/routes/operating-hours/ServerPane.test.tsx` 4건,
+  `src/stores/serialMonitorStore.test.ts` 1건).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**, **542건**
+  (Phase 12 의 541 + 신규 1 —
+  `acc-core/tests/backend_settings_source.rs::a_normalized_scan_range_never_reaches_the_broadcast_id`).
+- `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+- `cargo fmt --check -p acc-core -p acc-backend -p acc-link` → **PASS**.
+  `acc-protocol` / `acc-xbee` 는 **선행 조건**으로 `fmt` 편차가 있다(Phase 5a/6a 때부터).
+  이번 작업이 두 크레이트의 소스를 한 줄도 건드리지 않았으므로 `cargo fmt` 를 돌리지 않았다
+  — 돌리면 무관한 20여 파일이 diff 에 들어온다. Phase 9j 가 `acc-protocol` clippy 를 같은
+  근거로 다룬 것과 같은 판단이다.
+- `cargo check -p animatronics-control-center` → **FAIL**, 9a–12 와 **동일 원인**
+  (`gio-sys` 빌드 스크립트가 `pkg-config` 를 못 찾는다). 아래 §3 의 두 갭을 코드로 고치지 않은
+  이유가 이것이다 — 고쳐도 컴파일 검증을 할 수 없다.
+
+### 1. 안전 로직 회귀 스위트 — 전용 스위트를 만들지 않았다
+
+`architecture.md` §10 의 15개 항목에 대해 **새 테스트 파일을 모아 만들지 않고**, 이미 있는
+스위트에 1:1 매핑했다. 근거:
+
+- 15개 중 12개는 Phase 5–12 에서 이미 고정돼 있었다. 복제하면 같은 동작에 기대값이 두 벌
+  생기고, 한쪽만 고치는 사고가 난다.
+- 안전 로직은 그것이 사는 레이어에서 막아야 의미가 있다. `firmware_file_safety.rs` 를
+  "안전 스위트" 로 옮기면 `acc-protocol` 을 고치는 사람이 그 파일을 보지 않게 된다.
+
+매핑표는 [parity-checklist.md §1](./parity-checklist.md) 에 있다. 결과:
+**`COVERED` 12 / `PARTIAL` 1 / `GAP` 2**.
+
+#### 보강한 결손 3곳 (신규 5건)
+
+| 항목 | 결손 | 추가한 테스트 |
+|---|---|---|
+| §10-9 (캐시 폴백 **표시**) | Rust 캐시 I/O(8건)와 스토어 플래그(2건)는 있었지만 `isFromCache` 가 **화면에 도달하는지** 보는 테스트가 없었다. `ServerPane.tsx` 에 테스트 파일 자체가 없었다 | `app/src/routes/operating-hours/ServerPane.test.tsx` 4건 — 캐시/서버/미로드/실패 네 상태에서 어떤 배너가 뜨는지 |
+| §10-13 (트리밍 깜빡임) | 상한 테스트가 `seq` 순서만 봤다. 누군가 `existing.concat(incoming)` 을 `.map(row => ({...row}))` 로 바꾸면 **전부 통과한다** | `serialMonitorStore.test.ts::hands the surviving rows back as the same objects when it trims` — 살아남은 행의 객체 동일성. 위 변형을 실제로 넣어 보고 **빨개지는 것을 확인**했다 |
+| §10-15 (브로드캐스트 무응답) | 가상 장치의 침묵만 고정돼 있었다. 호스트 쪽에서 `0xFF` 를 **겨누지 않는다**는 보장이 없었다 | `backend_settings_source.rs::a_normalized_scan_range_never_reaches_the_broadcast_id` — `MAX_SCAN_ID < BROADCAST_ID` + 경계값 11개 스윕. `MAX_SCAN_ID` 를 255 로 올리면 이 테스트만 막는다 |
+
+§10-13 에 대한 메모: WinUI 의 "전체 재구성 금지" 주석은 `ObservableCollection` 을 손으로
+유지하던 구조 때문이었고, Tauri 쪽은 탭별 평범한 배열 + selector 필터 + 가상 리스트라 그
+구조적 원인이 없다. 그래서 같은 가드를 **"트리밍이 살아남은 행을 같은 객체로 돌려준다"** 로
+옮겼다. 원문 주석을 그대로 테스트로 옮기는 것은 이 구조에서 의미가 없다.
+
+### 2. 화면별 패리티 체크리스트
+
+[parity-checklist.md §2](./parity-checklist.md) — 이 문서 §6 의 각 행에 **WinUI 참조 ·
+Tauri 위치 · 검증 방법 · 합격 기준 · 상태**를 붙여 7개 영역으로 재배치했다.
+`BLOCKED` 항목은 "현행도 동작하지 않음 / 자리표시자 유지" 가 **합격 기준**이다 —
+동작하게 만드는 것이 패리티가 아니다.
+
+체크리스트를 쓰면서 확인한 의도된 차이(= 결함 아님) 네 건을 명시해 뒀다:
+API 키 존재 여부만 노출(§11-12 권장안), 시리얼 모니터 별도 창 → 라우트(§11-7 R9),
+패킷 필터 값의 언어 비의존화(R8), 운영시간 한국어 하드코딩 → i18n.
+
+### 3. 확인된 패리티 갭 2건 — 문서화만, 코드 수정 없음
+
+둘 다 **순수 로직은 이식·테스트 완료, 앱 크레이트 배선이 빠진** 형태다. 앱 크레이트가 이
+호스트에서 빌드되지 않아 수정하면 검증 없는 변경이 되므로, Phase 13 에서는 기록만 했다.
+상세는 [parity-checklist.md §4](./parity-checklist.md).
+
+| # | §10 | 증상 | 위치 |
+|---|---|---|---|
+| G1 | §10-5 장치 ID 단위 명령 직렬화 | `DeviceCommandGate` 가 `SerialService` 의 필드인데 `build_service()` 가 **커맨드 호출마다 새 서비스**를 만든다(호출 지점 18곳). 새 서비스 = 빈 게이트 → 같은 장치로 가는 두 IPC 호출이 겹칠 수 있다. 실장치에서는 COM 포트 배타 접근이 **우연히** 막지만 그것은 게이트가 아니다 | `crates/acc-xbee/src/serial.rs:92`, `src/commands/device.rs:210` |
+| G2 | §10-7 PING 시간 페이로드 | `build_service()` 가 가상/실장치 **두 분기 모두 `PingTimeSource` 로 `Box::new(\|\| None)` 을 넘긴다** → PING 이 항상 페이로드 없이 나가고 장치 시계가 갱신되지 않는다. 페이로드 팩토리·타임존 카탈로그·SNTP 보정 시계는 셋 다 이식·테스트돼 있다(36건) | `src/commands/device.rs:219,232` |
+
+- G1·G2 는 **같은 함수**를 고치면 함께 풀린다. `build_service` 가 `&AppState` 를 받아
+  ① 장수명 `SerialService` 를 `AppState` 가 소유하게 하고 ② 설정의 `ping_country_code`/
+  `ping_time_zone_id` + `state.time.utc_now()` 를 클로저로 묶으면 된다.
+- G1 의 선행 조건은 §7 의 `장치 상태 폴링` / `모터 상태 폴링`(둘 다 `NOT_STARTED`)과 같다 —
+  "상시 연결 유지" 작업 묶음.
+- G2 의 부수 효과: §6 `대시보드 — 시간 동기화 배지` 가 🟡("PC 시계")에서 올라가지 못하는
+  것과 뿌리가 같다.
+- 참고로 `src/commands/ops.rs:388` 의 주석이 "PING 페이로드가 이미 쓰는 것과 같은 조합"
+  이라고 적고 있는데 **사실과 다르다**(운영시간 경로만 그 조합을 쓴다). G2 를 고칠 때 함께
+  정리할 자리로 적어 둔다.
+
+### 4. 전환 / 롤백
+
+[parity-checklist.md §5](./parity-checklist.md) 에 신설. `release-process.md` 가 "어떻게
+배포하는가" 라면 이쪽은 "**언제 전환해도 되고, 틀어졌을 때 어떻게 돌아오는가**" 다.
+
+- **전환 전제조건 5개** 중 현재 충족은 1개(자동 게이트 통과)뿐 — §3 의 갭 2건 미해소,
+  실장치/Windows 검증 미착수, 파일럿 미착수. **전환 가능 상태가 아니다.**
+- **기본 자세**: 파일럿이 끝날 때까지 현장 PC 기본 앱은 WinUI(MSIX). Tauri 는 병행 설치해
+  같은 장치에 번갈아 붙인다(같은 COM 포트를 동시에 열 수 없으므로 한쪽을 끊고 붙인다).
+- **롤백 7단계**: Tauri 종료 → 업데이터 JSON 되돌리기(다른 PC 전파 차단) → WinUI 실행 →
+  운영시간 재전송 확인 → 릴레이 상태 확인 → (선택) Tauri 제거 → 로그 수집.
+  장치에 남는 영구 변화는 `SET_OPERATE_TIME`/`POWER_CTRL` 2종뿐이고 둘 다 WinUI 로 복구된다.
+- **되돌릴 수 없어지는 지점**은 `legacy-winui/` 동결 선언이 아니라 **WinUI MSIX 를 현장 PC
+  에서 제거하고 인증서를 폐기한 뒤**다. 그 날짜는 이 문서가 정하지 않는다.
+
+### 5. 호스트에서 못 한 것 (전부 환경 필요)
+
+`parity-checklist.md` §3 의 D1–D11 과 같다. 요약:
+
+| 항목 | 막힌 이유 |
+|---|---|
+| 프로토콜 골든 캡처 비교 (`tests/golden/*.txt`) | **실장치 COM 캡처가 없다.** 기대 바이트를 추정으로 만들면 구현을 베낀 테스트가 되므로 **만들지 않았다**. 캡처·배치·대조 절차만 D1 에 적었다 |
+| 실장치 COM 스모크 / 브로드캐스트 침묵 실측 | 장치·포트 없음 (D2, D3) |
+| 설정 이관 실기 (**R4**) | 레거시 설정이 있는 현장 PC 필요 (D4) |
+| Windows Credential Manager 실기 | Windows 필요 (D5) |
+| 시리얼 포트 열거 / 파일·폴더 열기 | Windows 필요 (D6) |
+| NSIS/MSI 설치→업데이트 왕복 + 서명 | Phase 12 이연 그대로 (D7) |
+| 업데이터 pubkey/endpoint, ARM64 결정 | 제품 결정 (D8, D9) |
+| 현장 파일럿 2주 | 전제조건 미충족 (D10) |
+| `legacy-winui/` 동결 선언 | 파일럿 미완 — **선언하지 않았고 트리도 건드리지 않았다** (D11) |
+
+### 이식하지 않은 것 / 남은 이연 (Phase 13 1차)
+
+- **G1 / G2 코드 수정** — 위 §3. 앱 크레이트 컴파일 검증이 불가능한 호스트에서 안전 로직
+  배선을 바꾸지 않는다. 다음 슬라이스(또는 "상시 연결 유지" 작업)에서 함께 처리한다.
+- **골든 캡처 테스트** — 캡처 파일이 생긴 뒤. 절차만 남겼다.
+- **§11 BLOCKED 15개** — 하나도 결정하지 않았다. 체크리스트는 "현행과 같은지" 만 본다.
+- **운영시간 자동동기화 카운트다운 배지 / 장치·모터 폴링 루프 / 1초 티커 3종** — §7 의
+  `NOT_STARTED` 행 그대로. Phase 13 의 범위가 아니다.
+- **`legacy-winui/` 동결·삭제** — 손대지 않았다.

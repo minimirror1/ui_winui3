@@ -1,0 +1,301 @@
+# Parity Checklist — WinUI 3 → Tauri 2 기능/로직 패리티
+
+관련 문서: [migration-plan.md](./migration-plan.md) · [migration-status.md](./migration-status.md) ·
+[architecture.md](./architecture.md) · [release-process.md](./release-process.md)
+
+migration-plan [Phase 13 — 패리티 검증 및 전환](./migration-plan.md) 의 산출물이다.
+[§2.4 검증 전략](./migration-plan.md) 의 네 가지 중 **(2) 기능 패리티 체크리스트** 와
+**(3) 안전 로직 회귀 테스트** 를 이 문서가 담당한다.
+
+---
+
+## 0. 범위
+
+### 대상
+
+- **로직 / 기능 패리티만** 본다. 같은 입력에 같은 판정·같은 바이트·같은 상태 전이가 나오는지.
+- 자동화 가능한 것은 테스트로 고정한다(아래 §1, §2 의 "검증" 열).
+- 자동화 불가능한 것은 **어떤 환경에서 무엇을 어떻게 확인해야 하는지** 를 적는다(§3).
+
+### 비대상
+
+- **UI 디자인 / 픽셀 비교는 하지 않는다.** 여백, 폰트, 색, 애니메이션, 컨트롤 모양이
+  WinUI 와 다른 것은 결함이 아니다. 사용자 지시에 따른 명시적 비범위다.
+- WinUI 에서 **동작하지 않던 것**(핸들러 미연결 버튼, `Visibility="Collapsed"` 자리표시자,
+  하드코딩 자리표시자)을 Tauri 에서 동작하게 만드는 것 —
+  [migration-status §11 BLOCKED](./migration-status.md) 의 제품 결정 사항이다.
+  이 체크리스트는 "현행과 같은지" 만 본다.
+
+### 상태 값
+
+| 값 | 의미 |
+|---|---|
+| `COVERED` | 이 호스트(Linux, 장치 없음)의 자동 테스트가 동작을 고정한다 |
+| `PARTIAL` | 순수 로직은 테스트로 고정됐으나, 그것을 **집행하는 배선**이 이 호스트에서 검증 불가 |
+| `GAP` | 패리티 갭이 **확인**됐다. 현행과 동작이 다르다 → §4 |
+| `HOST-DEFERRED` | Windows / 실장치 / 현장 PC 가 있어야 확인 가능 → §3 |
+
+### 게이트 실행
+
+```bash
+# 프런트엔드 (app/)
+pnpm typecheck && pnpm lint && pnpm test          # vitest 305
+
+# Rust 크레이트 (app/src-tauri/)
+cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee        # 542
+cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
+```
+
+이 중 하나라도 깨지면 **릴리즈를 막는다**(migration-plan §2.4-3).
+`cargo test -p animatronics-control-center`(앱 크레이트)는 이 호스트에서
+`glib-2.0`/`pkg-config` 부재로 **빌드되지 않는다** — Phase 9a 이후 모든 phase 와 동일한 제약이고,
+§1 의 `PARTIAL` 행이 모두 이것 때문이다.
+
+---
+
+## 1. 안전 로직 회귀 스위트 — `architecture.md` §10 (15개 항목)
+
+[architecture.md §10](./architecture.md) 의 "보존이 필수인 동작" 15개를 테스트 경로에 1:1 로 맵핑했다.
+**실패 시 릴리즈 차단**(migration-plan §2.4-3).
+
+| # | 동작 | 테스트 경로 | 건수 | 상태 |
+|---|---|---|---|---|
+| 1 | 파일 잘림 시 저장 차단 | `acc-protocol/tests/firmware_file_safety.rs` (`get_file_blocks_saving_when_the_device_cut_the_content_short`, `get_file_uses_the_wire_content_length_not_the_re_encoded_one` 등) · `acc-protocol/tests/firmware_file_truncation.rs` · `app/src/stores/deviceDetailStore.files.test.ts` (`truncation blocks saving` 4건) | 22+14+4 | `COVERED` |
+| 2 | 파일 읽기 실패 시에도 저장 차단 | `acc-protocol/tests/firmware_file_safety.rs` (`get_file_blocks_saving_when_there_was_no_response`, `..._on_an_error_status`, `..._frame_is_shorter_than_its_own_header_says`, `a_truncated_read_hands_out_no_token_for_the_guard_to_honour`) · `deviceDetailStore.files.test.ts` (`a failed read blocks saving` 4건) | 4+4 | `COVERED` |
+| 3 | 응답 대기 중 선택 변경 시 다른 파일 상태 오염 금지 | `deviceDetailStore.files.test.ts` (`a selection change is not clobbered by an in-flight request` 4건, 그중 `never writes the selected file with another file's content`) · `firmware_file_safety.rs` (`guard_refuses_another_path_with_the_same_token`, `guard_invalidates_the_old_token_when_the_same_path_is_read_again`) | 4+2 | `COVERED` |
+| 4 | 릴레이 안전 잠금 (슬라이드-투-언락 + 15초 자동 재잠금 + `CanExecute` 가드) | `acc-protocol/tests/relay_unlock_guard.rs` (전 7건) · `app/src/stores/deviceDetailStore.power.test.ts` (13건) · `app/src/components/SlideToUnlock.test.tsx` (10건) · `PowerTab/PowerTab.test.tsx` | 7+13+10 | `COVERED` |
+| 5 | 장치 ID 단위 명령 직렬화 | `acc-xbee/tests/gate.rs` (4건 — 게이트 자체) · 배선은 **§4-1 GAP** | 4 | `GAP` |
+| 6 | Fragment 활동 시 응답 타임아웃 연장 | `acc-xbee/tests/serial_service.rs` (`fragment_activity_keeps_extending_the_response_timeout`, `a_gap_longer_than_the_response_timeout_gives_up`, `a_lost_response_fragment_is_recovered_by_a_nack`) | 3 | `COVERED` |
+| 7 | PING 페이로드 시간 = SNTP 보정 UTC + IANA 오프셋(DST) | `acc-core/tests/ping_time_settings.rs` (16) · `ping_time_zone_settings.rs` (8) · `network_time_service.rs` (12) · `acc-xbee/tests/serial_service.rs` (`ping_carries_the_injected_time_payload`) — 주입 지점은 **§4-2 GAP** | 16+8+12+1 | `GAP` |
+| 8 | 운영시간 체크섬 검증 (FNV-1a 32bit) | `acc-protocol/tests/operating_hours_protocol.rs` (`compute_checksum_is_stable_and_order_independent`, `..._changes_when_a_window_changes`, `..._treats_a_blank_modified_at_as_absent`, `parse_set_operate_time_response_returns_checksum` 포함 14건) | 14 | `COVERED` |
+| 9 | 운영시간 서버 실패 시 로컬 캐시 폴백 + "캐시에서 로드됨" 표시 | `acc-core/tests/operating_hours_cache.rs` (8) · `app/src/stores/operatingHoursStore.test.ts` (`loadFromServer surfaces the cache-fallback flag` 등 2건) · **신규** `app/src/routes/operating-hours/ServerPane.test.tsx` (4) — 폴백 분기 `load_cache_or_failure` 자체는 앱 크레이트 | 8+2+4 | `PARTIAL` |
+| 10 | API 키 미설정 시 백엔드 백그라운드 서비스 미시작 | `acc-backend/tests/service_supervisor.rs` (`backend_tasks_allowed_needs_both_the_boot_gate_and_a_key`, `start_without_an_api_key_starts_nothing`, `start_with_the_boot_gate_shut_starts_nothing` 포함 9건) · `app/src/shell/useBackendServices.test.tsx` (5) | 9+5 | `COVERED` |
+| 11 | 스캔 범위 정규화 (1~254 클램프 + start ≤ end 스왑) | `acc-core/tests/backend_settings_source.rs` (`app_settings_save_and_load_normalizes_scan_range`, `app_settings_scan_range_clamps_out_of_range_ids`, **신규** `a_normalized_scan_range_never_reaches_the_broadcast_id`) | 3 | `COVERED` |
+| 12 | 가상 모드에서 하드웨어 없이 전체 동작 (가상 파일시스템 포함) | `acc-core/tests/virtual_device_manager_protocol.rs` (30, 파일시스템 8건 포함) · `virtual_device_manager_operating_hours.rs` (5) · `acc-xbee/tests/serial_service.rs` 가상 분기 9건 | 30+5+9 | `COVERED` |
+| 13 | 패킷 목록 트리밍 시 화면 깜빡임 금지 | `acc-core/tests/traffic_tap.rs` (링버퍼 12건) · `app/src/stores/serialMonitorStore.test.ts` (배칭/상한 7건 + **신규** `hands the surviving rows back as the same objects when it trims`) | 12+8 | `COVERED` |
+| 14 | 파일 경로/내용 길이 제한 (path ≤127B, content ≤2047B, 프레임 ≤4096B) | `acc-protocol/tests/firmware_protocol_limit.rs` (`validate_file_request_rejects_*`, `..._counts_utf8_bytes_not_characters` 포함 8건) · `firmware_file_truncation.rs` (`firmware_content_limit_leaves_room_within_device_frame_ceiling`, `..._matches_the_firmware_buffer_contract`) · `acc-link/tests/transmitter.rs` (`MessageTooLarge`) · `acc-xbee/tests/service.rs` (`a_message_over_the_ceiling_is_rejected_without_touching_the_port`) | 8+2+2+1 | `COVERED` |
+| 15 | 브로드캐스트 `tar_id=0xFF` 는 응답 없음 | `acc-core/tests/virtual_device_manager_protocol.rs` (`broadcast_requests_are_answered_with_silence`) · **신규** `backend_settings_source.rs::a_normalized_scan_range_never_reaches_the_broadcast_id` (저장된 스캔 범위가 브로드캐스트 슬롯에 닿지 않음) · 실장치 침묵 확인은 §3 | 2 | `COVERED` |
+
+**집계**: 15개 중 `COVERED` 12, `PARTIAL` 1 (#9), `GAP` 2 (#5, #7).
+
+### 13번에 대한 메모
+
+WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewModel.cs:435-492`)은
+`ObservableCollection` 을 손으로 유지하던 구조 때문이었다. Tauri 쪽은 탭별로 평범한 배열 하나이고
+필터는 selector, 리스트는 가상화돼 있어 그 구조적 원인이 없다
+(`app/src/stores/serialMonitorStore.ts` 상단 주석). 그래서 회귀 가드를 **"트리밍이 살아남은 행을
+같은 객체로 돌려준다"** 로 옮겼다 — 누군가 배열을 `map` 으로 복제하도록 바꾸면 그 테스트가 막는다.
+
+---
+
+## 2. 화면 / 기능 패리티 체크리스트
+
+[migration-status §6 화면 이식](./migration-status.md) 의 각 행에 **합격 기준** 과 **검증 방법** 을 붙였다.
+"WinUI 참조" 는 비교 기준 코드, "Tauri 위치" 는 이식 결과다.
+
+### 2.1 대시보드
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| 장치 카드 그리드 | `DashboardPage.xaml(.cs)`, `DashboardViewModel.cs` | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | Vitest 4건 | 스캔 결과 장치 수·ID·상태 도트 색 분류가 같다 | `COVERED` |
+| Play/Stop 버튼 | `// TODO: connect play/stop command` | 동일하게 미구현 | Vitest `DeviceCard.test.tsx` | **클릭해도 아무 일 없음**(§11-1 기본안) | `COVERED` |
+| 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | `routes/dashboard/TimeSyncBadge.tsx` | Vitest 1건 | 1초 티커 동작. 🟢 인터넷 동기 상태는 §4-2 와 함께 해소 | `PARTIAL` |
+| 장치 스캔 다이얼로그 | `ScanDialog.xaml`, `ScanDialogViewModel.cs` | `routes/dashboard/ScanDialog.tsx` | Vitest 4건 | 시작/끝 ID 가 설정에서 시딩, 진행률 증가, **취소 없음**(§11-9 기본안) | `COVERED` |
+| 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297` | 정책 함수만 (`acc-xbee::status_policy`) | cargo 7건 | 정책 함수 동일. **구동 루프 미구현** — migration-status §7 `NOT_STARTED` | `GAP`(기존 이연) |
+
+### 2.2 장치 상세
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| 헤더 / 상태 도트 | `DeviceDetailPage.xaml:77-181` | `routes/device-detail/DeviceHeader.tsx` | Vitest 3건 | PONG 투영 필드가 같은 라벨에 뜬다 | `COVERED` |
+| 모션 제어 | `DeviceDetailViewModel.cs:298-344` | `MotionControlCard.tsx` | Vitest 3건 + `virtual_device_manager_protocol.rs` 4건 | PLAY/PAUSE/STOP/SEEK 가 같은 MOTION_CTRL 바이트를 내고 위치 보고가 같이 움직인다 | `COVERED` |
+| 모터 그리드 + 폴링 | `DeviceDetailViewModel.cs:212-296` | `MotorGrid.tsx`, `useMotorPolling.ts` | Vitest 5건 + `acc-protocol/tests/motor_state.rs` | 부분 패치 머지 결과가 같다 | `COVERED` |
+| 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | `FileInfoCard.tsx` | Vitest (`DeviceDetailPage.test.tsx`) | Data Points 집계가 `count_motion_data_files` 와 일치 | `COVERED` |
+| 전원 릴레이 + 슬라이드-투-언락 | `DeviceDetailViewModel.cs:780-844`, `SlideToUnlockControl.xaml.cs` | `PowerTab/PowerTab.tsx`, `components/SlideToUnlock.tsx` | §1-4 | §1-4 와 동일 | `COVERED` |
+| 계측 4칸 | `DeviceDetailPage.xaml:577-627` | `PowerTab/Metrics.tsx` | Vitest 자리표시자 | **`—` 하드코딩 유지**(§11-3 기본안) | `COVERED` |
+| 파일 트리 | `DeviceDetailPage.xaml:850-883` | `FilesTab/{FileTree,fileTree}.ts(x)` | Vitest 8건 | 디렉터리 우선 정렬·경로 구분자 처리가 `get_files` 리스팅 순서와 같다 | `COVERED` |
+| 파일 편집/저장/검증 | `DeviceDetailViewModel.cs:346-492` | `FilesTab/{FilesTab,FileEditor}.tsx` | §1-1,2,3,14 | 안전 로직 3종 + CRLF 정규화 + 길이 제한 | `COVERED` |
+| 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` (`Collapsed`) | 미이식 | 육안 | **탭이 없다**(§11-2 기본안) | `COVERED` |
+
+### 2.3 설정
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| 연결 섹션 | `SettingsPage.xaml:32-128` | `routes/settings/ConnectionSection.tsx` | Vitest 1건 + 실기 | 포트 목록·연결/해제·가상 모드 토글. **포트 열거는 실기 필요** | `HOST-DEFERRED` |
+| 통신/Ping 섹션 | `SettingsPage.xaml:130-251` | `CommunicationSection.tsx` | Vitest 7건 + `ping_payload_preview` | 페이로드 미리보기 hex 12바이트가 WinUI `BuildPingPayloadPreview` 와 같다 | `COVERED` |
+| 시간 동기화 카드 | `SettingsViewModel.cs:159-238` | `TimeSyncCard.tsx` | Vitest 4건 + `network_time_service.rs` 12건 | SNTP 서버 순차 폴백·보정값 부호·실패 시 PC 시계 유지 | `COVERED` |
+| 앱 섹션(테마/언어) | `SettingsPage.xaml:253-291` | `AppSection.tsx` | Vitest 3건 + `i18n.test.tsx` | ko/en 전환, 테마 3값 정규화. `i18n.test.tsx` 는 전환만 확인하고 **키 집합 동수는 테스트가 없다** — Phase 13 에서 수동 확인만 했다(`en.json`/`ko.json` 각 343키, 양방향 결손 0) | `COVERED` |
+| 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `routes/settings/index.tsx` 헤더 | 수동(Windows) | 설정 파일/폴더가 실제로 열린다 | `HOST-DEFERRED` |
+| 저장 실패 알림 | 무음 `catch {}` | 미구현 | — | §11-11 결정 대기 (**현행=무음**이라 현 상태가 패리티) | `COVERED` |
+| XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100` (XAML 바인딩 없음) | 미이식 | 육안 | **UI 에 없다**(§11-5 기본안) | `COVERED` |
+| 스캔 범위 정규화 | `SettingsService.cs:253-263` | `acc-core::AppSettings::normalized_scan_range` | §1-11 | §1-11 | `COVERED` |
+
+> **메모**: `ScanDialog` 의 시작/끝 ID 입력은 WinUI 쪽 `NumberBox` 에도 `Minimum`/`Maximum` 이
+> 없고 `ScanDialogViewModel` 도 클램프하지 않는다. 1~254 클램프는 **설정 영속화 경로**에만 있다.
+> Tauri 의 `device_scan` 이 `clamp(1, 255)` 하는 것은 그 현행 동작과 같은 범위다 — 의도된 패리티다.
+
+### 2.4 백엔드
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| 서버 선택 캐스케이드 | `BackendSettingsViewModel.cs:174-268` | `backend-settings/ServerPanel.tsx` | Vitest 5건 | Store→PC→Object 선택 시 하위 초기화 순서가 같다 | `COVERED` |
+| 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | `ConnectionSection.tsx` | Vitest 2건 + `backend_api_key_store.rs` 7건 | 키는 **존재 여부만** 노출(§11-12 권장안 적용 — 의도된 차이) | `COVERED` |
+| 로컬 설정 / 비교 | `BackendSettingsViewModel.cs:94-141` | `LocalPanel.tsx` | Vitest 2건 + `settings_comparison.rs` | 비교 결과 행 집합이 같다 | `COVERED` |
+| 오브제 매핑 표시/편집 | `BackendObjectMappingDialog.xaml` | `MappingList.tsx`, `MappingDialog.tsx` | Vitest 2+5+6+9건 | `localObjectId==0` 휴리스틱 동일 | `COVERED` |
+| 등록 위저드 (3단계) | `BackendRegistrationViewModel.cs` (513줄) | `RegistrationWizard/` | Vitest 4+8+5건 | 단계 검증 규칙·`invariantFloat` 포맷·**부분 실패 롤백 없음**(§11-10 기본안) | `COVERED` |
+| API 키 시작 프롬프트 | `App.xaml.cs:39-63` | `shell/useBackendApiKeyBoot.ts` | Vitest 4건 | 키 없으면 프롬프트 + 백엔드 태스크 미기동(§1-10) | `COVERED` |
+| 서버 모니터 | `ServerMonitorPage.xaml` | `routes/server-monitor/` | Vitest 5+6건 + `traffic_state.rs` | 100건 링버퍼·카운터·내보내기 포맷 | `COVERED` |
+| REST / SSE 실서버 왕복 | `Backend*Service.cs` | `acc-backend` | 실서버 | 실제 백엔드에 붙여 Store/PC/Object CRUD + SSE 재연결 | `HOST-DEFERRED` |
+
+### 2.5 시리얼 모니터
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| Serial 탭 | `SerialMonitorPage.xaml:81-127` | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | Vitest 5+2+16건 | 10,000행 상한·오래된 것부터 폐기·75ms 배칭(§1-13) | `COVERED` |
+| Packets 탭 | `SerialMonitorPage.xaml:129-212` | `PacketsTab.tsx`, `PacketRow.tsx` | Vitest 5건 + `binary_packet_decoder.rs` | 디코딩 요약 문자열·6개 필터·파싱 오류 집계가 같다. 필터 값은 **언어 비의존**(R8, 의도된 개선) | `COVERED` |
+| COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 탭 분기 | Vitest + `acc-core/tests/traffic_tap.rs` | 기본 OFF·capture 게이트 | `COVERED` |
+| 툴바/검색/내보내기 | `SerialMonitorViewModel.cs:494-651` | `{Toolbar,StatusBar,export}.ts(x)` | Vitest `serialTraffic.test.ts` 6건 | 내보내기 텍스트 포맷이 바이트 단위로 같다 | `COVERED` |
+| 별도 창 | `SerialMonitorWindow.xaml` | 단일 창 라우트 | 육안 | **창이 아니라 라우트**(§11-7 기본안 R9 — 의도된 차이) | `COVERED` |
+| 상태바 "연결됨" | 하드코딩 | 현행 유지 | 육안 | §11-8 결정 대기 | `COVERED` |
+| 전송 계층 로그 회수 | 구독자 없음(유실) | `tracing` → 파일 | 수동: CRC 실패 유발 | Phase 11 verification 참고. **의도된 개선** | `COVERED` |
+
+### 2.6 운영시간 / 릴리즈 노트
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| 서버 패널 | `OperatingHoursSyncViewModel.cs:305-341` | `routes/operating-hours/ServerPane.tsx` | Vitest 4건(신규) + 15건 | 7일 편집·휴무 0/0 전송·캐시 폴백 표시(§1-9) | `PARTIAL` |
+| 장치 패널 | `OperatingHoursSyncViewModel.cs:343-436` | `DevicePane.tsx` | Vitest + `operating_hours_protocol.rs` 14건 | 43B 고정 페이로드·체크섬(§1-8)·diff 판정 | `COVERED` |
+| 비교 다이얼로그 | `OperatingHoursCompareDialog.xaml` | `CompareDialog.tsx` | Vitest 4건 | 단건/일괄 모드 결과 집합이 같다 | `COVERED` |
+| 한국어 하드코딩 추출 | VM/XAML 전반 | `i18n/*.json` | `i18n.test.tsx` | 문구가 같다(**의도된 개선**: 하드코딩 → i18n) | `COVERED` |
+| 헤더 뒤로 버튼 | 핸들러 미연결 — **동작 안 함** | 미이식 | Vitest(`OperatingHoursPage.test.tsx`) | **버튼이 없다**(§11-4 결정 대기, 현행도 동작 안 함) | `COVERED` |
+| 자동 동기화 (매시 정각) | `OperatingHoursAutoSyncService.cs` | `acc-backend::ops_autosync` | cargo 7건 | 정각 스케줄·범위 동기화. 카운트다운 배지는 미구현(이연) | `PARTIAL` |
+| 릴리즈 노트 | `ReleaseNotesViewModel.cs`, `ReleaseNotesCatalog.cs` | `routes/release-notes/`, `src/data/release-notes.ts` | Vitest 5+8건 | 버전별 항목이 같고 최신 버전이 `tauri.conf.json` 과 일치 | `COVERED` |
+
+### 2.7 셸 / 배경 / 패키징
+
+| 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
+|---|---|---|---|---|---|
+| 앱 시작 7단계 | `App.xaml.cs:27-63` | `lib.rs` setup + `background.rs` | `service_supervisor.rs` 9건 + Vitest 5건 | 순서 동일, API 키 게이트(§1-10) | `COVERED` |
+| 앱 종료 정리 | `MainWindow.xaml.cs:358-371` | `background::stop_backend_services` | `service_supervisor.rs` 4건 | 모든 태스크 취소, 멱등 | `COVERED` |
+| SNTP 주기(1h) / 대시보드(5s) / SSE(5s 재연결) | `App.xaml.cs:33` 외 | `background.rs`, `acc-backend::{dashboard_sync,sse}` | cargo 8+29건 | 주기·재연결 백오프가 같다 | `COVERED` |
+| 설정 1회 이관 (레거시 → Tauri) | `SettingsService` 경로 | `acc-core::migrate` | `settings_migration.rs` 14건 | 실제 레거시 설정이 있는 PC 에서 1회 이관 (**R4**) | `HOST-DEFERRED` |
+| 패키징 NSIS/MSI + 서명 + 업데이터 | MSIX | `tauri.conf.json` | `release-config.test.ts` 12건 | 설치→실행→업데이트 왕복 (Phase 12 이연) | `HOST-DEFERRED` |
+
+---
+
+## 3. 이 호스트에서 확인할 수 없는 것 (어떻게 확인하는가)
+
+| # | 항목 | 필요 환경 | 절차 |
+|---|---|---|---|
+| D1 | **프로토콜 골든 캡처 비교** | 실장치 + COM 포트 + 현행 WinUI 앱 | ① WinUI 앱의 시리얼 모니터에서 PING / GET_FILE / SAVE_FILE / SET_OPERATE_TIME / POWER_CTRL 왕복을 캡처해 hex 로 내보낸다. ② `app/src-tauri/crates/acc-protocol/tests/golden/<command>.txt` 로 저장(한 줄 = 한 프레임, `TX `/`RX ` 접두). ③ 같은 입력으로 `acc_protocol::packet_decoder` 디코딩 결과를, 송신은 `serializer::encode_*` 출력을 대조하는 테스트를 추가한다. **골든 파일 없이 기대값을 짜내지 않는다** — 그러면 테스트가 구현을 베낀 것이 된다 |
+| D2 | 실장치 COM 스모크 (PING/스캔/파일/릴레이/운영시간) | 실장치 + Windows | 가상 모드 OFF → 포트 연결 → §2 의 각 행을 WinUI 와 **같은 장치에** 번갈아 붙여 비교 (migration-plan §2.4-2) |
+| D3 | §1-15 실장치 침묵 확인 | 실장치 2대 이상 | `tar_id=0xFF` 프레임 송신 후 응답 프레임이 0건인지 시리얼 모니터로 확인 |
+| D4 | 설정 이관 실기 검증 (**R4**) | 현행 설정이 있는 현장 PC | 레거시 `app-settings.json`/`backend-settings.json`/Credential Manager 키가 있는 상태에서 Tauri 앱 첫 실행 → 값·API 키가 그대로 읽히는지 |
+| D5 | Windows Credential Manager 실기 | Windows | WinUI `PasswordVault` 로 저장한 키를 `keyring` 이 읽는지 (Phase 8 이연) |
+| D6 | 시리얼 포트 열거 / 파일·폴더 열기 | Windows | `list_serial_ports` 가 장치명을 포함해 열거하는지, `settings_open_*` 가 실제로 열리는지 |
+| D7 | NSIS/MSI 설치 → 업데이트 왕복 + 서명 검증 | Windows + 인증서 + 배포 호스트 | [release-process.md §3.4–3.6](./release-process.md) |
+| D8 | 업데이터 pubkey / endpoint 제품값 | 제품 결정 | [release-process.md §2.2–2.3](./release-process.md) |
+| D9 | ARM64 지원 여부 (§11-13) | 제품 결정 | [release-process.md §7](./release-process.md) |
+| D10 | **현장 파일럿 2주 무사고** | 현장 PC | D1–D7 통과 후 시작. 기간 중 WinUI 버전을 롤백 경로로 유지(§5) |
+| D11 | `legacy-winui/` 동결 선언 | D10 완료 | 파일럿 완료 전에는 **선언하지 않는다** |
+
+§11 BLOCKED 15개 제품 결정은 [migration-status §11](./migration-status.md) 에 그대로 남아 있다.
+이 체크리스트는 그중 어느 것도 결정하지 않는다.
+
+---
+
+## 4. 확인된 패리티 갭
+
+Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직은 이미 이식·테스트돼 있고,
+그것을 호출하는 **앱 크레이트 배선이 빠졌다**. 앱 크레이트가 이 호스트에서 빌드되지 않아
+(§0 "게이트 실행") 고치더라도 컴파일 검증을 할 수 없으므로, Phase 13 에서는 **기록만 한다**.
+
+### 4-1. §10-5 — 장치 ID 단위 명령 게이트가 커맨드 간에 작동하지 않는다
+
+- **현행(WinUI)**: `SerialService` 가 DI 싱글턴이고 `DeviceCommandGate` 를 하나 들고 있다.
+  같은 장치로 가는 두 명령은 전역적으로 직렬화된다.
+- **Tauri**: `DeviceCommandGate` 는 `SerialService` 의 필드이고
+  (`app/src-tauri/crates/acc-xbee/src/serial.rs:92`), `build_service()`
+  (`app/src-tauri/src/commands/device.rs:210`) 는 **커맨드 호출마다 새 `SerialService` 를 만든다**
+  (호출 지점 18곳: `device.rs`/`power.rs`/`files.rs`/`ops.rs`/`background.rs`).
+  새 서비스 = 빈 게이트 → 동시에 들어온 두 IPC 호출이 같은 장치에 겹쳐 나갈 수 있다.
+- **영향**: RF 충돌, 응답 오배달(장치 A 응답을 B 로 인식) — architecture.md §10-5 가 막으려던 바로 그것.
+  실장치 모드에서는 `SerialPortLink::open` 이 같은 COM 포트를 두 번 열지 못해 **우연히** 두 번째
+  호출이 실패로 막히지만, 이는 게이트가 아니라 OS 의 포트 배타 접근이고 에러 경로가 다르다.
+- **해소 조건**: "상시 연결 유지"(`SerialService` 를 `AppState` 가 소유) 작업과 같은 묶음이다.
+  migration-status §7 의 `장치 상태 폴링` / `모터 상태 폴링` 행이 `NOT_STARTED` 인 것과 같은 선행 조건.
+- **고칠 때의 회귀 테스트**: `acc-xbee/tests/gate.rs` 가 게이트 자체를 이미 고정하고 있으므로,
+  추가로 필요한 것은 "두 커맨드가 같은 게이트를 본다"는 앱 크레이트 테스트 1건이다.
+
+### 4-2. §10-7 — PING 페이로드에 시간이 실리지 않는다
+
+- **현행(WinUI)**: `SerialService.PingDeviceAsync` 가
+  `PingTimePayloadFactory.Create(PingCountryCode, PingTimeZoneId, _networkTimeService.UtcNow)` 로
+  12바이트 시간 페이로드를 만들어 PING 에 싣는다. 장치가 이것으로 시계를 맞춘다.
+- **Tauri**: `acc_xbee::SerialService` 는 `PingTimeSource` 주입을 받도록 이식돼 있고
+  (`serial.rs:75`), 페이로드 생성 함수(`acc_core::timezone` + `create_ping_time_payload`)와
+  SNTP 보정 시계(`acc_core::time_sync::NetworkTimeService::utc_now`)도 둘 다 이식·테스트돼 있다.
+  그런데 `build_service()` 가 **두 분기 모두 `Box::new(|| None)` 을 넘긴다**
+  (`app/src-tauri/src/commands/device.rs:219,232`) → PING 은 항상 페이로드 없이 나간다.
+- **영향**: 장치 시계가 갱신되지 않는다. `acc-xbee/tests/serial_service.rs` 의
+  `ping_without_a_time_source_is_payload_less` 가 지금 상태를 정확히 기술한다.
+  부수적으로 대시보드 시간 동기화 배지가 🟡("PC 시계")에서 올라가지 못하는 원인과 같은 뿌리다.
+- **참고**: `commands/ops.rs:388` 의 `current_utc_offset_minutes` 주석이
+  "PING 페이로드가 이미 쓰는 것과 같은 조합" 이라고 적고 있는데, **PING 쪽이 아직 그렇지 않다.**
+  운영시간 경로만 그 조합을 쓴다.
+- **해소**: `build_service` 가 `&AppState` 를 받아 `settings.ping_country_code` /
+  `ping_time_zone_id` / `state.time.utc_now()` 를 클로저에 묶으면 된다. 그 이상의 로직은 필요 없다.
+  §4-1 과 같은 함수를 고치므로 한 번에 처리하는 편이 낫다.
+
+---
+
+## 5. 전환 (cutover) / 롤백
+
+### 5.1 전환 전제조건 (전부 충족돼야 전환)
+
+1. §0 의 네 게이트 통과 (vitest / cargo test / clippy / typecheck+lint).
+2. §1 의 15개 항목에 `GAP` 이 없다 — 현재 §4-1, §4-2 두 건이 **미해소**.
+3. §3 의 D1–D7 완료.
+4. §11 BLOCKED 중 전환에 영향 있는 항목 결정: #13(ARM64), #2·#5(이식 제외 확정),
+   #11·#12(알림/키 노출 방침).
+5. §3 D10 파일럿 2주 무사고.
+
+> 현재 시점에서 **전환 가능 상태가 아니다.** 1번은 통과, 2번은 2건 미해소, 3·4·5번은 미착수.
+
+### 5.2 기본 자세 — "WinUI 를 계속 쓴다"
+
+파일럿이 끝날 때까지 현장 PC 의 **기본 앱은 WinUI(MSIX)** 다. Tauri 는 같은 PC 에
+**병행 설치**해서 같은 장치에 번갈아 붙여 비교한다(migration-plan §2.4-2).
+두 앱은 설정 파일 경로가 다르므로 공존이 안전하다 — 단, **같은 COM 포트를 동시에 열 수 없으므로**
+한쪽을 연결 해제한 뒤 다른 쪽을 붙인다.
+
+### 5.3 Tauri 롤백 절차
+
+전환 후 문제가 생겼을 때. 되돌릴 수 없는 단계가 없도록 순서를 정했다.
+
+| 순 | 조치 | 비고 |
+|---|---|---|
+| 1 | Tauri 앱 종료 — 트레이/백그라운드 태스크까지 (`stop_backend_services` 가 종료 이벤트에서 돈다) | COM 포트를 놔줘야 WinUI 가 연결할 수 있다 |
+| 2 | 배포 호스트의 업데이터 JSON 에서 문제 버전을 **내린다** (`latest.json` 을 직전 버전으로 되돌림) | 다른 PC 가 자동 업데이트로 같은 버전을 받는 것을 먼저 막는다. [release-process.md §3.5](./release-process.md) |
+| 3 | WinUI(MSIX) 앱 실행 — 제거 없이 그대로 남아 있다 | 설정/API 키는 WinUI 쪽 저장소에 그대로 있다 |
+| 4 | 운영시간이 장치에 잘못 써졌는지 확인 | WinUI 운영시간 화면에서 서버 → 장치 재전송. 체크섬(§1-8)으로 확인 |
+| 5 | 릴레이 상태 확인 | 각 장치 전원 탭에서 실제 릴레이 상태와 표시가 맞는지 |
+| 6 | Tauri 앱 제거 (선택) | 설정 파일은 남겨 둔다 — 원인 분석에 쓴다 |
+| 7 | 로그 수집 | Tauri 쪽 `tracing` 파일 로그(Phase 11) + 시리얼 모니터 내보내기. WinUI 는 파일 로그가 없다 |
+
+**장치에 남는 영구 변화**는 두 가지뿐이다: ① `SET_OPERATE_TIME` 으로 쓴 운영시간,
+② `POWER_CTRL` 로 바꾼 릴레이 상태. 둘 다 위 4·5 단계로 되돌릴 수 있다.
+파일 저장(`SAVE_FILE`)은 사용자가 명시적으로 한 경우에만 일어난다.
+
+### 5.4 롤백이 **불가능해지는** 지점
+
+- `legacy-winui/` 동결 선언(§3 D11) 이후에도 **코드는 남는다** — 빌드 가능 상태를 유지한다.
+  진짜 돌아올 수 없게 되는 것은 WinUI MSIX 를 현장 PC 에서 **제거**하고 인증서를 폐기한 뒤다.
+  그 시점은 파일럿 2주 + 추가 안정화 기간 뒤로 둔다. 이 문서는 그 날짜를 정하지 않는다.
+
+### 5.5 Windows 쪽 이연 항목이 롤백에 미치는 영향
+
+- **업데이터 미검증(D7)**: 자동 업데이트가 실패하면 수동 재설치로 떨어진다.
+  롤백 2단계가 "JSON 을 되돌린다" 인 이유다 — 클라이언트 쪽 되돌리기 수단이 아직 없다.
+- **서명 미검증(D7)**: 서명이 거부되면 설치 자체가 안 되므로 롤백이 필요 없다(전환 전에 막힌다).
+- **파일럿 미완(D10)**: 그래서 §5.2 의 "기본 앱은 WinUI" 가 현재 유효한 유일한 전환 상태다.

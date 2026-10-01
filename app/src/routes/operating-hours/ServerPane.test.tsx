@@ -1,0 +1,80 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { ServerPane } from "./ServerPane";
+
+vi.mock("@/ipc/operatingHours", () => ({
+  opsLoadFromServer: vi.fn(),
+  opsPushToServer: vi.fn(),
+  deviceGetOperatingHours: vi.fn(),
+  opsSendToDevice: vi.fn(),
+  opsSendToDeviceRange: vi.fn(),
+  opsCompareDevice: vi.fn(),
+  opsCompareDeviceRange: vi.fn(),
+}));
+
+vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn() }));
+vi.mock("@/ipc/backend", () => ({ backendGetSettings: vi.fn() }));
+
+/**
+ * `architecture.md` §10-9 — the cache fallback is only half a feature if the operator cannot tell
+ * a cached schedule from a live one (`OperatingHoursSyncViewModel.cs:318-320`). The Rust half of
+ * the fallback (`ops_cache::load` behind `load_cache_or_failure`) is pinned by
+ * `acc-core/tests/operating_hours_cache.rs`; the store flag by `operatingHoursStore.test.ts`.
+ * This is the last link: the flag has to reach the screen.
+ */
+describe("ServerPane — cache fallback is visible (architecture.md §10-9)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("says the schedule came from the cache when the server read fell back", () => {
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      isFromCache: true,
+      serverStatusMessage: "Loaded operating hours from local cache.",
+    });
+
+    render(<ServerPane />);
+
+    expect(
+      screen.getByText("캐시에서 로드됨 · Loaded operating hours from local cache."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/서버에서 로드됨/)).not.toBeInTheDocument();
+  });
+
+  it("says the schedule came from the server when it did", () => {
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      isFromCache: false,
+      serverStatusMessage: "Loaded operating hours from server.",
+    });
+
+    render(<ServerPane />);
+
+    expect(
+      screen.getByText("서버에서 로드됨 · Loaded operating hours from server."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
+  });
+
+  it("claims neither source while nothing is loaded", () => {
+    render(<ServerPane />);
+
+    expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/서버에서 로드됨/)).not.toBeInTheDocument();
+  });
+
+  it("shows the failure message when there was no cache to fall back to", () => {
+    useOperatingHoursStore.setState({
+      loadStatus: "error",
+      isFromCache: false,
+      serverStatusMessage: "Backend store id is not selected.",
+    });
+
+    render(<ServerPane />);
+
+    expect(screen.getByText("Backend store id is not selected.")).toBeInTheDocument();
+    expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
+  });
+});

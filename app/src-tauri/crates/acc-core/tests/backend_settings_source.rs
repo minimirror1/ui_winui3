@@ -11,8 +11,11 @@ use std::path::PathBuf;
 
 use acc_core::paths::SettingsPaths;
 use acc_core::secret::{ApiKeyStore, MemoryApiKeyStore};
-use acc_core::settings::{normalize_theme, BackendServerObjectMappingSource, THEME_DEFAULT};
+use acc_core::settings::{
+    normalize_theme, BackendServerObjectMappingSource, MAX_SCAN_ID, MIN_SCAN_ID, THEME_DEFAULT,
+};
 use acc_core::{AppSettings, BackendSettings};
+use acc_protocol::BROADCAST_ID;
 use tempfile::TempDir;
 
 /// `CreateTempSettingsPath` — a fresh, empty settings directory.
@@ -383,6 +386,38 @@ fn app_settings_scan_range_clamps_out_of_range_ids() {
         ..AppSettings::default()
     };
     assert_eq!(unset_end.normalized_scan_range(), (10, 40));
+}
+
+/// `architecture.md` §10-11 and §10-15 together: the upper clamp is 254 and `0xFF` is the
+/// broadcast `tar_id` no device answers, so a persisted scan range can never put the sweep on a
+/// slot that is guaranteed to be silent. Raising `MAX_SCAN_ID` to 255 would compile, pass every
+/// other scan test, and quietly cost every scan one wasted round trip — this is what catches it.
+#[test]
+fn a_normalized_scan_range_never_reaches_the_broadcast_id() {
+    assert_eq!(0xFF, BROADCAST_ID);
+    assert!(
+        MAX_SCAN_ID < i32::from(BROADCAST_ID),
+        "scan ids must stop below the broadcast id"
+    );
+
+    for raw in [i32::MIN, -4, -1, 0, 1, 253, 254, 255, 256, 900, i32::MAX] {
+        let (start, end) = AppSettings {
+            scan_start_id: raw,
+            scan_end_id: raw,
+            ..AppSettings::default()
+        }
+        .normalized_scan_range();
+
+        assert!(
+            (MIN_SCAN_ID..=MAX_SCAN_ID).contains(&start)
+                && (MIN_SCAN_ID..=MAX_SCAN_ID).contains(&end),
+            "{raw} normalized to {start}..={end}, outside {MIN_SCAN_ID}..={MAX_SCAN_ID}"
+        );
+        assert!(
+            end < i32::from(BROADCAST_ID),
+            "{raw} normalized to an end of {end}, which would ping the broadcast id"
+        );
+    }
 }
 
 /// `LoadAppSettings` treats `0` the way it treats a missing key, because in C# they are the same

@@ -147,6 +147,28 @@ describe("serialMonitorStore batching", () => {
     expect(entries[entries.length - 1].seq).toBe(MAX_ENTRIES + 5);
   });
 
+  /**
+   * `architecture.md` §10-13 ("패킷 목록 트리밍 시 화면 깜빡임 금지"). The C# view model trimmed its
+   * `ObservableCollection`s item by item precisely because a rebuild made the list flicker
+   * (`SerialMonitorViewModel.cs:435-492`). Here the array is plain and the list is virtualised, so
+   * the invariant that replaces that comment is the one a rebuild would break: a trim must hand the
+   * survivors back **as the same objects**, in order, so every row that stays on screen keeps its
+   * identity.
+   */
+  it("hands the surviving rows back as the same objects when it trims", () => {
+    const seeded = range(MAX_ENTRIES);
+    useSerialMonitorStore.setState({ entries: seeded });
+
+    useSerialMonitorStore.getState().queueSerial(batch(range(5, MAX_ENTRIES + 1)));
+    vi.advanceTimersByTime(FLUSH_INTERVAL_MS);
+
+    const entries = useSerialMonitorStore.getState().entries;
+    const survivors = seeded.slice(5);
+    survivors.forEach((row, index) => {
+      expect(entries[index]).toBe(row);
+    });
+  });
+
   it("keeps the COM-raw queue separate from the serial one", () => {
     useSerialMonitorStore.getState().queueSerial(batch(range(2)));
     useSerialMonitorStore.getState().queueComRaw(batch(range(3, 100)));
