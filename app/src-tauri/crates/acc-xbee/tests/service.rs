@@ -3,6 +3,9 @@
 
 mod support;
 
+use std::sync::Arc;
+
+use acc_core::traffic::{TrafficDirection, TrafficTap};
 use acc_link::fragment::{done, MAX_MESSAGE_SIZE, MAX_NACK_ROUNDS};
 use acc_link::{DropReason, NackMessage};
 use acc_xbee::frame::BROADCAST_ADDRESS_64;
@@ -60,6 +63,28 @@ fn a_single_fragment_message_is_acknowledged_by_done() {
         service.session_counts(),
         (0, 0),
         "the TX session is completed either way"
+    );
+}
+
+#[test]
+fn with_comraw_tap_records_fragment_tx_and_peer_rx() {
+    let clock = ManualClock::new();
+    let tap = Arc::new(TrafficTap::new(acc_core::traffic::DEFAULT_CAPACITY));
+    let mut service =
+        service(&clock, [(0, done_frame(1))]).with_comraw_tap(Arc::clone(&tap));
+
+    let acknowledged = service
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error");
+
+    assert!(acknowledged);
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 1, "the single fragment's TX Request");
+    assert_eq!(counts.rx, 1, "the peer's DONE frame");
+    assert_eq!(
+        tap.snapshot()[0].direction,
+        TrafficDirection::Tx,
+        "the fragment goes out before the DONE arrives"
     );
 }
 

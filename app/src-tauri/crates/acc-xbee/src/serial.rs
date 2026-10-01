@@ -132,6 +132,17 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         self
     }
 
+    /// Attaches the shared raw-COM-bytes tap (`AppState.traffic.comraw`) so this service's
+    /// underlying XBee transport feeds the ComRaw monitor with the escaped API Mode 2 wire
+    /// bytes — distinct from [`SerialService::with_traffic_tap`]'s decoded protocol packets.
+    /// Optional and chainable off [`SerialService::new`]; forwards into the owned
+    /// [`XBeeService`], see [`XBeeService::with_comraw_tap`].
+    #[must_use]
+    pub fn with_comraw_tap(mut self, tap: Arc<TrafficTap>) -> Self {
+        self.xbee = self.xbee.with_comraw_tap(tap);
+        self
+    }
+
     /// `_trafficTap.RecordTxBytes(packet)`.
     fn record_tx(&self, packet: &[u8]) {
         if let Some(tap) = &self.traffic_tap {

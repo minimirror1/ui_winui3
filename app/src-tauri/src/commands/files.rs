@@ -126,7 +126,11 @@ pub async fn device_get_files(
     device_id: i32,
 ) -> Result<FileListingDto, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_get_files(HOST_ID, target);
@@ -185,7 +189,11 @@ pub async fn device_get_file(
     device_file_size: i32,
 ) -> Result<GetFileDto, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_get_file(HOST_ID, target, &path);
@@ -253,7 +261,11 @@ pub async fn device_save_file(
     }
 
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_save_file(HOST_ID, target, &path, &content_for_device);
@@ -295,7 +307,11 @@ pub async fn device_verify_file(
     }
 
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let target = clamp_device_id(device_id);
     let packet = encode_verify_file(HOST_ID, target, &path, &content_for_device);

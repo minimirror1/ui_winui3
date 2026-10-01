@@ -203,6 +203,20 @@
   실측(2026-10-02 ~07:41 KST): cargo **570**(564+6; `serial_service.rs` 22→28), clippy
   hostable crates clean, pnpm typecheck/lint PASS, vitest **456**(TS 무변경) — 아래
   "Phase 23 verification" 참고.
+- Phase 24(`ComRawTrafficTap` 이음매 — raw XBee COM 바이트) 구현 완료 → §8 "COM Raw 탭" 행,
+  Phase 9c verification "남은 이연 2", Phase 23 "이식하지 않은 것 / 남은 이연" 의
+  `ComRawTrafficTap` 항목 비고 갱신 — 아래 "Phase 24 verification" 참고. `acc_xbee::XBeeTransport`
+  에 `Option<Arc<acc_core::traffic::TrafficTap>>` 필드 + 체이닝 가능한 `with_comraw_tap(tap)` 을
+  추가해, C# `XBeeDevice.cs` 가 `RecordTxBytes`/`RecordRxBytes` 를 부르던 지점(TX: 매 API Mode 2
+  프레임을 `SerialLink::write_frame` 에 넘기기 직전, RX: `SerialLink::read_chunk` 가 돌려준
+  비어있지 않은 청크를 `XBeeDevice::handle_bytes` 로 넘기기 직전) 을 그대로 옮겼다. `XBeeService`/
+  `SerialService` 양쪽에 동명 빌더를 체이닝으로 통과시키고, `commands/device.rs::build_service`
+  의 **실장치 분기에만** `AppState.traffic.comraw` 를 꽂았다(가상모드는 바이트를 쓰거나 읽지
+  않으므로 그대로 둠) — Phase 23 의 `SerialTrafficTap`(디코딩된 프로토콜 패킷) 배선은 건드리지
+  않았다. 이번 세션도 `cargo`/`pnpm` 권한이 거부되어 자체 실행 검증을 못 했다 — 아래
+  verification 참고. 오케스트레이터 실측(2026-10-02 ~07:57 KST): cargo **575**(570+5;
+  `transport.rs` 7→11, `service.rs` 13→14), clippy hostable crates clean, pnpm typecheck/lint
+  PASS, vitest **456**(TS 무변경).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -390,7 +404,7 @@
 | 파일 로깅 | **없음** | `tracing` + `tracing-appender` | console 만 | `src/logging.rs` + `lib.rs` setup | 수동 + `acc-xbee/tests/logging.rs` 1건 | `TESTING` | Phase 11. 일자 롤링(`acc.<날짜>.log`, 14일) + `ACC_LOG` EnvFilter. 앱 크레이트 전체 빌드는 호스트 제약으로 미검증 — 아래 Phase 11 verification 참고 |
 | 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee` (`service.rs`/`port.rs`; `acc-link` 는 순수 데이터 유지) | `acc-xbee/tests/logging.rs` (CRC→로그파일) | `TESTING` | Phase 11. CRC 실패/NACK 초과/세션 타임아웃/파싱·포트 오류를 `tracing` 으로 회수. 라이브 하드웨어 로그는 시리얼 오케스트레이션 이후 |
 | 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `stores/serialMonitorStore.ts` | `traffic.rs` | `tests/traffic_tap.rs` (12건) + `crates/acc-xbee/tests/serial_service.rs` 탭 이음매 6건(Phase 23; 22→28) | `DONE` | Phase 9c. TX/RX 카운터 별도, `clear` 는 카운터를 남기고 `clear_counts` 는 엔트리를 남긴다(C# 과 동일). `EntryRecorded` → `drain_pending(limit)`. **Phase 23 에서 탭 이음매가 생겼다** — `acc-xbee::SerialService` 가 `Option<Arc<TrafficTap>>` 를 들고 `RecordTxBytes`/`RecordRxBytes` 호출 지점을 그대로 포팅했고(`commands/device.rs::build_service` 가 `AppState.traffic.serial` 을 꽂아준다), `traffic_record` 커맨드와 데모 생성기는 여전히 공존한다(수동 주입/데모용으로 유지, 제거 대상 아님) |
-| COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다) |
+| COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 + `crates/acc-xbee/tests/transport.rs` 탭 이음매 4건 + `tests/service.rs` 1건(Phase 24) | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다). **Phase 24 에서 탭 이음매가 생겼다** — `acc-xbee::XBeeTransport` 가 `Option<Arc<TrafficTap>>` 를 들고 `SerialLink::write_frame` 직전(TX) / `SerialLink::read_chunk` 직후(RX) 의 이스케이프된 API Mode 2 원시 바이트를 기록한다(`XBeeService::with_comraw_tap` → `SerialService::with_comraw_tap` → `commands/device.rs::build_service` 실장치 분기가 `AppState.traffic.comraw` 를 꽂아준다). Phase 23 의 `SerialTrafficTap`(디코딩된 프로토콜 패킷)과는 별개 지점 |
 | 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
 | 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | `routes/serial-monitor/export.ts` | `traffic_export_log` | `serialTraffic.test.ts` (포맷 6건) | `DONE` | Phase 9c — 시리얼 모니터 쪽만. 포맷 유지: `>[HH:mm:ss.fff]line`. **패킷 탭만 1줄 축소** — C# 은 패킷마다 `key=value` 상세 블록을 썼지만 그 블록은 선택 행 단위로 가져오므로, 행 요약 + 디코더 1줄 요약 + raw hex 를 쓴다. 서버 TSV 는 서버 모니터 단계 |
 | 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary + window 훅 | `shell/useGlobalErrorHooks.ts`(`App.tsx` 에서 설치) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 5건(`shell/useGlobalErrorHooks.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 21 + **Phase 22**. **Rust 절반(Phase 21)**: `panic_hook::install()` 이 `std::panic::set_hook` 으로 패닉 payload + 위치 + (`RUST_BACKTRACE` 일 때만) 백트레이스를 stderr 와 `tracing::error!(target: "panic", ..)` 양쪽에 기록한다. 이전 hook 체이닝은 안 함(이 hook 이 유일하게, 가장 먼저 설치되는 hook 이라 체인할 대상이 없음). **프런트 절반(Phase 22)**: `shell/useGlobalErrorHooks.ts` 가 `window` 의 `error`/`unhandledrejection` 을 잡아 `console.error` 로 기록하고 `useToastStore` 로 토스트를 띄운다 — 더 이상 이연이 아니다. §5 "전역 에러 안전망" 행과 동일 사유(앱 크레이트 전체 컴파일 이 호스트 제약으로 미검증)로 `DONE` 이 아니라 `TESTING` |
@@ -767,8 +781,11 @@
      에서 이음매가 생겼다** — `SerialService::with_traffic_tap` 을 통해 가상모드 핑/스캔/장치
      명령이 데모 생성기 없이도 탭을 채운다(실장치 경로도 같은 코드지만 하드웨어가 없어 미검증).
      **R1 완화(두 앱의 원시 바이트 비교)는 실장치 COM 캡처가 여전히 없어 그대로 미달성**이다.
-  2. **COM Raw 는 데모에서 앱 계층 프레임을 보여준다.** 실제로는 XBee API Mode 2 로 감싼
-     바이트가 보여야 하고, 그건 실제 `SerialService` 경로만 만들 수 있다.
+  2. ~~**COM Raw 는 데모에서 앱 계층 프레임을 보여준다.** 실제로는 XBee API Mode 2 로 감싼
+     바이트가 보여야 하고, 그건 실제 `SerialService` 경로만 만들 수 있다.~~ **Phase 24 에서
+     닫혔다** — `XBeeTransport::with_comraw_tap` 이 `SerialLink::write_frame`/`read_chunk` 의
+     이스케이프된 API Mode 2 바이트를 직접 기록한다(실장치 경로 전용, 가상모드는 바이트를
+     만들지 않아 그대로 둠). 실장치 하드웨어가 없어 수동 스모크는 여전히 미검증.
   3. **성능은 실측 전.** 가상화는 5,000행 테스트로, 배칭은 단위 테스트로 고정했지만
      초당 수천 프레임 실측(R5)은 트래픽 소스가 붙은 뒤에 해야 한다.
   4. 분리 창은 네이티브 데코레이션 — `MicaBackdrop` 과 `AppWindowTitleBar` 색 12종 미이식.
@@ -3062,9 +3079,10 @@ Claude 구현 세션에서 `cargo build -p acc-xbee`, `cargo test -p acc-backend
 
 - **G1(`build_service` 싱글턴)/G2(`PingTimeSource` 카탈로그)** — 명시적 범위 밖. 이번 슬라이스는
   매 호출마다 새 `SerialService` 를 짓는 기존 패턴을 유지한 채 `Arc<TrafficTap>` 만 공유시켰다.
-- **`ComRawTrafficTap` 이음매** — C# 은 `SerialTrafficTap`/`ComRawTrafficTap` 둘 다 쓰지만,
+- ~~**`ComRawTrafficTap` 이음매** — C# 은 `SerialTrafficTap`/`ComRawTrafficTap` 둘 다 쓰지만,
   COM Raw 쪽은 `XBeeDevice`/`XBeeService` 레벨(API Mode 2 로 감싼 원시 바이트)에 물려야 해서
-  `SerialService` 변경만으로는 닿지 않는다 — 작업 지시대로 후속으로 남긴다.
+  `SerialService` 변경만으로는 닿지 않는다 — 작업 지시대로 후속으로 남긴다.~~ **Phase 24 에서
+  닫혔다** — 아래 "Phase 24 verification" 참고.
 - **실장치 COM 스모크 / R1(두 앱 원시 바이트 비교)** — 하드웨어가 없는 호스트 제약, Phase 6a
   때부터 이연된 항목 그대로.
 - ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`, 골든 COM, 현장 파일럿,
@@ -3102,4 +3120,180 @@ measured (2026-10-02 ~07:41 KST):** `cargo test -p acc-backend -p acc-core -p ac
 acc-xbee` → **570** passed; `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets
 -- -D warnings` → clean; `pnpm typecheck`/`lint`/`test` → PASS / **456** (TS untouched). Logs
 under `/workspace/claude-tasks/phase23-verify-*.out`.
+
+---
+
+## Phase 24 verification (`ComRawTrafficTap` 이음매 — raw XBee COM 바이트)
+
+`migration-plan.md` Phase 24 / Phase 9c verification "남은 이연 2" + Phase 23 "이식하지 않은 것"이
+이연했던 갭: `AppState.traffic.comraw` 는 Phase 9c 때부터 존재했지만 아무것도 채우지 않아, COM
+Raw 탭을 켜도 데모 생성기의 **앱 계층** 프레임만 보였다(실제로는 XBee API Mode 2 로 감싼 원시
+바이트가 보여야 한다). Phase 23 이 `SerialTrafficTap`(디코딩된 프로토콜 패킷)을 닫은 자리에서,
+이번 슬라이스는 그 둘과 별개인 `ComRawTrafficTap` 을 닫는다. §8 "COM Raw 탭" 행, Phase 9c
+verification "남은 이연 2", Phase 23 "이식하지 않은 것 / 남은 이연" 의 해당 항목을 갱신했다 — 위
+해당 행/절 참고.
+
+### 이번 세션 실행 검증 — `cargo`/`pnpm` 권한 거부 (Claude)
+
+Phase 21/22/23 과 동일한 호스트 제약: 이번 세션에서도 `cargo build -p acc-xbee`,
+`cargo --version`, `pnpm` 전부 권한 거부로 실행하지 못했다(`git`/`grep`/`find`/`Read`/`Edit` 는
+정상 동작). 아래 구현 절의 내용은 **코드 리딩(타입/차용 검사기 수작업 추적)으로만 확인한
+것**이고, 그 시점의 실측 통과 수치가 아니다 — 작업 지시서 "실행할 수 없으면 그렇게 적어라"에
+따른 솔직한 표시. **실측 수치는 전부 오케스트레이터 확인 대기이며, 여기 적은 숫자는 없다.**
+
+변경 파일 목록(git diff, 전부 기존 파일 수정 — 신규 파일 없음):
+
+| 파일 | 변경 |
+|---|---|
+| `app/src-tauri/crates/acc-xbee/src/transport.rs` | `XBeeTransport` 에 `comraw_tap: Option<Arc<TrafficTap>>` 필드 + `with_comraw_tap()` 빌더 + `record_tx`/`record_rx` 헬퍼 추가. `send_data_no_wait`(TX) / `write_then_wait`(TX 1곳 + RX 루프) / `poll`(RX) 네 지점에 호출 삽입 |
+| `app/src-tauri/crates/acc-xbee/src/service.rs` | `XBeeService::with_comraw_tap()` — `self.transport` 로 포워딩만 하는 체이닝 빌더 |
+| `app/src-tauri/crates/acc-xbee/src/serial.rs` | `SerialService::with_comraw_tap()` — `self.xbee` 로 포워딩만 하는 체이닝 빌더(Phase 23 의 `with_traffic_tap`/`record_tx`/`record_rx` 는 무변경) |
+| `app/src-tauri/crates/acc-xbee/tests/transport.rs` | 신규 테스트 4건(아래 "3. 테스트" 참고) |
+| `app/src-tauri/crates/acc-xbee/tests/service.rs` | 신규 테스트 1건(`with_comraw_tap_records_fragment_tx_and_peer_rx`) |
+| `app/src-tauri/src/commands/device.rs` | `build_service(serial, traffic_tap, comraw_tap: Arc<TrafficTap>)` 로 인자 1개 추가 + **실장치 분기에만** `.with_comraw_tap(comraw_tap)` 체이닝 + 6개 커맨드 호출부 갱신 |
+| `app/src-tauri/src/commands/ops.rs` | `build_service` 호출 5곳에 `state.traffic.comraw.clone()` 추가 |
+| `app/src-tauri/src/polling.rs` | `build_service` 호출 2곳(장치 상태 폴링 ping 싱크, 모터 상태 폴링 싱크)에 `state.traffic.comraw.clone()` 추가 |
+| `app/src-tauri/src/commands/files.rs` | `build_service` 호출 4곳(파일 목록/조회/저장/검증)에 `state.traffic.comraw.clone()` 추가 |
+| `app/src-tauri/src/commands/power.rs` | `build_service` 호출 2곳(전원 제어, 오류 클리어)에 `state.traffic.comraw.clone()` 추가 |
+| `app/src-tauri/src/background.rs` | `SerialPowerSink::send_power_ctrl`(SSE 전원 명령) 의 `build_service` 호출에 `state.traffic.comraw.clone()` 추가 |
+| `docs/migration-status.md` | 이 절 + §8 "COM Raw 탭" 행 + Phase 9c/23 의 해당 이연 항목 취소선 |
+
+### 오케스트레이터 실측 (2026-10-02 ~07:57 KST)
+
+Claude 세션의 권한 거부와 별개로, 오케스트레이터가 동일 작업 트리에서 재측정했다.
+
+| 명령 | 결과 |
+|---|---|
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **575** passed (Phase 23 의 570 + 5; `tests/transport.rs` 7→11, `tests/service.rs` 13→14) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | PASS |
+| `pnpm typecheck` / `pnpm lint` | PASS |
+| `pnpm test` | **456** passed / 79 files (TS 무변경) |
+
+앱 크레이트(`animatronics-control-center`) 컴파일은 호스트 제약으로 계속 미검증 — `build_service` 호출부 21곳은 `rg` 전수로 교차확인.
+
+
+### 1. `XBeeTransport` 탭 필드 (`crates/acc-xbee/src/transport.rs`)
+
+- Phase 23 과 같은 모양의 선택지를 골랐다: **옵션으로 뒤에 붙인다.** 기존 `XBeeTransport::new(link)`
+  시그니처는 무변경이라, `acc-xbee/tests/transport.rs` 의 기존 생성 지점 전부와
+  `XBeeService::new`/`SerialService::new` 가 무변경으로 컴파일된다(`with_comraw_tap` 을 안
+  붙이면 `comraw_tap: None`).
+- `record_tx`/`record_rx` 는 `Option<&Arc<TrafficTap>>` 을 열어 `TrafficTap::record_bytes` 를
+  부르는 사설 헬퍼 2개뿐 — Phase 23 의 `SerialService::record_tx`/`record_rx` 와 이름은 같지만
+  **다른 타입의 바이트**(이쪽은 이스케이프된 API Mode 2 프레임 전체, 저쪽은 디코딩된 바이너리
+  프로토콜 패킷)를 기록하는 서로 다른 메서드다 — 두 번째 포매터는 만들지 않았다(`to_hex_display`
+  재사용, 작업 지시 3).
+- 호출 지점은 C# `XBeeDevice.cs` 의 `RecordTxBytes`/`RecordRxBytes` 호출부를, "바이트가 실제로
+  와이어를 드나드는 지점" 기준으로 옮겼다:
+  - **TX** — `send_data_no_wait`(C# `SendDataNoWait`) 과 `write_then_wait`(C#
+    `SendDataAsync`/`SendAtCommandAsync` 둘 다가 거치는 공용 경로) 에서 `self.link.write_frame(..)`
+    를 부르기 **직전**. 공용 경로 하나에 두면 C# 의 세 호출부(~189/~240/~340행)를 중복 없이
+    커버한다.
+  - **RX** — `poll`(C# `ReadLoop`/`OnDataReceived` 등가) 과 `write_then_wait` 의 대기 루프 둘 다,
+    `self.link.read_chunk(..)` 가 **0 보다 큰 길이**를 돌려준 직후, `XBeeDevice::handle_bytes`
+    로 넘기기 **직전**. C# `OnDataReceived` → `RecordRxBytes(data)` → `_parser.ProcessBytes` 순서
+    그대로. 빈 청크(포트 읽기 타임아웃)는 Phase 9c 의 `record_bytes` 가 이미 드롭하므로 호출
+    자체를 생략했다 — 빈 프레임을 지어내지 않는다(작업 지시 3).
+- `with_comraw_tap` 은 Phase 23 의 `with_traffic_tap` 과 똑같이 `#[must_use]` 빌더(`mut self`
+  소비 후 `Self` 반환)라 체이닝만 되고, `set_comraw_tap(&mut self, ..)` 류의 두 번째 API 표면을
+  만들지 않았다.
+
+### 2. `XBeeService`/`SerialService` 포워딩 + 앱 크레이트 배선
+
+- `XBeeService::with_comraw_tap(tap)` 은 `self.transport = self.transport.with_comraw_tap(tap); self`
+  한 줄 — `Clock`/`SerialLink` 제네릭 중 어느 쪽도 늘리지 않는다.
+- `SerialService::with_comraw_tap(tap)` 은 같은 모양으로 `self.xbee` 로 포워딩한다. Phase 23 의
+  `traffic_tap`(디코딩된 프로토콜 패킷) 필드/헬퍼와는 **완전히 별개 경로** — 서로 건드리지
+  않는다.
+- `build_service(serial, traffic_tap, comraw_tap)` 로 인자 1개 추가. **실장치 분기에만**
+  `.with_comraw_tap(comraw_tap)` 을 붙였다 — 가상 분기의 `AnyLink::Virtual` 은
+  `write_frame`/`read_chunk` 둘 다 바이트를 만들거나 읽지 않고 즉시 `Ok`/`Ok(0)` 을 반환하므로
+  (`commands/device.rs:35-56`), 거기 탭을 붙이면 아무것도 기록되지 않을 호출만 늘어난다 — 작업
+  지시 5의 "가상 전용 분기는 ComRaw 를 지어낼 필요 없다"를 그대로 따랐다.
+- 처음에는 `device.rs`/`ops.rs` 두 파일만 손대고 끝났다고 생각했으나, `grep -rn
+  "build_service(" src/` 로 재확인하니 Phase 23 과 **똑같은** 6개 파일 21개 호출 지점이
+  나왔다 — `polling.rs`(장치/모터 상태 폴링 싱크 2곳), `files.rs`(펌웨어 4개 커맨드),
+  `power.rs`(전원/오류클리어 2곳), `background.rs`(SSE `PowerCommandSink` 1곳) 를 처음에
+  빠뜨렸다가 바로잡았다. `build_service` 가 유일한 실제 생성 지점이고(나머지 생성은 테스트
+  파일 `tests/{logging,serial_service,service,transport}.rs` 뿐), 그 21곳 전부
+  `state.traffic.comraw.clone()` 을 추가했다 — 하나라도 놓치면 그 경로는 조용히 ComRaw 를
+  건너뛰므로 전수 조사가 필요했다(Phase 23 비고와 동일한 교훈).
+- `AppState`/`TrafficHandles` 자체는 변경하지 않았다(Phase 9c 가 이미 capture 기본 OFF 인
+  `Arc<TrafficTap>` 으로 `comraw` 필드를 들고 있었다) — 이번 슬라이스도 순수 배선.
+
+### 3. 테스트 (`crates/acc-xbee/tests/transport.rs` 신규 4건 + `tests/service.rs` 신규 1건)
+
+`tests/transport.rs` 는 기존 `FakeLink` 하네스를 그대로 재사용, `acc_core::traffic` 임포트만
+추가:
+
+1. `no_comraw_tap_attached_does_not_panic` — 탭을 안 붙인 transport 로 `send_data` + `poll` 호출,
+   패닉 없음 확인(기존 전체 테스트가 탭 없이 돌아가는 것 자체가 같은 보장의 회귀 가드).
+2. `comraw_tap_records_tx_and_rx_when_capture_enabled` — `send_data` 1회(대기 중 RX 프레임 1개
+   + 매칭 TX Status 1개를 순서대로 읽음) → TX 1 / RX 2, 엔트리 순서(Tx 먼저), 그리고
+   `tap.snapshot()[0].line` 이 `transport.link().writes[0]` 를 `acc_core::traffic::to_hex_display`
+   로 돌린 것과 **문자 그대로 같음**을 확인 — 두 번째 포매터가 없다는 작업 지시 4를 직접
+   고정한다.
+3. `comraw_tap_default_capture_off_records_nothing` — `TrafficTap::with_capture(.., false)`
+   (= `AppState.traffic.comraw` 기본값) 로 같은 왕복을 해도 TX/RX 0, 스냅샷 빈 배열 확인.
+4. `comraw_tap_records_send_data_no_wait_and_poll` — `send_data_no_wait` + `poll` 조합(공용
+   `write_then_wait` 경로가 아닌 fire-and-forget 경로)도 TX/RX 각 1 확인.
+
+`tests/service.rs` 1건은 `with_comraw_tap_records_fragment_tx_and_peer_rx` — 기존
+`ScriptedLink`/`ManualClock` 하네스로 `XBeeService::with_comraw_tap` 이 `send_message` 의 fragment
+TX 1건과 피어의 DONE RX 1건을 실제로 기록하는지 확인한다. **`XBeeService` 레벨까지 탭이
+포워딩되는지**(2번 항목의 "완전히 별개 경로" 주장)를 검증하는 유일한 테스트다.
+
+작업 지시 6의 4가지 요구(탭 없음 무패닉 / capture ON 시 TX+RX / capture OFF 시 무기록 / 포매터
+재사용)를 `transport.rs` 4건이 전부 커버하고, `service.rs` 1건은 상위 레이어 배선까지 추가로
+고정한다 — PeerLink 왕복까지는 만들지 않았다(`FakeLink`/`ScriptedLink` 왕복으로 같은 보장을
+더 적은 코드로 얻는다).
+
+### 이식하지 않은 것 / 남은 이연 (Phase 24)
+
+- **G1(`build_service` 싱글턴)/G2(`PingTimeSource` 카탈로그)** — 명시적 범위 밖, Phase 23 과
+  동일하게 그대로 둔다.
+- **실장치 COM 스모크 / R1(두 앱 원시 바이트 비교)** — 하드웨어가 없는 호스트 제약, Phase 6a
+  때부터 이연된 항목 그대로. 이번 슬라이스로 ComRaw 탭이 실제 와이어 바이트를 받을 **준비**는
+  됐지만, 실기 확인은 여전히 불가.
+- ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`, 골든 COM, 현장 파일럿,
+  `ConnectionConverters` 재배선, DeviceCard 색 전환, `thiserror`/`AppError` 중앙화, 어떤 제품
+  결정 사항도 — 작업 지시대로 전부 건드리지 않았다.
+- **앱 크레이트 컴파일/`cargo test -p animatronics-control-center`** — 호스트 제약으로 계속
+  미검증(`gio-sys`/`pkg-config` 누락). `commands/device.rs`/`commands/ops.rs` 변경은 코드
+  리딩으로만 교차검증했다.
+- **이번 세션은 `cargo`/`pnpm` 실측 전부 없음** — 바로 위 "이번 세션 실행 검증" 절 참고.
+  오케스트레이터가 재측정해야 한다(기대치: cargo 570 + `transport.rs` 4 + `service.rs` 1 = 575
+  근방, vitest 456 유지 — TS 미변경).
+
+### English summary
+
+Added an optional `Option<Arc<acc_core::traffic::TrafficTap>>` to `acc_xbee::XBeeTransport` via
+a chainable `with_comraw_tap()` builder (no change to the existing `XBeeTransport::new(link)`
+signature, so every pre-existing call site keeps compiling unmodified with the tap defaulting to
+`None`). TX bytes — the full escaped API Mode 2 frame — are recorded immediately before
+`SerialLink::write_frame` in both `send_data_no_wait` and the shared `write_then_wait` path used
+by `send_data`/`send_at_command` (covering all three C# `RecordTxBytes` call sites in one place).
+RX bytes are recorded immediately after `SerialLink::read_chunk` returns a non-empty chunk, in
+both `poll` and `write_then_wait`'s wait loop, before the chunk reaches `XBeeDevice::handle_bytes`
+— mirroring C#'s `OnDataReceived` → `RecordRxBytes` → `ProcessBytes` order; empty reads are
+skipped exactly as `record_bytes` already drops them (Phase 9c). `XBeeService::with_comraw_tap`
+and `SerialService::with_comraw_tap` are thin forwarding builders onto the owned
+`transport`/`xbee` field respectively — entirely separate from Phase 23's `SerialTrafficTap`
+plumbing (decoded binary-protocol packets), which is untouched.
+`commands/device.rs::build_service` gained a `comraw_tap: Arc<TrafficTap>` parameter and attaches
+it **only on the real-link branch** — `AnyLink::Virtual`'s `write_frame`/`read_chunk` never
+produce bytes, so wiring the tap there would only add dead calls. A first pass only touched
+`device.rs`/`ops.rs`; re-checking with `grep -rn "build_service(" src/` turned up the same 6 files
+Phase 23 found (`device.rs`, `ops.rs`, `polling.rs`, `files.rs`, `power.rs`, `background.rs`), 21
+call sites total, all updated to pass `state.traffic.comraw.clone()`. Added 4 focused
+tests to `acc-xbee/tests/transport.rs` (no-tap no panic; capture-on TX+RX counts plus a
+byte-for-byte check that the recorded line equals `to_hex_display` of the written frame, so no
+second formatter was invented; capture-off records nothing; the `send_data_no_wait`/`poll`
+fire-and-forget path also records) and 1 to `acc-xbee/tests/service.rs` confirming
+`XBeeService::with_comraw_tap` forwards correctly through a fragment TX + peer DONE RX round
+trip. **Claude session verification gap (honest):** `cargo`/`pnpm` (including
+`cargo --version`) were denied by this session's permission policy, same as Phases 21–23 —
+confirmed by contrast with `git`/`grep`/`find`/file tools, which worked normally — so Claude ran
+none of the suite commands; the implementation above was checked by manual borrow-checker/type
+tracing only. **Orchestrator re-measurement (2026-10-02 ~07:57 KST):** cargo **575** (+5 vs Phase 23), clippy hostable crates clean, vitest **456** unchanged, typecheck/lint PASS. App-crate compile still host-blocked.
 

@@ -1,8 +1,10 @@
 //! `XBeeTransport` against an in-memory link, so nothing here opens `/dev/tty*`.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
+use acc_core::traffic::{to_hex_display, TrafficDirection, TrafficTap};
 use acc_xbee::builder::build_frame;
 use acc_xbee::device::DeviceEvent;
 use acc_xbee::frame::BROADCAST_ADDRESS_64;
@@ -166,6 +168,80 @@ fn read_address64_gives_up_without_asking_for_sl() {
     assert_eq!(address, 0);
     assert_eq!(transport.address64(), 0);
     assert_eq!(transport.link().writes.len(), 1, "SL is never sent");
+}
+
+#[test]
+fn no_comraw_tap_attached_does_not_panic() {
+    let link = FakeLink::with_reads([rx_packet(b"hi"), tx_status(1)]);
+    let mut transport = XBeeTransport::new(link);
+
+    transport
+        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .expect("no serial error");
+    transport.poll().expect("no serial error");
+}
+
+#[test]
+fn comraw_tap_records_tx_and_rx_when_capture_enabled() {
+    let tap = Arc::new(TrafficTap::new(acc_core::traffic::DEFAULT_CAPACITY));
+    let link = FakeLink::with_reads([rx_packet(b"async"), tx_status(1)]);
+    let mut transport = XBeeTransport::new(link).with_comraw_tap(Arc::clone(&tap));
+
+    transport
+        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .expect("no serial error")
+        .expect("a status before the timeout");
+
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 1, "one TX Request went out");
+    assert_eq!(counts.rx, 2, "the queued RX packet and the TX Status both arrived");
+
+    let entries = tap.snapshot();
+    let tx_entry = &entries[0];
+    assert_eq!(tx_entry.direction, TrafficDirection::Tx);
+
+    // Same escaped bytes `transport.link().writes` records, formatted the shared way — no
+    // second formatter invented for ComRaw.
+    let written = &transport.link().writes[0];
+    assert_eq!(tx_entry.line, to_hex_display(written));
+}
+
+#[test]
+fn comraw_tap_default_capture_off_records_nothing() {
+    // `ComRawTrafficTap.IsCaptureEnabled` defaults to `false` on `AppState.traffic.comraw`.
+    let tap = Arc::new(TrafficTap::with_capture(
+        acc_core::traffic::DEFAULT_CAPACITY,
+        false,
+    ));
+    let link = FakeLink::with_reads([rx_packet(b"async"), tx_status(1)]);
+    let mut transport = XBeeTransport::new(link).with_comraw_tap(Arc::clone(&tap));
+
+    transport
+        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .expect("no serial error")
+        .expect("a status before the timeout");
+
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 0);
+    assert_eq!(counts.rx, 0);
+    assert!(tap.snapshot().is_empty());
+}
+
+#[test]
+fn comraw_tap_records_send_data_no_wait_and_poll() {
+    let tap = Arc::new(TrafficTap::new(acc_core::traffic::DEFAULT_CAPACITY));
+    let link = FakeLink::with_reads([rx_packet(b"hello")]);
+    let mut transport = XBeeTransport::new(link).with_comraw_tap(Arc::clone(&tap));
+
+    transport
+        .send_data_no_wait(BROADCAST_ADDRESS_64, b"Hi")
+        .expect("write");
+    let events = transport.poll().expect("no serial error");
+    assert_eq!(events.len(), 1, "one RX packet parsed off the chunk");
+
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 1);
+    assert_eq!(counts.rx, 1);
 }
 
 #[test]

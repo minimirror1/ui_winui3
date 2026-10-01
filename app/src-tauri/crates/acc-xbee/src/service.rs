@@ -12,7 +12,9 @@
 //! wait for DONE, both measured on an injected [`Clock`].
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
+use acc_core::traffic::TrafficTap;
 use acc_link::fragment::SESSION_TIMEOUT_MS;
 use acc_link::receiver::DropReason;
 use acc_link::session::{Millis, CLEANUP_INTERVAL_MS};
@@ -114,6 +116,15 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             last_cleanup_ms,
             connected: true,
         }
+    }
+
+    /// Attaches the shared raw-COM-bytes tap (`AppState.traffic.comraw`) to this service's
+    /// transport. Optional and chainable off [`XBeeService::new`]; see
+    /// [`XBeeTransport::with_comraw_tap`].
+    #[must_use]
+    pub fn with_comraw_tap(mut self, tap: Arc<TrafficTap>) -> Self {
+        self.transport = self.transport.with_comraw_tap(tap);
+        self
     }
 
     /// The rest of `XBeeDevice.ConnectAsync`: discard whatever the port buffered, drop any

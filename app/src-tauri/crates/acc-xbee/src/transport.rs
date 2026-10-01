@@ -6,7 +6,10 @@
 //! dropped, and the next [`XBeeTransport::poll`] returns them.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use acc_core::traffic::{TrafficDirection, TrafficTap};
 
 use crate::device::{at_register_u32, DeviceEvent, XBeeDevice};
 use crate::error::SerialError;
@@ -26,6 +29,10 @@ pub struct XBeeTransport<L: SerialLink> {
     queued: VecDeque<DeviceEvent>,
     read_buffer: Vec<u8>,
     address64: u64,
+    /// `IComRawTrafficTap` — the raw API Mode 2 wire bytes, as opposed to
+    /// [`crate::serial::SerialService`]'s decoded-protocol tap. `None` when the caller has not
+    /// wired one up; see [`XBeeTransport::with_comraw_tap`].
+    comraw_tap: Option<Arc<TrafficTap>>,
 }
 
 impl<L: SerialLink> XBeeTransport<L> {
@@ -37,12 +44,39 @@ impl<L: SerialLink> XBeeTransport<L> {
             queued: VecDeque::new(),
             read_buffer: vec![0u8; READ_CHUNK_SIZE],
             address64: 0,
+            comraw_tap: None,
         }
+    }
+
+    /// Attaches the shared raw-COM-bytes tap (`AppState.traffic.comraw`) so every API Mode 2
+    /// frame this transport writes or reads feeds the ComRaw monitor, instead of nothing at all.
+    /// Optional and chainable off [`XBeeTransport::new`]; a transport built without it records
+    /// nothing, matching every existing call site.
+    #[must_use]
+    pub fn with_comraw_tap(mut self, tap: Arc<TrafficTap>) -> Self {
+        self.comraw_tap = Some(tap);
+        self
     }
 
     /// The underlying link, for its port name or — in tests — its recorded traffic.
     pub fn link(&self) -> &L {
         &self.link
+    }
+
+    /// `_comRawTrafficTap.RecordTxBytes(frame)` — the escaped API Mode 2 bytes about to hit the
+    /// wire, recorded before [`SerialLink::write_frame`].
+    fn record_tx(&self, frame: &[u8]) {
+        if let Some(tap) = &self.comraw_tap {
+            tap.record_bytes(TrafficDirection::Tx, frame);
+        }
+    }
+
+    /// `_comRawTrafficTap.RecordRxBytes(data)` — a non-empty chunk just read off the port,
+    /// recorded before [`XBeeDevice::handle_bytes`] parses it.
+    fn record_rx(&self, data: &[u8]) {
+        if let Some(tap) = &self.comraw_tap {
+            tap.record_bytes(TrafficDirection::Rx, data);
+        }
     }
 
     /// `XBeeDevice.Address64`. Zero until [`XBeeTransport::read_address64`] succeeds.
@@ -61,6 +95,7 @@ impl<L: SerialLink> XBeeTransport<L> {
         data: &[u8],
     ) -> Result<u8, SerialError> {
         let built = self.device.send_data_no_wait(dest_address64, data);
+        self.record_tx(&built.bytes);
         self.link.write_frame(&built.bytes)?;
         Ok(built.frame_id)
     }
@@ -142,6 +177,7 @@ impl<L: SerialLink> XBeeTransport<L> {
 
         let read = self.link.read_chunk(&mut self.read_buffer)?;
         if read > 0 {
+            self.record_rx(&self.read_buffer[..read]);
             events.extend(self.device.handle_bytes(&self.read_buffer[..read]));
         }
 
@@ -168,6 +204,7 @@ impl<L: SerialLink> XBeeTransport<L> {
     where
         F: FnMut(&DeviceEvent) -> Option<T>,
     {
+        self.record_tx(frame);
         self.link.write_frame(frame)?;
 
         let deadline = Instant::now() + timeout;
@@ -176,6 +213,7 @@ impl<L: SerialLink> XBeeTransport<L> {
             if read == 0 {
                 continue;
             }
+            self.record_rx(&self.read_buffer[..read]);
 
             let mut matched = None;
             for event in self.device.handle_bytes(&self.read_buffer[..read]) {

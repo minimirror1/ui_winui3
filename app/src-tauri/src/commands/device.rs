@@ -215,9 +215,14 @@ pub struct ScanProgressPayload {
 /// `Arc<TrafficTap>`, so the Serial Monitor sees real protocol traffic instead of only the demo
 /// generator, even though a fresh `SerialService` is constructed per call (Phase 23; the
 /// long-lived-service work itself is G1, out of scope here).
+///
+/// `comraw_tap` is `AppState.traffic.comraw` — the raw API Mode 2 wire bytes. Virtual mode never
+/// opens a COM port, so it is only attached on the real-link branch; faking ComRaw traffic for a
+/// link that writes and reads nothing would just be noise (Phase 24).
 pub(crate) fn build_service(
     serial: &SerialConnectionState,
     traffic_tap: Arc<TrafficTap>,
+    comraw_tap: Arc<TrafficTap>,
 ) -> Result<SerialService<AnyLink, SystemClock>, String> {
     let config = SerialConfig {
         virtual_mode: serial.virtual_mode,
@@ -242,6 +247,7 @@ pub(crate) fn build_service(
             Box::new(|| None),
         )
         .with_traffic_tap(traffic_tap)
+        .with_comraw_tap(comraw_tap)
     };
 
     service.connect().map_err(|err| err.to_string())?;
@@ -266,7 +272,11 @@ pub async fn device_ping(
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let device = service
@@ -288,7 +298,11 @@ pub async fn device_scan(
     end_id: i32,
 ) -> Result<Vec<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let start = start_id.clamp(1, i32::from(u8::MAX));
     let end = end_id.clamp(start, i32::from(u8::MAX));
@@ -332,7 +346,11 @@ pub async fn device_get_motors(
     device_id: i32,
 ) -> Result<Vec<MotorDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motors = service
@@ -353,7 +371,11 @@ pub async fn device_get_motor_state(
     motors: Vec<MotorDto>,
 ) -> Result<Vec<MotorDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let mut current: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
@@ -377,7 +399,11 @@ pub async fn device_motion_ctrl(
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let action = parse_motion_action(&action)?;
@@ -405,7 +431,11 @@ pub async fn device_move_motor(
     position: f64,
 ) -> Result<(), String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial, state.traffic.serial.clone())?;
+    let mut service = build_service(
+        &serial,
+        state.traffic.serial.clone(),
+        state.traffic.comraw.clone(),
+    )?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motor_id = motor_id.clamp(0, i32::from(u8::MAX)) as u8;
