@@ -66,6 +66,16 @@
   필드 + `acc-backend` 를 앱 크레이트 의존성에 추가. **범위를 메인 패널 4개로 제한** — 등록
   위저드(3단계) / 오브제 매핑 편집 다이얼로그 / API 키 시작 프롬프트 / 서버 모니터는 그대로
   `NOT_STARTED`. 앱 크레이트 컴파일 검증은 9a–9g 와 같은 이유로 계속 이연.
+- Phase 9i(백엔드 등록 위저드 3단계 / 오브제 매핑 편집 다이얼로그 / API 키 시작 프롬프트)
+  구현 완료 → §4.2 item 9 의 나머지 세 행은 `TESTING` (`pnpm typecheck`/`lint` PASS, `pnpm test`
+  225건 PASS(기존 178 + 신규 47) / `cargo test -p acc-backend -p acc-core -p acc-protocol
+  -p acc-xbee` 회귀 없음(이번 작업도 네 크레이트의 기존 소스를 건드리지 않았다) /
+  `clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -D warnings` PASS — 아래
+  "Phase 9i verification" 참고). `commands/backend.rs` 에 신규 커맨드 6개
+  (`backend_create_store`/`update_store`/`create_pc`/`update_pc`/`create_object`/`update_object`)
+  추가. **서버 모니터는 그대로 `NOT_STARTED`**, Phase 10 의 백엔드 백그라운드 서비스 기동
+  (`StartBackendServices` 등가)은 게이트(`backendTasksAllowed`)만 마련하고 실제 기동 로직은
+  계속 이연. 앱 크레이트 컴파일 검증은 9a–9h 와 같은 이유로 계속 이연.
 - Phase 9c(시리얼 모니터 UI + 트래픽 탭 + 패킷 디코더 IPC) 구현 완료 → §6 의 시리얼 모니터 5개 행,
   §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은 `TESTING`
   (`pnpm typecheck`/`lint` PASS, `pnpm test` 57건 PASS(신규 37건) / `cargo test -p acc-core` 146건
@@ -208,9 +218,9 @@
 | 백엔드 설정 — 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | React | `routes/backend-settings/ConnectionSection.tsx` | `api_key_set`, `api_key_get_presence` | Vitest | `TESTING` | Phase 9h. **API 키 평문을 프런트로 내리지 않도록 정책 변경** — `api_key_get_presence` 는 불리언만, `api_key_set` 은 받기만 하고 절대 돌려주지 않는다 |
 | 백엔드 설정 — 로컬 설정 / 비교 | `BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141` | React | `routes/backend-settings/LocalPanel.tsx` | `backend_compare`, `backend_save_settings` | `BackendSettingsComparisonTests` 이식 | `TESTING` | Phase 9h. 저장 시 PC 메타데이터 PUT 동작 유지(`backend_save_settings` 가 Store ID/PC ID 가 모두 있을 때만 시도, 실패해도 로컬 저장은 유지) |
 | 백엔드 설정 — 오브제 매핑 표시 | `BackendSettingsPage.xaml:295-352` | React | `routes/backend-settings/MappingList.tsx` | — | Vitest | `TESTING` | Phase 9h. `localObjectId==0` 휴리스틱을 `Array.find` 기반으로 재작성(동일 결과, C# `Dictionary.FirstOrDefault` 의 `(0,null)` 기본값 우회 불필요) 후 테스트로 고정 |
-| 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` + `zod` | `routes/backend-settings/RegistrationWizard/` | `backend_create/update_*` | `BackendRegistrationViewModelTests` → Vitest | `NOT_STARTED` | 위도/경도 `InvariantCulture` 파싱 유지. 부분 생성 시 롤백 없음(현행 유지 + 문서화) |
-| 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `settings_patch` | `BackendObjectMappingEditorViewModelTests` → Vitest | `NOT_STARTED` | 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종 |
-| API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅 | `api_key_get_presence` | `BackendApiKeyStartupPromptTests` → Vitest | `NOT_STARTED` | "나중에" 시 백엔드 태스크 미기동 동작 유지. `XamlRoot` 대기 우회 코드 불필요 |
+| 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` | `routes/backend-settings/RegistrationWizard/` | `backend_create_store/update_store/create_pc/update_pc/create_object/update_object` | Vitest(`invariantFloat`/`validation`/`index.test.tsx`) | `TESTING` | Phase 9i. 위도/경도는 `parseInvariantFloat`(InvariantCulture 등가) 로 파싱. 부분 생성 시 롤백 없음(현행 유지 + 다이얼로그에 경고 문구) |
+| 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `backend_save_settings`(재사용) | Vitest(`mappingEditor.test.ts`/`MappingDialog.test.tsx`) | `TESTING` | Phase 9i. 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종. 새 커맨드를 만들지 않고 9h 의 `backend_save_settings` 를 재사용(작업 지시가 허용) |
+| API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅(`shell/useBackendApiKeyBoot.ts`) | `api_key_get_presence`, `api_key_set` | Vitest(`useBackendApiKeyBoot.test.tsx`/`ApiKeyPromptDialog.test.tsx`) | `TESTING` | Phase 9i. "나중에" 시 백엔드 태스크 미기동 동작 유지(`backendSettingsStore.backendTasksAllowed` 게이트). `XamlRoot` 대기 우회 코드 불필요 |
 | 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_*` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest, `ServerMonitorPageXamlTests` 이식 불가 | `NOT_STARTED` | TSV 내보내기 포맷 유지 |
 | 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | `serial://traffic`, `traffic_serial_*` | `TrafficList.test.tsx`, `PacketRow.test.tsx`, `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. `@tanstack/react-virtual` 로 10,000행 가상화(5,000행에서 뷰포트+overscan 분만 마운트되는 것을 테스트로 고정). 배칭은 **두 단계** — Rust 가 75ms/500건으로 모아 emit 하고(`run_flush_loop`), 프런트가 다시 75ms/500건으로 store 에 밀어 넣는다(큐 상한 2,000). `ObservableCollection` 3종은 제거: 필터는 `select*` + `useMemo` 라 "트리밍 시 깜빡임" 회피 코드(`architecture.md` 파리티 규칙 13)가 불필요해졌다 |
 | 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다 |
@@ -1014,3 +1024,124 @@ C# 보다 강해진 지점이 셋이다.
 - 실기 검증(Windows Credential Manager 로 저장한 키를 `api_key_get_presence` 가 읽는지,
   실제 백엔드 서버로 스토어/상세 조회, PC 메타데이터 PUT)은 미실시 — 이 샌드박스에는
   Windows 호스트도 도달 가능한 백엔드도 없다.
+
+## Phase 9i verification
+
+- Port written against `UI/Views/BackendRegistrationDialog.xaml` + `.xaml.cs`,
+  `UI/ViewModels/BackendRegistrationViewModel.cs` (513줄), `UI/Views/BackendObjectMappingDialog
+  .xaml` + `.xaml.cs`, `UI/ViewModels/BackendObjectMappingEditorViewModel.cs`,
+  `UI/Views/BackendApiKeyPromptDialog.xaml` + `.xaml.cs`,
+  `UI/ViewModels/BackendApiKeyPromptViewModel.cs`, `App.xaml.cs:39-65`; §4.2 item 9 의 나머지
+  세 행(백엔드 등록 위저드 / 오브제 매핑 편집 다이얼로그 / API 키 시작 프롬프트)은 orchestrator
+  검토 대기로 `TESTING` (2026-10-01 KST). 서버 모니터(§4.2 item 10), 운영시간, Phase 10
+  백그라운드 서비스 기동 루프/SSE 연결은 작업 지시 범위 밖 — 그대로 `NOT_STARTED`/이연.
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (225건 = 기존 178 + 신규 47: `RegistrationWizard/invariantFloat.test.ts` 8 /
+  `RegistrationWizard/validation.test.ts` 5 / `RegistrationWizard/index.test.tsx` 4 /
+  `mappingEditor.test.ts` 9 / `MappingDialog.test.tsx` 6 / `ApiKeyPromptDialog.test.tsx` 6 /
+  `useBackendApiKeyBoot.test.tsx` 4 / `ServerPanel.test.tsx` +2 / `backendSettingsStore.test.ts`
+  +5 — 9h 의 기존 네 패널 테스트는 전부 그대로 녹색).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**(회귀 없음 —
+  9h 와 마찬가지로 이번 작업도 네 크레이트의 기존 소스를 전혀 건드리지 않았다; 새 Rust 로직은
+  전부 앱 크레이트의 `commands/backend.rs` 에 있다). `cargo check -p acc-backend -p acc-core`
+  → **PASS**.
+- `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+  `rustfmt --check` 는 이번에 수정한 `commands/backend.rs`/`lib.rs` 둘 다 통과(diff 없음) —
+  같은 명령으로 `commands/device.rs` 에서 나온 diff 는 이 phase 가 건드리지 않은 파일의
+  기존 포맷 드리프트이며 손대지 않았다.
+
+### 등록 위저드 — 커맨드 6개 + `BackendStoreDetailDto` 확장
+
+- `commands/backend.rs` 신규: `backend_create_store`/`backend_update_store`(Step 1),
+  `backend_create_pc`/`backend_update_pc`(Step 2), `backend_create_object`/
+  `backend_update_object`(Step 3) — 전부 9h 와 같은 패턴으로 매 호출마다 `BackendConfig` 를
+  현재 설정 + 키링에서 즉석 조립하고 `BackendServerCatalogClient` 를 새로 구성한다(연결을
+  들고 있지 않음). `create_*` 는 `BackendFetchResult` 실패를 `Err` 로, `update_*` 는
+  `BackendSendResult` 를 `Ok(BackendMutationResultDto{success,message})` 로 그대로 넘긴다 —
+  WinUI 가 업데이트 실패를 예외가 아니라 `StatusMessage` 로 처리하는 것과 동일한 구분
+  (`ProcessStep1Async` 의 `if (!updateResult.Success) { StatusMessage = ...; return false; }`).
+- `BackendStoreDetailDto` 에 `address`/`latitude`/`longitude`/`timezone` 4개 필드 추가(9h 는
+  캐스케이드/비교 패널만 썼으므로 없었다) — 위저드의 `PopulateStoreEditFieldsAsync` 가 기존
+  스토어를 수정할 때 이 네 값을 선행 조회로 채워야 해서다. 하위 호환: 기존 필드는 그대로,
+  신규 필드는 끝에 추가 + `Option` 이라 기존 고정값(fixture)엔 `null` 만 추가하면 된다
+  (`backendSettingsStore.test.ts` 두 곳 갱신).
+- 신규 DTO 13종 모두 camelCase + 자기 파일(기존 10종 규칙 그대로):
+  `BackendStoreOperateTimeDto`, `BackendStoreCreateRequestDto`, `BackendStoreUpdateRequestDto`,
+  `BackendPcCreateRequestDto`, `BackendPcUpdateRequestDto`, `BackendTimeRangeDto`,
+  `BackendFirmwareVersionDto`, `BackendObjectCreateRequestDto`, `BackendObjectUpdateRequestDto`,
+  `BackendStoreCreateResponseDto`, `BackendPcAddResponseDto`, `BackendObjectCreateResponseDto`,
+  `BackendMutationResultDto`. 9h 와 같은 이유로 앱 크레이트가 이 샌드박스에서 빌드되지 않아
+  `#[ts(export)]` 를 실행할 수 없었고, 전부 손으로 생성 형식에 맞춰 작성했다 — 빌드되는
+  환경에서 `cargo test -p animatronics-control-center` 로 재생성 결과와 일치하는지 확인 필요
+  (9h 때부터 열려 있는 동일 미검증 항목).
+- 위저드 자체(`routes/backend-settings/RegistrationWizard/`)는 WinUI 의
+  `[ObservableProperty]` ~30개를 하나의 `useState<RegistrationFormState>` 객체로 모았다
+  (다이얼로그가 열릴 때마다 새로 생성 — `new BackendRegistrationViewModel(...)` per open 과
+  동일). `CanGoNext`/위도·경도 InvariantCulture 파싱은 순수 함수(`validation.ts`/
+  `invariantFloat.ts`)로 뽑아내 다이얼로그를 마운트하지 않고도 유닛 테스트했다. 모드(select/
+  new)는 매 단계 전환 시 `"select"` 로 리셋된다 — WinUI `GoNextAsync`/`GoBack` 모두
+  `IsSelectMode = true` 로 되돌리는 것과 동일.
+- `_suppressStoreCascade` 플래그는 포팅하지 않았다 — `HandleRegistrationResultAsync` 를
+  `backendSettingsStore.applyRegistrationResult` 로 옮기면서 `selectStore`/`selectPc` 를
+  속성 변경 핸들러가 아니라 평범한 비동기 함수로 직접 호출하니 재진입 방지 플래그가 애초에
+  필요 없었다(9h 의 캐스케이드 상태 머신과 같은 결의 단순화).
+- **부분 생성 롤백 없음은 WinUI 그대로 유지** — 3단계 중 한 단계가 서버에 생성을 마친 뒤
+  다음 단계가 실패해도 이미 만들어진 Store/PC 는 그대로 남는다. 위저드 UI 에 경고 문구
+  (`BackendRegistration_PartialCreateWarning`)를 상시 노출해 문서화했다(작업 지시의 risk #10
+  기본값).
+- `NewObjectScheduleFlag` 전용 UI 토글은 포팅하지 않았다 — WinUI 에서도 필수 입력 검사
+  대상이 아니고, 신규 생성 요청의 `schedule_flag` 는 그 기본값 `false` 를 그대로 보낸다
+  (단순화, `index.tsx` 주석에 기록).
+
+### 오브제 매핑 편집 — 새 커맨드 없이 `backend_save_settings` 재사용
+
+- `routes/backend-settings/mappingEditor.ts` 가 `BackendObjectMappingEditorViewModel` 을
+  그대로 포팅: 서버 오브제를 object id 로 중복 제거(첫 항목 우선) 후 각 행에 현재 매핑을
+  프리필하고, 더 이상 서버 목록에 없는 매핑은 별도 "missing" 섹션(device id 오름차순)으로
+  분리. 저장 시 빈 Local ID = 그 매핑 삭제, 숫자가 아니면/중복되면 전체 저장을 거부
+  (`WinUI 로컬 오브제 ID는 숫자로 입력해야 합니다.`/`중복된 WinUI 로컬 오브제 ID가 있습니다.` —
+  WinUI 가 resw 를 거치지 않고 하드코딩한 문구를 그대로 쓰되, 이번엔 작업 지시에 따라 i18n
+  키(`BackendMapping_Validation_*`)로 감싸 en/ko 둘 다 갖췄다).
+- 저장은 전용 커맨드를 새로 만들지 않고 9h 의 `backend_save_settings` 를 재사용한다(작업
+  지시가 명시적으로 허용). 유일한 동작 차이: WinUI `SaveObjectMappings` 는 설정 파일만 쓰지만,
+  이 경로는 `save()` 와 같은 PC 메타데이터 PUT 을 매핑 저장 때도 한 번 더(멱등적으로, 같은
+  이름/버전을) 쏜다 — 해롭지 않지만 1:1은 아니다(`backendSettingsStore.saveObjectMappings` 의
+  주석에 기록).
+
+### API 키 시작 프롬프트 — `App.tsx` 부트 훅 + Phase 10 게이트
+
+- `shell/useBackendApiKeyBoot.ts` 가 마운트 시 `api_key_get_presence` 를 1회 호출해
+  `App.xaml.cs:39-65` 의 부팅 분기를 재현한다 — 키가 없으면 프롬프트를 띄우고, 있으면 조용히
+  `backendSettingsStore.backendTasksAllowed` 를 `true` 로 세팅한다. `XamlRoot` 준비를
+  기다리는 코드는 React 포털 다이얼로그에 해당 사항 없음(작업 지시대로 생략).
+  `ApiKeyPromptDialog` 는 저장(`BackendApiKeyPrompt_SaveButton` = "저장") 이 실제로
+  `apiKeyPresent` 를 `true` 로 만든 경우에만 게이트를 열고 닫는다 — **WinUI 보다 한 단계
+  더 정직**: WinUI 는 `dialog.ApiKey` 를 무조건 `BackendApiKeyStore` 에 써버리지만, 이
+  포트는 `api_key_set` 이 실제로 실패(키링 오류 등)하면 다이얼로그를 열어둔 채 에러를 보여준다
+  (네트워크/백엔드 불가용 시 가짜 성공을 만들지 않는다는 9h/작업 지시의 원칙을 키링에도
+  적용). "나중에"/닫기는 게이트를 `false` 로 둔 채 닫기만 한다.
+- `backendTasksAllowed` 는 `backendSettingsStore` 의 평범한 상태 필드 —
+  `useBackendSettingsStore.getState().backendTasksAllowed` 로 Phase 10 이 WinUI 부팅 순서를
+  다시 읽지 않고 바로 분기할 수 있다. 부팅 시점의 1회성 판단이라 이후 `ConnectionSection` 에서
+  키를 바꿔도 역행해서 다시 켜지지 않는다 — `App.xaml.cs` 의 `StartBackendServices()` 가
+  `OnLaunched` 안에서만 호출되는 것과 동일한 타이밍.
+- 입력 중인 평문 키는 `ApiKeyPromptDialog` 의 로컬 `useState` 에만 있고, 제출 즉시(성공/실패
+  무관) 비운다 — `ConnectionSection` 의 `apiKeyInput` 과 같은 패턴. `ApiKeyPromptDialog
+  .test.tsx` 가 제출 전/후 모두 DOM에 평문이 없음을 고정했다.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 9i)
+
+- 서버 모니터(§4.2 item 10, `ServerMonitorPage`/`ServerMonitorViewModel`), 운영시간 — 작업
+  지시 범위 밖, 그대로 `NOT_STARTED`.
+- Phase 10 백그라운드 서비스 기동 루프(`StartBackendServices` 의 `IBackendPowerSseService`/
+  `IBackendDashboardSyncService`/`IOperatingHoursAutoSyncService` 기동 및 SSE 연결)는 게이트
+  (`backendTasksAllowed`)만 마련했을 뿐 실제 기동 로직은 전혀 연결하지 않았다 — 작업 지시의
+  명시적 제외 대상.
+- `backend_update_store`/`backend_update_pc`/`backend_update_object` 는 전부 "소프트 실패"
+  (`BackendMutationResultDto{success:false,...}`) 로만 보고하고 커맨드 자체는 `Err` 가 되지
+  않는다 — WinUI 와 동일하지만, 네트워크 완전 단절처럼 응답조차 못 받는 경우와 서버가 4xx/5xx
+  로 명시적으로 거부한 경우를 호출부가 구분하지 못한다(`BackendSendResult.status_code` 를
+  프런트까지 내려주면 구분 가능, 이번 단계에선 생략).
+- 실기 검증(실제 백엔드로 Store/PC/Object 생성·수정, Windows Credential Manager 경로의 API
+  키 시작 프롬프트 수동 확인)은 미실시 — 이 샌드박스에는 Windows 호스트도 도달 가능한
+  백엔드도 없다.

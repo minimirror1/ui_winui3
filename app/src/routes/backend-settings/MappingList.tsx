@@ -1,16 +1,20 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { buildMappingRows } from "./mapping";
+import { MappingDialog } from "./MappingDialog";
 
 /**
- * Port of the read-only "오브제 매핑" list (`BackendSettingsPage.xaml:295-352`). Editing is a
- * separate dialog, deferred past this phase (`docs/migration-status.md`) — this component only
- * ever displays [`buildMappingRows`]'s projection.
+ * Port of the "오브제 매핑" list (`BackendSettingsPage.xaml:295-352`) plus the edit entry point —
+ * this component stays read-only (displays [`buildMappingRows`]'s projection); editing happens in
+ * [`MappingDialog`], opened from the button here (`OnEditObjectMappingsClicked`).
  */
 export function MappingList() {
   const { t } = useTranslation();
   const serverObjects = useBackendSettingsStore((state) => state.serverObjects);
   const deviceObjectMappings = useBackendSettingsStore((state) => state.deviceObjectMappings);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   const rows = buildMappingRows(
     serverObjects,
@@ -20,7 +24,14 @@ export function MappingList() {
 
   return (
     <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
-      <h2 className="text-sm font-semibold">{t("BackendSettings_Mapping_Header.Text")}</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">{t("BackendSettings_Mapping_Header.Text")}</h2>
+        <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
+          {t("BackendMapping_EditButton")}
+        </Button>
+      </div>
+
+      <MappingDialog open={dialogOpen} onOpenChange={setDialogOpen} />
 
       {rows.length === 0 ? (
         <p className="text-sm text-[hsl(var(--muted-foreground))]">

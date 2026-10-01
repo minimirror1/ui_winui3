@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+
+export interface ApiKeyPromptDialogProps {
+  open: boolean;
+  /** Called once the dialog should close, whichever button triggered it. */
+  onClose: () => void;
+}
+
+/**
+ * Port of `BackendApiKeyPromptDialog` / `BackendApiKeyPromptViewModel`, shown by
+ * `useBackendApiKeyBoot` at launch when no API key is stored yet (`App.xaml.cs:39-59`). Primary
+ * (저장) saves the trimmed key through the shared `backendSettingsStore.setApiKey` action and —
+ * **unlike WinUI, which saves unconditionally** — only flips the Phase 10 gate and closes once
+ * the store confirms the key actually persisted; a failed save (e.g. the OS keyring rejects it)
+ * keeps the dialog open with the error instead of silently reporting success. Close/나중에 leaves
+ * the gate `false`, same as declining in WinUI.
+ *
+ * `apiKeyInput` is local state, never written anywhere else, and is cleared immediately after
+ * the save attempt — the plaintext key never outlives this component's own input box.
+ */
+export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
+  const { t } = useTranslation();
+  const setApiKey = useBackendSettingsStore((state) => state.setApiKey);
+  const setBackendTasksAllowed = useBackendSettingsStore((state) => state.setBackendTasksAllowed);
+
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setApiKeyInput("");
+      setError("");
+      inputRef.current?.focus();
+    }
+  }, [open]);
+
+  const canSave = apiKeyInput.trim() !== "";
+
+  const handleSave = async () => {
+    const trimmed = apiKeyInput.trim();
+    await setApiKey(trimmed);
+    setApiKeyInput("");
+
+    if (useBackendSettingsStore.getState().apiKeyPresent) {
+      setBackendTasksAllowed(true);
+      onClose();
+    } else {
+      setError(useBackendSettingsStore.getState().localStatusMessage);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogHeader>
+        <DialogTitle>{t("BackendApiKeyPrompt_Title")}</DialogTitle>
+      </DialogHeader>
+
+      <div className="min-w-[320px] space-y-3">
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          {t("BackendApiKeyPrompt_Description")}
+        </p>
+        <Input
+          ref={inputRef}
+          type="password"
+          aria-label={t("BackendApiKeyPrompt_Title")}
+          placeholder={t("BackendApiKeyPrompt_Placeholder")}
+          value={apiKeyInput}
+          onChange={(event) => setApiKeyInput(event.target.value)}
+        />
+        {error && <p className="text-sm text-red-500">{error}</p>}
+      </div>
+
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          {t("BackendApiKeyPrompt_LaterButton")}
+        </Button>
+        <Button disabled={!canSave} onClick={() => void handleSave()}>
+          {t("BackendApiKeyPrompt_SaveButton")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}

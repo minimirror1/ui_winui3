@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { apiKeySet } from "@/ipc/backend";
+import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { ApiKeyPromptDialog } from "./ApiKeyPromptDialog";
+
+vi.mock("@/ipc/backend", () => ({
+  apiKeySet: vi.fn(),
+}));
+
+const setKey = vi.mocked(apiKeySet);
+
+describe("ApiKeyPromptDialog", () => {
+  beforeEach(() => {
+    setKey.mockReset();
+    useBackendSettingsStore.setState(backendSettingsInitialState);
+  });
+
+  it("disables Save until the key is non-blank, and trims before sending", async () => {
+    setKey.mockResolvedValue(true);
+    render(<ApiKeyPromptDialog open onClose={() => {}} />);
+
+    const saveButton = screen.getByRole("button", { name: "저장" });
+    expect(saveButton).toBeDisabled();
+
+    const input = screen.getByLabelText("백엔드 API 키") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(saveButton).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "  sk-secret  " } });
+    expect(saveButton).not.toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(saveButton);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(setKey).toHaveBeenCalledWith("sk-secret");
+  });
+
+  it("never renders the plaintext key, before or after saving", async () => {
+    setKey.mockResolvedValue(true);
+    const onClose = vi.fn();
+    render(<ApiKeyPromptDialog open onClose={onClose} />);
+
+    const SECRET = "sk-super-secret";
+    const input = screen.getByLabelText("백엔드 API 키") as HTMLInputElement;
+    expect(input.type).toBe("password");
+    fireEvent.change(input, { target: { value: SECRET } });
+    expect(document.body.textContent).not.toContain(SECRET);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("closes and allows backend tasks once the save actually persists the key", async () => {
+    setKey.mockResolvedValue(true);
+    const onClose = vi.fn();
+    render(<ApiKeyPromptDialog open onClose={onClose} />);
+
+    fireEvent.change(screen.getByLabelText("백엔드 API 키"), { target: { value: "sk-1" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the dialog open and shows the error when the save fails", async () => {
+    setKey.mockImplementation(async () => {
+      useBackendSettingsStore.setState({ localStatusMessage: "keyring unavailable" });
+      return false;
+    });
+    const onClose = vi.fn();
+    render(<ApiKeyPromptDialog open onClose={onClose} />);
+
+    fireEvent.change(screen.getByLabelText("백엔드 API 키"), { target: { value: "sk-1" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("keyring unavailable")).toBeInTheDocument();
+  });
+
+  it("나중에 closes without saving", () => {
+    const onClose = vi.fn();
+    render(<ApiKeyPromptDialog open onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(setKey).not.toHaveBeenCalled();
+  });
+});

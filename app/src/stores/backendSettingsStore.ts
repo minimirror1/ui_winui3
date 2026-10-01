@@ -19,6 +19,20 @@ import type { BackendStoreSummaryDto } from "@/ipc/BackendStoreSummaryDto";
 export const AVAILABLE_COUNTRY_CODES = ["KR", "JP", "US", "CN", "GB"] as const;
 
 /**
+ * `RegistrationResult` — what the registration wizard (`routes/backend-settings/RegistrationWizard`)
+ * hands back on a successful finish, for [`applyRegistrationResult`] to fold into the cascade.
+ */
+export interface RegistrationResult {
+  storeId: string;
+  storeName: string | null;
+  countryCode: string | null;
+  pcId: string;
+  pcName: string | null;
+  objectId: string;
+  objectName: string | null;
+}
+
+/**
  * Explicit state machine for the Country -> Store -> PC cascade, replacing the WinUI
  * `_suppressStoreCascade` re-entrancy flag (`docs/migration-status.md` row "백엔드 설정 — 서버
  * 선택 캐스케이드"). Each stage is a distinct value instead of an `isLoading` boolean, so the UI
@@ -60,6 +74,15 @@ interface BackendSettingsState {
 
   // ── API key presence (never the key itself) ──
   apiKeyPresent: boolean;
+  /**
+   * Phase 10's gate for starting backend background services (`App.xaml.cs:62-65`'s
+   * `StartBackendServices()` call) — set once at boot by `useBackendApiKeyBoot` (`true` when a
+   * key was already present, or after the startup prompt's 저장 saves one) and left `false` when
+   * the user dismisses the prompt with 나중에. Phase 10 reads this instead of re-deriving the
+   * WinUI boot sequence; it does not retroactively flip when `apiKeyPresent` changes afterwards
+   * (e.g. via `ConnectionSection`), matching WinUI's one-shot `OnLaunched` check.
+   */
+  backendTasksAllowed: boolean;
 
   // ── compare / save ──
   comparison: BackendComparisonDto | null;
@@ -75,6 +98,11 @@ interface BackendSettingsState {
   compare: () => Promise<void>;
   save: () => Promise<void>;
   setApiKey: (apiKey: string) => Promise<void>;
+  setBackendTasksAllowed: (allowed: boolean) => void;
+  /** `BackendSettingsViewModel.HandleRegistrationResultAsync` — see the method below for the port notes. */
+  applyRegistrationResult: (result: RegistrationResult) => Promise<void>;
+  /** `BackendSettingsViewModel.SaveObjectMappings`. */
+  saveObjectMappings: (mappings: BackendMappingEntryDto[]) => Promise<void>;
 }
 
 type LocalFieldKey =
@@ -120,6 +148,7 @@ export const backendSettingsInitialState = {
   storeDetail: null as BackendStoreDetailDto | null,
 
   apiKeyPresent: false,
+  backendTasksAllowed: false,
 
   comparison: null as BackendComparisonDto | null,
   localStatusMessage: "",
@@ -320,6 +349,83 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
   setApiKey: async (apiKey) => {
     try {
       set({ apiKeyPresent: await apiKeySet(apiKey) });
+    } catch (err) {
+      set({ localStatusMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  setBackendTasksAllowed: (allowed) => set({ backendTasksAllowed: allowed }),
+
+  // `BackendSettingsViewModel.HandleRegistrationResultAsync` — selects the store/PC the
+  // registration wizard just created or chose, then reloads the detail/object list for it. WinUI
+  // needs a `_suppressStoreCascade` re-entrancy flag here because `SelectedServerStore`'s setter
+  // always re-triggers its own fetch; this store's `selectStore`/`selectPc` are plain async calls
+  // instead of property-changed handlers, so calling them directly already does the right thing
+  // without a guard.
+  applyRegistrationResult: async (result) => {
+    set({ storeList: [], selectedStoreId: "", pcList: [], selectedPcId: "", storeDetail: null });
+
+    if (!result.countryCode) {
+      set({
+        cascadeStatus: "error",
+        cascadeMessage: "등록 결과에 CountryCode가 없어 스토어 목록을 갱신할 수 없습니다.",
+      });
+      return;
+    }
+
+    const generation = ++countryRequestGeneration;
+    set({ selectedCountryCode: result.countryCode, cascadeStatus: "loadingStores", cascadeMessage: "" });
+
+    try {
+      const stores = await backendGetStoreList(result.countryCode);
+      if (generation !== countryRequestGeneration) {
+        return; // A newer country selection superseded this fetch.
+      }
+      set({ storeList: stores, cascadeStatus: "storesLoaded" });
+    } catch (err) {
+      if (generation !== countryRequestGeneration) {
+        return;
+      }
+      set({ cascadeStatus: "error", cascadeMessage: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+
+    const store = get().storeList.find((candidate) => candidate.storeId === result.storeId);
+    if (!store) {
+      set({ cascadeStatus: "error", cascadeMessage: "등록된 스토어를 목록에서 찾을 수 없습니다." });
+      return;
+    }
+
+    await get().selectStore(store.storeId);
+    if (result.pcId) {
+      get().selectPc(result.pcId);
+    }
+  },
+
+  saveObjectMappings: async (mappings) => {
+    set({ deviceObjectMappings: mappings });
+    const state = get();
+    try {
+      // Reuses `backend_save_settings` rather than a dedicated mapping-only command (the task
+      // explicitly allows this). The one behavioural difference from WinUI's `SaveObjectMappings`
+      // (which only writes the settings file) is that this also re-PUTs the unchanged PC
+      // metadata when Store ID/PC ID are set — the same idempotent heartbeat `save()` below
+      // already performs, harmless here.
+      await backendSaveSettings({
+        isSyncEnabled: state.isSyncEnabled,
+        baseUrl: state.baseUrl,
+        bearerToken: state.bearerToken,
+        storeId: state.storeId,
+        storeName: state.storeName,
+        storeCountryCode: state.storeCountryCode,
+        pcId: state.pcId,
+        pcName: state.pcName,
+        softwareVersion: state.softwareVersion,
+        deviceObjectMappings: mappings,
+        serverObjects: state.serverObjects,
+        syncIntervalSeconds: state.syncIntervalSeconds,
+      });
+      set({ localStatusMessage: "오브제 매핑을 저장했습니다." });
     } catch (err) {
       set({ localStatusMessage: err instanceof Error ? err.message : String(err) });
     }

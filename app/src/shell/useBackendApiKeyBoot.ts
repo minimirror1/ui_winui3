@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+import { apiKeyGetPresence } from "@/ipc/backend";
+import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+
+/**
+ * Port of `App.xaml.cs:39-65`'s boot sequence: check whether a backend API key is already
+ * stored and, if not, show the startup prompt before deciding whether Phase 10's background
+ * services (`StartBackendServices()`) are allowed to start. No `XamlRoot` readiness wait is
+ * needed here — the dialog already renders through a portal once mounted.
+ *
+ * Returns whether the prompt should currently be shown; the caller renders
+ * `ApiKeyPromptDialog` with it and passes `dismiss` as its close handler.
+ */
+export function useBackendApiKeyBoot() {
+  const [promptOpen, setPromptOpen] = useState(false);
+  const setBackendTasksAllowed = useBackendSettingsStore((state) => state.setBackendTasksAllowed);
+
+  useEffect(() => {
+    let active = true;
+    apiKeyGetPresence()
+      .then((present) => {
+        if (!active) {
+          return;
+        }
+        setBackendTasksAllowed(present);
+        if (!present) {
+          setPromptOpen(true);
+        }
+      })
+      .catch(() => {
+        // No Tauri backend (tests / web preview) — skip the boot prompt, gate stays closed.
+      });
+    return () => {
+      active = false;
+    };
+  }, [setBackendTasksAllowed]);
+
+  return { promptOpen, dismiss: () => setPromptOpen(false) };
+}

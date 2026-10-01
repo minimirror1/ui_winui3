@@ -1,11 +1,14 @@
-//! Backend Settings page commands (Phase 9h) — thin glue over `acc_backend`/`acc_core`.
+//! Backend Settings page commands (Phase 9h/9i) — thin glue over `acc_backend`/`acc_core`.
 //!
-//! Scope is the four `TESTING` rows in `docs/migration-status.md`: the server-selection cascade
-//! (`backend_get_store_list`/`backend_get_store_detail`), the connection/API-key section
+//! Phase 9h covered the four `TESTING` rows in `docs/migration-status.md`: the server-selection
+//! cascade (`backend_get_store_list`/`backend_get_store_detail`), the connection/API-key section
 //! (`api_key_get_presence`/`api_key_set`), the local-settings/compare panel
 //! (`backend_get_settings`/`backend_save_settings`/`backend_compare`), and the read-only mapping
-//! list (served by the same `BackendSettingsDto`). The registration wizard, the mapping editor
-//! dialog, and the API-key startup prompt are deferred — see `docs/migration-status.md`.
+//! list (served by the same `BackendSettingsDto`). Phase 9i adds the catalog mutation commands
+//! (`backend_create_store`/`backend_update_store`/`backend_create_pc`/`backend_update_pc`/
+//! `backend_create_object`/`backend_update_object`) that the registration wizard and the mapping
+//! editor dialog drive — see `BackendRegistrationViewModel` in the legacy source. The server
+//! monitor is still deferred — see `docs/migration-status.md`.
 //!
 //! **Policy change vs WinUI** (deliberate, see `BackendSettingsViewModel.BackendApiKey`): the
 //! plaintext API key never crosses the IPC boundary in either direction. `api_key_set` writes
@@ -16,12 +19,20 @@
 //! is held between calls) and degrade honestly: a network/parse failure is an `Err`, never a
 //! fabricated catalog — this sandbox has no reachable backend, so these commands are expected to
 //! fail closed here and are exercised against recording fakes at the `acc-backend` layer instead.
+//!
+//! **No rollback across the wizard's three steps** (matches `BackendRegistrationViewModel`): if
+//! step 2 or 3 fails after step 1 already created a store/PC on the server, that partial creation
+//! is left in place — the frontend only surfaces a warning (`BackendRegistration_PartialCreateWarning`),
+//! it does not attempt to undo the earlier step.
 
 use acc_backend::catalog::BackendServerCatalogClient;
 use acc_backend::compare::compare;
 use acc_backend::config::BackendConfig;
 use acc_backend::dto::{
-    BackendPcDetailResponse, BackendPcUpdateRequest, BackendStoreDetailResponse,
+    BackendFirmwareVersion, BackendObjectCreateRequest, BackendObjectUpdateRequest,
+    BackendPcCreateRequest, BackendPcDetailResponse, BackendPcUpdateRequest,
+    BackendStoreCreateRequest, BackendStoreDetailResponse, BackendStoreOperateTime,
+    BackendStoreUpdateRequest, BackendTimeRange,
 };
 use acc_backend::http::ReqwestTransport;
 use acc_backend::snapshot::{
@@ -195,8 +206,10 @@ impl From<&BackendPcDetailResponse> for BackendPcSummaryDto {
     }
 }
 
-/// `GET /v1/service/stores/{store_id}/detail` — `BackendStoreDetailResponse`, camelCase and
-/// trimmed to the fields the cascade/compare panels use.
+/// `GET /v1/service/stores/{store_id}/detail` — `BackendStoreDetailResponse`, camelCase. The
+/// cascade/compare panels only use the first four fields; `address`/`latitude`/`longitude`/
+/// `timezone` were added in Phase 9i for the registration wizard's store-edit prefill
+/// (`BackendRegistrationViewModel.PopulateStoreEditFieldsAsync`).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/ipc/BackendStoreDetailDto.ts")]
@@ -205,6 +218,10 @@ pub struct BackendStoreDetailDto {
     pub store_name: Option<String>,
     pub country_code: Option<String>,
     pub pcs: Vec<BackendPcSummaryDto>,
+    pub address: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub timezone: Option<String>,
 }
 
 impl From<&BackendStoreDetailResponse> for BackendStoreDetailDto {
@@ -214,6 +231,10 @@ impl From<&BackendStoreDetailResponse> for BackendStoreDetailDto {
             store_name: detail.store_name.clone(),
             country_code: detail.country_code.clone(),
             pcs: detail.pcs.iter().map(BackendPcSummaryDto::from).collect(),
+            address: detail.address.clone(),
+            latitude: detail.latitude,
+            longitude: detail.longitude,
+            timezone: detail.timezone.clone(),
         }
     }
 }
@@ -394,6 +415,7 @@ pub fn backend_compare(
                 store_name,
                 country_code,
                 pcs,
+                ..
             } = detail;
             pcs.into_iter()
                 .find(|pc| pc.pc_id == pc_id)
@@ -482,4 +504,375 @@ pub fn api_key_set(api_key: String) -> Result<bool, String> {
         .load()
         .map(|key| !key.trim().is_empty())
         .map_err(|err| err.to_string())
+}
+
+// ── registration wizard / mapping dialog mutation DTOs (Phase 9i) ─────────
+
+/// One row of a store's weekly opening hours — `OperateTimeEntry` / `BackendStoreOperateTime`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendStoreOperateTimeDto.ts")]
+pub struct BackendStoreOperateTimeDto {
+    pub day_of_week: String,
+    pub open_time: String,
+    pub close_time: String,
+}
+
+impl From<BackendStoreOperateTimeDto> for BackendStoreOperateTime {
+    fn from(value: BackendStoreOperateTimeDto) -> Self {
+        Self {
+            day_of_week: value.day_of_week,
+            open_time: value.open_time,
+            close_time: value.close_time,
+        }
+    }
+}
+
+/// `POST /v1/service/stores` body — `BackendRegistrationViewModel.ProcessStep1Async`'s "신규
+/// 등록" branch.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendStoreCreateRequestDto.ts")]
+pub struct BackendStoreCreateRequestDto {
+    pub store_name: String,
+    pub country_code: String,
+    pub address: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub timezone: String,
+    pub operate_times: Vec<BackendStoreOperateTimeDto>,
+}
+
+/// `PUT /v1/service/stores/{store_id}` body — the "기존 선택 수정" branch. Every field is
+/// optional; `None` leaves that field unchanged on the server, same as `NullIfEmpty` in C#.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendStoreUpdateRequestDto.ts")]
+pub struct BackendStoreUpdateRequestDto {
+    pub store_name: Option<String>,
+    pub country_code: Option<String>,
+    pub address: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub timezone: Option<String>,
+}
+
+/// `POST /v1/service/stores/{store_id}/pcs` body and `PUT .../pcs/{pc_id}` body share this shape
+/// in C# (`BackendPcCreateRequest` / `BackendPcUpdateRequest` are both `{pc_name, sw_version}`).
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendPcCreateRequestDto.ts")]
+pub struct BackendPcCreateRequestDto {
+    pub pc_name: String,
+    pub sw_version: String,
+}
+
+/// `PUT /v1/service/stores/{store_id}/pcs/{pc_id}` body.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendPcUpdateRequestDto.ts")]
+pub struct BackendPcUpdateRequestDto {
+    pub pc_name: String,
+    pub sw_version: String,
+}
+
+/// `start_time` / `end_time` pair — `BackendTimeRange`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendTimeRangeDto.ts")]
+pub struct BackendTimeRangeDto {
+    pub start_time: String,
+    pub end_time: String,
+}
+
+impl From<BackendTimeRangeDto> for BackendTimeRange {
+    fn from(value: BackendTimeRangeDto) -> Self {
+        Self {
+            start_time: value.start_time,
+            end_time: value.end_time,
+        }
+    }
+}
+
+/// Firmware descriptor — `BackendFirmwareVersion`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendFirmwareVersionDto.ts")]
+pub struct BackendFirmwareVersionDto {
+    pub board_id: String,
+    pub board_type: String,
+    pub version: String,
+}
+
+impl From<BackendFirmwareVersionDto> for BackendFirmwareVersion {
+    fn from(value: BackendFirmwareVersionDto) -> Self {
+        Self {
+            board_id: value.board_id,
+            board_type: value.board_type,
+            version: value.version,
+        }
+    }
+}
+
+/// `POST /v1/service/stores/{store_id}/pcs/{pc_id}/objects` body — the "신규 등록" branch.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendObjectCreateRequestDto.ts")]
+pub struct BackendObjectCreateRequestDto {
+    pub object_name: String,
+    pub object_operation_time: BackendTimeRangeDto,
+    pub schedule_flag: bool,
+    pub firmware_version: BackendFirmwareVersionDto,
+    pub operation_status: String,
+}
+
+/// `PUT /v1/service/objects/{object_id}` body — the "기존 선택 수정" branch. `schedule_flag` is
+/// never sent from the edit form (`ProcessStep3Async` always passes `null` for it), so it has no
+/// field here either.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendObjectUpdateRequestDto.ts")]
+pub struct BackendObjectUpdateRequestDto {
+    pub object_name: Option<String>,
+    pub object_operation_time: Option<BackendTimeRangeDto>,
+    pub firmware_version: Option<BackendFirmwareVersionDto>,
+    pub operation_status: Option<String>,
+}
+
+/// `BackendStoreCreateResponse`, trimmed to what the wizard needs back.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendStoreCreateResponseDto.ts")]
+pub struct BackendStoreCreateResponseDto {
+    pub id: String,
+    pub store_name: String,
+}
+
+/// `BackendPcAddResponse`, trimmed to what the wizard needs back.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendPcAddResponseDto.ts")]
+pub struct BackendPcAddResponseDto {
+    pub store_id: String,
+    pub pc_id: String,
+}
+
+/// `BackendObjectCreateResponse`, trimmed to what the wizard needs back.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendObjectCreateResponseDto.ts")]
+pub struct BackendObjectCreateResponseDto {
+    pub object_id: String,
+}
+
+/// `BackendSendResult`, trimmed to the two fields the UI's soft-failure handling needs — a
+/// failed update is a status message, not a thrown error, same as `updateResult.Success` /
+/// `updateResult.Message` in C#.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/BackendMutationResultDto.ts")]
+pub struct BackendMutationResultDto {
+    pub success: bool,
+    pub message: String,
+}
+
+// ── registration wizard / mapping dialog mutation commands (Phase 9i) ─────
+
+/// `BackendServerCatalogClient.CreateStoreAsync` — the Step 1 "신규 등록" branch.
+#[tauri::command]
+pub async fn backend_create_store(
+    state: State<'_, AppState>,
+    request: BackendStoreCreateRequestDto,
+) -> Result<BackendStoreCreateResponseDto, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, None);
+    let payload = BackendStoreCreateRequest {
+        store_name: request.store_name,
+        country_code: request.country_code,
+        address: request.address,
+        latitude: request.latitude,
+        longitude: request.longitude,
+        timezone: request.timezone,
+        operate_times: request.operate_times.into_iter().map(Into::into).collect(),
+    };
+    let result = client.create_store(&payload).await;
+    if !result.success {
+        return Err(result.message);
+    }
+    let data = result
+        .data
+        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    Ok(BackendStoreCreateResponseDto {
+        id: data.id,
+        store_name: data.store_name,
+    })
+}
+
+/// `BackendServerCatalogClient.UpdateStoreAsync` — the Step 1 "기존 선택 수정" branch.
+#[tauri::command]
+pub async fn backend_update_store(
+    state: State<'_, AppState>,
+    store_id: String,
+    request: BackendStoreUpdateRequestDto,
+) -> Result<BackendMutationResultDto, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, None);
+    let payload = BackendStoreUpdateRequest {
+        store_name: request.store_name,
+        country_code: request.country_code,
+        address: request.address,
+        latitude: request.latitude,
+        longitude: request.longitude,
+        timezone: request.timezone,
+        operate_times: None,
+    };
+    let result = client.update_store(&store_id, &payload).await;
+    Ok(BackendMutationResultDto {
+        success: result.success,
+        message: result.message,
+    })
+}
+
+/// `BackendServerCatalogClient.CreatePcAsync` — the Step 2 "신규 등록" branch.
+#[tauri::command]
+pub async fn backend_create_pc(
+    state: State<'_, AppState>,
+    store_id: String,
+    request: BackendPcCreateRequestDto,
+) -> Result<BackendPcAddResponseDto, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, None);
+    let payload = BackendPcCreateRequest {
+        pc_name: request.pc_name,
+        sw_version: request.sw_version,
+    };
+    let result = client.create_pc(&store_id, &payload).await;
+    if !result.success {
+        return Err(result.message);
+    }
+    let data = result
+        .data
+        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    Ok(BackendPcAddResponseDto {
+        store_id: data.store_id,
+        pc_id: data.pc_id,
+    })
+}
+
+/// `BackendServerCatalogClient.UpdatePcMetadataAsync` — the Step 2 "기존 선택 수정" branch. (The
+/// same endpoint also backs `backend_save_settings`'s PC heartbeat; this is the standalone form
+/// the wizard calls instead of going through a full settings save.)
+#[tauri::command]
+pub async fn backend_update_pc(
+    state: State<'_, AppState>,
+    store_id: String,
+    pc_id: String,
+    request: BackendPcUpdateRequestDto,
+) -> Result<BackendMutationResultDto, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, None);
+    let payload = BackendPcUpdateRequest {
+        pc_name: request.pc_name,
+        sw_version: request.sw_version,
+    };
+    let result = client.update_pc_metadata(&store_id, &pc_id, &payload).await;
+    Ok(BackendMutationResultDto {
+        success: result.success,
+        message: result.message,
+    })
+}
+
+/// `BackendServerCatalogClient.CreateObjectAsync` — the Step 3 "신규 등록" branch.
+#[tauri::command]
+pub async fn backend_create_object(
+    state: State<'_, AppState>,
+    store_id: String,
+    pc_id: String,
+    request: BackendObjectCreateRequestDto,
+) -> Result<BackendObjectCreateResponseDto, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, None);
+    let payload = BackendObjectCreateRequest {
+        object_name: request.object_name,
+        object_operation_time: request.object_operation_time.into(),
+        schedule_flag: request.schedule_flag,
+        firmware_version: request.firmware_version.into(),
+        operation_status: request.operation_status,
+    };
+    let result = client.create_object(&store_id, &pc_id, &payload).await;
+    if !result.success {
+        return Err(result.message);
+    }
+    let data = result
+        .data
+        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    Ok(BackendObjectCreateResponseDto {
+        object_id: data.object_id,
+    })
+}
+
+/// `BackendServerCatalogClient.UpdateObjectAsync` — the Step 3 "기존 선택 수정" branch, and the
+/// same endpoint the (deferred) Server Monitor would use for its own edits.
+#[tauri::command]
+pub async fn backend_update_object(
+    state: State<'_, AppState>,
+    object_id: String,
+    request: BackendObjectUpdateRequestDto,
+) -> Result<BackendMutationResultDto, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, None);
+    let payload = BackendObjectUpdateRequest {
+        object_name: request.object_name,
+        object_operation_time: request.object_operation_time.map(Into::into),
+        schedule_flag: None,
+        firmware_version: request.firmware_version.map(Into::into),
+        operation_status: request.operation_status,
+    };
+    let result = client.update_object(&object_id, &payload).await;
+    Ok(BackendMutationResultDto {
+        success: result.success,
+        message: result.message,
+    })
 }

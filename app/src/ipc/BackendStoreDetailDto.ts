@@ -2,7 +2,9 @@
 import type { BackendPcSummaryDto } from "./BackendPcSummaryDto";
 
 /**
- * `GET /v1/service/stores/{store_id}/detail` — `BackendStoreDetailResponse`, camelCase and
- * trimmed to the fields the cascade/compare panels use.
+ * `GET /v1/service/stores/{store_id}/detail` — `BackendStoreDetailResponse`, camelCase. The
+ * cascade/compare panels only use the first four fields; `address`/`latitude`/`longitude`/
+ * `timezone` were added in Phase 9i for the registration wizard's store-edit prefill
+ * (`BackendRegistrationViewModel.PopulateStoreEditFieldsAsync`).
  */
-export type BackendStoreDetailDto = { storeId: string, storeName: string | null, countryCode: string | null, pcs: Array<BackendPcSummaryDto>, };
+export type BackendStoreDetailDto = { storeId: string, storeName: string | null, countryCode: string | null, pcs: Array<BackendPcSummaryDto>, address: string | null, latitude: number | null, longitude: number | null, timezone: string | null, };

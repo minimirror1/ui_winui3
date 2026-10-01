@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { AVAILABLE_COUNTRY_CODES, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { Field } from "./Field";
+import { RegistrationWizard } from "./RegistrationWizard";
 
 /**
  * Port of the "서버 선택" card + the Country -> Store -> PC cascade
@@ -26,9 +28,13 @@ export function ServerPanel() {
   const selectStore = useBackendSettingsStore((state) => state.selectStore);
   const selectPc = useBackendSettingsStore((state) => state.selectPc);
   const applyServerValues = useBackendSettingsStore((state) => state.applyServerValues);
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   const isLoading = cascadeStatus === "loadingStores" || cascadeStatus === "loadingDetail";
   const canApply = cascadeStatus === "detailLoaded" && Boolean(selectedPcId);
+  // `IsRegistrationAvailable` — the wizard needs a country code already selected (its Step 1
+  // "select existing" list comes from this panel's `storeList`, not its own fetch).
+  const isRegistrationAvailable = Boolean(selectedCountryCode);
 
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
@@ -84,6 +90,22 @@ export function ServerPanel() {
       <Button type="button" onClick={applyServerValues} disabled={!canApply} className="w-full">
         {t("BackendSettings_ApplyServerValues_Button")}
       </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => setWizardOpen(true)}
+        disabled={!isRegistrationAvailable}
+        className="w-full"
+      >
+        {t("BackendRegistration_OpenButton")}
+      </Button>
+      {!isRegistrationAvailable && (
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {t("BackendRegistration_CountryCodeHint")}
+        </p>
+      )}
+      <RegistrationWizard open={wizardOpen} onOpenChange={setWizardOpen} />
 
       {isLoading && (
         <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("BackendSettings_Loading")}</p>

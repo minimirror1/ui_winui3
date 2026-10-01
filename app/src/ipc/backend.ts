@@ -1,10 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { BackendComparisonDto } from "./BackendComparisonDto";
 import type { BackendLocalSnapshotDto } from "./BackendLocalSnapshotDto";
+import type { BackendMutationResultDto } from "./BackendMutationResultDto";
+import type { BackendObjectCreateRequestDto } from "./BackendObjectCreateRequestDto";
+import type { BackendObjectCreateResponseDto } from "./BackendObjectCreateResponseDto";
+import type { BackendObjectUpdateRequestDto } from "./BackendObjectUpdateRequestDto";
+import type { BackendPcAddResponseDto } from "./BackendPcAddResponseDto";
+import type { BackendPcCreateRequestDto } from "./BackendPcCreateRequestDto";
+import type { BackendPcUpdateRequestDto } from "./BackendPcUpdateRequestDto";
 import type { BackendSaveResultDto } from "./BackendSaveResultDto";
 import type { BackendSettingsDto } from "./BackendSettingsDto";
+import type { BackendStoreCreateRequestDto } from "./BackendStoreCreateRequestDto";
+import type { BackendStoreCreateResponseDto } from "./BackendStoreCreateResponseDto";
 import type { BackendStoreDetailDto } from "./BackendStoreDetailDto";
 import type { BackendStoreSummaryDto } from "./BackendStoreSummaryDto";
+import type { BackendStoreUpdateRequestDto } from "./BackendStoreUpdateRequestDto";
 
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
 export function backendGetSettings(): Promise<BackendSettingsDto> {
@@ -44,4 +54,49 @@ export function apiKeyGetPresence(): Promise<boolean> {
 /** A blank `apiKey` deletes the stored credential. */
 export function apiKeySet(apiKey: string): Promise<boolean> {
   return invoke<boolean>("api_key_set", { apiKey });
+}
+
+// ── registration wizard / mapping dialog mutations (Phase 9i) ─────────────
+
+export function backendCreateStore(
+  request: BackendStoreCreateRequestDto,
+): Promise<BackendStoreCreateResponseDto> {
+  return invoke<BackendStoreCreateResponseDto>("backend_create_store", { request });
+}
+
+export function backendUpdateStore(
+  storeId: string,
+  request: BackendStoreUpdateRequestDto,
+): Promise<BackendMutationResultDto> {
+  return invoke<BackendMutationResultDto>("backend_update_store", { storeId, request });
+}
+
+export function backendCreatePc(
+  storeId: string,
+  request: BackendPcCreateRequestDto,
+): Promise<BackendPcAddResponseDto> {
+  return invoke<BackendPcAddResponseDto>("backend_create_pc", { storeId, request });
+}
+
+export function backendUpdatePc(
+  storeId: string,
+  pcId: string,
+  request: BackendPcUpdateRequestDto,
+): Promise<BackendMutationResultDto> {
+  return invoke<BackendMutationResultDto>("backend_update_pc", { storeId, pcId, request });
+}
+
+export function backendCreateObject(
+  storeId: string,
+  pcId: string,
+  request: BackendObjectCreateRequestDto,
+): Promise<BackendObjectCreateResponseDto> {
+  return invoke<BackendObjectCreateResponseDto>("backend_create_object", { storeId, pcId, request });
+}
+
+export function backendUpdateObject(
+  objectId: string,
+  request: BackendObjectUpdateRequestDto,
+): Promise<BackendMutationResultDto> {
+  return invoke<BackendMutationResultDto>("backend_update_object", { objectId, request });
 }
