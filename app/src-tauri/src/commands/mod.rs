@@ -2,6 +2,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 pub mod device;
+pub mod diagnostics;
 pub mod serial;
 pub mod settings;
 

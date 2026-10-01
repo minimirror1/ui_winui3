@@ -13,6 +13,12 @@ export default tseslint.config(
       "src/ipc/AppSettingsDto.ts",
       "src/ipc/SerialConnectRequest.ts",
       "src/ipc/SerialConnectionStatus.ts",
+      "src/ipc/PacketDecodeDto.ts",
+      "src/ipc/PacketSummaryDto.ts",
+      "src/ipc/SerialTrafficBatch.ts",
+      "src/ipc/SerialTrafficCountsDto.ts",
+      "src/ipc/SerialTrafficEntryDto.ts",
+      "src/ipc/TrafficDirectionDto.ts",
     ],
   },
   {

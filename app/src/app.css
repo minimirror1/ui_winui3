@@ -21,6 +21,9 @@
   --primary-foreground: 0 0% 100%;
   --muted: 240 6% 94%;
   --muted-foreground: 240 4% 46%;
+  /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. */
+  --serial-tx: 221 83% 53%;
+  --serial-rx: 163 94% 24%;
 }
 
 .dark {
@@ -31,6 +34,9 @@
   --primary-foreground: 0 0% 100%;
   --muted: 240 4% 16%;
   --muted-foreground: 240 5% 65%;
+  /* DarkTxBrush / DarkRxBrush. */
+  --serial-tx: 209 57% 63%;
+  --serial-rx: 155 42% 60%;
 }
 
 body {

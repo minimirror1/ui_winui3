@@ -1,3 +1,6 @@
+import { SerialMonitorPage } from "./SerialMonitorPage";
+
+/** In-shell route (`/serial-monitor`). The detached window uses `window.tsx` instead. */
 export default function SerialMonitorRoute() {
-  return <div>Serial monitor (Phase 5+)</div>;
+  return <SerialMonitorPage />;
 }

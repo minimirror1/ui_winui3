@@ -17,13 +17,40 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_local_data_dir()?;
-            app.manage(AppState::new(data_dir));
+            let state = AppState::new(data_dir);
+
+            // Cloned before `.manage()` takes ownership: both background tasks outlive any single
+            // command invocation, so they hold the `Arc`s directly instead of reaching for
+            // `State<AppState>` on every tick.
+            let taps = state.traffic.clone();
+            app.manage(state);
+
+            let handle = app.handle().clone();
+            let flush_taps = taps.clone();
+            tauri::async_runtime::spawn(async move {
+                commands::diagnostics::run_flush_loop(handle, flush_taps).await;
+            });
+            tauri::async_runtime::spawn(async move {
+                commands::diagnostics::run_demo_loop(taps).await;
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
             commands::device::device_ping,
             commands::device::device_scan,
+            commands::diagnostics::decode_packet_hex,
+            commands::diagnostics::traffic_comraw_clear,
+            commands::diagnostics::traffic_comraw_set_capture,
+            commands::diagnostics::traffic_comraw_snapshot,
+            commands::diagnostics::traffic_demo_set_enabled,
+            commands::diagnostics::traffic_export_log,
+            commands::diagnostics::traffic_record,
+            commands::diagnostics::traffic_serial_clear,
+            commands::diagnostics::traffic_serial_clear_counts,
+            commands::diagnostics::traffic_serial_counts,
+            commands::diagnostics::traffic_serial_snapshot,
             commands::serial::list_serial_ports,
             commands::serial::serial_connect,
             commands::serial::serial_disconnect,

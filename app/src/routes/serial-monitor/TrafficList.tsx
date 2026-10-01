@@ -1,0 +1,86 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
+
+/** How many rows beyond the viewport stay mounted, so a fast scroll does not show blanks. */
+const OVERSCAN = 20;
+
+export interface TrafficListProps {
+  items: SerialTrafficEntryDto[];
+  rowHeight: number;
+  /** `IsAutoScrollEnabled && !IsPaused` — the caller folds both in. */
+  autoScroll: boolean;
+  renderRow: (entry: SerialTrafficEntryDto) => ReactNode;
+  emptyLabel: string;
+  label: string;
+}
+
+/**
+ * Replaces `ScrollViewer` + `ItemsRepeater`/`ListView` with `@tanstack/react-virtual`.
+ *
+ * Virtualisation is not optional here: the buffer holds 10,000 rows (`MAX_ENTRIES`) and WinUI's
+ * `ItemsRepeater` recycled them for free, so a plain `items.map()` would mount 10,000 DOM nodes and
+ * re-lay them out on every 75ms flush (`docs/migration-plan.md` R5).
+ *
+ * Auto-scroll is `SerialMonitorPage.xaml.cs`'s `ChangeView(null, ScrollableHeight, null)`: pinning
+ * `scrollTop` to `scrollHeight` after the row count changes. The C# version had to hop through
+ * `DispatcherQueue.TryEnqueue` to run after layout; an effect already runs after commit.
+ */
+export function TrafficList({
+  items,
+  rowHeight,
+  autoScroll,
+  renderRow,
+  emptyLabel,
+  label,
+}: TrafficListProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowHeight,
+    overscan: OVERSCAN,
+    getItemKey: (index) => items[index].seq,
+  });
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!autoScroll || element === null) {
+      return;
+    }
+    element.scrollTop = element.scrollHeight;
+  }, [autoScroll, items.length]);
+
+  if (items.length === 0) {
+    return (
+      <div
+        className="h-full overflow-auto rounded-md border border-[hsl(var(--border))] p-2"
+        aria-label={label}
+        role="log"
+      >
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">{emptyLabel}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      className="h-full overflow-auto rounded-md border border-[hsl(var(--border))] p-1"
+      aria-label={label}
+      role="log"
+    >
+      <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((row) => (
+          <div
+            key={row.key}
+            className="absolute left-0 top-0 w-full"
+            style={{ transform: `translateY(${row.start}px)` }}
+          >
+            {renderRow(items[row.index])}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

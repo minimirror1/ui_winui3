@@ -10,6 +10,7 @@ import BackendSettingsRoute from "./routes/backend-settings";
 import ServerMonitorRoute from "./routes/server-monitor";
 import OperatingHoursRoute from "./routes/operating-hours";
 import SerialMonitorRoute from "./routes/serial-monitor";
+import SerialMonitorWindowRoute from "./routes/serial-monitor/window";
 import ReleaseNotesRoute from "./routes/release-notes";
 
 export default function App() {
@@ -33,6 +34,8 @@ export default function App() {
           <Route path="/serial-monitor" element={<SerialMonitorRoute />} />
           <Route path="/release-notes" element={<ReleaseNotesRoute />} />
         </Route>
+        {/* Outside <AppShell/>: the detached monitor window is the page alone, no sidebar. */}
+        <Route path="/serial-monitor/window" element={<SerialMonitorWindowRoute />} />
       </Routes>
     </HashRouter>
   );

@@ -41,6 +41,12 @@
   `clippy --all-targets -D warnings` / `fmt --check` PASS — 아래 "Phase 8 verification" 참고).
   **Windows Credential Manager 실기 검증**(PasswordVault 로 저장한 키를 `keyring` 이 읽는지),
   Tauri 경로 주입, 프런트 스토어는 계속 이연. §4 의 "시간 표시 포맷터" 행은 TS 대상이라 Phase 9.
+- Phase 9c(시리얼 모니터 UI + 트래픽 탭 + 패킷 디코더 IPC) 구현 완료 → §6 의 시리얼 모니터 5개 행,
+  §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은 `TESTING`
+  (`pnpm typecheck`/`lint` PASS, `pnpm test` 57건 PASS(신규 37건) / `cargo test -p acc-core` 146건
+  (신규 12건) / `cargo test -p animatronics-control-center` 12건 / `clippy --all-targets -D warnings`
+  PASS — 아래 "Phase 9c verification" 참고). **실제 트래픽 소스는 계속 이연**(`SerialService` 탭
+  이음매 없음) — 데모 생성기와 `traffic_record` 로 구동한다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -138,11 +144,11 @@
 | 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `DONE` | Phase 9a. `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성(`App.test.tsx`). Dashboard/Settings 메인 메뉴 + 푸터 아이콘(Serial/Server Monitor, Backend Settings, Operating Hours) |
 | 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고) |
 | 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | shadcn `Popover` | `shell/ConnectionPopover.tsx` | `list_serial_ports`, `serial_connect` | RTL | `NOT_STARTED` | 플러그 아이콘 2종을 SVG 로 재작성. 커맨드 자체는 Phase 9a 에서 구현 완료(아래 "설정 — 연결 섹션" 행) — 이 행은 내비게이션 레일의 플라이아웃 UI만 남음 |
-| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 연결돼 있지만 Rust 쪽 emitter 는 아직 없음(`acc-xbee` 가 Tauri 커맨드로 안 묶여 있음) |
+| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — 다만 그 탭에 기록하는 쪽이 아직 데모 생성기와 `traffic_record` 뿐이다(`acc-xbee::SerialService` 에 탭 이음매 없음) |
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
-| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `NOT_STARTED` | 색 상수를 CSS 토큰으로 |
+| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `IMPLEMENTING` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. `ConnectionConverters` 16종은 미착수 |
 | 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | `thiserror` + 중앙 매퍼 | `ipc/invoke.ts`, 토스트 | `AppError` | 신규 | `NOT_STARTED` | 현행의 무음 `catch {}` 는 이식하지 않음 — **동작 변경 지점** |
 | 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook | `App.tsx` | `main.rs` | 신규 | `NOT_STARTED` | 신규 기능 (현행 미구현) |
 
@@ -181,11 +187,11 @@
 | 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `settings_patch` | `BackendObjectMappingEditorViewModelTests` → Vitest | `NOT_STARTED` | 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종 |
 | API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅 | `api_key_get_presence` | `BackendApiKeyStartupPromptTests` → Vitest | `NOT_STARTED` | "나중에" 시 백엔드 태스크 미기동 동작 유지. `XamlRoot` 대기 우회 코드 불필요 |
 | 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_*` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest, `ServerMonitorPageXamlTests` 이식 불가 | `NOT_STARTED` | TSV 내보내기 포맷 유지 |
-| 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/SerialTab.tsx` | `serial://traffic` | Vitest | `NOT_STARTED` | **10,000행 가상화 필수.** 75ms/500건 배칭 |
-| 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/PacketsTab.tsx` | `acc-protocol` 디코더 | `BinaryPacketDecoderTests` 이식 | `NOT_STARTED` | 필터 6종. **필터 값 한국어 리터럴 → 열거형 전환 필수** |
-| 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/ComRawTab.tsx` | `traffic_comraw_set_capture` + `serial://comraw` | `ComRawTrafficTapTests` 이식 | `NOT_STARTED` | **기본 OFF**, 페이지 이탈 시 자동 해제 |
-| 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/Toolbar.tsx` | `tauri-plugin-dialog/fs/clipboard` | `SerialMonitorImproveTests`, `SerialMonitorPageAutoScrollTests` → Vitest | `NOT_STARTED` | HWND 전달 불필요. 로그 포맷 유지 |
-| 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트(권장) 또는 `WebviewWindow` | `routes/serial-monitor/` | — | 수동 | `NOT_STARTED` | **R9.** 초기에는 단일 창 라우트로 통합 권장 |
+| 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | `serial://traffic`, `traffic_serial_*` | `TrafficList.test.tsx`, `PacketRow.test.tsx`, `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. `@tanstack/react-virtual` 로 10,000행 가상화(5,000행에서 뷰포트+overscan 분만 마운트되는 것을 테스트로 고정). 배칭은 **두 단계** — Rust 가 75ms/500건으로 모아 emit 하고(`run_flush_loop`), 프런트가 다시 75ms/500건으로 store 에 밀어 넣는다(큐 상한 2,000). `ObservableCollection` 3종은 제거: 필터는 `select*` + `useMemo` 라 "트리밍 시 깜빡임" 회피 코드(`architecture.md` 파리티 규칙 13)가 불필요해졌다 |
+| 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다 |
+| 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
+| 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴) |
+| 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
 | 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `NOT_STARTED` | `TimePicker` → 커스텀 시간 입력. 캐시 폴백 표시 유지 |
 | 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `NOT_STARTED` | **체크섬 비대칭(R6) 유지.** diff 판정을 문자열 왕복 대신 분(minute) 기준으로 개선 권장 |
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | shadcn `Dialog` + `Accordion` | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `NOT_STARTED` | chevron 글리프 비가시 리터럴 → `lucide-react` |
@@ -208,7 +214,7 @@
 | 장치 상태 폴링 | `DashboardViewModel.cs:207-245` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | `PingIntervalSeconds`, 토글 OFF 시 즉시 정지 |
 | 모터 상태 폴링 | `DeviceDetailViewModel.cs:276-286` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | 화면/탭 진입·이탈로 start/stop |
 | 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `NOT_STARTED` | 타이머 불필요 |
-| 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `serialMonitorStore` | `acc-core` | 성능 테스트 | `NOT_STARTED` | **R5** |
+| 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `stores/serialMonitorStore.ts` | `acc-core::traffic` + `commands/diagnostics.rs` | `serialMonitorStore.test.ts` (배칭 7건) | `DONE` | Phase 9c. **R5 완화.** Rust `run_flush_loop` 가 `tokio::time::interval(75ms)` 로 탭을 drain 해 배치 1건씩 emit 하고, 프런트가 다시 75ms/500건으로 store 에 넣는다. 일시정지 중에는 프런트 큐에 쌓이고(상한 2,000, 오래된 것부터 버림) 재개 시 즉시 flush. 실측 성능 테스트는 실제 트래픽 소스가 붙은 뒤로 이연 |
 | 1초 티커 3종 (배지/현재시각/릴레이) | `DashboardViewModel.cs:72-78`, `SettingsViewModel.cs:205-219`, `DeviceDetailViewModel.cs:793-809` | 프런트 `setInterval` | 각 라우트 | — | Vitest | `NOT_STARTED` | 언마운트 정리 필수 |
 | 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55` | 프런트 타이머 | `routes/operating-hours/` | `ops://autosync-countdown` | Vitest | `NOT_STARTED` | |
 
@@ -220,10 +226,10 @@
 |---|---|---|---|---|---|---|---|
 | 파일 로깅 | **없음** | `tracing` + `tracing-appender` | console 만 | `main.rs` 초기화 | 수동 | `NOT_STARTED` | **신규.** 현행 미구현 |
 | 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee`, `acc-link` | CRC 실패 유발 → 로그 확인 | `NOT_STARTED` | 현행에서 유실되던 진단 정보 회복 |
-| 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `serialMonitorStore` | `traffic.rs` | `SerialTrafficTapTests` 이식 | `NOT_STARTED` | TX/RX 카운터 별도 관리 |
-| COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | `ComRawTrafficTapTests` 이식 | `NOT_STARTED` | |
+| 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `stores/serialMonitorStore.ts` | `traffic.rs` | `tests/traffic_tap.rs` (12건) | `DONE` | Phase 9c. TX/RX 카운터 별도, `clear` 는 카운터를 남기고 `clear_counts` 는 엔트리를 남긴다(C# 과 동일). `EntryRecorded` → `drain_pending(limit)`. **아직 아무도 녹음하지 않는다** — `acc-xbee::SerialService` 에 탭 이음매가 없어(Phase 6b 이연) `traffic_record` 커맨드와 데모 생성기만 기록한다 |
+| COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다) |
 | 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
-| 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | 버튼 | — | 수동 | `NOT_STARTED` | 포맷 유지: `>[HH:mm:ss.fff]line`, 서버 TSV |
+| 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | `routes/serial-monitor/export.ts` | `traffic_export_log` | `serialTraffic.test.ts` (포맷 6건) | `DONE` | Phase 9c — 시리얼 모니터 쪽만. 포맷 유지: `>[HH:mm:ss.fff]line`. **패킷 탭만 1줄 축소** — C# 은 패킷마다 `key=value` 상세 블록을 썼지만 그 블록은 선택 행 단위로 가져오므로, 행 요약 + 디코더 1줄 요약 + raw hex 를 쓴다. 서버 TSV 는 서버 모니터 단계 |
 | 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary | `App.tsx` | `main.rs` | 신규 | `NOT_STARTED` | **신규** |
 
 ---
@@ -543,3 +549,61 @@
   `OperatingHoursSchedule.FromStoreDetail` 은 `BackendStoreDetailResponse` 를 파싱하므로
   `acc-core` 가 아니라 `acc-backend` 에 들어가야 한다(이번 작업 범위는 `acc-core/**`).
   캐시와 스케줄 타입은 준비됐으니 별도 작업으로 처리할 것.
+
+---
+
+## Phase 9c verification
+
+- Orchestrator re-verified 2026-10-01 KST: Phase 9c gates (`pnpm` 57 tests + typecheck/lint, `cargo test` protocol/xbee/core) **PASS**. Related rows → `DONE`.
+
+- Port written against `UI/Views/SerialMonitorPage.xaml` (+`.xaml.cs`), `UI/Views/SerialMonitorWindow.xaml`
+  (+`.xaml.cs`), `UI/Helpers/SerialMonitorWindowHost.cs`, `UI/ViewModels/SerialMonitorViewModel.cs`,
+  `UI/Converters/SerialDirectionToBrushConverter.cs`, `Core/Models/SerialTrafficEntry.cs`,
+  `Infrastructure/{SerialTrafficTap,ComRawTrafficTap}.cs`;
+  §6 의 시리얼 모니터 5개 행, §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은
+  orchestrator 검토 대기로 `TESTING` (2026-10-01 KST).
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (57건 = 기존 20 + 신규 37: `stores/serialMonitorStore.test.ts` 15 /
+  `lib/serialTraffic.test.ts` 6 / `routes/serial-monitor/PacketRow.test.tsx` 5 /
+  `routes/serial-monitor/SerialMonitorPage.test.tsx` 5 / `ipc/diagnostics.test.ts` 4 /
+  `routes/serial-monitor/TrafficList.test.tsx` 2).
+- `cargo test -p acc-core` → **PASS** (146건 = 기존 134 + 신규 `tests/traffic_tap.rs` 12).
+  `cargo test -p animatronics-control-center` → **PASS** (12건, 전부 `ts-rs` 바인딩 export).
+  회귀 확인: `acc-protocol` / `acc-xbee` 전부 그대로 PASS.
+- `cargo clippy --all-targets -- -D warnings` → **PASS** (워크스페이스 전체).
+  `cargo fmt --check` 는 신규/수정 파일 전부 통과 — 남은 drift 는 Phase 6b 메모에 적힌
+  `acc-protocol` 쪽 기존 drift 그대로다(이번에 건드리지 않음).
+- 신규 Rust: `acc-core::traffic`(`TrafficTap` = C# 두 탭 합본), `commands/diagnostics.rs`
+  (커맨드 11종 + `run_flush_loop` + `run_demo_loop`), `AppState.traffic`.
+  `ts-rs` DTO 6종이 `src/ipc/` 에 생성된다(`SerialTrafficEntryDto` / `PacketSummaryDto` /
+  `PacketDecodeDto` / `SerialTrafficBatch` / `SerialTrafficCountsDto` / `TrafficDirectionDto`).
+  `seq` 와 `timestampMs` 는 `f64` 다 — `ts-rs` 는 Rust 64비트 정수를 `bigint` 로 매핑하는데
+  `serde_json` 은 `bigint` 를 만들지 않는다.
+- 커맨드 표면(`architecture.md` §3.2 의 diagnostics 계획 대비): `traffic_serial_snapshot` /
+  `traffic_serial_counts` / `traffic_serial_clear` / `traffic_serial_clear_counts` /
+  `traffic_comraw_snapshot` / `traffic_comraw_set_capture` / `traffic_comraw_clear` /
+  `traffic_record` / `traffic_demo_set_enabled` / `decode_packet_hex` / `traffic_export_log`.
+  `traffic_backend_*` 는 서버 모니터 단계.
+- MSTest 이식 대응:
+
+  | MSTest | 이식 위치 | 비고 |
+  |---|---|---|
+  | `SerialTrafficTapTests` (2건) | `crates/acc-core/tests/traffic_tap.rs` | 2건 전부 + 링버퍼 트리밍 / `seq` 단조성 / `drain_pending` / pending 상한 / `clear` 의미 / 0 용량 폴백 등 8건 추가 |
+  | `ComRawTrafficTapTests` (2건) | 동일 파일 | 2건 전부(capture OFF 시 무기록, ON 시 hex 라인) |
+  | `BinaryPacketDecoderTests` | `crates/acc-protocol/tests/binary_packet_decoder.rs` (Phase 5a 완료) | 이번에는 **IPC 경계만** 새로 검증(`ipc/diagnostics.test.ts` 4건, `invoke` mock) — 디코더 자체는 이미 고정돼 있다 |
+  | `SerialMonitorImproveTests` (9건) | `lib/serialTraffic.test.ts`, `PacketRow.test.tsx`, `serialMonitorStore.test.ts` | 전부 **C# 소스 문자열 grep** 테스트라 1:1 이식 불가 → 의도를 동작 검증으로 재구성(화살표/프리픽스, TX 파랑·RX 초록이 서로 다른 토큰, 패킷 방향·src·tar 필터 존재와 동작, `Clear` 가 필터 전체를 되돌리는지) |
+  | `SerialMonitorPageAutoScrollTests` (4건) | `SerialMonitorPage.test.tsx` | 동일하게 XAML/코드비하인드 grep → 상태바 카운터와 LIVE/일시정지 배지 렌더 검증으로 재구성. **자동 스크롤 자체는 jsdom 에서 레이아웃이 없어 검증 불가** — `TrafficList` 의 `scrollTop = scrollHeight` 는 수동 확인 대상 |
+- 이식하지 않은 것: `CopySelected(object?)` — WinUI `SelectedItems` 타입 불확실성을 흡수하기 위한
+  코드이고(`xaml-inventory.md` 리스크 ⑤) 리스트 다중 선택 UI 가 없다. 상태바의 하드코딩
+  "연결됨" 점도 제외(리스크 ④). `FilterIndex` 가 `-1` 로 튀는 WinUI 가드(`:225-235`)도 불필요.
+- 남은 이연 / 리스크:
+  1. **실제 트래픽 소스 없음.** `acc-xbee::SerialService` 에 탭 이음매가 없어(Phase 6b 이연)
+     모니터는 데모 생성기(`run_demo_loop`: `acc-protocol` 인코더로 요청을 만들고
+     `acc-core::VirtualDeviceManager` 가 응답)와 `traffic_record` 로만 채워진다. **R1 완화
+     (두 앱의 원시 바이트 비교)는 이 이음매가 생기기 전까지 미달성**이다.
+  2. **COM Raw 는 데모에서 앱 계층 프레임을 보여준다.** 실제로는 XBee API Mode 2 로 감싼
+     바이트가 보여야 하고, 그건 실제 `SerialService` 경로만 만들 수 있다.
+  3. **성능은 실측 전.** 가상화는 5,000행 테스트로, 배칭은 단위 테스트로 고정했지만
+     초당 수천 프레임 실측(R5)은 트래픽 소스가 붙은 뒤에 해야 한다.
+  4. 분리 창은 네이티브 데코레이션 — `MicaBackdrop` 과 `AppWindowTitleBar` 색 12종 미이식.
+  5. 패킷 내보내기에서 `key=value` 상세 블록 1줄 축소(위 행 비고 참고).

@@ -30,6 +30,7 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
 | `timezone` | `Core/Protocol/PingTimeSettings.cs` — the ten IANA zones and the PING time payload factory |
 | `time_sync` | `Core/Utilities/SntpPacket.cs` + `Infrastructure/NetworkTimeService.cs` |
 | `ops_cache` | `Infrastructure/OperatingHoursCache.cs` — `operating-hours-cache.json` |
+| `traffic` | `Infrastructure/SerialTrafficTap.cs` + `Infrastructure/ComRawTrafficTap.cs` — both taps as one `TrafficTap` |
 
 ## .NET behaviour reproduced on purpose
 
@@ -53,6 +54,19 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
   exercises the host-side `MotorStateMerger` against the partial reports the firmware sends.
 - **An undefined MOTION_CTRL action still answers OK**, while an undefined POWER_CTRL action is
   rejected with `ERR_INVALID_PARAM`.
+
+### …in the traffic taps
+
+- **The two C# taps are one `TrafficTap`.** They differed only in a capture gate (`ComRawTrafficTap`
+  defaults off), whether TX/RX counters were kept, and a text-entry method — all fields, not types.
+- **`EntryRecorded` became `drain_pending`.** The host polls it on a 75ms timer and emits one
+  batched Tauri event per tick, because IPC serialisation costs far more than a WinUI binding update
+  (`docs/architecture.md` §3.3). The pending queue carries `SerialMonitorViewModel`'s own 2,000-entry
+  cap, so a stalled consumer drops the oldest rather than growing without bound.
+- **Entries carry a monotonic `seq`.** C# found an entry again by record identity; a web frontend
+  gets plain JSON and needs a stable key for React rows and for the selected packet.
+- **Empty byte frames are dropped by both taps.** `ComRawTrafficTap` already did this;
+  `SerialTrafficTap` would have logged a blank line and bumped a counter. No caller records one.
 
 ### …in the settings layer
 
@@ -92,6 +106,19 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
   payload builder; the host side parses the listing back into
   `acc_protocol::deserializer::FileEntry`.
 - **`round_half_even` is duplicated** from `acc-protocol`'s `wire` module, which keeps it private.
+
+### …in the traffic taps
+
+- **The two C# taps are one `TrafficTap`.** They differed only in a capture gate (`ComRawTrafficTap`
+  defaults off), whether TX/RX counters were kept, and a text-entry method — all fields, not types.
+- **`EntryRecorded` became `drain_pending`.** The host polls it on a 75ms timer and emits one
+  batched Tauri event per tick, because IPC serialisation costs far more than a WinUI binding update
+  (`docs/architecture.md` §3.3). The pending queue carries `SerialMonitorViewModel`'s own 2,000-entry
+  cap, so a stalled consumer drops the oldest rather than growing without bound.
+- **Entries carry a monotonic `seq`.** C# found an entry again by record identity; a web frontend
+  gets plain JSON and needs a stable key for React rows and for the selected packet.
+- **Empty byte frames are dropped by both taps.** `ComRawTrafficTap` already did this;
+  `SerialTrafficTap` would have logged a blank line and bumped a counter. No caller records one.
 
 ### …in the settings layer
 

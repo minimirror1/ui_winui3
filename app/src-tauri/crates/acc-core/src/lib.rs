@@ -13,8 +13,8 @@
 //! and the credential store is a trait ([`secret::ApiKeyStore`]), so the whole layer is testable
 //! off Windows; the host injects `app_local_data_dir()` at startup.
 //!
-//! Still to land here (see `docs/migration-status.md`): the serial / COM-raw / backend traffic
-//! taps, and the operating-hours auto-sync service.
+//! Still to land here (see `docs/migration-status.md`): the backend traffic tap and the
+//! operating-hours auto-sync service. The serial / COM-raw taps are [`traffic`].
 
 #![forbid(unsafe_code)]
 
@@ -27,6 +27,7 @@ pub mod settings;
 pub mod status;
 pub mod time_sync;
 pub mod timezone;
+pub mod traffic;
 pub mod virtual_device;
 
 mod virtual_fs;
@@ -35,4 +36,5 @@ pub use device::{Device, DeviceCardStatus, MotionState};
 pub use paths::SettingsPaths;
 pub use secret::{ApiKeyStore, KeyringApiKeyStore, MemoryApiKeyStore};
 pub use settings::{AppSettings, BackendSettings, SettingsError};
+pub use traffic::{TrafficCounts, TrafficDirection, TrafficEntry, TrafficTap};
 pub use virtual_device::{UnixSecondsProvider, VirtualDeviceManager};

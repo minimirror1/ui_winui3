@@ -1,8 +1,10 @@
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::AppSettings;
+use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 
 /// In-memory connection state. No live `SerialPortLink` is held yet — `serial_connect` only
 /// probes that the port opens — so this is what `serial_status` and the Connection section
@@ -15,6 +17,15 @@ pub struct SerialConnectionState {
     pub virtual_mode: bool,
 }
 
+/// The three serial-monitor diagnostics handles, cloned out before `AppState` is handed to
+/// `.manage()` so the emit and demo-traffic background tasks can own them.
+#[derive(Clone)]
+pub struct TrafficHandles {
+    pub serial: Arc<TrafficTap>,
+    pub comraw: Arc<TrafficTap>,
+    pub demo_enabled: Arc<AtomicBool>,
+}
+
 /// Shared app state, registered via `.manage()` in `lib.rs`.
 ///
 /// Phase 5+ adds `backend`, `time`, `ops` fields here (see docs/architecture.md §2.2) as the
@@ -23,6 +34,7 @@ pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub settings_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
+    pub traffic: TrafficHandles,
 }
 
 impl AppState {
@@ -44,6 +56,13 @@ impl AppState {
             settings: Mutex::new(settings),
             settings_file,
             serial: Mutex::new(serial),
+            traffic: TrafficHandles {
+                // `SerialTrafficTap` captures unconditionally; `ComRawTrafficTap.IsCaptureEnabled`
+                // starts `false` and the monitor page turns it off again on unload.
+                serial: Arc::new(TrafficTap::new(DEFAULT_CAPACITY)),
+                comraw: Arc::new(TrafficTap::with_capture(DEFAULT_CAPACITY, false)),
+                demo_enabled: Arc::new(AtomicBool::new(false)),
+            },
         }
     }
 }
