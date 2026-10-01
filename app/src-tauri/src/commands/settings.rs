@@ -1,9 +1,10 @@
 //! `get_app_settings` / `set_*` — thin wrappers around `acc_core::settings::AppSettings`.
 //!
 //! Port of the subset of `Infrastructure/SettingsService.cs` the shell/theme/connection
-//! skeleton needs (Phase 9a). The remaining `app-settings.json` fields (Ping/XBee/scan range)
-//! stay on the DTO so later settings sections don't need another round-trip type, but no command
-//! writes them yet.
+//! skeleton needs (Phase 9a), plus the read-only fields the dashboard/scan dialog need
+//! (Phase 9b): `pingTimeZoneId` for the time-sync badge and `scanStartId`/`scanEndId` to seed
+//! `ScanDialog`, mirroring `ScanDialogViewModel`'s constructor. No command writes any of the
+//! three yet — that is the rest of the settings screen.
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -24,10 +25,14 @@ pub struct AppSettingsDto {
     pub is_virtual_mode_enabled: bool,
     pub is_last_port_auto_connect_enabled: bool,
     pub language: String,
+    pub ping_time_zone_id: String,
+    pub scan_start_id: i32,
+    pub scan_end_id: i32,
 }
 
 impl From<&AppSettings> for AppSettingsDto {
     fn from(settings: &AppSettings) -> Self {
+        let (scan_start_id, scan_end_id) = settings.normalized_scan_range();
         Self {
             last_com_port: settings.last_com_port.clone(),
             last_baud_rate: settings.last_baud_rate,
@@ -35,6 +40,9 @@ impl From<&AppSettings> for AppSettingsDto {
             is_virtual_mode_enabled: settings.is_virtual_mode_enabled,
             is_last_port_auto_connect_enabled: settings.is_last_port_auto_connect_enabled,
             language: settings.language.clone(),
+            ping_time_zone_id: settings.ping_time_zone_id.clone(),
+            scan_start_id,
+            scan_end_id,
         }
     }
 }

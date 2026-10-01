@@ -22,6 +22,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
+            commands::device::device_ping,
+            commands::device::device_scan,
             commands::serial::list_serial_ports,
             commands::serial::serial_connect,
             commands::serial::serial_disconnect,

@@ -1,0 +1,48 @@
+import { create } from "zustand";
+import { deviceScan } from "@/ipc/device";
+import type { DeviceDto } from "@/ipc/DeviceDto";
+import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
+
+interface DeviceState {
+  /** Dashboard card grid — replaced wholesale by `scan`, as `DashboardViewModel.ReplaceDashboardDevices` did. */
+  devices: Record<number, DeviceDto>;
+  /** Card display order, `devices`' keys in the order the scan returned them. */
+  order: number[];
+  isScanning: boolean;
+  scanProgress: ScanProgressPayload | null;
+  /** `ScanDialogViewModel.StartScanAsync` — sequential ping over the id range, replacing the grid on completion. */
+  scan: (startId: number, endId: number) => Promise<void>;
+  /** Applied by a `device://scan-progress` listener while `scan` is in flight. */
+  applyScanProgress: (payload: ScanProgressPayload) => void;
+}
+
+export const useDeviceStore = create<DeviceState>((set, get) => ({
+  devices: {},
+  order: [],
+  isScanning: false,
+  scanProgress: null,
+
+  applyScanProgress: (payload) => set({ scanProgress: payload }),
+
+  scan: async (startId, endId) => {
+    if (get().isScanning) {
+      return;
+    }
+
+    const total = Math.max(endId - startId + 1, 0);
+    set({ isScanning: true, scanProgress: { scanned: 0, total, progress: 0 } });
+
+    try {
+      const found = await deviceScan(startId, endId);
+      const devices: Record<number, DeviceDto> = {};
+      const order: number[] = [];
+      for (const device of found) {
+        devices[device.id] = device;
+        order.push(device.id);
+      }
+      set({ devices, order });
+    } finally {
+      set({ isScanning: false });
+    }
+  },
+}));

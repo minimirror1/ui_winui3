@@ -1,0 +1,158 @@
+/**
+ * Port of `Core/Protocol/TimeSyncDisplayFormatter.cs` (+ the ten-zone `PingTimeZoneCatalog`
+ * subset it reads from `Core/Protocol/PingTimeSettings.cs`). The Rust side
+ * (`acc-core::timezone`) stopped short of this formatter — see its module doc — so it is ported
+ * straight to TypeScript instead, using `Intl` (already IANA-zone aware) rather than pulling in a
+ * timezone library.
+ *
+ * The ten zones are the same ten, in the same order, as the C# `Options` array and
+ * `acc-core::timezone::OPTIONS`.
+ */
+
+export interface TimeZoneOption {
+  countryCode: string;
+  displayName: string;
+  timeZoneId: string;
+}
+
+/** `PingTimeZoneCatalog.DefaultTimeZoneId`. */
+export const DEFAULT_TIME_ZONE_ID = "Asia/Seoul";
+
+/** `PingTimeZoneCatalog.Options`, in its original order. */
+export const TIME_ZONE_OPTIONS: readonly TimeZoneOption[] = [
+  { countryCode: "KR", displayName: "Korea", timeZoneId: "Asia/Seoul" },
+  { countryCode: "US", displayName: "Eastern", timeZoneId: "America/New_York" },
+  { countryCode: "US", displayName: "Central", timeZoneId: "America/Chicago" },
+  { countryCode: "US", displayName: "Mountain", timeZoneId: "America/Denver" },
+  { countryCode: "US", displayName: "Pacific", timeZoneId: "America/Los_Angeles" },
+  { countryCode: "JP", displayName: "Japan", timeZoneId: "Asia/Tokyo" },
+  { countryCode: "CN", displayName: "China", timeZoneId: "Asia/Shanghai" },
+  { countryCode: "GB", displayName: "United Kingdom", timeZoneId: "Europe/London" },
+  { countryCode: "DE", displayName: "Germany", timeZoneId: "Europe/Berlin" },
+  { countryCode: "FR", displayName: "France", timeZoneId: "Europe/Paris" },
+];
+
+/** `PingTimeZoneCatalog.FindByTimeZoneIdOrDefault` — unknown or blank ids fall back to Seoul. */
+export function findByTimeZoneIdOrDefault(timeZoneId?: string | null): TimeZoneOption {
+  const id = timeZoneId ?? "";
+  const match = TIME_ZONE_OPTIONS.find((option) => option.timeZoneId.toLowerCase() === id.toLowerCase());
+  return match ?? TIME_ZONE_OPTIONS.find((option) => option.timeZoneId === DEFAULT_TIME_ZONE_ID)!;
+}
+
+/** `PingTimePayloadFactory.FormatOffset` — `"UTC+09:00"`, `"UTC-04:00"`. */
+export function formatOffset(utcOffsetMinutes: number): string {
+  const sign = utcOffsetMinutes < 0 ? "-" : "+";
+  const absolute = Math.abs(utcOffsetMinutes);
+  const hours = Math.floor(absolute / 60);
+  const minutes = absolute % 60;
+  return `UTC${sign}${pad2(hours)}:${pad2(minutes)}`;
+}
+
+/** `TimeSyncDisplayFormatter.FormatCurrentTime` — `"2026-07-15 02:30:45 (US Eastern, UTC-04:00 · DST active)"`. */
+export function formatCurrentTime(
+  timeZoneId: string | null | undefined,
+  utcNow: Date,
+  dstActiveLabel: string,
+): string {
+  return format(timeZoneId, utcNow, dstActiveLabel, true);
+}
+
+/** `TimeSyncDisplayFormatter.FormatBadgeTime` — same, without the leading date. */
+export function formatBadgeTime(
+  timeZoneId: string | null | undefined,
+  utcNow: Date,
+  dstActiveLabel: string,
+): string {
+  return format(timeZoneId, utcNow, dstActiveLabel, false);
+}
+
+function format(
+  timeZoneId: string | null | undefined,
+  utcNow: Date,
+  dstActiveLabel: string,
+  includeDate: boolean,
+): string {
+  const option = findByTimeZoneIdOrDefault(timeZoneId);
+  const country = `${option.countryCode} ${option.displayName}`;
+  const offset = formatOffset(getOffsetMinutes(option.timeZoneId, utcNow));
+  const dstSuffix = isDaylightSavingTime(option.timeZoneId, utcNow) ? ` · ${dstActiveLabel}` : "";
+  const { date, time } = localDateTimeParts(option.timeZoneId, utcNow);
+
+  return includeDate
+    ? `${date} ${time} (${country}, ${offset}${dstSuffix})`
+    : `${country} ${time} (${offset}${dstSuffix})`;
+}
+
+/** Offset (in minutes, DST included) between `timeZoneId`'s local clock and UTC at `date`. */
+function getOffsetMinutes(timeZoneId: string, date: Date): number {
+  const parts = partsOf(timeZoneId, date);
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return Math.round((asUtc - date.getTime()) / 60_000);
+}
+
+/**
+ * All ten catalog zones observe DST (if at all) in the Northern-Hemisphere summer, so the
+ * standard (non-DST) offset is the smaller of a January and a July sample in `date`'s UTC year;
+ * DST is active whenever the current offset is larger than that baseline.
+ */
+function isDaylightSavingTime(timeZoneId: string, date: Date): boolean {
+  const year = date.getUTCFullYear();
+  const january = getOffsetMinutes(timeZoneId, new Date(Date.UTC(year, 0, 1)));
+  const july = getOffsetMinutes(timeZoneId, new Date(Date.UTC(year, 6, 1)));
+  const standardOffset = Math.min(january, july);
+  return getOffsetMinutes(timeZoneId, date) > standardOffset;
+}
+
+function localDateTimeParts(timeZoneId: string, date: Date): { date: string; time: string } {
+  const parts = partsOf(timeZoneId, date);
+  return {
+    date: `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`,
+    time: `${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`,
+  };
+}
+
+interface LocalParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function partsOf(timeZoneId: string, date: Date): LocalParts {
+  let formatter = formatterCache.get(timeZoneId);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZoneId,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    formatterCache.set(timeZoneId, formatter);
+  }
+
+  const raw: Record<string, string> = {};
+  for (const part of formatter.formatToParts(date)) {
+    raw[part.type] = part.value;
+  }
+
+  return {
+    year: Number(raw.year),
+    month: Number(raw.month),
+    day: Number(raw.day),
+    hour: Number(raw.hour),
+    minute: Number(raw.minute),
+    second: Number(raw.second),
+  };
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}

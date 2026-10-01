@@ -35,6 +35,7 @@ pub mod parser;
 pub mod port;
 pub mod serial;
 pub mod service;
+pub mod status_policy;
 pub mod transport;
 
 pub use builder::{BuiltFrame, FrameBuilder};

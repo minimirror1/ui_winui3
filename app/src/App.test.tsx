@@ -15,7 +15,7 @@ describe("App shell routing", () => {
     render(<App />);
     await flushIpc();
 
-    expect(screen.getByText("Dashboard (Phase 5+)")).toBeInTheDocument();
+    expect(screen.getByText("장치 목록")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /대시보드/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /설정/ })).toBeInTheDocument();
   });
