@@ -17,11 +17,19 @@
 
 use acc_core::status;
 use acc_core::{Device, VirtualDeviceManager};
-use acc_protocol::deserializer::{try_parse_pong_response, try_parse_response_header};
-use acc_protocol::serializer::{
-    encode_get_files, encode_get_motor_state, encode_get_motors, encode_ping, encode_ping_with_time,
+use acc_protocol::deserializer::{
+    parse_get_motors_response, parse_motor_state_response, try_parse_pong_response,
+    try_parse_response_header,
 };
-use acc_protocol::{BinaryCommand, PingTimePayload, ResponseStatus, HOST_ID, RESPONSE_HEADER_SIZE};
+use acc_protocol::motors::{apply_patches, MotorState, MotorStatePatch};
+use acc_protocol::serializer::{
+    encode_get_files, encode_get_motor_state, encode_get_motors, encode_motion_ctrl, encode_ping,
+    encode_ping_with_time,
+};
+use acc_protocol::{
+    BinaryCommand, BinaryMotionAction, PingTimePayload, ResponseStatus, HOST_ID,
+    RESPONSE_HEADER_SIZE,
+};
 
 use crate::clock::Clock;
 use crate::correlation::{command_from_packet, session_timeout_ms, ResponseKey, SlidingDeadline};
@@ -247,6 +255,65 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         }
 
         Ok(found)
+    }
+
+    /// `LoadMotorsForDeviceAsync`'s query half — GET_MOTORS as a full motor-state snapshot.
+    ///
+    /// Unlike [`SerialService::get_motor_state`], GET_MOTORS returns every motor's full fields,
+    /// so there is nothing to merge onto — a fresh `Vec` is `apply_patches`'d once.
+    pub async fn get_motors(&mut self, device_id: u8) -> Result<Vec<MotorState>, SerialError> {
+        let patches = self
+            .query_motor_patches(device_id, BinaryCommand::GetMotors)
+            .await?;
+        let mut motors = Vec::new();
+        apply_patches(&mut motors, &patches);
+        Ok(motors)
+    }
+
+    /// `RefreshMotorStateForDeviceAsync`'s query half — GET_MOTOR_STATE as raw patches.
+    ///
+    /// The response only carries `id`/`position`/`velocity`/`status`, so unlike
+    /// [`SerialService::get_motors`] this hands the patches back for the caller to
+    /// `apply_patches` onto whatever snapshot it already holds.
+    pub async fn get_motor_state(
+        &mut self,
+        device_id: u8,
+    ) -> Result<Vec<MotorStatePatch>, SerialError> {
+        self.query_motor_patches(device_id, BinaryCommand::GetMotorState)
+            .await
+    }
+
+    async fn query_motor_patches(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+    ) -> Result<Vec<MotorStatePatch>, SerialError> {
+        let Some(packet) = self.build_request_packet(device_id, cmd) else {
+            return Ok(Vec::new());
+        };
+
+        let response = self.send_binary_query(device_id, cmd, &packet).await?;
+        let Some(payload) = response.and_then(|data| ok_payload(&data, cmd)) else {
+            return Ok(Vec::new());
+        };
+
+        Ok(match cmd {
+            BinaryCommand::GetMotors => parse_get_motors_response(&payload),
+            _ => parse_motor_state_response(&payload),
+        })
+    }
+
+    /// `PlayMotionAsync`/`StopMotionAsync`/`PauseMotionAsync`/`RepeatPlayMotionAsync`/
+    /// `SeekMotionAsync` — encode and fire a MOTION_CTRL command. Fire-and-forget like C#: the
+    /// caller re-pings for the resulting state rather than parsing a MOTION_CTRL response.
+    pub async fn motion_ctrl(
+        &mut self,
+        device_id: u8,
+        action: BinaryMotionAction,
+        time_seconds: Option<f64>,
+    ) -> Result<(), SerialError> {
+        let packet = encode_motion_ctrl(HOST_ID, device_id, action, time_seconds);
+        self.send_binary_command(device_id, &packet).await
     }
 
     /// `BuildRequestPacket` — the four commands that need no caller-supplied payload.

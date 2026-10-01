@@ -17,6 +17,9 @@ const device: DeviceDto = {
   powerStatus: "ON",
   hasError: false,
   motorCount: 4,
+  addressHex: "0x0013A20012345678",
+  motionDataCount: 0,
+  motionCreatedAt: null,
 };
 
 describe("DeviceCard", () => {

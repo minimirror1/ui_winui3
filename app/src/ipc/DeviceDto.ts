@@ -4,4 +4,18 @@
  * Dashboard card projection of `Device` — `card_status`/`motion_progress` travel pre-computed
  * since both are plain derived getters on the Rust type (see `acc_core::device::Device`).
  */
-export type DeviceDto = { id: number, name: string, isConnected: boolean, statusMessage: string, motionTotalTimeMs: number, motionCurrentTimeMs: number, motionState: string, cardStatus: string, motionProgress: number, powerStatus: string, hasError: boolean, motorCount: number, };
+export type DeviceDto = { id: number, name: string, isConnected: boolean, statusMessage: string, motionTotalTimeMs: number, motionCurrentTimeMs: number, motionState: string, cardStatus: string, motionProgress: number, powerStatus: string, hasError: boolean, motorCount: number, 
+/**
+ * `DeviceDetailViewModel.SelectedDeviceAddress` — `"0x{Address64:X16}"`, or `"—"` while the
+ * address is still unknown (0, the value `Device::new` starts at).
+ */
+addressHex: string, 
+/**
+ * `MotionDataCountDisplay` — always a count, `"0"` included; never "Unavailable".
+ */
+motionDataCount: number, 
+/**
+ * `MotionCreatedAtDisplay`'s source value; `null` renders as "Unavailable" on the frontend,
+ * same as `MotionTotalTime == TimeSpan.Zero` does for the total-duration field.
+ */
+motionCreatedAt: string | null, };

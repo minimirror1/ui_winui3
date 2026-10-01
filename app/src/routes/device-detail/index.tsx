@@ -1,3 +1,7 @@
+import { useParams } from "react-router-dom";
+import { DeviceDetailPage } from "./DeviceDetailPage";
+
 export default function DeviceDetailRoute() {
-  return <div>Device detail (Phase 5+)</div>;
+  const { deviceId } = useParams<{ deviceId: string }>();
+  return <DeviceDetailPage deviceId={Number(deviceId)} />;
 }

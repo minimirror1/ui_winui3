@@ -1,0 +1,114 @@
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import type { MotorDto } from "@/ipc/MotorDto";
+import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { cn } from "@/lib/cn";
+
+/** `MotorPollingIntervals` — the WinUI `ComboBox`'s fixed item list, 250–5000ms. */
+const POLLING_INTERVALS_MS = [250, 500, 1000, 2000, 5000];
+
+/**
+ * Port of the motor card (`DeviceDetailPage.xaml:347-476`): count + status caption, the
+ * polling toggle/interval/refresh controls, and the motor grid itself.
+ */
+export function MotorGrid({ deviceId }: { deviceId: number }) {
+  const { t } = useTranslation();
+  const motors = useDeviceDetailStore((state) => state.motors);
+  const statusMessage = useDeviceDetailStore((state) => state.motorsStatusMessage);
+  const isPollingEnabled = useDeviceDetailStore((state) => state.isMotorPollingEnabled);
+  const intervalMs = useDeviceDetailStore((state) => state.motorPollingIntervalMs);
+  const setMotorPollingEnabled = useDeviceDetailStore((state) => state.setMotorPollingEnabled);
+  const setMotorPollingIntervalMs = useDeviceDetailStore((state) => state.setMotorPollingIntervalMs);
+  const refreshMotors = useDeviceDetailStore((state) => state.refreshMotors);
+
+  return (
+    <div className="space-y-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold">{t("DeviceDetail_Motors")}</h2>
+            <span className="rounded-full bg-[hsl(var(--muted))] px-2 text-xs">{motors.length}</span>
+          </div>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">{statusMessage}</p>
+        </div>
+
+        <div className="flex items-end gap-3">
+          <label className="flex items-center gap-2 text-xs">
+            {t("DeviceDetail_Polling")}
+            <Switch
+              checked={isPollingEnabled}
+              onCheckedChange={setMotorPollingEnabled}
+              aria-label={t("DeviceDetail_Polling")}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-[hsl(var(--muted-foreground))]">
+            {t("DeviceDetail_IntervalMs")}
+            <Select
+              aria-label={t("DeviceDetail_IntervalMs")}
+              value={intervalMs}
+              disabled={!isPollingEnabled}
+              onChange={(event) => setMotorPollingIntervalMs(Number(event.target.value))}
+            >
+              {POLLING_INTERVALS_MS.map((ms) => (
+                <option key={ms} value={ms}>
+                  {ms}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <Button type="button" variant="outline" onClick={() => void refreshMotors(deviceId)}>
+            {t("DeviceDetail_Refresh")}
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {motors.map((motor) => (
+          <MotorTile key={motor.id} motor={motor} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MotorTile({ motor }: { motor: MotorDto }) {
+  return (
+    <div className="flex overflow-hidden rounded-md border border-[hsl(var(--border))]">
+      <span
+        className={cn("w-[3px]", motor.isError ? "bg-red-500" : "bg-[hsl(var(--border))]")}
+        aria-hidden="true"
+      />
+      <div className="flex-1 space-y-2 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold">{motor.displayId}</span>
+          <span
+            className={cn(
+              "rounded px-1.5 py-0.5 text-[10px] font-semibold text-white",
+              motor.isError ? "bg-red-500" : "bg-green-600",
+            )}
+          >
+            {motor.isError ? "Error" : "OK"}
+          </span>
+        </div>
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">{motor.motorType}</p>
+        <div>
+          <div className="flex justify-between text-[10px] text-[hsl(var(--muted-foreground))]">
+            <span>Position</span>
+            <span>{motor.positionDisplay}</span>
+          </div>
+          <input
+            type="range"
+            aria-label={`${motor.displayId} position`}
+            min={motor.minAngle}
+            max={motor.maxAngle}
+            value={motor.anglePosition}
+            readOnly
+            className="w-full"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

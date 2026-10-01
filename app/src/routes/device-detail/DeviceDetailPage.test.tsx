@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { act, render, screen, fireEvent } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { DeviceDetailPage } from "./DeviceDetailPage";
+import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+
+/** Flushes the rejected `devicePing`/`deviceGetMotors` IPC calls (no Tauri backend in tests). */
+async function flushIpc() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+describe("DeviceDetailPage", () => {
+  afterEach(() => {
+    useDeviceDetailStore.getState().reset();
+  });
+
+  it("opens on the Overview tab with the motion control, file info, and motor cards", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByRole("tab", { name: "개요" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("모션 제어")).toBeInTheDocument();
+    expect(screen.getByText("파일 정보")).toBeInTheDocument();
+    expect(screen.getByText("모터")).toBeInTheDocument();
+  });
+
+  it("switches to the Files/Power placeholders and stops showing the Overview cards", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("tab", { name: "파일" }));
+
+    expect(screen.getByRole("tab", { name: "파일" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
+  });
+
+  it("shows the load error when the device cannot be reached (no Tauri backend)", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+});

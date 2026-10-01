@@ -133,6 +133,71 @@ async fn virtual_mode_commands_change_what_the_next_ping_reports() {
 }
 
 #[tokio::test]
+async fn virtual_mode_get_motors_returns_the_fixture_snapshot() {
+    let clock = ManualClock::new();
+    let mut service = virtual_service(&clock);
+    service.connect().expect("virtual connect");
+
+    let motors = service
+        .get_motors(DEVICE_ID)
+        .await
+        .expect("no serial error");
+
+    assert_eq!(motors.len(), 3, "the simulator seeds 3 fixture motors");
+    assert_eq!(motors[0].motor_type, "RC");
+    assert_eq!(motors[0].status, "Normal");
+    assert_eq!(motors[1].motor_type, "AC");
+    assert_eq!(motors[1].status, "Error");
+    assert_eq!(motors[2].motor_type, "DXL");
+}
+
+#[tokio::test]
+async fn virtual_mode_get_motor_state_returns_patches_for_the_same_ids() {
+    let clock = ManualClock::new();
+    let mut service = virtual_service(&clock);
+    service.connect().expect("virtual connect");
+
+    let patches = service
+        .get_motor_state(DEVICE_ID)
+        .await
+        .expect("no serial error");
+
+    assert!(!patches.is_empty(), "the simulator always answers GET_MOTOR_STATE");
+    for patch in &patches {
+        assert!((1..=3).contains(&patch.id));
+        assert!(patch.position.is_some());
+        assert!(patch.velocity.is_some());
+        assert!(patch.status.is_some());
+    }
+}
+
+#[tokio::test]
+async fn virtual_mode_motion_ctrl_play_changes_what_the_next_ping_reports() {
+    let clock = ManualClock::new();
+    let mut service = virtual_service(&clock);
+    service.connect().expect("virtual connect");
+
+    let before = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("a device");
+    assert_eq!(before.motion_state, MotionState::Stopped);
+
+    service
+        .motion_ctrl(DEVICE_ID, acc_protocol::BinaryMotionAction::Play, None)
+        .await
+        .expect("no serial error");
+
+    let after = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("a device");
+    assert_eq!(after.motion_state, MotionState::Playing);
+}
+
+#[tokio::test]
 async fn disconnect_stops_the_virtual_branch_answering() {
     let clock = ManualClock::new();
     let mut service = virtual_service(&clock);

@@ -9,11 +9,13 @@
 //! wedging a shared connection. A longer-lived connection is left for the phase that wires up
 //! continuous status polling.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_core::device::{Device as CoreDevice, DeviceCardStatus, MotionState};
+use acc_protocol::motors::MotorState as CoreMotorState;
+use acc_protocol::{motors, BinaryMotionAction};
 use acc_xbee::port::{SerialLink, SerialPortLink, DEFAULT_BAUD_RATE};
 use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
 
@@ -68,6 +70,14 @@ pub struct DeviceDto {
     pub power_status: String,
     pub has_error: bool,
     pub motor_count: i32,
+    /// `DeviceDetailViewModel.SelectedDeviceAddress` — `"0x{Address64:X16}"`, or `"—"` while the
+    /// address is still unknown (0, the value `Device::new` starts at).
+    pub address_hex: String,
+    /// `MotionDataCountDisplay` — always a count, `"0"` included; never "Unavailable".
+    pub motion_data_count: i32,
+    /// `MotionCreatedAtDisplay`'s source value; `null` renders as "Unavailable" on the frontend,
+    /// same as `MotionTotalTime == TimeSpan.Zero` does for the total-duration field.
+    pub motion_created_at: Option<String>,
 }
 
 impl From<&CoreDevice> for DeviceDto {
@@ -87,6 +97,81 @@ impl From<&CoreDevice> for DeviceDto {
             power_status: device.power_status.as_str().to_owned(),
             has_error: device.has_error,
             motor_count: i32::try_from(device.motors.len()).unwrap_or(i32::MAX),
+            address_hex: address_hex(device.address64),
+            motion_data_count: device.motion_data_count,
+            motion_created_at: device.motion_created_at.map(|at| at.to_rfc3339()),
+        }
+    }
+}
+
+fn address_hex(address64: u64) -> String {
+    if address64 == 0 {
+        "—".to_owned()
+    } else {
+        format!("0x{address64:016X}")
+    }
+}
+
+/// Motor grid projection of `acc_protocol::motors::MotorState` — the display-only fields
+/// (`isError`, `displayId`, `anglePosition`, `positionDisplay`) travel pre-computed since they
+/// are plain derived getters on the C# `MotorState` the grid binds to.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotorDto.ts")]
+pub struct MotorDto {
+    pub id: i32,
+    pub group_id: i32,
+    pub sub_id: i32,
+    pub display_id: String,
+    pub motor_type: String,
+    pub status: String,
+    pub is_error: bool,
+    pub position: f64,
+    pub velocity: f64,
+    pub min_angle: f64,
+    pub max_angle: f64,
+    pub min_raw: f64,
+    pub max_raw: f64,
+    pub angle_position: f64,
+    pub position_display: String,
+}
+
+impl From<&CoreMotorState> for MotorDto {
+    fn from(motor: &CoreMotorState) -> Self {
+        Self {
+            id: motor.id,
+            group_id: motor.group_id,
+            sub_id: motor.sub_id,
+            display_id: motor.display_id(),
+            motor_type: motor.motor_type.clone(),
+            status: motor.status.clone(),
+            is_error: motor.is_error(),
+            position: motor.position,
+            velocity: motor.velocity,
+            min_angle: motor.min_angle,
+            max_angle: motor.max_angle,
+            min_raw: motor.min_raw,
+            max_raw: motor.max_raw,
+            angle_position: motor.angle_position(),
+            position_display: motor.position_display(),
+        }
+    }
+}
+
+impl From<&MotorDto> for CoreMotorState {
+    fn from(dto: &MotorDto) -> Self {
+        Self {
+            id: dto.id,
+            group_id: dto.group_id,
+            sub_id: dto.sub_id,
+            motor_type: dto.motor_type.clone(),
+            status: dto.status.clone(),
+            position: dto.position,
+            velocity: dto.velocity,
+            min_angle: dto.min_angle,
+            max_angle: dto.max_angle,
+            min_raw: dto.min_raw,
+            max_raw: dto.max_raw,
         }
     }
 }
@@ -220,4 +305,88 @@ pub async fn device_scan(
     }
 
     Ok(found)
+}
+
+/// `LoadMotorsForDeviceAsync` — GET_MOTORS as a full motor-state snapshot for the Overview tab's
+/// grid, loaded once when the device is selected (and again on "Refresh").
+#[tauri::command]
+pub async fn device_get_motors(
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<Vec<MotorDto>, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let motors = service
+        .get_motors(device_id)
+        .await
+        .map_err(|err| err.to_string())?;
+
+    Ok(motors.iter().map(MotorDto::from).collect())
+}
+
+/// `RefreshMotorStateForDeviceAsync` — GET_MOTOR_STATE, merged onto the `motors` snapshot the
+/// caller already holds (as `MotorStateMerger.Apply(device.Motors, patches)` merges onto the
+/// view model's own `Motors` collection). The motor polling loop calls this every tick.
+#[tauri::command]
+pub async fn device_get_motor_state(
+    state: State<'_, AppState>,
+    device_id: i32,
+    motors: Vec<MotorDto>,
+) -> Result<Vec<MotorDto>, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let mut current: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
+    let patches = service
+        .get_motor_state(device_id)
+        .await
+        .map_err(|err| err.to_string())?;
+    motors::apply_patches(&mut current, &patches);
+
+    Ok(current.iter().map(MotorDto::from).collect())
+}
+
+/// `PlayMotionAsync`/`StopMotionAsync`/`PauseMotionAsync`/`RepeatPlayMotionAsync`/
+/// `SeekMotionAsync` — fire MOTION_CTRL, then re-ping so the caller gets the resulting state in
+/// one round trip instead of the two separate calls the view model makes.
+#[tauri::command]
+pub async fn device_motion_ctrl(
+    state: State<'_, AppState>,
+    device_id: i32,
+    action: String,
+    time_seconds: Option<f64>,
+) -> Result<Option<DeviceDto>, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let action = parse_motion_action(&action)?;
+
+    service
+        .motion_ctrl(device_id, action, time_seconds)
+        .await
+        .map_err(|err| err.to_string())?;
+
+    let device = service
+        .ping_device(device_id)
+        .await
+        .map_err(|err| err.to_string())?;
+
+    Ok(device.as_ref().map(DeviceDto::from))
+}
+
+/// `BinaryMotionAction`'s names as the frontend sends them — PascalCase strings, matching
+/// `motion_state_str`/`card_status_str` elsewhere in this file.
+fn parse_motion_action(action: &str) -> Result<BinaryMotionAction, String> {
+    match action {
+        "Play" => Ok(BinaryMotionAction::Play),
+        "Stop" => Ok(BinaryMotionAction::Stop),
+        "Pause" => Ok(BinaryMotionAction::Pause),
+        "Seek" => Ok(BinaryMotionAction::Seek),
+        "RepeatPlay" => Ok(BinaryMotionAction::RepeatPlay),
+        other => Err(format!("Unknown motion action: {other}")),
+    }
 }
