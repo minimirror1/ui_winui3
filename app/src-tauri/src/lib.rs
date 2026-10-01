@@ -93,6 +93,7 @@ pub fn run() {
             commands::device::device_get_motor_state,
             commands::device::device_get_motors,
             commands::device::device_motion_ctrl,
+            commands::device::device_move_motor,
             commands::device::device_ping,
             commands::device::device_scan,
             commands::diagnostics::decode_packet_hex,

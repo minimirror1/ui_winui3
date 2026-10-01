@@ -1,9 +1,11 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { MotorDto } from "@/ipc/MotorDto";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { angleToRaw } from "@/lib/motor";
 import { cn } from "@/lib/cn";
 
 /** `MotorPollingIntervals` — the WinUI `ComboBox`'s fixed item list, 250–5000ms. */
@@ -66,14 +68,23 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {motors.map((motor) => (
-          <MotorTile key={motor.id} motor={motor} />
+          <MotorTile key={motor.id} motor={motor} deviceId={deviceId} />
         ))}
       </div>
     </div>
   );
 }
 
-function MotorTile({ motor }: { motor: MotorDto }) {
+function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
+  const moveMotor = useDeviceDetailStore((state) => state.moveMotor);
+
+  // `Slider_PointerCaptureLost`'s commit pattern (`MotionControlCard`'s seek slider mirrors the
+  // same thing): dragging only previews the angle locally, and the committed value resets once
+  // the store's `anglePosition` moves — from this tile's own commit or from a poll tick.
+  const [dragAngle, setDragAngle] = useState<number | null>(null);
+  useEffect(() => setDragAngle(null), [motor.anglePosition]);
+  const sliderAngle = dragAngle ?? motor.anglePosition;
+
   return (
     <div className="flex overflow-hidden rounded-md border border-[hsl(var(--border))]">
       <span
@@ -103,8 +114,15 @@ function MotorTile({ motor }: { motor: MotorDto }) {
             aria-label={`${motor.displayId} position`}
             min={motor.minAngle}
             max={motor.maxAngle}
-            value={motor.anglePosition}
-            readOnly
+            value={sliderAngle}
+            onChange={(event) => setDragAngle(Number(event.target.value))}
+            onPointerUp={(event) =>
+              void moveMotor(
+                deviceId,
+                motor.id,
+                angleToRaw(motor, Number((event.target as HTMLInputElement).value)),
+              )
+            }
             className="w-full"
           />
         </div>

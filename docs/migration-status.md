@@ -121,6 +121,16 @@
   motor_poll}` + `acc_core::Device::{apply_status_from, apply_disconnected_status}` 에 있고
   (fake sink 로 단위 테스트), 앱 크레이트는 `src/polling.rs` 라는 얇은 어댑터만 추가했다.
   오케스트레이터 검증: `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test` **335**.
+- Phase 16(모터별 `MoveMotorCommand`) 구현·검증 완료 → §6 의 "장치 상세 — 모터 그리드 + 폴링" 행
+  비고에 배선 완료를 추가 — 아래 "Phase 16 verification" 참고. 신규 `app/src/lib/motor.ts`
+  (`ConvertRawToAngle`/`ConvertAngleToRaw` 순수 이식, `acc_protocol::motors::MotorState` 와
+  Vitest 패리티) + `commands/device.rs::device_move_motor`(MOVE 인코딩 +
+  `send_binary_command`, 응답 대기/재핑 없음 — `SendBinaryCommandAsync` 그대로) +
+  `deviceDetailStore.ts::moveMotor`(낙관적 `position`/`anglePosition` 갱신, 폴링이 있으면
+  재동기화) + `MotorGrid.tsx` 슬라이더가 `readOnly` 표시 전용에서 드래그 프리뷰 +
+  `pointerUp` 커밋으로 바뀌었다(`MotionControlCard` 의 seek 슬라이더와 동일 패턴).
+  오케스트레이터 검증(2026-10-02 KST): `cargo test` **564**, clippy clean, `pnpm`
+  typecheck/lint/`test` **343** (`motor.test.ts` 5 + `MotorGrid.test.tsx` 3).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -238,7 +248,11 @@
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
 | 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
-| 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). 모터별 `MoveMotorCommand` 는 이번 단계 범위 밖 |
+| 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). **Phase 16 — 모터별 `MoveMotorCommand` 배선 완료**: 슬라이더가 `readOnly` 표시 전용에서
+드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
+`encode_move` + `send_binary_command` 로 MOVE 를 fire-and-forget 전송(응답 대기/재핑 없음,
+`MoveMotorAsync` 그대로). 각도↔raw 변환은 신규 `app/src/lib/motor.ts` 가
+`acc_protocol::motors::MotorState` 의 순수 함수를 그대로 이식 |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 21건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 7 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
@@ -298,8 +312,8 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 파일 로깅 | **없음** | `tracing` + `tracing-appender` | console 만 | `main.rs` 초기화 | 수동 | `NOT_STARTED` | **신규.** 현행 미구현 |
-| 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee`, `acc-link` | CRC 실패 유발 → 로그 확인 | `NOT_STARTED` | 현행에서 유실되던 진단 정보 회복 |
+| 파일 로깅 | **없음** | `tracing` + `tracing-appender` | console 만 | `src/logging.rs` + `lib.rs` setup | 수동 + `acc-xbee/tests/logging.rs` 1건 | `TESTING` | Phase 11. 일자 롤링(`acc.<날짜>.log`, 14일) + `ACC_LOG` EnvFilter. 앱 크레이트 전체 빌드는 호스트 제약으로 미검증 — 아래 Phase 11 verification 참고 |
+| 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee` (`service.rs`/`port.rs`; `acc-link` 는 순수 데이터 유지) | `acc-xbee/tests/logging.rs` (CRC→로그파일) | `TESTING` | Phase 11. CRC 실패/NACK 초과/세션 타임아웃/파싱·포트 오류를 `tracing` 으로 회수. 라이브 하드웨어 로그는 시리얼 오케스트레이션 이후 |
 | 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `stores/serialMonitorStore.ts` | `traffic.rs` | `tests/traffic_tap.rs` (12건) | `DONE` | Phase 9c. TX/RX 카운터 별도, `clear` 는 카운터를 남기고 `clear_counts` 는 엔트리를 남긴다(C# 과 동일). `EntryRecorded` → `drain_pending(limit)`. **아직 아무도 녹음하지 않는다** — `acc-xbee::SerialService` 에 탭 이음매가 없어(Phase 6b 이연) `traffic_record` 커맨드와 데모 생성기만 기록한다 |
 | COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다) |
 | 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
@@ -2295,6 +2309,71 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
      `ipc/events.ts` 에 두 이벤트 이름 상수 추가, `ts-rs` 가 생성했을 `ipc/MotorStatePayload.ts`
      는 기존 DTO 파일들과 같은 방식으로 **손으로 맞춰 작성**(앱 크레이트가 빌드되지 않아 실제
      생성은 못 함 — 위 "실행 검증 불가" 참고).
+
+---
+
+## Phase 16 verification (모터별 `MoveMotorCommand`)
+
+### ✅ 실행 검증 완료 (2026-10-02 KST, 오케스트레이터)
+
+구현 Claude 세션에서는 `cargo`/`pnpm` 권한이 거부되어 "실행 검증 불가"만 남겼고, 오케스트레이터가
+아래 명령으로 확정했다:
+
+```bash
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+cd app && pnpm typecheck && pnpm lint && pnpm test
+```
+
+### 실행 결과 (확정)
+
+- **`cargo test`** (`acc-backend`/`acc-core`/`acc-protocol`/`acc-xbee`): **564 passed**
+  (Phase 15 와 동일 — 신규 Rust 테스트 0건, 기존 `encode_move`/`send_binary_command` 재사용).
+- **`cargo clippy ... -D warnings`**: **PASS** (`acc-backend`/`acc-core`/`acc-xbee`).
+- **`pnpm typecheck` / `pnpm lint`**: **PASS**.
+- **`pnpm test`**: **343 passed** (66 files; Phase 15 335 + 8 —
+  `lib/motor.test.ts` **5** + `MotorGrid.test.tsx` **3**. 구현 세션 예상은 motor 6건/합 344였으나
+  실제 `motor.test.ts` 는 빈 범위 케이스를 한 `it` 으로 묶어 5건).
+- **앱 크레이트**: 이 호스트에서 여전히 전체 빌드 스킵(gio-sys / 이전 Phase 들과 동일).
+
+### 구현 요약
+
+1. **TS 순수 헬퍼 — `app/src/lib/motor.ts`**: `acc_protocol::motors::MotorState` 의
+   `raw_to_angle`/`angle_to_raw`(= C# `ConvertRawToAngle`/`ConvertAngleToRaw`)를 그대로 이식.
+   유효하지 않은 범위(양쪽 폭이 0)는 값을 그대로 통과시키고, 그 외에는 비율 변환 후 설정된
+   경계로 클램프한다 — Rust `motor_state.rs` 테스트와 동일한 케이스(120°↔2048raw 변환, 경계
+   밖 입력 클램프, 빈 범위 통과)를 `lib/motor.test.ts` 에 포팅했다.
+2. **커맨드 — `commands/device.rs::device_move_motor`**: `device_id`/`motor_id`/`position`(raw
+   `f64`)을 받아 `encode_move(HOST_ID, device_id, motor_id, position)` 으로 패킷을 만들고
+   `SerialService::send_binary_command` 로 전송한다. `MoveMotorAsync` 와 동일하게 **응답을
+   기다리지 않고 재핑도 하지 않는다** — 모터 상태는 Phase 15 의 모터 폴링 루프가 뒤따라
+   갱신한다. `build_service`/`current_serial` 패턴은 기존 커맨드들과 동일하게 재사용(G1 고치지
+   않음). `lib.rs` 의 `invoke_handler!` 목록에 알파벳 순서로 등록.
+3. **프런트 — `MotorGrid.tsx`**: 슬라이더가 `readOnly` 표시 전용이었던 것을, `MotionControlCard`
+   의 seek 슬라이더와 동일한 "드래그 중엔 로컬 상태만, `pointerUp` 에서 커밋" 패턴으로 바꿨다
+   (`Slider_PointerCaptureLost` 패리티 — 매 `input`/`change` 틱마다 보내지 않는다). 커밋 시
+   `lib/motor.ts::angleToRaw` 로 각도를 raw 로 변환해 `deviceDetailStore::moveMotor` 를 호출한다.
+   오류 상태인 모터도 WinUI 처럼 이동을 막지 않는다(별도 `disabled` 없음).
+4. **스토어 — `deviceDetailStore.ts::moveMotor`**: IPC 호출 전에 해당 모터의 `position`/
+   `anglePosition` 을 낙관적으로 갱신해, 명령이 왕복하는 동안 썸이 드래그 전 각도로 되튕기지
+   않게 한다. `positionDisplay` 문자열은 그대로 두고 다음 폴링/새로고침이 갱신하도록
+   남겨뒀다(백엔드의 `"0.0"` 서식/half-even 반올림을 프런트에 복제하지 않기 위한 선택 —
+   폴링이 꺼져 있으면 수동 "새로고침" 전까지 문구가 약간 뒤처질 수 있다, 아래 "남은 갭"
+   참고). IPC 실패는 `applyMotion` 과 동일하게 조용히 삼킨다(fire-and-forget).
+5. **IPC — `ipc/device.ts::deviceMoveMotor`**: `invoke("device_move_motor", { deviceId,
+   motorId, position })`, 반환값 없음.
+
+### 남은 갭 / 다음 단계로 이연
+
+- **`positionDisplay` 낙관적 갱신 미포함**: 위 4번 참고. WinUI 는 바인딩된 객체 속성이라
+  드래그 직후 텍스트도 즉시 바뀌지만, 이번 포팅은 각도/raw 두 숫자만 낙관적으로 갱신하고
+  표시 문자열은 폴링이 돌아올 때까지(모터 폴링이 꺼져 있으면 "새로고침" 누를 때까지) 이전
+  값을 보여준다. 포맷팅 로직(`format_one_decimal`/`format_raw_value`, half-away-from-zero 와
+  half-to-even 반올림이 섞여 있다)을 프런트에 중복 이식하는 비용 대비 체감 효과가 작다고
+  판단했다 — 필요해지면 `lib/motor.ts` 에 추가하면 된다.
+- G1/G2, 운영시간 뒤로가기 버튼, ARM64, XBee 전용 설정 표면, `ipc/invoke` 토스트 전면 이관,
+  `main.rs` 패닉 훅, `ConnectionConverters` 대량 포팅 — 작업 지시대로 전부 건드리지 않았다.
+  (실행 검증은 오케스트레이터가 위 명령으로 확정함.)
 
 ### 의도적으로 손대지 않은 것
 

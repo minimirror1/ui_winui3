@@ -78,6 +78,18 @@ export function deviceMotionCtrl(
   });
 }
 
+/**
+ * `MoveMotorAsync` — MOVE, fire-and-forget; the caller does not wait for a response, matching
+ * `SendBinaryCommandAsync`. `position` is the raw value (`motor.Position`, not the angle).
+ */
+export function deviceMoveMotor(
+  deviceId: number,
+  motorId: number,
+  position: number,
+): Promise<void> {
+  return invoke<void>("device_move_motor", { deviceId, motorId, position });
+}
+
 /** `LoadFilesForDeviceAsync` — GET_FILES as the flat `parentIndex` listing. */
 export function deviceGetFiles(deviceId: number): Promise<FileListingDto> {
   return invoke<FileListingDto>("device_get_files", { deviceId });

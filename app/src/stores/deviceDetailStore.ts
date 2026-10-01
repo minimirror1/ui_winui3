@@ -6,6 +6,7 @@ import {
   deviceGetMotorState,
   deviceGetMotors,
   deviceMotionCtrl,
+  deviceMoveMotor,
   devicePing,
   devicePowerCtrl,
   deviceRelayLock,
@@ -19,6 +20,7 @@ import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { MotorDto } from "@/ipc/MotorDto";
 import type { RelayLockDto } from "@/ipc/RelayLockDto";
+import { rawToAngle } from "@/lib/motor";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
 
 /**
@@ -90,6 +92,12 @@ interface DeviceDetailState {
   pauseMotion: (deviceId: number) => Promise<void>;
   repeatPlayMotion: (deviceId: number) => Promise<void>;
   seekMotion: (deviceId: number, seconds: number) => Promise<void>;
+  /**
+   * `MoveMotorAsync` — fires MOVE with the slider's committed raw position. `position` is raw,
+   * mirroring WinUI sending the bound `motor.Position` (already written by the slider's
+   * `AnglePosition` setter before `Slider_PointerCaptureLost` executes the command).
+   */
+  moveMotor: (deviceId: number, motorId: number, position: number) => Promise<void>;
 
   // ── Files tab ──────────────────────────────────────────────────────
 
@@ -289,6 +297,25 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     pauseMotion: (deviceId) => applyMotion(deviceId, "Pause"),
     repeatPlayMotion: (deviceId) => applyMotion(deviceId, "RepeatPlay"),
     seekMotion: (deviceId, seconds) => applyMotion(deviceId, "Seek", seconds),
+
+    moveMotor: async (deviceId, motorId, position) => {
+      // Optimistic update so the tile does not snap back to the pre-drag angle while the command
+      // is in flight — the motor-status polling loop (when enabled) reconciles it shortly after.
+      set({
+        motors: get().motors.map((motor) =>
+          motor.id === motorId
+            ? { ...motor, position, anglePosition: rawToAngle(motor, position) }
+            : motor,
+        ),
+      });
+
+      try {
+        await deviceMoveMotor(deviceId, motorId, position);
+      } catch {
+        // Fire-and-forget, matching `SendBinaryCommandAsync` — nothing to show for a single
+        // failed command; the next status refresh reflects reality.
+      }
+    },
 
     fetchFiles: async (deviceId, announceRefresh = false) => {
       set({

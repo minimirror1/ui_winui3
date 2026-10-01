@@ -15,7 +15,7 @@ use ts_rs::TS;
 
 use acc_core::device::{Device as CoreDevice, DeviceCardStatus, MotionState};
 use acc_protocol::motors::MotorState as CoreMotorState;
-use acc_protocol::{motors, BinaryMotionAction};
+use acc_protocol::{motors, serializer::encode_move, BinaryMotionAction, HOST_ID};
 use acc_xbee::port::{SerialLink, SerialPortLink, DEFAULT_BAUD_RATE};
 use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
 
@@ -382,6 +382,28 @@ pub async fn device_motion_ctrl(
         .map_err(|err| err.to_string())?;
 
     Ok(device.as_ref().map(DeviceDto::from))
+}
+
+/// `MoveMotorAsync` — MOVE, fire-and-forget like `SendBinaryCommandAsync`: no response to wait
+/// for, and no re-ping, since the motor-status polling loop (Phase 15) picks up the result.
+#[tauri::command]
+pub async fn device_move_motor(
+    state: State<'_, AppState>,
+    device_id: i32,
+    motor_id: i32,
+    position: f64,
+) -> Result<(), String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let motor_id = motor_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let packet = encode_move(HOST_ID, device_id, motor_id, position);
+
+    service
+        .send_binary_command(device_id, &packet)
+        .await
+        .map_err(|err| err.to_string())
 }
 
 /// `BinaryMotionAction`'s names as the frontend sends them — PascalCase strings, matching
