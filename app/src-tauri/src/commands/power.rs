@@ -105,7 +105,7 @@ pub async fn device_power_ctrl(
     }
 
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let target = clamp_device_id(device_id);
     service
@@ -138,7 +138,7 @@ pub async fn device_error_clear(
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let target = clamp_device_id(device_id);
     service

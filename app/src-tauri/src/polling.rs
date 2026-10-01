@@ -56,7 +56,7 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
             // A port that will not even open is `PingDeviceAsync`'s "not connected" branch, not
             // a sweep failure — see `build_service`'s own doc on why this is a fresh service per
             // tick rather than a long-lived connection.
-            let Ok(mut service) = build_service(&serial) else {
+            let Ok(mut service) = build_service(&serial, state.traffic.serial.clone()) else {
                 return Ok(None);
             };
 
@@ -173,7 +173,7 @@ impl MotorStatusSink for AppMotorStatusSink {
         Box::pin(async move {
             let state = app.state::<AppState>();
             let serial = current_serial(&state);
-            let Ok(mut service) = build_service(&serial) else {
+            let Ok(mut service) = build_service(&serial, state.traffic.serial.clone()) else {
                 return Ok(Vec::new());
             };
 

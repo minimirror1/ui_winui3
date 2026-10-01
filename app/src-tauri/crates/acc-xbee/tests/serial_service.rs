@@ -7,6 +7,9 @@
 
 mod support;
 
+use std::sync::Arc;
+
+use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
 use acc_protocol::deserializer::parse_get_motors_response;
 use acc_protocol::serializer::{encode_ping_with_time, encode_power_ctrl};
@@ -436,6 +439,141 @@ async fn commands_that_need_a_caller_payload_cannot_be_built() {
             "C# throws ArgumentException for {cmd}"
         );
     }
+}
+
+// ── serial traffic tap seam (Phase 23) ──────────────────────────────────
+//
+// `SerialService` has no tap by default — every test above builds one without
+// `with_traffic_tap` and must keep passing unmodified, which is itself coverage for "no panic
+// when the tap is `None`". These tests cover what changes once one is attached.
+
+#[tokio::test]
+async fn virtual_mode_without_a_traffic_tap_does_not_panic() {
+    let clock = ManualClock::new();
+    let mut service = virtual_service(&clock);
+    service.connect().expect("virtual connect");
+
+    service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error");
+
+    let packet = encode_power_ctrl(HOST_ID, DEVICE_ID, BinaryPowerAction::On);
+    service
+        .send_binary_command(DEVICE_ID, &packet)
+        .await
+        .expect("no serial error");
+}
+
+#[tokio::test]
+async fn virtual_mode_ping_records_one_tx_and_one_rx_entry() {
+    let clock = ManualClock::new();
+    let tap = Arc::new(TrafficTap::new(DEFAULT_CAPACITY));
+    let mut service = virtual_service(&clock).with_traffic_tap(tap.clone());
+    service.connect().expect("virtual connect");
+
+    service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("the simulator answers every non-broadcast id");
+
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 1, "RecordTxBytes(packet) before the virtual process");
+    assert_eq!(counts.rx, 1, "RecordRxBytes(response) once the simulator answers");
+
+    let entries = tap.snapshot();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].direction, TrafficDirection::Tx);
+    assert_eq!(entries[1].direction, TrafficDirection::Rx);
+    assert!(
+        entries[0].line.contains(' ') && entries[0].line.chars().all(|c| c.is_ascii_hexdigit() || c == ' '),
+        "ToHexDisplay formatting: space-separated upper-case hex, got {:?}",
+        entries[0].line
+    );
+}
+
+#[tokio::test]
+async fn virtual_mode_fire_and_forget_command_records_tx_only() {
+    let clock = ManualClock::new();
+    let tap = Arc::new(TrafficTap::new(DEFAULT_CAPACITY));
+    let mut service = virtual_service(&clock).with_traffic_tap(tap.clone());
+    service.connect().expect("virtual connect");
+
+    let packet = encode_power_ctrl(HOST_ID, DEVICE_ID, BinaryPowerAction::On);
+    service
+        .send_binary_command(DEVICE_ID, &packet)
+        .await
+        .expect("no serial error");
+
+    let counts = tap.counts();
+    assert_eq!(
+        counts.tx, 1,
+        "SendBinaryCommandAsync records TX even though the virtual response is discarded"
+    );
+    assert_eq!(counts.rx, 0, "no response is ever returned to a fire-and-forget command");
+}
+
+#[tokio::test]
+async fn scan_devices_records_one_tx_rx_pair_per_ping() {
+    let clock = ManualClock::new();
+    let tap = Arc::new(TrafficTap::new(DEFAULT_CAPACITY));
+    let mut service = virtual_service(&clock).with_traffic_tap(tap.clone());
+    service.connect().expect("virtual connect");
+
+    let found = service.scan_devices(2, 4).await.expect("no serial error");
+    assert_eq!(found.len(), 3);
+
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 3);
+    assert_eq!(counts.rx, 3);
+}
+
+#[tokio::test]
+async fn disabling_capture_stops_new_entries_without_touching_old_ones() {
+    let clock = ManualClock::new();
+    let tap = Arc::new(TrafficTap::new(DEFAULT_CAPACITY));
+    let mut service = virtual_service(&clock).with_traffic_tap(tap.clone());
+    service.connect().expect("virtual connect");
+
+    service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error");
+    assert_eq!(tap.counts().total(), 2);
+
+    tap.set_capture_enabled(false);
+    service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error");
+
+    assert_eq!(
+        tap.counts().total(),
+        2,
+        "record_bytes drops everything while capture is off"
+    );
+}
+
+#[tokio::test]
+async fn real_mode_ping_records_tx_and_rx_through_the_wire() {
+    let clock = ManualClock::new();
+    let tap = Arc::new(TrafficTap::new(DEFAULT_CAPACITY));
+    let mut service =
+        real_service(&clock, PeerLink::new(clock.clone()), 2_000).with_traffic_tap(tap.clone());
+
+    service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("the peer answers PING with PONG");
+
+    let counts = tap.counts();
+    assert_eq!(counts.tx, 1, "the PING packet going out over the wire");
+    assert_eq!(
+        counts.rx, 1,
+        "HandleBinaryReceived records the PONG once the fragments reassemble"
+    );
 }
 
 #[test]

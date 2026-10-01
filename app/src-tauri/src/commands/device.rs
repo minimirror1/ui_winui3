@@ -9,11 +9,14 @@
 //! wedging a shared connection. A longer-lived connection is left for the phase that wires up
 //! continuous status polling.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_core::device::{Device as CoreDevice, DeviceCardStatus, MotionState};
+use acc_core::traffic::TrafficTap;
 use acc_protocol::motors::MotorState as CoreMotorState;
 use acc_protocol::{motors, serializer::encode_move, BinaryMotionAction, HOST_ID};
 use acc_xbee::port::{SerialLink, SerialPortLink, DEFAULT_BAUD_RATE};
@@ -207,8 +210,14 @@ pub struct ScanProgressPayload {
 /// Builds a service from the current connection settings. Virtual mode never fails; a real
 /// connection fails cleanly if no port was ever probed via `serial_connect`, or if that port is
 /// no longer reachable.
+///
+/// `traffic_tap` is `AppState.traffic.serial` — every service built here shares that one
+/// `Arc<TrafficTap>`, so the Serial Monitor sees real protocol traffic instead of only the demo
+/// generator, even though a fresh `SerialService` is constructed per call (Phase 23; the
+/// long-lived-service work itself is G1, out of scope here).
 pub(crate) fn build_service(
     serial: &SerialConnectionState,
+    traffic_tap: Arc<TrafficTap>,
 ) -> Result<SerialService<AnyLink, SystemClock>, String> {
     let config = SerialConfig {
         virtual_mode: serial.virtual_mode,
@@ -217,6 +226,7 @@ pub(crate) fn build_service(
 
     let mut service = if serial.virtual_mode {
         SerialService::new(config, AnyLink::Virtual, SystemClock::new(), Box::new(|| None))
+            .with_traffic_tap(traffic_tap)
     } else {
         let port = serial
             .port
@@ -231,6 +241,7 @@ pub(crate) fn build_service(
             SystemClock::new(),
             Box::new(|| None),
         )
+        .with_traffic_tap(traffic_tap)
     };
 
     service.connect().map_err(|err| err.to_string())?;
@@ -255,7 +266,7 @@ pub async fn device_ping(
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let device = service
@@ -277,7 +288,7 @@ pub async fn device_scan(
     end_id: i32,
 ) -> Result<Vec<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let start = start_id.clamp(1, i32::from(u8::MAX));
     let end = end_id.clamp(start, i32::from(u8::MAX));
@@ -321,7 +332,7 @@ pub async fn device_get_motors(
     device_id: i32,
 ) -> Result<Vec<MotorDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motors = service
@@ -342,7 +353,7 @@ pub async fn device_get_motor_state(
     motors: Vec<MotorDto>,
 ) -> Result<Vec<MotorDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let mut current: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
@@ -366,7 +377,7 @@ pub async fn device_motion_ctrl(
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let action = parse_motion_action(&action)?;
@@ -394,7 +405,7 @@ pub async fn device_move_motor(
     position: f64,
 ) -> Result<(), String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motor_id = motor_id.clamp(0, i32::from(u8::MAX)) as u8;

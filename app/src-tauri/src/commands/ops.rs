@@ -426,7 +426,7 @@ pub async fn ops_send_to_device(
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursWriteResultDto, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let target = clamp_device_id(device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(&state);
@@ -467,7 +467,7 @@ pub(crate) async fn send_schedule_to_device_range(
     schedule: &OperatingHoursSchedule,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
     let serial = current_serial(state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let (start, end) = clamp_range(start_device_id, end_device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(state);
@@ -539,7 +539,7 @@ pub async fn device_get_operating_hours(
     device_id: i32,
 ) -> Result<OperatingHoursDeviceReadDto, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let target = clamp_device_id(device_id);
     Ok(read_one_device(&mut service, target).await)
@@ -581,7 +581,7 @@ pub async fn ops_compare_device(
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursCompareResultDto, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let target = clamp_device_id(device_id);
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
@@ -598,7 +598,7 @@ pub async fn ops_compare_device_range(
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
     let serial = current_serial(&state);
-    let mut service = build_service(&serial)?;
+    let mut service = build_service(&serial, state.traffic.serial.clone())?;
 
     let (start, end) = clamp_range(start_device_id, end_device_id);
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();

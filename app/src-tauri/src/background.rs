@@ -103,7 +103,8 @@ impl PowerCommandSink for SerialPowerSink {
             // `commands/device.rs`'s module doc on why no long-lived connection is held.
             let state = app.state::<AppState>();
             let serial = current_serial(&state);
-            let mut service = build_service(&serial).map_err(TransportError::new)?;
+            let mut service = build_service(&serial, state.traffic.serial.clone())
+                .map_err(TransportError::new)?;
 
             service
                 .send_binary_command(clamp_device_id(device_id), &packet)

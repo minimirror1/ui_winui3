@@ -15,7 +15,10 @@
 //!   file, and the timezone catalog / SNTP clock that feed the PING time payload are not ported
 //!   yet, so the payload is injected. See `README.md`.
 
+use std::sync::Arc;
+
 use acc_core::status;
+use acc_core::traffic::{TrafficDirection, TrafficTap};
 use acc_core::{Device, VirtualDeviceManager};
 use acc_protocol::deserializer::{
     parse_get_motors_response, parse_motor_state_response, try_parse_pong_response,
@@ -93,6 +96,10 @@ pub struct SerialService<L: SerialLink, C: Clock> {
     correlator: ResponseCorrelator,
     ping_time: PingTimeSource,
     virtual_connected: bool,
+    /// `ISerialTrafficTap` — `None` when the caller has not wired one up, the way a unit test
+    /// builds a service with nothing recording. Every outbound/inbound protocol frame is fed
+    /// through it when present; see [`SerialService::with_traffic_tap`].
+    traffic_tap: Option<Arc<TrafficTap>>,
 }
 
 impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
@@ -111,6 +118,31 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             correlator: ResponseCorrelator::new(),
             ping_time,
             virtual_connected: false,
+            traffic_tap: None,
+        }
+    }
+
+    /// Attaches the shared serial-traffic tap (`AppState.traffic.serial`) so this service's
+    /// protocol I/O feeds the same monitor the diagnostics IPC drains, instead of only the demo
+    /// generator. Optional and chainable off [`SerialService::new`]; a service built without it
+    /// records nothing, matching every existing call site.
+    #[must_use]
+    pub fn with_traffic_tap(mut self, tap: Arc<TrafficTap>) -> Self {
+        self.traffic_tap = Some(tap);
+        self
+    }
+
+    /// `_trafficTap.RecordTxBytes(packet)`.
+    fn record_tx(&self, packet: &[u8]) {
+        if let Some(tap) = &self.traffic_tap {
+            tap.record_bytes(TrafficDirection::Tx, packet);
+        }
+    }
+
+    /// `_trafficTap.RecordRxBytes(data)`.
+    fn record_rx(&self, data: &[u8]) {
+        if let Some(tap) = &self.traffic_tap {
+            tap.record_bytes(TrafficDirection::Rx, data);
         }
     }
 
@@ -172,6 +204,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         }
 
         let _permit = self.gate.acquire(device_id).await;
+        self.record_tx(packet);
 
         if self.config.virtual_mode {
             // C# discards the response the simulator produces, exactly as a broadcast with no
@@ -371,15 +404,18 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         cmd: BinaryCommand,
         packet: &[u8],
     ) -> Result<Option<ReceivedResponse>, SerialError> {
+        self.record_tx(packet);
+
         if self.config.virtual_mode {
             self.clock.sleep_ms(VIRTUAL_RESPONSE_DELAY_MS);
-            return Ok(self
-                .virtual_devices
-                .process_binary_command(packet)
-                .map(|data| ReceivedResponse {
-                    data,
-                    source_address: 0,
-                }));
+            let response = self.virtual_devices.process_binary_command(packet);
+            if let Some(data) = &response {
+                self.record_rx(data);
+            }
+            return Ok(response.map(|data| ReceivedResponse {
+                data,
+                source_address: 0,
+            }));
         }
 
         let key = ResponseKey::for_request(device_id, cmd.as_u8());
@@ -435,6 +471,13 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                         // `HandleBinaryReceived`: parse the header, fold PONG back to PING, and
                         // see whether anything is waiting for it. Only one key can be pending
                         // while the gate is held, so a match is always this call's.
+                        //
+                        // C# records RX before the pending-response lookup, for every frame whose
+                        // header parses — matched or not — so the tap mirrors what
+                        // `HandleBinaryReceived` sees, not just this call's own answer.
+                        if try_parse_response_header(&data).is_some() {
+                            self.record_rx(&data);
+                        }
                         let matched = self.correlator.take_match(&data);
                         if matched == Some(key) {
                             return Ok(Some(ReceivedResponse {

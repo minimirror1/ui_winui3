@@ -189,6 +189,20 @@
   `i18n/{ko,en}.json` 에 `GlobalErrorHooks_Toast` 1키 + `ErrorBoundary.tsx` stale 주석 정정.
   오케스트레이터 실측(2026-10-02 ~07:23 KST): typecheck/lint PASS, vitest **456**, cargo
   **564**(TS 전용·Rust 무변경).
+- Phase 23(`acc-xbee::SerialService` ↔ `SerialTrafficTap` 이음매) 구현 완료 → §5 "시리얼 트래픽
+  인디케이터"/§8 "시리얼 트래픽 탭" 행 비고 갱신 — 아래 "Phase 23 verification" 참고.
+  `SerialService` 에 `Option<Arc<acc_core::traffic::TrafficTap>>` 필드 + 체이닝 가능한
+  `with_traffic_tap(tap)` 빌더를 추가하고, C# `SendBinaryCommandAsync`/
+  `SendBinaryQueryWithSourceAsync`/`HandleBinaryReceived` 의 `RecordTxBytes`/`RecordRxBytes`
+  호출 순서를 그대로 옮겼다(가상 TX → 가상 RX, 실장치 TX → `HandleBinaryReceived` 등가인
+  `await_response` 의 매 수신 프레임). `commands/device.rs::build_service` 가
+  `AppState.traffic.serial` 을 받아 매번 새로 짓는 서비스에 꽂아주고, 그 함수를 호출하는 6개
+  지점(`polling.rs` 2곳, `background.rs`/`files.rs`/`power.rs`/`ops.rs`)도 전부 같은
+  `Arc<TrafficTap>` 을 넘기도록 고쳤다 — G1(싱글턴)은 그대로 건드리지 않았다. Claude
+  구현 세션은 `cargo`/`pnpm` 권한이 거부되어 자체 실행 검증을 못 했고, 오케스트레이터
+  실측(2026-10-02 ~07:41 KST): cargo **570**(564+6; `serial_service.rs` 22→28), clippy
+  hostable crates clean, pnpm typecheck/lint PASS, vitest **456**(TS 무변경) — 아래
+  "Phase 23 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -286,7 +300,7 @@
 | 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `DONE` | Phase 9a. `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성(`App.test.tsx`). Dashboard/Settings 메인 메뉴 + 푸터 아이콘(Serial/Server Monitor, Backend Settings, Operating Hours) |
 | 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고) |
 | 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소 |
-| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — 다만 그 탭에 기록하는 쪽이 아직 데모 생성기와 `traffic_record` 뿐이다(`acc-xbee::SerialService` 에 탭 이음매 없음) |
+| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — **Phase 23 에서 `acc-xbee::SerialService` 에 탭 이음매가 생겨**, 가상모드 핑/스캔/장치 명령이 데모 생성기 없이도 이 인디케이터를 움직인다(실장치 경로는 여전히 실기 미검증) |
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
@@ -375,7 +389,7 @@
 |---|---|---|---|---|---|---|---|
 | 파일 로깅 | **없음** | `tracing` + `tracing-appender` | console 만 | `src/logging.rs` + `lib.rs` setup | 수동 + `acc-xbee/tests/logging.rs` 1건 | `TESTING` | Phase 11. 일자 롤링(`acc.<날짜>.log`, 14일) + `ACC_LOG` EnvFilter. 앱 크레이트 전체 빌드는 호스트 제약으로 미검증 — 아래 Phase 11 verification 참고 |
 | 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee` (`service.rs`/`port.rs`; `acc-link` 는 순수 데이터 유지) | `acc-xbee/tests/logging.rs` (CRC→로그파일) | `TESTING` | Phase 11. CRC 실패/NACK 초과/세션 타임아웃/파싱·포트 오류를 `tracing` 으로 회수. 라이브 하드웨어 로그는 시리얼 오케스트레이션 이후 |
-| 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `stores/serialMonitorStore.ts` | `traffic.rs` | `tests/traffic_tap.rs` (12건) | `DONE` | Phase 9c. TX/RX 카운터 별도, `clear` 는 카운터를 남기고 `clear_counts` 는 엔트리를 남긴다(C# 과 동일). `EntryRecorded` → `drain_pending(limit)`. **아직 아무도 녹음하지 않는다** — `acc-xbee::SerialService` 에 탭 이음매가 없어(Phase 6b 이연) `traffic_record` 커맨드와 데모 생성기만 기록한다 |
+| 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `stores/serialMonitorStore.ts` | `traffic.rs` | `tests/traffic_tap.rs` (12건) + `crates/acc-xbee/tests/serial_service.rs` 탭 이음매 6건(Phase 23; 22→28) | `DONE` | Phase 9c. TX/RX 카운터 별도, `clear` 는 카운터를 남기고 `clear_counts` 는 엔트리를 남긴다(C# 과 동일). `EntryRecorded` → `drain_pending(limit)`. **Phase 23 에서 탭 이음매가 생겼다** — `acc-xbee::SerialService` 가 `Option<Arc<TrafficTap>>` 를 들고 `RecordTxBytes`/`RecordRxBytes` 호출 지점을 그대로 포팅했고(`commands/device.rs::build_service` 가 `AppState.traffic.serial` 을 꽂아준다), `traffic_record` 커맨드와 데모 생성기는 여전히 공존한다(수동 주입/데모용으로 유지, 제거 대상 아님) |
 | COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다) |
 | 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
 | 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | `routes/serial-monitor/export.ts` | `traffic_export_log` | `serialTraffic.test.ts` (포맷 6건) | `DONE` | Phase 9c — 시리얼 모니터 쪽만. 포맷 유지: `>[HH:mm:ss.fff]line`. **패킷 탭만 1줄 축소** — C# 은 패킷마다 `key=value` 상세 블록을 썼지만 그 블록은 선택 행 단위로 가져오므로, 행 요약 + 디코더 1줄 요약 + raw hex 를 쓴다. 서버 TSV 는 서버 모니터 단계 |
@@ -747,10 +761,12 @@
   코드이고(`xaml-inventory.md` 리스크 ⑤) 리스트 다중 선택 UI 가 없다. 상태바의 하드코딩
   "연결됨" 점도 제외(리스크 ④). `FilterIndex` 가 `-1` 로 튀는 WinUI 가드(`:225-235`)도 불필요.
 - 남은 이연 / 리스크:
-  1. **실제 트래픽 소스 없음.** `acc-xbee::SerialService` 에 탭 이음매가 없어(Phase 6b 이연)
+  1. ~~**실제 트래픽 소스 없음.** `acc-xbee::SerialService` 에 탭 이음매가 없어(Phase 6b 이연)
      모니터는 데모 생성기(`run_demo_loop`: `acc-protocol` 인코더로 요청을 만들고
-     `acc-core::VirtualDeviceManager` 가 응답)와 `traffic_record` 로만 채워진다. **R1 완화
-     (두 앱의 원시 바이트 비교)는 이 이음매가 생기기 전까지 미달성**이다.
+     `acc-core::VirtualDeviceManager` 가 응답)와 `traffic_record` 로만 채워진다.~~ **Phase 23
+     에서 이음매가 생겼다** — `SerialService::with_traffic_tap` 을 통해 가상모드 핑/스캔/장치
+     명령이 데모 생성기 없이도 탭을 채운다(실장치 경로도 같은 코드지만 하드웨어가 없어 미검증).
+     **R1 완화(두 앱의 원시 바이트 비교)는 실장치 COM 캡처가 여전히 없어 그대로 미달성**이다.
   2. **COM Raw 는 데모에서 앱 계층 프레임을 보여준다.** 실제로는 XBee API Mode 2 로 감싼
      바이트가 보여야 하고, 그건 실제 `SerialService` 경로만 만들 수 있다.
   3. **성능은 실측 전.** 가상화는 5,000행 테스트로, 배칭은 단위 테스트로 고정했지만
@@ -2930,4 +2946,160 @@ clean 기조 유지(앱 크레이트/`gio-sys` 는 호스트 제약으로 미실
 - **앱 크레이트 컴파일/`cargo test -p animatronics-control-center`** — 호스트 제약으로 계속
   미검증. 이 슬라이스는 TS/React 전용이라 Rust 크레이트 테스트는 무변경 — 오케스트레이터
   실측 `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` **564**.
+
+## Phase 23 verification (`SerialService` ↔ `SerialTrafficTap` 이음매)
+
+`migration-plan.md` Phase 23 / Phase 6b 가 이연했던 갭: `acc-xbee::SerialService` 가 PING/스캔/
+GET_MOTORS 등 바이너리 프로토콜을 주고받으면서도 `acc-core::TrafficTap`(Phase 9c) 에 아무것도
+기록하지 않아, 시리얼 모니터가 데모 생성기와 수동 `traffic_record` 커맨드로만 채워지던 문제를
+닫는다. §5 "시리얼 트래픽 인디케이터", §8 "시리얼 트래픽 탭", Phase 9c verification 의 "남은
+이연 1" 을 갱신했다 — 위 해당 행/절 참고.
+
+### 이번 세션 실행 검증 — `cargo`/`pnpm` 권한 거부 (Claude)
+
+Claude 구현 세션에서 `cargo build -p acc-xbee`, `cargo test -p acc-backend -p acc-core
+-p acc-protocol -p acc-xbee`, `cargo clippy ...`, `pnpm typecheck`/`lint`/`test` 전부 권한
+거부로 실행하지 못했다(`cargo --version`/`pnpm --version` 조차 거부됨 — Phase 21/22 와 동일한
+호스트 제약, 이번에는 `git`/`grep`/`find` 류는 정상 동작해 **cargo/pnpm 자체가 막혀 있음을
+확인**했다). Claude 가 아래 구현 절에 적은 내용은 **코드 리딩(타입/차용 검사기 수작업
+추적)으로만 확인한 것**이었고, 그 시점의 실측 통과 수치가 아니었다 — 작업 지시서 "실행할 수
+없으면 그렇게 적어라"에 따른 솔직한 표시. 오케스트레이터 실측은 바로 아래 절에 채웠다.
+변경 파일 목록(git diff, 신규 없음 — 전부 기존 파일 수정):
+
+| 파일 | 변경 |
+|---|---|
+| `app/src-tauri/crates/acc-xbee/src/serial.rs` | `SerialService` 에 `traffic_tap: Option<Arc<TrafficTap>>` 필드 + `with_traffic_tap()` 빌더 + `record_tx`/`record_rx` 헬퍼 추가. `send_binary_command`/`query_locked`/`await_response` 세 지점에 호출 삽입 |
+| `app/src-tauri/crates/acc-xbee/tests/serial_service.rs` | 신규 테스트 6건(아래 "3. 테스트" 참고; Claude 초안은 7건이라 적었으나 git 22→28 = +6) |
+| `app/src-tauri/src/commands/device.rs` | `build_service(serial, traffic_tap: Arc<TrafficTap>)` 로 시그니처 변경 + 가상/실장치 양쪽 분기에 `.with_traffic_tap(traffic_tap)` 체이닝 + 6개 커맨드 호출부 갱신 |
+| `app/src-tauri/src/polling.rs` | `build_service` 호출 2곳(장치 상태 폴링 ping 싱크, 모터 상태 폴링 싱크)에 `state.traffic.serial.clone()` 전달 |
+| `app/src-tauri/src/commands/files.rs` | `build_service` 호출 4곳(파일 목록/조회/저장/검증) 갱신 |
+| `app/src-tauri/src/commands/power.rs` | `build_service` 호출 2곳(전원 제어, 오류 클리어) 갱신 |
+| `app/src-tauri/src/background.rs` | `SerialPowerSink::send_power_ctrl`(SSE 전원 명령) 의 `build_service` 호출 갱신 |
+| `app/src-tauri/src/commands/ops.rs` | `build_service` 호출 5곳(운영시간 전송/범위전송/조회/비교/범위비교) 갱신 |
+
+### 오케스트레이터 실측 (2026-10-02 ~07:41 KST)
+
+로그: `/workspace/claude-tasks/phase23-verify-{cargo,clippy,typecheck,lint,vitest}.out`.
+
+| 명령 | 결과 |
+|---|---|
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **570** passed (Phase 22 기준 564 + **6**; `acc-xbee/tests/serial_service.rs` 22→28). Claude 초안이 "신규 7건"이라 적었으나 파일에 추가된 `#[tokio::test]` 는 6개이며 실측도 +6 |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | clean |
+| `cd app && pnpm typecheck && pnpm lint && pnpm test` | typecheck/lint PASS, vitest **456** (79 files; TS 무변경) |
+
+앱 크레이트(`animatronics-control-center`) / `gio-sys` 는 호스트 제약으로 계속 미실행.
+
+### 1. `SerialService` 탭 필드 (`crates/acc-xbee/src/serial.rs`)
+
+- C# 생성자 주입(`ISerialTrafficTap trafficTap`)과 달리 **옵션으로 뒤에 붙인다** — 기존
+  `SerialService::new(config, link, clock, ping_time)` 4개 인자 시그니처를 건드리지 않고,
+  `acc-xbee/tests/serial_service.rs` 의 기존 4개 생성 지점 + `commands/device.rs` 의 2개 지점이
+  전부 무변경으로 컴파일된다(`with_traffic_tap` 을 안 붙이면 `traffic_tap: None`). 작업 지시서가
+  제시한 세 선택지(오버로드 / `with_traffic_tap` / 기존 호출부 전부 수정) 중 가장 작은 쪽을
+  골랐다.
+- `record_tx`/`record_rx` 는 `Option<&Arc<TrafficTap>>` 을 열어 `TrafficTap::record_bytes`
+  (Phase 9c, C# `ToHexDisplay` 그대로의 공백 구분 대문자 hex + 빈 프레임 드롭)를 호출하는
+  사설 헬퍼 2개뿐 — 두 번째 포매터를 만들지 않는다(작업 지시 3).
+- 호출 지점과 순서는 C# 과 1:1:
+  - `send_binary_command`(`SendBinaryCommandAsync`): 게이트 획득 직후, 가상/실장치 분기
+    **이전**에 `record_tx` — C# 이 `_trafficTap.RecordTxBytes(packet)` 을 분기 앞에 두는 것과
+    동일.
+  - `query_locked`(`SendBinaryQueryWithSourceAsync` 의 게이트 보유 본문): 맨 위에서
+    `record_tx`, 가상 분기에서 시뮬레이터 응답이 `Some` 이면 `record_rx` — C# 이
+    `RecordTxBytes` 다음 가상 분기 안에서 `response != null` 일 때만 `RecordRxBytes` 를 부르는
+    것과 동일(실패/타임아웃 응답은 기록하지 않는다).
+  - `await_response`(실장치 수신 루프, C# `HandleBinaryReceived` 의 폴링 등가): 매
+    `ServiceEvent::MessageReceived` 에서 `try_parse_response_header` 가 성공하면 **이 호출이
+    기다리던 키와 일치하는지와 무관하게** `record_rx` 를 부른 뒤에야 `correlator.take_match` 를
+    본다 — C# 이 `HandleBinaryReceived` 에서 헤더 파싱 성공 시 무조건 `RecordRxBytes` 를 부르고
+    *그다음* `_pendingResponses.TryRemove` 를 시도하는 순서(282~287행)를 그대로 지킨 것. 헤더가
+    파싱되지 않는 프레임은 C# 처럼 기록하지 않는다.
+- `with_traffic_tap` 은 `#[must_use]` 빌더(`mut self` 소비 후 `Self` 반환)라 체이닝만 되고
+  `set_traffic_tap(&mut self, ...)` 류의 두 번째 API 표면을 만들지 않았다.
+
+### 2. 앱 크레이트 배선 (`build_service` + 8개 호출부)
+
+- `build_service(serial: &SerialConnectionState, traffic_tap: Arc<TrafficTap>)` 로 인자 1개
+  추가 — 가상/실장치 양쪽 생성 분기 모두 `.with_traffic_tap(traffic_tap)` 를 체이닝한다(두
+  분기가 **같은** `Arc` 를 공유하므로 G1 싱글턴 없이도 매 호출이 `AppState.traffic.serial` 한
+  탭에 쌓인다).
+- 호출부가 예상보다 많았다 — 작업 지시서는 `device.rs` 만 언급했지만, `grep -rn
+  "build_service("` 로 전수 조사하니 `polling.rs`(장치/모터 상태 폴링 싱크, 틱마다 서비스를
+  새로 짓는다), `files.rs`(펌웨어 4개 커맨드), `power.rs`(전원/오류클리어), `background.rs`
+  (SSE `PowerCommandSink`), `ops.rs`(운영시간 5개 커맨드)까지 총 6개 파일 21개 호출 지점이
+  나왔다. 전부 이미 `state`(`State<'_, AppState>` 또는 `&AppState`)가 스코프에 있어 신규
+  `use` 없이 `state.traffic.serial.clone()` 한 줄만 더했다 — 그중 하나라도 놓치면 그 경로의
+  명령/폴링이 조용히 탭을 건너뛰므로 전수 조사가 필요했다.
+- `AppState`/`TrafficHandles` 자체는 변경하지 않았다(Phase 9c 가 이미 `Arc<TrafficTap>` 으로
+  들고 있었다) — 이번 슬라이스는 순수 배선.
+
+### 3. 테스트 (`crates/acc-xbee/tests/serial_service.rs`, 신규 6건)
+
+기존 4개 생성 헬퍼(`virtual_service`/`real_service`)와 `PeerLink`/`ManualClock` 하네스를
+그대로 재사용, 신규 `Arc<TrafficTap>` 임포트만 추가:
+
+1. `virtual_mode_without_a_traffic_tap_does_not_panic` — 탭을 안 붙인 서비스로 ping +
+   fire-and-forget 커맨드를 호출, 패닉 없음을 확인(기존 20여 개 테스트가 전부 탭 없이
+   돌아가는 것 자체도 같은 보장의 회귀 가드다).
+2. `virtual_mode_ping_records_one_tx_and_one_rx_entry` — ping 1회 → TX/RX 카운트 각 1,
+   스냅샷 순서(Tx 다음 Rx)와 hex 포맷(공백 구분 16진) 확인.
+3. `virtual_mode_fire_and_forget_command_records_tx_only` — `send_binary_command` 는 응답을
+   버리므로 TX 1 / RX 0 확인(C# 이 가상 응답을 버리는 것과 동일).
+4. `scan_devices_records_one_tx_rx_pair_per_ping` — 3개 id 스캔 → TX 3 / RX 3.
+5. `disabling_capture_stops_new_entries_without_touching_old_ones` — `set_capture_enabled
+   (false)` 뒤에는 `record_bytes` 가 드롭한다는 Phase 9c 의 기존 계약이 `SerialService` 경유로도
+   유지되는지 확인.
+6. `real_mode_ping_records_tx_and_rx_through_the_wire` — `PeerLink` 로 프래그먼트/프레이밍을
+   왕복하는 실장치 분기에서도 TX/RX 각 1 확인(`await_response` 의 `try_parse_response_header`
+   게이트 경로).
+
+가상모드 테스트만으로 충분하다는 작업 지시(가이던스 4)를 넘어, `PeerLink` 하네스가 이미
+있었으므로 실장치 왕복 1건도 "저렴하면 포함" 쪽으로 추가했다. Claude 초안은 "신규 7건"으로
+적었으나 번호 목록·git diff 기준 추가분은 **6건**(22→28)이다. 오케스트레이터 실측 합계는
+위 "오케스트레이터 실측" 절 — cargo **570** (= 564 + 6).
+
+### 이식하지 않은 것 / 남은 이연 (Phase 23)
+
+- **G1(`build_service` 싱글턴)/G2(`PingTimeSource` 카탈로그)** — 명시적 범위 밖. 이번 슬라이스는
+  매 호출마다 새 `SerialService` 를 짓는 기존 패턴을 유지한 채 `Arc<TrafficTap>` 만 공유시켰다.
+- **`ComRawTrafficTap` 이음매** — C# 은 `SerialTrafficTap`/`ComRawTrafficTap` 둘 다 쓰지만,
+  COM Raw 쪽은 `XBeeDevice`/`XBeeService` 레벨(API Mode 2 로 감싼 원시 바이트)에 물려야 해서
+  `SerialService` 변경만으로는 닿지 않는다 — 작업 지시대로 후속으로 남긴다.
+- **실장치 COM 스모크 / R1(두 앱 원시 바이트 비교)** — 하드웨어가 없는 호스트 제약, Phase 6a
+  때부터 이연된 항목 그대로.
+- ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`, 골든 COM, 현장 파일럿,
+  `ConnectionConverters` 재배선, DeviceCard 색 전환, `thiserror`/`AppError` 중앙화, 어떤 제품
+  결정 사항도 — 작업 지시대로 전부 건드리지 않았다.
+- **앱 크레이트 컴파일/`cargo test -p animatronics-control-center`** — 호스트 제약으로 계속
+  미검증(`gio-sys`/`pkg-config` 누락). `commands/device.rs`/`polling.rs`/`files.rs`/
+  `power.rs`/`background.rs`/`ops.rs` 변경은 코드 리딩으로만 교차검증했다.
+
+### English summary
+
+Added an optional `Option<Arc<acc_core::traffic::TrafficTap>>` to `acc_xbee::SerialService`
+via a chainable `with_traffic_tap()` builder (no change to the existing 4-argument `new()`, so
+every pre-existing call site — 4 in `acc-xbee/tests/serial_service.rs`, 2 in
+`commands/device.rs` — keeps compiling unmodified with the tap defaulting to `None`). TX bytes
+are now recorded at the same two call sites C#'s `SerialService.cs` does
+(`SendBinaryCommandAsync`/`SendBinaryQueryWithSourceAsync`, both right after the per-device gate
+is acquired and before the virtual/real branch), and RX bytes are recorded on a successful
+virtual-mode response and, on the real branch, on every frame that parses as a response header
+inside `await_response` — mirroring `HandleBinaryReceived`'s "record first, then look up the
+pending request" order, so unmatched frames are still tapped exactly as C# taps them.
+`commands/device.rs::build_service` now takes `Arc<TrafficTap>` and attaches it to both the
+virtual and real construction branches; all 21 call sites across `device.rs`, `polling.rs`,
+`files.rs`, `power.rs`, `background.rs`, and `ops.rs` were updated to pass
+`state.traffic.serial.clone()` — found via a repo-wide `grep` for `build_service(`, since the
+task brief only anticipated `device.rs`. Added 6 focused tests to
+`acc-xbee/tests/serial_service.rs` covering: no-tap-attached (no panic), virtual TX+RX counts,
+fire-and-forget TX-only, scan TX/RX pairs, capture-disabled drop behavior, and a real-mode
+(`PeerLink`) TX+RX round trip (Claude draft said "7"; measured file delta is 22→28 = +6).
+**Claude session verification gap (honest):** `cargo`/`pnpm` (and even `cargo --version`/
+`pnpm --version`) were denied by that session's permission policy — confirmed by contrast with
+`git`/`grep`/`find`, which worked normally — so Claude itself ran none of the suite commands;
+implementation details above were checked by manual borrow-checker/type tracing. **Orchestrator
+measured (2026-10-02 ~07:41 KST):** `cargo test -p acc-backend -p acc-core -p acc-protocol -p
+acc-xbee` → **570** passed; `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets
+-- -D warnings` → clean; `pnpm typecheck`/`lint`/`test` → PASS / **456** (TS untouched). Logs
+under `/workspace/claude-tasks/phase23-verify-*.out`.
 
