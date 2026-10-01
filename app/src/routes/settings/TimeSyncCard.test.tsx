@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { getTimeSyncStatus, timeSyncNow } from "@/ipc/settings";
+import { TimeSyncCard } from "./TimeSyncCard";
+
+vi.mock("@/ipc/settings", () => ({
+  getTimeSyncStatus: vi.fn(),
+  timeSyncNow: vi.fn(),
+}));
+
+const getTimeSyncStatusMock = vi.mocked(getTimeSyncStatus);
+const timeSyncNowMock = vi.mocked(timeSyncNow);
+
+const NEVER_SYNCED = {
+  isSynchronized: false,
+  syncedServer: null,
+  lastSyncUtc: null,
+  correctionSeconds: 0,
+  lastError: null,
+};
+
+describe("Settings — TimeSyncCard", () => {
+  beforeEach(() => {
+    getTimeSyncStatusMock.mockReset().mockResolvedValue(NEVER_SYNCED);
+    timeSyncNowMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the PC-clock source and never-synced detail before any sync", async () => {
+    render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+
+    expect(await screen.findByText("PC 시계 (동기화 안 됨)")).toBeInTheDocument();
+    expect(screen.getByText("아직 동기화되지 않음")).toBeInTheDocument();
+  });
+
+  it("ticks the current-time line every second and stops after unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const firstRender = screen.getByText(/\d{4}-\d{2}-\d{2}/).textContent;
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      const secondRender = screen.getByText(/\d{4}-\d{2}-\d{2}/).textContent;
+      expect(secondRender).not.toBe(firstRender);
+
+      // Unmounting clears the ticker (`useEffect` cleanup) — advancing further must not throw
+      // from a `setState` call on an unmounted component.
+      unmount();
+      expect(() => vi.advanceTimersByTime(5000)).not.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sync now shows the synced server and signed correction", async () => {
+    timeSyncNowMock.mockResolvedValue({
+      isSynchronized: true,
+      syncedServer: "time.windows.com",
+      lastSyncUtc: "2026-01-01T00:00:10.000Z",
+      correctionSeconds: 10,
+      lastError: null,
+    });
+    render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+    await screen.findByText("PC 시계 (동기화 안 됨)");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "지금 동기화" }));
+    });
+
+    expect(timeSyncNowMock).toHaveBeenCalled();
+    expect(screen.getByText(/인터넷 시간 서버.*time\.windows\.com/)).toBeInTheDocument();
+    expect(screen.getByText(/\+10\.00s/)).toBeInTheDocument();
+  });
+
+  it("falls back to the last error when a sync attempt fails", async () => {
+    timeSyncNowMock.mockResolvedValue({
+      isSynchronized: false,
+      syncedServer: null,
+      lastSyncUtc: null,
+      correctionSeconds: 0,
+      lastError: "time.windows.com: offline",
+    });
+    render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+    await screen.findByText("PC 시계 (동기화 안 됨)");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "지금 동기화" }));
+    });
+
+    expect(screen.getByText("마지막 오류: time.windows.com: offline")).toBeInTheDocument();
+  });
+});

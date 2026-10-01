@@ -218,3 +218,55 @@ fn synchronize_without_servers_fails_without_an_error_message() {
     assert!(!status.is_synchronized);
     assert!(status.last_error.is_none());
 }
+
+// ── plain-type conversions for the Tauri command boundary (Phase 9g) ──
+
+/// Before any sync there is nothing to format.
+#[test]
+fn last_sync_utc_rfc3339_is_none_before_any_sync() {
+    let service =
+        NetworkTimeService::new(servers(&["ntp.example"]), failing_transport(), base_clock());
+
+    assert_eq!(service.status().last_sync_utc_rfc3339(), None);
+    assert_eq!(service.status().correction_seconds(), 0.0);
+}
+
+/// After a sync, the RFC 3339 string round-trips the same instant `last_sync_utc` holds, and
+/// `correction_seconds` carries the sign (server ahead of the PC clock is positive).
+#[test]
+fn helpers_expose_last_sync_and_correction_as_plain_types() {
+    let service = NetworkTimeService::new(
+        servers(&["ntp.example"]),
+        working_transport(TimeDelta::seconds(10)),
+        base_clock(),
+    );
+
+    assert!(service.synchronize());
+
+    let status = service.status();
+    let formatted = status
+        .last_sync_utc_rfc3339()
+        .expect("a sync time was recorded");
+    let parsed: DateTime<Utc> = formatted
+        .parse::<DateTime<chrono::FixedOffset>>()
+        .expect("a valid RFC 3339 timestamp")
+        .into();
+    assert_eq!(parsed, status.last_sync_utc.expect("a sync time"));
+
+    assert!((status.correction_seconds() - 10.0).abs() < 0.05);
+}
+
+/// A negative correction (PC clock ahead of the server) keeps its sign through the f64
+/// conversion.
+#[test]
+fn correction_seconds_keeps_the_sign_when_the_pc_clock_is_ahead() {
+    let service = NetworkTimeService::new(
+        servers(&["ntp.example"]),
+        working_transport(TimeDelta::seconds(-5)),
+        base_clock(),
+    );
+
+    assert!(service.synchronize());
+
+    assert!((service.status().correction_seconds() - (-5.0)).abs() < 0.05);
+}

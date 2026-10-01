@@ -210,3 +210,33 @@ fn options_for_country_normalizes_the_code_before_filtering() {
     assert_eq!(fallback.len(), 1);
     assert_eq!(fallback[0].time_zone_id, "Asia/Seoul");
 }
+
+// ── settings-screen "now" previews (Phase 9g) ──────────────────────────
+
+/// `format_preview_now` is `format_preview` pinned to `Utc::now()` — same shape, just no
+/// instant to inject.
+#[test]
+fn format_preview_now_reads_like_format_preview() {
+    let preview = timezone::format_preview_now("KR", Some("Asia/Seoul"));
+
+    assert!(preview.starts_with("KR "), "{preview}");
+    assert!(preview.ends_with("UTC+09:00"), "{preview}");
+}
+
+/// `SettingsViewModel.FormatPingPayloadPreview`, minus the 5-byte request header: 12 bytes
+/// (format tag + country + timestamp + offset), each two upper-case hex digits.
+#[test]
+fn format_payload_hex_preview_is_twelve_space_separated_hex_bytes() {
+    let hex = timezone::format_payload_hex_preview("KR", Some("Asia/Seoul"));
+    let bytes: Vec<&str> = hex.split(' ').collect();
+
+    assert_eq!(bytes.len(), 12, "{hex}");
+    for byte in bytes {
+        assert_eq!(byte.len(), 2, "{hex}");
+        assert!(
+            byte.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase()),
+            "{hex}"
+        );
+    }
+}

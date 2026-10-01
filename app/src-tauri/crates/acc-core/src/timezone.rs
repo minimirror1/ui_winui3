@@ -224,6 +224,31 @@ pub fn format_preview(
     )
 }
 
+/// [`format_preview`] at [`Utc::now()`] — the settings screen's live preview, which has no
+/// `utc_now` of its own to inject the way `acc-core`'s tests do.
+pub fn format_preview_now(country_code: &str, time_zone_id: Option<&str>) -> String {
+    format_preview(country_code, time_zone_id, Utc::now())
+}
+
+/// `SettingsViewModel.FormatPingPayloadPreview`, payload bytes only (no 5-byte request header),
+/// as a space-separated upper-case hex string — `"01 4B 52 ..."`. Empty if the country code or
+/// timestamp cannot fit the wire format (only reachable with a hand-edited settings file, since
+/// the UI only ever offers catalog values).
+pub fn format_payload_hex_preview(country_code: &str, time_zone_id: Option<&str>) -> String {
+    let payload = create_ping_time_payload(country_code, time_zone_id, Utc::now());
+    let Ok(packet) =
+        acc_protocol::serializer::encode_ping_with_time(acc_protocol::HOST_ID, 1, &payload)
+    else {
+        return String::new();
+    };
+
+    packet[acc_protocol::REQUEST_HEADER_SIZE..]
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `PingTimePayloadFactory.FormatPreview(countryCode, utcOffsetMinutes, utcNow)` —
 /// `"KR 2026-04-24 15:30:45 UTC+09:00"`.
 pub fn format_preview_with_offset(

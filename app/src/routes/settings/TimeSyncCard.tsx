@@ -1,0 +1,98 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { getTimeSyncStatus, timeSyncNow } from "@/ipc/settings";
+import type { TimeSyncStatusDto } from "@/ipc/TimeSyncStatusDto";
+import { formatCurrentTime, formatLocalDateTime } from "@/lib/time";
+
+const INITIAL_STATUS: TimeSyncStatusDto = {
+  isSynchronized: false,
+  syncedServer: null,
+  lastSyncUtc: null,
+  correctionSeconds: 0,
+  lastError: null,
+};
+
+/**
+ * Port of the time-sync status card (`SettingsPage.xaml:228-249`,
+ * `SettingsViewModel.cs:159-238`) — source/detail text, a 1s-ticking "current time" line, and
+ * the `time_sync_now` button. `timeZoneId` is the zone the Communication section's picker has
+ * selected, mirroring `SettingsViewModel.PingTimeZoneId`.
+ *
+ * The 1s ticker (`StartTimeSyncTicker`/`StopTimeSyncTicker`) only redraws the current-time line;
+ * it does not re-sync. It is cleaned up on unmount so leaving the settings screen stops it, same
+ * as the WinUI page's `Unloaded` handler.
+ */
+export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
+  const { t } = useTranslation();
+  const [status, setStatus] = useState<TimeSyncStatusDto>(INITIAL_STATUS);
+  const [now, setNow] = useState(() => new Date());
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    getTimeSyncStatus()
+      .then(setStatus)
+      .catch(() => {
+        // No Tauri backend (tests / web preview) — keeps the "never synced" default.
+      });
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      setStatus(await timeSyncNow());
+    } catch {
+      // No Tauri backend — the card keeps showing its last known status.
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const sourceText = status.isSynchronized
+    ? `${t("TimeSync_SourceInternet")} (${status.syncedServer})`
+    : t("TimeSync_SourcePcClock");
+
+  const detailText = !status.isSynchronized
+    ? status.lastError
+      ? `${t("TimeSync_LastError")}: ${status.lastError}`
+      : t("TimeSync_NeverSynced")
+    : formatSyncedDetail(t, status, timeZoneId);
+
+  const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
+  const currentTimeText = formatCurrentTime(timeZoneId, correctedNow, t("TimeSync_DstActive"));
+
+  return (
+    <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">
+      <div className="flex items-center justify-between gap-4">
+        <h3 className="text-sm font-medium">{t("TimeSync_Header.Header")}</h3>
+      </div>
+      <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("TimeSync_Desc.Text")}</p>
+
+      <p className="text-sm">{sourceText}</p>
+      <p className="text-xs text-[hsl(var(--muted-foreground))]">{detailText}</p>
+      <p className="font-mono text-xs text-[hsl(var(--muted-foreground))]">{currentTimeText}</p>
+
+      <Button type="button" onClick={() => void handleSyncNow()} disabled={syncing}>
+        {t("TimeSync_SyncNow.Content")}
+      </Button>
+    </div>
+  );
+}
+
+function formatSyncedDetail(
+  t: (key: string) => string,
+  status: TimeSyncStatusDto,
+  timeZoneId: string,
+): string {
+  const lastSyncLocal = status.lastSyncUtc
+    ? formatLocalDateTime(timeZoneId, new Date(status.lastSyncUtc))
+    : "-";
+  const sign = status.correctionSeconds >= 0 ? "+" : "-";
+  const correction = `${sign}${Math.abs(status.correctionSeconds).toFixed(2)}s`;
+  return `${t("TimeSync_LastSync")}: ${lastSyncLocal} · ${t("TimeSync_Correction")}: ${correction}`;
+}

@@ -13,6 +13,8 @@
   "VirtualMode_Header.Header": "가상 모드",
   "VirtualMode_Desc.Text": "가상 장치 시뮬레이션 활성화",
   "Language_Header.Header": "언어",
+  "Language_Korean": "한국어",
+  "Language_English": "English",
   "App_Title": "애니메트로닉스 제어 센터",
   "Nav_Dashboard": "대시보드",
   "Dashboard_Scan.Label": "장치 검색",

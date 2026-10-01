@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::AppSettings;
+use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
 use acc_protocol::relay::RelayUnlockGuard;
@@ -48,6 +49,10 @@ pub struct AppState {
     /// 프런트엔드의 `CanExecute` 가드가 깨져도 릴레이는 움직이지 않는다.
     /// 자세한 설명은 `commands/power.rs` 의 모듈 문서에.
     pub relay_unlock_guard: Mutex<RelayUnlockGuard>,
+    /// `INetworkTimeService` — `time_sync_now` 가 트리거하는 SNTP 보정. PC 시계는 절대
+    /// 건드리지 않는다: [`acc_core::time_sync::NetworkTimeService::utc_now`] 가 PC 시계에
+    /// 보정값을 더해서 돌려준다. 자체 `Mutex` 를 들고 있으므로 바깥에서 한 번 더 감싸지 않는다.
+    pub time: NetworkTimeService,
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
     started_at: Instant,
@@ -81,6 +86,7 @@ impl AppState {
             },
             file_save_guard: Mutex::new(FileSaveGuard::new()),
             relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
+            time: NetworkTimeService::with_default_servers(),
             started_at: Instant::now(),
         }
     }

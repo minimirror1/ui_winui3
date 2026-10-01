@@ -67,9 +67,15 @@ pub fn run() {
             commands::serial::serial_disconnect,
             commands::serial::serial_status,
             commands::settings::get_app_settings,
+            commands::settings::get_time_sync_status,
+            commands::settings::ping_payload_preview,
             commands::settings::set_theme,
             commands::settings::set_virtual_mode,
             commands::settings::set_last_port_auto_connect,
+            commands::settings::settings_open_file,
+            commands::settings::settings_open_folder,
+            commands::settings::settings_patch,
+            commands::settings::time_sync_now,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Animatronics Control Center");

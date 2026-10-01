@@ -66,6 +66,13 @@ export function formatBadgeTime(
   return format(timeZoneId, utcNow, dstActiveLabel, false);
 }
 
+/** `"2026-07-15 02:30:45"` in `timeZoneId` — no zone label, no offset. `TimeSyncCard`'s last-sync line. */
+export function formatLocalDateTime(timeZoneId: string | null | undefined, date: Date): string {
+  const option = findByTimeZoneIdOrDefault(timeZoneId);
+  const { date: datePart, time } = localDateTimeParts(option.timeZoneId, date);
+  return `${datePart} ${time}`;
+}
+
 function format(
   timeZoneId: string | null | undefined,
   utcNow: Date,
@@ -84,7 +91,7 @@ function format(
 }
 
 /** Offset (in minutes, DST included) between `timeZoneId`'s local clock and UTC at `date`. */
-function getOffsetMinutes(timeZoneId: string, date: Date): number {
+export function getOffsetMinutes(timeZoneId: string, date: Date): number {
   const parts = partsOf(timeZoneId, date);
   const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
   return Math.round((asUtc - date.getTime()) / 60_000);

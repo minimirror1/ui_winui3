@@ -188,6 +188,20 @@ impl Default for TimeSyncStatus {
     }
 }
 
+impl TimeSyncStatus {
+    /// [`Self::last_sync_utc`] as RFC 3339, for callers (the Tauri command boundary) that cannot
+    /// depend on `chrono` directly.
+    pub fn last_sync_utc_rfc3339(&self) -> Option<String> {
+        self.last_sync_utc.map(|instant| instant.to_rfc3339())
+    }
+
+    /// [`Self::correction`] in fractional seconds, signed — `+` means the server clock runs
+    /// ahead of the PC clock.
+    pub fn correction_seconds(&self) -> f64 {
+        self.correction.num_milliseconds() as f64 / 1000.0
+    }
+}
+
 /// `Func<string, byte[], CancellationToken, Task<byte[]>>` — sends `request` to `server` and
 /// returns the reply, or a message for [`TimeSyncStatus::last_error`].
 pub type SntpTransport = Box<dyn Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;

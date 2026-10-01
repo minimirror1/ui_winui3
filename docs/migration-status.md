@@ -48,6 +48,15 @@
   참고). **R3 완화 적용**: 해제 상태 + 15초 유효창 판정이 Rust (`acc_protocol::relay`) 에 있고
   `device_power_ctrl` 이 그것을 통과하지 못하면 장치에 아무것도 보내지 않는다. 앱 크레이트
   컴파일 검증은 9a–9e 와 같은 이유로 계속 이연.
+- Phase 9g(설정 화면 잔여분 — 통신/Ping, 시간 동기화 카드, 앱 섹션, 파일/폴더 열기) 구현 완료 →
+  §6 의 해당 4개 행은 `TESTING` (`pnpm typecheck`/`lint` PASS, `pnpm test` 156건 PASS(기존 141 +
+  신규 15: `ConnectionSection.test.tsx` 1(분리) / `CommunicationSection.test.tsx` 7 /
+  `TimeSyncCard.test.tsx` 4 / `AppSection.test.tsx` 3) / `cargo test -p acc-core` 151건(기존 146 +
+  신규 5: `ping_time_settings.rs` 2 / `network_time_service.rs` 3) /
+  `clippy -p acc-core -p acc-xbee --all-targets -D warnings` PASS — 아래 "Phase 9g verification"
+  참고). `routes/settings/index.tsx` 는 Connection/Communication/App 3개 섹션의 컴포저가 됐다.
+  XBee 전용 연결 표면은 여전히 `BLOCKED`(건드리지 않음). 앱 크레이트 컴파일 검증은 9a–9f 와
+  같은 이유로 계속 이연.
 - Phase 9c(시리얼 모니터 UI + 트래픽 탭 + 패킷 디코더 IPC) 구현 완료 → §6 의 시리얼 모니터 5개 행,
   §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은 `TESTING`
   (`pnpm typecheck`/`lint` PASS, `pnpm test` 57건 PASS(신규 37건) / `cargo test -p acc-core` 146건
@@ -179,11 +188,11 @@
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
-| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/index.tsx` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/index.test.tsx`) | `DONE` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. `serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행 — 실제 I/O 를 쥐고 있는 `acc-xbee::SerialService` 오케스트레이션은 후속 단계. 문서가 가리키던 `ConnectionSection.tsx` 분리는 섹션이 하나뿐인 동안 보류, 통신/Ping 섹션 추가 시 분리 예정. **마지막 포트 자동연결 → 성공 시 범위 스캔 흐름은 아직 미연결**(이연) |
-| 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch` | Vitest | `NOT_STARTED` | `NumberBox` 소수 1자리 정규화, 클램프(0.1~60), payload hex 미리보기 |
-| 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `time_sync_now` | Vitest | `NOT_STARTED` | 1초 티커 + 언마운트 정리 |
-| 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | — | RTL | `NOT_STARTED` | 테마 재시작 다이얼로그 제거 |
-| 설정 — 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `tauri-plugin-opener` | 버튼 | `settings_open_file/folder` | 수동 | `NOT_STARTED` | `notepad.exe`/`explorer.exe` 하드코딩 제거 |
+| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) | `DONE` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. `serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행 — 실제 I/O 를 쥐고 있는 `acc-xbee::SerialService` 오케스트레이션은 후속 단계. Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **마지막 포트 자동연결 → 성공 시 범위 스캔 흐름은 아직 미연결**(이연) |
+| 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251`, `SettingsViewModel.cs:116-153,371-467` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch`, `ping_payload_preview` | Vitest 7건(`CommunicationSection.test.tsx`) | `TESTING` | Phase 9g. `responseTimeoutSeconds`/`pingIntervalSeconds` 는 `NumberBox` 와 동일하게 소수 1자리로 반올림 후 [0.1, 60] 클램프(`blur` 커밋), 스캔 범위는 [1,254] 클램프 + start/end 스왑 — 두 클램프 모두 프런트(즉시 피드백)와 `settings_patch`(저장 경계, `commands/settings.rs::clamp_seconds`) 양쪽에 있다. 시간대 선택은 국가 코드를 함께 갱신해 하나의 패치로 저장한다(반대로 국가 코드를 직접 타이핑해도 시간대는 자동으로 바뀌지 않음 — 레거시의 양방향 자동 매칭 중 이 방향만 생략, Select 가 시간대 선택의 주 경로). 페이로드 미리보기는 `acc_core::timezone::{format_preview_now, format_payload_hex_preview}` 가 "지금" 기준으로 매번 재계산(헤더 제외 12바이트 hex) |
+| 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `get_time_sync_status`, `time_sync_now` | Vitest 4건(`TimeSyncCard.test.tsx`) + Rust 3건(`network_time_service.rs` 신규) | `TESTING` | Phase 9g. 1초 티커는 "지금 시각" 줄만 다시 그리고(`useEffect` 클린업으로 언마운트 시 정지) 재동기화는 하지 않는다 — WinUI `StartTimeSyncTicker`/`StopTimeSyncTicker` 그대로. `time_sync_now` 는 `acc_core::time_sync::NetworkTimeService::synchronize`(실 UDP, 서버 3종 순차 시도, 서버당 3초 타임아웃)를 호출해 PC 시계는 그대로 두고 보정값만 갖는다 — 이 샌드박스처럼 인터넷이 없으면 전부 실패해 `isSynchronized: false` + `lastError` 로 **정직하게** 내려간다(성공 위장 없음). 상태는 `time://sync-status` 로도 emit 해 대시보드 배지가 나중에 구독할 수 있다 |
+| 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | `settings_patch`(언어만 — 테마는 기존 `set_theme`/`useThemeStore` 재사용) | RTL 3건(`AppSection.test.tsx`) | `TESTING` | Phase 9g. **테마 재시작 다이얼로그 제거**(의도된 동작 변경, §5). 테마는 Phase 9a 의 `useThemeStore`/`useApplyTheme` 를 그대로 재사용(새 IPC 없음). 언어는 여전히 `localStorage`(`i18n/index.ts`)가 부팅 시점의 1차 소스이고, 이 화면에서 바꾸면 `i18n.changeLanguage` 와 `settings_patch({ language })` 를 함께 호출해 `app-settings.json` 에도 반영한다(부팅 시 설정 파일을 읽는 것은 이후 단계). 시리얼 모니터 "열기" 는 `useNavigate("/serial-monitor")` — 레거시의 별도 창 대신 기존 라우트로 이동 |
+| 설정 — 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `tauri-plugin-opener` | 버튼(`routes/settings/index.tsx` 헤더) | `settings_open_file`, `settings_open_folder` | 수동(샌드박스에 데스크톱 환경 없어 자동화 불가) | `TESTING` | Phase 9g. `notepad.exe`/`explorer.exe` 하드코딩 제거 — `tauri_plugin_opener::OpenerExt::open_path` 가 OS 기본 핸들러로 연다(플러그인은 9a 부터 이미 등록돼 있었음). 파일이 없으면 열기 전에 `AppSettings::save` 로 먼저 생성 — WinUI 와 동일 |
 | 설정 — 저장 실패 알림 | `SettingsService.cs` 무음 `catch {}` | 토스트 | `ipc/invoke.ts` | `AppError` | 신규 | `NOT_STARTED` | **동작 변경 지점** (현행은 무음) |
 | 설정 — XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100,555-576` | — | — | — | — | `BLOCKED` | **XAML 바인딩 없음**(미사용). 이식 제외 여부 사용자 확인 필요 |
 | 백엔드 설정 — 서버 선택 캐스케이드 | `UI/Views/BackendSettingsPage.xaml:88-125`, `BackendSettingsViewModel.cs:174-268` | React | `routes/backend-settings/ServerPanel.tsx` | `backend_get_store_list/detail` | `BackendSettingsViewModelTests` → Vitest | `NOT_STARTED` | 재진입 억제 플래그 → 명시적 상태 머신으로 재설계 |
@@ -772,3 +781,116 @@ C# 보다 강해진 지점이 셋이다.
   사고는 아니라서 현행 동작(C#) 을 유지했다.
 - 실장치 릴레이 스모크는 미실시(하드웨어 없음). 가상 모드 왕복은 `acc-xbee` 테스트 2건으로
   확인했다.
+
+## Phase 9g verification
+
+- Port written against `UI/Views/SettingsPage.xaml:130-291` + `.xaml.cs:45-92`,
+  `UI/ViewModels/SettingsViewModel.cs:116-153,159-238,371-467`; §6 의 설정 — 통신/Ping 섹션 /
+  시간 동기화 카드 / 앱 섹션 / 파일·폴더 열기 4개 행은 orchestrator 검토 대기로 `TESTING`
+  (2026-10-01 KST). 설정 — XBee 전용 연결 표면은 그대로 `BLOCKED`(건드리지 않음), 설정 — 저장
+  실패 알림은 이 작업 범위 밖(§4.2 item 11, 계속 `NOT_STARTED`).
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (156건 = 기존 141 + 신규 15: `ConnectionSection.test.tsx` 1(`index.test.tsx` 에서 분리) /
+  `CommunicationSection.test.tsx` 7 / `TimeSyncCard.test.tsx` 4 / `AppSection.test.tsx` 3;
+  `index.test.tsx` 는 섹션 컴포지션 검증으로 내용을 교체했다).
+- `cargo test -p acc-core` → **PASS** (151건 = 기존 146 + 신규 5: `ping_time_settings.rs` 에 2건
+  (`format_preview_now`/`format_payload_hex_preview`), `network_time_service.rs` 에 3건
+  (`TimeSyncStatus::last_sync_utc_rfc3339`/`correction_seconds` — 부호 보존 포함)).
+  `cargo test -p acc-protocol -p acc-xbee` → **PASS**(회귀 없음, 이번 작업은 두 크레이트를
+  건드리지 않았다).
+- `cargo clippy -p acc-core -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+  `rustfmt --check` 는 이번에 수정/추가한 Rust 파일 전부 통과
+  (`commands/settings.rs`, `state.rs`, `lib.rs`, `acc-core::timezone`, `acc-core::time_sync`,
+  신규 테스트 2개 파일).
+
+### 설정 화면 구성
+
+- `routes/settings/index.tsx` 가 헤더(파일/폴더 열기 버튼) + `ConnectionSection` +
+  `CommunicationSection` + `AppSection` 3개를 조립하는 컴포저가 됐다 — Phase 9a 행이 예고했던
+  분리를 실행했다. 각 섹션은 독립적으로 `get_app_settings` 를 호출해 자기 몫만 읽는다(공유
+  설정 스토어 없음 — Connection 섹션이 이미 그렇게 돼 있었고, 세 섹션이 겹치는 필드가 없어
+  공유 스토어를 새로 만들 이유가 없었다).
+- `CommunicationSection` 안에 `TimeSyncCard` 를 중첩한다 — WinUI 가 같은
+  `SettingsExpander`("Ping Settings") 안에 시간 동기화 카드를 넣어둔 것과 같은 배치.
+- 클램프는 두 곳에 있다: 프런트(즉시 피드백, `blur` 커밋)와 `settings_patch`
+  (저장 경계, `commands/settings.rs::clamp_seconds` — `Math.Clamp(Math.Round(value,1),0.1,60)`
+  와 동일 공식). 둘 다 있는 이유는 `settings_patch` 가 설정 화면 전용이 아니라서다 — 다른
+  경로로 범위 밖 값이 들어와도 디스크에는 항상 정규화된 값만 쓴다.
+- `AppSection` 의 테마는 **새 IPC 를 추가하지 않았다** — Phase 9a 의 `useThemeStore`/
+  `useApplyTheme`(`set_theme`)를 그대로 재사용한다. 테마 재시작 다이얼로그는 여전히
+  없다(§5 의도된 동작 변경). 언어는 `settingsPatch({ language })` 로 `app-settings.json`
+  에 전체 로캘 코드(`"ko-KR"`/`"en-US"`)를 저장하면서, 동시에 `i18n.changeLanguage` 로
+  i18next 의 짧은 코드(`"ko"`/`"en"`)도 바꾼다 — 두 표현이 다르므로 `AppSection` 이 매핑을
+  갖고 있다.
+- 시리얼 모니터 "열기" 버튼은 `useNavigate("/serial-monitor")` — `SerialMonitorWindowHost.Show()`
+  가 별도 OS 창을 띄우던 것과 달리, 이미 `AppShell` 내비게이션 레일에 있는 같은 라우트로
+  이동한다(레일의 링크와 중복이지만 레거시 동작을 보존).
+
+### `time_sync_now` — 실제 SNTP, 성공 위장 없음
+
+- `AppState` 에 `time: acc_core::time_sync::NetworkTimeService` 필드 추가
+  (`NetworkTimeService::with_default_servers()` — `time.windows.com`/`pool.ntp.org`/
+  `time.google.com` 순서, 서버당 3초 UDP 타임아웃). `get_time_sync_status` 는 동기화를
+  **트리거하지 않고** 현재 상태만 읽어, 설정 화면을 여는 것 자체가 네트워크 I/O 를 블록하지
+  않는다.
+- `time_sync_now` 는 `synchronize()` 를 호출한다 — 블로킹, 최악의 경우 서버 3개 × 3초 =
+  9초. 이 샌드박스에는 인터넷이 없으므로 세 서버 모두 실패하고, 반환되는
+  `TimeSyncStatusDto` 는 `isSynchronized: false` + `lastError: "<server>: <reason>"` 이다 —
+  **PC 시계로 성공한 척 위장하지 않는다**(작업 지시의 "do not fake a successful internet
+  sync" 요건). 실제 성공 경로(인터넷이 있는 호스트)는 `acc-core` 의 기존
+  `network_time_service.rs` 스위트가 주입된 전송으로 이미 검증해 두었다 — 이 phase 는 Tauri
+  커맨드 표면과 상태 보관(`AppState::time`)만 새로 연결했다.
+- `TimeSyncStatusDto` 로의 변환은 `acc-core` 에 둔 두 헬퍼(`TimeSyncStatus::
+  last_sync_utc_rfc3339`/`correction_seconds`)를 거친다 — `chrono` 타입을 앱 크레이트
+  경계로 넘기지 않으려는 선택이며, 부호(서버가 PC 보다 빠르면 `+`)는 `correction_seconds`
+  가 그대로 보존한다(신규 Rust 테스트로 고정).
+- `time_sync_now` 는 결과를 반환하는 동시에 `time://sync-status` 로도 `emit` 한다
+  (`events.rs` 에 이미 있던 상수) — 지금은 설정 화면만 구독하지만, 대시보드의
+  `TimeSyncBadge`/`useTimeSyncStore` 가 나중에 같은 이벤트를 구독해 PC-시계 배지를
+  인터넷-동기화 배지로 바꿀 수 있다(이번 phase 범위 밖, 연결 안 함).
+
+### 페이로드 미리보기 — `acc-core` 에 추가한 두 함수
+
+- `timezone::format_preview_now`/`format_payload_hex_preview` 가 `Utc::now()` 를 내부에서
+  호출한다 — 커맨드(`ping_payload_preview`)가 `chrono` 를 몰라도 되게 하는 것이 유일한
+  목적이고, 로직은 이미 있던 `format_preview`/`create_ping_time_payload` +
+  `acc_protocol::serializer::encode_ping_with_time` 의 조합일 뿐이다.
+- 페이로드 hex 는 요청 헤더(5바이트)를 제외한 12바이트만 — 레거시
+  `SettingsViewModel.FormatPingPayloadPreview` 가 `BinaryProtocolConst.RequestHeaderSize`
+  이후만 잘라 보여주던 것과 동일.
+
+### `settings_open_file`/`settings_open_folder` — 하드코딩 제거, 수동 검증만
+
+- `tauri_plugin_opener::OpenerExt::open_path` 로 OS 기본 핸들러를 연다 — 플러그인은 Phase 9a
+  부터 `lib.rs` 에 이미 등록돼 있었다(`.plugin(tauri_plugin_opener::init())`), 이번에 처음
+  쓴 것은 커맨드 쪽뿐이다. `notepad.exe`/`explorer.exe` 문자열은 코드베이스에 더 이상 없다.
+- `settings_open_file` 은 파일이 없으면(최초 실행) 열기 전에 `AppSettings::save` 로 먼저
+  만든다 — `SettingsPage.xaml.cs:OnOpenAppSettingsFileClicked` 의 `if (!File.Exists) Save()`
+  와 동일 순서.
+- 이 둘은 OS 셸을 실제로 띄우므로 **데스크톱 환경이 없는 이 샌드박스에서는 자동화할 수
+  없다** — rustfmt/clippy/cargo test 는 통과하지만, 실제로 탐색기/기본 편집기가 열리는지는
+  Windows 수동 검증이 필요하다(§행 비고의 "수동"이 이 뜻).
+
+### 이식하지 않은 것 / 남은 이연 (Phase 9g)
+
+- **`src-tauri` 앱 크레이트는 이 환경에서 컴파일 검증을 못 했다**(9a–9f 와 동일 이유:
+  `glib-2.0`/`pkg-config` 없음). `commands/settings.rs` 의 신규 커맨드 6개
+  (`settings_patch`/`ping_payload_preview`/`get_time_sync_status`/`time_sync_now`/
+  `settings_open_file`/`settings_open_folder`)는 `rustfmt --check`
+  로 파싱만 확인했다 — 타입 검증은 Windows/실기 빌드가 처음이다. `ts-rs` export 도 같은
+  이유로 못 돌렸으므로 `src/ipc/{SettingsPatch,PingPreviewDto,TimeSyncStatusDto}.ts` 3개와
+  확장된 `AppSettingsDto.ts` 는 **생성 형식을 손으로 맞춰 작성**했다 — 앱 크레이트가 빌드되는
+  환경에서 `cargo test -p animatronics-control-center` 로 재생성 결과와 일치하는지 확인
+  필요.
+- 설정 저장 실패 알림(토스트, §4.2 item 11)은 이번 범위 밖 — `AppSettings::save` 의 `Result`
+  는 지금도 커맨드가 `.map_err(to_string)` 으로 `Err` 문자열을 반환하는 데까지만 쓰이고,
+  프런트는 (대부분 조용히) `.catch` 로 삼킨다. UI 토스트는 다음 단계.
+- 국가 코드 텍스트 입력에서 시간대로의 자동 매칭(레거시 `OnPingCountryCodeChanged` 가
+  국가 코드 변경 시 그 나라의 첫 시간대를 자동 선택하던 방향)은 **생략**했다 — 반대 방향
+  (시간대 선택 → 국가 코드 갱신)만 이식했다. 시간대 `Select` 가 선택의 주 경로이므로 실사용
+  경로는 보존되지만, 국가 코드만 손으로 바꾸는 드문 경로는 더 이상 시간대를 따라가지 않는다.
+- 언어 변경의 1차 소스는 여전히 `localStorage`(부팅 시 `i18n/index.ts` 가 Tauri 호출 없이
+  읽는다) — `app-settings.json` 에도 쓰지만, 부팅 시 그 파일을 읽어 언어를 정하는 단계는
+  아직 없다(후속 phase).
+- 실기 검증(Windows, 실제 인터넷으로 `time_sync_now` 성공 경로, 파일/폴더 열기 수동 확인)은
+  미실시.

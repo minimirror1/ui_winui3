@@ -13,6 +13,8 @@
   "VirtualMode_Header.Header": "Virtual Mode",
   "VirtualMode_Desc.Text": "Enable virtual device simulation",
   "Language_Header.Header": "Language",
+  "Language_Korean": "한국어",
+  "Language_English": "English",
   "App_Title": "Animatronics Control Center",
   "Nav_Dashboard": "Dashboard",
   "Dashboard_Scan.Label": "Scan Devices",
