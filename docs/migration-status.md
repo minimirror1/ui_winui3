@@ -1,0 +1,252 @@
+# Migration Status — 기능별 진행 현황
+
+관련 문서: [migration-plan.md](./migration-plan.md) · [architecture.md](./architecture.md) ·
+[xaml-inventory.md](./xaml-inventory.md) · [feature-inventory.md](./feature-inventory.md)
+
+## 상태 값
+
+| 상태 | 의미 |
+|---|---|
+| `NOT_STARTED` | 분석은 끝났고 구현 착수 전 |
+| `ANALYZING` | 분석 중 (Phase 1–3) |
+| `IMPLEMENTING` | 구현 중 |
+| `TESTING` | 구현 완료, 검증 중 |
+| `DONE` | 패리티 검증까지 완료 |
+| `BLOCKED` | 선행 조건 또는 결정 대기로 진행 불가 |
+
+## 현재 시점 요약 (2026-10-01, Phase 1–3 완료)
+
+- 분석 산출물 4개 문서 작성 완료 → 관련 행은 `DONE`.
+- 코드 이식은 **전부 `NOT_STARTED`**. Phase 4(스캐폴드)가 다음 작업이다.
+- `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
+  Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
+- `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
+
+---
+
+## 1. 분석 / 기반 (Phase 1–4)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 저장소 전수 분석 | 저장소 전체 | `docs/architecture.md` | — | — | — | `DONE` | 언어·프로젝트·XAML 17개·DI·네이티브 의존 전수 기록 |
+| XAML 화면 인벤토리 | `UI/Views/*.xaml`, `MainWindow.xaml`, `App.xaml`, `UI/Controls/*.xaml` | `docs/xaml-inventory.md` | — | — | — | `DONE` | 17개 전부 + 인라인 다이얼로그 2개 |
+| 기능/의존 관계 인벤토리 | `UI/ViewModels/*`, `Infrastructure/*`, `Core/*` | `docs/feature-inventory.md` | — | — | — | `DONE` | DI 수명, VM↔Service↔Model, 테스트 자산 분류 |
+| 마이그레이션 계획 | — | `docs/migration-plan.md` | — | — | — | `DONE` | 13 Phase, 리스크 12종, 의존성 매핑 |
+| 진행 현황 표 | — | `docs/migration-status.md` | — | — | — | `DONE` | 이 문서 |
+| legacy-winui/ 이동 | `AnimatronicsControlCenter/`, `Verification/` | `legacy-winui/**` | — | — | 기존 332 테스트 재통과 | `NOT_STARTED` | Phase 4-1. `git mv` 로 이력 유지. `.sln`/`<Compile Include>` 모두 상대 경로라 수정 불필요 |
+| Tauri 2 프로젝트 스캐폴드 | — | `app/` | `app/src/**` | `app/src-tauri/**` | `pnpm vitest run`, `cargo test` | `NOT_STARTED` | Phase 4-2~4-4 |
+| Rust 워크스페이스 / 크레이트 5개 | — | `app/src-tauri/crates/*` | — | `acc-protocol`, `acc-link`, `acc-xbee`, `acc-backend`, `acc-core` | `cargo clippy -D warnings` | `NOT_STARTED` | Phase 4-4 |
+| Rust↔TS 타입 생성 | — | `ts-rs` / `tauri-specta` | `src/ipc/bindings.ts` | `src-tauri/src/**` | 타입 변경 시 typecheck 반영 확인 | `NOT_STARTED` | snake_case 불일치 방지 |
+| CI 파이프라인 | 없음 | GitHub Actions 2개 | `pnpm lint/typecheck/vitest` | `cargo fmt/clippy/test` | 자체 | `NOT_STARTED` | `legacy.yml` 은 Windows runner 필요 |
+
+---
+
+## 2. 프로토콜 / 통신 코어 (Phase 5–7)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 바이너리 프로토콜 정의(enum/헤더/상수) | `Core/Protocol/BinaryProtocol.cs` | `acc-protocol` | — | `crates/acc-protocol/src/proto.rs` | `BinaryProtocolCompatibilityTests` 이식 | `NOT_STARTED` | cmd 14종, 오류코드 8종, `DeviceFrameMaxBytes=4096`, path ≤127B / content ≤2047B |
+| 바이너리 인코더 | `Core/Protocol/BinarySerializer.cs` | `acc-protocol` | — | `serializer.rs` | MSTest 인코딩 기대 hex 이식 | `NOT_STARTED` | LE, packed, velocity ×100 고정소수점 |
+| 바이너리 디코더 | `Core/Protocol/BinaryDeserializer.cs` | `acc-protocol` | — | `deserializer.rs` | MSTest 이식 | `NOT_STARTED` | `TryParseResponseHeader`, `ParseGetFilesResponse`(ParentIndex 트리) 등 |
+| 패킷 디코더(모니터용) | `Core/Protocol/BinaryPacketDecoder.cs` (560줄) | `acc-protocol` | 표시만 | `packet_decoder.rs` | `BinaryPacketDecoderTests` 이식 | `NOT_STARTED` | 시리얼 모니터 "Packets" 탭의 핵심. 파싱 오류 카운트 포함 |
+| 오류 코드 → 문구 | `Core/Protocol/BinaryProtocolErrorText.cs` | `acc-protocol` + i18n | `i18n` 키 | `error_text.rs` | 신규 단위 테스트 | `NOT_STARTED` | 문구를 i18n 으로 뺄지 Rust 에 둘지 결정 필요 |
+| 펌웨어 파일 잘림 검사 | `Core/Protocol/FirmwareFileTruncationCheck.cs` | `acc-protocol` | 경고 표시 | `firmware.rs` | `FirmwareFileTruncationTests` 이식 | `NOT_STARTED` | **안전 로직 — 회귀 금지** |
+| 펌웨어 요청 검증(경로/내용 길이) | `Core/Protocol/FirmwareFileRequestValidation.cs`, `FirmwareFileContentFormatting.cs` | `acc-protocol` | — | `firmware.rs` | `FirmwareProtocolLimitTests` 이식 | `NOT_STARTED` | CRLF→장치 형식 정규화 포함 |
+| 저장 응답 투영 | `Core/Protocol/SaveFileResponseProjection.cs` | `acc-protocol` | 상태 문구 | `firmware.rs` | MSTest 이식 | `NOT_STARTED` | |
+| 모터 상태 병합 | `Core/Motors/{MotorStatePatch,MotorStateMerger}.cs` | `acc-protocol` | — | `motors.rs` | `MotorStateMergerTests` 이식 | `NOT_STARTED` | "있으면 patch, 없으면 추가" |
+| 모터 raw↔각도 변환 | `Core/Models/MotorState.cs:57-113` | `acc-protocol` + TS | `lib/motor.ts` (슬라이더 표시) | `motors.rs` | `MotorStateTests` 이식 | `NOT_STARTED` | 양방향 + 클램프. 슬라이더 편집에 필수 |
+| PONG → Device 투영 | `Core/Models/FirmwareStatusProjection.cs` | `acc-protocol` | — | `status.rs` | `FirmwareStatusProjectionTests` 이식 | `NOT_STARTED` | 가상모드 접미사 "(Virtual)" 포함 |
+| CRC16 | `Core/Link/Crc16.cs` | `acc-link` | — | `crc16.rs` | 신규 벡터 테스트 | `NOT_STARTED` | |
+| Fragment 프로토콜 v1 | `Core/Link/FragmentProtocol.cs` | `acc-link` | — | `fragment.rs` | 신규 + 골든 캡처 | `NOT_STARTED` | 헤더 13B, payload ≤30B, msg ≤10KB, frag 500ms / 세션 30s / NACK 200ms / 10라운드 |
+| Fragment 송신기 | `Core/Link/FragmentTransmitter.cs` | `acc-link` | — | `transmitter.rs` | 루프백 테스트 | `NOT_STARTED` | NACK 재전송, DONE 대기 |
+| Fragment 수신기 | `Core/Link/FragmentReceiver.cs` | `acc-link` | — | `receiver.rs` | 루프백 테스트 | `NOT_STARTED` | CRC 실패/중복/재조립 |
+| Fragment 세션 관리 | `Core/Link/SessionManager.cs` | `acc-link` | — | `session.rs` | 타임아웃 테스트 | `NOT_STARTED` | |
+| XBee API 프레임 빌더/파서 | `Core/Transport/{ApiFrameBuilder,ApiFrameParser,ApiFrameTypes}.cs` | `acc-xbee` | — | `frame.rs` | 골든 바이트 테스트 | `NOT_STARTED` | **API Mode 2 (escaped)** 처리 누락 주의 |
+| XBee 장치 (AT SH/SL, TX/RX/TxStatus) | `Core/Transport/XBeeDevice.cs` | `acc-xbee` | — | `device.rs` | 실장치 스모크 | `NOT_STARTED` | 브로드캐스트 `0x000000000000FFFF` |
+| 시리얼 포트 I/O | `Core/Transport/SerialPortWrapper.cs` | `acc-xbee` | — | `port.rs` (`serialport`) | 실장치 스모크 | `NOT_STARTED` | 115200 8N1, ReadTimeout 100ms, 버퍼 16KB |
+| 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`DashMap<u8, Mutex>`) | 동시성 테스트 | `NOT_STARTED` | **누락 시 RF 충돌 / 응답 오배달** |
+| 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `link_service.rs` | 타임아웃 연장 테스트 | `NOT_STARTED` | 키 `(srcId, cmd)`, `Pong→Ping` 되돌림, fragment 활동 시 연장 |
+| 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 | `NOT_STARTED` | Phase 5에 포함 — 이후 모든 화면 개발의 전제 |
+
+---
+
+## 3. 백엔드 연동 (Phase 7)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 백엔드 DTO 19종 | `Core/Backend/BackendDtos.cs` | `acc-backend` | `ipc/bindings.ts` | `dto.rs` (`serde` snake_case) | `BackendDtoSerializationTests` 이식 | `NOT_STARTED` | `BackendStoreDetailResponse` 의 `store_id` 레거시 호환 유지 |
+| HTTP 요청 빌더 / 인증 헤더 | `Infrastructure/BackendHttpRequest.cs` | `acc-backend` | — | `http.rs` | 헤더 조립 테스트 | `NOT_STARTED` | `Bearer` + `X-API-Key`, 값 있을 때만 부착, base URL 결합 규칙 |
+| Store 목록 / 상세 | `BackendServerCatalogClient.cs:25,63` | `acc-backend` | `ipc/backend.ts` | `catalog.rs` | `BackendServerCatalogClientTests` 이식 | `NOT_STARTED` | `GET /v1/service/stores?country_code=`, `/{id}/detail` |
+| Store 생성 / 수정 | `BackendServerCatalogClient.cs:132,163` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `NOT_STARTED` | `POST`/`PUT /v1/service/stores` |
+| PC 생성 / 수정 | `BackendServerCatalogClient.cs:191,102` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `NOT_STARTED` | |
+| Object 생성 / 수정 | `BackendServerCatalogClient.cs:224,258` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `NOT_STARTED` | |
+| 장치 로그 업로드 | `Infrastructure/BackendMonitoringService.cs` | `acc-backend` | — | `monitoring.rs` | `BackendMonitoringServiceTests` 이식 | `NOT_STARTED` | `POST /v1/service/objects/{id}/logs` |
+| Device → 로그 DTO 매핑 | `Core/Backend/BackendDeviceMapper.cs` | `acc-backend` | — | `mapper.rs` | `BackendDeviceMapperTests` 이식 | `NOT_STARTED` | `PowerConsumption` 항상 `null` (현행 유지) |
+| 전원 명령 SSE 수신 | `Infrastructure/BackendPowerSseService.cs` (343줄) | `acc-backend` | 이벤트 표시 | `sse.rs` | `BackendPowerSseServiceTests` 이식 | `NOT_STARTED` | **이중 인코딩 JSON** 파싱, 5초 재연결, `power_action`/`power_status` → `POWER_CTRL` 포워딩 |
+| object ID 해석 | `Infrastructure/BackendObjectIdResolver.cs` | `acc-backend` | — | `resolver.rs` | `BackendObjectIdResolverTests` 이식 | `NOT_STARTED` | 매핑 없으면 `None` → 동기화 스킵 |
+| 서버/로컬 설정 비교 | `Core/Backend/{BackendSettingsComparison,BackendServerSnapshot}.cs` | `acc-backend` 또는 TS | `lib/compare.ts` 후보 | `compare.rs` | `BackendSettingsComparisonTests` 이식 | `NOT_STARTED` | 순수 함수 — Rust/TS 어디든 가능. Rust 권장(테스트 이식 용이) |
+
+---
+
+## 4. 설정 / 저장소 / 시간 (Phase 8)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 앱 설정 모델 + JSON 영속 | `Infrastructure/SettingsService.cs`, `Core/Interfaces/ISettingsService.cs` | `acc-core` | `stores/settingsStore.ts` | `settings.rs` | `BackendSettingsSourceTests` 일부 이식 + 신규 | `NOT_STARTED` | `app-settings.json` 15필드, `backend-settings.json` 12필드. 필드명·기본값 동일 유지 |
+| 설정 경로 제공자 | `Infrastructure/BackendSettingsPathProvider.cs` | `acc-core` | — | `paths.rs` | `BackendSettingsPathProviderTests` 이식 | `NOT_STARTED` | MSIX `LocalFolder` → Tauri `app_local_data_dir()`. **경로가 달라진다** |
+| 설정 데이터 1회 이관 | 없음 (신규) | `acc-core` | 이관 결과 알림 | `migrate.rs` | 실기 검증 | `NOT_STARTED` | **R4 리스크.** 구 경로에서 JSON 3개 복사 + 백업 생성 |
+| API 키 보안 저장 | `Infrastructure/BackendApiKeyStore.cs` (PasswordVault) | `acc-core` (`keyring`) | 존재 여부만 | `secret.rs` | 실기 검증 | `NOT_STARTED` | 서비스명 `AnimatronicsControlCenter.BackendApi` / 계정 `X-API-Key` 유지. 호환성 실기 확인 필요. 현행은 저장 실패가 무음 → 알림 추가 |
+| 스캔 범위 정규화 | `SettingsService.cs:253-263`, `SettingsViewModel.cs:588-609` | `acc-core` | 입력 클램프 | `settings.rs` | 신규 | `NOT_STARTED` | 1~254 클램프 + start ≤ end 스왑 |
+| 타임존 카탈로그 (IANA 10종) | `Core/Protocol/PingTimeSettings.cs` | `acc-core` (`chrono-tz`) | 선택 UI | `timezone.rs` | `PingTimeZoneSettingsTests`, `PingTimeSettingsTests` 이식 | `NOT_STARTED` | DST 자동 반영. 구 설정(국가+고정오프셋) 마이그레이션 로직 포함 |
+| SNTP 시간 동기화 | `Infrastructure/NetworkTimeService.cs`, `Core/Utilities/SntpPacket.cs` | `acc-core` | `stores/timeSyncStore.ts` | `time_sync.rs` | `NetworkTimeServiceTests`, `SntpPacketTests` 이식 | `NOT_STARTED` | UDP 123, 3초 타임아웃, 서버 3개 순차. **PC 시계 미변경, 보정값만 보관** |
+| 시간 표시 포맷터 | `Core/Protocol/TimeSyncDisplayFormatter.cs` | TS | `lib/time.ts` | — | `TimeSyncDisplayFormatterTests` → Vitest | `NOT_STARTED` | 배지/현재시각 포맷 + DST 표시 |
+| 운영시간 로컬 캐시 | `Infrastructure/OperatingHoursCache.cs` | `acc-core` | — | `ops_cache.rs` | `OperatingHoursCacheTests` 이식 | `NOT_STARTED` | `operating-hours-cache.json` |
+
+---
+
+## 5. 셸 / 공통 UI (Phase 9)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `NOT_STARTED` | `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성 |
+| 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `NOT_STARTED` | 버전 못 읽을 때 "개발 빌드" 폴백 유지 |
+| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | shadcn `Popover` | `shell/ConnectionPopover.tsx` | `list_serial_ports`, `serial_connect` | RTL | `NOT_STARTED` | 플러그 아이콘 2종을 SVG 로 재작성 |
+| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `NOT_STARTED` | 16ms `DispatcherTimer` 제거 → 타임스탬프 + CSS 트랜지션 |
+| 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-core/traffic.rs` | `BackendTrafficStateTests` 이식 | `NOT_STARTED` | 활동창 300ms / 온라인창 5분 |
+| 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `useTheme()` | 설정 영속 | `ThemeModeSupportTests` → Vitest | `NOT_STARTED` | **재시작 요구 제거**(현행 대비 UX 개선). 브러시 ~60개 토큰화 |
+| 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/*.json` | — | RTL 언어 전환 | `NOT_STARTED` | 변환 스크립트 1회. 하드코딩 한국어 추출 작업 별도 (§R8) |
+| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `NOT_STARTED` | 색 상수를 CSS 토큰으로 |
+| 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | `thiserror` + 중앙 매퍼 | `ipc/invoke.ts`, 토스트 | `AppError` | 신규 | `NOT_STARTED` | 현행의 무음 `catch {}` 는 이식하지 않음 — **동작 변경 지점** |
+| 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook | `App.tsx` | `main.rs` | 신규 | `NOT_STARTED` | 신규 기능 (현행 미구현) |
+
+---
+
+## 6. 화면 이식 (Phase 9)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/`, `stores/deviceStore.ts` | `device_ping`, `device_scan` | RTL + Vitest | `NOT_STARTED` | hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지** |
+| 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/TimeSyncBadge.tsx` | `time://sync-status` 이벤트 | Vitest | `NOT_STARTED` | 1초 티커 |
+| 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn `Dialog` | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | `ScanDialogViewModelTests` → Vitest | `NOT_STARTED` | 현행에 **취소 없음**. 다이얼로그 생성 책임을 VM→컴포넌트로 이동 |
+| 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297` | Rust 태스크 | store 갱신 | `acc-xbee` 폴링 태스크 | `DeviceStatusRefreshPolicyTests` 이식 | `NOT_STARTED` | 응답 없음 시 `ApplyDisconnectedStatus` 동작 유지 |
+| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DetailHeader.tsx` | `device_ping` | RTL | `NOT_STARTED` | `DeviceDetailPageXamlTests` 는 이식 불가 |
+| 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `OverviewTab/MotionControlCard.tsx` | `device_motion_ctrl` | Vitest | `NOT_STARTED` | RepeatPlay 아이콘 `Path` 3개 → SVG. Seek 은 `onValueCommit` |
+| 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `OverviewTab/MotorGrid.tsx` | `device_get_motors`, `device_get_motor_state` | Vitest | `NOT_STARTED` | **개요 탭에서만 폴링** + 페이지 이탈 시 중단 조건 유지. 간격 250~5000ms |
+| 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `OverviewTab/FileInfoCard.tsx` | — | Vitest | `NOT_STARTED` | 총 재생시간/생성일은 값이 없으면 `Unavailable` (현행 동작) |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/` | `device_power_ctrl`, `device_error_clear` | **전용 회귀 테스트 필수** | `NOT_STARTED` | **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + CanExecute 가드. Rust 측에서도 해제 상태 검증 권장 |
+| 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | — | `NOT_STARTED` | **현행은 `—` 하드코딩 자리표시자.** 기능 추가 금지 — 자리표시자 그대로 이식 |
+| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest (pointer 이벤트) | `NOT_STARTED` | 임계값(끝에서 6px), 미달 복귀, capture lost 리셋, CSS 셔머 |
+| 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | `react-arborist` 또는 자체 | `FilesTab/FileTree.tsx` | `device_get_files` | Vitest | `NOT_STARTED` | `ParentIndex` 기반 트리 복원 로직 이식 |
+| 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/FileEditor.tsx` | `device_get_file`, `device_save_file`, `device_verify_file` | **`VerifyFileProtocolTests` 이식 + 안전 회귀 테스트** | `NOT_STARTED` | **안전 로직 3종 필수**: 잘림 차단 / 읽기 실패 차단 / 선택 변경 경합 방지 |
+| 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
+| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx` | `list_serial_ports`, `serial_connect` | `SettingsPageReorganizationTests` → RTL 재구성 | `NOT_STARTED` | 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 유지 |
+| 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch` | Vitest | `NOT_STARTED` | `NumberBox` 소수 1자리 정규화, 클램프(0.1~60), payload hex 미리보기 |
+| 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `time_sync_now` | Vitest | `NOT_STARTED` | 1초 티커 + 언마운트 정리 |
+| 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | — | RTL | `NOT_STARTED` | 테마 재시작 다이얼로그 제거 |
+| 설정 — 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `tauri-plugin-opener` | 버튼 | `settings_open_file/folder` | 수동 | `NOT_STARTED` | `notepad.exe`/`explorer.exe` 하드코딩 제거 |
+| 설정 — 저장 실패 알림 | `SettingsService.cs` 무음 `catch {}` | 토스트 | `ipc/invoke.ts` | `AppError` | 신규 | `NOT_STARTED` | **동작 변경 지점** (현행은 무음) |
+| 설정 — XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100,555-576` | — | — | — | — | `BLOCKED` | **XAML 바인딩 없음**(미사용). 이식 제외 여부 사용자 확인 필요 |
+| 백엔드 설정 — 서버 선택 캐스케이드 | `UI/Views/BackendSettingsPage.xaml:88-125`, `BackendSettingsViewModel.cs:174-268` | React | `routes/backend-settings/ServerPanel.tsx` | `backend_get_store_list/detail` | `BackendSettingsViewModelTests` → Vitest | `NOT_STARTED` | 재진입 억제 플래그 → 명시적 상태 머신으로 재설계 |
+| 백엔드 설정 — 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | React | `routes/backend-settings/ConnectionSection.tsx` | `api_key_set`, `api_key_get_presence` | Vitest | `NOT_STARTED` | **API 키 평문을 프런트로 내리지 않도록 정책 변경** |
+| 백엔드 설정 — 로컬 설정 / 비교 | `BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141` | React | `routes/backend-settings/LocalPanel.tsx` | `backend_compare`, `settings_save` | `BackendSettingsComparisonTests` 이식 | `NOT_STARTED` | 저장 시 PC 메타데이터 PUT 동작 유지 |
+| 백엔드 설정 — 오브제 매핑 표시 | `BackendSettingsPage.xaml:295-352` | React | `routes/backend-settings/MappingList.tsx` | — | Vitest | `NOT_STARTED` | `localObjectId==0` 휴리스틱을 테스트로 고정 후 이식 |
+| 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` + `zod` | `routes/backend-settings/RegistrationWizard/` | `backend_create/update_*` | `BackendRegistrationViewModelTests` → Vitest | `NOT_STARTED` | 위도/경도 `InvariantCulture` 파싱 유지. 부분 생성 시 롤백 없음(현행 유지 + 문서화) |
+| 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `settings_patch` | `BackendObjectMappingEditorViewModelTests` → Vitest | `NOT_STARTED` | 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종 |
+| API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅 | `api_key_get_presence` | `BackendApiKeyStartupPromptTests` → Vitest | `NOT_STARTED` | "나중에" 시 백엔드 태스크 미기동 동작 유지. `XamlRoot` 대기 우회 코드 불필요 |
+| 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_*` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest, `ServerMonitorPageXamlTests` 이식 불가 | `NOT_STARTED` | TSV 내보내기 포맷 유지 |
+| 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/SerialTab.tsx` | `serial://traffic` | Vitest | `NOT_STARTED` | **10,000행 가상화 필수.** 75ms/500건 배칭 |
+| 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/PacketsTab.tsx` | `acc-protocol` 디코더 | `BinaryPacketDecoderTests` 이식 | `NOT_STARTED` | 필터 6종. **필터 값 한국어 리터럴 → 열거형 전환 필수** |
+| 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/ComRawTab.tsx` | `traffic_comraw_set_capture` + `serial://comraw` | `ComRawTrafficTapTests` 이식 | `NOT_STARTED` | **기본 OFF**, 페이지 이탈 시 자동 해제 |
+| 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/Toolbar.tsx` | `tauri-plugin-dialog/fs/clipboard` | `SerialMonitorImproveTests`, `SerialMonitorPageAutoScrollTests` → Vitest | `NOT_STARTED` | HWND 전달 불필요. 로그 포맷 유지 |
+| 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트(권장) 또는 `WebviewWindow` | `routes/serial-monitor/` | — | 수동 | `NOT_STARTED` | **R9.** 초기에는 단일 창 라우트로 통합 권장 |
+| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `NOT_STARTED` | `TimePicker` → 커스텀 시간 입력. 캐시 폴백 표시 유지 |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `NOT_STARTED` | **체크섬 비대칭(R6) 유지.** diff 판정을 문자열 왕복 대신 분(minute) 기준으로 개선 권장 |
+| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | shadcn `Dialog` + `Accordion` | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `NOT_STARTED` | chevron 글리프 비가시 리터럴 → `lucide-react` |
+| 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `NOT_STARTED` | 요일 라벨, 상태 문구, 버튼 라벨 전부 |
+| 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
+| 릴리즈 노트 창 | `UI/Views/ReleaseNotesWindow.xaml`, `ReleaseNotesViewModel.cs`, `Core/Utilities/ReleaseNotesCatalog.cs` | React 모달/라우트 | `routes/release-notes/`, `src/data/release-notes.ts` | `app_version` | `ReleaseNotesCatalogTests` → Vitest | `NOT_STARTED` | 카탈로그를 데이터 파일로 분리. 글리프 16종 재매핑. "최신==앱버전" 검사 유지 |
+
+---
+
+## 7. 백그라운드 / 스케줄러 (Phase 10)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 앱 시작 시퀀스 7단계 | `App.xaml.cs:27-63` | Tauri `setup` + 프런트 부트 | `App.tsx` | `main.rs` setup | 통합 테스트 | `NOT_STARTED` | 순서 의존. API 키 유무에 따른 분기 유지 |
+| 앱 종료 정리 | `MainWindow.xaml.cs:358-371` | `RunEvent::ExitRequested` | — | `main.rs` | 로그 확인 | `NOT_STARTED` | SSE / 자동동기화 정지 |
+| SNTP 주기 동기화 (1시간) | `App.xaml.cs:33`, `NetworkTimeService.Start` | Rust 태스크 | `time://sync-status` 구독 | `acc-core` | 신규 | `NOT_STARTED` | 즉시 1회 + 1시간 |
+| 백엔드 대시보드 동기화 (5초) | `Infrastructure/BackendDashboardSyncService.cs` | Rust 태스크 | — | `acc-backend` | `BackendDashboardSyncServiceTests` 이식 | `NOT_STARTED` | `BackendSyncIntervalSeconds`, 최소 1초 |
+| SSE 구독 + 재연결 (5초) | `Infrastructure/BackendPowerSseService.cs` | Rust 태스크 (objectId 별) | — | `acc-backend` | 이식 | `NOT_STARTED` | |
+| 운영시간 자동 동기화 (매시 정각) | `Infrastructure/OperatingHoursAutoSyncService.cs` | Rust 태스크 | 카운트다운 배지 | `acc-core` | `OperatingHoursAutoSyncServiceTests` 이식 | `NOT_STARTED` | `GetDelayToNextTopOfHour` 로직 이식 |
+| 장치 상태 폴링 | `DashboardViewModel.cs:207-245` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | `PingIntervalSeconds`, 토글 OFF 시 즉시 정지 |
+| 모터 상태 폴링 | `DeviceDetailViewModel.cs:276-286` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | 화면/탭 진입·이탈로 start/stop |
+| 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `NOT_STARTED` | 타이머 불필요 |
+| 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `serialMonitorStore` | `acc-core` | 성능 테스트 | `NOT_STARTED` | **R5** |
+| 1초 티커 3종 (배지/현재시각/릴레이) | `DashboardViewModel.cs:72-78`, `SettingsViewModel.cs:205-219`, `DeviceDetailViewModel.cs:793-809` | 프런트 `setInterval` | 각 라우트 | — | Vitest | `NOT_STARTED` | 언마운트 정리 필수 |
+| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55` | 프런트 타이머 | `routes/operating-hours/` | `ops://autosync-countdown` | Vitest | `NOT_STARTED` | |
+
+---
+
+## 8. 로깅 / 진단 (Phase 11)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 파일 로깅 | **없음** | `tracing` + `tracing-appender` | console 만 | `main.rs` 초기화 | 수동 | `NOT_STARTED` | **신규.** 현행 미구현 |
+| 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee`, `acc-link` | CRC 실패 유발 → 로그 확인 | `NOT_STARTED` | 현행에서 유실되던 진단 정보 회복 |
+| 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `serialMonitorStore` | `traffic.rs` | `SerialTrafficTapTests` 이식 | `NOT_STARTED` | TX/RX 카운터 별도 관리 |
+| COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | `ComRawTrafficTapTests` 이식 | `NOT_STARTED` | |
+| 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-core` | `backendStore` | `traffic.rs` | `BackendTrafficTapTests`, `BackendTrafficStateTests` 이식 | `NOT_STARTED` | 활동창 300ms / 온라인창 5분 |
+| 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | 버튼 | — | 수동 | `NOT_STARTED` | 포맷 유지: `>[HH:mm:ss.fff]line`, 서버 TSV |
+| 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary | `App.tsx` | `main.rs` | 신규 | `NOT_STARTED` | **신규** |
+
+---
+
+## 9. 패키징 / 배포 / 업데이트 (Phase 12)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 패키징 | MSIX (`Package.appxmanifest`, `EnableMsixTooling`) | NSIS + MSI | — | `tauri.conf.json` `bundle` | 설치/제거 수동 | `NOT_STARTED` | 형식 변경 → 설정 이관(§4) 필수 |
+| 코드 서명 | `PackageCertificateThumbprint=B0D3…6ADB`, SHA256 타임스탬프 | Tauri 번들러 `certificateThumbprint` | — | `tauri.conf.json` | 서명 검증 | `NOT_STARTED` | 자체 서명이면 `.cer` 배포 절차 유지 |
+| 버전 단일 출처 | `Package.appxmanifest` `Version=1.1.17.1` | `tauri.conf.json` `version` | `getVersion()` | `package_info()` | Vitest | `NOT_STARTED` | 1.1.17.1 승계 시작 |
+| 자동 업데이트 | **없음** (`GenerateAppInstallerFile=false`, `HoursBetweenUpdateChecks=0`) | `tauri-plugin-updater` | 업데이트 UI | 플러그인 설정 | 배포 왕복 테스트 | `NOT_STARTED` | **신규.** minisign 키를 코드 서명과 별도 관리 |
+| 배포 절차 문서 | `배포 게시 하기.png`, `Properties/PublishProfiles/FolderProfile.pubxml` (ARM64) | `docs/release-process.md` (신규) | — | — | — | `NOT_STARTED` | 현행은 스크린샷 1장. ARM64 포함 여부 결정 필요 |
+| 앱 재시작 | `AppInstance.Restart` | `tauri-plugin-process` `relaunch()` | — | — | 수동 | `NOT_STARTED` | 테마용 재시작 요구 자체는 제거 |
+| 아이콘 / 로고 자산 | `Assets/*.png` 5종 | Tauri 아이콘 세트 | — | `src-tauri/icons/` | — | `NOT_STARTED` | `tauri icon` 으로 생성 |
+
+---
+
+## 10. 전환 / 검증 (Phase 13)
+
+| 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
+|---|---|---|---|---|---|---|---|
+| 안전 로직 회귀 스위트 | `architecture.md §10` 15개 항목 | 전용 테스트 스위트 | Vitest | `cargo test` | 자체 | `NOT_STARTED` | 실패 시 릴리즈 차단 게이트로 사용 |
+| 프로토콜 골든 캡처 비교 | 현행 앱 시리얼 모니터 로그 | `tests/golden/*.txt` | — | `cargo test` | 자체 | `NOT_STARTED` | 두 앱의 원시 바이트 대조 |
+| 화면별 패리티 체크리스트 | 이 문서 §6 | `docs/parity-checklist.md` (신규) | — | — | 육안 | `NOT_STARTED` | |
+| 설정 이관 실기 검증 | — | — | — | `acc-core/migrate.rs` | 실기 | `NOT_STARTED` | **R4.** 현행 설정이 있는 PC 에서 확인 |
+| 현장 파일럿 | — | — | — | — | 2주 무사고 | `NOT_STARTED` | |
+| `legacy-winui/` 동결 | — | `legacy-winui/README.md` | — | — | — | `NOT_STARTED` | 전환 완료 후 |
+
+---
+
+## 11. 결정 대기 항목 (`BLOCKED`)
+
+사용자 판단이 필요한 항목이다. 마이그레이션 진행 자체를 막지는 않지만,
+해당 기능을 이식할 시점에는 결정이 필요하다.
+
+| # | 항목 | 현행 상태 | 선택지 |
+|---|---|---|---|
+| 1 | 대시보드 Play/Stop 버튼 | `// TODO: connect play/stop command` — 클릭해도 아무 일 없음 | (a) 미구현 그대로 이식 **[기본]** (b) 구현 |
+| 2 | 장치 상세 터미널/로그 탭 | `Visibility="Collapsed"` 자리표시자 | (a) 이식하지 않음 **[기본]** (b) 이식 후 숨김 유지 |
+| 3 | 전원 탭 계측 4칸(전압/전류/전력/사이클) | `—` 하드코딩 | (a) 자리표시자 그대로 **[기본]** (b) 백엔드 `power_consumption` 연동 |
+| 4 | 운영시간 헤더 뒤로 버튼 | Click 핸들러 미연결 — **동작하지 않음** | (a) 동작하게 수정 (b) 현행 유지 |
+| 5 | XBee 전용 연결 UI 표면 | VM 에만 존재, XAML 바인딩 없음 | (a) 이식 제외 **[기본]** (b) UI 노출 |
+| 6 | `SerialPortDeviceInfoProvider` (레지스트리 장치명) | 구현·테스트 있으나 호출되지 않음 | (a) `serialport` USB 메타데이터로 **기능 부활** (b) 제외 |
+| 7 | 시리얼 모니터 별도 창 | 별도 `Window` | (a) 단일 창 라우트 통합 **[기본, R9]** (b) `WebviewWindow` 유지 |
+| 8 | 시리얼 모니터 상태바 "연결됨" | 실제 상태와 무관한 하드코딩 | (a) 실제 연결 상태 반영 (b) 현행 유지 |
+| 9 | 스캔 취소 기능 | 없음 | (a) 추가 (b) 현행 유지 **[기본]** |
+| 10 | 등록 위저드 부분 실패 롤백 | 롤백 없음 | (a) 현행 유지 + 경고 문구 **[기본]** (b) 롤백 구현 |
+| 11 | 설정/API키 저장 실패 알림 | 무음 `catch {}` | (a) 토스트 알림 추가 **[기본, 권장]** (b) 현행 유지 |
+| 12 | API 키 평문 프런트 노출 | `BackendSettingsViewModel.BackendApiKey` 가 화면 바인딩 | (a) 존재 여부만 노출 **[기본, 권장]** (b) 현행 유지 |
+| 13 | ARM64 지원 | 퍼블리시 프로필이 ARM64 | (a) x64 + ARM64 둘 다 (b) x64 만 |
+| 14 | 미사용 레거시 파일 | `NdjsonLineFramer`, `FileContent`, `SerialMessage`, `IXBeeTransport` | (a) 이식 제외(파일은 `legacy-winui/` 에 보존) **[기본]** (b) 삭제 |
+| 15 | `Verification/` 프로젝트 | `.sln` 미포함, 소스 복제본 보유 | (a) `legacy-winui/` 로 함께 이동 후 방치 **[기본]** (b) 정리 |
