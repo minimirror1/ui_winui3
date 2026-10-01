@@ -350,6 +350,8 @@ references/
 app/node_modules/
 app/dist/
 app/src-tauri/target/
+# tauri-build output (capability JSON schemas), regenerated on every build.
+app/src-tauri/gen/
 app/.vite/
 
 
