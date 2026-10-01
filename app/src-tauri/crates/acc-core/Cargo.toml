@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+acc-protocol = { path = "../acc-protocol" }
 keyring = "3"
 chrono = "0.4"
 chrono-tz = "0.10"

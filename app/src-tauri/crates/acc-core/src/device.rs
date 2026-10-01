@@ -1,0 +1,116 @@
+//! Port of `legacy-winui/.../Core/Models/Device.cs`.
+//!
+//! The WinUI type is an `ObservableObject` whose `[ObservableProperty]` setters re-raise
+//! `CardStatus` / `MotionProgress`; here those are plain fields and two derived getters,
+//! because change notification moves to the frontend store.
+
+use std::time::Duration;
+
+use acc_protocol::motors::MotorState;
+use acc_protocol::PowerStatus;
+use chrono::{DateTime, Utc};
+
+/// `MotionState` — playback state as the app tracks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MotionState {
+    /// Nothing known yet; also the state a fresh [`Device`] starts in.
+    #[default]
+    Idle,
+    /// Motion is running.
+    Playing,
+    /// Motion is held at its current position.
+    ///
+    /// Never produced by [`crate::status::apply`] — the firmware's PAUSE lands as
+    /// `BinaryPingState::Stopped`. Kept because the WinUI card styling reads it.
+    Paused,
+    /// Motion is stopped.
+    Stopped,
+}
+
+/// `DeviceCardStatus` — which visual state the dashboard card shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceCardStatus {
+    /// Connected, no error, nothing known about the motion yet.
+    Idle,
+    /// Connected and stopped.
+    Ready,
+    /// Motion running or paused.
+    Playing,
+    /// Disconnected or reporting an error.
+    Fault,
+}
+
+/// One device as the app knows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Device {
+    /// Device id (`tar_id` on the wire).
+    pub id: i32,
+    /// Display name.
+    pub name: String,
+    /// Whether the last exchange with the device succeeded.
+    pub is_connected: bool,
+    /// Human-readable state text; `"Unknown"` until the first PONG.
+    pub status_message: String,
+    /// Length of the loaded motion.
+    pub motion_total_time: Duration,
+    /// Number of motion rows loaded on the device.
+    pub motion_data_count: i32,
+    /// When the motion was created. `None` is the C# `default(DateTime)`.
+    pub motion_created_at: Option<DateTime<Utc>>,
+    /// Playback state.
+    pub motion_state: MotionState,
+    /// Playback position.
+    pub motion_current_time: Duration,
+    /// XBee 64-bit address of the radio that answered.
+    pub address64: u64,
+    /// Firmware power rail state.
+    pub power_status: PowerStatus,
+    /// Whether the firmware is reporting an error.
+    pub has_error: bool,
+    /// Motors reported by GET_MOTORS / GET_MOTOR_STATE.
+    pub motors: Vec<MotorState>,
+}
+
+impl Device {
+    /// `new Device(int id)` — the C# constructor's field initialisers.
+    pub fn new(id: i32) -> Self {
+        Self {
+            id,
+            name: String::new(),
+            is_connected: false,
+            status_message: "Unknown".to_owned(),
+            motion_total_time: Duration::ZERO,
+            motion_data_count: 0,
+            motion_created_at: None,
+            motion_state: MotionState::Idle,
+            motion_current_time: Duration::ZERO,
+            address64: 0,
+            power_status: PowerStatus::Off,
+            has_error: false,
+            motors: Vec::new(),
+        }
+    }
+
+    /// `CardStatus`.
+    pub fn card_status(&self) -> DeviceCardStatus {
+        if !self.is_connected || self.has_error {
+            return DeviceCardStatus::Fault;
+        }
+
+        match self.motion_state {
+            MotionState::Playing | MotionState::Paused => DeviceCardStatus::Playing,
+            MotionState::Idle => DeviceCardStatus::Idle,
+            MotionState::Stopped => DeviceCardStatus::Ready,
+        }
+    }
+
+    /// `MotionProgress` — 0.0 while the total length is unknown.
+    pub fn motion_progress(&self) -> f64 {
+        let total = self.motion_total_time.as_secs_f64();
+        if total <= 0.0 {
+            return 0.0;
+        }
+
+        (self.motion_current_time.as_secs_f64() / total).clamp(0.0, 1.0)
+    }
+}

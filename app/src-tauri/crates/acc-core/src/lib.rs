@@ -1,15 +1,20 @@
-//! Settings, time sync (SNTP), traffic taps, and the virtual device. Implemented in Phase 5+.
+//! App-level state that is not the wire protocol: the [`device`] model, the PONG → device
+//! [`status`] projection, and the in-process [`virtual_device`] that stands in for firmware.
+//!
+//! Faithful port of `legacy-winui/.../Core/Models/{Device,FirmwareStatusProjection}.cs` and
+//! `legacy-winui/.../Infrastructure/VirtualDeviceManager.cs`. Encoding and decoding stay in
+//! `acc-protocol`; this crate only decides *what* to say and *what it means*.
+//!
+//! Still to land here (see `docs/migration-status.md`): settings persistence, the IANA
+//! timezone catalog, SNTP time sync, the operating-hours cache, and the traffic taps.
 
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+#![forbid(unsafe_code)]
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod device;
+pub mod status;
+pub mod virtual_device;
 
-    #[test]
-    fn it_works() {
-        assert_eq!(add(2, 2), 4);
-    }
-}
+mod virtual_fs;
+
+pub use device::{Device, DeviceCardStatus, MotionState};
+pub use virtual_device::{UnixSecondsProvider, VirtualDeviceManager};

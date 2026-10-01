@@ -21,7 +21,9 @@
   (`cargo test` 120건 / `clippy -D warnings` PASS — 아래 "Phase 5a verification" 참고).
 - Phase 5b(`acc-link` 이식) 검증 완료 → CRC16 / Fragment / 송신기 / 수신기 / 세션 행은 `DONE`
   (`cargo test` 61건 / `clippy -D warnings` PASS — 아래 "Phase 5b verification" 참고).
-  `acc-xbee` 이하는 `NOT_STARTED`.
+- Phase 5c(`acc-core` 가상 장치 + `Device` + PONG 투영 이식) 구현 완료 → 해당 3개 행은 `TESTING`
+  (`cargo test` 43건 / `clippy -D warnings` PASS — 아래 "Phase 5c verification" 참고).
+  `acc-core` 의 나머지(설정 / 타임존 / SNTP / 트래픽 탭)와 `acc-xbee` 이하는 `NOT_STARTED`.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -60,7 +62,8 @@
 | 운영시간 페이로드 인코딩/디코딩 | `Core/Protocol/BinarySerializer.cs`, `BinaryDeserializer.cs`, `Core/OperatingHours/OperatingHoursSchedule.cs` | `acc-protocol` | — | `operating_hours.rs` | `tests/operating_hours_protocol.rs` | `DONE` | Phase 5a. 43B 고정 페이로드 + FNV-1a 32 체크섬. `FromStoreDetail`/`FromBackend`(백엔드 DTO 파싱)는 `acc-backend` 로 이연 |
 | 모터 상태 병합 | `Core/Motors/{MotorStatePatch,MotorStateMerger}.cs` | `acc-protocol` | — | `motors.rs` | `tests/motor_state.rs` | `DONE` | Phase 5a. "있으면 patch, 없으면 추가". `ObservableCollection` → `Vec<MotorState>` (변경 통지는 프런트로 이동). `maxRaw` 기본값 180 quirk 보존 |
 | 모터 raw↔각도 변환 | `Core/Models/MotorState.cs:57-113` | `acc-protocol` + TS | `lib/motor.ts` (슬라이더 표시) | `motors.rs` | `tests/motor_state.rs` | `DONE` | Phase 5a. 양방향 + 클램프. 슬라이더 편집에 필수. `lib/motor.ts` 쪽은 Phase 6 |
-| PONG → Device 투영 | `Core/Models/FirmwareStatusProjection.cs` | `acc-core` | — | `status.rs` | `FirmwareStatusProjectionTests` 이식 | `NOT_STARTED` | 가상모드 접미사 "(Virtual)" 포함. `Device` 모델에 의존해 Phase 5b(`acc-core`)로 이연. PONG 페이로드 파싱 부분만 `tests/binary_protocol_compatibility.rs` 에 선이식 |
+| 장치 모델 | `Core/Models/Device.cs` | `acc-core` | `stores/deviceStore.ts` | `device.rs` | `tests/firmware_status_projection.rs` | `DONE` | Phase 5c. `Device` / `MotionState` / `DeviceCardStatus` + 파생값 `card_status()` · `motion_progress()`. `ObservableObject` 변경 통지는 프런트로 이동. `MotionCreatedAt` 은 `default(DateTime)` → `Option<DateTime<Utc>>` |
+| PONG → Device 투영 | `Core/Models/FirmwareStatusProjection.cs` | `acc-core` | — | `status.rs` | `FirmwareStatusProjectionTests` 이식 (`tests/firmware_status_projection.rs`) | `DONE` | Phase 5c. 가상모드 접미사 "(Virtual)" 포함 — 미정의 state 바이트는 `"Unknown"`. MSTest 의 `TryParsePongResponse_*` 2건은 디코더 테스트라 `acc-protocol` 쪽에 유지 |
 | CRC16 | `Core/Link/Crc16.cs` | `acc-link` | — | `crc16.rs` | `tests/crc16.rs` (신규) | `DONE` | Phase 5b. CRC-16/CCITT-FALSE(poly 0x1021 / init 0xFFFF / 무반사 / 무 XOR), 프레임 말미 빅엔디언. 표준 검사값 `"123456789"`→`0x29B1` + 전 바이트 1비트 플립 거부 고정 |
 | Fragment 프로토콜 v1 | `Core/Link/FragmentProtocol.cs` | `acc-link` | — | `fragment.rs` | `tests/fragment_frames.rs` (신규 골든) | `DONE` | Phase 5b. 헤더 13B, payload ≤30B, msg ≤10KB, frag 500ms / 세션 30s / NACK 200ms / 10라운드 — 상수 전부 테스트로 고정. `(FragmentType)byte` 미정의값 보존(`frame_type: u8`). NACK count 바이트가 255 초과 시 래핑되는 C# 결함은 와이어 호환 때문에 보존(README 참고). `NACK_INTERVAL_MS` 는 C# 에서도 미사용 |
 | Fragment 송신기 | `Core/Link/FragmentTransmitter.cs` | `acc-link` | — | `transmitter.rs` | `tests/transmitter.rs`, `tests/loopback.rs` (신규) | `DONE` | Phase 5b. NACK 재전송 + DONE 완료. 전송은 `SendPlan`(프레임 + 프레임 간 지연 10/15/20/30ms) 반환으로 대체 — 실제 송신/`Task.Delay`/DONE 대기는 `acc-xbee`. MTU `clamp(10,34)`, 빈 메시지도 1 프래그먼트, 11번째 NACK 라운드에서 세션 폐기 |
@@ -71,7 +74,7 @@
 | 시리얼 포트 I/O | `Core/Transport/SerialPortWrapper.cs` | `acc-xbee` | — | `port.rs` (`serialport`) | 실장치 스모크 | `NOT_STARTED` | 115200 8N1, ReadTimeout 100ms, 버퍼 16KB |
 | 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`DashMap<u8, Mutex>`) | 동시성 테스트 | `NOT_STARTED` | **누락 시 RF 충돌 / 응답 오배달** |
 | 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `link_service.rs` | 타임아웃 연장 테스트 | `NOT_STARTED` | 키 `(srcId, cmd)`, `Pong→Ping` 되돌림, fragment 활동 시 연장 |
-| 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 | `NOT_STARTED` | Phase 5에 포함 — 이후 모든 화면 개발의 전제 |
+| 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs`, `virtual_fs.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 + 신규 | `DONE` | Phase 5c. 명령 13종 전부(ping/move/motion/power/error_clear/모터 2종/파일 4종/운영시간 2종) + 브로드캐스트 무응답. `Func<DateTimeOffset>` → `UnixSecondsProvider`(unix 초). 파일시스템은 C# `Dictionary` 삽입순서 의존이라 `Vec` 로 유지, 크기는 UTF-16 단위. `acc-xbee` 불필요 |
 
 ---
 
@@ -291,3 +294,27 @@
 - Deferred to Phase 6 (`acc-xbee`): driving the fragment pacing and the cleanup tick, routing
   `RxEvent`s between the two halves, the `SESSION_TIMEOUT_MS` send wait, duplicate-message
   suppression after `CompleteMessage`, and clamping the wire `total_len` before reassembly.
+
+## Phase 5c verification
+
+- Orchestrator re-verified 2026-10-01 KST: `cargo test -p acc-core` **43 PASS**, `clippy -D warnings` **PASS**. Promoted related rows to `DONE`. (acc-core: 가상 장치 + Device + PONG 투영)
+
+- Port written against `Core/Models/{Device,FirmwareStatusProjection}.cs` 와
+  `Infrastructure/VirtualDeviceManager.cs`; 위 3개 행은 orchestrator 검토 대기로 `TESTING`
+  (2026-10-01 KST).
+- `cargo test -p acc-core` → **PASS** (43 tests across 3 files: `virtual_device_manager_protocol`
+  30, `firmware_status_projection` 8, `virtual_device_manager_operating_hours` 5).
+- `cargo clippy -p acc-core --all-targets -- -D warnings` → **PASS**, `cargo fmt --check` → **PASS**.
+- 이식한 MSTest 는 8건뿐이라(프로토콜 7 + 운영시간 1) 나머지는 신규다: GET_FILES 트리 순서/부모
+  인덱스, GET_MOTORS 고정소수점 왕복, GET_MOTOR_STATE 홀짝 부분응답 + raw 랩어라운드, GET_FILE /
+  SAVE_FILE / VERIFY_FILE 왕복과 오류 경로, 브로드캐스트·짧은 프레임 무응답, 미정의 cmd/action
+  처리, 장치별 파일시스템·운영시간 분리.
+- MSTest 클래스 중 `EvaluateSaveResponse_*` 3건과 `TryParsePongResponse_*` 2건은 각각
+  `SaveFileResponseProjection` / `BinaryDeserializer` 테스트라 `acc-protocol` 스위트에 남겼다.
+- 의존성은 기존 선언(`keyring` 3 / `chrono` 0.4 / `chrono-tz` 0.10)에 `acc-protocol` path dep 만
+  추가 — `Cargo.lock` 신규 항목 없음. 오류 타입이 필요한 경로가 없어 `thiserror` 는 도입하지 않았다
+  (`process_binary_command` 는 `Option<Vec<u8>>`, 장치 오류는 와이어 오류 프레임으로 표현).
+- 보존한 .NET 동작과 의도적 차이는 `app/src-tauri/crates/acc-core/README.md` 에 정리.
+- `acc-core` 잔여 이연 항목(Phase 8 이후): 설정 모델 + JSON 영속 / 설정 경로 제공자 / 설정 이관 /
+  API 키 보안 저장(`keyring`) / IANA 타임존 카탈로그 / SNTP / 운영시간 캐시 + 자동 동기화 /
+  트래픽 탭 3종. 이번 작업에 필요하지 않아 스텁도 만들지 않았다.

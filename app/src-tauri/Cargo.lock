@@ -13,6 +13,7 @@ dependencies = [
 name = "acc-core"
 version = "0.1.0"
 dependencies = [
+ "acc-protocol",
  "chrono",
  "chrono-tz",
  "keyring",
