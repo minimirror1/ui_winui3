@@ -475,15 +475,16 @@ pub fn backend_compare(
 }
 
 /// The shared tap every catalog client reports into — `commands/server_monitor.rs` reads the same
-/// `Arc` back out to drive the Server Monitor page (Phase 9j).
-fn traffic_tap(state: &AppState) -> Option<Arc<dyn TrafficTap>> {
+/// `Arc` back out to drive the Server Monitor page (Phase 9j), and `commands/ops.rs` reuses it too
+/// (Phase 9k) so operating-hours traffic shows up on the Server Monitor page like everything else.
+pub(crate) fn traffic_tap(state: &AppState) -> Option<Arc<dyn TrafficTap>> {
     Some(state.backend_traffic.clone())
 }
 
 /// `BackendConfig` for the catalog client — the API key is read fresh from the credential store
 /// on every call and never cached in `AppState`, so it never outlives the single exchange it
-/// authenticates.
-fn build_config(settings: &BackendSettings) -> BackendConfig {
+/// authenticates. `commands/ops.rs` reuses this rather than building its own `BackendConfig`.
+pub(crate) fn build_config(settings: &BackendSettings) -> BackendConfig {
     let api_key = KeyringApiKeyStore::new().load().unwrap_or_default();
     BackendConfig {
         is_backend_sync_enabled: settings.is_sync_enabled,

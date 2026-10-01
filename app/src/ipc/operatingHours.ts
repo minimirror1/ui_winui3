@@ -1,0 +1,65 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { OperatingHoursCompareResultDto } from "./OperatingHoursCompareResultDto";
+import type { OperatingHoursDayDto } from "./OperatingHoursDayDto";
+import type { OperatingHoursDeviceReadDto } from "./OperatingHoursDeviceReadDto";
+import type { OperatingHoursLoadResultDto } from "./OperatingHoursLoadResultDto";
+import type { OperatingHoursWriteResultDto } from "./OperatingHoursWriteResultDto";
+
+/** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
+
+/** `OperatingHoursSource.LoadAsync` — server detail, falling back to the local cache. */
+export function opsLoadFromServer(): Promise<OperatingHoursLoadResultDto> {
+  return invoke<OperatingHoursLoadResultDto>("ops_load_from_server");
+}
+
+/** `OperatingHoursSource.SaveAsync` — push the edited days, then re-load the canonical state. */
+export function opsPushToServer(days: OperatingHoursDayDto[]): Promise<OperatingHoursLoadResultDto> {
+  return invoke<OperatingHoursLoadResultDto>("ops_push_to_server", { days });
+}
+
+/** `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME. */
+export function deviceGetOperatingHours(deviceId: number): Promise<OperatingHoursDeviceReadDto> {
+  return invoke<OperatingHoursDeviceReadDto>("device_get_operating_hours", { deviceId });
+}
+
+/** `SerialService.SetOperatingHoursAsync` — SET_OPERATE_TIME to one device. */
+export function opsSendToDevice(
+  deviceId: number,
+  days: OperatingHoursDayDto[],
+): Promise<OperatingHoursWriteResultDto> {
+  return invoke<OperatingHoursWriteResultDto>("ops_send_to_device", { deviceId, days });
+}
+
+/** `OperatingHoursDeviceSyncService.SyncRangeAsync` — SET_OPERATE_TIME to every device in range. */
+export function opsSendToDeviceRange(
+  startDeviceId: number,
+  endDeviceId: number,
+  days: OperatingHoursDayDto[],
+): Promise<OperatingHoursWriteResultDto[]> {
+  return invoke<OperatingHoursWriteResultDto[]>("ops_send_to_device_range", {
+    startDeviceId,
+    endDeviceId,
+    days,
+  });
+}
+
+/** `OperatingHoursSyncViewModel.CompareCurrentDeviceAsync`. */
+export function opsCompareDevice(
+  deviceId: number,
+  days: OperatingHoursDayDto[],
+): Promise<OperatingHoursCompareResultDto> {
+  return invoke<OperatingHoursCompareResultDto>("ops_compare_device", { deviceId, days });
+}
+
+/** `OperatingHoursSyncViewModel.CompareAllDevicesAsync`. */
+export function opsCompareDeviceRange(
+  startDeviceId: number,
+  endDeviceId: number,
+  days: OperatingHoursDayDto[],
+): Promise<OperatingHoursCompareResultDto[]> {
+  return invoke<OperatingHoursCompareResultDto[]>("ops_compare_device_range", {
+    startDeviceId,
+    endDeviceId,
+    days,
+  });
+}

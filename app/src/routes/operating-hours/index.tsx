@@ -1,3 +1,5 @@
+import { OperatingHoursPage } from "./OperatingHoursPage";
+
 export default function OperatingHoursRoute() {
-  return <div>Operating hours (Phase 5+)</div>;
+  return <OperatingHoursPage />;
 }

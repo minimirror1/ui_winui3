@@ -1,0 +1,117 @@
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
+import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
+
+/**
+ * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
+ * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a plain `<input type="time">`
+ * per day, the "휴무" toggle button becomes [`Switch`]. Cache-fallback stays visible as a banner
+ * rather than being folded into the status line, so it survives a glance.
+ */
+export function ServerPane() {
+  const { t } = useTranslation();
+  const storeId = useOperatingHoursStore((state) => state.storeId);
+  const serverDays = useOperatingHoursStore((state) => state.serverDays);
+  const schedule = useOperatingHoursStore((state) => state.schedule);
+  const loadStatus = useOperatingHoursStore((state) => state.loadStatus);
+  const isFromCache = useOperatingHoursStore((state) => state.isFromCache);
+  const serverStatusMessage = useOperatingHoursStore((state) => state.serverStatusMessage);
+  const pushing = useOperatingHoursStore((state) => state.pushing);
+  const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
+  const pushToServer = useOperatingHoursStore((state) => state.pushToServer);
+  const setServerDay = useOperatingHoursStore((state) => state.setServerDay);
+
+  const isLoading = loadStatus === "loading";
+  const isLoaded = loadStatus === "loaded";
+
+  const storeInfoParts = [
+    schedule?.storeName,
+    schedule?.timezone,
+    schedule?.modifiedAt ? t("OperatingHours_Server_ModifiedAt", { date: schedule.modifiedAt }) : null,
+  ].filter((part): part is string => Boolean(part));
+
+  return (
+    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[#22c55e] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={isLoading} onClick={() => void loadFromServer()}>
+            {t("OperatingHours_Server_LoadButton")}
+          </Button>
+          <Button disabled={pushing} onClick={() => void pushToServer()}>
+            {t("OperatingHours_Server_PushButton")}
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
+          <Input value={storeId} readOnly className="w-40" />
+        </label>
+        {storeInfoParts.length > 0 && (
+          <span className="text-xs text-[hsl(var(--muted-foreground))]">{storeInfoParts.join(" · ")}</span>
+        )}
+      </div>
+
+      {isLoaded && isFromCache && (
+        <p className="rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
+          {t("OperatingHours_Server_LoadedFromCache", { message: serverStatusMessage })}
+        </p>
+      )}
+      {isLoaded && !isFromCache && (
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {t("OperatingHours_Server_LoadedFromServer", { message: serverStatusMessage })}
+        </p>
+      )}
+      {loadStatus === "error" && (
+        <p className="text-xs text-[hsl(var(--destructive,0_84%_60%))]">{serverStatusMessage}</p>
+      )}
+
+      <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
+        <span>{t("OperatingHours_Column_Day")}</span>
+        <span>{t("OperatingHours_Column_Open")}</span>
+        <span>{t("OperatingHours_Column_Close")}</span>
+        <span>{t("OperatingHours_Column_Closed")}</span>
+      </div>
+      <div className="space-y-1">
+        {OPS_DAY_META.map((meta) => {
+          const day = serverDays.find((d) => d.dayKey === meta.key);
+          if (!day) {
+            return null;
+          }
+          return (
+            <div key={meta.key} className="grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2">
+              <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
+              <Input
+                type="time"
+                disabled={day.isClosed}
+                value={minutesToTimeInputValue(day.openMinutes)}
+                onChange={(event) =>
+                  setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
+                }
+              />
+              <Input
+                type="time"
+                disabled={day.isClosed}
+                value={minutesToTimeInputValue(day.closeMinutes)}
+                onChange={(event) =>
+                  setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
+                }
+              />
+              <Switch
+                checked={day.isClosed}
+                onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
+                aria-label={t("OperatingHours_Column_Closed")}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,166 @@
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/cn";
+import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
+import { minutesToTimeInputValue } from "./time";
+
+const BADGE_LABEL_KEY: Record<string, string> = {
+  idle: "OperatingHours_Device_Status_NotRead",
+  ok: "OperatingHours_Device_Status_Match",
+  diff: "OperatingHours_Device_Status_Mismatch",
+  err: "OperatingHours_Device_Status_NoResponse",
+};
+
+const BADGE_CLASS: Record<string, string> = {
+  idle: "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]",
+  ok: "bg-[#4ade80]/20 text-[#16a34a]",
+  diff: "bg-[#fbbf24]/20 text-[#b45309]",
+  err: "bg-[#ef4444]/20 text-[#b91c1c]",
+};
+
+/**
+ * Port of the device pane (`OperatingHoursSyncPage.xaml:348-645`,
+ * `OperatingHoursSyncViewModel.cs:343-436`) — read-only rows, diff highlight comes straight from
+ * [`useOperatingHoursStore`]'s minute-based `isDiff` rather than a display-text comparison.
+ */
+export function DevicePane() {
+  const { t } = useTranslation();
+  const deviceRangeFrom = useOperatingHoursStore((state) => state.deviceRangeFrom);
+  const deviceRangeTo = useOperatingHoursStore((state) => state.deviceRangeTo);
+  const currentDeviceId = useOperatingHoursStore((state) => state.currentDeviceId);
+  const deviceDays = useOperatingHoursStore((state) => state.deviceDays);
+  const deviceReading = useOperatingHoursStore((state) => state.deviceReading);
+  const deviceStatusBadge = useOperatingHoursStore((state) => state.deviceStatusBadge);
+  const deviceSending = useOperatingHoursStore((state) => state.deviceSending);
+  const deviceSendMessage = useOperatingHoursStore((state) => state.deviceSendMessage);
+  const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
+  const batchLabel = useOperatingHoursStore((state) => state.batchLabel);
+  const batchResultMessage = useOperatingHoursStore((state) => state.batchResultMessage);
+  const compareBusy = useOperatingHoursStore((state) => state.compareBusy);
+  const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
+  const navigatePrevDevice = useOperatingHoursStore((state) => state.navigatePrevDevice);
+  const navigateNextDevice = useOperatingHoursStore((state) => state.navigateNextDevice);
+  const sendToCurrentDevice = useOperatingHoursStore((state) => state.sendToCurrentDevice);
+  const sendToAllDevices = useOperatingHoursStore((state) => state.sendToAllDevices);
+  const compareCurrentDevice = useOperatingHoursStore((state) => state.compareCurrentDevice);
+  const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
+
+  const busy = deviceReading || deviceSending || isBatchInProgress || compareBusy;
+
+  return (
+    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[#60a5fa] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_Caption")}</p>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_RangeLabel")}</span>
+          <Input
+            type="number"
+            className="w-16"
+            value={deviceRangeFrom}
+            min={0}
+            max={255}
+            onChange={(event) => setDeviceRange(Number(event.target.value), deviceRangeTo)}
+          />
+          <span>–</span>
+          <Input
+            type="number"
+            className="w-16"
+            value={deviceRangeTo}
+            min={0}
+            max={255}
+            onChange={(event) => setDeviceRange(deviceRangeFrom, Number(event.target.value))}
+          />
+        </label>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <Button
+          variant="ghost"
+          disabled={busy || currentDeviceId <= deviceRangeFrom}
+          onClick={navigatePrevDevice}
+          aria-label={t("OperatingHours_Device_Prev")}
+        >
+          ‹
+        </Button>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-sm">#{String(currentDeviceId).padStart(3, "0")}</span>
+          <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", BADGE_CLASS[deviceStatusBadge])}>
+            {t(BADGE_LABEL_KEY[deviceStatusBadge])}
+          </span>
+        </div>
+        <Button
+          variant="ghost"
+          disabled={busy || currentDeviceId >= deviceRangeTo}
+          onClick={navigateNextDevice}
+          aria-label={t("OperatingHours_Device_Next")}
+        >
+          ›
+        </Button>
+      </div>
+
+      {isBatchInProgress && (
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
+        </p>
+      )}
+
+      <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
+        <span>{t("OperatingHours_Column_Day")}</span>
+        <span>{t("OperatingHours_Column_Open")}</span>
+        <span>{t("OperatingHours_Column_Close")}</span>
+        <span>{t("OperatingHours_Column_Closed")}</span>
+      </div>
+      <div className="space-y-1">
+        {OPS_DAY_META.map((meta) => {
+          const day = deviceDays.find((d) => d.dayKey === meta.key);
+          if (!day) {
+            return null;
+          }
+          return (
+            <div
+              key={meta.key}
+              className={cn(
+                "grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2 rounded px-1 py-0.5",
+                day.isDiff && "bg-[#fbbf24]/20",
+              )}
+            >
+              <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
+              <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>
+              <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}</span>
+              <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {deviceSendMessage && <p className="text-xs text-[hsl(var(--muted-foreground))]">{deviceSendMessage}</p>}
+      {batchResultMessage && (
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {t("OperatingHours_Device_BatchResult", { result: batchResultMessage })}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-[hsl(var(--border))] pt-3">
+        <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</span>
+        <Button variant="outline" disabled={busy} onClick={() => void sendToCurrentDevice()}>
+          {t("OperatingHours_Device_SendOne")}
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => void sendToAllDevices()}>
+          {t("OperatingHours_Device_SendAll")}
+        </Button>
+        <span className="ml-2 text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_CompareGroup")}</span>
+        <Button variant="outline" disabled={busy} onClick={() => void compareCurrentDevice()}>
+          {t("OperatingHours_Device_CompareOne")}
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => void compareAllDevices()}>
+          {t("OperatingHours_Device_CompareAll")}
+        </Button>
+      </div>
+    </section>
+  );
+}

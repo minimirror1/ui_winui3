@@ -1,0 +1,437 @@
+import { create } from "zustand";
+import { backendGetSettings } from "@/ipc/backend";
+import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
+import type { OperatingHoursDayDto } from "@/ipc/OperatingHoursDayDto";
+import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
+import {
+  deviceGetOperatingHours,
+  opsCompareDevice,
+  opsCompareDeviceRange,
+  opsLoadFromServer,
+  opsPushToServer,
+  opsSendToDevice,
+  opsSendToDeviceRange,
+} from "@/ipc/operatingHours";
+import { getAppSettings } from "@/ipc/settings";
+import { OPS_DAY_META, type OpsDayKey } from "@/routes/operating-hours/dayMeta";
+
+/** `OpsHoursDayEditVm` — the server pane's editable row. */
+export interface OpsServerDay {
+  dayKey: OpsDayKey;
+  openMinutes: number;
+  closeMinutes: number;
+  isClosed: boolean;
+}
+
+/** `OpsHoursDayDisplayVm` — the device pane's read-only row. */
+export interface OpsDeviceDay {
+  dayKey: OpsDayKey;
+  openMinutes: number;
+  closeMinutes: number;
+  isClosed: boolean;
+  hasData: boolean;
+  isDiff: boolean;
+}
+
+/** The server pane's default display when a day is missing or closed (`09:00`–`22:00`). */
+const DEFAULT_OPEN_MINUTES = 540;
+const DEFAULT_CLOSE_MINUTES = 1320;
+
+function defaultServerDays(): OpsServerDay[] {
+  return OPS_DAY_META.map((meta) => ({
+    dayKey: meta.key,
+    openMinutes: DEFAULT_OPEN_MINUTES,
+    closeMinutes: DEFAULT_CLOSE_MINUTES,
+    isClosed: false,
+  }));
+}
+
+function emptyDeviceDays(): OpsDeviceDay[] {
+  return OPS_DAY_META.map((meta) => ({
+    dayKey: meta.key,
+    openMinutes: 0,
+    closeMinutes: 0,
+    isClosed: false,
+    hasData: false,
+    isDiff: false,
+  }));
+}
+
+/** `ApplyScheduleToServerDays` — missing/closed days keep the 09:00–22:00 display default. */
+function applyScheduleToServerDays(days: OperatingHoursDayDto[]): OpsServerDay[] {
+  const byKey = new Map(days.map((day) => [day.dayOfWeek, day]));
+  return OPS_DAY_META.map((meta) => {
+    const day = byKey.get(meta.key);
+    const isClosed = day ? day.openMinutes === 0 && day.closeMinutes === 0 : false;
+    return {
+      dayKey: meta.key,
+      openMinutes: day && !isClosed ? day.openMinutes : DEFAULT_OPEN_MINUTES,
+      closeMinutes: day && !isClosed ? day.closeMinutes : DEFAULT_CLOSE_MINUTES,
+      isClosed,
+    };
+  });
+}
+
+function toDayDtos(days: OpsServerDay[]): OperatingHoursDayDto[] {
+  return days.map((day) => ({
+    dayOfWeek: day.dayKey,
+    openMinutes: day.isClosed ? 0 : day.openMinutes,
+    closeMinutes: day.isClosed ? 0 : day.closeMinutes,
+  }));
+}
+
+/** `ComputeIsDiff` — minute-based, closed-flag mismatch always counts. */
+function computeIsDiff(
+  server: OpsServerDay,
+  device: { openMinutes: number; closeMinutes: number; isClosed: boolean },
+): boolean {
+  if (server.isClosed !== device.isClosed) {
+    return true;
+  }
+  if (server.isClosed) {
+    return false;
+  }
+  return server.openMinutes !== device.openMinutes || server.closeMinutes !== device.closeMinutes;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export type OpsLoadStatus = "idle" | "loading" | "loaded" | "error";
+export type OpsDeviceStatusBadge = "idle" | "ok" | "diff" | "err";
+export type OpsBatchLabel = "send" | "compare" | null;
+
+export interface OperatingHoursState {
+  // server pane
+  storeId: string;
+  serverDays: OpsServerDay[];
+  schedule: OperatingHoursScheduleDto | null;
+  loadStatus: OpsLoadStatus;
+  isFromCache: boolean;
+  serverStatusMessage: string;
+  pushing: boolean;
+
+  // device pane
+  deviceRangeFrom: number;
+  deviceRangeTo: number;
+  currentDeviceId: number;
+  deviceDays: OpsDeviceDay[];
+  deviceReading: boolean;
+  deviceStatusBadge: OpsDeviceStatusBadge;
+  deviceStatusMessage: string;
+  deviceSending: boolean;
+  deviceSendMessage: string;
+  isBatchInProgress: boolean;
+  batchLabel: OpsBatchLabel;
+  batchResultMessage: string;
+
+  // compare
+  compareOpen: boolean;
+  compareBusy: boolean;
+  compareIsBatch: boolean;
+  compareResults: OperatingHoursCompareResultDto[];
+
+  hydrate: () => Promise<void>;
+  loadFromServer: () => Promise<void>;
+  pushToServer: () => Promise<void>;
+  setServerDay: (dayKey: OpsDayKey, patch: Partial<Omit<OpsServerDay, "dayKey">>) => void;
+  /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the server days. */
+  refreshDeviceDiffs: () => void;
+
+  setDeviceRange: (from: number, to: number) => void;
+  setCurrentDeviceId: (deviceId: number) => void;
+  navigatePrevDevice: () => void;
+  navigateNextDevice: () => void;
+  loadCurrentDevice: () => Promise<void>;
+  sendToCurrentDevice: () => Promise<void>;
+  sendToAllDevices: () => Promise<void>;
+
+  compareCurrentDevice: () => Promise<void>;
+  compareAllDevices: () => Promise<void>;
+  closeCompare: () => void;
+
+  reset: () => void;
+}
+
+const initialState = {
+  storeId: "",
+  serverDays: defaultServerDays(),
+  schedule: null as OperatingHoursScheduleDto | null,
+  loadStatus: "idle" as OpsLoadStatus,
+  isFromCache: false,
+  serverStatusMessage: "",
+  pushing: false,
+
+  deviceRangeFrom: 1,
+  deviceRangeTo: 10,
+  currentDeviceId: 1,
+  deviceDays: emptyDeviceDays(),
+  deviceReading: false,
+  deviceStatusBadge: "idle" as OpsDeviceStatusBadge,
+  deviceStatusMessage: "",
+  deviceSending: false,
+  deviceSendMessage: "",
+  isBatchInProgress: false,
+  batchLabel: null as OpsBatchLabel,
+  batchResultMessage: "",
+
+  compareOpen: false,
+  compareBusy: false,
+  compareIsBatch: false,
+  compareResults: [] as OperatingHoursCompareResultDto[],
+};
+
+export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => ({
+  ...initialState,
+
+  hydrate: async () => {
+    try {
+      const [appSettings, backendSettings] = await Promise.all([getAppSettings(), backendGetSettings()]);
+      set((state) => {
+        let currentDeviceId = state.currentDeviceId;
+        if (currentDeviceId < appSettings.scanStartId) currentDeviceId = appSettings.scanStartId;
+        if (currentDeviceId > appSettings.scanEndId) currentDeviceId = appSettings.scanEndId;
+        return {
+          deviceRangeFrom: appSettings.scanStartId,
+          deviceRangeTo: appSettings.scanEndId,
+          currentDeviceId,
+          storeId: backendSettings.storeId,
+        };
+      });
+    } catch {
+      // No Tauri runtime (tests, or a page opened before the backend is ready) — keep defaults.
+    }
+  },
+
+  loadFromServer: async () => {
+    set({ loadStatus: "loading" });
+    try {
+      const result = await opsLoadFromServer();
+      if (!result.success || !result.schedule) {
+        set({ loadStatus: "error", serverStatusMessage: result.message });
+        return;
+      }
+      set({
+        loadStatus: "loaded",
+        isFromCache: result.fromCache,
+        serverStatusMessage: result.message,
+        serverDays: applyScheduleToServerDays(result.schedule.days),
+        schedule: result.schedule,
+        storeId: result.schedule.storeId,
+      });
+      get().refreshDeviceDiffs();
+    } catch (error) {
+      set({ loadStatus: "error", serverStatusMessage: messageOf(error) });
+    }
+  },
+
+  pushToServer: async () => {
+    set({ pushing: true });
+    try {
+      const result = await opsPushToServer(toDayDtos(get().serverDays));
+      if (!result.success || !result.schedule) {
+        set({ pushing: false, loadStatus: "error", serverStatusMessage: result.message });
+        return;
+      }
+      set({
+        pushing: false,
+        loadStatus: "loaded",
+        isFromCache: result.fromCache,
+        serverStatusMessage: result.message,
+        serverDays: applyScheduleToServerDays(result.schedule.days),
+        schedule: result.schedule,
+        storeId: result.schedule.storeId,
+      });
+      get().refreshDeviceDiffs();
+    } catch (error) {
+      set({ pushing: false, loadStatus: "error", serverStatusMessage: messageOf(error) });
+    }
+  },
+
+  setServerDay: (dayKey, patch) =>
+    set((state) => ({
+      serverDays: state.serverDays.map((day) => (day.dayKey === dayKey ? { ...day, ...patch } : day)),
+    })),
+
+  /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the current server days. */
+  refreshDeviceDiffs: () =>
+    set((state) => {
+      let anyDiff = false;
+      const deviceDays = state.deviceDays.map((day) => {
+        if (!day.hasData) {
+          return day;
+        }
+        const server = state.serverDays.find((s) => s.dayKey === day.dayKey);
+        const isDiff = server ? computeIsDiff(server, day) : false;
+        anyDiff = anyDiff || isDiff;
+        return { ...day, isDiff };
+      });
+      const anyData = deviceDays.some((day) => day.hasData);
+      return {
+        deviceDays,
+        deviceStatusBadge: anyData ? (anyDiff ? "diff" : "ok") : state.deviceStatusBadge,
+      };
+    }),
+
+  setDeviceRange: (from, to) =>
+    set((state) => {
+      let currentDeviceId = state.currentDeviceId;
+      if (currentDeviceId < from) currentDeviceId = from;
+      if (currentDeviceId > to) currentDeviceId = to;
+      return { deviceRangeFrom: from, deviceRangeTo: to, currentDeviceId };
+    }),
+
+  setCurrentDeviceId: (deviceId) => {
+    set({ currentDeviceId: deviceId });
+    void get().loadCurrentDevice();
+  },
+
+  navigatePrevDevice: () => {
+    const { currentDeviceId, deviceRangeFrom } = get();
+    if (currentDeviceId > deviceRangeFrom) {
+      get().setCurrentDeviceId(currentDeviceId - 1);
+    }
+  },
+
+  navigateNextDevice: () => {
+    const { currentDeviceId, deviceRangeTo } = get();
+    if (currentDeviceId < deviceRangeTo) {
+      get().setCurrentDeviceId(currentDeviceId + 1);
+    }
+  },
+
+  loadCurrentDevice: async () => {
+    const deviceId = get().currentDeviceId;
+    set({ deviceReading: true });
+    try {
+      const result = await deviceGetOperatingHours(deviceId);
+      if (!result.success || !result.schedule) {
+        set({
+          deviceReading: false,
+          deviceStatusBadge: "err",
+          deviceDays: emptyDeviceDays(),
+          deviceStatusMessage: result.message,
+        });
+        return;
+      }
+
+      const byKey = new Map(result.schedule.days.map((day) => [day.dayOfWeek, day]));
+      const serverDays = get().serverDays;
+      let anyDiff = false;
+      let anyData = false;
+      const deviceDays: OpsDeviceDay[] = OPS_DAY_META.map((meta) => {
+        const day = byKey.get(meta.key);
+        if (!day) {
+          return {
+            dayKey: meta.key,
+            openMinutes: 0,
+            closeMinutes: 0,
+            isClosed: false,
+            hasData: false,
+            isDiff: false,
+          };
+        }
+        anyData = true;
+        const isClosed = day.openMinutes === 0 && day.closeMinutes === 0;
+        const server = serverDays.find((s) => s.dayKey === meta.key);
+        const isDiff = server
+          ? computeIsDiff(server, { openMinutes: day.openMinutes, closeMinutes: day.closeMinutes, isClosed })
+          : false;
+        anyDiff = anyDiff || isDiff;
+        return {
+          dayKey: meta.key,
+          openMinutes: day.openMinutes,
+          closeMinutes: day.closeMinutes,
+          isClosed,
+          hasData: true,
+          isDiff,
+        };
+      });
+
+      set({
+        deviceReading: false,
+        deviceDays,
+        deviceStatusBadge: anyData ? (anyDiff ? "diff" : "ok") : "err",
+        deviceStatusMessage: result.message,
+      });
+    } catch (error) {
+      set({
+        deviceReading: false,
+        deviceStatusBadge: "err",
+        deviceDays: emptyDeviceDays(),
+        deviceStatusMessage: messageOf(error),
+      });
+    }
+  },
+
+  sendToCurrentDevice: async () => {
+    const deviceId = get().currentDeviceId;
+    set({ deviceSending: true });
+    try {
+      const result = await opsSendToDevice(deviceId, toDayDtos(get().serverDays));
+      set({ deviceSending: false, deviceSendMessage: result.message });
+    } catch (error) {
+      set({ deviceSending: false, deviceSendMessage: messageOf(error) });
+    }
+    await get().loadCurrentDevice();
+  },
+
+  sendToAllDevices: async () => {
+    const { deviceRangeFrom, deviceRangeTo } = get();
+    set({ isBatchInProgress: true, batchLabel: "send", batchResultMessage: "" });
+    try {
+      const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
+      const okCount = results.filter((result) => result.success).length;
+      set({
+        isBatchInProgress: false,
+        batchResultMessage: `${okCount}/${results.length}`,
+      });
+    } catch (error) {
+      set({ isBatchInProgress: false, batchResultMessage: messageOf(error) });
+    }
+    await get().loadCurrentDevice();
+  },
+
+  compareCurrentDevice: async () => {
+    set({ compareBusy: true });
+    try {
+      const result = await opsCompareDevice(get().currentDeviceId, toDayDtos(get().serverDays));
+      set({ compareBusy: false, compareOpen: true, compareIsBatch: false, compareResults: [result] });
+    } catch (error) {
+      set({
+        compareBusy: false,
+        compareOpen: true,
+        compareIsBatch: false,
+        compareResults: [
+          {
+            deviceId: get().currentDeviceId,
+            status: "error",
+            days: [],
+            message: messageOf(error),
+          },
+        ],
+      });
+    }
+  },
+
+  compareAllDevices: async () => {
+    const { deviceRangeFrom, deviceRangeTo } = get();
+    set({ isBatchInProgress: true, batchLabel: "compare" });
+    try {
+      const results = await opsCompareDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
+      set({
+        isBatchInProgress: false,
+        compareOpen: true,
+        compareIsBatch: true,
+        compareResults: results,
+      });
+    } catch (error) {
+      set({ isBatchInProgress: false, batchResultMessage: messageOf(error) });
+    }
+  },
+
+  closeCompare: () => set({ compareOpen: false }),
+
+  reset: () => set({ ...initialState, serverDays: defaultServerDays(), deviceDays: emptyDeviceDays() }),
+}));

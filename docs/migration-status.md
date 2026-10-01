@@ -227,10 +227,10 @@
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
-| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `NOT_STARTED` | `TimePicker` → 커스텀 시간 입력. 캐시 폴백 표시 유지 |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `NOT_STARTED` | **체크섬 비대칭(R6) 유지.** diff 판정을 문자열 왕복 대신 분(minute) 기준으로 개선 권장 |
-| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | shadcn `Dialog` + `Accordion` | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `NOT_STARTED` | chevron 글리프 비가시 리터럴 → `lucide-react` |
-| 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `NOT_STARTED` | 요일 라벨, 상태 문구, 버튼 라벨 전부 |
+| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`) |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`) |
+| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`) |
+| 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
 | 릴리즈 노트 창 | `UI/Views/ReleaseNotesWindow.xaml`, `ReleaseNotesViewModel.cs`, `Core/Utilities/ReleaseNotesCatalog.cs` | React 모달/라우트 | `routes/release-notes/`, `src/data/release-notes.ts` | `app_version` | `ReleaseNotesCatalogTests` → Vitest | `NOT_STARTED` | 카탈로그를 데이터 파일로 분리. 글리프 16종 재매핑. "최신==앱버전" 검사 유지 |
 
@@ -1241,3 +1241,124 @@ C# 보다 강해진 지점이 셋이다.
 - 실기 검증(실제 백엔드 트래픽이 탭을 거쳐 페이지에 뜨는지, 긴 세션에서 100건 링 롤오버가
   화면에서 매끄러운지)은 미실시 — 이 샌드박스에는 도달 가능한 백엔드가 없다. `traffic_backend
   _demo_record` 로 로컬 수동 확인만 가능.
+
+---
+
+## Phase 9k verification
+
+- Port written against `UI/Views/OperatingHoursSyncPage.xaml` + `.xaml.cs`,
+  `UI/Views/OperatingHoursCompareDialog.xaml` + `.xaml.cs`,
+  `UI/ViewModels/OperatingHoursSyncViewModel.cs`, `Infrastructure/OperatingHoursSource.cs`
+  (`OperatingHoursCache.cs`/`ops_cache.rs` 는 Phase 8 `DONE` 그대로 재사용),
+  `Infrastructure/OperatingHoursDeviceSyncService.cs`, `Core/OperatingHours/
+  OperatingHoursSchedule.cs`(`FromStoreDetail`/`ComputeChecksum`), `Infrastructure/
+  SerialService.cs`의 Set/Get 운영시간 두 메서드. §6 네 행(서버 패널/장치 패널/비교
+  다이얼로그/한국어 하드코딩) 을 `NOT_STARTED` → `TESTING` 으로 갱신(2026-10-02 KST). 헤더
+  뒤로 버튼(§6 행 234)은 그대로 `BLOCKED` — 핸들러가 WinUI 원본에서도 연결된 적이 없어 고칠지
+  말지 사용자 확인이 필요하고, 이번 작업 범위에서도 의도적으로 손대지 않았다(버튼 자체를
+  렌더링하지 않음 — "동작하지 않는 장식 버튼"보다 "버튼 없음"을 선택).
+- **R6 체크섬 비대칭 보존**: `acc-backend::operating_hours::schedule_from_store_detail` 은
+  서버가 보낸 실제 `timezone`/`modified_at` 으로 체크섬을 계산하고(`FromStoreDetail` 경로),
+  `commands/ops.rs::schedule_for_device_push` (`BuildScheduleFromServerDays` 포트)는 항상
+  `timezone=None, modified_at=None` 으로 계산한다 — 장치 SET_OPERATE_TIME 검증은 후자만
+  쓴다. `crates/acc-backend/src/operating_hours.rs` 에 두 체크섬이 (a) 메타데이터가 있으면
+  다르고 (b) 둘 다 없으면 같다는 것을 고정하는 핀 테스트 2건(`r6_checksum_asymmetry_is_
+  preserved`, `r6_asymmetry_collapses_when_store_has_no_metadata`) 추가. 아무도 "통일해서
+  고치면" 이 두 테스트가 먼저 깨진다.
+- **diff 판정은 분(minute) 기준으로 통일** — 백엔드 `commands/ops.rs::day_diff_fields`
+  (compare 커맨드 2종이 공유)와 프런트 `operatingHoursStore.ts::computeIsDiff`(장치 패널의
+  즉시 하이라이트) 둘 다 `OperatingHoursDay` 의 `open_minutes`/`close_minutes`/`is_closed()`
+  를 직접 비교한다 — WinUI 가 장치 패널(`ComputeIsDiff`)과 비교 다이얼로그(`BuildCompareResult`
+  의 `diffFields`)에서 표시 문자열(`"HH:mm"`)을 따로따로 왕복시켜 같은 판정을 두 번 다르게
+  구현했던 것과 달리, 포트는 한 곳(백엔드)과 한 곳(프런트, 장치 패널 전용)으로만 존재한다.
+- **Rust**: 신규 `crates/acc-backend/src/operating_hours.rs`(`schedule_from_store_detail`/
+  `operate_times_from_days`, 7 테스트 — 매핑/중복일/빈 목록/형식 오류/왕복/R6 핀 2건), 신규
+  `src/commands/ops.rs`(7개 커맨드: `ops_load_from_server`/`ops_push_to_server`/
+  `ops_send_to_device`/`ops_send_to_device_range`/`device_get_operating_hours`/
+  `ops_compare_device`/`ops_compare_device_range`). `AppState` 에 `operating_hours_cache_file`
+  필드 추가(`backend_settings_file` 과 같은 패턴). `commands/backend.rs` 의 `traffic_tap`/
+  `build_config` 를 `pub(crate)` 로 열어 `ops.rs` 가 재사용(카탈로그 클라이언트 중복 생성
+  방지, Phase 9j 트래픽 탭 배선 유지). GET/SET_OPERATE_TIME 전용 `acc_xbee::SerialService`
+  메서드는 **의도적으로 추가하지 않음** — `commands/files.rs` 의 GET_FILE/SAVE_FILE/
+  VERIFY_FILE 과 동일하게, 패킷은 커맨드 레이어에서 `encode_set_operate_time`/
+  `encode_get_operate_time` 으로 짓고 `SerialService::send_binary_query` + `acc_protocol::
+  firmware::try_ok_payload` 로 받는다(이미 있는 범용 헬퍼 재사용, 새 추상화 없음). 타임존
+  오프셋은 `acc_core::timezone::find_by_time_zone_id_or_default` + `AppState::time
+  .utc_now()`(SNTP 보정 시계) — PING 페이로드가 이미 쓰는 것과 같은 조합.
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**, 516 테스트
+  (acc-backend 108 = 기존 101 + 신규 7 / acc-core 151 / acc-protocol 156 / acc-xbee 101,
+  뒤 세 크레이트는 이번 phase 가 소스를 건드리지 않아 회귀 없음).
+  `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+  `cargo clippy -p acc-protocol` 은 Phase 5a 의 기존 `firmware_file_truncation.rs`
+  `assertions_on_constants` 린트가 그대로 발생(이번 작업이 그 파일을 건드리지 않아 선행
+  조건이라 판단, 차단하지 않음 — 작업 지시의 명시적 허용 사항).
+- 앱 크레이트는 이 환경에서 여전히 빌드되지 않음(9a–9j 와 동일한 `glib-2.0`/`pkg-config`
+  부재, `apt-get install` 도 권한 없음으로 재확인). `rustfmt --edition 2021 --check` 로
+  `commands/ops.rs`, `crates/acc-backend/src/operating_hours.rs`, `state.rs`,
+  `commands/backend.rs`, `lib.rs`, `commands/mod.rs`, `crates/acc-backend/src/lib.rs` 는 전부
+  diff 없이 통과(`commands/device.rs` 에서 나오는 드리프트는 이 phase 가 건드리지 않은 기존
+  포맷 차이). `ops.rs` 가 참조하는 모든 타입/함수 시그니처는 각 크레이트 소스를 직접 읽어
+  손으로 대조했고, 네 크레이트의 `cargo test`/`cargo clippy` 로 그 타입들 자체는 검증됐다 —
+  남은 미검증 범위는 9h–9j 와 동일하게 "앱 크레이트가 그 타입들을 올바르게 조립했는지"뿐이다.
+- 신규 DTO 8종(`OperatingHoursDayDto`, `OperatingHoursScheduleDto`,
+  `OperatingHoursLoadResultDto`, `OperatingHoursDeviceScheduleDto`,
+  `OperatingHoursDeviceReadDto`, `OperatingHoursWriteResultDto`,
+  `OperatingHoursCompareDayDto`, `OperatingHoursCompareResultDto`) 모두 camelCase + 자기
+  파일로 손으로 작성(ts-rs 미실행 사유는 위와 동일) — 앱 크레이트가 빌드되는 환경에서
+  재생성 결과와 일치하는지 확인 필요(9h 때부터 열려 있는 동일 미검증 항목).
+
+### 프런트엔드 — `routes/operating-hours/`
+
+- 스텁 `index.tsx`("Operating hours (Phase 5+)")를 실제 페이지로 교체:
+  `OperatingHoursPage.tsx` + `ServerPane.tsx`/`DevicePane.tsx`/`CompareDialog.tsx` +
+  `dayMeta.ts`(`OpsDayMeta` 포트, 월~일 고정 순서) + `time.ts`(분 ↔ `"HH:mm"` 왕복) +
+  `stores/operatingHoursStore.ts`. `TimePicker` → `<input type="time">`, "휴무" 토글 →
+  `Switch`. 비교 다이얼로그는 `components/ui/dialog.tsx`(기존, Radix 無) 재사용 + 전용
+  `Accordion` 컴포넌트가 없어 `FileTree.tsx` 와 같은 방식(로컬 `useState` + `lucide-react`
+  `ChevronDown`/`ChevronRight`)으로 행별 확장/축소 직접 구현.
+- 서버 패널 로드/저장은 상태 머신이 아니라 `loadStatus: "idle"|"loading"|"loaded"|"error"` +
+  `isFromCache: boolean` 두 필드로 — `backendSettingsStore` 의 `cascadeStatus` 패턴을
+  그대로 쓰기엔 운영시간 쪽 분기가 그만큼 많지 않아 단순화. 캐시 폴백은 상태 문구에 섞지
+  않고 별도 배너(`OperatingHours_Server_LoadedFromCache`)로 유지 — 지나치다 놓치기 쉬운
+  정보라 판단.
+- 장치 패널의 "불러온 적 없음" 기본값은 요일별 `hasData: false` + `"--:--"` 렌더로 표현(C#
+  의 `"--:--"` 플레이스홀더와 동일), 상태 배지는 `idle`/`ok`/`diff`/`err` 네 값
+  (`DeviceStatusBadge`) — 하이라이트 색은 Tailwind 임의값으로 WinUI 컨버터의 색을 그대로
+  옮김(`OpsCompareStatusToBrushConverter`/`OpsDeviceStatusBadgeToBrushConverter`).
+- 비교 다이얼로그 요약 문구(`{{count}}개 요일 차이 · {{days}}` 등)와 통계 4칸(검사
+  장치/일치/불일치/응답없음)은 `OperatingHoursCompareDialog.xaml` 그대로 포트. 배치
+  푸터의 "· {{error}} 응답없음" 부분은 **단순화**: WinUI 는 `errCount > 0` 일 때만 그
+  구절을 붙였지만 포트는 항상 붙인다(0 이어도 "· 0 응답없음" 표시) — i18n 보간에 조건부
+  구절을 넣는 복잡도 대비 얻는 게 적다고 판단한 의도적 단순화, 정보 손실은 없음.
+  `ServerDays`와의 비교 시트 서버/장치 값 포맷(`"HH:mm – HH:mm"`/"휴무"/"—")은 `OpsCompareDay
+  Diff`/`BuildCompareResult` 그대로.
+- 헤더 뒤로 버튼은 **렌더링하지 않음**(BLOCKED 항목 그대로 이연, 위 참고) — 장식용 비활성
+  버튼도 만들지 않았다. 60초 자동 동기화 카운트다운 배지(`ops://autosync-countdown`,
+  §6 행 254)와 매시 정각 자동 동기화 루프(`OperatingHoursAutoSyncService`, §6 행 248)는
+  Phase 10 범위라 **구현하지 않음** — 작업 지시가 명시적으로 금지한 "백그라운드 자동
+  동기화 태스크 기동"에 해당하므로 스텁조차 추가하지 않았다(해로운 것보다 없는 편이 낫다고
+  판단).
+- i18n: `OperatingHours_*` 키 59개를 en/ko 양쪽에 동일한 집합으로 추가(`en.json`
+  334개로 증가). 요일 라벨 7개, 서버/장치/비교 패널 문구, compare 상태 태그(일치/불일치/
+  응답없음), diff 필드 라벨(휴무여부/오픈/마감) 전부 포함. `AppShell.tsx` 의
+  `OperatingHours_Title` 은 `defaultValue` 폴백이 여전히 붙어 있는데, 이는 placeholder
+  가 아니라 다른 네비 항목(`ServerMonitor_Title`, `BackendSettings_Title`)과 동일한 기존
+  하우스 컨벤션이라 그대로 둠.
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS** (266건 = 기존
+  245 + 신규 21: `stores/operatingHoursStore.test.ts` 15 / `routes/operating-hours/
+  OperatingHoursPage.test.tsx` 2 / `routes/operating-hours/CompareDialog.test.tsx` 4 — 9j
+  까지의 245건은 전부 그대로 녹색).
+
+### 이식하지 않은 것 / 남은 이연 (Phase 9k)
+
+- 운영시간 헤더 뒤로 버튼(§6 행 234) — `BLOCKED` 그대로, 버그 수정 여부 사용자 확인 필요.
+- Release Notes(§4.2 item 12) — 작업 지시 범위 밖, `NOT_STARTED`.
+- Phase 10 백그라운드 루프: `OperatingHoursAutoSyncService`(매시 정각 자동 동기화)와
+  60초 카운트다운 배지(`ops://autosync-countdown`) — 작업 지시가 "프런트 전용 스텁도
+  백엔드 자동 동기화 태스크를 기동해서는 안 된다"고 명시했고, 이번 포트는 스텁조차 넣지
+  않았다. `NOT_STARTED` 그대로.
+- 설정 저장 실패 토스트, XBee 전용 연결 표면, 터미널/로그 탭 삭제 — 범위 밖, 그대로.
+- 실기 검증(실제 장치에 SET/GET_OPERATE_TIME 왕복, 실제 백엔드 스토어의 `operate_times`
+  읽기/쓰기)은 미실시 — 이 샌드박스에는 도달 가능한 장치도 백엔드도 없다. 가상 장치
+  경로(`acc-core::virtual_device` 의 SET/GET_OPERATE_TIME 핸들러, Phase 5c 부터 `DONE`)와
+  `acc-backend` 의 레코딩 페이크 기반 크레이트 테스트로만 검증됐다.

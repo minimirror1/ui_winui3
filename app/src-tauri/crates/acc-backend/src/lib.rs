@@ -38,6 +38,7 @@ pub mod error;
 pub mod http;
 pub mod mapper;
 pub mod monitoring;
+pub mod operating_hours;
 pub mod resolver;
 pub mod snapshot;
 pub mod sse;

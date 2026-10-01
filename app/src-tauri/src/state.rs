@@ -42,6 +42,9 @@ pub struct AppState {
     /// never here; it lives in the platform credential store (`acc_core::secret`).
     pub backend_settings: Mutex<BackendSettings>,
     pub backend_settings_file: PathBuf,
+    /// `operating-hours-cache.json` — the last schedule `ops_load_from_server` fetched, read back
+    /// when the server is unreachable (Phase 9k, port of `OperatingHoursCache`).
+    pub operating_hours_cache_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
     pub traffic: TrafficHandles,
     /// `IBackendTrafficTap` — shared with every `BackendServerCatalogClient` built in
@@ -79,6 +82,7 @@ impl AppState {
         let settings = AppSettings::load(&settings_file);
         let backend_settings_file = paths.backend_settings_file();
         let backend_settings = BackendSettings::load(&backend_settings_file);
+        let operating_hours_cache_file = paths.operating_hours_cache_file();
         let serial = SerialConnectionState {
             virtual_mode: settings.is_virtual_mode_enabled,
             ..Default::default()
@@ -89,6 +93,7 @@ impl AppState {
             settings_file,
             backend_settings: Mutex::new(backend_settings),
             backend_settings_file,
+            operating_hours_cache_file,
             serial: Mutex::new(serial),
             traffic: TrafficHandles {
                 // `SerialTrafficTap` captures unconditionally; `ComRawTrafficTap.IsCaptureEnabled`

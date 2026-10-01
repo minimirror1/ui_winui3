@@ -1,0 +1,679 @@
+//! Operating Hours sync (Phase 9k) — port of `OperatingHoursSyncPage`'s server/device/compare
+//! commands: `OperatingHoursSource` (server load/push + cache fallback),
+//! `OperatingHoursDeviceSyncService` (batch device write), `SerialService.{Get,Set}
+//! OperatingHoursAsync`, and the diffing half of `OperatingHoursSyncViewModel`
+//! (`BuildScheduleFromServerDays`, `ComputeIsDiff`, `BuildCompareResult`).
+//!
+//! **No dedicated `acc_xbee::SerialService` method for GET/SET_OPERATE_TIME** — same reasoning as
+//! `commands/files.rs`'s GET_FILE/SAVE_FILE/VERIFY_FILE: the packet is built here with
+//! `acc_protocol::serializer::encode_*` and parsed here with `acc_protocol::deserializer::parse_*`
+//! / `acc_protocol::firmware::try_ok_payload`; `SerialService::send_binary_query` is the only
+//! transport primitive needed.
+//!
+//! **R6 — checksum asymmetry, do not "fix".** [`schedule_for_device_push`] always computes the
+//! checksum with `timezone = None, modified_at = None` (`BuildScheduleFromServerDays` in C#),
+//! while the schedule `ops_load_from_server`/`ops_push_to_server` return
+//! (`acc_backend::operating_hours::schedule_from_store_detail`) uses the store's real timezone/
+//! modified-at. The two checksums differ whenever the store has either — device verification
+//! intentionally uses the null-metadata one. See `docs/migration-plan.md` R6 and
+//! `acc-backend/src/operating_hours.rs`'s pin tests.
+//!
+//! **Diff detection is minute-based**, not a string round trip: both the device panel's per-day
+//! highlight and the compare dialog's diff fields come from [`day_diff_fields`], which compares
+//! `OperatingHoursDay`'s typed `open_minutes`/`close_minutes`/`is_closed()` directly.
+
+use std::collections::HashMap;
+
+use acc_backend::catalog::BackendServerCatalogClient;
+use acc_backend::dto::BackendStoreUpdateRequest;
+use acc_backend::http::ReqwestTransport;
+use acc_backend::operating_hours::{operate_times_from_days, schedule_from_store_detail};
+use acc_core::ops_cache;
+use acc_core::timezone;
+use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
+use acc_protocol::firmware;
+use acc_protocol::operating_hours::{
+    OperatingHoursDay, OperatingHoursDeviceSchedule, OperatingHoursSchedule,
+};
+use acc_protocol::serializer::{encode_get_operate_time, encode_set_operate_time};
+use acc_protocol::{BinaryCommand, HOST_ID};
+use acc_xbee::{SerialService, SystemClock};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use ts_rs::TS;
+
+use crate::commands::backend::{build_config, traffic_tap};
+use crate::commands::device::{build_service, current_serial, AnyLink};
+use crate::state::AppState;
+
+// ── DTOs ────────────────────────────────────────────────────────────────
+
+/// One day's window — `OperatingHoursDay`, minutes from midnight. Closed is `0`/`0`, same as the
+/// wire and the cache; a UI "휴무" toggle sends that pair rather than a separate flag.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursDayDto.ts")]
+pub struct OperatingHoursDayDto {
+    pub day_of_week: String,
+    pub open_minutes: u16,
+    pub close_minutes: u16,
+}
+
+impl From<&OperatingHoursDayDto> for OperatingHoursDay {
+    fn from(dto: &OperatingHoursDayDto) -> Self {
+        OperatingHoursDay::new(dto.day_of_week.clone(), dto.open_minutes, dto.close_minutes)
+    }
+}
+
+impl From<&OperatingHoursDay> for OperatingHoursDayDto {
+    fn from(day: &OperatingHoursDay) -> Self {
+        Self {
+            day_of_week: day.day_of_week.clone(),
+            open_minutes: day.open_minutes,
+            close_minutes: day.close_minutes,
+        }
+    }
+}
+
+/// `OperatingHoursSchedule` as the server/cache hold it — checksum included, computed from the
+/// *real* timezone/modified-at (see the module doc's R6 note).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursScheduleDto.ts")]
+pub struct OperatingHoursScheduleDto {
+    pub store_id: String,
+    pub store_name: Option<String>,
+    pub timezone: Option<String>,
+    pub modified_at: Option<String>,
+    pub days: Vec<OperatingHoursDayDto>,
+    pub checksum: u32,
+}
+
+impl From<&OperatingHoursSchedule> for OperatingHoursScheduleDto {
+    fn from(schedule: &OperatingHoursSchedule) -> Self {
+        Self {
+            store_id: schedule.store_id.clone(),
+            store_name: schedule.store_name.clone(),
+            timezone: schedule.timezone.clone(),
+            modified_at: schedule.modified_at.clone(),
+            days: schedule
+                .days
+                .iter()
+                .map(OperatingHoursDayDto::from)
+                .collect(),
+            checksum: schedule.checksum,
+        }
+    }
+}
+
+/// `OperatingHoursSourceResult` — `ops_load_from_server`/`ops_push_to_server`'s shared shape.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursLoadResultDto.ts")]
+pub struct OperatingHoursLoadResultDto {
+    pub success: bool,
+    pub from_cache: bool,
+    pub message: String,
+    pub schedule: Option<OperatingHoursScheduleDto>,
+}
+
+/// `OperatingHoursDeviceSchedule` — what GET_OPERATE_TIME reports.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursDeviceScheduleDto.ts")]
+pub struct OperatingHoursDeviceScheduleDto {
+    pub timezone_offset_minutes: i32,
+    pub checksum: u32,
+    pub days: Vec<OperatingHoursDayDto>,
+}
+
+impl From<&OperatingHoursDeviceSchedule> for OperatingHoursDeviceScheduleDto {
+    fn from(schedule: &OperatingHoursDeviceSchedule) -> Self {
+        Self {
+            timezone_offset_minutes: schedule.timezone_offset_minutes,
+            checksum: schedule.checksum,
+            days: schedule
+                .days
+                .iter()
+                .map(OperatingHoursDayDto::from)
+                .collect(),
+        }
+    }
+}
+
+/// `OperatingHoursDeviceReadResult` — `device_get_operating_hours`'s result.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursDeviceReadDto.ts")]
+pub struct OperatingHoursDeviceReadDto {
+    pub success: bool,
+    pub schedule: Option<OperatingHoursDeviceScheduleDto>,
+    pub message: String,
+}
+
+/// `OperatingHoursDeviceWriteResult` — one device's SET_OPERATE_TIME outcome.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursWriteResultDto.ts")]
+pub struct OperatingHoursWriteResultDto {
+    pub device_id: i32,
+    pub success: bool,
+    pub checksum: u32,
+    pub message: String,
+}
+
+/// One day of a compare row. `has_device_data` is `false` only when the whole device read failed
+/// (`status == "error"`) — the device fields are `0`/`false` placeholders in that case, same as
+/// the WinUI dialog showing `"—"` instead of a real value.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursCompareDayDto.ts")]
+pub struct OperatingHoursCompareDayDto {
+    pub day_of_week: String,
+    pub has_device_data: bool,
+    pub server_open_minutes: u16,
+    pub server_close_minutes: u16,
+    pub server_is_closed: bool,
+    pub device_open_minutes: u16,
+    pub device_close_minutes: u16,
+    pub device_is_closed: bool,
+    pub is_diff: bool,
+    /// Stable tokens for i18n lookup: `"closed"` (open/closed flag differs), `"open"` (open time
+    /// differs), `"close"` (close time differs) — `OpsCompareDayDiff.DiffFields`'s 휴무여부/오픈/마감.
+    pub diff_fields: Vec<String>,
+}
+
+/// `OpsCompareDeviceResultVm` — one device's compare outcome. `status` is `"match"`, `"diff"` or
+/// `"error"` (`DeviceCompareStatus`).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OperatingHoursCompareResultDto.ts")]
+pub struct OperatingHoursCompareResultDto {
+    pub device_id: i32,
+    pub status: String,
+    pub days: Vec<OperatingHoursCompareDayDto>,
+    pub message: String,
+}
+
+// ── server load / push ─────────────────────────────────────────────────
+
+/// `OperatingHoursSource.LoadAsync` — store detail, falling back to the local cache on any
+/// failure (missing store id, transport error, non-success response, empty `operate_times`, or a
+/// malformed `"HH:mm"` the server sent). A successful server load also refreshes the cache, same
+/// as C#'s `_cache.SaveAsync` after a good read.
+#[tauri::command]
+pub async fn ops_load_from_server(
+    state: State<'_, AppState>,
+) -> Result<OperatingHoursLoadResultDto, String> {
+    Ok(load_from_server_or_cache(&state).await)
+}
+
+/// `OperatingHoursSource.SaveAsync` — read-modify-write: re-fetch the store detail for every field
+/// except `operate_times`, PUT the edited days back, then re-load so the UI shows the canonical
+/// server state (real checksum/timezone/modified-at) rather than the locally-built one.
+#[tauri::command]
+pub async fn ops_push_to_server(
+    state: State<'_, AppState>,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<OperatingHoursLoadResultDto, String> {
+    let store_id = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        settings.store_id.clone()
+    };
+    if store_id.trim().is_empty() {
+        return Ok(failure_result(
+            "Backend store id is not selected.".to_owned(),
+        ));
+    }
+
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+
+    let detail_result = client.get_store_detail(&store_id).await;
+    if !detail_result.success {
+        return Ok(failure_result(detail_result.message));
+    }
+    let Some(detail) = detail_result.data else {
+        return Ok(failure_result("Backend response body is empty.".to_owned()));
+    };
+
+    let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+    let request = BackendStoreUpdateRequest {
+        store_name: detail.store_name,
+        country_code: detail.country_code,
+        address: detail.address,
+        latitude: detail.latitude,
+        longitude: detail.longitude,
+        timezone: detail.timezone,
+        operate_times: Some(operate_times_from_days(&days)),
+    };
+
+    let update_result = client.update_store(&store_id, &request).await;
+    if !update_result.success {
+        return Ok(failure_result(update_result.message));
+    }
+
+    Ok(load_from_server_or_cache(&state).await)
+}
+
+async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
+    let store_id = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        settings.store_id.clone()
+    };
+    if store_id.trim().is_empty() {
+        return failure_result("Backend store id is not selected.".to_owned());
+    }
+
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    let transport = match ReqwestTransport::new() {
+        Ok(transport) => transport,
+        Err(err) => return load_cache_or_failure(state, err.to_string()),
+    };
+    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(state));
+
+    let result = client.get_store_detail(&store_id).await;
+    if !result.success {
+        return load_cache_or_failure(state, result.message);
+    }
+    let Some(detail) = result.data else {
+        return load_cache_or_failure(state, "Backend response body is empty.".to_owned());
+    };
+    let has_operate_times = detail
+        .operate_times
+        .as_ref()
+        .is_some_and(|times| !times.is_empty());
+    if !has_operate_times {
+        return load_cache_or_failure(
+            state,
+            "Backend store detail does not contain operate_times.".to_owned(),
+        );
+    }
+
+    match schedule_from_store_detail(&detail) {
+        Ok(schedule) => {
+            // Best-effort: a cache write failure should not turn a good server read into a
+            // reported failure, matching `_cache.SaveAsync` being fire-and-forget here.
+            let _ = ops_cache::save(&state.operating_hours_cache_file, &schedule);
+            OperatingHoursLoadResultDto {
+                success: true,
+                from_cache: false,
+                message: "Loaded operating hours from server.".to_owned(),
+                schedule: Some(OperatingHoursScheduleDto::from(&schedule)),
+            }
+        }
+        Err(message) => load_cache_or_failure(state, message),
+    }
+}
+
+fn load_cache_or_failure(state: &AppState, message: String) -> OperatingHoursLoadResultDto {
+    match ops_cache::load(&state.operating_hours_cache_file) {
+        Some(schedule) => OperatingHoursLoadResultDto {
+            success: true,
+            from_cache: true,
+            message: "Loaded operating hours from local cache.".to_owned(),
+            schedule: Some(OperatingHoursScheduleDto::from(&schedule)),
+        },
+        None => failure_result(message),
+    }
+}
+
+fn failure_result(message: String) -> OperatingHoursLoadResultDto {
+    OperatingHoursLoadResultDto {
+        success: false,
+        from_cache: false,
+        message,
+        schedule: None,
+    }
+}
+
+// ── device write ────────────────────────────────────────────────────────
+
+/// `OperatingHoursSyncViewModel.BuildScheduleFromServerDays` — **R6**: checksum from `days` alone,
+/// timezone/modified-at always `None`. `store_id` is not part of the wire payload, so an empty one
+/// is harmless here.
+fn schedule_for_device_push(days: &[OperatingHoursDayDto]) -> OperatingHoursSchedule {
+    let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+    let checksum = OperatingHoursSchedule::compute_checksum(None, None, &days);
+    OperatingHoursSchedule {
+        store_id: String::new(),
+        store_name: None,
+        timezone: None,
+        modified_at: None,
+        days,
+        checksum,
+    }
+}
+
+/// `SerialService.GetCurrentUtcOffsetMinutes` — the ping timezone catalog resolves
+/// `AppSettings::ping_time_zone_id` and the SNTP-corrected clock supplies "now", same inputs the
+/// PING time payload already uses (`acc_core::timezone` / `AppState::time`).
+fn current_utc_offset_minutes(state: &AppState) -> i32 {
+    let time_zone_id = {
+        let settings = state.settings.lock().expect("settings mutex poisoned");
+        settings.ping_time_zone_id.clone()
+    };
+    timezone::find_by_time_zone_id_or_default(Some(&time_zone_id))
+        .utc_offset_minutes_at(state.time.utc_now())
+}
+
+/// `OperatingHoursDeviceSyncService.SyncRangeAsync`'s single-device call —
+/// `SerialService.SetOperatingHoursAsync`.
+#[tauri::command]
+pub async fn ops_send_to_device(
+    state: State<'_, AppState>,
+    device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<OperatingHoursWriteResultDto, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let target = clamp_device_id(device_id);
+    let timezone_offset_minutes = current_utc_offset_minutes(&state);
+    let schedule = schedule_for_device_push(&days);
+
+    Ok(send_one_device(&mut service, target, &schedule, timezone_offset_minutes).await)
+}
+
+/// `OperatingHoursDeviceSyncService.SyncRangeAsync` — sequential, inclusive, range auto-normalized
+/// (min/max swap if `from > to`). One device's failure does not stop the rest, same as C#'s
+/// per-iteration `try`/`catch`.
+#[tauri::command]
+pub async fn ops_send_to_device_range(
+    state: State<'_, AppState>,
+    start_device_id: i32,
+    end_device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let (start, end) = clamp_range(start_device_id, end_device_id);
+    let timezone_offset_minutes = current_utc_offset_minutes(&state);
+    let schedule = schedule_for_device_push(&days);
+
+    let mut results = Vec::new();
+    for device_id in start..=end {
+        results.push(
+            send_one_device(&mut service, device_id, &schedule, timezone_offset_minutes).await,
+        );
+    }
+    Ok(results)
+}
+
+async fn send_one_device(
+    service: &mut SerialService<AnyLink, SystemClock>,
+    device_id: u8,
+    schedule: &OperatingHoursSchedule,
+    timezone_offset_minutes: i32,
+) -> OperatingHoursWriteResultDto {
+    let packet =
+        match encode_set_operate_time(HOST_ID, device_id, schedule, timezone_offset_minutes) {
+            Ok(packet) => packet,
+            Err(err) => {
+                return OperatingHoursWriteResultDto {
+                    device_id: i32::from(device_id),
+                    success: false,
+                    checksum: 0,
+                    message: err.to_string(),
+                }
+            }
+        };
+
+    let outcome = service
+        .send_binary_query(device_id, BinaryCommand::SetOperateTime, &packet)
+        .await
+        .map_err(|err| err.to_string())
+        .and_then(|response| firmware::try_ok_payload(response.as_deref()));
+
+    match outcome {
+        Ok(payload) => {
+            let checksum = parse_set_operate_time_response(&payload);
+            let success = checksum == schedule.checksum;
+            OperatingHoursWriteResultDto {
+                device_id: i32::from(device_id),
+                success,
+                checksum,
+                message: if success {
+                    "OK".to_owned()
+                } else {
+                    "Checksum mismatch.".to_owned()
+                },
+            }
+        }
+        Err(message) => OperatingHoursWriteResultDto {
+            device_id: i32::from(device_id),
+            success: false,
+            checksum: 0,
+            message,
+        },
+    }
+}
+
+// ── device read ─────────────────────────────────────────────────────────
+
+/// `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME as a command.
+#[tauri::command]
+pub async fn device_get_operating_hours(
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<OperatingHoursDeviceReadDto, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let target = clamp_device_id(device_id);
+    Ok(read_one_device(&mut service, target).await)
+}
+
+async fn read_one_device(
+    service: &mut SerialService<AnyLink, SystemClock>,
+    device_id: u8,
+) -> OperatingHoursDeviceReadDto {
+    let packet = encode_get_operate_time(HOST_ID, device_id);
+    let outcome = service
+        .send_binary_query(device_id, BinaryCommand::GetOperateTime, &packet)
+        .await
+        .map_err(|err| err.to_string())
+        .and_then(|response| firmware::try_ok_payload(response.as_deref()))
+        .and_then(|payload| parse_operating_hours_payload(&payload).map_err(|err| err.to_string()));
+
+    match outcome {
+        Ok(schedule) => OperatingHoursDeviceReadDto {
+            success: true,
+            schedule: Some(OperatingHoursDeviceScheduleDto::from(&schedule)),
+            message: "OK".to_owned(),
+        },
+        Err(message) => OperatingHoursDeviceReadDto {
+            success: false,
+            schedule: None,
+            message,
+        },
+    }
+}
+
+// ── compare ─────────────────────────────────────────────────────────────
+
+/// `OperatingHoursSyncViewModel.CompareCurrentDeviceAsync` — read the device, diff against `days`.
+#[tauri::command]
+pub async fn ops_compare_device(
+    state: State<'_, AppState>,
+    device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<OperatingHoursCompareResultDto, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let target = clamp_device_id(device_id);
+    let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+    Ok(compare_one_device(&mut service, target, &server_days).await)
+}
+
+/// `OperatingHoursSyncViewModel.CompareAllDevicesAsync` — sequential over the range, same
+/// normalization as [`ops_send_to_device_range`].
+#[tauri::command]
+pub async fn ops_compare_device_range(
+    state: State<'_, AppState>,
+    start_device_id: i32,
+    end_device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
+    let serial = current_serial(&state);
+    let mut service = build_service(&serial)?;
+
+    let (start, end) = clamp_range(start_device_id, end_device_id);
+    let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+
+    let mut results = Vec::new();
+    for device_id in start..=end {
+        results.push(compare_one_device(&mut service, device_id, &server_days).await);
+    }
+    Ok(results)
+}
+
+async fn compare_one_device(
+    service: &mut SerialService<AnyLink, SystemClock>,
+    device_id: u8,
+    server_days: &[OperatingHoursDay],
+) -> OperatingHoursCompareResultDto {
+    let packet = encode_get_operate_time(HOST_ID, device_id);
+    let outcome = service
+        .send_binary_query(device_id, BinaryCommand::GetOperateTime, &packet)
+        .await
+        .map_err(|err| err.to_string())
+        .and_then(|response| firmware::try_ok_payload(response.as_deref()))
+        .and_then(|payload| parse_operating_hours_payload(&payload).map_err(|err| err.to_string()));
+
+    match outcome {
+        Ok(device_schedule) => {
+            build_compare_match_or_diff(device_id, server_days, &device_schedule.days)
+        }
+        Err(message) => build_compare_error(device_id, server_days, message),
+    }
+}
+
+fn build_compare_match_or_diff(
+    device_id: u8,
+    server_days: &[OperatingHoursDay],
+    device_days: &[OperatingHoursDay],
+) -> OperatingHoursCompareResultDto {
+    let device_by_key: HashMap<&str, &OperatingHoursDay> = device_days
+        .iter()
+        .map(|day| (day.day_of_week.as_str(), day))
+        .collect();
+
+    let mut any_diff = false;
+    let days = server_days
+        .iter()
+        .map(|server| {
+            let device = device_by_key.get(server.day_of_week.as_str()).copied();
+            let diff_fields = device
+                .map(|device| day_diff_fields(server, device))
+                .unwrap_or_default();
+            let is_diff = !diff_fields.is_empty();
+            any_diff |= is_diff;
+
+            OperatingHoursCompareDayDto {
+                day_of_week: server.day_of_week.clone(),
+                has_device_data: device.is_some(),
+                server_open_minutes: server.open_minutes,
+                server_close_minutes: server.close_minutes,
+                server_is_closed: server.is_closed(),
+                device_open_minutes: device.map_or(0, |device| device.open_minutes),
+                device_close_minutes: device.map_or(0, |device| device.close_minutes),
+                device_is_closed: device.is_some_and(OperatingHoursDay::is_closed),
+                is_diff,
+                diff_fields: diff_fields.into_iter().map(str::to_owned).collect(),
+            }
+        })
+        .collect();
+
+    OperatingHoursCompareResultDto {
+        device_id: i32::from(device_id),
+        status: if any_diff { "diff" } else { "match" }.to_owned(),
+        days,
+        message: "OK".to_owned(),
+    }
+}
+
+fn build_compare_error(
+    device_id: u8,
+    server_days: &[OperatingHoursDay],
+    message: String,
+) -> OperatingHoursCompareResultDto {
+    let days = server_days
+        .iter()
+        .map(|server| OperatingHoursCompareDayDto {
+            day_of_week: server.day_of_week.clone(),
+            has_device_data: false,
+            server_open_minutes: server.open_minutes,
+            server_close_minutes: server.close_minutes,
+            server_is_closed: server.is_closed(),
+            device_open_minutes: 0,
+            device_close_minutes: 0,
+            device_is_closed: false,
+            is_diff: false,
+            diff_fields: Vec::new(),
+        })
+        .collect();
+
+    OperatingHoursCompareResultDto {
+        device_id: i32::from(device_id),
+        status: "error".to_owned(),
+        days,
+        message,
+    }
+}
+
+/// `OperatingHoursSyncViewModel.ComputeIsDiff` + `BuildCompareResult`'s `diffFields`, unified into
+/// one minute-based comparison (`docs/migration-status.md` row 231's recommendation) instead of
+/// the C# device-panel/compare-dialog split that each re-derived the same thing slightly
+/// differently via display-text round trips.
+fn day_diff_fields(server: &OperatingHoursDay, device: &OperatingHoursDay) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    let server_closed = server.is_closed();
+    let device_closed = device.is_closed();
+
+    if server_closed != device_closed {
+        fields.push("closed");
+    } else if !server_closed {
+        if server.open_minutes != device.open_minutes {
+            fields.push("open");
+        }
+        if server.close_minutes != device.close_minutes {
+            fields.push("close");
+        }
+    }
+
+    fields
+}
+
+// ── shared ──────────────────────────────────────────────────────────────
+
+fn clamp_device_id(device_id: i32) -> u8 {
+    device_id.clamp(0, i32::from(u8::MAX)) as u8
+}
+
+fn clamp_range(start_device_id: i32, end_device_id: i32) -> (u8, u8) {
+    let lo = clamp_device_id(start_device_id.min(end_device_id));
+    let hi = clamp_device_id(start_device_id.max(end_device_id));
+    (lo, hi)
+}
