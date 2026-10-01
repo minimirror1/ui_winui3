@@ -34,6 +34,35 @@ export function deviceGetMotorState(deviceId: number, motors: MotorDto[]): Promi
 }
 
 /**
+ * `EnsureMotorsPollingState` — (re)starts (or stops, if `allowed && enabled` does not hold) the
+ * Rust-side motor-status polling loop. `motors` seeds the loop's merge target with the grid's
+ * current snapshot; results come back on `device://motor-state`, not as this call's return
+ * value — see `useMotorPolling`.
+ */
+export function deviceMotorPollingEnsure(
+  deviceId: number,
+  motors: MotorDto[],
+  allowed: boolean,
+  enabled: boolean,
+  intervalMs: number,
+  restart: boolean,
+): Promise<void> {
+  return invoke<void>("device_motor_polling_ensure", {
+    deviceId,
+    motors,
+    allowed,
+    enabled,
+    intervalMs,
+    restart,
+  });
+}
+
+/** `StopMotorsPolling`. */
+export function deviceMotorPollingStop(): Promise<void> {
+  return invoke<void>("device_motor_polling_stop", {});
+}
+
+/**
  * `PlayMotionAsync`/`StopMotionAsync`/`PauseMotionAsync`/`RepeatPlayMotionAsync`/
  * `SeekMotionAsync` — fires MOTION_CTRL and returns the re-pinged device in one round trip.
  */

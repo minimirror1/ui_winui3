@@ -31,11 +31,14 @@ pub mod device;
 pub mod error;
 pub mod frame;
 pub mod gate;
+pub mod motor_poll;
 pub mod parser;
+pub mod polling;
 pub mod port;
 pub mod serial;
 pub mod service;
 pub mod status_policy;
+pub mod status_poll;
 pub mod transport;
 
 pub use builder::{BuiltFrame, FrameBuilder};
@@ -48,8 +51,11 @@ pub use frame::{
     TxRequestFrame, TxStatusFrame, BROADCAST_ADDRESS_64,
 };
 pub use gate::DeviceCommandGate;
+pub use motor_poll::{MotorPollingPoller, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
 pub use parser::{FrameParser, ParseError, ParseEvent};
+pub use polling::{BoxFuture, LoopSupervisor, TaskSpawner, TokioSpawner};
 pub use port::{SerialLink, SerialPortLink};
 pub use serial::{SerialConfig, SerialService};
 pub use service::{ServiceEvent, XBeeService};
+pub use status_poll::{DeviceStatusPingSink, DeviceStatusPoller, DeviceStatusSink, StatusPollingSettings};
 pub use transport::XBeeTransport;

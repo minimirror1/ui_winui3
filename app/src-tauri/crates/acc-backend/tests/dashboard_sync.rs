@@ -241,6 +241,30 @@ async fn replacing_the_roster_changes_the_next_pass() {
     );
 }
 
+/// `DeviceRoster::update` (Phase 15) — the device-status polling loop's write-back path.
+#[test]
+fn update_mutates_the_matching_device_in_place() {
+    let roster = DeviceRoster::new();
+    roster.replace(vec![Device::new(2), Device::new(3)]);
+
+    roster.update(3, |device| device.is_connected = true);
+
+    let snapshot = roster.snapshot();
+    assert!(!snapshot[0].is_connected);
+    assert!(snapshot[1].is_connected);
+}
+
+/// `Devices.FirstOrDefault` finding nothing — a silent no-op, not a panic.
+#[test]
+fn update_is_a_no_op_for_an_id_the_roster_does_not_hold() {
+    let roster = DeviceRoster::new();
+    roster.replace(vec![Device::new(2)]);
+
+    roster.update(99, |device| device.is_connected = true);
+
+    assert!(!roster.snapshot()[0].is_connected);
+}
+
 /// Cancellation ends the loop even while the roster still has work queued, which is what
 /// `WindowEvent::CloseRequested` relies on.
 #[tokio::test]

@@ -1,0 +1,75 @@
+//! Port of `DashboardViewModel.ApplyDeviceStatus` / `ApplyDisconnectedStatus`
+//! (`DashboardViewModel.cs:271-297`) — the two projections the device-status polling loop
+//! applies to a ping's outcome.
+
+use std::time::Duration;
+
+use acc_core::device::{Device, MotionState};
+use acc_protocol::PowerStatus;
+
+/// A device as it would look just after `device_scan` found it, before any status poll ran.
+fn scanned_device(id: i32) -> Device {
+    let mut device = Device::new(id);
+    device.name = "Device 7".to_owned();
+    device.motion_data_count = 42;
+    device
+}
+
+#[test]
+fn apply_status_from_merges_connection_fields_without_touching_name_or_motion_metadata() {
+    let mut target = scanned_device(7);
+
+    let mut source = Device::new(7);
+    source.is_connected = true;
+    source.status_message = "Running".to_owned();
+    source.motion_state = MotionState::Playing;
+    source.motion_current_time = Duration::from_secs(3);
+    source.motion_total_time = Duration::from_secs(10);
+    source.address64 = 0x0013_A200_41B2_C3D4;
+    source.power_status = PowerStatus::On;
+    source.has_error = true;
+
+    target.apply_status_from(&source);
+
+    assert!(target.is_connected);
+    assert_eq!(target.status_message, "Running");
+    assert_eq!(target.motion_state, MotionState::Playing);
+    assert_eq!(target.motion_current_time, Duration::from_secs(3));
+    assert_eq!(target.motion_total_time, Duration::from_secs(10));
+    assert_eq!(target.address64, 0x0013_A200_41B2_C3D4);
+    assert_eq!(target.power_status, PowerStatus::On);
+    assert!(target.has_error);
+
+    // Untouched by a PONG, so a merge must leave them exactly as the scan left them.
+    assert_eq!(target.name, "Device 7");
+    assert_eq!(target.motion_data_count, 42);
+}
+
+#[test]
+fn apply_disconnected_status_resets_connection_fields_and_leaves_one_placeholder_motor() {
+    let mut target = scanned_device(7);
+    target.is_connected = true;
+    target.power_status = PowerStatus::On;
+    target.has_error = true;
+    target.motion_state = MotionState::Playing;
+    target.motors.push(acc_protocol::motors::MotorState {
+        id: 1,
+        ..acc_protocol::motors::MotorState::default()
+    });
+
+    target.apply_disconnected_status();
+
+    assert!(!target.is_connected);
+    assert_eq!(target.power_status, PowerStatus::Off);
+    assert!(!target.has_error);
+    assert_eq!(target.motion_state, MotionState::Stopped);
+    assert_eq!(target.status_message, "Disconnected");
+    assert_eq!(target.motors.len(), 1);
+    assert_eq!(target.motors[0].id, 7);
+    assert_eq!(target.motors[0].motor_type, "DEVICE");
+    assert_eq!(target.motors[0].status, "Disconnected");
+
+    // Still untouched — a disconnected device keeps its name and motion metadata too.
+    assert_eq!(target.name, "Device 7");
+    assert_eq!(target.motion_data_count, 42);
+}

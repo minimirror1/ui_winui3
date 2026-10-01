@@ -58,10 +58,19 @@ pub struct AppState {
     /// Starts empty: nothing runs until `backend_tasks_set_allowed(true)` passes the
     /// "no API key, no backend task" gate of `docs/architecture.md` §10 item 10.
     pub backend_services: Mutex<BackendServiceSupervisor>,
-    /// `BackendDashboardSyncService.ReplaceDevices`'s list — what the 5-second log loop uploads.
-    /// Written by `device_scan` (WinUI's `ReplaceDashboardDevices` does the same), read by the
-    /// loop. Empty until the first scan, so a launch with no scan uploads nothing.
+    /// `BackendDashboardSyncService.ReplaceDevices`'s list — what the 5-second log loop uploads,
+    /// and (Phase 15) what the device-status polling loop pings and writes back onto. Written by
+    /// `device_scan` (WinUI's `ReplaceDashboardDevices` does the same), read by both loops. Empty
+    /// until the first scan, so a launch with no scan uploads or pings nothing.
     pub device_roster: Arc<DeviceRoster>,
+    /// Phase 15 — the dashboard's device-status polling loop (`polling::ensure_status_polling`).
+    /// `EnsureStatusPolling`/`StopStatusPolling`'s `CancellationTokenSource` field, collapsed into
+    /// one supervisor the way [`BackendServiceSupervisor`] collapses the three Phase 10 services.
+    pub status_polling: Mutex<acc_xbee::polling::LoopSupervisor>,
+    /// Phase 15 — the device-detail Overview tab's motor-status polling loop
+    /// (`polling::device_motor_polling_ensure`/`_stop`). `EnsureMotorsPollingState`/
+    /// `StopMotorsPolling`'s `CancellationTokenSource` field.
+    pub motor_polling: Mutex<acc_xbee::polling::LoopSupervisor>,
     /// **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R2). `device_save_file` 이 요구하는
     /// 저장 허가 토큰의 발급소. 이 세션에서 온전히 읽힌 (장치, 경로) 만 들어 있어서,
     /// 프런트엔드가 어떤 상태를 들고 있든 읽어본 적 없는 파일은 저장할 수 없다.
@@ -116,6 +125,8 @@ impl AppState {
             backend_traffic: Arc::new(BackendTrafficTap::new()),
             backend_services: Mutex::new(BackendServiceSupervisor::new(Arc::new(TauriSpawner))),
             device_roster: Arc::new(DeviceRoster::new()),
+            status_polling: Mutex::new(acc_xbee::polling::LoopSupervisor::new()),
+            motor_polling: Mutex::new(acc_xbee::polling::LoopSupervisor::new()),
             file_save_guard: Mutex::new(FileSaveGuard::new()),
             relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
             time: NetworkTimeService::with_default_servers(),

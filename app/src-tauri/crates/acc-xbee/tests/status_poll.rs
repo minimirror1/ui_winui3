@@ -1,0 +1,214 @@
+//! Port of the `EnsureStatusPolling`/`RunStatusPollingLoopAsync` half of
+//! `DashboardViewModel.cs:182-245`, against fakes for the ping sink, the device roster/apply
+//! sink and the settings live-read — no COM port, no Tauri.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use acc_core::Device;
+use acc_xbee::status_poll::{DeviceStatusPingSink, DeviceStatusPoller, DeviceStatusSink, StatusPollingSettings};
+use acc_xbee::{BoxFuture, SerialError, TokioSpawner};
+
+/// Answers every ping id in `responses`, `None` for anything else — the "no PONG" outcome.
+#[derive(Default)]
+struct FakePing {
+    responses: Mutex<HashMap<u8, Option<Device>>>,
+}
+
+impl FakePing {
+    fn new(responses: impl IntoIterator<Item = (u8, Option<Device>)>) -> Self {
+        Self {
+            responses: Mutex::new(responses.into_iter().collect()),
+        }
+    }
+}
+
+impl DeviceStatusPingSink for FakePing {
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<Option<Device>, SerialError>> {
+        let result = self
+            .responses
+            .lock()
+            .expect("responses mutex poisoned")
+            .get(&device_id)
+            .cloned()
+            .unwrap_or(None);
+        Box::pin(async move { Ok(result) })
+    }
+}
+
+/// The dashboard's roster (`device_ids`) plus what every pass applied (`apply`), recorded in
+/// call order.
+#[derive(Default)]
+struct FakeSink {
+    ids: Mutex<Vec<u8>>,
+    applied: Mutex<Vec<(u8, Option<Device>)>>,
+}
+
+impl FakeSink {
+    fn with_ids(ids: impl IntoIterator<Item = u8>) -> Self {
+        Self {
+            ids: Mutex::new(ids.into_iter().collect()),
+            applied: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn applied_count(&self) -> usize {
+        self.applied.lock().expect("applied mutex poisoned").len()
+    }
+}
+
+impl DeviceStatusSink for FakeSink {
+    fn device_ids(&self) -> Vec<u8> {
+        self.ids.lock().expect("ids mutex poisoned").clone()
+    }
+
+    fn apply(&self, device_id: u8, pong: Option<Device>) {
+        self.applied
+            .lock()
+            .expect("applied mutex poisoned")
+            .push((device_id, pong));
+    }
+}
+
+/// `IsPeriodicPingEnabled` toggled live, `PingIntervalSeconds` fixed at the 100 ms floor so a
+/// handful of passes fit inside a test's budget.
+struct FakeSettings {
+    enabled: std::sync::atomic::AtomicBool,
+}
+
+impl FakeSettings {
+    fn new(enabled: bool) -> Self {
+        Self {
+            enabled: std::sync::atomic::AtomicBool::new(enabled),
+        }
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        self.enabled.store(enabled, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl StatusPollingSettings for FakeSettings {
+    fn is_periodic_ping_enabled(&self) -> bool {
+        self.enabled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn ping_interval_seconds(&self) -> f64 {
+        0.1
+    }
+}
+
+/// Polls `condition` for up to two seconds of real time before giving up — the same budget
+/// `acc_backend`'s test support uses for its background-loop tests.
+async fn wait_until(label: &str, mut condition: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if condition() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for: {label}");
+}
+
+#[tokio::test]
+async fn ensure_does_not_start_when_periodic_ping_is_disabled() {
+    let ping = Arc::new(FakePing::new([]));
+    let sink = Arc::new(FakeSink::with_ids([2]));
+    let settings = Arc::new(FakeSettings::new(false));
+    let mut poller = DeviceStatusPoller::new(ping, sink.clone(), settings);
+
+    poller.ensure(&TokioSpawner);
+
+    assert!(!poller.is_running());
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(sink.applied_count(), 0);
+}
+
+#[tokio::test]
+async fn ensure_does_not_start_when_the_roster_is_empty() {
+    let ping = Arc::new(FakePing::new([]));
+    let sink = Arc::new(FakeSink::with_ids([]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(ping, sink, settings);
+
+    poller.ensure(&TokioSpawner);
+
+    assert!(!poller.is_running());
+}
+
+#[tokio::test]
+async fn running_loop_pings_every_rostered_device_each_pass() {
+    let device2 = {
+        let mut device = Device::new(2);
+        device.is_connected = true;
+        device
+    };
+    let ping = Arc::new(FakePing::new([(2, Some(device2.clone())), (3, None)]));
+    let sink = Arc::new(FakeSink::with_ids([2, 3]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(ping, sink.clone(), settings);
+
+    poller.ensure(&TokioSpawner);
+    assert!(poller.is_running());
+
+    wait_until("two devices applied at least once", || sink.applied_count() >= 2).await;
+
+    let applied = sink.applied.lock().expect("applied mutex poisoned");
+    assert_eq!(applied[0], (2, Some(device2)));
+    assert_eq!(applied[1], (3, None));
+
+    drop(applied);
+    poller.stop();
+}
+
+#[tokio::test]
+async fn ensure_is_a_no_op_while_already_running() {
+    let ping = Arc::new(FakePing::new([(2, None)]));
+    let sink = Arc::new(FakeSink::with_ids([2]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(ping, sink, settings);
+
+    poller.ensure(&TokioSpawner);
+    assert!(poller.is_running());
+    poller.ensure(&TokioSpawner);
+    assert!(poller.is_running());
+
+    poller.stop();
+}
+
+#[tokio::test]
+async fn turning_periodic_ping_off_stops_the_loop_promptly() {
+    let ping = Arc::new(FakePing::new([(2, None)]));
+    let sink = Arc::new(FakeSink::with_ids([2]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(ping, sink.clone(), settings.clone());
+
+    poller.ensure(&TokioSpawner);
+    wait_until("at least one pass", || sink.applied_count() >= 1).await;
+
+    settings.set_enabled(false);
+    wait_until("the loop stops itself", || !poller.is_running()).await;
+
+    let after_stop = sink.applied_count();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(sink.applied_count(), after_stop, "no pass after the setting turned off");
+}
+
+#[tokio::test]
+async fn stop_cancels_a_running_loop() {
+    let ping = Arc::new(FakePing::new([(2, None)]));
+    let sink = Arc::new(FakeSink::with_ids([2]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(ping, sink.clone(), settings);
+
+    poller.ensure(&TokioSpawner);
+    wait_until("at least one pass", || sink.applied_count() >= 1).await;
+
+    poller.stop();
+    assert!(!poller.is_running());
+
+    let after_stop = sink.applied_count();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(sink.applied_count(), after_stop, "no pass after stop()");
+}

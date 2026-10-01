@@ -78,6 +78,11 @@ interface DeviceDetailState {
   fetchMotors: (deviceId: number) => Promise<void>;
   /** `RefreshMotorStateForDeviceAsync` — GET_MOTOR_STATE, merged onto the current motors. */
   pollMotorState: (deviceId: number) => Promise<void>;
+  /**
+   * Applies a `device://motor-state` event — the Rust-side motor-status polling loop's result,
+   * already merged onto whatever snapshot it was seeded with (`useMotorPolling`).
+   */
+  applyMotorState: (motors: MotorDto[]) => void;
   /** `RefreshMotorsAsync` — the manual "Refresh" button: both of the above in sequence. */
   refreshMotors: (deviceId: number) => Promise<void>;
   playMotion: (deviceId: number) => Promise<void>;
@@ -276,6 +281,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       await get().fetchMotors(deviceId);
       await get().pollMotorState(deviceId);
     },
+
+    applyMotorState: (motors) => set({ motors }),
 
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),

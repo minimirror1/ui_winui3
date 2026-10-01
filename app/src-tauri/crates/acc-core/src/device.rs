@@ -113,4 +113,37 @@ impl Device {
 
         (self.motion_current_time.as_secs_f64() / total).clamp(0.0, 1.0)
     }
+
+    /// `DashboardViewModel.ApplyDeviceStatus` — a successful ping's fields, merged onto an
+    /// existing device rather than replacing it. `name`, `motion_data_count`, `motion_created_at`
+    /// and `motors` are untouched: a PONG carries none of them, so a wholesale replace would
+    /// blank out what the dashboard already knows about this device.
+    pub fn apply_status_from(&mut self, source: &Device) {
+        self.is_connected = source.is_connected;
+        self.status_message = source.status_message.clone();
+        self.motion_state = source.motion_state;
+        self.motion_current_time = source.motion_current_time;
+        self.motion_total_time = source.motion_total_time;
+        self.address64 = source.address64;
+        self.power_status = source.power_status;
+        self.has_error = source.has_error;
+    }
+
+    /// `DashboardViewModel.ApplyDisconnectedStatus` — the projection a failed or missed ping
+    /// leaves behind: not connected, no power, no error, motion stopped, and a single
+    /// placeholder `DEVICE` motor row reporting "Disconnected".
+    pub fn apply_disconnected_status(&mut self) {
+        self.is_connected = false;
+        self.power_status = PowerStatus::Off;
+        self.has_error = false;
+        self.motion_state = MotionState::Stopped;
+        self.status_message = "Disconnected".to_owned();
+        self.motors.clear();
+        self.motors.push(MotorState {
+            id: self.id,
+            motor_type: "DEVICE".to_owned(),
+            status: "Disconnected".to_owned(),
+            ..MotorState::default()
+        });
+    }
 }

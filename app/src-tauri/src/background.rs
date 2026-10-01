@@ -64,6 +64,15 @@ impl TaskSpawner for TauriSpawner {
     }
 }
 
+/// The same spawner, for `acc_xbee`'s identically-shaped `TaskSpawner` (Phase 15's
+/// `status_poll`/`motor_poll` loops) — `acc-backend` and `acc-xbee` each define their own trait
+/// rather than share one, so `TauriSpawner` carries both impls.
+impl acc_xbee::polling::TaskSpawner for TauriSpawner {
+    fn spawn(&self, task: acc_xbee::polling::BoxFuture<'static, ()>) {
+        tauri::async_runtime::spawn(task);
+    }
+}
+
 /// `ISerialService` as the SSE service sees it — where a decoded `POWER_CTRL` goes.
 ///
 /// **No relay-unlock guard here, deliberately** (`docs/architecture.md` §10 item 4): the guard in

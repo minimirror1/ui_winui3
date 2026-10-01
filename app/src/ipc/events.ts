@@ -3,5 +3,9 @@ export const SERIAL_TRAFFIC_EVENT = "serial://traffic";
 export const SERIAL_COMRAW_EVENT = "serial://comraw";
 export const BACKEND_TRAFFIC_CHANGED_EVENT = "backend://traffic-changed";
 export const DEVICE_SCAN_PROGRESS_EVENT = "device://scan-progress";
+/** Emitted by the device-status polling loop (Phase 15) — see `useDeviceStatusEvents`. */
+export const DEVICE_STATUS_CHANGED_EVENT = "device://status-changed";
+/** Emitted by the motor-status polling loop (Phase 15) — see `useMotorPolling`. */
+export const DEVICE_MOTOR_STATE_EVENT = "device://motor-state";
 /** Emitted by `ops_load_from_server` on a successful load — see `AutosyncCountdownBadge`. */
 export const OPS_AUTOSYNC_COUNTDOWN_EVENT = "ops://autosync-countdown";

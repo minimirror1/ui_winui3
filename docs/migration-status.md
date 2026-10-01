@@ -114,6 +114,13 @@
   Phase 14a 가 이연했던 두 갭을 모두 메웠다 — 아래 "Phase 14b verification" 참고. 자동동기화
   카운트다운 행은 §7, 연결 상태 버튼 행은 §6 업데이트. 앱 크레이트는 여전히 이 호스트에서
   빌드되지 않아 `ops_load_from_server` 의 `emit` 호출부 자체는 수동 테스트 불가.
+- Phase 15(장치 상태 폴링 + 모터 상태 폴링) 구현·검증 완료 → §7 의 두 행을 `NOT_STARTED` 에서
+  `TESTING` 으로, §6 의 "장치 상태 주기 폴링"(`NOT_STARTED`)/"모터 그리드 + 폴링"(`DONE` →
+  `TESTING`, 구동 방식이 프런트 `setInterval` 에서 Rust 태스크로 바뀌었다) 두 행을 갱신 —
+  아래 "Phase 15 verification" 참고. 루프/정책 로직은 신규 `acc_xbee::{polling, status_poll,
+  motor_poll}` + `acc_core::Device::{apply_status_from, apply_disconnected_status}` 에 있고
+  (fake sink 로 단위 테스트), 앱 크레이트는 `src/polling.rs` 라는 얇은 어댑터만 추가했다.
+  오케스트레이터 검증: `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test` **335**.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -228,10 +235,10 @@
 | 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. `device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성(가상 모드는 상태가 없어 문제 없음; 실장치는 매번 포트를 열어 끊긴 연결을 깨끗이 에러로 반환) — 상시 연결 유지는 상태 폴링 단계로 이연. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성 |
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/TimeSyncBadge.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) | Vitest (1건) | `DONE` | Phase 9b. **동작 변경**: `INetworkTimeService`/SNTP 가 아직 Tauri 에 안 묶여 있어(`acc-core::time_sync` 참고) 배지가 항상 🟡 "PC 시계" 상태만 표시 — 🟢 인터넷 동기 상태는 그 서비스가 연결되는 단계에서 추가. 1초 `setInterval` 티커는 유지 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
-| 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | store 갱신 | `acc-xbee` 폴링 태스크 | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy` 단위 테스트 (7건, 1:1 이식) | `NOT_STARTED` | Phase 9b 에서 순수 정책 함수(`should_run`/`get_interval_ms`)만 `acc-xbee::status_policy` 로 이식 + 테스트 통과. 이 정책을 실제로 구동하는 백그라운드 폴링 루프(타이머 + `ping_device` 호출 + `ApplyDisconnectedStatus` 동작)는 여전히 미구현 |
+| 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
 | 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
-| 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`, `device_get_motor_state` (패치 병합은 Rust `apply_patches` 재사용, 백엔드에서 수행) | Vitest (5건: 폴링 시작/중단/언마운트 3건 포함) | `DONE` | **개요 탭에서만 폴링** — `useMotorPolling` 훅이 Overview 탭이 마운트된 동안만 존재, 언마운트(탭 전환/페이지 이탈)가 곧 중단 조건. 간격 250~5000ms(`MotorPollingIntervals` 프리셋 그대로). 모터별 `MoveMotorCommand`(드래그로 모터 직접 구동)는 이번 단계 범위 밖 — 포지션 슬라이더는 읽기 전용 |
+| 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). 모터별 `MoveMotorCommand` 는 이번 단계 범위 밖 |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 21건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 7 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
@@ -278,8 +285,8 @@
 | 백엔드 대시보드 동기화 (5초) | `Infrastructure/BackendDashboardSyncService.cs` | Rust 태스크 | — | `acc-backend::dashboard_sync` | `tests/dashboard_sync.rs` (8건, `BackendDashboardSyncServiceTests` 5건 이식 + 3건 추가) | `TESTING` | Phase 10. 루프 이식 완료 — `DeviceRoster`(=`ReplaceDevices`) 를 매 pass 스냅샷해 `POST .../logs` 만 보낸다(ping 안 함). 하한은 Phase 7 의 `effective_sync_interval_seconds`. 명부는 `device_scan` 이 채운다(`ReplaceDashboardDevices` 대응) — 상태 폴링 루프는 여전히 미구현이라 스캔 전에는 빈 상태 |
 | SSE 구독 + 재연결 (5초) | `Infrastructure/BackendPowerSseService.cs` | Rust 태스크 (objectId 별) | — | `acc-backend::sse` + `background::SerialPowerSink` | `tests/power_sse.rs` + `tests/service_supervisor.rs` | `TESTING` | Phase 10. 루프는 Phase 7 에서 끝나 있었고, 이번에 시작/종료 시퀀스에 붙였다. `PowerCommandSink` 구현체가 `acc-xbee` 로 `POWER_CTRL` 을 보낸다 — **릴레이 해제 가드는 걸지 않는다**(§10-4 는 로컬 릴레이 UI 용, WinUI 도 SSE 경로에서는 `SendBinaryCommandAsync` 직행) |
 | 운영시간 자동 동기화 (매시 정각) | `Infrastructure/OperatingHoursAutoSyncService.cs` | Rust 태스크 | 카운트다운 배지는 미구현(이연) | `acc-backend::ops_autosync` | `tests/ops_autosync.rs` (7건, `OperatingHoursAutoSyncServiceTests` 3건 이식 + 4건 추가) | `TESTING` | Phase 10. `delay_to_next_top_of_hour` + 즉시 1회 + 매시 정각 루프 이식. `acc-core` 대신 `acc-backend` 에 둔 이유는 아래 verification. 소스/장치쓰기는 트레이트로, 앱 쪽 구현이 `ops_load_from_server`/`ops_send_to_device_range` 경로를 재사용 |
-| 장치 상태 폴링 | `DashboardViewModel.cs:207-245` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | `PingIntervalSeconds`, 토글 OFF 시 즉시 정지 |
-| 모터 상태 폴링 | `DeviceDetailViewModel.cs:276-286` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | 화면/탭 진입·이탈로 start/stop |
+| 장치 상태 폴링 | `DashboardViewModel.cs:207-245` | Rust 태스크 | store 갱신(`useDeviceStatusEvents`) | `acc-xbee::status_poll` | `tests/status_poll.rs` (6건) | `TESTING` | Phase 15. `PingIntervalSeconds` 는 매 틱 live-read(C# 과 동일, 스냅샷 아님). 토글 OFF 는 루프가 다음 틱에서 스스로 정지(`LoopSupervisor::is_running` 이 자연 종료까지 반영하도록 수정) — 다시 켜려면 재스캔 필요, WinUI 의 `EnsureStatusPolling` 호출부가 `ReplaceDashboardDevices` 뿐인 것과 동일한 제약 |
+| 모터 상태 폴링 | `DeviceDetailViewModel.cs:276-286` | Rust 태스크 | store 갱신(`useMotorPolling`) | `acc-xbee::motor_poll` | `tests/motor_poll.rs` (6건) | `TESTING` | Phase 15. 화면/탭 진입·이탈 = `device_motor_polling_ensure`/`_stop` 호출(React effect cleanup). 병합 대상(`device.Motors` 등가)은 Rust 가 들고 있지 않고 매 `ensure` 호출마다 프런트의 현재 모터 스냅샷으로 새로 시딩 — 그 외엔 상태 없음 |
 | 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `TESTING` | **이미 Phase 9a 에서 구현 완료** — §5 "시리얼/서버 트래픽 인디케이터" 행과 동일 구현(`shell/RailIndicators.tsx` + `stores/trafficStore.ts`, 300ms 활동창 타임아웃 + `transition-colors`). Phase 14a 는 이 행의 상태만 정정했다(재구현 없음). **다만 전용 테스트가 없다** — `trafficStore.ts`/`RailIndicators.tsx` 를 직접 겨누는 Vitest 파일이 아직 없어 `DONE` 이 아니라 `TESTING` 으로 둔다 |
 | 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `stores/serialMonitorStore.ts` | `acc-core::traffic` + `commands/diagnostics.rs` | `serialMonitorStore.test.ts` (배칭 7건) | `DONE` | Phase 9c. **R5 완화.** Rust `run_flush_loop` 가 `tokio::time::interval(75ms)` 로 탭을 drain 해 배치 1건씩 emit 하고, 프런트가 다시 75ms/500건으로 store 에 넣는다. 일시정지 중에는 프런트 큐에 쌓이고(상한 2,000, 오래된 것부터 버림) 재개 시 즉시 flush. 실측 성능 테스트는 실제 트래픽 소스가 붙은 뒤로 이연 |
 | 1초 티커 3종 (배지/현재시각/릴레이) | `DashboardViewModel.cs:72-78`, `SettingsViewModel.cs:205-219`, `DeviceDetailViewModel.cs:793-809` | 프런트 `setInterval` | `routes/dashboard/TimeSyncBadge.tsx`, `routes/settings/TimeSyncCard.tsx`, `routes/device-detail/PowerTab/PowerTab.tsx` | — | Vitest | `TESTING` | **이미 Phase 9b/9f/9g 에서 구현 완료** — Phase 14a 는 상태만 정정했다(재구현 없음). 셋 다 언마운트 시 `clearInterval` 하는 `useEffect` 클린업이 있다. 테스트 깊이는 다르다: `TimeSyncCard.test.tsx`/`PowerTab.test.tsx` 는 `vi.useFakeTimers()` + `advanceTimersByTime` + `unmount()` 로 틱·정리를 직접 검증하지만, `TimeSyncBadge.test.tsx` 는 최초 렌더 텍스트만 보고 1초 틱 자체는 검증하지 않는다 — 그래서 `DONE` 이 아니라 `TESTING` 이다 |
@@ -2209,4 +2216,95 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
    건드리지 않음.
 2. **Store**: `stores/connectionStore.ts` — `useSerialConnection` 얇은 래퍼,
    `ConnectionSection` 최소 적응(보드레이트/자동연결/가상모드는 로컬 유지).
+
+---
+
+## Phase 15 verification (장치 상태 폴링 + 모터 상태 폴링)
+
+### ✅ 실행 검증 완료 (2026-10-02 KST, 오케스트레이터)
+
+구현 Claude 세션에서는 `cargo`/`pnpm` 권한이 거부되어 추정 숫자만 남겼고, 오케스트레이터가
+아래 명령으로 확정했다:
+
+```bash
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+cd app && pnpm typecheck && pnpm lint && pnpm test
+```
+
+리뷰 중 `acc-xbee::polling::LoopSupervisor::is_running()` 버그(취소 없이 자체 종료 시
+영원히 `true`)는 구현 세션에서 `finished: Option<Arc<AtomicBool>>` 로 이미 수정된 상태였고,
+`cargo test` 로 함께 통과를 확인했다.
+
+검증 중 clippy만 실패했다 — `clippy::bool_assert_comparison`:
+`acc-core/tests/device_status_apply.rs` 4건 + `acc-backend/tests/dashboard_sync.rs` 3건.
+모두 `assert!(…)` / `assert!(!…)` 로 최소 수정 후 clippy 재통과.
+
+### 실행 결과 (확정)
+
+- **`cargo test`** (`acc-backend`/`acc-core`/`acc-protocol`/`acc-xbee`): **564 passed**
+  (Phase 14b 543 + 21; 추정과 일치).
+- **`cargo clippy ... -D warnings`**: **PASS** (`acc-backend`/`acc-core`/`acc-xbee`, 위 assert
+  수정 후).
+- **`pnpm typecheck` / `pnpm lint`**: **PASS**.
+- **`pnpm test`**: **335 passed** (64 files; Phase 14b 328 + 7; 추정과 일치).
+- **앱 크레이트**: 이 호스트에서 여전히 전체 빌드 스킵(gio-sys / 이전 Phase 들과 동일).
+  라이브러리 크레이트·프런트 단위 테스트만 검증.
+
+### 구현 요약
+
+1. **루프/정책 로직 — 라이브러리 크레이트**:
+   - `acc_xbee::polling` — `LoopSupervisor`(단일 취소 가능 루프, `EnsureXPolling`/`StopXPolling`
+     패턴 공용화) + `TaskSpawner` 트레이트(`acc_backend::services::TaskSpawner` 와 동일 모양,
+     크레이트 간 의존을 만들지 않기 위해 별도 정의) + `TokioSpawner`.
+   - `acc_xbee::status_poll` — `DeviceStatusPingSink`/`DeviceStatusSink`/`StatusPollingSettings`
+     트레이트 + `run()`(`RunStatusPollingLoopAsync` 이식, 간격은 매 틱 live-read) +
+     `DeviceStatusPoller`(`EnsureStatusPolling`/`StopStatusPolling` 이식).
+   - `acc_xbee::motor_poll` — `MotorStatusSink`/`MotorPollingTarget`/`MotorPollingSettings`
+     트레이트 + `run()`(`RunMotorsPollingLoopAsync` 이식, 시작 즉시 1회 + 인터벌) +
+     `MotorPollingPoller`(`EnsureMotorsPollingState`/`StopMotorsPolling` 이식,
+     `restartIfRunning` 포함).
+   - `acc_core::device::Device::{apply_status_from, apply_disconnected_status}` —
+     `ApplyDeviceStatus`/`ApplyDisconnectedStatus` 순수 이식(이름/모션 메타데이터는 건드리지
+     않고 연결 관련 필드만 갱신/리셋).
+   - `acc_backend::dashboard_sync::DeviceRoster::update` — 폴링 루프가 명부의 한 장치를
+     id 로 찾아 제자리에서 갱신하는 쓰기 경로(기존 `replace`/`snapshot` 과 같은 lock 공유).
+2. **앱 크레이트 — 얇은 어댑터**: 신규 `src/polling.rs`.
+   - `ensure_status_polling(app)` — `device_scan` 완료 후 호출(`ReplaceDashboardDevices` →
+     `EnsureStatusPolling` 패리티). 핑 싱크/롯스터 싱크/세팅은 모두 `AppHandle` 을 들고 매
+     호출 시점에 `AppState` 를 다시 읽는 얇은 래퍼 — `build_service` 를 매 커맨드마다 새로
+     구성하는 기존 패턴(`commands/device.rs` 의 G1) 그대로 유지, 이번 슬라이스에서 "고치지"
+     않았다.
+   - `device_motor_polling_ensure`/`device_motor_polling_stop` 커맨드 — 프런트가 탭
+     마운트/언마운트·토글·인터벌 변경마다 직접 호출. 병합 대상(`device.Motors` 등가)은
+     `ensure` 호출마다 프런트가 보낸 현재 모터 스냅샷으로 새로 시딩해 그 루프 인스턴스 동안만
+     보관 — Rust 쪽에 영구 상태 없음(이 모듈 문서 참고).
+   - `AppState` 에 `status_polling`/`motor_polling: Mutex<LoopSupervisor>` 2개 필드 추가.
+   - `lib.rs`: `CloseRequested`/`ExitRequested` 양쪽에서 `polling::stop_all_polling` 호출(Phase 10
+     의 `stop_backend_services` 와 동일한 자리).
+3. **프런트엔드**:
+   - `routes/device-detail/useMotorPolling.ts` **재작성** — 더 이상 자체 `setInterval` 로
+     `pollMotorState` 를 직접 호출하지 않고, `device_motor_polling_ensure`/`_stop` 으로 Rust
+     루프를 시작/정지하고 `device://motor-state` 를 구독해 결과를 적용한다
+     (`deviceDetailStore::applyMotorState`). 의존성 배열이 바뀔 때마다 effect cleanup(stop) →
+     재실행(ensure) 이 일어나는 것으로 `restartIfRunning: true` 를 대신한다 — 별도 restart
+     경로를 만들지 않았다. "개요 탭에서만", "언마운트 시 정지" 는 동작 유지.
+   - 신규 `routes/dashboard/useDeviceStatusEvents.ts` — `device://status-changed` 구독,
+     `deviceStore::applyDeviceStatus` 로 병합. `DashboardPage.tsx` 에 마운트.
+   - `ipc/device.ts` 에 `deviceMotorPollingEnsure`/`deviceMotorPollingStop` 추가,
+     `ipc/events.ts` 에 두 이벤트 이름 상수 추가, `ts-rs` 가 생성했을 `ipc/MotorStatePayload.ts`
+     는 기존 DTO 파일들과 같은 방식으로 **손으로 맞춰 작성**(앱 크레이트가 빌드되지 않아 실제
+     생성은 못 함 — 위 "실행 검증 불가" 참고).
+
+### 의도적으로 손대지 않은 것
+
+- **G1(`build_service` 싱글턴)/G2(`PingTimeSource`)** — 작업 지시대로 "고치지" 않았다. 두 폴링
+  루프 모두 매 틱 `build_service` 를 새로 구성한다(기존 `device_ping`/`device_scan` 과 동일
+  패턴) — 비효율적이지만(매 핑마다 실제 포트 모드에서는 포트를 다시 열게 됨) 이 슬라이스의
+  범위가 아니다.
+- **장치 상태 폴링 토글을 다시 켜는 경로** — WinUI 와 동일하게 `EnsureStatusPolling` 의 유일한
+  호출부가 `ReplaceDashboardDevices`(= `device_scan`) 뿐이라, 토글을 끈 뒤 다시 켜는 것만으로는
+  루프가 재개되지 않는다(재스캔이 필요) — 레거시 동작을 그대로 옮겼을 뿐, "고치지" 않았다.
+- **운영시간 뒤로가기 버튼 / XBee 전용 설정 표면 / §11 BLOCKED / G1·G2 자체** — 작업 지시대로
+  건드리지 않았고 상태도 바꾸지 않았다.
 

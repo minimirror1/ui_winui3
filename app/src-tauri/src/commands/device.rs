@@ -304,10 +304,11 @@ pub async fn device_scan(
         );
     }
 
-    // `ReplaceDashboardDevices` -> `_backendDashboardSyncService.ReplaceDevices(Devices)`: the
-    // Phase 10 dashboard sync loop uploads this list, and a scan is the only thing that fills it
-    // until the status-polling loop lands (`docs/migration-status.md` §7, deferred).
+    // `ReplaceDashboardDevices` -> `_backendDashboardSyncService.ReplaceDevices(Devices)` +
+    // `EnsureStatusPolling` (Phase 15): the Phase 10 dashboard sync loop uploads this list, and
+    // the device-status polling loop (re)starts against it.
     state.device_roster.replace(found.clone());
+    crate::polling::ensure_status_polling(&app);
 
     Ok(found.iter().map(DeviceDto::from).collect())
 }

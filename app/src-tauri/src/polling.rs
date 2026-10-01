@@ -1,0 +1,322 @@
+//! Phase 15 — the two screen/tab-lifecycle-driven polling loops: `DashboardViewModel`'s device
+//! status sweep and `DeviceDetailViewModel`'s motor status sweep
+//! (`docs/migration-status.md` §7's `장치 상태 폴링`/`모터 상태 폴링` rows).
+//!
+//! Unlike `background.rs`'s three Phase 10 services, neither loop is started from `setup()` or
+//! gated on the API key — [`ensure_status_polling`] runs from `commands::device::device_scan`
+//! (`ReplaceDashboardDevices` → `EnsureStatusPolling`), and the motor loop is driven entirely by
+//! [`device_motor_polling_ensure`]/[`device_motor_polling_stop`], which the Overview tab calls on
+//! mount, on every tab switch, and on every toggle/interval change
+//! (`SetMotorsPollingAllowed`/`EnsureMotorsPollingState`/`StopMotorsPolling`).
+//!
+//! The loop/orchestration logic itself lives in `acc_xbee::{status_poll, motor_poll}`, tested
+//! there against fakes; everything here is the adapter the module docs of those two modules
+//! anticipate — building a `SerialService` per tick (the same per-command pattern
+//! `commands::device` already uses, see its module doc on why `build_service`/G1 stays that way
+//! for this phase) and turning a poll's result into an emitted event.
+//!
+//! **Motor polling has no Rust-held "current motors" of its own.** Unlike the device roster
+//! (`AppState::device_roster`), the merge target for GET_MOTOR_STATE patches
+//! (`acc_protocol::motors::apply_patches`) is seeded from whatever `motors` snapshot the
+//! frontend passes into [`device_motor_polling_ensure`] — its own `fetchMotors`/`refreshMotors`
+//! result — and held only for that one running loop's lifetime. A restart (device change,
+//! interval change) reseeds from a fresh snapshot rather than carrying state across loops.
+
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use ts_rs::TS;
+
+use acc_core::Device;
+use acc_protocol::motors::{apply_patches, MotorState as CoreMotorState, MotorStatePatch};
+use acc_xbee::motor_poll::{self, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
+use acc_xbee::polling::BoxFuture;
+use acc_xbee::status_poll::{self, DeviceStatusPingSink, DeviceStatusSink, StatusPollingSettings};
+use acc_xbee::SerialError;
+
+use crate::background::TauriSpawner;
+use crate::commands::device::{build_service, current_serial, DeviceDto, MotorDto};
+use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
+use crate::state::AppState;
+
+// ── Device status polling (dashboard) ──────────────────────────────────
+
+struct AppDeviceStatusPingSink {
+    app: AppHandle,
+}
+
+impl DeviceStatusPingSink for AppDeviceStatusPingSink {
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<Option<Device>, SerialError>> {
+        let app = self.app.clone();
+
+        Box::pin(async move {
+            let state = app.state::<AppState>();
+            let serial = current_serial(&state);
+            // A port that will not even open is `PingDeviceAsync`'s "not connected" branch, not
+            // a sweep failure — see `build_service`'s own doc on why this is a fresh service per
+            // tick rather than a long-lived connection.
+            let Ok(mut service) = build_service(&serial) else {
+                return Ok(None);
+            };
+
+            service.ping_device(device_id).await
+        })
+    }
+}
+
+struct AppDeviceStatusSink {
+    app: AppHandle,
+}
+
+impl DeviceStatusSink for AppDeviceStatusSink {
+    fn device_ids(&self) -> Vec<u8> {
+        self.app
+            .state::<AppState>()
+            .device_roster
+            .snapshot()
+            .iter()
+            .map(|device| device.id.clamp(0, i32::from(u8::MAX)) as u8)
+            .collect()
+    }
+
+    fn apply(&self, device_id: u8, pong: Option<Device>) {
+        let state = self.app.state::<AppState>();
+        state
+            .device_roster
+            .update(i32::from(device_id), |device| match &pong {
+                Some(source) => device.apply_status_from(source),
+                None => device.apply_disconnected_status(),
+            });
+
+        // Read the merged result back out rather than threading it through `update`'s closure,
+        // so the roster's lock is never held across the `emit` call.
+        if let Some(updated) = state
+            .device_roster
+            .snapshot()
+            .into_iter()
+            .find(|device| device.id == i32::from(device_id))
+        {
+            let _ = self.app.emit(DEVICE_STATUS_CHANGED, DeviceDto::from(&updated));
+        }
+    }
+}
+
+struct AppStatusPollingSettings {
+    app: AppHandle,
+}
+
+impl StatusPollingSettings for AppStatusPollingSettings {
+    fn is_periodic_ping_enabled(&self) -> bool {
+        self.app
+            .state::<AppState>()
+            .settings
+            .lock()
+            .expect("settings mutex poisoned")
+            .is_periodic_ping_enabled
+    }
+
+    fn ping_interval_seconds(&self) -> f64 {
+        self.app
+            .state::<AppState>()
+            .settings
+            .lock()
+            .expect("settings mutex poisoned")
+            .ping_interval_seconds
+    }
+}
+
+/// `EnsureStatusPolling` — `device_scan` calls this after every `ReplaceDevices`, the same
+/// trigger WinUI uses (`ReplaceDashboardDevices`).
+///
+/// Turning `IsPeriodicPingEnabled` off stops a running sweep on its own, within one tick
+/// (`status_poll::run`'s own live re-read); turning it back on needs a fresh scan to restart the
+/// sweep, matching that same WinUI quirk — `EnsureStatusPolling` has no other caller there either.
+pub fn ensure_status_polling(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let ping: Arc<dyn DeviceStatusPingSink> = Arc::new(AppDeviceStatusPingSink { app: app.clone() });
+    let sink: Arc<dyn DeviceStatusSink> = Arc::new(AppDeviceStatusSink { app: app.clone() });
+    let settings: Arc<dyn StatusPollingSettings> =
+        Arc::new(AppStatusPollingSettings { app: app.clone() });
+
+    let mut supervisor = state
+        .status_polling
+        .lock()
+        .expect("status polling mutex poisoned");
+
+    if !settings.is_periodic_ping_enabled() || sink.device_ids().is_empty() {
+        supervisor.stop();
+        return;
+    }
+
+    supervisor.start(
+        &TauriSpawner,
+        move |cancel| -> BoxFuture<'static, ()> {
+            Box::pin(async move { status_poll::run(&*ping, &*sink, &*settings, &cancel).await })
+        },
+    );
+}
+
+// ── Motor status polling (device detail, Overview tab) ─────────────────
+
+struct AppMotorStatusSink {
+    app: AppHandle,
+}
+
+impl MotorStatusSink for AppMotorStatusSink {
+    fn get_motor_state(
+        &self,
+        device_id: u8,
+    ) -> BoxFuture<'_, Result<Vec<MotorStatePatch>, SerialError>> {
+        let app = self.app.clone();
+
+        Box::pin(async move {
+            let state = app.state::<AppState>();
+            let serial = current_serial(&state);
+            let Ok(mut service) = build_service(&serial) else {
+                return Ok(Vec::new());
+            };
+
+            service.get_motor_state(device_id).await
+        })
+    }
+}
+
+/// `device.Motors` — the merge target, seeded from the frontend's last fetched snapshot when the
+/// loop (re)starts and held only for that running loop's lifetime (see this module's doc).
+struct AppMotorTarget {
+    app: AppHandle,
+    device_id: u8,
+    motors: Mutex<Vec<CoreMotorState>>,
+}
+
+impl MotorPollingTarget for AppMotorTarget {
+    fn device_id(&self) -> Option<u8> {
+        Some(self.device_id)
+    }
+
+    fn apply(&self, device_id: u8, patches: Vec<MotorStatePatch>) {
+        let mut motors = self.motors.lock().expect("motors mutex poisoned");
+        apply_patches(&mut motors, &patches);
+        let dto: Vec<MotorDto> = motors.iter().map(MotorDto::from).collect();
+
+        let _ = self.app.emit(
+            DEVICE_MOTOR_STATE,
+            MotorStatePayload {
+                device_id: i32::from(device_id),
+                motors: dto,
+            },
+        );
+    }
+}
+
+/// The toggle/interval pair as the frontend passed them into [`device_motor_polling_ensure`] —
+/// fixed for the running loop's lifetime, unlike the device-status settings, since a change on
+/// either reaches this module through a fresh `ensure` call rather than a live settings read.
+struct FixedMotorPollingSettings {
+    enabled: bool,
+    interval_ms: u32,
+}
+
+impl MotorPollingSettings for FixedMotorPollingSettings {
+    fn is_motor_polling_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    fn motor_polling_interval_ms(&self) -> u32 {
+        self.interval_ms
+    }
+}
+
+/// `device://motor-state`'s payload.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotorStatePayload.ts")]
+pub struct MotorStatePayload {
+    pub device_id: i32,
+    pub motors: Vec<MotorDto>,
+}
+
+/// `EnsureMotorsPollingState` — the Overview tab calls this on mount, on every tab switch, when
+/// the polling toggle flips, and when the interval changes.
+///
+/// `allowed` is `_isMotorsPollingAllowed` (`SetMotorsPollingAllowed` — the screen/tab lifecycle
+/// half of the guard); `enabled`/`interval_ms` are the toggle and the combo box.
+/// `restart` is `OnMotorPollingIntervalMsChanged`'s `restartIfRunning: true` — every other
+/// caller passes `false`, matching C#'s default parameter. `motors` seeds the merge target with
+/// the frontend's current grid, so the first interval tick merges onto real data.
+#[tauri::command]
+pub fn device_motor_polling_ensure(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: i32,
+    motors: Vec<MotorDto>,
+    allowed: bool,
+    enabled: bool,
+    interval_ms: u32,
+    restart: bool,
+) {
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let seed: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
+
+    let sink: Arc<dyn MotorStatusSink> = Arc::new(AppMotorStatusSink { app: app.clone() });
+    let target: Arc<dyn MotorPollingTarget> = Arc::new(AppMotorTarget {
+        app: app.clone(),
+        device_id,
+        motors: Mutex::new(seed),
+    });
+    let settings: Arc<dyn MotorPollingSettings> = Arc::new(FixedMotorPollingSettings {
+        enabled,
+        interval_ms,
+    });
+
+    let mut supervisor = state
+        .motor_polling
+        .lock()
+        .expect("motor polling mutex poisoned");
+
+    if !allowed || !settings.is_motor_polling_enabled() {
+        supervisor.stop();
+        return;
+    }
+
+    if supervisor.is_running() {
+        if !restart {
+            return;
+        }
+        supervisor.stop();
+    }
+
+    supervisor.start(
+        &TauriSpawner,
+        move |cancel| -> BoxFuture<'static, ()> {
+            Box::pin(async move { motor_poll::run(&*sink, &*target, &*settings, &cancel).await })
+        },
+    );
+}
+
+/// `StopMotorsPolling` — leaving the page, or switching the Overview tab away.
+#[tauri::command]
+pub fn device_motor_polling_stop(state: State<'_, AppState>) {
+    state
+        .motor_polling
+        .lock()
+        .expect("motor polling mutex poisoned")
+        .stop();
+}
+
+/// `MainWindow_Closed` teardown's Phase 15 half — stops both screen-lifecycle loops alongside
+/// the three Phase 10 backend services.
+pub fn stop_all_polling(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state
+        .status_polling
+        .lock()
+        .expect("status polling mutex poisoned")
+        .stop();
+    state
+        .motor_polling
+        .lock()
+        .expect("motor polling mutex poisoned")
+        .stop();
+}

@@ -73,6 +73,19 @@ impl DeviceRoster {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// `UpdateDeviceStatus`'s write half (Phase 15) — mutates one rostered device in place, by
+    /// id, so a status poll's result lands on the same list this roster already uploads.
+    ///
+    /// A `device_id` the roster does not hold is a silent no-op, same as C#'s
+    /// `Devices.FirstOrDefault(d => d.Id == id)` failing to match — it cannot happen through the
+    /// device-status polling loop, which only ever polls ids drawn from [`snapshot`](Self::snapshot).
+    pub fn update(&self, device_id: i32, apply: impl FnOnce(&mut Device)) {
+        let mut devices = self.devices.lock().expect("device roster mutex poisoned");
+        if let Some(device) = devices.iter_mut().find(|device| device.id == device_id) {
+            apply(device);
+        }
+    }
 }
 
 /// `BackendDashboardSyncService` — the upload loop and its interval.

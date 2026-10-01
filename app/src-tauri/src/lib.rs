@@ -2,6 +2,7 @@ pub mod background;
 pub mod commands;
 pub mod events;
 mod logging;
+pub mod polling;
 mod state;
 
 use tauri::Manager;
@@ -70,6 +71,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                 background::stop_backend_services(window.app_handle());
+                polling::stop_all_polling(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -105,6 +107,8 @@ pub fn run() {
             commands::ops::ops_push_to_server,
             commands::ops::ops_send_to_device,
             commands::ops::ops_send_to_device_range,
+            polling::device_motor_polling_ensure,
+            polling::device_motor_polling_stop,
             commands::power::device_error_clear,
             commands::power::device_power_ctrl,
             commands::power::device_relay_lock,
@@ -145,6 +149,7 @@ pub fn run() {
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 background::stop_backend_services(app);
+                polling::stop_all_polling(app);
             }
         });
 }

@@ -11,7 +11,10 @@ acc-protocol = { path = "../acc-protocol" }
 # headers; the Windows build does not use it. See README.md.
 serialport = { version = "4", default-features = false }
 thiserror = "2"
-tokio = { version = "1", features = ["sync"] }
+# `rt` is what `TokioSpawner` (`polling.rs`) needs for `tokio::spawn`; `time` is the status/motor
+# polling loops' `tokio::time::timeout`.
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-util = "0.7"
 tracing = "0.1"
 
 [dev-dependencies]

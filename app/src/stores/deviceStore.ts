@@ -14,6 +14,12 @@ interface DeviceState {
   scan: (startId: number, endId: number) => Promise<void>;
   /** Applied by a `device://scan-progress` listener while `scan` is in flight. */
   applyScanProgress: (payload: ScanProgressPayload) => void;
+  /**
+   * `UpdateDeviceStatus` — a `device://status-changed` event from the Rust-side device-status
+   * polling loop. A ping result for a device the grid does not currently show (e.g. a scan
+   * replaced the grid after this poll was already in flight) is a no-op.
+   */
+  applyDeviceStatus: (device: DeviceDto) => void;
 }
 
 export const useDeviceStore = create<DeviceState>((set, get) => ({
@@ -23,6 +29,13 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
   scanProgress: null,
 
   applyScanProgress: (payload) => set({ scanProgress: payload }),
+
+  applyDeviceStatus: (device) => {
+    if (!(device.id in get().devices)) {
+      return;
+    }
+    set((state) => ({ devices: { ...state.devices, [device.id]: device } }));
+  },
 
   scan: async (startId, endId) => {
     if (get().isScanning) {
