@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/*
+ * Theme tokens. Placeholder values for Phase 4 scaffold — Phase 5 consolidates the
+ * brushes from the 5 legacy ThemeDictionaries (legacy-winui/.../UI/Themes) into these
+ * CSS variables.
+ */
+:root {
+  --background: 0 0% 100%;
+  --foreground: 240 10% 4%;
+  --border: 240 6% 90%;
+}
+
+.dark {
+  --background: 240 10% 4%;
+  --foreground: 0 0% 98%;
+  --border: 240 4% 16%;
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+}

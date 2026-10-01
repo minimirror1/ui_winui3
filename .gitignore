@@ -346,7 +346,11 @@ references/
 
 .visual/
 
-
+# Tauri app (app/)
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/.vite/
 
 
 

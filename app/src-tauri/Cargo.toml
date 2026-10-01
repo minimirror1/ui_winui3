@@ -1,0 +1,38 @@
+[package]
+name = "animatronics-control-center"
+version = "1.1.17"
+description = "Animatronics Control Center"
+edition = "2021"
+
+[workspace]
+members = [
+    "crates/acc-protocol",
+    "crates/acc-link",
+    "crates/acc-xbee",
+    "crates/acc-backend",
+    "crates/acc-core",
+]
+
+[lib]
+name = "animatronics_control_center_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+tracing-appender = "0.2"
+tokio = { version = "1", features = ["full"] }
+ts-rs = "9"

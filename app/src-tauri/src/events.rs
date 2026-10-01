@@ -1,0 +1,15 @@
+//! Event name constants for `app.emit()`. Naming convention: `<domain>://<event-name>`.
+//! Payload types and emitters land in Phase 5+ alongside the feature they belong to
+//! (see docs/architecture.md §3.3).
+
+pub const DEVICE_STATUS_CHANGED: &str = "device://status-changed";
+pub const DEVICE_MOTOR_STATE: &str = "device://motor-state";
+pub const DEVICE_SCAN_PROGRESS: &str = "device://scan-progress";
+pub const SERIAL_TRAFFIC: &str = "serial://traffic";
+pub const SERIAL_COMRAW: &str = "serial://comraw";
+pub const SERIAL_CONNECTION_CHANGED: &str = "serial://connection-changed";
+pub const BACKEND_TRAFFIC_CHANGED: &str = "backend://traffic-changed";
+pub const BACKEND_POWER_COMMAND: &str = "backend://power-command";
+pub const TIME_SYNC_STATUS: &str = "time://sync-status";
+pub const OPS_BATCH_PROGRESS: &str = "ops://batch-progress";
+pub const OPS_AUTOSYNC_COUNTDOWN: &str = "ops://autosync-countdown";

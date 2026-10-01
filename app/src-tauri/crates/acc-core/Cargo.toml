@@ -1,0 +1,9 @@
+[package]
+name = "acc-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+keyring = "3"
+chrono = "0.4"
+chrono-tz = "0.10"

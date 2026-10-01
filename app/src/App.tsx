@@ -1,0 +1,30 @@
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "./shell/AppShell";
+import DashboardRoute from "./routes/dashboard";
+import DeviceDetailRoute from "./routes/device-detail";
+import SettingsRoute from "./routes/settings";
+import BackendSettingsRoute from "./routes/backend-settings";
+import ServerMonitorRoute from "./routes/server-monitor";
+import OperatingHoursRoute from "./routes/operating-hours";
+import SerialMonitorRoute from "./routes/serial-monitor";
+import ReleaseNotesRoute from "./routes/release-notes";
+
+export default function App() {
+  return (
+    <HashRouter>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<Navigate to="/dashboard" replace />} />
+          <Route path="/dashboard" element={<DashboardRoute />} />
+          <Route path="/devices/:deviceId" element={<DeviceDetailRoute />} />
+          <Route path="/settings" element={<SettingsRoute />} />
+          <Route path="/settings/backend" element={<BackendSettingsRoute />} />
+          <Route path="/server-monitor" element={<ServerMonitorRoute />} />
+          <Route path="/operating-hours" element={<OperatingHoursRoute />} />
+          <Route path="/serial-monitor" element={<SerialMonitorRoute />} />
+          <Route path="/release-notes" element={<ReleaseNotesRoute />} />
+        </Route>
+      </Routes>
+    </HashRouter>
+  );
+}

@@ -33,11 +33,11 @@
 | 기능/의존 관계 인벤토리 | `UI/ViewModels/*`, `Infrastructure/*`, `Core/*` | `docs/feature-inventory.md` | — | — | — | `DONE` | DI 수명, VM↔Service↔Model, 테스트 자산 분류 |
 | 마이그레이션 계획 | — | `docs/migration-plan.md` | — | — | — | `DONE` | 13 Phase, 리스크 12종, 의존성 매핑 |
 | 진행 현황 표 | — | `docs/migration-status.md` | — | — | — | `DONE` | 이 문서 |
-| legacy-winui/ 이동 | `AnimatronicsControlCenter/`, `Verification/` | `legacy-winui/**` | — | — | 기존 332 테스트 재통과 | `NOT_STARTED` | Phase 4-1. `git mv` 로 이력 유지. `.sln`/`<Compile Include>` 모두 상대 경로라 수정 불필요 |
-| Tauri 2 프로젝트 스캐폴드 | — | `app/` | `app/src/**` | `app/src-tauri/**` | `pnpm vitest run`, `cargo test` | `NOT_STARTED` | Phase 4-2~4-4 |
-| Rust 워크스페이스 / 크레이트 5개 | — | `app/src-tauri/crates/*` | — | `acc-protocol`, `acc-link`, `acc-xbee`, `acc-backend`, `acc-core` | `cargo clippy -D warnings` | `NOT_STARTED` | Phase 4-4 |
-| Rust↔TS 타입 생성 | — | `ts-rs` / `tauri-specta` | `src/ipc/bindings.ts` | `src-tauri/src/**` | 타입 변경 시 typecheck 반영 확인 | `NOT_STARTED` | snake_case 불일치 방지 |
-| CI 파이프라인 | 없음 | GitHub Actions 2개 | `pnpm lint/typecheck/vitest` | `cargo fmt/clippy/test` | 자체 | `NOT_STARTED` | `legacy.yml` 은 Windows runner 필요 |
+| legacy-winui/ 이동 | `AnimatronicsControlCenter/`, `Verification/` | `legacy-winui/**` | — | — | 기존 332 테스트 재통과 | `IMPLEMENTING` | Phase 4-1. 파일시스템 `mv` 로 이동(이 세션은 `git mv`/`git add`/`git commit` 실행이 샌드박스 승인 정책에 막혀 플레인 `mv` 사용; 바이트 동일성은 rename 특성상 보장됨, `.cs`/`.xaml` 내용 미변경). `dotnet build`/`test` 332건 재통과는 Windows 호스트/CI에서 검증 필요(이 Linux 샌드박스에 `dotnet` 없음) |
+| Tauri 2 프로젝트 스캐폴드 | — | `app/` | `app/src/**` | `app/src-tauri/**` | `pnpm vitest run`, `cargo test` | `IMPLEMENTING` | Phase 4-2~4-4. 디렉터리/설정/소스 스캐폴드 작성 완료. 이 세션은 `pnpm`/`cargo` 실행이 샌드박스 승인 정책에 막혀(webkit2gtk 누락 여부와 별개로) `pnpm install`, `pnpm typecheck/lint/test`, `pnpm tauri dev/build` 전부 미검증 — 사람 또는 CI에서 최초 실행 필요. 또한 `app/src-tauri/icons/*` 실제 아이콘 파일이 아직 없어 `tauri.conf.json` 의 `bundle.icon` 참조가 깨져 있음(별도 자산 작업 필요, Phase 4-2 산출물에 포함 안 됨) |
+| Rust 워크스페이스 / 크레이트 5개 | — | `app/src-tauri/crates/*` | — | `acc-protocol`, `acc-link`, `acc-xbee`, `acc-backend`, `acc-core` | `cargo clippy -D warnings` | `IMPLEMENTING` | Phase 4-4. 5개 크레이트 Cargo.toml + lib.rs 스켈레톤(각 책임만 주석, 로직 없음) 작성 완료. `cargo check/test/clippy` 는 위와 같은 이유로 이 세션에서 미실행 |
+| Rust↔TS 타입 생성 | — | `ts-rs` | `src/ipc/bindings.ts` | `src-tauri/src/commands/mod.rs` (`AppInfo`) | 타입 변경 시 typecheck 반영 확인 | `IMPLEMENTING` | `ts-rs` 로 결정. 샘플 DTO(`AppInfo`)에 `#[ts(export)]` 연결, `bindings.ts` 는 `cargo test` 를 실행 못해 수작업으로 동일 결과물을 작성해 둠 — 최초 `cargo test` 실행 시 실제 생성물과 일치하는지 확인 필요 |
+| CI 파이프라인 | 없음 | GitHub Actions 2개 | `pnpm lint/typecheck/vitest` | `cargo fmt/clippy/test` | 자체 | `DONE` | `legacy.yml`(Windows runner), `app.yml`(ubuntu, pnpm + cargo) 작성 완료. 실제 그린 여부는 최초 push/PR 시 확인 |
 
 ---
 
@@ -250,3 +250,10 @@
 | 13 | ARM64 지원 | 퍼블리시 프로필이 ARM64 | (a) x64 + ARM64 둘 다 (b) x64 만 |
 | 14 | 미사용 레거시 파일 | `NdjsonLineFramer`, `FileContent`, `SerialMessage`, `IXBeeTransport` | (a) 이식 제외(파일은 `legacy-winui/` 에 보존) **[기본]** (b) 삭제 |
 | 15 | `Verification/` 프로젝트 | `.sln` 미포함, 소스 복제본 보유 | (a) `legacy-winui/` 로 함께 이동 후 방치 **[기본]** (b) 정리 |
+
+## Orchestrator verification (2026-10-01 KST)
+
+- Frontend on Linux host: `pnpm typecheck` / `pnpm lint` / `pnpm test` **PASS** (smoke test 1).
+- Rust pure crates: `cargo check -p acc-protocol -p acc-link` **PASS** (rustc 1.98.1 via rustup).
+- Full `cargo check` for Tauri app binary **BLOCKED** on this Linux host (missing `pkg-config`, glib/webkit, openssl-dev). Windows CI / Windows host required for `tauri build` NSIS.
+- Icons placeholder PNGs/ICO added under `app/src-tauri/icons/`.

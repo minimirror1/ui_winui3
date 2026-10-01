@@ -1,0 +1,28 @@
+name: legacy-winui
+
+on:
+  push:
+    branches: [master, develop]
+    paths:
+      - "legacy-winui/**"
+      - ".github/workflows/legacy.yml"
+  pull_request:
+    paths:
+      - "legacy-winui/**"
+      - ".github/workflows/legacy.yml"
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build
+        run: dotnet build legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter.sln
+
+      - name: Test
+        run: dotnet test legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter.Tests
