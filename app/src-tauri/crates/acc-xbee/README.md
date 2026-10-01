@@ -1,0 +1,130 @@
+# acc-xbee
+
+Port of the WinUI XBee transport layer: API Mode 2 framing, the device-level correlation of
+responses to requests, the serial port wrapper, and the per-device command gate.
+
+Source of truth (read-only):
+`legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Transport/*.cs`,
+`Infrastructure/DeviceCommandGate.cs`, and `Infrastructure/SerialService.cs:120-201`.
+
+## Modules
+
+| Module | C# origin |
+|---|---|
+| `frame` | `ApiFrameTypes.cs` — frame type bytes, Mode 2 constants, broadcast addresses, frame structs |
+| `builder` | `ApiFrameBuilder.cs` — TX Request / AT Command, length, checksum, escaping, frame ids |
+| `parser` | `ApiFrameParser.cs` — unescaping state machine and the four decoded body types |
+| `device` | `XBeeDevice.cs`, I/O-free half — frame-id correlation and event projection |
+| `transport` | `XBeeDevice.cs`, I/O half — writes frames, pumps a `SerialLink`, reads `SH`/`SL` |
+| `port` | `SerialPortWrapper.cs` — port settings behind the `SerialLink` trait |
+| `gate` | `DeviceCommandGate.cs` — one command in flight per device id |
+| `correlation` | `SerialService.cs` — `(device, command)` response keys, session and sliding timeouts |
+| `error` | `SerialError`, replacing `OnError` + `return false` |
+
+## API Mode 2, the part that breaks silently
+
+The radios are configured `AP=2`, so the framing rules are:
+
+- The frame is `0x7E | length MSB | length LSB | frame data | checksum`.
+- **Length and checksum are computed on the unescaped frame data.** Length counts frame data
+  only — not the delimiter, not the length bytes, not the checksum, and not any escape prefixes.
+- Checksum is `0xFF - (sum of frame data bytes mod 256)`; a received frame is valid when the
+  frame data plus the checksum byte sum to `0xFF`.
+- **Every byte after the delimiter** that equals `0x7E`, `0x7D`, `0x11` or `0x13` is sent as
+  `0x7D` followed by the byte XOR `0x20`. That includes the length bytes and the checksum, not
+  just the payload.
+- The start delimiter itself is never escaped, which is the only resynchronisation point in the
+  stream.
+
+`tests/mode2_escaping.rs` pins this against the worked example in the XBee S2C user guide
+(`7E 00 02 23 11 CB` goes out as `7E 00 02 23 7D 31 CB`), and `tests/link_roundtrip.rs` carries
+`acc-link` fragments through the builder and parser, where a header length field or CRC byte
+landing on `0x11` would otherwise be lost rather than merely mis-compared.
+
+Broadcast is `0x000000000000FFFF` with 16-bit destination `0xFFFE`; every host → device command
+in this product is a broadcast.
+
+## Serial defaults
+
+115200 baud, 8 data bits, no parity, 1 stop bit, no flow control; 100 ms read timeout; 1024-byte
+reads. The constants live in `port` so the numbers are in one place.
+
+Two WinUI settings do not survive the move:
+
+- **`WriteBufferSize` / `ReadBufferSize` = 16384.** `serialport` exposes no portable buffer-size
+  setter, so the OS default applies. `BUFFER_SIZE` is kept as documentation of the WinUI value.
+- **`WriteTimeout` = 2000 ms.** `serialport` has one timeout for both directions, so reads and
+  writes share `READ_TIMEOUT_MS`. At 115200 baud a 256-byte frame with every byte escaped clocks
+  out in ~45 ms, so 100 ms still covers a full-size write.
+
+### Linux
+
+`serialport`'s default `libudev` feature is disabled, because it needs `pkg-config` and the
+libudev headers, which the build container does not have. The cost is Linux-only: `list_ports`
+falls back to scanning `/dev` and reports no USB vendor/product metadata. Windows enumeration is
+unaffected, and Windows is the only platform this app ships on. Re-enable it with
+`serialport = { version = "4", features = ["libudev"] }` once the Linux build has the headers.
+
+No test opens a port: `transport` talks to the `SerialLink` trait, and `tests/transport.rs`
+substitutes an in-memory link.
+
+## Deliberate deviations
+
+- **No read thread.** `SerialPortWrapper`'s background `Task.Run(ReadLoop)` + `OnDataReceived`
+  becomes `XBeeTransport::poll`, one blocking read of up to `READ_TIMEOUT_MS` that returns the
+  events it parsed. Whoever owns the transport decides the cadence. `ReadLoop` also skipped the
+  read when `BytesToRead == 0`; a timed read covers the same case.
+- **No events.** `OnRxPacketReceived` / `OnRfDataReceived` / `OnError` become `DeviceEvent`
+  values. The two events carried the same data, so there is one `DeviceEvent::RxPacket`, and a
+  0x91 Explicit Rx Indicator is normalised into it exactly as `HandleFrame` does.
+- **No `TaskCompletionSource`.** The pending-response dictionaries become sets of frame ids, and
+  `XBeeTransport::send_data` / `send_at_command` wait by pumping the port. Events that arrive
+  mid-wait are queued and handed to the next `poll` instead of being dropped.
+- **`OnLog` is not ported.** Nothing in WinUI subscribed to it, including the `EnableRawLogging`
+  hex dumps and the "sending to address 0x0000000000000000" warning in `SendDataNoWait`.
+  `tracing` for the transport layer is Phase 6b (`migration-status.md`, R-row "전송 계층 로그 회수").
+- **Parse errors are returned, not logged**, as `ParseEvent::Error` / `DeviceEvent::ParseError`,
+  so the diagnostics WinUI discarded are available to the caller.
+- **Response correlation holds keys, not futures.** `ConcurrentDictionary<string, TCS>` becomes
+  `ResponseCorrelator`, a set of `ResponseKey { device_id, cmd }` — the string `"3:1"` becomes a
+  hashable struct. Whoever awaits owns its own future.
+- **The two cancellation sources become values.** `GetSessionTimeoutMs` becomes
+  `session_timeout_ms(cmd)`, and the `CancelAfter`-on-fragment-activity trick becomes
+  `SlidingDeadline`, driven by a caller-supplied millisecond clock.
+- **The gate keys on `u8`.** C# takes an `int` device id but every caller passes a value it has
+  already narrowed to a byte for the packet header.
+
+## C# behaviour reproduced on purpose
+
+- **`SendDataNoWait`'s frame id 0 never reaches the wire.** It asks for "no response expected",
+  but `BuildTxRequest` replaces a zero frame id with the next counter value, so the radio does
+  answer with a TX Status — and nothing is waiting for it, so it is dropped. Changing this would
+  alter RF traffic, so it is preserved and pinned by
+  `tests/device.rs::send_data_no_wait_does_not_await_a_tx_status`.
+- **Unsolicited TX Status and AT responses are dropped silently**, because the C# dictionary
+  lookup simply misses.
+- **A too-short body yields an error *and* a frame.** `ParseFrame` returns the frame with a null
+  typed property, so `FramePayload::None` is reported after the error event.
+- **`(DeliveryStatus)byte` keeps undefined values**, so `TxStatusFrame::delivery_status` is a raw
+  `u8` with `DeliveryStatus::from_u8` for the typed view.
+- **Frame ids run 1..=255 and wrap to 1**, never 0.
+- **Frame data length is capped at 256**, rejecting 0 and anything above; the parser resynchronises
+  on the next delimiter.
+- **`ReadAddress64Async` returns 0 rather than failing.** A missing or short `SH`/`SL` leaves
+  `address64()` at 0, which is the "check `AP=2`" case; `SL` is not sent when `SH` fails.
+- **`LongTimeoutCommands` is dead.** `SerialService` declares the set but `GetSessionTimeoutMs`
+  never reads it, so `SAVE_FILE` and friends get the same 30 s as any other non-`PING` command.
+
+## Known gaps, deferred
+
+- **No live-port smoke test.** Nothing here has run against a radio; `SerialPortLink` is the only
+  untested type in the crate. A COM-port smoke test stays deferred to hardware access.
+- **`SerialService` is only half ported.** The virtual-mode branch, traffic taps, `PingDeviceAsync`
+  and the operating-hours calls belong to the service layer that wires `acc-core`, `acc-link` and
+  this crate together — Phase 6b.
+- **`XBeeService` is not ported.** Routing `RxEvent`s between `FragmentReceiver` and
+  `FragmentTransmitter`, pacing a `SendPlan`, and ticking `cleanup_expired_sessions` still need a
+  home; `acc-link/tests/loopback.rs` and `tests/link_roundtrip.rs` show both halves of the wiring.
+- **No `tracing`, no traffic tap.** `IComRawTrafficTap.RecordTxBytes` / `RecordRxBytes` calls
+  bracket every write and read in C#; the COM Raw monitor tab and the transport log surface are
+  separate rows in `migration-status.md`.

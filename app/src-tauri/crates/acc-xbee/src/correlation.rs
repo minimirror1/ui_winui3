@@ -1,0 +1,174 @@
+//! Matching a device's response to the request that is waiting for it, and the two timeouts
+//! that bound the wait.
+//!
+//! Port of the correlation half of `Infrastructure/SerialService.cs`
+//! (`SendBinaryQueryWithSourceAsync` and `HandleBinaryReceived`). The
+//! `ConcurrentDictionary<string, TaskCompletionSource<...>>` becomes a set of
+//! [`ResponseKey`]s — the futures themselves belong to whoever is awaiting — and the two
+//! `CancellationTokenSource`s become [`session_timeout_ms`] and [`SlidingDeadline`].
+
+use std::collections::HashSet;
+
+use acc_link::fragment::SESSION_TIMEOUT_MS;
+use acc_link::session::Millis;
+use acc_protocol::deserializer::try_parse_response_header;
+use acc_protocol::{BinaryCommand, ResponseHeader};
+
+/// Send-side session timeout for `PING`, which answers far faster than a file transfer.
+pub const SHORT_SESSION_TIMEOUT_MS: u64 = 2_000;
+
+/// How long the fragment send may take, by command.
+///
+/// `PING` gets [`SHORT_SESSION_TIMEOUT_MS`]; everything else gets the full fragment session
+/// timeout. (C# also declares a `LongTimeoutCommands` set, but `GetSessionTimeoutMs` never
+/// reads it, so those commands get the same 30 s as any other command.)
+#[must_use]
+pub fn session_timeout_ms(cmd: u8) -> u64 {
+    if cmd == BinaryCommand::Ping.as_u8() {
+        SHORT_SESSION_TIMEOUT_MS
+    } else {
+        SESSION_TIMEOUT_MS
+    }
+}
+
+/// `GetCmdFromPacket` — the command byte of a request packet, or
+/// [`BinaryCommand::Error`] for a packet too short to have one.
+#[must_use]
+pub fn command_from_packet(packet: &[u8]) -> u8 {
+    if packet.len() < 3 {
+        BinaryCommand::Error.as_u8()
+    } else {
+        packet[2]
+    }
+}
+
+/// Identifies the one outstanding request a response can belong to.
+///
+/// C# formats this as the string `"{deviceId}:{cmd}"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ResponseKey {
+    /// Device id: the target of the request, and the `SrcId` of its response.
+    pub device_id: u8,
+    /// Raw command byte, with `PONG` folded to `PING`.
+    pub cmd: u8,
+}
+
+impl ResponseKey {
+    /// The key a request registers before sending.
+    #[must_use]
+    pub const fn for_request(device_id: u8, cmd: u8) -> Self {
+        Self { device_id, cmd }
+    }
+
+    /// The key a received response looks up.
+    ///
+    /// `PONG` is folded back to `PING` because the device answers `PING` with a different
+    /// command byte than it was asked with.
+    #[must_use]
+    pub fn for_response(header: &ResponseHeader) -> Self {
+        let cmd = if header.cmd == BinaryCommand::Pong.as_u8() {
+            BinaryCommand::Ping.as_u8()
+        } else {
+            header.cmd
+        };
+
+        Self {
+            device_id: header.src_id,
+            cmd,
+        }
+    }
+}
+
+/// The set of `(device, command)` pairs currently awaiting a response.
+#[derive(Debug, Clone, Default)]
+pub struct ResponseCorrelator {
+    pending: HashSet<ResponseKey>,
+}
+
+impl ResponseCorrelator {
+    /// An empty correlator.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Start awaiting a response. `false` when a request for the same key was already
+    /// outstanding: C# overwrites the dictionary entry, abandoning the earlier waiter, and the
+    /// [`DeviceCommandGate`](crate::gate::DeviceCommandGate) is what normally prevents it.
+    pub fn register(&mut self, key: ResponseKey) -> bool {
+        self.pending.insert(key)
+    }
+
+    /// Stop awaiting a response — the `TryRemove` calls on send failure and on timeout.
+    pub fn cancel(&mut self, key: ResponseKey) -> bool {
+        self.pending.remove(&key)
+    }
+
+    /// Whether `key` is still awaited.
+    #[must_use]
+    pub fn is_pending(&self, key: ResponseKey) -> bool {
+        self.pending.contains(&key)
+    }
+
+    /// Number of outstanding requests.
+    #[must_use]
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// `HandleBinaryReceived` — the key this message completes, removing it.
+    ///
+    /// `None` when the payload is too short to hold a response header, or when nothing was
+    /// waiting for it; C# drops both cases silently.
+    pub fn take_match(&mut self, data: &[u8]) -> Option<ResponseKey> {
+        let header = try_parse_response_header(data)?;
+        let key = ResponseKey::for_response(&header);
+        self.pending.remove(&key).then_some(key)
+    }
+}
+
+/// The response timeout that fragment traffic pushes back.
+///
+/// C# arms a `CancellationTokenSource` for `ResponseTimeoutSeconds` and calls
+/// `CancelAfter(timeout)` again on every `OnFragmentActivity`, so a slow but progressing
+/// transfer never times out. Here the deadline is recomputed from a caller-supplied clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlidingDeadline {
+    timeout_ms: u64,
+    deadline_ms: Millis,
+}
+
+impl SlidingDeadline {
+    /// Arm the deadline at `now + timeout_ms`.
+    #[must_use]
+    pub const fn new(now: Millis, timeout_ms: u64) -> Self {
+        Self {
+            timeout_ms,
+            deadline_ms: now.saturating_add(timeout_ms),
+        }
+    }
+
+    /// `OnFragmentActivity` — push the deadline out to `now + timeout_ms`.
+    pub fn on_fragment_activity(&mut self, now: Millis) {
+        self.deadline_ms = now.saturating_add(self.timeout_ms);
+    }
+
+    /// When the wait gives up.
+    #[must_use]
+    pub const fn deadline_ms(&self) -> Millis {
+        self.deadline_ms
+    }
+
+    /// The configured timeout.
+    #[must_use]
+    pub const fn timeout_ms(&self) -> u64 {
+        self.timeout_ms
+    }
+
+    /// Whether the deadline has passed. The cancellation fires *at* the deadline, so the
+    /// comparison is inclusive.
+    #[must_use]
+    pub const fn is_expired(&self, now: Millis) -> bool {
+        now >= self.deadline_ms
+    }
+}

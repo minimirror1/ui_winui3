@@ -23,7 +23,11 @@
   (`cargo test` 61건 / `clippy -D warnings` PASS — 아래 "Phase 5b verification" 참고).
 - Phase 5c(`acc-core` 가상 장치 + `Device` + PONG 투영 이식) 구현 완료 → 해당 3개 행은 `TESTING`
   (`cargo test` 43건 / `clippy -D warnings` PASS — 아래 "Phase 5c verification" 참고).
-  `acc-core` 의 나머지(설정 / 타임존 / SNTP / 트래픽 탭)와 `acc-xbee` 이하는 `NOT_STARTED`.
+  `acc-core` 의 나머지(설정 / 타임존 / SNTP / 트래픽 탭)는 `NOT_STARTED`.
+- Phase 6a(`acc-xbee` API Mode 2 + 시리얼/게이트 이식) 구현 완료 → XBee 프레임 / XBee 장치 /
+  시리얼 포트 I/O / 명령 게이트 / 응답 상관 5개 행은 `TESTING`
+  (`cargo test` 59건 / `clippy -D warnings` / `fmt --check` PASS — 아래 "Phase 6a verification" 참고).
+  `XBeeService` 수준의 Fragment 라우팅·페이싱과 실장치 스모크는 Phase 6b 이후로 이연.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -69,11 +73,11 @@
 | Fragment 송신기 | `Core/Link/FragmentTransmitter.cs` | `acc-link` | — | `transmitter.rs` | `tests/transmitter.rs`, `tests/loopback.rs` (신규) | `DONE` | Phase 5b. NACK 재전송 + DONE 완료. 전송은 `SendPlan`(프레임 + 프레임 간 지연 10/15/20/30ms) 반환으로 대체 — 실제 송신/`Task.Delay`/DONE 대기는 `acc-xbee`. MTU `clamp(10,34)`, 빈 메시지도 1 프래그먼트, 11번째 NACK 라운드에서 세션 폐기 |
 | Fragment 수신기 | `Core/Link/FragmentReceiver.cs` | `acc-link` | — | `receiver.rs` | `tests/receiver.rs`, `tests/loopback.rs` (신규) | `DONE` | Phase 5b. CRC 실패/중복/재조립 + NACK 생성. C# 이벤트 6종 → 순서 보존 `Vec<RxEvent>`; 구독자 없어 유실되던 `OnLog` 는 `RxEvent::Dropped(DropReason)` 으로 회수. `Array.Copy` 예외 2곳(payload_len 초과, payload 합 > total_len)은 drop/`None` 으로 대체 |
 | Fragment 세션 관리 | `Core/Link/SessionManager.cs` | `acc-link` | — | `session.rs` | `tests/session.rs` (신규 타임아웃) | `DONE` | Phase 5b. `DateTime.UtcNow` → `Millis` 인자, 500ms `Timer` → `cleanup_expired_sessions(now)` 가 발생한 타임아웃을 반환(슬립 없는 테스트). `TaskCompletionSource<bool>` → `complete_tx_session` 반환값. msg_id 1..=65535 (0 회피) |
-| XBee API 프레임 빌더/파서 | `Core/Transport/{ApiFrameBuilder,ApiFrameParser,ApiFrameTypes}.cs` | `acc-xbee` | — | `frame.rs` | 골든 바이트 테스트 | `NOT_STARTED` | **API Mode 2 (escaped)** 처리 누락 주의 |
-| XBee 장치 (AT SH/SL, TX/RX/TxStatus) | `Core/Transport/XBeeDevice.cs` | `acc-xbee` | — | `device.rs` | 실장치 스모크 | `NOT_STARTED` | 브로드캐스트 `0x000000000000FFFF` |
-| 시리얼 포트 I/O | `Core/Transport/SerialPortWrapper.cs` | `acc-xbee` | — | `port.rs` (`serialport`) | 실장치 스모크 | `NOT_STARTED` | 115200 8N1, ReadTimeout 100ms, 버퍼 16KB |
-| 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`DashMap<u8, Mutex>`) | 동시성 테스트 | `NOT_STARTED` | **누락 시 RF 충돌 / 응답 오배달** |
-| 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `link_service.rs` | 타임아웃 연장 테스트 | `NOT_STARTED` | 키 `(srcId, cmd)`, `Pong→Ping` 되돌림, fragment 활동 시 연장 |
+| XBee API 프레임 빌더/파서 | `Core/Transport/{ApiFrameBuilder,ApiFrameParser,ApiFrameTypes}.cs` | `acc-xbee` | — | `frame.rs`, `builder.rs`, `parser.rs` | `tests/mode2_escaping.rs`, `tests/frame_builder.rs`, `tests/frame_parser.rs` (신규 골든) | `DONE` | Phase 6a. **API Mode 2 (escaped)** 완비 — 0x7E/0x7D/0x11/0x13 → `0x7D` + XOR 0x20, 시작 구분자만 예외. 길이·체크섬은 **이스케이프 전** 프레임 데이터 기준. Digi 사용자 가이드 예제(`7E 00 02 23 11 CB` → `7E 00 02 23 7D 31 CB`)로 독립 검증. frame id 1..=255(0 회피), 길이 0/257 거부(최대 256), 짧은 body 는 에러 이벤트 + `FramePayload::None` 로 C# 동작 보존 |
+| XBee 장치 (AT SH/SL, TX/RX/TxStatus) | `Core/Transport/XBeeDevice.cs` | `acc-xbee` | — | `device.rs`(순수), `transport.rs`(I/O) | `tests/device.rs`, `tests/transport.rs`(가짜 링크), `tests/link_roundtrip.rs` | `DONE` | Phase 6a. 브로드캐스트 `0x000000000000FFFF` + dest16 `0xFFFE`. AT SH/SL 결합(실패 시 0 반환, SH 실패면 SL 미전송), 0x91 → 0x90 정규화, 미요청 TxStatus/AT 응답 드롭. `SendDataNoWait` 의 frame id 0 을 빌더가 덮어쓰는 C# quirk 보존. 이벤트/TCS → `DeviceEvent` 값, 읽기 스레드 → `poll()`. **실장치 스모크는 이연** |
+| 시리얼 포트 I/O | `Core/Transport/SerialPortWrapper.cs` | `acc-xbee` | — | `port.rs` (`serialport`, `SerialLink` 트레이트) | `tests/transport.rs`(인메모리 링크) + 실장치 스모크 이연 | `DONE` | Phase 6a. 115200 8N1 / ReadTimeout 100ms / 1024B 읽기 유지. **버퍼 16KB 와 WriteTimeout 2000ms 는 `serialport` 에 설정 API 가 없어 상수로만 문서화**(OS 기본 버퍼, 타임아웃은 읽기·쓰기 공용). Linux 는 `libudev` 기능 비활성(pkg-config/헤더 부재) → 포트 USB 메타데이터 없음, Windows 열거는 영향 없음. 테스트는 트레이트 뒤의 가짜 링크라 `/dev/tty*` 를 열지 않음 |
+| 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`Mutex<HashMap<u8, Arc<Semaphore>>>`) | `tests/gate.rs` (신규 동시성 4건) | `DONE` | Phase 6a. `SemaphoreSlim(1,1)` → tokio `Semaphore(1)`(FIFO). `DashMap` 대신 std `Mutex` + 기존 `tokio` 로 신규 lock 항목 없음. 동일 id 직렬화 / 다른 id 병행 / 도착 순서 / 패닉 시 해제(C# `finally` 대응) 고정. **누락 시 RF 충돌 / 응답 오배달** |
+| 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `correlation.rs` | `tests/correlation.rs` (신규 9건) | `DONE` | Phase 6a. 키 `(srcId, cmd)` 를 문자열 `"3:1"` 대신 `ResponseKey` 구조체로, `Pong→Ping` 되돌림, fragment 활동 시 `SlidingDeadline` 연장(마감은 `now >= deadline`). `session_timeout_ms` = Ping 2s / 그 외 30s — C# `LongTimeoutCommands` 가 읽히지 않는 사실까지 보존. `TaskCompletionSource` 는 대기자 소유로 남기고 여기서는 키 집합만 관리. 가상모드 분기 / 트래픽 탭 / `PingDeviceAsync` 등 `SerialService` 나머지는 Phase 6b |
 | 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs`, `virtual_fs.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 + 신규 | `DONE` | Phase 5c. 명령 13종 전부(ping/move/motion/power/error_clear/모터 2종/파일 4종/운영시간 2종) + 브로드캐스트 무응답. `Func<DateTimeOffset>` → `UnixSecondsProvider`(unix 초). 파일시스템은 C# `Dictionary` 삽입순서 의존이라 `Vec` 로 유지, 크기는 UTF-16 단위. `acc-xbee` 불필요 |
 
 ---
@@ -318,3 +322,32 @@
 - `acc-core` 잔여 이연 항목(Phase 8 이후): 설정 모델 + JSON 영속 / 설정 경로 제공자 / 설정 이관 /
   API 키 보안 저장(`keyring`) / IANA 타임존 카탈로그 / SNTP / 운영시간 캐시 + 자동 동기화 /
   트래픽 탭 3종. 이번 작업에 필요하지 않아 스텁도 만들지 않았다.
+
+## Phase 6a verification
+
+- Orchestrator re-verified 2026-10-01 KST: `cargo test -p acc-xbee` **59 PASS**, `clippy -D warnings` **PASS**. Related rows → `DONE`.
+
+- Port written against `Core/Transport/{ApiFrameBuilder,ApiFrameParser,ApiFrameTypes,XBeeDevice,SerialPortWrapper}.cs`,
+  `Infrastructure/DeviceCommandGate.cs`, `Infrastructure/SerialService.cs:120-201`; 위 5개 행은
+  orchestrator 검토 대기로 `TESTING` (2026-10-01 KST).
+- `cargo test -p acc-xbee` → **PASS** (59 tests across 8 files: `mode2_escaping` 7,
+  `frame_builder` 7, `frame_parser` 14, `device` 7, `transport` 7, `gate` 4, `correlation` 9,
+  `link_roundtrip` 4).
+- `cargo clippy -p acc-xbee --all-targets -- -D warnings` → **PASS**, `cargo fmt --check` → **PASS**.
+- MSTest 에는 ApiFrame / XBee / Gate / Serial 상관 테스트가 **전무**해서 59건 전부 신규다. API Mode 2
+  는 Digi XBee S2C 사용자 가이드의 예제 프레임(`7E 00 02 23 11 CB` → `7E 00 02 23 7D 31 CB`)으로
+  우리 포트와 무관하게 교차 검증했고, 나머지 골든 프레임은 C# 알고리즘의 독립 재구현으로 대조했다.
+- `tests/link_roundtrip.rs` 는 `acc-link` 프래그먼트를 TX Request → 이스케이프 → 0x90 RX Packet →
+  재조립까지 통과시킨다(전 바이트 값 1,000B 메시지, 전부 `0x7E` 인 200B 메시지, 빈 메시지 포함).
+  헤더 길이 필드나 CRC 가 `0x11`/`0x13` 에 걸리는 경우를 바이트 비교가 아니라 **메시지 유실**로
+  잡아내는 테스트다.
+- 의존성: `serialport` 4(기존 선언)에 `default-features = false` 를 추가했고 — Linux `libudev` 가
+  `pkg-config` 와 헤더를 요구해 샌드박스에서 빌드가 깨졌다 — `acc-link` / `acc-protocol` path dep,
+  이미 lock 에 있던 `thiserror` 2 / `tokio` 1(`sync`) 를 추가했다. `Cargo.lock` 신규 항목 없음
+  (`libudev`, `libudev-sys` 2개 항목이 오히려 제거됨).
+- 스캐폴드 `add()` 플레이스홀더 제거.
+- 보존한 C# quirk 와 의도적 차이는 `app/src-tauri/crates/acc-xbee/README.md` 에 정리.
+- Phase 6a 이연 항목: (1) 실장치 COM 스모크 — `SerialPortLink` 만 미검증 타입, (2) `XBeeService`
+  이식(`RxEvent` 라우팅 / `SendPlan` 페이싱 / `cleanup_expired_sessions` 틱 / DONE 대기),
+  (3) `SerialService` 나머지(가상모드 분기 / `PingDeviceAsync` / 운영시간 호출), (4) 트래픽 탭
+  (`IComRawTrafficTap`) 과 `tracing` 전송 계층 로그, (5) 시리얼 모니터 UI 연결.
