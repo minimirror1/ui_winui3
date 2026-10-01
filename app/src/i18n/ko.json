@@ -340,5 +340,11 @@
 
   "ReleaseNotes_Title": "릴리즈 노트",
   "ReleaseNotes_Close": "닫기",
-  "ReleaseNotes_InstalledBadge": "현재 설치됨"
+  "ReleaseNotes_InstalledBadge": "현재 설치됨",
+  "Update_Check": "업데이트 확인",
+  "Update_Checking": "확인 중…",
+  "Update_UpToDate": "최신 버전입니다",
+  "Update_Install": "{{version}} 설치",
+  "Update_Installing": "설치 중…",
+  "Update_Failed": "업데이트 확인 실패"
 }

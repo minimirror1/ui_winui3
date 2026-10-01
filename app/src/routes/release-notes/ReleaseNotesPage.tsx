@@ -10,6 +10,7 @@ import {
   releaseNotes,
   versionsMatch,
 } from "@/data/release-notes";
+import { UpdateCheckButton } from "./UpdateCheckButton";
 import { VersionList } from "./VersionList";
 import { ReleaseNoteDetail } from "./ReleaseNoteDetail";
 
@@ -40,14 +41,17 @@ export function ReleaseNotesPage() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-[hsl(var(--border))] px-4">
         <span className="text-sm font-medium">{t("ReleaseNotes_Title")}</span>
-        <button
-          type="button"
-          aria-label={t("ReleaseNotes_Close")}
-          onClick={() => navigate(-1)}
-          className="rounded p-1 hover:bg-[hsl(var(--muted))]"
-        >
-          <X size={16} />
-        </button>
+        <div className="flex items-center gap-2">
+          <UpdateCheckButton />
+          <button
+            type="button"
+            aria-label={t("ReleaseNotes_Close")}
+            onClick={() => navigate(-1)}
+            className="rounded p-1 hover:bg-[hsl(var(--muted))]"
+          >
+            <X size={16} />
+          </button>
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1">

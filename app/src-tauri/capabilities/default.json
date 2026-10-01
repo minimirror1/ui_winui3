@@ -11,6 +11,8 @@
     "core:window:allow-start-dragging",
     "core:webview:allow-create-webview-window",
     "clipboard-manager:allow-write-text",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    "process:allow-restart",
+    "updater:default"
   ]
 }

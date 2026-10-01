@@ -340,5 +340,11 @@
 
   "ReleaseNotes_Title": "Release Notes",
   "ReleaseNotes_Close": "Close",
-  "ReleaseNotes_InstalledBadge": "Installed"
+  "ReleaseNotes_InstalledBadge": "Installed",
+  "Update_Check": "Check for updates",
+  "Update_Checking": "Checking…",
+  "Update_UpToDate": "Up to date",
+  "Update_Install": "Install {{version}}",
+  "Update_Installing": "Installing…",
+  "Update_Failed": "Update check failed"
 }

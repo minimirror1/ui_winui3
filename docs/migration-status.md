@@ -283,13 +283,13 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 패키징 | MSIX (`Package.appxmanifest`, `EnableMsixTooling`) | NSIS + MSI | — | `tauri.conf.json` `bundle` | 설치/제거 수동 | `NOT_STARTED` | 형식 변경 → 설정 이관(§4) 필수 |
-| 코드 서명 | `PackageCertificateThumbprint=B0D3…6ADB`, SHA256 타임스탬프 | Tauri 번들러 `certificateThumbprint` | — | `tauri.conf.json` | 서명 검증 | `NOT_STARTED` | 자체 서명이면 `.cer` 배포 절차 유지 |
-| 버전 단일 출처 | `Package.appxmanifest` `Version=1.1.17.1` | `tauri.conf.json` `version` | `getVersion()` | `package_info()` | Vitest | `NOT_STARTED` | 1.1.17.1 승계 시작 |
-| 자동 업데이트 | **없음** (`GenerateAppInstallerFile=false`, `HoursBetweenUpdateChecks=0`) | `tauri-plugin-updater` | 업데이트 UI | 플러그인 설정 | 배포 왕복 테스트 | `NOT_STARTED` | **신규.** minisign 키를 코드 서명과 별도 관리 |
-| 배포 절차 문서 | `배포 게시 하기.png`, `Properties/PublishProfiles/FolderProfile.pubxml` (ARM64) | `docs/release-process.md` (신규) | — | — | — | `NOT_STARTED` | 현행은 스크린샷 1장. ARM64 포함 여부 결정 필요 |
-| 앱 재시작 | `AppInstance.Restart` | `tauri-plugin-process` `relaunch()` | — | — | 수동 | `NOT_STARTED` | 테마용 재시작 요구 자체는 제거 |
-| 아이콘 / 로고 자산 | `Assets/*.png` 5종 | Tauri 아이콘 세트 | — | `src-tauri/icons/` | — | `NOT_STARTED` | `tauri icon` 으로 생성 |
+| 패키징 | MSIX (`Package.appxmanifest`, `EnableMsixTooling`) | NSIS + MSI | — | `tauri.conf.json` `bundle` | `src/test/release-config.test.ts` | `TESTING` | Phase 12. `targets: ["nsis","msi"]`(`"all"` 대체), `createUpdaterArtifacts: true`, `publisher`/`shortDescription` 는 레거시 manifest 승계, `nsis.installMode: "currentUser"` + 한국어/영어. **실제 번들 빌드는 이 Linux 호스트에서 불가** — Windows 필요 |
+| 코드 서명 | `PackageCertificateThumbprint=B0D3…6ADB`, SHA256 타임스탬프 | Tauri 번들러 `certificateThumbprint` | — | `tauri.conf.json` | `src/test/release-config.test.ts` | `TESTING` | Phase 12. 레거시 thumbprint 그대로 + `digestAlgorithm: "sha256"`. 인증서가 이 호스트에 없으므로 `signtool` 서명/검증은 이연. 자체 서명 `.cer` 신뢰 절차는 NSIS/MSI 에서 **설치 차단이 아니라 SmartScreen 경고** 수준으로 완화 — `docs/release-process.md` §2.1 |
+| 버전 단일 출처 | `Package.appxmanifest` `Version=1.1.17.1` | `tauri.conf.json` `version` | `getAppVersion()` | `package_info().version` | `src/test/release-config.test.ts`, `src/data/release-notes.test.ts` | `DONE` | Phase 12. `1.1.17.1` → **3자리 semver `1.1.17`** 로 승계(4번째 자리 신설 안 함). `package.json` ↔ `tauri.conf.json` 일치를 테스트가 강제. 카탈로그는 4자리 표기 유지 + `versionsMatch()` 가 3자리 접두사로 연결. 매핑은 `docs/release-process.md` §1 |
+| 자동 업데이트 | **없음** (`GenerateAppInstallerFile=false`, `HoursBetweenUpdateChecks=0`) | `tauri-plugin-updater` | `ipc/updater.ts`, `UpdateCheckButton` | `plugins.updater` + `capabilities/default.json` | `UpdateCheckButton.test.tsx`, `release-config.test.ts` | `IMPLEMENTING` | Phase 12. **신규 기능.** 플러그인 설정 + 권한(`updater:default`) + 수동 확인 UI 까지 배선. `pubkey` 는 **빈 문자열(자리표시자)**, `endpoints` 는 `https://releases.invalid/...`(RFC 2606 예약 TLD — resolve 안 됨) → minisign 키쌍과 배포 호스트가 정해질 때까지 **실제로 동작하지 않는다**. 주기적 자동 확인·진행률 UI 도 아직 없음 |
+| 배포 절차 문서 | `배포 게시 하기.png`, `Properties/PublishProfiles/FolderProfile.pubxml` (ARM64) | `docs/release-process.md` (신규) | — | — | — | `DONE` | Phase 12. 버전 올리기 → 릴리즈 노트 → Windows 빌드/서명 → 서명 검증 → `latest.json` 발행 → 설치·업데이트 왕복 체크리스트. 코드 서명 ↔ minisign 분리, 비밀값 보관 위치, Linux 호스트 이연 항목 명시. **ARM64 vs x64 는 결정하지 않고 둘 다 optional 로 문서화**(§11 BLOCKED #13) |
+| 앱 재시작 | `AppInstance.Restart` | `tauri-plugin-process` `relaunch()` | `ipc/updater.ts` `relaunchApp()` | `capabilities/default.json` `process:allow-restart` | 수동 | `TESTING` | Phase 12. 업데이트 적용 경로(`installUpdate()`)가 `downloadAndInstall()` 후 `relaunch()` 를 부른다. **테마용 재시작은 되살리지 않았다**(§5.2 에서 요구 제거). 실제 재시작 확인은 번들 빌드 필요 |
+| 아이콘 / 로고 자산 | `Assets/*.png` 5종 | Tauri 아이콘 세트 | — | `src-tauri/icons/` | `src/test/release-config.test.ts` | `TESTING` | Phase 12. `app/app-icon.png`(1024×1024) 소스 + `pnpm tauri icon` 로 전 세트 생성 — **Phase 4 이후 깨져 있던 `icons/icon.icns` / `128x128@2x.png` 참조가 해소**됐고 `icon.ico` 도 1종→6종 크기 내장으로 교체. `bundle.icon` 5개 경로 존재를 테스트가 검사. 레거시 `Assets/*.png` 는 전부 **단색 평면 자리표시자**(`#0078D7`, 최대 150×150)여서 가져올 원본이 없었다 → 실제 로고 교체는 TODO (`docs/release-process.md` §9) |
 
 ---
 
@@ -1709,3 +1709,213 @@ probe 뿐 — `docs/migration-status.md` Phase 6b 이연과 동일). 그래서 �
 - **Phase 12 패키징 / 업데이터 / 서명, Phase 13 패리티 검증** — 범위 밖, 손대지 않았다.
 - **실하드웨어 스모크** — 미실시(작업 지시서가 요구하지 않음 — CRC→로그파일 verify 로
   대체).
+
+---
+
+## Phase 12 verification
+
+`migration-plan.md` Phase 12 / `architecture.md` §8 의 "패키징 / 업데이터 / 서명" — MSIX 를
+NSIS + MSI 로 바꾸고, 레거시 코드 서명 인증서를 Tauri 번들러에 승계하고, 현행에 없던 자동
+업데이트(`tauri-plugin-updater` + minisign)를 신설하고, 버전 단일 출처를 `tauri.conf.json`
+으로 확정한다. 배포 절차는 [docs/release-process.md](./release-process.md) 로 신설했다.
+
+**이 슬라이스는 설정 + 문서 + 프런트 배선까지다.** Windows 번들 빌드 / `signtool` 서명 /
+설치→업데이트 왕복은 이 Linux 호스트에서 **실행 불가**이고, 아래 "호스트에서 못 한 것" 에
+그대로 적어 뒀다.
+
+### 명령어
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd src-tauri
+cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
+```
+
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**, **300건**
+  (Phase 11 의 284 + 신규 16 — `src/test/release-config.test.ts` 12건,
+  `src/routes/release-notes/UpdateCheckButton.test.tsx` 4건).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**, **541건**
+  (Phase 11 과 동일 — 이번 슬라이스는 Rust 소스를 한 줄도 바꾸지 않았다. `app_version` 커맨드가
+  이미 `package_info().version` 을 쓰고 있어서 버전 단일 출처 쪽도 손댈 것이 없었다).
+- `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+- `pnpm tauri info` → **PASS**. 이게 이 호스트에서 가능한 유일한 `tauri.conf.json` 검증이고,
+  **실제로 스키마를 검증한다** — 확인 삼아 `bundle.windows.nsis` 에 가짜 키를 넣어 보면
+  ``Error `"tauri.conf.json"` error on `bundle > windows > nsis`: ... is not valid under any of
+  the schemas`` 로 거부한다. 지금 설정은 통과한다.
+  단 `plugins.*` 는 자유 형식 맵이라 스키마 검증 대상이 아니다 — `plugins.updater` 의
+  역직렬화는 플러그인 Rust 쪽에서 일어나므로 앱 크레이트가 빌드되는 호스트에서만 검증된다.
+- `cargo check -p animatronics-control-center` / `pnpm tauri build` → **FAIL**, 9a–11 과 **동일
+  원인**: `gobject-sys`/`gio-sys` 빌드 스크립트가 `pkg-config` 를 못 찾는다. 번들러/설정
+  단계까지 가지도 못하고 의존 크레이트 빌드에서 멈춘다(= 이번 설정 변경 때문이 아니다).
+
+### 1. 버전 단일 출처 — `1.1.17.1` → `1.1.17`
+
+MSIX 의 4자리를 억지로 흉내내지 않고 **3자리 semver 로 승계**했다. 이미 `tauri.conf.json`
+과 `Cargo.toml` 이 `1.1.17` 이었으므로 값 자체는 바꾸지 않았고, **일치를 깨뜨리기 어렵게
+만드는 쪽**에 손을 댔다:
+
+- `src/test/release-config.test.ts` 가 `package.json` ↔ `tauri.conf.json` 일치와 3자리 형태를
+  강제한다. (`Cargo.toml` 은 TS 테스트에서 파싱하지 않는다 — TOML 파서를 새로 들이지 않으려고
+  의도적으로 뺐고, 대신 `docs/release-process.md` §3.1 체크리스트에 올렸다.)
+- `src/data/release-notes.test.ts` 의 기존 "최신 카탈로그 항목 == 앱 버전" 검사는 **그대로
+  둔다** — 이미 `versionsMatch()` 로 3자리 접두사 비교를 하고 있어서 추가 작업이 없었다.
+- 런타임 경로(`package_info().version` → `app_version` → `getAppVersion()`)도 그대로다.
+  `@tauri-apps/api` 의 `getVersion()` 은 **배선하지 않았다** — 같은 값을 돌려주므로 기존 IPC
+  헬퍼(타이틀바 배지 / 릴리즈 노트가 쓰는)를 바꿀 이유가 없었다.
+
+> semver 에 네 번째 자리가 없다는 점의 실질적 결과: 레거시에서 `1.1.17.1 → 1.1.17.2` 처럼
+> revision 만 올리던 릴리즈는 Tauri 에서 `1.1.18` 로 가야 한다. 안 그러면 업데이터의
+> "더 새 버전만 설치" 비교가 동작하지 않는다. `release-process.md` §1 에 경고로 적었다.
+
+### 2. 번들 타깃 — `"all"` → `["nsis", "msi"]`
+
+- `bundle.targets` 를 명시했다. `"all"` 은 Windows 에서도 플랫폼이 지원하는 모든 포맷을
+  시도하므로, 실제로 배포할 두 개만 남기는 것이 빌드 시간과 산출물 혼동 양쪽에 낫다.
+- `createUpdaterArtifacts: true` — 이게 없으면 `.sig` 가 생기지 않고, **모든 클라이언트가
+  업데이트 다운로드를 거부**한다. 테스트가 이 값을 지킨다.
+- `publisher: "Development"` / `shortDescription` 은 레거시 `Package.appxmanifest` 의
+  `PublisherDisplayName` / `Description` 을 그대로 가져왔다(새로 만들지 않았다).
+- `bundle.windows.nsis` — `installMode: "currentUser"`(Tauri 기본값), `languages:
+  ["Korean","English"]`, `displayLanguageSelector: false`.
+  `currentUser` 를 고른 이유: MSIX 사이드로드와 같은 사용자 단위 설치 성격이고, **업데이트
+  적용 때 UAC 승격이 필요 없다**. 기기 전체 설치가 필요해지면 `perMachine` 로 바꿀 수 있고
+  그 대가(업데이트마다 UAC)는 `release-process.md` §10 에 적었다.
+- MSI(`wix`)는 **기본값 그대로** 뒀다 — en-US 로 나온다. NSIS 가 권장 경로이고 MSI 는 기업
+  배포용 보조 산출물이라, 설정을 더 얹는 것보다 문서에 남기는 쪽을 택했다.
+- **WebView2 런타임 설치 모드는 건드리지 않았다.** 기본값(`downloadBootstrapper`)은 설치
+  시점에 인터넷을 요구한다. 현장 PC 가 오프라인일 수 있다면 `embedBootstrapper` /
+  `offlineInstaller` 로 바꿔야 하는데, 이는 현장 네트워크 사실 확인이 먼저인 제품 결정이라
+  `release-process.md` §10 에 미결 항목으로 남겼다.
+
+### 3. 코드 서명 — 레거시 thumbprint 승계
+
+```jsonc
+"bundle": { "windows": {
+  "certificateThumbprint": "B0D36C34862565DF05AF6CE4C71430F702E36ADB",
+  "digestAlgorithm": "sha256"
+}}
+```
+
+- thumbprint 는 `AnimatronicsControlCenter.csproj` 의 `PackageCertificateThumbprint` 그대로다.
+  `signtool` 이 thumbprint 로 Windows 인증서 저장소를 조회하므로 **`.pfx` 경로를 설정에 적을
+  필요가 없다** — 비밀값이 설정 파일에 들어가지 않는 구조라 이 방식을 유지했다.
+- `digestAlgorithm: "sha256"` 은 레거시 `AppxPackageSigningTimestampDigestAlgorithm=SHA256`
+  승계. `timestampUrl` 은 **지정하지 않았다** — csproj 에도 TSA URL 이 없었으므로 특정 벤더를
+  새로 발명하지 않고 Tauri 기본값을 쓰고, 사내 TSA 가 정해지면 넣도록 문서화했다.
+- **개인 키 / 인증서 바이너리는 어떤 것도 저장소에 들어가지 않았다.** `.gitignore` 의
+  `*.pfx` 는 그대로고, minisign 개인 키용으로 `*.key` 를 **추가**했다.
+- `.cer` 신뢰 절차의 성격이 바뀌었다는 점을 문서에 적었다: MSIX 사이드로드는 인증서가
+  신뢰되지 않으면 **설치가 거부**되었지만, NSIS/MSI 는 설치는 되고 SmartScreen 경고만 뜬다.
+  즉 `.cer` 배포는 필수 → "경고 제거용 권장 절차" 로 내려간다(`release-process.md` §2.1).
+
+### 4. 업데이터 — architecture.md §8.2 와 다른 점 (의도적)
+
+`architecture.md` §8.2 의 목표 JSON 은 분석 시점에 Tauri **v1** 어휘로 적힌 스케치다.
+Tauri **2** 의 `tauri-plugin-updater` 설정 스키마에는 `active` 와 `dialog` 가 **없다**
+(`tauri-plugin-updater-2.13.1/src/config.rs` 의 `Config` 확인). 두 키를 그대로 적으면 serde
+가 **조용히 무시**하므로, "설정했는데 안 먹는" 가짜 설정이 남는다. 그래서 적지 않았다.
+
+| §8.2 (v1 어휘) | 실제로 한 것 (Tauri 2) |
+|---|---|
+| `active: true` | 플러그인이 `lib.rs` 에 등록되어 있는 것 + `bundle.createUpdaterArtifacts: true` 가 그 역할을 한다 |
+| `dialog: true` | v2 에는 내장 다이얼로그가 없다 → 프런트가 UI 를 가진다 (`UpdateCheckButton`) |
+| `endpoints` | 그대로 (자리표시자) |
+| `pubkey` | 그대로 (자리표시자) |
+| — | 추가: `windows.installMode: "passive"` (적용 시 진행률만 표시) |
+
+실제 설정:
+
+```jsonc
+"plugins": { "updater": {
+  "endpoints": ["https://releases.invalid/acc/latest.json"],
+  "pubkey": "",
+  "windows": { "installMode": "passive" }
+}}
+```
+
+- `pubkey` 키는 **반드시 있어야 한다** — 플러그인 `Config` 에서 `pubkey` 는 `Option` 이 아니라
+  필수 필드라, 키가 없으면 플러그인 초기화 단계에서 역직렬화가 실패해 **앱이 뜨지 않는다**.
+  그래서 값은 비워 두되 키는 남겼고, 테스트가 그 사실을 고정한다.
+- 엔드포인트 호스트를 `releases.invalid` 로 둔 것은 의도적이다. `.invalid` 는 RFC 2606 예약
+  TLD 라 **절대 resolve 되지 않는다** → 자리표시자 그대로 빌드가 나가도 남의 호스트를 때리는
+  일이 없고 업데이트 확인만 조용히 실패한다. (릴리즈 빌드에서 `http://` 는 하드 에러다.)
+- `pubkey` 가 비어 있는 동안 업데이터는 `check()` 까지만 돌고 검증 단계에서 실패한다.
+  **즉 자동 업데이트는 아직 "동작하는 기능" 이 아니다** — §9 표에서 이 행만 `IMPLEMENTING`
+  으로 둔 이유다. minisign 키쌍 생성과 배포 호스트 확정이 선행 조건이고, 절차는
+  `release-process.md` §2.2 / §2.3 에 적었다. **개인 키는 생성하지도, 커밋하지도 않았다.**
+
+### 5. 프런트 배선 — 작게
+
+- `app/src/ipc/updater.ts` — `checkForUpdate()` / `installUpdate()` / `relaunchApp()`.
+  "UI 코드는 `invoke`/플러그인 모듈을 직접 부르지 않는다" 는 기존 `src/ipc/*` 규약을 따랐고,
+  덕분에 테스트가 한 모듈만 mock 하면 된다.
+- `app/src/routes/release-notes/UpdateCheckButton.tsx` — 릴리즈 노트 **헤더에 버튼 하나**.
+  새 화면을 만들지 않았다. 타이틀바 버전 배지 → 릴리즈 노트가 이미 버전 표면이라 거기 붙였다.
+  상태: 확인 중 / 최신 / `<버전> 설치` / 설치 중 / 실패.
+- i18n `Update_*` 6키 (ko/en). 기존 resw 승계 키가 아닌 신규 기능이라 새 이름을 썼다.
+- `capabilities/default.json` 에 `updater:default` + `process:allow-restart` 추가.
+- **앱 재시작**: `installUpdate()` 가 `downloadAndInstall()` 후 `relaunch()` 를 부른다
+  (플러그인 문서의 순서 그대로 — Windows 는 설치 프로그램이 앱을 종료시키므로 `relaunch()`
+  는 다른 플랫폼용 안전망이다). `relaunchApp()` 은 `AppInstance.Restart` 의 1:1 대체물로
+  남겨 뒀다. **테마 변경용 재시작은 되살리지 않았다**(§5.2 에서 요구 자체가 제거됨).
+
+### 6. 아이콘 — Phase 4 의 깨진 참조 해소
+
+`tauri.conf.json` `bundle.icon` 은 Phase 4 때부터 `icons/icon.icns` 와
+`icons/128x128@2x.png` 를 가리키고 있었지만 **두 파일이 디스크에 없었다**(§1 표의 Phase 4-2
+행 비고에 기록돼 있던 그 문제다). `icon.ico` 도 16×16 한 장만 든 126바이트 스텁이었다.
+
+```bash
+cd app
+pnpm tauri icon app-icon.png
+rm -rf src-tauri/icons/android src-tauri/icons/ios   # 데스크톱 전용
+```
+
+- `app/app-icon.png` (1024×1024) 를 소스로 커밋했다 — `tauri icon` 의 권장 입력 크기이고,
+  실제 로고가 나오면 **이 파일 하나만 갈아끼우고** 위 명령을 다시 돌리면 된다.
+- 생성물: `32x32` / `64x64` / `128x128` / `128x128@2x` / `icon.icns`(12KB, 12종 타입) /
+  `icon.ico`(**6종 크기 16~256 내장**) / `Square*Logo.png` 9종 + `StoreLogo.png`.
+  `android/` · `ios/` 는 모바일 타깃이 없어 지웠다.
+- `src/test/release-config.test.ts` 가 `bundle.icon` 의 5개 경로 존재를 검사한다 — 같은 종류의
+  "설정은 가리키는데 파일이 없다" 를 다시 못 만들게 하는 게 목적이다.
+- **디자인은 아직 자리표시자다.** `app-icon.png` 는 단색 평면(`#2563EB`)이고, 레거시
+  `Assets/*.png` 5종을 열어 보니 **그쪽도 전부 단색 평면**(`#0078D7`, 최대 150×150)이어서
+  가져올 원본 아트워크가 저장소 어디에도 없었다. 이식이 아니라 **디자인 입력 대기**다.
+  (`legacy-winui/**` 는 읽기만 했다.)
+- 참고: `app/src-tauri/icons/henry.w@example.net` 이라는 이름의 256×256 PNG 가 추적되고
+  있었는데, `tauri.conf.json` 이 가리키는 이름 중 어느 것도 아니고 크기만
+  `128x128@2x.png` 와 같았다. 정상 이름의 파일이 생성되면서 대체되었으므로 지웠다 —
+  **이 한 건은 눈으로 확인해 주면 좋겠다**.
+
+### 7. 호스트에서 못 한 것 (전부 Windows 필요)
+
+| 항목 | 막힌 이유 |
+|---|---|
+| `pnpm tauri build` → NSIS / MSI 산출물 | `gobject-sys`/`gio-sys` 빌드 스크립트가 `pkg-config` 를 못 찾음 (9a–11 과 동일) |
+| `signtool` 코드 서명 + `signtool verify /pa` | Windows 인증서 저장소 없음, thumbprint `B0D3…6ADB` 인증서 미설치 |
+| `.sig` 생성 (`TAURI_SIGNING_PRIVATE_KEY`) | minisign 키쌍 미생성 (개인 키를 만들지 않는 것이 이번 슬라이스의 제약) |
+| **설치 → 실행 → 업데이트 배포 → 자동 감지 → 적용 왕복** (Phase 12 verify (a)) | 위 전부에 의존 |
+| **서명 검증 통과** (Phase 12 verify (b)) | 위 전부에 의존 |
+| 앱 내 버전 표기 == 번들 버전 (Phase 12 verify (c)) | **부분 확인**: 같은 출처에서 나온다는 것은 코드/테스트로 확인했지만, 설치본에서 눈으로 보는 것은 번들 빌드 필요 |
+| `relaunch()` 실제 재시작 | 번들 빌드 필요 |
+| `plugins.updater` 역직렬화 (Rust) | 앱 크레이트가 이 호스트에서 컴파일되지 않음 |
+
+체크리스트는 `release-process.md` §3.3–§3.6 / §8 에 그대로 있다.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 12)
+
+- **minisign 키쌍 / 배포 호스트** — 생성·확정하지 않았다. `pubkey` 와 `endpoints` 는
+  자리표시자고, 그래서 자동 업데이트는 아직 동작하지 않는다(위 §4).
+- **주기적 자동 업데이트 확인 / 다운로드 진행률 UI** — 수동 버튼 하나만 만들었다. 키와
+  호스트가 자리표시자인 동안에는 주기 확인이 의미가 없다.
+- **ARM64 vs x64 결정** — §11 **BLOCKED #13** 그대로. `release-process.md` §7 에 둘 다
+  optional 로 적고, 레거시 `FolderProfile.pubxml` 이 ARM64 였다는 사실과 `latest.json` 의
+  `windows-aarch64` 키 추가 방법까지만 써 뒀다. **제품 결정은 하지 않았다.**
+- **WebView2 설치 모드 / MSI 한국어 / 사내 TSA URL** — 전부 사실 확인이 선행인 미결 항목으로
+  `release-process.md` §10 / §2.1 에 남겼다.
+- **실제 로고 아트워크** — 디자인 입력 대기(위 §6).
+- **GitHub Actions 릴리즈 워크플로** — 작업 지시서 범위 밖. `app.yml`/`legacy.yml` 은
+  그대로 두었고, 비밀값이 CI secret 으로 가야 한다는 요구만 문서화했다.
+- **운영시간 헤더 뒤로 버튼** — `BLOCKED` 그대로, 손대지 않았다.
+- **Phase 13 (패리티 체크리스트 / 파일럿 / `legacy-winui/` 동결)** — 범위 밖.
