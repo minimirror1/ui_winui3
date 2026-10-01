@@ -1,0 +1,309 @@
+//! TX/RX session bookkeeping.
+//!
+//! Port of `Core/Link/SessionManager.cs`. Two deliberate changes keep the crate I/O-free:
+//!
+//! * `DateTime.UtcNow` becomes a [`Millis`] argument, so tests advance time without sleeping.
+//! * The 500 ms `System.Threading.Timer` and its two events become
+//!   [`SessionManager::cleanup_expired_sessions`], which the caller ticks and which returns the
+//!   timeouts that fired instead of invoking them.
+
+use std::collections::BTreeMap;
+
+use crate::fragment::{FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
+
+/// Monotonic milliseconds. Only differences matter, so any steady clock works.
+pub type Millis = u64;
+
+/// How often C# runs its cleanup timer; callers should tick at the same cadence.
+pub const CLEANUP_INTERVAL_MS: u64 = 500;
+
+/// Sender-side session (`TxSession`).
+#[derive(Debug, Clone)]
+pub struct TxSession {
+    /// Message id these fragments carry.
+    pub msg_id: u16,
+    /// Message before fragmentation.
+    pub original_data: Vec<u8>,
+    /// Encoded frames, indexed by fragment index.
+    pub fragments: Vec<Vec<u8>>,
+    /// When the session was created.
+    pub start_time: Millis,
+    /// NACK rounds served so far.
+    pub nack_rounds: u32,
+}
+
+/// Receiver-side session (`RxSession`).
+#[derive(Debug, Clone)]
+pub struct RxSession {
+    /// Message id being reassembled.
+    pub msg_id: u16,
+    /// `total_len` from the first fragment seen.
+    pub total_len: u32,
+    /// `frag_cnt` from the first fragment seen.
+    pub frag_cnt: u16,
+    /// Stored payloads, indexed by fragment index.
+    pub fragment_payloads: Vec<Option<Vec<u8>>>,
+    /// Which indices have arrived.
+    pub received_bitmap: Vec<bool>,
+    /// Last time a new fragment was stored.
+    pub last_activity_time: Millis,
+    /// When the session was created.
+    pub start_time: Millis,
+    /// NACK rounds sent so far.
+    pub nacks_sent: u32,
+    /// 64-bit address the first fragment came from.
+    pub source_address: u64,
+}
+
+/// A timeout that fired during [`SessionManager::cleanup_expired_sessions`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionTimeout {
+    /// `OnRxSessionTimeout` — the session outlived [`SESSION_TIMEOUT_MS`] and was removed.
+    RxSessionExpired {
+        /// Message id that was dropped.
+        msg_id: u16,
+    },
+    /// `OnRxActivityTimeout` — no new fragment for [`FRAGMENT_TIMEOUT_MS`] and still incomplete.
+    /// The session stays alive; the receiver decides whether to NACK.
+    RxActivityExpired {
+        /// Message id that went quiet.
+        msg_id: u16,
+        /// Address to send the NACK to.
+        source_address: u64,
+    },
+    /// A TX session outlived [`SESSION_TIMEOUT_MS`] and was completed with `false`.
+    TxSessionExpired {
+        /// Message id that was abandoned.
+        msg_id: u16,
+    },
+}
+
+/// Owns the live TX and RX sessions and hands out message ids.
+#[derive(Debug)]
+pub struct SessionManager {
+    tx_sessions: BTreeMap<u16, TxSession>,
+    rx_sessions: BTreeMap<u16, RxSession>,
+    next_msg_id: u16,
+}
+
+impl Default for SessionManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SessionManager {
+    /// Empty manager whose first message id is 1.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            tx_sessions: BTreeMap::new(),
+            rx_sessions: BTreeMap::new(),
+            next_msg_id: 1,
+        }
+    }
+
+    /// `GetNextMsgId` — 1..=65535, skipping 0 on wrap.
+    pub fn next_msg_id(&mut self) -> u16 {
+        let id = self.next_msg_id;
+        self.next_msg_id = self.next_msg_id.wrapping_add(1);
+        if self.next_msg_id == 0 {
+            self.next_msg_id = 1;
+        }
+        id
+    }
+
+    /// `CreateTxSession`. Replaces any session with the same id, as the C# indexer does.
+    pub fn create_tx_session(
+        &mut self,
+        msg_id: u16,
+        data: Vec<u8>,
+        fragments: Vec<Vec<u8>>,
+        now: Millis,
+    ) -> &mut TxSession {
+        self.tx_sessions.insert(
+            msg_id,
+            TxSession {
+                msg_id,
+                original_data: data,
+                fragments,
+                start_time: now,
+                nack_rounds: 0,
+            },
+        );
+        self.tx_sessions
+            .get_mut(&msg_id)
+            .expect("just inserted this session")
+    }
+
+    /// `GetTxSession`.
+    #[must_use]
+    pub fn tx_session(&self, msg_id: u16) -> Option<&TxSession> {
+        self.tx_sessions.get(&msg_id)
+    }
+
+    /// Mutable `GetTxSession`.
+    pub fn tx_session_mut(&mut self, msg_id: u16) -> Option<&mut TxSession> {
+        self.tx_sessions.get_mut(&msg_id)
+    }
+
+    /// `CompleteTxSession` — removes the session and reports the result its awaiter would see.
+    ///
+    /// `None` means there was nothing to complete, which is also what makes the C# `finally`
+    /// block's `CompleteTxSession(msgId, false)` harmless after a DONE already succeeded:
+    /// `TrySetResult` is a no-op once the session is gone.
+    pub fn complete_tx_session(&mut self, msg_id: u16, success: bool) -> Option<bool> {
+        self.tx_sessions.remove(&msg_id).map(|_| success)
+    }
+
+    /// `GetOrCreateRxSession` — `total_len`/`frag_cnt` come from whichever fragment arrives
+    /// first and are never revised, exactly as in C#.
+    pub fn get_or_create_rx_session(
+        &mut self,
+        msg_id: u16,
+        total_len: u32,
+        frag_cnt: u16,
+        source_address: u64,
+        now: Millis,
+    ) -> &mut RxSession {
+        self.rx_sessions.entry(msg_id).or_insert_with(|| RxSession {
+            msg_id,
+            total_len,
+            frag_cnt,
+            fragment_payloads: vec![None; usize::from(frag_cnt)],
+            received_bitmap: vec![false; usize::from(frag_cnt)],
+            last_activity_time: now,
+            start_time: now,
+            nacks_sent: 0,
+            source_address,
+        })
+    }
+
+    /// `GetRxSession`.
+    #[must_use]
+    pub fn rx_session(&self, msg_id: u16) -> Option<&RxSession> {
+        self.rx_sessions.get(&msg_id)
+    }
+
+    /// Mutable `GetRxSession`.
+    pub fn rx_session_mut(&mut self, msg_id: u16) -> Option<&mut RxSession> {
+        self.rx_sessions.get_mut(&msg_id)
+    }
+
+    /// `RemoveRxSession`; `true` when a session was actually removed.
+    pub fn remove_rx_session(&mut self, msg_id: u16) -> bool {
+        self.rx_sessions.remove(&msg_id).is_some()
+    }
+
+    /// `UpdateRxActivity`.
+    pub fn update_rx_activity(&mut self, msg_id: u16, now: Millis) {
+        if let Some(session) = self.rx_sessions.get_mut(&msg_id) {
+            session.last_activity_time = now;
+        }
+    }
+
+    /// `GetMissingFragments` — ascending indices, empty for an unknown session.
+    #[must_use]
+    pub fn missing_fragments(&self, msg_id: u16) -> Vec<u16> {
+        let Some(session) = self.rx_sessions.get(&msg_id) else {
+            return Vec::new();
+        };
+        session
+            .received_bitmap
+            .iter()
+            .enumerate()
+            .filter(|(_, received)| !**received)
+            .map(|(idx, _)| idx as u16)
+            .collect()
+    }
+
+    /// `IsRxComplete`. A session with `frag_cnt == 0` has an empty bitmap and so counts as
+    /// complete, which is what the C# `foreach` does too.
+    #[must_use]
+    pub fn is_rx_complete(&self, msg_id: u16) -> bool {
+        self.rx_sessions
+            .get(&msg_id)
+            .is_some_and(|session| session.received_bitmap.iter().all(|received| *received))
+    }
+
+    /// `ReassembleMessage` — concatenate payloads into a `total_len` buffer.
+    ///
+    /// `None` for an unknown or incomplete session. Payloads summing to more than `total_len`
+    /// also return `None`, where C# throws out of `Array.Copy`; summing to less leaves the tail
+    /// zero-filled, as the C# `new byte[TotalLen]` does.
+    #[must_use]
+    pub fn reassemble_message(&self, msg_id: u16) -> Option<Vec<u8>> {
+        let session = self.rx_sessions.get(&msg_id)?;
+        if !self.is_rx_complete(msg_id) {
+            return None;
+        }
+
+        let mut result = vec![0u8; session.total_len as usize];
+        let mut offset = 0usize;
+        for idx in 0..usize::from(session.frag_cnt) {
+            let payload = session.fragment_payloads[idx].as_ref()?;
+            let end = offset.checked_add(payload.len())?;
+            if end > result.len() {
+                return None;
+            }
+            result[offset..end].copy_from_slice(payload);
+            offset = end;
+        }
+
+        Some(result)
+    }
+
+    /// `CleanupExpiredSessions` — the timer callback, as a function returning what fired.
+    ///
+    /// RX sessions are checked before TX sessions and in ascending message-id order; C# iterates
+    /// a `ConcurrentDictionary` snapshot, whose order is unspecified.
+    pub fn cleanup_expired_sessions(&mut self, now: Millis) -> Vec<SessionTimeout> {
+        let mut timeouts = Vec::new();
+
+        let rx_keys: Vec<u16> = self.rx_sessions.keys().copied().collect();
+        for msg_id in rx_keys {
+            let Some(session) = self.rx_sessions.get(&msg_id) else {
+                continue;
+            };
+            let age = now.saturating_sub(session.start_time);
+            let inactive = now.saturating_sub(session.last_activity_time);
+            let source_address = session.source_address;
+
+            if age > SESSION_TIMEOUT_MS {
+                if self.remove_rx_session(msg_id) {
+                    timeouts.push(SessionTimeout::RxSessionExpired { msg_id });
+                }
+            } else if inactive > FRAGMENT_TIMEOUT_MS && !self.is_rx_complete(msg_id) {
+                timeouts.push(SessionTimeout::RxActivityExpired {
+                    msg_id,
+                    source_address,
+                });
+            }
+        }
+
+        let tx_keys: Vec<u16> = self.tx_sessions.keys().copied().collect();
+        for msg_id in tx_keys {
+            let Some(session) = self.tx_sessions.get(&msg_id) else {
+                continue;
+            };
+            if now.saturating_sub(session.start_time) > SESSION_TIMEOUT_MS {
+                self.complete_tx_session(msg_id, false);
+                timeouts.push(SessionTimeout::TxSessionExpired { msg_id });
+            }
+        }
+
+        timeouts
+    }
+
+    /// `ClearAllSessions` — completes every TX session with `false` and drops every RX session.
+    pub fn clear_all_sessions(&mut self) {
+        self.tx_sessions.clear();
+        self.rx_sessions.clear();
+    }
+
+    /// `GetSessionCounts` — `(tx, rx)`.
+    #[must_use]
+    pub fn session_counts(&self) -> (usize, usize) {
+        (self.tx_sessions.len(), self.rx_sessions.len())
+    }
+}

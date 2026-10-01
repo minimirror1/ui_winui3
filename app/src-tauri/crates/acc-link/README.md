@@ -1,0 +1,90 @@
+# acc-link
+
+Pure, I/O-free port of the WinUI Fragment link layer.
+
+Source of truth (read-only):
+`legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Link/*.cs`.
+
+## Modules
+
+| Module | C# origin |
+|---|---|
+| `crc16` | `Crc16.cs` — CRC-16/CCITT-FALSE, big endian at the end of every frame |
+| `fragment` | `FragmentProtocol.cs` — constants, `FragmentType`, `FragmentHeader`, `NackMessage`, `done` |
+| `session` | `SessionManager.cs` — TX/RX sessions, message ids, timeouts |
+| `transmitter` | `FragmentTransmitter.cs` — fragmentation, NACK rounds, DONE |
+| `receiver` | `FragmentReceiver.cs` — CRC/version checks, dedup, reassembly, NACK generation |
+| `error` | `LinkError`, replacing the `return false` + `OnLog` pair on the one rejected input |
+
+The wire contract — version `0x01`, 13-byte header, 30-byte payload (configurable 10..=34),
+10 KiB message ceiling, 500 ms fragment timeout, 30 s session timeout, 200 ms NACK interval,
+10 NACK rounds — is asserted against the C# source in `tests/fragment_frames.rs`.
+
+## Deliberate deviations
+
+The crate has to stay I/O-free and testable without sleeping, so the C# ambient dependencies
+become values:
+
+- **No transport.** `IXBeeTransport.SendDataNoWait` calls become frames in the return value:
+  `FragmentTransmitter::begin_send` returns a `SendPlan`, `handle_nack` a `NackOutcome`, and
+  `FragmentReceiver::process_rf_data` an ordered `Vec<RxEvent>` listing the frames to send and
+  the notifications to raise, in the order C# performs them. `acc-xbee` owns the actual sending.
+- **No events.** The six `event Action<...>` hooks become `RxEvent` variants. The `OnLog` lines
+  nothing subscribed to become `RxEvent::Dropped(DropReason)`, so the diagnostics that WinUI
+  discarded are now available.
+- **No clock.** `DateTime.UtcNow` becomes a `session::Millis` argument on every call that needs
+  it. Only differences matter, so any steady clock works.
+- **No timer.** The 500 ms `System.Threading.Timer` becomes
+  `SessionManager::cleanup_expired_sessions(now)`, which the caller ticks at
+  `session::CLEANUP_INTERVAL_MS` and which *returns* the timeouts that fired instead of invoking
+  them. RX sessions are checked before TX, ascending by message id; C# iterates an unordered
+  `ConcurrentDictionary` snapshot.
+- **No `Task`.** `TaskCompletionSource<bool>` becomes the return of
+  `SessionManager::complete_tx_session`: `Some(success)` when a session was removed, `None` when
+  it had already finished. That is what makes the C# `finally` block's
+  `CompleteTxSession(msgId, false)` harmless after a DONE already succeeded.
+- **No sleeps.** `Task.Delay` / `Thread.Sleep` become the `SendPlan::inter_fragment_delay_ms`
+  field and the `RETRANSMIT_PAUSE_EVERY` / `RETRANSMIT_PAUSE_MS` constants, for the caller to
+  honour. The tier thresholds (10/15/20/30 ms) are unchanged.
+- **`TotalFragmentsSent` counts at hand-out, not at send.** C# increments it inside the send
+  loop, so a cancelled `SendMessageAsync` counts only what it queued. Here `begin_send` counts
+  the whole plan up front. Diagnostic counter only.
+- **Two `Array.Copy` crashes become drops.** A `payload_len` running past the end of the frame
+  yields `DropReason::PayloadLenOverrun`, and payloads summing past `total_len` make
+  `reassemble_message` return `None`; C# throws `ArgumentException` out of the RX path in both
+  cases. `FragmentHeader::read_from` likewise returns `None` instead of throwing
+  `IndexOutOfRangeException`.
+
+## C# behaviour reproduced on purpose
+
+- **`DroppedFragments` is dead.** C# declares and resets it but never increments it. The accessor
+  is kept so the statistics surface matches.
+- **`NACK_INTERVAL_MS` is unused.** Declared in `FragmentProtocol.cs` but never read; the NACK
+  cadence comes from `FRAGMENT_TIMEOUT_MS`. Kept for completeness.
+- **Fragments are counted before the version check**, so duplicates and foreign-version frames
+  both land in `total_fragments_received`.
+- **The first fragment fixes `total_len` and `frag_cnt`.** `GetOrCreateRxSession` never revises
+  them, so a later fragment claiming a different count is reassembled against the original.
+- **`(FragmentType)byte` keeps undefined values**, so `FragmentHeader::frame_type` is a raw `u8`
+  with `fragment_type()` for the typed view.
+- **A short `total_len` leaves a zero tail**, because C# allocates `new byte[TotalLen]` and never
+  shrinks it.
+- **`frag_cnt == 0` counts as complete**, since the C# `foreach` over an empty bitmap is vacuous.
+- **The 11th NACK round drops the session** on both sides: C# increments first, then compares
+  `> MaxNackRounds`, so exactly 10 rounds are served.
+
+## Known gaps, deferred
+
+- **A NACK listing more than 255 indices wraps its count byte.** `NackMessage.ToBytes` writes
+  `(byte)MissingIndices.Length`, and a 10 KiB message is 342 fragments, so this is reachable.
+  Faithfully preserved; fixing it is a wire-format change that needs the firmware side too.
+- **A completed message can be delivered twice.** `CompleteMessage` removes the RX session and
+  nothing remembers the id, so a replayed full fragment set rebuilds and re-delivers it. Pinned
+  by `tests/loopback.rs::duplicates_within_a_session_are_ignored_but_a_replay_redelivers`.
+  De-duplication belongs with the response correlator in `acc-xbee`.
+- **`total_len` is unbounded at reassembly.** It is a wire `u32`, and neither C# nor this port
+  checks it against `MAX_MESSAGE_SIZE` before allocating. Clamping it is `acc-xbee`'s call, since
+  it owns the untrusted input.
+- **Pacing, the cleanup tick, and the DONE wait are not driven here.** `acc-xbee` must send the
+  plan with its delays, tick `cleanup_expired_sessions`, route `RxEvent`s between the two halves,
+  and time out a send after `SESSION_TIMEOUT_MS`. `tests/loopback.rs` shows the wiring.

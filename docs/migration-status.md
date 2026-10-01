@@ -19,7 +19,9 @@
 - 분석 산출물 4개 문서 작성 완료 → 관련 행은 `DONE`.
 - Phase 4(스캐폴드) 완료, Phase 5a(`acc-protocol` 이식) 검증 완료 → 프로토콜 행은 `DONE`
   (`cargo test` 120건 / `clippy -D warnings` PASS — 아래 "Phase 5a verification" 참고).
-  Phase 5b(`acc-link`) 이하는 `NOT_STARTED`.
+- Phase 5b(`acc-link` 이식) 검증 완료 → CRC16 / Fragment / 송신기 / 수신기 / 세션 행은 `DONE`
+  (`cargo test` 61건 / `clippy -D warnings` PASS — 아래 "Phase 5b verification" 참고).
+  `acc-xbee` 이하는 `NOT_STARTED`.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -59,11 +61,11 @@
 | 모터 상태 병합 | `Core/Motors/{MotorStatePatch,MotorStateMerger}.cs` | `acc-protocol` | — | `motors.rs` | `tests/motor_state.rs` | `DONE` | Phase 5a. "있으면 patch, 없으면 추가". `ObservableCollection` → `Vec<MotorState>` (변경 통지는 프런트로 이동). `maxRaw` 기본값 180 quirk 보존 |
 | 모터 raw↔각도 변환 | `Core/Models/MotorState.cs:57-113` | `acc-protocol` + TS | `lib/motor.ts` (슬라이더 표시) | `motors.rs` | `tests/motor_state.rs` | `DONE` | Phase 5a. 양방향 + 클램프. 슬라이더 편집에 필수. `lib/motor.ts` 쪽은 Phase 6 |
 | PONG → Device 투영 | `Core/Models/FirmwareStatusProjection.cs` | `acc-core` | — | `status.rs` | `FirmwareStatusProjectionTests` 이식 | `NOT_STARTED` | 가상모드 접미사 "(Virtual)" 포함. `Device` 모델에 의존해 Phase 5b(`acc-core`)로 이연. PONG 페이로드 파싱 부분만 `tests/binary_protocol_compatibility.rs` 에 선이식 |
-| CRC16 | `Core/Link/Crc16.cs` | `acc-link` | — | `crc16.rs` | 신규 벡터 테스트 | `NOT_STARTED` | |
-| Fragment 프로토콜 v1 | `Core/Link/FragmentProtocol.cs` | `acc-link` | — | `fragment.rs` | 신규 + 골든 캡처 | `NOT_STARTED` | 헤더 13B, payload ≤30B, msg ≤10KB, frag 500ms / 세션 30s / NACK 200ms / 10라운드 |
-| Fragment 송신기 | `Core/Link/FragmentTransmitter.cs` | `acc-link` | — | `transmitter.rs` | 루프백 테스트 | `NOT_STARTED` | NACK 재전송, DONE 대기 |
-| Fragment 수신기 | `Core/Link/FragmentReceiver.cs` | `acc-link` | — | `receiver.rs` | 루프백 테스트 | `NOT_STARTED` | CRC 실패/중복/재조립 |
-| Fragment 세션 관리 | `Core/Link/SessionManager.cs` | `acc-link` | — | `session.rs` | 타임아웃 테스트 | `NOT_STARTED` | |
+| CRC16 | `Core/Link/Crc16.cs` | `acc-link` | — | `crc16.rs` | `tests/crc16.rs` (신규) | `DONE` | Phase 5b. CRC-16/CCITT-FALSE(poly 0x1021 / init 0xFFFF / 무반사 / 무 XOR), 프레임 말미 빅엔디언. 표준 검사값 `"123456789"`→`0x29B1` + 전 바이트 1비트 플립 거부 고정 |
+| Fragment 프로토콜 v1 | `Core/Link/FragmentProtocol.cs` | `acc-link` | — | `fragment.rs` | `tests/fragment_frames.rs` (신규 골든) | `DONE` | Phase 5b. 헤더 13B, payload ≤30B, msg ≤10KB, frag 500ms / 세션 30s / NACK 200ms / 10라운드 — 상수 전부 테스트로 고정. `(FragmentType)byte` 미정의값 보존(`frame_type: u8`). NACK count 바이트가 255 초과 시 래핑되는 C# 결함은 와이어 호환 때문에 보존(README 참고). `NACK_INTERVAL_MS` 는 C# 에서도 미사용 |
+| Fragment 송신기 | `Core/Link/FragmentTransmitter.cs` | `acc-link` | — | `transmitter.rs` | `tests/transmitter.rs`, `tests/loopback.rs` (신규) | `DONE` | Phase 5b. NACK 재전송 + DONE 완료. 전송은 `SendPlan`(프레임 + 프레임 간 지연 10/15/20/30ms) 반환으로 대체 — 실제 송신/`Task.Delay`/DONE 대기는 `acc-xbee`. MTU `clamp(10,34)`, 빈 메시지도 1 프래그먼트, 11번째 NACK 라운드에서 세션 폐기 |
+| Fragment 수신기 | `Core/Link/FragmentReceiver.cs` | `acc-link` | — | `receiver.rs` | `tests/receiver.rs`, `tests/loopback.rs` (신규) | `DONE` | Phase 5b. CRC 실패/중복/재조립 + NACK 생성. C# 이벤트 6종 → 순서 보존 `Vec<RxEvent>`; 구독자 없어 유실되던 `OnLog` 는 `RxEvent::Dropped(DropReason)` 으로 회수. `Array.Copy` 예외 2곳(payload_len 초과, payload 합 > total_len)은 drop/`None` 으로 대체 |
+| Fragment 세션 관리 | `Core/Link/SessionManager.cs` | `acc-link` | — | `session.rs` | `tests/session.rs` (신규 타임아웃) | `DONE` | Phase 5b. `DateTime.UtcNow` → `Millis` 인자, 500ms `Timer` → `cleanup_expired_sessions(now)` 가 발생한 타임아웃을 반환(슬립 없는 테스트). `TaskCompletionSource<bool>` → `complete_tx_session` 반환값. msg_id 1..=65535 (0 회피) |
 | XBee API 프레임 빌더/파서 | `Core/Transport/{ApiFrameBuilder,ApiFrameParser,ApiFrameTypes}.cs` | `acc-xbee` | — | `frame.rs` | 골든 바이트 테스트 | `NOT_STARTED` | **API Mode 2 (escaped)** 처리 누락 주의 |
 | XBee 장치 (AT SH/SL, TX/RX/TxStatus) | `Core/Transport/XBeeDevice.cs` | `acc-xbee` | — | `device.rs` | 실장치 스모크 | `NOT_STARTED` | 브로드캐스트 `0x000000000000FFFF` |
 | 시리얼 포트 I/O | `Core/Transport/SerialPortWrapper.cs` | `acc-xbee` | — | `port.rs` (`serialport`) | 실장치 스모크 | `NOT_STARTED` | 115200 8N1, ReadTimeout 100ms, 버퍼 16KB |
@@ -269,3 +271,23 @@
 - `cargo clippy -p acc-protocol -- -D warnings` → **PASS**.
 - `acc-protocol` depends on `thiserror = "2"` (2.0.21 already in `Cargo.lock`). `rstest`/`insta`
   deliberately avoided so offline lock resolution stays intact.
+
+## Phase 5b verification (acc-link)
+
+- Orchestrator re-verified 2026-10-01 KST: `cargo test -p acc-link` **61 PASS**, `clippy -D warnings` **PASS**. Rows promoted to `DONE`.
+
+- Port written against `Core/Link/{Crc16,FragmentProtocol,FragmentTransmitter,FragmentReceiver,SessionManager}.cs`;
+  link rows above promoted to `TESTING` pending orchestrator review (2026-10-01 KST).
+- `cargo test -p acc-link` → **PASS** (61 tests across 5 files: `crc16` 4, `fragment_frames` 10,
+  `session` 12, `transmitter` 13, `receiver` 14, `loopback` 8).
+- `cargo clippy -p acc-link --all-targets -- -D warnings` → **PASS**.
+- The MSTest suite has **no** Fragment/CRC/Session coverage at all, so every test here is new:
+  standard CCITT-FALSE check values, golden frame bytes cross-checked against an independent
+  reference implementation of the C# algorithm, and loopback runs covering loss, on-air bit flips,
+  duplicates, both NACK paths (last-fragment hole and cleanup tick) and both session timeouts.
+- `acc-link` depends only on `thiserror = "2"` (already in `Cargo.lock`); no new lock entries.
+- Deliberate deviations and preserved C# quirks are listed in
+  `app/src-tauri/crates/acc-link/README.md`.
+- Deferred to Phase 6 (`acc-xbee`): driving the fragment pacing and the cleanup tick, routing
+  `RxEvent`s between the two halves, the `SESSION_TIMEOUT_MS` send wait, duplicate-message
+  suppression after `CompleteMessage`, and clamping the wire `total_len` before reassembly.

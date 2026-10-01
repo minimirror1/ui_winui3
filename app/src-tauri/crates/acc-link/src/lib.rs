@@ -1,15 +1,28 @@
-//! Fragment protocol + CRC16 + session management. No I/O. Implemented in Phase 5+.
+//! Fragment link layer: CRC-16, fragment protocol v1, and the session/transmitter/receiver state
+//! machines that carry a message over an XBee RF hop.
+//!
+//! Faithful port of `legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Link/*.cs`.
+//! It performs no I/O and holds no clock: the C# `IXBeeTransport` calls and `event Action<...>`
+//! callbacks become values returned to the caller, and `DateTime.UtcNow` becomes a
+//! [`session::Millis`] argument. Driving the frames onto a serial port, pacing them, and running
+//! the cleanup tick are `acc-xbee`'s job.
+//!
+//! The timing and sizing constants — 13-byte header, 30-byte payload, 10 KiB message, 500 ms
+//! fragment timeout, 30 s session timeout, 200 ms NACK interval, 10 NACK rounds — are the
+//! interoperability contract with the firmware and live in [`fragment`]. Deviations from the C#
+//! behaviour are listed in `README.md`.
 
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+#![forbid(unsafe_code)]
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod crc16;
+pub mod error;
+pub mod fragment;
+pub mod receiver;
+pub mod session;
+pub mod transmitter;
 
-    #[test]
-    fn it_works() {
-        assert_eq!(add(2, 2), 4);
-    }
-}
+pub use error::LinkError;
+pub use fragment::{FragmentHeader, FragmentType, NackMessage};
+pub use receiver::{DropReason, FragmentReceiver, RxEvent};
+pub use session::{Millis, RxSession, SessionManager, SessionTimeout, TxSession};
+pub use transmitter::{FragmentTransmitter, NackOutcome, SendPlan};
