@@ -178,6 +178,11 @@
   `cargo test` **564**, clippy clean, `pnpm` typecheck/lint/`test` **451** (Phase 19 446 + 5:
   `lib/motor.test.ts` formatPositionDisplay 3 + `stores/deviceDetailStore.motors.test.ts` 2;
   파일 77→78).
+- Phase 21(Rust panic hook) 구현 완료 → §5 "전역 에러 안전망"/§8 "전역 panic / 에러 수집" 행
+  비고 갱신 — 아래 "Phase 21 verification" 참고. `src/panic_hook.rs` 신설 +
+  `lib.rs::run()` 맨 앞(`tauri::Builder::default()` 보다도 먼저)에서 `panic_hook::install()`
+  호출. 이번 세션은 `cargo`/`pnpm` 권한이 거부되어 **실행 검증 전부 불가** — 아래 verification
+  참고, 실측 수치 없음(오케스트레이터 확인 대기).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -281,7 +286,7 @@
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
 | 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다. Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification) |
 | 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | 중앙 토스트 매퍼 | `ipc/invoke.ts`, `components/Toaster.tsx`, `stores/toastStore.ts` | (기존 Tauri 커맨드 에러 그대로 — 신규 `AppError` 타입 없음) | Vitest 3건(`ipc/invoke.test.ts`) + 3건(`Toaster.test.tsx`) + Phase 18 신규 6개 파일(`ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.toast.test.ts`) | `TESTING` | Phase 14a. **`thiserror`/`AppError` 는 만들지 않았다** — 백엔드 쪽 중앙 에러 타입 설계는 범위 밖이라 프런트 전용으로 좁혔다. `ipc/invoke.ts` 는 `@tauri-apps/api/core` 의 `invoke` 를 감싸 실패 시 `stores/toastStore.ts` 에 토스트를 쌓고 **다시 던진다**(현행의 무음 `catch {}` 는 이식하지 않음 — 의도된 동작 변경). 토스트 UI 는 새 의존성 없이 `components/ui/dialog.tsx` 와 같은 no-Radix 컨벤션으로 직접 작성(`sonner` 미설치). Phase 14a 는 `settings_patch` 하나만 연결했었다 — **Phase 18 에서 `ipc/*.ts` 의 사용자 액션/뮤테이션 커맨드 전반으로 확장**: `ipc/invoke.ts` 자체는 무변경, `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.ts` 의 함수별로 바꿨다. 토스트로 옮긴 것 — `device.ts`: `devicePing`(사용자가 장치를 열 때, 폴러 아님)/`deviceScan`(Start Scan 버튼)/`deviceMotionCtrl`/`deviceMoveMotor`/`deviceGetFiles`/`deviceGetFile`/`deviceSaveFile`/`deviceVerifyFile`/`deviceRelayUnlock`/`deviceRelayLock`/`devicePowerCtrl`/`deviceErrorClear`; `serial.ts`: `serialConnect`/`serialDisconnect`; `operatingHours.ts`: `opsPushToServer`/`opsSendToDevice`/`opsSendToDeviceRange`/`opsCompareDevice`/`opsCompareDeviceRange`; `backend.ts`: `backendSaveSettings`/`apiKeySet`/`backendCreateStore`/`backendUpdateStore`/`backendCreatePc`/`backendUpdatePc`/`backendCreateObject`/`backendUpdateObject`; `serverMonitor.ts`: `trafficBackendClearCounts`/`trafficBackendDemoRecord`; `settings.ts`: `setVirtualMode`/`setLastPortAutoConnect`/`timeSyncNow`/`settingsOpenFile`/`settingsOpenFolder`(`settingsPatch` 는 Phase 14a 부터 이미 토스트). **무음 허용목록(의도적으로 그대로 둠)** — 부팅/폴링/순수 읽기: `getAppSettings`/`setTheme`/`pingPayloadPreview`/`getTimeSyncStatus`, `listSerialPorts`/`serialStatus`, `deviceGetMotors`/`deviceGetMotorState`/`deviceMotorPollingEnsure`/`deviceMotorPollingStop`, `opsLoadFromServer`/`deviceGetOperatingHours`(작업 지시 열거에 없음 — 읽기 성격이 `backendGetStoreDetail` 류와 더 가깝다고 판단해 §6 행 비고에 없는 채로 유지), `backendGetSettings`/`backendGetStoreList`/`backendGetStoreDetail`/`backendCompare`/`apiKeyGetPresence`, `trafficBackendSnapshot`. **의도적 예외 1건** — `backendTasksSetAllowed` 는 작업 지시 예시에 "UI 토글 시 토스트" 로 나오지만, 유일한 호출부(`useBackendServices`)가 키가 이미 저장된 모든 부팅에서도 똑같이 실행돼 매 실행마다 토스트가 뜨게 되므로 무음으로 남겼다(`ipc/backend.ts` 주석에 사유 기록). 호출부의 기존 `.catch(() => {})`/빈 `catch` 는 UI 상태를 갱신하는 곳은 그대로 뒀고(버튼 재활성화/인라인 배너), 아무 것도 하지 않던 주석 몇 곳만 "토스트가 이미 떴다" 는 사실에 맞게 고쳤다(`deviceDetailStore.ts` 의 `applyMotion`/`moveMotor`, `ConnectionSection.tsx`/`ConnectionPopover.tsx` 의 가상모드/자동연결 토글, `routes/settings/index.tsx` 의 파일/폴더 열기, `TimeSyncCard.tsx`, `ScanDialog.tsx`) — catch 블록 자체는 지우지 않았다(언핸들드 리젝션 방지가 여전히 필요) |
-| 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) | `main.rs` panic hook | Vitest 3건(`ErrorBoundary.test.tsx`) | `TESTING` | Phase 14a. **프런트 절반만.** React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다. `main.rs` 의 Rust panic hook은 **여전히 `NOT_STARTED`**(러스트 크레이트를 건드리지 않는 이번 슬라이스의 호스트 제약) — §8 "전역 panic / 에러 수집" 행도 같은 이유로 완료가 아니다 |
+| 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 3건(`ErrorBoundary.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 14a + **Phase 21**. React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다(프런트 절반, 무변경). **Rust 절반 — Phase 21 구현 완료**: `panic_hook::install()` 이 `lib.rs::run()` 맨 앞, `tauri::Builder::default()` 보다도 먼저 호출되어 stderr + `tracing::error!` 두 곳에 패닉을 기록한다(`logging::init` 이전에 패닉이 나도 stderr 는 절대 비지 않는다) — 아래 "Phase 21 verification" 참고. `window.onerror`/`unhandledrejection` 프런트 훅은 여전히 손대지 않았고(§8 과 동일 이연), 앱 크레이트 전체 컴파일은 이 호스트 제약으로 미검증이라 `DONE` 이 아니라 `TESTING` |
 
 ---
 
@@ -368,7 +373,7 @@
 | COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다) |
 | 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
 | 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | `routes/serial-monitor/export.ts` | `traffic_export_log` | `serialTraffic.test.ts` (포맷 6건) | `DONE` | Phase 9c — 시리얼 모니터 쪽만. 포맷 유지: `>[HH:mm:ss.fff]line`. **패킷 탭만 1줄 축소** — C# 은 패킷마다 `key=value` 상세 블록을 썼지만 그 블록은 선택 행 단위로 가져오므로, 행 요약 + 디코더 1줄 요약 + raw hex 를 쓴다. 서버 TSV 는 서버 모니터 단계 |
-| 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary | `App.tsx` | `main.rs` | 신규 | `NOT_STARTED` | **신규** |
+| 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary | `App.tsx`(`window.onerror`/`unhandledrejection` 은 이연) | `src/panic_hook.rs` + `lib.rs::run()` | Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 21 — **Rust 절반만**. `panic_hook::install()` 이 `std::panic::set_hook` 으로 패닉 payload + 위치 + (`RUST_BACKTRACE` 일 때만) 백트레이스를 stderr 와 `tracing::error!(target: "panic", ..)` 양쪽에 기록한다. 이전 hook 체이닝은 안 함(이 hook 이 유일하게, 가장 먼저 설치되는 hook 이라 체인할 대상이 없음). `App.tsx` 의 `window.onerror`/`unhandledrejection` 프런트 훅은 **다음 슬라이스로 이연**(작업 지시서 범위 밖) — §5 "전역 에러 안전망" 행도 같은 이유로 `DONE` 이 아니다 |
 
 ---
 
@@ -2748,4 +2753,80 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
 - G1/G2, panic hook/`main.rs`, ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`,
   골든 COM, 현장 파일럿, `ConnectionConverters` 호출부 재배선(Phase 19 "안 배선함"), 토스트
   리워크, 어떤 제품 결정 사항도 — 작업 지시대로 전부 건드리지 않았다.
+
+---
+
+## Phase 21 verification (Rust panic hook)
+
+`migration-plan.md` Phase 21 / `architecture.md` §6.2 item 4 — 전역 안전망의 **Rust 절반**:
+`std::panic::set_hook` 을 설치해 패닉 payload 를 Phase 11 이 만든 `tracing` 로그 파이프라인
+(과 stderr)에 남긴다.
+
+### 오케스트레이터 실행 검증 (2026-10-02 ~07:03 KST)
+
+Claude 구현 세션에서는 `cargo`/`pnpm` 이 권한 거부로 막혔고, 오케스트레이터가 아래를 실측했다:
+
+| 명령 | 결과 |
+|---|---|
+| `rustfmt --check --edition 2021 src/panic_hook.rs` | PASS |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **564** PASS (Phase 20 과 동일) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | PASS |
+| `pnpm typecheck` / `pnpm lint` / `pnpm test` | PASS / PASS / **451** PASS (78 files) |
+
+`rustfmt --check src/lib.rs` 는 `mod` 트리를 따라 기존 `commands/device.rs`·`polling.rs` 의
+사전 존재 포맷 드리프트를 함께 보고한다 — Phase 21 이 건드린 줄이 아니므로 이번 커밋에서
+재포맷하지 않았다. **앱 크레이트 자체는 여전히 이 호스트에서 빌드되지 않는다**
+(`gio-sys`/`pkg-config` 부재 — Phase 11 과 동일한 제약).
+
+### 1. 패닉 훅 (`app/src-tauri/src/panic_hook.rs`, 신규)
+
+- `install()` — `std::panic::set_hook` 으로 클로저 하나를 설치한다. 클로저는:
+  1. `format_panic(info)` 로 위치(`file:line:column`) + payload 문자열(`&str`/`String`
+     다운캐스트, 둘 다 아니면 `"<non-string panic payload>"`) + `Backtrace::capture()`
+     (`force_capture()` 가 아님 — `RUST_BACKTRACE`/`RUST_LIB_BACKTRACE` 가 없으면 비활성
+     상태 그대로 둬서, 기본 Rust 패닉 훅과 같은 조건으로만 비용을 쓴다)를 한 문자열로
+     합친다.
+  2. `writeln!(std::io::stderr(), ..)` 의 결과를 `let _ =` 로 버린다 — `eprintln!`/`writeln!`
+     을 직접 패닉시키는 실패 경로(끊어진 stderr 파이프 등)를 피해, **훅 안에서 두 번째
+     패닉이 나서 프로세스가 abort 되는 경로를 원천적으로 막는다**(요구사항 2).
+  3. `tracing::error!(target: "panic", "{message}")` — `logging::init` 이 아직 전역
+     구독자를 설치하지 않은 시점(= `lib.rs::run()` 의 `tauri::Builder::default()` 호출
+     이전/`.setup()` 호출 이전)이면 이 호출은 무-구독자 디스패처로 조용히 버려지고,
+     stderr 줄만 남는다 — 모듈 doc-comment 에 그 트레이드오프를 적어뒀다.
+- **두 번째 설치나 이전 훅 체이닝은 하지 않는다**: `install()` 은 `run()` 맨 앞에서 정확히
+  한 번만 불리므로 그 시점에 다른 훅이 설치돼 있을 수 없다(요구사항 3 — 기존 abort/unwind
+  동작은 그대로 두고, 기본 훅이 stderr 에 하던 일(메시지+위치 출력)을 이 훅이 그대로
+  대체해서 떠안는다).
+- `#[cfg(test)]` 유닛 테스트 1건(`format_panic_includes_location_and_message`) —
+  `PanicHookInfo` 에 public 생성자가 없어서, 실제로 `panic!` 을 일으키고 `catch_unwind` 로
+  회수하는 방식으로만 `format_panic` 을 테스트할 수 있다. 테스트 안에서 `take_hook`/
+  `set_hook`/`set_hook(previous)` 로 훅을 교체·복원해 다른 테스트의 패닉 출력에 영향을
+  주지 않게 했다. **`cargo test -p animatronics-control-center` 가 이 호스트에서 돌지
+  않으므로 이 1건은 코드 리딩으로만 확인했고 실행된 적이 없다** — 작업 지시서 3항의
+  "실행할 수 없으면 그렇게 적어라"에 따른 솔직한 표시.
+
+### 2. 배선 (`app/src-tauri/src/lib.rs`)
+
+- `mod panic_hook;` 1줄 추가(`mod logging;` 옆, 알파벳 순서 유지).
+- `run()` 맨 첫 줄 — `tauri::Builder::default()` 호출보다도 먼저 — `panic_hook::install();`
+  호출 1줄 추가. `logging::init` 은 여전히 `.setup()` 안, `AppState::new` 보다 먼저인 자리
+  그대로 둬서(Phase 11), 패닉 훅이 그보다 한 단계 더 일찍(빌더/플러그인 구성 자체가 패닉할
+  경우까지) 커버한다.
+- `main.rs` 는 건드리지 않았다 — 작업 지시서 "truly necessary 할 때만" 조건에 해당하지
+  않았다(`run()` 안에서 처리 가능).
+
+### 이식하지 않은 것 / 남은 이연 (Phase 21)
+
+- **`window.onerror`/`unhandledrejection` 프런트 훅** — 작업 지시서가 명시적으로 이번
+  슬라이스 범위 밖으로 뺐다. 다음 슬라이스로 이연.
+- **Tauri 이벤트로 프런트에 토스트** — 작업 지시서의 "nice-to-have, 범위가 커지면 생략"
+  옵션. 로깅만으로 MVP 로 두고 이번 슬라이스에서는 추가하지 않았다(요구사항 4 — 생략
+  선택).
+- **`thiserror`/`AppError` 중앙화** — §6.2 item 1, 명시적 범위 밖.
+- G1(`build_service` 싱글턴)/G2(`PingTimeSource`), ARM64, 운영시간 뒤로가기 버튼, keyring
+  `PasswordVault`, 골든 COM, 현장 파일럿, SerialService 트래픽 탭 이음매,
+  `ConnectionConverters` 재배선, DeviceCard Playing/Ready 색 전환, 어떤 제품 결정 사항도 —
+  작업 지시대로 전부 건드리지 않았다.
+- **앱 크레이트 컴파일/`cargo test -p animatronics-control-center`** — 호스트 제약으로
+  계속 미검증(`panic_hook` 유닛 테스트 1건 포함). 호스트 가능 스위트는 위 표 참고.
 

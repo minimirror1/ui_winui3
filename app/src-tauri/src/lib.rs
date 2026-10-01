@@ -2,6 +2,7 @@ pub mod background;
 pub mod commands;
 pub mod events;
 mod logging;
+mod panic_hook;
 pub mod polling;
 mod state;
 
@@ -11,6 +12,12 @@ use state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Installed before `tauri::Builder` itself so a panic during plugin/builder construction or
+    // `.setup()` — not just inside a running command — is logged. `docs/architecture.md` §6.2
+    // item 4; see `panic_hook.rs` for why this single early install is enough (no second install
+    // needed after `logging::init`).
+    panic_hook::install();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
