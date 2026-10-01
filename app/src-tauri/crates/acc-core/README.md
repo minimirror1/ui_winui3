@@ -1,14 +1,19 @@
 # acc-core
 
-App-level state that is not the wire format: the device model, the PONG → device projection,
-and the in-process virtual device.
+App-level state that is not the wire format: the device model, the PONG → device projection, the
+in-process virtual device, and the persistence / time layer (settings files, the credential store,
+the timezone catalog, SNTP, the operating-hours cache, and the one-shot data migration).
 
 Source of truth (read-only):
-`legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Models/{Device,FirmwareStatusProjection}.cs`
-and `legacy-winui/.../Infrastructure/VirtualDeviceManager.cs`.
+`legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Models/{Device,FirmwareStatusProjection}.cs`,
+`Core/Protocol/PingTimeSettings.cs`, `Core/Utilities/SntpPacket.cs` and
+`legacy-winui/.../Infrastructure/{VirtualDeviceManager,SettingsService,BackendApiKeyStore,BackendSettingsPathProvider,NetworkTimeService,OperatingHoursCache}.cs`.
 
 Encoding and decoding stay in `acc-protocol`; this crate only decides *what* to say and *what it
 means*.
+
+Nothing here touches Tauri: every filesystem root is a constructor argument (`SettingsPaths`) and
+the credential store is a trait (`ApiKeyStore`), so the whole layer is testable off Windows.
 
 ## Modules
 
@@ -18,6 +23,13 @@ means*.
 | `status` | `Core/Models/FirmwareStatusProjection.cs` — PONG → `Device`, including the `" (Virtual)"` suffix |
 | `virtual_device` | `Infrastructure/VirtualDeviceManager.cs` — request frame in, response frame out |
 | `virtual_fs` (private) | the `Dictionary<string, string>` file system and `BuildGetFilesPayload` from the same file |
+| `settings` | `Infrastructure/SettingsService.cs` + `Core/Interfaces/ISettingsService.cs` — `app-settings.json` (14 keys) and `backend-settings.json` (12 keys) |
+| `paths` | `Infrastructure/BackendSettingsPathProvider.cs` — the settings directory and its three files |
+| `migrate` | new — the one-shot copy out of the WinUI locations |
+| `secret` | `Infrastructure/BackendApiKeyStore.cs` — `PasswordVault` → `keyring` |
+| `timezone` | `Core/Protocol/PingTimeSettings.cs` — the ten IANA zones and the PING time payload factory |
+| `time_sync` | `Core/Utilities/SntpPacket.cs` + `Infrastructure/NetworkTimeService.cs` |
+| `ops_cache` | `Infrastructure/OperatingHoursCache.cs` — `operating-hours-cache.json` |
 
 ## .NET behaviour reproduced on purpose
 
@@ -42,6 +54,29 @@ means*.
 - **An undefined MOTION_CTRL action still answers OK**, while an undefined POWER_CTRL action is
   rejected with `ERR_INVALID_PARAM`.
 
+### …in the settings layer
+
+- **`0` and "absent" are the same value.** `LoadAppSettings` reads `settings.LastBaudRate == 0 ?
+  default : value`, and in C# a key the JSON does not carry *is* 0, so a literal
+  `"lastBaudRate": 0` also means 115200. `pingIntervalSeconds` uses a `< 0.1` floor instead.
+- **Two backend keys have no such guard.** `isBackendSyncEnabled` and
+  `backendSyncIntervalSeconds` are assigned straight from the file, so a `backend-settings.json`
+  written before they existed switches sync **off** and drops the interval to **0** rather than
+  keeping the `true` / `5` defaults. Pinned by
+  `tests/backend_settings_source.rs::backend_settings_without_sync_keys_read_as_…`.
+- **`pingUtcOffsetMinutes` has no guard either**, so a file without it reads as 0 — which matches
+  no Korean zone, which is how the legacy-timezone migration ends up at the Seoul fallback.
+- **The ping timezone migration reads the values from its own load.** `MigrateLegacyPingTimeZoneId`
+  uses the country code and offset assigned immediately above it in `LoadAppSettings`, not the
+  defaults, so the assignment order in `AppSettings::apply` is load-bearing.
+- **Unknown JSON keys are dropped, not preserved.** `System.Text.Json` ignores them on read and
+  does not write them back, and `serde` does the same by default, so a round trip through either
+  app loses a key the other added.
+- **The scan range normalises on save and on load, not on assignment.** `ScanStartId = 20,
+  ScanEndId = 5` stays that way in memory and comes back as `(5, 20)`.
+- **A blank API key deletes the credential** instead of storing an empty one, so "no key
+  configured" has a single representation.
+
 ## Deliberate deviations
 
 - **`Func<DateTimeOffset>` becomes `UnixSecondsProvider`** (`Box<dyn Fn() -> i64 + Send + Sync>`).
@@ -58,17 +93,97 @@ means*.
   `acc_protocol::deserializer::FileEntry`.
 - **`round_half_even` is duplicated** from `acc-protocol`'s `wire` module, which keeps it private.
 
+### …in the settings layer
+
+- **The settings root is injected, not discovered.** `BackendSettingsPathProvider` resolves
+  `ApplicationData.Current.LocalFolder.Path` in its own constructor, which is why
+  `IBackendSettingsPathProvider` exists; `SettingsPaths::new(root)` takes the directory instead, so
+  tests pass a temp directory and the host passes `app_local_data_dir()`.
+- **There is no `SettingsService`.** The C# type is one object with 27 properties that persists
+  into two files plus a credential store. Here the three pieces are independent —
+  `AppSettings::load/save`, `BackendSettings::load/save`, `ApiKeyStore::load/save` — and the caller
+  sequences them. One consequence is worth having: `BackendSettings` has no API-key field at all,
+  so writing the key into the JSON is not a bug to guard against but a thing that cannot be
+  expressed.
+- **Saving returns a `Result`.** Every C# save is wrapped in `catch {}`, so a failed write is
+  silent today; `migration-status.md` §4 lists surfacing it as an intended change. *Loading* still
+  falls back to defaults without reporting, matching C#.
+- **`Theme` normalises at the file boundary, not in a setter.** The C# property normalises on
+  assignment, so an unknown theme cannot be held even in memory. `AppSettings::theme` is a plain
+  field (a private field would block `..Default::default()` for every caller), and
+  `normalize_theme` runs on every load and every save — the file still cannot hold anything but
+  `Default` / `Light` / `Dark`.
+- **`Dictionary<int, string>` becomes `BTreeMap<i32, String>`**, so
+  `backendDeviceObjectMappings` comes out in key order rather than .NET insertion order. The JSON
+  shape (`{"2": "obj-1"}`) is identical, and nothing hashes or checksums the file.
+- **A JSON `null` where C# tolerates one per field fails the whole parse.** C# falls back
+  field-by-field; `serde` rejects `null` for a `String` and the load then falls back to *all*
+  defaults. The two collection fields (`backendDeviceObjectMappings`, `backendServerObjects`) are
+  `Option` and do accept `null`, because C# guards them explicitly with `?? new()`. WinUI never
+  writes a null for the others.
+- **`BackendServerObjectMappingSource` is declared here as well as in `acc-backend`.** That crate
+  depends on this one, so its copy cannot be reused; the two should collapse onto this one when
+  Phase 9 wires the settings screen.
+- **The WinRT `ApplicationData.LocalSettings` mirror is not ported.** `SettingsService.Load` falls
+  back to it only when `app-settings.json` is missing, and `Save` has always written both, so the
+  JSON file is authoritative for anyone who has saved settings since it shipped. See "Known gaps".
+- **`NetworkTimeService` is synchronous and has no timer.** `Start(TimeSpan)` belongs to the Phase
+  10 background task and `StatusChanged` becomes a Tauri event, so this type only syncs once, on
+  demand, and the caller reads `status()` afterwards. The transport is injected; `udp_transport` is
+  the real one, blocking with a 3-second read timeout.
+- **`read_timestamp` keeps whole seconds exact.** C# folds both NTP words into one `double` and
+  calls `AddSeconds`; scaling only the fractional word avoids losing resolution at 4e9 seconds.
+- **The operating-hours cache has its own JSON DTO.** `acc_protocol`'s
+  `OperatingHoursSchedule` carries no `serde` derives (that crate has no serialization dependency),
+  so `ops_cache` owns the shape. It matches the C# file key for key, `isClosed` included by its
+  absence.
+
+## Wiring it up (Phase 9 / 10)
+
+`acc-core` never asks where anything lives, so the host supplies both roots at startup:
+
+```rust
+// Phase 9, in the Tauri `setup` hook.
+let paths = SettingsPaths::new(app.path().app_local_data_dir()?);
+
+// Before the first load, once: bring the WinUI files over if they are not here yet.
+// `local_app_data` is `%LOCALAPPDATA%` — `dirs::data_local_dir()` or the Tauri equivalent.
+let report = migrate::migrate_settings(&paths, &migrate::legacy_roots_in(&local_app_data));
+if report.copied_any() { /* tell the operator their settings were imported */ }
+for (file, error) in report.failures() { /* and which ones were not */ }
+
+let app_settings = AppSettings::load(&paths.app_settings_file());
+let backend = BackendSettings::load(&paths.backend_settings_file());
+let api_key = KeyringApiKeyStore::new().load()?;   // Windows Credential Manager
+let schedule = ops_cache::load(&paths.operating_hours_cache_file());
+```
+
+`timezone::create_ping_time_payload(&app_settings.ping_country_code,
+Some(&app_settings.ping_time_zone_id), time_service.utc_now())` is exactly the
+`acc_xbee::serial::PingTimeSource` the serial service has been waiting for since Phase 6b.
+
+## Known gaps
+
+- **The `keyring` ↔ `PasswordVault` handshake is unverified on real hardware.** `keyring` with
+  `windows-native` and WinRT's `PasswordVault` both write the Windows Credential Manager under
+  `AnimatronicsControlCenter.BackendApi` / `X-API-Key`, so an existing key should be readable with
+  no migration — but off Windows `keyring` falls back to an in-process *mock* store, so no test in
+  this crate can prove it. `migration-plan.md` Phase 8 flags this as needing a check on a PC that
+  has run the WinUI build. Until then, leave the manual re-entry path available.
+- **`udp_transport` is untested** — it needs the network.
+- **Pre-JSON WinUI installs are not readable.** A PC whose `app-settings.json` never got written
+  (so, one that never saved settings after that file was introduced) still has its values in
+  `ApplicationData.LocalSettings` / `settings.dat`, which nothing here reads and `migrate` does not
+  copy. Those operators fall back to defaults.
+- **`SerialService`'s two operating-hours calls are still absent** from `acc-xbee` (deferred from
+  Phase 6b). The cache and the schedule type are ready for them now.
+
 ## Not in this crate yet
 
-Still assigned to `acc-core` by `docs/migration-status.md`, deferred past Phase 5c:
+Still assigned to `acc-core` by `docs/migration-status.md`:
 
-- Settings model + JSON persistence, the settings path provider, and the one-time data migration.
-- `BackendApiKeyStore` (PasswordVault → `keyring`).
-- The IANA timezone catalog (`PingTimeSettings.cs`) and SNTP time sync.
-- The operating-hours local cache and auto-sync.
+- The operating-hours auto-sync service (`OperatingHoursAutoSyncService`).
 - The serial / COM-raw / backend traffic taps.
-
-`keyring`, `chrono-tz` and most of `chrono` are declared for that work and are unused today.
 
 ## Tests
 
@@ -79,10 +194,29 @@ Still assigned to `acc-core` by `docs/migration-status.md`, deferred past Phase 
 | `tests/virtual_device_manager_protocol.rs` | `VirtualDeviceManagerProtocolTests` |
 | `tests/virtual_device_manager_operating_hours.rs` | `VirtualDeviceManagerOperatingHoursTests` |
 | `tests/firmware_status_projection.rs` | `FirmwareStatusProjectionTests` |
+| `tests/backend_settings_source.rs` | `BackendSettingsSourceTests` |
+| `tests/ping_time_settings.rs` | `PingTimeSettingsTests` |
+| `tests/ping_time_zone_settings.rs` | `PingTimeZoneSettingsTests` |
+| `tests/sntp_packet.rs` | `SntpPacketTests` |
+| `tests/network_time_service.rs` | `NetworkTimeServiceTests` |
+| `tests/operating_hours_cache.rs` | `OperatingHoursCacheTests` |
+| `tests/backend_api_key_store.rs` | — (behaviour MSTest only covered by grepping the C# source) |
+| `tests/settings_migration.rs` | `BackendSettingsPathProviderTests` + new migration cases |
 
 Three cases from `VirtualDeviceManagerProtocolTests` (`EvaluateSaveResponse_*`) and two from
 `FirmwareStatusProjectionTests` (`TryParsePongResponse_*`) test `acc-protocol` code and live in
 that crate's suite instead.
+
+Four MSTest cases have no counterpart, each because what they assert is not in this crate:
+
+| MSTest | Why |
+|---|---|
+| `BackendSettingsPathProvider_UsesApplicationLocalFolderForPackagedApps` | reads `BackendSettingsPathProvider.cs` as text and greps for `ApplicationData.Current.LocalFolder.Path`. `tests/settings_migration.rs` asserts the property it protected — three files, one injectable directory — against the real type. |
+| `BackendApiKeyStore_MissingCredentialUsesExceptionFreeLookup` | greps for `RetrieveAll()`, a WinRT API choice. `tests/backend_api_key_store.rs` pins the behaviour instead: a missing credential reads as `""`. |
+| `SynchronizeAsync_RaisesStatusChanged` | the `StatusChanged` event becomes a Tauri event emitted by the caller. The state it would carry is asserted by every `network_time_service.rs` case. |
+| `Start_TriggersInitialSynchronization` | `Start(TimeSpan)` and its timer are the Phase 10 background task. |
+
+No test in this crate reads or writes a real OS secret: they all use `MemoryApiKeyStore`.
 
 ```
 cargo test -p acc-core

@@ -1,0 +1,180 @@
+//! Port of `legacy-winui/.../AnimatronicsControlCenter.Tests/OperatingHoursCacheTests.cs`.
+
+use std::fs;
+
+use acc_core::ops_cache;
+use acc_core::paths::SettingsPaths;
+use acc_protocol::operating_hours::{OperatingHoursDay, OperatingHoursSchedule};
+use tempfile::TempDir;
+
+fn temp_paths() -> (TempDir, SettingsPaths) {
+    let directory = TempDir::new().expect("a temp directory");
+    let paths = SettingsPaths::new(directory.path().join("local-data"));
+    (directory, paths)
+}
+
+/// `OperatingHoursCacheTests.TestSchedule` — weekdays 09:00–18:00, closed at the weekend.
+fn test_schedule() -> OperatingHoursSchedule {
+    let days = vec![
+        OperatingHoursDay::new("MON", 540, 1080),
+        OperatingHoursDay::new("TUE", 540, 1080),
+        OperatingHoursDay::new("WED", 540, 1080),
+        OperatingHoursDay::new("THU", 540, 1080),
+        OperatingHoursDay::new("FRI", 540, 1080),
+        OperatingHoursDay::new("SAT", 0, 0),
+        OperatingHoursDay::new("SUN", 0, 0),
+    ];
+    let checksum = OperatingHoursSchedule::compute_checksum(
+        Some("Asia/Seoul"),
+        Some("2026-02-26T01:49:43.727Z"),
+        &days,
+    );
+
+    OperatingHoursSchedule {
+        store_id: "store-1".to_owned(),
+        store_name: Some("Seoul Store".to_owned()),
+        timezone: Some("Asia/Seoul".to_owned()),
+        modified_at: Some("2026-02-26T01:49:43.727Z".to_owned()),
+        days,
+        checksum,
+    }
+}
+
+#[test]
+fn save_writes_operating_hours_cache_next_to_backend_settings() {
+    let (_directory, paths) = temp_paths();
+
+    ops_cache::save(&paths.operating_hours_cache_file(), &test_schedule()).expect("a write");
+
+    assert!(paths.operating_hours_cache_file().is_file());
+    assert_eq!(
+        paths.operating_hours_cache_file().parent(),
+        paths.backend_settings_file().parent()
+    );
+}
+
+#[test]
+fn save_does_not_write_the_computed_closed_flag() {
+    let (_directory, paths) = temp_paths();
+
+    ops_cache::save(&paths.operating_hours_cache_file(), &test_schedule()).expect("a write");
+
+    let json = fs::read_to_string(paths.operating_hours_cache_file()).expect("the written file");
+    assert!(!json.contains("isClosed"), "{json}");
+    assert!(!json.contains("IsClosed"), "{json}");
+}
+
+#[test]
+fn load_returns_the_saved_schedule() {
+    let (_directory, paths) = temp_paths();
+    let schedule = test_schedule();
+
+    ops_cache::save(&paths.operating_hours_cache_file(), &schedule).expect("a write");
+    let loaded = ops_cache::load(&paths.operating_hours_cache_file()).expect("a schedule");
+
+    assert_eq!(loaded, schedule);
+    assert_eq!(loaded.store_id, "store-1");
+    assert_eq!(loaded.checksum, schedule.checksum);
+    assert_eq!(loaded.days.len(), 7);
+}
+
+#[test]
+fn load_missing_or_corrupt_file_returns_none() {
+    let (_directory, paths) = temp_paths();
+
+    assert!(ops_cache::load(&paths.operating_hours_cache_file()).is_none());
+
+    fs::create_dir_all(paths.root()).expect("the settings directory");
+    fs::write(paths.operating_hours_cache_file(), "{bad json").expect("the corrupt file");
+
+    assert!(ops_cache::load(&paths.operating_hours_cache_file()).is_none());
+}
+
+/// The JSON keys are the contract with the installed WinUI app, and a schedule written by one
+/// app has to load in the other.
+#[test]
+fn the_cache_file_uses_the_winui_key_names() {
+    let (_directory, paths) = temp_paths();
+
+    ops_cache::save(&paths.operating_hours_cache_file(), &test_schedule()).expect("a write");
+
+    let json = fs::read_to_string(paths.operating_hours_cache_file()).expect("the written file");
+    for key in [
+        "storeId",
+        "storeName",
+        "timezone",
+        "modifiedAt",
+        "days",
+        "dayOfWeek",
+        "openMinutes",
+        "closeMinutes",
+        "checksum",
+    ] {
+        assert!(
+            json.contains(&format!("\"{key}\"")),
+            "{key} missing from {json}"
+        );
+    }
+}
+
+/// A schedule the WinUI app wrote has to load here, byte for byte as System.Text.Json emitted it.
+#[test]
+fn a_winui_written_cache_file_loads() {
+    let (_directory, paths) = temp_paths();
+    fs::create_dir_all(paths.root()).expect("the settings directory");
+    fs::write(
+        paths.operating_hours_cache_file(),
+        r#"{
+  "storeId": "store-1",
+  "storeName": "Seoul Store",
+  "timezone": "Asia/Seoul",
+  "modifiedAt": "2026-02-26T01:49:43.727Z",
+  "days": [
+    { "dayOfWeek": "MON", "openMinutes": 540, "closeMinutes": 1080 },
+    { "dayOfWeek": "TUE", "openMinutes": 540, "closeMinutes": 1080 },
+    { "dayOfWeek": "WED", "openMinutes": 540, "closeMinutes": 1080 },
+    { "dayOfWeek": "THU", "openMinutes": 540, "closeMinutes": 1080 },
+    { "dayOfWeek": "FRI", "openMinutes": 540, "closeMinutes": 1080 },
+    { "dayOfWeek": "SAT", "openMinutes": 0, "closeMinutes": 0 },
+    { "dayOfWeek": "SUN", "openMinutes": 0, "closeMinutes": 0 }
+  ],
+  "checksum": 2916145287
+}"#,
+    )
+    .expect("the WinUI-shaped file");
+
+    let loaded = ops_cache::load(&paths.operating_hours_cache_file()).expect("a schedule");
+
+    assert_eq!(loaded.days, test_schedule().days);
+    assert_eq!(loaded.store_name.as_deref(), Some("Seoul Store"));
+    assert_eq!(loaded.checksum, test_schedule().checksum);
+    assert!(loaded.days[5].is_closed());
+}
+
+/// `storeName` / `timezone` / `modifiedAt` are `string?` in C#, so a null has to survive.
+#[test]
+fn null_optional_fields_round_trip() {
+    let (_directory, paths) = temp_paths();
+    let schedule = OperatingHoursSchedule {
+        store_name: None,
+        timezone: None,
+        modified_at: None,
+        ..test_schedule()
+    };
+
+    ops_cache::save(&paths.operating_hours_cache_file(), &schedule).expect("a write");
+    let loaded = ops_cache::load(&paths.operating_hours_cache_file()).expect("a schedule");
+
+    assert_eq!(loaded, schedule);
+}
+
+/// Saving creates the settings directory, as `Directory.CreateDirectory` does in C#.
+#[test]
+fn saving_creates_the_settings_directory() {
+    let (_directory, paths) = temp_paths();
+    assert!(!paths.root().exists());
+
+    ops_cache::save(&paths.operating_hours_cache_file(), &test_schedule()).expect("a write");
+
+    assert!(paths.root().is_dir());
+}

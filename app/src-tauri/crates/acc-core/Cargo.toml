@@ -5,6 +5,18 @@ edition = "2021"
 
 [dependencies]
 acc-protocol = { path = "../acc-protocol" }
-keyring = "3"
 chrono = "0.4"
 chrono-tz = "0.10"
+# No credential-store feature, so `keyring` falls back to its platform-independent *mock* store.
+# That keeps Linux CI building and lets `secret.rs` tests run, while the Windows target below
+# turns on the real Credential Manager backing that `BackendApiKeyStore` used. See README.md.
+keyring = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[dev-dependencies]
+tempfile = "3"

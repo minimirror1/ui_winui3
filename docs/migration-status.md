@@ -23,7 +23,7 @@
   (`cargo test` 61건 / `clippy -D warnings` PASS — 아래 "Phase 5b verification" 참고).
 - Phase 5c(`acc-core` 가상 장치 + `Device` + PONG 투영 이식) 구현 완료 → 해당 3개 행은 `TESTING`
   (`cargo test` 43건 / `clippy -D warnings` PASS — 아래 "Phase 5c verification" 참고).
-  `acc-core` 의 나머지(설정 / 타임존 / SNTP / 트래픽 탭)는 `NOT_STARTED`.
+  `acc-core` 의 나머지(설정 / 타임존 / SNTP)는 Phase 8 에서 이식, 트래픽 탭은 `NOT_STARTED`.
 - Phase 6a(`acc-xbee` API Mode 2 + 시리얼/게이트 이식) 구현 완료 → XBee 프레임 / XBee 장치 /
   시리얼 포트 I/O / 명령 게이트 / 응답 상관 5개 행은 `DONE`
   (`cargo test` 59건 / `clippy -D warnings` / `fmt --check` PASS — 아래 "Phase 6a verification" 참고).
@@ -36,6 +36,11 @@
   설정 비교 / 트래픽 탭 12개 행은 `TESTING` (`cargo test -p acc-backend` 101건 /
   `clippy --all-targets -D warnings` / `fmt --check` PASS — 아래 "Phase 7 verification" 참고).
   실서버 스모크, 트래픽 UI 페이지, keyring/설정 영속화는 계속 이연.
+- Phase 8(`acc-core` 설정 / 비밀값 / 타임존 / SNTP / 운영시간 캐시 / 1회 이관 이식) 구현 완료 →
+  §4 의 8개 행은 `TESTING` (`cargo test -p acc-core` 134건(기존 43 + 신규 91) /
+  `clippy --all-targets -D warnings` / `fmt --check` PASS — 아래 "Phase 8 verification" 참고).
+  **Windows Credential Manager 실기 검증**(PasswordVault 로 저장한 키를 `keyring` 이 읽는지),
+  Tauri 경로 주입, 프런트 스토어는 계속 이연. §4 의 "시간 표시 포맷터" 행은 TS 대상이라 Phase 9.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -114,15 +119,15 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 앱 설정 모델 + JSON 영속 | `Infrastructure/SettingsService.cs`, `Core/Interfaces/ISettingsService.cs` | `acc-core` | `stores/settingsStore.ts` | `settings.rs` | `BackendSettingsSourceTests` 일부 이식 + 신규 | `NOT_STARTED` | `app-settings.json` 15필드, `backend-settings.json` 12필드. 필드명·기본값 동일 유지 |
-| 설정 경로 제공자 | `Infrastructure/BackendSettingsPathProvider.cs` | `acc-core` | — | `paths.rs` | `BackendSettingsPathProviderTests` 이식 | `NOT_STARTED` | MSIX `LocalFolder` → Tauri `app_local_data_dir()`. **경로가 달라진다** |
-| 설정 데이터 1회 이관 | 없음 (신규) | `acc-core` | 이관 결과 알림 | `migrate.rs` | 실기 검증 | `NOT_STARTED` | **R4 리스크.** 구 경로에서 JSON 3개 복사 + 백업 생성 |
-| API 키 보안 저장 | `Infrastructure/BackendApiKeyStore.cs` (PasswordVault) | `acc-core` (`keyring`) | 존재 여부만 | `secret.rs` | 실기 검증 | `NOT_STARTED` | 서비스명 `AnimatronicsControlCenter.BackendApi` / 계정 `X-API-Key` 유지. 호환성 실기 확인 필요. 현행은 저장 실패가 무음 → 알림 추가 |
-| 스캔 범위 정규화 | `SettingsService.cs:253-263`, `SettingsViewModel.cs:588-609` | `acc-core` | 입력 클램프 | `settings.rs` | 신규 | `NOT_STARTED` | 1~254 클램프 + start ≤ end 스왑 |
-| 타임존 카탈로그 (IANA 10종) | `Core/Protocol/PingTimeSettings.cs` | `acc-core` (`chrono-tz`) | 선택 UI | `timezone.rs` | `PingTimeZoneSettingsTests`, `PingTimeSettingsTests` 이식 | `NOT_STARTED` | DST 자동 반영. 구 설정(국가+고정오프셋) 마이그레이션 로직 포함 |
-| SNTP 시간 동기화 | `Infrastructure/NetworkTimeService.cs`, `Core/Utilities/SntpPacket.cs` | `acc-core` | `stores/timeSyncStore.ts` | `time_sync.rs` | `NetworkTimeServiceTests`, `SntpPacketTests` 이식 | `NOT_STARTED` | UDP 123, 3초 타임아웃, 서버 3개 순차. **PC 시계 미변경, 보정값만 보관** |
+| 앱 설정 모델 + JSON 영속 | `Infrastructure/SettingsService.cs`, `Core/Interfaces/ISettingsService.cs` | `acc-core` | `stores/settingsStore.ts` | `settings.rs` | `tests/backend_settings_source.rs` (21건) | `DONE` | Phase 8. `app-settings.json` 14키 / `backend-settings.json` 12키 — camelCase 키·기본값 동일. `AppSettings`/`BackendSettings`(라이브) + 비공개 `…File`(DTO) 2단. **C# `default(T)` 의미 보존**: `lastBaudRate: 0` = 키 부재 = 115200, `pingIntervalSeconds` 는 `< 0.1` 하한. `isBackendSyncEnabled`/`backendSyncIntervalSeconds` 는 C# 에 가드가 없어 구 파일이 **sync off / 0** 으로 읽힘(테스트로 고정). API 키 필드 없음 → JSON 유출 구조적 불가. save 는 `Result`(알림용), load 는 C# 처럼 무음 폴백 |
+| 설정 경로 제공자 | `Infrastructure/BackendSettingsPathProvider.cs` | `acc-core` | — | `paths.rs` | `tests/settings_migration.rs` 일부 | `DONE` | Phase 8. `SettingsPaths::new(root)` — 루트를 **주입**받아 3개 파일을 파생(C# 은 생성자에서 직접 해석). MSIX `LocalFolder` → Tauri `app_local_data_dir()`, **경로가 달라진다** → 이관 행 참고. 원본 MSTest 는 C# 소스 문자열 grep 이라 이식 불가 |
+| 설정 데이터 1회 이관 | 없음 (신규) | `acc-core` | 이관 결과 알림 | `migrate.rs` | `tests/settings_migration.rs` (14건) + 실기 검증 | `DONE` | **R4 리스크.** `legacy_roots_in(%LOCALAPPDATA%)` → `Packages/AnimatronicsControlCenter_*/LocalState`(이름순) 그다음 `AnimatronicsControlCenter`. 대상에 **없는 파일만** 복사하므로 멱등·비파괴 — 덮어쓰기가 아예 없어 **백업 파일 불필요**. 파일별 `MigrationOutcome` 리포트(알림용), 1개 실패가 나머지를 막지 않음. API 키는 이관 대상 아님(keyring 이 같은 Credential Manager) |
+| API 키 보안 저장 | `Infrastructure/BackendApiKeyStore.cs` (PasswordVault) | `acc-core` (`keyring`) | 존재 여부만 | `secret.rs` | `tests/backend_api_key_store.rs` (7건, 메모리 구현) + **실기 검증 미완** | `DONE` | 서비스명 `AnimatronicsControlCenter.BackendApi` / 계정 `X-API-Key` 유지. `ApiKeyStore` 트레이트 + `KeyringApiKeyStore`(실물) + `MemoryApiKeyStore`(테스트). **Linux 에서 `keyring` 은 mock 스토어** → 테스트가 실제 비밀값을 읽거나 쓰지 않으며, PasswordVault 호환성은 **Windows 실기 확인 필요**(`windows-native` 피처는 `cfg(windows)` 로만). 빈 키는 credential 삭제. save/load 가 `Result` → 알림 가능(현행은 무음) |
+| 스캔 범위 정규화 | `SettingsService.cs:253-263`, `SettingsViewModel.cs:588-609` | `acc-core` | 입력 클램프 | `settings.rs` | `tests/backend_settings_source.rs` 3건 | `DONE` | `AppSettings::normalized_scan_range()` — 1~254 클램프 + start ≤ end 스왑, `0` 은 미설정으로 1/10 폴백. C# 과 같이 **저장·로드 시점에만** 정규화(메모리 값은 입력 그대로). `SettingsViewModel` 쪽 입력 클램프는 Phase 9 |
+| 타임존 카탈로그 (IANA 10종) | `Core/Protocol/PingTimeSettings.cs` | `acc-core` (`chrono-tz`) | 선택 UI | `timezone.rs` | `tests/ping_time_settings.rs` (14건), `tests/ping_time_zone_settings.rs` (8건) | `DONE` | C# 과 동일한 10종·동일 순서. DST 는 `chrono-tz` 로 자동 반영(`utc_offset_minutes_at`), 구 설정 매칭은 표준시(`base_utc_offset_minutes`). `PingTimePayloadFactory` 도 함께 이식 → `acc-xbee::serial::PingTimeSource` 에 그대로 주입 가능. 구 설정(국가+고정오프셋) → `pingTimeZoneId` 마이그레이션 포함 |
+| SNTP 시간 동기화 | `Infrastructure/NetworkTimeService.cs`, `Core/Utilities/SntpPacket.cs` | `acc-core` | `stores/timeSyncStore.ts` | `time_sync.rs` | `tests/sntp_packet.rs` (10건), `tests/network_time_service.rs` (9건) | `DONE` | UDP 123, 3초 타임아웃, 서버 3개 순차. **PC 시계 미변경, 보정값만 보관.** 패킷은 순수 함수, 서비스는 전송(`SntpTransport`)·시계 주입 → 소켓 없이 테스트. `udp_transport`(std, 블로킹)만 테스트 없음. **`Start(TimeSpan)` 타이머는 Phase 10 행으로 이연**, `StatusChanged` 이벤트는 Tauri emit 으로 대체(호출자가 `status()` 조회) |
 | 시간 표시 포맷터 | `Core/Protocol/TimeSyncDisplayFormatter.cs` | TS | `lib/time.ts` | — | `TimeSyncDisplayFormatterTests` → Vitest | `NOT_STARTED` | 배지/현재시각 포맷 + DST 표시 |
-| 운영시간 로컬 캐시 | `Infrastructure/OperatingHoursCache.cs` | `acc-core` | — | `ops_cache.rs` | `OperatingHoursCacheTests` 이식 | `NOT_STARTED` | `operating-hours-cache.json` |
+| 운영시간 로컬 캐시 | `Infrastructure/OperatingHoursCache.cs` | `acc-core` | — | `ops_cache.rs` | `tests/operating_hours_cache.rs` (8건) | `DONE` | `operating-hours-cache.json`. `acc_protocol::OperatingHoursSchedule` 에 serde 가 없어 `ops_cache` 가 JSON DTO 보유 — 키는 C# 과 동일하며 계산 필드 `isClosed`(`[JsonIgnore]`)는 부재까지 동일. WinUI 가 쓴 파일이 그대로 로드되는 케이스 포함 |
 
 ---
 
@@ -471,3 +476,70 @@
   운영시간 캐시·`OperatingHoursDay::from_backend` 와 묶여 Phase 8 이 맞다, (5) 대시보드 동기화
   루프와 SSE 태스크 기동/정지 — Phase 10, (6) `ts(export)` DTO 와 `backend_*` Tauri 커맨드 —
   Phase 9.
+
+## Phase 8 verification
+
+- Orchestrator re-verified 2026-10-01 KST: `cargo test -p acc-core` **134 PASS**, `clippy -D warnings` **PASS**. Related rows → `DONE`.
+
+- Port written against `Infrastructure/{SettingsService,BackendApiKeyStore,BackendSettingsPathProvider,NetworkTimeService,OperatingHoursCache}.cs`,
+  `Core/Interfaces/{ISettingsService,IBackendSettingsPathProvider,IBackendApiKeyStore,INetworkTimeService,IOperatingHoursCache}.cs`,
+  `Core/Protocol/PingTimeSettings.cs`, `Core/Utilities/SntpPacket.cs` (전체);
+  §4 의 8개 행은 orchestrator 검토 대기로 `TESTING` (2026-10-01 KST).
+- `cargo test -p acc-core` → **PASS** (134 tests across 9 files: 기존 `virtual_device_manager_protocol` 30 /
+  `virtual_device_manager_operating_hours` 5 / `firmware_status_projection` 8 = **43**,
+  신규 `backend_settings_source` 21 / `settings_migration` 14 / `ping_time_settings` 14 /
+  `sntp_packet` 10 / `network_time_service` 9 / `operating_hours_cache` 8 /
+  `ping_time_zone_settings` 8 / `backend_api_key_store` 7 = **91**).
+- `cargo clippy -p acc-core --all-targets -- -D warnings` → **PASS**,
+  `cargo fmt -p acc-core -- --check` → **PASS**.
+- 회귀 확인: `acc-protocol` 120 / `acc-link` 61 / `acc-xbee` 89 / `acc-backend` 101 건 모두 그대로
+  PASS. Phase 5c 의 `acc-core` 43건도 변경 없이 전부 PASS.
+- 신규 모듈: `settings.rs` / `paths.rs` / `migrate.rs` / `secret.rs` / `timezone.rs` /
+  `time_sync.rs` / `ops_cache.rs`. `acc-core` 는 Tauri 를 참조하지 않는다 —
+  파일 루트는 `SettingsPaths::new(root)` 로, 비밀 저장소는 `ApiKeyStore` 트레이트로 **주입**받으므로
+  Windows 밖에서도 전 계층이 테스트된다. 주입 코드 예시는 `crates/acc-core/README.md`
+  "Wiring it up" 참고.
+- MSTest 이식 대응:
+
+  | MSTest | 이식 위치 | 비고 |
+  |---|---|---|
+  | `BackendSettingsSourceTests` (12건) | `tests/backend_settings_source.rs` | API 키 grep 1건 제외 11건 + 키 이름 고정 / 0값 처리 / 미지 키 폐기 / 디렉터리 생성 10건 추가 |
+  | `PingTimeSettingsTests` (10건) | `tests/ping_time_settings.rs` | 10건 전부 + `format_offset` / `label` / 국가코드 정규화 4건 추가 |
+  | `PingTimeZoneSettingsTests` (5건) | `tests/ping_time_zone_settings.rs` | 5건 전부 + 공백 ID / 동일 파일 값 참조 / 오프셋 부재 3건 추가 |
+  | `SntpPacketTests` (7건) | `tests/sntp_packet.rs` | 7건 전부 + stratum 16 / 오류 문구 전문 비교 2건 추가 |
+  | `NetworkTimeServiceTests` (7건) | `tests/network_time_service.rs` | 5건 (`StatusChanged` / `Start` 2건 제외) + 파싱 실패 기록 / 성공 시 오류 초기화 / `last_sync_utc` / 서버 0개 4건 추가 |
+  | `OperatingHoursCacheTests` (4건) | `tests/operating_hours_cache.rs` | 4건 전부 + 키 이름 고정 / WinUI 가 쓴 파일 로드 / null 왕복 / 디렉터리 생성 4건 추가 |
+  | `BackendSettingsPathProviderTests` (1건) | `tests/settings_migration.rs` | 원본은 C# 소스 문자열 grep → 실제 타입에 대한 경로 파생 검증으로 재구성. 이관 14건은 신규 |
+  | — | `tests/backend_api_key_store.rs` | MSTest 에 없던 영역(7건). `MemoryApiKeyStore` 만 사용 — **실제 OS 비밀값을 읽거나 쓰는 테스트는 0건** |
+
+  이식하지 않은 MSTest: `BackendApiKeyStore_MissingCredentialUsesExceptionFreeLookup`
+  (WinRT `RetrieveAll()` grep → 동작으로 대체), `SynchronizeAsync_RaisesStatusChanged`
+  (`StatusChanged` → Tauri emit), `Start_TriggersInitialSynchronization`
+  (`Start(TimeSpan)` 타이머 → Phase 10), `BackendSettingsPathProvider_UsesApplicationLocal…`
+  (C# 소스 grep). `SettingsViewModel` / `BackendSettingsViewModel` 계열은 Phase 9 Vitest.
+- 파일 호환성: `app-settings.json` / `backend-settings.json` / `operating-hours-cache.json` 모두
+  `JsonSerializerDefaults.Web`(camelCase) + `WriteIndented` 와 같은 모양으로 쓴다
+  (2-space, 트레일링 개선 없음). 미지 키는 System.Text.Json 과 마찬가지로 **읽을 때 무시되고
+  쓸 때 보존되지 않는다**(테스트로 고정). C# 의 `default(T)` 의미, 가드 없는 3개 필드,
+  `BTreeMap` 키 정렬 등 재현/이탈 목록은 `crates/acc-core/README.md` 참고.
+- 1회 이관: 대상 루트에 **없는 파일만** 복사한다 → 멱등하고 비파괴적이며,
+  덮어쓰기가 없으므로 `migration-plan.md` 가 적어둔 **백업 파일이 필요 없다**.
+  구 경로는 `legacy_roots_in(%LOCALAPPDATA%)` = `Packages/AnimatronicsControlCenter_*/LocalState`
+  (publisher hash 를 모르므로 접두 검색, 이름순 정렬) → `AnimatronicsControlCenter`.
+- 의존성: `acc-core` 에 `serde` / `serde_json` / `thiserror` / `tempfile`(dev) 추가.
+  `keyring` / `chrono` / `chrono-tz` 는 Phase 5c 때 이미 선언돼 있었고 이제 실제로 쓰인다.
+  `keyring` 은 **피처 없이**(= 플랫폼 독립 mock 스토어) 선언하고
+  `[target.'cfg(windows)'.dependencies]` 에서만 `windows-native` 를 켠다 → Linux CI 가 빌드되고
+  Windows 만 Credential Manager 를 쓴다(`Cargo.lock` 에 `windows-sys` / `byteorder` 해석 확인).
+- **남은 리스크 (R4 미해소)**: PasswordVault 로 저장된 키를 `keyring` 이 그대로 읽는지는
+  **Windows 실기에서만 확인 가능**하다. Linux 에서는 mock 스토어라 통과해도 아무것도 증명하지 못한다.
+  또한 `app-settings.json` 이 한 번도 쓰이지 않은 구버전 PC 는 값이
+  `ApplicationData.LocalSettings`(`settings.dat`) 에만 있고 이관 대상이 아니다 → 기본값 폴백.
+  두 경우 모두 수동 재입력 경로를 유지해야 한다.
+- 이연: Tauri 경로/상태 주입과 커맨드, `stores/settingsStore.ts` / `stores/timeSyncStore.ts`,
+  `lib/time.ts`(시간 표시 포맷터, TS 대상), SNTP 주기 동기화 태스크(Phase 10),
+  `SerialService` 운영시간 2개 호출(Phase 6b 에서 이연된 채로 유지).
+- **범위 밖으로 남긴 항목**: Phase 7 메모 (4) 가 Phase 8 로 지목한
+  `OperatingHoursSchedule.FromStoreDetail` 은 `BackendStoreDetailResponse` 를 파싱하므로
+  `acc-core` 가 아니라 `acc-backend` 에 들어가야 한다(이번 작업 범위는 `acc-core/**`).
+  캐시와 스케줄 타입은 준비됐으니 별도 작업으로 처리할 것.

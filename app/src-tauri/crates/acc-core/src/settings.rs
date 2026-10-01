@@ -1,0 +1,469 @@
+//! `app-settings.json` and `backend-settings.json`.
+//!
+//! Port of `legacy-winui/.../Infrastructure/SettingsService.cs` and the property contract in
+//! `Core/Interfaces/ISettingsService.cs`. The C# service is one flat object with 27 properties
+//! that happens to persist into two files; the split here follows the files, because that is
+//! what has to stay byte-compatible.
+//!
+//! Each file has two types: the public live model ([`AppSettings`], [`BackendSettings`]) with
+//! the defaults a fresh install starts from, and a private `…File` DTO that mirrors the C#
+//! `record` field-for-field. The DTO is where the JSON names live, and it is also where the
+//! "absent means fall back" rules are applied, because in C# those rules key off
+//! `default(T)` — a missing `lastBaudRate` and a literal `"lastBaudRate": 0` are the same
+//! thing, and both mean 115200.
+//!
+//! The API key is absent from both models on purpose: it lives in [`crate::secret`], so it is
+//! structurally impossible to write it into either file.
+//!
+//! A full load, as `SettingsService.Load` does it:
+//!
+//! ```ignore
+//! let paths = SettingsPaths::new(app.path().app_local_data_dir()?);
+//! let app_settings = AppSettings::load(&paths.app_settings_file());
+//! let backend = BackendSettings::load(&paths.backend_settings_file());
+//! let api_key = key_store.load()?;
+//! ```
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::timezone;
+
+/// `SettingsService.ThemeDefault` — also what any unrecognised theme normalises to.
+pub const THEME_DEFAULT: &str = "Default";
+
+/// `SettingsService.ThemeLight`.
+pub const THEME_LIGHT: &str = "Light";
+
+/// `SettingsService.ThemeDark`.
+pub const THEME_DARK: &str = "Dark";
+
+/// `SettingsService.MinScanId`.
+pub const MIN_SCAN_ID: i32 = 1;
+
+/// `SettingsService.MaxScanId`.
+pub const MAX_SCAN_ID: i32 = 254;
+
+/// Why a settings file could not be written.
+///
+/// `SettingsService.SaveAppSettings` / `SaveBackendSettings` wrap everything in `catch {}`, so
+/// in WinUI a failed save is silent. `migration-status.md` §4 lists surfacing it as an intended
+/// behaviour change, which is why saving returns a `Result` here.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// The settings directory could not be created.
+    #[error("failed to create settings directory {path}: {source}")]
+    CreateDirectory {
+        /// The directory that could not be created.
+        path: PathBuf,
+        /// The underlying OS error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The file could not be written.
+    #[error("failed to write {path}: {source}")]
+    Write {
+        /// The file that could not be written.
+        path: PathBuf,
+        /// The underlying OS error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The settings could not be turned into JSON.
+    #[error("failed to serialize settings: {0}")]
+    Serialize(#[from] serde_json::Error),
+}
+
+// ── app-settings.json ──────────────────────────────────────────────────
+
+/// The `app-settings.json` half of `ISettingsService`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppSettings {
+    /// `LastComPort`.
+    pub last_com_port: String,
+    /// `LastBaudRate`.
+    pub last_baud_rate: i32,
+    /// `Theme` — one of [`THEME_DEFAULT`], [`THEME_LIGHT`], [`THEME_DARK`].
+    ///
+    /// The C# property normalises in its *setter*, so an unknown theme can never be held even
+    /// in memory. A plain field cannot do that, so normalisation moved to the file boundary:
+    /// [`normalize_theme`] runs on every load and every save, and the frontend picker only
+    /// offers the three values. The file can still never hold anything else.
+    pub theme: String,
+    /// `IsVirtualModeEnabled`.
+    pub is_virtual_mode_enabled: bool,
+    /// `IsLastPortAutoConnectEnabled`.
+    pub is_last_port_auto_connect_enabled: bool,
+    /// `Language`.
+    pub language: String,
+    /// `ResponseTimeoutSeconds`.
+    pub response_timeout_seconds: f64,
+    /// `IsPeriodicPingEnabled`.
+    pub is_periodic_ping_enabled: bool,
+    /// `PingIntervalSeconds`.
+    pub ping_interval_seconds: f64,
+    /// `PingCountryCode`.
+    pub ping_country_code: String,
+    /// `PingUtcOffsetMinutes` — kept only so legacy files can still be migrated; the live
+    /// offset comes from [`AppSettings::ping_time_zone_id`] via [`crate::timezone`].
+    pub ping_utc_offset_minutes: i32,
+    /// `PingTimeZoneId`, an IANA zone id.
+    pub ping_time_zone_id: String,
+    /// `ScanStartId`. Held as typed; [`AppSettings::normalized_scan_range`] is what gets saved.
+    pub scan_start_id: i32,
+    /// `ScanEndId`.
+    pub scan_end_id: i32,
+}
+
+impl Default for AppSettings {
+    /// The C# property initialisers, value for value.
+    fn default() -> Self {
+        Self {
+            last_com_port: "COM1".to_owned(),
+            last_baud_rate: 115_200,
+            theme: THEME_DEFAULT.to_owned(),
+            is_virtual_mode_enabled: false,
+            is_last_port_auto_connect_enabled: false,
+            language: "ko-KR".to_owned(),
+            response_timeout_seconds: 2.0,
+            is_periodic_ping_enabled: true,
+            ping_interval_seconds: 5.0,
+            ping_country_code: "KR".to_owned(),
+            ping_utc_offset_minutes: 540,
+            ping_time_zone_id: timezone::DEFAULT_TIME_ZONE_ID.to_owned(),
+            scan_start_id: 1,
+            scan_end_id: 10,
+        }
+    }
+}
+
+impl AppSettings {
+    /// `SettingsService.LoadAppSettings` — a missing, unreadable or corrupt file yields the
+    /// defaults, exactly as the C# `catch { return false; }` does.
+    pub fn load(path: &Path) -> Self {
+        let mut settings = Self::default();
+        let Ok(json) = fs::read_to_string(path) else {
+            return settings;
+        };
+        let Ok(file) = serde_json::from_str::<AppSettingsFile>(&json) else {
+            return settings;
+        };
+
+        settings.apply(file);
+        settings
+    }
+
+    /// `SettingsService.SaveAppSettings`, creating the directory first.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        write_json(path, &AppSettingsFile::from(self))
+    }
+
+    /// `(NormalizeScanStartId, NormalizeScanEndId)` — both ids clamped into
+    /// [`MIN_SCAN_ID`]..=[`MAX_SCAN_ID`] and swapped if they are the wrong way round.
+    ///
+    /// A `0` id means "not set" and falls back to 1 / 10, which is how the C# helper reads a
+    /// field missing from the JSON.
+    pub fn normalized_scan_range(&self) -> (i32, i32) {
+        let start = clamp_scan_id(self.scan_start_id, 1);
+        let end = clamp_scan_id(self.scan_end_id, 10);
+        (start.min(end), start.max(end))
+    }
+
+    /// Writes a loaded file over the defaults, in the C# assignment order — the ping timezone
+    /// migration reads the country code and offset assigned just above it.
+    fn apply(&mut self, file: AppSettingsFile) {
+        if let Some(value) = file.last_com_port {
+            self.last_com_port = value;
+        }
+        if file.last_baud_rate != 0 {
+            self.last_baud_rate = file.last_baud_rate;
+        }
+        self.theme = normalize_theme(file.theme.as_deref()).to_owned();
+        self.is_virtual_mode_enabled = file.is_virtual_mode_enabled;
+        self.is_last_port_auto_connect_enabled = file.is_last_port_auto_connect_enabled;
+        if let Some(value) = file.language {
+            self.language = value;
+        }
+        if file.response_timeout_seconds != 0.0 {
+            self.response_timeout_seconds = file.response_timeout_seconds;
+        }
+        self.is_periodic_ping_enabled = file.is_periodic_ping_enabled;
+        if file.ping_interval_seconds >= 0.1 {
+            self.ping_interval_seconds = file.ping_interval_seconds;
+        }
+        if let Some(value) = file.ping_country_code {
+            self.ping_country_code = value;
+        }
+        // No zero guard in C#: a file without `pingUtcOffsetMinutes` really does land on 0,
+        // not on 540. The migration below then finds no matching zone and falls back to Seoul.
+        self.ping_utc_offset_minutes = file.ping_utc_offset_minutes;
+        self.ping_time_zone_id = match file.ping_time_zone_id {
+            Some(id) if !id.trim().is_empty() => id,
+            _ => self.migrate_legacy_ping_time_zone_id(),
+        };
+
+        self.scan_start_id = file.scan_start_id;
+        self.scan_end_id = file.scan_end_id;
+        let (start, end) = self.normalized_scan_range();
+        self.scan_start_id = start;
+        self.scan_end_id = end;
+    }
+
+    /// `MigrateLegacyPingTimeZoneId` — a file written before `pingTimeZoneId` existed only had
+    /// a country code and a fixed offset; map that pair onto a zone id.
+    fn migrate_legacy_ping_time_zone_id(&self) -> String {
+        timezone::find_by_legacy_offset_or_default(
+            &self.ping_country_code,
+            self.ping_utc_offset_minutes,
+        )
+        .time_zone_id
+        .to_owned()
+    }
+}
+
+/// `SettingsService.AppSettingsFile` — field order is the JSON key order.
+///
+/// `Default` is `default(T)` field for field, which is what System.Text.Json passes to the
+/// record's constructor for a key the JSON does not contain.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct AppSettingsFile {
+    last_com_port: Option<String>,
+    last_baud_rate: i32,
+    theme: Option<String>,
+    is_virtual_mode_enabled: bool,
+    is_last_port_auto_connect_enabled: bool,
+    language: Option<String>,
+    response_timeout_seconds: f64,
+    is_periodic_ping_enabled: bool,
+    ping_interval_seconds: f64,
+    ping_country_code: Option<String>,
+    ping_utc_offset_minutes: i32,
+    scan_start_id: i32,
+    scan_end_id: i32,
+    ping_time_zone_id: Option<String>,
+}
+
+impl From<&AppSettings> for AppSettingsFile {
+    fn from(settings: &AppSettings) -> Self {
+        let (scan_start_id, scan_end_id) = settings.normalized_scan_range();
+        Self {
+            last_com_port: Some(settings.last_com_port.clone()),
+            last_baud_rate: settings.last_baud_rate,
+            theme: Some(normalize_theme(Some(&settings.theme)).to_owned()),
+            is_virtual_mode_enabled: settings.is_virtual_mode_enabled,
+            is_last_port_auto_connect_enabled: settings.is_last_port_auto_connect_enabled,
+            language: Some(settings.language.clone()),
+            response_timeout_seconds: settings.response_timeout_seconds,
+            is_periodic_ping_enabled: settings.is_periodic_ping_enabled,
+            ping_interval_seconds: settings.ping_interval_seconds,
+            ping_country_code: Some(settings.ping_country_code.clone()),
+            ping_utc_offset_minutes: settings.ping_utc_offset_minutes,
+            scan_start_id,
+            scan_end_id,
+            ping_time_zone_id: Some(settings.ping_time_zone_id.clone()),
+        }
+    }
+}
+
+// ── backend-settings.json ──────────────────────────────────────────────
+
+/// `BackendServerObjectMappingSource` — one entry of the cached server object catalog.
+///
+/// `acc-backend::snapshot` declares an identical type for the comparison screen. It cannot be
+/// reused here (that crate depends on this one), and the two should collapse onto this one when
+/// Phase 9 wires the settings screen; see README.md.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendServerObjectMappingSource {
+    /// Backend object id.
+    pub object_id: String,
+    /// Backend object name, when the server sent one.
+    pub object_name: Option<String>,
+}
+
+impl BackendServerObjectMappingSource {
+    /// Builds an entry.
+    pub fn new(object_id: impl Into<String>, object_name: Option<String>) -> Self {
+        Self {
+            object_id: object_id.into(),
+            object_name,
+        }
+    }
+}
+
+/// The `backend-settings.json` half of `ISettingsService`.
+///
+/// `BackendApiKey` is *not* here — see [`crate::secret`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct BackendSettings {
+    /// `IsBackendSyncEnabled`.
+    pub is_sync_enabled: bool,
+    /// `BackendBaseUrl`.
+    pub base_url: String,
+    /// `BackendBearerToken`. Persisted in clear text, as in WinUI.
+    pub bearer_token: String,
+    /// `BackendStoreId`.
+    pub store_id: String,
+    /// `BackendStoreName`.
+    pub store_name: String,
+    /// `BackendStoreCountryCode`.
+    pub store_country_code: String,
+    /// `BackendPcId`.
+    pub pc_id: String,
+    /// `BackendPcName`.
+    pub pc_name: String,
+    /// `BackendSoftwareVersion`.
+    pub software_version: String,
+    /// `BackendDeviceObjectMappings` — local device id → backend object id.
+    pub device_object_mappings: BTreeMap<i32, String>,
+    /// `BackendServerObjects` — the cached object catalog the mapping editor offers.
+    pub server_objects: Vec<BackendServerObjectMappingSource>,
+    /// `BackendSyncIntervalSeconds`.
+    pub sync_interval_seconds: i32,
+}
+
+impl Default for BackendSettings {
+    /// The C# property initialisers, value for value.
+    fn default() -> Self {
+        Self {
+            is_sync_enabled: true,
+            base_url: "https://robot-monitor-api.innergm.com".to_owned(),
+            bearer_token: String::new(),
+            store_id: String::new(),
+            store_name: String::new(),
+            store_country_code: String::new(),
+            pc_id: String::new(),
+            pc_name: "pc_name_001".to_owned(),
+            software_version: "1.1.1.0".to_owned(),
+            device_object_mappings: BTreeMap::new(),
+            server_objects: Vec::new(),
+            sync_interval_seconds: 5,
+        }
+    }
+}
+
+impl BackendSettings {
+    /// `SettingsService.LoadBackendSettings` — a missing, unreadable or corrupt file yields the
+    /// defaults.
+    pub fn load(path: &Path) -> Self {
+        let mut settings = Self::default();
+        let Ok(json) = fs::read_to_string(path) else {
+            return settings;
+        };
+        let Ok(file) = serde_json::from_str::<BackendSettingsFile>(&json) else {
+            return settings;
+        };
+
+        settings.apply(file);
+        settings
+    }
+
+    /// `SettingsService.SaveBackendSettings`, creating the directory first.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        write_json(path, &BackendSettingsFile::from(self))
+    }
+
+    /// Writes a loaded file over the defaults, in the C# assignment order.
+    fn apply(&mut self, file: BackendSettingsFile) {
+        // Two fields have no "absent" guard in C#, so a file that predates them switches sync
+        // *off* and drops the interval to 0 rather than keeping the defaults. Reproduced.
+        self.is_sync_enabled = file.is_backend_sync_enabled;
+        keep_default(&mut self.base_url, file.backend_base_url);
+        keep_default(&mut self.bearer_token, file.backend_bearer_token);
+        keep_default(&mut self.store_id, file.backend_store_id);
+        keep_default(&mut self.store_name, file.backend_store_name);
+        keep_default(
+            &mut self.store_country_code,
+            file.backend_store_country_code,
+        );
+        keep_default(&mut self.pc_id, file.backend_pc_id);
+        keep_default(&mut self.pc_name, file.backend_pc_name);
+        keep_default(&mut self.software_version, file.backend_software_version);
+        self.device_object_mappings = file.backend_device_object_mappings.unwrap_or_default();
+        self.server_objects = file.backend_server_objects.unwrap_or_default();
+        self.sync_interval_seconds = file.backend_sync_interval_seconds;
+    }
+}
+
+/// `SettingsService.BackendSettingsFile` — field order is the JSON key order.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct BackendSettingsFile {
+    is_backend_sync_enabled: bool,
+    backend_base_url: Option<String>,
+    backend_bearer_token: Option<String>,
+    backend_store_id: Option<String>,
+    backend_store_name: Option<String>,
+    backend_store_country_code: Option<String>,
+    backend_pc_id: Option<String>,
+    backend_pc_name: Option<String>,
+    backend_software_version: Option<String>,
+    backend_device_object_mappings: Option<BTreeMap<i32, String>>,
+    backend_server_objects: Option<Vec<BackendServerObjectMappingSource>>,
+    backend_sync_interval_seconds: i32,
+}
+
+impl From<&BackendSettings> for BackendSettingsFile {
+    fn from(settings: &BackendSettings) -> Self {
+        Self {
+            is_backend_sync_enabled: settings.is_sync_enabled,
+            backend_base_url: Some(settings.base_url.clone()),
+            backend_bearer_token: Some(settings.bearer_token.clone()),
+            backend_store_id: Some(settings.store_id.clone()),
+            backend_store_name: Some(settings.store_name.clone()),
+            backend_store_country_code: Some(settings.store_country_code.clone()),
+            backend_pc_id: Some(settings.pc_id.clone()),
+            backend_pc_name: Some(settings.pc_name.clone()),
+            backend_software_version: Some(settings.software_version.clone()),
+            backend_device_object_mappings: Some(settings.device_object_mappings.clone()),
+            backend_server_objects: Some(settings.server_objects.clone()),
+            backend_sync_interval_seconds: settings.sync_interval_seconds,
+        }
+    }
+}
+
+// ── shared helpers ─────────────────────────────────────────────────────
+
+/// `JsonSerializer.Serialize(…, new(JsonSerializerDefaults.Web) { WriteIndented = true })`
+/// followed by `Directory.CreateDirectory` + `File.WriteAllText`: camelCase keys, two-space
+/// indent, no trailing newline.
+pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory).map_err(|source| SettingsError::CreateDirectory {
+            path: directory.to_path_buf(),
+            source,
+        })?;
+    }
+
+    let json = serde_json::to_string_pretty(value)?;
+    fs::write(path, json).map_err(|source| SettingsError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// C# `target = loaded ?? target` — a key the file does not carry leaves the default in place.
+fn keep_default(target: &mut String, loaded: Option<String>) {
+    if let Some(value) = loaded {
+        *target = value;
+    }
+}
+
+/// `SettingsService.NormalizeTheme` — Light or Dark case-insensitively, anything else Default.
+pub fn normalize_theme(theme: Option<&str>) -> &'static str {
+    match theme {
+        Some(value) if value.eq_ignore_ascii_case(THEME_LIGHT) => THEME_LIGHT,
+        Some(value) if value.eq_ignore_ascii_case(THEME_DARK) => THEME_DARK,
+        _ => THEME_DEFAULT,
+    }
+}
+
+/// `SettingsService.ClampScanId`.
+fn clamp_scan_id(value: i32, fallback: i32) -> i32 {
+    let id = if value == 0 { fallback } else { value };
+    id.clamp(MIN_SCAN_ID, MAX_SCAN_ID)
+}

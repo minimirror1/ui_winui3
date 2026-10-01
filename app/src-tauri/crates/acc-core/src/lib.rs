@@ -1,20 +1,38 @@
 //! App-level state that is not the wire protocol: the [`device`] model, the PONG → device
-//! [`status`] projection, and the in-process [`virtual_device`] that stands in for firmware.
+//! [`status`] projection, the in-process [`virtual_device`] that stands in for firmware, and the
+//! persistence and time layer — [`settings`], [`paths`], [`migrate`], [`secret`], [`timezone`],
+//! [`time_sync`] and [`ops_cache`].
 //!
-//! Faithful port of `legacy-winui/.../Core/Models/{Device,FirmwareStatusProjection}.cs` and
-//! `legacy-winui/.../Infrastructure/VirtualDeviceManager.cs`. Encoding and decoding stay in
-//! `acc-protocol`; this crate only decides *what* to say and *what it means*.
+//! Faithful port of `legacy-winui/.../Core/Models/{Device,FirmwareStatusProjection}.cs`,
+//! `Core/Protocol/PingTimeSettings.cs`, `Core/Utilities/SntpPacket.cs` and
+//! `legacy-winui/.../Infrastructure/{VirtualDeviceManager,SettingsService,BackendApiKeyStore,
+//! BackendSettingsPathProvider,NetworkTimeService,OperatingHoursCache}.cs`. Encoding and
+//! decoding stay in `acc-protocol`; this crate only decides *what* to say and *what it means*.
 //!
-//! Still to land here (see `docs/migration-status.md`): settings persistence, the IANA
-//! timezone catalog, SNTP time sync, the operating-hours cache, and the traffic taps.
+//! Nothing here touches Tauri. Every filesystem root is a parameter ([`paths::SettingsPaths`])
+//! and the credential store is a trait ([`secret::ApiKeyStore`]), so the whole layer is testable
+//! off Windows; the host injects `app_local_data_dir()` at startup.
+//!
+//! Still to land here (see `docs/migration-status.md`): the serial / COM-raw / backend traffic
+//! taps, and the operating-hours auto-sync service.
 
 #![forbid(unsafe_code)]
 
 pub mod device;
+pub mod migrate;
+pub mod ops_cache;
+pub mod paths;
+pub mod secret;
+pub mod settings;
 pub mod status;
+pub mod time_sync;
+pub mod timezone;
 pub mod virtual_device;
 
 mod virtual_fs;
 
 pub use device::{Device, DeviceCardStatus, MotionState};
+pub use paths::SettingsPaths;
+pub use secret::{ApiKeyStore, KeyringApiKeyStore, MemoryApiKeyStore};
+pub use settings::{AppSettings, BackendSettings, SettingsError};
 pub use virtual_device::{UnixSecondsProvider, VirtualDeviceManager};
