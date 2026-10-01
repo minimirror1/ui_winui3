@@ -12,13 +12,20 @@
 //! frame data. Getting this wrong produces frames the radio silently ignores, which is why
 //! [`builder`] and [`parser`] are pinned by golden-byte tests.
 //!
-//! Everything except [`port`] and [`transport`] is I/O-free: [`builder`], [`parser`],
-//! [`device`], [`correlation`] and [`gate`] can be unit-tested without a radio. Deviations from
-//! the C# behaviour are listed in `README.md`.
+//! [`service`] and [`serial`] are the orchestration layer on top: [`XBeeService`] routes RF data
+//! between `acc-link`'s receiver and transmitter, paces a `SendPlan` and waits for DONE, and
+//! [`SerialService`] puts the binary protocol on top of that with the virtual-mode branch, the
+//! per-device gate and the sliding response timeout.
+//!
+//! Everything except [`port`] is I/O-free in the sense that matters for tests: [`transport`],
+//! [`service`] and [`serial`] reach the wire only through the [`SerialLink`] trait and the clock
+//! only through [`Clock`], so the whole stack runs against an in-memory link and a manual clock.
+//! Deviations from the C# behaviour are listed in `README.md`.
 
 #![forbid(unsafe_code)]
 
 pub mod builder;
+pub mod clock;
 pub mod correlation;
 pub mod device;
 pub mod error;
@@ -26,9 +33,12 @@ pub mod frame;
 pub mod gate;
 pub mod parser;
 pub mod port;
+pub mod serial;
+pub mod service;
 pub mod transport;
 
 pub use builder::{BuiltFrame, FrameBuilder};
+pub use clock::{Clock, SystemClock};
 pub use correlation::{ResponseCorrelator, ResponseKey, SlidingDeadline};
 pub use device::{DeviceEvent, XBeeDevice};
 pub use error::SerialError;
@@ -39,4 +49,6 @@ pub use frame::{
 pub use gate::DeviceCommandGate;
 pub use parser::{FrameParser, ParseError, ParseEvent};
 pub use port::{SerialLink, SerialPortLink};
+pub use serial::{SerialConfig, SerialService};
+pub use service::{ServiceEvent, XBeeService};
 pub use transport::XBeeTransport;

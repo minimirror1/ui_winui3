@@ -1,0 +1,405 @@
+//! `Infrastructure/SerialService.cs` — the binary-protocol service the application layer calls.
+//!
+//! Every method branches on virtual mode first: with it on, requests go to an in-process
+//! [`VirtualDeviceManager`] and come straight back; with it off, they are broadcast through
+//! [`XBeeService`] and the matching response is awaited under the
+//! [`DeviceCommandGate`] with the [`SlidingDeadline`] that fragment traffic pushes back.
+//!
+//! Two shapes differ from the C#:
+//!
+//! * **The critical section is synchronous.** C# fills a `TaskCompletionSource` from a
+//!   background read thread; here the response arrives by pumping the port, so the gate is taken
+//!   asynchronously and the wait that follows blocks. Drive a `SerialService` from a dedicated
+//!   thread (or `spawn_blocking`) when it is wired into Tauri.
+//! * **Settings are a struct, not a service.** Only two of `ISettingsService`'s fields reach this
+//!   file, and the timezone catalog / SNTP clock that feed the PING time payload are not ported
+//!   yet, so the payload is injected. See `README.md`.
+
+use acc_core::status;
+use acc_core::{Device, VirtualDeviceManager};
+use acc_protocol::deserializer::{try_parse_pong_response, try_parse_response_header};
+use acc_protocol::serializer::{
+    encode_get_files, encode_get_motor_state, encode_get_motors, encode_ping, encode_ping_with_time,
+};
+use acc_protocol::{BinaryCommand, PingTimePayload, ResponseStatus, HOST_ID, RESPONSE_HEADER_SIZE};
+
+use crate::clock::Clock;
+use crate::correlation::{command_from_packet, session_timeout_ms, ResponseKey, SlidingDeadline};
+use crate::error::SerialError;
+use crate::frame::BROADCAST_ADDRESS_64;
+use crate::gate::DeviceCommandGate;
+use crate::port::SerialLink;
+use crate::service::{ServiceEvent, XBeeService};
+use crate::ResponseCorrelator;
+
+/// `ISettingsService.ResponseTimeoutSeconds`'s default of 2.0 s, in milliseconds.
+pub const DEFAULT_RESPONSE_TIMEOUT_MS: u64 = 2_000;
+
+/// `await Task.Delay(20)` before the virtual device answers a query, so the UI sees the same
+/// "a round trip takes a moment" behaviour it does on a real radio.
+pub const VIRTUAL_RESPONSE_DELAY_MS: u64 = 20;
+
+/// The `ISettingsService` fields `SerialService` actually reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SerialConfig {
+    /// `IsVirtualModeEnabled` — answer from [`VirtualDeviceManager`] instead of the radio.
+    pub virtual_mode: bool,
+    /// `ResponseTimeoutSeconds`, in milliseconds. This is the window the sliding deadline
+    /// restarts on every fragment, not a cap on the whole exchange.
+    pub response_timeout_ms: u64,
+}
+
+impl Default for SerialConfig {
+    fn default() -> Self {
+        Self {
+            virtual_mode: false,
+            response_timeout_ms: DEFAULT_RESPONSE_TIMEOUT_MS,
+        }
+    }
+}
+
+/// Supplies PING's optional 12-byte local-time payload.
+///
+/// C# builds it from the settings' country code and IANA timezone against the SNTP-corrected
+/// clock (`PingTimePayloadFactory.Create`); neither the catalog nor the time service is ported
+/// yet (Phase 8), so it is injected here the way `acc-core` injects its own clock. `None` sends
+/// a payload-less PING.
+pub type PingTimeSource = Box<dyn Fn() -> Option<PingTimePayload> + Send + Sync>;
+
+/// `SerialService.ReceivedBinaryResponse`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedResponse {
+    /// The whole response frame, header included.
+    pub data: Vec<u8>,
+    /// 64-bit address that answered; 0 in virtual mode, as in C#.
+    pub source_address: u64,
+}
+
+/// The binary-protocol service (`SerialService`).
+pub struct SerialService<L: SerialLink, C: Clock> {
+    config: SerialConfig,
+    xbee: XBeeService<L, C>,
+    clock: C,
+    virtual_devices: VirtualDeviceManager,
+    gate: DeviceCommandGate,
+    correlator: ResponseCorrelator,
+    ping_time: PingTimeSource,
+    virtual_connected: bool,
+}
+
+impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
+    /// Build the service over an open link.
+    ///
+    /// The clock is cloned so the service and the [`XBeeService`] it owns measure the same
+    /// timeline — the sliding response deadline and the fragment session ages have to agree.
+    pub fn new(config: SerialConfig, link: L, clock: C, ping_time: PingTimeSource) -> Self {
+        let xbee = XBeeService::new(link, clock.clone());
+        Self {
+            config,
+            xbee,
+            clock,
+            virtual_devices: VirtualDeviceManager::new(),
+            gate: DeviceCommandGate::new(),
+            correlator: ResponseCorrelator::new(),
+            ping_time,
+            virtual_connected: false,
+        }
+    }
+
+    /// `IsConnected` — the virtual flag in virtual mode, the radio otherwise.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        if self.config.virtual_mode {
+            self.virtual_connected
+        } else {
+            self.xbee.is_connected()
+        }
+    }
+
+    /// `ConnectAsync`. Opening the port happens when the [`SerialLink`] is built, so what is
+    /// left is the virtual flag or the radio's `ClearBuffers` + `ResetParser` + `SH`/`SL` read.
+    pub fn connect(&mut self) -> Result<(), SerialError> {
+        if self.config.virtual_mode {
+            self.virtual_connected = true;
+            return Ok(());
+        }
+
+        self.xbee.initialize()?;
+        Ok(())
+    }
+
+    /// `Disconnect`.
+    pub fn disconnect(&mut self) {
+        self.virtual_connected = false;
+        if self.xbee.is_connected() {
+            self.xbee.disconnect();
+        }
+    }
+
+    /// The owned radio service, for its statistics and — in tests — the frames it wrote.
+    pub fn xbee(&self) -> &XBeeService<L, C> {
+        &self.xbee
+    }
+
+    /// Mutable access, so a caller can [`XBeeService::pump`] between commands and pick up
+    /// unsolicited messages.
+    pub fn xbee_mut(&mut self) -> &mut XBeeService<L, C> {
+        &mut self.xbee
+    }
+
+    /// The per-device gate, for its
+    /// [`tracked_devices`](DeviceCommandGate::tracked_devices) count.
+    pub fn gate(&self) -> &DeviceCommandGate {
+        &self.gate
+    }
+
+    /// `SendBinaryCommandAsync` — fire a pre-built packet and do not wait for a response.
+    pub async fn send_binary_command(
+        &mut self,
+        device_id: u8,
+        packet: &[u8],
+    ) -> Result<(), SerialError> {
+        if !self.is_connected() {
+            return Ok(());
+        }
+
+        let _permit = self.gate.acquire(device_id).await;
+
+        if self.config.virtual_mode {
+            // C# discards the response the simulator produces, exactly as a broadcast with no
+            // listener would.
+            self.virtual_devices.process_binary_command(packet);
+            return Ok(());
+        }
+
+        let timeout_ms = session_timeout_ms(command_from_packet(packet));
+        self.xbee
+            .send_message(packet, BROADCAST_ADDRESS_64, timeout_ms)?;
+        Ok(())
+    }
+
+    /// `SendBinaryQueryAsync(deviceId, cmd, packet)` — send and return the response frame.
+    pub async fn send_binary_query(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+    ) -> Result<Option<Vec<u8>>, SerialError> {
+        Ok(self
+            .send_binary_query_with_source(device_id, cmd, packet)
+            .await?
+            .map(|response| response.data))
+    }
+
+    /// `SendBinaryQueryWithSourceAsync` — the response plus the address it came from.
+    pub async fn send_binary_query_with_source(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+    ) -> Result<Option<ReceivedResponse>, SerialError> {
+        if !self.is_connected() {
+            return Ok(None);
+        }
+
+        let _permit = self.gate.acquire(device_id).await;
+        self.query_locked(device_id, cmd, packet)
+    }
+
+    /// `PingDeviceAsync` — PING one device and project its PONG onto a [`Device`].
+    ///
+    /// `None` is every C# `return null`: not connected, no response, or a response that is not a
+    /// successful PONG. A failed port write is the one case that comes back as `Err` instead —
+    /// C#'s blanket `catch (Exception)` folded it into `null`.
+    pub async fn ping_device(&mut self, device_id: u8) -> Result<Option<Device>, SerialError> {
+        if !self.is_connected() {
+            return Ok(None);
+        }
+
+        let Some(packet) = self.build_request_packet(device_id, BinaryCommand::Ping) else {
+            return Ok(None);
+        };
+
+        let response = {
+            let _permit = self.gate.acquire(device_id).await;
+            self.query_locked(device_id, BinaryCommand::Ping, &packet)?
+        };
+
+        Ok(response
+            .and_then(|response| device_from_pong(device_id, &response, self.config.virtual_mode)))
+    }
+
+    /// `ScanDevicesAsync` — PING `start_id..=end_id` in order and keep whoever answered.
+    pub async fn scan_devices(
+        &mut self,
+        start_id: u8,
+        end_id: u8,
+    ) -> Result<Vec<Device>, SerialError> {
+        let mut found = Vec::new();
+        if !self.is_connected() {
+            return Ok(found);
+        }
+
+        for device_id in start_id..=end_id {
+            if let Some(device) = self.ping_device(device_id).await? {
+                found.push(device);
+            }
+        }
+
+        Ok(found)
+    }
+
+    /// `BuildRequestPacket` — the four commands that need no caller-supplied payload.
+    ///
+    /// `None` where C# throws `ArgumentException`: any other command must be encoded by the
+    /// caller and passed to [`SerialService::send_binary_query`] or
+    /// [`SerialService::send_binary_command`].
+    #[must_use]
+    pub fn build_request_packet(&self, device_id: u8, cmd: BinaryCommand) -> Option<Vec<u8>> {
+        match cmd {
+            BinaryCommand::Ping => Some(self.build_ping_packet(device_id)),
+            BinaryCommand::GetMotors => Some(encode_get_motors(HOST_ID, device_id)),
+            BinaryCommand::GetMotorState => Some(encode_get_motor_state(HOST_ID, device_id)),
+            BinaryCommand::GetFiles => Some(encode_get_files(HOST_ID, device_id)),
+            _ => None,
+        }
+    }
+
+    /// `BuildTimedPingRequestPacket`.
+    ///
+    /// A payload the encoder rejects (only an unusable country code can do that) falls back to a
+    /// payload-less PING; C# would throw, and `PingDeviceAsync` catches every exception.
+    fn build_ping_packet(&self, device_id: u8) -> Vec<u8> {
+        match (self.ping_time)() {
+            Some(payload) => encode_ping_with_time(HOST_ID, device_id, &payload)
+                .unwrap_or_else(|_| encode_ping(HOST_ID, device_id)),
+            None => encode_ping(HOST_ID, device_id),
+        }
+    }
+
+    /// The body of `SendBinaryQueryWithSourceAsync` that runs with the device's gate held.
+    fn query_locked(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+    ) -> Result<Option<ReceivedResponse>, SerialError> {
+        if self.config.virtual_mode {
+            self.clock.sleep_ms(VIRTUAL_RESPONSE_DELAY_MS);
+            return Ok(self
+                .virtual_devices
+                .process_binary_command(packet)
+                .map(|data| ReceivedResponse {
+                    data,
+                    source_address: 0,
+                }));
+        }
+
+        let key = ResponseKey::for_request(device_id, cmd.as_u8());
+        self.correlator.register(key);
+
+        // `using var sendCts = new CancellationTokenSource(GetSessionTimeoutMs(cmd))`.
+        let sent = self.xbee.send_message(
+            packet,
+            BROADCAST_ADDRESS_64,
+            session_timeout_ms(cmd.as_u8()),
+        );
+        match sent {
+            Ok(true) => {}
+            Ok(false) => {
+                self.correlator.cancel(key);
+                return Ok(None);
+            }
+            // C# wraps the whole body in `catch { TryRemove(...); return null; }`; the error is
+            // kept here because a failed write is worth reporting, not just a missing response.
+            Err(err) => {
+                self.correlator.cancel(key);
+                return Err(err);
+            }
+        }
+
+        self.await_response(key)
+    }
+
+    /// The `timeoutCts` wait, with `OnFragmentActivity` re-arming it.
+    fn await_response(
+        &mut self,
+        key: ResponseKey,
+    ) -> Result<Option<ReceivedResponse>, SerialError> {
+        let mut deadline =
+            SlidingDeadline::new(self.clock.now_ms(), self.config.response_timeout_ms);
+
+        loop {
+            if deadline.is_expired(self.clock.now_ms()) {
+                self.correlator.cancel(key);
+                return Ok(None);
+            }
+
+            for event in self.xbee.pump()? {
+                match event {
+                    // `_xbeeService.OnFragmentActivity += ResetTimeout` → `CancelAfter(timeout)`.
+                    ServiceEvent::FragmentActivity { .. } => {
+                        deadline.on_fragment_activity(self.clock.now_ms());
+                    }
+                    ServiceEvent::MessageReceived {
+                        data,
+                        source_address,
+                    } => {
+                        // `HandleBinaryReceived`: parse the header, fold PONG back to PING, and
+                        // see whether anything is waiting for it. Only one key can be pending
+                        // while the gate is held, so a match is always this call's.
+                        let matched = self.correlator.take_match(&data);
+                        if matched == Some(key) {
+                            return Ok(Some(ReceivedResponse {
+                                data,
+                                source_address,
+                            }));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// `CreateDeviceFromPong`.
+fn device_from_pong(
+    device_id: u8,
+    response: &ReceivedResponse,
+    is_virtual: bool,
+) -> Option<Device> {
+    let header = try_parse_response_header(&response.data)?;
+    if header.cmd != BinaryCommand::Pong.as_u8() || header.status != ResponseStatus::Ok.as_u8() {
+        return None;
+    }
+
+    let end = RESPONSE_HEADER_SIZE.checked_add(usize::from(header.payload_len))?;
+    if response.data.len() < end {
+        return None;
+    }
+
+    let status = try_parse_pong_response(&response.data[RESPONSE_HEADER_SIZE..end])?;
+    let mut device = Device::new(i32::from(device_id));
+    status::apply(&mut device, &status, response.source_address, is_virtual);
+    Some(device)
+}
+
+/// `TryGetOkPayload` — the payload of a successful response to `expected`.
+///
+/// `None` when the frame does not parse, answers a different command, reports an error status,
+/// or is shorter than its own declared payload length.
+#[must_use]
+pub fn ok_payload(response: &[u8], expected: BinaryCommand) -> Option<Vec<u8>> {
+    let header = try_parse_response_header(response)?;
+    if header.cmd != expected.as_u8() || header.status != ResponseStatus::Ok.as_u8() {
+        return None;
+    }
+
+    let end = RESPONSE_HEADER_SIZE.checked_add(usize::from(header.payload_len))?;
+    if response.len() < end {
+        return None;
+    }
+
+    Some(response[RESPONSE_HEADER_SIZE..end].to_vec())
+}

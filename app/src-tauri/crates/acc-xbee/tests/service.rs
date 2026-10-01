@@ -1,0 +1,332 @@
+//! `XBeeService` against in-memory links and a manual clock: fragment pacing, the DONE wait,
+//! RX routing, both NACK paths and the cleanup tick, with no radio and no real sleeping.
+
+mod support;
+
+use acc_link::fragment::{done, MAX_MESSAGE_SIZE, MAX_NACK_ROUNDS};
+use acc_link::{DropReason, NackMessage};
+use acc_xbee::frame::BROADCAST_ADDRESS_64;
+use acc_xbee::service::ServiceEvent;
+use acc_xbee::{Clock, XBeeService};
+
+use support::{
+    done_frame, fragments_of, nack_frame, rx_packet_frame, ManualClock, ScriptedLink, PEER_ADDRESS,
+};
+
+/// `GetSessionTimeoutMs(Ping)`, the budget `SerialService` hands most sends.
+const BUDGET_MS: u64 = 2_000;
+
+type TestService = XBeeService<ScriptedLink, ManualClock>;
+
+fn service(clock: &ManualClock, reads: impl IntoIterator<Item = (u64, Vec<u8>)>) -> TestService {
+    XBeeService::new(ScriptedLink::new(clock.clone(), reads), clock.clone())
+}
+
+/// Pump `passes` times and collect everything reported.
+fn pump_all(service: &mut TestService, passes: usize) -> Vec<ServiceEvent> {
+    let mut events = Vec::new();
+    for _ in 0..passes {
+        events.extend(service.pump().expect("no serial error"));
+    }
+    events
+}
+
+/// The RF payloads the host transmitted, decoded as NACKs where they are NACKs.
+fn nacks_on_air(service: &TestService) -> Vec<NackMessage> {
+    service
+        .link()
+        .on_air()
+        .iter()
+        .filter_map(|rf| NackMessage::from_bytes(rf))
+        .collect()
+}
+
+#[test]
+fn a_single_fragment_message_is_acknowledged_by_done() {
+    let clock = ManualClock::new();
+    let mut service = service(&clock, [(0, done_frame(1))]);
+
+    let acknowledged = service
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error");
+
+    assert!(acknowledged);
+    assert_eq!(service.total_fragments_sent(), 1);
+    assert_eq!(
+        service.link().on_air(),
+        vec![fragments_of(b"PING")[0].clone()]
+    );
+    assert_eq!(
+        service.session_counts(),
+        (0, 0),
+        "the TX session is completed either way"
+    );
+}
+
+#[test]
+fn fragments_are_paced_by_the_send_plan_delay() {
+    let clock = ManualClock::new();
+    // 100 B at a 30 B MTU is 4 fragments, which `inter_fragment_delay_ms` spaces 10 ms apart.
+    let message = vec![0xA5u8; 100];
+    let mut service = service(&clock, [(0, done_frame(1))]);
+
+    assert!(service
+        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error"));
+
+    let times: Vec<u64> = service
+        .link()
+        .writes()
+        .iter()
+        .map(|write| write.at_ms)
+        .collect();
+    assert_eq!(
+        times,
+        [0, 10, 20, 30],
+        "10 ms between fragments, none after the last"
+    );
+    assert_eq!(service.link().on_air(), fragments_of(&message));
+}
+
+#[test]
+fn a_message_over_the_ceiling_is_rejected_without_touching_the_port() {
+    let clock = ManualClock::new();
+    let mut service = service(&clock, []);
+
+    let acknowledged = service
+        .send_message(
+            &vec![0u8; MAX_MESSAGE_SIZE + 1],
+            BROADCAST_ADDRESS_64,
+            BUDGET_MS,
+        )
+        .expect("no serial error");
+
+    assert!(
+        !acknowledged,
+        "C# logs 'Message too large' and returns false"
+    );
+    assert!(service.link().writes().is_empty());
+    assert_eq!(service.total_fragments_sent(), 0);
+}
+
+#[test]
+fn a_send_with_no_done_gives_up_at_the_caller_budget() {
+    let clock = ManualClock::new();
+    let mut service = service(&clock, []);
+
+    let acknowledged = service
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error");
+
+    assert!(!acknowledged);
+    assert!(
+        clock.now_ms() >= BUDGET_MS,
+        "the whole budget was spent waiting"
+    );
+    assert_eq!(
+        service.session_counts(),
+        (0, 0),
+        "the C# `finally` cleans up"
+    );
+}
+
+#[test]
+fn an_incoming_message_is_reassembled_acknowledged_and_reported() {
+    let clock = ManualClock::new();
+    let message = vec![0x5Au8; 100];
+    let reads = fragments_of(&message)
+        .into_iter()
+        .map(|fragment| (0u64, rx_packet_frame(&fragment, PEER_ADDRESS)));
+    let mut service = service(&clock, reads);
+
+    let events = pump_all(&mut service, 6);
+
+    let progress = events
+        .iter()
+        .filter(|event| matches!(event, ServiceEvent::FragmentActivity { .. }))
+        .count();
+    assert_eq!(progress, 4, "one `OnFragmentProgress` per stored fragment");
+
+    let received: Vec<&ServiceEvent> = events
+        .iter()
+        .filter(|event| matches!(event, ServiceEvent::MessageReceived { .. }))
+        .collect();
+    let [ServiceEvent::MessageReceived {
+        data,
+        source_address,
+    }] = received.as_slice()
+    else {
+        panic!("expected exactly one reassembled message, got {events:?}");
+    };
+    assert_eq!(*data, message);
+    assert_eq!(*source_address, PEER_ADDRESS);
+
+    assert_eq!(service.messages_completed(), 1);
+    assert_eq!(
+        service.link().on_air(),
+        vec![done::to_bytes(1)],
+        "a DONE goes back before the message is reported"
+    );
+    assert_eq!(service.session_counts(), (0, 0));
+}
+
+#[test]
+fn a_nack_retransmits_only_the_missing_fragments() {
+    let clock = ManualClock::new();
+    let message = vec![0x11u8; 100];
+    let fragments = fragments_of(&message);
+    let mut service = service(&clock, [(0, nack_frame(1, &[1, 3])), (0, done_frame(1))]);
+
+    assert!(service
+        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error"));
+
+    assert_eq!(service.retransmitted_fragments(), 2);
+    assert_eq!(service.total_fragments_sent(), 6);
+    assert_eq!(
+        service.link().on_air()[4..],
+        [fragments[1].clone(), fragments[3].clone()]
+    );
+}
+
+#[test]
+fn a_nack_for_an_unknown_message_is_ignored() {
+    let clock = ManualClock::new();
+    let mut service = service(&clock, [(0, nack_frame(0x4242, &[0]))]);
+
+    let events = pump_all(&mut service, 3);
+
+    assert!(events.is_empty(), "C# logs and ignores it: {events:?}");
+    assert!(service.link().writes().is_empty());
+}
+
+#[test]
+fn too_many_nack_rounds_abandons_the_send_without_waiting_for_the_budget() {
+    let clock = ManualClock::new();
+    let rounds = usize::try_from(MAX_NACK_ROUNDS).expect("10 fits") + 1;
+    let reads = (0..rounds).map(|_| (0u64, nack_frame(1, &[0])));
+    let mut service = service(&clock, reads);
+
+    let acknowledged = service
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error");
+
+    assert!(
+        !acknowledged,
+        "the 11th round completes the session with false"
+    );
+    assert_eq!(service.retransmitted_fragments(), MAX_NACK_ROUNDS);
+    assert!(
+        clock.now_ms() < BUDGET_MS,
+        "C# resolves the wait as soon as the session is completed, not at the deadline"
+    );
+}
+
+#[test]
+fn a_hole_behind_the_last_fragment_is_nacked_immediately() {
+    let clock = ManualClock::new();
+    // 70 B at a 30 B MTU is 3 fragments; fragment 1 never arrives.
+    let fragments = fragments_of(&[0x33u8; 70]);
+    let mut service = service(
+        &clock,
+        [
+            (0, rx_packet_frame(&fragments[0], PEER_ADDRESS)),
+            (0, rx_packet_frame(&fragments[2], PEER_ADDRESS)),
+        ],
+    );
+
+    pump_all(&mut service, 3);
+
+    assert_eq!(
+        service.nacks_sent(),
+        1,
+        "no waiting for the activity timeout"
+    );
+    assert_eq!(
+        nacks_on_air(&service),
+        [NackMessage {
+            msg_id: 1,
+            missing_indices: vec![1],
+        }]
+    );
+}
+
+#[test]
+fn an_rx_session_that_goes_quiet_is_nacked_by_the_cleanup_tick() {
+    let clock = ManualClock::new();
+    let fragments = fragments_of(&[0x44u8; 70]);
+    let mut service = service(&clock, [(0, rx_packet_frame(&fragments[0], PEER_ADDRESS))]);
+
+    // Each idle pump burns one 100 ms read timeout, so this covers the 500 ms fragment
+    // timeout and the 500 ms cleanup cadence.
+    pump_all(&mut service, 15);
+
+    assert!(service.nacks_sent() >= 1);
+    assert_eq!(
+        nacks_on_air(&service)[0],
+        NackMessage {
+            msg_id: 1,
+            missing_indices: vec![1, 2],
+        }
+    );
+}
+
+#[test]
+fn an_rx_session_is_given_up_on_after_the_last_nack_round() {
+    let clock = ManualClock::new();
+    let fragments = fragments_of(&[0x55u8; 70]);
+    let mut service = service(&clock, [(0, rx_packet_frame(&fragments[0], PEER_ADDRESS))]);
+
+    // `handle_activity_timeout` restarts the activity clock, so a NACK round costs one full
+    // 500 ms fragment timeout plus the 500 ms cleanup cadence — the 11th gives up.
+    let events = pump_all(&mut service, 130);
+
+    assert_eq!(service.nacks_sent(), MAX_NACK_ROUNDS);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ServiceEvent::Dropped(DropReason::MaxNackRoundsExceeded { msg_id: 1 })
+        )),
+        "expected the session to be dropped: {events:?}"
+    );
+    assert_eq!(service.session_counts(), (0, 0));
+}
+
+#[test]
+fn disconnect_marks_the_service_down_and_abandons_every_session() {
+    let clock = ManualClock::new();
+    let fragments = fragments_of(&[0x66u8; 70]);
+    let mut service = service(&clock, [(0, rx_packet_frame(&fragments[0], PEER_ADDRESS))]);
+    pump_all(&mut service, 2);
+    assert_eq!(service.session_counts(), (0, 1));
+
+    service.disconnect();
+
+    assert!(!service.is_connected());
+    assert_eq!(service.session_counts(), (0, 0));
+}
+
+#[test]
+fn reset_stats_zeroes_both_halves() {
+    let clock = ManualClock::new();
+    let message = vec![0x77u8; 100];
+    let reads = fragments_of(&message)
+        .into_iter()
+        .map(|fragment| (0u64, rx_packet_frame(&fragment, PEER_ADDRESS)))
+        .chain([(0, done_frame(1))]);
+    let mut service = service(&clock, reads);
+    assert!(service
+        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS)
+        .expect("no serial error"));
+    assert!(service.total_fragments_sent() > 0);
+    assert!(service.total_fragments_received() > 0);
+
+    service.reset_stats();
+
+    assert_eq!(service.total_fragments_sent(), 0);
+    assert_eq!(service.retransmitted_fragments(), 0);
+    assert_eq!(service.total_fragments_received(), 0);
+    assert_eq!(service.messages_completed(), 0);
+    assert_eq!(service.nacks_sent(), 0);
+    assert_eq!(service.crc_failures(), 0);
+}

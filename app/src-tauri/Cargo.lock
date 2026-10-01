@@ -37,6 +37,7 @@ dependencies = [
 name = "acc-xbee"
 version = "0.1.0"
 dependencies = [
+ "acc-core",
  "acc-link",
  "acc-protocol",
  "serialport",

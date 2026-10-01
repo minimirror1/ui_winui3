@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Serialises work per device id. Without it, two commands for the same device overlap on the
 /// air and their responses can be matched to the wrong request.
@@ -35,6 +35,18 @@ impl DeviceCommandGate {
             .await
             .expect("device gate semaphore is never closed");
         action.await
+    }
+
+    /// The same exclusion [`DeviceCommandGate::run_exclusive`] gives, as a guard object.
+    ///
+    /// The permit is owned rather than borrowed, so holding it does not keep this gate borrowed
+    /// — which is what lets [`crate::SerialService`] take `&mut self` for the critical section
+    /// instead of moving it into a closure.
+    pub async fn acquire(&self, device_id: u8) -> OwnedSemaphorePermit {
+        self.gate_for(device_id)
+            .acquire_owned()
+            .await
+            .expect("device gate semaphore is never closed")
     }
 
     /// Number of device ids that have been used at least once.

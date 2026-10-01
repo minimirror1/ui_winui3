@@ -1,11 +1,14 @@
 # acc-xbee
 
 Port of the WinUI XBee transport layer: API Mode 2 framing, the device-level correlation of
-responses to requests, the serial port wrapper, and the per-device command gate.
+responses to requests, the serial port wrapper, the per-device command gate, and the two
+services on top — `XBeeService` (fragment routing, pacing, DONE wait) and `SerialService`
+(virtual/real dispatch, PING, the sliding response timeout).
 
 Source of truth (read-only):
 `legacy-winui/AnimatronicsControlCenter/AnimatronicsControlCenter/Core/Transport/*.cs`,
-`Infrastructure/DeviceCommandGate.cs`, and `Infrastructure/SerialService.cs:120-201`.
+`Infrastructure/DeviceCommandGate.cs`, `Infrastructure/XBeeService.cs` and
+`Infrastructure/SerialService.cs`.
 
 ## Modules
 
@@ -19,7 +22,23 @@ Source of truth (read-only):
 | `port` | `SerialPortWrapper.cs` — port settings behind the `SerialLink` trait |
 | `gate` | `DeviceCommandGate.cs` — one command in flight per device id |
 | `correlation` | `SerialService.cs` — `(device, command)` response keys, session and sliding timeouts |
+| `clock` | the time seam — `DateTime.UtcNow`, `Task.Delay` and `Thread.Sleep` behind one trait |
+| `service` | `XBeeService.cs` — RX routing between `acc-link`'s halves, `SendPlan` pacing, DONE wait, cleanup tick |
+| `serial` | `SerialService.cs` — virtual/real branch, `PingDeviceAsync`, `ScanDevicesAsync`, request builders |
 | `error` | `SerialError`, replacing `OnError` + `return false` |
+
+## How the layers stack
+
+```
+SerialService    binary protocol: virtual-vs-real branch, gate, response correlation, PING
+  XBeeService    fragment protocol: RX routing, SendPlan pacing, DONE wait, cleanup tick
+    XBeeTransport  API frames: write, pump, frame-id correlation, SH/SL
+      SerialLink   bytes
+```
+
+Each layer reaches the one below through a value, not an event, and reaches time only through
+`Clock`. That is what lets `tests/service.rs` run a 30-second session timeout in microseconds and
+`tests/serial_service.rs` carry a PING to a simulated device and back without a radio.
 
 ## API Mode 2, the part that breaks silently
 
@@ -65,8 +84,9 @@ falls back to scanning `/dev` and reports no USB vendor/product metadata. Window
 unaffected, and Windows is the only platform this app ships on. Re-enable it with
 `serialport = { version = "4", features = ["libudev"] }` once the Linux build has the headers.
 
-No test opens a port: `transport` talks to the `SerialLink` trait, and `tests/transport.rs`
-substitutes an in-memory link.
+No test opens a port: `transport` talks to the `SerialLink` trait, and `tests/transport.rs`,
+`tests/service.rs` and `tests/serial_service.rs` substitute in-memory links
+(`tests/support/mod.rs`).
 
 ## Deliberate deviations
 
@@ -93,6 +113,32 @@ substitutes an in-memory link.
   `SlidingDeadline`, driven by a caller-supplied millisecond clock.
 - **The gate keys on `u8`.** C# takes an `int` device id but every caller passes a value it has
   already narrowed to a byte for the packet header.
+- **No `DispatcherQueue`.** `XBeeService.SetDispatcherQueue` marshalled `OnMessageReceived` onto
+  the UI thread; there is no UI thread here, so completed messages come back as
+  `ServiceEvent::MessageReceived` from whichever thread called `pump`.
+- **`XBeeService`'s seven event subscriptions become one routing function.** `pump` reads the
+  port once, feeds RF data to `FragmentReceiver`, hands its `RxEvent`s to `FragmentTransmitter`
+  or straight back out to the wire, and ticks `cleanup_expired_sessions` at the same 500 ms
+  cadence as the C# `Timer`. Events produced while `send_message` is waiting for its DONE are
+  queued and returned by the next `pump` rather than dropped.
+- **Time is injected.** `Clock` supplies both the `Millis` `acc-link` compares session ages
+  against and the `Task.Delay` / `Thread.Sleep` that pace fragments, so the whole stack is
+  testable without sleeping. One gap: `XBeeTransport`'s own TX-Status and AT-Command timeouts
+  still use `std::time::Instant` (Phase 6a code), so a *failed* `SH`/`SL` read costs 2 s of real
+  time. Nothing in the service path depends on it.
+- **`SerialService`'s critical section is synchronous.** C# fills a `TaskCompletionSource` from a
+  background read thread, so the `await` is cheap; here the response arrives by pumping the port,
+  so the gate is taken with `await` and the wait that follows blocks. The service must therefore
+  be driven from a dedicated thread or `spawn_blocking` once it is wired into Tauri.
+- **`ISettingsService` becomes `SerialConfig`.** Only `IsVirtualModeEnabled` and
+  `ResponseTimeoutSeconds` reach this file. PING's local-time payload — built in C# from the
+  timezone catalog and the SNTP-corrected clock, neither of which is ported — is injected as a
+  `PingTimeSource` closure, the same shape `acc-core` uses for the virtual device's clock.
+- **Only one response key can be pending at a time.** C# keyed a `ConcurrentDictionary` of
+  `TaskCompletionSource`es because several devices could be in flight at once; here `&mut self`
+  on every entry point means the borrow checker already serialises them, so the
+  `DeviceCommandGate` is currently belt-and-braces. It stays on the path because the Tauri
+  wiring will put a shared handle in front of this service, where it is not redundant.
 
 ## C# behaviour reproduced on purpose
 
@@ -115,16 +161,34 @@ substitutes an in-memory link.
 - **`LongTimeoutCommands` is dead.** `SerialService` declares the set but `GetSessionTimeoutMs`
   never reads it, so `SAVE_FILE` and friends get the same 30 s as any other non-`PING` command.
 
+## C# behaviour reproduced on purpose, service layer
+
+- **Max NACK rounds resolves the send immediately.** The 11th NACK round calls
+  `CompleteTxSession(msgId, false)`, which sets the awaited result rather than leaving the caller
+  on the deadline, so `send_message` returns `false` early. Pinned by
+  `tests/service.rs::too_many_nack_rounds_abandons_the_send_without_waiting_for_the_budget`.
+- **A hole behind the last fragment is NACKed without waiting for the activity timeout**, and a
+  session that then goes quiet is NACKed again on every cleanup tick, up to ten rounds.
+- **The send budget is the caller's, capped at `SESSION_TIMEOUT_MS`.** `PING` therefore gives up
+  after 2 s and everything else after 30 s, matching `GetSessionTimeoutMs`.
+- **The virtual branch delays 20 ms and reports address 0**, and its status text keeps the
+  `" (Virtual)"` suffix `FirmwareStatusProjection` appends.
+- **`BuildRequestPacket` covers four commands only.** `PING`, `GET_MOTORS`, `GET_MOTOR_STATE` and
+  `GET_FILES`; anything else is `None`, where C# throws `ArgumentException`.
+
 ## Known gaps, deferred
 
-- **No live-port smoke test.** Nothing here has run against a radio; `SerialPortLink` is the only
-  untested type in the crate. A COM-port smoke test stays deferred to hardware access.
-- **`SerialService` is only half ported.** The virtual-mode branch, traffic taps, `PingDeviceAsync`
-  and the operating-hours calls belong to the service layer that wires `acc-core`, `acc-link` and
-  this crate together — Phase 6b.
-- **`XBeeService` is not ported.** Routing `RxEvent`s between `FragmentReceiver` and
-  `FragmentTransmitter`, pacing a `SendPlan`, and ticking `cleanup_expired_sessions` still need a
-  home; `acc-link/tests/loopback.rs` and `tests/link_roundtrip.rs` show both halves of the wiring.
-- **No `tracing`, no traffic tap.** `IComRawTrafficTap.RecordTxBytes` / `RecordRxBytes` calls
-  bracket every write and read in C#; the COM Raw monitor tab and the transport log surface are
-  separate rows in `migration-status.md`.
+- **No live-port smoke test.** Nothing here has run against a radio; `SerialPortLink` is still the
+  only untested type in the crate. A COM-port smoke test stays deferred to hardware access —
+  `tests/serial_service.rs` covers the same paths against a simulated peer instead.
+- **The operating-hours calls are not ported.** `SetOperatingHoursAsync` /
+  `GetOperatingHoursAsync` are thin wrappers over `send_binary_query` + `ok_payload` (both public
+  here), but they need `OperatingHoursDeviceWriteResult` / `ReadResult` and
+  `GetCurrentUtcOffsetMinutes`, which depend on the unported timezone catalog — Phase 8's
+  `acc-core` settings work.
+- **No `tracing`, no traffic tap.** `IComRawTrafficTap.RecordTxBytes` / `RecordRxBytes` and
+  `ISerialTrafficTap` bracket every write and read in C#; `SerialService` has no tap seam yet, so
+  the monitor tabs have nothing to subscribe to. The COM Raw monitor tab and the transport log
+  surface are separate rows in `migration-status.md`.
+- **No polling tasks.** The dashboard's `PingIntervalSeconds` loop and the motor-state poll are
+  callers of this crate, not part of it; they are their own `migration-status.md` rows.

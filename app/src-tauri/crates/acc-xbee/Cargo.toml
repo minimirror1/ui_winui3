@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+acc-core = { path = "../acc-core" }
 acc-link = { path = "../acc-link" }
 acc-protocol = { path = "../acc-protocol" }
 # `libudev` (a default feature) is Linux-only USB metadata and needs pkg-config + libudev

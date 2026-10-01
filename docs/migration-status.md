@@ -25,9 +25,12 @@
   (`cargo test` 43건 / `clippy -D warnings` PASS — 아래 "Phase 5c verification" 참고).
   `acc-core` 의 나머지(설정 / 타임존 / SNTP / 트래픽 탭)는 `NOT_STARTED`.
 - Phase 6a(`acc-xbee` API Mode 2 + 시리얼/게이트 이식) 구현 완료 → XBee 프레임 / XBee 장치 /
-  시리얼 포트 I/O / 명령 게이트 / 응답 상관 5개 행은 `TESTING`
+  시리얼 포트 I/O / 명령 게이트 / 응답 상관 5개 행은 `DONE`
   (`cargo test` 59건 / `clippy -D warnings` / `fmt --check` PASS — 아래 "Phase 6a verification" 참고).
-  `XBeeService` 수준의 Fragment 라우팅·페이싱과 실장치 스모크는 Phase 6b 이후로 이연.
+- Phase 6b(`XBeeService` + `SerialService` 오케스트레이션 이식) 구현 완료 → XBee 서비스 /
+  시리얼 서비스 2개 행은 `TESTING` (`cargo test -p acc-xbee` 89건 / `clippy -D warnings` /
+  `fmt --check` PASS — 아래 "Phase 6b verification" 참고). 실장치 COM 스모크, 트래픽 탭,
+  운영시간 호출, 시리얼 모니터 UI 연결은 계속 이연.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -77,7 +80,9 @@
 | XBee 장치 (AT SH/SL, TX/RX/TxStatus) | `Core/Transport/XBeeDevice.cs` | `acc-xbee` | — | `device.rs`(순수), `transport.rs`(I/O) | `tests/device.rs`, `tests/transport.rs`(가짜 링크), `tests/link_roundtrip.rs` | `DONE` | Phase 6a. 브로드캐스트 `0x000000000000FFFF` + dest16 `0xFFFE`. AT SH/SL 결합(실패 시 0 반환, SH 실패면 SL 미전송), 0x91 → 0x90 정규화, 미요청 TxStatus/AT 응답 드롭. `SendDataNoWait` 의 frame id 0 을 빌더가 덮어쓰는 C# quirk 보존. 이벤트/TCS → `DeviceEvent` 값, 읽기 스레드 → `poll()`. **실장치 스모크는 이연** |
 | 시리얼 포트 I/O | `Core/Transport/SerialPortWrapper.cs` | `acc-xbee` | — | `port.rs` (`serialport`, `SerialLink` 트레이트) | `tests/transport.rs`(인메모리 링크) + 실장치 스모크 이연 | `DONE` | Phase 6a. 115200 8N1 / ReadTimeout 100ms / 1024B 읽기 유지. **버퍼 16KB 와 WriteTimeout 2000ms 는 `serialport` 에 설정 API 가 없어 상수로만 문서화**(OS 기본 버퍼, 타임아웃은 읽기·쓰기 공용). Linux 는 `libudev` 기능 비활성(pkg-config/헤더 부재) → 포트 USB 메타데이터 없음, Windows 열거는 영향 없음. 테스트는 트레이트 뒤의 가짜 링크라 `/dev/tty*` 를 열지 않음 |
 | 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`Mutex<HashMap<u8, Arc<Semaphore>>>`) | `tests/gate.rs` (신규 동시성 4건) | `DONE` | Phase 6a. `SemaphoreSlim(1,1)` → tokio `Semaphore(1)`(FIFO). `DashMap` 대신 std `Mutex` + 기존 `tokio` 로 신규 lock 항목 없음. 동일 id 직렬화 / 다른 id 병행 / 도착 순서 / 패닉 시 해제(C# `finally` 대응) 고정. **누락 시 RF 충돌 / 응답 오배달** |
-| 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `correlation.rs` | `tests/correlation.rs` (신규 9건) | `DONE` | Phase 6a. 키 `(srcId, cmd)` 를 문자열 `"3:1"` 대신 `ResponseKey` 구조체로, `Pong→Ping` 되돌림, fragment 활동 시 `SlidingDeadline` 연장(마감은 `now >= deadline`). `session_timeout_ms` = Ping 2s / 그 외 30s — C# `LongTimeoutCommands` 가 읽히지 않는 사실까지 보존. `TaskCompletionSource` 는 대기자 소유로 남기고 여기서는 키 집합만 관리. 가상모드 분기 / 트래픽 탭 / `PingDeviceAsync` 등 `SerialService` 나머지는 Phase 6b |
+| 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `correlation.rs` | `tests/correlation.rs` (신규 9건) | `DONE` | Phase 6a. 키 `(srcId, cmd)` 를 문자열 `"3:1"` 대신 `ResponseKey` 구조체로, `Pong→Ping` 되돌림, fragment 활동 시 `SlidingDeadline` 연장(마감은 `now >= deadline`). `session_timeout_ms` = Ping 2s / 그 외 30s — C# `LongTimeoutCommands` 가 읽히지 않는 사실까지 보존. `TaskCompletionSource` 는 대기자 소유로 남기고 여기서는 키 집합만 관리 — Phase 6b 의 `serial.rs` 가 그 대기자다 |
+| XBee 서비스 (Fragment 라우팅 / 페이싱 / DONE 대기) | `Infrastructure/XBeeService.cs` | `acc-xbee` | — | `service.rs`, `clock.rs` | `tests/service.rs` (신규 13건) | `DONE` | Phase 6b. C# 이벤트 구독 7개 → `pump()` 한 함수의 라우팅(RF→수신기, NACK/DONE→송신기, SendNack/SendDone→전송, 완료 메시지→`ServiceEvent`). `SendPlan` 프레임 간 지연(10/15/20/30ms)과 NACK 재전송 5프레임마다 20ms 휴지를 주입된 `Clock` 으로 소비 — 테스트는 수동 시계라 무슬립. DONE 대기는 `min(호출자 예산, 30s)`, NACK 10라운드 초과 시 즉시 false(C# `CompleteTxSession(false)` 동작). `cleanup_expired_sessions` 는 500ms 간격으로 틱. `DispatcherQueue` UI 마샬링은 미이식(프런트로 이동) |
+| 시리얼 서비스 (가상·실장치 분기 / PING / 스캔) | `Infrastructure/SerialService.cs` | `acc-xbee` | — | `serial.rs` | `tests/serial_service.rs` (신규 17건) | `DONE` | Phase 6b. 가상 모드는 `acc-core::VirtualDeviceManager` + 20ms 지연 + 주소 0, 실장치 모드는 게이트 → 상관 키 등록 → 브로드캐스트 전송 → 슬라이딩 마감 대기. **Fragment 활동 시 응답 타임아웃 연장**을 전용 테스트 2건(200ms 간격은 통과 / 500ms 간격은 None, 응답 타임아웃 300ms)으로 고정. `PingDeviceAsync` → `ping_device`(PONG→`Device` 투영), `ScanDevicesAsync` → `scan_devices`. `ISettingsService` 는 `SerialConfig` 2필드로 축소, PING 시간 페이로드는 `PingTimeSource` 주입(타임존 카탈로그/SNTP 미이식). 임계구역이 동기라 Tauri 연결 시 전용 스레드 필요 — README 참고. 운영시간 2개 호출은 Phase 8 로 이연(`ok_payload` 공개) |
 | 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs`, `virtual_fs.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 + 신규 | `DONE` | Phase 5c. 명령 13종 전부(ping/move/motion/power/error_clear/모터 2종/파일 4종/운영시간 2종) + 브로드캐스트 무응답. `Func<DateTimeOffset>` → `UnixSecondsProvider`(unix 초). 파일시스템은 C# `Dictionary` 삽입순서 의존이라 `Vec` 로 유지, 크기는 UTF-16 단위. `acc-xbee` 불필요 |
 
 ---
@@ -351,3 +356,53 @@
   이식(`RxEvent` 라우팅 / `SendPlan` 페이싱 / `cleanup_expired_sessions` 틱 / DONE 대기),
   (3) `SerialService` 나머지(가상모드 분기 / `PingDeviceAsync` / 운영시간 호출), (4) 트래픽 탭
   (`IComRawTrafficTap`) 과 `tracing` 전송 계층 로그, (5) 시리얼 모니터 UI 연결.
+
+## Phase 6b verification
+
+- Orchestrator re-verified 2026-10-01 KST: `cargo test -p acc-xbee` **89 PASS**, `acc-link` **61 PASS**, `clippy -D warnings` **PASS**.
+
+- Port written against `Infrastructure/XBeeService.cs` 와 `Infrastructure/SerialService.cs`
+  (전체); 위 2개 신규 행은 orchestrator 검토 대기로 `TESTING` (2026-10-01 KST).
+- `cargo test -p acc-xbee` → **PASS** (89 tests across 10 files: 기존 59건 + `service` 13,
+  `serial_service` 17). `cargo test -p acc-link` → **PASS** (61건, 변경 없음).
+- `cargo clippy -p acc-xbee --all-targets -- -D warnings` → **PASS**,
+  `cargo clippy -p acc-link --all-targets -- -D warnings` → **PASS**.
+  `rustfmt --check` 는 `acc-xbee` 전 파일 PASS. 단 워크스페이스 전체 `cargo fmt --check` 는
+  **`acc-protocol` 3개 파일(`deserializer.rs` / `error_text.rs` / `serializer.rs`)에서 기존 drift
+  로 실패**한다. 같은 이유로 `cargo clippy -p acc-protocol --all-targets -- -D warnings` 도
+  `tests/firmware_file_truncation.rs:89` 의 `assertions_on_constants` 로 실패한다. 둘 다 이번
+  작업과 무관한 선행 상태(툴체인 버전 차이)이고 수술적 변경 원칙상 손대지 않았다 — 별도 정리 필요.
+- MSTest 에는 `XBeeService` / `SerialService` 테스트가 **전무**해서 30건 전부 신규다.
+- 신규 모듈 3개:
+  - `clock.rs` — `Clock` 트레이트(`now_ms` + `sleep_ms`) + `SystemClock`. `acc-link` 가 인자로
+    받던 `Millis` 와 C# `Task.Delay`/`Thread.Sleep` 을 한 이음매로 묶어, 30초 세션 타임아웃도
+    실제 슬립 없이 테스트된다.
+  - `service.rs` — `XBeeService`. C# 이벤트 구독 7개를 `pump()` 의 라우팅 한 곳으로 모았고,
+    `send_message` 가 `SendPlan` 을 페이싱한 뒤 DONE 을 기다린다. 대기 중 도착한 이벤트는
+    버리지 않고 큐에 넣어 다음 `pump()` 가 돌려준다(C# 은 별도 수신 스레드라 유실 없음).
+  - `serial.rs` — `SerialService`. 가상/실장치 분기, `ping_device`, `scan_devices`,
+    `build_request_packet`, `ok_payload`.
+- `gate.rs` 에 `acquire()`(소유 permit) 1개 메서드만 추가했다. 임계구역이 `&mut self` 를 필요로
+  해서 `run_exclusive` 의 클로저 형태로는 빌릴 수 없기 때문이며, 기존 `run_exclusive` 와 테스트
+  4건은 그대로다.
+- 테스트 하네스(`tests/support/mod.rs`): `ManualClock`(슬립/읽기 타임아웃에만 전진),
+  `ScriptedLink`(예약 시각에 캔 데이터를 내주고 쓰기 시각을 기록 — 프래그먼트 페이싱을
+  `[0,10,20,30]ms` 로 직접 검증), `PeerLink`(API 프레임 파싱 → Fragment 재조립 →
+  `VirtualDeviceManager` → 응답 재프래그먼트 + NACK/DONE + AT `SH`/`SL` 응답). `PeerLink` 덕분에
+  실장치 분기 테스트가 이스케이프·프래그먼트·상관을 **양방향 실제 경로**로 통과한다.
+- 고정한 핵심 동작: `SendPlan` 프레임 간 지연, NACK 선택 재전송, 마지막 프래그먼트 뒤 구멍 즉시
+  NACK, 활동 타임아웃 NACK(라운드 10회 후 세션 폐기), NACK 11라운드 시 즉시 false,
+  10KiB 초과 거부, 호출자 예산 소진, **Fragment 활동 시 응답 타임아웃 연장**(통과/실패 대조군 2건),
+  가상모드 `(Virtual)` 접미사와 20ms 지연, PONG→`Device` 투영, 손실 프래그먼트의 NACK 복구.
+- 의존성: `acc-core` path dep 1개만 추가(`Cargo.lock` 신규 패키지 없음 — 의존 간선 1줄만 증가).
+- 보존한 C# quirk 와 의도적 차이는 `app/src-tauri/crates/acc-xbee/README.md` 에 정리
+  (`DispatcherQueue` 미이식, 동기 임계구역, `SerialConfig` 축소, `PingTimeSource` 주입,
+  `DeviceCommandGate` 가 현재는 이중 안전장치라는 점까지).
+- Phase 6b 이연 항목: (1) 실장치 COM 스모크 — `SerialPortLink` 는 여전히 유일한 미검증 타입,
+  (2) 운영시간 2개 호출(`SetOperatingHoursAsync` / `GetOperatingHoursAsync`) — 결과 DTO 와
+  타임존 오프셋이 Phase 8 `acc-core` 설정 작업에 묶여 있고, `send_binary_query` + `ok_payload`
+  로 바로 올릴 수 있게 둘 다 공개해 뒀다, (3) 트래픽 탭 2종(`ISerialTrafficTap` /
+  `IComRawTrafficTap`) 과 `tracing` 전송 계층 로그 — `SerialService` 에 아직 탭 이음매가 없다,
+  (4) 시리얼 모니터 UI 연결과 상태 폴링 태스크(각각 별도 행), (5) `XBeeTransport` 의 TX Status /
+  AT 타임아웃은 아직 `Instant` 기반이라 `Clock` 이음매 밖에 있다(실패한 `SH`/`SL` 읽기만 실제
+  2초 소요, 서비스 경로는 영향 없음).

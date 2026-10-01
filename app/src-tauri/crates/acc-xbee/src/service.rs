@@ -1,0 +1,440 @@
+//! `Infrastructure/XBeeService.cs` — the wiring that turns a radio into a message pipe.
+//!
+//! C# builds an `XBeeDevice`, a `SessionManager`, a `FragmentReceiver` and a
+//! `FragmentTransmitter`, then connects them with seven event subscriptions: RF data to the
+//! receiver, NACK/DONE from the receiver to the transmitter, complete messages and fragment
+//! progress out to the application. [`XBeeService`] owns the same four objects and performs the
+//! same routing inside [`XBeeService::pump`], returning [`ServiceEvent`]s instead of raising
+//! events.
+//!
+//! The two things `acc-link` deliberately left to this layer land here as well: the `SendPlan`
+//! pacing (`Task.Delay` between fragments, `Thread.Sleep` every five retransmissions) and the
+//! wait for DONE, both measured on an injected [`Clock`].
+
+use std::collections::VecDeque;
+
+use acc_link::fragment::SESSION_TIMEOUT_MS;
+use acc_link::receiver::DropReason;
+use acc_link::session::{Millis, CLEANUP_INTERVAL_MS};
+use acc_link::transmitter::{SendPlan, RETRANSMIT_PAUSE_EVERY, RETRANSMIT_PAUSE_MS};
+use acc_link::{
+    FragmentReceiver, FragmentTransmitter, NackOutcome, RxEvent, SessionManager, SessionTimeout,
+};
+
+use crate::clock::{Clock, SystemClock};
+use crate::device::DeviceEvent;
+use crate::error::SerialError;
+use crate::parser::ParseError;
+use crate::port::{SerialLink, SerialPortLink};
+use crate::transport::{XBeeTransport, AT_COMMAND_TIMEOUT_MS};
+
+/// What a [`XBeeService::pump`] pass observed, in the order C# raises the matching events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServiceEvent {
+    /// `OnMessageReceived` — a reassembled message for the layer above. The DONE frame has
+    /// already gone out by the time this is reported.
+    MessageReceived {
+        /// Reassembled bytes.
+        data: Vec<u8>,
+        /// 64-bit address the message came from.
+        source_address: u64,
+    },
+    /// `OnFragmentProgress` → `OnFragmentActivity`: a new fragment was stored, which is the
+    /// signal that pushes [`crate::SlidingDeadline`] back.
+    FragmentActivity {
+        /// Message being reassembled.
+        msg_id: u16,
+        /// Index just stored.
+        frag_idx: u16,
+        /// Fragment count for the message.
+        frag_cnt: u16,
+    },
+    /// `HandleDone` completed a live TX session: the peer has the whole message.
+    TxAcknowledged {
+        /// Message the peer acknowledged.
+        msg_id: u16,
+    },
+    /// A TX session was given up on — [`MAX_NACK_ROUNDS`](acc_link::fragment::MAX_NACK_ROUNDS)
+    /// exceeded, or the session outlived [`SESSION_TIMEOUT_MS`]. Both complete the session with
+    /// `false` in C#, which makes `SendMessageAsync` return immediately.
+    TxAbandoned {
+        /// Message that will never be acknowledged.
+        msg_id: u16,
+    },
+    /// An incomplete RX session outlived [`SESSION_TIMEOUT_MS`] and was dropped.
+    RxExpired {
+        /// Message that will never be reassembled.
+        msg_id: u16,
+    },
+    /// A frame or session was discarded. These are the `OnLog` lines WinUI never subscribed to.
+    Dropped(DropReason),
+    /// An API-layer parse failure, from [`DeviceEvent::ParseError`].
+    ParseError(ParseError),
+}
+
+/// XBee DigiMesh communication with Fragment Protocol support (`XBeeService`).
+pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
+    transport: XBeeTransport<L>,
+    sessions: SessionManager,
+    receiver: FragmentReceiver,
+    transmitter: FragmentTransmitter,
+    clock: C,
+    /// Events produced while [`XBeeService::send_message`] was waiting for its DONE, handed to
+    /// the next [`XBeeService::pump`] rather than dropped.
+    pending: VecDeque<ServiceEvent>,
+    last_cleanup_ms: Millis,
+    connected: bool,
+}
+
+impl<C: Clock> XBeeService<SerialPortLink, C> {
+    /// `ConnectAsync` — open the port, then clear its buffers and read `SH`/`SL`.
+    ///
+    /// `baud_rate` defaults to [`DEFAULT_BAUD_RATE`](crate::port::DEFAULT_BAUD_RATE) in C#;
+    /// pass it explicitly here.
+    pub fn connect(port_name: &str, baud_rate: u32, clock: C) -> Result<Self, SerialError> {
+        let link = SerialPortLink::open(port_name, baud_rate)?;
+        let mut service = Self::new(link, clock);
+        service.initialize()?;
+        Ok(service)
+    }
+}
+
+impl<L: SerialLink, C: Clock> XBeeService<L, C> {
+    /// Wrap an already-open link. The port is open, so the service starts connected; see
+    /// `README.md` for why opening moved out of this type.
+    pub fn new(link: L, clock: C) -> Self {
+        let last_cleanup_ms = clock.now_ms();
+        Self {
+            transport: XBeeTransport::new(link),
+            sessions: SessionManager::new(),
+            receiver: FragmentReceiver::new(),
+            transmitter: FragmentTransmitter::new(),
+            clock,
+            pending: VecDeque::new(),
+            last_cleanup_ms,
+            connected: true,
+        }
+    }
+
+    /// The rest of `XBeeDevice.ConnectAsync`: discard whatever the port buffered, drop any
+    /// partial frame, and read the module's own address.
+    ///
+    /// Returns the address, which is 0 when `SH`/`SL` could not be read — the "check `AP=2`"
+    /// case C# reports by logging and carrying on.
+    pub fn initialize(&mut self) -> Result<u64, SerialError> {
+        self.transport.clear_buffers()?;
+        self.transport.reset();
+        self.sessions.clear_all_sessions();
+        self.connected = true;
+        self.transport
+            .read_address64(std::time::Duration::from_millis(AT_COMMAND_TIMEOUT_MS))
+    }
+
+    /// `IsConnected`.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    /// `Address64` — 0 until [`XBeeService::initialize`] has read the registers.
+    #[must_use]
+    pub fn address64(&self) -> u64 {
+        self.transport.address64()
+    }
+
+    /// The link, for its port name or — in tests — the frames written to it.
+    pub fn link(&self) -> &L {
+        self.transport.link()
+    }
+
+    /// `Disconnect` — mark the service down and abandon every session. The link is dropped when
+    /// the service is.
+    pub fn disconnect(&mut self) {
+        self.connected = false;
+        self.sessions.clear_all_sessions();
+        self.transport.reset();
+        self.pending.clear();
+    }
+
+    /// `SendMessageAsync` — fragment `data`, pace the fragments onto the air, then wait for the
+    /// peer's DONE.
+    ///
+    /// `timeout_ms` is the caller's budget, which C# passes in as a `CancellationToken` built
+    /// from [`session_timeout_ms`](crate::correlation::session_timeout_ms); the DONE wait is
+    /// additionally capped at [`SESSION_TIMEOUT_MS`]. `Ok(false)` is every C# `return false`:
+    /// a message over the 10 KiB ceiling, the budget running out mid-send, no DONE before the
+    /// deadline, and a session abandoned after too many NACK rounds.
+    pub fn send_message(
+        &mut self,
+        data: &[u8],
+        dest_address64: u64,
+        timeout_ms: u64,
+    ) -> Result<bool, SerialError> {
+        let start = self.clock.now_ms();
+        // C# logs "Message too large" and returns false; `begin_send` is the only failure.
+        let Ok(plan) = self.transmitter.begin_send(&mut self.sessions, data, start) else {
+            return Ok(false);
+        };
+
+        let msg_id = plan.msg_id;
+        let deadline = start.saturating_add(timeout_ms);
+        let acknowledged = self.send_plan(&plan, dest_address64, deadline);
+
+        // The C# `finally`: harmless once a DONE has already removed the session.
+        self.sessions.complete_tx_session(msg_id, false);
+        acknowledged
+    }
+
+    /// One pass of the C# read thread plus its 500 ms cleanup timer: read the port, route
+    /// whatever arrived, and expire stale sessions.
+    ///
+    /// The read blocks for at most [`READ_TIMEOUT_MS`](crate::port::READ_TIMEOUT_MS), so this is
+    /// the call a caller loops on.
+    pub fn pump(&mut self) -> Result<Vec<ServiceEvent>, SerialError> {
+        let mut events: Vec<ServiceEvent> = self.pending.drain(..).collect();
+        self.pump_once(&mut events)?;
+        Ok(events)
+    }
+
+    /// `ResetStats`.
+    pub fn reset_stats(&mut self) {
+        self.receiver.reset_stats();
+        self.transmitter.reset_stats();
+    }
+
+    /// `GetSessionCounts` — `(tx, rx)`.
+    #[must_use]
+    pub fn session_counts(&self) -> (usize, usize) {
+        self.sessions.session_counts()
+    }
+
+    /// `TotalFragmentsSent`.
+    #[must_use]
+    pub fn total_fragments_sent(&self) -> u32 {
+        self.transmitter.total_fragments_sent()
+    }
+
+    /// `RetransmittedFragments`.
+    #[must_use]
+    pub fn retransmitted_fragments(&self) -> u32 {
+        self.transmitter.retransmitted_fragments()
+    }
+
+    /// `TotalFragmentsReceived`.
+    #[must_use]
+    pub fn total_fragments_received(&self) -> u32 {
+        self.receiver.total_fragments_received()
+    }
+
+    /// `NacksSent`.
+    #[must_use]
+    pub fn nacks_sent(&self) -> u32 {
+        self.receiver.nacks_sent()
+    }
+
+    /// `CrcFailures`.
+    #[must_use]
+    pub fn crc_failures(&self) -> u32 {
+        self.receiver.crc_failures()
+    }
+
+    /// `MessagesCompleted`.
+    #[must_use]
+    pub fn messages_completed(&self) -> u32 {
+        self.receiver.messages_completed()
+    }
+
+    /// The `for` loop over `fragments` plus the DONE wait that follows it.
+    fn send_plan(
+        &mut self,
+        plan: &SendPlan,
+        dest_address64: u64,
+        deadline: Millis,
+    ) -> Result<bool, SerialError> {
+        let last = plan.fragments.len().saturating_sub(1);
+        for (index, fragment) in plan.fragments.iter().enumerate() {
+            // C# checks `ct.IsCancellationRequested` before each fragment.
+            if self.clock.now_ms() >= deadline {
+                return Ok(false);
+            }
+
+            self.transport.send_data_no_wait(dest_address64, fragment)?;
+
+            if index < last {
+                self.clock.sleep_ms(plan.inter_fragment_delay_ms);
+            }
+        }
+
+        self.wait_for_done(plan.msg_id, deadline)
+    }
+
+    /// `await session.Completion.Task.WaitAsync(linked.Token)`, where `linked` is the caller's
+    /// token and a fresh [`SESSION_TIMEOUT_MS`] token.
+    fn wait_for_done(&mut self, msg_id: u16, deadline: Millis) -> Result<bool, SerialError> {
+        let now = self.clock.now_ms();
+        let done_deadline = deadline.min(now.saturating_add(SESSION_TIMEOUT_MS));
+
+        while self.clock.now_ms() < done_deadline {
+            let mut events = Vec::new();
+            self.pump_once(&mut events)?;
+
+            let mut result = None;
+            for event in events {
+                match event {
+                    // `TrySetResult(true)` on our session.
+                    ServiceEvent::TxAcknowledged { msg_id: id } if id == msg_id => {
+                        result = Some(true);
+                    }
+                    // `CompleteTxSession(msgId, false)` resolves the wait early.
+                    ServiceEvent::TxAbandoned { msg_id: id } if id == msg_id => {
+                        result = Some(false);
+                    }
+                    other => self.pending.push_back(other),
+                }
+            }
+
+            if let Some(result) = result {
+                return Ok(result);
+            }
+        }
+
+        Ok(false)
+    }
+
+    /// `SerialPortWrapper.OnDataReceived` → `XBeeDevice.HandleFrame` → the four subscriptions,
+    /// then the cleanup timer tick.
+    fn pump_once(&mut self, events: &mut Vec<ServiceEvent>) -> Result<(), SerialError> {
+        for event in self.transport.poll()? {
+            match event {
+                DeviceEvent::RxPacket(rx) => {
+                    let now = self.clock.now_ms();
+                    let rx_events = self.receiver.process_rf_data(
+                        &mut self.sessions,
+                        &rx.rf_data,
+                        rx.source_address64,
+                        now,
+                    );
+                    self.route_rx_events(rx_events, events)?;
+                }
+                DeviceEvent::ParseError(err) => events.push(ServiceEvent::ParseError(err)),
+                // Nothing in this service awaits a TX Status or an AT response outside
+                // `initialize`, so there is none to correlate — the C# dictionary lookup misses
+                // in exactly the same way.
+                DeviceEvent::TxStatus(_) | DeviceEvent::AtResponse(_) => {}
+            }
+        }
+
+        self.tick_cleanup(events)
+    }
+
+    /// The receiver → transmitter / transport / application routing, in `RxEvent` order.
+    fn route_rx_events(
+        &mut self,
+        rx_events: Vec<RxEvent>,
+        events: &mut Vec<ServiceEvent>,
+    ) -> Result<(), SerialError> {
+        for rx_event in rx_events {
+            match rx_event {
+                RxEvent::NackReceived {
+                    nack,
+                    source_address,
+                } => match self.transmitter.handle_nack(&mut self.sessions, &nack) {
+                    NackOutcome::Retransmit { frames, .. } => {
+                        self.retransmit(&frames, source_address)?;
+                    }
+                    NackOutcome::MaxRoundsExceeded => events.push(ServiceEvent::TxAbandoned {
+                        msg_id: nack.msg_id,
+                    }),
+                    // "NACK for unknown msg_id" — C# logs and ignores it.
+                    NackOutcome::UnknownSession => {}
+                },
+                RxEvent::DoneReceived { msg_id } => {
+                    if self
+                        .transmitter
+                        .handle_done(&mut self.sessions, msg_id)
+                        .is_some()
+                    {
+                        events.push(ServiceEvent::TxAcknowledged { msg_id });
+                    }
+                }
+                RxEvent::FragmentProgress {
+                    msg_id,
+                    frag_idx,
+                    frag_cnt,
+                } => events.push(ServiceEvent::FragmentActivity {
+                    msg_id,
+                    frag_idx,
+                    frag_cnt,
+                }),
+                RxEvent::SendNack {
+                    dest_address,
+                    frame,
+                    ..
+                }
+                | RxEvent::SendDone {
+                    dest_address,
+                    frame,
+                    ..
+                } => {
+                    self.transport.send_data_no_wait(dest_address, &frame)?;
+                }
+                RxEvent::MessageReceived {
+                    data,
+                    source_address,
+                } => events.push(ServiceEvent::MessageReceived {
+                    data,
+                    source_address,
+                }),
+                RxEvent::Dropped(reason) => events.push(ServiceEvent::Dropped(reason)),
+            }
+        }
+
+        Ok(())
+    }
+
+    /// `HandleNack`'s retransmission loop, including its `Thread.Sleep(20)` every five frames.
+    fn retransmit(&mut self, frames: &[Vec<u8>], dest_address64: u64) -> Result<(), SerialError> {
+        for (sent, frame) in frames.iter().enumerate() {
+            self.transport.send_data_no_wait(dest_address64, frame)?;
+            if (sent + 1) % RETRANSMIT_PAUSE_EVERY == 0 {
+                self.clock.sleep_ms(RETRANSMIT_PAUSE_MS);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// `SessionManager`'s 500 ms `Timer` callback, rate-limited to that cadence.
+    fn tick_cleanup(&mut self, events: &mut Vec<ServiceEvent>) -> Result<(), SerialError> {
+        let now = self.clock.now_ms();
+        if now.saturating_sub(self.last_cleanup_ms) < CLEANUP_INTERVAL_MS {
+            return Ok(());
+        }
+        self.last_cleanup_ms = now;
+
+        for timeout in self.sessions.cleanup_expired_sessions(now) {
+            match timeout {
+                SessionTimeout::RxSessionExpired { msg_id } => {
+                    events.push(ServiceEvent::RxExpired { msg_id });
+                }
+                SessionTimeout::RxActivityExpired {
+                    msg_id,
+                    source_address,
+                } => {
+                    let rx_events = self.receiver.handle_activity_timeout(
+                        &mut self.sessions,
+                        msg_id,
+                        source_address,
+                        now,
+                    );
+                    self.route_rx_events(rx_events, events)?;
+                }
+                SessionTimeout::TxSessionExpired { msg_id } => {
+                    events.push(ServiceEvent::TxAbandoned { msg_id });
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
