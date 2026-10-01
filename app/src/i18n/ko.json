@@ -336,5 +336,9 @@
   "OperatingHours_Compare_Footer_Batch": "{{match}} / {{total}} 일치 · {{diff}} 불일치 · {{error}} 응답없음",
   "OperatingHours_Compare_Footer_Diff": "{{count}}개 요일에서 차이가 발견되었습니다.",
   "OperatingHours_Compare_Footer_MatchSingle": "장치 스케줄이 서버와 완전히 일치합니다.",
-  "OperatingHours_Compare_Footer_ErrorSingle": "장치 통신에 실패했습니다."
+  "OperatingHours_Compare_Footer_ErrorSingle": "장치 통신에 실패했습니다.",
+
+  "ReleaseNotes_Title": "릴리즈 노트",
+  "ReleaseNotes_Close": "닫기",
+  "ReleaseNotes_InstalledBadge": "현재 설치됨"
 }

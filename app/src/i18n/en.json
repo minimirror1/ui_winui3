@@ -336,5 +336,9 @@
   "OperatingHours_Compare_Footer_Batch": "{{match}} / {{total}} match · {{diff}} mismatch · {{error}} no response",
   "OperatingHours_Compare_Footer_Diff": "Differences found in {{count}} day(s).",
   "OperatingHours_Compare_Footer_MatchSingle": "Device schedule fully matches the server.",
-  "OperatingHours_Compare_Footer_ErrorSingle": "Failed to communicate with the device."
+  "OperatingHours_Compare_Footer_ErrorSingle": "Failed to communicate with the device.",
+
+  "ReleaseNotes_Title": "Release Notes",
+  "ReleaseNotes_Close": "Close",
+  "ReleaseNotes_InstalledBadge": "Installed"
 }

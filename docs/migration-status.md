@@ -232,7 +232,7 @@
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`) |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
-| 릴리즈 노트 창 | `UI/Views/ReleaseNotesWindow.xaml`, `ReleaseNotesViewModel.cs`, `Core/Utilities/ReleaseNotesCatalog.cs` | React 모달/라우트 | `routes/release-notes/`, `src/data/release-notes.ts` | `app_version` | `ReleaseNotesCatalogTests` → Vitest | `NOT_STARTED` | 카탈로그를 데이터 파일로 분리. 글리프 16종 재매핑. "최신==앱버전" 검사 유지 |
+| 릴리즈 노트 창 | `UI/Views/ReleaseNotesWindow.xaml`, `ReleaseNotesViewModel.cs`, `Core/Utilities/ReleaseNotesCatalog.cs` | React 모달/라우트 | `routes/release-notes/`, `src/data/release-notes.ts` | `app_version` | `ReleaseNotesCatalogTests` → Vitest | `TESTING` | 카탈로그를 데이터 파일로 분리(버전/날짜/헤드라인/항목 14종 전부 이식). 글리프 16종 → `lucide-react` 키 매핑. **R9**: 별도 webview 대신 기존 셸 안 `/release-notes` 라우트. "최신==앱버전" 검사는 3자리 semver ↔ 4자리 카탈로그 버전 접두(`major.minor.patch`) 비교로 유지(`versionsMatch`) |
 
 ---
 
@@ -1362,3 +1362,77 @@ C# 보다 강해진 지점이 셋이다.
   읽기/쓰기)은 미실시 — 이 샌드박스에는 도달 가능한 장치도 백엔드도 없다. 가상 장치
   경로(`acc-core::virtual_device` 의 SET/GET_OPERATE_TIME 핸들러, Phase 5c 부터 `DONE`)와
   `acc-backend` 의 레코딩 페이크 기반 크레이트 테스트로만 검증됐다.
+
+---
+
+## Phase 9l verification
+
+- Port written against `Core/Utilities/ReleaseNotesCatalog.cs`, `Core/Models/ReleaseNote.cs`,
+  `UI/ViewModels/ReleaseNotesViewModel.cs`, `UI/Views/ReleaseNotesWindow.xaml` + `.xaml.cs`,
+  `UI/Helpers/ReleaseNotesWindowHost.cs`(참고만 — **R9**: 별도 창을 열지 않으므로 포트 대상
+  아님), `ReleaseNotesCatalogTests.cs` → Vitest. §6 행 **릴리즈 노트 창** 을 `NOT_STARTED` →
+  `TESTING` 으로 갱신(2026-10-02 KST). 운영시간 헤더 뒤로 버튼은 그대로 `BLOCKED`(손대지
+  않음), Phase 10/XBee 전용 연결 표면/설정 저장 실패 토스트/터미널·로그 탭 삭제는 범위 밖.
+- **R9 단일 창**: WinUI 는 `ReleaseNotesWindowHost` 로 별도 `Window`(`WebviewWindow` 상당)를
+  단일 인스턴스로 열고 다시 누르면 `Activate()` 만 했다. 포트는 두 번째 webview를 전혀
+  띄우지 않고 기존 스텁 라우트 `/release-notes`(이미 `App.tsx`/`TitleBar.tsx` 에 배선되어
+  있던 것, 9a)를 실제 페이지로 교체했을 뿐 — 셸(사이드바+타이틀바) 안에서 열리고 "닫기"는
+  `navigate(-1)` 로 이전 라우트로 돌아간다. 시리얼 모니터처럼 "새 창으로 열기" 보조 경로를
+  추가해야 할 요구가 작업 지시에 없어 만들지 않았다(불필요한 사전 추상화 금지).
+- **글리프 16종 재매핑**: `Core/Utilities/ReleaseNotesCatalog.cs` 의 Segoe Fluent Icons
+  비가시 리터럴 16개(Shield/Sync/Warning/File/Play/Repeat/Settings/Theme/Filter/Power/Clock/
+  Cloud/View/Error/Plug/Edit)는 `src/data/release-notes.ts` 에 안정적인 키 문자열(`"shield"`
+  등)로만 저장하고, `routes/release-notes/icons.ts` 의 `RELEASE_NOTE_ICONS` 레코드가
+  `lucide-react` 컴포넌트로 매핑한다 — React 트리에는 원본 글리프 코드포인트가 전혀 들어가지
+  않는다. `Play`(`GlyphPlay`)는 원본 카탈로그에서도 어떤 항목에도 쓰이지 않지만 타입/매핑
+  모두에 포함시켜 16종을 그대로 보존했다.
+- **"최신==앱버전" 검사 — 버전 자릿수 불일치 정규화**: `tauri.conf.json`/`package.json` 은
+  3자리 semver(`1.1.17`)이고 포트된 카탈로그는 레거시 그대로 4자리
+  WinUI/MSIX 버전(`1.1.17.1`)을 유지한다(의도적으로 카탈로그 이력은 건드리지 않음 — 작업
+  지시가 "카탈로그 이력을 그대로 유지하고 비교만 정규화"를 선호한다고 명시). `data/
+  release-notes.ts::versionsMatch(appVersion, catalogVersion)` 가 두 버전 문자열의 앞
+  3자리(`major.minor.patch`)만 비교해 "1.1.17" ↔ "1.1.17.1" 을 같은 것으로 본다 —
+  `ReleaseNotesViewModel.IsSelectedInstalled`(정확히 같은 문자열 비교, WinUI 쪽은 버전
+  체계가 하나뿐이라 가능했던 방식)의 의도를 두 체계 사이에서 보존한 것. `findReleaseNote`
+  (정확 일치, WinUI `Find` 그대로)와 `findReleaseNoteForAppVersion`(접두 비교, 기본 선택/
+  배지 전용)을 분리해 두 용례를 섞지 않았다.
+- `ReleaseNotesCatalogTests.Latest_MatchesManifestVersion`(Package.appxmanifest 버전과
+  카탈로그 맨 앞 항목 비교)은 `release-notes.test.ts` 의 "latest matches the app's version
+  source" 테스트로 포트 — manifest 대신 `tauri.conf.json` 을 **디스크에서 직접 읽어서**
+  비교한다(정적 import 가 아님: `tsconfig.json` 의 `include: ["src"]` 밖에 있는 파일이라
+  정적 import 시 `pnpm typecheck` 가 깨진다). 나머지 5건(정렬/중복/4자리+ISO 형식/
+  headline+items 비어있지 않음/이력 전체 커버/`Find` null 처리)은 그대로 1:1 포트.
+- 프런트엔드: 스텁 `routes/release-notes/index.tsx`("Release notes (Phase 5+)")를
+  `ReleaseNotesPage.tsx` + `VersionList.tsx`(버전 목록, 날짜 포함) + `ReleaseNoteDetail.tsx`
+  (헤드라인/날짜/아이콘+제목+본문 항목) + `icons.ts` 로 교체. 기본 선택은
+  `findReleaseNoteForAppVersion(appVersion) ?? latestReleaseNote` — 뷰모델 생성자의
+  `Find(installedVersion) ?? Releases[0]` 과 동일한 우선순위. `app_version`
+  IPC(`ipc/app.ts::getAppVersion`, 9a 부터 기존)를 그대로 재사용, 새 커맨드 없음.
+  "현재 설치됨" 배지는 `isInstalled` bool 하나로 뷰모델의 `IsSelectedInstalled` 를 대체.
+  UI 크롬(제목/닫기/배지)은 en/ko 키 3개(`ReleaseNotes_Title/Close/InstalledBadge`) 추가,
+  양쪽 키 집합 동일(337개로 증가). 본문 Korean copy(headline/title/body)는 작업 지시대로
+  i18n 을 거치지 않고 카탈로그 원문 그대로 유지 — 제품 이력이라 번역하지 않는다.
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS** (279건 = 기존
+  266 + 신규 13: `data/release-notes.test.ts` 8 / `routes/release-notes/
+  ReleaseNotesPage.test.tsx` 5 — 9k 까지의 266건은 전부 그대로 녹색).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**, 516 테스트
+  (회귀 없음 — 이번 phase 는 Rust 소스를 전혀 건드리지 않았다. `app_version` 커맨드는
+  9a 부터 기존). `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets --
+  -D warnings` → **PASS**.
+- 앱 크레이트는 이 환경에서 여전히 빌드되지 않음(9a–9k 와 동일한 `glib-2.0`/`pkg-config`
+  부재) — 이번 phase 는 애초에 Rust 를 건드리지 않아 영향 없음.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 9l)
+
+- 운영시간 헤더 뒤로 버튼(§6 행 234) — `BLOCKED` 그대로, 사용자 확인 필요(이번 phase 는
+  건드리지 않음).
+- Phase 10 백그라운드 서비스/SSE/`OperatingHoursAutoSyncService`/모니터링 서비스 기동 — 범위
+  밖, 그대로 `NOT_STARTED`.
+- XBee 전용 연결 설정 화면, 설정 저장 실패 토스트, 터미널/로그 탭 삭제 — 범위 밖, 그대로.
+- Phase 12 업데이터 패키징 — 범위 밖. 버전 단일 출처는 `tauri.conf.json`/`app_version` 로
+  유지(이번 phase 가 새로 추가한 것은 없음, 기존 9a 배선 재사용).
+- 시리얼 모니터처럼 "새 창으로 열기" 보조 경로는 만들지 않았다 — 작업 지시가 R9 로 단일
+  라우트를 명시했고, 요구되지 않은 기능이라 추가하지 않음.
+- 실기 검증(실제 Windows 패키지 버전 범프 시 카탈로그 추가를 깜빡했을 때 회귀 테스트가
+  실제로 잡아주는지, 실제 타이틀바 배지 클릭→라우트 전환의 수동 확인)은 미실시 — 이
+  샌드박스에는 빌드된 앱도 Windows 호스트도 없다. `pnpm test`/`pnpm typecheck` 로만 검증.
