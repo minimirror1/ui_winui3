@@ -3,11 +3,16 @@ import type { DeviceDto } from "./DeviceDto";
 import type { FileListingDto } from "./FileListingDto";
 import type { GetFileDto } from "./GetFileDto";
 import type { MotorDto } from "./MotorDto";
+import type { PowerCtrlDto } from "./PowerCtrlDto";
+import type { RelayLockDto } from "./RelayLockDto";
 import type { SaveFileDto } from "./SaveFileDto";
 import type { VerifyFileDto } from "./VerifyFileDto";
 
 /** `BinaryMotionAction`'s names, as `device_motion_ctrl` expects them. */
 export type MotionAction = "Play" | "Stop" | "Pause" | "Seek" | "RepeatPlay";
+
+/** The two `BinaryPowerAction`s the Power tab offers; `Reboot` has no button in the legacy UI. */
+export type PowerAction = "On" | "Off";
 
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
 export function devicePing(deviceId: number): Promise<DeviceDto | null> {
@@ -88,4 +93,36 @@ export function deviceVerifyFile(
   content: string,
 ): Promise<VerifyFileDto> {
   return invoke<VerifyFileDto>("device_verify_file", { deviceId, path, content });
+}
+
+/**
+ * `OnRelayUnlocked` — registers a completed slide-to-unlock and opens the backend's 15s validity
+ * window.
+ *
+ * **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R3). The relay's unlocked state lives in
+ * Rust (`commands/power.rs`), not in the store: `devicePowerCtrl` sends nothing to the device
+ * without it, so a frontend that mishandles `isRelayUnlocked` still cannot switch the relay.
+ */
+export function deviceRelayUnlock(deviceId: number): Promise<RelayLockDto> {
+  return invoke<RelayLockDto>("device_relay_unlock", { deviceId });
+}
+
+/** `LockRelay` — auto-lock reached, device changed, or the Power tab was left. */
+export function deviceRelayLock(deviceId: number): Promise<RelayLockDto> {
+  return invoke<RelayLockDto>("device_relay_lock", { deviceId });
+}
+
+/**
+ * `SetPowerOnAsync`/`SetPowerOffAsync` — POWER_CTRL plus the re-ping, in one round trip.
+ *
+ * Refused with `success: false` (and nothing sent to the device) whenever the backend's unlock
+ * window is closed, whatever the caller believes about it.
+ */
+export function devicePowerCtrl(deviceId: number, action: PowerAction): Promise<PowerCtrlDto> {
+  return invoke<PowerCtrlDto>("device_power_ctrl", { deviceId, action });
+}
+
+/** `ClearErrorAsync` — ERROR_CLEAR plus the re-ping. Needs no unlock: it never moves the relay. */
+export function deviceErrorClear(deviceId: number): Promise<DeviceDto | null> {
+  return invoke<DeviceDto | null>("device_error_clear", { deviceId });
 }

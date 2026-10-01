@@ -41,6 +41,13 @@
   `clippy --all-targets -D warnings` / `fmt --check` PASS — 아래 "Phase 8 verification" 참고).
   **Windows Credential Manager 실기 검증**(PasswordVault 로 저장한 키를 `keyring` 이 읽는지),
   Tauri 경로 주입, 프런트 스토어는 계속 이연. §4 의 "시간 표시 포맷터" 행은 TS 대상이라 Phase 9.
+- Phase 9f(장치 상세 전원 탭 + 슬라이드-투-언락 + 릴레이 안전 잠금) 구현 완료 → §6 의 전원 릴레이 /
+  계측 4칸 / 슬라이드-투-언락 3개 행은 `TESTING` (`pnpm typecheck`/`lint` PASS, `pnpm test` 141건
+  PASS(신규 31건) / `cargo test -p acc-protocol` 156건(신규 7) / `-p acc-xbee` 101건(신규 2) /
+  `clippy -p acc-core -p acc-xbee --all-targets -D warnings` PASS — 아래 "Phase 9f verification"
+  참고). **R3 완화 적용**: 해제 상태 + 15초 유효창 판정이 Rust (`acc_protocol::relay`) 에 있고
+  `device_power_ctrl` 이 그것을 통과하지 못하면 장치에 아무것도 보내지 않는다. 앱 크레이트
+  컴파일 검증은 9a–9e 와 같은 이유로 계속 이연.
 - Phase 9c(시리얼 모니터 UI + 트래픽 탭 + 패킷 디코더 IPC) 구현 완료 → §6 의 시리얼 모니터 5개 행,
   §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은 `TESTING`
   (`pnpm typecheck`/`lint` PASS, `pnpm test` 57건 PASS(신규 37건) / `cargo test -p acc-core` 146건
@@ -166,9 +173,9 @@
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`, `device_get_motor_state` (패치 병합은 Rust `apply_patches` 재사용, 백엔드에서 수행) | Vitest (5건: 폴링 시작/중단/언마운트 3건 포함) | `DONE` | **개요 탭에서만 폴링** — `useMotorPolling` 훅이 Overview 탭이 마운트된 동안만 존재, 언마운트(탭 전환/페이지 이탈)가 곧 중단 조건. 간격 250~5000ms(`MotorPollingIntervals` 프리셋 그대로). 모터별 `MoveMotorCommand`(드래그로 모터 직접 구동)는 이번 단계 범위 밖 — 포지션 슬라이더는 읽기 전용 |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
-| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/` | `device_power_ctrl`, `device_error_clear` | **전용 회귀 테스트 필수** | `NOT_STARTED` | **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + CanExecute 가드. Rust 측에서도 해제 상태 검증 권장 |
-| 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | — | `NOT_STARTED` | **현행은 `—` 하드코딩 자리표시자.** 기능 추가 금지 — 자리표시자 그대로 이식 |
-| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest (pointer 이벤트) | `NOT_STARTED` | 임계값(끝에서 6px), 미달 복귀, capture lost 리셋, CSS 셔머 |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 21건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 7 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다 |
+| 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
+| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 10건(`SlideToUnlock.test.tsx`, pointer 이벤트) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
@@ -687,3 +694,81 @@ C# 보다 강해진 지점이 둘이다.
 - 다중 fragment 전송 실증은 **여전히 미달성**이다. 2047바이트까지의 SAVE_FILE 요청은
   `acc-link` 의 fragment 경로를 타야 하지만, 가상 모드는 `VirtualDeviceManager` 가 in-process
   로 답하고 실장치 경로는 Phase 6b 의 탭 이음매 이연과 같은 이유로 실측 전이다(R1).
+
+---
+
+## Phase 9f verification
+
+- Port written against `UI/Views/DeviceDetailPage.xaml:484-840`,
+  `UI/ViewModels/DeviceDetailViewModel.cs:33-35` / `:85-130` / `:780-844`,
+  `UI/Controls/SlideToUnlockControl.xaml` + `.xaml.cs`;
+  §6 의 전원 릴레이 / 계측 4칸 / 슬라이드-투-언락 3개 행은 orchestrator 검토 대기로 `TESTING`
+  (2026-10-01 KST).
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (141건 = 기존 110 + 신규 31: `components/SlideToUnlock.test.tsx` 10 /
+  `stores/deviceDetailStore.power.test.ts` 13 /
+  `routes/device-detail/PowerTab/PowerTab.test.tsx` 7 / `DeviceDetailPage.test.tsx` 전원 탭 1).
+- `cargo test -p acc-protocol` → **PASS** (156건 = 기존 149 + 신규 7:
+  `tests/relay_unlock_guard.rs`). `cargo test -p acc-xbee` → **PASS** (101건 = 기존 99 + 신규 2:
+  `power_ctrl`/`error_clear` 가상 모드 왕복). `cargo test -p acc-core` → **PASS** (146, 회귀 없음).
+- `cargo clippy -p acc-core -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+  `-p acc-protocol` 은 기존 `tests/firmware_file_truncation.rs:89` `assertions_on_constants`
+  로 여전히 실패한다(이번 작업과 무관, 손대지 않음); `-A` 로 끄면 신규 코드 포함 **PASS**.
+  `rustfmt --check` 는 이번 신규/수정 파일 전부 통과.
+
+### 릴레이 안전 잠금 (migration-plan R3) — 어디서 막는가
+
+| 안전 요소 | 판정 위치 | 집행 위치 | 테스트 |
+|---|---|---|---|
+| 슬라이드 해제 제스처 | `components/SlideToUnlock.tsx` (끝에서 6px, 미달 복귀, capture lost 리셋) | 해제 성공만 `device_relay_unlock` 을 호출 — 그 호출이 실패하면 UI 는 잠긴 채로 남는다(fail closed) | `SlideToUnlock.test.tsx` 10건 |
+| 해제 상태 + 15초 유효창 | `acc_protocol::relay::RelayUnlockGuard` (Rust, 단조 시계) | `device_power_ctrl` 이 `authorize` 실패 시 **POWER_CTRL 미전송** + `success: false` 반환 | `relay_unlock_guard.rs` 7건, `deviceDetailStore.power.test.ts` (거부 응답 시 UI 재잠금) |
+| 15초 자동 재잠금 | 백엔드 유효창(권위) + 프런트 1초 티커(표시) | 유효창은 호출 없이도 만료된다; 프런트는 해제 시각 기준 deadline 에서 남은 초를 **계산**한다(감산이 아님) | `relay_unlock_guard.rs`(만료/갱신), `deviceDetailStore.power.test.ts`(60초 뒤 티커 1회로도 재잠금), `PowerTab.test.tsx`(15초 뒤 UI 재잠금) |
+| `CanExecute` 가드 | `canSetPower`(= `IsRelayUnlocked && !IsRelayOn` / `&& IsRelayOn`) | 버튼 `disabled` + 스토어 액션 자체의 재확인 | `deviceDetailStore.power.test.ts`(잠김/상태 불일치 시 IPC 미호출), `PowerTab.test.tsx` |
+| 조작 후 유효창 갱신 | `StartRelayAutoLockTimer` → 성공 시 `guard.unlock` 재호출 | `device_power_ctrl` 응답의 `relay.secondsRemaining` 이 프런트 카운트다운을 다시 15로 올린다 | `relay_unlock_guard.rs`(갱신 후 원래 창 밖에서도 허가), `deviceDetailStore.power.test.ts` |
+
+C# 보다 강해진 지점이 셋이다.
+
+1. **백엔드 해제 검증.** C# 은 `IsRelayUnlocked` 플래그 + `CanExecute` 뿐이라 뷰모델 상태를
+   잘못 들고 있으면 그대로 POWER_CTRL 이 나간다. 이제는 Rust 가 같은 판정을 한 번 더 하고,
+   실패하면 장치에 아무것도 보내지 않는다.
+2. **티커가 멈춰도 닫히는 유효창.** C# 의 재잠금은 `DispatcherQueueTimer` 하나에 달려 있었다.
+   백엔드 유효창은 시간이 지나면 스스로 닫히고, 프런트 카운트다운도 deadline 에서 역산하므로
+   스로틀된 `setInterval`(백그라운드 창) 이 창을 늘리지 못한다.
+3. **탭 이탈 = 즉시 재잠금.** `PowerTab` 언마운트가 `LockRelay`(프런트 + `device_relay_lock`)
+   를 호출한다 — 해제된 릴레이가 카운트다운 없이 화면 밖에 남지 않는다.
+
+### 커맨드 / DTO 표면
+
+- `device_relay_unlock` / `device_relay_lock` → `RelayLockDto`(`isUnlocked`,
+  `secondsRemaining`), `device_power_ctrl { device_id, action: "On"|"Off" }` → `PowerCtrlDto`
+  (`success`, `errorDetail`, 재핑한 `device`, 갱신된 `relay`), `device_error_clear` →
+  `DeviceDto | null`. `BinaryPowerAction::Reboot` 은 현행 UI 에 버튼이 없어 받지 않는다.
+- `AppState` 에 `relay_unlock_guard: Mutex<RelayUnlockGuard>` 와 `started_at: Instant`
+  (+`monotonic_now_ms()`) 추가. 유효창을 벽시계로 재면 시간대 변경이나 SNTP 보정이 해제
+  상태를 늘릴 수 있다.
+- `acc-xbee::SerialService` 에 `power_ctrl` / `error_clear` 2개 메서드 추가(`motion_ctrl` 과
+  같은 fire-and-forget + 호출자 재핑). 해제 판정은 이 계층에 두지 않았다 — 커맨드 계층에서
+  이미 통과한 요청만 내려온다.
+- i18n 신규 12키(`DeviceDetail_RelayBadgeLocked`/`_RelayBadgeUnlocked`/`_RelayLockedDetail`/
+  `_RelayUnlockedDetail`/`_RelayCurrentStatus`/`_RelayMainPower`/`_RelayLoad`/`_RelayStatus`/
+  `_MetricVoltage`/`_MetricCurrent`/`_MetricPower`/`_MetricCycles`). XAML 이 한국어로
+  하드코딩하던 문자열들이다. 기존 `DeviceDetail_AutoLockSec` 은 resw 형식(`{0}`)이라 호출부에서
+  `.replace("{0}", …)` 로 채운다(i18next 보간은 `{{}}` 라 키를 바꾸지 않았다).
+
+### 이식하지 않은 것 / 남은 이연
+
+- **`src-tauri` 앱 크레이트는 이 환경에서 컴파일 검증을 못 했다** (9a–9e 와 동일: `glib-2.0` /
+  `pkg-config` 없음 → 빌드 스크립트 단계에서 중단). `commands/power.rs` 는 `rustfmt --check`
+  로 파싱만 확인했고 타입 검증은 **Windows/실기 빌드에서 처음 이루어진다**. 같은 이유로
+  `ts-rs` export 도 돌지 못해 `src/ipc/{RelayLockDto,PowerCtrlDto}.ts` 2개는 **생성 형식을
+  그대로 맞춰 손으로 작성**했다 — 앱 크레이트가 빌드되는 환경에서
+  `cargo test -p animatronics-control-center` 로 재생성 결과와 일치하는지 확인해야 한다.
+- 계측 4칸은 `—` 그대로(위 행 비고). 전압/전류/전력/사이클 질의가 프로토콜에 없다.
+- `PowerStatus` 는 `device_ping` 의 PONG 값이고, 전원 탭은 **자체 폴링을 하지 않는다**(C# 도
+  하지 않는다). ON/OFF 표시는 조작 직후의 재핑 또는 개요 탭/대시보드의 갱신으로만 움직인다 —
+  장치 상태 주기 폴링 행이 `NOT_STARTED` 인 동안의 한계다.
+- 릴레이 상태 가드를 백엔드로 올리지 않았다(위 행 비고의 선행 PING 비용). 즉 "이미 ON 인데
+  ON" 은 UI 가 막고, 그 UI 가 깨지면 중복 ON 명령이 장치에 갈 수 있다 — 전원이 끊기는 방향의
+  사고는 아니라서 현행 동작(C#) 을 유지했다.
+- 실장치 릴레이 스모크는 미실시(하드웨어 없음). 가상 모드 왕복은 `acc-xbee` 테스트 2건으로
+  확인했다.

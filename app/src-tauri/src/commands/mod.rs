@@ -4,6 +4,7 @@ use ts_rs::TS;
 pub mod device;
 pub mod diagnostics;
 pub mod files;
+pub mod power;
 pub mod serial;
 pub mod settings;
 

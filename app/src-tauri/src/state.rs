@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::AppSettings;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
+use acc_protocol::relay::RelayUnlockGuard;
 
 /// In-memory connection state. No live `SerialPortLink` is held yet — `serial_connect` only
 /// probes that the port opens — so this is what `serial_status` and the Connection section
@@ -41,6 +43,14 @@ pub struct AppState {
     /// 프런트엔드가 어떤 상태를 들고 있든 읽어본 적 없는 파일은 저장할 수 없다.
     /// 자세한 설명은 `commands/files.rs` 의 모듈 문서에.
     pub file_save_guard: Mutex<FileSaveGuard>,
+    /// **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R3). `device_power_ctrl` 이 요구하는
+    /// 릴레이 해제 유효창. 슬라이드로 해제된 장치만, 그것도 15초 안에만 들어 있어서,
+    /// 프런트엔드의 `CanExecute` 가드가 깨져도 릴레이는 움직이지 않는다.
+    /// 자세한 설명은 `commands/power.rs` 의 모듈 문서에.
+    pub relay_unlock_guard: Mutex<RelayUnlockGuard>,
+    /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
+    /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
+    started_at: Instant,
 }
 
 impl AppState {
@@ -70,6 +80,13 @@ impl AppState {
                 demo_enabled: Arc::new(AtomicBool::new(false)),
             },
             file_save_guard: Mutex::new(FileSaveGuard::new()),
+            relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
+            started_at: Instant::now(),
         }
+    }
+
+    /// 릴레이 해제 유효창 판정에 쓰는 단조 증가 밀리초.
+    pub fn monotonic_now_ms(&self) -> u64 {
+        u64::try_from(self.started_at.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 }

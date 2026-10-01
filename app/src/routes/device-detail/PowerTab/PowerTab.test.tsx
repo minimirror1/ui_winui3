@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  deviceErrorClear,
+  devicePowerCtrl,
+  deviceRelayLock,
+  deviceRelayUnlock,
+} from "@/ipc/device";
+import type { DeviceDto } from "@/ipc/DeviceDto";
+import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { PowerTab } from "./PowerTab";
+
+/**
+ * **안전 기능 전용 회귀 테스트** (`docs/migration-plan.md` R3). 슬라이드 해제 → 조작 가능 →
+ * 15초 자동 재잠금, 그리고 잠겨 있거나 릴레이 상태가 맞지 않으면 버튼이 눌리지 않는다.
+ */
+vi.mock("@/ipc/device", () => ({
+  devicePing: vi.fn(),
+  deviceScan: vi.fn(),
+  deviceGetMotors: vi.fn(),
+  deviceGetMotorState: vi.fn(),
+  deviceMotionCtrl: vi.fn(),
+  deviceGetFiles: vi.fn(),
+  deviceGetFile: vi.fn(),
+  deviceSaveFile: vi.fn(),
+  deviceVerifyFile: vi.fn(),
+  deviceRelayUnlock: vi.fn(),
+  deviceRelayLock: vi.fn(),
+  devicePowerCtrl: vi.fn(),
+  deviceErrorClear: vi.fn(),
+}));
+
+const relayUnlock = vi.mocked(deviceRelayUnlock);
+const relayLock = vi.mocked(deviceRelayLock);
+const powerCtrl = vi.mocked(devicePowerCtrl);
+const errorClear = vi.mocked(deviceErrorClear);
+
+const DEVICE_ID = 3;
+const TRACK_WIDTH = 320;
+
+const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+
+function device(overrides: Partial<DeviceDto> = {}): DeviceDto {
+  return {
+    id: DEVICE_ID,
+    name: `Device ${DEVICE_ID}`,
+    isConnected: true,
+    statusMessage: "Stopped",
+    motionTotalTimeMs: 0,
+    motionCurrentTimeMs: 0,
+    motionState: "Stopped",
+    cardStatus: "Ready",
+    motionProgress: 0,
+    powerStatus: "OFF",
+    hasError: false,
+    motorCount: 3,
+    addressHex: "—",
+    motionDataCount: 0,
+    motionCreatedAt: null,
+    ...overrides,
+  };
+}
+
+const powerOn = () => screen.getByRole("button", { name: "전원 인가 (ON)" });
+const powerOff = () => screen.getByRole("button", { name: "전원 차단 (OFF)" });
+
+/** A completed slide gesture on the unlock control. */
+async function slideToUnlock() {
+  const thumb = screen.getByRole("slider");
+  await act(async () => {
+    fireEvent.pointerDown(thumb, { pointerId: 1, clientX: 0 });
+    fireEvent.pointerMove(thumb, { pointerId: 1, clientX: TRACK_WIDTH });
+    fireEvent.pointerUp(thumb, { pointerId: 1, clientX: TRACK_WIDTH });
+  });
+}
+
+describe("PowerTab", () => {
+  beforeEach(() => {
+    relayUnlock.mockReset();
+    relayLock.mockReset();
+    powerCtrl.mockReset();
+    errorClear.mockReset();
+    relayUnlock.mockResolvedValue({ isUnlocked: true, secondsRemaining: 15 });
+    relayLock.mockResolvedValue({ isUnlocked: false, secondsRemaining: 0 });
+    useDeviceDetailStore.getState().reset();
+    useDeviceDetailStore.setState({ device: device() });
+
+    HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      return {
+        x: 0,
+        y: 0,
+        width: TRACK_WIDTH,
+        height: 56,
+        top: 0,
+        left: 0,
+        right: TRACK_WIDTH,
+        bottom: 56,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+    // `act` 로 감싸는 이유: 이 훅은 RTL 의 자동 cleanup 보다 먼저 돌아서, 아직 마운트된
+    // 트리를 다시 그리게 만든다.
+    act(() => useDeviceDetailStore.getState().reset());
+  });
+
+  it("opens locked, with both relay buttons disabled", () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();
+    expect(powerOn()).toBeDisabled();
+    expect(powerOff()).toBeDisabled();
+  });
+
+  it("keeps the four metric cells as `—` placeholders", () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    for (const label of ["전압", "전류", "전력", "사이클"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    // The hero's "부하"/"상태" fields can read "—" too, so count only the metric cells' own.
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("enables only the ON button after a slide unlock, and sends POWER_CTRL on click", async () => {
+    powerCtrl.mockResolvedValue({
+      success: true,
+      errorDetail: "",
+      device: device({ powerStatus: "ON" }),
+      relay: { isUnlocked: true, secondsRemaining: 15 },
+    });
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    await slideToUnlock();
+
+    expect(relayUnlock).toHaveBeenCalledWith(DEVICE_ID);
+    expect(screen.getByText("● 제어 활성화")).toBeInTheDocument();
+    // `CanSetPowerOn` = unlocked && relay OFF; `CanSetPowerOff` needs it ON.
+    expect(powerOn()).toBeEnabled();
+    expect(powerOff()).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(powerOn());
+    });
+
+    expect(powerCtrl).toHaveBeenCalledWith(DEVICE_ID, "On");
+    // The device now reads ON, so the pair swaps over.
+    expect(powerOn()).toBeDisabled();
+    expect(powerOff()).toBeEnabled();
+  });
+
+  it("re-locks automatically 15 seconds after the unlock", async () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+    await slideToUnlock();
+
+    expect(screen.getByText("15초 후 자동 잠금")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText("5초 후 자동 잠금")).toBeInTheDocument();
+    expect(powerOn()).toBeEnabled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+
+    expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();
+    expect(powerOn()).toBeDisabled();
+    expect(powerOff()).toBeDisabled();
+    expect(relayLock).toHaveBeenCalledWith(DEVICE_ID);
+  });
+
+  it("re-locks when the tab is left", async () => {
+    const { unmount } = render(<PowerTab deviceId={DEVICE_ID} />);
+    await slideToUnlock();
+
+    unmount();
+
+    expect(relayLock).toHaveBeenCalledWith(DEVICE_ID);
+    expect(useDeviceDetailStore.getState().isRelayUnlocked).toBe(false);
+  });
+
+  it("shows the refusal and locks when the backend declines the command", async () => {
+    powerCtrl.mockResolvedValue({
+      success: false,
+      errorDetail: "릴레이 잠금이 해제되어 있지 않아 전원 제어를 거부했습니다.",
+      device: null,
+      relay: { isUnlocked: false, secondsRemaining: 0 },
+    });
+    render(<PowerTab deviceId={DEVICE_ID} />);
+    await slideToUnlock();
+
+    await act(async () => {
+      fireEvent.click(powerOn());
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("거부");
+    expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();
+    expect(powerOn()).toBeDisabled();
+  });
+
+  it("offers error clear only while the device reports an error", async () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    expect(screen.getByText("정상")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "에러 클리어" })).toBeDisabled();
+
+    errorClear.mockResolvedValue(device({ hasError: false }));
+    await act(async () => {
+      useDeviceDetailStore.setState({ device: device({ hasError: true }) });
+    });
+
+    expect(screen.getByText("에러 발생")).toBeInTheDocument();
+    const clearButton = screen.getByRole("button", { name: "에러 클리어" });
+    expect(clearButton).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(clearButton);
+    });
+
+    expect(errorClear).toHaveBeenCalledWith(DEVICE_ID);
+    // Error clear never needs (or spends) an unlock.
+    expect(relayUnlock).not.toHaveBeenCalled();
+  });
+});

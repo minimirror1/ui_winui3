@@ -8,6 +8,7 @@ import { MotionControlCard } from "./MotionControlCard";
 import { FileInfoCard } from "./FileInfoCard";
 import { MotorGrid } from "./MotorGrid";
 import { FilesTab } from "./FilesTab";
+import { PowerTab } from "./PowerTab";
 import { useMotorPolling } from "./useMotorPolling";
 
 const TABS = ["overview", "power", "files"] as const;
@@ -21,8 +22,8 @@ const TAB_LABEL_KEY: Record<DetailTab, string> = {
 
 /**
  * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, the Overview
- * tab (motion control, file info, motor grid) and the Files tab. Power is still a placeholder —
- * Phase 9f.
+ * tab (motion control, file info, motor grid), the Power tab (relay safety lock) and the Files
+ * tab.
  */
 export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
@@ -88,11 +89,10 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
         </div>
       )}
 
-      {tab === "files" && <FilesTab deviceId={deviceId} />}
+      {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}
+      {tab === "power" && <PowerTab deviceId={deviceId} />}
 
-      {tab === "power" && (
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{t(TAB_LABEL_KEY[tab])}</p>
-      )}
+      {tab === "files" && <FilesTab deviceId={deviceId} />}
     </div>
   );
 }

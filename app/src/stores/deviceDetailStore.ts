@@ -1,18 +1,24 @@
 import { create } from "zustand";
 import {
+  deviceErrorClear,
   deviceGetFile,
   deviceGetFiles,
   deviceGetMotorState,
   deviceGetMotors,
   deviceMotionCtrl,
   devicePing,
+  devicePowerCtrl,
+  deviceRelayLock,
+  deviceRelayUnlock,
   deviceSaveFile,
   deviceVerifyFile,
   type MotionAction,
+  type PowerAction,
 } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { MotorDto } from "@/ipc/MotorDto";
+import type { RelayLockDto } from "@/ipc/RelayLockDto";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
 
 /**
@@ -21,6 +27,29 @@ import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
  */
 const READ_FAILURE_SAVE_BLOCK_WARNING =
   "파일 내용을 읽지 못해 온전한지 확인할 수 없습니다. 저장이 차단됩니다.";
+
+function toMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** `IsRelayOn => SelectedDevice?.PowerStatus == "ON"`. */
+export function isRelayOn(device: DeviceDto | null): boolean {
+  return device?.powerStatus === "ON";
+}
+
+/**
+ * `CanSetPowerOn() => IsRelayUnlocked && !IsRelayOn` and `CanSetPowerOff()`, its mirror.
+ *
+ * One implementation for both the disabled state of the Power tab's buttons and the store
+ * action's own check, so the two cannot drift apart.
+ */
+export function canSetPower(
+  isRelayUnlocked: boolean,
+  device: DeviceDto | null,
+  action: PowerAction,
+): boolean {
+  return isRelayUnlocked && (action === "On" ? !isRelayOn(device) : isRelayOn(device));
+}
 
 /** `RegisterLoadError(section, message)` — one line per failure, newline separated. */
 function appendLoadError(current: string, message: string): string {
@@ -93,6 +122,39 @@ interface DeviceDetailState {
   /** `VerifyFileAsync`. */
   verifyFile: (deviceId: number) => Promise<void>;
   closeVerificationDialog: () => void;
+
+  // ── Power tab ──────────────────────────────────────────────────────
+  //
+  // **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R3). These fields only *mirror* the
+  // relay's unlocked state; the state that decides whether a POWER_CTRL reaches the device
+  // lives in Rust (`commands/power.rs`, `acc_protocol::relay::RelayUnlockGuard`). Getting them
+  // wrong can leave a stale button enabled — it cannot switch a relay.
+
+  /** `IsRelayUnlocked`. */
+  isRelayUnlocked: boolean;
+  /** `RelayAutoLockSecondsRemaining` — 15 down to 0 while unlocked, 0 while locked. */
+  relayAutoLockSecondsRemaining: number;
+  /**
+   * When the unlock window closes, as `Date.now()` milliseconds; `null` while locked.
+   *
+   * The countdown is derived from this rather than decremented, because a throttled interval
+   * (background window, busy tab) would otherwise under-count and keep the UI claiming the relay
+   * is unlocked long after the backend's window shut.
+   */
+  relayAutoLockDeadlineMs: number | null;
+  /** The one line the Power tab shows for a refused or failed relay/error command. */
+  powerStatusMessage: string;
+
+  /** `OnRelayUnlocked` — a completed slide. Registers the unlock with the backend first. */
+  unlockRelay: (deviceId: number) => Promise<void>;
+  /** `LockRelay` — auto-lock reached, device changed, or the Power tab was left. */
+  lockRelay: (deviceId: number) => Promise<void>;
+  /** The 1s countdown tick (`docs/architecture.md` §9 timer 11); locks once it reaches 0. */
+  tickRelayAutoLock: (deviceId: number) => void;
+  /** `SetPowerOnAsync`/`SetPowerOffAsync`, including their `CanExecute` guards. */
+  setPower: (deviceId: number, action: PowerAction) => Promise<void>;
+  /** `ClearErrorAsync` + `CanClearError`. */
+  clearDeviceError: (deviceId: number) => Promise<void>;
 }
 
 /**
@@ -108,6 +170,27 @@ const CLEARED_FILE_SELECTION = {
   fileSaveBlockWarning: "",
 };
 
+/** `LockRelay()` — the locked state, which is also where every device starts. */
+const LOCKED_RELAY = {
+  isRelayUnlocked: false,
+  relayAutoLockSecondsRemaining: 0,
+  relayAutoLockDeadlineMs: null as number | null,
+};
+
+/**
+ * Mirrors the backend's unlock window into the store. A window the backend did not open (or
+ * already closed) mirrors as locked — the UI never claims more access than Rust granted.
+ */
+function relayStateFrom(relay: RelayLockDto) {
+  return relay.isUnlocked
+    ? {
+        isRelayUnlocked: true,
+        relayAutoLockSecondsRemaining: relay.secondsRemaining,
+        relayAutoLockDeadlineMs: Date.now() + relay.secondsRemaining * 1000,
+      }
+    : { ...LOCKED_RELAY };
+}
+
 const INITIAL_STATE = {
   device: null as DeviceDto | null,
   motors: [] as MotorDto[],
@@ -121,7 +204,9 @@ const INITIAL_STATE = {
   filesStatusMessage: "",
   verificationResult: "",
   isVerificationDialogOpen: false,
+  powerStatusMessage: "",
   ...CLEARED_FILE_SELECTION,
+  ...LOCKED_RELAY,
 };
 
 export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
@@ -365,5 +450,84 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     },
 
     closeVerificationDialog: () => set({ isVerificationDialogOpen: false }),
+
+    // ── Power tab ────────────────────────────────────────────────────
+
+    unlockRelay: async (deviceId) => {
+      set({ powerStatusMessage: "" });
+      try {
+        const relay = await deviceRelayUnlock(deviceId);
+        // 백엔드가 유효창을 열어 줬을 때만 UI 도 해제된다 — 열지 못했다면(연결 없음, IPC
+        // 실패) 잠긴 상태가 맞다. 해제는 실패하는 쪽이 안전하다.
+        set(relayStateFrom(relay));
+      } catch (err) {
+        set({
+          ...LOCKED_RELAY,
+          powerStatusMessage: `Failed to unlock relay: ${toMessage(err)}`,
+        });
+      }
+    },
+
+    lockRelay: async (deviceId) => {
+      // 잠금은 먼저 적용하고 백엔드에 알린다 — IPC 가 실패해도 UI 가 해제된 채로 남지 않는다
+      // (백엔드 유효창은 호출이 닿지 않아도 15초 뒤 스스로 닫힌다).
+      set({ ...LOCKED_RELAY });
+      try {
+        await deviceRelayLock(deviceId);
+      } catch {
+        // 알릴 수 없었더라도 유효창은 만료로 닫힌다.
+      }
+    },
+
+    tickRelayAutoLock: (deviceId) => {
+      const { isRelayUnlocked, relayAutoLockDeadlineMs } = get();
+      if (!isRelayUnlocked || relayAutoLockDeadlineMs === null) {
+        return;
+      }
+
+      const remaining = Math.ceil((relayAutoLockDeadlineMs - Date.now()) / 1000);
+      if (remaining <= 0) {
+        void get().lockRelay(deviceId);
+        return;
+      }
+      set({ relayAutoLockSecondsRemaining: remaining });
+    },
+
+    setPower: async (deviceId, action) => {
+      // `CanSetPowerOn`/`CanSetPowerOff`. The buttons are disabled on the same condition; the
+      // store repeats it because it is the programmatic entry point, and the backend repeats the
+      // unlock half of it again so neither check is the only one.
+      if (!canSetPower(get().isRelayUnlocked, get().device, action)) {
+        return;
+      }
+
+      set({ powerStatusMessage: "" });
+      try {
+        const result = await devicePowerCtrl(deviceId, action);
+        set({
+          ...(result.device ? { device: result.device } : {}),
+          // 거부됐으면 유효창이 닫혀 있다는 뜻이므로 UI 도 따라 잠긴다.
+          ...relayStateFrom(result.relay),
+          powerStatusMessage: result.success ? "" : `Power control refused: ${result.errorDetail}`,
+        });
+      } catch (err) {
+        set({ powerStatusMessage: `Failed to control power: ${toMessage(err)}` });
+      }
+    },
+
+    clearDeviceError: async (deviceId) => {
+      // `CanClearError` — 에러가 없으면 보낼 것이 없다. 해제 여부와는 무관하다.
+      if (get().device?.hasError !== true) {
+        return;
+      }
+
+      set({ powerStatusMessage: "" });
+      try {
+        const device = await deviceErrorClear(deviceId);
+        if (device) set({ device });
+      } catch (err) {
+        set({ powerStatusMessage: `Failed to clear error: ${toMessage(err)}` });
+      }
+    },
   };
 });

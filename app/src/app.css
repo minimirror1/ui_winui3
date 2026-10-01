@@ -42,5 +42,24 @@
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
-  transition: background-color 150ms ease, color 150ms ease;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+/*
+ * `SlideToUnlockControl` 의 셔머 — `StartSweepAnimation` 의 Storyboard 를 그대로:
+ * `TranslateTransform.X` 를 -180 → 460 으로 2.4초, `RepeatBehavior="Forever"`.
+ */
+@keyframes slide-unlock-shimmer {
+  from {
+    transform: translateX(-180px);
+  }
+  to {
+    transform: translateX(460px);
+  }
+}
+
+.slide-unlock-shimmer {
+  animation: slide-unlock-shimmer 2.4s linear infinite;
 }

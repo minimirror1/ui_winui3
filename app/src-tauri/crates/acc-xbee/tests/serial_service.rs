@@ -479,3 +479,60 @@ fn a_response_that_is_not_a_successful_pong_projects_no_device() {
 
     assert!(ok_payload(&response.data, BinaryCommand::Pong).is_none());
 }
+
+#[tokio::test]
+async fn virtual_mode_power_ctrl_drives_the_relay_both_ways() {
+    let clock = ManualClock::new();
+    let mut service = virtual_service(&clock);
+    service.connect().expect("virtual connect");
+
+    service
+        .power_ctrl(DEVICE_ID, BinaryPowerAction::On)
+        .await
+        .expect("no serial error");
+    let after_on = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("a device");
+    assert_eq!(PowerStatus::On, after_on.power_status);
+
+    service
+        .power_ctrl(DEVICE_ID, BinaryPowerAction::Off)
+        .await
+        .expect("no serial error");
+    let after_off = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("a device");
+    assert_eq!(PowerStatus::Off, after_off.power_status);
+}
+
+#[tokio::test]
+async fn virtual_mode_error_clear_leaves_the_relay_alone() {
+    let clock = ManualClock::new();
+    let mut service = virtual_service(&clock);
+    service.connect().expect("virtual connect");
+
+    service
+        .power_ctrl(DEVICE_ID, BinaryPowerAction::On)
+        .await
+        .expect("no serial error");
+    service
+        .error_clear(DEVICE_ID)
+        .await
+        .expect("no serial error");
+
+    let device = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .expect("a device");
+    assert_eq!(
+        PowerStatus::On,
+        device.power_status,
+        "`ClearErrorAsync` only clears the error flag — it must not switch the relay"
+    );
+    assert!(!device.has_error);
+}

@@ -22,6 +22,7 @@ pub mod motors;
 pub mod operating_hours;
 pub mod packet_decoder;
 pub mod proto;
+pub mod relay;
 pub mod serializer;
 
 mod wire;

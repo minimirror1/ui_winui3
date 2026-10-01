@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { SlideToUnlock } from "./SlideToUnlock";
+
+/** The track width jsdom will report, so the drag has real geometry to work with. */
+const TRACK_WIDTH = 320;
+/** `_maxThumbX = width - 48 - 4`. */
+const MAX_THUMB_X = TRACK_WIDTH - 48 - 4;
+
+const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+
+function stubTrackWidth(width: number) {
+  // jsdom lays nothing out, so every element measures 0 — the drag math needs a real width.
+  HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    return {
+      x: 0,
+      y: 0,
+      width,
+      height: 56,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: 56,
+      toJSON: () => ({}),
+    } as DOMRect;
+  };
+}
+
+function thumb() {
+  return screen.getByRole("slider");
+}
+
+/** One drag: press at 0, move to `toX`, release there. */
+function drag(toX: number) {
+  fireEvent.pointerDown(thumb(), { pointerId: 1, clientX: 0 });
+  fireEvent.pointerMove(thumb(), { pointerId: 1, clientX: toX });
+  fireEvent.pointerUp(thumb(), { pointerId: 1, clientX: toX });
+}
+
+function renderControl(isUnlocked = false) {
+  const onUnlock = vi.fn();
+  const view = render(
+    <SlideToUnlock
+      isUnlocked={isUnlocked}
+      onUnlock={onUnlock}
+      lockedHint="▶ 밀어서 릴레이 잠금 해제"
+      unlockedHint="릴레이 제어 가능"
+    />,
+  );
+  return { onUnlock, ...view };
+}
+
+describe("SlideToUnlock", () => {
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  });
+
+  it("unlocks when released within 6px of the end", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    // 4px start + a drag that lands exactly on the threshold boundary.
+    drag(MAX_THUMB_X - 6 - 4);
+
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("unlocks when dragged past the end (the thumb clamps to the track)", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    drag(TRACK_WIDTH * 2);
+
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves no thumb parked at the end when the caller does not unlock", () => {
+    // A refused unlock (the backend declined) must not leave the thumb sitting past the
+    // threshold, where a single press-and-release would fire `onUnlock` again with no drag.
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    drag(TRACK_WIDTH);
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+    expect(thumb()).toHaveStyle("left: 4px");
+
+    fireEvent.pointerDown(thumb(), { pointerId: 1, clientX: 0 });
+    fireEvent.pointerUp(thumb(), { pointerId: 1, clientX: 0 });
+
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("snaps back and does not unlock when released one pixel short of the threshold", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    drag(MAX_THUMB_X - 7 - 4);
+
+    expect(onUnlock).not.toHaveBeenCalled();
+    expect(thumb()).toHaveStyle("left: 4px");
+  });
+
+  it("snaps back from a short nudge, the mis-click case the control exists for", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    drag(12);
+
+    expect(onUnlock).not.toHaveBeenCalled();
+    expect(thumb()).toHaveStyle("left: 4px");
+  });
+
+  it("resets to the start when pointer capture is lost mid-drag", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    fireEvent.pointerDown(thumb(), { pointerId: 1, clientX: 0 });
+    fireEvent.pointerMove(thumb(), { pointerId: 1, clientX: MAX_THUMB_X });
+    expect(thumb()).toHaveStyle(`left: ${MAX_THUMB_X}px`);
+
+    fireEvent.lostPointerCapture(thumb(), { pointerId: 1 });
+
+    expect(thumb()).toHaveStyle("left: 4px");
+    expect(onUnlock).not.toHaveBeenCalled();
+  });
+
+  it("does not unlock on a release after capture was lost", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    fireEvent.pointerDown(thumb(), { pointerId: 1, clientX: 0 });
+    fireEvent.pointerMove(thumb(), { pointerId: 1, clientX: MAX_THUMB_X });
+    fireEvent.lostPointerCapture(thumb(), { pointerId: 1 });
+    fireEvent.pointerUp(thumb(), { pointerId: 1, clientX: MAX_THUMB_X });
+
+    expect(onUnlock).not.toHaveBeenCalled();
+  });
+
+  it("ignores a drag with no measurable travel instead of unlocking instantly", () => {
+    // A track that has not been laid out yet (or is collapsed) reports width 0. WinUI clamped
+    // `_maxThumbX` to 4 here, which put every release inside the 6px threshold.
+    stubTrackWidth(0);
+    const { onUnlock } = renderControl();
+
+    drag(200);
+
+    expect(onUnlock).not.toHaveBeenCalled();
+  });
+
+  it("ignores pointer input once unlocked and parks the thumb at the end", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl(true);
+
+    drag(TRACK_WIDTH);
+
+    expect(onUnlock).not.toHaveBeenCalled();
+    expect(screen.getByText("릴레이 제어 가능")).toBeInTheDocument();
+  });
+
+  it("goes back to the locked hint when the caller re-locks", () => {
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock, rerender } = renderControl();
+
+    drag(TRACK_WIDTH);
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+
+    // The caller owns `isUnlocked`: it turns true on unlock, then false again on auto-lock.
+    rerender(
+      <SlideToUnlock
+        isUnlocked
+        onUnlock={onUnlock}
+        lockedHint="▶ 밀어서 릴레이 잠금 해제"
+        unlockedHint="릴레이 제어 가능"
+      />,
+    );
+    expect(screen.getByText("릴레이 제어 가능")).toBeInTheDocument();
+
+    rerender(
+      <SlideToUnlock
+        isUnlocked={false}
+        onUnlock={onUnlock}
+        lockedHint="▶ 밀어서 릴레이 잠금 해제"
+        unlockedHint="릴레이 제어 가능"
+      />,
+    );
+
+    expect(thumb()).toHaveStyle("left: 4px");
+    expect(screen.getByText("▶ 밀어서 릴레이 잠금 해제")).toBeInTheDocument();
+  });
+});

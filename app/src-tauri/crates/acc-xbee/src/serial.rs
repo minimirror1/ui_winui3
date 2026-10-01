@@ -23,11 +23,11 @@ use acc_protocol::deserializer::{
 };
 use acc_protocol::motors::{apply_patches, MotorState, MotorStatePatch};
 use acc_protocol::serializer::{
-    encode_get_files, encode_get_motor_state, encode_get_motors, encode_motion_ctrl, encode_ping,
-    encode_ping_with_time,
+    encode_error_clear, encode_get_files, encode_get_motor_state, encode_get_motors,
+    encode_motion_ctrl, encode_ping, encode_ping_with_time, encode_power_ctrl,
 };
 use acc_protocol::{
-    BinaryCommand, BinaryMotionAction, PingTimePayload, ResponseStatus, HOST_ID,
+    BinaryCommand, BinaryMotionAction, BinaryPowerAction, PingTimePayload, ResponseStatus, HOST_ID,
     RESPONSE_HEADER_SIZE,
 };
 
@@ -313,6 +313,26 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         time_seconds: Option<f64>,
     ) -> Result<(), SerialError> {
         let packet = encode_motion_ctrl(HOST_ID, device_id, action, time_seconds);
+        self.send_binary_command(device_id, &packet).await
+    }
+
+    /// `SetPowerOnAsync`/`SetPowerOffAsync` — encode and fire a POWER_CTRL command.
+    ///
+    /// Fire-and-forget like C#: the caller re-pings for the resulting `PowerStatus` rather than
+    /// parsing a POWER_CTRL response. **Whether this may be called at all is not decided here** —
+    /// `acc_protocol::relay::RelayUnlockGuard` decides that, before anything reaches this method.
+    pub async fn power_ctrl(
+        &mut self,
+        device_id: u8,
+        action: BinaryPowerAction,
+    ) -> Result<(), SerialError> {
+        let packet = encode_power_ctrl(HOST_ID, device_id, action);
+        self.send_binary_command(device_id, &packet).await
+    }
+
+    /// `ClearErrorAsync` — encode and fire an ERROR_CLEAR command (no payload).
+    pub async fn error_clear(&mut self, device_id: u8) -> Result<(), SerialError> {
+        let packet = encode_error_clear(HOST_ID, device_id);
         self.send_binary_command(device_id, &packet).await
     }
 
