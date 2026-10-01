@@ -1,5 +1,6 @@
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { cn } from "@/lib/cn";
+import { intToPaddedId } from "@/lib/format";
 
 /** `MotionStateToBrushConverter` — green while running, muted otherwise. */
 const MOTION_STATE_COLOR: Record<string, string> = {
@@ -42,7 +43,7 @@ export function DeviceHeader({
             ←
           </button>
           <span className="text-2xl font-semibold leading-none">
-            {String(device?.id ?? 0).padStart(2, "0")}
+            {intToPaddedId(device?.id ?? 0)}
           </span>
           <span className="text-xl font-semibold">{device?.name || "—"}</span>
           <span className="flex items-center gap-1.5 rounded-full bg-[hsl(var(--muted))] px-2.5 py-1 text-xs">

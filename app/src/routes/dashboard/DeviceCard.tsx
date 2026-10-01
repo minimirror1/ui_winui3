@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
+import { intToPaddedId } from "@/lib/format";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 const CARD_STATUS_COLOR: Record<string, string> = {
@@ -51,7 +52,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 overflow-hidden">
             <span className="text-3xl font-light leading-none">
-              {String(device.id).padStart(2, "0")}
+              {intToPaddedId(device.id)}
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{device.name || `Device ${device.id}`}</p>

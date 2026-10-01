@@ -24,6 +24,27 @@
   /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. */
   --serial-tx: 221 83% 53%;
   --serial-rx: 163 94% 24%;
+
+  /*
+   * `UI/Converters/ConnectionConverters.cs` brush constants (Phase 19, `lib/color.ts`). Fixed
+   * ARGB regardless of theme in the legacy app, except `--conn-neutral`
+   * (`ThemeAwareBrushes.NeutralBrush` → `AppThemeHelper.CreateBrushForCurrentTheme`), which the
+   * `.dark` override below replaces.
+   */
+  --conn-connected: #4cc980; /* BoolToColorBrushConverter: connected */
+  --conn-disconnected: #808080; /* BoolToColorBrushConverter: disconnected */
+  --conn-motor-error: #dc3545; /* MotorErrorBrushConverter: error */
+  --conn-accent: #60cdff; /* DeviceCardStatus.Playing / MotionState Playing|Paused */
+  --conn-success: #6ccb5f; /* DeviceCardStatus.Ready / PowerStatus "ON" / relay unlocked */
+  --conn-fault: #ff99a4; /* DeviceCardStatus.Fault */
+  --conn-danger: #f87171; /* PowerStatusToDangerBrushConverter: "ON" */
+  --conn-neutral: #6b7280; /* ThemeAwareBrushes.NeutralBrush — light */
+  --ops-match: #4ade80; /* OpsCompareStatusToBrushConverter: Match / OpsDeviceStatusBadge "ok" */
+  --ops-diff: #fbbf24; /* OpsCompareStatusToBrushConverter: Diff / OpsDiffDayText / badge "diff" */
+  --ops-error: #ef4444; /* OpsCompareStatusToBrushConverter: else (Error) / badge "err" */
+  --ops-diff-muted: #9ca3af; /* OpsDiffDayTextBrushConverter: else (muted) */
+  --ops-diff-highlight: rgba(251, 191, 36, 0.1765); /* OpsDiffHighlightConverter: alpha 45/255 */
+  --ops-idle: rgba(156, 163, 175, 0.4706); /* OpsDeviceStatusBadge: idle, alpha 120/255 */
 }
 
 .dark {
@@ -37,6 +58,8 @@
   /* DarkTxBrush / DarkRxBrush. */
   --serial-tx: 209 57% 63%;
   --serial-rx: 155 42% 60%;
+  /* ThemeAwareBrushes.NeutralBrush — dark, alpha 92/255 white. */
+  --conn-neutral: rgba(255, 255, 255, 0.3608);
 }
 
 body {
