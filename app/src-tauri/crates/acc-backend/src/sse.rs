@@ -1,0 +1,432 @@
+//! Port of `legacy-winui/.../Infrastructure/BackendPowerSseService.cs`.
+//!
+//! One `GET /v1/service/objects/{object_id}/power` subscription per mapped object, reconnecting
+//! every [`DEFAULT_RECONNECT_DELAY`] for as long as it is not cancelled. Three pieces that C#
+//! keeps inside the service are pulled out so they can be tested without a socket:
+//!
+//! * [`SseEventParser`] — the `data:` line accumulator, fed arbitrary chunk boundaries.
+//! * [`parse_power_command`] — the **dual-encoding** payload reader: the command fields either
+//!   sit at the top level, or inside a `data` member that is itself a JSON *string*.
+//! * [`PowerCommandSink`] — where the encoded `POWER_CTRL` packet goes, standing in for the C#
+//!   `ISerialService` so this crate does not depend on `acc-xbee`.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use acc_protocol::serializer::encode_power_ctrl;
+use acc_protocol::{BinaryPowerAction, HOST_ID};
+use chrono::Utc;
+use serde_json::Value;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+use crate::config::BackendConfig;
+use crate::error::TransportError;
+use crate::http::{
+    create_request, escape_data_string, try_create_uri, BoxFuture, HttpMethod, SseTransport,
+    EVENT_STREAM_ACCEPT,
+};
+use crate::traffic::TrafficTap;
+
+/// `BackendPowerSseService.DefaultReconnectDelay`.
+pub const DEFAULT_RECONNECT_DELAY: Duration = Duration::from_secs(5);
+
+/// `new Uri("about:blank").AbsolutePath`, which is what C# logs against when it has no real URI
+/// to blame — a bad base URL, or a forwarding failure.
+const ABOUT_BLANK_PATH: &str = "blank";
+
+/// Where a decoded power command goes.
+///
+/// C# hands the SSE service an `ISerialService` and calls `SendBinaryCommandAsync`. Keeping that
+/// as a trait here means `acc-backend` never depends on `acc-xbee`, and the Phase 10 wiring
+/// decides which direction the dependency runs.
+pub trait PowerCommandSink: Send + Sync {
+    /// Sends an already-encoded `POWER_CTRL` request to the device.
+    fn send_power_ctrl(
+        &self,
+        device_id: i32,
+        packet: Vec<u8>,
+    ) -> BoxFuture<'_, Result<(), TransportError>>;
+}
+
+impl<T: PowerCommandSink + ?Sized> PowerCommandSink for Arc<T> {
+    fn send_power_ctrl(
+        &self,
+        device_id: i32,
+        packet: Vec<u8>,
+    ) -> BoxFuture<'_, Result<(), TransportError>> {
+        (**self).send_power_ctrl(device_id, packet)
+    }
+}
+
+/// `ReadSseEventsAsync`'s accumulator: collects `data:` lines and emits one payload per blank
+/// line.
+///
+/// C# reads the stream with a `StreamReader`, so line splitting is `ReadLineAsync`'s: `\r\n`,
+/// `\n` and a lone `\r` all terminate, and the final unterminated line is still a line. The
+/// parser reproduces that across chunk boundaries, including a `\r\n` split between two chunks.
+#[derive(Debug, Default)]
+pub struct SseEventParser {
+    line: String,
+    data_lines: Vec<String>,
+    after_carriage_return: bool,
+}
+
+impl SseEventParser {
+    /// A parser with nothing buffered.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feeds one chunk, returning every payload whose blank line arrived.
+    pub fn push_chunk(&mut self, chunk: &str) -> Vec<String> {
+        let mut payloads = Vec::new();
+
+        for character in chunk.chars() {
+            match character {
+                // The `\n` of a `\r\n` pair was already handled by the `\r`.
+                '\n' if self.after_carriage_return => self.after_carriage_return = false,
+                '\n' => self.end_line(&mut payloads),
+                '\r' => {
+                    self.end_line(&mut payloads);
+                    self.after_carriage_return = true;
+                }
+                _ => {
+                    self.after_carriage_return = false;
+                    self.line.push(character);
+                }
+            }
+        }
+
+        payloads
+    }
+
+    /// End of stream: C# treats the trailing unterminated line as a line, then flushes whatever
+    /// `dataLines` still holds.
+    pub fn finish(&mut self) -> Vec<String> {
+        let mut payloads = Vec::new();
+        self.end_line(&mut payloads);
+        self.flush(&mut payloads);
+        payloads
+    }
+
+    fn end_line(&mut self, payloads: &mut Vec<String>) {
+        let line = std::mem::take(&mut self.line);
+        if line.is_empty() {
+            self.flush(payloads);
+            return;
+        }
+
+        if let Some(data) = line.strip_prefix("data:") {
+            // `line[5..].TrimStart()` — `TrimStart()` with no argument trims all whitespace.
+            self.data_lines.push(data.trim_start().to_owned());
+        }
+    }
+
+    /// `RecordDataEvent` — a flush with no `data:` lines is a no-op, so comment-only or
+    /// heartbeat-only events never reach the log.
+    fn flush(&mut self, payloads: &mut Vec<String>) {
+        if self.data_lines.is_empty() {
+            return;
+        }
+
+        payloads.push(self.data_lines.join("\n"));
+        self.data_lines.clear();
+    }
+}
+
+/// `TryParsePowerCommand` — reads `(object_id, action)` out of one SSE payload.
+///
+/// The dual encoding: the backend sends either the command object directly, or an envelope
+/// `{"eventType":"COMMAND","data":"<json string>"}` whose `data` member is the command object
+/// *serialised again as a string*. An `eventType` that is present and not `COMMAND`
+/// (case-insensitively) is ignored; a missing `eventType` is not.
+pub fn parse_power_command(payload: &str) -> Option<(String, BinaryPowerAction)> {
+    let root: Value = serde_json::from_str(payload).ok()?;
+
+    if let Some(event_type) = root.get("eventType").and_then(Value::as_str) {
+        if !event_type.eq_ignore_ascii_case("COMMAND") {
+            return None;
+        }
+    }
+
+    // The inner document, when `data` is a string; otherwise the envelope is the command.
+    let inner = match root.get("data").and_then(Value::as_str) {
+        Some(data) => Some(serde_json::from_str::<Value>(data).ok()?),
+        None => None,
+    };
+    let command = inner.as_ref().unwrap_or(&root);
+
+    let object_id = read_string(command, "object_id")?;
+
+    // C#'s `||` leaves `powerAction` empty when the first read fails, so a blank or non-string
+    // `power_action` falls through to `power_status`.
+    let power_action =
+        read_string(command, "power_action").or_else(|| read_string(command, "power_status"))?;
+
+    parse_power_action(&power_action).map(|action| (object_id, action))
+}
+
+/// `TryReadString` — a string member that is not blank.
+fn read_string(element: &Value, property_name: &str) -> Option<String> {
+    element
+        .get(property_name)
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned)
+}
+
+/// `TryParsePowerAction` — `OFF` / `ON` / `REBOOT`, case-insensitive, trimmed.
+fn parse_power_action(value: &str) -> Option<BinaryPowerAction> {
+    let normalized = value.trim();
+    if normalized.eq_ignore_ascii_case("OFF") {
+        Some(BinaryPowerAction::Off)
+    } else if normalized.eq_ignore_ascii_case("ON") {
+        Some(BinaryPowerAction::On)
+    } else if normalized.eq_ignore_ascii_case("REBOOT") {
+        Some(BinaryPowerAction::Reboot)
+    } else {
+        None
+    }
+}
+
+/// `BackendPowerSseService` — the subscription loops and their reconnect timing.
+pub struct BackendPowerSseService<T, S> {
+    transport: T,
+    config: BackendConfig,
+    traffic_tap: Arc<dyn TrafficTap>,
+    sink: Option<S>,
+    reconnect_delay: Duration,
+}
+
+impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
+    /// A service with the production 5-second reconnect delay.
+    pub fn new(
+        transport: T,
+        config: BackendConfig,
+        traffic_tap: Arc<dyn TrafficTap>,
+        sink: Option<S>,
+    ) -> Self {
+        Self {
+            transport,
+            config,
+            traffic_tap,
+            sink,
+            reconnect_delay: DEFAULT_RECONNECT_DELAY,
+        }
+    }
+
+    /// The reconnect delay, which the C# test constructor also overrides so a reconnect can be
+    /// observed without waiting five seconds.
+    pub fn with_reconnect_delay(mut self, reconnect_delay: Duration) -> Self {
+        self.reconnect_delay = reconnect_delay;
+        self
+    }
+
+    /// `Start`'s guards and object list, without starting anything.
+    ///
+    /// Empty when backend sync is off, when no API key is stored, or when nothing is mapped —
+    /// the three conditions that make C# return before creating its tasks. Blank mappings are
+    /// dropped and duplicates collapse, so two devices sharing an object id get one subscription.
+    pub fn subscription_object_ids(&self) -> Vec<String> {
+        if !self.config.is_backend_sync_enabled || self.config.api_key.trim().is_empty() {
+            return Vec::new();
+        }
+
+        let mut object_ids: Vec<String> = Vec::new();
+        for object_id in self.config.device_object_mappings.values() {
+            if object_id.trim().is_empty() || object_ids.iter().any(|seen| seen == object_id) {
+                continue;
+            }
+
+            object_ids.push(object_id.clone());
+        }
+
+        object_ids
+    }
+
+    /// `Start` followed by `Stop` — runs every subscription until `cancel` fires.
+    ///
+    /// C# spawns a `Task.Run` per object and drops the handles; here the loops are owned by a
+    /// [`JoinSet`] so cancellation is observable and nothing outlives the call.
+    pub async fn run(self: Arc<Self>, cancel: CancellationToken)
+    where
+        T: 'static,
+        S: 'static,
+    {
+        let mut tasks = JoinSet::new();
+        for object_id in self.subscription_object_ids() {
+            let service = Arc::clone(&self);
+            let cancel = cancel.clone();
+            tasks.spawn(async move {
+                service.subscribe_object_power(&object_id, &cancel).await;
+            });
+        }
+
+        while tasks.join_next().await.is_some() {}
+    }
+
+    /// `SubscribeObjectPowerAsync` — connect, read, log the disconnect, wait, repeat.
+    pub async fn subscribe_object_power(&self, object_id: &str, cancel: &CancellationToken) {
+        let path = format!(
+            "/v1/service/objects/{}/power",
+            escape_data_string(object_id)
+        );
+
+        let uri = match try_create_uri(&self.config.base_url, &path) {
+            Ok(uri) => uri,
+            Err(message) => {
+                self.record_error(ABOUT_BLANK_PATH, &message);
+                return;
+            }
+        };
+
+        while !cancel.is_cancelled() {
+            self.connect_once(&uri.url, &uri.absolute_path, cancel)
+                .await;
+
+            // `Task.Delay(_reconnectDelay, cancellationToken)` — cancellation breaks the loop.
+            if tokio::time::timeout(self.reconnect_delay, cancel.cancelled())
+                .await
+                .is_ok()
+            {
+                break;
+            }
+        }
+    }
+
+    /// One connection attempt and the stream it produced.
+    async fn connect_once(&self, url: &str, path: &str, cancel: &CancellationToken) {
+        let request = create_request(&self.config, HttpMethod::Get, url)
+            .with_header("Accept", EVENT_STREAM_ACCEPT);
+
+        self.traffic_tap
+            .record_request(HttpMethod::Get, path, Utc::now());
+        let started = Instant::now();
+
+        let mut response = match self.transport.open(request).await {
+            Ok(response) => response,
+            Err(error) => {
+                // C#'s catch records this and skips the "SSE disconnected" entry.
+                self.record_error(path, &format!("SSE error; reconnecting: {}", error.message));
+                return;
+            }
+        };
+
+        if response.is_success() {
+            self.traffic_tap.record_response(
+                HttpMethod::Get,
+                path,
+                response.status,
+                started.elapsed(),
+                "SSE connected",
+                Utc::now(),
+            );
+
+            if let Err(error) = self.read_events(&mut response, path, cancel).await {
+                self.record_error(path, &format!("SSE error; reconnecting: {}", error.message));
+                return;
+            }
+        } else {
+            let body = match response.read_to_string().await {
+                Ok(body) => body,
+                Err(error) => {
+                    self.record_error(path, &format!("SSE error; reconnecting: {}", error.message));
+                    return;
+                }
+            };
+
+            self.traffic_tap.record_response(
+                HttpMethod::Get,
+                path,
+                response.status,
+                started.elapsed(),
+                &body,
+                Utc::now(),
+            );
+        }
+
+        self.record_error(path, "SSE disconnected; reconnecting");
+    }
+
+    /// `ReadSseEventsAsync` plus `RecordDataEvent`: log each payload, then forward it.
+    async fn read_events(
+        &self,
+        response: &mut crate::http::SseResponse,
+        path: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(), TransportError> {
+        let mut parser = SseEventParser::new();
+
+        while !cancel.is_cancelled() {
+            let Some(chunk) = response.body.next_chunk().await? else {
+                break;
+            };
+
+            for payload in parser.push_chunk(&String::from_utf8_lossy(&chunk)) {
+                self.handle_payload(path, &payload).await;
+            }
+        }
+
+        for payload in parser.finish() {
+            self.handle_payload(path, &payload).await;
+        }
+
+        Ok(())
+    }
+
+    async fn handle_payload(&self, path: &str, payload: &str) {
+        // C# logs the payload against status 200 and a zero duration, whatever the stream's
+        // actual status was.
+        self.traffic_tap.record_response(
+            HttpMethod::Get,
+            path,
+            200,
+            Duration::ZERO,
+            &format!("SSE data: {payload}"),
+            Utc::now(),
+        );
+
+        self.forward_power_command(payload).await;
+    }
+
+    /// `ForwardPowerCommandAsync` — parse, resolve the device, encode, send.
+    ///
+    /// Every step is allowed to decline silently: an unparseable payload, an object id that maps
+    /// to no device, or no sink at all. Only the send itself reports a failure.
+    async fn forward_power_command(&self, payload: &str) {
+        let Some(sink) = &self.sink else {
+            return;
+        };
+
+        let Some((object_id, action)) = parse_power_command(payload) else {
+            return;
+        };
+
+        let Some(device_id) = self.resolve_device_id(&object_id) else {
+            return;
+        };
+
+        let packet = encode_power_ctrl(HOST_ID, device_id as u8, action);
+        if let Err(error) = sink.send_power_ctrl(device_id, packet).await {
+            self.record_error(
+                ABOUT_BLANK_PATH,
+                &format!("POWER_CTRL forwarding failed: {}", error.message),
+            );
+        }
+    }
+
+    /// `ResolveDeviceId` — the mapping table read backwards.
+    fn resolve_device_id(&self, object_id: &str) -> Option<i32> {
+        self.config
+            .device_object_mappings
+            .iter()
+            .find(|(_, mapped)| mapped.as_str() == object_id)
+            .map(|(device_id, _)| *device_id)
+    }
+
+    fn record_error(&self, path: &str, message: &str) {
+        self.traffic_tap
+            .record_error(HttpMethod::Get, path, Duration::ZERO, message, Utc::now());
+    }
+}

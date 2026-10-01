@@ -4,4 +4,23 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-reqwest = { version = "0.12", features = ["rustls-tls", "stream", "json"] }
+acc-core = { path = "../acc-core" }
+acc-protocol = { path = "../acc-protocol" }
+chrono = "0.4"
+# `default-tls` (a default feature) pulls `openssl-sys`, which needs system OpenSSL headers.
+# `rustls-tls` ships its own stack and its own root store, so the build needs no system TLS.
+# See README.md.
+reqwest = { version = "0.12", default-features = false, features = [
+    "charset",
+    "http2",
+    "rustls-tls",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-util = "0.7"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

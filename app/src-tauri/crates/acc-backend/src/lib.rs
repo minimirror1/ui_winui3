@@ -1,15 +1,49 @@
-//! `reqwest` REST + SSE client and DTOs for the backend server. Implemented in Phase 5+.
+//! REST and SSE client for the Animatronics Control Center backend server, plus the DTOs it
+//! speaks and the pure projections built on top of them.
+//!
+//! Faithful port of `legacy-winui/.../Core/Backend/*.cs` and the five backend services under
+//! `legacy-winui/.../Infrastructure/`: `BackendHttpRequest`, `BackendServerCatalogClient`,
+//! `BackendMonitoringService`, `BackendObjectIdResolver`, `BackendPowerSseService` and
+//! `BackendTrafficTap`.
+//!
+//! Ten endpoints, all under `/v1/service`:
+//!
+//! | Method | Path | Entry point |
+//! |---|---|---|
+//! | `GET` | `/stores?country_code=` | [`catalog::BackendServerCatalogClient::get_store_list`] |
+//! | `GET` | `/stores/{store_id}/detail` | [`catalog::BackendServerCatalogClient::get_store_detail`] |
+//! | `POST` | `/stores` | [`catalog::BackendServerCatalogClient::create_store`] |
+//! | `PUT` | `/stores/{store_id}` | [`catalog::BackendServerCatalogClient::update_store`] |
+//! | `POST` | `/stores/{store_id}/pcs` | [`catalog::BackendServerCatalogClient::create_pc`] |
+//! | `PUT` | `/stores/{store_id}/pcs/{pc_id}` | [`catalog::BackendServerCatalogClient::update_pc_metadata`] |
+//! | `POST` | `/stores/{store_id}/pcs/{pc_id}/objects` | [`catalog::BackendServerCatalogClient::create_object`] |
+//! | `PUT` | `/objects/{object_id}` | [`catalog::BackendServerCatalogClient::update_object`] |
+//! | `POST` | `/objects/{object_id}/logs` | [`monitoring::BackendMonitoringService::send_object_log`] |
+//! | `GET` | `/objects/{object_id}/power` | [`sse::BackendPowerSseService::subscribe_object_power`] |
+//!
+//! The network sits behind [`http::HttpTransport`] and [`http::SseTransport`], which is the same
+//! seam the WinUI tests get from `HttpMessageHandler`: every test in `tests/` drives a recording
+//! fake, so the suite needs no server and no sockets. [`http::ReqwestTransport`] is the only
+//! implementation that opens one.
+//!
+//! Deviations from the C# original are listed in `README.md`.
 
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+#![forbid(unsafe_code)]
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod catalog;
+pub mod compare;
+pub mod config;
+pub mod dto;
+pub mod error;
+pub mod http;
+pub mod mapper;
+pub mod monitoring;
+pub mod resolver;
+pub mod snapshot;
+pub mod sse;
+pub mod traffic;
 
-    #[test]
-    fn it_works() {
-        assert_eq!(add(2, 2), 4);
-    }
-}
+pub use config::BackendConfig;
+pub use error::{BackendFetchResult, BackendSendResult, TransportError};
+pub use http::{HttpMethod, HttpRequest, HttpResponse, HttpTransport, SseTransport};
+pub use traffic::{BackendTrafficState, BackendTrafficTap, TrafficTap};

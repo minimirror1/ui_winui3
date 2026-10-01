@@ -31,6 +31,11 @@
   시리얼 서비스 2개 행은 `TESTING` (`cargo test -p acc-xbee` 89건 / `clippy -D warnings` /
   `fmt --check` PASS — 아래 "Phase 6b verification" 참고). 실장치 COM 스모크, 트래픽 탭,
   운영시간 호출, 시리얼 모니터 UI 연결은 계속 이연.
+- Phase 7(`acc-backend` REST/SSE 클라이언트 + DTO 이식) 구현 완료 → 백엔드 DTO / HTTP 요청
+  빌더 / Store·PC·Object CRUD / 로그 업로드 / Device→DTO 매핑 / SSE / object ID 해석 /
+  설정 비교 / 트래픽 탭 12개 행은 `TESTING` (`cargo test -p acc-backend` 101건 /
+  `clippy --all-targets -D warnings` / `fmt --check` PASS — 아래 "Phase 7 verification" 참고).
+  실서버 스모크, 트래픽 UI 페이지, keyring/설정 영속화는 계속 이연.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -91,17 +96,17 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 백엔드 DTO 19종 | `Core/Backend/BackendDtos.cs` | `acc-backend` | `ipc/bindings.ts` | `dto.rs` (`serde` snake_case) | `BackendDtoSerializationTests` 이식 | `NOT_STARTED` | `BackendStoreDetailResponse` 의 `store_id` 레거시 호환 유지 |
-| HTTP 요청 빌더 / 인증 헤더 | `Infrastructure/BackendHttpRequest.cs` | `acc-backend` | — | `http.rs` | 헤더 조립 테스트 | `NOT_STARTED` | `Bearer` + `X-API-Key`, 값 있을 때만 부착, base URL 결합 규칙 |
-| Store 목록 / 상세 | `BackendServerCatalogClient.cs:25,63` | `acc-backend` | `ipc/backend.ts` | `catalog.rs` | `BackendServerCatalogClientTests` 이식 | `NOT_STARTED` | `GET /v1/service/stores?country_code=`, `/{id}/detail` |
-| Store 생성 / 수정 | `BackendServerCatalogClient.cs:132,163` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `NOT_STARTED` | `POST`/`PUT /v1/service/stores` |
-| PC 생성 / 수정 | `BackendServerCatalogClient.cs:191,102` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `NOT_STARTED` | |
-| Object 생성 / 수정 | `BackendServerCatalogClient.cs:224,258` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `NOT_STARTED` | |
-| 장치 로그 업로드 | `Infrastructure/BackendMonitoringService.cs` | `acc-backend` | — | `monitoring.rs` | `BackendMonitoringServiceTests` 이식 | `NOT_STARTED` | `POST /v1/service/objects/{id}/logs` |
-| Device → 로그 DTO 매핑 | `Core/Backend/BackendDeviceMapper.cs` | `acc-backend` | — | `mapper.rs` | `BackendDeviceMapperTests` 이식 | `NOT_STARTED` | `PowerConsumption` 항상 `null` (현행 유지) |
-| 전원 명령 SSE 수신 | `Infrastructure/BackendPowerSseService.cs` (343줄) | `acc-backend` | 이벤트 표시 | `sse.rs` | `BackendPowerSseServiceTests` 이식 | `NOT_STARTED` | **이중 인코딩 JSON** 파싱, 5초 재연결, `power_action`/`power_status` → `POWER_CTRL` 포워딩 |
-| object ID 해석 | `Infrastructure/BackendObjectIdResolver.cs` | `acc-backend` | — | `resolver.rs` | `BackendObjectIdResolverTests` 이식 | `NOT_STARTED` | 매핑 없으면 `None` → 동기화 스킵 |
-| 서버/로컬 설정 비교 | `Core/Backend/{BackendSettingsComparison,BackendServerSnapshot}.cs` | `acc-backend` 또는 TS | `lib/compare.ts` 후보 | `compare.rs` | `BackendSettingsComparisonTests` 이식 | `NOT_STARTED` | 순수 함수 — Rust/TS 어디든 가능. Rust 권장(테스트 이식 용이) |
+| 백엔드 DTO 19종 | `Core/Backend/BackendDtos.cs` | `acc-backend` | `ipc/bindings.ts` | `dto.rs` (`serde` snake_case) | `tests/dto_serialization.rs` | `DONE` | Phase 7. 실제 20종 전부 이식. `BackendStoreDetailResponse` 는 `StoreDetailRepr` 경유로 `store_id`(비어있지 않으면 우선) → `id` 순서를 C# `LegacyStoreId` init 접근자와 동일하게 재현하고, 직렬화는 `id` 만 내보낸다. `BackendErrorData` 만 camelCase. `null` 생략 안 함(`"power_consumption":null` 필수). `ts(export)` 는 Phase 9 |
+| HTTP 요청 빌더 / 인증 헤더 | `Infrastructure/BackendHttpRequest.cs` | `acc-backend` | — | `http.rs` | `tests/http_request.rs` | `DONE` | Phase 7. `Bearer` + `X-API-Key` 각각 trim 후 비어있지 않을 때만 부착, base URL 결합은 정규화된 base 의 `TrimEnd('/')` + `path.TrimStart('/')`. `Uri.EscapeDataString` 은 RFC 3986(.NET Core 2.1+) 집합으로 구현 — `!*'()` 도 이스케이프 |
+| Store 목록 / 상세 | `BackendServerCatalogClient.cs:25,63` | `acc-backend` | `ipc/backend.ts` | `catalog.rs` | `tests/catalog_client.rs` | `DONE` | Phase 7. `GET /v1/service/stores?country_code=`, `/{id}/detail`. MSTest 6건 전부 이식 + 빈 본문 / `null` 본문 / 잘못된 base URL 케이스 추가 |
+| Store 생성 / 수정 | `BackendServerCatalogClient.cs:132,163` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `DONE` | Phase 7. `POST`/`PUT /v1/service/stores`. MSTest 미커버 — 메서드·경로를 신규 테스트로 고정 |
+| PC 생성 / 수정 | `BackendServerCatalogClient.cs:191,102` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `DONE` | Phase 7 |
+| Object 생성 / 수정 | `BackendServerCatalogClient.cs:224,258` | `acc-backend` | 동일 | `catalog.rs` | 동일 | `DONE` | Phase 7 |
+| 장치 로그 업로드 | `Infrastructure/BackendMonitoringService.cs` | `acc-backend` | — | `monitoring.rs` | `tests/monitoring_service.rs` | `DONE` | Phase 7. `POST /v1/service/objects/{id}/logs`. 동기화 OFF / 매핑 없음 / 매핑 공백 3종 모두 요청 전에 반환 — `/power` 는 건드리지 않음 |
+| Device → 로그 DTO 매핑 | `Core/Backend/BackendDeviceMapper.cs` | `acc-backend` | — | `mapper.rs` | `tests/device_mapper.rs` | `DONE` | Phase 7. `PowerConsumption` 항상 `null`(현행 유지). 오류 상태는 `Error`/`Overload`/`Disconnected` 3종만 — `MotorState.IsError` 보다 좁다. `Device.PowerStatus` 가 enum 이라 MSTest 의 `""`/`"UNKNOWN"` 행은 타입으로 대체 |
+| 전원 명령 SSE 수신 | `Infrastructure/BackendPowerSseService.cs` (343줄) | `acc-backend` | 이벤트 표시 | `sse.rs` | `tests/power_sse.rs` | `DONE` | Phase 7. **이중 인코딩 JSON** 파싱, 5초 재연결(`with_reconnect_delay` 로 주입), `power_action`/`power_status` → `POWER_CTRL` 포워딩. `data:` 라인 파서와 페이로드 리더를 순수 함수로 분리해 청크 경계·`\r\n`·멀티라인까지 단위 테스트. `ISerialService` 대신 `PowerCommandSink` 트레이트(→ `acc-xbee` 의존 없음) |
+| object ID 해석 | `Infrastructure/BackendObjectIdResolver.cs` | `acc-backend` | — | `resolver.rs` | `tests/object_id_resolver.rs` | `DONE` | Phase 7. 매핑 없거나 공백이면 `None` → 동기화 스킵. C# 인터페이스는 설정 목킹용이라 함수로 축소 |
+| 서버/로컬 설정 비교 | `Core/Backend/{BackendSettingsComparison,BackendServerSnapshot}.cs` | `acc-backend` | `lib/compare.ts` 후보 | `compare.rs`, `snapshot.rs` | `tests/settings_comparison.rs`, `tests/server_snapshot.rs` | `DONE` | Phase 7. Rust 로 결정. 한국어 메시지 7종 원문 그대로. 매핑은 `BTreeMap` 이라 C# `OrderBy(Key)` 의 "첫 위반 장치" 순서가 자동으로 유지된다 |
 
 ---
 
@@ -129,7 +134,7 @@
 | 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `NOT_STARTED` | 버전 못 읽을 때 "개발 빌드" 폴백 유지 |
 | 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | shadcn `Popover` | `shell/ConnectionPopover.tsx` | `list_serial_ports`, `serial_connect` | RTL | `NOT_STARTED` | 플러그 아이콘 2종을 SVG 로 재작성 |
 | 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `NOT_STARTED` | 16ms `DispatcherTimer` 제거 → 타임스탬프 + CSS 트랜지션 |
-| 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-core/traffic.rs` | `BackendTrafficStateTests` 이식 | `NOT_STARTED` | 활동창 300ms / 온라인창 5분 |
+| 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `NOT_STARTED` | 활동창 300ms / 온라인창 5분. Phase 7 에서 상태/탭 로직은 이식 완료(`acc-core` 대신 `acc-backend` — 기록하는 쪽이 전부 백엔드 클라이언트) — 남은 것은 헤더 인디케이터 UI 바인딩 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `useTheme()` | 설정 영속 | `ThemeModeSupportTests` → Vitest | `NOT_STARTED` | **재시작 요구 제거**(현행 대비 UX 개선). 브러시 ~60개 토큰화 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/*.json` | — | RTL 언어 전환 | `NOT_STARTED` | 변환 스크립트 1회. 하드코딩 한국어 추출 작업 별도 (§R8) |
 | 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `NOT_STARTED` | 색 상수를 CSS 토큰으로 |
@@ -192,8 +197,8 @@
 | 앱 시작 시퀀스 7단계 | `App.xaml.cs:27-63` | Tauri `setup` + 프런트 부트 | `App.tsx` | `main.rs` setup | 통합 테스트 | `NOT_STARTED` | 순서 의존. API 키 유무에 따른 분기 유지 |
 | 앱 종료 정리 | `MainWindow.xaml.cs:358-371` | `RunEvent::ExitRequested` | — | `main.rs` | 로그 확인 | `NOT_STARTED` | SSE / 자동동기화 정지 |
 | SNTP 주기 동기화 (1시간) | `App.xaml.cs:33`, `NetworkTimeService.Start` | Rust 태스크 | `time://sync-status` 구독 | `acc-core` | 신규 | `NOT_STARTED` | 즉시 1회 + 1시간 |
-| 백엔드 대시보드 동기화 (5초) | `Infrastructure/BackendDashboardSyncService.cs` | Rust 태스크 | — | `acc-backend` | `BackendDashboardSyncServiceTests` 이식 | `NOT_STARTED` | `BackendSyncIntervalSeconds`, 최소 1초 |
-| SSE 구독 + 재연결 (5초) | `Infrastructure/BackendPowerSseService.cs` | Rust 태스크 (objectId 별) | — | `acc-backend` | 이식 | `NOT_STARTED` | |
+| 백엔드 대시보드 동기화 (5초) | `Infrastructure/BackendDashboardSyncService.cs` | Rust 태스크 | — | `acc-backend` | `BackendDashboardSyncServiceTests` 이식 | `NOT_STARTED` | `BackendSyncIntervalSeconds`, 최소 1초 — 하한만 Phase 7 에서 `BackendConfig::effective_sync_interval_seconds` 로 이식. 루프 자체는 Phase 10 |
+| SSE 구독 + 재연결 (5초) | `Infrastructure/BackendPowerSseService.cs` | Rust 태스크 (objectId 별) | — | `acc-backend` | `tests/power_sse.rs` | `NOT_STARTED` | 루프 자체는 Phase 7 에서 이식 완료(`BackendPowerSseService::run`, objectId 별 `JoinSet`, `CancellationToken`). 남은 것은 앱 시작/종료 시퀀스에 붙이는 일 |
 | 운영시간 자동 동기화 (매시 정각) | `Infrastructure/OperatingHoursAutoSyncService.cs` | Rust 태스크 | 카운트다운 배지 | `acc-core` | `OperatingHoursAutoSyncServiceTests` 이식 | `NOT_STARTED` | `GetDelayToNextTopOfHour` 로직 이식 |
 | 장치 상태 폴링 | `DashboardViewModel.cs:207-245` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | `PingIntervalSeconds`, 토글 OFF 시 즉시 정지 |
 | 모터 상태 폴링 | `DeviceDetailViewModel.cs:276-286` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | 화면/탭 진입·이탈로 start/stop |
@@ -212,7 +217,7 @@
 | 전송 계층 로그 회수 | `XBeeService.OnLog/OnError` 등 — **구독자 없음** | `tracing::{debug,warn,error}` | — | `acc-xbee`, `acc-link` | CRC 실패 유발 → 로그 확인 | `NOT_STARTED` | 현행에서 유실되던 진단 정보 회복 |
 | 시리얼 트래픽 탭 (10,000) | `Infrastructure/SerialTrafficTap.cs` | `acc-core` 링버퍼 | `serialMonitorStore` | `traffic.rs` | `SerialTrafficTapTests` 이식 | `NOT_STARTED` | TX/RX 카운터 별도 관리 |
 | COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | `ComRawTrafficTapTests` 이식 | `NOT_STARTED` | |
-| 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-core` | `backendStore` | `traffic.rs` | `BackendTrafficTapTests`, `BackendTrafficStateTests` 이식 | `NOT_STARTED` | 활동창 300ms / 온라인창 5분 |
+| 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
 | 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | 버튼 | — | 수동 | `NOT_STARTED` | 포맷 유지: `>[HH:mm:ss.fff]line`, 서버 TSV |
 | 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary | `App.tsx` | `main.rs` | 신규 | `NOT_STARTED` | **신규** |
 
@@ -406,3 +411,63 @@
   (4) 시리얼 모니터 UI 연결과 상태 폴링 태스크(각각 별도 행), (5) `XBeeTransport` 의 TX Status /
   AT 타임아웃은 아직 `Instant` 기반이라 `Clock` 이음매 밖에 있다(실패한 `SH`/`SL` 읽기만 실제
   2초 소요, 서비스 경로는 영향 없음).
+
+## Phase 7 verification
+
+- Orchestrator re-verified 2026-10-01 KST: `cargo test -p acc-backend` **101 PASS**, `clippy -D warnings` **PASS**. Related rows → `DONE`.
+
+- Port written against `Core/Backend/*.cs`, `Core/Utilities/BackendTrafficState.cs`,
+  `Core/Models/BackendTrafficEntry.cs` 와
+  `Infrastructure/Backend{HttpRequest,ServerCatalogClient,MonitoringService,ObjectIdResolver,PowerSseService,TrafficTap}.cs`
+  (전체); 위 12개 행은 orchestrator 검토 대기로 `TESTING` (2026-10-01 KST).
+- `cargo test -p acc-backend` → **PASS** (101 tests across 11 files: `dto_serialization` 11,
+  `device_mapper` 6, `settings_comparison` 9, `server_snapshot` 2, `traffic_state` 9,
+  `traffic_tap` 4, `object_id_resolver` 2, `http_request` 10, `catalog_client` 13,
+  `monitoring_service` 6, `power_sse` 29).
+- `cargo clippy -p acc-backend --all-targets -- -D warnings` → **PASS**,
+  `cargo fmt -p acc-backend -- --check` → **PASS**.
+- 회귀 확인: `acc-protocol` 120 / `acc-link` 61 / `acc-core` 43 / `acc-xbee` 89 건 모두 그대로
+  PASS. `acc-protocol` 의 기존 `fmt`/`clippy` drift(Phase 6b 메모 참고)는 이번에도 손대지 않았다.
+- MSTest 이식 대응:
+
+  | MSTest | 이식 위치 | 비고 |
+  |---|---|---|
+  | `BackendDtoSerializationTests` (3건) | `tests/dto_serialization.rs` | 3건 전부 + 레거시 `store_id` 우선순위 / camelCase / `null` 유지 8건 추가 |
+  | `BackendDeviceMapperTests` (3건) | `tests/device_mapper.rs` | `MotionState` 4행·`PowerStatus` 2행 유지. `""`/`"UNKNOWN"` 행은 enum 으로 대체 |
+  | `BackendSettingsComparisonTests` (2건) | `tests/settings_comparison.rs` | 2건 전부 + 메시지 5종 전문 비교 |
+  | `BackendTrafficStateTests` (7건) | `tests/traffic_state.rs` | 7건 전부 (`Uri` → path 인자) + 비2xx 실패 기록 / phase 기록 2건 추가 |
+  | `BackendTrafficTapTests` (3건) | `tests/traffic_tap.rs` | 3건 전부. `changedCount` → `change_count()` |
+  | `BackendObjectIdResolverTests` (2건) | `tests/object_id_resolver.rs` | 2건 전부 |
+  | `BackendServerCatalogClientTests` (6건) | `tests/catalog_client.rs` | 6건 전부 + 나머지 5개 엔드포인트 경로/메서드 고정 |
+  | `BackendMonitoringServiceTests` (4건) | `tests/monitoring_service.rs` | 4건 전부. WinUI DI(`SettingsService` 임시파일) 대신 `BackendConfig` |
+  | `BackendPowerSseServiceTests` (5건) | `tests/power_sse.rs` | 5건 전부 + `data:` 파서 10건 / 이중 인코딩 리더 8건 신규 |
+
+  이식하지 않은 백엔드 MSTest: `BackendSettingsViewModelTests`,
+  `BackendRegistrationViewModelTests`, `BackendObjectMappingEditorViewModelTests`,
+  `BackendApiKeyStartupPromptTests`, `BackendSettingsPageXamlTests`,
+  `BackendSettingsNavigationTests`, `BackendServiceRegistrationTests` (전부 WinUI VM/DI →
+  Phase 9 Vitest), `BackendSettingsSourceTests`, `BackendSettingsPathProviderTests` (→ Phase 8),
+  `BackendDashboardSyncServiceTests` (→ Phase 10).
+- 전송 계층 이음매: C# 은 `HttpClient` + `HttpMessageHandler` 를 주입받아 MSTest 가
+  `RecordingHandler` 로 가로챈다. 포트는 `HttpTransport`(전체 본문) / `SseTransport`(청크 본문)
+  2개 트레이트로 같은 이음매를 두어, `tests/` 전체가 **소켓 없이** 돈다. `ReqwestTransport` 만
+  실제 네트워크를 쓰고 이 크레이트에서 유일하게 테스트가 없는 타입이다.
+- 의존성: `Cargo.lock` 에 **신규 패키지 0개**. `reqwest` 를 `default-features = false` +
+  `rustls-tls` 로 고정해 `default-tls` → `openssl-sys`(시스템 OpenSSL 헤더 필요) 체인을 끊었고,
+  그 결과 `native-tls`/`openssl*`/`hyper-tls`/`tokio-native-tls`/`wasm-streams`/`vcpkg`/
+  `foreign-types*` 10개 항목이 lock 에서 **제거**됐다. 나머지(`serde`, `serde_json`, `thiserror`,
+  `tokio`, `tokio-util`, `url`, `chrono`)는 모두 기존 lock 버전 재사용.
+- 보존한 C# quirk 와 의도적 차이는 `app/src-tauri/crates/acc-backend/README.md` 에 정리
+  (인증 헤더 2종의 trim 규칙, base URL 결합, RFC 3986 이스케이프, `null` 직렬화, camelCase
+  `BackendErrorData`, `store_id` 우선순위, 오류 상태 3종, SSE 이중 인코딩과 `power_action` 우선,
+  재연결 로그 2종, 링 100개 — 그리고 `BackendConfig` 스냅샷 / 트래픽 탭 위치 / `PowerCommandSink`
+  / `JoinSet` 소유 등 의도적 차이).
+- Phase 7 이연 항목: (1) **실서버 스모크** — `docs/backend-rest-smoke-test.md` 절차를 환경·API 키
+  확보 후 1회 실행해야 한다(계획서의 verify (c)), (2) 서버 모니터 UI 페이지 / TSV 내보내기 /
+  `backend://traffic-changed` 이벤트 — Phase 9, (3) `BackendConfig` 는 입력 구조체일 뿐 설정
+  파일이 아니다. `backend-settings.json` 영속화와 keyring API 키 저장
+  (`AnimatronicsControlCenter.BackendApi` / `X-API-Key`) 은 Phase 8, (4)
+  `OperatingHoursSchedule.FromStoreDetail` — `acc-protocol` 이 여기로 이연한 항목이지만
+  운영시간 캐시·`OperatingHoursDay::from_backend` 와 묶여 Phase 8 이 맞다, (5) 대시보드 동기화
+  루프와 SSE 태스크 기동/정지 — Phase 10, (6) `ts(export)` DTO 와 `backend_*` Tauri 커맨드 —
+  Phase 9.
