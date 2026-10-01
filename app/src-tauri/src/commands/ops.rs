@@ -106,6 +106,23 @@ impl From<&OperatingHoursSchedule> for OperatingHoursScheduleDto {
     }
 }
 
+impl From<&OperatingHoursScheduleDto> for OperatingHoursSchedule {
+    /// The inverse of the `From<&OperatingHoursSchedule>` above, for `background.rs`'s
+    /// auto-sync source: it reads the schedule back out of [`OperatingHoursLoadResultDto`] to
+    /// push it at the devices. Lossless — the checksum travels rather than being recomputed, so
+    /// the **R6** server-metadata checksum survives the round trip (see the module doc).
+    fn from(dto: &OperatingHoursScheduleDto) -> Self {
+        Self {
+            store_id: dto.store_id.clone(),
+            store_name: dto.store_name.clone(),
+            timezone: dto.timezone.clone(),
+            modified_at: dto.modified_at.clone(),
+            days: dto.days.iter().map(OperatingHoursDay::from).collect(),
+            checksum: dto.checksum,
+        }
+    }
+}
+
 /// `OperatingHoursSourceResult` — `ops_load_from_server`/`ops_push_to_server`'s shared shape.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -266,7 +283,10 @@ pub async fn ops_push_to_server(
     Ok(load_from_server_or_cache(&state).await)
 }
 
-async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
+/// `pub(crate)` for `background::AppOperatingHoursSource`, the Phase 10 top-of-hour task's
+/// `IOperatingHoursSource` — it needs exactly this server-then-cache behaviour, so it shares the
+/// implementation rather than repeating it.
+pub(crate) async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
     let store_id = {
         let settings = state
             .backend_settings
@@ -404,17 +424,37 @@ pub async fn ops_send_to_device_range(
     end_device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
-    let serial = current_serial(&state);
+    send_schedule_to_device_range(
+        &state,
+        start_device_id,
+        end_device_id,
+        &schedule_for_device_push(&days),
+    )
+    .await
+}
+
+/// `OperatingHoursDeviceSyncService.SyncRangeAsync` proper, taking an already-built schedule.
+///
+/// Split out of [`ops_send_to_device_range`] because the Phase 10 top-of-hour task
+/// (`background::AppOperatingHoursDeviceSync`) pushes the schedule the *server* returned, R6
+/// checksum and all, where the page rebuilds a null-metadata one — see
+/// `acc_backend::ops_autosync`'s module doc.
+pub(crate) async fn send_schedule_to_device_range(
+    state: &AppState,
+    start_device_id: i32,
+    end_device_id: i32,
+    schedule: &OperatingHoursSchedule,
+) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    let serial = current_serial(state);
     let mut service = build_service(&serial)?;
 
     let (start, end) = clamp_range(start_device_id, end_device_id);
-    let timezone_offset_minutes = current_utc_offset_minutes(&state);
-    let schedule = schedule_for_device_push(&days);
+    let timezone_offset_minutes = current_utc_offset_minutes(state);
 
     let mut results = Vec::new();
     for device_id in start..=end {
         results.push(
-            send_one_device(&mut service, device_id, &schedule, timezone_offset_minutes).await,
+            send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await,
         );
     }
     Ok(results)

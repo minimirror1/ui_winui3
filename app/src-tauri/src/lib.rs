@@ -1,3 +1,4 @@
+pub mod background;
 pub mod commands;
 pub mod events;
 mod state;
@@ -40,9 +41,25 @@ pub fn run() {
                     .await;
             });
 
+            // `App.xaml.cs:33` — step 2 of the start sequence: SNTP now, then hourly. Unlike the
+            // three backend services below it, this is not gated on the API key, so it starts
+            // here rather than waiting for the frontend's boot gate (see `background.rs`).
+            let time_sync_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                background::run_network_time_loop(time_sync_handle).await;
+            });
+
             Ok(())
         })
+        // `MainWindow_Closed` — `BackendPowerSseService.Stop()` /
+        // `OperatingHoursAutoSyncService.Stop()`, plus the dashboard sync loop WinUI forgot.
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                background::stop_backend_services(window.app_handle());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            background::backend_tasks_set_allowed,
             commands::app_version,
             commands::backend::api_key_get_presence,
             commands::backend::api_key_set,
@@ -106,6 +123,14 @@ pub fn run() {
             commands::settings::settings_patch,
             commands::settings::time_sync_now,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Animatronics Control Center");
+        .build(tauri::generate_context!())
+        .expect("error while building Animatronics Control Center")
+        // `RunEvent::ExitRequested` is the other half of the teardown: a quit that never raised
+        // `CloseRequested` (tray/menu quit, `tauri-plugin-process` restart) still stops the three
+        // services. `stop_backend_services` is idempotent, so both firing is fine.
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                background::stop_backend_services(app);
+            }
+        });
 }

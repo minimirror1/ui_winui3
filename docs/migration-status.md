@@ -76,6 +76,16 @@
   추가. **서버 모니터는 그대로 `NOT_STARTED`**, Phase 10 의 백엔드 백그라운드 서비스 기동
   (`StartBackendServices` 등가)은 게이트(`backendTasksAllowed`)만 마련하고 실제 기동 로직은
   계속 이연. 앱 크레이트 컴파일 검증은 9a–9h 와 같은 이유로 계속 이연.
+- Phase 10 (1차 슬라이스 — 백엔드 백그라운드 서비스 기동/정지) 구현 완료 → §7 의 앱 시작
+  시퀀스 / 앱 종료 정리 / SNTP 주기 동기화 / 백엔드 대시보드 동기화 / SSE 구독 / 운영시간 자동
+  동기화 6개 행은 `TESTING` (`pnpm typecheck`/`lint` PASS, `pnpm test` 284건 PASS(기존 279 +
+  신규 5) / `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` 540건
+  (기존 516 + 신규 24) / `clippy -p acc-core -p acc-backend -p acc-xbee --all-targets
+  -D warnings` PASS — 아래 "Phase 10 verification" 참고). 신규 `acc-backend::{dashboard_sync,
+  ops_autosync, services}` + 앱 크레이트 `src/background.rs` + 커맨드 1개
+  (`backend_tasks_set_allowed`). **§10-10 ("API 키 없으면 백엔드 태스크 미기동") 은 Rust 쪽
+  `backend_tasks_allowed(boot_gate, config)` 가 집행**한다. 장치 상태/모터 폴링 루프와
+  운영시간 자동동기화 카운트다운 배지는 범위 밖으로 계속 `NOT_STARTED`.
 - Phase 9c(시리얼 모니터 UI + 트래픽 탭 + 패킷 디코더 IPC) 구현 완료 → §6 의 시리얼 모니터 5개 행,
   §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은 `TESTING`
   (`pnpm typecheck`/`lint` PASS, `pnpm test` 57건 PASS(신규 37건) / `cargo test -p acc-core` 146건
@@ -240,12 +250,12 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 앱 시작 시퀀스 7단계 | `App.xaml.cs:27-63` | Tauri `setup` + 프런트 부트 | `App.tsx` | `main.rs` setup | 통합 테스트 | `NOT_STARTED` | 순서 의존. API 키 유무에 따른 분기 유지 |
-| 앱 종료 정리 | `MainWindow.xaml.cs:358-371` | `RunEvent::ExitRequested` | — | `main.rs` | 로그 확인 | `NOT_STARTED` | SSE / 자동동기화 정지 |
-| SNTP 주기 동기화 (1시간) | `App.xaml.cs:33`, `NetworkTimeService.Start` | Rust 태스크 | `time://sync-status` 구독 | `acc-core` | 신규 | `NOT_STARTED` | 즉시 1회 + 1시간 |
-| 백엔드 대시보드 동기화 (5초) | `Infrastructure/BackendDashboardSyncService.cs` | Rust 태스크 | — | `acc-backend` | `BackendDashboardSyncServiceTests` 이식 | `NOT_STARTED` | `BackendSyncIntervalSeconds`, 최소 1초 — 하한만 Phase 7 에서 `BackendConfig::effective_sync_interval_seconds` 로 이식. 루프 자체는 Phase 10 |
-| SSE 구독 + 재연결 (5초) | `Infrastructure/BackendPowerSseService.cs` | Rust 태스크 (objectId 별) | — | `acc-backend` | `tests/power_sse.rs` | `NOT_STARTED` | 루프 자체는 Phase 7 에서 이식 완료(`BackendPowerSseService::run`, objectId 별 `JoinSet`, `CancellationToken`). 남은 것은 앱 시작/종료 시퀀스에 붙이는 일 |
-| 운영시간 자동 동기화 (매시 정각) | `Infrastructure/OperatingHoursAutoSyncService.cs` | Rust 태스크 | 카운트다운 배지 | `acc-core` | `OperatingHoursAutoSyncServiceTests` 이식 | `NOT_STARTED` | `GetDelayToNextTopOfHour` 로직 이식 |
+| 앱 시작 시퀀스 7단계 | `App.xaml.cs:27-63` | Tauri `setup` + 프런트 부트 | `App.tsx`, `shell/useBackendServices.ts` | `lib.rs` setup + `background.rs` | `tests/service_supervisor.rs` (9건) + Vitest 5건 | `TESTING` | Phase 10. 순서 유지: 설정 로드 → SNTP(즉시+1h) → API 키 프롬프트(9i) → `backend_tasks_set_allowed(true)` → 3개 태스크. **§10-10 가드는 Rust 쪽**(`backend_tasks_allowed(boot_gate, config)`) — 프런트 게이트만으로는 기동 불가 |
+| 앱 종료 정리 | `MainWindow.xaml.cs:358-371` | `WindowEvent::CloseRequested` + `RunEvent::ExitRequested` | — | `lib.rs` → `background::stop_backend_services` | `tests/service_supervisor.rs` 정지 4건 | `TESTING` | Phase 10. 토큰 1개로 3개 전부 정지 — WinUI 가 빠뜨린 대시보드 동기화 루프까지. 두 이벤트가 모두 떠도 안전(idempotent) |
+| SNTP 주기 동기화 (1시간) | `App.xaml.cs:33`, `NetworkTimeService.Start` | Rust 태스크 | `time://sync-status` emit | `background::run_network_time_loop` | 없음 (앱 크레이트 — 아래 verification 참고) | `TESTING` | Phase 10. `tokio::time::interval(1h)` 의 첫 tick 이 즉시 → "즉시 1회 + 1시간". `synchronize` 는 블로킹이라 `spawn_blocking`. **API 키와 무관**하므로 게이트 없이 `setup` 에서 기동 |
+| 백엔드 대시보드 동기화 (5초) | `Infrastructure/BackendDashboardSyncService.cs` | Rust 태스크 | — | `acc-backend::dashboard_sync` | `tests/dashboard_sync.rs` (8건, `BackendDashboardSyncServiceTests` 5건 이식 + 3건 추가) | `TESTING` | Phase 10. 루프 이식 완료 — `DeviceRoster`(=`ReplaceDevices`) 를 매 pass 스냅샷해 `POST .../logs` 만 보낸다(ping 안 함). 하한은 Phase 7 의 `effective_sync_interval_seconds`. 명부는 `device_scan` 이 채운다(`ReplaceDashboardDevices` 대응) — 상태 폴링 루프는 여전히 미구현이라 스캔 전에는 빈 상태 |
+| SSE 구독 + 재연결 (5초) | `Infrastructure/BackendPowerSseService.cs` | Rust 태스크 (objectId 별) | — | `acc-backend::sse` + `background::SerialPowerSink` | `tests/power_sse.rs` + `tests/service_supervisor.rs` | `TESTING` | Phase 10. 루프는 Phase 7 에서 끝나 있었고, 이번에 시작/종료 시퀀스에 붙였다. `PowerCommandSink` 구현체가 `acc-xbee` 로 `POWER_CTRL` 을 보낸다 — **릴레이 해제 가드는 걸지 않는다**(§10-4 는 로컬 릴레이 UI 용, WinUI 도 SSE 경로에서는 `SendBinaryCommandAsync` 직행) |
+| 운영시간 자동 동기화 (매시 정각) | `Infrastructure/OperatingHoursAutoSyncService.cs` | Rust 태스크 | 카운트다운 배지는 미구현(이연) | `acc-backend::ops_autosync` | `tests/ops_autosync.rs` (7건, `OperatingHoursAutoSyncServiceTests` 3건 이식 + 4건 추가) | `TESTING` | Phase 10. `delay_to_next_top_of_hour` + 즉시 1회 + 매시 정각 루프 이식. `acc-core` 대신 `acc-backend` 에 둔 이유는 아래 verification. 소스/장치쓰기는 트레이트로, 앱 쪽 구현이 `ops_load_from_server`/`ops_send_to_device_range` 경로를 재사용 |
 | 장치 상태 폴링 | `DashboardViewModel.cs:207-245` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | `PingIntervalSeconds`, 토글 OFF 시 즉시 정지 |
 | 모터 상태 폴링 | `DeviceDetailViewModel.cs:276-286` | Rust 태스크 | store 갱신 | `acc-xbee` | 신규 | `NOT_STARTED` | 화면/탭 진입·이탈로 start/stop |
 | 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `NOT_STARTED` | 타이머 불필요 |
@@ -1436,3 +1446,138 @@ C# 보다 강해진 지점이 셋이다.
 - 실기 검증(실제 Windows 패키지 버전 범프 시 카탈로그 추가를 깜빡했을 때 회귀 테스트가
   실제로 잡아주는지, 실제 타이틀바 배지 클릭→라우트 전환의 수동 확인)은 미실시 — 이
   샌드박스에는 빌드된 앱도 Windows 호스트도 없다. `pnpm test`/`pnpm typecheck` 로만 검증.
+
+## Phase 10 verification
+
+Phase 10 **1차 슬라이스** — `migration-plan.md` Phase 10 / `architecture.md` §9 의 "백엔드
+백그라운드 서비스 3개"를 앱 시작/종료 시퀀스에 붙이는 일. §9 의 14개 항목 전수가 아니다
+(이미 끝난 FE 타이머/링크 계층 항목과 장치·모터 폴링은 아래 "이연" 참고).
+
+### 명령어
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd src-tauri
+cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
+```
+
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS** (284건 = 기존
+  279 + 신규 5: `shell/useBackendServices.test.tsx`. 9l 까지의 279건은 전부 그대로 녹색).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**, 540건
+  (기존 516 + 신규 24: `tests/dashboard_sync.rs` 8 / `tests/ops_autosync.rs` 7 /
+  `tests/service_supervisor.rs` 9 — 전부 `acc-backend`).
+- `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+- 앱 크레이트는 이 환경에서 여전히 **컴파일되지 않는다** (9a–9l 과 동일한 `gio-2.0`/
+  `pkg-config` 부재 — `cargo check -p animatronics-control-center` 가 `gio-sys` 빌드
+  스크립트에서 멈춘다. `apt-get install pkg-config` 은 root 가 아니라 불가). 그래서 **로직은
+  전부 `acc-backend` 에 두고 `src/background.rs` 는 어댑터만** 담게 설계했다. 앱 크레이트
+  소스는 `rustfmt --check` 로 파싱까지만 확인했다 — 타입 검사는 GUI 라이브러리가 있는
+  호스트에서 해야 한다.
+
+### 무엇이 기동되고 무엇이 정지하는가
+
+시작 시퀀스 (`App.xaml.cs:27-63` → `lib.rs`):
+
+| # | 단계 | 어디 |
+|---|---|---|
+| 1 | `SettingsService.Load()` | `AppState::new` (기존) |
+| 2 | `NetworkTimeService.Start(1h)` | `setup` → `background::run_network_time_loop` — `tokio::time::interval(1h)` 의 첫 tick 이 즉시이므로 "즉시 1회 + 1시간". 블로킹 SNTP 는 `spawn_blocking`, 결과는 `time://sync-status` emit. **API 키 게이트 없음** |
+| 3 | 언어 / 창 활성화 | 프런트엔드 (기존) |
+| 4 | API 키 프롬프트 | `shell/useBackendApiKeyBoot` + `ApiKeyPromptDialog` (Phase 9i, 재사용) |
+| 5 | `StartBackendServices()` | `shell/useBackendServices` → `backend_tasks_set_allowed(true)` → `background::start_backend_services` → `BackendServiceSupervisor::start` × 3 태스크 |
+
+정지 (`MainWindow_Closed` → `lib.rs`): `WindowEvent::CloseRequested` **와**
+`RunEvent::ExitRequested` 양쪽에서 `background::stop_backend_services` → 토큰 1개 취소로
+SSE·대시보드 동기화·운영시간 자동동기화가 **전부** 멈춘다. WinUI 는 대시보드 동기화를
+정지하지 않고 프로세스 종료에 맡겼으므로 이쪽이 하나 더 멈춘다(의도된 개선). 두 이벤트가
+모두 떠도 `stop` 은 idempotent 라 안전.
+
+### §10-10 ("API 키 미설정 시 백엔드 백그라운드 서비스 미시작") 집행 지점
+
+`acc_backend::services::backend_tasks_allowed(boot_gate_allowed, config)` — **두 조건이 모두**
+참이어야 한다. 프런트 게이트를 믿지 않는다:
+
+1. `boot_gate_allowed` — `backendSettingsStore.backendTasksAllowed`. 프롬프트를 "나중에" 로
+   닫으면 세션 내내 닫힌 상태로 남고, 그 뒤 백엔드 설정 화면에서 키를 써도 **기동하지
+   않는다** (WinUI 의 일회성 `OnLaunched` 검사 그대로, Phase 9i 메모와 동일).
+2. `!config.api_key.trim().is_empty()` — `start_backend_services` 가 매 기동마다
+   `KeyringApiKeyStore` 에서 **새로 읽는다**. 프런트가 `true` 로 호출해도 키가 없으면 0개.
+
+게이트가 닫혀 있으면 `reqwest` 클라이언트조차 만들지 않고 `Ok(0)` 으로 돌아온다. 추가로 3개
+서비스가 각자 자기 가드를 다시 본다:
+
+| 서비스 | 자기 가드 | 근거 |
+|---|---|---|
+| SSE | `subscription_object_ids()` — 동기화 OFF / 키 없음 / 매핑 없음이면 빈 목록 | Phase 7 기존 |
+| 대시보드 동기화 | `is_startable()` — `IsBackendSyncEnabled && API 키` | `Start` 가드 |
+| 운영시간 자동동기화 | `is_startable()` — **API 키만** (`IsBackendSyncEnabled` 는 보지 않는다 — C# 도 그렇다) | `Start` 가드 |
+
+테스트: `tests/service_supervisor.rs` 가 (a) 키 없음 → 0개 / 게이트 닫힘 → 0개, (b) 키+게이트
+→ 3개, (c) `stop()` → 3개 전부 취소 관측, 그리고 중복 기동 거부·재기동·`Drop` 안전망까지.
+각 서비스의 자기 가드는 `dashboard_sync.rs` / `ops_autosync.rs` / `power_sse.rs` 에서 별도로.
+
+### 이식 메모
+
+- **`BackendDashboardSyncService` 루프 신규 이식** (`acc-backend/src/dashboard_sync.rs`).
+  `ReplaceDevices` + `lock(_devices).ToList()` 는 `DeviceRoster`(`Arc` 공유)로 분리했다 —
+  명부 주인은 대시보드이고 루프는 읽기만 하므로. WinUI 테스트의 "ping 하지 않았다"
+  (`FakeSerialService.PingedDeviceIds.Count == 0`)는 Rust 쪽에서는 서비스가 애초에 ping 할
+  수단이 없으므로 "나간 요청이 전부 `POST .../logs` 이고 `/power` 는 없다"로 옮겼다.
+  명부는 `device_scan` 이 채운다(`ReplaceDashboardDevices` 대응) — 상태 폴링 루프는 이연이라
+  스캔 전에는 빈 상태이고, 그동안 루프는 아무것도 올리지 않는다(정직하게 비어 있음).
+- **`OperatingHoursAutoSyncService` 신규 이식** (`acc-backend/src/ops_autosync.rs`).
+  §7 표의 계획은 `acc-core` 였지만 **`acc-backend` 에 두었다**: 필요한 것이 `tokio::time` +
+  `CancellationToken` 인데 `acc-core` 는 (`time_sync.rs` 모듈 문서대로) 의도적으로 `tokio` 를
+  두지 않고, 서버 쪽 스케줄 파서(`operating_hours.rs`)도 이미 `acc-backend` 에 있다.
+  `acc-core` 에 `tokio`/`tokio-util` 의존을 새로 넣는 쪽이 더 큰 변경이라 판단.
+- **`GetDelayToNextTopOfHour`**: C# 은 `new DateTimeOffset(y,m,d,hour,0,0,now.Offset)
+  .AddHours(1) - now` 로 계산한다. 포트는 로컬 분/초/나노초만 읽어 `1h - 경과` 로 계산한다 —
+  어떤 오프셋에서도(`+05:45` 같은 비정시 오프셋 포함) 같은 값이고, DST 점프 구간에서
+  존재하지 않는 로컬 시각을 만들 위험이 없다. 정각에는 C# 과 같이 **0 이 아니라 1시간**.
+  테스트 3건(16:12:30 → 47.5분 / 정각 → 1시간 / `+05:45`).
+- **R6 유지 — 자동동기화는 서버 체크섬 그대로 보낸다.** `RunOnceAsync` 가
+  `result.Schedule` 을 그대로 `SyncRangeAsync` 에 넘기므로, 자동동기화 경로는 **서버
+  메타데이터로 계산된** 체크섬을 장치에 보낸다(수동 화면은 null 메타데이터 체크섬).
+  스토어에 timezone/modified_at 이 있으면 장치가 돌려준 체크섬과 어긋날 수 있는데, C# 도
+  이 경로의 결과를 버리므로 아무 곳에도 노출되지 않는다. **고치지 않았다** —
+  `migration-plan.md` R6 과 `acc-backend/src/operating_hours.rs` 의 pin 테스트 참고.
+  이식 쪽도 결과를 버린다(`background::AppOperatingHoursDeviceSync`).
+- **설정은 기동 시점 스냅샷**(`config.rs` 모듈 문서의 기존 방침 연장). C# 은 대시보드 동기화
+  간격과 스캔 범위를 매 pass 다시 읽지만, 포트는 서비스를 만들 때 한 번 읽고 변경은
+  정지→재기동으로 반영한다. SSE 는 C# 자체도 `Start` 에서 매핑을 한 번만 읽는다.
+  (설정 저장 시 자동 재기동은 요구되지 않아 만들지 않았다.)
+- **SSE → `POWER_CTRL` 경로에 릴레이 해제 가드를 걸지 않았다**
+  (`background::SerialPowerSink`). §10-4 의 슬라이드-투-언락 + 15초 재잠금은
+  `commands/power.rs` 의 **로컬 릴레이 UI** 보호 장치이고, WinUI 의
+  `BackendPowerSseService` 도 `SendBinaryCommandAsync` 로 직행한다. 여기에 가드를 걸면
+  원격 전원 제어(=SSE 구독의 존재 이유)가 동작하지 않는다.
+- **태스크 주입 구조.** `BackendServiceSupervisor` 는 서비스를 직접 만들지 않고
+  `ServiceTask`(= `FnOnce(CancellationToken) -> BoxFuture`) 를 받는다. 실제 3개는 `acc-xbee`
+  (전원 싱크)와 앱 `AppState`(운영시간 소스)가 필요해 앱 크레이트에서만 조립할 수 있는데,
+  그 때문에 lifetime/게이트 로직이 컴파일조차 안 되는 크레이트로 새는 것을 막기 위한 것.
+  스폰도 `TaskSpawner` 트레이트다 — 앱은 `tauri::async_runtime::spawn`(동기 `setup` 에서도
+  동작), 테스트는 `TokioSpawner`.
+- **`ops.rs` 재사용 (신규 설계 금지).** 자동동기화의 두 협력자는 기존 경로를 그대로 쓴다 —
+  `load_from_server_or_cache`(서버 → 실패 시 `operating-hours-cache.json` 폴백, §10-9)를
+  `pub(crate)` 로 열고, 범위 쓰기는 `ops_send_to_device_range` 에서
+  `send_schedule_to_device_range` 로 추출해 커맨드와 자동동기화가 공유한다. 로직 중복 없음.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 10 1차)
+
+- **장치 상태 폴링 루프 / 모터 상태 폴링 루프** (§9 item 5·6, §7 표 2개 행) — 그대로
+  `NOT_STARTED`. 3개 백엔드 서비스 기동에 필수가 아니다(대시보드 동기화는 `device_scan` 이
+  채운 명부만으로 동작). 순수 정책 함수는 Phase 9b 에서 `acc-xbee::status_policy` 로 이미
+  이식되어 있다.
+- **운영시간 자동동기화 카운트다운 배지** (§9 item 12, `ops://autosync-countdown`) — 이벤트
+  이름 상수만 있고 emit/구독 양쪽 모두 미구현. 프런트 타이머 작업이라 이번 슬라이스 밖.
+- **§9 의 FE 타이머 / 링크 계층 항목** (item 7 트래픽 감쇠, 8 flush 75ms, 9·10·11 1초 티커,
+  13 시리얼 읽기 루프, 14 Fragment 타이머) — 앞선 phase 에서 이미 끝났거나 해당 계층 소유.
+  이번 슬라이스에서 건드리지 않았다.
+- **실서버 스모크** — 미실시. 이 샌드박스에는 도달 가능한 백엔드도, 빌드된 앱도 없다.
+  "3개 기동 / 전부 정지 / 정각 발동" 은 `acc-backend` 테스트로만 검증했고, 실제
+  `App`/`RunEvent` 배선과 SSE 실연결은 Windows 호스트에서 확인해야 한다
+  (`migration-plan.md` Phase 10 verify (d) "매시 정각 자동 동기화 발동" 포함).
+- **운영시간 헤더 뒤로 버튼** — `BLOCKED` 그대로, 손대지 않았다.
+- **Phase 11 로깅 / Phase 12 패키징** — 범위 밖. 백그라운드 서비스의 실패는 지금은 트래픽
+  탭에만 남는다(`tracing` 파일 로그는 Phase 11).

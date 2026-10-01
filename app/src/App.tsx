@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./shell/AppShell";
 import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
+import { useBackendServices } from "./shell/useBackendServices";
 import { useThemeStore } from "./stores/themeStore";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
 import DashboardRoute from "./routes/dashboard";
@@ -18,6 +19,7 @@ import ReleaseNotesRoute from "./routes/release-notes";
 export default function App() {
   useApplyTheme();
   const { promptOpen, dismiss } = useBackendApiKeyBoot();
+  useBackendServices();
 
   useEffect(() => {
     void useThemeStore.getState().hydrate();

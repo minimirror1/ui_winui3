@@ -3,13 +3,16 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use acc_backend::BackendTrafficTap;
+use acc_backend::dashboard_sync::DeviceRoster;
+use acc_backend::{BackendServiceSupervisor, BackendTrafficTap};
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::{AppSettings, BackendSettings};
 use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
 use acc_protocol::relay::RelayUnlockGuard;
+
+use crate::background::TauriSpawner;
 
 /// In-memory connection state. No live `SerialPortLink` is held yet — `serial_connect` only
 /// probes that the port opens — so this is what `serial_status` and the Connection section
@@ -51,6 +54,14 @@ pub struct AppState {
     /// `commands/backend.rs`, and read by `commands/server_monitor.rs`'s snapshot/clear commands
     /// and emit loop (Phase 9j).
     pub backend_traffic: Arc<BackendTrafficTap>,
+    /// Phase 10 — the three backend background services' shared lifetime (`src/background.rs`).
+    /// Starts empty: nothing runs until `backend_tasks_set_allowed(true)` passes the
+    /// "no API key, no backend task" gate of `docs/architecture.md` §10 item 10.
+    pub backend_services: Mutex<BackendServiceSupervisor>,
+    /// `BackendDashboardSyncService.ReplaceDevices`'s list — what the 5-second log loop uploads.
+    /// Written by `device_scan` (WinUI's `ReplaceDashboardDevices` does the same), read by the
+    /// loop. Empty until the first scan, so a launch with no scan uploads nothing.
+    pub device_roster: Arc<DeviceRoster>,
     /// **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R2). `device_save_file` 이 요구하는
     /// 저장 허가 토큰의 발급소. 이 세션에서 온전히 읽힌 (장치, 경로) 만 들어 있어서,
     /// 프런트엔드가 어떤 상태를 들고 있든 읽어본 적 없는 파일은 저장할 수 없다.
@@ -103,6 +114,8 @@ impl AppState {
                 demo_enabled: Arc::new(AtomicBool::new(false)),
             },
             backend_traffic: Arc::new(BackendTrafficTap::new()),
+            backend_services: Mutex::new(BackendServiceSupervisor::new(Arc::new(TauriSpawner))),
+            device_roster: Arc::new(DeviceRoster::new()),
             file_save_guard: Mutex::new(FileSaveGuard::new()),
             relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
             time: NetworkTimeService::with_default_servers(),

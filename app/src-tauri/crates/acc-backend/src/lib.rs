@@ -6,6 +6,11 @@
 //! `BackendMonitoringService`, `BackendObjectIdResolver`, `BackendPowerSseService` and
 //! `BackendTrafficTap`.
 //!
+//! Phase 10 adds the background half: [`dashboard_sync`] (the 5-second object-log loop),
+//! [`ops_autosync`] (the top-of-hour operating-hours push) and [`services`], which owns the
+//! start/stop lifetime of those two plus [`sse`] behind the "no API key, no backend task" guard
+//! of `docs/architecture.md` §10 item 10.
+//!
 //! Ten endpoints, all under `/v1/service`:
 //!
 //! | Method | Path | Entry point |
@@ -33,18 +38,23 @@
 pub mod catalog;
 pub mod compare;
 pub mod config;
+pub mod dashboard_sync;
 pub mod dto;
 pub mod error;
 pub mod http;
 pub mod mapper;
 pub mod monitoring;
 pub mod operating_hours;
+pub mod ops_autosync;
 pub mod resolver;
+pub mod services;
 pub mod snapshot;
 pub mod sse;
 pub mod traffic;
 
 pub use config::BackendConfig;
+pub use dashboard_sync::{BackendDashboardSyncService, DeviceRoster};
 pub use error::{BackendFetchResult, BackendSendResult, TransportError};
 pub use http::{HttpMethod, HttpRequest, HttpResponse, HttpTransport, SseTransport};
+pub use services::{backend_tasks_allowed, BackendServiceSupervisor, ServiceTask, TaskSpawner};
 pub use traffic::{BackendTrafficState, BackendTrafficTap, TrafficTap};

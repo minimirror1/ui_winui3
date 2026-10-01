@@ -100,3 +100,13 @@ export function backendUpdateObject(
 ): Promise<BackendMutationResultDto> {
   return invoke<BackendMutationResultDto>("backend_update_object", { objectId, request });
 }
+
+/**
+ * `StartBackendServices()` / `MainWindow_Closed`'s stops — Phase 10's three backend background
+ * services. Returns how many tasks started: `3` when a key is stored, `0` when Rust's
+ * "no API key, no backend task" gate (`docs/architecture.md` §10 item 10) refused, or when they
+ * were already running. `false` stops them.
+ */
+export function backendTasksSetAllowed(allowed: boolean): Promise<number> {
+  return invoke<number>("backend_tasks_set_allowed", { allowed });
+}

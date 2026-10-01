@@ -290,7 +290,7 @@ pub async fn device_scan(
             .await
             .map_err(|err| err.to_string())?;
         if let Some(device) = device {
-            found.push(DeviceDto::from(&device));
+            found.push(device);
         }
 
         let scanned = step as i32 + 1;
@@ -304,7 +304,12 @@ pub async fn device_scan(
         );
     }
 
-    Ok(found)
+    // `ReplaceDashboardDevices` -> `_backendDashboardSyncService.ReplaceDevices(Devices)`: the
+    // Phase 10 dashboard sync loop uploads this list, and a scan is the only thing that fills it
+    // until the status-polling loop lands (`docs/migration-status.md` §7, deferred).
+    state.device_roster.replace(found.clone());
+
+    Ok(found.iter().map(DeviceDto::from).collect())
 }
 
 /// `LoadMotorsForDeviceAsync` — GET_MOTORS as a full motor-state snapshot for the Overview tab's

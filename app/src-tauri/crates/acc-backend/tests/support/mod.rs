@@ -56,6 +56,43 @@ impl HttpTransport for RecordingTransport {
     }
 }
 
+/// `RecordingHandler` with every request kept, not just the last — what the dashboard sync loop
+/// needs, since the assertion there is about *how many* object logs went out.
+#[derive(Debug, Default)]
+pub struct AccumulatingTransport {
+    requests: Mutex<Vec<HttpRequest>>,
+}
+
+impl AccumulatingTransport {
+    /// A transport that answers every request with `200 {}`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every request so far, in send order.
+    pub fn requests(&self) -> Vec<HttpRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    /// How many requests have been sent.
+    pub fn request_count(&self) -> usize {
+        self.requests.lock().unwrap().len()
+    }
+}
+
+impl HttpTransport for AccumulatingTransport {
+    fn send(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
+        self.requests.lock().unwrap().push(request);
+
+        Box::pin(async move {
+            Ok(HttpResponse {
+                status: 200,
+                body: "{}".to_owned(),
+            })
+        })
+    }
+}
+
 /// `ThrowingHandler` — always reports a transport failure.
 pub struct ThrowingTransport {
     message: String,
