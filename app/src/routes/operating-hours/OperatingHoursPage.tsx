@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { AutosyncCountdownBadge } from "./AutosyncCountdownBadge";
 import { CompareDialog } from "./CompareDialog";
 import { DevicePane } from "./DevicePane";
 import { ServerPane } from "./ServerPane";
@@ -25,9 +26,14 @@ export function OperatingHoursPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4">
-      <div>
-        <h1 className="text-lg font-semibold">{t("OperatingHours_Title")}</h1>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Subtitle")}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-lg font-semibold">{t("OperatingHours_Title")}</h1>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t("OperatingHours_Subtitle")}
+          </p>
+        </div>
+        <AutosyncCountdownBadge />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

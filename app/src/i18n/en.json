@@ -3,6 +3,7 @@
   "OpenSettingsFolder_Button": "Open settings folder",
   "OpenSettingsFile_Button": "Open settings file",
   "Connection_Header.Header": "Connection",
+  "ConnectionPopover_Title": "Connection status",
   "Port_Header.Header": "COM Port",
   "BaudRate_Header.Header": "Baud Rate",
   "Refresh_Tooltip.Content": "Refresh Ports",
@@ -280,6 +281,7 @@
 
   "OperatingHours_Title": "Operating Hours Sync",
   "OperatingHours_Subtitle": "Synchronize the server's master schedule with the operating hours stored on store devices.",
+  "OperatingHours_AutosyncCountdown": "Auto-sync in {{seconds}}s",
   "OperatingHours_Day_MON": "Mon",
   "OperatingHours_Day_TUE": "Tue",
   "OperatingHours_Day_WED": "Wed",
@@ -346,5 +348,7 @@
   "Update_UpToDate": "Up to date",
   "Update_Install": "Install {{version}}",
   "Update_Installing": "Installing…",
-  "Update_Failed": "Update check failed"
+  "Update_Failed": "Update check failed",
+  "ErrorBoundary_Title": "Something went wrong",
+  "ErrorBoundary_RetryButton": "Try again"
 }

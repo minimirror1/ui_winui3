@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invoke as invokeWithToast } from "./invoke";
 import type { AppSettingsDto } from "./AppSettingsDto";
 import type { PingPreviewDto } from "./PingPreviewDto";
 import type { SettingsPatch } from "./SettingsPatch";
@@ -21,9 +22,14 @@ export function setLastPortAutoConnect(enabled: boolean): Promise<AppSettingsDto
   return invoke<AppSettingsDto>("set_last_port_auto_connect", { enabled });
 }
 
-/** Partial update — only the fields present in `patch` are written. */
+/**
+ * Partial update — only the fields present in `patch` are written. Routed through
+ * `ipc/invoke.ts` rather than the bare `invoke` above: a failed settings save is the concrete
+ * "저장 실패 알림" consumer (`docs/migration-status.md` §5/§6) — the user now sees a toast
+ * instead of the save failing silently.
+ */
 export function settingsPatch(patch: SettingsPatch): Promise<AppSettingsDto> {
-  return invoke<AppSettingsDto>("settings_patch", { patch });
+  return invokeWithToast<AppSettingsDto>("settings_patch", { patch });
 }
 
 export function pingPayloadPreview(

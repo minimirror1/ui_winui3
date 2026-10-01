@@ -3,6 +3,7 @@
   "OpenSettingsFolder_Button": "설정파일 폴더 열기",
   "OpenSettingsFile_Button": "설정파일 열기",
   "Connection_Header.Header": "연결",
+  "ConnectionPopover_Title": "연결 상태",
   "Port_Header.Header": "COM 포트",
   "BaudRate_Header.Header": "보드 레이트",
   "Refresh_Tooltip.Content": "포트 새로고침",
@@ -280,6 +281,7 @@
 
   "OperatingHours_Title": "운영시간 동기화",
   "OperatingHours_Subtitle": "서버의 마스터 스케줄과 매장 장치의 저장된 운영시간을 동기화합니다.",
+  "OperatingHours_AutosyncCountdown": "자동 동기화까지 {{seconds}}초",
   "OperatingHours_Day_MON": "월",
   "OperatingHours_Day_TUE": "화",
   "OperatingHours_Day_WED": "수",
@@ -346,5 +348,7 @@
   "Update_UpToDate": "최신 버전입니다",
   "Update_Install": "{{version}} 설치",
   "Update_Installing": "설치 중…",
-  "Update_Failed": "업데이트 확인 실패"
+  "Update_Failed": "업데이트 확인 실패",
+  "ErrorBoundary_Title": "문제가 발생했습니다",
+  "ErrorBoundary_RetryButton": "다시 시도"
 }

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Toaster } from "./components/Toaster";
 import { AppShell } from "./shell/AppShell";
 import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
@@ -45,6 +46,7 @@ export default function App() {
         </Routes>
       </HashRouter>
       <ApiKeyPromptDialog open={promptOpen} onClose={dismiss} />
+      <Toaster />
     </>
   );
 }

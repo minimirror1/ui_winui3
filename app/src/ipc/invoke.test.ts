@@ -1,0 +1,43 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { useToastStore } from "@/stores/toastStore";
+import { invoke } from "./invoke";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+const tauriInvokeMock = vi.mocked(tauriInvoke);
+
+describe("ipc/invoke — toast-surfacing wrapper", () => {
+  beforeEach(() => {
+    tauriInvokeMock.mockReset();
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("resolves untouched on success and raises no toast", async () => {
+    tauriInvokeMock.mockResolvedValue({ ok: true });
+
+    const result = await invoke("some_command", { a: 1 });
+
+    expect(result).toEqual({ ok: true });
+    expect(tauriInvokeMock).toHaveBeenCalledWith("some_command", { a: 1 }, undefined);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("pushes a toast with the error message and still rethrows — no silent catch", async () => {
+    tauriInvokeMock.mockRejectedValue(new Error("device not found"));
+
+    await expect(invoke("device_ping")).rejects.toThrow("device not found");
+
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ message: "device not found" }),
+    ]);
+  });
+
+  it("stringifies a non-Error rejection instead of swallowing it", async () => {
+    tauriInvokeMock.mockRejectedValue("boom");
+
+    await expect(invoke("device_ping")).rejects.toBe("boom");
+
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ message: "boom" });
+  });
+});

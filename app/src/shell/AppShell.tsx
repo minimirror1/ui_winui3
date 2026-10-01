@@ -2,8 +2,10 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Activity, Clock, LayoutDashboard, Server, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TitleBar } from "./TitleBar";
 import { RailIndicators } from "./RailIndicators";
+import { ConnectionPopover } from "./ConnectionPopover";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -46,6 +48,9 @@ export function AppShell() {
           </ul>
 
           <div className="space-y-2 px-2">
+            <div className="flex justify-center">
+              <ConnectionPopover />
+            </div>
             <RailIndicators />
             <ul className="flex flex-col items-center gap-1">
               <li>
@@ -92,7 +97,9 @@ export function AppShell() {
           </div>
         </nav>
         <main className="flex-1 overflow-auto p-4">
-          <Outlet />
+          <ErrorBoundary>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>
