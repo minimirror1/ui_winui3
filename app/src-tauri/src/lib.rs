@@ -1,6 +1,7 @@
 pub mod background;
 pub mod commands;
 pub mod events;
+mod logging;
 mod state;
 
 use tauri::Manager;
@@ -18,6 +19,19 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_local_data_dir()?;
+
+            // `App.xaml.cs` never had an equivalent — WinUI's transport-layer `OnLog`/`OnError`
+            // had no subscriber (`docs/architecture.md` §7.1). Installed before anything else so
+            // every later step, including `AppState::new`, is covered. A failure here (e.g. an
+            // unwritable data dir) is not fatal — the app still runs, just unlogged.
+            let log_guard = logging::init(&data_dir, cfg!(debug_assertions)).ok();
+            // Leaked rather than threaded through `AppState`: the non-blocking writer's flush
+            // thread only needs to outlive the process, and `AppState` has no teardown path that
+            // would otherwise drop it early.
+            if let Some(guard) = log_guard {
+                Box::leak(Box::new(guard));
+            }
+
             let state = AppState::new(data_dir);
 
             // Cloned before `.manage()` takes ownership: both background tasks outlive any single

@@ -12,6 +12,10 @@ acc-protocol = { path = "../acc-protocol" }
 serialport = { version = "4", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["sync"] }
+tracing = "0.1"
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing-appender = "0.2"
+tracing-subscriber = "0.3"

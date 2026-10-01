@@ -1581,3 +1581,131 @@ SSE·대시보드 동기화·운영시간 자동동기화가 **전부** 멈춘�
 - **운영시간 헤더 뒤로 버튼** — `BLOCKED` 그대로, 손대지 않았다.
 - **Phase 11 로깅 / Phase 12 패키징** — 범위 밖. 백그라운드 서비스의 실패는 지금은 트래픽
   탭에만 남는다(`tracing` 파일 로그는 Phase 11).
+
+## Phase 11 verification
+
+`migration-plan.md` Phase 11 / `architecture.md` §7 의 "로깅 / 진단" — `tracing` 파일 로그를
+신설하고, WinUI 가 버리던 전송 계층 `OnLog`/`OnError`(CRC 실패, NACK 라운드 초과, 세션
+타임아웃, 포트 오류)를 거기 연결한다.
+
+### 명령어
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd src-tauri
+cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings
+```
+
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**, 284건 — Phase 10
+  과 동일한 수. 이번 슬라이스는 프런트 코드를 바꾸지 않았다(아래 "트래픽 탭 3개 설정" 참고 —
+  셋 다 이미 끝나 있었다).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**, 541건
+  (기존 540 + 신규 1: `acc-xbee/tests/logging.rs` 의 CRC→로그파일 검증 하나. 나머지 와이어링
+  — NACK 초과, 세션 타임아웃, 포트 오류, 파싱 오류 — 는 새 테스트를 추가하지 않고 기존
+  `tests/service.rs` 13건이 그 경로를 그대로 지나가며 녹색으로 남는 것으로 커버했다).
+- `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+- 앱 크레이트는 여전히 이 환경에서 컴파일되지 않는다(9a–10 과 동일한 `gio-2.0`/`pkg-config`
+  부재). `src/logging.rs` 와 `src/lib.rs` 의 와이어링은 `rustfmt --check --edition 2021`
+  로 파싱까지만 확인했다 — 전체 `tauri::Builder` 체인의 타입 검사는 GUI 라이브러리가 있는
+  호스트에서 해야 한다(Phase 10 메모와 동일한 제약).
+
+### 1. Rust 파일 로그 (`app/src-tauri/src/logging.rs`)
+
+- `logging::init(data_dir, diagnostic)` — `tracing_appender::rolling::Builder` 로 일자 롤링
+  (`Rotation::DAILY`, `filename_prefix("acc")`, `filename_suffix("log")`,
+  `max_log_files(14)`) + `tracing_appender::non_blocking` + `tracing_subscriber::fmt().init()`.
+  파일은 `app_log_dir(data_dir)` = `<app_local_data_dir>/logs/acc.<날짜>.log`(설정 파일 3개가
+  사는 디렉터리와 분리 — 일자 롤링이 `acc.log` 를 매일 다른 이름으로 바꾸므로, 정확한
+  파일명으로 여는 다른 코드와 한 디렉터리를 쓰지 않는 편이 안전).
+- 레벨: `diagnostic` 인자가 기본 레벨을 `info`/`debug` 로 바꾸고(진단 모드 스위치는 이번
+  슬라이스에서는 `cfg!(debug_assertions)` 로 연결했다 — 설정 UI 에 노출하는 토글은 범위
+  밖), `ACC_LOG` 환경변수가 있으면 그쪽이 `EnvFilter` 를 통째로 대체한다
+  (예: `ACC_LOG=acc_xbee=trace`).
+- `lib.rs` 의 `.setup()` 맨 앞 — `AppState::new` 보다도 먼저 — 에서 호출한다. 실패해도(쓰기
+  불가 디렉터리 등) 앱은 계속 뜬다: `Result` 를 `.ok()` 로 버리고 로그 없이 진행한다.
+  `WorkerGuard` 는 `AppState` 에 필드를 추가하는 대신 `Box::leak` 했다 — 플러시 스레드가
+  프로세스 수명만큼만 살아 있으면 되고, `AppState` 쪽에는 이 가드를 드롭할 시점(종료 훅)이
+  따로 없어서 필드로 들고 다닐 이유가 없었다.
+
+### 2. 전송 계층 로그 연결 (`acc-xbee`)
+
+`acc-link::receiver::DropReason` / `NackOutcome` / `session::SessionTimeout` 은 설계상 순수
+데이터로 남아 있다(각 모듈 문서: "C# 의 `OnLog`, 구독자가 없어 유실되던 로그 — 유지한다").
+`tracing` 호출은 **그 데이터가 `ServiceEvent` 로 바뀌는 지점**, 즉 `acc-xbee/src/service.rs`
+에 걸었다 — WinUI 의 `XBeeService.OnLog`/`OnError` 가 있던 바로 그 경계:
+
+| WinUI 소스 | Rust 이벤트 | 로그 지점 |
+|---|---|---|
+| `FragmentReceiver` 의 CRC 실패 로그 | `RxEvent::Dropped(DropReason::CrcFailure)` | `route_rx_events` — `DropReason` 전체(미지 프레임 타입, 손상된 NACK/DONE, 버전 불일치 등)가 `tracing::warn!(?reason, ..)` 로 나간다 |
+| NACK 라운드 초과 | `NackOutcome::MaxRoundsExceeded` | `route_rx_events` — `tracing::warn!(msg_id, ..)` |
+| RX/TX 세션 타임아웃 | `SessionTimeout::{Rx,Tx}SessionExpired` | `tick_cleanup` — `tracing::warn!(msg_id, ..)` |
+| 프레임 파싱 오류 | `DeviceEvent::ParseError` | `pump_once` — `tracing::warn!(?err, ..)` |
+| 포트 오류 (`SerialPortWrapper.OnError`) | `SerialError::{Open,Write,Read,Clear}` | `acc-xbee/src/port.rs` — 각 에러 생성 지점에서 `tracing::error!(error = %err, ..)` |
+
+`acc-link` 자체에는 `tracing` 의존성을 추가하지 않았다 — 위 표의 경계 하나로 모든 WinUI
+`OnLog`/`OnError` 소스가 커버되고, `acc-link` 의 "로그가 아니라 데이터로 돌려준다"는 기존
+설계 의도(`error.rs`, `receiver.rs` 모듈 문서)를 그대로 지켰다.
+
+실제 `XBeeService::pump()` 를 앱이 구동하는 루프는 아직 없다(시리얼 연결은 여전히 포트
+probe 뿐 — `docs/migration-status.md` Phase 6b 이연과 동일). 그래서 이번 로그 와이어링은
+"연결되면 바로 동작하는" 상태로 `acc-xbee` 에 들어가 있고, 실제 라이브 하드웨어로 파일에
+로그가 쌓이는 것은 그 와이어링이 끝난 뒤에나 눈으로 볼 수 있다. CRC 실패가 로그에
+기록된다는 사실 자체는 아래 verify 로 하드웨어 없이 확인된다.
+
+### 3. 필수 verify — CRC 실패 → 로그 파일
+
+`crates/acc-xbee/tests/logging.rs::crc_failure_is_written_to_the_log_file`:
+
+1. `tracing_appender::rolling::never(tempdir, "acc-test.log")` + `non_blocking` +
+   `tracing_subscriber::fmt()` — **`logging.rs::init` 과 동일한 구성**, 파일 경로만 임시
+   디렉터리로 바꿨다. "프로덕션 파일 로깅을 모사하는 테스트 가능한 싱크"(작업 지시서의
+   verify 요구사항 문구)를 글자 그대로 만족시키려는 선택이다.
+2. `tracing::subscriber::with_default` 로 그 구독자를 스코프 안에서만 기본값으로 건다.
+3. `support::fragments_of` 로 진짜 fragment 를 만들고 CRC 바이트를 뒤집어
+   `support::rx_packet_frame` 으로 감싼 뒤, `ScriptedLink` 에 물려 `XBeeService::pump()` 를
+   한 번 돌린다.
+4. 반환된 이벤트에 `ServiceEvent::Dropped(DropReason::CrcFailure)` 가 있는지 단언하고,
+   `WorkerGuard` 를 드롭해 비동기 쓰기 스레드를 플러시한 뒤 임시 파일을 직접 읽어
+   `"crcfailure"`(대소문자 무시) 문자열이 들어 있는지 단언한다.
+
+하드웨어도, 앱 크레이트 빌드도 필요 없다 — `cargo test -p acc-xbee` 만으로 CRC 실패가 실제
+파일에 쓰였는지 끝까지 검증한다.
+
+### 4. 트래픽 탭 3개 설정 — 재확인만, 변경 없음
+
+작업 지시서의 "링버퍼 용량 / 활동창 / COM Raw 기본 OFF" 셋은 **이미 이전 phase 에서 전부
+끝나 있었다**:
+
+- `SerialTrafficTap` 10,000 / `ComRawTrafficTap` 10,000 — `acc-core/src/traffic.rs`
+  `DEFAULT_CAPACITY`, `AppState::new` (Phase 9c).
+- `BackendTrafficTap` 최근 100건, 활동창 300ms / 온라인창 5분 — `acc-backend/src/traffic.rs`
+  `MAX_ENTRIES` / `ACTIVITY_WINDOW` / `ONLINE_WINDOW` (Phase 9j).
+- COM Raw 기본 OFF — `TrafficTap::with_capture(DEFAULT_CAPACITY, false)`. 페이지 언로드 시
+  자동 해제도 **이미 있다** — `routes/serial-monitor/useSerialTrafficEvents.ts` 의 teardown이
+  `trafficComRawSetCapture(false)` 와 `trafficDemoSetEnabled(false)` 를 호출한다(Phase 9c).
+
+이번 슬라이스에서는 코드를 바꾸지 않고 위 세 지점을 다시 읽어 수치와 동작이 §7.2 요구와
+일치하는지 확인하는 것으로 마쳤다.
+
+### 5. 내보내기 포맷 — 재확인만, 변경 없음
+
+- 시리얼: `lib/serialTraffic.ts::displayLine` → `>[HH:mm:ss.fff]<line>` (Phase 9c 그대로).
+- 서버 트래픽 TSV: `lib/backendTraffic.ts::formatTrafficEntries` 의 헤더가
+  `"Time\tPhase\tMethod\tPath\tStatus\tDuration\tMessage"` (Phase 9j 그대로).
+
+둘 다 요구된 포맷과 바이트 단위로 일치한다. 클립보드/저장 경로(`tauri-plugin-dialog` /
+`tauri-plugin-clipboard-manager` / `tauri-plugin-fs`)도 기존 배선을 그대로 쓴다.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 11)
+
+- **진단 모드 UI 토글** — `logging::init` 의 `diagnostic` 인자는 현재 `cfg!(debug_assertions)`
+  에 고정되어 있다. 설정 화면에 "디버그 로깅 켜기" 스위치를 노출하는 것은 Phase 11 작업
+  지시서 범위에 없었다(요구된 것은 `ACC_LOG` 환경변수 오버라이드뿐이고, 그건 됐다).
+- **`XBeeService::pump()` 구동 루프** — §2 에서 설명한 대로 여전히 없다(Phase 6b 이연).
+  로그 와이어링은 그 루프가 붙는 순간 바로 동작하도록 끝내 두었을 뿐, 이번 슬라이스가 그
+  루프 자체를 만들지는 않았다.
+- **운영시간 헤더 뒤로 버튼** — `BLOCKED` 그대로.
+- **Phase 12 패키징 / 업데이터 / 서명, Phase 13 패리티 검증** — 범위 밖, 손대지 않았다.
+- **실하드웨어 스모크** — 미실시(작업 지시서가 요구하지 않음 — CRC→로그파일 verify 로
+  대체).

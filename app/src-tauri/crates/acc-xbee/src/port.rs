@@ -64,9 +64,13 @@ impl SerialPortLink {
             .stop_bits(StopBits::One)
             .timeout(Duration::from_millis(READ_TIMEOUT_MS))
             .open()
-            .map_err(|source| SerialError::Open {
-                port: port_name.to_owned(),
-                source,
+            .map_err(|source| {
+                let err = SerialError::Open {
+                    port: port_name.to_owned(),
+                    source,
+                };
+                tracing::error!(error = %err, "link: port error");
+                err
             })?;
 
         Ok(Self {
@@ -84,7 +88,11 @@ impl SerialPortLink {
 
 impl SerialLink for SerialPortLink {
     fn write_frame(&mut self, data: &[u8]) -> Result<(), SerialError> {
-        self.port.write_all(data).map_err(SerialError::Write)
+        self.port.write_all(data).map_err(|err| {
+            let err = SerialError::Write(err);
+            tracing::error!(error = %err, "link: port error");
+            err
+        })
     }
 
     fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
@@ -93,14 +101,20 @@ impl SerialLink for SerialPortLink {
             // `ReadLoop` swallows TimeoutException and keeps going. A port with nothing to say
             // reports TimedOut on Windows and either TimedOut or an empty read on Linux.
             Err(err) if err.kind() == ErrorKind::TimedOut => Ok(0),
-            Err(err) => Err(SerialError::Read(err)),
+            Err(err) => {
+                let err = SerialError::Read(err);
+                tracing::error!(error = %err, "link: port error");
+                Err(err)
+            }
         }
     }
 
     fn clear_buffers(&mut self) -> Result<(), SerialError> {
-        self.port
-            .clear(ClearBuffer::All)
-            .map_err(SerialError::Clear)
+        self.port.clear(ClearBuffer::All).map_err(|err| {
+            let err = SerialError::Clear(err);
+            tracing::error!(error = %err, "link: port error");
+            err
+        })
     }
 }
 

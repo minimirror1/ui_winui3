@@ -316,7 +316,10 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     );
                     self.route_rx_events(rx_events, events)?;
                 }
-                DeviceEvent::ParseError(err) => events.push(ServiceEvent::ParseError(err)),
+                DeviceEvent::ParseError(err) => {
+                    tracing::warn!(?err, "link: frame parse error");
+                    events.push(ServiceEvent::ParseError(err));
+                }
                 // Nothing in this service awaits a TX Status or an AT response outside
                 // `initialize`, so there is none to correlate — the C# dictionary lookup misses
                 // in exactly the same way.
@@ -342,9 +345,15 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     NackOutcome::Retransmit { frames, .. } => {
                         self.retransmit(&frames, source_address)?;
                     }
-                    NackOutcome::MaxRoundsExceeded => events.push(ServiceEvent::TxAbandoned {
-                        msg_id: nack.msg_id,
-                    }),
+                    NackOutcome::MaxRoundsExceeded => {
+                        tracing::warn!(
+                            msg_id = nack.msg_id,
+                            "link: NACK rounds exceeded, abandoning tx session"
+                        );
+                        events.push(ServiceEvent::TxAbandoned {
+                            msg_id: nack.msg_id,
+                        });
+                    }
                     // "NACK for unknown msg_id" — C# logs and ignores it.
                     NackOutcome::UnknownSession => {}
                 },
@@ -385,7 +394,12 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     data,
                     source_address,
                 }),
-                RxEvent::Dropped(reason) => events.push(ServiceEvent::Dropped(reason)),
+                RxEvent::Dropped(reason) => {
+                    // `OnLog` lines WinUI never subscribed to — CRC failures, malformed
+                    // NACK/DONE frames, unknown versions, and the rest of `DropReason`.
+                    tracing::warn!(?reason, "link: frame dropped");
+                    events.push(ServiceEvent::Dropped(reason));
+                }
             }
         }
 
@@ -415,6 +429,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         for timeout in self.sessions.cleanup_expired_sessions(now) {
             match timeout {
                 SessionTimeout::RxSessionExpired { msg_id } => {
+                    tracing::warn!(msg_id, "link: rx session timed out");
                     events.push(ServiceEvent::RxExpired { msg_id });
                 }
                 SessionTimeout::RxActivityExpired {
@@ -430,6 +445,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     self.route_rx_events(rx_events, events)?;
                 }
                 SessionTimeout::TxSessionExpired { msg_id } => {
+                    tracing::warn!(msg_id, "link: tx session timed out");
                     events.push(ServiceEvent::TxAbandoned { msg_id });
                 }
             }
