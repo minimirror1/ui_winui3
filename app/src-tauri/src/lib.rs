@@ -38,6 +38,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
+            commands::backend::api_key_get_presence,
+            commands::backend::api_key_set,
+            commands::backend::backend_compare,
+            commands::backend::backend_get_settings,
+            commands::backend::backend_get_store_detail,
+            commands::backend::backend_get_store_list,
+            commands::backend::backend_save_settings,
             commands::device::device_get_motor_state,
             commands::device::device_get_motors,
             commands::device::device_motion_ctrl,

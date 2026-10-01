@@ -57,6 +57,15 @@
   참고). `routes/settings/index.tsx` 는 Connection/Communication/App 3개 섹션의 컴포저가 됐다.
   XBee 전용 연결 표면은 여전히 `BLOCKED`(건드리지 않음). 앱 크레이트 컴파일 검증은 9a–9f 와
   같은 이유로 계속 이연.
+- Phase 9h(백엔드 설정 메인 패널 — 서버 선택 캐스케이드/접속 정보·API 키/로컬 설정·비교/오브제
+  매핑 표시) 구현 완료 → §4.2 item 9 의 네 행은 `TESTING` (`pnpm typecheck`/`lint` PASS,
+  `pnpm test` 178건 PASS(기존 156 + 신규 22) / `cargo test -p acc-backend -p acc-core
+  -p acc-protocol -p acc-xbee` 회귀 없음(이번 작업은 네 크레이트의 기존 소스를 건드리지 않았다)
+  / `clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -D warnings` PASS — 아래
+  "Phase 9h verification" 참고). 신규 `commands/backend.rs` 7개 커맨드 + `AppState.backend_settings`
+  필드 + `acc-backend` 를 앱 크레이트 의존성에 추가. **범위를 메인 패널 4개로 제한** — 등록
+  위저드(3단계) / 오브제 매핑 편집 다이얼로그 / API 키 시작 프롬프트 / 서버 모니터는 그대로
+  `NOT_STARTED`. 앱 크레이트 컴파일 검증은 9a–9g 와 같은 이유로 계속 이연.
 - Phase 9c(시리얼 모니터 UI + 트래픽 탭 + 패킷 디코더 IPC) 구현 완료 → §6 의 시리얼 모니터 5개 행,
   §7 의 flush 행, §8 의 트래픽 탭 2개 행과 로그 내보내기 행은 `TESTING`
   (`pnpm typecheck`/`lint` PASS, `pnpm test` 57건 PASS(신규 37건) / `cargo test -p acc-core` 146건
@@ -195,10 +204,10 @@
 | 설정 — 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `tauri-plugin-opener` | 버튼(`routes/settings/index.tsx` 헤더) | `settings_open_file`, `settings_open_folder` | 수동(샌드박스에 데스크톱 환경 없어 자동화 불가) | `TESTING` | Phase 9g. `notepad.exe`/`explorer.exe` 하드코딩 제거 — `tauri_plugin_opener::OpenerExt::open_path` 가 OS 기본 핸들러로 연다(플러그인은 9a 부터 이미 등록돼 있었음). 파일이 없으면 열기 전에 `AppSettings::save` 로 먼저 생성 — WinUI 와 동일 |
 | 설정 — 저장 실패 알림 | `SettingsService.cs` 무음 `catch {}` | 토스트 | `ipc/invoke.ts` | `AppError` | 신규 | `NOT_STARTED` | **동작 변경 지점** (현행은 무음) |
 | 설정 — XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100,555-576` | — | — | — | — | `BLOCKED` | **XAML 바인딩 없음**(미사용). 이식 제외 여부 사용자 확인 필요 |
-| 백엔드 설정 — 서버 선택 캐스케이드 | `UI/Views/BackendSettingsPage.xaml:88-125`, `BackendSettingsViewModel.cs:174-268` | React | `routes/backend-settings/ServerPanel.tsx` | `backend_get_store_list/detail` | `BackendSettingsViewModelTests` → Vitest | `NOT_STARTED` | 재진입 억제 플래그 → 명시적 상태 머신으로 재설계 |
-| 백엔드 설정 — 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | React | `routes/backend-settings/ConnectionSection.tsx` | `api_key_set`, `api_key_get_presence` | Vitest | `NOT_STARTED` | **API 키 평문을 프런트로 내리지 않도록 정책 변경** |
-| 백엔드 설정 — 로컬 설정 / 비교 | `BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141` | React | `routes/backend-settings/LocalPanel.tsx` | `backend_compare`, `settings_save` | `BackendSettingsComparisonTests` 이식 | `NOT_STARTED` | 저장 시 PC 메타데이터 PUT 동작 유지 |
-| 백엔드 설정 — 오브제 매핑 표시 | `BackendSettingsPage.xaml:295-352` | React | `routes/backend-settings/MappingList.tsx` | — | Vitest | `NOT_STARTED` | `localObjectId==0` 휴리스틱을 테스트로 고정 후 이식 |
+| 백엔드 설정 — 서버 선택 캐스케이드 | `UI/Views/BackendSettingsPage.xaml:88-125`, `BackendSettingsViewModel.cs:174-268` | React | `routes/backend-settings/ServerPanel.tsx` | `backend_get_store_list/detail` | `BackendSettingsViewModelTests` → Vitest | `TESTING` | Phase 9h. 재진입 억제 플래그 → `useBackendSettingsStore` 의 명시적 `cascadeStatus` 상태 머신 + 세대 카운터로 재설계 — 아래 "Phase 9h verification" 참고 |
+| 백엔드 설정 — 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | React | `routes/backend-settings/ConnectionSection.tsx` | `api_key_set`, `api_key_get_presence` | Vitest | `TESTING` | Phase 9h. **API 키 평문을 프런트로 내리지 않도록 정책 변경** — `api_key_get_presence` 는 불리언만, `api_key_set` 은 받기만 하고 절대 돌려주지 않는다 |
+| 백엔드 설정 — 로컬 설정 / 비교 | `BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141` | React | `routes/backend-settings/LocalPanel.tsx` | `backend_compare`, `backend_save_settings` | `BackendSettingsComparisonTests` 이식 | `TESTING` | Phase 9h. 저장 시 PC 메타데이터 PUT 동작 유지(`backend_save_settings` 가 Store ID/PC ID 가 모두 있을 때만 시도, 실패해도 로컬 저장은 유지) |
+| 백엔드 설정 — 오브제 매핑 표시 | `BackendSettingsPage.xaml:295-352` | React | `routes/backend-settings/MappingList.tsx` | — | Vitest | `TESTING` | Phase 9h. `localObjectId==0` 휴리스틱을 `Array.find` 기반으로 재작성(동일 결과, C# `Dictionary.FirstOrDefault` 의 `(0,null)` 기본값 우회 불필요) 후 테스트로 고정 |
 | 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` + `zod` | `routes/backend-settings/RegistrationWizard/` | `backend_create/update_*` | `BackendRegistrationViewModelTests` → Vitest | `NOT_STARTED` | 위도/경도 `InvariantCulture` 파싱 유지. 부분 생성 시 롤백 없음(현행 유지 + 문서화) |
 | 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `settings_patch` | `BackendObjectMappingEditorViewModelTests` → Vitest | `NOT_STARTED` | 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종 |
 | API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅 | `api_key_get_presence` | `BackendApiKeyStartupPromptTests` → Vitest | `NOT_STARTED` | "나중에" 시 백엔드 태스크 미기동 동작 유지. `XamlRoot` 대기 우회 코드 불필요 |
@@ -894,3 +903,114 @@ C# 보다 강해진 지점이 셋이다.
   아직 없다(후속 phase).
 - 실기 검증(Windows, 실제 인터넷으로 `time_sync_now` 성공 경로, 파일/폴더 열기 수동 확인)은
   미실시.
+
+## Phase 9h verification
+
+- Port written against `UI/Views/BackendSettingsPage.xaml` + `.xaml.cs`,
+  `UI/ViewModels/BackendSettingsViewModel.cs`, `Core/Backend/BackendSettingsComparison.cs`;
+  §4.2 item 9 의 백엔드 설정 메인 패널 4개 행(서버 선택 캐스케이드 / 접속 정보·API 키 /
+  로컬 설정·비교 / 오브제 매핑 표시)은 orchestrator 검토 대기로 `TESTING` (2026-10-01 KST).
+  범위는 메인 패널로 제한 — 등록 위저드(3단계) / 오브제 매핑 편집 다이얼로그 / API 키 시작
+  프롬프트(`App.tsx` 부트) / 서버 모니터는 그대로 `NOT_STARTED`(건드리지 않음).
+- `pnpm typecheck` → **PASS**, `pnpm lint` → **PASS**, `pnpm test` → **PASS**
+  (178건 = 기존 156 + 신규 22: `mapping.test.ts` 6 / `backendSettingsStore.test.ts` 6 /
+  `ServerPanel.test.tsx` 3 / `ConnectionSection.test.tsx` 2 / `LocalPanel.test.tsx` 2 /
+  `MappingList.test.tsx` 2 / `index.test.tsx` 1).
+- `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` → **PASS**(회귀 없음 —
+  이번 작업은 네 크레이트의 기존 소스를 전혀 건드리지 않았다; 새 Rust 로직은 전부 앱 크레이트의
+  `commands/backend.rs` 에 있고, 그 크레이트는 §4.2 item 9 의 다른 phase들과 같은 이유로 이
+  샌드박스에서 컴파일 검증을 못 했다 — 아래 참고).
+- `cargo clippy -p acc-core -p acc-backend -p acc-xbee --all-targets -- -D warnings` → **PASS**.
+  `rustfmt --check` 는 이번에 추가/수정한 Rust 파일 전부 통과(`commands/backend.rs`(신규),
+  `commands/mod.rs`, `state.rs`, `lib.rs`).
+
+### 백엔드 설정 커맨드 7개 + `AppState` 확장
+
+- `commands/backend.rs` 신규: `backend_get_settings`(동기, 순수 읽기) /
+  `backend_save_settings`(비동기 — `backend-settings.json` 저장 후 Store ID·PC ID 가 모두
+  있으면 `BackendServerCatalogClient::update_pc_metadata` 로 PC 메타데이터 PUT, 실패해도 로컬
+  저장은 유지되고 `pc_sync_ok`/`pc_sync_message` 로만 보고 — `BackendSettingsViewModel
+  .SaveAsync` 의 "저장했지만 ... 실패했습니다" 분기 그대로) / `backend_get_store_list` /
+  `backend_get_store_detail`(둘 다 비동기, `ReqwestTransport` + 현재 설정으로 만든
+  `BackendServerCatalogClient` 를 매 호출마다 새로 구성 — 연결을 들고 있지 않는다) /
+  `backend_compare`(동기, 순수 — `acc_backend::compare::compare` 를 감싸기만 한다) /
+  `api_key_get_presence` / `api_key_set`(둘 다 `KeyringApiKeyStore` 를 즉석에서 구성 — 상태가
+  없는 타입이라 `AppState` 에 필드를 두지 않았다).
+- `AppState` 에 `backend_settings: Mutex<BackendSettings>` + `backend_settings_file: PathBuf`
+  추가, `AppState::new` 에서 `app-settings.json` 과 같은 방식으로 `backend-settings.json` 을
+  로드 — `acc-core::settings::BackendSettings` 가 이미 Phase 8 에서 이식돼 있던 것을 그대로
+  재사용했고, 새 제품 필드는 추가하지 않았다(작업 지시의 "do not invent new product fields").
+- `src-tauri/Cargo.toml` 에 `acc-backend` 를 앱 크레이트 의존성으로 추가 — Phase 7 이후
+  이 phase 가 처음으로 앱 크레이트에서 그 크레이트를 쓴다.
+- **정책 변경(의도됨)**: API 키 평문은 어느 커맨드의 요청/응답에도 없다. `build_config` 헬퍼가
+  매 카탈로그 호출마다 `KeyringApiKeyStore::new().load()` 로 즉석에서 읽어 `BackendConfig
+  .api_key` 에 넣고, 그 값은 해당 HTTP 요청의 `X-API-Key` 헤더로만 나간다 — `AppState` 에도,
+  어떤 DTO 에도 캐시되지 않는다.
+- 네트워크/백엔드 호출은 **정직하게 실패한다** — 이 샌드박스에는 도달 가능한 백엔드가 없으므로
+  `backend_get_store_list`/`backend_get_store_detail` 은 실제로 호출하면 `Err` 를 반환한다
+  (가짜 카탈로그를 만들지 않는다). 성공 경로는 `acc-backend` 의 기존 `catalog_client.rs` 스위트가
+  레코딩 가짜 전송으로 이미 검증해 두었다 — 이 phase 는 Tauri 커맨드 표면만 새로 연결했다.
+
+### 서버 선택 캐스케이드 — 명시적 상태 머신
+
+- `useBackendSettingsStore` 의 `cascadeStatus` (`idle`/`loadingStores`/`storesLoaded`/
+  `loadingDetail`/`detailLoaded`/`error`)가 WinUI `_suppressStoreCascade` 불리언 플래그를
+  대체한다(`docs/migration-plan.md` R11). 재진입은 플래그가 아니라 **세대 카운터**로 막는다 —
+  `selectCountryCode`/`selectStore` 가 호출될 때마다 모듈 스코프 카운터를 증가시키고, 자신이
+  시작할 때의 값을 들고 있다가 응답이 돌아왔을 때 카운터가 그대로인지 확인한다. 더 최근 선택이
+  낀 사이에 돌아온 응답은 조용히 버려진다 — `backendSettingsStore.test.ts` 가 두 경쟁 조건
+  (국가 재선택 중 스토어 목록 응답, 스토어 재선택 중 상세 응답) 모두 고정했다.
+- 빈 스토어 목록은 **성공**이다(`cascadeStatus: "storesLoaded"`, 메시지만 "해당 국가에 등록된
+  스토어가 없습니다.") — 네트워크/HTTP 실패만 `cascadeStatus: "error"` 로 간다. WinUI
+  `FetchStoreListAsync` 와 동일한 구분.
+
+### 오브제 매핑 — `localObjectId == 0` 휴리스틱
+
+- `routes/backend-settings/mapping.ts` 의 `buildMappingRows` 가 `BackendSettingsViewModel
+  .RefreshMappedServerObjects` 를 포팅한다. C# 은 `Dictionary<int,string>.FirstOrDefault` 가
+  매치가 없을 때 `default(KeyValuePair<int,string>)` = `(0, null)` 을 돌려주는 것 때문에
+  디바이스 id `0` 과 "매핑 없음" 을 구분하려고 `localObjectId == 0 && !mappings
+  .ContainsKey(0)` 특례를 둬야 했다. `Array.find` 는 매치가 없으면 `undefined` 를 돌려주므로
+  그 모호함이 애초에 없다 — 같은 결과 행을 더 적은 코드로 만든다. `mapping.test.ts` 가 네
+  가지(매핑 없음 / 보통 매핑 / 디바이스 0 이 실제로 매핑됨 / 디바이스 0 이 *다른* 오브제에
+  매핑됨)를 전부 구분해서 고정했다.
+- 라이브 서버 오브제 목록은 `selectPc` 가 PC 를 선택하는 순간 캐시를 덮어쓴다(`pc.objects` 가
+  있으면) — `OnSelectedServerPcChanged` + `RefreshMappedServerObjects` 와 동일한 타이밍.
+  편집 다이얼로그가 없으므로 `MappingList` 는 읽기 전용이다.
+
+### DTO / `ts-rs`
+
+- 신규 DTO 10종(`BackendSettingsDto`, `BackendMappingEntryDto`, `BackendObjectSummaryDto`,
+  `BackendSaveResultDto`, `BackendStoreSummaryDto`, `BackendPcSummaryDto`,
+  `BackendStoreDetailDto`, `BackendLocalSnapshotDto`, `BackendFieldComparisonDto`,
+  `BackendComparisonDto`) 모두 camelCase + 자기 파일 하나씩(`architecture.md` §3.2/§3.4 규칙).
+  매핑은 `BTreeMap<i32,String>` 대신 `Vec<{ deviceId, objectId }>` 로 내보낸다 — `ts-rs` 가
+  정수 키 맵을 다루기 애매하고, 매핑 리스트 UI 가 애초에 배열을 원한다.
+- **앱 크레이트가 이 환경에서 빌드되지 않아**(9a–9g 와 동일한 `glib-2.0`/`pkg-config` 부재
+  이유 — `sudo apt-get install pkg-config libglib2.0-dev` 시도 결과 패키지 저장소에 해당
+  패키지가 없어 실패) `#[ts(export)]` 의 내보내기 테스트를 돌릴 수 없었다. 10개 `.ts` 파일은
+  기존 `AppSettingsDto.ts` 등의 생성 형식(헤더 주석 + 단일 `export type` 줄)을 손으로 맞춰
+  작성했다 — 앱 크레이트가 빌드되는 환경에서 `cargo test -p animatronics-control-center` 로
+  재생성 결과와 바이트 단위로 일치하는지 확인 필요.
+- `commands/backend.rs`/`state.rs`/`lib.rs`/`commands/mod.rs` 는 `rustfmt --check` 로
+  파싱만 확인했다 — 타입 검증은 Windows/실기 빌드가 처음이다. 참조하는
+  `acc-backend`/`acc-core` 쪽 타입(`BackendConfig`, `BackendServerCatalogClient`,
+  `BackendSettings`, `ApiKeyStore` 등)은 각 크레이트의 `cargo check`/`cargo clippy` 로
+  검증됐으므로, 남은 미검증 범위는 앱 크레이트가 그 타입들을 올바르게 조립했는지뿐이다.
+
+### 이식하지 않은 것 / 남은 이연 (Phase 9h)
+
+- 등록 위저드(3단계, `BackendRegistrationDialog`/`BackendRegistrationViewModel`, 513줄),
+  오브제 매핑 편집 다이얼로그(`BackendObjectMappingDialog`/`BackendObjectMappingEditorViewModel`),
+  API 키 시작 프롬프트(`BackendApiKeyPromptDialog`, `App.xaml.cs:39-63` → `App.tsx` 부트 훅),
+  서버 모니터(`ServerMonitorPage`/`ServerMonitorViewModel`) — 작업 지시 범위 밖, 그대로
+  `NOT_STARTED`.
+- 백엔드 대시보드 동기화(5초 주기)와 전원 SSE 구독의 앱 시작/종료 시퀀스 연결은 Phase 10 그대로.
+- `BackendConfig.api_key` 를 읽는 쪽(`build_config`)이 `KeyringApiKeyStore::load()` 의
+  `Err` 를 빈 문자열로 접는다(`unwrap_or_default`) — 자격 증명 저장소 자체가 오류를 내도
+  카탈로그 호출은 (인증 헤더 없이) 계속 시도한다. API 키가 없을 때 서버가 어차피 401 을
+  주는 경로로 수렴하므로 실용적인 절충이라 판단했지만, 더 엄격하게 하려면 이 경우도
+  `Err` 로 전파해야 한다.
+- 실기 검증(Windows Credential Manager 로 저장한 키를 `api_key_get_presence` 가 읽는지,
+  실제 백엔드 서버로 스토어/상세 조회, PC 메타데이터 PUT)은 미실시 — 이 샌드박스에는
+  Windows 호스트도 도달 가능한 백엔드도 없다.

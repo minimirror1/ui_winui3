@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use acc_core::paths::SettingsPaths;
-use acc_core::settings::AppSettings;
+use acc_core::settings::{AppSettings, BackendSettings};
 use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
@@ -37,6 +37,10 @@ pub struct TrafficHandles {
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub settings_file: PathBuf,
+    /// `backend-settings.json` — the Backend Settings page's draft (Phase 9h). The API key is
+    /// never here; it lives in the platform credential store (`acc_core::secret`).
+    pub backend_settings: Mutex<BackendSettings>,
+    pub backend_settings_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
     pub traffic: TrafficHandles,
     /// **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R2). `device_save_file` 이 요구하는
@@ -68,6 +72,8 @@ impl AppState {
         let paths = SettingsPaths::new(data_dir);
         let settings_file = paths.app_settings_file();
         let settings = AppSettings::load(&settings_file);
+        let backend_settings_file = paths.backend_settings_file();
+        let backend_settings = BackendSettings::load(&backend_settings_file);
         let serial = SerialConnectionState {
             virtual_mode: settings.is_virtual_mode_enabled,
             ..Default::default()
@@ -76,6 +82,8 @@ impl AppState {
         Self {
             settings: Mutex::new(settings),
             settings_file,
+            backend_settings: Mutex::new(backend_settings),
+            backend_settings_file,
             serial: Mutex::new(serial),
             traffic: TrafficHandles {
                 // `SerialTrafficTap` captures unconditionally; `ComRawTrafficTap.IsCaptureEnabled`

@@ -21,6 +21,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+acc-backend = { path = "crates/acc-backend" }
 acc-core = { path = "crates/acc-core" }
 acc-protocol = { path = "crates/acc-protocol" }
 acc-xbee = { path = "crates/acc-xbee" }

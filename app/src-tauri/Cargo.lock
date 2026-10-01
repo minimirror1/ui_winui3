@@ -101,6 +101,7 @@ dependencies = [
 name = "animatronics-control-center"
 version = "1.1.17"
 dependencies = [
+ "acc-backend",
  "acc-core",
  "acc-protocol",
  "acc-xbee",
