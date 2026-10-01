@@ -13,8 +13,9 @@ interface ErrorBoundaryState {
  * Wraps the routed shell content only (`shell/AppShell.tsx`'s `<Outlet/>`) — the title bar and
  * nav rail stay mounted outside it, so a crash in one route still leaves the user able to
  * navigate elsewhere. No WinUI equivalent exists (`docs/migration-status.md` §5 "전역 에러
- * 안전망" / §8 "전역 panic / 에러 수집"); this is the frontend half only — a Rust panic hook in
- * `main.rs` is still `NOT_STARTED` and out of this slice's scope.
+ * 안전망" / §8 "전역 panic / 에러 수집"); this only catches errors thrown during React render —
+ * `shell/useGlobalErrorHooks.ts` (Phase 22) covers `window.onerror`/`unhandledrejection`, and
+ * the Rust panic hook (`src-tauri/src/panic_hook.rs`, Phase 21) covers the backend half.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null };

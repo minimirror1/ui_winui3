@@ -5,6 +5,7 @@ import { AppShell } from "./shell/AppShell";
 import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
 import { useBackendServices } from "./shell/useBackendServices";
+import { useGlobalErrorHooks } from "./shell/useGlobalErrorHooks";
 import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
 import { useThemeStore } from "./stores/themeStore";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
@@ -20,6 +21,7 @@ import ReleaseNotesRoute from "./routes/release-notes";
 
 export default function App() {
   useApplyTheme();
+  useGlobalErrorHooks();
   const { promptOpen, dismiss } = useBackendApiKeyBoot();
   useBackendServices();
   useLastPortAutoConnect();

@@ -183,6 +183,12 @@
   `lib.rs::run()` 맨 앞(`tauri::Builder::default()` 보다도 먼저)에서 `panic_hook::install()`
   호출. 이번 세션은 `cargo`/`pnpm` 권한이 거부되어 **실행 검증 전부 불가** — 아래 verification
   참고, 실측 수치 없음(오케스트레이터 확인 대기).
+- Phase 22(`window.onerror`/`unhandledrejection` 프런트 훅) 구현·검증 완료 → §5 "전역 에러
+  안전망"/§8 "전역 panic / 에러 수집" 행 비고 갱신 — 아래 "Phase 22 verification" 참고.
+  `shell/useGlobalErrorHooks.ts` 신설(`App.tsx` 에서 1회 호출) + Vitest 5건 +
+  `i18n/{ko,en}.json` 에 `GlobalErrorHooks_Toast` 1키 + `ErrorBoundary.tsx` stale 주석 정정.
+  오케스트레이터 실측(2026-10-02 ~07:23 KST): typecheck/lint PASS, vitest **456**, cargo
+  **564**(TS 전용·Rust 무변경).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -286,7 +292,7 @@
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
 | 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다. Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification) |
 | 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | 중앙 토스트 매퍼 | `ipc/invoke.ts`, `components/Toaster.tsx`, `stores/toastStore.ts` | (기존 Tauri 커맨드 에러 그대로 — 신규 `AppError` 타입 없음) | Vitest 3건(`ipc/invoke.test.ts`) + 3건(`Toaster.test.tsx`) + Phase 18 신규 6개 파일(`ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.toast.test.ts`) | `TESTING` | Phase 14a. **`thiserror`/`AppError` 는 만들지 않았다** — 백엔드 쪽 중앙 에러 타입 설계는 범위 밖이라 프런트 전용으로 좁혔다. `ipc/invoke.ts` 는 `@tauri-apps/api/core` 의 `invoke` 를 감싸 실패 시 `stores/toastStore.ts` 에 토스트를 쌓고 **다시 던진다**(현행의 무음 `catch {}` 는 이식하지 않음 — 의도된 동작 변경). 토스트 UI 는 새 의존성 없이 `components/ui/dialog.tsx` 와 같은 no-Radix 컨벤션으로 직접 작성(`sonner` 미설치). Phase 14a 는 `settings_patch` 하나만 연결했었다 — **Phase 18 에서 `ipc/*.ts` 의 사용자 액션/뮤테이션 커맨드 전반으로 확장**: `ipc/invoke.ts` 자체는 무변경, `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.ts` 의 함수별로 바꿨다. 토스트로 옮긴 것 — `device.ts`: `devicePing`(사용자가 장치를 열 때, 폴러 아님)/`deviceScan`(Start Scan 버튼)/`deviceMotionCtrl`/`deviceMoveMotor`/`deviceGetFiles`/`deviceGetFile`/`deviceSaveFile`/`deviceVerifyFile`/`deviceRelayUnlock`/`deviceRelayLock`/`devicePowerCtrl`/`deviceErrorClear`; `serial.ts`: `serialConnect`/`serialDisconnect`; `operatingHours.ts`: `opsPushToServer`/`opsSendToDevice`/`opsSendToDeviceRange`/`opsCompareDevice`/`opsCompareDeviceRange`; `backend.ts`: `backendSaveSettings`/`apiKeySet`/`backendCreateStore`/`backendUpdateStore`/`backendCreatePc`/`backendUpdatePc`/`backendCreateObject`/`backendUpdateObject`; `serverMonitor.ts`: `trafficBackendClearCounts`/`trafficBackendDemoRecord`; `settings.ts`: `setVirtualMode`/`setLastPortAutoConnect`/`timeSyncNow`/`settingsOpenFile`/`settingsOpenFolder`(`settingsPatch` 는 Phase 14a 부터 이미 토스트). **무음 허용목록(의도적으로 그대로 둠)** — 부팅/폴링/순수 읽기: `getAppSettings`/`setTheme`/`pingPayloadPreview`/`getTimeSyncStatus`, `listSerialPorts`/`serialStatus`, `deviceGetMotors`/`deviceGetMotorState`/`deviceMotorPollingEnsure`/`deviceMotorPollingStop`, `opsLoadFromServer`/`deviceGetOperatingHours`(작업 지시 열거에 없음 — 읽기 성격이 `backendGetStoreDetail` 류와 더 가깝다고 판단해 §6 행 비고에 없는 채로 유지), `backendGetSettings`/`backendGetStoreList`/`backendGetStoreDetail`/`backendCompare`/`apiKeyGetPresence`, `trafficBackendSnapshot`. **의도적 예외 1건** — `backendTasksSetAllowed` 는 작업 지시 예시에 "UI 토글 시 토스트" 로 나오지만, 유일한 호출부(`useBackendServices`)가 키가 이미 저장된 모든 부팅에서도 똑같이 실행돼 매 실행마다 토스트가 뜨게 되므로 무음으로 남겼다(`ipc/backend.ts` 주석에 사유 기록). 호출부의 기존 `.catch(() => {})`/빈 `catch` 는 UI 상태를 갱신하는 곳은 그대로 뒀고(버튼 재활성화/인라인 배너), 아무 것도 하지 않던 주석 몇 곳만 "토스트가 이미 떴다" 는 사실에 맞게 고쳤다(`deviceDetailStore.ts` 의 `applyMotion`/`moveMotor`, `ConnectionSection.tsx`/`ConnectionPopover.tsx` 의 가상모드/자동연결 토글, `routes/settings/index.tsx` 의 파일/폴더 열기, `TimeSyncCard.tsx`, `ScanDialog.tsx`) — catch 블록 자체는 지우지 않았다(언핸들드 리젝션 방지가 여전히 필요) |
-| 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 3건(`ErrorBoundary.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 14a + **Phase 21**. React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다(프런트 절반, 무변경). **Rust 절반 — Phase 21 구현 완료**: `panic_hook::install()` 이 `lib.rs::run()` 맨 앞, `tauri::Builder::default()` 보다도 먼저 호출되어 stderr + `tracing::error!` 두 곳에 패닉을 기록한다(`logging::init` 이전에 패닉이 나도 stderr 는 절대 비지 않는다) — 아래 "Phase 21 verification" 참고. `window.onerror`/`unhandledrejection` 프런트 훅은 여전히 손대지 않았고(§8 과 동일 이연), 앱 크레이트 전체 컴파일은 이 호스트 제약으로 미검증이라 `DONE` 이 아니라 `TESTING` |
+| 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook + window 훅 | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) + `shell/useGlobalErrorHooks.ts`(`App.tsx` 에서 1회 설치) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 3건(`ErrorBoundary.test.tsx`) + Vitest 5건(`shell/useGlobalErrorHooks.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 14a + Phase 21 + **Phase 22**. React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다(렌더 경로 절반, 무변경). **Rust 절반 — Phase 21 구현 완료**: `panic_hook::install()` 이 `lib.rs::run()` 맨 앞, `tauri::Builder::default()` 보다도 먼저 호출되어 stderr + `tracing::error!` 두 곳에 패닉을 기록한다(`logging::init` 이전에 패닉이 나도 stderr 는 절대 비지 않는다) — 아래 "Phase 21 verification" 참고. **프런트 나머지 절반 — Phase 22 구현 완료**: `shell/useGlobalErrorHooks.ts` 가 `window` 의 `error`/`unhandledrejection` 리스너를 `App.tsx` 에서 1회 설치해, `ErrorBoundary` 가 못 잡는(렌더 바깥) 동기 스크립트 에러·처리 안 된 프라미스 거부를 `console.error` 로 기록하고 기존 `useToastStore` 로 짧은 토스트를 띄운다(2초 내 동일 메시지는 1개로 합쳐 루프 스팸을 막음) — 아래 "Phase 22 verification" 참고. 앱 크레이트 전체 컴파일은 이 호스트 제약으로 여전히 미검증이라 `DONE` 이 아니라 `TESTING` |
 
 ---
 
@@ -373,7 +379,7 @@
 | COM Raw 탭 (10,000, 기본 OFF) | `Infrastructure/ComRawTrafficTap.cs` | `acc-core` 링버퍼 | 동일 | `traffic.rs` | 동일 | `DONE` | Phase 9c. 같은 `TrafficTap` 타입의 capture 게이트 OFF 인스턴스 — C# 두 클래스의 차이는 전부 필드였다. 빈 바이트 프레임은 **양쪽 모두** 버린다(C# 은 Serial 쪽만 빈 줄을 기록했다) |
 | 백엔드 트래픽 탭 (100) | `Infrastructure/BackendTrafficTap.cs`, `Core/Utilities/BackendTrafficState.cs` | `acc-backend` | `backendStore` | `traffic.rs` | `tests/traffic_tap.rs`, `tests/traffic_state.rs` | `DONE` | Phase 7. `acc-core` 가 아니라 `acc-backend` 에 둠(기록하는 쪽이 전부 Phase 7 클라이언트). 링 100개 / 활동창 300ms / 온라인창 5분 / `clear_counts` 는 로그 유지. `TrafficChanged` 이벤트는 `change_count` 카운터로 대체 — 프런트 푸시는 Phase 9 |
 | 로그 내보내기 (파일/클립보드) | `SerialMonitorViewModel.cs:540-651`, `ServerMonitorPage.xaml.cs:65-86` | Tauri 플러그인 | `routes/serial-monitor/export.ts` | `traffic_export_log` | `serialTraffic.test.ts` (포맷 6건) | `DONE` | Phase 9c — 시리얼 모니터 쪽만. 포맷 유지: `>[HH:mm:ss.fff]line`. **패킷 탭만 1줄 축소** — C# 은 패킷마다 `key=value` 상세 블록을 썼지만 그 블록은 선택 행 단위로 가져오므로, 행 요약 + 디코더 1줄 요약 + raw hex 를 쓴다. 서버 TSV 는 서버 모니터 단계 |
-| 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary | `App.tsx`(`window.onerror`/`unhandledrejection` 은 이연) | `src/panic_hook.rs` + `lib.rs::run()` | Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 21 — **Rust 절반만**. `panic_hook::install()` 이 `std::panic::set_hook` 으로 패닉 payload + 위치 + (`RUST_BACKTRACE` 일 때만) 백트레이스를 stderr 와 `tracing::error!(target: "panic", ..)` 양쪽에 기록한다. 이전 hook 체이닝은 안 함(이 hook 이 유일하게, 가장 먼저 설치되는 hook 이라 체인할 대상이 없음). `App.tsx` 의 `window.onerror`/`unhandledrejection` 프런트 훅은 **다음 슬라이스로 이연**(작업 지시서 범위 밖) — §5 "전역 에러 안전망" 행도 같은 이유로 `DONE` 이 아니다 |
+| 전역 panic / 에러 수집 | 없음 | panic hook + ErrorBoundary + window 훅 | `shell/useGlobalErrorHooks.ts`(`App.tsx` 에서 설치) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 5건(`shell/useGlobalErrorHooks.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 21 + **Phase 22**. **Rust 절반(Phase 21)**: `panic_hook::install()` 이 `std::panic::set_hook` 으로 패닉 payload + 위치 + (`RUST_BACKTRACE` 일 때만) 백트레이스를 stderr 와 `tracing::error!(target: "panic", ..)` 양쪽에 기록한다. 이전 hook 체이닝은 안 함(이 hook 이 유일하게, 가장 먼저 설치되는 hook 이라 체인할 대상이 없음). **프런트 절반(Phase 22)**: `shell/useGlobalErrorHooks.ts` 가 `window` 의 `error`/`unhandledrejection` 을 잡아 `console.error` 로 기록하고 `useToastStore` 로 토스트를 띄운다 — 더 이상 이연이 아니다. §5 "전역 에러 안전망" 행과 동일 사유(앱 크레이트 전체 컴파일 이 호스트 제약으로 미검증)로 `DONE` 이 아니라 `TESTING` |
 
 ---
 
@@ -2829,4 +2835,99 @@ Claude 구현 세션에서는 `cargo`/`pnpm` 이 권한 거부로 막혔고, 오
   작업 지시대로 전부 건드리지 않았다.
 - **앱 크레이트 컴파일/`cargo test -p animatronics-control-center`** — 호스트 제약으로
   계속 미검증(`panic_hook` 유닛 테스트 1건 포함). 호스트 가능 스위트는 위 표 참고.
+
+## Phase 22 verification (window.onerror / unhandledrejection 프런트 훅)
+
+`migration-plan.md` Phase 22 / `architecture.md` §6.2 item 4 — 전역 안전망의 **프런트 나머지
+절반**: `components/ErrorBoundary.tsx`(Phase 14a)가 못 잡는, React 렌더 바깥에서 발생하는
+동기 스크립트 에러와 처리 안 된 프라미스 거부를 잡는다.
+
+### 이번 세션 실행 검증 — `cargo`/`pnpm` 권한 거부
+
+Claude 구현 세션에서 `pnpm typecheck`/`pnpm lint`/`pnpm test` 전부 권한 거부로 실행하지
+못했다(Phase 21 과 동일한 호스트 제약). **아래는 전부 코드 리딩으로만 확인한 내용이고,
+실측 통과 수치가 아니다** — 작업 지시서 "실행할 수 없으면 그렇게 적어라"에 따른 솔직한
+표시. 오케스트레이터가 실측해 이 절과 위 두 행의 `TESTING` 근거를 채워야 한다. 변경/신규
+파일 목록:
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/shell/useGlobalErrorHooks.ts` | 신규 |
+| `app/src/shell/useGlobalErrorHooks.test.tsx` | 신규 (5건) |
+| `app/src/App.tsx` | `useGlobalErrorHooks()` 1회 호출 배선 |
+| `app/src/components/ErrorBoundary.tsx` | doc-comment 정정만(Rust panic hook `NOT_STARTED` →
+  Phase 21 완료 + Phase 22 프런트 훅 경로 언급) — 로직 무변경 |
+| `app/src/i18n/{ko,en}.json` | `GlobalErrorHooks_Toast` 1키 추가 |
+
+### 1. 훅 (`app/src/shell/useGlobalErrorHooks.ts`, 신규)
+
+- `useGlobalErrorHooks()` — `useEffect` 안에서 `window.addEventListener("error", ...)` /
+  `window.addEventListener("unhandledrejection", ...)` 를 설치하고, cleanup 에서
+  `removeEventListener` 로 정리한다(요구사항 5 — effect cleanup 방식을 택함; `App.tsx` 는
+  한 번만 마운트되므로 실질적으로 모듈 수명 동안 1회 설치다).
+- `error` 핸들러 — `event.message`(없으면 `event.error?.message`)를 메시지로 쓰고, 비어
+  있으면 조용히 무시한다(빈 노이즈 방지, 요구사항 그대로). 있으면 `console.error("Unhandled
+  window error", ...)` 로 `ErrorBoundary.componentDidCatch` 와 같은 스타일로 기록한 뒤
+  `useToastStore.getState().show(i18n.t("GlobalErrorHooks_Toast"))` 로 토스트 — 기존
+  `ipc/invoke.ts` 가 쓰는 것과 **같은 토스트 경로**, 새 라이브러리 없음(요구사항 3).
+- `unhandledrejection` 핸들러 — `event.reason` 이 `Error` 면 `.message`, 아니면
+  `String(reason ?? "")`. 마찬가지로 빈 메시지는 무시, 아니면 `console.error("Unhandled
+  promise rejection", ...)` + 같은 토스트.
+- **2 초 합치기 창** — 모듈 상수 아니라 `useEffect` 클로저 지역 변수(`lastMessage`/
+  `lastMessageAt`)로 들고 있어, 마운트마다 독립적이다. 직전과 동일한 메시지가 2 초 안에 또
+  오면 `console.error`/토스트 둘 다 건너뛴다(요구사항 5의 "선택: 비싸지 않으면" 레이트리밋 —
+  타이머/디바운스 없이 타임스탬프 비교 한 줄이라 쌌다).
+- `ErrorBoundary` 와 겹치지 않는다 — React 렌더 중 던진 에러는 React 가 `window` `error`
+  이벤트로 올리지 않고 경계가 먼저 잡으므로(`getDerivedStateFromError`), 이 훅은 그 바깥
+  (타이머 콜백, 이벤트 핸들러, 프라미스 체인)만 본다. 요구사항 4 그대로.
+
+### 2. 배선 (`app/src/App.tsx`)
+
+- `useGlobalErrorHooks()` 1줄 추가 — `useApplyTheme()` 바로 다음, 다른 부팅 훅들
+  (`useBackendApiKeyBoot`/`useBackendServices`/`useLastPortAutoConnect`)과 나란히. `Toaster`
+  는 이미 같은 파일 하단에 마운트돼 있어 추가 배선이 필요 없다.
+- `ErrorBoundary` 는 여전히 `shell/AppShell.tsx` 의 `<Outlet/>` 만 감싸는 그대로 — 이 훅과
+  역할이 겹치지 않으므로 손대지 않았다(작업 지시서 "ErrorBoundary 재설계 금지").
+
+### 3. 문서 정정 (`components/ErrorBoundary.tsx`)
+
+- doc-comment 가 "Rust panic hook 은 `NOT_STARTED`" 라고 적어 둔 채였다(Phase 21 이 이미
+  구현 완료했는데 갱신이 안 됐던 stale 주석). Phase 21 완료 + 이 훅(Phase 22)이 나머지 절반을
+  맡는다는 문장으로 정정 — 로직은 1바이트도 바꾸지 않았다.
+
+### 4. 테스트 (`app/src/shell/useGlobalErrorHooks.test.tsx`, 신규 5건)
+
+`@testing-library/react` 의 `renderHook` 으로 `shell/useBackendApiKeyBoot.test.tsx` 와 같은
+패턴을 따른다. jsdom 은 `ErrorEvent` 생성자는 제공하지만 `PromiseRejectionEvent` 생성자는
+구현하지 않아서(`node_modules/jsdom/lib/jsdom/living/generated/` 에 `ErrorEvent.js` 는 있고
+`PromiseRejectionEvent.js` 는 없음을 확인), rejection 쪽은 평범한 `Event("unhandledrejection")`
+에 `Object.defineProperty(event, "reason", ...)` 로 `reason` 을 얹어 디스패치하는 방식으로
+테스트했다.
+
+1. window `error` 이벤트 → `console.error` 호출 + 토스트 1건, 메시지가
+   `GlobalErrorHooks_Toast` 번역 문자열인지 확인.
+2. `unhandledrejection` → 동일하게 `console.error` + 토스트 1건.
+3. 2 초 창 안에서 동일 메시지 2연속 `error` 디스패치 → `console.error`/토스트 **1번만**(합쳐짐
+   확인).
+4. 빈 메시지 `error`(`message: ""`) + `reason: undefined` 인 rejection → 둘 다 무시(토스트 0,
+   `console.error` 미호출).
+5. `unmount()` 후 같은 이벤트를 다시 디스패치 → 리스너가 제거돼 아무 반응 없음(cleanup 검증).
+
+**오케스트레이터 실측 (2026-10-02 ~07:23 KST):** `pnpm typecheck` PASS, `pnpm lint` PASS,
+`pnpm test` **456**/79 files (Phase 21 기준 451 + 5), `cargo test -p acc-backend -p acc-core
+-p acc-protocol -p acc-xbee` **564** (TS 전용 슬라이스라 Rust 무변경), clippy hostable crates
+clean 기조 유지(앱 크레이트/`gio-sys` 는 호스트 제약으로 미실행).
+
+### 이식하지 않은 것 / 남은 이연 (Phase 22)
+
+- **`thiserror`/`AppError` 중앙화** — §6.2 item 1, 명시적 범위 밖.
+- **Tauri 이벤트로 프런트 토스트, 중복 억제를 넘어선 정식 레이트리밋/서킷브레이커** — 작업
+  지시서가 요구한 범위를 넘어서는 설계라 추가하지 않았다. 2 초 합치기 한 줄로 충분하다고
+  판단.
+- G1/G2, ARM64, 운영시간 뒤로가기 버튼, keyring `PasswordVault`, 골든 COM, 현장 파일럿,
+  SerialService 트래픽 탭 이음매, `ConnectionConverters` 재배선, DeviceCard 색 전환, 어떤
+  Rust/panic hook 변경도, 어떤 제품 결정 사항도 — 작업 지시대로 전부 건드리지 않았다.
+- **앱 크레이트 컴파일/`cargo test -p animatronics-control-center`** — 호스트 제약으로 계속
+  미검증. 이 슬라이스는 TS/React 전용이라 Rust 크레이트 테스트는 무변경 — 오케스트레이터
+  실측 `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` **564**.
 

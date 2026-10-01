@@ -350,5 +350,6 @@
   "Update_Installing": "설치 중…",
   "Update_Failed": "업데이트 확인 실패",
   "ErrorBoundary_Title": "문제가 발생했습니다",
-  "ErrorBoundary_RetryButton": "다시 시도"
+  "ErrorBoundary_RetryButton": "다시 시도",
+  "GlobalErrorHooks_Toast": "예기치 않은 오류가 발생했습니다"
 }

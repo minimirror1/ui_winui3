@@ -350,5 +350,6 @@
   "Update_Installing": "Installing…",
   "Update_Failed": "Update check failed",
   "ErrorBoundary_Title": "Something went wrong",
-  "ErrorBoundary_RetryButton": "Try again"
+  "ErrorBoundary_RetryButton": "Try again",
+  "GlobalErrorHooks_Toast": "An unexpected error occurred"
 }
