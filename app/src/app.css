@@ -78,6 +78,7 @@
   --relay-primary-text: #111827; /* RelayControlPrimaryTextBrush */
   --relay-secondary-text: #475569; /* RelayControlSecondaryTextBrush */
   --relay-unlocked-text: #047857; /* RelayControlUnlockedTextBrush */
+  --relay-icon-bg: #f8fafc; /* RelayControlIconBackgroundBrush — DeviceDetailPage.xaml:16 */
   --conn-critical: #c42b1c; /* SystemFillColorCriticalBrush (Fluent WinUI) — light */
 
   /* DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 36, PowerTab Power ON/OFF buttons) — light. */
@@ -161,6 +162,7 @@
   --relay-primary-text: #f3f4f6; /* RelayControlPrimaryTextBrush */
   --relay-secondary-text: #a3a3a3; /* RelayControlSecondaryTextBrush */
   --relay-unlocked-text: #6ccb5f; /* RelayControlUnlockedTextBrush */
+  --relay-icon-bg: #242424; /* RelayControlIconBackgroundBrush — DeviceDetailPage.xaml:28 */
   --conn-critical: #ff99a4; /* SystemFillColorCriticalBrush (Fluent WinUI) — dark */
 
   /* DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 36, PowerTab Power ON/OFF buttons) — dark. */

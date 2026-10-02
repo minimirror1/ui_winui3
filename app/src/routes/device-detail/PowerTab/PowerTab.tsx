@@ -131,7 +131,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           <div className="flex items-center gap-3">
             <div
               aria-hidden="true"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border bg-[hsl(var(--muted))]"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border bg-[var(--relay-icon-bg)]"
               style={{
                 borderColor: boolToRelayLockBrush(isRelayUnlocked),
                 color: relayLockIconBrush(isRelayUnlocked),

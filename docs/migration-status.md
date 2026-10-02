@@ -659,6 +659,14 @@
   않고 새 토큰을 만들었다. 로직(`compareAllDevices`/`busy`/i18n)은 전혀 건드리지 않았다 —
   크롬(클래스) 한 줄만 바뀌었다. Send-one/Send-all, ops 페이지/패널 배경 브러시,
   RailIndicators 칩 pill, `AppWindowTitleBar` 는 범위 밖으로 손대지 않았다.
+- Phase 58(PowerTab 36×36 안전 아이콘 박스의 `Background` 를 WinUI
+  `RelayControlIconBackgroundBrush` 로 배선) 구현 완료 → §6 "장치 상세 — 전원 릴레이" 행이
+  갱신됐다 — 아래 "Phase 58 verification" 참고. `DeviceDetailPage.xaml:645-647` 의 아이콘 박스
+  `<Border>` 는 `Background="{ThemeResource RelayControlIconBackgroundBrush}"`(light `#f8fafc`
+  `:16` / dark `#242424` `:28`)를 쓰는데, React 는 `bg-[hsl(var(--muted))]`(shadcn `--muted`)를
+  쓰고 있어 정직한 공백이었다 — 새 토큰 `--relay-icon-bg` 로 닫았다. 같은 박스의
+  `BorderBrush`/아이콘 `Foreground`/제목 색(Phase 31/35/40)과 글리프, 다른 `bg-[hsl(var(--muted))]`
+  표면(에러 상태 박스)은 전혀 건드리지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -790,7 +798,7 @@
 `--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
 `SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
-| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다. **Phase 49**: `powerStatusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `DeviceDetailPage.xaml` ≈L703-741 의 Power ON/OFF 버튼 주변에는 Critical 브러시가 걸린 전용 TextBlock 이 없어(React 단독 어포던스) `LastLoadError` 가 쓰는 `SystemControlErrorTextForegroundBrush` 계열로 간주해 기존 `--conn-critical` 을 재사용했다 — 자세한 내용은 "Phase 49 verification" 참고. **Phase 53**: RelayWarning 경고 배너 `<p>` 클래스를 `border-amber-300 bg-amber-50 dark:border-amber-500/50 dark:bg-amber-500/10` → `border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)]` 로 바꿨다 — `DeviceDetailPage.xaml:818`(`Background`)/`:820`(`BorderBrush`) 의 `SystemFillColorCautionBackgroundBrush`/`SystemFillColorCautionBrush` 패리티. 본문 텍스트는 XAML 의 `TextBlock Foreground="{ThemeResource TextFillColorPrimaryBrush}"`(L831, Caution 아님)를 따라 기본 전경색 그대로 둔다 — 자세한 내용은 "Phase 53 verification" 참고 |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다. **Phase 49**: `powerStatusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `DeviceDetailPage.xaml` ≈L703-741 의 Power ON/OFF 버튼 주변에는 Critical 브러시가 걸린 전용 TextBlock 이 없어(React 단독 어포던스) `LastLoadError` 가 쓰는 `SystemControlErrorTextForegroundBrush` 계열로 간주해 기존 `--conn-critical` 을 재사용했다 — 자세한 내용은 "Phase 49 verification" 참고. **Phase 53**: RelayWarning 경고 배너 `<p>` 클래스를 `border-amber-300 bg-amber-50 dark:border-amber-500/50 dark:bg-amber-500/10` → `border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)]` 로 바꿨다 — `DeviceDetailPage.xaml:818`(`Background`)/`:820`(`BorderBrush`) 의 `SystemFillColorCautionBackgroundBrush`/`SystemFillColorCautionBrush` 패리티. 본문 텍스트는 XAML 의 `TextBlock Foreground="{ThemeResource TextFillColorPrimaryBrush}"`(L831, Caution 아님)를 따라 기본 전경색 그대로 둔다 — 자세한 내용은 "Phase 53 verification" 참고. **Phase 58**: 36×36 안전 아이콘 박스의 `Background` 가 `bg-[hsl(var(--muted))]`(shadcn) 대신 새 토큰 `--relay-icon-bg`(`RelayControlIconBackgroundBrush` — light `#f8fafc` `DeviceDetailPage.xaml:16` / dark `#242424` `:28`)를 쓴다 — BorderBrush/아이콘 Foreground/제목 색(Phase 31/35/40)과 글리프는 그대로 둔다. 자세한 내용은 "Phase 58 verification" 참고 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
 | 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 14건(`SlideToUnlock.test.tsx`, pointer 이벤트 10 + Phase 38 토큰 2 + Phase 40 글리프 2) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다. **Phase 38**: 트랙(잠김/해제)·힌트·썸·셔머 중간 색상(`--slide-lock-*`/`--slide-unlock-*` 9개 토큰)이 `emerald`/`muted` Tailwind 근사치 대신 XAML ThemeDictionaries 정확한 헥스를 쓴다 — 아래 "Phase 38 verification" 참고. **Phase 40**: `ThumbIcon` 의 이모지 `🔒`/`🔓` 를 `.xaml.cs` `ApplyUnlockedState` 와 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E)로 교체했다 — 신규 `components/SegoeFluentIcon.tsx` 가 코드포인트 상수와 `"Segoe Fluent Icons", "Segoe MDL2 Assets"` 폰트 스택을 PowerTab 과 공유한다. 폰트가 없는 Linux/CI 에서는 PUA 코드포인트가 빈칸/tofu 로 보일 수 있다 — 의도된 정직한 성능저하이며 이모지로 되돌리지 않는다 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
@@ -7676,4 +7684,87 @@ Compare-all chrome now cites `--ops-warning`; Compare-one stays the plain outlin
 `TrafficIndicatorIdleChromeBrush` pill(레이아웃 재설계 보류), 분리창 `AppWindowTitleBar` 12색
 (Windows 전용), Rust 전체. 다음 후보(§11/§레이아웃 재설계 범위로 남음): ops 페이지/패널/스케줄
 배경 브러시, RailIndicators 칩 pill, `AppWindowTitleBar` 12색 — 모두 Phase 58+ 로 미룸.
+
+## Phase 58 verification (PowerTab 36×36 안전 아이콘 박스 `Background` → `RelayControlIconBackgroundBrush`)
+
+오케스트레이터 인벤토리(2026-10-02 ~16:27 KST)는 Phase 57 이후 남은 "narrow, surgical" 후보로
+PowerTab 의 36×36 안전 아이콘 박스를 지목했다 — WinUI 는 `RelayControlIconBackgroundBrush` 로
+`Background` 를 그리는데 React 는 shadcn `bg-[hsl(var(--muted))]` 였던 정직한 공백.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/DeviceDetailPage.xaml:645-647` 의 아이콘 박스 `<Border>`:
+  ```xml
+  <Border Width="36" Height="36" CornerRadius="8"
+          BorderThickness="1"
+          BorderBrush="{x:Bind ViewModel.IsRelayUnlocked, Mode=OneWay, Converter={StaticResource BoolToRelayLockBrushConverter}}"
+          Background="{ThemeResource RelayControlIconBackgroundBrush}">
+  ```
+- ThemeDictionaries: `DeviceDetailPage.xaml:16` light `RelayControlIconBackgroundBrush` `#F8FAFC`,
+  `:28` dark `#242424`.
+- `BorderBrush`(`boolToRelayLockBrush`, Phase 31)와 안의 `FontIcon`/제목 `Foreground`(Phase 35/40)
+  는 이미 포팅돼 있다 — 이번 슬라이스는 `Background` 하나뿐이다.
+- 같은 탭의 에러 상태 박스(`DeviceDetailPage.xaml` 의 다른 `<Border>`, React
+  `PowerTab.tsx:214`)도 `bg-[hsl(var(--muted))]` 를 쓰지만 WinUI 대응 변환기가 없어(정적 회색
+  박스) 손대지 않았다 — 안전 아이콘 박스만 `RelayControlIconBackgroundBrush` 1:1 대응이다.
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root` 에 `--relay-icon-bg: #f8fafc;` 를 `--relay-unlocked-text` 바로
+   뒤에 추가했다(주석: `RelayControlIconBackgroundBrush`, `DeviceDetailPage.xaml:16`). `.dark`
+   에는 `--relay-icon-bg: #242424;` 를 같은 위치에 추가했다(주석: `:28`).
+2. `app/src/routes/device-detail/PowerTab/PowerTab.tsx` 의 안전 아이콘 박스 `<div>`
+   `className` 에서 `bg-[hsl(var(--muted))]` 를 `bg-[var(--relay-icon-bg)]` 로 바꿨다.
+   `h-9 w-9`/`rounded-lg`/`border`, `style={{ borderColor, color }}`, `SegoeFluentIcon` 글리프는
+   전혀 건드리지 않았다.
+3. 에러 상태 박스(`PowerTab.tsx:214`)의 `bg-[hsl(var(--muted))]`, Power ON/OFF/SlideToUnlock/
+   RelayWarning/Compare-all/AutosyncCountdownBadge 는 전혀 건드리지 않았다 — 변경은 아이콘 박스
+   클래스 한 줄뿐.
+
+### 테스트
+
+- 기존 `app/src/routes/device-detail/PowerTab/PowerTab.test.tsx` 에 새 `it()` 1개를 "colors the
+  lock icon/title..." 바로 뒤에 추가: 안전 아이콘 박스(`LOCK_GLYPH` 에서 `closest('[aria-hidden="true"]')`
+  로 찾은 동일 패턴)의 `className` 이 `bg-[var(--relay-icon-bg)]` 를 포함하고
+  `bg-[hsl(var(--muted))]` 는 포함하지 않는지 확인, 그리고 에러 상태 박스("에러 상태" 텍스트에서
+  `closest('[class*="rounded-lg"]')`)는 여전히 `bg-[hsl(var(--muted))]` 를 쓰고
+  `relay-icon-bg` 는 전혀 묻지 않았는지 확인. 기존 잠금/글리프/caution 케이스는 그대로 유지했다.
+  파일 수는 84 로 불변(새 `it()` 1건만 추가).
+
+### Measured counts
+
+오케스트레이터 실측(2026-10-02 ~16:32 KST). Claude 세션은 `pnpm`/`cargo` 권한이 거부되어
+projected 수치만 남겼고, 오케스트레이터가 측정·기록했다. 파일 수는 Phase 57 기준 **84** 유지
+(기존 `PowerTab.test.tsx` 에 `it()` 1개 추가, 신규 파일 없음) — Claude 투사치와 일치.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **520** / **84** files (Phase 57 519 + `PowerTab.test.tsx` 새 `it()` 1건; 파일 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS** — **584** unchanged (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** — clean |
+
+직접 확인:
+
+```bash
+rg 'bg-\[hsl\(var\(--muted\)\)\]' app/src/routes/device-detail/PowerTab/PowerTab.tsx
+# one hit — the error-status muted box only; safety icon box uses bg-[var(--relay-icon-bg)]
+```
+
+Safety icon box Background now cites `--relay-icon-bg`; border/foreground/glyphs and the
+error-status muted box are untouched. Next candidate per the orchestrator's inventory: ServerPane
+Load button static `Background="#173922"` fill (Phase 43 wired border+foreground only) — Phase 59.
+
+안 건드린 것(의도적): PowerTab `BorderBrush`/아이콘 `Foreground`/제목 색(Phase 31/35/40), 글리프,
+Power ON/OFF/SlideToUnlock/RelayWarning(Phase 36-38/53), 에러 상태 박스의
+`bg-[hsl(var(--muted))]`, ops 페이지/패널/스케줄 배경 브러시, RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색, Rust 전체.
+
+다음 후보(Phase 59, 오케스트레이터 인벤토리): ServerPane Load 버튼의 정적
+`Background="#173922"`(`OperatingHoursSyncPage.xaml` Load `<Button>`) — Phase 43 이
+border+foreground(`--ops-server-panel-border`/`--ops-server-accent`)만 배선하고 fill 은 남긴
+정직한 공백. 형제 후보: DevicePane Send-one `#1d4f86` / Send-all `#3b82f6` fills, ops FontIcon
+글리프(E895/E896/E898/E8F1/E8AB), ops 페이지/패널/스케줄 배경·RailIndicators pill·
+`AppWindowTitleBar`(재설계/Windows 전용으로 계속 미룸).
 

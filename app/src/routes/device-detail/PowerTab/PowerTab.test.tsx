@@ -279,6 +279,23 @@ describe("PowerTab", () => {
     expect(unlockedTitle.className).not.toMatch(/text-emerald-600|dark:text-emerald-400/);
   });
 
+  it("gives the safety icon box the relay-icon-bg token, leaving other muted surfaces alone (RelayControlIconBackgroundBrush parity)", () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    const iconBox = screen
+      .getAllByText(LOCK_GLYPH)
+      .map((el) => el.closest('[aria-hidden="true"]'))
+      .find((el): el is HTMLElement => el !== null) as HTMLElement;
+    expect(iconBox.className).toMatch(/bg-\[var\(--relay-icon-bg\)\]/);
+    expect(iconBox.className).not.toMatch(/bg-\[hsl\(var\(--muted\)\)\]/);
+
+    // The error-status box is a different muted surface on this tab — it must not pick up
+    // the new relay-icon-bg token.
+    const errorBox = screen.getByText("에러 상태").closest('[class*="rounded-lg"]') as HTMLElement;
+    expect(errorBox.className).toMatch(/bg-\[hsl\(var\(--muted\)\)\]/);
+    expect(errorBox.className).not.toMatch(/relay-icon-bg/);
+  });
+
   it("colors the error ellipse with --conn-success-fg/--conn-critical (SystemFillColorSuccess/Critical parity)", async () => {
     const { container, rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
 
