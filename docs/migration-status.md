@@ -714,6 +714,12 @@
   `←` 로 그리던 자리에 `BACK_GLYPH` + `SegoeFluentIcon`(14px)으로 닫았다. `aria-label="Back"`/
   버튼 클래스/클릭 핸들러, 색/Background/Border/Foreground 토큰, PowerTab/MotionControlCard/
   MotorGrid 는 전혀 건드리지 않았다.
+- Phase 65(`MotorGrid` 모터-id 에 기존 `SegoeFluentIcon` + 명명 PUA 상수 추가 배선) 구현
+  완료 → §6 "장치 상세 — 모터 그리드 + 폴링" 행이 갱신됐다 — 아래 "Phase 65 verification"
+  참고. `DeviceDetailPage.xaml:428` 의 `FontIcon Glyph="&#xE966;"` 를 React 가 `displayId`
+  텍스트만 보여주던 자리에 `MOTOR_ID_GLYPH` + `SegoeFluentIcon`(12px, muted)으로 추가했다.
+  레이아웃/색/슬라이더/에러 스트라이프·배지, PowerTab/MotionControlCard/ops/DeviceHeader
+  글리프는 전혀 건드리지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -843,7 +849,11 @@
 `MotorErrorBrushConverter` 바인딩이 아니라(정적 `SystemFillColorSuccessBackgroundBrush`)
 당시 손대지 않았다. **Phase 34**: "OK" 배지도 닫았다 — `bg-green-600`+`text-white` 대신
 `--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
-`SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
+`SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style`. **Phase 65**: 모터 타일의
+`displayId` 앞에 `DeviceDetailPage.xaml:428` 의 `FontIcon Glyph="&#xE966;"`(12px)와 같은
+Segoe Fluent 코드포인트(`MOTOR_ID_GLYPH`, `components/SegoeFluentIcon.tsx` 공유)를
+추가했다 — 레이아웃/색/슬라이더/에러 스트라이프·배지는 그대로. 자세한 내용은
+"Phase 65 verification" 참고 |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다. **Phase 49**: `powerStatusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `DeviceDetailPage.xaml` ≈L703-741 의 Power ON/OFF 버튼 주변에는 Critical 브러시가 걸린 전용 TextBlock 이 없어(React 단독 어포던스) `LastLoadError` 가 쓰는 `SystemControlErrorTextForegroundBrush` 계열로 간주해 기존 `--conn-critical` 을 재사용했다 — 자세한 내용은 "Phase 49 verification" 참고. **Phase 53**: RelayWarning 경고 배너 `<p>` 클래스를 `border-amber-300 bg-amber-50 dark:border-amber-500/50 dark:bg-amber-500/10` → `border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)]` 로 바꿨다 — `DeviceDetailPage.xaml:818`(`Background`)/`:820`(`BorderBrush`) 의 `SystemFillColorCautionBackgroundBrush`/`SystemFillColorCautionBrush` 패리티. 본문 텍스트는 XAML 의 `TextBlock Foreground="{ThemeResource TextFillColorPrimaryBrush}"`(L831, Caution 아님)를 따라 기본 전경색 그대로 둔다 — 자세한 내용은 "Phase 53 verification" 참고. **Phase 58**: 36×36 안전 아이콘 박스의 `Background` 가 `bg-[hsl(var(--muted))]`(shadcn) 대신 새 토큰 `--relay-icon-bg`(`RelayControlIconBackgroundBrush` — light `#f8fafc` `DeviceDetailPage.xaml:16` / dark `#242424` `:28`)를 쓴다 — BorderBrush/아이콘 Foreground/제목 색(Phase 31/35/40)과 글리프는 그대로 둔다. 자세한 내용은 "Phase 58 verification" 참고. **Phase 63**: Relay 헤더 이모지 `⚡`, 에러 상태 원 안의 `!`, RelayWarning 선두 `⚠` 를 `DeviceDetailPage.xaml:499`/`:791`/`:826` `FontIcon Glyph="&#xE945;"|E783|E7BA` 와 같은 Segoe Fluent 코드포인트(`POWER_RELAY_GLYPH`/`POWER_ERROR_GLYPH`/`POWER_WARNING_GLYPH`, 16px/13px/14px, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — 색/클래스/aria-hidden 구조, LOCK/UNLOCK(Phase 40), Phase 35/36/37/53/58 토큰은 전혀 건드리지 않았다. 자세한 내용은 "Phase 63 verification" 참고 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
@@ -8257,4 +8267,73 @@ PowerTab/MotionControlCard/ops FontIcon(Phase 61-63 완료), LOCK/UNLOCK 재배�
 
 다음 후보(Phase 65): MotorGrid 모터-id `E966`, 또는 RepeatPlay custom `Path`/`Viewbox`
 포팅. 색 토큰 surgical 큐와 ops/motion/PowerTab/DeviceHeader FontIcon 큐는 **소진**.
+
+## Phase 65 verification (MotorGrid motor-id FontIcon glyph E966 via `SegoeFluentIcon`)
+
+오케스트레이터 인벤토리(2026-10-02 ~17:44 KST)는 ops/motion/PowerTab/DeviceHeader FontIcon
+큐가 닫힌 뒤 다음 정직한 1:1 후보로 `MotorGrid` `MotorTile` 의 `displayId` 를 지목했다 —
+WinUI 는 Segoe Fluent `FontIcon`(`DisplayId` 왼쪽), React 는 아이콘 없이 텍스트뿐이었다
+(Phase 40/61/62/63/64 가 이미 같은 트레이드오프를 수용).
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/DeviceDetailPage.xaml:428-429` — Motor id
+  `FontIcon Glyph="&#xE966;" FontFamily="Segoe Fluent Icons" FontSize="12"`,
+  `Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"`, `TextBlock
+  Text="{x:Bind DisplayId}"` 바로 옆
+
+### 구현 요약
+
+1. `app/src/components/SegoeFluentIcon.tsx` 에 `MOTOR_ID_GLYPH`(E966) 상수 + XAML 줄 주석을
+   추가했다.
+2. `MotorGrid.tsx` `MotorTile` — `displayId` `<span>` 을 감싸던 flex 행 안에
+   `SegoeFluentIcon`(`style={{ fontSize: 12 }}`, `aria-hidden="true"` 래퍼
+   `text-[hsl(var(--muted-foreground))]`)을 `displayId` 앞에 추가했다 — PowerTab 에러
+   아이콘(`POWER_ERROR_GLYPH`)과 같은 "aria-hidden 래퍼 span + 색 클래스" 패턴을 그대로
+   따랐다(`SegoeFluentIcon` 자체는 `aria-hidden` prop 을 받지 않으므로 래퍼에 둠).
+   `displayId` 텍스트/슬라이더/에러 스트라이프·배지/타일 레이아웃은 전혀 건드리지 않았다.
+3. 새 CSS 색 토큰 / Background / BorderBrush / Foreground 리스타일 **없음**(기존
+   `--muted-foreground` 재사용). Rust 미변경. PowerTab/MotionControlCard/ops/DeviceHeader
+   미변경.
+
+### 테스트
+
+- `MotorGrid.test.tsx` — 신규 `it()` "shows the motor-id glyph beside displayId
+  (DeviceDetailPage.xaml:428 FontIcon E966)" 가 `getByText("1-1")` 의 부모 요소에
+  `toHaveTextContent(MOTOR_ID_GLYPH)` 를 걸고 `displayId` 자체 텍스트도 그대로 유지되는지
+  확인한다. 기존 드래그/커밋/에러 타일 테스트는 `getByText("1-1").closest(...)` 패턴을 그대로
+  쓰므로 변경 없이 green. 파일 수 **84** 유지(기존 파일에 `it()` 추가만).
+
+### Measured counts
+
+오케스트레이터 실측 (2026-10-02 ~17:51 KST). Claude 세션은 `pnpm`/`cargo` 권한 거부로
+종료됐고 PID 는 사망 — 구현+테스트+문서만 남김. 아래는 오케스트레이터가 직접 돌린 결과.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **535** passed / **84** files (Phase 64 534 + MotorGrid glyph `it()` 1) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (unchanged; no Rust touched) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | clean |
+
+직접 확인:
+
+```bash
+rg 'MOTOR_ID_GLYPH' app/src/components/SegoeFluentIcon.tsx \
+  app/src/routes/device-detail/MotorGrid.tsx app/src/routes/device-detail/MotorGrid.test.tsx
+```
+
+MotorGrid 모터 타일이 이제 `displayId` 앞에 Segoe Fluent 글리프를 쓴다. 색 토큰·PowerTab·
+MotionControlCard·ops·DeviceHeader 는 손대지 않았다.
+
+안 건드린 것(의도적): RepeatPlay custom `Path`/`Viewbox`, PowerTab/MotionControlCard/ops/
+DeviceHeader FontIcon(Phase 61-64 완료), LOCK/UNLOCK 재배선(Phase 40), 모든 색 토큰/
+Background/Border/Foreground 리스타일, ops 페이지/패널/스케줄/필드 배경 브러시,
+RailIndicators `TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색,
+Rust 전체.
+
+다음 후보(Phase 66): RepeatPlay custom `Path`/`Viewbox` 포팅(FontIcon 이 아니라 custom
+geometry — 지금까지 써온 `SegoeFluentIcon` 패턴이 그대로 적용되지 않는다). 색 토큰 surgical
+큐와 ops/motion/PowerTab/DeviceHeader/MotorGrid FontIcon 큐는 **소진**.
 

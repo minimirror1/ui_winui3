@@ -40,6 +40,11 @@ export const POWER_WARNING_GLYPH = String.fromCharCode(0xe7ba); // :826 RelayWar
 export const BACK_GLYPH = String.fromCharCode(0xe72b); // :104 Back button
 
 /**
+ * MotorGrid motor-id glyph, matching `DeviceDetailPage.xaml`'s Motor id `FontIcon`.
+ */
+export const MOTOR_ID_GLYPH = String.fromCharCode(0xe966); // :428 Motor id
+
+/**
  * `FontFamily="Segoe Fluent Icons"` has no redistributable web equivalent, so this only prefers
  * it: where the font is installed (Windows, some Linux setups), the glyph renders like WinUI;
  * elsewhere the private-use codepoint renders as empty/tofu rather than falling back to emoji.
