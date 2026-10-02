@@ -293,6 +293,30 @@ describe("PowerTab", () => {
     expect(errorEllipse.className).not.toMatch(/bg-emerald-500|bg-red-500/);
   });
 
+  it("colors the Power ON/OFF buttons with relay power tokens (page-local ThemeResource parity)", async () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    expect(powerOff().style.backgroundColor).toBe("var(--relay-power-off-bg)");
+    expect(powerOff().style.color).toBe("var(--relay-power-off-fg)");
+    expect(powerOff().style.borderColor).toBe("var(--relay-power-off-border)");
+    expect(powerOff().className).not.toMatch(
+      /border-red-300|text-red-700|hover:bg-red-50|dark:border-red-500|dark:text-red-300|dark:hover:bg-red-500/,
+    );
+
+    expect(powerOn().style.backgroundColor).toBe("var(--relay-power-on-bg)");
+    expect(powerOn().style.color).toBe("var(--relay-power-on-fg)");
+    expect(powerOn().style.borderColor).toBe("var(--relay-power-on-border)");
+    expect(powerOn().className).not.toMatch(
+      /border-emerald-300|text-emerald-700|hover:bg-emerald-50|dark:border-emerald-500|dark:text-emerald-300|dark:hover:bg-emerald-500/,
+    );
+
+    await slideToUnlock();
+
+    // Still the same tokens once enabled/disabled swap — disabled opacity doesn't touch color.
+    expect(powerOn().style.backgroundColor).toBe("var(--relay-power-on-bg)");
+    expect(powerOff().style.backgroundColor).toBe("var(--relay-power-off-bg)");
+  });
+
   it("offers error clear only while the device reports an error", async () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 

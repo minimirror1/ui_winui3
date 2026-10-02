@@ -179,7 +179,11 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               variant="outline"
               disabled={!canSetPower(isRelayUnlocked, device, "Off")}
               onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "Off")}
-              className="border-red-300 text-red-700 hover:bg-red-50 dark:border-red-500/60 dark:text-red-300 dark:hover:bg-red-500/10"
+              style={{
+                backgroundColor: "var(--relay-power-off-bg)",
+                color: "var(--relay-power-off-fg)",
+                borderColor: "var(--relay-power-off-border)",
+              }}
             >
               {t("DeviceDetail_RelayPowerOff")}
             </Button>
@@ -187,7 +191,11 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               variant="outline"
               disabled={!canSetPower(isRelayUnlocked, device, "On")}
               onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "On")}
-              className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/60 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+              style={{
+                backgroundColor: "var(--relay-power-on-bg)",
+                color: "var(--relay-power-on-fg)",
+                borderColor: "var(--relay-power-on-border)",
+              }}
             >
               {t("DeviceDetail_RelayPowerOn")}
             </Button>

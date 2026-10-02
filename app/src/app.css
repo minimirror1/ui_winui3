@@ -58,6 +58,14 @@
   --relay-secondary-text: #475569; /* RelayControlSecondaryTextBrush */
   --relay-unlocked-text: #047857; /* RelayControlUnlockedTextBrush */
   --conn-critical: #c42b1c; /* SystemFillColorCriticalBrush (Fluent WinUI) — light */
+
+  /* DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 36, PowerTab Power ON/OFF buttons) — light. */
+  --relay-power-off-bg: #fef2f2; /* RelayPowerOffButtonBackgroundBrush */
+  --relay-power-off-fg: #991b1b; /* RelayPowerOffButtonForegroundBrush */
+  --relay-power-off-border: #fca5a5; /* RelayPowerOffButtonBorderBrush */
+  --relay-power-on-bg: #ecfdf5; /* RelayPowerOnButtonBackgroundBrush */
+  --relay-power-on-fg: #065f46; /* RelayPowerOnButtonForegroundBrush */
+  --relay-power-on-border: #86efac; /* RelayPowerOnButtonBorderBrush */
 }
 
 .dark {
@@ -82,6 +90,14 @@
   --relay-secondary-text: #a3a3a3; /* RelayControlSecondaryTextBrush */
   --relay-unlocked-text: #6ccb5f; /* RelayControlUnlockedTextBrush */
   --conn-critical: #ff99a4; /* SystemFillColorCriticalBrush (Fluent WinUI) — dark */
+
+  /* DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 36, PowerTab Power ON/OFF buttons) — dark. */
+  --relay-power-off-bg: #3a1f24; /* RelayPowerOffButtonBackgroundBrush */
+  --relay-power-off-fg: #ffb4ab; /* RelayPowerOffButtonForegroundBrush */
+  --relay-power-off-border: #a94343; /* RelayPowerOffButtonBorderBrush */
+  --relay-power-on-bg: #173524; /* RelayPowerOnButtonBackgroundBrush */
+  --relay-power-on-fg: #86efac; /* RelayPowerOnButtonForegroundBrush */
+  --relay-power-on-border: #2f7d50; /* RelayPowerOnButtonBorderBrush */
 }
 
 body {
