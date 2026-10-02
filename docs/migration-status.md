@@ -674,6 +674,16 @@
   border+foreground(`--ops-server-panel-border`/`--ops-server-accent`)만 있고 fill 이 비어 있던
   정직한 공백이었다 — 새 토큰 `--ops-server-load-bg` 로 닫았다. Push 버튼(WinUI 에 커스텀
   Background 없음), DevicePane Send fills, 글리프는 전혀 건드리지 않았다.
+- Phase 60(DevicePane Send-one/Send-all 버튼의 `Background` 를 WinUI 정적 `#1d4f86`/`#3b82f6`
+  토큰으로 배선) 구현 완료 → §6 "운영시간 — 장치 패널" 행이 갱신됐다 — 아래 "Phase 60
+  verification" 참고. `OperatingHoursSyncPage.xaml:576`/`:590` 의 Send-one/Send-all `<Button>`
+  은 각각 `Background="#1d4f86"`/`Background="#3b82f6"`(정적 리터럴, ThemeResource 아님 —
+  라이트/다크 동일)를 쓰는데, React 는 Phase 43 이 Send-one border+foreground
+  (`--ops-device-panel-border`/`--ops-device-accent`)만 배선하고 fill 은 비어 있었고 Send-all
+  은 평범한 `variant="outline"` 그대로였다 — 새 토큰 `--ops-device-send-one-bg`/
+  `--ops-device-send-all-bg` 로 닫고 Send-all 에는 기존 `--ops-device-panel-border`
+  (BorderBrush)도 추가했다. Compare-one/Compare-all, ServerPane Load/Push, 글리프, 스토어
+  로직은 전혀 건드리지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -836,7 +846,7 @@
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴). **Phase 44**: LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`, Phase 34 가 MotorGrid 용으로 이미 추가) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
 | 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#223a2b]` 하드코딩 대신 `bg-[var(--ops-server-chip-bg)]`(`OperatingHoursSyncPage.xaml:139` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#223a2b`). **Phase 59**: Load 버튼 `Background` 가 새 토큰 `--ops-server-load-bg`(`OperatingHoursSyncPage.xaml:166` 정적 `Background="#173922"` — ThemeResource 아님, 라이트/다크 동일)를 쓴다 — Phase 43 의 border+foreground는 그대로 두고 fill 만 추가. Push 버튼은 WinUI 에 커스텀 Background 가 없어 손대지 않았다 — 자세한 내용은 "Phase 59 verification" 참고 |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`). **Phase 57**: "전체 비교" 버튼의 평범한 `variant="outline"` 크롬이 새 토큰 `--ops-warning`(`OpsWarningBrush` — 라이트 `#d97706`/다크 `#f59e0b`)으로 보더+텍스트만 배선됐다(`Background` 는 그대로 outline) — `OperatingHoursSyncPage.xaml:623-635`, 바로 옆 Compare-one 버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없어 건드리지 않았다 |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`). **Phase 57**: "전체 비교" 버튼의 평범한 `variant="outline"` 크롬이 새 토큰 `--ops-warning`(`OpsWarningBrush` — 라이트 `#d97706`/다크 `#f59e0b`)으로 보더+텍스트만 배선됐다(`Background` 는 그대로 outline) — `OperatingHoursSyncPage.xaml:623-635`, 바로 옆 Compare-one 버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없어 건드리지 않았다. **Phase 60**: Send-one/Send-all 버튼의 `Background` 가 각각 새 토큰 `--ops-device-send-one-bg`(`#1d4f86`)/`--ops-device-send-all-bg`(`#3b82f6`)를 쓴다 — `OperatingHoursSyncPage.xaml:576`/`:590` 정적 리터럴, ThemeResource 아님, 라이트/다크 동일. Send-one 의 Phase 42/43 border+foreground 는 그대로 두고 fill 만 추가; Send-all 은 fill 과 함께 기존 `--ops-device-panel-border` BorderBrush 도 추가했다(`:591`) — 새 accent foreground 는 추가하지 않았다(WinUI 에 없음) |
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경. **Phase 39**: 상단 요약 통계 그리드의 일치/불일치/응답없음 카운트 숫자가 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` Tailwind 근사치 대신 같은 `opsCompareStatusBrush` 인라인 `style.color` 를 써서 XAML 요약 `Foreground` 리터럴(`#4ade80`/`#fbbf24`/`#ef4444`, Phase 33 칩과 동일 토큰)과 맞춘다 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
@@ -7855,3 +7865,96 @@ AutosyncCountdownBadge(Phase 56), PowerTab `--relay-icon-bg`(Phase 58), ops Font
 남긴 형제 공백(Send-all 은 fill+BorderBrush 모두 React 기본 outline). 그 외 후보: ops FontIcon
 글리프(E895/E896/E898/E8F1/E8AB), ops 페이지/패널/스케줄 배경·RailIndicators pill·
 `AppWindowTitleBar`(재설계/Windows 전용으로 계속 미룸).
+
+## Phase 60 verification (DevicePane Send-one/Send-all 버튼 `Background` → 정적 `#1d4f86`/`#3b82f6` / `--ops-device-send-one-bg`/`--ops-device-send-all-bg`)
+
+오케스트레이터 인벤토리(2026-10-02 ~16:42 KST)는 Phase 59 이후 남은 "narrow, surgical" 후보로
+DevicePane Send-one/Send-all 버튼 fill 을 지목했다 — WinUI 는 각각 정적
+`Background="#1d4f86"`/`Background="#3b82f6"` 인데 React 는 Send-one 이 Phase 42/43
+border+foreground 만 배선하고 fill 은 비어 있고, Send-all 은 평범한 `variant="outline"` 그대로인
+정직한 공백.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/OperatingHoursSyncPage.xaml:575-596` 의 Send-one/Send-all
+  `<Button>`:
+  ```xml
+  <Button Grid.Column="1"
+          … Command="{x:Bind ViewModel.SendToCurrentDeviceCommand}"
+          Background="#1d4f86"
+          BorderBrush="{ThemeResource OpsDevicePanelBorderBrush}"
+          Foreground="{ThemeResource OpsDeviceAccentBrush}">
+      … Text="이 장치에 보내기" …
+  </Button>
+  <Button Grid.Column="2"
+          … Command="{x:Bind ViewModel.SendToAllDevicesCommand}"
+          Background="#3b82f6"
+          BorderBrush="{ThemeResource OpsDevicePanelBorderBrush}">
+      … Text="전체 전송" …
+  </Button>
+  ```
+- 두 `Background` 모두 **정적 리터럴**(ThemeDictionary 키 아님) — Phase 52 칩 배경 /
+  Phase 59 Load 버튼과 같은 패턴. 라이트/다크 동일.
+- Send-one 의 BorderBrush/Foreground 는 Phase 42/43 이 이미 `--ops-device-panel-border` /
+  `--ops-device-accent` 로 포팅 — 이번 슬라이스는 `Background` 하나뿐이다.
+- Send-all 은 BorderBrush(`OpsDevicePanelBorderBrush`)만 있고 Foreground ThemeResource 는
+  WinUI 에 없다 — React 쪽에 새 accent foreground 를 추가하지 않았다.
+- Send-all 의 `#3b82f6` fill 은 `--ops-device-panel-border` 다크 테마 값(`#3b82f6`)과 헥스가
+  같지만 **다른 역할**(정적 Button Background 리터럴 vs ThemeDictionary BorderBrush 키)이라
+  재사용하지 않고 전용 토큰 `--ops-device-send-all-bg` 를 새로 만들었다.
+- 인접 Compare-one/Compare-all 버튼(`:612+`)은 손대지 않았다(Phase 57 이미 완료).
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root` 와 `.dark` 에 `--ops-device-send-one-bg: #1d4f86;` /
+   `--ops-device-send-all-bg: #3b82f6;` 를 `--ops-server-load-bg` 바로 뒤에 추가했다(주석:
+   Send-one/Send-all `Background`, `OperatingHoursSyncPage.xaml:576`/`:590`). 두 테마 동일 헥스.
+2. `app/src/routes/operating-hours/DevicePane.tsx` 의 Send-one `<Button>` `className` 에
+   `bg-[var(--ops-device-send-one-bg)]` 를 추가했다. 기존
+   `border-[var(--ops-device-panel-border)] text-[var(--ops-device-accent)]` 는 그대로.
+3. 같은 파일의 Send-all `<Button>` `className` 에
+   `border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]` 를 추가했다
+   (기존 토큰 재사용, 새 accent foreground 는 추가하지 않음).
+4. Compare-one/Compare-all, ServerPane Load/Push, 글리프, 스토어 로직, 패널 보더/칩은 전혀
+   건드리지 않았다 — 변경은 CSS 토큰 2줄 + Send-one/Send-all 클래스뿐.
+
+### 테스트
+
+- 기존 `app/src/routes/operating-hours/DevicePane.test.tsx` 에 새 `describe` + `it()` 3개:
+  Send-one 버튼(`getByRole("button", { name: "이 장치에 보내기" })`) `className` 이
+  `bg-[var(--ops-device-send-one-bg)]` 를 포함하고 `bg-[#1d4f86]` 하드코딩은 없는지, Send-all
+  버튼(`전체 전송`) `className` 이 `bg-[var(--ops-device-send-all-bg)]` 를 포함하고
+  `bg-[#3b82f6]` 하드코딩은 없는지, Compare-all/Compare-one 버튼에는 send-fill 토큰이 묻지
+  않았는지. 기존 diff/배지/보더/악센트/칩/Compare-all 케이스는 그대로. 파일 수는 84 로
+  불변(신규 파일 없음).
+
+### Measured counts
+
+오케스트레이터 실측 (2026-10-02 ~16:55 KST). Claude 세션은 `pnpm`/`cargo` 권한이 거부되어
+구현+문서만 남겼고, 아래는 오케스트레이터가 직접 돌린 결과다. Claude 초안이 예상 **524** 를
+적었으나 Phase 59 baseline **522** + 새 `it()` 3건 = **525**(산수 정정). Rust 미변경.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | PASS |
+| `cd app && pnpm lint` | PASS |
+| `cd app && pnpm test` | **525** passed / **84** files (Phase 59 522 + DevicePane send-fill `it()` 3) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (unchanged; no Rust touched) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | clean |
+
+직접 확인 (코드 레벨, 실행 없이):
+
+```bash
+rg 'ops-device-send-(one|all)-bg' app/src/app.css app/src/routes/operating-hours/DevicePane.tsx
+# :root/.dark 토큰 2개 + Send-one bg-[var(--ops-device-send-one-bg)] + Send-all bg-[var(--ops-device-send-all-bg)]
+```
+
+Send-one/Send-all 버튼 Background 가 이제 `--ops-device-send-one-bg`/`--ops-device-send-all-bg`
+를 쓴다; border/foreground 와 Compare 버튼은 그대로. 다음 후보(Phase 61): ops FontIcon 글리프
+(E895/E896/E898/E8F1/E8AB) via 기존 `SegoeFluentIcon` — 색 토큰 큐는 사실상 소진(남은 건
+페이지/패널/스케줄/필드 배경·RailIndicators pill·`AppWindowTitleBar` = 재설계/Windows 전용).
+
+안 건드린 것(의도적): Compare-one/Compare-all(Phase 57), ServerPane Load/Push(Phase 59),
+AutosyncCountdownBadge(Phase 56), PowerTab `--relay-icon-bg`(Phase 58), ops FontIcon 글리프
+(E895/E896/…), ops 페이지/패널/스케줄 배경 브러시, RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색, Rust 전체.

@@ -150,11 +150,16 @@ export function DevicePane() {
           variant="outline"
           disabled={busy}
           onClick={() => void sendToCurrentDevice()}
-          className="border-[var(--ops-device-panel-border)] text-[var(--ops-device-accent)]"
+          className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-[var(--ops-device-accent)]"
         >
           {t("OperatingHours_Device_SendOne")}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => void sendToAllDevices()}>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => void sendToAllDevices()}
+          className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
+        >
           {t("OperatingHours_Device_SendAll")}
         </Button>
         <span className="ml-2 text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_CompareGroup")}</span>

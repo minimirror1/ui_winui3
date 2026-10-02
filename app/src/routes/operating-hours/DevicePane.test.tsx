@@ -179,3 +179,38 @@ describe("DevicePane — Compare-all warning chrome (OpsWarningBrush parity)", (
     expect(screen.getByRole("button", { name: "이 장치와 비교" }).className).not.toContain("ops-warning");
   });
 });
+
+/**
+ * Static XAML Button Background literal parity (Phase 60) — Send-one/Send-all's
+ * (`OperatingHoursSyncPage.xaml:576`/`:590`) Background bindings must come from the dedicated
+ * send-fill tokens instead of a hardcoded Tailwind hex; the adjacent Compare buttons have no
+ * send-fill token.
+ */
+describe("DevicePane — send button fill tokens (static Background literal parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("colors the send-to-current-device button background with --ops-device-send-one-bg", () => {
+    render(<DevicePane />);
+
+    const className = screen.getByRole("button", { name: "이 장치에 보내기" }).className;
+    expect(className).toContain("bg-[var(--ops-device-send-one-bg)]");
+    expect(className).not.toContain("bg-[#1d4f86]");
+  });
+
+  it("colors the send-to-all-devices button background with --ops-device-send-all-bg", () => {
+    render(<DevicePane />);
+
+    const className = screen.getByRole("button", { name: "전체 전송" }).className;
+    expect(className).toContain("bg-[var(--ops-device-send-all-bg)]");
+    expect(className).not.toContain("bg-[#3b82f6]");
+  });
+
+  it("leaves the Compare buttons without the send-fill tokens", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: "전체 비교" }).className).not.toContain("ops-device-send");
+    expect(screen.getByRole("button", { name: "이 장치와 비교" }).className).not.toContain("ops-device-send");
+  });
+});
