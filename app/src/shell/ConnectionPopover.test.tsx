@@ -161,6 +161,30 @@ describe("shell — ConnectionPopover", () => {
     expect(connectMock).toHaveBeenCalledWith({ port: "", baudRate: 115_200, virtualMode: true });
   });
 
+  it("colors the connection error paragraph via --conn-critical", async () => {
+    connectMock.mockRejectedValue(new Error("connect failed"));
+
+    render(<ConnectionPopover />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM3" } });
+    fireEvent.click(screen.getByRole("button", { name: /^연결$/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const errorParagraph = screen.getByText("connect failed");
+    expect(errorParagraph.className).toContain("text-[var(--conn-critical)]");
+    expect(errorParagraph.className).not.toContain("text-red-500");
+  });
+
   it("closes when clicking outside the panel", async () => {
     render(<ConnectionPopover />);
     await act(async () => {

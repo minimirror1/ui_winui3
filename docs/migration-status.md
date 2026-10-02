@@ -540,6 +540,19 @@
   (#808080)를 그대로 쓴다 — ConnectionPopover 는 건드리지 않았다. 에러 `text-red-500`·
   연결/해제 로직·Rust 는 무변경. 오케스트레이터 실측(2026-10-02 ~14:12 KST): typecheck/lint
   PASS, vitest **505**/83, cargo **584**, clippy clean — 아래 "Phase 47 verification" 참고.
+- Phase 48(`ConnectionSection.tsx`/`ConnectionPopover.tsx` 에러 문단의 하드코딩 Tailwind
+  `text-red-500` 를 Phase 35 `--conn-critical` 토큰으로 배선) 구현 완료 → §6 "설정 — 연결 섹션"
+  행이 갱신됐다 — 아래 "Phase 48 verification" 참고. `SettingsPage.xaml:86-125` 에는 Critical
+  브러시가 걸린 연결-에러 `TextBlock` 이 없다(`SettingsViewModel.cs` ~L545 의
+  `// Ideally show error message` 주석만 있음) — 두 에러 `<p>` 는 WinUI 원본이 없는 React
+  단독 어포던스이고, 가장 가까운 WinUI 에러 텍스트 브러시는 `DeviceDetailPage.xaml:176-182`/
+  `BackendSettingsPage.xaml`/`BackendObjectMappingDialog.xaml` 이 쓰는
+  `SystemControlErrorTextForegroundBrush` 다(같은 Critical 계열, 새 토큰은 만들지 않았다 —
+  Phase 46 이 Packets 텍스트에 이미 쓴 `--conn-critical` 재사용). `DeviceDetailPage.tsx`
+  `loadError`/`PowerTab.tsx` `powerStatusMessage`/backend-settings 다이얼로그들/`TitleBar.tsx`
+  의 `text-red-500` 는 범위 밖으로 남겼다. 오케스트레이터 실측(2026-10-02 ~14:26 KST):
+  typecheck/lint PASS, vitest **507**/83, cargo **584**, clippy clean — 아래 "Phase 48
+  verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -636,7 +649,7 @@
 |---|---|---|---|---|---|---|---|
 | 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `DONE` | Phase 9a. `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성(`App.test.tsx`). Dashboard/Settings 메인 메뉴 + 푸터 아이콘(Serial/Server Monitor, Backend Settings, Operating Hours) |
 | 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고) |
-| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소. **Phase 45**: 연결됨 `<Plug>` 아이콘의 하드코딩 `text-[hsl(142_71%_45%)]` 를 `text-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `ConnectionStatusBrush`(`SettingsViewModel.cs:70-72`)는 `#4CC980` 하드코딩 ARGB 라 1:1 ThemeResource 대응은 아니지만, Phase 34/44 가 쓰는 Fluent 성공 토큰으로 통일 |
+| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소. **Phase 45**: 연결됨 `<Plug>` 아이콘의 하드코딩 `text-[hsl(142_71%_45%)]` 를 `text-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `ConnectionStatusBrush`(`SettingsViewModel.cs:70-72`)는 `#4CC980` 하드코딩 ARGB 라 1:1 ThemeResource 대응은 아니지만, Phase 34/44 가 쓰는 Fluent 성공 토큰으로 통일. **Phase 48**: 에러 문단 `text-red-500` → `text-[var(--conn-critical)]`(Settings `ConnectionSection` 과 동일 토큰으로 통일) |
 | 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — **Phase 23 에서 `acc-xbee::SerialService` 에 탭 이음매가 생겨**, 가상모드 핑/스캔/장치 명령이 데모 생성기 없이도 이 인디케이터를 움직인다(실장치 경로는 여전히 실기 미검증). **Phase 45**: 활성 점의 하드코딩 `bg-[hsl(142_71%_45%)]` 를 `bg-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `RxActiveTrafficBrush`/`TxActiveTrafficBrush`(`MainWindow.xaml.cs:21-25`, 청록/주황 멀티닷)는 이식 대상이 아니다(React 는 이미 Serial/Server 2-점으로 단순화, 파일 헤더 주석에 명시) |
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연. **Phase 45**: 같은 `RailIndicators.tsx` 의 활성 점 토큰 교체 — WinUI `ServerOnlineBrush`(`#4CD964` 하드코딩)도 1:1 대응은 아니지만 같은 `--conn-success-fg` 로 통일 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
@@ -677,7 +690,7 @@
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
-| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx`, `lib/autoConnect.ts`, `shell/useLastPortAutoConnect.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect`, `get_app_settings`, `device_scan` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) + Vitest(`lib/autoConnect.test.ts` 8, `shell/useLastPortAutoConnect.test.tsx` 7) | `TESTING` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. ~~`serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행~~ → **Phase 27 에서 "상시 연결 유지" 완료**: `serial_connect` 가 `AppState::live_serial`(`SerialSession`) 에 연결된 `SerialService` 를 넣어 두고, `serial_disconnect`/`set_virtual_mode`/재연결이 그것을 끊는다. DTO 모양(`connected`/`port`/`baudRate`/`virtualMode`)과 프런트엔드는 **무변경**이다 — `serial_connect`/`serial_disconnect`/`set_virtual_mode` 가 `async` 가 되면서 `serial_disconnect` 의 반환이 `Result` 로 바뀌었지만, 성공만 돌려주므로 `invoke` 계약은 같다. Phase 25 에서 G1(게이트 공유)/G2(PING 시간 소스)가 해소됐고, 남아 있던 "상시 연결 유지" 가 이것으로 닫혔다. Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **Phase 17 — 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 배선 완료**: 부팅 시 `useLastPortAutoConnect` 가 `get_app_settings` 로딩 후 `autoConnect.ts::resolveAutoConnectPort` 가드(토글 on, 가상모드 아님, `lastComPort` 비공백, 현재 포트 목록에 대소문자 무시로 존재)를 통과하면 `connectionStore.connect` 로 연결하고, **연결 성공 시에만** `deviceStore.scan(scanStartId, scanEndId)` 를 호출한다. 수동 Connect(`ConnectionSection`/`ConnectionPopover`)는 여전히 스캔하지 않는다 — `autoScanAfterConnect: false` 와 동치. 자동연결 가드 자체는 Phase 27 로 바뀌지 않았다(가상 모드면 자동연결하지 않는다) — 바뀐 것은 성공한 연결이 포트를 계속 쥔다는 점이다. **Phase 47 — 상태 줄 플러그 아이콘/크롬 칩 완료**: 상태 줄의 평범한 `<span>` 을 lucide `Plug`(연결됨)/`Unplug`(끊김) 아이콘 + `bg-[hsl(var(--muted))]` 칩으로 바꾸고, 아이콘 색을 Phase 19 `lib/color.ts::boolToColorBrush`(`--conn-connected` #4CC980 / `--conn-disconnected` #808080)로 배선했다 — WinUI `SettingsPage.xaml:86-125` 의 `ConnectedPlugIcon`/`DisconnectedPlugIcon` Viewbox + `BoolToColorBrushConverter` 패리티다. 상태 텍스트 자체는 WinUI Caption 처럼 기본 색 그대로 유지(변환기가 TextBlock 에는 안 걸림). ConnectionPopover(Phase 45, `--conn-success-fg`)는 셸 전용 결정이라 건드리지 않았다 |
+| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx`, `lib/autoConnect.ts`, `shell/useLastPortAutoConnect.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect`, `get_app_settings`, `device_scan` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) + Vitest(`lib/autoConnect.test.ts` 8, `shell/useLastPortAutoConnect.test.tsx` 7) | `TESTING` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. ~~`serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행~~ → **Phase 27 에서 "상시 연결 유지" 완료**: `serial_connect` 가 `AppState::live_serial`(`SerialSession`) 에 연결된 `SerialService` 를 넣어 두고, `serial_disconnect`/`set_virtual_mode`/재연결이 그것을 끊는다. DTO 모양(`connected`/`port`/`baudRate`/`virtualMode`)과 프런트엔드는 **무변경**이다 — `serial_connect`/`serial_disconnect`/`set_virtual_mode` 가 `async` 가 되면서 `serial_disconnect` 의 반환이 `Result` 로 바뀌었지만, 성공만 돌려주므로 `invoke` 계약은 같다. Phase 25 에서 G1(게이트 공유)/G2(PING 시간 소스)가 해소됐고, 남아 있던 "상시 연결 유지" 가 이것으로 닫혔다. Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **Phase 17 — 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 배선 완료**: 부팅 시 `useLastPortAutoConnect` 가 `get_app_settings` 로딩 후 `autoConnect.ts::resolveAutoConnectPort` 가드(토글 on, 가상모드 아님, `lastComPort` 비공백, 현재 포트 목록에 대소문자 무시로 존재)를 통과하면 `connectionStore.connect` 로 연결하고, **연결 성공 시에만** `deviceStore.scan(scanStartId, scanEndId)` 를 호출한다. 수동 Connect(`ConnectionSection`/`ConnectionPopover`)는 여전히 스캔하지 않는다 — `autoScanAfterConnect: false` 와 동치. 자동연결 가드 자체는 Phase 27 로 바뀌지 않았다(가상 모드면 자동연결하지 않는다) — 바뀐 것은 성공한 연결이 포트를 계속 쥔다는 점이다. **Phase 47 — 상태 줄 플러그 아이콘/크롬 칩 완료**: 상태 줄의 평범한 `<span>` 을 lucide `Plug`(연결됨)/`Unplug`(끊김) 아이콘 + `bg-[hsl(var(--muted))]` 칩으로 바꾸고, 아이콘 색을 Phase 19 `lib/color.ts::boolToColorBrush`(`--conn-connected` #4CC980 / `--conn-disconnected` #808080)로 배선했다 — WinUI `SettingsPage.xaml:86-125` 의 `ConnectedPlugIcon`/`DisconnectedPlugIcon` Viewbox + `BoolToColorBrushConverter` 패리티다. 상태 텍스트 자체는 WinUI Caption 처럼 기본 색 그대로 유지(변환기가 TextBlock 에는 안 걸림). ConnectionPopover(Phase 45, `--conn-success-fg`)는 셸 전용 결정이라 건드리지 않았다. **Phase 48 — 에러 문단 하드코딩 빨강 닫기**: 상태 줄 아래 `{error && <p>...}` 문단의 클래스를 `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꿨다(Phase 35 `--conn-critical`, Phase 46 이 Packets 텍스트에 이미 쓴 동일 토큰 재사용 — 새 토큰 없음). `SettingsPage.xaml` 에는 Critical 브러시가 걸린 연결-에러 TextBlock 이 없어(React 단독 어포던스) 가장 가까운 WinUI 참조는 `DeviceDetailPage.xaml:176-182` 의 `SystemControlErrorTextForegroundBrush` 다 |
 | 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251`, `SettingsViewModel.cs:116-153,371-467` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch`, `ping_payload_preview` | Vitest 7건(`CommunicationSection.test.tsx`) | `TESTING` | Phase 9g. `responseTimeoutSeconds`/`pingIntervalSeconds` 는 `NumberBox` 와 동일하게 소수 1자리로 반올림 후 [0.1, 60] 클램프(`blur` 커밋), 스캔 범위는 [1,254] 클램프 + start/end 스왑 — 두 클램프 모두 프런트(즉시 피드백)와 `settings_patch`(저장 경계, `commands/settings.rs::clamp_seconds`) 양쪽에 있다. 시간대 선택은 국가 코드를 함께 갱신해 하나의 패치로 저장한다(반대로 국가 코드를 직접 타이핑해도 시간대는 자동으로 바뀌지 않음 — 레거시의 양방향 자동 매칭 중 이 방향만 생략, Select 가 시간대 선택의 주 경로). 페이로드 미리보기는 `acc_core::timezone::{format_preview_now, format_payload_hex_preview}` 가 "지금" 기준으로 매번 재계산(헤더 제외 12바이트 hex) |
 | 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `get_time_sync_status`, `time_sync_now` | Vitest 4건(`TimeSyncCard.test.tsx`) + Rust 3건(`network_time_service.rs` 신규) | `TESTING` | Phase 9g. 1초 티커는 "지금 시각" 줄만 다시 그리고(`useEffect` 클린업으로 언마운트 시 정지) 재동기화는 하지 않는다 — WinUI `StartTimeSyncTicker`/`StopTimeSyncTicker` 그대로. `time_sync_now` 는 `acc_core::time_sync::NetworkTimeService::synchronize`(실 UDP, 서버 3종 순차 시도, 서버당 3초 타임아웃)를 호출해 PC 시계는 그대로 두고 보정값만 갖는다 — 이 샌드박스처럼 인터넷이 없으면 전부 실패해 `isSynchronized: false` + `lastError` 로 **정직하게** 내려간다(성공 위장 없음). 상태는 `time://sync-status` 로도 emit 해 대시보드 배지가 나중에 구독할 수 있다 |
 | 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | `settings_patch`(언어만 — 테마는 기존 `set_theme`/`useThemeStore` 재사용) | RTL 3건(`AppSection.test.tsx`) | `TESTING` | Phase 9g. **테마 재시작 다이얼로그 제거**(의도된 동작 변경, §5). 테마는 Phase 9a 의 `useThemeStore`/`useApplyTheme` 를 그대로 재사용(새 IPC 없음). 언어는 여전히 `localStorage`(`i18n/index.ts`)가 부팅 시점의 1차 소스이고, 이 화면에서 바꾸면 `i18n.changeLanguage` 와 `settings_patch({ language })` 를 함께 호출해 `app-settings.json` 에도 반영한다(부팅 시 설정 파일을 읽는 것은 이후 단계). 시리얼 모니터 "열기" 는 `useNavigate("/serial-monitor")` — 레거시의 별도 창 대신 기존 라우트로 이동 |
@@ -6279,4 +6292,148 @@ orchestrator measured 2026-10-02 ~14:12 KST: typecheck/lint PASS, vitest **505**
 `it()`, no new file), cargo **584** unchanged, clippy clean.
 `rg 'boolToColorBrush' app/src/routes/settings/ConnectionSection.tsx` finds the import plus two
 call sites (connected/disconnected).
+
+## Phase 48 verification (연결 크롬 에러 문단 하드코딩 빨강 → `--conn-critical` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~14:13 KST)는 Phase 47 이 Settings `ConnectionSection` 의
+플러그 칩을 닫으면서 다음 후보로 명시한 두 에러 문단 — `ConnectionSection.tsx`/
+`ConnectionPopover.tsx` 의 `{error && <p className="... text-red-500">{error}</p>}` — 을
+좁혀서 닫는 슬라이스다. Phase 35 가 이미 둔 `--conn-critical`(라이트 `#c42b1c`/다크 `#ff99a4`,
+`SystemFillColorCriticalBrush`)을 Phase 46 이 `PacketRow`/`PacketsTab` 텍스트에 이미 재사용한
+전례를 그대로 따라, 새 토큰 없이 두 파일의 클래스만 바꿨다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `SettingsPage.xaml:86-125` 에는 플러그/상태 `Border` + Connect 버튼은 있지만, Critical/
+  ErrorText 브러시가 걸린 **연결 에러 전용 TextBlock 이 없다**. `SettingsViewModel.cs` ~L545
+  근처 주석(`// Ideally show error message`)이 이 갭을 그대로 남겨 둔 채다 — 즉
+  `connectionStore.error` 문단은 WinUI 원본에 없는 **React 전용 어포던스**(Phase 46 Packets
+  빨강과 같은 패턴)다.
+- 가장 가까운 Fluent 에러 텍스트 브러시는 `DeviceDetailPage.xaml:176-182` 의 `LastLoadError`
+  TextBlock — `Foreground="{ThemeResource SystemControlErrorTextForegroundBrush}"`(Caption,
+  Wrap) — 와 `BackendSettingsPage.xaml` ≈L252/284/289/346/349, `BackendObjectMappingDialog.xaml:74`
+  의 비교/검증 메시지들이다. 전부 같은 Critical 계열이지만 **fill** 브러시(`--conn-critical`)와
+  이름이 다른 **text** 브러시라, 새 CSS 토큰(`--conn-error-text` 등)을 만들지 않고 역할이
+  같다는 이유로 기존 `--conn-critical` 을 그대로 재사용했다 — Phase 46 이 이미 세운 선례.
+- 셸 `ConnectionPopover` 에는 대응하는 WinUI XAML 짝이 전혀 없다 — Settings 와 같은 토큰으로
+  통일해 연결-크롬 일관성만 맞췄다.
+
+### 구현 요약
+
+1. `app/src/routes/settings/ConnectionSection.tsx` 의 에러 `<p>` 클래스를
+   `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꿨다. Phase 47 이
+   추가한 플러그 칩/`boolToColorBrush` 배선은 그대로 뒀다.
+2. `app/src/shell/ConnectionPopover.tsx` 의 에러 `<p>` 클래스를
+   `text-xs text-red-500` → `text-xs text-[var(--conn-critical)]` 로 바꿨다. Phase 45 의
+   `--conn-success-fg` Plug 아이콘 배선은 그대로 뒀다.
+3. `app.css`/`lib/color.ts` 에 새 토큰·새 헬퍼를 추가하지 않았다 — `--conn-critical` 재사용뿐.
+4. 연결/해제/포트 목록/보드레이트/자동연결/가상모드 로직, `connectionStore` 모양, 에러
+   **메시지** 내용, Rust 는 전혀 건드리지 않았다 — 색상 클래스만 바꿨다.
+
+### 테스트
+
+- `ConnectionSection.test.tsx`: 기존 두 `it()` 는 그대로 두고, `useConnectionStore.setState({
+  error: "연결 실패" })` 로 에러를 주입한 뒤 렌더된 `<p>` 의 `className` 이
+  `text-[var(--conn-critical)]` 를 포함하고 `text-red-500` 은 포함하지 않는지 확인하는 `it()`
+  1개를 추가했다.
+- `ConnectionPopover.test.tsx`: 기존 `vi.mock("@/ipc/serial")` 의 `serialConnect` 를
+  `mockRejectedValue(new Error("connect failed"))` 로 바꿔 팝오버를 열고 Connect 를 눌러
+  `connectionStore.connect` 가 실패하도록 유도한 뒤, 렌더된 에러 `<p>` 의 `className` 이
+  `text-[var(--conn-critical)]` 를 포함하고 `text-red-500` 은 포함하지 않는지 확인하는 `it()`
+  1개를 `"closes when clicking outside the panel"` 테스트 바로 앞에 추가했다. 두 파일 모두
+  새 테스트 파일을 만들지 않았다.
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~14:26 KST)
+
+Claude 세션은 `pnpm`(`typecheck`/`lint`/`test`) 실행이 권한 거부로 막혀 자체 검증을 못 했고,
+오케스트레이터가 실측했다.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | PASS |
+| `cd app && pnpm lint` | PASS |
+| `cd app && pnpm test` | PASS — vitest **507**/83 (기존 테스트 파일에 `it()` 2개 추가, 새 파일 없음) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | PASS — **584** (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | PASS — clean |
+
+```bash
+rg 'text-red-500' app/src/routes/settings/ConnectionSection.tsx app/src/shell/ConnectionPopover.tsx
+# (출력 없음 — 두 프로덕션 파일 모두 text-red-500 제거 확인)
+rg 'conn-critical' app/src/routes/settings/ConnectionSection.tsx app/src/shell/ConnectionPopover.tsx
+# 두 파일의 에러 <p> 클래스에서 1건씩 히트
+```
+
+### 안 건드린 것 (의도적)
+
+- `DeviceDetailPage.tsx` ~L57 `loadError` `text-red-500` — WinUI 에 대응하는
+  `SystemControlErrorTextForegroundBrush` 가 있어 다음 후보로 남겼다.
+- `PowerTab.tsx` ~L208 `powerStatusMessage` `text-red-500`.
+- backend-settings: `ApiKeyPromptDialog`/`MappingDialog`/`LocalPanel`/`RegistrationWizard` 의
+  `text-red-500`(그리고 `LocalPanel` 의 `text-red-500` vs muted 불일치).
+- `TitleBar.tsx` 의 `hover:bg-red-500` 닫기 버튼 — Fluent Critical 텍스트가 아니라 크롬 색.
+- 연결/해제 로직, `connectionStore`, Rust, 새 토큰, Phase 47 플러그 칩 — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/settings/ConnectionSection.tsx` | 에러 `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/shell/ConnectionPopover.tsx` | 에러 `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/routes/settings/ConnectionSection.test.tsx` | 에러 토큰 어서션 `it()` 1개 추가 |
+| `app/src/shell/ConnectionPopover.test.tsx` | 연결 실패 → 에러 토큰 어서션 `it()` 1개 추가 |
+| `docs/migration-status.md` | 요약 Phase 48 항목 + §5/§6 연결 관련 행 + 이 절 |
+| `docs/parity-checklist.md` | "연결 섹션" 행에 Phase 48 메모 추가 |
+
+### English summary
+
+The orchestrator's inventory (2026-10-02 ~14:13 KST) named the two remaining connection-chrome
+error paragraphs — `ConnectionSection.tsx` and `ConnectionPopover.tsx`'s
+`{error && <p className="... text-red-500">{error}</p>}` — as the tight follow-up to Phase 47's
+Settings plug-chrome close. Both paragraphs now use `text-[var(--conn-critical)]`
+(Phase 35's `SystemFillColorCriticalBrush` token, already reused by Phase 46 for Packets
+parse-error text) instead of Tailwind's `text-red-500`. No new CSS token was added.
+
+Honest WinUI gap: `SettingsPage.xaml:86-125` has no Critical/ErrorText-brushed connection-error
+`TextBlock` next to its plug/status chrome — `SettingsViewModel.cs` ~L545's
+`// Ideally show error message` comment documents the gap — so `connectionStore.error`'s
+paragraph is a React-only affordance (same pattern as Phase 46's Packets reds), not a port of an
+existing WinUI element. The closest WinUI error-*text* brush is
+`SystemControlErrorTextForegroundBrush`, used by `DeviceDetailPage.xaml:176-182`'s
+`LastLoadError` and by `BackendSettingsPage.xaml`/`BackendObjectMappingDialog.xaml`'s validation
+messages — same critical/error visual role as the fill-oriented `--conn-critical`, but a
+differently-named brush. Per Phase 46's precedent, this reuses the existing `--conn-critical`
+fill token rather than adding a second `--conn-error-text` token for the naming difference.
+`ConnectionPopover` has no WinUI XAML counterpart at all; it was unified onto the same token for
+connection-chrome consistency with Settings.
+
+Extended `ConnectionSection.test.tsx` with one `it()` that sets `useConnectionStore`'s `error` via
+`setState` and asserts the rendered `<p>`'s className contains `text-[var(--conn-critical)]` and
+not `text-red-500`. Extended `ConnectionPopover.test.tsx` with one `it()` that makes the mocked
+`serialConnect` reject, drives the popover's Connect button, and asserts the same token
+class on the rendered error paragraph. No new test files were added.
+
+Left untouched: connect/disconnect logic, `connectionStore` shape, error message content, Rust,
+Phase 47's plug chrome, and Phase 45's `--conn-success-fg` Plug icon. Also left untouched (listed
+as the next candidates): `DeviceDetailPage.tsx`'s `loadError`, `PowerTab.tsx`'s
+`powerStatusMessage`, backend-settings dialogs, and `TitleBar.tsx`'s `hover:bg-red-500`
+(chrome, not Fluent Critical text).
+
+Claude could not run `pnpm typecheck`/`pnpm lint`/`pnpm test` in this session — permission denied.
+The orchestrator measured 2026-10-02 ~14:26 KST: typecheck/lint PASS, vitest **507**/83 (two new
+`it()` blocks in existing test files, no new file), cargo **584** unchanged, clippy clean.
+Verified directly as well:
+
+```
+rg 'text-red-500' app/src/routes/settings/ConnectionSection.tsx app/src/shell/ConnectionPopover.tsx
+# (no output — both production files confirmed clear of text-red-500)
+rg 'conn-critical' app/src/routes/settings/ConnectionSection.tsx app/src/shell/ConnectionPopover.tsx
+# one hit per file, on the error <p> elements
+```
 

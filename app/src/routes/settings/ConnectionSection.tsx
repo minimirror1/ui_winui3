@@ -169,7 +169,7 @@ export function ConnectionSection() {
         </Button>
       </div>
 
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--conn-critical)]">{error}</p>}
     </section>
   );
 }

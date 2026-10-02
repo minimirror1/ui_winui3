@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { act, render, screen } from "@testing-library/react";
+import { useConnectionStore } from "@/stores/connectionStore";
 import { ConnectionSection } from "./ConnectionSection";
 
 describe("Settings — Connection section", () => {
@@ -30,5 +31,21 @@ describe("Settings — Connection section", () => {
     await act(async () => {
       await Promise.resolve();
     });
+  });
+
+  it("colors the connection error paragraph via --conn-critical", async () => {
+    render(<ConnectionSection />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      useConnectionStore.setState({ error: "연결 실패" });
+    });
+
+    const errorParagraph = screen.getByText("연결 실패");
+    expect(errorParagraph.className).toContain("text-[var(--conn-critical)]");
+    expect(errorParagraph.className).not.toContain("text-red-500");
   });
 });

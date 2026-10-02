@@ -152,7 +152,7 @@ export function ConnectionPopover() {
             </Button>
           </div>
 
-          {error && <p className="text-xs text-red-500">{error}</p>}
+          {error && <p className="text-xs text-[var(--conn-critical)]">{error}</p>}
         </div>
       )}
     </div>
