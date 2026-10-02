@@ -45,8 +45,8 @@ export function StatusBar() {
           ● {t("SerialMonitor_PausedBadge")}
         </span>
       ) : (
-        <span className="flex items-center gap-1.5 font-semibold text-[hsl(142_71%_45%)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[hsl(142_71%_45%)]" />
+        <span className="flex items-center gap-1.5 font-semibold text-[var(--conn-success-fg)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--conn-success-fg)]" />
           {t("SerialMonitor_Live")}
         </span>
       )}

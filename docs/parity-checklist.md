@@ -155,7 +155,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 | Serial 탭 | `SerialMonitorPage.xaml:81-127` | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | Vitest 5+2+16건 | 10,000행 상한·오래된 것부터 폐기·75ms 배칭(§1-13) | `COVERED` |
 | Packets 탭 | `SerialMonitorPage.xaml:129-212` | `PacketsTab.tsx`, `PacketRow.tsx` | Vitest 5건 + `binary_packet_decoder.rs` | 디코딩 요약 문자열·6개 필터·파싱 오류 집계가 같다. 필터 값은 **언어 비의존**(R8, 의도된 개선) | `COVERED` |
 | COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 탭 분기 | Vitest + `acc-core/tests/traffic_tap.rs` | 기본 OFF·capture 게이트 | `COVERED` |
-| 툴바/검색/내보내기 | `SerialMonitorViewModel.cs:494-651` | `{Toolbar,StatusBar,export}.ts(x)` | Vitest `serialTraffic.test.ts` 6건 | 내보내기 텍스트 포맷이 바이트 단위로 같다 | `COVERED` |
+| 툴바/검색/내보내기 | `SerialMonitorViewModel.cs:494-651` | `{Toolbar,StatusBar,export}.ts(x)` | Vitest `serialTraffic.test.ts` 6건 | 내보내기 텍스트 포맷이 바이트 단위로 같다. **Phase 44**: StatusBar LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`) | `COVERED` |
 | 별도 창 | `SerialMonitorWindow.xaml` | 단일 창 라우트 | 육안 | **창이 아니라 라우트**(§11-7 기본안 R9 — 의도된 차이) | `COVERED` |
 | 상태바 "연결됨" | 하드코딩 | 현행 유지 | 육안 | §11-8 결정 대기 | `COVERED` |
 | 전송 계층 로그 회수 | 구독자 없음(유실) | `tracing` → 파일 | 수동: CRC 실패 유발 | Phase 11 verification 참고. **의도된 개선** | `COVERED` |

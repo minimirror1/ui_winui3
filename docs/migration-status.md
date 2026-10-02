@@ -495,6 +495,17 @@
   (2026-10-02 ~13:05 KST): typecheck/lint PASS, vitest **503**/82 (Phase 42 499 + 캡션/버튼 악센트
   `it()` 4건; Load/Send-one 버튼 매처를 i18n 키 → 한국어 `getByRole` 로 소폭 수정), cargo **584**,
   clippy clean — 아래 "Phase 43 verification" 참고.
+- Phase 44(`StatusBar.tsx` Serial 모니터 LIVE 배지를 `SystemFillColorSuccessBrush` 에 대응하는
+  기존 `--conn-success-fg` 토큰으로 배선) 구현 완료 → §6 "시리얼 모니터 — 툴바/검색/내보내기" 행이
+  갱신됐다 — 아래 "Phase 44 verification" 참고. React 는 LIVE 글자와 6px 점 둘 다
+  `hsl(142_71%_45%)` 를 하드코딩했는데, XAML `SerialMonitorPage.xaml:324-328` 은 둘 다
+  `{ThemeResource SystemFillColorSuccessBrush}` 다. 그 토큰은 Phase 34 가 MotorGrid OK 배지용으로
+  이미 `app.css` 에 `--conn-success-fg`(라이트 `#0f7b0f`/다크 `#6ccb5f`)로 추가해 둔 것이라 새
+  토큰 없이 두 클래스만 `text-[var(--conn-success-fg)]`/`bg-[var(--conn-success-fg)]` 로 바꿨다
+  (Phase 38/42/43 과 같은 Tailwind arbitrary-var 패턴). 일시정지 배지(`--primary`)·카운터·레이아웃·
+  RailIndicators/ConnectionPopover 의 같은 하드코딩 초록(범위 밖, 다음 후보)·Rust 는 건드리지 않았다.
+  Claude 세션은 `pnpm` 권한 거부로 자체 검증 불가 → 아래 "Phase 44 verification" 참고(오케스트레이터
+  실측 대기).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -650,7 +661,7 @@
 | 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | `serial://traffic`, `traffic_serial_*` | `TrafficList.test.tsx`, `PacketRow.test.tsx`, `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. `@tanstack/react-virtual` 로 10,000행 가상화(5,000행에서 뷰포트+overscan 분만 마운트되는 것을 테스트로 고정). 배칭은 **두 단계** — Rust 가 75ms/500건으로 모아 emit 하고(`run_flush_loop`), 프런트가 다시 75ms/500건으로 store 에 밀어 넣는다(큐 상한 2,000). `ObservableCollection` 3종은 제거: 필터는 `select*` + `useMemo` 라 "트리밍 시 깜빡임" 회피 코드(`architecture.md` 파리티 규칙 13)가 불필요해졌다 |
 | 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다 |
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
-| 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴) |
+| 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴). **Phase 44**: LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`, Phase 34 가 MotorGrid 용으로 이미 추가) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
 | 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`) |
 | 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`) |
@@ -5790,4 +5801,91 @@ Load/Send-one button carry the new accent token class. Claude could not run `pnp
 session (permission denied, non-interactive) — orchestrator measured 2026-10-02 ~13:05 KST:
 typecheck/lint PASS, vitest **503**/82 (also fixed Load/Send-one assertions to Korean
 `getByRole` matchers after i18n key literals failed), cargo **584**, clippy clean.
+
+## Phase 44 verification (StatusBar LIVE 배지 → `--conn-success-fg` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~13:05 KST)는 `SerialMonitorPage.xaml:324-328` 의 LIVE
+`Ellipse`/`TextBlock` 이 둘 다 `{ThemeResource SystemFillColorSuccessBrush}` 인데,
+`StatusBar.tsx` 는 LIVE 글자와 6px 점 모두 Tailwind `hsl(142_71%_45%)` 를 하드코딩한다고
+확인했다. Phase 34 가 이미 그 Fluent 성공색을 `app.css` 에 `--conn-success-fg`(라이트
+`#0f7b0f`/다크 `#6ccb5f`, MotorGrid OK 배지 Foreground 용)로 추가해 둔 터라, 새 토큰 없이
+`StatusBar.tsx` 의 두 클래스만 그 토큰으로 바꾸면 되는 슬라이스였다.
+
+### 구현 요약
+
+1. **`StatusBar.tsx`**: LIVE `<span>` 의 `text-[hsl(142_71%_45%)]` 를
+   `text-[var(--conn-success-fg)]` 로, 안쪽 6px 점의 `bg-[hsl(142_71%_45%)]` 를
+   `bg-[var(--conn-success-fg)]` 로 바꿨다(Phase 38/42/43 과 같은 Tailwind arbitrary-var
+   클래스 패턴 — MotorGrid/PowerTab 처럼 인라인 `style` 대신 className 유지). 일시정지 배지
+   (`text-[hsl(var(--primary))]`), TX/RX/Total 카운터, "카운터 초기화" 버튼, 레이아웃, i18n 키는
+   전혀 건드리지 않았다.
+2. `app.css` 에 토큰을 추가하지 않았다 — `--conn-success-fg` 는 Phase 34 가 이미 넣었고 값도
+   그대로 맞다.
+3. `RailIndicators.tsx`/`ConnectionPopover.tsx` 의 같은 하드코딩 `hsl(142_71%_45%)` 는 이번
+   슬라이스 범위 밖이라 손대지 않았다(오케스트레이터 인벤토리가 "다음 후보"로 명시).
+
+### 테스트
+
+- `SerialMonitorPage.test.tsx` 의 기존 "opens on the Serial tab with an empty log and live
+  counters" 테스트에 LIVE 배지 엘리먼트를 잡아 `className` 이 `text-[var(--conn-success-fg)]`
+  를 포함하고 `142_71` 문자열을 더는 포함하지 않는지 확인하는 두 줄을 추가했다. 별도
+  `StatusBar.test.tsx` 파일은 만들지 않았다(기존 통합 테스트에 끼워 넣는 게 더 작은 diff).
+- 기존 LIVE 텍스트 존재/일시정지/카운터 테스트는 그대로 통과해야 한다(동작 불변, 클래스 값만
+  교체).
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~13:31 KST)
+
+Claude 세션은 `pnpm` 권한이 거부되어 자체 검증하지 못했다. 오케스트레이터가 아래 명령을
+실측했다(투영치 아님).
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 실측 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **503** / **82** files (`it()` 신규 0건; LIVE 토큰 assertion 2줄만 추가) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 안 건드린 것 (의도적)
+
+- `RailIndicators.tsx`/`ConnectionPopover.tsx` 의 같은 하드코딩 `hsl(142_71%_45%)` — 범위 밖,
+  다음 후보.
+- 일시정지 배지(`--primary`), 카운터, "카운터 초기화" 버튼, 레이아웃, 드롭된 정적 "연결됨" 점
+  재도입 — 전혀 건드리지 않았다.
+- `--conn-success` (Ready/ON/unlocked 악센트) — 다크 hex 가 우연히 같아도 역할이 달라 재사용하지
+  않았다.
+- ARM64, 운영시간 뒤로 버튼, `PasswordVault`, 골든 COM, 필드 파일럿, §11 Play/Stop 커맨드,
+  자동동기화 카운트다운, Segoe 폰트 번들링, Rust — 손대지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/serial-monitor/StatusBar.tsx` | LIVE 글자/점 `hsl(142_71%_45%)` → `var(--conn-success-fg)` |
+| `app/src/routes/serial-monitor/SerialMonitorPage.test.tsx` | LIVE 배지 토큰 클래스 assertion 2줄 추가 |
+| `docs/migration-status.md` | 요약 Phase 44 항목 + §6 "시리얼 모니터 — 툴바/검색/내보내기" 행 + 이 절 |
+| `docs/parity-checklist.md` | 같은 행에 Phase 44 메모 추가 |
+
+### English summary
+
+The orchestrator's inventory confirmed `SerialMonitorPage.xaml:324-328`'s LIVE `Ellipse`/
+`TextBlock` both bind `SystemFillColorSuccessBrush`, while `StatusBar.tsx` hardcoded Tailwind
+`hsl(142_71%_45%)` on both the LIVE text and its 6px dot. Phase 34 had already added the
+matching `--conn-success-fg` token (light `#0f7b0f`/dark `#6ccb5f`) for MotorGrid's OK badge, so
+this slice only swapped `StatusBar.tsx`'s two classes to `text-[var(--conn-success-fg)]`/
+`bg-[var(--conn-success-fg)]` — no new token, reusing the Phase 38/42/43 Tailwind arbitrary-var
+class pattern. Left the paused badge, counters, clear-counts button, layout, and the
+`RailIndicators.tsx`/`ConnectionPopover.tsx` instances of the same hardcoded green untouched
+(next candidate, out of scope here). Added two assertion lines to the existing
+`SerialMonitorPage.test.tsx` "opens on the Serial tab" test checking the LIVE badge's className
+carries the new token and no longer contains `142_71`. Claude could not run `pnpm` in this
+session (permission denied, non-interactive). Orchestrator measured 2026-10-02 ~13:31 KST:
+typecheck/lint PASS, vitest **503**/82, cargo **584**, clippy clean.
 
