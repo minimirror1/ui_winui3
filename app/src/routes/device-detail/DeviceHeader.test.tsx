@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { DeviceHeader } from "./DeviceHeader";
+import { BACK_GLYPH } from "@/components/SegoeFluentIcon";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 const DEVICE: DeviceDto = {
@@ -38,6 +39,12 @@ describe("DeviceHeader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
     expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it("renders the Back button with the Segoe Fluent E72B glyph", () => {
+    render(<DeviceHeader device={DEVICE} onBack={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Back" })).toHaveTextContent(BACK_GLYPH);
   });
 
   it("falls back to placeholders before the device has loaded", () => {

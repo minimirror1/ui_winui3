@@ -708,6 +708,12 @@
   `POWER_RELAY/ERROR/WARNING_GLYPH` + `SegoeFluentIcon`(16px/13px/14px)으로 닫았다. 색/
   클래스/aria-hidden 구조, LOCK/UNLOCK(Phase 40), DeviceHeader `←`, MotorGrid 는 계속
   범위 밖.
+- Phase 64(`DeviceHeader` Back 이모지를 기존 `SegoeFluentIcon` + 명명 PUA 상수로 배선)
+  구현 완료 → §6 "장치 상세 — 헤더 / 상태 도트" 행이 갱신됐다 — 아래 "Phase 64 verification"
+  참고. `DeviceDetailPage.xaml:104` 의 `FontIcon Glyph="&#xE72B;"` 를 React 가 유니코드
+  `←` 로 그리던 자리에 `BACK_GLYPH` + `SegoeFluentIcon`(14px)으로 닫았다. `aria-label="Back"`/
+  버튼 클래스/클릭 핸들러, 색/Background/Border/Foreground 토큰, PowerTab/MotionControlCard/
+  MotorGrid 는 전혀 건드리지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -823,7 +829,7 @@
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
-| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다(안 쓰던 `cn` import 도 지웠다) — Com/Relay/Play 브러시 선택은 그대로. **Phase 49**: `DeviceDetailPage.tsx` 의 `loadError` 에러 `<p>`(DeviceHeader 바로 아래, WinUI `DeviceDetailPage.xaml:176-182` 의 `LastLoadError` 와 대응) 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — 자세한 내용은 "Phase 49 verification" 참고 |
+| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다(안 쓰던 `cn` import 도 지웠다) — Com/Relay/Play 브러시 선택은 그대로. **Phase 49**: `DeviceDetailPage.tsx` 의 `loadError` 에러 `<p>`(DeviceHeader 바로 아래, WinUI `DeviceDetailPage.xaml:176-182` 의 `LastLoadError` 와 대응) 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — 자세한 내용은 "Phase 49 verification" 참고. **Phase 64**: Back 버튼의 유니코드 화살표 `←` 를 `DeviceDetailPage.xaml:104` 의 `FontIcon Glyph="&#xE72B;"`(14px)와 같은 Segoe Fluent 코드포인트(`BACK_GLYPH`, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — `aria-label="Back"`/버튼 클래스/클릭 핸들러는 그대로. 자세한 내용은 "Phase 64 verification" 참고 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (4건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화 — WinUI 가 custom `Path`/`Viewbox` 라 FontIcon 이 아니므로 계속 제외. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍). **Phase 62**: Play/Stop/Pause 가 이모지(`▶`/`■`/`❚❚`) 대신 선두 `SegoeFluentIcon` E768/E71A/E769(`MOTION_PLAY/STOP/PAUSE_GLYPH`, 20px/16px/16px)을 쓴다 — `DeviceDetailPage.xaml:253`/`:262`/`:271` `FontIcon` 패리티; 버튼 크기/색/테두리는 그대로 |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). **Phase 16 — 모터별 `MoveMotorCommand` 배선 완료**: 슬라이더가 `readOnly` 표시 전용에서
 드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
@@ -8188,4 +8194,67 @@ Foreground 리스타일, ops 페이지/패널/스케줄/필드 배경 브러시,
 
 다음 후보(Phase 64): DeviceHeader Back `←`→E72B, 또는 MotorGrid 모터-id `E966`. 색 토큰
 surgical 큐와 ops/motion/PowerTab FontIcon 큐는 **소진**.
+
+## Phase 64 verification (DeviceHeader Back FontIcon glyph E72B via `SegoeFluentIcon`)
+
+오케스트레이터 인벤토리(2026-10-02 ~17:35 KST)는 ops/motion/PowerTab FontIcon 큐가 닫힌
+뒤 다음 정직한 1:1 후보로 `DeviceHeader` 의 Back 버튼 유니코드 화살표 `←` 를 지목했다 —
+WinUI 는 Segoe Fluent `FontIcon`, React 는 유니코드 화살표였다(Phase 40/61/62/63 이 이미
+같은 트레이드오프를 수용).
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/DeviceDetailPage.xaml:104` — Back
+  `FontIcon Glyph="&#xE72B;" FontFamily="Segoe Fluent Icons" FontSize="14"`
+  (`BackButton` 내부, `ToolTipService.ToolTip="Back"`)
+
+### 구현 요약
+
+1. `app/src/components/SegoeFluentIcon.tsx` 에 `BACK_GLYPH`(E72B) 상수 + XAML 줄 주석을
+   추가했다.
+2. `DeviceHeader.tsx` — Back 버튼의 텍스트 글리프 `←` 를 `SegoeFluentIcon` 호출
+   (`style={{ fontSize: 14 }}`)로 교체; `aria-label="Back"`/버튼 클래스/`onClick={onBack}`,
+   악센트 바/모션 필/Com·Relay·Play 도트 색은 전혀 건드리지 않았다.
+3. 새 CSS 색 토큰 / Background / BorderBrush / Foreground 리스타일 **없음**. Rust 미변경.
+   PowerTab/MotionControlCard/MotorGrid 미변경.
+
+### 테스트
+
+- `DeviceHeader.test.tsx` — 신규 `it()` "renders the Back button with the Segoe Fluent
+  E72B glyph" 가 `getByRole("button", { name: "Back" })` 에 `toHaveTextContent(BACK_GLYPH)`
+  를 건다. 기존 "calls onBack when the back button is clicked" 테스트는
+  `getByRole("button", { name: "Back" })` 를 그대로 쓰므로 변경 없이 green. 파일 수 **84**
+  유지(기존 파일에 `it()` 추가만).
+
+### Measured counts
+
+오케스트레이터 실측 (2026-10-02 ~17:44 KST). Claude 세션은 `pnpm`/`cargo` 권한 거부로
+종료됐고 PID 는 사망 — 구현+테스트+문서만 남김. 아래는 오케스트레이터가 직접 돌린 결과.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **534** passed / **84** files (Phase 63 533 + DeviceHeader glyph `it()` 1) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (unchanged; no Rust touched) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | clean |
+
+직접 확인:
+
+```bash
+rg 'BACK_GLYPH' app/src/components/SegoeFluentIcon.tsx \
+  app/src/routes/device-detail/DeviceHeader.tsx
+```
+
+DeviceHeader Back 버튼이 이제 Segoe Fluent 글리프를 쓴다. 색 토큰·PowerTab·
+MotionControlCard·MotorGrid 는 손대지 않았다.
+
+안 건드린 것(의도적): MotorGrid 모터-id `E966`, RepeatPlay custom `Path`/`Viewbox`,
+PowerTab/MotionControlCard/ops FontIcon(Phase 61-63 완료), LOCK/UNLOCK 재배선(Phase 40),
+모든 색 토큰/Background/Border/Foreground 리스타일, ops 페이지/패널/스케줄/필드 배경
+브러시, RailIndicators `TrafficIndicatorIdleChromeBrush` pill, 분리창
+`AppWindowTitleBar` 12색, Rust 전체.
+
+다음 후보(Phase 65): MotorGrid 모터-id `E966`, 또는 RepeatPlay custom `Path`/`Viewbox`
+포팅. 색 토큰 surgical 큐와 ops/motion/PowerTab/DeviceHeader FontIcon 큐는 **소진**.
 

@@ -1,3 +1,4 @@
+import { BACK_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
@@ -32,7 +33,7 @@ export function DeviceHeader({
             aria-label="Back"
             className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >
-            ←
+            <SegoeFluentIcon glyph={BACK_GLYPH} style={{ fontSize: 14 }} />
           </button>
           <span className="text-2xl font-semibold leading-none">
             {intToPaddedId(device?.id ?? 0)}

@@ -35,6 +35,11 @@ export const POWER_ERROR_GLYPH = String.fromCharCode(0xe783); // :791 Error stat
 export const POWER_WARNING_GLYPH = String.fromCharCode(0xe7ba); // :826 RelayWarning
 
 /**
+ * DeviceHeader Back glyph, matching `DeviceDetailPage.xaml`'s Back button `FontIcon`.
+ */
+export const BACK_GLYPH = String.fromCharCode(0xe72b); // :104 Back button
+
+/**
  * `FontFamily="Segoe Fluent Icons"` has no redistributable web equivalent, so this only prefers
  * it: where the font is installed (Windows, some Linux setups), the glyph renders like WinUI;
  * elsewhere the private-use codepoint renders as empty/tofu rather than falling back to emoji.
