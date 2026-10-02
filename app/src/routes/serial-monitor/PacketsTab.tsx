@@ -224,7 +224,7 @@ function PacketDetail({ entry }: { entry: SerialTrafficEntryDto | null }) {
   return (
     <div className="flex h-full flex-col gap-2 overflow-auto rounded-md border border-[hsl(var(--border))] p-2">
       {decoded?.packet.parseError != null && (
-        <p className="text-xs text-[hsl(0_72%_51%)]">{decoded.packet.parseError}</p>
+        <p className="text-xs text-[var(--conn-critical)]">{decoded.packet.parseError}</p>
       )}
       <div>
         <h2 className="text-xs font-semibold">{t("SerialMonitor_Packet_Details")}</h2>

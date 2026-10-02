@@ -517,6 +517,17 @@
   토큰으로 통일했다 — React 의 단순화된 2-점 레이아웃(원래 WinUI 멀티닷 RX/TX/Server 크롬 대신)과
   StatusBar(Phase 44 완료)는 건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~13:38 KST):
   typecheck/lint PASS, vitest **504**/83, cargo **584**, clippy clean — 아래 "Phase 45 verification" 참고.
+- Phase 46(`PacketRow.tsx` 경고 ⚠/요약 텍스트 + `PacketsTab.tsx` 상세 parseError 의 하드코딩
+  `hsl(0_72%_51%)` 를 Phase 35 가 PowerTab 에러 원에 쓴 `--conn-critical` 토큰으로 배선) 구현 완료 →
+  §6 "시리얼 모니터 — Packets 탭" 행이 갱신됐다 — 아래 "Phase 46 verification" 참고. WinUI
+  `SerialMonitorPage.xaml:187-202` 의 Packets `ListView` 아이템/선택된 패킷 상세 `ParseError`
+  TextBlock 은 **Critical 브러시를 전혀 쓰지 않는다**(기본 Foreground) — `HasParseError`
+  (`SerialMonitorViewModel.cs:40`)는 필터/카운트에만 쓰인다. React 가 의도적으로 넣은 빨강
+  어포던스(파싱 실패 행을 실제로 추적 가능하게)는 그대로 두고, 색 소스만 Phase 35 가 PowerTab
+  에러 원에 쓴 `--conn-critical`(`SystemFillColorCriticalBrush`)로 통일했다 — 새 토큰을 만들지
+  않았고 `--conn-danger`/`--conn-fault`/`--conn-motor-error`(역할이 다른 기존 토큰)도 재사용하지
+  않았다. 오케스트레이터 실측(2026-10-02 ~13:56 KST): typecheck/lint PASS, vitest **504**/83, cargo
+  **584**, clippy clean — 아래 "Phase 46 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -670,7 +681,11 @@
 | API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅(`shell/useBackendApiKeyBoot.ts`) | `api_key_get_presence`, `api_key_set` | Vitest(`useBackendApiKeyBoot.test.tsx`/`ApiKeyPromptDialog.test.tsx`) | `TESTING` | Phase 9i. "나중에" 시 백엔드 태스크 미기동 동작 유지(`backendSettingsStore.backendTasksAllowed` 게이트). `XamlRoot` 대기 우회 코드 불필요 |
 | 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_snapshot/clear_counts/demo_record` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest(20건), `ServerMonitorPageXamlTests` 이식 불가 | `TESTING` | Phase 9j. TSV 내보내기 포맷 유지(`lib/backendTraffic.ts::formatTrafficEntries`). 상태 패널/카운트 카드/트래픽 리스트(가상화) + 전체복사/선택복사/저장. 아래 "Phase 9j verification" 참고 |
 | 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | `serial://traffic`, `traffic_serial_*` | `TrafficList.test.tsx`, `PacketRow.test.tsx`, `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. `@tanstack/react-virtual` 로 10,000행 가상화(5,000행에서 뷰포트+overscan 분만 마운트되는 것을 테스트로 고정). 배칭은 **두 단계** — Rust 가 75ms/500건으로 모아 emit 하고(`run_flush_loop`), 프런트가 다시 75ms/500건으로 store 에 밀어 넣는다(큐 상한 2,000). `ObservableCollection` 3종은 제거: 필터는 `select*` + `useMemo` 라 "트리밍 시 깜빡임" 회피 코드(`architecture.md` 파리티 규칙 13)가 불필요해졌다 |
-| 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다 |
+| 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다. **Phase 46**: 경고
+⚠·요약 텍스트(`PacketRow.tsx`)와 상세 parseError(`PacketsTab.tsx`)의 하드코딩
+`hsl(0_72%_51%)` 를 Phase 35 의 `--conn-critical` 로 바꿨다 — WinUI 목록/상세는 Critical
+브러시를 쓰지 않으므로(기본 Foreground) 1:1 재배선이 아니라 React 하드코딩 → Fluent 토큰
+전환이다 |
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴). **Phase 44**: LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`, Phase 34 가 MotorGrid 용으로 이미 추가) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
@@ -6012,4 +6027,118 @@ case for the Plug icon. Claude could not run `pnpm`/`cargo` in this session (per
 non-interactive); the orchestrator measured 2026-10-02 ~13:38 KST: typecheck/lint PASS, vitest
 **504**/83, cargo **584**, clippy clean. `rg '142_71' app/src` after this change finds only the
 three `not.toContain("142_71")` assertion strings, no remaining hardcoded classes.
+
+## Phase 46 verification (PacketRow/PacketsTab 하드코딩 파싱-오류 빨강 → `--conn-critical` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~13:40 KST)는 Phase 45 가 셸의 마지막 `hsl(142_71%_45%)`
+성공 초록을 닫은 뒤, 다음으로 작은 테마 배선 슬라이스가 Packets 탭의 파싱-오류 빨강
+`hsl(0_72%_51%)` 세 곳(`PacketRow.tsx` 경고 ⚠·요약 텍스트, `PacketsTab.tsx` 상세 parseError)
+이라고 확인했다. Phase 35 가 이미 PowerTab 에러 원에 Fluent `SystemFillColorCriticalBrush`
+를 `--conn-critical`(라이트 `#c42b1c`/다크 `#ff99a4`)로 토큰화해 뒀으므로, 새 토큰
+(`--packet-error`/`--serial-critical` 등)을 만들지 않고 그 토큰을 재사용한다.
+
+### WinUI 대조 — Critical 브러시가 **없다**
+
+- `SerialMonitorPage.xaml:187-202` 의 Packets `ListView.ItemTemplate` 은 `Summary` 에 바인딩된
+  평범한 `TextBlock` 이고 에러 전용 Foreground 브러시가 없다. 선택된 패킷 상세의 `ParseError`
+  TextBlock(L202)도 마찬가지로 기본 Foreground 그대로다.
+- `HasParseError`(`SerialMonitorViewModel.cs:40`)는 필터링/카운트에만 쓰이지, Critical 브러시
+  바인딩의 트리거가 아니다.
+- 즉 이번 배선은 "WinUI ThemeResource 를 1:1 로 재현"이 아니라 "React 가 의도적으로 넣은
+  빨강 어포던스(파싱 실패 행을 실제로 추적 가능하게 하는 UX 개선)의 색 소스를, 이미 존재하는
+  Fluent Critical 토큰으로 통일"하는 것이다. `--conn-danger`(PowerStatus danger 경로)/
+  `--conn-fault`(DeviceCard Fault)/`--conn-motor-error`(MotorErrorBrush 스트라이프)는 역할이
+  달라 재사용하지 않았다.
+
+### 구현 요약
+
+1. **`PacketRow.tsx`**: 경고 `⚠` `<span>` 의 `text-[hsl(0_72%_51%)]` 와, parseError 가 있을 때
+   요약 텍스트 분기의 같은 클래스를 둘 다 `text-[var(--conn-critical)]` 로 바꿨다.
+   `directionColorClass` 분기, 선택 크롬, `onSelect`/레이아웃/아이콘 글리프는 손대지 않았다.
+2. **`PacketsTab.tsx`**: 상세 패널 parseError `<p>` 의 같은 하드코딩을 동일하게 바꿨다. 필터,
+   가상화, `decode_packet_hex` IPC, hex 덤프, 내보내기, StatusBar(Phase 44 완료)는 손대지
+   않았다.
+3. `app.css` 에 새 토큰을 추가하지 않았다 — `--conn-critical` 은 Phase 35 가 이미 넣었다.
+
+### 테스트
+
+- `PacketRow.test.tsx` 의 기존 "marks a frame the decoder rejected…" 케이스에 끼워 넣었다(새
+  `it()` 블록을 만들지 않음): 경고 span 이 `text-[var(--conn-critical)]` 클래스를 갖는지,
+  버튼 전체 `innerHTML` 에 같은 토큰 클래스가 있고 `0_72` 가 더는 없는지 확인하는 어서션을
+  추가했다. 파일 수(83)·`it()` 수 변화 없음.
+- `PacketsTab.tsx` 상세 parseError 에는 별도 어서션을 추가하지 않았다 — 깔끔하게 걸 수 있는
+  기존 렌더 훅이 없어 새 테스트 스캐폴딩이 필요했고, 지침상 "깨끗한 훅이 없으면 큰 신규
+  스위트를 만들지 말라"는 제약과 충돌해 범위를 `PacketRow.test.tsx` 확장으로만 좁혔다.
+
+### Measured counts
+
+오케스트레이터 실측(2026-10-02 ~13:56 KST). Claude 세션은 `pnpm` 권한 거부로 자체 실행하지
+못했고, 아래는 오케스트레이터가 직접 측정한 값이다:
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | PASS |
+| `cd app && pnpm lint` | PASS |
+| `cd app && pnpm test` | PASS — vitest **504**/83 (기존 `it()` 안에 어서션만 추가, 새 파일/새 `it()` 없음) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | PASS — **584** (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | PASS — clean |
+
+`rg '0_72' app/src` 실측: `PacketRow.test.tsx` 의 `not.toContain("0_72")` 어서션 문자열 1건만
+남는다 — 실제 하드코딩 클래스(`text-[hsl(0_72%_51%)]`)는 더 이상 없다.
+
+### 안 건드린 것 (의도적)
+
+- Settings 페이지 ConnectionSection 플러그 아이콘 / `BoolToColorBrushConverter` / `#4CC980` —
+  다음 후보, 이번 슬라이스 범위 밖.
+- 파싱 오류 **카운트** 숫자(필터 바) — WinUI 가 색칠한 적 없는 표면에 Critical 색을 새로
+  추가하지 않았다.
+- `--conn-danger`/`--conn-fault`/`--conn-motor-error` 재사용 — 역할이 달라 피했다.
+- 필터, 가상화, `decode_packet_hex` IPC, hex 덤프, 내보내기, StatusBar(Phase 44)/
+  RailIndicators/ConnectionPopover(Phase 45) — 전혀 건드리지 않았다.
+- Rust, ARM64, `PasswordVault`, 골든 COM, 필드 파일럿, §11 Play/Stop 커맨드, 자동동기화
+  카운트다운, Segoe 폰트 번들링, WinUI RX 청록/TX 주황/멀티닷 복원 — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/serial-monitor/PacketRow.tsx` | 경고 ⚠ + 요약 텍스트 `hsl(0_72%_51%)` → `var(--conn-critical)` (2곳) |
+| `app/src/routes/serial-monitor/PacketsTab.tsx` | 상세 parseError `hsl(0_72%_51%)` → `var(--conn-critical)` (1곳) |
+| `app/src/routes/serial-monitor/PacketRow.test.tsx` | 기존 "marks a frame the decoder rejected…" 케이스에 토큰 assertion 추가 |
+| `docs/migration-status.md` | 요약 Phase 46 항목 + §6 "시리얼 모니터 — Packets 탭" 행 + 이 절 |
+| `docs/parity-checklist.md` | "Packets 탭" 행에 Phase 46 토큰화 메모 추가 |
+
+### English summary
+
+The orchestrator's inventory found three hardcoded `hsl(0_72%_51%)` parse-error reds remaining in
+the Packets tab after Phase 45 closed out shell success-green: `PacketRow.tsx`'s warning `⚠` span
+and parse-error summary-text branch, and `PacketsTab.tsx`'s detail-pane parseError paragraph.
+Phase 35 already tokenized Fluent `SystemFillColorCriticalBrush` as `--conn-critical` (light
+`#c42b1c`/dark `#ff99a4`) for PowerTab's error ellipse, so this slice reuses that token rather than
+inventing `--packet-error`/`--serial-critical`. Unlike a typical WinUI-parity wiring phase, the
+WinUI source here has **no** Critical brush to re-bind: `SerialMonitorPage.xaml:187-202`'s Packets
+`ListView.ItemTemplate` and selected-packet `ParseError` TextBlock both use default Foreground, and
+`HasParseError` (`SerialMonitorViewModel.cs:40`) only drives filtering/counting. This is therefore a
+"React-only hardcode → existing Fluent token" conversion, not a 1:1 ThemeResource port — documented
+honestly rather than claimed as parity. Swapped exactly the three classes; left direction coloring,
+selection chrome, filters, virtualization, `decode_packet_hex` IPC, hex dump, export, and
+StatusBar/RailIndicators/ConnectionPopover (Phases 44–45) untouched. Did not reuse `--conn-danger`/
+`--conn-fault`/`--conn-motor-error` (different roles) and did not add Critical coloring to the
+parse-error count in the filter bar (a WinUI-parity surface React never colored). Extended the
+existing `PacketRow.test.tsx` "marks a frame the decoder rejected…" case with token assertions
+(asserting the warning span's className carries `text-[var(--conn-critical)]` and the row's
+`innerHTML` no longer contains `0_72`) rather than adding a new `it()` block or new test file — file
+count (83) and `it()` count unchanged. Claude could not run `pnpm`/`cargo` in this session
+(permission denied, non-interactive). Orchestrator measured 2026-10-02 ~13:56 KST: typecheck/lint
+PASS, vitest **504**/83, cargo **584**, clippy clean — unchanged from Phase 45 baseline as expected
+(no Rust touched; assertions added inside an existing `it()`, no new file or new `it()`).
+`rg '0_72' app/src` after this change finds only the one `not.toContain("0_72")` assertion string,
+no remaining hardcoded classes.
 

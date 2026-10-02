@@ -36,7 +36,7 @@ export function PacketRow({
       )}
     >
       {parseError !== null && (
-        <span className="shrink-0 text-[hsl(0_72%_51%)]" title={parseError}>
+        <span className="shrink-0 text-[var(--conn-critical)]" title={parseError}>
           ⚠
         </span>
       )}
@@ -44,7 +44,7 @@ export function PacketRow({
         className={cn(
           "truncate",
           parseError !== null
-            ? "text-[hsl(0_72%_51%)]"
+            ? "text-[var(--conn-critical)]"
             : directionColorClass(entry.direction),
         )}
       >

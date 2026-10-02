@@ -71,7 +71,13 @@ describe("PacketRow", () => {
     );
 
     expect(screen.getByRole("button")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTitle("Cannot parse binary header")).toHaveTextContent("⚠");
+    const warning = screen.getByTitle("Cannot parse binary header");
+    expect(warning).toHaveTextContent("⚠");
+    expect(warning).toHaveClass("text-[var(--conn-critical)]");
+
+    const row = screen.getByRole("button");
+    expect(row.innerHTML).toContain("text-[var(--conn-critical)]");
+    expect(row.innerHTML).not.toContain("0_72");
   });
 });
 
