@@ -730,6 +730,15 @@
   WinUI 와 같은 custom `Path` 지오메트리다. `aria-label="Repeat Play"`/`title`/`onClick`/
   `ICON_BUTTON` 클래스, Play/Stop/Pause `SegoeFluentIcon`(Phase 62), 새 CSS 색 토큰은 전혀
   건드리지 않았다.
+- Phase 67(Dashboard `DeviceCard` Play/Stop 버튼의 유니코드 `▶`/`■` 를 기존 `SegoeFluentIcon` +
+  명명 PUA 상수로 배선) 구현 완료 → §6 "대시보드 — 장치 카드 그리드" 행이 갱신됐다 — 아래
+  "Phase 67 verification" 참고. `DashboardPage.xaml:254-257` 의 `FontIcon
+  Glyph="{x:Bind …, Converter=MotionStateToButtonIcon}"` + `MotionStateToButtonIconConverter`
+  (`ConnectionConverters.cs:128-136`: Playing→``, else→``)를 React 가 버튼 텍스트에
+  유니코드 `▶`/`■` 를 접두로 붙이던 자리에 선두 `SegoeFluentIcon`(`MOTION_PLAY_GLYPH`/
+  `MOTION_PAUSE_GLYPH`, 12px) + 그대로인 `buttonLabel` 텍스트로 닫았다 — Phase 62 가 이미 만든
+  상수를 재사용했을 뿐 새 글리프/토큰은 없다. Play/Stop 클릭 TODO, `stopPropagation`, Details
+  버튼, 레이아웃/색/테두리/IndicatorRow/진행률 바는 전혀 건드리지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -841,7 +850,7 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다 — Com/Relay/Play 브러시 선택은 그대로 |
+| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다 — Com/Relay/Play 브러시 선택은 그대로. **Phase 67**: Play/Stop 버튼이 유니코드 `▶`/`■` 접두 대신 `DashboardPage.xaml:254-257` `FontIcon`+`MotionStateToButtonIconConverter` 패리티인 선두 `SegoeFluentIcon`(`MOTION_PLAY_GLYPH`/`MOTION_PAUSE_GLYPH`, 12px) + `buttonLabel` 텍스트를 쓴다 — 버튼은 여전히 **현행 미구현(TODO) 유지**(클릭이 커맨드에 안 꽂힘), 라벨 텍스트/레이아웃/색/테두리는 그대로 |
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
@@ -8428,3 +8437,95 @@ Foreground 리스타일, ops 페이지/패널/스케줄/필드 배경 브러시,
 ops 페이지/패널/스케줄/필드 배경(리디자인), RailIndicators
 `TrafficIndicatorIdleChromeBrush` pill(레이아웃 리디자인), `AppWindowTitleBar` 12색
 (Windows 전용), §11 BLOCKED 항목.
+
+## Phase 67 verification (Dashboard `DeviceCard` Play/Stop → `SegoeFluentIcon` E768/E769)
+
+Phase 66 이 닫고 남긴 정직한 1:1 FontIcon 큐 — Dashboard `DeviceCard` 의 Play/Stop 버튼이
+아직 유니코드 `▶`/`■` 를 라벨 앞에 붙이고 있었다. Phase 62 가 이미 만든
+`MOTION_PLAY_GLYPH`(E768)/`MOTION_PAUSE_GLYPH`(E769) 상수를 재사용해 닫았다 — 새 글리프도
+새 CSS 토큰도 없다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/DashboardPage.xaml:254-257` — `Button.Content` 의
+  `StackPanel Orientation="Horizontal" Spacing="6"` 안에 `FontIcon
+  Glyph="{x:Bind MotionState, Mode=OneWay, Converter={StaticResource MotionStateToButtonIcon}}"
+  FontFamily="Segoe Fluent Icons" FontSize="12"` + 형제 `TextBlock
+  Text="{x:Bind MotionState, Mode=OneWay, Converter={StaticResource MotionStateToButtonLabel}}"`.
+- `legacy-winui/.../UI/Converters/ConnectionConverters.cs:118-131` —
+  `MotionStateToButtonLabelConverter`(Playing→`"Stop"`, else→`"Play"`, 이미
+  `lib/status.ts::motionStateButtonLabel` 로 이식됨) + `MotionStateToButtonIconConverter`
+  (Playing→코드포인트 E769(Pause 글리프), else→코드포인트 E768(Play 글리프)) — Dashboard 는
+  Stop 라벨일 때도 **Pause** 글리프(E769)를 쓴다, Stop 글리프(E71A)가 아니다.
+
+### 구현 요약
+
+1. `DeviceCard.tsx` — Play/Stop 버튼 내부를 `<span className="inline-flex items-center
+   gap-1.5">`(WinUI `Spacing="6"` 패리티)로 바꾸고, 그 안에 `<SegoeFluentIcon glyph={buttonLabel
+   === "Stop" ? MOTION_PAUSE_GLYPH : MOTION_PLAY_GLYPH} style={{ fontSize: 12 }} />` + 그대로인
+   `{buttonLabel}` 텍스트를 넣었다. 유니코드 접두 템플릿 문자열은 지웠다. `MOTION_STOP_GLYPH`
+   (E71A)는 쓰지 않았다 — WinUI Dashboard 는 Stop 라벨에도 Pause 글리프(E769)를 쓴다.
+2. `onClick`/`event.stopPropagation()`/TODO 주석(`DashboardPage.xaml.cs.PlayStopButton_Click`
+   도 미구현), Details 버튼, 버튼 테두리/패딩/hover 클래스, 레이아웃/색/IndicatorRow/진행률
+   바는 전혀 건드리지 않았다.
+3. `lib/status.ts::motionStateButtonIcon` 의 doc-comment 만 갱신했다 — call site 가 아직 유니코드
+   글리프를 쓴다는 문구가 더는 사실이 아니라서. 반환값(코드포인트 E769/E768 문자)과 함수
+   시그니처는 그대로다 — `DeviceCard` 는 이 함수를 호출하는 대신 `SegoeFluentIcon` 컴포넌트와
+   `MOTION_PLAY/PAUSE_GLYPH` 상수를 직접 쓴다(Phase 62 가 이미 만든 상수 재사용, 두 값 모두
+   동일한 코드포인트).
+4. 새 CSS 색 토큰 / Background / BorderBrush / Foreground 리스타일 **없음**. Rust 미변경.
+   MotionControlCard/MotorGrid/DeviceHeader/PowerTab/ops 글리프, LOCK/UNLOCK(Phase 40) 미변경.
+   PacketRow `⚠` 미변경(FontIcon 1:1 후보 아님, 그대로).
+
+### 테스트
+
+- `DeviceCard.test.tsx` — 기존 유니코드 텍스트 매처를 `getByRole("button", { name: /Play/ })`/
+  `{ name: /Stop/ }` 정규식으로 바꿨다(아이콘 글리프가 라벨 텍스트와 공백 없이 이어져 접근성
+  이름이 더는 정확히 "Play"/"Stop" 과 같지 않다). "colors the Play dot" 테스트는 인디케이터 열
+  (`.text-right`)로 스코프를 좁혔다 — Stopped/Paused 상태에서 버튼도 리터럴 "Play" 텍스트를
+  갖게 돼, 스코프 없는 `getByText("Play")` 가 IndicatorRow 라벨과 버튼 라벨 양쪽에 매치해
+  "여러 엘리먼트" 에러가 났었다. 신규 `it()` 가 Play/Stop 양쪽 상태에서 버튼 `textContent` 가
+  `MOTION_PLAY_GLYPH`/`MOTION_PAUSE_GLYPH` 를 포함하고 유니코드 플레이/스톱 문자는 더는
+  포함하지 않음을 확인한다. 기존 라벨/색/클릭 테스트는 변경 없이 green. 파일 수 **84** 유지
+  (기존 파일에 `it()` 추가만, import 1건 추가).
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~18:27 KST)
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **537**/84 files (Phase 66 536 + 신규 `it()` 1건; 파일 수 불변). Orchestrator trivial fix: `getByRole("button", { name: /Play/ })` 가 카드 root(`role="button"`)와 Play `<button>` 에 이중 매치돼 3건 red → `getPlayStopButton` helper 로 실제 `<button>` 만 선택) |
+| `cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** (Rust 미변경) |
+| `cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **clean** |
+
+직접 확인:
+
+```bash
+rg -n 'SegoeFluentIcon|MOTION_PLAY_GLYPH|MOTION_PAUSE_GLYPH' app/src/routes/dashboard/DeviceCard.tsx
+```
+
+Dashboard Play/Stop 버튼이 이제 WinUI `FontIcon`(E768/E769) 과 같은 `SegoeFluentIcon` 글리프를
+쓴다. 색 토큰·PowerTab·MotorGrid·MotionControlCard·ops·DeviceHeader·PacketRow 는 손대지
+않았다.
+
+안 건드린 것(의도적): PowerTab/MotionControlCard Play·Stop·Pause/ops/DeviceHeader/MotorGrid
+FontIcon(Phase 61-66 완료), LOCK/UNLOCK 재배선(Phase 40), PacketRow `⚠`(FontIcon 1:1 후보
+아님), Play/Stop 커맨드 실연결(legacy 도 TODO), 모든 색 토큰/Background/Border/Foreground
+리스타일, ops 페이지/패널/스케줄/필드 배경 브러시, RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색, §11 BLOCKED, Rust
+전체.
+
+다음 후보: 이번 phase 로 Dashboard `DeviceCard` Play/Stop FontIcon 큐가 닫혔다. 오케스트레이터
+재조사(2026-10-02 ~18:27 KST) 결과 **surgical FontIcon/ThemeResource/converter/Path-Viewbox
+1:1 큐는 소진** — 프로덕션 TSX 에 `▶`/`■` 잔존 없음. 남은 항목은 전부 제품 결정/Windows
+전용/BLOCKED 이라 가짜 Phase 68 을 만들지 않는다:
+
+- PacketRow `⚠` — WinUI Packet `DataTemplate` 은 `TextBlock Summary` 뿐(FontIcon 아님)
+- Serial `↑`/`↓` — legacy 도 동일 유니코드 화살표(패리티 유지)
+- Connection plug Path/Viewbox · nav/Settings/FileTree/ReleaseNotes/Compare chevron — 의도적
+  `lucide-react` 대체(이미 문서화됨; 유니코드 위장 아님)
+- ops 페이지/패널/스케줄/필드 배경(리디자인), RailIndicators
+  `TrafficIndicatorIdleChromeBrush` pill(레이아웃 리디자인), `AppWindowTitleBar` 12색
+  (Windows 전용), §11 Play/Stop 커맨드 실연결(legacy 도 TODO) / ARM64 / PasswordVault /
+  golden COM / field pilot **BLOCKED**

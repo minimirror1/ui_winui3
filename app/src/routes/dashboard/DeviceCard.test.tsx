@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DeviceCard } from "./DeviceCard";
+import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH } from "@/components/SegoeFluentIcon";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 const device: DeviceDto = {
@@ -21,6 +22,15 @@ const device: DeviceDto = {
   motionDataCount: 0,
   motionCreatedAt: null,
 };
+
+
+/** Prefer the real <button> over the card root (which also has role="button"). */
+function getPlayStopButton(name: RegExp) {
+  return screen.getByRole("button", {
+    name: (accessibleName, el) =>
+      el.tagName === "BUTTON" && name.test(accessibleName),
+  });
+}
 
 describe("DeviceCard", () => {
   it("shows the padded id, name, status and motor count", () => {
@@ -73,7 +83,7 @@ describe("DeviceCard", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByText("▶ Play"));
+    fireEvent.click(getPlayStopButton(/Play/));
 
     expect(screen.queryByText("Detail for 3")).not.toBeInTheDocument();
   });
@@ -153,12 +163,16 @@ describe("DeviceCard", () => {
   });
 
   it("colors the Play dot with --conn-accent for Playing|Paused, else --conn-neutral (MotionStateToBrush parity)", () => {
-    const { rerender } = render(
+    // Scoped to the indicator column: the Play/Stop button also renders a literal "Play"/"Stop"
+    // text label now that it leads with a SegoeFluentIcon, so an unscoped getByText("Play") would
+    // match both the IndicatorRow label and the button label for Stopped/Paused states.
+    const { container, rerender } = render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, motionState: "Playing" }} />
       </MemoryRouter>,
     );
-    const playDot = screen.getByText("Play").nextSibling as HTMLElement;
+    const indicators = () => within(container.querySelector(".text-right") as HTMLElement);
+    const playDot = indicators().getByText("Play").nextSibling as HTMLElement;
     expect(playDot).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
     expect(playDot.className).not.toMatch(/bg-green-500/);
 
@@ -167,7 +181,7 @@ describe("DeviceCard", () => {
         <DeviceCard device={{ ...device, motionState: "Paused" }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+    expect(indicators().getByText("Play").nextSibling as HTMLElement).toHaveStyle({
       backgroundColor: "var(--conn-accent)",
     });
 
@@ -176,7 +190,7 @@ describe("DeviceCard", () => {
         <DeviceCard device={{ ...device, motionState: "Stopped" }} />
       </MemoryRouter>,
     );
-    const stoppedPlayDot = screen.getByText("Play").nextSibling as HTMLElement;
+    const stoppedPlayDot = indicators().getByText("Play").nextSibling as HTMLElement;
     expect(stoppedPlayDot).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
     expect(stoppedPlayDot.className).not.toMatch(/bg-green-500/);
   });
@@ -187,20 +201,44 @@ describe("DeviceCard", () => {
         <DeviceCard device={{ ...device, motionState: "Stopped" }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("▶ Play")).toBeInTheDocument();
+    expect(getPlayStopButton(/Play/)).toBeInTheDocument();
 
     rerender(
       <MemoryRouter>
         <DeviceCard device={{ ...device, motionState: "Paused" }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("▶ Play")).toBeInTheDocument();
+    expect(getPlayStopButton(/Play/)).toBeInTheDocument();
 
     rerender(
       <MemoryRouter>
         <DeviceCard device={{ ...device, motionState: "Playing" }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("■ Stop")).toBeInTheDocument();
+    expect(getPlayStopButton(/Stop/)).toBeInTheDocument();
+  });
+
+  it("wires the Play/Stop button icon via SegoeFluentIcon E768/E769, not Unicode ▶/■ (MotionStateToButtonIconConverter parity)", () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
+      </MemoryRouter>,
+    );
+    const playButton = getPlayStopButton(/Play/);
+    expect(playButton.textContent).toContain(MOTION_PLAY_GLYPH);
+    expect(playButton.textContent).not.toContain("▶");
+    expect(playButton.textContent).not.toContain("■");
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing" }} />
+      </MemoryRouter>,
+    );
+    const stopButton = getPlayStopButton(/Stop/);
+    expect(stopButton.textContent).toContain(MOTION_PAUSE_GLYPH);
+    expect(stopButton.textContent).not.toContain("▶");
+    expect(stopButton.textContent).not.toContain("■");
+    expect(container.textContent).not.toContain("▶");
+    expect(container.textContent).not.toContain("■");
   });
 });
