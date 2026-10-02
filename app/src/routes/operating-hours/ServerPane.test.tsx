@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { OPS_LOAD_GLYPH, OPS_PUSH_GLYPH } from "@/components/SegoeFluentIcon";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { ServerPane } from "./ServerPane";
 
@@ -115,7 +116,7 @@ describe("ServerPane — accent token (OpsServerAccentBrush parity)", () => {
   it("colors the load-from-server button with --ops-server-accent", () => {
     render(<ServerPane />);
 
-    expect(screen.getByRole("button", { name: "서버에서 불러오기" }).className).toContain(
+    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ }).className).toContain(
       "text-[var(--ops-server-accent)]",
     );
   });
@@ -151,7 +152,7 @@ describe("ServerPane — load button background token (OperatingHoursSyncPage.xa
   it("fills the load-from-server button with --ops-server-load-bg", () => {
     render(<ServerPane />);
 
-    const className = screen.getByRole("button", { name: "서버에서 불러오기" }).className;
+    const className = screen.getByRole("button", { name: /서버에서 불러오기$/ }).className;
     expect(className).toContain("bg-[var(--ops-server-load-bg)]");
     expect(className).not.toContain("bg-[#173922]");
   });
@@ -159,8 +160,31 @@ describe("ServerPane — load button background token (OperatingHoursSyncPage.xa
   it("does not put the load button's background on the push-to-server button", () => {
     render(<ServerPane />);
 
-    expect(screen.getByRole("button", { name: "서버로 전송" }).className).not.toContain(
+    expect(screen.getByRole("button", { name: /서버로 전송$/ }).className).not.toContain(
       "ops-server-load-bg",
     );
+  });
+});
+
+/**
+ * `OperatingHoursSyncPage.xaml:170`/`:178` `FontIcon` parity (Phase 61) — the Load/Push buttons
+ * must lead with the Segoe Fluent E896/E898 glyphs, matching the WinUI `FontIcon`+`TextBlock`
+ * `StackPanel`, not text-only labels.
+ */
+describe("ServerPane — action glyphs (OperatingHoursSyncPage.xaml:170/:178 FontIcon parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("shows the Segoe Fluent load glyph (E896) on the load-from-server button", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ })).toHaveTextContent(OPS_LOAD_GLYPH);
+  });
+
+  it("shows the Segoe Fluent push glyph (E898) on the push-to-server button", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByRole("button", { name: /서버로 전송$/ })).toHaveTextContent(OPS_PUSH_GLYPH);
   });
 });

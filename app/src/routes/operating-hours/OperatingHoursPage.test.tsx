@@ -32,8 +32,8 @@ describe("Operating Hours — page composition", () => {
     expect(screen.getByText("운영시간 동기화")).toBeInTheDocument();
     expect(screen.getByText("서버 마스터 스케줄")).toBeInTheDocument();
     expect(screen.getByText("장치 저장 스케줄")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "서버에서 불러오기" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "서버로 전송" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /서버로 전송$/ })).toBeInTheDocument();
 
     // Every day row renders once in each pane.
     expect(screen.getAllByText("월")).toHaveLength(2);

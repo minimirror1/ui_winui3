@@ -684,6 +684,15 @@
   `--ops-device-send-all-bg` 로 닫고 Send-all 에는 기존 `--ops-device-panel-border`
   (BorderBrush)도 추가했다. Compare-one/Compare-all, ServerPane Load/Push, 글리프, 스토어
   로직은 전혀 건드리지 않았다.
+- Phase 61(운영시간 Autosync/Load/Push/Send/Compare 액션 `FontIcon` 글리프를 기존
+  `SegoeFluentIcon` + 명명 PUA 상수로 배선) 구현·검증 완료 → §6 "운영시간 — 서버 패널"/
+  "운영시간 — 장치 패널"/"자동동기화 카운트다운" 행이 갱신됐다 — 아래 "Phase 61 verification"
+  참고. `OperatingHoursSyncPage.xaml:100`/`:170`/`:178`/`:580`/`:593`/`:617`/`:630` 의
+  `FontIcon Glyph="&#xE895;"|E896|E898|E8F1|E8AB` 를 React 가 텍스트만 그리던 자리에
+  `OPS_AUTOSYNC/LOAD/PUSH/SEND_ALL/COMPARE_GLYPH` + `SegoeFluentIcon`(11px/13px)로 닫았다.
+  Push+Send-one 은 E898, Compare-one+Compare-all 은 E8AB 를 공유. 색/Background/Border/
+  Foreground 토큰은 전혀 건드리지 않았다(Phase 42–60 유지). CompareDialog lucide chevron
+  과 ops 페이지/패널 배경·RailIndicators pill·AppWindowTitleBar 는 계속 범위 밖.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -845,8 +854,8 @@
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴). **Phase 44**: LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`, Phase 34 가 MotorGrid 용으로 이미 추가) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
-| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#223a2b]` 하드코딩 대신 `bg-[var(--ops-server-chip-bg)]`(`OperatingHoursSyncPage.xaml:139` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#223a2b`). **Phase 59**: Load 버튼 `Background` 가 새 토큰 `--ops-server-load-bg`(`OperatingHoursSyncPage.xaml:166` 정적 `Background="#173922"` — ThemeResource 아님, 라이트/다크 동일)를 쓴다 — Phase 43 의 border+foreground는 그대로 두고 fill 만 추가. Push 버튼은 WinUI 에 커스텀 Background 가 없어 손대지 않았다 — 자세한 내용은 "Phase 59 verification" 참고 |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`). **Phase 57**: "전체 비교" 버튼의 평범한 `variant="outline"` 크롬이 새 토큰 `--ops-warning`(`OpsWarningBrush` — 라이트 `#d97706`/다크 `#f59e0b`)으로 보더+텍스트만 배선됐다(`Background` 는 그대로 outline) — `OperatingHoursSyncPage.xaml:623-635`, 바로 옆 Compare-one 버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없어 건드리지 않았다. **Phase 60**: Send-one/Send-all 버튼의 `Background` 가 각각 새 토큰 `--ops-device-send-one-bg`(`#1d4f86`)/`--ops-device-send-all-bg`(`#3b82f6`)를 쓴다 — `OperatingHoursSyncPage.xaml:576`/`:590` 정적 리터럴, ThemeResource 아님, 라이트/다크 동일. Send-one 의 Phase 42/43 border+foreground 는 그대로 두고 fill 만 추가; Send-all 은 fill 과 함께 기존 `--ops-device-panel-border` BorderBrush 도 추가했다(`:591`) — 새 accent foreground 는 추가하지 않았다(WinUI 에 없음) |
+| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#223a2b]` 하드코딩 대신 `bg-[var(--ops-server-chip-bg)]`(`OperatingHoursSyncPage.xaml:139` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#223a2b`). **Phase 59**: Load 버튼 `Background` 가 새 토큰 `--ops-server-load-bg`(`OperatingHoursSyncPage.xaml:166` 정적 `Background="#173922"` — ThemeResource 아님, 라이트/다크 동일)를 쓴다 — Phase 43 의 border+foreground는 그대로 두고 fill 만 추가. Push 버튼은 WinUI 에 커스텀 Background 가 없어 손대지 않았다 — 자세한 내용은 "Phase 59 verification" 참고. **Phase 61**: Load/Push 버튼이 선두 `SegoeFluentIcon` E896/E898(13px, `OPS_LOAD_GLYPH`/`OPS_PUSH_GLYPH`)을 쓴다 — `OperatingHoursSyncPage.xaml:170`/`:178` `FontIcon` 패리티; fill/border/foreground 클래스는 그대로 |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`). **Phase 57**: "전체 비교" 버튼의 평범한 `variant="outline"` 크롬이 새 토큰 `--ops-warning`(`OpsWarningBrush` — 라이트 `#d97706`/다크 `#f59e0b`)으로 보더+텍스트만 배선됐다(`Background` 는 그대로 outline) — `OperatingHoursSyncPage.xaml:623-635`, 바로 옆 Compare-one 버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없어 건드리지 않았다. **Phase 60**: Send-one/Send-all 버튼의 `Background` 가 각각 새 토큰 `--ops-device-send-one-bg`(`#1d4f86`)/`--ops-device-send-all-bg`(`#3b82f6`)를 쓴다 — `OperatingHoursSyncPage.xaml:576`/`:590` 정적 리터럴, ThemeResource 아님, 라이트/다크 동일. Send-one 의 Phase 42/43 border+foreground 는 그대로 두고 fill 만 추가; Send-all 은 fill 과 함께 기존 `--ops-device-panel-border` BorderBrush 도 추가했다(`:591`) — 새 accent foreground 는 추가하지 않았다(WinUI 에 없음). **Phase 61**: Send-one/Send-all/Compare-one/Compare-all 버튼이 선두 `SegoeFluentIcon` E898/E8F1/E8AB/E8AB(13px, `OPS_PUSH_GLYPH`/`OPS_SEND_ALL_GLYPH`/`OPS_COMPARE_GLYPH`)을 쓴다 — `OperatingHoursSyncPage.xaml:580`/`:593`/`:617`/`:630`; Phase 57/60 크롬 클래스는 그대로 |
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경. **Phase 39**: 상단 요약 통계 그리드의 일치/불일치/응답없음 카운트 숫자가 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` Tailwind 근사치 대신 같은 `opsCompareStatusBrush` 인라인 `style.color` 를 써서 XAML 요약 `Foreground` 리터럴(`#4ade80`/`#fbbf24`/`#ef4444`, Phase 33 칩과 동일 토큰)과 맞춘다 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
@@ -869,7 +878,7 @@
 | 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `TESTING` | **이미 Phase 9a 에서 구현 완료** — §5 "시리얼/서버 트래픽 인디케이터" 행과 동일 구현(`shell/RailIndicators.tsx` + `stores/trafficStore.ts`, 300ms 활동창 타임아웃 + `transition-colors`). Phase 14a 는 이 행의 상태만 정정했다(재구현 없음). **다만 전용 테스트가 없다** — `trafficStore.ts`/`RailIndicators.tsx` 를 직접 겨누는 Vitest 파일이 아직 없어 `DONE` 이 아니라 `TESTING` 으로 둔다 |
 | 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `stores/serialMonitorStore.ts` | `acc-core::traffic` + `commands/diagnostics.rs` | `serialMonitorStore.test.ts` (배칭 7건) | `DONE` | Phase 9c. **R5 완화.** Rust `run_flush_loop` 가 `tokio::time::interval(75ms)` 로 탭을 drain 해 배치 1건씩 emit 하고, 프런트가 다시 75ms/500건으로 store 에 넣는다. 일시정지 중에는 프런트 큐에 쌓이고(상한 2,000, 오래된 것부터 버림) 재개 시 즉시 flush. 실측 성능 테스트는 실제 트래픽 소스가 붙은 뒤로 이연 |
 | 1초 티커 3종 (배지/현재시각/릴레이) | `DashboardViewModel.cs:72-78`, `SettingsViewModel.cs:205-219`, `DeviceDetailViewModel.cs:793-809` | 프런트 `setInterval` | `routes/dashboard/TimeSyncBadge.tsx`, `routes/settings/TimeSyncCard.tsx`, `routes/device-detail/PowerTab/PowerTab.tsx` | — | Vitest | `TESTING` | **이미 Phase 9b/9f/9g 에서 구현 완료** — Phase 14a 는 상태만 정정했다(재구현 없음). 셋 다 언마운트 시 `clearInterval` 하는 `useEffect` 클린업이 있다. 테스트 깊이는 다르다: `TimeSyncCard.test.tsx`/`PowerTab.test.tsx` 는 `vi.useFakeTimers()` + `advanceTimersByTime` + `unmount()` 로 틱·정리를 직접 검증하지만, `TimeSyncBadge.test.tsx` 는 최초 렌더 텍스트만 보고 1초 틱 자체는 검증하지 않는다 — 그래서 `DONE` 이 아니라 `TESTING` 이다 |
-| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55`, `OperatingHoursSyncViewModel.cs:306-324`, `OperatingHoursSyncPage.xaml:25,39,88-106`(`AutoSyncBadge`) | 프런트 타이머 + Rust emit | `routes/operating-hours/AutosyncCountdownBadge.tsx` | `ops://autosync-countdown` — `commands/ops.rs::ops_load_from_server` 가 성공 시 `{ secondsRemaining: 60 }` 를 emit (`acc_backend::ops_autosync::AutosyncCountdownPayload`) | Vitest 4건(`AutosyncCountdownBadge.test.tsx`, Phase 56 에서 크롬 어서션 1건 추가) + `acc-backend` 1건(`countdown_payload_serializes_as_camel_case`) | `TESTING` | Phase 14a 프런트 + Phase 14b 백엔드 emitter. **택1: "LoadFromServer 커맨드 직결" 쪽을 골랐다**(`run_once`/매시 루프 쪽이 아니다) — WinUI 의 `CountdownStartRequested` 가 페이지의 `LoadFromServerAsync` **커맨드**에서만 발화하고(§7 위 행 `OperatingHoursAutoSyncService.cs` 의 매시 루프는 이 이벤트를 쏘지 않는다), `ops_load_from_server` 가 바로 그 버튼의 Rust 쪽 짝이기 때문. 배치 범위는 `result.success`(캐시 폴백 포함) 그대로 — WinUI 도 `!result.Success \|\| result.Schedule is null` 만 걸러내고 캐시/서버 구분 없이 발화한다. 페이로드 타입은 `acc-backend`(Tauri 비의존)에 두고, 실제 `app.emit()` 은 앱 크레이트 커맨드에서 — `acc-backend` 가 Tauri 를 모르는 제약은 그대로 유지. 아직 `TESTING`인 이유: 수동 "서버에서 불러오기" 클릭 경로는 이 호스트에서 실기기/Windows 없이 끝까지 못 검증(앱 크레이트 빌드 불가). **Phase 56**: 배지 크롬을 muted shadcn 핀(`border-[hsl(var(--border))]`/`text-[hsl(var(--muted-foreground))]`)에서 `OpsAutoSyncBadgeBrush`(새 토큰 `--ops-autosync-badge-bg`)/`OpsDevicePanelBorderBrush`(`--ops-device-panel-border`)/`OpsDeviceAccentBrush`(`--ops-device-accent`) 로 배선 — 아래 "Phase 56 verification" 참고 |
+| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55`, `OperatingHoursSyncViewModel.cs:306-324`, `OperatingHoursSyncPage.xaml:25,39,88-106`(`AutoSyncBadge`) | 프런트 타이머 + Rust emit | `routes/operating-hours/AutosyncCountdownBadge.tsx` | `ops://autosync-countdown` — `commands/ops.rs::ops_load_from_server` 가 성공 시 `{ secondsRemaining: 60 }` 를 emit (`acc_backend::ops_autosync::AutosyncCountdownPayload`) | Vitest 4건(`AutosyncCountdownBadge.test.tsx`, Phase 56 에서 크롬 어서션 1건 추가) + `acc-backend` 1건(`countdown_payload_serializes_as_camel_case`) | `TESTING` | Phase 14a 프런트 + Phase 14b 백엔드 emitter. **택1: "LoadFromServer 커맨드 직결" 쪽을 골랐다**(`run_once`/매시 루프 쪽이 아니다) — WinUI 의 `CountdownStartRequested` 가 페이지의 `LoadFromServerAsync` **커맨드**에서만 발화하고(§7 위 행 `OperatingHoursAutoSyncService.cs` 의 매시 루프는 이 이벤트를 쏘지 않는다), `ops_load_from_server` 가 바로 그 버튼의 Rust 쪽 짝이기 때문. 배치 범위는 `result.success`(캐시 폴백 포함) 그대로 — WinUI 도 `!result.Success \|\| result.Schedule is null` 만 걸러내고 캐시/서버 구분 없이 발화한다. 페이로드 타입은 `acc-backend`(Tauri 비의존)에 두고, 실제 `app.emit()` 은 앱 크레이트 커맨드에서 — `acc-backend` 가 Tauri 를 모르는 제약은 그대로 유지. 아직 `TESTING`인 이유: 수동 "서버에서 불러오기" 클릭 경로는 이 호스트에서 실기기/Windows 없이 끝까지 못 검증(앱 크레이트 빌드 불가). **Phase 56**: 배지 크롬을 muted shadcn 핀(`border-[hsl(var(--border))]`/`text-[hsl(var(--muted-foreground))]`)에서 `OpsAutoSyncBadgeBrush`(새 토큰 `--ops-autosync-badge-bg`)/`OpsDevicePanelBorderBrush`(`--ops-device-panel-border`)/`OpsDeviceAccentBrush`(`--ops-device-accent`) 로 배선 — 아래 "Phase 56 verification" 참고. **Phase 61**: 배지 선두에 `SegoeFluentIcon` E895(11px, `OPS_AUTOSYNC_GLYPH`) — `OperatingHoursSyncPage.xaml:100` `FontIcon`; Phase 56 보더/배경/전경 토큰은 그대로 |
 
 ---
 
@@ -7958,3 +7967,80 @@ Send-one/Send-all 버튼 Background 가 이제 `--ops-device-send-one-bg`/`--ops
 AutosyncCountdownBadge(Phase 56), PowerTab `--relay-icon-bg`(Phase 58), ops FontIcon 글리프
 (E895/E896/…), ops 페이지/패널/스케줄 배경 브러시, RailIndicators
 `TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색, Rust 전체.
+
+## Phase 61 verification (ops action FontIcon glyphs E895/E896/E898/E8F1/E8AB via `SegoeFluentIcon`)
+
+오케스트레이터 인벤토리(2026-10-02 ~16:56 KST)는 Phase 60 이후 **색 토큰 큐가 소진**됐다고
+기록했고, 남은 정직한 1:1 후보로 ops 액션 `FontIcon` 글리프를 지목했다 — WinUI 버튼/
+배지는 `FontIcon`+`TextBlock` `StackPanel` 인데 React 는 i18n 텍스트만 그렸다. 기존
+`SegoeFluentIcon`(Phase 40 PowerTab/SlideToUnlock)이 차량이다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/OperatingHoursSyncPage.xaml:100` — Autosync badge
+  `FontIcon Glyph="&#xE895;" FontSize="11" Foreground="{ThemeResource OpsDeviceAccentBrush}"`
+- `:170` — Server Load `Glyph="&#xE896;" FontSize="13"`
+- `:178` — Server Push `Glyph="&#xE898;" FontSize="13"`
+- `:580` — Device Send-one `Glyph="&#xE898;" FontSize="13"` (Push 와 동일 코드포인트)
+- `:593` — Device Send-all `Glyph="&#xE8F1;" FontSize="13"`
+- `:617` / `:630` — Compare-one / Compare-all `Glyph="&#xE8AB;" FontSize="13"`
+- CompareDialog / ops 헤더·expand chevron(`E72B`/`E72A`)은 Phase 9/30 계열이 이미 lucide 로
+  매핑해 두었으므로 **손대지 않음**.
+
+### 구현 요약
+
+1. `app/src/components/SegoeFluentIcon.tsx` 에 `OPS_AUTOSYNC_GLYPH`(E895) /
+   `OPS_LOAD_GLYPH`(E896) / `OPS_PUSH_GLYPH`(E898) / `OPS_SEND_ALL_GLYPH`(E8F1) /
+   `OPS_COMPARE_GLYPH`(E8AB) 상수 + XAML 줄 주석을 추가했다.
+2. `AutosyncCountdownBadge.tsx` — 배지 `<span>` 선두에 `SegoeFluentIcon` 11px; 기존
+   `--ops-autosync-badge-bg` / `--ops-device-accent` / `--ops-device-panel-border` 유지.
+3. `ServerPane.tsx` — Load E896 / Push E898 (13px) 을 `inline-flex … gap-1.5` 안에; Phase 43/59
+   fill/border/foreground 클래스 불변.
+4. `DevicePane.tsx` — Send-one E898 / Send-all E8F1 / Compare-one·all E8AB (13px); Phase 57/60
+   클래스 불변.
+5. 새 CSS 색 토큰 / Background / BorderBrush / Foreground 리스타일 **없음**. Rust 미변경.
+
+### 테스트
+
+- `AutosyncCountdownBadge.test.tsx` — 글리프 존재 `it()` + 기존 countdown/chrome 매처를
+  분할 텍스트에 맞게 regex/`toHaveTextContent` 로 좁게 수정(오케스트레이터).
+- `ServerPane.test.tsx` / `DevicePane.test.tsx` — Load/Push/Send/Compare 버튼
+  `toHaveTextContent(GLYPH)` 신규 `it()`들; 기존 role 매처는 `/…$/` 앵커.
+- `OperatingHoursPage.test.tsx` — Load/Push `getByRole` exact → `/…$/` (글리프가 accessible
+  name 앞에 붙는 회귀, 오케스트레이터 좁은 수정).
+- 파일 수 **84** 불변.
+
+### Measured counts
+
+오케스트레이터 실측 (2026-10-02 ~17:13 KST). Claude 세션은 `pnpm`/`cargo` 승인 대기에서
+종료됐고 PID 는 사망 — 구현+테스트만 남김. 아래는 오케스트레이터가 직접 돌린 결과.
+matcher 회귀 4건은 위 좁은 수정 후 재실측.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **531** passed / **84** files (Phase 60 525 + Autosync 1 + ServerPane 2 + DevicePane 3 glyph `it()`s) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (unchanged; no Rust touched) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | clean |
+
+직접 확인:
+
+```bash
+rg 'OPS_(AUTOSYNC|LOAD|PUSH|SEND_ALL|COMPARE)_GLYPH' app/src/components/SegoeFluentIcon.tsx \
+  app/src/routes/operating-hours/{AutosyncCountdownBadge,ServerPane,DevicePane}.tsx
+```
+
+Ops Autosync/Load/Push/Send/Compare 액션이 이제 Segoe Fluent 글리프를 쓴다. 색 토큰·
+페이지/패널 배경·RailIndicators pill·AppWindowTitleBar 는 손대지 않았다.
+
+안 건드린 것(의도적): 모든 Background/Border/Foreground 토큰(Phases 42–60), CompareDialog
+lucide chevron, ops 페이지/패널/스케줄/필드 배경 브러시, RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색, Rust 전체.
+
+다음 후보(Phase 62): DeviceDetail `MotionControlCard` Play/Stop/Pause 이모지(▶/■/❚❚) →
+WinUI `FontIcon` E768/E71A/E769 via `SegoeFluentIcon` — Phase 40 emoji→PUA 패턴과 동일.
+RepeatPlay 는 WinUI 가 custom `Path`/`Viewbox` 라 FontIcon 이 아니므로 제외. 형제 leftover:
+PowerTab 헤더 `⚡`→E945 / 경고 `⚠`→E7BA / 에러 `!`→E783, DeviceHeader Back `←`→E72B,
+MotorGrid E966. 색 토큰 surgical 큐와 ops FontIcon 큐는 **소진**.
+

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { OPS_COMPARE_GLYPH, OPS_PUSH_GLYPH, OPS_SEND_ALL_GLYPH } from "@/components/SegoeFluentIcon";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META } from "./dayMeta";
 import { DevicePane } from "./DevicePane";
@@ -131,7 +132,7 @@ describe("DevicePane — accent token (OpsDeviceAccentBrush parity)", () => {
   it("colors the send-to-current-device button with --ops-device-accent", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: "이 장치에 보내기" }).className).toContain(
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ }).className).toContain(
       "text-[var(--ops-device-accent)]",
     );
   });
@@ -168,7 +169,7 @@ describe("DevicePane — Compare-all warning chrome (OpsWarningBrush parity)", (
   it("colors the Compare-all button border and text with --ops-warning", () => {
     render(<DevicePane />);
 
-    const className = screen.getByRole("button", { name: "전체 비교" }).className;
+    const className = screen.getByRole("button", { name: /전체 비교$/ }).className;
     expect(className).toContain("border-[var(--ops-warning)]");
     expect(className).toContain("text-[var(--ops-warning)]");
   });
@@ -176,7 +177,7 @@ describe("DevicePane — Compare-all warning chrome (OpsWarningBrush parity)", (
   it("leaves the Compare-one button without the warning token", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: "이 장치와 비교" }).className).not.toContain("ops-warning");
+    expect(screen.getByRole("button", { name: /이 장치와 비교$/ }).className).not.toContain("ops-warning");
   });
 });
 
@@ -194,7 +195,7 @@ describe("DevicePane — send button fill tokens (static Background literal pari
   it("colors the send-to-current-device button background with --ops-device-send-one-bg", () => {
     render(<DevicePane />);
 
-    const className = screen.getByRole("button", { name: "이 장치에 보내기" }).className;
+    const className = screen.getByRole("button", { name: /이 장치에 보내기$/ }).className;
     expect(className).toContain("bg-[var(--ops-device-send-one-bg)]");
     expect(className).not.toContain("bg-[#1d4f86]");
   });
@@ -202,7 +203,7 @@ describe("DevicePane — send button fill tokens (static Background literal pari
   it("colors the send-to-all-devices button background with --ops-device-send-all-bg", () => {
     render(<DevicePane />);
 
-    const className = screen.getByRole("button", { name: "전체 전송" }).className;
+    const className = screen.getByRole("button", { name: /전체 전송$/ }).className;
     expect(className).toContain("bg-[var(--ops-device-send-all-bg)]");
     expect(className).not.toContain("bg-[#3b82f6]");
   });
@@ -210,7 +211,38 @@ describe("DevicePane — send button fill tokens (static Background literal pari
   it("leaves the Compare buttons without the send-fill tokens", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: "전체 비교" }).className).not.toContain("ops-device-send");
-    expect(screen.getByRole("button", { name: "이 장치와 비교" }).className).not.toContain("ops-device-send");
+    expect(screen.getByRole("button", { name: /전체 비교$/ }).className).not.toContain("ops-device-send");
+    expect(screen.getByRole("button", { name: /이 장치와 비교$/ }).className).not.toContain("ops-device-send");
+  });
+});
+
+/**
+ * `OperatingHoursSyncPage.xaml:580`/`:593`/`:617`/`:630` `FontIcon` parity (Phase 61) — the
+ * Send-one/Send-all/Compare-one/Compare-all buttons must lead with the Segoe Fluent
+ * E898/E8F1/E8AB glyphs, matching the WinUI `FontIcon`+`TextBlock` `StackPanel`s, not text-only
+ * labels. Push and Send-one share E898; both Compares share E8AB.
+ */
+describe("DevicePane — action glyphs (OperatingHoursSyncPage.xaml:580/:593/:617/:630 FontIcon parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("shows the Segoe Fluent push glyph (E898) on the send-to-current-device button", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toHaveTextContent(OPS_PUSH_GLYPH);
+  });
+
+  it("shows the Segoe Fluent send-all glyph (E8F1) on the send-to-all-devices button", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toHaveTextContent(OPS_SEND_ALL_GLYPH);
+  });
+
+  it("shows the Segoe Fluent compare glyph (E8AB) on both Compare buttons", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: /이 장치와 비교$/ })).toHaveTextContent(OPS_COMPARE_GLYPH);
+    expect(screen.getByRole("button", { name: /전체 비교$/ })).toHaveTextContent(OPS_COMPARE_GLYPH);
   });
 });

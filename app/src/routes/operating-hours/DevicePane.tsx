@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { OPS_COMPARE_GLYPH, OPS_PUSH_GLYPH, OPS_SEND_ALL_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
@@ -152,7 +153,10 @@ export function DevicePane() {
           onClick={() => void sendToCurrentDevice()}
           className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-[var(--ops-device-accent)]"
         >
-          {t("OperatingHours_Device_SendOne")}
+          <span className="inline-flex items-center gap-1.5">
+            <SegoeFluentIcon glyph={OPS_PUSH_GLYPH} style={{ fontSize: 13 }} />
+            {t("OperatingHours_Device_SendOne")}
+          </span>
         </Button>
         <Button
           variant="outline"
@@ -160,11 +164,17 @@ export function DevicePane() {
           onClick={() => void sendToAllDevices()}
           className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
         >
-          {t("OperatingHours_Device_SendAll")}
+          <span className="inline-flex items-center gap-1.5">
+            <SegoeFluentIcon glyph={OPS_SEND_ALL_GLYPH} style={{ fontSize: 13 }} />
+            {t("OperatingHours_Device_SendAll")}
+          </span>
         </Button>
         <span className="ml-2 text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_CompareGroup")}</span>
         <Button variant="outline" disabled={busy} onClick={() => void compareCurrentDevice()}>
-          {t("OperatingHours_Device_CompareOne")}
+          <span className="inline-flex items-center gap-1.5">
+            <SegoeFluentIcon glyph={OPS_COMPARE_GLYPH} style={{ fontSize: 13 }} />
+            {t("OperatingHours_Device_CompareOne")}
+          </span>
         </Button>
         <Button
           variant="outline"
@@ -172,7 +182,10 @@ export function DevicePane() {
           onClick={() => void compareAllDevices()}
           className="border-[var(--ops-warning)] text-[var(--ops-warning)]"
         >
-          {t("OperatingHours_Device_CompareAll")}
+          <span className="inline-flex items-center gap-1.5">
+            <SegoeFluentIcon glyph={OPS_COMPARE_GLYPH} style={{ fontSize: 13 }} />
+            {t("OperatingHours_Device_CompareAll")}
+          </span>
         </Button>
       </div>
     </section>
