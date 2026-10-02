@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Plug, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { getAppSettings, setLastPortAutoConnect, setVirtualMode } from "@/ipc/settings";
+import { boolToColorBrush } from "@/lib/color";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
 
@@ -148,8 +150,15 @@ export function ConnectionSection() {
       </Field>
 
       <div className="flex items-center justify-between gap-4 pt-2">
-        <span className="text-sm">
-          {status.connected ? t("Status_Connected") : t("Status_Disconnected")}
+        <span className="inline-flex items-center gap-1.5 rounded bg-[hsl(var(--muted))] px-2 py-1">
+          {status.connected ? (
+            <Plug size={14} style={{ color: boolToColorBrush(true) }} />
+          ) : (
+            <Unplug size={14} style={{ color: boolToColorBrush(false) }} />
+          )}
+          <span className="text-sm">
+            {status.connected ? t("Status_Connected") : t("Status_Disconnected")}
+          </span>
         </span>
         <Button
           type="button"

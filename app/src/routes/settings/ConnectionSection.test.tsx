@@ -19,4 +19,16 @@ describe("Settings — Connection section", () => {
       await Promise.resolve();
     });
   });
+
+  it("colors the disconnected status chip via boolToColorBrush", async () => {
+    const { container } = render(<ConnectionSection />);
+
+    const icon = container.querySelector("svg.lucide-unplug");
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveStyle({ color: "var(--conn-disconnected)" });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+  });
 });
