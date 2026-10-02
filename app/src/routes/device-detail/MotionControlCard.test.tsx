@@ -75,6 +75,16 @@ describe("MotionControlCard", () => {
     expect(screen.getByRole("button", { name: "Pause" })).toHaveTextContent(MOTION_PAUSE_GLYPH);
   });
 
+  it("renders Repeat Play as the 3-Path Viewbox icon, not the Unicode glyph", () => {
+    render(<MotionControlCard deviceId={3} device={DEVICE} />);
+
+    const repeatPlayButton = screen.getByRole("button", { name: "Repeat Play" });
+    expect(repeatPlayButton).not.toHaveTextContent("↻");
+    const svg = repeatPlayButton.querySelector("svg");
+    expect(svg).toBeInTheDocument();
+    expect(svg?.querySelectorAll("path")).toHaveLength(3);
+  });
+
   it("commits a seek only once the slider is released, not on every drag tick", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
     const slider = screen.getByLabelText("Motion position");

@@ -720,6 +720,16 @@
   텍스트만 보여주던 자리에 `MOTOR_ID_GLYPH` + `SegoeFluentIcon`(12px, muted)으로 추가했다.
   레이아웃/색/슬라이더/에러 스트라이프·배지, PowerTab/MotionControlCard/ops/DeviceHeader
   글리프는 전혀 건드리지 않았다.
+- Phase 66(`MotionControlCard` RepeatPlay 텍스트 글리프를 custom `Path`/`Viewbox` SVG 로
+  배선) 구현 완료 → §6 "장치 상세 — 모션 제어" 행이 갱신됐다 — 아래 "Phase 66 verification"
+  참고. `DeviceDetailPage.xaml:280-292` 의 `RepeatPlayGeneratedIcon`(`Viewbox` 20×20, `Grid`
+  22×22, Path 3개 `RepeatPlayTopArrowPath`/`RepeatPlayBottomArrowPath`/
+  `RepeatPlayTrianglePath`, `Fill="{ThemeResource TextFillColorPrimaryBrush}"`)을 React 가
+  유니코드 `↻` 로 그리던 자리에 Path `Data` 를 그대로 옮긴 인라인 `<svg>`(`RepeatPlayIcon`,
+  viewBox `0 0 22 22`, 20×20, `fill="currentColor"`)로 교체했다 — `SegoeFluentIcon` 이 아니라
+  WinUI 와 같은 custom `Path` 지오메트리다. `aria-label="Repeat Play"`/`title`/`onClick`/
+  `ICON_BUTTON` 클래스, Play/Stop/Pause `SegoeFluentIcon`(Phase 62), 새 CSS 색 토큰은 전혀
+  건드리지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -836,7 +846,7 @@
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
 | 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다(안 쓰던 `cn` import 도 지웠다) — Com/Relay/Play 브러시 선택은 그대로. **Phase 49**: `DeviceDetailPage.tsx` 의 `loadError` 에러 `<p>`(DeviceHeader 바로 아래, WinUI `DeviceDetailPage.xaml:176-182` 의 `LastLoadError` 와 대응) 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — 자세한 내용은 "Phase 49 verification" 참고. **Phase 64**: Back 버튼의 유니코드 화살표 `←` 를 `DeviceDetailPage.xaml:104` 의 `FontIcon Glyph="&#xE72B;"`(14px)와 같은 Segoe Fluent 코드포인트(`BACK_GLYPH`, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — `aria-label="Back"`/버튼 클래스/클릭 핸들러는 그대로. 자세한 내용은 "Phase 64 verification" 참고 |
-| 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (4건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화 — WinUI 가 custom `Path`/`Viewbox` 라 FontIcon 이 아니므로 계속 제외. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍). **Phase 62**: Play/Stop/Pause 가 이모지(`▶`/`■`/`❚❚`) 대신 선두 `SegoeFluentIcon` E768/E71A/E769(`MOTION_PLAY/STOP/PAUSE_GLYPH`, 20px/16px/16px)을 쓴다 — `DeviceDetailPage.xaml:253`/`:262`/`:271` `FontIcon` 패리티; 버튼 크기/색/테두리는 그대로 |
+| 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (5건) | `DONE` | Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍). **Phase 62**: Play/Stop/Pause 가 이모지(`▶`/`■`/`❚❚`) 대신 선두 `SegoeFluentIcon` E768/E71A/E769(`MOTION_PLAY/STOP/PAUSE_GLYPH`, 20px/16px/16px)을 쓴다 — `DeviceDetailPage.xaml:253`/`:262`/`:271` `FontIcon` 패리티; 버튼 크기/색/테두리는 그대로. **Phase 66**: RepeatPlay 아이콘이 텍스트 글리프(↻) 대신 `DeviceDetailPage.xaml:280-292` `RepeatPlayGeneratedIcon` 의 3개 `Path`(TopArrow/BottomArrow/Triangle) Data 를 1:1 포팅한 인라인 `<svg>`(`RepeatPlayIcon`, viewBox `0 0 22 22`, 20×20, `fill="currentColor"`)를 쓴다 — `aria-label`/`title`/`onClick`/버튼 클래스는 그대로. 자세한 내용은 "Phase 66 verification" 참고 |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). **Phase 16 — 모터별 `MoveMotorCommand` 배선 완료**: 슬라이더가 `readOnly` 표시 전용에서
 드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
 `encode_move` + `send_binary_command` 로 MOVE 를 fire-and-forget 전송(응답 대기/재핑 없음,
@@ -8337,3 +8347,84 @@ Rust 전체.
 geometry — 지금까지 써온 `SegoeFluentIcon` 패턴이 그대로 적용되지 않는다). 색 토큰 surgical
 큐와 ops/motion/PowerTab/DeviceHeader/MotorGrid FontIcon 큐는 **소진**.
 
+
+## Phase 66 verification (MotionControlCard RepeatPlay custom `Path`/`Viewbox` geometry → inline SVG)
+
+오케스트레이터 인벤토리(2026-10-02 ~17:51 KST)는 ops/motion/PowerTab/DeviceHeader/MotorGrid
+FontIcon 큐가 닫힌 뒤 다음 정직한 1:1 후보로 `MotionControlCard` 의 RepeatPlay 아이콘을
+지목했다 — WinUI 는 Segoe Fluent `FontIcon` 이 아니라 **custom 3-Path `Viewbox`**
+(`RepeatPlayGeneratedIcon`)를 쓰므로, 지금까지 Phase 61-65 가 반복해 온
+"`SegoeFluentIcon` + 명명 PUA 상수" 패턴이 그대로 적용되지 않는다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/DeviceDetailPage.xaml:274-292` — `Button`
+  `RepeatPlayMotionButton`, `Viewbox Width="20" Height="20"`, 그 안에 `Grid`
+  `RepeatPlayGeneratedIcon` `Width="22" Height="22"`, Path 3개:
+  - `RepeatPlayTopArrowPath` Data=`M3.6,8.5 C5.5,3.9 10.7,1.7 15.1,3.4 C17.5,4.3 19.2,6
+    20.2,8.1 L22,7.3 L20.2,13.2 L14.8,10.2 L16.7,9.4 C16,8 14.9,6.9 13.3,6.3 C10.1,5.1
+    6.3,6 3.6,8.5 Z`
+  - `RepeatPlayBottomArrowPath` Data=`M18.4,13.5 C16.5,18.1 11.3,20.3 6.9,18.6 C4.5,17.7
+    2.8,16 1.8,13.9 L0,14.7 L1.8,8.8 L7.2,11.8 L5.3,12.6 C6,14 7.1,15.1 8.7,15.7 C11.9,16.9
+    15.7,16 18.4,13.5 Z`
+  - `RepeatPlayTrianglePath` Data=`M8,5.6 L16,11 L8,16.4 Z`
+  - 셋 다 `Fill="{ThemeResource TextFillColorPrimaryBrush}"`
+
+### 구현 요약
+
+1. `MotionControlCard.tsx` — `RepeatPlayIcon` 로컬 컴포넌트를 추가했다: `<svg viewBox="0 0 22
+   22" width={20} height={20} aria-hidden="true" fill="currentColor">` 안에 WinUI 의 3개
+   `Path` `Data` 를 그대로 옮긴 `<path>` 3개. `fill="currentColor"` 를 써서 버튼의 기존 텍스트
+   색(= WinUI `TextFillColorPrimaryBrush` 패리티)을 그대로 따른다 — 새 CSS 색 토큰 없음.
+2. Repeat Play 버튼의 유니코드 `↻` 를 `<RepeatPlayIcon />` 로 교체했다. `aria-label="Repeat
+   Play"`/`title="Repeat Play"`/`onClick`/`className={ICON_BUTTON}` 은 전혀 건드리지 않았다.
+   Play/Stop/Pause `SegoeFluentIcon`(Phase 62), 타임라인 슬라이더, 레이아웃/색/테두리는
+   손대지 않았다.
+3. 새 CSS 색 토큰 / Background / BorderBrush / Foreground 리스타일 **없음**. Rust 미변경.
+   PowerTab/MotorGrid/DeviceHeader/ops 미변경. LOCK/UNLOCK(Phase 40) 미변경.
+
+### 테스트
+
+- `MotionControlCard.test.tsx` — 신규 `it()` "renders Repeat Play as the 3-Path Viewbox
+  icon, not the Unicode glyph" 가 `getByRole("button", { name: "Repeat Play" })` 안에
+  `↻` 텍스트가 더 이상 없고, `<svg>` 가 존재하며 `<path>` 가 정확히 3개임을 확인한다. 기존
+  "calls play/stop/pause/repeat-play…" 클릭 테스트와 "renders Play/Stop/Pause as Segoe
+  Fluent glyphs" 테스트는 변경 없이 green. 파일 수 **84** 유지(기존 파일에 `it()` 추가만).
+
+### Measured counts
+
+Orchestrator measured 2026-10-02 ~18:01 KST (Phase 66 commit gate). Claude session could not
+run `pnpm` (permission denied); counts below are orchestrator-run, not invented.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **536** passed / **84** files |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **clean** |
+
+직접 확인:
+
+```bash
+rg -n '↻|RepeatPlayIcon' app/src/routes/device-detail/MotionControlCard.tsx
+```
+
+Repeat Play 버튼이 이제 WinUI `RepeatPlayGeneratedIcon` 의 3-Path 지오메트리를 1:1 포팅한
+SVG 를 쓴다. 색 토큰·PowerTab·MotorGrid·ops·DeviceHeader·Play/Stop/Pause 는 손대지 않았다.
+
+안 건드린 것(의도적): PowerTab/MotionControlCard Play·Stop·Pause/ops/DeviceHeader/MotorGrid
+FontIcon(Phase 61-65 완료), LOCK/UNLOCK 재배선(Phase 40), 모든 색 토큰/Background/Border/
+Foreground 리스타일, ops 페이지/패널/스케줄/필드 배경 브러시, RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill, 분리창 `AppWindowTitleBar` 12색, §11 BLOCKED, Rust
+전체.
+
+다음 후보(Phase 67): Dashboard `DeviceCard` Play/Stop 버튼이 아직 유니코드 `▶`/`■` 를
+쓴다 — WinUI `DashboardPage.xaml:254-257` 은 `FontIcon` + `MotionStateToButtonIconConverter`
+(`ConnectionConverters.cs:128-136`: Playing→`\uE769`, else→`\uE768`). React 는 이미
+`MOTION_PLAY_GLYPH`/`MOTION_PAUSE_GLYPH` 와 `lib/status.ts::motionStateButtonIcon` 을 갖고
+있으나 DeviceCard 가 배선하지 않았다. PacketRow `⚠` 는 WinUI Packet `DataTemplate` 이
+`TextBlock Summary` 뿐이라 FontIcon 1:1 후보가 **아님**. 그 외 제품 결정/Windows 전용:
+ops 페이지/패널/스케줄/필드 배경(리디자인), RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill(레이아웃 리디자인), `AppWindowTitleBar` 12색
+(Windows 전용), §11 BLOCKED 항목.

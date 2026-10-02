@@ -21,6 +21,17 @@ function formatTime(ms: number): string {
 const ICON_BUTTON =
   "inline-flex items-center justify-center rounded-full border border-[hsl(var(--border))] p-3 hover:bg-[hsl(var(--muted))]";
 
+/** `DeviceDetailPage.xaml:280-292` — `RepeatPlayGeneratedIcon` 3-Path Viewbox, ported 1:1. */
+function RepeatPlayIcon() {
+  return (
+    <svg viewBox="0 0 22 22" width={20} height={20} aria-hidden="true" fill="currentColor">
+      <path d="M3.6,8.5 C5.5,3.9 10.7,1.7 15.1,3.4 C17.5,4.3 19.2,6 20.2,8.1 L22,7.3 L20.2,13.2 L14.8,10.2 L16.7,9.4 C16,8 14.9,6.9 13.3,6.3 C10.1,5.1 6.3,6 3.6,8.5 Z" />
+      <path d="M18.4,13.5 C16.5,18.1 11.3,20.3 6.9,18.6 C4.5,17.7 2.8,16 1.8,13.9 L0,14.7 L1.8,8.8 L7.2,11.8 L5.3,12.6 C6,14 7.1,15.1 8.7,15.7 C11.9,16.9 15.7,16 18.4,13.5 Z" />
+      <path d="M8,5.6 L16,11 L8,16.4 Z" />
+    </svg>
+  );
+}
+
 /**
  * Port of the motion-control card: timeline slider + Play/Stop/Pause/RepeatPlay
  * (`DeviceDetailPage.xaml:198-295`). The slider mirrors the legacy `Slider`'s `PointerCaptureLost`
@@ -102,7 +113,7 @@ export function MotionControlCard({
             title="Repeat Play"
             className={ICON_BUTTON}
           >
-            ↻
+            <RepeatPlayIcon />
           </button>
         </div>
         <button
