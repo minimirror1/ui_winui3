@@ -58,6 +58,35 @@ describe("CompareDialog", () => {
     expect(container.innerHTML).not.toContain("bg-[#ef4444]/20");
   });
 
+  it("colors the summary count numbers with opsCompareStatusBrush tokens, not the old arbitrary-hex classes", () => {
+    const results: OperatingHoursCompareResultDto[] = [
+      { deviceId: 1, status: "match", days: [], message: "OK" },
+      { deviceId: 2, status: "diff", days: [], message: "OK" },
+      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed." },
+    ];
+    useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
+
+    const { container } = render(<CompareDialog />);
+
+    // The chips reuse the same Korean labels as the summary tiles' sub-labels, so locate each
+    // count node via its sibling label (`text-xs text-muted-foreground`) rather than by text,
+    // since the count node's own text content is just the number.
+    const findCount = (label: string) =>
+      screen.getAllByText(label).find((el) => el.className.includes("muted-foreground"))!
+        .previousElementSibling as HTMLElement;
+    const matchCount = findCount("일치");
+    const diffCount = findCount("불일치");
+    const errorCount = findCount("응답 없음");
+
+    expect(matchCount.style.color).toBe("var(--ops-match)");
+    expect(diffCount.style.color).toBe("var(--ops-diff)");
+    expect(errorCount.style.color).toBe("var(--ops-error)");
+
+    expect(container.innerHTML).not.toContain("#16a34a");
+    expect(container.innerHTML).not.toContain("#b45309");
+    expect(container.innerHTML).not.toContain("#b91c1c");
+  });
+
   it("expands a diff device to show its per-day diff table, with minute-based diff fields", () => {
     const results: OperatingHoursCompareResultDto[] = [
       {

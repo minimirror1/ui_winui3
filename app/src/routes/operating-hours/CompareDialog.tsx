@@ -160,15 +160,21 @@ export function CompareDialog() {
             <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Stat_Checked")}</div>
           </div>
           <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
-            <div className="text-lg font-semibold text-[#16a34a]">{matchCount}</div>
+            <div className="text-lg font-semibold" style={{ color: opsCompareStatusBrush("match") }}>
+              {matchCount}
+            </div>
             <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Status_Match")}</div>
           </div>
           <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
-            <div className="text-lg font-semibold text-[#b45309]">{diffCount}</div>
+            <div className="text-lg font-semibold" style={{ color: opsCompareStatusBrush("diff") }}>
+              {diffCount}
+            </div>
             <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Status_Diff")}</div>
           </div>
           <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
-            <div className="text-lg font-semibold text-[#b91c1c]">{errorCount}</div>
+            <div className="text-lg font-semibold" style={{ color: opsCompareStatusBrush("error") }}>
+              {errorCount}
+            </div>
             <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Status_Error")}</div>
           </div>
         </div>

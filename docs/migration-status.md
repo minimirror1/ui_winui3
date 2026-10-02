@@ -433,6 +433,17 @@
   타이밍/안전 로직은 전혀 건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~11:37 KST):
   typecheck/lint PASS, vitest **494**/82, cargo **584**, clippy clean — 아래 "Phase 38
   verification" 참고.
+- Phase 39(`CompareDialog` 요약 통계 그리드의 일치/불일치/응답없음 카운트 색을 잘못된 Tailwind
+  임의 헥스에서 `OpsCompareStatusToBrushConverter` 패리티로 닫기) 구현·검증 완료 → §6 "운영시간 —
+  비교 다이얼로그" 행이 갱신됐다 — 아래 "Phase 39 verification" 참고. `OperatingHoursCompareDialog.xaml`
+  요약 그리드의 일치/불일치/응답없음 `TextBlock.Foreground` 가 각각 `#4ade80`/`#fbbf24`/`#ef4444`
+  리터럴인데, 이는 Phase 33 이 이미 꽂은 `--ops-match`/`--ops-diff`/`--ops-error` 토큰과 정확히
+  같은 값이다. `CompareDialog.tsx` 는 대신 Tailwind `text-[#16a34a]`(emerald-600)/
+  `text-[#b45309]`(amber-700)/`text-[#b91c1c]`(red-700) 근사치를 쓰고 있었다 — 이미 import 되어
+  있던 `opsCompareStatusBrush` 인라인 `style.color` 로 교체해 토큰 소스를 하나로 모았다. 칩(Phase
+  33)·날짜 행 하이라이트/텍스트(Phase 30)·검사 장치 카운트·보조 라벨·비교 로직/스토어는 전혀
+  건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~11:57 KST): typecheck/lint PASS, vitest
+  **495**/82, cargo **584**, clippy clean — 아래 "Phase 39 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -592,7 +603,7 @@
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
 | 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`) |
 | 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지 |
-| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경 |
+| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경. **Phase 39**: 상단 요약 통계 그리드의 일치/불일치/응답없음 카운트 숫자가 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` Tailwind 근사치 대신 같은 `opsCompareStatusBrush` 인라인 `style.color` 를 써서 XAML 요약 `Foreground` 리터럴(`#4ade80`/`#fbbf24`/`#ef4444`, Phase 33 칩과 동일 토큰)과 맞춘다 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
 | 릴리즈 노트 창 | `UI/Views/ReleaseNotesWindow.xaml`, `ReleaseNotesViewModel.cs`, `Core/Utilities/ReleaseNotesCatalog.cs` | React 모달/라우트 | `routes/release-notes/`, `src/data/release-notes.ts` | `app_version` | `ReleaseNotesCatalogTests` → Vitest | `TESTING` | 카탈로그를 데이터 파일로 분리(버전/날짜/헤드라인/항목 14종 전부 이식). 글리프 16종 → `lucide-react` 키 매핑. **R9**: 별도 webview 대신 기존 셸 안 `/release-notes` 라우트. "최신==앱버전" 검사는 3자리 semver ↔ 4자리 카탈로그 버전 접두(`major.minor.patch`) 비교로 유지(`versionsMatch`) |
@@ -5202,4 +5213,98 @@ gesture/safety logic, shimmer timing, PowerTab Phase 36/37 tokens/classes, `canS
 auto-relock, and Rust untouched. Added two Vitest cases (+2). Claude could not run `pnpm`/`cargo`
 in this session; orchestrator measured typecheck/lint PASS, vitest **494**/82, cargo **584**,
 clippy clean (2026-10-02 ~11:37 KST).
+
+## Phase 39 verification (CompareDialog 요약 통계 카운트 색 패리티)
+
+Phase 30/33 이 CompareDialog/DevicePane 의 날짜 행 하이라이트·텍스트와 상태 **칩** 색을 닫은 뒤,
+상단 요약 통계 그리드의 일치/불일치/응답없음 **카운트 숫자**가 아직 쓰던 잘못된 Tailwind 임의
+헥스를 닫았다.
+
+### 구현 요약
+
+1. **XAML 확인**: `OperatingHoursCompareDialog.xaml` 의 요약 그리드(일치/불일치/응답없음
+   `TextBlock`)는 `Foreground="#4ade80"`/`"#fbbf24"`/`"#ef4444"` 리터럴을 직접 쓴다(컨버터 경유
+   아님). 이 세 헥스는 Phase 33 이 이미 `lib/color.ts::opsCompareStatusBrush` 로 닫아 둔
+   `--ops-match`/`--ops-diff`/`--ops-error` 토큰 값과 정확히 같다 — 별도 토큰/헬퍼가 필요 없다.
+2. **`CompareDialog.tsx`**: 요약 그리드의 일치/불일치/응답없음 카운트 `<div>` 에서
+   `text-[#16a34a]`(emerald-600)/`text-[#b45309]`(amber-700)/`text-[#b91c1c]`(red-700) 클래스를
+   지우고, 이미 import 되어 있던 `opsCompareStatusBrush("match"|"diff"|"error")` 를 인라인
+   `style={{ color: ... }}` 로 꽂았다. `text-lg font-semibold` 클래스/그리드 레이아웃/카드 chrome,
+   검사 장치 카운트 타일, 보조 라벨(`text-xs text-[hsl(var(--muted-foreground))]`)은 그대로 남겼다.
+3. 칩(Phase 33, `STATUS_LABEL_KEY`/`rounded-full` 배지), 날짜 행 하이라이트/텍스트(Phase 30),
+   DevicePane, 비교 로직/스토어/배치 푸터 문구/아코디언 펼침·접힘은 전혀 건드리지 않았다.
+
+### 테스트
+
+- `CompareDialog.test.tsx` 에 신규 케이스 1개 추가: 요약 카운트 숫자 3개가
+  `var(--ops-match)`/`var(--ops-diff)`/`var(--ops-error)` 인라인 `style.color` 를 쓰는지, 구
+  `#16a34a`/`#b45309`/`#b91c1c` 가 렌더된 마크업에서 사라졌는지 어서션. 칩과 카운트가 같은 한국어
+  라벨 텍스트("일치"/"불일치"/"응답 없음")를 재사용하므로, 카운트는 보조 라벨(`muted-foreground`
+  클래스)의 `previousElementSibling` 으로 찾아 칩(`rounded-full`)과 구분했다 — 기존 `findChip`
+  패턴과 대칭.
+- 기존 칩 테스트(칩 배경 `var(--ops-*)` + `text-white`)와 날짜 행 하이라이트/텍스트 테스트(Phase
+  30), 펼침/접힘 테스트는 손대지 않았다 — 전부 그대로 통과해야 한다.
+- **jsdom 한계 — 정직하게 기록**: jsdom 은 `app.css` 를 로드하지 않고 CSS 커스텀 프로퍼티 값을
+  해석하지 않는다. 어서션은 인라인 `style` 문자열에 `var(--ops-*)` 토큰 참조가 들어 있는지만
+  확인하며, 실제 라이트/다크 렌더 색이 XAML 과 일치하는지는 검증하지 못한다.
+- Claude 세션은 `pnpm` 권한 거부로 `pnpm typecheck`/`lint`/`test` 를 실행하지 못했다. 아래
+  "Orchestrator verification" 에 **실측**을 기록한다(프로젝션 vitest 495 / cargo 584 와 일치).
+
+### ✅ Orchestrator verification (2026-10-02 ~11:57 KST)
+
+구현 Claude 세션은 `pnpm`/`cargo` 권한 거부로 자체 검증을 못 했고, 오케스트레이터가 아래를 **실측**했다.
+트리비얼 테스트 수정 없음.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS — 495**/82 files (Phase 38의 494 + CompareDialog 요약 카운트 케이스 1) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX 전용이라 애초에 영향받지 않는다.
+- **실제 장치/브라우저 렌더 없음** — 요약 카운트 색이 XAML 과 일치하는지는 jsdom 으로 검증 불가
+  (토큰 문자열 존재만 어서션). Windows 호스트 또는 CI 에서 눈으로 확인 필요.
+
+### 안 건드린 것 (의도적)
+
+- 상태 칩(Phase 33), 날짜 행 하이라이트/텍스트(Phase 30), 검사 장치 카운트 타일, 보조 라벨,
+  배치 푸터 문구, 아코디언 펼침/접힘, 비교 프로토콜/스토어 — 전부 그대로.
+- DeviceCard/DeviceHeader 의 남은 `bg-green-500` IndicatorRow 폴백, MotorGrid, PowerTab, Rust,
+  SlideToUnlock — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/operating-hours/CompareDialog.tsx` | 요약 그리드 일치/불일치/응답없음 카운트의 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` 를 `opsCompareStatusBrush` 인라인 `style.color` 로 교체 |
+| `app/src/routes/operating-hours/CompareDialog.test.tsx` | 신규 케이스 1건 추가(요약 카운트 토큰 어서션 + 구 헥스 부재) |
+| `docs/migration-status.md` | 요약 Phase 39 항목 + §6 "운영시간 — 비교 다이얼로그" 행 + 이 절 |
+
+### English summary
+
+Phases 30/33 closed CompareDialog's day-row highlight/text and status **chip** colors. The
+summary stats grid's match/diff/error **count numbers** still used wrong Tailwind arbitrary hexes
+(`text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]`) diverging from WinUI. Confirmed
+`OperatingHoursCompareDialog.xaml`'s summary `TextBlock.Foreground` literals (`#4ade80`/`#fbbf24`/
+`#ef4444`) exactly match the `--ops-match`/`--ops-diff`/`--ops-error` tokens Phase 33 already wired
+via `opsCompareStatusBrush`, so no new token/helper was needed — swapped the three count `<div>`s
+to inline `style={{ color: opsCompareStatusBrush(...) }}`, keeping `text-lg font-semibold`/layout/
+card chrome, the checked-count tile, and secondary labels untouched. Left chips, day-row
+highlight/text, DevicePane, compare logic/store/footer/accordion untouched. Added one Vitest case
+disambiguating the count node from the chip via the sibling label's `previousElementSibling`
+(same pattern as the existing `findChip` helper). Claude could not run `pnpm`/`cargo` in this
+session (permission denied, non-interactive); orchestrator measured typecheck/lint PASS, vitest
+**495**/82, cargo **584**, clippy clean (2026-10-02 ~11:57 KST).
 
