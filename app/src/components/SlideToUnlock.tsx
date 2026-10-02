@@ -145,19 +145,17 @@ export function SlideToUnlock({
   return (
     <div
       ref={trackRef}
-      className={cn(
-        "relative h-14 overflow-hidden rounded-full border transition-colors",
-        isUnlocked
-          ? "border-emerald-300 bg-emerald-50 dark:border-emerald-400/45 dark:bg-emerald-400/15"
-          : "border-[hsl(var(--border))] bg-[hsl(var(--muted))]",
-        className,
-      )}
+      className={cn("relative h-14 overflow-hidden rounded-full border transition-colors", className)}
+      style={{
+        backgroundColor: isUnlocked ? "var(--slide-unlock-track-bg)" : "var(--slide-lock-track-bg)",
+        borderColor: isUnlocked ? "var(--slide-unlock-track-border)" : "var(--slide-lock-track-border)",
+      }}
     >
       {/* `ShimmerHost` — the 2.4s sweep, shown only while locked. */}
       {!isUnlocked && (
         <div
           aria-hidden="true"
-          className="slide-unlock-shimmer pointer-events-none absolute inset-y-0 left-0 w-40 bg-gradient-to-r from-transparent via-black/15 to-transparent dark:via-white/10"
+          className="slide-unlock-shimmer pointer-events-none absolute inset-y-0 left-0 w-40 bg-gradient-to-r from-transparent via-[var(--slide-lock-shimmer)] to-transparent"
         />
       )}
 
@@ -167,11 +165,7 @@ export function SlideToUnlock({
         style={{ opacity: isUnlocked ? 1 : 1 - progress * HINT_FADE }}
       >
         <span
-          className={
-            isUnlocked
-              ? "text-emerald-700 dark:text-emerald-400"
-              : "text-[hsl(var(--muted-foreground))]"
-          }
+          style={{ color: isUnlocked ? "var(--slide-unlock-hint)" : "var(--slide-lock-hint)" }}
         >
           {isUnlocked ? unlockedHint : lockedHint}
         </span>
@@ -189,15 +183,13 @@ export function SlideToUnlock({
         onLostPointerCapture={handleLostPointerCapture}
         className={cn(
           "absolute top-1 flex h-12 w-12 touch-none items-center justify-center rounded-full text-base",
-          isUnlocked
-            ? "bg-emerald-500 text-white"
-            : "cursor-grab bg-emerald-600 text-white active:cursor-grabbing",
+          !isUnlocked && "cursor-grab active:cursor-grabbing",
         )}
-        style={
-          isUnlocked
-            ? { left: `calc(100% - ${THUMB_SIZE + THUMB_START_X}px)` }
-            : { left: `${thumbX}px` }
-        }
+        style={{
+          backgroundColor: "var(--slide-lock-thumb-bg)",
+          color: "var(--slide-lock-thumb-fg)",
+          left: isUnlocked ? `calc(100% - ${THUMB_SIZE + THUMB_START_X}px)` : `${thumbX}px`,
+        }}
       >
         {/* `ThumbIcon` — Segoe Fluent's lock (E72E) / unlock (E73E) glyphs. */}
         {isUnlocked ? "🔓" : "🔒"}

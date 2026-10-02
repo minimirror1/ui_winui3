@@ -187,4 +187,43 @@ describe("SlideToUnlock", () => {
     expect(thumb()).toHaveStyle("left: 4px");
     expect(screen.getByText("▶ 밀어서 릴레이 잠금 해제")).toBeInTheDocument();
   });
+
+  // Phase 38: `SlideToUnlockControl.xaml` ThemeDictionaries (lock/unlock track, hint, thumb,
+  // shimmer) ported to CSS custom properties — asserting the token wiring, not jsdom-rendered
+  // colors (jsdom doesn't load `app.css` or compute theme).
+  it("wires the locked track/hint/thumb to the slide-lock tokens", () => {
+    const { container } = renderControl(false);
+
+    const track = container.firstElementChild as HTMLElement;
+    expect(track.style.backgroundColor).toBe("var(--slide-lock-track-bg)");
+    expect(track.style.borderColor).toBe("var(--slide-lock-track-border)");
+    expect(track.className).not.toMatch(/emerald|muted/);
+
+    const hint = screen.getByText("▶ 밀어서 릴레이 잠금 해제");
+    expect(hint.style.color).toBe("var(--slide-lock-hint)");
+
+    expect(thumb().style.backgroundColor).toBe("var(--slide-lock-thumb-bg)");
+    expect(thumb().style.color).toBe("var(--slide-lock-thumb-fg)");
+
+    const shimmer = container.querySelector(".slide-unlock-shimmer");
+    expect(shimmer?.className).toContain("via-[var(--slide-lock-shimmer)]");
+    expect(shimmer?.className).not.toMatch(/black|white/);
+  });
+
+  it("wires the unlocked track/hint/thumb to the slide-unlock tokens, keeping the lock-thumb brushes", () => {
+    const { container } = renderControl(true);
+
+    const track = container.firstElementChild as HTMLElement;
+    expect(track.style.backgroundColor).toBe("var(--slide-unlock-track-bg)");
+    expect(track.style.borderColor).toBe("var(--slide-unlock-track-border)");
+    expect(track.className).not.toMatch(/emerald/);
+
+    const hint = screen.getByText("릴레이 제어 가능");
+    expect(hint.style.color).toBe("var(--slide-unlock-hint)");
+
+    // XAML's `ApplyUnlockedState(true)` never reassigns `ThumbBorder.Background`/`ThumbIcon
+    // .Foreground` — the thumb stays on the lock-thumb brushes in both states.
+    expect(thumb().style.backgroundColor).toBe("var(--slide-lock-thumb-bg)");
+    expect(thumb().style.color).toBe("var(--slide-lock-thumb-fg)");
+  });
 });

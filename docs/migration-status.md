@@ -419,6 +419,20 @@
   36 idle 인라인 `style` 과 토큰 6개는 그대로. 오케스트레이터 실측(2026-10-02 ~11:24 KST):
   typecheck/lint PASS, vitest **492**/82, cargo **584**, clippy clean — 아래 "Phase 37
   verification" 참고.
+- Phase 38(공유 `SlideToUnlock` 컨트롤의 Tailwind `emerald`/`muted` 근사치를 `SlideToUnlockControl.xaml`
+  ThemeDictionaries 패리티로 닫기) 구현 완료 → §6 "슬라이드-투-언락 컨트롤" 행의 "Tailwind 근사치"
+  메모가 닫혔다 — 아래 "Phase 38 verification" 참고. `app.css` 에 lock/unlock 트랙·힌트·썸·셔머
+  토큰 9개(`--slide-lock-track-bg/border`, `--slide-lock-shimmer`, `--slide-lock-hint`,
+  `--slide-lock-thumb-bg/fg`, `--slide-unlock-track-bg/border`, `--slide-unlock-hint`, 라이트/다크,
+  XAML 정확한 헥스 — 다크 셔머/언락 트랙은 ARGB 알파라 `--ops-diff-highlight` 처럼 `rgba()` 로
+  변환)를 추가하고, `SlideToUnlock.tsx` 의 `border-emerald-*`/`bg-emerald-*`/`text-emerald-*`(+
+  다크 변형) 와 잠금 상태의 `border-[hsl(var(--border))] bg-[hsl(var(--muted))]` 를 지우고 인라인
+  `style`/`via-[var(--slide-lock-shimmer)]` 로 교체했다. `.xaml.cs` 의 `ApplyUnlockedState` 는
+  `ThumbBorder.Background`/`ThumbIcon.Foreground` 를 해제 상태에서 재할당하지 않으므로, 썸은
+  잠김/해제 양쪽 다 `--slide-lock-thumb-bg/fg` 를 그대로 쓴다(해제 전용 썸 토큰 없음). 제스처/셔머
+  타이밍/안전 로직은 전혀 건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~11:37 KST):
+  typecheck/lint PASS, vitest **494**/82, cargo **584**, clippy clean — 아래 "Phase 38
+  verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -552,7 +566,7 @@
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
-| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 10건(`SlideToUnlock.test.tsx`, pointer 이벤트) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다 |
+| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 12건(`SlideToUnlock.test.tsx`, pointer 이벤트 10 + Phase 38 토큰 2) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다. **Phase 38**: 트랙(잠김/해제)·힌트·썸·셔머 중간 색상(`--slide-lock-*`/`--slide-unlock-*` 9개 토큰)이 `emerald`/`muted` Tailwind 근사치 대신 XAML ThemeDictionaries 정확한 헥스를 쓴다 — 아래 "Phase 38 verification" 참고 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
@@ -5065,4 +5079,127 @@ the new classes plus the idle tokens still holding — jsdom doesn't apply style
 honestly rather than faked. Claude could not run `pnpm`/`cargo` in this session; orchestrator
 measured typecheck/lint PASS, vitest **492**/82, cargo **584**, clippy clean (2026-10-02 ~11:24
 KST).
+
+## Phase 38 verification (SlideToUnlock 테마 브러시 패리티)
+
+Phase 35–37 이 PowerTab 의 정적 테마 자리를 모두 닫은 뒤, 공유 `SlideToUnlock` 컨트롤이 아직 쓰던
+Tailwind `emerald`/`muted` 근사치 — WinUI `SlideToUnlockControl.xaml` ThemeDictionaries 가 전용
+브러시를 정의해 둔 자리 — 를 닫았다.
+
+### 구현 요약
+
+1. **XAML 확인**: `SlideToUnlockControl.xaml` 의 `Light`/`Dark` ThemeDictionaries 9개 브러시/
+   컬러 키(`SlideLockTrackBackground/BorderBrush`, `SlideLockShimmerColor`, `SlideLockHintBrush`,
+   `SlideLockThumbBackground/ForegroundBrush`, `SlideUnlockTrackBackground/BorderBrush`,
+   `SlideUnlockHintBrush`) 헥스가 태스크 명세의 기대값과 정확히 일치함을 확인했다.
+   `.xaml.cs` 의 `ApplyUnlockedState`: 해제 시 `TrackBorder.Background`/`BorderBrush` 와
+   `HintText.Foreground` 만 `SlideUnlock*Brush` 로 바꾸고, **`ThumbBorder.Background`/
+   `ThumbIcon.Foreground` 는 해제 상태에서도 재할당하지 않는다** — 썸은 잠김/해제 양쪽 다
+   `SlideLockThumbBackground/ForegroundBrush` 를 그대로 쓴다(해제 전용 썸 브러시 없음).
+2. **`app.css` 신규 토큰 9개**: `:root`/`.dark` 에 `--slide-lock-track-bg/border`,
+   `--slide-lock-shimmer`, `--slide-lock-hint`, `--slide-lock-thumb-bg/fg`,
+   `--slide-unlock-track-bg/border`, `--slide-unlock-hint` — 전부 XAML 헥스 그대로. ARGB 알파
+   컬러(라이트 셔머 `#26000000`, 다크 셔머 `#18FFFFFF`, 다크 언락 트랙 bg/border `#284ADE80`/
+   `#734ADE80`)는 기존 `--ops-diff-highlight` 패턴처럼 `rgba()` 로 변환했다:
+   `#26000000` → `rgba(0, 0, 0, 0.149)`(38/255), `#18FFFFFF` → `rgba(255, 255, 255, 0.0941)`
+   (24/255), `#284ADE80` → `rgba(74, 222, 128, 0.1569)`(40/255), `#734ADE80` →
+   `rgba(74, 222, 128, 0.451)`(115/255). `@keyframes slide-unlock-shimmer` 타이밍(-180→460px /
+   2.4s linear infinite)과 Phase 31–37 `--relay-power-*`/`--conn-*`/`--relay-*-text` 토큰은
+   손대지 않았다.
+3. **`SlideToUnlock.tsx`**: 트랙 `border-emerald-300 bg-emerald-50 dark:border-emerald-400/45
+   dark:bg-emerald-400/15`(해제) / `border-[hsl(var(--border))] bg-[hsl(var(--muted))]`(잠김)을
+   지우고 인라인 `style` 의 `backgroundColor`/`borderColor` 로 교체(상태별 `--slide-lock-*`/
+   `--slide-unlock-*` 토큰 분기). 힌트 `text-emerald-700 dark:text-emerald-400` /
+   `text-[hsl(var(--muted-foreground))]` 를 지우고 내부 `<span>` 인라인 `style.color` 로 교체.
+   셔머 그라디언트의 `via-black/15 dark:via-white/10` 을 `via-[var(--slide-lock-shimmer)]` 로
+   교체(값 자체가 테마별 `rgba()` 라 `dark:` 분기가 불필요해졌다). 썸의 `bg-emerald-500
+   text-white`(해제) / `bg-emerald-600 text-white`(잠김)를 지우고 인라인 `style` 로
+   `--slide-lock-thumb-bg/fg` 를 **양쪽 상태 모두** 적용(XAML 과 동일하게 해제 전용 썸 색 없음);
+   `cursor-grab active:cursor-grabbing` 클래스는 잠김 상태에만 남겼다. 제스처 핸들러
+   (`onPointerDown/Move/Up/LostPointerCapture`), 임계값 수학, `progress` 페이드, `onUnlock`
+   콜백, `role="slider"` a11y, 잠금/해제 이모지(🔒/🔓)는 전혀 건드리지 않았다.
+4. PowerTab Phase 36/37 `--relay-power-*` 토큰/`.relay-power-*-btn` 클래스, `canSetPower`,
+   자동 재잠금, MotorGrid, CompareDialog, DeviceCard/DeviceHeader, Rust 는 전혀 건드리지 않았다.
+
+### 테스트
+
+- `SlideToUnlock.test.tsx` 에 신규 케이스 2개 추가(10 → 12): 잠김 상태의 트랙/힌트/썸/셔머가
+  `--slide-lock-*` 토큰·`via-[var(--slide-lock-shimmer)]` 클래스를 쓰는지, 그리고 구
+  `emerald`/`muted` 클래스가 트랙에서 사라졌는지; 해제 상태의 트랙/힌트가 `--slide-unlock-*` 를
+  쓰면서도 **썸은 `--slide-lock-thumb-bg/fg` 그대로**인지(XAML 패리티) 어서션.
+- 기존 10개 제스처/안전 테스트(임계값, 미달 복귀, `PointerCaptureLost`, 재잠금, 무-트래블 가드
+  등)는 손대지 않았다 — 전부 그대로 통과해야 한다.
+- **jsdom 한계 — 정직하게 기록**: jsdom 은 `app.css` 를 로드하지 않고 CSS 커스텀 프로퍼티 값을
+  해석(resolve)하지도 않는다. `toHaveStyle({ backgroundColor: "var(--slide-lock-track-bg)" })`
+  같은 어서션은 인라인 `style` 문자열에 그 토큰 참조가 **들어 있는지**만 확인하며, 그 토큰이
+  실제로 라이트/다크 헥스로 풀려서 화면에 올바른 색으로 보이는지는 검증하지 못한다. 실제 렌더는
+  Windows 호스트/브라우저에서 눈으로 확인 필요.
+- Claude 세션은 `pnpm` 권한 거부로 `pnpm typecheck`/`lint`/`test` 를 실행하지 못했다. 아래
+  "Orchestrator verification" 에 **실측**을 기록한다(프로젝션 vitest 494 / cargo 584 와 일치).
+
+### ✅ Orchestrator verification (2026-10-02 ~11:37 KST)
+
+구현 Claude 세션은 `pnpm`/`cargo` 권한 거부로 자체 검증을 못 했고, 오케스트레이터가 아래를 **실측**했다.
+트리비얼 테스트 수정 없음(Phase 35 셀렉터 충돌과 달리 이번 슬라이스는 그대로 통과).
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS — 494**/82 files (Phase 37의 492 + SlideToUnlock 신규 테마 케이스 2) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX/CSS 전용이라 애초에 영향받지 않는다.
+- **실제 장치/브라우저 렌더 없음** — lock/unlock 트랙·힌트·썸·셔머 색이 XAML 과 일치하는지는
+  jsdom 으로 검증 불가(토큰 문자열 존재만 어서션). Windows 호스트 또는 CI 에서 눈으로 확인 필요.
+
+### 안 건드린 것 (의도적)
+
+- SlideToUnlock 제스처/안전 로직(6px 임계값, 미달 복귀, `PointerCaptureLost` 리셋, 셔머 타이밍,
+  `onUnlock` 콜백, 퇴화 기하 가드, 키보드/클릭 경로 부재) — 전부 그대로.
+- PowerTab Phase 36/37 Power ON/OFF 버튼 토큰/클래스, `canSetPower`, 자동 재잠금,
+  `clearDeviceError` — 전혀 건드리지 않았다.
+- MotorGrid "OK" 배지(Phase 34), CompareDialog/DevicePane(Phase 33), Play 도트(Phase 32),
+  PowerTab 잠금 아이콘/제목/에러 원(Phase 35), Rust — 전부 그대로.
+- 잠금/해제 이모지(🔒/🔓)를 Segoe Fluent 폰트 아이콘으로 바꾸는 것 — 범위 밖(색상/브러시만).
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 `--slide-lock-*`/`--slide-unlock-*` 토큰 9개 추가 |
+| `app/src/components/SlideToUnlock.tsx` | 트랙/힌트/썸/셔머의 `emerald`/`muted` Tailwind 근사치를 신규 토큰 기반 인라인 `style`/`via-[var(...)]` 로 교체 |
+| `app/src/components/SlideToUnlock.test.tsx` | 신규 케이스 2건 추가(잠김/해제 토큰 어서션 + 구 클래스 부재) |
+| `docs/migration-status.md` | 요약 Phase 38 항목 + §6 "슬라이드-투-언락 컨트롤" 행 + 이 절 |
+| `docs/parity-checklist.md` | 슬라이드-투-언락 행에 Phase 38 토큰 닫힘 메모 추가 |
+
+### English summary
+
+Phases 35–37 closed PowerTab's static theme surfaces. The shared `SlideToUnlock` control still
+used Tailwind `emerald`/`muted` approximations where `SlideToUnlockControl.xaml` defines dedicated
+ThemeDictionary brushes. Confirmed the XAML hexes match the task spec exactly, and that
+`ApplyUnlockedState` in the code-behind never reassigns the thumb's brushes on unlock — the thumb
+stays on the lock-thumb brushes in both states. Added nine theme-aware CSS tokens
+(`--slide-lock-track-bg/border`, `--slide-lock-shimmer`, `--slide-lock-hint`,
+`--slide-lock-thumb-bg/fg`, `--slide-unlock-track-bg/border`, `--slide-unlock-hint`, light+dark
+exact XAML hexes; ARGB alpha colors converted to `rgba()` like `--ops-diff-highlight`) and wired
+`SlideToUnlock.tsx`'s track/hint/thumb/shimmer via inline `style` and a `via-[var(...)]` arbitrary
+gradient-stop class, removing all `border-emerald-*`/`bg-emerald-*`/`text-emerald-*` (+ dark
+variants) and the locked `border-[hsl(var(--border))] bg-[hsl(var(--muted))]` classes. The thumb
+uses the lock-thumb tokens in both locked and unlocked states, matching the XAML. Left all
+gesture/safety logic, shimmer timing, PowerTab Phase 36/37 tokens/classes, `canSetPower`,
+auto-relock, and Rust untouched. Added two Vitest cases (+2). Claude could not run `pnpm`/`cargo`
+in this session; orchestrator measured typecheck/lint PASS, vitest **494**/82, cargo **584**,
+clippy clean (2026-10-02 ~11:37 KST).
 

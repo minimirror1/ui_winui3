@@ -80,6 +80,20 @@
   --relay-power-on-pressed-bg: #a7f3d0; /* ButtonBackgroundPressed */
   --relay-power-on-pressed-fg: #064e3b; /* ButtonForegroundPressed */
   --relay-power-on-pressed-border: #10b981; /* ButtonBorderBrushPressed */
+
+  /*
+   * `UI/Controls/SlideToUnlockControl.xaml` ThemeDictionaries (Phase 38) — light. Shimmer is an
+   * ARGB `Color` (`#26000000`, alpha 38/255), converted to `rgba()` like `--ops-diff-highlight`.
+   */
+  --slide-lock-track-bg: #f3f4f6; /* SlideLockTrackBackgroundBrush */
+  --slide-lock-track-border: #cbd5e1; /* SlideLockTrackBorderBrush */
+  --slide-lock-shimmer: rgba(0, 0, 0, 0.149); /* SlideLockShimmerColor #26000000 */
+  --slide-lock-hint: #64748b; /* SlideLockHintBrush */
+  --slide-lock-thumb-bg: #16a34a; /* SlideLockThumbBackgroundBrush — used locked AND unlocked */
+  --slide-lock-thumb-fg: #ffffff; /* SlideLockThumbForegroundBrush — used locked AND unlocked */
+  --slide-unlock-track-bg: #dcfce7; /* SlideUnlockTrackBackgroundBrush */
+  --slide-unlock-track-border: #86efac; /* SlideUnlockTrackBorderBrush */
+  --slide-unlock-hint: #15803d; /* SlideUnlockHintBrush */
 }
 
 .dark {
@@ -126,6 +140,21 @@
   --relay-power-on-pressed-bg: #245439; /* ButtonBackgroundPressed */
   --relay-power-on-pressed-fg: #a7f3d0; /* ButtonForegroundPressed */
   --relay-power-on-pressed-border: #50b878; /* ButtonBorderBrushPressed */
+
+  /*
+   * `UI/Controls/SlideToUnlockControl.xaml` ThemeDictionaries (Phase 38) — dark. Unlock track
+   * bg/border and the shimmer are ARGB (`#284ADE80`/`#734ADE80`/`#18FFFFFF`), converted to
+   * `rgba()` like `--ops-diff-highlight`.
+   */
+  --slide-lock-track-bg: #2a2a2a; /* SlideLockTrackBackgroundBrush */
+  --slide-lock-track-border: #1a1a1a; /* SlideLockTrackBorderBrush */
+  --slide-lock-shimmer: rgba(255, 255, 255, 0.0941); /* SlideLockShimmerColor #18FFFFFF */
+  --slide-lock-hint: #8a8a8a; /* SlideLockHintBrush */
+  --slide-lock-thumb-bg: #4ade80; /* SlideLockThumbBackgroundBrush — used locked AND unlocked */
+  --slide-lock-thumb-fg: #06210f; /* SlideLockThumbForegroundBrush — used locked AND unlocked */
+  --slide-unlock-track-bg: rgba(74, 222, 128, 0.1569); /* SlideUnlockTrackBackgroundBrush #284ADE80 */
+  --slide-unlock-track-border: rgba(74, 222, 128, 0.451); /* SlideUnlockTrackBorderBrush #734ADE80 */
+  --slide-unlock-hint: #4ade80; /* SlideUnlockHintBrush */
 }
 
 body {
