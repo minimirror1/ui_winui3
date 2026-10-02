@@ -38,7 +38,7 @@ export function ServerPane() {
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span className="rounded bg-[#223a2b] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
+          <span className="rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
             SERVER · UI
           </span>
           <h2 className="text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>

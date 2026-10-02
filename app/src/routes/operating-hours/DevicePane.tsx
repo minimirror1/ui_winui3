@@ -47,7 +47,7 @@ export function DevicePane() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="rounded bg-[#1d3149] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
+            <span className="rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
               DEVICE
             </span>
             <h2 className="text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>

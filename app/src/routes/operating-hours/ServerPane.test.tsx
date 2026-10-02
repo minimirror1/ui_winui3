@@ -120,3 +120,21 @@ describe("ServerPane — accent token (OpsServerAccentBrush parity)", () => {
     );
   });
 });
+
+/**
+ * Static XAML Border Background literal parity (Phase 52) — the SERVER caption chip background
+ * must come from --ops-server-chip-bg instead of a hardcoded Tailwind hex.
+ */
+describe("ServerPane — chip background token (OperatingHoursSyncPage.xaml:139 Border Background parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("colors the SERVER caption chip background with --ops-server-chip-bg", () => {
+    render(<ServerPane />);
+
+    const className = screen.getByText("SERVER · UI").className;
+    expect(className).toContain("bg-[var(--ops-server-chip-bg)]");
+    expect(className).not.toContain("bg-[#223a2b]");
+  });
+});

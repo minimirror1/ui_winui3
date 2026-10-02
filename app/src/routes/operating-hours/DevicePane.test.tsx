@@ -136,3 +136,21 @@ describe("DevicePane — accent token (OpsDeviceAccentBrush parity)", () => {
     );
   });
 });
+
+/**
+ * Static XAML Border Background literal parity (Phase 52) — the DEVICE caption chip background
+ * must come from --ops-device-chip-bg instead of a hardcoded Tailwind hex.
+ */
+describe("DevicePane — chip background token (OperatingHoursSyncPage.xaml:373 Border Background parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("colors the DEVICE caption chip background with --ops-device-chip-bg", () => {
+    render(<DevicePane />);
+
+    const className = screen.getByText("DEVICE").className;
+    expect(className).toContain("bg-[var(--ops-device-chip-bg)]");
+    expect(className).not.toContain("bg-[#1d3149]");
+  });
+});

@@ -51,6 +51,10 @@
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 43, SERVER/DEVICE accent foreground) — light. */
   --ops-server-accent: #16a34a; /* OpsServerAccentBrush */
   --ops-device-accent: #2563eb; /* OpsDeviceAccentBrush */
+  /* OperatingHoursSyncPage.xaml static Border Background literals, NOT ThemeDictionary keys (Phase 52).
+     Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
+  --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
+  --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
 
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
   --conn-success-fg: #0f7b0f;
@@ -176,6 +180,10 @@
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 43, SERVER/DEVICE accent foreground) — dark. */
   --ops-server-accent: #4ade80; /* OpsServerAccentBrush */
   --ops-device-accent: #60a5fa; /* OpsDeviceAccentBrush */
+  /* OperatingHoursSyncPage.xaml static Border Background literals, NOT ThemeDictionary keys (Phase 52).
+     Same hex as light — WinUI hardcodes these, they are not ThemeResources. */
+  --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
+  --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
 
   /* Windows caption Close button PointerOver (Phase 51) — dark. Deliberately same hex as light,
      NOT --conn-critical dark #ff99a4 (see :root comment). */

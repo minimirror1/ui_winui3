@@ -590,6 +590,17 @@
   slice 이후 `rg 'text-red-500|bg-red-500|hover:bg-red' app/src -g '*.tsx' -g '*.ts'` 는
   프로덕션 히트 없이 테스트 파일의 부정 어서션만 남는다. Claude 세션은 `pnpm`/`cargo` 실행이
   권한 거부로 막혀 자체 검증을 못 했다 — 측정치는 오케스트레이터 몫.
+- Phase 52(`ServerPane.tsx`/`DevicePane.tsx` SERVER/DEVICE 캡션 칩의 마지막 하드코딩
+  `bg-[#223a2b]`/`bg-[#1d3149]` 를 새 토큰 `--ops-server-chip-bg`/`--ops-device-chip-bg`(동일
+  헥스, 라이트/다크 공통)로 배선) 구현 완료 → §6 "운영시간 — 서버 패널"/"운영시간 — 장치 패널"
+  행이 갱신됐다 — 아래 "Phase 52 verification" 참고. `OperatingHoursSyncPage.xaml:139`/`:373`
+  의 `<Border Background="#223a2b"/"#1d3149">` 는 ThemeDictionary 키가 아니라 **정적 리터럴**이라
+  대응하는 `OpsServerChipBackgroundBrush`/`OpsDeviceChipBackgroundBrush` ThemeResource 는 존재하지
+  않는다(정직한 공백) — 그래서 두 토큰은 라이트/다크 동일 값이다. Phase 43 이 배선한 캡션 칩
+  Foreground(`--ops-server-accent`/`--ops-device-accent`), 패널 보더, Load/Send-one 버튼은 건드리지
+  않았다. 이 slice 이후 `rg 'bg-\[#223a2b\]|bg-\[#1d3149\]' app/src -g '*.tsx' -g '*.ts'` 는
+  프로덕션 히트 없이 테스트 파일의 부정 어서션만 남는다. 오케스트레이터 실측(2026-10-02
+  ~15:12 KST): typecheck/lint PASS, vitest **511**/84, cargo **584**, clippy clean.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -751,8 +762,8 @@
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴). **Phase 44**: LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`, Phase 34 가 MotorGrid 용으로 이미 추가) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
-| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`) |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`) |
+| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#223a2b]` 하드코딩 대신 `bg-[var(--ops-server-chip-bg)]`(`OperatingHoursSyncPage.xaml:139` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#223a2b`) |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`) |
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경. **Phase 39**: 상단 요약 통계 그리드의 일치/불일치/응답없음 카운트 숫자가 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` Tailwind 근사치 대신 같은 `opsCompareStatusBrush` 인라인 `style.color` 를 써서 XAML 요약 `Foreground` 리터럴(`#4ade80`/`#fbbf24`/`#ef4444`, Phase 33 칩과 동일 토큰)과 맞춘다 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
@@ -6898,4 +6909,147 @@ rg 'text-red-500|bg-red-500|hover:bg-red' app/src -g '*.tsx' -g '*.ts'
 This closes the last hardcoded production `*-red-500`/`*-bg-red-500` call site. Remaining
 documented chrome gaps (Minimize/Maximize `hover:bg-black/10`, detached-window
 `AppWindowTitleBar` 12-color port) stay out of scope, as instructed.
+
+## Phase 52 verification (`ServerPane.tsx`/`DevicePane.tsx` SERVER/DEVICE 캡션 칩 배경 하드코딩 → `--ops-server-chip-bg`/`--ops-device-chip-bg` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~15:06 KST)는 `rg 'bg-\[#|text-\[#' app/src -g '*.tsx' -g
+'!*.test.tsx'` 가 찾아낸 마지막 두 건의 프로덕션 하드코딩 Tailwind arbitrary hex —
+`ServerPane.tsx` 의 `bg-[#223a2b]` 와 `DevicePane.tsx` 의 `bg-[#1d3149]` — 를 닫는 슬라이스다.
+Phase 43 이 이미 두 캡션 칩의 **Foreground** (`--ops-server-accent`/`--ops-device-accent`)를
+토큰화했고, 배경은 XAML 정적 리터럴을 그대로 복사한 채 일부러 남겨뒀다 — 이번 슬라이스가 그
+나머지 절반을 닫는다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/OperatingHoursSyncPage.xaml:139` — `<Border Background="#223a2b"
+  CornerRadius="4" Padding="7,3">` 가 `TextBlock Text="SERVER · UI"`
+  (`Foreground="{ThemeResource OpsServerAccentBrush}"`, L141)를 감싼다.
+- `legacy-winui/.../UI/Views/OperatingHoursSyncPage.xaml:373` — `<Border Background="#1d3149"
+  CornerRadius="4" Padding="7,3">` 가 `TextBlock Text="DEVICE"`
+  (`Foreground="{ThemeResource OpsDeviceAccentBrush}"`, L375)를 감싼다.
+- 두 `Background` 는 **정적 XAML 리터럴**이다 — `OpsServerAccentBrush`/`OpsDeviceAccentBrush`
+  처럼 L21-24/L35-38 `ThemeDictionaries` 에 선언된 이름 붙은 브러시가 아니다. 즉
+  `OpsServerChipBackgroundBrush`/`OpsDeviceChipBackgroundBrush` 라는 ThemeResource 는
+  **존재하지 않는다**(정직한 공백) — WinUI 는 이 두 칩 배경을 라이트/다크 구분 없이 하드코딩한다.
+  그래서 새 CSS 토큰도 라이트/다크 동일 값으로 둔다(새 색을 발명하지 않았다).
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root` 와 `.dark` 양쪽에 `--ops-server-chip-bg: #223a2b;` /
+   `--ops-device-chip-bg: #1d3149;` 를 Phase 43 악센트 토큰 바로 아래에 추가했다(두 테마 동일
+   값 — 의도적). 주석에 `OperatingHoursSyncPage.xaml:139`/`:373` 의 정적 `Border Background`
+   리터럴이라는 점과 ThemeResource 가 아니라는 점을 명시했다.
+2. `app/src/routes/operating-hours/ServerPane.tsx` 의 `"SERVER · UI"` 칩 클래스를
+   `bg-[#223a2b]` → `bg-[var(--ops-server-chip-bg)]` 로 바꿨다. `text-[var(--ops-server-accent)]`
+   Foreground, `px-[7px] py-[3px]`, `text-[11px]`, `font-semibold`, `rounded` 는 그대로 유지.
+3. `app/src/routes/operating-hours/DevicePane.tsx` 의 `"DEVICE"` 칩 클래스를 `bg-[#1d3149]` →
+   `bg-[var(--ops-device-chip-bg)]` 로 바꿨다. Foreground/패딩/폰트/라운딩 역시 그대로 유지.
+4. Load/Send-one/Send-all/Compare 버튼, 패널 보더, day 에디터, 배지, diff 하이라이트,
+   CompareDialog, Rust 는 전혀 건드리지 않았다.
+
+### 테스트
+
+- `ServerPane.test.tsx` 에 새 `describe` 블록(`it()` 1개) 추가: `"SERVER · UI"` 칩의
+  `className` 이 `bg-[var(--ops-server-chip-bg)]` 를 포함하고 `bg-[#223a2b]` 는 포함하지 않는지
+  확인. 기존 Phase 43 악센트 `it()` 2개는 그대로 유지.
+- `DevicePane.test.tsx` 에 새 `describe` 블록(`it()` 1개) 추가: `"DEVICE"` 칩의 `className` 이
+  `bg-[var(--ops-device-chip-bg)]` 를 포함하고 `bg-[#1d3149]` 는 포함하지 않는지 확인. 기존
+  Phase 43 악센트 `it()` 2개는 그대로 유지.
+
+### Measured counts
+
+오케스트레이터 실측(2026-10-02 ~15:12 KST). Claude 세션은 `pnpm`/`cargo` 권한이 거부되어
+projected 수치만 남겼고, 오케스트레이터가 측정·기록했다. 파일 수는 Phase 51 기준 **84** 유지
+(기존 `ServerPane.test.tsx`/`DevicePane.test.tsx` 에 `it()` 2개 추가, 신규 파일 없음) —
+Claude 투사치 "83"은 Phase 51 이후 기준과 어긋나 실측으로 정정.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **511** / **84** files (Phase 51 509 + ServerPane/DevicePane chip-bg `it()` 2건; 파일 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS** — **584** unchanged (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** — clean |
+
+직접 확인 가능했던 것(`rg`, 셔닝 권한 불필요):
+
+```bash
+rg 'bg-\[#223a2b\]|bg-\[#1d3149\]' app/src -g '*.tsx' -g '*.ts'
+```
+
+프로덕션 파일 히트 없음 — 남은 결과는 신규 테스트 `it()` 의 부정 어서션
+(`.not.toContain(...)`)뿐이다.
+
+```bash
+rg 'bg-\[#|text-\[#' app/src -g '*.tsx' -g '!*.test.tsx'
+```
+
+빈 결과 — `app/src` 프로덕션 TSX 아래 Tailwind arbitrary hex (`bg-[#...]`/`text-[#...]`) 가
+전부 없어졌다.
+
+### 안 건드린 것 (의도적)
+
+- PowerTab/FileEditor 의 `amber-*` 경고 배너 — Tailwind named 클래스(arbitrary hex 아님)라 이
+  인벤토리에 안 걸렸고, 대응 ThemeDictionary 짝도 아직 조사되지 않아 범위 밖.
+- CompareDialog, 상태 배지, day-row 하이라이트, summary 카운트 색 — Phase 30/33/42/43 에서 이미
+  토큰화 완료.
+- Load/Send 버튼 크롬, 패널 보더, 악센트 Foreground — Phase 42/43 그대로.
+- 출처 `Ellipse` — Phase 43 이 의도적으로 미룬 그대로.
+- Autosync 카운트다운, 서버 모니터, 릴리즈 노트, Minimize/Maximize 호버, 분리창
+  `AppWindowTitleBar` 12색 — 전혀 건드리지 않았다.
+- Rust, 스토어, IPC — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 `--ops-server-chip-bg: #223a2b;` / `--ops-device-chip-bg: #1d3149;` 추가(양 테마 동일) |
+| `app/src/routes/operating-hours/ServerPane.tsx` | SERVER · UI 칩 클래스 `bg-[#223a2b]` → `bg-[var(--ops-server-chip-bg)]` |
+| `app/src/routes/operating-hours/DevicePane.tsx` | DEVICE 칩 클래스 `bg-[#1d3149]` → `bg-[var(--ops-device-chip-bg)]` |
+| `app/src/routes/operating-hours/ServerPane.test.tsx` | 새 `describe`(`it()` 1개) — 칩 배경 토큰 클래스 어서션 |
+| `app/src/routes/operating-hours/DevicePane.test.tsx` | 새 `describe`(`it()` 1개) — 칩 배경 토큰 클래스 어서션 |
+| `docs/migration-status.md` | 요약 Phase 52 항목 + §6 "운영시간 — 서버/장치 패널" 행 + 이 절 |
+
+### English summary
+
+The orchestrator's inventory (2026-10-02 ~15:06 KST) named the last two hardcoded production
+Tailwind arbitrary hex backgrounds under `app/src` — `ServerPane.tsx`'s `bg-[#223a2b]` and
+`DevicePane.tsx`'s `bg-[#1d3149]` — as this slice's target. Phase 43 already tokenized both
+caption chips' **foreground** (`--ops-server-accent`/`--ops-device-accent`) and deliberately left
+the backgrounds as literal copies of the XAML static hex; this slice closes that other half.
+
+Honest WinUI note: `OperatingHoursSyncPage.xaml:139`/`:373` wrap `"SERVER · UI"`/`"DEVICE"` in a
+`<Border Background="#223a2b"/"#1d3149">` that is a **static XAML literal**, not a named brush in
+the `ThemeDictionaries` block (unlike `OpsServerAccentBrush`/`OpsDeviceAccentBrush`). There is no
+`OpsServerChipBackgroundBrush`/`OpsDeviceChipBackgroundBrush` ThemeResource — WinUI hardcodes these
+same two hex values regardless of theme. The new CSS tokens follow that honestly: same hex in
+both `:root` and `.dark`, no invented light/dark pair.
+
+Added `--ops-server-chip-bg: #223a2b` and `--ops-device-chip-bg: #1d3149` to both `:root` and
+`.dark` in `app/src/app.css`, right below the Phase 43 accent tokens, with comments citing the
+exact XAML lines. Switched `ServerPane.tsx`'s chip class from `bg-[#223a2b]` to
+`bg-[var(--ops-server-chip-bg)]` and `DevicePane.tsx`'s from `bg-[#1d3149]` to
+`bg-[var(--ops-device-chip-bg)]`, leaving the Phase 43 foreground classes, padding, font size, and
+every other caption-chip/panel-border/Load-Send class untouched.
+
+Added one new `it()` to each of `ServerPane.test.tsx` and `DevicePane.test.tsx` asserting the
+chip's `className` contains the new `bg-[var(--ops-...-chip-bg)]` class and excludes the old
+`bg-[#...]` literal, alongside the existing Phase 43 accent assertions (kept unchanged).
+
+Orchestrator measured 2026-10-02 ~15:12 KST: typecheck/lint PASS, vitest **511**/84 (two new
+`it()` in existing ServerPane/DevicePane test files; Claude's projected file count "83" corrected
+to the Phase 51 baseline **84**), cargo **584** unchanged, clippy clean. Directly verified:
+
+```bash
+rg 'bg-\[#223a2b\]|bg-\[#1d3149\]' app/src -g '*.tsx' -g '*.ts'
+# no production hits — remaining matches are negative assertions in the new test it() blocks
+
+rg 'bg-\[#|text-\[#' app/src -g '*.tsx' -g '!*.test.tsx'
+# empty — no hardcoded Tailwind arbitrary hex left in production TSX under app/src
+```
+
+Remaining documented chrome gaps (PowerTab/FileEditor `amber-*` warning banners, Minimize/Maximize
+`hover:bg-black/10`, detached-window `AppWindowTitleBar` 12-color port) stay out of scope, as
+instructed.
 
