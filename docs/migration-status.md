@@ -601,6 +601,17 @@
   않았다. 이 slice 이후 `rg 'bg-\[#223a2b\]|bg-\[#1d3149\]' app/src -g '*.tsx' -g '*.ts'` 는
   프로덕션 히트 없이 테스트 파일의 부정 어서션만 남는다. 오케스트레이터 실측(2026-10-02
   ~15:12 KST): typecheck/lint PASS, vitest **511**/84, cargo **584**, clippy clean.
+- Phase 53(PowerTab RelayWarning 경고 배너의 마지막 하드코딩 Tailwind `amber-*`(+ `dark:` 오버라이드)
+  를 새 토큰 `--conn-caution-fg`/`--conn-caution-bg`(Fluent `SystemFillColorCautionBrush`/
+  `SystemFillColorCautionBackgroundBrush`)로 배선) 구현 완료 → §6 "장치 상세 — 전원 릴레이" 행이
+  갱신됐다 — 아래 "Phase 53 verification" 참고. `DeviceDetailPage.xaml:818`(`Background`)/`:820`
+  (`BorderBrush`) 이 대상이고, 본문 `TextBlock`(L831)은 `TextFillColorPrimaryBrush`(기본 전경)라
+  건드리지 않았다 — React 는 이모지 `⚠` 와 본문을 같은 `<p>` 에 담아 배경/테두리만 caution 토큰을
+  쓰고 글자색은 상속되는 기본값 그대로 둔다. FileEditor 의 `amber-*` 저장-차단 배너
+  (`InfoBar Severity="Warning"`, 다른 컨트롤)와 TitleBar Minimize/Maximize 는 범위 밖으로 남겼다.
+  이 slice 이후 `rg 'amber-' app/src/routes/device-detail/PowerTab -g '*.tsx' -g '!*.test.tsx'` 는
+  히트 없음. 오케스트레이터 실측(2026-10-02 ~15:22 KST): typecheck/lint PASS, vitest **512**/84,
+  cargo **584**, clippy clean.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -732,7 +743,7 @@
 `--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
 `SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
-| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다. **Phase 49**: `powerStatusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `DeviceDetailPage.xaml` ≈L703-741 의 Power ON/OFF 버튼 주변에는 Critical 브러시가 걸린 전용 TextBlock 이 없어(React 단독 어포던스) `LastLoadError` 가 쓰는 `SystemControlErrorTextForegroundBrush` 계열로 간주해 기존 `--conn-critical` 을 재사용했다 — 자세한 내용은 "Phase 49 verification" 참고 |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다. **Phase 49**: `powerStatusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `DeviceDetailPage.xaml` ≈L703-741 의 Power ON/OFF 버튼 주변에는 Critical 브러시가 걸린 전용 TextBlock 이 없어(React 단독 어포던스) `LastLoadError` 가 쓰는 `SystemControlErrorTextForegroundBrush` 계열로 간주해 기존 `--conn-critical` 을 재사용했다 — 자세한 내용은 "Phase 49 verification" 참고. **Phase 53**: RelayWarning 경고 배너 `<p>` 클래스를 `border-amber-300 bg-amber-50 dark:border-amber-500/50 dark:bg-amber-500/10` → `border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)]` 로 바꿨다 — `DeviceDetailPage.xaml:818`(`Background`)/`:820`(`BorderBrush`) 의 `SystemFillColorCautionBackgroundBrush`/`SystemFillColorCautionBrush` 패리티. 본문 텍스트는 XAML 의 `TextBlock Foreground="{ThemeResource TextFillColorPrimaryBrush}"`(L831, Caution 아님)를 따라 기본 전경색 그대로 둔다 — 자세한 내용은 "Phase 53 verification" 참고 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
 | 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 14건(`SlideToUnlock.test.tsx`, pointer 이벤트 10 + Phase 38 토큰 2 + Phase 40 글리프 2) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다. **Phase 38**: 트랙(잠김/해제)·힌트·썸·셔머 중간 색상(`--slide-lock-*`/`--slide-unlock-*` 9개 토큰)이 `emerald`/`muted` Tailwind 근사치 대신 XAML ThemeDictionaries 정확한 헥스를 쓴다 — 아래 "Phase 38 verification" 참고. **Phase 40**: `ThumbIcon` 의 이모지 `🔒`/`🔓` 를 `.xaml.cs` `ApplyUnlockedState` 와 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E)로 교체했다 — 신규 `components/SegoeFluentIcon.tsx` 가 코드포인트 상수와 `"Segoe Fluent Icons", "Segoe MDL2 Assets"` 폰트 스택을 PowerTab 과 공유한다. 폰트가 없는 Linux/CI 에서는 PUA 코드포인트가 빈칸/tofu 로 보일 수 있다 — 의도된 정직한 성능저하이며 이모지로 되돌리지 않는다 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
@@ -7052,4 +7063,145 @@ rg 'bg-\[#|text-\[#' app/src -g '*.tsx' -g '!*.test.tsx'
 Remaining documented chrome gaps (PowerTab/FileEditor `amber-*` warning banners, Minimize/Maximize
 `hover:bg-black/10`, detached-window `AppWindowTitleBar` 12-color port) stay out of scope, as
 instructed.
+
+## Phase 53 verification (PowerTab RelayWarning 경고 배너 하드코딩 `amber-*` → `--conn-caution-fg`/`--conn-caution-bg` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~15:15 KST)는 Phase 52 가 `app/src` 아래 프로덕션 Tailwind
+arbitrary hex (`bg-[#…]`/`text-[#…]`) 를 전부 닫았다고 확인한 뒤, 남은 작은 비-토큰 크롬 중
+`PowerTab.tsx` 의 RelayWarning 배너(`border-amber-300 bg-amber-50 … dark:border-amber-500/50
+dark:bg-amber-500/10`)를 이번 슬라이스 대상으로 지목했다. `FileEditor.tsx` 의 비슷한
+`amber-*` 저장-차단 배너는 WinUI `InfoBar Severity="Warning"`(다른 컨트롤)이라 범위 밖으로
+남겨뒀다 — 이번에 만드는 `--conn-caution-*` 토큰을 나중에 재사용할 자리로만 기록한다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/DeviceDetailPage.xaml:818` — `Border Background=
+  "{ThemeResource SystemFillColorCautionBackgroundBrush}"`.
+- 같은 파일 `:820` — `BorderBrush="{ThemeResource SystemFillColorCautionBrush}"`
+  (`BorderThickness="1"`).
+- 같은 파일 `:828` — `FontIcon Foreground="{ThemeResource SystemFillColorCautionBrush}"`
+  (`Glyph="&#xE7BA;"`) — React 는 이 아이콘 자리를 이모지 `⚠` 텍스트로 대신한다(별도 아이콘
+  엘리먼트 도입은 이번 슬라이스 범위 밖).
+- 같은 파일 `:831` — `TextBlock` `DeviceDetail_RelayWarning` 은
+  `Foreground="{ThemeResource TextFillColorPrimaryBrush}"`(**기본 전경, Caution 아님**). React
+  는 이모지와 본문을 같은 `<p>` 에 담으므로, `<p>` 자체는 배경/테두리만 caution 토큰을 쓰고
+  글자색은 별도로 지정하지 않는다(상속되는 기본 전경 그대로) — 다크 모드에서 문단 전체를 노랗게
+  칠하면 WinUI 의 "본문은 primary, 테두리/배경/아이콘만 caution" 구조와 어긋난다.
+- Fluent 헥스 출처: microsoft-ui-xaml `Common_themeresources_any.xaml` — 라이트 Caution
+  `#9D5D00`/CautionBackground `#FFF4CE`, 다크 Caution `#FCE100`/CautionBackground `#433519`.
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root`/`.dark` 양쪽, `--conn-success-fg`/`--conn-success-bg`
+   (Phase 34) 바로 아래에 `--conn-caution-fg`/`--conn-caution-bg` 를 추가했다 — 라이트
+   `#9d5d00`/`#fff4ce`, 다크 `#fce100`/`#433519`. 주석에 `DeviceDetailPage.xaml:818`/`:820` 과
+   Fluent `SystemFillColorCaution(Background)Brush` 이름을 명시했다.
+2. `app/src/routes/device-detail/PowerTab/PowerTab.tsx` 의 RelayWarning `<p>` 클래스를
+   `rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-500/50
+   dark:bg-amber-500/10` → `rounded-lg border border-[var(--conn-caution-fg)]
+   bg-[var(--conn-caution-bg)] p-3 text-xs` 로 바꿨다 — `dark:` 오버라이드가 전부 사라지고 테마
+   전환은 CSS 변수 값 교체가 담당한다. `rounded-lg`/`p-3`/`text-xs` 레이아웃은 그대로 유지(픽셀
+   단위 XAML `Padding` 포팅이 아니라 기존 React 레이아웃 패리티 유지가 목적).
+3. Power ON/OFF 버튼, SlideToUnlock, 잠금 아이콘/제목, 에러 상태 원, `powerStatusMessage`,
+   FileEditor, TitleBar 는 전혀 건드리지 않았다.
+
+### 테스트
+
+- `PowerTab.test.tsx` 에 새 `it()` 1개 추가: `DeviceDetail_RelayWarning` 의 한국어 문자열
+  일부로 배너를 찾아(`getByText` 정규식 → `.closest("p")`) `className` 이 `conn-caution` 을
+  포함하고 `amber-` 는 포함하지 않는지 확인. 기존 안전/슬라이드/전원 회귀 `it()` 블록은 그대로
+  유지했다.
+
+### Measured counts
+
+오케스트레이터 실측(2026-10-02 ~15:22 KST). Claude 세션은 `pnpm`/`cargo` 권한이 거부되어
+projected 수치만 남겼고, 오케스트레이터가 측정·기록했다. 파일 수는 Phase 52 기준 **84** 유지
+(기존 `PowerTab.test.tsx` 에 `it()` 1개 추가, 신규 파일 없음) — Claude 투사치와 일치.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **512** / **84** files (Phase 52 511 + `PowerTab.test.tsx` 새 `it()` 1건; 파일 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS** — **584** unchanged (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** — clean |
+
+직접 확인 가능했던 것(`rg`, 셸 권한 불필요):
+
+```bash
+rg 'amber-' app/src/routes/device-detail/PowerTab -g '*.tsx' -g '!*.test.tsx'
+```
+
+히트 없음 — PowerTab 프로덕션 TSX 아래 `amber-*` 가 전부 없어졌다.
+
+```bash
+rg 'amber-' app/src -g '*.tsx' -g '!*.test.tsx'
+```
+
+남은 히트는 `FileEditor.tsx` 뿐이다(의도적으로 범위 밖에 남김, 위 "WinUI 대조" 참고).
+
+### 안 건드린 것 (의도적)
+
+- `FileEditor.tsx` 의 `amber-*` 저장-차단 배너(`InfoBar Severity="Warning"`) — 다른 컨트롤이라
+  이번 토큰을 재사용할 다음 슬라이스로 남긴다.
+- `TitleBar.tsx` Minimize/Maximize `hover:bg-black/10`, 분리창 `AppWindowTitleBar` 12색 — 전혀
+  건드리지 않았다.
+- Power ON/OFF 버튼, SlideToUnlock, 잠금 아이콘/제목, 에러 상태 원, `powerStatusMessage` — Phase
+  35/36/37/40/49 가 이미 토큰화 완료, 이번 슬라이스는 안 건드렸다.
+- Rust, 스토어, IPC — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 `--conn-caution-fg`/`--conn-caution-bg` 추가(라이트 `#9d5d00`/`#fff4ce`, 다크 `#fce100`/`#433519`) |
+| `app/src/routes/device-detail/PowerTab/PowerTab.tsx` | RelayWarning `<p>` 클래스에서 `amber-*`(+ `dark:` 오버라이드) 제거, `border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)]` 로 교체 |
+| `app/src/routes/device-detail/PowerTab/PowerTab.test.tsx` | 새 `it()` 1개 — RelayWarning 배너 클래스가 `conn-caution` 을 포함하고 `amber-` 는 제외하는지 어서션 |
+| `docs/migration-status.md` | 요약 Phase 53 항목 + §6 "장치 상세 — 전원 릴레이" 행 + 이 절 |
+
+### English summary
+
+The orchestrator's inventory (2026-10-02 ~15:15 KST) confirmed Phase 52 closed every production
+Tailwind arbitrary hex under `app/src`, then named PowerTab's RelayWarning banner (hardcoded
+`amber-*` + `dark:` overrides) as the next small non-token chrome item with a clean 1:1 Fluent
+`ThemeResource` twin. `FileEditor.tsx`'s similar `amber-*` save-block banner uses WinUI `InfoBar
+Severity="Warning"` (a different control) and is deliberately deferred — it's the intended future
+consumer of the same `--conn-caution-*` tokens.
+
+Honest WinUI note: `DeviceDetailPage.xaml:818`/`:820` set the banner's `Border`
+`Background`/`BorderBrush` to `SystemFillColorCautionBackgroundBrush`/`SystemFillColorCautionBrush`,
+and `:828`'s `FontIcon` uses the same Caution brush for its glyph foreground. But `:831`'s
+`TextBlock` body text uses `TextFillColorPrimaryBrush` — **not** Caution. Since React packs the
+`⚠` emoji and body text into one `<p>`, only the element's background/border get the new caution
+tokens; the text color is left unset (inherits the default foreground), matching WinUI's
+primary-text body rather than forcing the whole paragraph to caution yellow in dark mode.
+
+Added `--conn-caution-fg`/`--conn-caution-bg` to both `:root` (`#9d5d00`/`#fff4ce`) and `.dark`
+(`#fce100`/`#433519`) in `app/src/app.css`, right below the Phase 34 `--conn-success-*` pair, with
+comments citing the exact XAML lines and Fluent brush names. Switched PowerTab's RelayWarning `<p>`
+class from `rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-500/50
+dark:bg-amber-500/10` to `rounded-lg border border-[var(--conn-caution-fg)]
+bg-[var(--conn-caution-bg)] p-3 text-xs` — the `dark:` overrides are gone entirely since the CSS
+variables themselves swap per theme. Layout classes (`rounded-lg`/`p-3`/`text-xs`) are unchanged.
+
+Added one new `it()` to `PowerTab.test.tsx` asserting the RelayWarning banner's `className`
+contains `conn-caution` and excludes `amber-`, alongside the existing safety/slide/power
+regression suite (left unchanged).
+
+Orchestrator measured 2026-10-02 ~15:22 KST: typecheck/lint PASS, vitest **512**/84 (one new
+`it()` on existing `PowerTab.test.tsx`), cargo **584** unchanged, clippy clean. Claude's session
+had `pnpm`/`cargo` denied and left projected-only numbers; the table above now records the
+orchestrator measurement. Directly verified:
+
+```bash
+rg 'amber-' app/src/routes/device-detail/PowerTab -g '*.tsx' -g '!*.test.tsx'
+# no hits
+
+rg 'amber-' app/src -g '*.tsx' -g '!*.test.tsx'
+# only remaining hit is FileEditor.tsx, deliberately deferred
+```
+
+FileEditor's `amber-*` InfoBar-warning banner, TitleBar Minimize/Maximize `hover:bg-black/10`, and
+the detached-window `AppWindowTitleBar` 12-color port remain out of scope, as instructed.
 

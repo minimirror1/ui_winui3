@@ -61,6 +61,13 @@
   --conn-success-bg: #dff6dd;
 
   /*
+   * SystemFillColorCautionBrush / SystemFillColorCautionBackgroundBrush (Fluent WinUI) — light.
+   * DeviceDetailPage.xaml:818 (Background) / :820 (BorderBrush) — PowerTab RelayWarning banner.
+   */
+  --conn-caution-fg: #9d5d00;
+  --conn-caution-bg: #fff4ce;
+
+  /*
    * DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 35, PowerTab lock icon/title) —
    * light. SystemFillColorCriticalBrush (error ellipse) is Fluent, not page-local.
    */
@@ -130,6 +137,13 @@
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — dark. */
   --conn-success-fg: #6ccb5f;
   --conn-success-bg: #393d1b;
+
+  /*
+   * SystemFillColorCautionBrush / SystemFillColorCautionBackgroundBrush (Fluent WinUI) — dark.
+   * DeviceDetailPage.xaml:818 (Background) / :820 (BorderBrush) — PowerTab RelayWarning banner.
+   */
+  --conn-caution-fg: #fce100;
+  --conn-caution-bg: #433519;
 
   /* DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 35, PowerTab lock icon/title) — dark. */
   --relay-primary-text: #f3f4f6; /* RelayControlPrimaryTextBrush */

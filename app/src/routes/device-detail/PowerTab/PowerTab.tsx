@@ -241,7 +241,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             </Button>
           </div>
 
-          <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-500/50 dark:bg-amber-500/10">
+          <p className="rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-xs">
             ⚠ {t("DeviceDetail_RelayWarning")}
           </p>
         </div>

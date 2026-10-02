@@ -338,6 +338,14 @@ describe("PowerTab", () => {
     expect(powerOn().style.backgroundColor).toBe("var(--relay-power-on-bg)");
   });
 
+  it("colors the RelayWarning banner with --conn-caution tokens (SystemFillColorCaution parity)", () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급합니다/).closest("p") as HTMLElement;
+    expect(warning.className).toMatch(/conn-caution/);
+    expect(warning.className).not.toMatch(/amber-/);
+  });
+
   it("offers error clear only while the device reports an error", async () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
