@@ -355,6 +355,24 @@
   `pnpm`/`cargo` 권한 거부로 자체 검증 불가 → 오케스트레이터 실측(2026-10-02 ~10:12 KST):
   typecheck/lint PASS, vitest **483**(82 files; Phase 31 481 + DeviceCard/DeviceHeader Play 도트
   2건), cargo **584**/clippy clean — 아래 "Phase 32 verification" 참고.
+- Phase 33(운영시간 비교 UI **상태 칩** 패리티 — Phase 19/28/30 이 "이미 C# 과 같은 헥스라
+  재배선이 순수 리팩터"라고 거듭 보류했던 `STATUS_CLASS`(CompareDialog)/`BADGE_CLASS`
+  (DevicePane) 가, 실은 **채우기 모델이 달랐던** 진짜 패리티 갭이었음을 재확인해 닫기) 구현
+  완료 → §5 값 변환기 행 / §6 "운영시간 — 장치 패널"/"비교 다이얼로그" 행이 갱신됐다 — 아래
+  "Phase 33 verification" 참고. 색상 **헥스**는 이미 맞았지만, C# 은
+  `OpsCompareStatusToBrushConverter`/`OpsDeviceStatusBadgeToBrushConverter` 로 칩 `Background`
+  를 **불투명** 단색으로 칠하고 라벨은 `Foreground="White"` 인데, Tailwind 쪽은 `bg-[#…]/20`
+  (알파 20%) + 어두운 텍스트로 각색돼 있었다 — Phase 19/28/30 의 "재배선은 순수 리팩터라 범위
+  밖" 가정이 틀렸다. `CompareDialog.tsx` 의 상태 칩을 `lib/color.ts::opsCompareStatusBrush`
+  인라인 `style={{ backgroundColor }}` + `text-white` 로, `DevicePane.tsx` 의 상태 배지를
+  `opsDeviceStatusBadgeBrush` + `text-white` 로 교체하고 이제 안 쓰이는 `STATUS_CLASS`/
+  `BADGE_CLASS`(및 그 유일한 호출부였던 `cn` import)를 지웠다. idle 배지는 XAML 그대로
+  반투명 `--ops-idle`(알파 120/255) 배경에 흰 글자 유지(idle 도 `Foreground="White"`). 날짜 행
+  하이라이트/`DiffTextBrush`(Phase 30), Play 도트(Phase 32)는 손대지 않았다. Rust 는 **한
+  글자도 바뀌지 않았다**(TS/TSX 전용 슬라이스). Claude 세션은 `pnpm` 권한 거부로 자체 검증
+  불가 → 오케스트레이터 실측(2026-10-02 ~10:24 KST): typecheck/lint PASS, vitest **488**(82
+  files; Phase 32 483 + CompareDialog 칩 1건 + DevicePane `it.each` 4건), cargo **584**/clippy
+  clean — 아래 "Phase 33 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -456,7 +474,7 @@
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
-| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다. Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification). **Phase 28 — 위 "안 건드림" 중 색/라벨 2건(DeviceCard/DeviceHeader 상태 색 교체, Playing-only Stop 라벨)을 닫았다**, 아래 "Phase 28 verification" 참고. **Phase 29 — `formatDuration` 분 패딩 갭도 닫았다**(`DeviceCard.tsx` 가 `timeSpanToShortString` 을 직접 쓴다), 아래 "Phase 29 verification" 참고. **Phase 30 — 운영시간 비교 배지의 "순수 리팩터" 가정이 틀렸음을 확인하고 닫았다**: 상태 칩 헥스는 실제로 C# 과 같지만, 날짜 행 하이라이트(`bg-[#fbbf24]/20` 알파 20%)는 `OpsDiffHighlightConverter` 의 45/255(≈17.65%)와 달랐고, `OpsDiffDayTextBrushConverter` 는 `CompareDialog.tsx` 호출부에 전혀 안 꽂혀 있었다 — `opsDiffHighlight`/`opsDiffDayTextBrush` 로 배선해 닫았다, 아래 "Phase 30 verification" 참고. **Phase 31 — `DeviceDetail`/`Dashboard` 의 나머지 호출부(`BoolToColorBrush`/`MotorErrorBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`)를 닫았다** — `DeviceHeader.tsx`/`DeviceCard.tsx`/`MotorGrid.tsx`/`PowerTab.tsx` 호출부 배선, 아래 "Phase 31 verification" 참고. **Phase 32 — Phase 31 이 범위 밖으로 남긴 Com/Relay/Play 패널의 Play 인디케이터 도트(`MotionStateToBrush`)를 닫았다** — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 Play 도트가 `active`+Tailwind 대신 `motionStateBrush` 를 쓴다, 아래 "Phase 32 verification" 참고 |
+| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다(**→ 이 가정은 Phase 30/33 에서 둘 다 틀린 것으로 확인돼 닫혔다** — 날짜 행 알파 값은 Phase 30, 칩 채우기 모델(불투명 vs `/20` 알파 + 어두운 텍스트)은 Phase 33). Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification). **Phase 28 — 위 "안 건드림" 중 색/라벨 2건(DeviceCard/DeviceHeader 상태 색 교체, Playing-only Stop 라벨)을 닫았다**, 아래 "Phase 28 verification" 참고. **Phase 29 — `formatDuration` 분 패딩 갭도 닫았다**(`DeviceCard.tsx` 가 `timeSpanToShortString` 을 직접 쓴다), 아래 "Phase 29 verification" 참고. **Phase 30 — 운영시간 비교 배지의 "순수 리팩터" 가정이 틀렸음을 확인하고 닫았다**: 상태 칩 헥스는 실제로 C# 과 같지만, 날짜 행 하이라이트(`bg-[#fbbf24]/20` 알파 20%)는 `OpsDiffHighlightConverter` 의 45/255(≈17.65%)와 달랐고, `OpsDiffDayTextBrushConverter` 는 `CompareDialog.tsx` 호출부에 전혀 안 꽂혀 있었다 — `opsDiffHighlight`/`opsDiffDayTextBrush` 로 배선해 닫았다, 아래 "Phase 30 verification" 참고. **Phase 31 — `DeviceDetail`/`Dashboard` 의 나머지 호출부(`BoolToColorBrush`/`MotorErrorBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`)를 닫았다** — `DeviceHeader.tsx`/`DeviceCard.tsx`/`MotorGrid.tsx`/`PowerTab.tsx` 호출부 배선, 아래 "Phase 31 verification" 참고. **Phase 32 — Phase 31 이 범위 밖으로 남긴 Com/Relay/Play 패널의 Play 인디케이터 도트(`MotionStateToBrush`)를 닫았다** — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 Play 도트가 `active`+Tailwind 대신 `motionStateBrush` 를 쓴다, 아래 "Phase 32 verification" 참고. **Phase 33 — Phase 19/28/30 이 "순수 리팩터"라 범위 밖으로 남긴 운영시간 비교 UI 상태 칩(`OpsCompareStatusToBrush`/`OpsDeviceStatusBadgeToBrush`)을 닫았다** — `CompareDialog.tsx`/`DevicePane.tsx` 의 `STATUS_CLASS`/`BADGE_CLASS`(알파 `/20` 배경 + 어두운 텍스트) 대신 `opsCompareStatusBrush`/`opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다, 아래 "Phase 33 verification" 참고 |
 | 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | 중앙 토스트 매퍼 | `ipc/invoke.ts`, `components/Toaster.tsx`, `stores/toastStore.ts` | (기존 Tauri 커맨드 에러 그대로 — 신규 `AppError` 타입 없음) | Vitest 3건(`ipc/invoke.test.ts`) + 3건(`Toaster.test.tsx`) + Phase 18 신규 6개 파일(`ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.toast.test.ts`) | `TESTING` | Phase 14a. **`thiserror`/`AppError` 는 만들지 않았다** — 백엔드 쪽 중앙 에러 타입 설계는 범위 밖이라 프런트 전용으로 좁혔다. `ipc/invoke.ts` 는 `@tauri-apps/api/core` 의 `invoke` 를 감싸 실패 시 `stores/toastStore.ts` 에 토스트를 쌓고 **다시 던진다**(현행의 무음 `catch {}` 는 이식하지 않음 — 의도된 동작 변경). 토스트 UI 는 새 의존성 없이 `components/ui/dialog.tsx` 와 같은 no-Radix 컨벤션으로 직접 작성(`sonner` 미설치). Phase 14a 는 `settings_patch` 하나만 연결했었다 — **Phase 18 에서 `ipc/*.ts` 의 사용자 액션/뮤테이션 커맨드 전반으로 확장**: `ipc/invoke.ts` 자체는 무변경, `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.ts` 의 함수별로 바꿨다. 토스트로 옮긴 것 — `device.ts`: `devicePing`(사용자가 장치를 열 때, 폴러 아님)/`deviceScan`(Start Scan 버튼)/`deviceMotionCtrl`/`deviceMoveMotor`/`deviceGetFiles`/`deviceGetFile`/`deviceSaveFile`/`deviceVerifyFile`/`deviceRelayUnlock`/`deviceRelayLock`/`devicePowerCtrl`/`deviceErrorClear`; `serial.ts`: `serialConnect`/`serialDisconnect`; `operatingHours.ts`: `opsPushToServer`/`opsSendToDevice`/`opsSendToDeviceRange`/`opsCompareDevice`/`opsCompareDeviceRange`; `backend.ts`: `backendSaveSettings`/`apiKeySet`/`backendCreateStore`/`backendUpdateStore`/`backendCreatePc`/`backendUpdatePc`/`backendCreateObject`/`backendUpdateObject`; `serverMonitor.ts`: `trafficBackendClearCounts`/`trafficBackendDemoRecord`; `settings.ts`: `setVirtualMode`/`setLastPortAutoConnect`/`timeSyncNow`/`settingsOpenFile`/`settingsOpenFolder`(`settingsPatch` 는 Phase 14a 부터 이미 토스트). **무음 허용목록(의도적으로 그대로 둠)** — 부팅/폴링/순수 읽기: `getAppSettings`/`setTheme`/`pingPayloadPreview`/`getTimeSyncStatus`, `listSerialPorts`/`serialStatus`, `deviceGetMotors`/`deviceGetMotorState`/`deviceMotorPollingEnsure`/`deviceMotorPollingStop`, `opsLoadFromServer`/`deviceGetOperatingHours`(작업 지시 열거에 없음 — 읽기 성격이 `backendGetStoreDetail` 류와 더 가깝다고 판단해 §6 행 비고에 없는 채로 유지), `backendGetSettings`/`backendGetStoreList`/`backendGetStoreDetail`/`backendCompare`/`apiKeyGetPresence`, `trafficBackendSnapshot`. **의도적 예외 1건** — `backendTasksSetAllowed` 는 작업 지시 예시에 "UI 토글 시 토스트" 로 나오지만, 유일한 호출부(`useBackendServices`)가 키가 이미 저장된 모든 부팅에서도 똑같이 실행돼 매 실행마다 토스트가 뜨게 되므로 무음으로 남겼다(`ipc/backend.ts` 주석에 사유 기록). 호출부의 기존 `.catch(() => {})`/빈 `catch` 는 UI 상태를 갱신하는 곳은 그대로 뒀고(버튼 재활성화/인라인 배너), 아무 것도 하지 않던 주석 몇 곳만 "토스트가 이미 떴다" 는 사실에 맞게 고쳤다(`deviceDetailStore.ts` 의 `applyMotion`/`moveMotor`, `ConnectionSection.tsx`/`ConnectionPopover.tsx` 의 가상모드/자동연결 토글, `routes/settings/index.tsx` 의 파일/폴더 열기, `TimeSyncCard.tsx`, `ScanDialog.tsx`) — catch 블록 자체는 지우지 않았다(언핸들드 리젝션 방지가 여전히 필요) |
 | 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook + window 훅 | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) + `shell/useGlobalErrorHooks.ts`(`App.tsx` 에서 1회 설치) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 3건(`ErrorBoundary.test.tsx`) + Vitest 5건(`shell/useGlobalErrorHooks.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 14a + Phase 21 + **Phase 22**. React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다(렌더 경로 절반, 무변경). **Rust 절반 — Phase 21 구현 완료**: `panic_hook::install()` 이 `lib.rs::run()` 맨 앞, `tauri::Builder::default()` 보다도 먼저 호출되어 stderr + `tracing::error!` 두 곳에 패닉을 기록한다(`logging::init` 이전에 패닉이 나도 stderr 는 절대 비지 않는다) — 아래 "Phase 21 verification" 참고. **프런트 나머지 절반 — Phase 22 구현 완료**: `shell/useGlobalErrorHooks.ts` 가 `window` 의 `error`/`unhandledrejection` 리스너를 `App.tsx` 에서 1회 설치해, `ErrorBoundary` 가 못 잡는(렌더 바깥) 동기 스크립트 에러·처리 안 된 프라미스 거부를 `console.error` 로 기록하고 기존 `useToastStore` 로 짧은 토스트를 띄운다(2초 내 동일 메시지는 1개로 합쳐 루프 스팸을 막음) — 아래 "Phase 22 verification" 참고. 앱 크레이트 전체 컴파일은 이 호스트 제약으로 여전히 미검증이라 `DONE` 이 아니라 `TESTING` |
 
@@ -511,8 +529,8 @@
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
 | 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`) |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림 |
-| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티 |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지 |
+| 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
 | 릴리즈 노트 창 | `UI/Views/ReleaseNotesWindow.xaml`, `ReleaseNotesViewModel.cs`, `Core/Utilities/ReleaseNotesCatalog.cs` | React 모달/라우트 | `routes/release-notes/`, `src/data/release-notes.ts` | `app_version` | `ReleaseNotesCatalogTests` → Vitest | `TESTING` | 카탈로그를 데이터 파일로 분리(버전/날짜/헤드라인/항목 14종 전부 이식). 글리프 16종 → `lucide-react` 키 매핑. **R9**: 별도 webview 대신 기존 셸 안 `/release-notes` 라우트. "최신==앱버전" 검사는 3자리 semver ↔ 4자리 카탈로그 버전 접두(`major.minor.patch`) 비교로 유지(`versionsMatch`) |
@@ -3999,7 +4017,8 @@ rerender **전에** 캡처하도록 수정, (2) `DeviceHeader` 가 `getByText(..
   호스트 또는 CI 에서 확인 필요.
 - **`formatDuration` 분 패딩** — Phase 19 "안 배선함" 잔여. **→ Phase 29 에서 닫음.**
 - **운영시간 비교 배지 헥스** — Phase 19 "안 배선함" 잔여. **→ Phase 30 에서 날짜 행 하이라이트/
-  텍스트 브러시(알파·색 값 갭)를 닫음; 칩 배경 자체는 의도적 Tailwind 각색으로 남음.**
+  텍스트 브러시(알파·색 값 갭)를 닫음; 칩 배경 자체는 Phase 33 에서 닫음(아래 "Phase 33
+  verification" 참고).**
 
 ### English summary
 
@@ -4115,6 +4134,8 @@ Phase 19 가 운영시간 비교 UI 호출부를 "이미 C# 과 같은 헥스라
    텍스트로 각색한 것이다. 색의 **색상(hue)** 자체는 match/diff/err 모두 C# 과 일치하므로(이미
    Phase 19 가 확인), 칩을 완전 불투명 배지로 재디자인하는 건 이번 슬라이스가 요구하는
    패리티 교정 범위를 넘는 시각적 리디자인이라 보류했다. idle 배지는 이미 muted 토큰을 쓴다.
+   **→ "채우기 모델이 다르다"는 이 보류 자체가 진짜 패리티 갭이었음을 Phase 33 에서 확인하고
+   닫았다** — 아래 "Phase 33 verification" 참고.
 4. **`lib/color.ts`/`app.css` 는 한 글자도 바뀌지 않았다** — 두 헬퍼와 토큰 모두 Phase 19 에서
    이미 올바르게 포팅돼 있었다. 이번 슬라이스는 호출부 배선뿐이다.
 5. **Rust 는 전혀 건드리지 않았다** — TS/TSX 전용 슬라이스.
@@ -4180,7 +4201,8 @@ alone — `OperatingHoursSyncPage.xaml` only binds `DiffHighlight` on that row's
 `DiffTextBrush`. Left the `STATUS_CLASS`/`BADGE_CLASS` chip styling alone: C# draws those as
 opaque `Background` brushes while the Tailwind chips are a `/20`-alpha adaptation with matching
 hues — redesigning them into solid badges would be a visual redesign beyond this slice's parity
-scope. Added one new `DevicePane.test.tsx` (2 cases) and extended two existing `CompareDialog.test.tsx`
+scope. **→ that deferral turned out to be a real fill-model gap too, closed in Phase 33.**
+Added one new `DevicePane.test.tsx` (2 cases) and extended two existing `CompareDialog.test.tsx`
 cases with highlight/text-brush assertions plus a `bg-[#fbbf24]/20`-absence check. Rust untouched.
 **Orchestrator verified 2026-10-02 ~09:43 KST:** cargo **584** / clippy clean / typecheck+lint PASS / vitest
 **473** (82 files; no test-selector fixes needed).
@@ -4455,4 +4477,118 @@ already correctly ported in Phase 19. Rust untouched. Added Vitest assertions on
 `var(--conn-accent)` for Playing/Paused, `var(--conn-neutral)` for Stopped, and absence of
 `bg-green-500` on the Play dot. Orchestrator measured (2026-10-02 ~10:12 KST): typecheck/lint
 PASS, vitest **483**/82 files, cargo **584**, clippy clean.
+
+## Phase 33 verification (운영시간 비교 UI 상태 칩 패리티 — `OpsCompareStatusToBrush`/`OpsDeviceStatusBadgeToBrush` on `CompareDialog`/`DevicePane`)
+
+Phase 19/28/30 이 거듭 "색상(hue)이 이미 C# 과 같아서 재배선은 순수 리팩터"라고 범위 밖으로
+남긴 `STATUS_CLASS`(CompareDialog)/`BADGE_CLASS`(DevicePane) 칩 색은, 색상 자체는 맞았지만
+**채우기 모델**이 C# 과 달랐다 — `OpsCompareStatusToBrushConverter`/
+`OpsDeviceStatusBadgeToBrushConverter` 는 칩 `Background` 를 불투명 단색으로 칠하고 라벨은
+`Foreground="White"` 인데, Tailwind 구현은 `bg-[#…]/20`(알파 20%) + 어두운 텍스트
+(`text-[#16a34a]` 등)로 각색돼 있었다. 호출부 배선만 하는 패리티 교정이고, Rust 는 전혀
+건드리지 않았다.
+
+### 구현 요약
+
+1. **`CompareDialog.tsx`**: 상태 칩의 `className={cn("rounded-full px-2 py-0.5 text-xs
+   font-medium", STATUS_CLASS[result.status])}` 를 `className="rounded-full px-2 py-0.5 text-xs
+   font-medium text-white"` + `style={{ backgroundColor: opsCompareStatusBrush(result.status) }}`
+   로 교체했다 — `OpsCompareStatusToBrushConverter` 와 동일하게 match=`var(--ops-match)`,
+   diff=`var(--ops-diff)`, else(error)=`var(--ops-error)`. 이제 안 쓰이는 `STATUS_CLASS` 상수와,
+   그 유일한 호출부였던 `cn` import 를 지웠다. 레이아웃 클래스(`rounded-full px-2 py-0.5 text-xs
+   font-medium`)는 그대로 유지했다.
+2. **`DevicePane.tsx`**: 같은 패턴으로 상태 배지의 `BADGE_CLASS[deviceStatusBadge]` 클래스 맵을
+   `opsDeviceStatusBadgeBrush(deviceStatusBadge)` 인라인 `style` + `text-white` 로 교체했다 —
+   ok=`var(--ops-match)`, diff=`var(--ops-diff)`, err=`var(--ops-error)`, else(idle)=
+   `var(--ops-idle)`(반투명, 알파 120/255). idle 도 `Foreground="White"` 가 XAML 선택이므로
+   흰 텍스트를 유지했다 — WinUI 는 idle 배지도 흰 글자를 쓰고, 반투명 배경은 유지한다. 이제 안
+   쓰이는 `BADGE_CLASS` 상수와 `cn` import 를 지웠다.
+3. **날짜 행 하이라이트/`DiffTextBrush`(Phase 30), Play 도트(Phase 32)는 손대지 않았다** — 이번
+   슬라이스는 상태 칩/배지에 한정.
+4. **`lib/color.ts`/`app.css` 는 한 글자도 바뀌지 않았다** — `opsCompareStatusBrush`/
+   `opsDeviceStatusBadgeBrush` 헬퍼와 `--ops-match`/`--ops-diff`/`--ops-error`/`--ops-idle`
+   토큰 모두 Phase 19 에서 이미 올바르게 포팅돼 있었다. 이번 슬라이스는 호출부 배선뿐이다.
+5. **Rust 는 전혀 건드리지 않았다** — TS/TSX 전용 슬라이스.
+
+### 테스트
+
+- `CompareDialog.test.tsx`: match/diff/error 세 결과로 리렌더해 상태 칩의
+  `style.backgroundColor` 가 `var(--ops-match)`/`var(--ops-diff)`/`var(--ops-error)` 인지,
+  `className` 에 `text-white` 가 있는지, 그리고 `bg-[#4ade80]/20`/`bg-[#fbbf24]/20`/
+  `bg-[#ef4444]/20` 이 더 이상 없는지 어서션 추가. 스탯 타일이 칩과 같은 라벨 텍스트를 재사용해
+  `getByText` 가 다중 매치되므로 `className` 에 `rounded-full` 이 있는 요소로 구분했다.
+- `DevicePane.test.tsx`: idle/ok/diff/err 네 상태를 `it.each` 로 리렌더해 배지의
+  `style.backgroundColor` 가 각각 `var(--ops-idle)`/`var(--ops-match)`/`var(--ops-diff)`/
+  `var(--ops-error)` 인지, `className` 에 `text-white` 가 있는지, 그리고 알파 `/20` 클래스들이
+  없는지 어서션 추가.
+- Phase 30 의 날짜 행 하이라이트/`DiffTextBrush` 어서션은 안 건드렸다.
+
+### 안 건드린 것 (의도적)
+
+- **날짜 행 하이라이트 / `DiffTextBrush`**(Phase 30) — 재배선하지 않았다.
+- **Play 인디케이터 도트**(Phase 32) — 손대지 않았다.
+- **Play/Stop 커맨드** — 여전히 TODO/§11 제품 BLOCKED.
+- 운영시간 뒤로가기, 키링, 골든 COM, 현장 파일럿, XBee 전용 설정, `thiserror`/`AppError`,
+  Phase 27 라이브 세션, SNTP/`TimeSyncBadge`, 앱 크레이트 풀 컴파일 요구, autosync 카운트다운
+  배지 확장, ARM64 — 전부 손대지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/operating-hours/CompareDialog.tsx` | `opsCompareStatusBrush` import, 상태 칩을 `STATUS_CLASS` 클래스 맵에서 인라인 `style` + `text-white` 로, 이제 안 쓰이는 `STATUS_CLASS`/`cn` import 제거 |
+| `app/src/routes/operating-hours/CompareDialog.test.tsx` | 상태 칩 배경 토큰(`var(--ops-match/diff/error)`) + `text-white` + 알파 클래스 부재 어서션 추가 |
+| `app/src/routes/operating-hours/DevicePane.tsx` | `opsDeviceStatusBadgeBrush` import, 상태 배지를 `BADGE_CLASS` 클래스 맵에서 인라인 `style` + `text-white` 로, 이제 안 쓰이는 `BADGE_CLASS`/`cn` import 제거 |
+| `app/src/routes/operating-hours/DevicePane.test.tsx` | idle/ok/diff/err 네 상태 배지 배경 토큰 + `text-white` + 알파 클래스 부재를 `it.each` 로 어서션 추가 |
+| `docs/migration-status.md` | 요약 Phase 33 항목 + §5 값 변환기 행 + §6 "운영시간 — 장치 패널"/"비교 다이얼로그" 행 + Phase 28/30 "남겨둠" 메모 갱신 + 이 절 |
+| `docs/parity-checklist.md` | 운영시간 상태 칩/배지 관련 행의 비고에 Phase 33 배선 메모 추가 |
+
+### ✅ verified (orchestrator 2026-10-02 ~10:24 KST)
+
+구현 Claude 세션에서는 `pnpm` 권한이 거부되어 자체 검증을 못 했고, 오케스트레이터가
+`STATUS_CLASS`/`BADGE_CLASS` 제거(`rg` 0건)와 실측 스위트를 확인했다.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **488** / **82** files (Phase 32 483 + CompareDialog 칩 1건 + DevicePane `it.each` 4건; projected 와 일치) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (Rust 미변경; ignored 3 doc-tests) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX 전용이라 애초에 영향받지 않는다.
+- **실제 장치/브라우저 렌더 없음** — 칩/배지 색이 화면에서 실제로 어떻게 보이는지는 Windows
+  호스트 또는 CI 에서 확인 필요.
+- **MotorGrid "OK" 배지** — Phase 31 이 범위 밖으로 남긴 정적 테마 바인딩
+  (`SystemFillColorSuccessBackgroundBrush` + `SystemFillColorSuccessBrush`). React 는 아직
+  `bg-green-600` + `text-white` — 다음 슬라이스 후보.
+- **Play/Stop 커맨드 구현** — 여전히 TODO/§11 제품 BLOCKED, 이번 슬라이스 범위 밖.
+
+### English summary
+
+Phase 19/28/30 repeatedly deferred `STATUS_CLASS` (CompareDialog) / `BADGE_CLASS` (DevicePane)
+as "hues already match C#, so rewiring is a pure refactor." The hues were right, but the **fill
+model** wasn't: `OpsCompareStatusToBrushConverter` / `OpsDeviceStatusBadgeToBrushConverter` paint
+the chip `Background` as an opaque solid brush with `Foreground="White"` labels, while the
+Tailwind chips used `bg-[#…]/20` (20% alpha) plus dark text. Replaced both class maps with inline
+`style={{ backgroundColor: opsCompareStatusBrush(...) }}` / `opsDeviceStatusBadgeBrush(...)` plus a
+`text-white` class, and deleted the now-unused `STATUS_CLASS`/`BADGE_CLASS` constants and their
+only-use `cn` imports. Idle badge keeps the semi-transparent `--ops-idle` token with white text,
+matching XAML's `Foreground="White"` on that badge too. Day-row highlight/`DiffTextBrush` (Phase
+30) and the Play dots (Phase 32) were untouched. `lib/color.ts`/`app.css` unchanged — both helpers
+and tokens were already correctly ported in Phase 19. Rust untouched. Added Vitest coverage:
+`CompareDialog.test.tsx` asserts match/diff/error chip background tokens, white text, and absence
+of the `/20`-alpha classes; `DevicePane.test.tsx` adds a table-driven case covering all four badge
+states (idle/ok/diff/err) the same way. Orchestrator measured (2026-10-02 ~10:24 KST):
+typecheck/lint PASS, vitest **488**/82 files, cargo **584**, clippy clean.
 

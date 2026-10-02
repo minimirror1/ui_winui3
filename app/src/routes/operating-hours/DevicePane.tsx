@@ -1,8 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/cn";
-import { opsDiffHighlight } from "@/lib/color";
+import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { minutesToTimeInputValue } from "./time";
@@ -12,13 +11,6 @@ const BADGE_LABEL_KEY: Record<string, string> = {
   ok: "OperatingHours_Device_Status_Match",
   diff: "OperatingHours_Device_Status_Mismatch",
   err: "OperatingHours_Device_Status_NoResponse",
-};
-
-const BADGE_CLASS: Record<string, string> = {
-  idle: "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]",
-  ok: "bg-[#4ade80]/20 text-[#16a34a]",
-  diff: "bg-[#fbbf24]/20 text-[#b45309]",
-  err: "bg-[#ef4444]/20 text-[#b91c1c]",
 };
 
 /**
@@ -90,7 +82,10 @@ export function DevicePane() {
         </Button>
         <div className="flex items-center gap-2">
           <span className="font-mono text-sm">#{String(currentDeviceId).padStart(3, "0")}</span>
-          <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", BADGE_CLASS[deviceStatusBadge])}>
+          <span
+            className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
+            style={{ backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge) }}
+          >
             {t(BADGE_LABEL_KEY[deviceStatusBadge])}
           </span>
         </div>

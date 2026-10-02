@@ -3,19 +3,12 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
-import { opsDiffDayTextBrush, opsDiffHighlight } from "@/lib/color";
+import { opsCompareStatusBrush, opsDiffDayTextBrush, opsDiffHighlight } from "@/lib/color";
 import type { OperatingHoursCompareDayDto } from "@/ipc/OperatingHoursCompareDayDto";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey } from "./dayMeta";
 import { minutesToTimeInputValue } from "./time";
-
-const STATUS_CLASS: Record<string, string> = {
-  match: "bg-[#4ade80]/20 text-[#16a34a]",
-  diff: "bg-[#fbbf24]/20 text-[#b45309]",
-  error: "bg-[#ef4444]/20 text-[#b91c1c]",
-};
 
 const STATUS_LABEL_KEY: Record<string, string> = {
   match: "OperatingHours_Compare_Status_Match",
@@ -68,7 +61,10 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
         onClick={() => setExpanded((value) => !value)}
       >
         <span className="font-mono text-sm">#{String(result.deviceId).padStart(3, "0")}</span>
-        <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", STATUS_CLASS[result.status])}>
+        <span
+          className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
+          style={{ backgroundColor: opsCompareStatusBrush(result.status) }}
+        >
           {t(STATUS_LABEL_KEY[result.status])}
         </span>
         <span className="flex-1 text-xs text-[hsl(var(--muted-foreground))]">{summary}</span>

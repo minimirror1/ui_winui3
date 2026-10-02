@@ -165,8 +165,8 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 | 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
 |---|---|---|---|---|---|
 | 서버 패널 | `OperatingHoursSyncViewModel.cs:305-341` | `routes/operating-hours/ServerPane.tsx` | Vitest 4건(신규) + 15건 | 7일 편집·휴무 0/0 전송·캐시 폴백 표시(§1-9) | `PARTIAL` |
-| 장치 패널 | `OperatingHoursSyncViewModel.cs:343-436` | `DevicePane.tsx` | Vitest + `operating_hours_protocol.rs` 14건 | 43B 고정 페이로드·체크섬(§1-8)·diff 판정 | `COVERED` |
-| 비교 다이얼로그 | `OperatingHoursCompareDialog.xaml` | `CompareDialog.tsx` | Vitest 4건 | 단건/일괄 모드 결과 집합이 같다 | `COVERED` |
+| 장치 패널 | `OperatingHoursSyncViewModel.cs:343-436` | `DevicePane.tsx` | Vitest + `operating_hours_protocol.rs` 14건 | 43B 고정 페이로드·체크섬(§1-8)·diff 판정. **Phase 33**: 상태 배지가 `opsDeviceStatusBadgeBrush` 불투명 토큰 + 흰 글자(`OpsDeviceStatusBadgeToBrushConverter` 패리티) | `COVERED` |
+| 비교 다이얼로그 | `OperatingHoursCompareDialog.xaml` | `CompareDialog.tsx` | Vitest 4건 | 단건/일괄 모드 결과 집합이 같다. **Phase 33**: 상태 칩이 `opsCompareStatusBrush` 불투명 토큰 + 흰 글자(`OpsCompareStatusToBrushConverter` 패리티) | `COVERED` |
 | 한국어 하드코딩 추출 | VM/XAML 전반 | `i18n/*.json` | `i18n.test.tsx` | 문구가 같다(**의도된 개선**: 하드코딩 → i18n) | `COVERED` |
 | 헤더 뒤로 버튼 | 핸들러 미연결 — **동작 안 함** | 미이식 | Vitest(`OperatingHoursPage.test.tsx`) | **버튼이 없다**(§11-4 결정 대기, 현행도 동작 안 함) | `COVERED` |
 | 자동 동기화 (매시 정각) | `OperatingHoursAutoSyncService.cs` | `acc-backend::ops_autosync` | cargo 7건 | 정각 스케줄·범위 동기화. 카운트다운 배지는 미구현(이연) | `PARTIAL` |

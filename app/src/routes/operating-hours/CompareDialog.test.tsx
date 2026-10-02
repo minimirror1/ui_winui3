@@ -28,6 +28,36 @@ describe("CompareDialog", () => {
     expect(screen.getByText("1 / 3 일치 · 1 불일치 · 1 응답없음")).toBeInTheDocument();
   });
 
+  it("colors the status chip with OpsCompareStatusToBrushConverter's solid tokens and white text, not the alpha-bg/dark-text Tailwind map", () => {
+    const results: OperatingHoursCompareResultDto[] = [
+      { deviceId: 1, status: "match", days: [], message: "OK" },
+      { deviceId: 2, status: "diff", days: [], message: "OK" },
+      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed." },
+    ];
+    useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
+
+    const { container } = render(<CompareDialog />);
+
+    // The stat tiles reuse the same label text as the chip, so disambiguate via the chip's class.
+    const findChip = (label: string) =>
+      screen.getAllByText(label).find((el) => el.className.includes("rounded-full"))!;
+    const matchChip = findChip("일치");
+    const diffChip = findChip("불일치");
+    const errorChip = findChip("응답 없음");
+
+    expect(matchChip.style.backgroundColor).toBe("var(--ops-match)");
+    expect(diffChip.style.backgroundColor).toBe("var(--ops-diff)");
+    expect(errorChip.style.backgroundColor).toBe("var(--ops-error)");
+
+    expect(matchChip.className).toContain("text-white");
+    expect(diffChip.className).toContain("text-white");
+    expect(errorChip.className).toContain("text-white");
+
+    expect(container.innerHTML).not.toContain("bg-[#4ade80]/20");
+    expect(container.innerHTML).not.toContain("bg-[#fbbf24]/20");
+    expect(container.innerHTML).not.toContain("bg-[#ef4444]/20");
+  });
+
   it("expands a diff device to show its per-day diff table, with minute-based diff fields", () => {
     const results: OperatingHoursCompareResultDto[] = [
       {

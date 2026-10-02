@@ -63,3 +63,33 @@ describe("DevicePane — diff day row highlight (OpsDiffHighlightConverter parit
     expect(monRow?.style.backgroundColor).toBe("transparent");
   });
 });
+
+/**
+ * `OpsDeviceStatusBadgeToBrushConverter` parity (Phase 33) — solid token background + white label,
+ * not the alpha-bg/dark-text Tailwind map `BADGE_CLASS` used to render.
+ */
+describe("DevicePane — status badge (OpsDeviceStatusBadgeToBrushConverter parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it.each([
+    ["idle", "var(--ops-idle)"],
+    ["ok", "var(--ops-match)"],
+    ["diff", "var(--ops-diff)"],
+    ["err", "var(--ops-error)"],
+  ] as const)("colors the %s badge with %s and white text", (deviceStatusBadge, expectedToken) => {
+    useOperatingHoursStore.setState({ deviceStatusBadge });
+
+    const { container } = render(<DevicePane />);
+
+    const badge = container.querySelector(".rounded-full");
+    expect(badge).not.toBeNull();
+    expect((badge as HTMLElement).style.backgroundColor).toBe(expectedToken);
+    expect((badge as HTMLElement).className).toContain("text-white");
+
+    expect(container.innerHTML).not.toContain("bg-[#4ade80]/20");
+    expect(container.innerHTML).not.toContain("bg-[#fbbf24]/20");
+    expect(container.innerHTML).not.toContain("bg-[#ef4444]/20");
+  });
+});
