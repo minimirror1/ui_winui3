@@ -756,6 +756,17 @@
   이 "Stop" 이면 `stopMotion`, 아니면 `playMotion` 을 호출한다 — WinUI 는 여전히 TODO 지만,
   사용자 standing ask 가 호스트 가능한 로직 갭을 implement 쪽으로 선택했다. Pause 호출/네비게이션/
   낙관적 motionState 추정은 추가하지 않았다(브리프 명시 제외).
+- **Next (2026-10-02 ~20:35 KST)**: Phase 68 closed. Re-audited `parity-checklist.md` + §11 +
+  PARTIAL rows for another **LOGIC/FEATURE** hostable slice under standing ask. **No honest (A)
+  remains on this Linux box** — do **not** launch Phase 69 / do **not** invent chrome. Remaining:
+  (B) §11 product BLOCKED needing user choice (#2 terminal tab default exclude, #3 metrics
+  placeholders, #4 ops back button, #5 XBee-only UI, #6 USB device-name revive, #8 StatusBar real
+  connect wiring vs dropped hardcoded dot, #9 scan cancel, #10 wizard rollback, #13 ARM64);
+  (C) Windows/field — PasswordVault, golden COM, serial enum/open-path, NSIS/MSI+signing+updater,
+  app-crate `gio-sys` compile, PARTIAL e2e (#5/#7/#9 gate·PING·ops-cache, status poll, autosync),
+  field pilot. §11-1/#7/#11/#12 already resolved (Play/Stop Phase 68; single-window route; toast
+  Phase 14a/18; API-key presence-only). Unblock (B) with explicit product picks; unblock (C) on a
+  Windows host with COM/certs.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -1008,7 +1019,7 @@ Segoe Fluent 코드포인트(`MOTOR_ID_GLYPH`, `components/SegoeFluentIcon.tsx` 
 | 8 | 시리얼 모니터 상태바 "연결됨" | 실제 상태와 무관한 하드코딩 | (a) 실제 연결 상태 반영 (b) 현행 유지 |
 | 9 | 스캔 취소 기능 | 없음 | (a) 추가 (b) 현행 유지 **[기본]** |
 | 10 | 등록 위저드 부분 실패 롤백 | 롤백 없음 | (a) 현행 유지 + 경고 문구 **[기본]** (b) 롤백 구현 |
-| 11 | 설정/API키 저장 실패 알림 | 무음 `catch {}` | (a) 토스트 알림 추가 **[기본, 권장]** (b) 현행 유지 |
+| 11 | 설정/API키 저장 실패 알림 | ~~무음 `catch {}`~~ → **Phase 14a/18 에서 (a)**: `settingsPatch` 및 형제 뮤테이션이 `invokeWithToast` | (a) 토스트 알림 추가 **[적용됨]** (b) 현행 유지 |
 | 12 | API 키 평문 프런트 노출 | `BackendSettingsViewModel.BackendApiKey` 가 화면 바인딩 | (a) 존재 여부만 노출 **[기본, 권장]** (b) 현행 유지 |
 | 13 | ARM64 지원 | 퍼블리시 프로필이 ARM64 | (a) x64 + ARM64 둘 다 (b) x64 만 |
 | 14 | 미사용 레거시 파일 | `NdjsonLineFramer`, `FileContent`, `SerialMessage`, `IXBeeTransport` | (a) 이식 제외(파일은 `legacy-winui/` 에 보존) **[기본]** (b) 삭제 |

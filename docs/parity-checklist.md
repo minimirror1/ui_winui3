@@ -127,7 +127,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 | 시간 동기화 카드 | `SettingsViewModel.cs:159-238` | `TimeSyncCard.tsx` | Vitest 4건 + `network_time_service.rs` 12건 | SNTP 서버 순차 폴백·보정값 부호·실패 시 PC 시계 유지 | `COVERED` |
 | 앱 섹션(테마/언어) | `SettingsPage.xaml:253-291` | `AppSection.tsx` | Vitest 3건 + `i18n.test.tsx` | ko/en 전환, 테마 3값 정규화. `i18n.test.tsx` 는 전환만 확인하고 **키 집합 동수는 테스트가 없다** — Phase 13 에서 수동 확인만 했다(`en.json`/`ko.json` 각 343키, 양방향 결손 0) | `COVERED` |
 | 파일/폴더 열기 | `SettingsPage.xaml.cs:45-92` | `routes/settings/index.tsx` 헤더 | 수동(Windows) | 설정 파일/폴더가 실제로 열린다 | `HOST-DEFERRED` |
-| 저장 실패 알림 | 무음 `catch {}` | 미구현 | — | §11-11 결정 대기 (**현행=무음**이라 현 상태가 패리티) | `COVERED` |
+| 저장 실패 알림 | 무음 `catch {}` | `ipc/settings.ts` → `invokeWithToast` (Phase 14a/18) | Vitest `ipc/invoke.test.ts` + `ipc/settings.toast.test.ts` | **§11-11 (a) 적용됨** — 저장/형제 뮤테이션 실패 시 토스트(의도적 개선; WinUI 무음과 다름). 부팅·순수 읽기는 무음 허용목록 유지 | `COVERED` |
 | XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100` (XAML 바인딩 없음) | 미이식 | 육안 | **UI 에 없다**(§11-5 기본안) | `COVERED` |
 | 스캔 범위 정규화 | `SettingsService.cs:253-263` | `acc-core::AppSettings::normalized_scan_range` | §1-11 | §1-11 | `COVERED` |
 
@@ -157,7 +157,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 | COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 탭 분기 | Vitest + `acc-core/tests/traffic_tap.rs` | 기본 OFF·capture 게이트 | `COVERED` |
 | 툴바/검색/내보내기 | `SerialMonitorViewModel.cs:494-651` | `{Toolbar,StatusBar,export}.ts(x)` | Vitest `serialTraffic.test.ts` 6건 | 내보내기 텍스트 포맷이 바이트 단위로 같다. **Phase 44**: StatusBar LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`) | `COVERED` |
 | 별도 창 | `SerialMonitorWindow.xaml` | 단일 창 라우트 | 육안 | **창이 아니라 라우트**(§11-7 기본안 R9 — 의도된 차이) | `COVERED` |
-| 상태바 "연결됨" | 하드코딩 | 현행 유지 | 육안 | §11-8 결정 대기 | `COVERED` |
+| 상태바 "연결됨" | 하드코딩(바인딩 없음) | **이식하지 않음**(정적 점 삭제) | 육안 | §11-8 미결정 — 현행 WinUI 도 가짜 "연결됨". 실제 연결 반영은 (a), 계속 생략은 현 상태와 동치 | `COVERED` |
 | 전송 계층 로그 회수 | 구독자 없음(유실) | `tracing` → 파일 | 수동: CRC 실패 유발 | Phase 11 verification 참고. **의도된 개선** | `COVERED` |
 
 ### 2.6 운영시간 / 릴리즈 노트
