@@ -85,6 +85,25 @@ describe("DeviceHeader", () => {
     expect(disconnectedComDot).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
   });
 
+  it("colors the Play dot with --conn-accent for Playing|Paused, else --conn-neutral (MotionStateToBrush parity)", () => {
+    const { rerender } = render(
+      <DeviceHeader device={{ ...DEVICE, motionState: "Playing" }} onBack={() => {}} />,
+    );
+    const playDot = screen.getByText("Play").nextSibling as HTMLElement;
+    expect(playDot).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
+    expect(playDot.className).not.toMatch(/bg-green-500/);
+
+    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Paused" }} onBack={() => {}} />);
+    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+      backgroundColor: "var(--conn-accent)",
+    });
+
+    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Stopped" }} onBack={() => {}} />);
+    const stoppedPlayDot = screen.getByText("Play").nextSibling as HTMLElement;
+    expect(stoppedPlayDot).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
+    expect(stoppedPlayDot.className).not.toMatch(/bg-green-500/);
+  });
+
   it("colors the Relay dot with --conn-danger/--conn-neutral (PowerStatusToDangerBrush parity)", () => {
     const { rerender } = render(
       <DeviceHeader device={{ ...DEVICE, powerStatus: "ON" }} onBack={() => {}} />,

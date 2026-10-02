@@ -341,6 +341,20 @@
   MotorGrid `transparent` 어서션은 jsdom `toHaveStyle` 미매칭이라 `.style.backgroundColor`
   직접 비교로 최소 보정), cargo **584**/clippy clean. DeviceHeader Relay →
   `powerStatusDangerBrush` 는 XAML-correct 로 **수락**.
+- Phase 32(Com/Relay/Play 패널의 **Play 인디케이터 도트** 패리티 — Phase 31 이 "안 건드린 것"으로
+  남긴 `MotionStateToBrushConverter` 호출부 마감) 구현 완료 → §6 "대시보드 — 장치 카드 그리드"/
+  "헤더 — 상태 도트" 2개 행이 갱신됐다 — 아래 "Phase 32 verification" 참고.
+  `DeviceCard.tsx`/`DeviceHeader.tsx` 의 Play 도트가 `active={isPlaying}`(`bg-green-500`/보더
+  토큰)에서 `motionStateBrush(motionState)` 인라인 `style` 로 바뀌었다 — Playing‖Paused=
+  `--conn-accent`(`#60CDFF`), else=`--conn-neutral`. `DeviceHeader.tsx` 는 모션 필 도트에 이미
+  쓰던 `motionColor`(= `motionStateBrush(motionState)`) 를 그대로 재사용했다(새 호출 없음).
+  이제 안 쓰이는 로컬 `isPlaying` 불리언을 두 파일에서 모두 지웠다 — Play/Stop **버튼** 라벨은
+  `motionStateButtonLabel` 이라 이번 변경과 무관(안 건드림). `lib/color.ts` 는 한 글자도 안
+  바뀌었다(`motionStateBrush` 는 Phase 19 에서 이미 포팅됨, Phase 28 이 모션 필/버튼 라벨에
+  먼저 썼음). Rust 는 **한 글자도 바뀌지 않았다**(TS/TSX 전용 슬라이스). Claude 세션은
+  `pnpm`/`cargo` 권한 거부로 자체 검증 불가 → 오케스트레이터 실측(2026-10-02 ~10:12 KST):
+  typecheck/lint PASS, vitest **483**(82 files; Phase 31 481 + DeviceCard/DeviceHeader Play 도트
+  2건), cargo **584**/clippy clean — 아래 "Phase 32 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -442,7 +456,7 @@
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
-| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다. Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification). **Phase 28 — 위 "안 건드림" 중 색/라벨 2건(DeviceCard/DeviceHeader 상태 색 교체, Playing-only Stop 라벨)을 닫았다**, 아래 "Phase 28 verification" 참고. **Phase 29 — `formatDuration` 분 패딩 갭도 닫았다**(`DeviceCard.tsx` 가 `timeSpanToShortString` 을 직접 쓴다), 아래 "Phase 29 verification" 참고. **Phase 30 — 운영시간 비교 배지의 "순수 리팩터" 가정이 틀렸음을 확인하고 닫았다**: 상태 칩 헥스는 실제로 C# 과 같지만, 날짜 행 하이라이트(`bg-[#fbbf24]/20` 알파 20%)는 `OpsDiffHighlightConverter` 의 45/255(≈17.65%)와 달랐고, `OpsDiffDayTextBrushConverter` 는 `CompareDialog.tsx` 호출부에 전혀 안 꽂혀 있었다 — `opsDiffHighlight`/`opsDiffDayTextBrush` 로 배선해 닫았다, 아래 "Phase 30 verification" 참고. **Phase 31 — `DeviceDetail`/`Dashboard` 의 나머지 호출부(`BoolToColorBrush`/`MotorErrorBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`)를 닫았다** — `DeviceHeader.tsx`/`DeviceCard.tsx`/`MotorGrid.tsx`/`PowerTab.tsx` 호출부 배선, 아래 "Phase 31 verification" 참고 |
+| 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다. Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification). **Phase 28 — 위 "안 건드림" 중 색/라벨 2건(DeviceCard/DeviceHeader 상태 색 교체, Playing-only Stop 라벨)을 닫았다**, 아래 "Phase 28 verification" 참고. **Phase 29 — `formatDuration` 분 패딩 갭도 닫았다**(`DeviceCard.tsx` 가 `timeSpanToShortString` 을 직접 쓴다), 아래 "Phase 29 verification" 참고. **Phase 30 — 운영시간 비교 배지의 "순수 리팩터" 가정이 틀렸음을 확인하고 닫았다**: 상태 칩 헥스는 실제로 C# 과 같지만, 날짜 행 하이라이트(`bg-[#fbbf24]/20` 알파 20%)는 `OpsDiffHighlightConverter` 의 45/255(≈17.65%)와 달랐고, `OpsDiffDayTextBrushConverter` 는 `CompareDialog.tsx` 호출부에 전혀 안 꽂혀 있었다 — `opsDiffHighlight`/`opsDiffDayTextBrush` 로 배선해 닫았다, 아래 "Phase 30 verification" 참고. **Phase 31 — `DeviceDetail`/`Dashboard` 의 나머지 호출부(`BoolToColorBrush`/`MotorErrorBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`)를 닫았다** — `DeviceHeader.tsx`/`DeviceCard.tsx`/`MotorGrid.tsx`/`PowerTab.tsx` 호출부 배선, 아래 "Phase 31 verification" 참고. **Phase 32 — Phase 31 이 범위 밖으로 남긴 Com/Relay/Play 패널의 Play 인디케이터 도트(`MotionStateToBrush`)를 닫았다** — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 Play 도트가 `active`+Tailwind 대신 `motionStateBrush` 를 쓴다, 아래 "Phase 32 verification" 참고 |
 | 에러 처리 중앙화 | 없음 (화면별 문구 조립 + 다수 `catch {}`) | 중앙 토스트 매퍼 | `ipc/invoke.ts`, `components/Toaster.tsx`, `stores/toastStore.ts` | (기존 Tauri 커맨드 에러 그대로 — 신규 `AppError` 타입 없음) | Vitest 3건(`ipc/invoke.test.ts`) + 3건(`Toaster.test.tsx`) + Phase 18 신규 6개 파일(`ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.toast.test.ts`) | `TESTING` | Phase 14a. **`thiserror`/`AppError` 는 만들지 않았다** — 백엔드 쪽 중앙 에러 타입 설계는 범위 밖이라 프런트 전용으로 좁혔다. `ipc/invoke.ts` 는 `@tauri-apps/api/core` 의 `invoke` 를 감싸 실패 시 `stores/toastStore.ts` 에 토스트를 쌓고 **다시 던진다**(현행의 무음 `catch {}` 는 이식하지 않음 — 의도된 동작 변경). 토스트 UI 는 새 의존성 없이 `components/ui/dialog.tsx` 와 같은 no-Radix 컨벤션으로 직접 작성(`sonner` 미설치). Phase 14a 는 `settings_patch` 하나만 연결했었다 — **Phase 18 에서 `ipc/*.ts` 의 사용자 액션/뮤테이션 커맨드 전반으로 확장**: `ipc/invoke.ts` 자체는 무변경, `ipc/{device,serial,operatingHours,backend,serverMonitor,settings}.ts` 의 함수별로 바꿨다. 토스트로 옮긴 것 — `device.ts`: `devicePing`(사용자가 장치를 열 때, 폴러 아님)/`deviceScan`(Start Scan 버튼)/`deviceMotionCtrl`/`deviceMoveMotor`/`deviceGetFiles`/`deviceGetFile`/`deviceSaveFile`/`deviceVerifyFile`/`deviceRelayUnlock`/`deviceRelayLock`/`devicePowerCtrl`/`deviceErrorClear`; `serial.ts`: `serialConnect`/`serialDisconnect`; `operatingHours.ts`: `opsPushToServer`/`opsSendToDevice`/`opsSendToDeviceRange`/`opsCompareDevice`/`opsCompareDeviceRange`; `backend.ts`: `backendSaveSettings`/`apiKeySet`/`backendCreateStore`/`backendUpdateStore`/`backendCreatePc`/`backendUpdatePc`/`backendCreateObject`/`backendUpdateObject`; `serverMonitor.ts`: `trafficBackendClearCounts`/`trafficBackendDemoRecord`; `settings.ts`: `setVirtualMode`/`setLastPortAutoConnect`/`timeSyncNow`/`settingsOpenFile`/`settingsOpenFolder`(`settingsPatch` 는 Phase 14a 부터 이미 토스트). **무음 허용목록(의도적으로 그대로 둠)** — 부팅/폴링/순수 읽기: `getAppSettings`/`setTheme`/`pingPayloadPreview`/`getTimeSyncStatus`, `listSerialPorts`/`serialStatus`, `deviceGetMotors`/`deviceGetMotorState`/`deviceMotorPollingEnsure`/`deviceMotorPollingStop`, `opsLoadFromServer`/`deviceGetOperatingHours`(작업 지시 열거에 없음 — 읽기 성격이 `backendGetStoreDetail` 류와 더 가깝다고 판단해 §6 행 비고에 없는 채로 유지), `backendGetSettings`/`backendGetStoreList`/`backendGetStoreDetail`/`backendCompare`/`apiKeyGetPresence`, `trafficBackendSnapshot`. **의도적 예외 1건** — `backendTasksSetAllowed` 는 작업 지시 예시에 "UI 토글 시 토스트" 로 나오지만, 유일한 호출부(`useBackendServices`)가 키가 이미 저장된 모든 부팅에서도 똑같이 실행돼 매 실행마다 토스트가 뜨게 되므로 무음으로 남겼다(`ipc/backend.ts` 주석에 사유 기록). 호출부의 기존 `.catch(() => {})`/빈 `catch` 는 UI 상태를 갱신하는 곳은 그대로 뒀고(버튼 재활성화/인라인 배너), 아무 것도 하지 않던 주석 몇 곳만 "토스트가 이미 떴다" 는 사실에 맞게 고쳤다(`deviceDetailStore.ts` 의 `applyMotion`/`moveMotor`, `ConnectionSection.tsx`/`ConnectionPopover.tsx` 의 가상모드/자동연결 토글, `routes/settings/index.tsx` 의 파일/폴더 열기, `TimeSyncCard.tsx`, `ScanDialog.tsx`) — catch 블록 자체는 지우지 않았다(언핸들드 리젝션 방지가 여전히 필요) |
 | 전역 에러 안전망 | 없음 | ErrorBoundary + panic hook + window 훅 | `components/ErrorBoundary.tsx`(셸의 `<Outlet/>` 만 감쌈, `shell/AppShell.tsx`) + `shell/useGlobalErrorHooks.ts`(`App.tsx` 에서 1회 설치) | `src/panic_hook.rs` + `lib.rs::run()` | Vitest 3건(`ErrorBoundary.test.tsx`) + Vitest 5건(`shell/useGlobalErrorHooks.test.tsx`) + Rust `#[cfg(test)]` 1건(미실행) | `TESTING` | Phase 14a + Phase 21 + **Phase 22**. React `ErrorBoundary` 는 라우트 콘텐츠만 감싸 타이틀바/내비 레일은 크래시 후에도 살아남는다(렌더 경로 절반, 무변경). **Rust 절반 — Phase 21 구현 완료**: `panic_hook::install()` 이 `lib.rs::run()` 맨 앞, `tauri::Builder::default()` 보다도 먼저 호출되어 stderr + `tracing::error!` 두 곳에 패닉을 기록한다(`logging::init` 이전에 패닉이 나도 stderr 는 절대 비지 않는다) — 아래 "Phase 21 verification" 참고. **프런트 나머지 절반 — Phase 22 구현 완료**: `shell/useGlobalErrorHooks.ts` 가 `window` 의 `error`/`unhandledrejection` 리스너를 `App.tsx` 에서 1회 설치해, `ErrorBoundary` 가 못 잡는(렌더 바깥) 동기 스크립트 에러·처리 안 된 프라미스 거부를 `console.error` 로 기록하고 기존 `useToastStore` 로 짧은 토스트를 띄운다(2초 내 동일 메시지는 1개로 합쳐 루프 스팸을 막음) — 아래 "Phase 22 verification" 참고. 앱 크레이트 전체 컴파일은 이 호스트 제약으로 여전히 미검증이라 `DONE` 이 아니라 `TESTING` |
 
@@ -452,11 +466,11 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다 |
+| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다 |
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
-| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다) |
+| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). **Phase 16 — 모터별 `MoveMotorCommand` 배선 완료**: 슬라이더가 `readOnly` 표시 전용에서
 드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
@@ -4237,7 +4251,8 @@ Phase 19 가 포팅한 `lib/color.ts` 헬퍼 중 네 개가 장치 상세/대시
   (`BoolToColorBrush`/`MotorErrorBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/
   `BoolToRelayLockBrush`)에 `MotionStateToBrush` 는 없다 — 작업 지시 표에도 Play 행이 없다.
   실제 패리티 갭(둘 다 여전히 `bg-green-500`/보더 토큰)이지만, 범위를 벗어나는 변환기라
-  건드리지 않고 다음 슬라이스 후보로 남긴다.
+  건드리지 않고 다음 슬라이스 후보로 남긴다. **→ Phase 32 에서 닫음** — 아래 "Phase 32
+  verification" 참고.
 - **MotorGrid "OK" 배지**, **PowerTab 아이콘 Foreground**, **PowerTab 큰 "잠금 해제됨"/
   "안전 잠금" 라벨 텍스트**, **PowerTab 에러 상태 박스 아이콘**(`HasDeviceError` 바인딩, 네
   변환기 중 어느 것도 아니다) — 전부 XAML 이 정적 테마 리소스를 쓰는 자리라 변환기 바인딩을
@@ -4269,8 +4284,9 @@ Phase 19 가 포팅한 `lib/color.ts` 헬퍼 중 네 개가 장치 상세/대시
 - DeviceHeader Relay 도트는 작업 지시 표의 `powerStatusBrush` 가정 대신 실제 XAML 바인딩인
   `powerStatusDangerBrush` 를 따랐다 — 위 "작업 지시 표와 실제 XAML 이 갈린 지점" 참고,
   오케스트레이터 확인 요청.
-- Play 도트(`MotionStateToBrush`), MotorGrid "OK" 배지, PowerTab 아이콘/큰 라벨 텍스트 —
-  변환기 바인딩이 없거나 범위 밖이라 건드리지 않음(위 "안 건드린 것" 참고).
+- Play 도트(`MotionStateToBrush`, **Phase 32 에서 닫음**), MotorGrid "OK" 배지, PowerTab
+  아이콘/큰 라벨 텍스트 — 변환기 바인딩이 없거나 범위 밖이라 건드리지 않음(위 "안 건드린 것"
+  참고).
 - PowerTab 레이아웃, SlideToUnlock, 자동 재잠금, Play/Stop 커맨드, §11 제품 결정 — 전혀
   손대지 않았다.
 - 커밋/푸시하지 않았다.
@@ -4310,9 +4326,8 @@ XAML 을 우선해 `powerStatusDangerBrush` 를 쓴 것은 C# 헥스(`#F87171` /
   TS/TSX 전용이라 애초에 영향받지 않는다.
 - **실제 장치/브라우저 렌더 없음** — 연결/모터에러/전원/릴레이잠금 색이 화면에서 실제로 어떻게
   보이는지는 Windows 호스트 또는 CI 에서 확인 필요.
-- **Play 도트(`MotionStateToBrush`)** — Phase 31 "안 건드린 것" 잔여. DeviceCard/DeviceHeader
-  Com/Relay/Play 패널의 Play 인디케이터는 여전히 `bg-green-500`/보더 토큰인데 XAML 은
-  `MotionStateToBrushConverter` 에 바인딩한다 → 다음 슬라이스(Phase 32) 후보.
+- ~~**Play 도트(`MotionStateToBrush`)**~~ — Phase 31 "안 건드린 것" 잔여. **→ Phase 32 에서
+  닫음**, 아래 "Phase 32 verification" 참고.
 
 ### English summary
 
@@ -4329,9 +4344,115 @@ same way. Wired `MotorGrid.tsx`'s error stripe and "Error" badge background to `
 text to `powerStatusDangerBrush`, its secondary status cell to `powerStatusBrush`, and its unlocked
 badge text + safety-icon border to `boolToRelayLockBrush`; removed the now-unused
 `isRelayOn`/`relayOn` derivation. Left the Play dots (bound to `MotionStateToBrushConverter`)
-untouched as the next slice. Rust untouched. **Orchestrator verified 2026-10-02 ~10:02 KST:**
+untouched as the next slice — **closed in Phase 32** (see below). Rust untouched. **Orchestrator verified 2026-10-02 ~10:02 KST:**
 cargo **584** / clippy clean / typecheck+lint PASS / vitest **481** (82 files). One trivial
 MotorGrid test fix: jsdom `toHaveStyle` does not match the keyword `transparent`, so the
 assertion was switched to `.style.backgroundColor` (same pattern as Phase 30 ops tests);
 implementation TSX unchanged.
+
+## Phase 32 verification (Play 인디케이터 도트 패리티 — `MotionStateToBrush` on `DeviceCard`/`DeviceHeader`)
+
+Phase 31 이 범위(네 변환기) 밖으로 명시적으로 남긴 Com/Relay/Play 패널의 **Play 도트**를 닫았다 —
+XAML 은 `DashboardPage.xaml:169`/`DeviceDetailPage.xaml:168` 둘 다 Play `Ellipse.Fill` 을
+`MotionStateToBrushConverter`/`MotionStateToBrush` 에 바인딩하는데, 로컬 구현은 여전히
+`active={isPlaying}` → Tailwind `bg-green-500`/`bg-[hsl(var(--border))]` 였다. 호출부 배선만
+하는 패리티 교정이고, Rust 는 전혀 건드리지 않았다.
+
+### 구현 요약
+
+1. **`DeviceCard.tsx`**: `lib/color.ts::motionStateBrush` 를 import 해 Play `IndicatorRow` 를
+   `active={isPlaying}` 대신 `color={motionStateBrush(device.motionState)}` 로 바꿨다 —
+   Playing‖Paused=`var(--conn-accent)`(`#60CDFF`), else=`var(--conn-neutral)`. 이제 Play 행에서만
+   쓰이던 로컬 `isPlaying` 불리언을 지웠다(Play/Stop 버튼 라벨은 `motionStateButtonLabel` 이라
+   무관, 안 건드림). Com/Relay 도트는 Phase 31 이 남긴 `boolToColorBrush`/`powerStatusBrush`
+   그대로 유지.
+2. **`DeviceHeader.tsx`**: 이미 모션 필 도트에 쓰던 `motionColor`(=
+   `motionStateBrush(motionState)`) 를 그대로 재사용해 Play `IndicatorRow` 에
+   `color={motionColor}` 로 넘겼다 — 새 호출이 아니라 기존 변수 재사용이라 가장 작은 diff다.
+   필 도트의 `motionColor` 와이어링은 건드리지 않았다(작업 지시 요구사항). 마찬가지로 Play
+   행에서만 쓰이던 로컬 `isPlaying` 을 지웠다. Com/Relay 도트는 Phase 31 이 남긴
+   `boolToColorBrush`/`powerStatusDangerBrush` 그대로 유지.
+3. **`IndicatorRow`**: 두 파일 모두 Phase 31 이 추가한 `color?: string` 분기를 그대로 썼다 —
+   컴포넌트 자체는 재설계하지 않았다. `active` prop 은 시그니처에 남아 있지만(함수 바디에서
+   여전히 참조돼 `noUnusedParameters` 위반 아님) 이제 두 파일 어느 호출부도 안 넘긴다 —
+   죽은 코드가 아니라 Com/Relay 때처럼 "사전에 존재하던, 요청 범위 밖인" 분기라 지우지 않았다.
+4. **`lib/color.ts` 는 한 글자도 바뀌지 않았다** — `motionStateBrush` 는 Phase 19 에서 이미
+   올바르게 포팅됐고 Phase 28 이 모션 필/버튼 라벨에 먼저 썼다. 이번 슬라이스는 호출부
+   배선뿐이다.
+5. **Rust 는 전혀 건드리지 않았다** — TS/TSX 전용 슬라이스.
+
+### 테스트
+
+- `DeviceCard.test.tsx`: Playing/Paused/Stopped 세 상태로 리렌더해 Play 도트가
+  `var(--conn-accent)`(Playing, Paused) / `var(--conn-neutral)`(Stopped) 인지, `className` 에
+  `bg-green-500` 이 없는지 어서션 추가(Phase 31 Com/Relay 테스트와 같은 패턴).
+- `DeviceHeader.test.tsx`: 동일 패턴, Play 도트가 `var(--conn-accent)`/`var(--conn-neutral)` 인지
+  및 `bg-green-500` 부재를 어서션.
+- Phase 28/31 의 기존 어서션(상태 색, Com/Relay 브러시, 버튼 라벨, duration 패딩)은 안 건드렸다.
+
+### 안 건드린 것 (의도적)
+
+- **Play/Stop 커맨드** — `DashboardPage.xaml.cs.PlayStopButton_Click` 과 마찬가지로 여전히
+  TODO/§11 제품 BLOCKED, 버튼 `onClick` 핸들러는 손대지 않았다.
+- **Phase 28 모션 필/필 도트, 상태 색, 버튼 라벨** — 이미 배선돼 있어 재배선하지 않았다.
+- **IndicatorRow 컴포넌트 설계** — Phase 31 이 추가한 `color?: string` 분기 그대로, `active` 분기
+  제거 등 추가 리팩터 없음.
+- 운영시간, 키링, 골든 COM, 현장 파일럿, XBee 전용 설정, `thiserror`/`AppError`, Phase 27 라이브
+  세션, SNTP/`TimeSyncBadge`, ops 칩 재설계, 앱 크레이트 풀 컴파일 요구, autosync 배지 확장,
+  ARM64, operating-hours 뒤로가기 — 전부 손대지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/dashboard/DeviceCard.tsx` | `motionStateBrush` import, Play `IndicatorRow` 를 `color={motionStateBrush(device.motionState)}` 로, 이제 안 쓰이는 `isPlaying` 제거 |
+| `app/src/routes/dashboard/DeviceCard.test.tsx` | Play 도트가 `--conn-accent`(Playing/Paused)/`--conn-neutral`(Stopped) 인지, `bg-green-500` 부재 어서션 추가 |
+| `app/src/routes/device-detail/DeviceHeader.tsx` | Play `IndicatorRow` 를 `color={motionColor}` 로(기존 `motionStateBrush` 호출 재사용), 이제 안 쓰이는 `isPlaying` 제거 |
+| `app/src/routes/device-detail/DeviceHeader.test.tsx` | Play 도트가 `--conn-accent`(Playing/Paused)/`--conn-neutral`(Stopped) 인지, `bg-green-500` 부재 어서션 추가 |
+| `docs/migration-status.md` | 요약 Phase 32 항목 + §5 값 변환기 행 + §6 2개 행(대시보드 카드/헤더) + Phase 31 "안 건드린 것"/PARTIAL/영문 요약의 Play 도트 잔여 메모 갱신 + 이 절 |
+| `docs/parity-checklist.md` | Play 도트 관련 행의 비고에 Phase 32 배선 메모 추가 |
+
+### ✅ 실행 검증 완료 (2026-10-02 ~10:12 KST, 오케스트레이터)
+
+구현 Claude 세션에서는 `pnpm`/`cargo` 권한이 거부되어 projected 수치만 남겼고, 오케스트레이터가
+아래 명령으로 확정했다. Play 도트 배선(`motionStateBrush`/`motionColor`)과 테스트 어서션
+(`--conn-accent`/`--conn-neutral`, `bg-green-500` 부재)은 spot-check 로 실제임을 확인했고,
+추가 테스트 보정은 필요 없었다.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **483** / **82** files (Phase 31 481 + DeviceCard/DeviceHeader Play 도트 2건; projected 와 일치) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (Rust 미변경; ignored 3 doc-tests) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX 전용이라 애초에 영향받지 않는다.
+- **실제 장치/브라우저 렌더 없음** — Play 도트 색이 화면에서 실제로 어떻게 보이는지는 Windows
+  호스트 또는 CI 에서 확인 필요.
+- **Play/Stop 커맨드 구현** — 여전히 TODO/§11 제품 BLOCKED, 이번 슬라이스 범위 밖.
+
+### English summary
+
+Phase 31 explicitly left the Com/Relay/Play panel's **Play indicator dots** out of scope (its four
+converters didn't include `MotionStateToBrush`). Closed that gap: `DeviceCard.tsx`'s Play dot now
+uses `motionStateBrush(device.motionState)` instead of `active={isPlaying}` → Tailwind
+`bg-green-500`/border token; `DeviceHeader.tsx`'s Play dot reuses the `motionColor` variable
+already computed for the motion-state pill (no new call site, smallest diff). Removed the now-dead
+`isPlaying` local from both files; the Play/Stop button label (`motionStateButtonLabel`) and the
+Phase 28 motion pill wiring were untouched. `lib/color.ts` unchanged — `motionStateBrush` was
+already correctly ported in Phase 19. Rust untouched. Added Vitest assertions on both components:
+`var(--conn-accent)` for Playing/Paused, `var(--conn-neutral)` for Stopped, and absence of
+`bg-green-500` on the Play dot. Orchestrator measured (2026-10-02 ~10:12 KST): typecheck/lint
+PASS, vitest **483**/82 files, cargo **584**, clippy clean.
 

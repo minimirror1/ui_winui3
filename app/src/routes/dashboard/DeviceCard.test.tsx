@@ -151,6 +151,35 @@ describe("DeviceCard", () => {
     });
   });
 
+  it("colors the Play dot with --conn-accent for Playing|Paused, else --conn-neutral (MotionStateToBrush parity)", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing" }} />
+      </MemoryRouter>,
+    );
+    const playDot = screen.getByText("Play").nextSibling as HTMLElement;
+    expect(playDot).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
+    expect(playDot.className).not.toMatch(/bg-green-500/);
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Paused" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+      backgroundColor: "var(--conn-accent)",
+    });
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
+      </MemoryRouter>,
+    );
+    const stoppedPlayDot = screen.getByText("Play").nextSibling as HTMLElement;
+    expect(stoppedPlayDot).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
+    expect(stoppedPlayDot.className).not.toMatch(/bg-green-500/);
+  });
+
   it("shows Play for Stopped/Paused and Stop only for Playing (MotionStateToButtonLabelConverter parity)", () => {
     const { rerender } = render(
       <MemoryRouter>

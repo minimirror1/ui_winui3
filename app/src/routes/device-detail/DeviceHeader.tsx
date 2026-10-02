@@ -17,7 +17,6 @@ export function DeviceHeader({
 }) {
   const motionState = device?.motionState ?? "Idle";
   const motionColor = motionStateBrush(motionState);
-  const isPlaying = motionState === "Playing" || motionState === "Paused";
 
   return (
     <div className="grid grid-cols-[4px_1fr] overflow-hidden rounded-lg">
@@ -60,7 +59,7 @@ export function DeviceHeader({
         <div className="flex flex-col gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-2 text-[11px]">
           <IndicatorRow label="Com" color={boolToColorBrush(device?.isConnected ?? false)} />
           <IndicatorRow label="Relay" color={powerStatusDangerBrush(device?.powerStatus)} />
-          <IndicatorRow label="Play" active={isPlaying} />
+          <IndicatorRow label="Play" color={motionColor} />
         </div>
       </div>
     </div>

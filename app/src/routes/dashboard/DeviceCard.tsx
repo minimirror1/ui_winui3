@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
-import { boolToColorBrush, deviceCardStatusBrush, powerStatusBrush } from "@/lib/color";
+import { boolToColorBrush, deviceCardStatusBrush, motionStateBrush, powerStatusBrush } from "@/lib/color";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { motionStateButtonLabel } from "@/lib/status";
 import type { DeviceDto } from "@/ipc/DeviceDto";
@@ -13,9 +13,6 @@ import type { DeviceDto } from "@/ipc/DeviceDto";
 export function DeviceCard({ device }: { device: DeviceDto }) {
   const navigate = useNavigate();
   const statusColor = deviceCardStatusBrush(device.cardStatus);
-  // Play indicator dot (Com/Relay/Play panel) reflects motion activity (Playing|Paused), distinct
-  // from the Play/Stop button label below, which is Playing-only per `MotionStateToButtonLabelConverter`.
-  const isPlaying = device.motionState === "Playing" || device.motionState === "Paused";
   const buttonLabel = motionStateButtonLabel(device.motionState);
 
   const goToDetail = () => navigate(`/devices/${device.id}`);
@@ -66,7 +63,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           <div className="flex flex-col gap-1 text-right text-[11px] text-[hsl(var(--muted-foreground))]">
             <IndicatorRow label="Com" color={boolToColorBrush(device.isConnected)} />
             <IndicatorRow label="Relay" color={powerStatusBrush(device.powerStatus)} />
-            <IndicatorRow label="Play" active={isPlaying} />
+            <IndicatorRow label="Play" color={motionStateBrush(device.motionState)} />
           </div>
         </div>
 
