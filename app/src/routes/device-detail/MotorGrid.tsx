@@ -7,6 +7,7 @@ import type { MotorDto } from "@/ipc/MotorDto";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { angleToRaw } from "@/lib/motor";
 import { cn } from "@/lib/cn";
+import { motorErrorBrush } from "@/lib/color";
 
 /** `MotorPollingIntervals` — the WinUI `ComboBox`'s fixed item list, 250–5000ms. */
 const POLLING_INTERVALS_MS = [250, 500, 1000, 2000, 5000];
@@ -88,7 +89,8 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
   return (
     <div className="flex overflow-hidden rounded-md border border-[hsl(var(--border))]">
       <span
-        className={cn("w-[3px]", motor.isError ? "bg-red-500" : "bg-[hsl(var(--border))]")}
+        className="w-[3px]"
+        style={{ backgroundColor: motorErrorBrush(motor.isError) }}
         aria-hidden="true"
       />
       <div className="flex-1 space-y-2 p-3">
@@ -97,8 +99,9 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
           <span
             className={cn(
               "rounded px-1.5 py-0.5 text-[10px] font-semibold text-white",
-              motor.isError ? "bg-red-500" : "bg-green-600",
+              !motor.isError && "bg-green-600",
             )}
+            style={motor.isError ? { backgroundColor: motorErrorBrush(true) } : undefined}
           >
             {motor.isError ? "Error" : "OK"}
           </span>

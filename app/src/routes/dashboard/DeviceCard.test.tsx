@@ -111,6 +111,46 @@ describe("DeviceCard", () => {
     expect(dot.style.backgroundColor).toBe("var(--conn-fault)");
   });
 
+  it("colors the Com dot with --conn-connected/--conn-disconnected (BoolToColorBrush parity)", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, isConnected: true }} />
+      </MemoryRouter>,
+    );
+    const comDot = screen.getByText("Com").nextSibling as HTMLElement;
+    expect(comDot).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
+    expect(comDot.className).not.toMatch(/bg-green-500/);
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, isConnected: false }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Com").nextSibling as HTMLElement).toHaveStyle({
+      backgroundColor: "var(--conn-disconnected)",
+    });
+  });
+
+  it("colors the Relay dot with --conn-success/--conn-neutral (PowerStatusToBrush parity)", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, powerStatus: "ON" }} />
+      </MemoryRouter>,
+    );
+    const relayDot = screen.getByText("Relay").nextSibling as HTMLElement;
+    expect(relayDot).toHaveStyle({ backgroundColor: "var(--conn-success)" });
+    expect(relayDot.className).not.toMatch(/bg-green-500/);
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, powerStatus: "OFF" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
+      backgroundColor: "var(--conn-neutral)",
+    });
+  });
+
   it("shows Play for Stopped/Paused and Stop only for Playing (MotionStateToButtonLabelConverter parity)", () => {
     const { rerender } = render(
       <MemoryRouter>

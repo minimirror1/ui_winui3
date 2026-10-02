@@ -73,4 +73,29 @@ describe("MotorGrid", () => {
     fireEvent.pointerUp(slider, { target: { value: "45" } });
     expect(moveMotor).toHaveBeenCalledTimes(1);
   });
+
+  it("colors the error stripe/badge with --conn-motor-error, else transparent (MotorErrorBrush parity)", () => {
+    const { rerender } = render(<MotorGrid deviceId={3} />);
+
+    const stripe = () =>
+      screen.getByText("1-1").closest(".flex.overflow-hidden")!.firstElementChild as HTMLElement;
+    // jsdom's toHaveStyle does not reliably match the keyword `transparent`; assert the
+    // inline style string the same way CompareDialog/DevicePane Phase 30 tests do.
+    expect(stripe().style.backgroundColor).toBe("transparent");
+    const okBadge = screen.getByText("OK");
+    expect(okBadge.className).toMatch(/bg-green-600/);
+    expect(okBadge.style.backgroundColor).not.toBe("var(--conn-motor-error)");
+
+    useDeviceDetailStore.setState({
+      motors: [{ ...MOTOR, isError: true, status: "Overload" }],
+      moveMotor,
+    });
+    rerender(<MotorGrid deviceId={3} />);
+
+    expect(stripe().style.backgroundColor).toBe("var(--conn-motor-error)");
+    const errorBadge = screen.getByText("Error");
+    expect(errorBadge.style.backgroundColor).toBe("var(--conn-motor-error)");
+    expect(errorBadge.className).not.toMatch(/bg-red-500/);
+    expect(stripe().className).not.toMatch(/bg-red-500/);
+  });
 });

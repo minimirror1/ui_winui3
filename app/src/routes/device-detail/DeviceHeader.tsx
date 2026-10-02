@@ -1,6 +1,6 @@
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { cn } from "@/lib/cn";
-import { motionStateBrush } from "@/lib/color";
+import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
 
 /**
@@ -22,7 +22,8 @@ export function DeviceHeader({
   return (
     <div className="grid grid-cols-[4px_1fr] overflow-hidden rounded-lg">
       <span
-        className={cn("block", device?.isConnected ? "bg-green-500" : "bg-[hsl(var(--border))]")}
+        className="block"
+        style={{ backgroundColor: boolToColorBrush(device?.isConnected ?? false) }}
         aria-hidden="true"
       />
       <div className="flex flex-wrap items-center justify-between gap-4 bg-[hsl(var(--card))] px-4 py-3">
@@ -57,8 +58,8 @@ export function DeviceHeader({
         </div>
 
         <div className="flex flex-col gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-2 text-[11px]">
-          <IndicatorRow label="Com" active={device?.isConnected ?? false} />
-          <IndicatorRow label="Relay" active={device?.powerStatus === "ON"} />
+          <IndicatorRow label="Com" color={boolToColorBrush(device?.isConnected ?? false)} />
+          <IndicatorRow label="Relay" color={powerStatusDangerBrush(device?.powerStatus)} />
           <IndicatorRow label="Play" active={isPlaying} />
         </div>
       </div>
@@ -66,14 +67,26 @@ export function DeviceHeader({
   );
 }
 
-function IndicatorRow({ label, active }: { label: string; active: boolean }) {
+function IndicatorRow({
+  label,
+  active,
+  color,
+}: {
+  label: string;
+  active?: boolean;
+  color?: string;
+}) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="w-10 text-[hsl(var(--muted-foreground))]">{label}</span>
-      <span
-        className={cn("h-2 w-2 rounded-full", active ? "bg-green-500" : "bg-[hsl(var(--border))]")}
-        aria-hidden="true"
-      />
+      {color ? (
+        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+      ) : (
+        <span
+          className={cn("h-2 w-2 rounded-full", active ? "bg-green-500" : "bg-[hsl(var(--border))]")}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 }

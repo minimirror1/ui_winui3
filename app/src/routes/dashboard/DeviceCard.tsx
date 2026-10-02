@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
-import { deviceCardStatusBrush } from "@/lib/color";
+import { boolToColorBrush, deviceCardStatusBrush, powerStatusBrush } from "@/lib/color";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { motionStateButtonLabel } from "@/lib/status";
 import type { DeviceDto } from "@/ipc/DeviceDto";
@@ -64,8 +64,8 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           </div>
 
           <div className="flex flex-col gap-1 text-right text-[11px] text-[hsl(var(--muted-foreground))]">
-            <IndicatorRow label="Com" active={device.isConnected} />
-            <IndicatorRow label="Relay" active={device.powerStatus === "ON"} />
+            <IndicatorRow label="Com" color={boolToColorBrush(device.isConnected)} />
+            <IndicatorRow label="Relay" color={powerStatusBrush(device.powerStatus)} />
             <IndicatorRow label="Play" active={isPlaying} />
           </div>
         </div>
@@ -115,14 +115,26 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   );
 }
 
-function IndicatorRow({ label, active }: { label: string; active: boolean }) {
+function IndicatorRow({
+  label,
+  active,
+  color,
+}: {
+  label: string;
+  active?: boolean;
+  color?: string;
+}) {
   return (
     <div className="flex items-center justify-end gap-1.5">
       <span>{label}</span>
-      <span
-        className={cn("h-[7px] w-[7px] rounded-full", active ? "bg-green-500" : "bg-[hsl(var(--border))]")}
-        aria-hidden="true"
-      />
+      {color ? (
+        <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+      ) : (
+        <span
+          className={cn("h-[7px] w-[7px] rounded-full", active ? "bg-green-500" : "bg-[hsl(var(--border))]")}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 }

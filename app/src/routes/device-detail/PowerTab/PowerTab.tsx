@@ -4,7 +4,8 @@ import { SlideToUnlock } from "@/components/SlideToUnlock";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
-import { canSetPower, isRelayOn, useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { boolToRelayLockBrush, powerStatusBrush, powerStatusDangerBrush } from "@/lib/color";
+import { canSetPower, useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { Metrics } from "./Metrics";
 
 /**
@@ -38,7 +39,6 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
   const secondsRemaining = useDeviceDetailStore((state) => state.relayAutoLockSecondsRemaining);
   const powerStatusMessage = useDeviceDetailStore((state) => state.powerStatusMessage);
 
-  const relayOn = isRelayOn(device);
   const hasError = device?.hasError === true;
   const powerStatus = device?.powerStatus ?? "OFF";
 
@@ -67,12 +67,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">⚡ {t("DeviceDetail_RelayControl")}</h2>
         <span
-          className={cn(
-            "text-xs",
-            isRelayUnlocked
-              ? "text-emerald-600 dark:text-emerald-400"
-              : "text-[hsl(var(--muted-foreground))]",
-          )}
+          className={cn("text-xs", !isRelayUnlocked && "text-[hsl(var(--muted-foreground))]")}
+          style={isRelayUnlocked ? { color: boolToRelayLockBrush(isRelayUnlocked) } : undefined}
         >
           {isRelayUnlocked
             ? t("DeviceDetail_RelayBadgeUnlocked")
@@ -87,10 +83,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             <span className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
               <span
                 aria-hidden="true"
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  relayOn ? "bg-red-500" : "bg-[hsl(var(--muted-foreground))]",
-                )}
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: powerStatusDangerBrush(powerStatus) }}
               />
               {t("DeviceDetail_RelayCurrentStatus")}
             </span>
@@ -98,10 +92,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           </div>
 
           <p
-            className={cn(
-              "text-5xl font-bold leading-tight",
-              relayOn ? "text-red-500" : "text-[hsl(var(--muted-foreground))]",
-            )}
+            className="text-5xl font-bold leading-tight"
+            style={{ color: powerStatusDangerBrush(powerStatus) }}
           >
             {powerStatus}
           </p>
@@ -117,7 +109,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               <p className="mb-0.5 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
                 {t("DeviceDetail_RelayStatus")}
               </p>
-              <p className={cn("text-[13px]", relayOn && "text-emerald-600 dark:text-emerald-400")}>
+              <p className="text-[13px]" style={{ color: powerStatusBrush(powerStatus) }}>
                 {powerStatus}
               </p>
             </div>
@@ -133,10 +125,9 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               aria-hidden="true"
               className={cn(
                 "flex h-9 w-9 items-center justify-center rounded-lg border bg-[hsl(var(--muted))]",
-                isRelayUnlocked
-                  ? "border-emerald-400 text-emerald-600 dark:text-emerald-400"
-                  : "border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]",
+                isRelayUnlocked ? "text-emerald-600 dark:text-emerald-400" : "text-[hsl(var(--muted-foreground))]",
               )}
+              style={{ borderColor: boolToRelayLockBrush(isRelayUnlocked) }}
             >
               {isRelayUnlocked ? "🔓" : "🔒"}
             </div>

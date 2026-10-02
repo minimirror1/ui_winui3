@@ -66,4 +66,36 @@ describe("DeviceHeader", () => {
     rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Stopped" }} onBack={() => {}} />);
     expect(pillDot("Stopped")).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
   });
+
+  it("colors the left accent bar and Com dot with --conn-connected/--conn-disconnected (BoolToColorBrush parity)", () => {
+    const { container, rerender } = render(
+      <DeviceHeader device={{ ...DEVICE, isConnected: true }} onBack={() => {}} />,
+    );
+    const accentBar = container.querySelector(".block") as HTMLElement;
+    expect(accentBar).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
+    const comDot = screen.getByText("Com").nextSibling as HTMLElement;
+    expect(comDot).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
+    expect(accentBar.className).not.toMatch(/bg-green-500/);
+    expect(comDot.className).not.toMatch(/bg-green-500/);
+
+    rerender(<DeviceHeader device={{ ...DEVICE, isConnected: false }} onBack={() => {}} />);
+    const disconnectedAccentBar = container.querySelector(".block") as HTMLElement;
+    expect(disconnectedAccentBar).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
+    const disconnectedComDot = screen.getByText("Com").nextSibling as HTMLElement;
+    expect(disconnectedComDot).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
+  });
+
+  it("colors the Relay dot with --conn-danger/--conn-neutral (PowerStatusToDangerBrush parity)", () => {
+    const { rerender } = render(
+      <DeviceHeader device={{ ...DEVICE, powerStatus: "ON" }} onBack={() => {}} />,
+    );
+    const relayDot = screen.getByText("Relay").nextSibling as HTMLElement;
+    expect(relayDot).toHaveStyle({ backgroundColor: "var(--conn-danger)" });
+    expect(relayDot.className).not.toMatch(/bg-green-500/);
+
+    rerender(<DeviceHeader device={{ ...DEVICE, powerStatus: "OFF" }} onBack={() => {}} />);
+    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
+      backgroundColor: "var(--conn-neutral)",
+    });
+  });
 });

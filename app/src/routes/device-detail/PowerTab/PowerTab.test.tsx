@@ -205,6 +205,45 @@ describe("PowerTab", () => {
     expect(powerOn()).toBeDisabled();
   });
 
+  it("colors the hero LED/status text with --conn-danger/--conn-neutral (PowerStatusToDangerBrush parity)", () => {
+    const { rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
+
+    const statusText = screen.getAllByText("OFF")[0];
+    expect(statusText).toHaveStyle({ color: "var(--conn-neutral)" });
+    expect(statusText.className).not.toMatch(/text-red-500|text-\[hsl\(var\(--muted-foreground\)\)\]/);
+
+    act(() => {
+      useDeviceDetailStore.setState({ device: device({ powerStatus: "ON" }) });
+    });
+    rerender(<PowerTab deviceId={DEVICE_ID} />);
+    const onText = screen.getAllByText("ON")[0];
+    expect(onText).toHaveStyle({ color: "var(--conn-danger)" });
+    expect(onText.className).not.toMatch(/text-red-500/);
+  });
+
+  it("colors the secondary relay-status text with --conn-success/--conn-neutral (PowerStatusToBrush parity)", () => {
+    useDeviceDetailStore.setState({ device: device({ powerStatus: "ON" }) });
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    const statusCells = screen.getAllByText("ON");
+    const secondary = statusCells[statusCells.length - 1];
+    expect(secondary).toHaveStyle({ color: "var(--conn-success)" });
+    expect(secondary.className).not.toMatch(/text-emerald-600/);
+  });
+
+  it("colors the unlocked badge text and icon border with --conn-success/--conn-neutral (BoolToRelayLockBrush parity)", async () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    const lockedBadge = screen.getByText("● 안전 잠금");
+    expect(lockedBadge.className).not.toMatch(/text-emerald-600/);
+
+    await slideToUnlock();
+
+    const unlockedBadge = screen.getByText("● 제어 활성화");
+    expect(unlockedBadge).toHaveStyle({ color: "var(--conn-success)" });
+    expect(unlockedBadge.className).not.toMatch(/text-emerald-600/);
+  });
+
   it("offers error clear only while the device reports an error", async () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
