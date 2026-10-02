@@ -317,6 +317,20 @@ describe("PowerTab", () => {
     expect(powerOff().style.backgroundColor).toBe("var(--relay-power-off-bg)");
   });
 
+  it("carries the PointerOver/Pressed hover classes for the Power ON/OFF buttons (Button.Resources parity)", () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    // jsdom doesn't apply stylesheets, so `:hover`/`:active` can't be asserted via computed
+    // style here — this checks the hook (class → app.css `--relay-power-{off,on}-{hover,pressed}-*`
+    // tokens) that carries the PointerOver/Pressed hexes instead.
+    expect(powerOff().className).toMatch(/\brelay-power-off-btn\b/);
+    expect(powerOn().className).toMatch(/\brelay-power-on-btn\b/);
+
+    // Idle Phase 36 tokens still apply underneath the new hover/pressed classes.
+    expect(powerOff().style.backgroundColor).toBe("var(--relay-power-off-bg)");
+    expect(powerOn().style.backgroundColor).toBe("var(--relay-power-on-bg)");
+  });
+
   it("offers error clear only while the device reports an error", async () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 

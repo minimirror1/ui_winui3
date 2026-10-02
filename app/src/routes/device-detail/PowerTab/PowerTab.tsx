@@ -177,6 +177,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           <div className="grid grid-cols-2 gap-2">
             <Button
               variant="outline"
+              className="relay-power-off-btn"
               disabled={!canSetPower(isRelayUnlocked, device, "Off")}
               onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "Off")}
               style={{
@@ -189,6 +190,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             </Button>
             <Button
               variant="outline"
+              className="relay-power-on-btn"
               disabled={!canSetPower(isRelayUnlocked, device, "On")}
               onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "On")}
               style={{

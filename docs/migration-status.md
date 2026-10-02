@@ -409,6 +409,16 @@
   `style` 로 교체했다. Claude 세션은 `pnpm` 권한 거부로 자체 검증 불가였으나,
   오케스트레이터 실측(2026-10-02 ~11:16 KST): typecheck/lint PASS, vitest **491**/82,
   cargo **584**, clippy clean — 아래 "Phase 36 verification" 참고.
+- Phase 37(PowerTab **Power ON/OFF 버튼 PointerOver/Pressed hover** 브러시 닫기 — Phase 36 이
+  "idle 패리티만" 수용 기준으로 삼고 명시적으로 범위 밖에 남긴 자리) 구현 완료 → §6 "장치 상세 —
+  전원 릴레이" 행의 Phase 36 잔여 메모가 닫혔다 — 아래 "Phase 37 verification" 참고. `app.css` 에
+  hover/pressed 토큰 12개(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`, 라이트/다크,
+  XAML `Button.Resources` PointerOver/Pressed 정확한 헥스)를 추가하고, `.relay-power-off-btn`/
+  `.relay-power-on-btn` 클래스의 `:hover`/`:active` 규칙(`!important` — 인라인 idle `style` 과
+  outline variant 의 `hover:bg-[hsl(var(--muted))]` 를 이겨야 함)을 신설해 두 버튼에 꽂았다. Phase
+  36 idle 인라인 `style` 과 토큰 6개는 그대로. 오케스트레이터 실측(2026-10-02 ~11:24 KST):
+  typecheck/lint PASS, vitest **492**/82, cargo **584**, clippy clean — 아래 "Phase 37
+  verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -540,7 +550,7 @@
 `--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
 `SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
-| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다 |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
 | 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 10건(`SlideToUnlock.test.tsx`, pointer 이벤트) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
@@ -4929,8 +4939,8 @@ cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-ta
 - **실제 장치/브라우저 렌더 없음** — 라이트/다크 토큰이 화면에서 실제로 어떻게 보이는지, hover
   시 outline variant 의 `hover:bg-[hsl(var(--muted))]` 가 인라인 배경색 위에서 실제로 안 보이는지는
   Windows 호스트 또는 CI 에서 확인 필요.
-- **PointerOver/Pressed hover 브러시** — 범위 밖(의도적), idle 패리티만 이번 슬라이스의 수용
-  기준.
+- ~~**PointerOver/Pressed hover 브러시**~~ — Phase 37 이 닫았다(아래 "Phase 37 verification"
+  참고).
 
 ### English summary
 
@@ -4946,4 +4956,113 @@ hover brushes were left out as a deliberate scope cut (idle parity is the accept
 Phase 31/35 brushes, SlideToUnlock / auto-relock / `canSetPower` / `clearDeviceError`, and Rust
 untouched. Added one Vitest case (+1 → 491). Claude could not run `pnpm`;
 orchestrator measured typecheck/lint PASS, vitest **491**/82, cargo **584**, clippy clean.
+
+## Phase 37 verification (PowerTab Power ON/OFF 버튼 PointerOver/Pressed hover 브러시)
+
+Phase 36 이 "idle 패리티만 수용 기준"이라며 명시적으로 범위 밖에 남긴 마지막 PowerTab 정적 테마
+자리 — Power OFF/ON 버튼의 PointerOver/Pressed Background/Foreground/BorderBrush
+(`DeviceDetailPage.xaml` Button.Resources ThemeDictionaries, Off 버튼 ~L703-737 / On 버튼
+~L738-772) — 를 닫았다.
+
+### 구현 요약
+
+1. **`app.css` 신규 토큰 12개**: `:root`/`.dark` 에 `--relay-power-off-hover-bg/fg/border`,
+   `--relay-power-off-pressed-bg/fg/border`, `--relay-power-on-hover-bg/fg/border`,
+   `--relay-power-on-pressed-bg/fg/border` — 전부 XAML `ButtonBackgroundPointerOver`/
+   `ButtonForegroundPointerOver`/`ButtonBorderBrushPointerOver`(hover)·`ButtonBackgroundPressed`/
+   `ButtonForegroundPressed`/`ButtonBorderBrushPressed`(pressed) 헥스 그대로. Phase 36 idle
+   토큰 6개(`--relay-power-{off,on}-{bg,fg,border}`)와 Phase 31/35 `--conn-*`/`--relay-*-text`
+   토큰은 손대지 않았다.
+2. **`app.css` 신규 규칙**: `.relay-power-off-btn:hover`/`:active`,
+   `.relay-power-on-btn:hover`/`:active` 4개 — 각각 새 토큰으로 `background-color`/`color`/
+   `border-color` 를 `!important` 로 세팅. `!important` 가 필요한 이유 둘:
+   (a) Phase 36 idle 인라인 `style`(배경/글자/테두리) 은 캐스케이드상 외부 스타일시트의 일반
+   선언보다 항상 이기므로, `!important` 없이는 `:hover`/`:active` 규칙이 인라인 idle 색을 못
+   이긴다; (b) shadcn `outline` variant 의 `hover:bg-[hsl(var(--muted))]` 유틸리티도 같은
+   속성(`background-color`)을 건드리므로 역시 이겨야 한다. (Tailwind v4 유틸리티는
+   `@layer utilities` 안에 있고 이 두 규칙은 레이어 밖이라 레이어 우선순위만으로도 이기지만,
+   idle 인라인 `style` 을 이기려면 레이어와 무관하게 `!important` 가 필수.)
+3. **`PowerTab.tsx`**: Off 버튼에 `className="relay-power-off-btn"`, On 버튼에
+   `className="relay-power-on-btn"` 추가. Phase 36 의 인라인 `style`(idle 토큰 6개)과
+   `variant="outline"` 은 그대로 — 2단계 CSS 규칙이 hover/pressed 시 그 위에서 이긴다.
+4. `canSetPower`/`onClick`/`disabled`, SlideToUnlock, 자동 재잠금, Rust, Phase 31/35/36 브러시
+   헬퍼/토큰은 전혀 건드리지 않았다. 비활성 버튼의 `:hover` 는 그대로 — `disabled:pointer-events-none`
+   (기존 Button 컴포넌트)이 마우스 상호작용 자체를 막으므로 별도 가드를 추가하지 않았다.
+
+### 테스트
+
+- `PowerTab.test.tsx` 에 신규 케이스 1개 추가: Power OFF/ON 버튼의 `className` 에
+  `relay-power-off-btn`/`relay-power-on-btn` 이 있는지, 그리고 Phase 36 idle 토큰
+  (`.style.backgroundColor` 등)이 여전히 유지되는지 어서션.
+- **jsdom 한계 — 정직하게 기록**: jsdom 은 `render()` 된 컴포넌트에 실제 스타일시트(`app.css`)를
+  로드/적용하지 않고, `:hover`/`:active` 의사 클래스를 통한 computed style 계산도 지원하지 않는다
+  (`fireEvent.mouseOver` 로 `:hover` 를 "흉내" 낼 수 없음 — jsdom 은 CSSOM 캐스케이드를 안 돈다).
+  그래서 hover/pressed 시 실제 배경/글자/테두리 색이 바뀌는지는 Vitest 로 **검증 불가** — 클래스가
+  붙어 있는지(= 토큰을 끌어오는 훅이 꽂혔는지)만 어서션했다. 실제 hover 렌더는 Windows
+  호스트/브라우저에서 눈으로 확인 필요.
+  - 총 케이스 수(실측): Phase 36 의 13건 → PowerTab.test.tsx 14건(신규 1건 추가; 파일 합계는
+    Phase 36 커밋 시점 기준과 다를 수 있으나 전체 vitest는 Phase 36 **491** → **492**/82).
+
+### 안 건드린 것 (의도적)
+
+- SlideToUnlock, 자동 재잠금 15초 카운트다운, `canSetPower`, `clearDeviceError` — 안전 로직
+  전부 그대로.
+- Phase 36 idle 토큰/인라인 `style`, Phase 31/35 브러시 헬퍼 — 전혀 재작성하지 않았다.
+- Rust, MotorGrid "OK" 배지(Phase 34), CompareDialog/DevicePane(Phase 33), Play 도트(Phase 32),
+  PowerTab 잠금 아이콘/제목/에러 원(Phase 35) — 전부 그대로.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 hover/pressed 토큰 12개 추가 + `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙 4개 신설 |
+| `app/src/routes/device-detail/PowerTab/PowerTab.tsx` | Power OFF/ON 버튼에 `relay-power-off-btn`/`relay-power-on-btn` `className` 추가(인라인 idle `style` 은 그대로) |
+| `app/src/routes/device-detail/PowerTab/PowerTab.test.tsx` | 신규 케이스 1건 추가(hover/pressed 클래스 존재 + idle 토큰 유지; jsdom 한계로 실제 hover 색 미검증) |
+| `docs/migration-status.md` | 요약 Phase 37 항목 + §6 "장치 상세 — 전원 릴레이" 행 + Phase 36 PARTIAL 메모 갱신 + 이 절 |
+| `docs/parity-checklist.md` | 전원 릴레이 행에 Phase 37 hover/pressed 토큰 닫힘 메모 추가 |
+
+### ✅ Orchestrator verification (2026-10-02 ~11:24 KST)
+
+구현 Claude 세션은 `pnpm`/`cargo` 권한 거부로 자체 검증을 못 했고, 오케스트레이터가 아래를 **실측**했다.
+트리비얼 테스트 수정 없음(Phase 35 셀렉터 충돌과 달리 이번 슬라이스는 그대로 통과).
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS — 492**/82 files (Phase 36의 491 + 신규 케이스 1) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX/CSS 전용이라 애초에 영향받지 않는다.
+- **실제 장치/브라우저 렌더 없음** — hover/pressed 시 실제 배경/글자/테두리 색이 XAML 과
+  일치하는지는 jsdom 으로 검증 불가. Windows 호스트 또는 CI 에서 눈으로 확인 필요.
+
+### English summary
+
+Phase 36 explicitly left the Power ON/OFF buttons' PointerOver/Pressed hover brushes out of scope
+(idle parity was the Phase 36 acceptance bar). Added 12 theme-aware CSS tokens
+(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`, light+dark exact XAML
+`Button.Resources` hexes) and four `:hover`/`:active` rules
+(`.relay-power-off-btn`/`.relay-power-on-btn`) using `!important` — needed to beat both the Phase
+36 idle inline `style` (inline always beats unlayered/layered stylesheet rules without
+`!important`) and the shadcn `outline` variant's `hover:bg-[hsl(var(--muted))]` utility on the
+same colored properties. Wired the two classes onto `PowerTab.tsx`'s buttons alongside their
+existing Phase 36 inline `style`. Left `canSetPower`/`onClick`/`disabled`, SlideToUnlock,
+auto-relock, Rust, and Phase 31/35/36 brushes/tokens untouched. Added one Vitest case asserting
+the new classes plus the idle tokens still holding — jsdom doesn't apply stylesheets or compute
+`:hover`/`:active`, so the actual hover/pressed colors can't be asserted in Vitest; documented
+honestly rather than faked. Claude could not run `pnpm`/`cargo` in this session; orchestrator
+measured typecheck/lint PASS, vitest **492**/82, cargo **584**, clippy clean (2026-10-02 ~11:24
+KST).
 

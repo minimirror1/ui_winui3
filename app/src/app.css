@@ -66,6 +66,20 @@
   --relay-power-on-bg: #ecfdf5; /* RelayPowerOnButtonBackgroundBrush */
   --relay-power-on-fg: #065f46; /* RelayPowerOnButtonForegroundBrush */
   --relay-power-on-border: #86efac; /* RelayPowerOnButtonBorderBrush */
+
+  /* DeviceDetailPage.xaml Button.Resources PointerOver/Pressed ThemeDictionaries (Phase 37) — light. */
+  --relay-power-off-hover-bg: #fee2e2; /* ButtonBackgroundPointerOver */
+  --relay-power-off-hover-fg: #7f1d1d; /* ButtonForegroundPointerOver */
+  --relay-power-off-hover-border: #f87171; /* ButtonBorderBrushPointerOver */
+  --relay-power-off-pressed-bg: #fecaca; /* ButtonBackgroundPressed */
+  --relay-power-off-pressed-fg: #7f1d1d; /* ButtonForegroundPressed */
+  --relay-power-off-pressed-border: #ef4444; /* ButtonBorderBrushPressed */
+  --relay-power-on-hover-bg: #d1fae5; /* ButtonBackgroundPointerOver */
+  --relay-power-on-hover-fg: #064e3b; /* ButtonForegroundPointerOver */
+  --relay-power-on-hover-border: #34d399; /* ButtonBorderBrushPointerOver */
+  --relay-power-on-pressed-bg: #a7f3d0; /* ButtonBackgroundPressed */
+  --relay-power-on-pressed-fg: #064e3b; /* ButtonForegroundPressed */
+  --relay-power-on-pressed-border: #10b981; /* ButtonBorderBrushPressed */
 }
 
 .dark {
@@ -98,6 +112,20 @@
   --relay-power-on-bg: #173524; /* RelayPowerOnButtonBackgroundBrush */
   --relay-power-on-fg: #86efac; /* RelayPowerOnButtonForegroundBrush */
   --relay-power-on-border: #2f7d50; /* RelayPowerOnButtonBorderBrush */
+
+  /* DeviceDetailPage.xaml Button.Resources PointerOver/Pressed ThemeDictionaries (Phase 37) — dark. */
+  --relay-power-off-hover-bg: #4a252c; /* ButtonBackgroundPointerOver */
+  --relay-power-off-hover-fg: #ffdad6; /* ButtonForegroundPointerOver */
+  --relay-power-off-hover-border: #c65a5a; /* ButtonBorderBrushPointerOver */
+  --relay-power-off-pressed-bg: #5a2a33; /* ButtonBackgroundPressed */
+  --relay-power-off-pressed-fg: #ffdad6; /* ButtonForegroundPressed */
+  --relay-power-off-pressed-border: #e36a6a; /* ButtonBorderBrushPressed */
+  --relay-power-on-hover-bg: #1d432d; /* ButtonBackgroundPointerOver */
+  --relay-power-on-hover-fg: #a7f3d0; /* ButtonForegroundPointerOver */
+  --relay-power-on-hover-border: #3e9c63; /* ButtonBorderBrushPointerOver */
+  --relay-power-on-pressed-bg: #245439; /* ButtonBackgroundPressed */
+  --relay-power-on-pressed-fg: #a7f3d0; /* ButtonForegroundPressed */
+  --relay-power-on-pressed-border: #50b878; /* ButtonBorderBrushPressed */
 }
 
 body {
@@ -123,4 +151,33 @@ body {
 
 .slide-unlock-shimmer {
   animation: slide-unlock-shimmer 2.4s linear infinite;
+}
+
+/*
+ * DeviceDetailPage.xaml Button.Resources PointerOver/Pressed ThemeDictionaries (Phase 37) for the
+ * Power ON/OFF buttons. `!important` is needed to win over the idle Phase 36 inline `style` (bg/fg/
+ * border) and the shadcn `outline` variant's `hover:bg-[hsl(var(--muted))]` utility class.
+ */
+.relay-power-off-btn:hover {
+  background-color: var(--relay-power-off-hover-bg) !important;
+  color: var(--relay-power-off-hover-fg) !important;
+  border-color: var(--relay-power-off-hover-border) !important;
+}
+
+.relay-power-off-btn:active {
+  background-color: var(--relay-power-off-pressed-bg) !important;
+  color: var(--relay-power-off-pressed-fg) !important;
+  border-color: var(--relay-power-off-pressed-border) !important;
+}
+
+.relay-power-on-btn:hover {
+  background-color: var(--relay-power-on-hover-bg) !important;
+  color: var(--relay-power-on-hover-fg) !important;
+  border-color: var(--relay-power-on-hover-border) !important;
+}
+
+.relay-power-on-btn:active {
+  background-color: var(--relay-power-on-pressed-bg) !important;
+  color: var(--relay-power-on-pressed-fg) !important;
+  border-color: var(--relay-power-on-pressed-border) !important;
 }
