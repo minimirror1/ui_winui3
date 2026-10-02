@@ -83,4 +83,21 @@ describe("operating-hours — AutosyncCountdownBadge", () => {
     expect(unlistenSpy).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("paints the armed badge with the ops device tokens, not the muted shadcn pill", async () => {
+    render(<AutosyncCountdownBadge />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      handler?.({ payload: { secondsRemaining: 5 } });
+    });
+
+    const badge = screen.getByText("자동 동기화까지 5초");
+    expect(badge.className).toContain("ops-autosync-badge-bg");
+    expect(badge.className).toContain("ops-device-accent");
+    expect(badge.className).toContain("ops-device-panel-border");
+    expect(badge.className).not.toContain("muted-foreground");
+  });
 });

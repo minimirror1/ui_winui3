@@ -633,6 +633,20 @@
   Phase 51 의 `--titlebar-close-hover` 그대로 두었다(건드리지 않음). 분리창
   `AppWindowTitleBar` 12색 전체 포트는 Windows 전용이라 여전히 미이식이다(범위 밖). 이 slice
   이후 `rg 'hover:bg-black' app/src -g '*.tsx' -g '!*.test.tsx'` 는 히트 없음.
+- Phase 56(`AutosyncCountdownBadge` 가 쓰던 muted shadcn 핀 보더/전경(`border-[hsl(var(--border))]`
+  / `text-[hsl(var(--muted-foreground))]`) 를 WinUI `AutoSyncBadge` 가 실제로 쓰는 세 토큰으로
+  배선) 구현 완료 → §7 "자동동기화 카운트다운 (60초)" 행이 갱신됐다 — 아래 "Phase 56
+  verification" 참고. `OperatingHoursSyncPage.xaml:88-106` 의 `AutoSyncBadge` Border 는
+  `Background="{ThemeResource OpsAutoSyncBadgeBrush}"` / `BorderBrush="{ThemeResource
+  OpsDevicePanelBorderBrush}"` / (아이콘+텍스트) `Foreground="{ThemeResource
+  OpsDeviceAccentBrush}"` 를 쓴다. `OpsDevicePanelBorderBrush`/`OpsDeviceAccentBrush` 는 이미
+  Phase 42/43 에서 `--ops-device-panel-border`/`--ops-device-accent` 로 포팅돼 있어 재사용했고,
+  `OpsAutoSyncBadgeBrush` 만 새 토큰 `--ops-autosync-badge-bg`(light `#2563eb`
+  `OperatingHoursSyncPage.xaml:25` / dark `#1f4f88` `:39`)로 추가했다. 카운트다운 리스너/타이머/
+  null-until-event 로직, i18n 키, 이벤트 이름은 전혀 건드리지 않았다 — 크롬(클래스)만 바뀌었다.
+  FontIcon(`E895`)은 슬라이스를 작게 유지하기 위해 들이지 않았다(범위 밖, 텍스트만). DevicePane
+  "전체 비교" `OpsWarningBrush`, ops 페이지/패널 배경 브러시, RailIndicators 칩 pill,
+  `AppWindowTitleBar` 는 범위 밖으로 손대지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -818,7 +832,7 @@
 | 트래픽 인디케이터 감쇠 (16ms×2) | `MainWindow.xaml.cs:67-76` | **제거** | CSS 트랜지션 | — | — | `TESTING` | **이미 Phase 9a 에서 구현 완료** — §5 "시리얼/서버 트래픽 인디케이터" 행과 동일 구현(`shell/RailIndicators.tsx` + `stores/trafficStore.ts`, 300ms 활동창 타임아웃 + `transition-colors`). Phase 14a 는 이 행의 상태만 정정했다(재구현 없음). **다만 전용 테스트가 없다** — `trafficStore.ts`/`RailIndicators.tsx` 를 직접 겨누는 Vitest 파일이 아직 없어 `DONE` 이 아니라 `TESTING` 으로 둔다 |
 | 시리얼 모니터 flush (75ms) | `SerialMonitorViewModel.cs:174-177` | Rust emit 배칭 + 프런트 타이머 | `stores/serialMonitorStore.ts` | `acc-core::traffic` + `commands/diagnostics.rs` | `serialMonitorStore.test.ts` (배칭 7건) | `DONE` | Phase 9c. **R5 완화.** Rust `run_flush_loop` 가 `tokio::time::interval(75ms)` 로 탭을 drain 해 배치 1건씩 emit 하고, 프런트가 다시 75ms/500건으로 store 에 넣는다. 일시정지 중에는 프런트 큐에 쌓이고(상한 2,000, 오래된 것부터 버림) 재개 시 즉시 flush. 실측 성능 테스트는 실제 트래픽 소스가 붙은 뒤로 이연 |
 | 1초 티커 3종 (배지/현재시각/릴레이) | `DashboardViewModel.cs:72-78`, `SettingsViewModel.cs:205-219`, `DeviceDetailViewModel.cs:793-809` | 프런트 `setInterval` | `routes/dashboard/TimeSyncBadge.tsx`, `routes/settings/TimeSyncCard.tsx`, `routes/device-detail/PowerTab/PowerTab.tsx` | — | Vitest | `TESTING` | **이미 Phase 9b/9f/9g 에서 구현 완료** — Phase 14a 는 상태만 정정했다(재구현 없음). 셋 다 언마운트 시 `clearInterval` 하는 `useEffect` 클린업이 있다. 테스트 깊이는 다르다: `TimeSyncCard.test.tsx`/`PowerTab.test.tsx` 는 `vi.useFakeTimers()` + `advanceTimersByTime` + `unmount()` 로 틱·정리를 직접 검증하지만, `TimeSyncBadge.test.tsx` 는 최초 렌더 텍스트만 보고 1초 틱 자체는 검증하지 않는다 — 그래서 `DONE` 이 아니라 `TESTING` 이다 |
-| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55`, `OperatingHoursSyncViewModel.cs:306-324` | 프런트 타이머 + Rust emit | `routes/operating-hours/AutosyncCountdownBadge.tsx` | `ops://autosync-countdown` — `commands/ops.rs::ops_load_from_server` 가 성공 시 `{ secondsRemaining: 60 }` 를 emit (`acc_backend::ops_autosync::AutosyncCountdownPayload`) | Vitest 3건(`AutosyncCountdownBadge.test.tsx`, 미변경) + `acc-backend` 1건(`countdown_payload_serializes_as_camel_case`) | `TESTING` | Phase 14a 프런트 + Phase 14b 백엔드 emitter. **택1: "LoadFromServer 커맨드 직결" 쪽을 골랐다**(`run_once`/매시 루프 쪽이 아니다) — WinUI 의 `CountdownStartRequested` 가 페이지의 `LoadFromServerAsync` **커맨드**에서만 발화하고(§7 위 행 `OperatingHoursAutoSyncService.cs` 의 매시 루프는 이 이벤트를 쏘지 않는다), `ops_load_from_server` 가 바로 그 버튼의 Rust 쪽 짝이기 때문. 배치 범위는 `result.success`(캐시 폴백 포함) 그대로 — WinUI 도 `!result.Success \|\| result.Schedule is null` 만 걸러내고 캐시/서버 구분 없이 발화한다. 페이로드 타입은 `acc-backend`(Tauri 비의존)에 두고, 실제 `app.emit()` 은 앱 크레이트 커맨드에서 — `acc-backend` 가 Tauri 를 모르는 제약은 그대로 유지. 아직 `TESTING`인 이유: 수동 "서버에서 불러오기" 클릭 경로는 이 호스트에서 실기기/Windows 없이 끝까지 못 검증(앱 크레이트 빌드 불가) |
+| 자동동기화 카운트다운 (60초) | `OperatingHoursSyncPage.xaml.cs:33-55`, `OperatingHoursSyncViewModel.cs:306-324`, `OperatingHoursSyncPage.xaml:25,39,88-106`(`AutoSyncBadge`) | 프런트 타이머 + Rust emit | `routes/operating-hours/AutosyncCountdownBadge.tsx` | `ops://autosync-countdown` — `commands/ops.rs::ops_load_from_server` 가 성공 시 `{ secondsRemaining: 60 }` 를 emit (`acc_backend::ops_autosync::AutosyncCountdownPayload`) | Vitest 4건(`AutosyncCountdownBadge.test.tsx`, Phase 56 에서 크롬 어서션 1건 추가) + `acc-backend` 1건(`countdown_payload_serializes_as_camel_case`) | `TESTING` | Phase 14a 프런트 + Phase 14b 백엔드 emitter. **택1: "LoadFromServer 커맨드 직결" 쪽을 골랐다**(`run_once`/매시 루프 쪽이 아니다) — WinUI 의 `CountdownStartRequested` 가 페이지의 `LoadFromServerAsync` **커맨드**에서만 발화하고(§7 위 행 `OperatingHoursAutoSyncService.cs` 의 매시 루프는 이 이벤트를 쏘지 않는다), `ops_load_from_server` 가 바로 그 버튼의 Rust 쪽 짝이기 때문. 배치 범위는 `result.success`(캐시 폴백 포함) 그대로 — WinUI 도 `!result.Success \|\| result.Schedule is null` 만 걸러내고 캐시/서버 구분 없이 발화한다. 페이로드 타입은 `acc-backend`(Tauri 비의존)에 두고, 실제 `app.emit()` 은 앱 크레이트 커맨드에서 — `acc-backend` 가 Tauri 를 모르는 제약은 그대로 유지. 아직 `TESTING`인 이유: 수동 "서버에서 불러오기" 클릭 경로는 이 호스트에서 실기기/Windows 없이 끝까지 못 검증(앱 크레이트 빌드 불가). **Phase 56**: 배지 크롬을 muted shadcn 핀(`border-[hsl(var(--border))]`/`text-[hsl(var(--muted-foreground))]`)에서 `OpsAutoSyncBadgeBrush`(새 토큰 `--ops-autosync-badge-bg`)/`OpsDevicePanelBorderBrush`(`--ops-device-panel-border`)/`OpsDeviceAccentBrush`(`--ops-device-accent`) 로 배선 — 아래 "Phase 56 verification" 참고 |
 
 ---
 
@@ -7488,4 +7502,85 @@ Production Tailwind status colors / `amber-*` / `hover:bg-black` are gone. Remai
 chrome candidates live in ops ThemeDictionaries not yet wired (e.g. `OpsAutoSyncBadgeBrush` on
 `AutosyncCountdownBadge`, which still uses muted border/foreground), plus the Windows-only
 detached-window `AppWindowTitleBar` 12-color port (skipped on this host).
+
+## Phase 56 verification (`AutosyncCountdownBadge.tsx` muted shadcn 핀 → `--ops-autosync-badge-bg` + 기존 `--ops-device-panel-border`/`--ops-device-accent` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~15:55 KST)는 Phase 55 이후 남은 "narrow, surgical" 후보로
+`AutosyncCountdownBadge.tsx` 의 muted shadcn 핀(`border-[hsl(var(--border))]` /
+`text-[hsl(var(--muted-foreground))]`)을 지목했다 — WinUI `AutoSyncBadge` 는 실제로 파란
+배지를 그리는데 React 는 회색 핀이었던 정직한 공백.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/OperatingHoursSyncPage.xaml:88-106` 의 `AutoSyncBadge` Border:
+  ```xml
+  <Border x:Name="AutoSyncBadge"
+          Background="{ThemeResource OpsAutoSyncBadgeBrush}"
+          BorderBrush="{ThemeResource OpsDevicePanelBorderBrush}"
+          BorderThickness="1" CornerRadius="999" Padding="12,5" …>
+      <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon Glyph="&#xE895;" FontSize="11"
+                    Foreground="{ThemeResource OpsDeviceAccentBrush}"/>
+          <TextBlock Text="{x:Bind ViewModel.AutoSyncBadgeText, Mode=OneWay}"
+                     Foreground="{ThemeResource OpsDeviceAccentBrush}"
+                     FontSize="12" FontWeight="SemiBold"/>
+      </StackPanel>
+  </Border>
+  ```
+- ThemeDictionaries: `OperatingHoursSyncPage.xaml:25` light `OpsAutoSyncBadgeBrush` `#2563eb`,
+  `:39` dark `#1f4f88`.
+- `OpsDevicePanelBorderBrush`/`OpsDeviceAccentBrush` 는 이미 Phase 42/43 에서
+  `--ops-device-panel-border`/`--ops-device-accent` 로 포팅돼 있어 재사용했다 — 새로 만든 토큰은
+  `--ops-autosync-badge-bg` 하나뿐.
+- `FontIcon`(`E895`)은 들이지 않았다 — 슬라이스를 chrome-only 로 작게 유지하려는 작업 지시에
+  따라 텍스트만 포팅했다(범위 밖, 선택적).
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root` 에 `--ops-autosync-badge-bg: #2563eb;` 를 `--ops-device-chip-bg`
+   바로 뒤에 추가했다(주석: `OpsAutoSyncBadgeBrush`, `OperatingHoursSyncPage.xaml:25`). `.dark`
+   에는 `--ops-autosync-badge-bg: #1f4f88;` 를 같은 위치에 추가했다(주석: `:39`).
+2. `app/src/routes/operating-hours/AutosyncCountdownBadge.tsx` 의 배지 `<span>` 클래스를
+   `border-[hsl(var(--border))]` / `text-[hsl(var(--muted-foreground))]` 에서
+   `border-[var(--ops-device-panel-border)]` / `bg-[var(--ops-autosync-badge-bg)]` /
+   `text-[var(--ops-device-accent)]` 로 바꿨다. WinUI `FontWeight="SemiBold"` 를 인용해
+   `font-semibold` 도 추가했다. `rounded-full`/`inline-flex`/`items-center`/패딩은 그대로다.
+3. 리스너 effect, 1초 타이머 effect, null-until-event 렌더 분기, i18n 키
+   (`OperatingHours_AutosyncCountdown`), 이벤트 이름(`ops://autosync-countdown`)은 전혀
+   건드리지 않았다 — 변경은 return 문의 클래스 한 줄뿐.
+
+### 테스트
+
+- 기존 `app/src/routes/operating-hours/AutosyncCountdownBadge.test.tsx`(Phase 14a 신규, 이번
+  슬라이스가 처음으로 확장)에 `it()` 1개 추가: 카운트다운 이벤트를 발화시킨 뒤 배지의
+  `className` 이 `ops-autosync-badge-bg`/`ops-device-accent`/`ops-device-panel-border` 를
+  모두 포함하고 `muted-foreground` 는 포함하지 않는지 확인. 기존 3개 로직 `it()`
+  (무이벤트 시 미표시 / 카운트다운 + 0 에서 정지 / unmount 클린업)은 그대로 유지했다. 파일 수는
+  84 로 불변.
+
+### Measured counts
+
+오케스트레이터 실측(2026-10-02 ~16:12 KST). Claude 세션은 `pnpm` 권한이 거부되어 projected
+수치만 남겼고, 오케스트레이터가 측정·기록했다. 파일 수는 Phase 55 기준 **84** 유지
+(기존 `AutosyncCountdownBadge.test.tsx` 에 `it()` 1개 추가, 신규 파일 없음) — Claude 투사치와
+일치.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **517** / **84** files (Phase 55 516 + `AutosyncCountdownBadge.test.tsx` 새 `it()` 1건; 파일 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS** — **584** unchanged (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** — clean |
+
+직접 확인:
+
+```bash
+rg 'hsl\(var\(--border\)\)|hsl\(var\(--muted-foreground\)\)' app/src/routes/operating-hours/AutosyncCountdownBadge.tsx
+# no hits — the muted shadcn pin is gone from this file
+```
+
+Badge chrome now cites `--ops-autosync-badge-bg` / `--ops-device-panel-border` /
+`--ops-device-accent`; no muted border/foreground remains on the armed badge. Next candidate per
+the orchestrator's inventory: DevicePane "전체 비교" button → `OpsWarningBrush` (Phase 57).
 

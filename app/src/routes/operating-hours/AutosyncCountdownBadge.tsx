@@ -57,7 +57,7 @@ export function AutosyncCountdownBadge() {
   }
 
   return (
-    <span className="inline-flex items-center rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs text-[hsl(var(--muted-foreground))]">
+    <span className="inline-flex items-center rounded-full border border-[var(--ops-device-panel-border)] bg-[var(--ops-autosync-badge-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--ops-device-accent)]">
       {t("OperatingHours_AutosyncCountdown", { seconds: secondsRemaining })}
     </span>
   );
