@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { LOCK_GLYPH, UNLOCK_GLYPH } from "@/components/SegoeFluentIcon";
+import {
+  LOCK_GLYPH,
+  POWER_ERROR_GLYPH,
+  POWER_RELAY_GLYPH,
+  POWER_WARNING_GLYPH,
+  UNLOCK_GLYPH,
+} from "@/components/SegoeFluentIcon";
 import {
   deviceErrorClear,
   devicePowerCtrl,
@@ -361,6 +367,28 @@ describe("PowerTab", () => {
     const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급합니다/).closest("p") as HTMLElement;
     expect(warning.className).toMatch(/conn-caution/);
     expect(warning.className).not.toMatch(/amber-/);
+    expect(warning).toHaveTextContent(POWER_WARNING_GLYPH);
+  });
+
+  it("shows the Segoe Fluent relay header and error-status glyphs (FontIcon E945/E783 parity)", () => {
+    const { container, rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
+
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(POWER_RELAY_GLYPH);
+
+    const ellipse = container.querySelector(
+      'span[aria-hidden="true"].shrink-0.rounded-full',
+    ) as HTMLElement;
+    expect(ellipse).toHaveTextContent(POWER_ERROR_GLYPH);
+
+    act(() => {
+      useDeviceDetailStore.setState({ device: device({ hasError: true }) });
+    });
+    rerender(<PowerTab deviceId={DEVICE_ID} />);
+
+    const errorEllipse = container.querySelector(
+      'span[aria-hidden="true"].shrink-0.rounded-full',
+    ) as HTMLElement;
+    expect(errorEllipse).toHaveTextContent(POWER_ERROR_GLYPH);
   });
 
   it("offers error clear only while the device reports an error", async () => {

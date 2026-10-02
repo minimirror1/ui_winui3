@@ -1,6 +1,13 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { LOCK_GLYPH, SegoeFluentIcon, UNLOCK_GLYPH } from "@/components/SegoeFluentIcon";
+import {
+  LOCK_GLYPH,
+  POWER_ERROR_GLYPH,
+  POWER_RELAY_GLYPH,
+  POWER_WARNING_GLYPH,
+  SegoeFluentIcon,
+  UNLOCK_GLYPH,
+} from "@/components/SegoeFluentIcon";
 import { SlideToUnlock } from "@/components/SlideToUnlock";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -73,7 +80,10 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
   return (
     <div className="space-y-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">⚡ {t("DeviceDetail_RelayControl")}</h2>
+        <h2 className="text-base font-semibold">
+          <SegoeFluentIcon glyph={POWER_RELAY_GLYPH} style={{ fontSize: 16 }} />{" "}
+          {t("DeviceDetail_RelayControl")}
+        </h2>
         <span
           className={cn("text-xs", !isRelayUnlocked && "text-[hsl(var(--muted-foreground))]")}
           style={isRelayUnlocked ? { color: boolToRelayLockBrush(isRelayUnlocked) } : undefined}
@@ -217,7 +227,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] text-white"
               style={{ backgroundColor: deviceErrorEllipseBrush(hasError) }}
             >
-              !
+              <SegoeFluentIcon glyph={POWER_ERROR_GLYPH} style={{ fontSize: 13 }} />
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-xs text-[hsl(var(--muted-foreground))]">
@@ -242,7 +252,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           </div>
 
           <p className="rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-xs">
-            ⚠ {t("DeviceDetail_RelayWarning")}
+            <SegoeFluentIcon glyph={POWER_WARNING_GLYPH} style={{ fontSize: 14 }} />{" "}
+            {t("DeviceDetail_RelayWarning")}
           </p>
         </div>
       </div>

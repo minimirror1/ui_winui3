@@ -28,6 +28,13 @@ export const MOTION_STOP_GLYPH = String.fromCharCode(0xe71a); // :262 Stop
 export const MOTION_PAUSE_GLYPH = String.fromCharCode(0xe769); // :271 Pause
 
 /**
+ * PowerTab relay glyphs, matching `DeviceDetailPage.xaml`'s `FontIcon`s.
+ */
+export const POWER_RELAY_GLYPH = String.fromCharCode(0xe945); // :499 Relay header
+export const POWER_ERROR_GLYPH = String.fromCharCode(0xe783); // :791 Error status
+export const POWER_WARNING_GLYPH = String.fromCharCode(0xe7ba); // :826 RelayWarning
+
+/**
  * `FontFamily="Segoe Fluent Icons"` has no redistributable web equivalent, so this only prefers
  * it: where the font is installed (Windows, some Linux setups), the glyph renders like WinUI;
  * elsewhere the private-use codepoint renders as empty/tofu rather than falling back to emoji.
