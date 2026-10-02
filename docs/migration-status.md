@@ -564,6 +564,22 @@
   `text-red-500` 는 범위 밖으로 남겼다. 오케스트레이터 실측(2026-10-02 ~14:35 KST):
   typecheck/lint PASS, vitest **507**/83, cargo **584**, clippy clean — 아래 "Phase 49
   verification" 참고.
+- Phase 50(backend-settings 패밀리 — `ApiKeyPromptDialog.tsx` `error` / `MappingDialog.tsx`
+  `validationError` / `LocalPanel.tsx` 필드 메시지 3곳 + 비교 목록 mismatch 항목 /
+  `RegistrationWizard/index.tsx` `statusMessage` 에러 문단의 하드코딩 Tailwind `text-red-500` 를
+  Phase 35 `--conn-critical` 토큰으로 배선) 구현 완료 → §6 "백엔드 설정 — 로컬 설정 / 비교" /
+  "백엔드 등록 위저드 (3단계)" / "오브제 매핑 편집 다이얼로그" / "API 키 시작 프롬프트" 행이
+  갱신됐다 — 아래 "Phase 50 verification" 참고. `BackendSettingsPage.xaml:251-252`/`283-289`
+  (SwVersion/StoreCountryCode/PcId 비교 메시지)와 `BackendObjectMappingDialog.xaml:74`
+  (ValidationMessage) 는 `SystemControlErrorTextForegroundBrush` 로 직접 대응하는 WinUI 짝이
+  있다. `BackendApiKeyPromptDialog.xaml` 의 저장 실패 에러와 `BackendRegistrationDialog.xaml:
+  182-184` 의 `StatusMessage` 는 WinUI 쪽에 Critical/ErrorText 브러시가 없는 React 단독
+  어포던스(전자)/브랜드 없는 기본색(후자)이라 새 토큰 없이 기존 `--conn-critical` 을
+  재사용했다. `LocalPanel.tsx` 의 비교 목록은 WinUI 에 없는 React 전용 카드라 match 항목은
+  muted 로 남기고 mismatch 항목만 critical 로 바꿔 필드 메시지 `<p>` 들과 색을 맞췄다.
+  `TitleBar.tsx` 의 `hover:bg-red-500` 닫기 버튼(크롬, Fluent-critical 텍스트 아님)은 범위
+  밖으로 남겼다. Claude 세션은 `pnpm`/`cargo` 실행이 권한 거부로 막혀 자체 검증을 못 했다 —
+  측정치는 오케스트레이터 몫.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -710,11 +726,11 @@
 | 설정 — XBee 전용 연결 표면 | `SettingsViewModel.cs:83-100,555-576` | — | — | — | — | `BLOCKED` | **XAML 바인딩 없음**(미사용). 이식 제외 여부 사용자 확인 필요 |
 | 백엔드 설정 — 서버 선택 캐스케이드 | `UI/Views/BackendSettingsPage.xaml:88-125`, `BackendSettingsViewModel.cs:174-268` | React | `routes/backend-settings/ServerPanel.tsx` | `backend_get_store_list/detail` | `BackendSettingsViewModelTests` → Vitest | `TESTING` | Phase 9h. 재진입 억제 플래그 → `useBackendSettingsStore` 의 명시적 `cascadeStatus` 상태 머신 + 세대 카운터로 재설계 — 아래 "Phase 9h verification" 참고 |
 | 백엔드 설정 — 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | React | `routes/backend-settings/ConnectionSection.tsx` | `api_key_set`, `api_key_get_presence` | Vitest | `TESTING` | Phase 9h. **API 키 평문을 프런트로 내리지 않도록 정책 변경** — `api_key_get_presence` 는 불리언만, `api_key_set` 은 받기만 하고 절대 돌려주지 않는다 |
-| 백엔드 설정 — 로컬 설정 / 비교 | `BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141` | React | `routes/backend-settings/LocalPanel.tsx` | `backend_compare`, `backend_save_settings` | `BackendSettingsComparisonTests` 이식 | `TESTING` | Phase 9h. 저장 시 PC 메타데이터 PUT 동작 유지(`backend_save_settings` 가 Store ID/PC ID 가 모두 있을 때만 시도, 실패해도 로컬 저장은 유지) |
+| 백엔드 설정 — 로컬 설정 / 비교 | `BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141` | React | `routes/backend-settings/LocalPanel.tsx` | `backend_compare`, `backend_save_settings` | `BackendSettingsComparisonTests` 이식 | `TESTING` | Phase 9h. 저장 시 PC 메타데이터 PUT 동작 유지(`backend_save_settings` 가 Store ID/PC ID 가 모두 있을 때만 시도, 실패해도 로컬 저장은 유지). **Phase 50**: SwVersion/StoreCountryCode/PcId 필드 메시지 `<p>` 3곳 + 비교 목록 mismatch 항목 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다(match 항목은 muted 그대로) — `BackendSettingsPage.xaml:251-252`/`283-289` 의 `SwVersionComparisonMessage`/`StoreCountryCodeComparisonMessage`/`PcIdComparisonMessage` 가 쓰는 `SystemControlErrorTextForegroundBrush` 와 대응 — 아래 "Phase 50 verification" 참고 |
 | 백엔드 설정 — 오브제 매핑 표시 | `BackendSettingsPage.xaml:295-352` | React | `routes/backend-settings/MappingList.tsx` | — | Vitest | `TESTING` | Phase 9h. `localObjectId==0` 휴리스틱을 `Array.find` 기반으로 재작성(동일 결과, C# `Dictionary.FirstOrDefault` 의 `(0,null)` 기본값 우회 불필요) 후 테스트로 고정 |
-| 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` | `routes/backend-settings/RegistrationWizard/` | `backend_create_store/update_store/create_pc/update_pc/create_object/update_object` | Vitest(`invariantFloat`/`validation`/`index.test.tsx`) | `TESTING` | Phase 9i. 위도/경도는 `parseInvariantFloat`(InvariantCulture 등가) 로 파싱. 부분 생성 시 롤백 없음(현행 유지 + 다이얼로그에 경고 문구) |
-| 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `backend_save_settings`(재사용) | Vitest(`mappingEditor.test.ts`/`MappingDialog.test.tsx`) | `TESTING` | Phase 9i. 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종. 새 커맨드를 만들지 않고 9h 의 `backend_save_settings` 를 재사용(작업 지시가 허용) |
-| API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅(`shell/useBackendApiKeyBoot.ts`) | `api_key_get_presence`, `api_key_set` | Vitest(`useBackendApiKeyBoot.test.tsx`/`ApiKeyPromptDialog.test.tsx`) | `TESTING` | Phase 9i. "나중에" 시 백엔드 태스크 미기동 동작 유지(`backendSettingsStore.backendTasksAllowed` 게이트). `XamlRoot` 대기 우회 코드 불필요 |
+| 백엔드 등록 위저드 (3단계) | `UI/Views/BackendRegistrationDialog.xaml`, `BackendRegistrationViewModel.cs` (513줄) | shadcn `Dialog` | `routes/backend-settings/RegistrationWizard/` | `backend_create_store/update_store/create_pc/update_pc/create_object/update_object` | Vitest(`invariantFloat`/`validation`/`index.test.tsx`) | `TESTING` | Phase 9i. 위도/경도는 `parseInvariantFloat`(InvariantCulture 등가) 로 파싱. 부분 생성 시 롤백 없음(현행 유지 + 다이얼로그에 경고 문구). **Phase 50**: `statusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `BackendRegistrationDialog.xaml:182-184` 의 `StatusMessage` TextBlock 은 `Foreground` 가 없어(정직한 WinUI 공백) React 단독으로 Fluent-critical 일관성을 맞춘 재토큰화다 — 아래 "Phase 50 verification" 참고 |
+| 오브제 매핑 편집 다이얼로그 | `UI/Views/BackendObjectMappingDialog.xaml`, `BackendObjectMappingEditorViewModel.cs` | shadcn `Dialog` | `routes/backend-settings/MappingDialog.tsx` | `backend_save_settings`(재사용) | Vitest(`mappingEditor.test.ts`/`MappingDialog.test.tsx`) | `TESTING` | Phase 9i. 빈 Local ID = 매핑 삭제. 숫자/중복 검증 2종. 새 커맨드를 만들지 않고 9h 의 `backend_save_settings` 를 재사용(작업 지시가 허용). **Phase 50**: `validationError` `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `BackendObjectMappingDialog.xaml:74` 의 `ValidationMessage` TextBlock 이 쓰는 `SystemControlErrorTextForegroundBrush` 와 직접 대응 — 아래 "Phase 50 verification" 참고 |
+| API 키 시작 프롬프트 | `UI/Views/BackendApiKeyPromptDialog.xaml`, `App.xaml.cs:39-63` | shadcn `Dialog` | `App.tsx` 부트 훅(`shell/useBackendApiKeyBoot.ts`) | `api_key_get_presence`, `api_key_set` | Vitest(`useBackendApiKeyBoot.test.tsx`/`ApiKeyPromptDialog.test.tsx`) | `TESTING` | Phase 9i. "나중에" 시 백엔드 태스크 미기동 동작 유지(`backendSettingsStore.backendTasksAllowed` 게이트). `XamlRoot` 대기 우회 코드 불필요. **Phase 50**: 저장 실패 `error` `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `BackendApiKeyPromptDialog.xaml` 에는 Critical/ErrorText 브러시가 걸린 에러 TextBlock 이 없어(React 단독 어포던스, Phase 46/48/49 와 같은 패턴) 기존 `--conn-critical` 을 재사용했다 — 아래 "Phase 50 verification" 참고 |
 | 서버 모니터 | `UI/Views/ServerMonitorPage.xaml`, `ServerMonitorViewModel.cs` | React | `routes/server-monitor/` | `traffic_backend_snapshot/clear_counts/demo_record` + `backend://traffic-changed` | `ServerMonitorViewModelTests` → Vitest(20건), `ServerMonitorPageXamlTests` 이식 불가 | `TESTING` | Phase 9j. TSV 내보내기 포맷 유지(`lib/backendTraffic.ts::formatTrafficEntries`). 상태 패널/카운트 카드/트래픽 리스트(가상화) + 전체복사/선택복사/저장. 아래 "Phase 9j verification" 참고 |
 | 시리얼 모니터 — Serial 탭 | `UI/Views/SerialMonitorPage.xaml:81-127` | 가상 리스트 | `routes/serial-monitor/{SerialMonitorPage,TrafficList,TrafficRow}.tsx` | `serial://traffic`, `traffic_serial_*` | `TrafficList.test.tsx`, `PacketRow.test.tsx`, `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. `@tanstack/react-virtual` 로 10,000행 가상화(5,000행에서 뷰포트+overscan 분만 마운트되는 것을 테스트로 고정). 배칭은 **두 단계** — Rust 가 75ms/500건으로 모아 emit 하고(`run_flush_loop`), 프런트가 다시 75ms/500건으로 store 에 밀어 넣는다(큐 상한 2,000). `ObservableCollection` 3종은 제거: 필터는 `select*` + `useMemo` 라 "트리밍 시 깜빡임" 회피 코드(`architecture.md` 파리티 규칙 13)가 불필요해졌다 |
 | 시리얼 모니터 — Packets 탭 | `SerialMonitorPage.xaml:129-212` | 가상 리스트 + 상세 | `routes/serial-monitor/{PacketsTab,PacketRow}.tsx` | `decode_packet_hex` (`acc-protocol::packet_decoder`) | `ipc/diagnostics.test.ts`, `serialMonitorStore.test.ts`, `PacketRow.test.tsx` | `DONE` | Phase 9c. 필터 6종 전부. **R8 해소**: 필터 값이 `"all"`/`"tx"`/`"ok"` 열거형이고 한국어는 i18n 라벨로만 — 언어를 바꿔도 필터링이 변하지 않는다. 디코딩은 2단 분리 — 목록용 요약(command/ids/status/parseError)은 트래픽 배치에 실려 오고, `key=value` 상세 + hex 덤프는 **선택된 행만** `decode_packet_hex` 로 가져온다(10,000행 상세를 IPC 로 보내면 디코딩보다 직렬화가 비싸다). `ParseErrorCount` 는 증감 대신 파생값이라 트리밍으로 어긋나지 않는다. **Phase 46**: 경고
@@ -6580,5 +6596,166 @@ rg 'text-red-500' app/src/routes/device-detail/DeviceDetailPage.tsx app/src/rout
 # (no output — both production files confirmed clear of text-red-500)
 rg 'conn-critical' app/src/routes/device-detail/DeviceDetailPage.tsx app/src/routes/device-detail/PowerTab/PowerTab.tsx
 # one hit per file, on the error <p> elements
+```
+
+## Phase 50 verification (backend-settings 에러/불일치 문단 하드코딩 빨강 → `--conn-critical` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~14:35 KST)는 Phase 49 가 장치 상세 에러 문단을 닫으면서
+다음 후보로 명시한 backend-settings 패밀리를 좁혀서 닫는 슬라이스다. Phase 35 가 둔
+`--conn-critical`(라이트 `#c42b1c`/다크 `#ff99a4`, `SystemFillColorCriticalBrush`)을
+Phase 46/48/49 가 이미 재사용한 전례를 그대로 따라, 새 토큰 없이 4개 파일의 클래스만 바꿨다.
+`TitleBar.tsx` 의 `hover:bg-red-500` 닫기 버튼(크롬, Fluent-critical 텍스트 아님)은 범위 밖으로
+남겼다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `BackendSettingsPage.xaml:251-252`(`SwVersionComparisonMessage`), `:283-284`
+  (`StoreCountryCodeComparisonMessage`), `:288-289`(`PcIdComparisonMessage`) — 세 TextBlock 모두
+  `Foreground="{ThemeResource SystemControlErrorTextForegroundBrush}"` — React `LocalPanel.tsx`
+  의 세 필드 메시지 `<p>` 의 **직접 대응 WinUI 원본**이다.
+- `BackendObjectMappingDialog.xaml:74`(`ValidationMessage`) — 같은
+  `SystemControlErrorTextForegroundBrush` — React `MappingDialog.tsx` 의 `validationError` `<p>`
+  의 **직접 대응 WinUI 원본**이다.
+- `BackendApiKeyPromptDialog.xaml` 에는 Critical/ErrorText 브러시가 걸린 에러 TextBlock 이
+  **없다**(`TextFillColorSecondaryBrush` 안내 문구만 있음) — `ApiKeyPromptDialog.tsx` 의 저장
+  실패 `error` `<p>` 는 Phase 46 Packets / Phase 48 연결-크롬 / Phase 49
+  `powerStatusMessage` 와 같은 패턴의 **React 전용 어포던스**다.
+- `BackendRegistrationDialog.xaml:182-184`(`StatusMessage`) 는 `Foreground` 가 전혀 없다(기본
+  텍스트색) — React `RegistrationWizard/index.tsx` 는 항상 `text-red-500` 로 그려왔다. 다른
+  backend-settings 에러/상태 표면과의 Fluent-critical 일관성을 위해 `--conn-critical` 로
+  재토큰화했고, WinUI 가 이 TextBlock 에 색을 주지 않았다는 사실은 정직하게 기록해 둔다.
+- `LocalPanel.tsx` 의 비교 목록(`comparison.fields.map(...)`, match=muted/mismatch=red
+  삼항)은 WinUI 에 직접 대응이 없다 — WinUI 는 필드별 리스트 대신 위의 전용
+  `*ComparisonMessage` TextBlock 3개로만 비교 결과를 보여준다. 이 리스트는 React 전용
+  어포던스이므로, match 항목은 `text-[hsl(var(--muted-foreground))]` 그대로 두고 mismatch
+  항목만 `text-[var(--conn-critical)]` 로 바꿔 위 필드 메시지 `<p>` 들과 색을 맞췄다(이전에는
+  `text-red-500` 로 서로 다른 적색 계열이라 불일치했다).
+
+### 구현 요약
+
+1. `app/src/routes/backend-settings/ApiKeyPromptDialog.tsx` 의 `error` `<p>` 클래스를
+   `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꿨다.
+2. `app/src/routes/backend-settings/MappingDialog.tsx` 의 `validationError` `<p>` 클래스를
+   `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꿨다.
+3. `app/src/routes/backend-settings/LocalPanel.tsx` 의 SwVersion/StoreCountryCode/PcId 필드
+   메시지 `<p>` 3곳을 `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꾸고,
+   비교 목록 mismatch 삼항 분기를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다(match
+   분기는 `text-[hsl(var(--muted-foreground))]` 그대로).
+4. `app/src/routes/backend-settings/RegistrationWizard/index.tsx` 의 `statusMessage` `<p>`
+   클래스를 `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꿨다.
+5. `app.css`/`lib/color.ts` 에 새 토큰·새 헬퍼를 추가하지 않았다 — `--conn-critical` 재사용뿐.
+6. backend-settings 저장/비교/매핑 검증/API 키/등록 **로직**, 스토어 모양, 에러 **메시지**
+   내용, Rust 는 전혀 건드리지 않았다 — 색상 클래스만 바꿨다.
+
+### 테스트
+
+- `ApiKeyPromptDialog.test.tsx`: 기존 `"keeps the dialog open and shows the error when the
+  save fails"` 테스트에 어서션 2건을 추가했다 — 에러 `<p>` 의 `className` 이
+  `text-[var(--conn-critical)]` 를 포함하고 `text-red-500` 은 포함하지 않는지 확인.
+- `MappingDialog.test.tsx`: 기존 `"rejects a non-numeric local id and keeps the dialog open"`
+  테스트에 어서션 2건을 추가했다 — 같은 패턴.
+- `LocalPanel.test.tsx`: 기존 `"requests and renders the comparison table on 서버 값 비교"`
+  테스트에 어서션 4건을 추가했다 — match 행(`StoreId: OK`)이 muted 를 포함하고 `text-red-500`
+  을 포함하지 않는지, mismatch 행(`PcId: ...`)이 `text-[var(--conn-critical)]` 를 포함하고
+  `text-red-500` 을 포함하지 않는지 확인. 필드 메시지 `<p>` 는 이 테스트의 스토어 설정으로는
+  나타나지 않아(비교 결과가 리스트로만 렌더됨) 목록 행 어서션으로 커버했다.
+- `RegistrationWizard/index.test.tsx`: 기존 `"surfaces a network error on the current step and
+  does not advance"` 테스트(이미 `statusMessage` 를 렌더함)에 어서션 2건을 추가했다 — 같은
+  패턴. 새 `it()`/새 파일 없음.
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~14:48 KST)
+
+Claude 세션은 `pnpm`(`typecheck`/`lint`/`test`)과 `cargo` 실행이 권한 거부로 막혀 자체 검증을
+못 했고, 오케스트레이터가 실측했다.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | PASS |
+| `cd app && pnpm lint` | PASS |
+| `cd app && pnpm test` | PASS — vitest **507**/83 (기존 테스트에 어서션만 추가, 새 `it()`/새 파일 없음) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | PASS — **584** (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | PASS — clean |
+
+```bash
+rg 'text-red-500' app/src/routes/backend-settings -g '*.tsx'
+# (프로덕션 파일 출력 없음 — 테스트 파일의 부정 어서션 문자열만 남음)
+```
+
+### 안 건드린 것 (의도적)
+
+- `TitleBar.tsx` 의 `hover:bg-red-500` 닫기 버튼 — Fluent Critical 텍스트가 아니라 크롬 색,
+  다음 후보로 남긴다.
+- `ConnectionSection.tsx`/`ConnectionPopover.tsx`/`Packets`/`DeviceDetailPage.tsx`/
+  `PowerTab.tsx` 에러 텍스트 — Phase 46/48/49 에서 이미 닫혔다.
+- Power ON/OFF 버튼(`--relay-power-*`)/에러 상태 원/잠금 아이콘·제목/`SlideToUnlock` — 전혀
+  건드리지 않았다.
+- backend-settings 저장/비교/매핑 검증/API 키/등록 **로직**, 스토어 모양, Rust, 새 토큰 — 전혀
+  건드리지 않았다.
+- `ServerPanel.tsx`/`MappingList.tsx`/`ConnectionSection.tsx`(backend-settings) 의
+  `text-red-500` 아닌 다른 크롬 — 손대지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/backend-settings/ApiKeyPromptDialog.tsx` | `error` `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/routes/backend-settings/MappingDialog.tsx` | `validationError` `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/routes/backend-settings/LocalPanel.tsx` | SwVersion/StoreCountryCode/PcId 필드 메시지 `<p>` 3곳 + 비교 목록 mismatch 분기 `text-red-500` → `text-[var(--conn-critical)]`(match 는 muted 유지) |
+| `app/src/routes/backend-settings/RegistrationWizard/index.tsx` | `statusMessage` `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/routes/backend-settings/ApiKeyPromptDialog.test.tsx` | 기존 저장 실패 테스트에 토큰 어서션 2건 추가 |
+| `app/src/routes/backend-settings/MappingDialog.test.tsx` | 기존 비숫자 거부 테스트에 토큰 어서션 2건 추가 |
+| `app/src/routes/backend-settings/LocalPanel.test.tsx` | 기존 비교 테이블 테스트에 match/mismatch 토큰 어서션 4건 추가 |
+| `app/src/routes/backend-settings/RegistrationWizard/index.test.tsx` | 기존 네트워크 에러 테스트에 토큰 어서션 2건 추가 |
+| `docs/migration-status.md` | 요약 Phase 50 항목 + §6 backend-settings 4개 행 + 이 절 |
+| `docs/parity-checklist.md` | backend-settings 관련 행에 Phase 50 메모 추가(해당 시) |
+
+### English summary
+
+The orchestrator's inventory (2026-10-02 ~14:35 KST) named the backend-settings family as the
+tight follow-up to Phase 49's device-detail close: `ApiKeyPromptDialog.tsx`'s `error`,
+`MappingDialog.tsx`'s `validationError`, `LocalPanel.tsx`'s three field messages
+(SwVersion/StoreCountryCode/PcId) plus its comparison-list mismatch arm, and
+`RegistrationWizard/index.tsx`'s `statusMessage`. All now use `text-[var(--conn-critical)]`
+(Phase 35's `SystemFillColorCriticalBrush` token, already reused by Phase 46/48/49) instead of
+Tailwind's `text-red-500`. No new CSS token was added.
+
+Honest WinUI notes: the three `LocalPanel` field messages and `MappingDialog`'s
+`validationError` have direct WinUI twins using `SystemControlErrorTextForegroundBrush`
+(`BackendSettingsPage.xaml:251-252`/`283-289`, `BackendObjectMappingDialog.xaml:74`).
+`ApiKeyPromptDialog`'s save-failure error has no WinUI twin at all (React-only affordance, same
+pattern as Phase 46/48/49). `RegistrationWizard`'s `statusMessage` TextBlock
+(`BackendRegistrationDialog.xaml:182-184`) exists in WinUI but is left unbrushed (default text
+color) — this port chooses Fluent-critical consistency with the other backend-settings
+error/status surfaces instead of matching that gap exactly. `LocalPanel`'s comparison list is a
+React-only affordance (WinUI shows comparison only via the three dedicated
+`*ComparisonMessage` TextBlocks); its match arm stays muted and only the mismatch arm was
+retokenized, so it no longer disagrees with the field-message paragraphs above it.
+
+Extended four existing test files (`ApiKeyPromptDialog.test.tsx`, `MappingDialog.test.tsx`,
+`LocalPanel.test.tsx`, `RegistrationWizard/index.test.tsx`) with className assertions on
+existing `it()` blocks — no new test files, no new `it()` blocks beyond the assertions already
+described.
+
+Left untouched: `TitleBar.tsx`'s `hover:bg-red-500` close button (chrome, not Fluent Critical
+text, deferred to a later phase); `ConnectionSection`/`ConnectionPopover`/Packets/
+`DeviceDetailPage`/`PowerTab` error text (already closed in Phases 46/48/49); Power ON/OFF
+`--relay-power-*` buttons, the error status ellipse, lock icon/title, `SlideToUnlock`;
+backend-settings save/compare/mapping-validation/API-key/registration logic, store shapes, and
+Rust.
+
+Claude could not run `pnpm`/`cargo` (permission denied); the orchestrator measured
+2026-10-02 ~14:48 KST: typecheck/lint PASS, vitest **507**/83 (assertions added to existing
+tests, no new `it()` / no new file), cargo **584** unchanged, clippy clean.
+
+```bash
+rg 'text-red-500' app/src/routes/backend-settings -g '*.tsx'
+# no production hits (test files still mention text-red-500 only in negative assertions)
 ```
 

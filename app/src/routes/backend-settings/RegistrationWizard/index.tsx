@@ -363,7 +363,7 @@ export function RegistrationWizard({ open, onOpenChange }: RegistrationWizardPro
         {state.step === 2 && <PcStep state={state} patch={patch} />}
         {state.step === 3 && <ObjectStep state={state} patch={patch} />}
 
-        {state.statusMessage && <p className="text-sm text-red-500">{state.statusMessage}</p>}
+        {state.statusMessage && <p className="text-sm text-[var(--conn-critical)]">{state.statusMessage}</p>}
       </div>
 
       <DialogFooter>

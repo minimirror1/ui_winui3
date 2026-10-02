@@ -64,7 +64,7 @@ export function LocalPanel() {
         />
       </Field>
       {fieldMessage("SwVersion") && (
-        <p className="text-sm text-red-500">{fieldMessage("SwVersion")}</p>
+        <p className="text-sm text-[var(--conn-critical)]">{fieldMessage("SwVersion")}</p>
       )}
 
       <h3 className="pt-2 text-sm font-semibold">{t("BackendSettings_Identifiers_Header.Text")}</h3>
@@ -93,7 +93,7 @@ export function LocalPanel() {
         />
       </Field>
       {fieldMessage("StoreCountryCode") && (
-        <p className="text-sm text-red-500">{fieldMessage("StoreCountryCode")}</p>
+        <p className="text-sm text-[var(--conn-critical)]">{fieldMessage("StoreCountryCode")}</p>
       )}
 
       <Field label={t("BackendSettings_PcId_Header.Header")}>
@@ -103,7 +103,7 @@ export function LocalPanel() {
           onChange={(event) => setLocalField("pcId", event.target.value)}
         />
       </Field>
-      {fieldMessage("PcId") && <p className="text-sm text-red-500">{fieldMessage("PcId")}</p>}
+      {fieldMessage("PcId") && <p className="text-sm text-[var(--conn-critical)]">{fieldMessage("PcId")}</p>}
 
       {comparison && (
         <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">
@@ -114,7 +114,11 @@ export function LocalPanel() {
               {comparison.fields.map((field) => (
                 <li
                   key={field.fieldName}
-                  className={field.isMatch ? "text-[hsl(var(--muted-foreground))]" : "text-red-500"}
+                  className={
+                    field.isMatch
+                      ? "text-[hsl(var(--muted-foreground))]"
+                      : "text-[var(--conn-critical)]"
+                  }
                 >
                   {field.fieldName}: {field.isMatch ? "OK" : field.message}
                 </li>

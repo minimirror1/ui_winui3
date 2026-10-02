@@ -110,7 +110,7 @@ export function MappingDialog({ open, onOpenChange }: MappingDialogProps) {
           </div>
         )}
 
-        {validationError && <p className="text-sm text-red-500">{validationError}</p>}
+        {validationError && <p className="text-sm text-[var(--conn-critical)]">{validationError}</p>}
       </div>
 
       <DialogFooter>

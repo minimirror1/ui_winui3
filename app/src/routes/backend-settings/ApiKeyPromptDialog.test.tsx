@@ -91,7 +91,10 @@ describe("ApiKeyPromptDialog", () => {
     });
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText("keyring unavailable")).toBeInTheDocument();
+    const errorText = screen.getByText("keyring unavailable");
+    expect(errorText).toBeInTheDocument();
+    expect(errorText.className).toContain("text-[var(--conn-critical)]");
+    expect(errorText.className).not.toContain("text-red-500");
   });
 
   it("나중에 closes without saving", () => {

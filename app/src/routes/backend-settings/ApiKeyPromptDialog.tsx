@@ -73,7 +73,7 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
           value={apiKeyInput}
           onChange={(event) => setApiKeyInput(event.target.value)}
         />
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="text-sm text-[var(--conn-critical)]">{error}</p>}
       </div>
 
       <DialogFooter>

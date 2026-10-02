@@ -106,7 +106,10 @@ describe("RegistrationWizard", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText("network unreachable")).toBeInTheDocument();
+    const statusText = screen.getByText("network unreachable");
+    expect(statusText).toBeInTheDocument();
+    expect(statusText.className).toContain("text-[var(--conn-critical)]");
+    expect(statusText.className).not.toContain("text-red-500");
     expect(screen.getByText("단계 1/3 — Store")).toBeInTheDocument();
   });
 

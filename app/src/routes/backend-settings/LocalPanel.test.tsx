@@ -54,9 +54,14 @@ describe("Backend Settings — LocalPanel", () => {
     expect(compareMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("비교 결과")).toBeInTheDocument();
     expect(screen.getByText("서버 값과 다른 로컬 설정이 있습니다.")).toBeInTheDocument();
-    expect(screen.getByText("StoreId: OK")).toBeInTheDocument();
-    expect(
-      screen.getByText("PcId: PC ID: 서버 값 'p1'와 로컬 값 'p2'이 다릅니다."),
-    ).toBeInTheDocument();
+    const matchRow = screen.getByText("StoreId: OK");
+    expect(matchRow).toBeInTheDocument();
+    expect(matchRow.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(matchRow.className).not.toContain("text-red-500");
+
+    const mismatchRow = screen.getByText("PcId: PC ID: 서버 값 'p1'와 로컬 값 'p2'이 다릅니다.");
+    expect(mismatchRow).toBeInTheDocument();
+    expect(mismatchRow.className).toContain("text-[var(--conn-critical)]");
+    expect(mismatchRow.className).not.toContain("text-red-500");
   });
 });

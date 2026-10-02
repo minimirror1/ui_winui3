@@ -141,10 +141,10 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 |---|---|---|---|---|---|
 | 서버 선택 캐스케이드 | `BackendSettingsViewModel.cs:174-268` | `backend-settings/ServerPanel.tsx` | Vitest 5건 | Store→PC→Object 선택 시 하위 초기화 순서가 같다 | `COVERED` |
 | 접속 정보 / API 키 | `BackendSettingsPage.xaml:127-171` | `ConnectionSection.tsx` | Vitest 2건 + `backend_api_key_store.rs` 7건 | 키는 **존재 여부만** 노출(§11-12 권장안 적용 — 의도된 차이) | `COVERED` |
-| 로컬 설정 / 비교 | `BackendSettingsViewModel.cs:94-141` | `LocalPanel.tsx` | Vitest 2건 + `settings_comparison.rs` | 비교 결과 행 집합이 같다 | `COVERED` |
-| 오브제 매핑 표시/편집 | `BackendObjectMappingDialog.xaml` | `MappingList.tsx`, `MappingDialog.tsx` | Vitest 2+5+6+9건 | `localObjectId==0` 휴리스틱 동일 | `COVERED` |
-| 등록 위저드 (3단계) | `BackendRegistrationViewModel.cs` (513줄) | `RegistrationWizard/` | Vitest 4+8+5건 | 단계 검증 규칙·`invariantFloat` 포맷·**부분 실패 롤백 없음**(§11-10 기본안) | `COVERED` |
-| API 키 시작 프롬프트 | `App.xaml.cs:39-63` | `shell/useBackendApiKeyBoot.ts` | Vitest 4건 | 키 없으면 프롬프트 + 백엔드 태스크 미기동(§1-10) | `COVERED` |
+| 로컬 설정 / 비교 | `BackendSettingsViewModel.cs:94-141` | `LocalPanel.tsx` | Vitest 2건 + `settings_comparison.rs` | 비교 결과 행 집합이 같다. **Phase 50**: SwVersion/StoreCountryCode/PcId 필드 메시지 + 비교 목록 mismatch 항목이 `text-red-500` → `text-[var(--conn-critical)]`(`BackendSettingsPage.xaml:251-252`/`283-289` 의 `*ComparisonMessage` 와 직접 대응, 새 토큰 없음); match 항목은 muted 유지 | `COVERED` |
+| 오브제 매핑 표시/편집 | `BackendObjectMappingDialog.xaml` | `MappingList.tsx`, `MappingDialog.tsx` | Vitest 2+5+6+9건 | `localObjectId==0` 휴리스틱 동일. **Phase 50**: `MappingDialog.tsx` 의 `validationError` 문단이 `text-red-500` → `text-[var(--conn-critical)]`(`BackendObjectMappingDialog.xaml:74` `ValidationMessage` 와 직접 대응, 새 토큰 없음) | `COVERED` |
+| 등록 위저드 (3단계) | `BackendRegistrationViewModel.cs` (513줄) | `RegistrationWizard/` | Vitest 4+8+5건 | 단계 검증 규칙·`invariantFloat` 포맷·**부분 실패 롤백 없음**(§11-10 기본안). **Phase 50**: `statusMessage` 에러 문단이 `text-red-500` → `text-[var(--conn-critical)]` — `BackendRegistrationDialog.xaml:182-184` 의 `StatusMessage` 는 `Foreground` 없이 기본색이라(정직한 공백) Fluent-critical 일관성을 위한 재토큰화, 새 토큰 없음 | `COVERED` |
+| API 키 시작 프롬프트 | `App.xaml.cs:39-63` | `shell/useBackendApiKeyBoot.ts` | Vitest 4건 | 키 없으면 프롬프트 + 백엔드 태스크 미기동(§1-10). **Phase 50**: `ApiKeyPromptDialog.tsx` 저장 실패 `error` 문단이 `text-red-500` → `text-[var(--conn-critical)]` — `BackendApiKeyPromptDialog.xaml` 에는 대응 Critical TextBlock 없음(React 단독 어포던스), 기존 토큰 재사용 | `COVERED` |
 | 서버 모니터 | `ServerMonitorPage.xaml` | `routes/server-monitor/` | Vitest 5+6건 + `traffic_state.rs` | 100건 링버퍼·카운터·내보내기 포맷 | `COVERED` |
 | REST / SSE 실서버 왕복 | `Backend*Service.cs` | `acc-backend` | 실서버 | 실제 백엔드에 붙여 Store/PC/Object CRUD + SSE 재연결 | `HOST-DEFERRED` |
 

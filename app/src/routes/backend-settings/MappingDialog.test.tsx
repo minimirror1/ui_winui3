@@ -43,7 +43,10 @@ describe("MappingDialog", () => {
     fireEvent.change(screen.getByLabelText("Leg (obj-2)"), { target: { value: "abc" } });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
 
-    expect(screen.getByText("WinUI 로컬 오브제 ID는 숫자로 입력해야 합니다.")).toBeInTheDocument();
+    const validationText = screen.getByText("WinUI 로컬 오브제 ID는 숫자로 입력해야 합니다.");
+    expect(validationText).toBeInTheDocument();
+    expect(validationText.className).toContain("text-[var(--conn-critical)]");
+    expect(validationText.className).not.toContain("text-red-500");
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(saveSettings).not.toHaveBeenCalled();
   });
