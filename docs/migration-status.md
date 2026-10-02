@@ -553,6 +553,17 @@
   의 `text-red-500` 는 범위 밖으로 남겼다. 오케스트레이터 실측(2026-10-02 ~14:26 KST):
   typecheck/lint PASS, vitest **507**/83, cargo **584**, clippy clean — 아래 "Phase 48
   verification" 참고.
+- Phase 49(`DeviceDetailPage.tsx` `loadError` / `PowerTab.tsx` `powerStatusMessage` 에러
+  문단의 하드코딩 Tailwind `text-red-500` 를 Phase 35 `--conn-critical` 토큰으로 배선) 구현
+  완료 → §6 "장치 상세 — 헤더 / 상태 도트" / "장치 상세 — 전원 릴레이" 행이 갱신됐다 — 아래
+  "Phase 49 verification" 참고. `DeviceDetailPage.xaml:176-182` 의 `LastLoadError` 는
+  `SystemControlErrorTextForegroundBrush` 로 직접 대응하는 WinUI 짝이 있지만, Power ON/OFF
+  주변(`DeviceDetailPage.xaml` ≈L703-741)에는 `powerStatusMessage` 에 대응하는 Critical
+  TextBlock 이 없다(React 단독 어포던스, Phase 46/48 과 같은 패턴) — 새 토큰은 만들지 않고
+  기존 `--conn-critical` 을 재사용했다. backend-settings 다이얼로그들/`TitleBar.tsx` 의
+  `text-red-500` 는 범위 밖으로 남겼다. 오케스트레이터 실측(2026-10-02 ~14:35 KST):
+  typecheck/lint PASS, vitest **507**/83, cargo **584**, clippy clean — 아래 "Phase 49
+  verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -668,7 +679,7 @@
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
-| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다(안 쓰던 `cn` import 도 지웠다) — Com/Relay/Play 브러시 선택은 그대로 |
+| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다(안 쓰던 `cn` import 도 지웠다) — Com/Relay/Play 브러시 선택은 그대로. **Phase 49**: `DeviceDetailPage.tsx` 의 `loadError` 에러 `<p>`(DeviceHeader 바로 아래, WinUI `DeviceDetailPage.xaml:176-182` 의 `LastLoadError` 와 대응) 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — 자세한 내용은 "Phase 49 verification" 참고 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). **Phase 16 — 모터별 `MoveMotorCommand` 배선 완료**: 슬라이더가 `readOnly` 표시 전용에서
 드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
@@ -684,7 +695,7 @@
 `--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
 `SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
-| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다 |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다. **Phase 49**: `powerStatusMessage` 에러 `<p>` 클래스를 `text-red-500` → `text-[var(--conn-critical)]` 로 바꿨다 — `DeviceDetailPage.xaml` ≈L703-741 의 Power ON/OFF 버튼 주변에는 Critical 브러시가 걸린 전용 TextBlock 이 없어(React 단독 어포던스) `LastLoadError` 가 쓰는 `SystemControlErrorTextForegroundBrush` 계열로 간주해 기존 `--conn-critical` 을 재사용했다 — 자세한 내용은 "Phase 49 verification" 참고 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
 | 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 14건(`SlideToUnlock.test.tsx`, pointer 이벤트 10 + Phase 38 토큰 2 + Phase 40 글리프 2) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다. **Phase 38**: 트랙(잠김/해제)·힌트·썸·셔머 중간 색상(`--slide-lock-*`/`--slide-unlock-*` 9개 토큰)이 `emerald`/`muted` Tailwind 근사치 대신 XAML ThemeDictionaries 정확한 헥스를 쓴다 — 아래 "Phase 38 verification" 참고. **Phase 40**: `ThumbIcon` 의 이모지 `🔒`/`🔓` 를 `.xaml.cs` `ApplyUnlockedState` 와 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E)로 교체했다 — 신규 `components/SegoeFluentIcon.tsx` 가 코드포인트 상수와 `"Segoe Fluent Icons", "Segoe MDL2 Assets"` 폰트 스택을 PowerTab 과 공유한다. 폰트가 없는 Linux/CI 에서는 PUA 코드포인트가 빈칸/tofu 로 보일 수 있다 — 의도된 정직한 성능저하이며 이모지로 되돌리지 않는다 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
@@ -6434,6 +6445,140 @@ Verified directly as well:
 rg 'text-red-500' app/src/routes/settings/ConnectionSection.tsx app/src/shell/ConnectionPopover.tsx
 # (no output — both production files confirmed clear of text-red-500)
 rg 'conn-critical' app/src/routes/settings/ConnectionSection.tsx app/src/shell/ConnectionPopover.tsx
+# one hit per file, on the error <p> elements
+```
+
+## Phase 49 verification (장치 상세 에러 문단 하드코딩 빨강 → `--conn-critical` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~14:26 KST)는 Phase 48 이 연결 크롬 에러 문단을 닫으면서
+다음 후보로 명시한 두 곳 — `DeviceDetailPage.tsx` 의 `loadError`, `PowerTab.tsx` 의
+`powerStatusMessage` — 를 좁혀서 닫는 슬라이스다. Phase 35 가 둔 `--conn-critical`(라이트
+`#c42b1c`/다크 `#ff99a4`, `SystemFillColorCriticalBrush`)을 Phase 46/48 이 이미 재사용한 전례를
+그대로 따라, 새 토큰 없이 두 파일의 클래스만 바꿨다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `DeviceDetailPage.xaml:176-182` 의 `LastLoadError` TextBlock —
+  `Foreground="{ThemeResource SystemControlErrorTextForegroundBrush}"`(Caption, Wrap,
+  `Margin="0,0,0,12"`) — 는 React `loadError` 문단의 **직접 대응 WinUI 원본**이다.
+- Power ON/OFF 버튼 주변(`DeviceDetailPage.xaml` ≈L703-741)에는 릴레이 잠금 해제/전원 제어
+  거부 메시지에 대응하는 Critical/ErrorText 브러시 TextBlock 이 **없다** — `powerStatusMessage`
+  는 Phase 46 Packets / Phase 48 연결-크롬 에러 문단과 같은 패턴의 **React 전용 어포던스**다.
+  가장 가까운 브러시 계열은 `LastLoadError` 와 같은 `SystemControlErrorTextForegroundBrush`
+  (텍스트)이고, Fluent fill 계열인 `--conn-critical` 을 Phase 46/48 선례대로 재사용했다 — 새
+  CSS 토큰(`--conn-error-text` 등)은 만들지 않았다.
+
+### 구현 요약
+
+1. `app/src/routes/device-detail/DeviceDetailPage.tsx` 의 `loadError` 에러 `<p>` 클래스를
+   `text-sm text-red-500` → `text-sm text-[var(--conn-critical)]` 로 바꿨다. `role="alert"` /
+   DeviceHeader / 탭 구조는 그대로 뒀다.
+2. `app/src/routes/device-detail/PowerTab/PowerTab.tsx` 의 `powerStatusMessage` 에러 `<p>`
+   클래스를 `text-xs text-red-500` → `text-xs text-[var(--conn-critical)]` 로 바꿨다.
+   `role="alert"`, Power ON/OFF `--relay-power-*` 버튼, 에러 원, 잠금 아이콘/제목, SlideToUnlock
+   은 전혀 건드리지 않았다.
+3. `app.css`/`lib/color.ts` 에 새 토큰·새 헬퍼를 추가하지 않았다 — `--conn-critical` 재사용뿐.
+4. 디바이스 로드/릴레이 해제/전원 제어/에러 클리어 로직, `deviceDetailStore` 모양, 에러
+   **메시지** 내용, Rust 는 전혀 건드리지 않았다 — 색상 클래스만 바꿨다.
+
+### 테스트
+
+- `DeviceDetailPage.test.tsx`: 기존 `"shows the load error when the device cannot be reached
+  (no Tauri backend)"` 테스트에 어서션 2건을 추가했다 — 렌더된 alert `<p>` 의 `className` 이
+  `text-[var(--conn-critical)]` 를 포함하고 `text-red-500` 은 포함하지 않는지 확인. 새 `it()`/
+  새 파일 없음.
+- `PowerTab.test.tsx`: 기존 `"shows the refusal and locks when the backend declines the
+  command"` 테스트(POWER_CTRL 거부 → `powerStatusMessage` 설정)에 어서션 2건을 추가했다 — 같은
+  alert `<p>` 의 `className` 이 `text-[var(--conn-critical)]` 를 포함하고 `text-red-500` 은
+  포함하지 않는지 확인. 새 `it()`/새 파일 없음.
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~14:35 KST)
+
+Claude 세션은 `pnpm`(`typecheck`/`lint`/`test`) 실행이 권한 거부로 막혀 자체 검증을 못 했고,
+오케스트레이터가 실측했다.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | PASS |
+| `cd app && pnpm lint` | PASS |
+| `cd app && pnpm test` | PASS — vitest **507**/83 (기존 테스트에 어서션만 추가, 새 `it()`/새 파일 없음) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | PASS — **584** (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | PASS — clean |
+
+```bash
+rg 'text-red-500' app/src/routes/device-detail/DeviceDetailPage.tsx app/src/routes/device-detail/PowerTab/PowerTab.tsx
+# (출력 없음 — 두 프로덕션 파일 모두 text-red-500 제거 확인)
+rg 'conn-critical' app/src/routes/device-detail/DeviceDetailPage.tsx app/src/routes/device-detail/PowerTab/PowerTab.tsx
+# 두 파일의 에러 <p> 클래스에서 1건씩 히트
+```
+
+### 안 건드린 것 (의도적)
+
+- Power ON/OFF 버튼(`--relay-power-*`, Phase 36/37) / 에러 상태 원(Phase 35) / 잠금 아이콘·제목
+  (Phase 35) / `SlideToUnlock`(Phase 40) — 전혀 건드리지 않았다.
+- `ConnectionSection.tsx`/`ConnectionPopover.tsx` 에러 문단 — Phase 48 에서 이미 닫혔다.
+- backend-settings: `ApiKeyPromptDialog`/`MappingDialog`/`LocalPanel`/`RegistrationWizard` 의
+  `text-red-500`(그리고 `LocalPanel` 의 `text-red-500` vs muted 불일치).
+- `TitleBar.tsx` 의 `hover:bg-red-500` 닫기 버튼 — Fluent Critical 텍스트가 아니라 크롬 색.
+- 디바이스 로드/릴레이/전원 제어/에러 클리어 로직, `deviceDetailStore`, Rust, 새 토큰 — 전혀
+  건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/device-detail/DeviceDetailPage.tsx` | `loadError` 에러 `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/routes/device-detail/PowerTab/PowerTab.tsx` | `powerStatusMessage` 에러 `<p>` 클래스 `text-red-500` → `text-[var(--conn-critical)]` |
+| `app/src/routes/device-detail/DeviceDetailPage.test.tsx` | 기존 로드 에러 테스트에 토큰 어서션 2건 추가 |
+| `app/src/routes/device-detail/PowerTab/PowerTab.test.tsx` | 기존 전원 거부 테스트에 토큰 어서션 2건 추가 |
+| `docs/migration-status.md` | 요약 Phase 49 항목 + §6 "헤더 / 상태 도트" / "전원 릴레이" 행 + 이 절 |
+| `docs/parity-checklist.md` | 장치 상세 / 전원 릴레이 행에 Phase 49 메모 추가 |
+
+### English summary
+
+The orchestrator's inventory (2026-10-02 ~14:26 KST) named the two remaining device-detail
+error paragraphs — `DeviceDetailPage.tsx`'s `loadError` and `PowerTab.tsx`'s
+`powerStatusMessage` — as the tight follow-up to Phase 48's connection-chrome close. Both
+paragraphs now use `text-[var(--conn-critical)]` (Phase 35's `SystemFillColorCriticalBrush`
+token, already reused by Phase 46/48) instead of Tailwind's `text-red-500`. No new CSS token was
+added.
+
+Honest WinUI note: `loadError` has a direct WinUI twin —
+`DeviceDetailPage.xaml:176-182`'s `LastLoadError` TextBlock, which uses
+`SystemControlErrorTextForegroundBrush`. `powerStatusMessage` does not — the Power ON/OFF area
+(`DeviceDetailPage.xaml` ≈L703-741) has no dedicated Critical/ErrorText TextBlock for relay
+unlock / power-ctrl refusal messages, so it remains a React-only affordance (same pattern as
+Phase 46's Packets text and Phase 48's connection-chrome error paragraphs). Per that precedent,
+this reuses the existing `--conn-critical` fill token rather than adding a second
+`--conn-error-text` token for the brush-name difference.
+
+Extended `DeviceDetailPage.test.tsx`'s existing load-error test and `PowerTab.test.tsx`'s
+existing power-refusal test with two assertions each (className includes
+`text-[var(--conn-critical)]`, excludes `text-red-500`). No new test files were added.
+
+Left untouched: Power ON/OFF `--relay-power-*` buttons (Phase 36/37), the error status ellipse
+and lock icon/title (Phase 35), `SlideToUnlock` (Phase 40), `ConnectionSection`/
+`ConnectionPopover` (Phase 48), device-load/relay/power-ctrl/error-clear logic,
+`deviceDetailStore` shape, and Rust. Also left untouched (next candidates): backend-settings
+dialogs' (`ApiKeyPromptDialog`/`MappingDialog`/`LocalPanel`/`RegistrationWizard`) `text-red-500`,
+and `TitleBar.tsx`'s `hover:bg-red-500` close button (chrome, not Fluent Critical text).
+
+Claude could not run `pnpm typecheck`/`pnpm lint`/`pnpm test` in this session — permission
+denied. The orchestrator measured 2026-10-02 ~14:35 KST: typecheck/lint PASS, vitest **507**/83
+(assertions added to existing tests, no new `it()` / no new file), cargo **584** unchanged,
+clippy clean. Verified directly as well:
+
+```
+rg 'text-red-500' app/src/routes/device-detail/DeviceDetailPage.tsx app/src/routes/device-detail/PowerTab/PowerTab.tsx
+# (no output — both production files confirmed clear of text-red-500)
+rg 'conn-critical' app/src/routes/device-detail/DeviceDetailPage.tsx app/src/routes/device-detail/PowerTab/PowerTab.tsx
 # one hit per file, on the error <p> elements
 ```
 

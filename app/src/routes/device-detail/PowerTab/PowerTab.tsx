@@ -205,7 +205,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           </div>
 
           {powerStatusMessage && (
-            <p className="text-xs text-red-500" role="alert">
+            <p className="text-xs text-[var(--conn-critical)]" role="alert">
               {powerStatusMessage}
             </p>
           )}

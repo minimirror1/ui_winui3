@@ -72,6 +72,9 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeInTheDocument();
+    expect(alert.className).toMatch(/text-\[var\(--conn-critical\)\]/);
+    expect(alert.className).not.toMatch(/text-red-500/);
   });
 });

@@ -201,7 +201,10 @@ describe("PowerTab", () => {
       fireEvent.click(powerOn());
     });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("거부");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("거부");
+    expect(alert.className).toMatch(/text-\[var\(--conn-critical\)\]/);
+    expect(alert.className).not.toMatch(/text-red-500/);
     expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();
     expect(powerOn()).toBeDisabled();
   });

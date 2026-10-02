@@ -54,7 +54,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       <DeviceHeader device={device} onBack={() => navigate("/dashboard")} />
 
       {loadError && (
-        <p className="text-sm text-red-500" role="alert">
+        <p className="text-sm text-[var(--conn-critical)]" role="alert">
           {loadError}
         </p>
       )}
