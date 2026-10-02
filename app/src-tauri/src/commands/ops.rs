@@ -44,7 +44,7 @@ use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use crate::commands::backend::{build_config, traffic_tap};
-use crate::commands::device::{build_service, ping_time_inputs, AnyLink};
+use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
 use crate::events::OPS_AUTOSYNC_COUNTDOWN;
 use crate::state::AppState;
 
@@ -410,8 +410,8 @@ fn schedule_for_device_push(days: &[OperatingHoursDayDto]) -> OperatingHoursSche
 ///
 /// Those are the same inputs the PING time payload reads, through the same [`ping_time_inputs`]
 /// snapshot — see `commands::device::ping_time_source`. (Until Phase 25 they were only *meant* to
-/// agree: `build_service` sent PING with no time payload at all, so this was the only offset that
-/// ever reached a device.)
+/// agree: the service builder sent PING with no time payload at all, so this was the only offset
+/// that ever reached a device.)
 fn current_utc_offset_minutes(state: &AppState) -> i32 {
     let time_zone_id = ping_time_inputs(&state.settings).time_zone_id;
     timezone::find_by_time_zone_id_or_default(Some(&time_zone_id))
@@ -426,7 +426,7 @@ pub async fn ops_send_to_device(
     device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursWriteResultDto, String> {
-    let mut service = build_service(&state)?;
+    let mut service = live_service(&state).await?;
 
     let target = clamp_device_id(device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(&state);
@@ -466,7 +466,7 @@ pub(crate) async fn send_schedule_to_device_range(
     end_device_id: i32,
     schedule: &OperatingHoursSchedule,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
-    let mut service = build_service(state)?;
+    let mut service = live_service(state).await?;
 
     let (start, end) = clamp_range(start_device_id, end_device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(state);
@@ -537,7 +537,7 @@ pub async fn device_get_operating_hours(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<OperatingHoursDeviceReadDto, String> {
-    let mut service = build_service(&state)?;
+    let mut service = live_service(&state).await?;
 
     let target = clamp_device_id(device_id);
     Ok(read_one_device(&mut service, target).await)
@@ -578,7 +578,7 @@ pub async fn ops_compare_device(
     device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursCompareResultDto, String> {
-    let mut service = build_service(&state)?;
+    let mut service = live_service(&state).await?;
 
     let target = clamp_device_id(device_id);
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
@@ -594,7 +594,7 @@ pub async fn ops_compare_device_range(
     end_device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
-    let mut service = build_service(&state)?;
+    let mut service = live_service(&state).await?;
 
     let (start, end) = clamp_range(start_device_id, end_device_id);
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();

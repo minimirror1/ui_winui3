@@ -11,13 +11,19 @@ use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
 use acc_protocol::relay::RelayUnlockGuard;
-use acc_xbee::DeviceCommandGate;
+use acc_xbee::{DeviceCommandGate, SerialSession, SystemClock};
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::background::TauriSpawner;
+use crate::commands::device::AnyLink;
 
-/// In-memory connection state. No live `SerialPortLink` is held yet — `serial_connect` only
-/// probes that the port opens — so this is what `serial_status` and the Connection section
-/// reflect until the full `acc-xbee::SerialService` orchestration is wired in a later phase.
+/// What the Connection section asked for, and whether it took — the flags `serial_status`
+/// reports (`SettingsViewModel`'s `IsConnected`/`SelectedPort`/`SelectedBaudRate`/
+/// `IsVirtualModeEnabled`).
+///
+/// The live connection itself is `AppState::live_serial` (Phase 27); these flags are kept in
+/// lockstep with it by `serial_connect`/`serial_disconnect`/`set_virtual_mode` and are what the
+/// frontend renders.
 #[derive(Default)]
 pub struct SerialConnectionState {
     pub connected: bool,
@@ -40,8 +46,8 @@ pub struct TrafficHandles {
 /// Phase 5+ adds `backend`, `time`, `ops` fields here (see docs/architecture.md §2.2) as the
 /// corresponding `acc-*` crates get wired in.
 pub struct AppState {
-    /// `Arc` only so the PING time payload closure every `build_service` call installs can own a
-    /// handle to it and re-read `ping_country_code`/`ping_time_zone_id` on every PING
+    /// `Arc` only so the PING time payload closure `commands::device::new_service` installs can
+    /// own a handle to it and re-read `ping_country_code`/`ping_time_zone_id` on every PING
     /// (`commands::device::ping_time_source`); `state.settings.lock()` reads the same as before.
     pub settings: Arc<Mutex<AppSettings>>,
     pub settings_file: PathBuf,
@@ -53,6 +59,19 @@ pub struct AppState {
     /// when the server is unreachable (Phase 9k, port of `OperatingHoursCache`).
     pub operating_hours_cache_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
+    /// **상시 연결 유지** (Phase 27) — C# 의 `AddSingleton<ISerialService, SerialService>()`
+    /// 수명. `serial_connect` 가 포트를 열어 여기에 넣고, `serial_disconnect` 가 꺼내 버린다.
+    /// IPC 커맨드·상태 폴링·모터 폴링·SSE 전원 싱크는 전부 이 **하나**를 빌려 쓴다
+    /// (`commands::device::live_service`) — 예전처럼 호출마다 COM 포트를 새로 열지 않는다.
+    ///
+    /// `tokio::sync::Mutex` 인 이유는 두 가지다: `SerialService` 의 모든 명령이 `&mut self`
+    /// 라서 한 번에 하나만 들어갈 수 있고, 그 명령들이 `async` 라 가드가 `.await` 를 건너야
+    /// 하기 때문이다(`std::sync::MutexGuard` 는 `Send` 가 아니다). 물리 포트가 하나뿐이라
+    /// 이 전역 직렬화는 제약이 아니라 사실의 반영이다.
+    ///
+    /// **잠금 순서는 이것이 항상 가장 바깥이다** — `live_serial` → `settings`/`serial`/
+    /// `file_save_guard`/`relay_unlock_guard`/`time`. 반대 방향으로 잡는 코드는 없다.
+    pub(crate) live_serial: AsyncMutex<SerialSession<AnyLink, SystemClock>>,
     pub traffic: TrafficHandles,
     /// `IBackendTrafficTap` — shared with every `BackendServerCatalogClient` built in
     /// `commands/backend.rs`, and read by `commands/server_monitor.rs`'s snapshot/clear commands
@@ -92,10 +111,12 @@ pub struct AppState {
     /// 핸들을 소유해야 한다.
     pub time: Arc<NetworkTimeService>,
     /// **안전 로직 — 회귀 금지** (`docs/parity-checklist.md` §4 G1). `DeviceCommandGate` 를
-    /// 여기 한 곳에서만 만들어서 `build_service` 가 만드는 모든 `SerialService` 에 나눠 준다.
-    /// C# 은 `ISerialService` 자체가 싱글턴이라 게이트도 자연히 하나였지만, 여기서는 IPC/폴링
-    /// 호출마다 서비스를 새로 만들기 때문에 게이트를 공유하지 않으면 같은 장치로 가는 명령
-    /// 두 개가 겹칠 수 있다. COM 포트 배타성이 우연히 직렬화해 주는 것은 게이트가 아니다.
+    /// 여기 한 곳에서만 만들어서 `commands::device::new_service` 가 만드는 모든
+    /// `SerialService` 에 나눠 준다. C# 은 `ISerialService` 자체가 싱글턴이라 게이트도 자연히
+    /// 하나였다. Phase 27 로 서비스도 연결당 하나가 됐지만, 재연결은 여전히 서비스를 새로
+    /// 만들기 때문에 게이트는 계속 여기 바깥에 있어야 한다 — 그래야 재연결을 건너서도
+    /// 장치별 세마포어 맵이 하나로 남는다. COM 포트 배타성이 우연히 직렬화해 주는 것은
+    /// 게이트가 아니다.
     pub command_gate: Arc<DeviceCommandGate>,
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
@@ -127,6 +148,7 @@ impl AppState {
             backend_settings_file,
             operating_hours_cache_file,
             serial: Mutex::new(serial),
+            live_serial: AsyncMutex::new(SerialSession::new()),
             traffic: TrafficHandles {
                 // `SerialTrafficTap` captures unconditionally; `ComRawTrafficTap.IsCaptureEnabled`
                 // starts `false` and the monitor page turns it off again on unload.

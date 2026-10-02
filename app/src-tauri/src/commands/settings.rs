@@ -102,8 +102,17 @@ pub fn set_theme(state: State<AppState>, theme: String) -> Result<AppSettingsDto
     Ok(AppSettingsDto::from(&*settings))
 }
 
+/// `IsVirtualModeEnabled` 토글. 모드가 바뀌면 지금 쥐고 있는 연결은 더 이상 유효하지 않다 —
+/// 실장치 → 가상이면 COM 포트를 계속 쥐고 있을 이유가 없고, 가상 → 실장치면 하드웨어 없는
+/// 세션으로 장치에 명령을 보낼 수는 없다. 그래서 어느 방향이든 먼저 끊는다 (Phase 27).
+/// 잠금 순서는 `live_serial` → `settings` → `serial`.
 #[tauri::command]
-pub fn set_virtual_mode(state: State<AppState>, enabled: bool) -> Result<AppSettingsDto, String> {
+pub async fn set_virtual_mode(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<AppSettingsDto, String> {
+    state.live_serial.lock().await.disconnect();
+
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
     settings.is_virtual_mode_enabled = enabled;
     settings
@@ -112,9 +121,10 @@ pub fn set_virtual_mode(state: State<AppState>, enabled: bool) -> Result<AppSett
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
     serial.virtual_mode = enabled;
-    if !enabled {
-        serial.connected = false;
-    }
+    // 방금 세션을 버렸으므로 어느 방향이든 "연결 안 됨" 이다. Phase 27 이전에는 실장치 →
+    // 가상 전환에서 이 플래그가 `true` 로 남았는데, 그때는 쥐고 있는 포트 자체가 없어서
+    // 거짓말이 될 수 없었다.
+    serial.connected = false;
 
     Ok(AppSettingsDto::from(&*settings))
 }

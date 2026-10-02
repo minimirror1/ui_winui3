@@ -15,7 +15,9 @@
 //! [`service`] and [`serial`] are the orchestration layer on top: [`XBeeService`] routes RF data
 //! between `acc-link`'s receiver and transmitter, paces a `SendPlan` and waits for DONE, and
 //! [`SerialService`] puts the binary protocol on top of that with the virtual-mode branch, the
-//! per-device gate and the sliding response timeout.
+//! per-device gate and the sliding response timeout. [`session`] is the singleton *lifetime*
+//! around that service — one connected [`SerialService`] held from `ConnectAsync` to
+//! `Disconnect` instead of one built per command.
 //!
 //! Everything except [`port`] is I/O-free in the sense that matters for tests: [`transport`],
 //! [`service`] and [`serial`] reach the wire only through the [`SerialLink`] trait and the clock
@@ -37,6 +39,7 @@ pub mod polling;
 pub mod port;
 pub mod serial;
 pub mod service;
+pub mod session;
 pub mod status_policy;
 pub mod status_poll;
 pub mod transport;
@@ -57,5 +60,6 @@ pub use polling::{BoxFuture, LoopSupervisor, TaskSpawner, TokioSpawner};
 pub use port::{SerialLink, SerialPortLink};
 pub use serial::{SerialConfig, SerialService};
 pub use service::{ServiceEvent, XBeeService};
+pub use session::SerialSession;
 pub use status_poll::{DeviceStatusPingSink, DeviceStatusPoller, DeviceStatusSink, StatusPollingSettings};
 pub use transport::XBeeTransport;

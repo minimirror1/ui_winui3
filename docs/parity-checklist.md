@@ -122,7 +122,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 
 | 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
 |---|---|---|---|---|---|
-| 연결 섹션 | `SettingsPage.xaml:32-128` | `routes/settings/ConnectionSection.tsx` | Vitest 1건 + 실기 | 포트 목록·연결/해제·가상 모드 토글. **포트 열거는 실기 필요** | `HOST-DEFERRED` |
+| 연결 섹션 | `SettingsPage.xaml:32-128` | `routes/settings/ConnectionSection.tsx` | Vitest 1건 + 실기 | 포트 목록·연결/해제·가상 모드 토글. **Phase 27**: `serial_connect` 가 포트를 쥐고 모든 호출부가 그 하나를 빌려 쓴다(상시 연결 유지 — §4-1 참고). 소유권 의미는 `acc-xbee/tests/serial_session.rs` 6건이 고정한다. **포트 열거/실제 왕복은 여전히 실기 필요** | `HOST-DEFERRED` |
 | 통신/Ping 섹션 | `SettingsPage.xaml:130-251` | `CommunicationSection.tsx` | Vitest 7건 + `ping_payload_preview` | 페이로드 미리보기 hex 12바이트가 WinUI `BuildPingPayloadPreview` 와 같다 | `COVERED` |
 | 시간 동기화 카드 | `SettingsViewModel.cs:159-238` | `TimeSyncCard.tsx` | Vitest 4건 + `network_time_service.rs` 12건 | SNTP 서버 순차 폴백·보정값 부호·실패 시 PC 시계 유지 | `COVERED` |
 | 앱 섹션(테마/언어) | `SettingsPage.xaml:253-291` | `AppSection.tsx` | Vitest 3건 + `i18n.test.tsx` | ko/en 전환, 테마 3값 정규화. `i18n.test.tsx` 는 전환만 확인하고 **키 집합 동수는 테스트가 없다** — Phase 13 에서 수동 확인만 했다(`en.json`/`ko.json` 각 343키, 양방향 결손 0) | `COVERED` |
@@ -210,7 +210,8 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직은 이미 이식·테스트돼 있었고,
 그것을 호출하는 **앱 크레이트 배선이 빠져 있었다**. **Phase 25 에서 둘 다 배선했다** →
 `GAP` → `PARTIAL`. `PARTIAL` 로 남는 이유는 단 하나다: 앱 크레이트가 이 호스트에서
-빌드되지 않아(§0 "게이트 실행") `build_service` 자체는 코드 리뷰로만 확인됐다.
+빌드되지 않아(§0 "게이트 실행") 서비스 구성/대여 코드(Phase 25 의 `build_service`, Phase 27
+이후의 `new_service`/`live_service`) 자체는 코드 리뷰로만 확인됐다.
 배선이 의존하는 계약은 전부 호스트에서 돌아가는 크레이트 테스트로 고정했다.
 
 ### 4-1. §10-5 — 장치 ID 단위 명령 게이트가 커맨드 간에 작동하지 않는다 → Phase 25 배선
@@ -234,10 +235,19 @@ Phase 13 감사에서 **새로 확인한** 두 건이다. 둘 다 순수 로직�
   `a_shared_gate_blocks_a_second_service_on_the_same_device` (퍼밋이 잡혀 있는 동안 공유
   서비스의 같은 장치 명령은 진입하지 못하고, 다른 장치 ID 와 **사설 게이트 서비스**(옛 모양)는
   막히지 않는다 — 옛 버그를 그대로 문서화).
-- **남은 것**: `build_service` 호출 18곳의 배선 자체 (앱 크레이트, 컴파일 검증 불가) 와,
-  `serial_connect` 가 포트를 계속 들고 있게 하는 **상시 연결 유지**. 후자는 게이트 패리티의
-  전제가 **아니다**(게이트는 포트와 무관하게 동작한다) — COM 배타성 이상의 이유가 있을 때
-  별도로 다룰 후속 작업이다. `serial_connect` 는 지금도 "탐색 전용" 이다.
+- **Phase 27 — 상시 연결 유지도 닫혔다**: ~~`serial_connect` 는 "탐색 전용"~~ → 이제
+  `AppState::live_serial`(`tokio::sync::Mutex<acc_xbee::SerialSession<AnyLink, SystemClock>>`) 가
+  연결된 `SerialService` **하나**를 쥐고, `commands::device::live_service(&AppState).await` 가
+  IPC 커맨드 20곳·상태/모터 폴링·SSE 전원 싱크에 그것을 빌려 준다. 이것은 게이트 패리티의
+  전제가 **아니었다**(게이트는 포트와 무관하게 동작한다) — 그래서 Phase 25 와 분리해 처리한
+  것이고, 게이트는 Phase 27 이후에도 `AppState` 소유로 남는다: **재연결이 서비스를 새로
+  만들기 때문에** 게이트가 서비스보다 오래 살아야 장치별 세마포어 맵이 하나로 유지된다.
+  호스트 고정: `acc-xbee/tests/serial_session.rs` 6건(열림 1회 / 재사용 / 해제 / 교체 전 해제 /
+  실패 시 빈 세션) — `docs/migration-status.md` "Phase 27 verification" 참고.
+- **남은 것**: 앱 크레이트 배선의 컴파일·런타임 검증뿐이다 (`live_service` 호출 20곳,
+  `serial_connect`/`serial_disconnect`/`set_virtual_mode` 의 세션 소유/해제). 이 호스트에서
+  앱 크레이트가 빌드되지 않으므로(§0) 코드 리뷰로만 확인했다 → `PARTIAL` 유지, §3 D1(Windows
+  빌드)에서 확인한다.
 
 ### 4-2. §10-7 — PING 페이로드에 시간이 실리지 않는다 → Phase 25 배선
 

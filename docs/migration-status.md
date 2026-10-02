@@ -252,6 +252,23 @@
   주입과는 **별개** 의 신호다. Claude 세션은 `pnpm` 권한 거부로 자체 검증 불가 → 오케스트레이터
   실측(2026-10-02 ~08:35 KST): typecheck/lint PASS, vitest **466**(456+10; 81 files), cargo
   **578**(무변동)/clippy hostable crates clean.
+- Phase 27(**상시 연결 유지** — `serial_connect` 가 포트를 쥐고, 모든 호출부가 그 하나를
+  빌려 쓴다) 구현 완료 → §4 "시리얼 서비스" / §6 "대시보드 — 장치 카드 그리드" / §6 "설정 —
+  연결 섹션" 행과 `parity-checklist.md` §2 연결 섹션 행 · §4-1 "남은 것" 이 갱신됐다 —
+  아래 "Phase 27 verification" 참고. 신규 `acc_xbee::session::SerialSession<L, C>` 가
+  "연결된 `SerialService` 하나" 의 수명만 담당한다(열기/닫기/교체, I/O·락 없음).
+  `AppState::live_serial: tokio::sync::Mutex<SerialSession<AnyLink, SystemClock>>` 가 그것을
+  들고, `serial_connect` 가 `connect_with` 로 채우고 `serial_disconnect`/`set_virtual_mode` 가
+  비운다. 예전 `build_service`(호출마다 `SerialPortLink::open` + `SH`/`SL` 재핸드셰이크)는
+  `commands::device::live_service(&AppState).await` 로 바뀌었고 호출 지점 20곳을 전부
+  갱신했다 — 실장치 모드에서 상태/모터 폴링과 IPC 커맨드가 **같은 열린 포트**를 차례로
+  쓴다(Windows COM 배타성에서 두 번째 opener 가 실패하던 경로가 사라진다). 가상 모드는
+  하드웨어를 열지 않고, 연결 전에 들어온 명령도 프로브 시절과 똑같이 세션을 지연 생성해
+  응답한다. Phase 23/24 탭·Phase 25 공유 게이트/`PingTimeSource`·Phase 26 배지 배선은
+  전부 그대로다. Claude 세션은 `cargo`/`pnpm` 권한 거부로 자체 검증 불가 → 오케스트레이터
+  실측(2026-10-02 ~09:09 KST): cargo **584**(578+6; `serial_session.rs` 신규 6건)/clippy
+  hostable crates clean, typecheck/lint PASS, vitest **466**(무변동; TS 무변경). 앱 크레이트
+  컴파일은 이 Linux 호스트에서 여전히 PARTIAL(`gio-sys`/`pkg-config`) — 아래 verification.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -303,7 +320,7 @@
 | 장치별 명령 직렬화 게이트 | `Infrastructure/DeviceCommandGate.cs` | `acc-xbee` | — | `gate.rs` (`Mutex<HashMap<u8, Arc<Semaphore>>>`) | `tests/gate.rs` (신규 동시성 4건) | `DONE` | Phase 6a. `SemaphoreSlim(1,1)` → tokio `Semaphore(1)`(FIFO). `DashMap` 대신 std `Mutex` + 기존 `tokio` 로 신규 lock 항목 없음. 동일 id 직렬화 / 다른 id 병행 / 도착 순서 / 패닉 시 해제(C# `finally` 대응) 고정. **누락 시 RF 충돌 / 응답 오배달** |
 | 응답 상관 + 슬라이딩 타임아웃 | `Infrastructure/SerialService.cs:120-201` | `acc-xbee` | — | `correlation.rs` | `tests/correlation.rs` (신규 9건) | `DONE` | Phase 6a. 키 `(srcId, cmd)` 를 문자열 `"3:1"` 대신 `ResponseKey` 구조체로, `Pong→Ping` 되돌림, fragment 활동 시 `SlidingDeadline` 연장(마감은 `now >= deadline`). `session_timeout_ms` = Ping 2s / 그 외 30s — C# `LongTimeoutCommands` 가 읽히지 않는 사실까지 보존. `TaskCompletionSource` 는 대기자 소유로 남기고 여기서는 키 집합만 관리 — Phase 6b 의 `serial.rs` 가 그 대기자다 |
 | XBee 서비스 (Fragment 라우팅 / 페이싱 / DONE 대기) | `Infrastructure/XBeeService.cs` | `acc-xbee` | — | `service.rs`, `clock.rs` | `tests/service.rs` (신규 13건) | `DONE` | Phase 6b. C# 이벤트 구독 7개 → `pump()` 한 함수의 라우팅(RF→수신기, NACK/DONE→송신기, SendNack/SendDone→전송, 완료 메시지→`ServiceEvent`). `SendPlan` 프레임 간 지연(10/15/20/30ms)과 NACK 재전송 5프레임마다 20ms 휴지를 주입된 `Clock` 으로 소비 — 테스트는 수동 시계라 무슬립. DONE 대기는 `min(호출자 예산, 30s)`, NACK 10라운드 초과 시 즉시 false(C# `CompleteTxSession(false)` 동작). `cleanup_expired_sessions` 는 500ms 간격으로 틱. `DispatcherQueue` UI 마샬링은 미이식(프런트로 이동) |
-| 시리얼 서비스 (가상·실장치 분기 / PING / 스캔) | `Infrastructure/SerialService.cs` | `acc-xbee` | — | `serial.rs` | `tests/serial_service.rs` (신규 17건) | `DONE` | Phase 6b. 가상 모드는 `acc-core::VirtualDeviceManager` + 20ms 지연 + 주소 0, 실장치 모드는 게이트 → 상관 키 등록 → 브로드캐스트 전송 → 슬라이딩 마감 대기. **Fragment 활동 시 응답 타임아웃 연장**을 전용 테스트 2건(200ms 간격은 통과 / 500ms 간격은 None, 응답 타임아웃 300ms)으로 고정. `PingDeviceAsync` → `ping_device`(PONG→`Device` 투영), `ScanDevicesAsync` → `scan_devices`. `ISettingsService` 는 `SerialConfig` 2필드로 축소, PING 시간 페이로드는 `PingTimeSource` 주입(~~타임존 카탈로그/SNTP 미이식~~ → 카탈로그·SNTP 는 Phase 8 에서, **실제 소스 주입은 Phase 25**(G2)에서 완료. 게이트도 Phase 25 에서 `Arc<DeviceCommandGate>` 공유로 바뀌었다(G1)). 임계구역이 동기라 Tauri 연결 시 전용 스레드 필요 — README 참고. 운영시간 2개 호출은 Phase 8 로 이연(`ok_payload` 공개) |
+| 시리얼 서비스 (가상·실장치 분기 / PING / 스캔) | `Infrastructure/SerialService.cs` | `acc-xbee` | — | `serial.rs` | `tests/serial_service.rs` (신규 17건) | `DONE` | Phase 6b. 가상 모드는 `acc-core::VirtualDeviceManager` + 20ms 지연 + 주소 0, 실장치 모드는 게이트 → 상관 키 등록 → 브로드캐스트 전송 → 슬라이딩 마감 대기. **Fragment 활동 시 응답 타임아웃 연장**을 전용 테스트 2건(200ms 간격은 통과 / 500ms 간격은 None, 응답 타임아웃 300ms)으로 고정. `PingDeviceAsync` → `ping_device`(PONG→`Device` 투영), `ScanDevicesAsync` → `scan_devices`. `ISettingsService` 는 `SerialConfig` 2필드로 축소, PING 시간 페이로드는 `PingTimeSource` 주입(~~타임존 카탈로그/SNTP 미이식~~ → 카탈로그·SNTP 는 Phase 8 에서, **실제 소스 주입은 Phase 25**(G2)에서 완료. 게이트도 Phase 25 에서 `Arc<DeviceCommandGate>` 공유로 바뀌었다(G1)). **Phase 27 에서 `session.rs` 가 추가됐다** — `SerialSession<L, C>` 는 "연결된 `SerialService` 하나" 의 수명(열기/닫기/교체)만 담당하는 홀더로, C# `AddSingleton<ISerialService, SerialService>()` 에 해당한다. 임계구역이 동기라 Tauri 연결 시 전용 스레드 필요 — README 참고. 운영시간 2개 호출은 Phase 8 로 이연(`ok_payload` 공개) |
 | 가상 장치 매니저 | `Infrastructure/VirtualDeviceManager.cs` (594줄) | `acc-core` | — | `virtual_device.rs`, `virtual_fs.rs` | `VirtualDeviceManagerProtocolTests`, `VirtualDeviceManagerOperatingHoursTests` 이식 + 신규 | `DONE` | Phase 5c. 명령 13종 전부(ping/move/motion/power/error_clear/모터 2종/파일 4종/운영시간 2종) + 브로드캐스트 무응답. `Func<DateTimeOffset>` → `UnixSecondsProvider`(unix 초). 파일시스템은 C# `Dictionary` 삽입순서 의존이라 `Vec` 로 유지, 크기는 UTF-16 단위. `acc-xbee` 불필요 |
 
 ---
@@ -363,7 +380,7 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. `device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성(가상 모드는 상태가 없어 문제 없음; 실장치는 매번 포트를 열어 끊긴 연결을 깨끗이 에러로 반환) — 상시 연결 유지는 상태 폴링 단계로 이연. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성 |
+| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성 |
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
@@ -384,7 +401,7 @@
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
-| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx`, `lib/autoConnect.ts`, `shell/useLastPortAutoConnect.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect`, `get_app_settings`, `device_scan` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) + Vitest(`lib/autoConnect.test.ts` 8, `shell/useLastPortAutoConnect.test.tsx` 7) | `TESTING` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. `serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행 — 실제 I/O 를 쥐고 있는 `acc-xbee::SerialService` 오케스트레이션은 후속 단계 — **Phase 25 에서 G1(게이트 공유)/G2(PING 시간 소스)는 해소됐지만, `serial_connect` 가 포트를 계속 쥐는 "상시 연결 유지" 는 여전히 미착수**다. Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **Phase 17 — 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 배선 완료**: 부팅 시 `useLastPortAutoConnect` 가 `get_app_settings` 로딩 후 `autoConnect.ts::resolveAutoConnectPort` 가드(토글 on, 가상모드 아님, `lastComPort` 비공백, 현재 포트 목록에 대소문자 무시로 존재)를 통과하면 `connectionStore.connect` 로 연결하고, **연결 성공 시에만** `deviceStore.scan(scanStartId, scanEndId)` 를 호출한다. 수동 Connect(`ConnectionSection`/`ConnectionPopover`)는 여전히 스캔하지 않는다 — `autoScanAfterConnect: false` 와 동치. `serial_connect` 가 여전히 프로브 전용이라는 위 갭은 그대로 남는다 |
+| 설정 — 연결 섹션 | `UI/Views/SettingsPage.xaml:32-128`, `SettingsViewModel.cs:469-547` | React | `routes/settings/ConnectionSection.tsx`, `lib/autoConnect.ts`, `shell/useLastPortAutoConnect.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status`, `set_virtual_mode`, `set_last_port_auto_connect`, `get_app_settings`, `device_scan` | `SettingsPageReorganizationTests` → RTL 재구성(`routes/settings/ConnectionSection.test.tsx`) + Vitest(`lib/autoConnect.test.ts` 8, `shell/useLastPortAutoConnect.test.tsx` 7) | `TESTING` | Phase 9a. 포트 목록(`serialport::available_ports()`)/보드레이트/가상모드/자동연결 토글 + 연결·해제. ~~`serial_connect` 는 포트를 열어 확인 후 즉시 닫는 프로브만 수행~~ → **Phase 27 에서 "상시 연결 유지" 완료**: `serial_connect` 가 `AppState::live_serial`(`SerialSession`) 에 연결된 `SerialService` 를 넣어 두고, `serial_disconnect`/`set_virtual_mode`/재연결이 그것을 끊는다. DTO 모양(`connected`/`port`/`baudRate`/`virtualMode`)과 프런트엔드는 **무변경**이다 — `serial_connect`/`serial_disconnect`/`set_virtual_mode` 가 `async` 가 되면서 `serial_disconnect` 의 반환이 `Result` 로 바뀌었지만, 성공만 돌려주므로 `invoke` 계약은 같다. Phase 25 에서 G1(게이트 공유)/G2(PING 시간 소스)가 해소됐고, 남아 있던 "상시 연결 유지" 가 이것으로 닫혔다. Phase 9g 에서 `routes/settings/index.tsx` 가 섹션 컴포저가 되며 이 행이 예고했던 `ConnectionSection.tsx` 분리를 실행했다. **Phase 17 — 마지막 포트 자동연결 → 성공 시 범위 스캔 흐름 배선 완료**: 부팅 시 `useLastPortAutoConnect` 가 `get_app_settings` 로딩 후 `autoConnect.ts::resolveAutoConnectPort` 가드(토글 on, 가상모드 아님, `lastComPort` 비공백, 현재 포트 목록에 대소문자 무시로 존재)를 통과하면 `connectionStore.connect` 로 연결하고, **연결 성공 시에만** `deviceStore.scan(scanStartId, scanEndId)` 를 호출한다. 수동 Connect(`ConnectionSection`/`ConnectionPopover`)는 여전히 스캔하지 않는다 — `autoScanAfterConnect: false` 와 동치. 자동연결 가드 자체는 Phase 27 로 바뀌지 않았다(가상 모드면 자동연결하지 않는다) — 바뀐 것은 성공한 연결이 포트를 계속 쥔다는 점이다 |
 | 설정 — 통신/Ping 섹션 | `SettingsPage.xaml:130-251`, `SettingsViewModel.cs:116-153,371-467` | React | `routes/settings/CommunicationSection.tsx` | `settings_patch`, `ping_payload_preview` | Vitest 7건(`CommunicationSection.test.tsx`) | `TESTING` | Phase 9g. `responseTimeoutSeconds`/`pingIntervalSeconds` 는 `NumberBox` 와 동일하게 소수 1자리로 반올림 후 [0.1, 60] 클램프(`blur` 커밋), 스캔 범위는 [1,254] 클램프 + start/end 스왑 — 두 클램프 모두 프런트(즉시 피드백)와 `settings_patch`(저장 경계, `commands/settings.rs::clamp_seconds`) 양쪽에 있다. 시간대 선택은 국가 코드를 함께 갱신해 하나의 패치로 저장한다(반대로 국가 코드를 직접 타이핑해도 시간대는 자동으로 바뀌지 않음 — 레거시의 양방향 자동 매칭 중 이 방향만 생략, Select 가 시간대 선택의 주 경로). 페이로드 미리보기는 `acc_core::timezone::{format_preview_now, format_payload_hex_preview}` 가 "지금" 기준으로 매번 재계산(헤더 제외 12바이트 hex) |
 | 설정 — 시간 동기화 카드 | `SettingsPage.xaml:228-249`, `SettingsViewModel.cs:159-238` | React | `routes/settings/TimeSyncCard.tsx` | `get_time_sync_status`, `time_sync_now` | Vitest 4건(`TimeSyncCard.test.tsx`) + Rust 3건(`network_time_service.rs` 신규) | `TESTING` | Phase 9g. 1초 티커는 "지금 시각" 줄만 다시 그리고(`useEffect` 클린업으로 언마운트 시 정지) 재동기화는 하지 않는다 — WinUI `StartTimeSyncTicker`/`StopTimeSyncTicker` 그대로. `time_sync_now` 는 `acc_core::time_sync::NetworkTimeService::synchronize`(실 UDP, 서버 3종 순차 시도, 서버당 3초 타임아웃)를 호출해 PC 시계는 그대로 두고 보정값만 갖는다 — 이 샌드박스처럼 인터넷이 없으면 전부 실패해 `isSynchronized: false` + `lastError` 로 **정직하게** 내려간다(성공 위장 없음). 상태는 `time://sync-status` 로도 emit 해 대시보드 배지가 나중에 구독할 수 있다 |
 | 설정 — 앱 섹션(테마/언어/모니터) | `SettingsPage.xaml:253-291` | React | `routes/settings/AppSection.tsx` | `settings_patch`(언어만 — 테마는 기존 `set_theme`/`useThemeStore` 재사용) | RTL 3건(`AppSection.test.tsx`) | `TESTING` | Phase 9g. **테마 재시작 다이얼로그 제거**(의도된 동작 변경, §5). 테마는 Phase 9a 의 `useThemeStore`/`useApplyTheme` 를 그대로 재사용(새 IPC 없음). 언어는 여전히 `localStorage`(`i18n/index.ts`)가 부팅 시점의 1차 소스이고, 이 화면에서 바꾸면 `i18n.changeLanguage` 와 `settings_patch({ language })` 를 함께 호출해 `app-settings.json` 에도 반영한다(부팅 시 설정 파일을 읽는 것은 이후 단계). 시리얼 모니터 "열기" 는 `useNavigate("/serial-monitor")` — 레거시의 별도 창 대신 기존 라우트로 이동 |
@@ -3609,4 +3626,196 @@ web preview), the badge honestly stays 🟡 — no fabricated green. **Orchestra
 (2026-10-02 ~08:35 KST):** `pnpm typecheck`/`lint` PASS, vitest **466**/81 files (+10), cargo
 **578** unchanged, clippy hostable crates clean. Claude's earlier expected counts matched the
 measured totals; the permission-denied gap is closed.
+
+## Phase 27 verification (상시 연결 유지 — `serial_connect` 가 포트를 쥔다)
+
+Phase 25 가 **명시적으로 이연**한 마지막 조각이다. 그때까지의 모양:
+
+| 조각 | Phase 26 까지 | C# (`AddSingleton<ISerialService>`) |
+|---|---|---|
+| 게이트 / 탭 / PING 시간 | `AppState` 에서 호출마다 주입 (Phase 23–25) | 싱글턴이라 공짜 |
+| 열린 COM 포트 | `serial_connect` 는 **탐색만**(열고 바로 drop), `build_service` 가 IPC/폴링 호출마다 `SerialPortLink::open` 재실행 | `ConnectAsync` 가 열고 `Disconnect` 까지 쥔다 |
+| 연결 상태 | `SerialConnectionState` 플래그만 | `IsConnected` 가 쥔 포트를 반영 |
+
+즉 실장치에서 상태 폴링 틱과 IPC 커맨드가 **각자** 포트를 열었다. Linux/macOS 에서는 낭비고,
+Windows COM 배타성에서는 두 번째 opener 가 실패한다. 어느 쪽이든 C# 싱글턴 수명이 아니다.
+
+### 설계: A 안(세션이 서비스를 쥔다). B 안(링크만 쥔다)을 쓰지 않은 이유
+
+작업 지시의 두 모양 중 **A** 를 골랐다 — `AppState` 가 연결된 `SerialService` 자체를 쥔다.
+
+- B(열린 `SerialPortLink` 만 쥐고 `build_service` 가 매번 감싸기)는 포트 재개방은 막지만
+  **`SerialService`/`XBeeService` 의 상태를 계속 버린다**: 프레임 파서 버퍼, 프래그먼트 세션
+  맵, 보류 중인 상관 키, 읽어 둔 `SH`/`SL` 주소가 모두 커맨드 경계에서 리셋된다. C# 싱글턴은
+  그중 아무것도 버리지 않는다. 그러면서도 `SerialService::connect()`(= `XBeeService::initialize`
+  → `ClearBuffers` + 파서 리셋 + `SH`/`SL` AT 왕복 2회)를 커맨드마다 다시 돌려야 한다.
+- A 는 그 전부를 한 번만 한다. 막힐 줄 알았던 소유권 문제(`SerialService` 의 모든 명령이
+  `&mut self`)는 "뮤텍스 하나로 감싼다" 로 끝났다 — 물리 포트가 하나뿐이므로 전역 직렬화는
+  제약이 아니라 사실의 반영이다.
+
+구조는 세 조각이다.
+
+1. **`acc_xbee::session::SerialSession<L, C>`** (신규, 호스트에서 테스트 가능) — `Option<SerialService<L, C>>`
+   하나와 네 개의 연산(`connect_with` / `disconnect` / `service` / `service_mut`)뿐이다. I/O 도
+   락도 없다. `connect_with(build)` 는 **먼저 끊고 나서** `build()` 를 부른다 — C# `ConnectAsync`
+   가 `Disconnect()` 로 시작하는 것과 같다. 같은 COM 포트로 재연결할 때 자기 핸들과 경쟁하지
+   않기 위해서다. 빌드나 `connect()` 가 실패하면 세션은 **비어 있는 상태로** 남는다(옛 서비스를
+   되살리지 않는다 — 그 포트는 이미 닫혔다).
+2. **`AppState::live_serial: tokio::sync::Mutex<SerialSession<AnyLink, SystemClock>>`** — 그
+   홀더. `std::sync::Mutex` 가 아닌 이유는 가드가 `.await` 를 건너야 하기 때문이다
+   (`std::sync::MutexGuard` 는 `Send` 가 아니라서 Tauri 커맨드 future 가 `Send` 를 잃는다).
+3. **`commands::device::live_service(&AppState).await -> Result<LiveService<'_>, String>`** —
+   예전 `build_service` 를 그대로 대체한다. `LiveService` 는 `Deref`/`DerefMut` 로 쥔
+   `SerialService` 를 내놓으므로 호출부 20곳은 `build_service(&state)?` →
+   `live_service(&state).await?` 한 줄만 바뀌었다(`&mut service` 로 넘기던 `ops.rs` 헬퍼들도
+   deref 강제로 그대로 컴파일된다).
+
+### 잠금 순서 (`live_serial` 이 항상 가장 바깥)
+
+```
+live_serial (tokio)  →  settings / serial / file_save_guard / relay_unlock_guard / time
+```
+
+- 반대 방향으로 잡는 코드는 없다. `rg` 로 확인: `state.live_serial` 을 만지는 곳은
+  `commands/serial.rs`(connect/disconnect), `commands/settings.rs::set_virtual_mode`,
+  `commands/device.rs::live_service` 넷뿐이고, 셋 다 **다른 락을 쥐지 않은 상태에서** 잡는다.
+- `settings` 락은 `.await` 를 건너지 않는다 — Phase 25 가 고정한 규칙 그대로다
+  (`ping_time_inputs` 가 두 문자열만 복사하고 락을 놓은 뒤 `time.utc_now()` 를 부른다).
+  그 클로저는 `live_serial` 을 쥔 동안 호출되므로 위 순서를 따른다.
+- `live_service` 자체가 `state.serial` 을 **아주 짧게** 읽는다(가상 모드 여부). 블록으로
+  감싸 `.await` 전에 반드시 놓는다.
+- `files.rs`/`power.rs` 는 `LiveService` 가 살아 있는 동안 `file_save_guard`/`relay_unlock_guard`
+  를 잡지만, 그 `std` 가드는 전부 `.await` 를 건너지 않는 구간에만 있다(Phase 14/16 때부터의
+  제약 그대로). 순서는 위와 일치한다.
+- `tokio::sync::Mutex` 는 **재진입 불가**다. 중첩 획득이 없는지 호출 지점 20곳을 전부 읽어
+  확인했다: `ops.rs` 의 범위 루프들은 서비스를 `&mut` 로 헬퍼에 넘길 뿐 다시 잡지 않고,
+  `files.rs::device_save_file`/`device_verify_file` 도 한 번만 잡는다. `device_scan` 은
+  `ensure_status_polling` 을 부르기 **전에** `drop(service)` 로 포트를 놓는다 — 그 호출이
+  띄우는 폴링 루프의 첫 틱이 커맨드 반환까지 대기하지 않도록.
+
+### 동작이 바뀌는 지점 (의도된 것)
+
+- **실장치**: 연결 중에는 `SH`/`SL` 핸드셰이크가 커맨드마다가 아니라 `serial_connect` 때
+  한 번만 돈다. `read_address64` 는 응답이 없으면 `Ok(0)` 이므로(에러가 아니다), 라디오가
+  조용해도 연결은 성공한다 — 탐색 시절과 같은 "포트가 열리면 연결됨" 판정이 유지된다.
+- **가상 모드**: `serial_connect` 도 하드웨어를 열지 않는다(`AnyLink::Virtual`). 다만 세션은
+  쥐므로 `VirtualDeviceManager` 가 **유지된다** — 가상 파일 저장이 다음 읽기에 보인다.
+  탐색 시절에는 커맨드마다 시뮬레이터가 새로 생겨서 쓴 내용이 사라졌다. C# 싱글턴 쪽이
+  이쪽이므로 패리티가 올라간 것이다.
+- **연결 전 가상 명령**: `live_service` 가 가상 모드에서는 세션을 **지연 생성**한다. 예전
+  `build_service` 의 가상 분기도 `connected` 플래그를 보지 않았으므로, Connect 를 누르지 않고
+  가상 대시보드를 쓰는 기존 UI 흐름이 깨지지 않는다. 실장치 분기는 열린 포트가 없으면
+  `"Not connected to a serial port"` — **문구 그대로 유지**.
+- **플래그 ↔ 세션 일치**: 재연결 실패는 `serial.connected = false` 로 내린다(예전에는 옛
+  `true` 가 남았다). `set_virtual_mode` 는 어느 방향이든 세션을 끊고 `connected = false` 로
+  내린다 — 실장치→가상 전환에서 COM 포트를 계속 쥐고 있을 이유가 없고, 가상→실장치 전환에서
+  하드웨어 없는 세션으로 장치에 명령을 보낼 수도 없다.
+- **커맨드 시그니처**: `serial_connect`/`serial_disconnect`/`set_virtual_mode` 가 `async` 가
+  됐다(차용 인자를 쓰는 Tauri async 커맨드는 `Result` 반환이 필수라 `serial_disconnect` 의
+  반환형이 `SerialConnectionStatus` → `Result<SerialConnectionStatus, String>` 으로 바뀌었다).
+  **항상 `Ok`** 만 돌려주므로 `invoke` 계약은 같고, `ts-rs` DTO 도 그대로다 — 프런트엔드
+  무변경(`app/src/ipc/serial.ts`/`stores/connectionStore.ts` 손대지 않음).
+
+### 호스트에서 고정한 것 — `acc-xbee/tests/serial_session.rs` (신규 6건)
+
+`TrackedLink`(= `PeerLink` + 열림/닫힘 카운터)로 **소유권**을 어서션으로 바꿨다. 실제
+`SerialPortLink` 는 drop 될 때 COM 포트가 닫히므로, drop 카운트가 "포트가 닫혔다" 다.
+
+| 테스트 | 고정하는 것 |
+|---|---|
+| `a_fresh_session_holds_nothing` | 초기 상태 = `IsConnected == false`, 모든 커맨드가 실패하는 그 상태 |
+| `connect_holds_the_service_and_runs_the_handshake_once` | 연결이 **쥐고 있다**(열림 1, 닫힘 0) + `connect_with` 가 `connect()` 를 돌려 `SH`/`SL` 을 읽었다(`address64 == PEER_ADDRESS`) |
+| `two_operations_reuse_the_one_open_link` | PING 2회 후에도 **열림이 여전히 1** (= 두 번째 명령이 포트를 다시 열지 않는다, 이 슬라이스의 핵심) + 같은 라디오 서비스의 `messages_completed == 2` |
+| `disconnect_releases_the_live_handle` | 끊으면 닫힘 1 + 세션 비어 있음 + 두 번 끊어도 멱등(닫힘 1, 재개방 없음) |
+| `a_second_connect_drops_the_first_handle_before_opening` | 새 링크를 **열기 전에** 옛 링크가 이미 닫혀 있다(빌더 안에서 어서션) + 교체본이 응답한다 |
+| `a_failed_connect_leaves_the_session_empty` | 새 포트가 안 열려도 옛 포트는 닫힌다 + 조용히 옛 연결로 되돌아가지 않는다 |
+
+가짜 COM 바이트/가짜 장치 트래픽은 만들지 않았다 — 전부 기존 `PeerLink` 시뮬레이터다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src-tauri/crates/acc-xbee/src/session.rs` | **신규** — `SerialSession<L, C>`(`new`/`is_connected`/`service`/`service_mut`/`connect_with`/`disconnect`) |
+| `app/src-tauri/crates/acc-xbee/src/lib.rs` | `pub mod session;` + `pub use session::SerialSession;` + 모듈 문서 한 문장 |
+| `app/src-tauri/crates/acc-xbee/tests/serial_session.rs` | **신규**, 6건 (위 표) |
+| `app/src-tauri/crates/acc-xbee/tests/serial_service.rs` | Phase 25 게이트 테스트 **주석만** — "호출마다 서비스를 새로 만든다" 전제를 "재연결을 건너서도 게이트는 하나" 로 갱신. 어서션 무변경 |
+| `app/src-tauri/src/state.rs` | `live_serial` 필드 추가(+ 잠금 순서 문서) · `SerialConnectionState`/`settings`/`command_gate` 문서 갱신 |
+| `app/src-tauri/src/commands/device.rs` | `build_service`/`current_serial` 삭제 → `NOT_CONNECTED` 상수 · `virtual_service` · `new_service`(연결하지 않는 구성 절반) · `live_service` · `LiveService` 대여증(`Deref`/`DerefMut`). 호출 지점 6곳 갱신, `device_scan` 에 `drop(service)` 추가 |
+| `app/src-tauri/src/commands/serial.rs` | `serial_connect`/`serial_disconnect` 가 `async` + 라이브 세션 소유/해제. 탐색 전용 `SerialPortLink::open` 제거 |
+| `app/src-tauri/src/commands/settings.rs` | `set_virtual_mode` 가 `async` + 모드 전환 시 세션 끊기 + `connected = false` 무조건 |
+| `app/src-tauri/src/commands/{ops,files,power}.rs` | 호출 지점 11곳 `build_service` → `live_service(...).await` (import 포함) |
+| `app/src-tauri/src/polling.rs` | 두 폴링 싱크가 라이브 세션을 빌린다 + 모듈 문서 |
+| `app/src-tauri/src/background.rs` | SSE 전원 싱크가 라이브 세션을 빌린다 |
+| `docs/migration-status.md` | 요약 Phase 27 항목 + §4 시리얼 서비스 행 + §6 장치 카드/연결 섹션 행 + 이 절 |
+| `docs/parity-checklist.md` | §2 연결 섹션 행 + §4-1 "남은 것" |
+
+프런트엔드(`app/src/**`)는 **한 글자도 바뀌지 않았다.**
+
+### 작업 지시 대비 범위 확인
+
+- Phase 23/24 트래픽 탭 — `new_service` 가 그대로 꽂는다(serial 은 양쪽, comraw 는 실장치만).
+  캡처 기본값도 손대지 않았다.
+- Phase 25 G1/G2 — 공유 게이트와 `ping_time_source` 둘 다 그대로. 게이트는 **여전히**
+  `AppState` 가 소유한다(재연결이 서비스를 새로 만들므로 게이트가 그것보다 오래 살아야 한다).
+- Phase 26 TimeSyncBadge/스토어 — 무변경.
+- 프로토콜 스택/게이트/탭/PING 페이로드 재설계, `thiserror`/`AppError`, ConnectionConverters,
+  SNTP, ARM64, 키링, 골든 COM, §11 BLOCKED — 건드리지 않음.
+- 커밋/푸시하지 않았다.
+
+### 오케스트레이터 실측 검증 (2026-10-02 ~09:09 KST)
+
+Claude 세션은 `cargo`/`pnpm` 권한 거부로 자체 실행 검증을 못 했고, 기대치만 적어 두었다.
+오케스트레이터가 같은 워킹 트리에서 실측했다:
+
+| 명령 | 결과 |
+|---|---|
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (Phase 26 기준 578 + **6**; `acc-xbee/tests/serial_session.rs` 신규 6건) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **clean** |
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **466** passed / 81 files (TS 무변경, Phase 26 기준선 유지) |
+
+스팟체크: `rg 'build_service\(' app/src-tauri` → **0**; `live_service` / `SerialSession` 배선 확인.
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`, §0 "게이트 실행").
+  `state.rs`/`commands/*`/`polling.rs`/`background.rs` 배선은 **코드 리뷰 + `rg`** 로 확인했다 —
+  `rg 'build_service\('` 가 0건, 호출 지점이 `live_service(...).await` 로 바뀌었고, 세션
+  락 중첩/`.await` 건너 `std` 가드 문제는 리뷰상 없다. 컴파일·런타임 검증은 Windows
+  빌드(§3 D1)에서 한다.
+- **실제 장치 없음**. "두 번째 opener 가 실패하지 않는다" 는 Windows COM 배타성 쪽 이득은
+  구조적으로만 주장하고, `serial_session.rs` 는 그 구조(열림 1회)만 고정한다. 실포트 왕복은
+  현장 확인 항목이다.
+
+### English summary
+
+Closes the last piece Phase 25 explicitly deferred: `serial_connect` now **holds** the connection
+instead of probing it. New `acc_xbee::session::SerialSession<L, C>` owns at most one connected
+`SerialService` and does nothing else — `connect_with` disconnects before building (as C#'s
+`ConnectAsync` calls `Disconnect()` first, so reconnecting to the same COM port never races its own
+handle), `disconnect` drops it (closing the port), and a failed connect leaves the session empty
+rather than silently reverting. `AppState::live_serial` is a `tokio::sync::Mutex` around it (an
+async mutex because `SerialService`'s commands are `&mut self` *and* `async`; one physical port
+makes the global serialisation a fact, not a policy), and `commands::device::live_service(…).await`
+replaces `build_service` at all 20 call sites via a `Deref`/`DerefMut` borrow guard, so call-site
+bodies are unchanged. Design A was chosen over "hold just the open link" because B still discards
+the parser buffer, fragment sessions, pending correlations and the read `SH`/`SL` address at every
+command boundary, and still re-runs `initialize` per command — C#'s singleton discards none of it.
+Lock order is documented and verified by `rg`: `live_serial` is always outermost, no settings guard
+crosses an `.await`, and no call site nests the (non-reentrant) session lock. Virtual mode still
+never opens hardware but now keeps one `VirtualDeviceManager`, so a virtual file write survives to
+the next read — closer to the C# singleton than the probe era was; commands issued before Connect
+still work, because `live_service` materialises a virtual session lazily exactly where the old
+virtual branch ignored the `connected` flag. Real mode fails with the unchanged
+`"Not connected to a serial port"`. The frontend is untouched: the status DTO shape is identical,
+and although `serial_connect`/`serial_disconnect`/`set_virtual_mode` became `async` (which forces
+`serial_disconnect` to return `Result`), they only ever return `Ok`. Six new tests in
+`acc-xbee/tests/serial_session.rs` pin the ownership semantics against a drop-counting link:
+connect opens once, two operations reuse that one link, disconnect closes it and is idempotent, a
+second connect releases the first handle *before* opening, and a failed connect still releases it.
+**Not verified on this host:** `cargo` and `pnpm` were both permission-denied this session, so no
+counts are claimed — the orchestrator measures them; and the full `tauri` app crate does not build
+here, so the `state.rs`/`commands/*`/`polling.rs`/`background.rs` wiring is code-reviewed only.
 

@@ -380,13 +380,15 @@ async fn a_lost_response_fragment_is_recovered_by_a_nack() {
 
 // ── the shared device command gate ──────────────────────────────────────
 //
-// `commands::device::build_service` constructs a fresh `SerialService` per IPC call and per
-// polling tick, so "one command in flight per device" only holds if the gate is shared between
-// those services — C# gets that for free from `AddSingleton<ISerialService>`. These two tests
-// are the Phase 25 proof for parity GAP G1; the real COM port's own exclusivity may accidentally
-// serialise the I/O, but that is not the gate and it does nothing in virtual mode.
+// The app layer built a fresh `SerialService` per IPC call and per polling tick, so "one command
+// in flight per device" only held if the gate was shared between those services — C# gets that
+// for free from `AddSingleton<ISerialService>`. These two tests are the Phase 25 proof for parity
+// GAP G1; the real COM port's own exclusivity may accidentally serialise the I/O, but that is not
+// the gate and it does nothing in virtual mode. Phase 27 collapsed the app down to one held
+// service (`acc_xbee::session`), but the gate still has to outlive a *reconnect*, so
+// sharing it remains the contract these tests pin.
 
-/// A service with a private gate — the shape every `build_service` call produced before Phase 25.
+/// A service with a private gate — the shape every per-call service had before Phase 25.
 fn connected_virtual_service(clock: &ManualClock) -> SerialService<ScriptedLink, ManualClock> {
     let mut service = virtual_service(clock);
     service.connect().expect("virtual connect cannot fail");
