@@ -60,14 +60,14 @@ export function TitleBar() {
           <button
             aria-label="Minimize"
             onClick={() => getCurrentWindow().minimize()}
-            className="rounded p-1 hover:bg-black/10"
+            className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
           >
             <Minus size={14} />
           </button>
           <button
             aria-label="Maximize"
             onClick={() => getCurrentWindow().toggleMaximize()}
-            className="rounded p-1 hover:bg-black/10"
+            className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
           >
             <Square size={12} />
           </button>

@@ -621,6 +621,18 @@
   추가하지 않았다. 제목/본문 텍스트 색, textarea, Verify/Save 버튼, FileTree 는 건드리지 않았다.
   이 slice 이후 `rg 'amber-' app/src -g '*.tsx' -g '!*.test.tsx'` 는 히트 없음 — 남은 프로덕션
   비-토큰 크롬은 TitleBar Minimize/Maximize `hover:bg-black/10` 뿐이다(범위 밖, 손대지 않음).
+- Phase 55(TitleBar Minimize/Maximize 하드코딩 Tailwind `hover:bg-black/10` 를 새 토큰
+  `--titlebar-caption-hover` 로 배선) 구현 완료 → §6 "커스텀 타이틀바 + 버전 배지" 행이
+  갱신됐다 — 아래 "Phase 55 verification" 참고. `MainWindow.xaml`/`.xaml.cs` 는
+  `ExtendsContentIntoTitleBar = true` + `SetTitleBar(AppTitleBar)` 로 Minimize/Maximize/Close 를
+  OS 가 직접 그리므로 MainWindow 자체에는 캡션 PointerOver 용 ThemeResource 가 없다(Phase 51
+  Close 때와 동일한 상황). 저장소에서 유일하게 non-Close 캡션 hover 를 커스터마이즈하는 WinUI
+  경로는 분리창 `SerialMonitorWindow.xaml.cs:54` 의 `ButtonHoverBackgroundColor`
+  (light `FromArgb(255, 225, 225, 225)` / dark `FromArgb(255, 60, 60, 60)`)뿐이라 그 헥스를 그대로
+  인용해 `--titlebar-caption-hover`(light `#e1e1e1` / dark `#3c3c3c`)를 새로 만들었다. Close 는
+  Phase 51 의 `--titlebar-close-hover` 그대로 두었다(건드리지 않음). 분리창
+  `AppWindowTitleBar` 12색 전체 포트는 Windows 전용이라 여전히 미이식이다(범위 밖). 이 slice
+  이후 `rg 'hover:bg-black' app/src -g '*.tsx' -g '!*.test.tsx'` 는 히트 없음.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -716,7 +728,7 @@
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
 | 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `DONE` | Phase 9a. `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성(`App.test.tsx`). Dashboard/Settings 메인 메뉴 + 푸터 아이콘(Serial/Server Monitor, Backend Settings, Operating Hours) |
-| 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest(+`TitleBar.test.tsx`) | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고). **Phase 51**: Close 버튼 `hover:bg-red-500` → `hover:bg-[var(--titlebar-close-hover)]`(`#c42b1c`, 라이트/다크 동일) — Windows 캡션 Close PointerOver 는 OS 관례색이라 `MainWindow.xaml` 에 대응 브러시 없음(정직한 공백); 라이트 헥스는 `--conn-critical` 라이트와 같지만 다크는 의도적으로 따르지 않음 — 아래 "Phase 51 verification" 참고 |
+| 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest(+`TitleBar.test.tsx`) | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고). **Phase 51**: Close 버튼 `hover:bg-red-500` → `hover:bg-[var(--titlebar-close-hover)]`(`#c42b1c`, 라이트/다크 동일) — Windows 캡션 Close PointerOver 는 OS 관례색이라 `MainWindow.xaml` 에 대응 브러시 없음(정직한 공백); 라이트 헥스는 `--conn-critical` 라이트와 같지만 다크는 의도적으로 따르지 않음 — 아래 "Phase 51 verification" 참고. **Phase 55**: Minimize/Maximize 버튼 `hover:bg-black/10` → `hover:bg-[var(--titlebar-caption-hover)]`(라이트 `#e1e1e1` / 다크 `#3c3c3c`) — MainWindow 도 마찬가지로 대응 ThemeResource 없음(정직한 공백); 헥스는 분리창 `SerialMonitorWindow.xaml.cs:54` `ButtonHoverBackgroundColor` 를 인용 — 아래 "Phase 55 verification" 참고 |
 | 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소. **Phase 45**: 연결됨 `<Plug>` 아이콘의 하드코딩 `text-[hsl(142_71%_45%)]` 를 `text-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `ConnectionStatusBrush`(`SettingsViewModel.cs:70-72`)는 `#4CC980` 하드코딩 ARGB 라 1:1 ThemeResource 대응은 아니지만, Phase 34/44 가 쓰는 Fluent 성공 토큰으로 통일. **Phase 48**: 에러 문단 `text-red-500` → `text-[var(--conn-critical)]`(Settings `ConnectionSection` 과 동일 토큰으로 통일) |
 | 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — **Phase 23 에서 `acc-xbee::SerialService` 에 탭 이음매가 생겨**, 가상모드 핑/스캔/장치 명령이 데모 생성기 없이도 이 인디케이터를 움직인다(실장치 경로는 여전히 실기 미검증). **Phase 45**: 활성 점의 하드코딩 `bg-[hsl(142_71%_45%)]` 를 `bg-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `RxActiveTrafficBrush`/`TxActiveTrafficBrush`(`MainWindow.xaml.cs:21-25`, 청록/주황 멀티닷)는 이식 대상이 아니다(React 는 이미 Serial/Server 2-점으로 단순화, 파일 헤더 주석에 명시) |
 | 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연. **Phase 45**: 같은 `RailIndicators.tsx` 의 활성 점 토큰 교체 — WinUI `ServerOnlineBrush`(`#4CD964` 하드코딩)도 1:1 대응은 아니지만 같은 `--conn-success-fg` 로 통일 |
@@ -7342,4 +7354,138 @@ rg 'amber-' app/src -g '*.tsx' -g '!*.test.tsx'
 Remaining production non-token chrome after this slice is `TitleBar.tsx`'s Minimize/Maximize
 `hover:bg-black/10` only, plus the already-documented detached-window `AppWindowTitleBar` 12-color
 port. Neither was started, as instructed.
+
+## Phase 55 verification (`TitleBar.tsx` Minimize/Maximize 하드코딩 `hover:bg-black/10` → `--titlebar-caption-hover` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~15:38 KST)는 Phase 54 가 명시적으로 범위 밖에 남긴
+`TitleBar.tsx` 의 Minimize/Maximize `hover:bg-black/10` 를 마지막 프로덕션 non-token 크롬으로
+지목했다. 이 슬라이스가 그것을 닫는다.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../MainWindow.xaml:28-55`(`AppTitleBar` Grid) 와 `MainWindow.xaml.cs:64-65`
+  (`ExtendsContentIntoTitleBar = true; SetTitleBar(AppTitleBar);`)는 Phase 51 때와 동일 —
+  Minimize/Maximize/Close 캡션 버튼은 **OS 가 직접 그린다**. `AppTitleBar` 안에는 back
+  버튼/제목/버전 배지만 있고 캡션 버튼용 `Foreground`/`Background` ThemeResource 는 전혀 없다
+  (정직한 공백, Phase 51 Close 때와 같은 상황).
+- 저장소에서 non-Close 캡션 hover 를 커스터마이즈하는 유일한 WinUI 경로는 분리된 시리얼
+  모니터 창이다 — `legacy-winui/.../UI/Views/SerialMonitorWindow.xaml.cs:52-57`:
+  ```csharp
+  appWindow.TitleBar.ButtonHoverBackgroundColor =
+      isLight ? Color.FromArgb(255, 225, 225, 225) : Color.FromArgb(255, 60, 60, 60);
+  ```
+  라이트 `#E1E1E1` / 다크 `#3C3C3C`. 이 창은 `AppWindowTitleBar` 네이티브 캡션 버튼 전체
+  (Minimize/Maximize/Close 공통)에 이 회색을 건다 — Close 만 따로 빨강으로 구분하지 않는다.
+  Phase 51 이 이미 이 파일을 인용해 두었지만(Close 토큰 주석에서 "Close 만 빨강으로 구분하지
+  않는다"고 기록) 그 회색 호버 자체는 포팅하지 않고 남겨뒀던 것이, 이번 슬라이스가 포팅하는
+  대상이다.
+- 새 토큰 `--titlebar-caption-hover` 를 만들어 그 헥스를 그대로 인용했다. `--titlebar-close-hover`
+  는 건드리지 않았다(Close 는 Windows 캡션 관례대로 빨강 유지, 라이트/다크 동일 `#c42b1c`).
+  Fluent SubtleFill 같은 이름을 새로 짓지 않고 이 저장소에 실제로 존재하는 C# 리터럴 헥스를
+  그대로 인용한다.
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root` 에 `--titlebar-caption-hover: #e1e1e1;` 를
+   `--titlebar-close-hover` 바로 뒤에 추가했다. `.dark` 에는 `--titlebar-caption-hover: #3c3c3c;`
+   를 같은 위치에 추가했다. 양쪽 모두 주석으로 `SerialMonitorWindow.xaml.cs:54`
+   `ButtonHoverBackgroundColor` 를 인용했다.
+2. `app/src/shell/TitleBar.tsx` 의 Minimize 버튼 클래스를 `hover:bg-black/10` →
+   `hover:bg-[var(--titlebar-caption-hover)]` 로 바꿨다.
+3. 같은 파일 Maximize 버튼 클래스도 동일하게 바꿨다.
+4. Close 버튼(`hover:bg-[var(--titlebar-close-hover)] hover:text-white`), 버전 배지, 테마
+   선택기, 드래그 영역은 전혀 건드리지 않았다. 아이콘 크기/패딩/IPC 핸들러도 그대로다.
+
+### 테스트
+
+- 기존 `app/src/shell/TitleBar.test.tsx`(Phase 51 신규, 이번 슬라이스가 처음으로 확장)에
+  `it()` 3개 추가:
+  1. Minimize 버튼의 `className` 이 `titlebar-caption-hover` 를 포함하고 `bg-black/10` 은
+     포함하지 않는지 확인.
+  2. Maximize 버튼도 동일 조건 확인.
+  3. Minimize/Maximize 클릭 시 모킹된 `minimize`/`toggleMaximize` 가 각각 정확히 한 번
+     호출되는지 확인(IPC 배선 스모크 테스트, Close click 테스트와 같은 패턴).
+  기존 Close 관련 `it()` 2개는 그대로 유지했다. 파일 수는 84 로 불변(기존 파일에 `it()` 만
+  추가).
+
+### Measured counts
+
+오케스트레이터 실측(2026-10-02 ~15:54 KST). Claude 세션은 `pnpm`/`cargo` 권한이 거부되어
+projected 수치만 남겼고, 오케스트레이터가 측정·기록했다. 파일 수는 Phase 54 기준 **84** 유지
+(기존 `TitleBar.test.tsx` 에 `it()` 3개 추가, 신규 파일 없음) — Claude 투사치와 일치.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **516** / **84** files (Phase 54 513 + `TitleBar.test.tsx` 새 `it()` 3건; 파일 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS** — **584** unchanged (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** — clean |
+
+직접 확인:
+
+```bash
+rg 'hover:bg-black' app/src -g '*.tsx' -g '!*.test.tsx'
+# no hits
+```
+
+Minimize/Maximize 는 `hover:bg-[var(--titlebar-caption-hover)]`, Close 는
+`hover:bg-[var(--titlebar-close-hover)]` — 프로덕션 `hover:bg-black` 잔여 없음.
+
+### 안 건드린 것 (의도적)
+
+- Close 버튼, `--titlebar-close-hover` — Phase 51 그대로, 전혀 건드리지 않았다.
+- 버전 배지, 테마 선택기, 드래그 영역 — 전혀 건드리지 않았다.
+- 분리창 `AppWindowTitleBar` 12색 전체 포트(Background/Foreground/Inactive/Pressed 등) —
+  Windows 전용이고 이미 미이식으로 기록돼 있다. 이번 슬라이스는 그중 hover 배경 2색(light/dark)
+  만 Main TitleBar Minimize/Maximize 에 인용했을 뿐, 분리창 자체나 나머지 10색은 손대지 않았다.
+- Rust, 스토어, 윈도우 IPC(`minimize`/`toggleMaximize`/`close`) — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 `--titlebar-caption-hover` 추가(라이트 `#e1e1e1`/다크 `#3c3c3c`, `SerialMonitorWindow.xaml.cs:54` 인용 주석) |
+| `app/src/shell/TitleBar.tsx` | Minimize/Maximize 버튼 클래스 `hover:bg-black/10` → `hover:bg-[var(--titlebar-caption-hover)]` |
+| `app/src/shell/TitleBar.test.tsx` | 새 `it()` 3개 — Minimize/Maximize 토큰 클래스 어서션 + IPC 클릭 스모크 테스트 |
+| `docs/migration-status.md` | 요약 Phase 55 항목 + §6 "커스텀 타이틀바 + 버전 배지" 행 + 이 절 |
+
+### English summary
+
+The orchestrator's inventory (2026-10-02 ~15:38 KST) named `TitleBar.tsx`'s Minimize/Maximize
+`hover:bg-black/10` — explicitly deferred by Phase 54 — as the last remaining production
+non-token chrome under `app/src`. `MainWindow.xaml`/`.xaml.cs` draw all three caption buttons via
+the OS (`ExtendsContentIntoTitleBar` + `SetTitleBar`), so there is no MainWindow ThemeResource for
+caption hover at all — the same honest gap Phase 51 documented for Close. The only in-repo WinUI
+path customizing non-Close caption hover is the detached serial-monitor window's
+`SerialMonitorWindow.xaml.cs:52-57` `ButtonHoverBackgroundColor` (light `FromArgb(255, 225, 225,
+225)` / dark `FromArgb(255, 60, 60, 60)`), which colors *all* caption buttons on that window, not
+just non-Close ones. This slice cites those exact hexes for a new token
+`--titlebar-caption-hover` (`#e1e1e1` light / `#3c3c3c` dark) rather than inventing a Fluent
+SubtleFill name. `--titlebar-close-hover` (`#c42b1c`, Phase 51) is untouched — Close keeps the
+Windows caption red convention.
+
+Changed `TitleBar.tsx`'s Minimize and Maximize button classes from `hover:bg-black/10` to
+`hover:bg-[var(--titlebar-caption-hover)]`. Close, the version badge, the theme select, and the
+drag region are unchanged; icon sizes, padding, and IPC handlers are unchanged.
+
+Added three new `it()` blocks to the existing `TitleBar.test.tsx` (first extended since Phase 51):
+Minimize's className contains `titlebar-caption-hover` and excludes `bg-black/10`; Maximize same;
+clicking Minimize/Maximize calls the mocked `minimize`/`toggleMaximize` once each. Existing Close
+tests are unchanged. File count stays 84.
+
+Claude's session had `pnpm`/`cargo` denied by permission policy; the orchestrator measured
+2026-10-02 ~15:54 KST and recorded typecheck/lint PASS, vitest **516**/84, cargo **584**,
+clippy clean (matches Claude's projected counts). Directly verified (`rg`):
+
+```bash
+rg 'hover:bg-black' app/src -g '*.tsx' -g '!*.test.tsx'
+# no hits — Minimize/Maximize was the last production hover:bg-black site
+```
+
+Production Tailwind status colors / `amber-*` / `hover:bg-black` are gone. Remaining Linux-hostable
+chrome candidates live in ops ThemeDictionaries not yet wired (e.g. `OpsAutoSyncBadgeBrush` on
+`AutosyncCountdownBadge`, which still uses muted border/foreground), plus the Windows-only
+detached-window `AppWindowTitleBar` 12-color port (skipped on this host).
 

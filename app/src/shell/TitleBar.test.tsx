@@ -61,4 +61,33 @@ describe("TitleBar", () => {
 
     expect(close).toHaveBeenCalledTimes(1);
   });
+
+  it("styles the Minimize button hover with --titlebar-caption-hover, not hover:bg-black/10", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    const minimizeButton = screen.getByRole("button", { name: "Minimize" });
+    expect(minimizeButton.className).toContain("titlebar-caption-hover");
+    expect(minimizeButton.className).not.toContain("bg-black/10");
+  });
+
+  it("styles the Maximize button hover with --titlebar-caption-hover, not hover:bg-black/10", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    const maximizeButton = screen.getByRole("button", { name: "Maximize" });
+    expect(maximizeButton.className).toContain("titlebar-caption-hover");
+    expect(maximizeButton.className).not.toContain("bg-black/10");
+  });
+
+  it("calls the Tauri minimize/toggleMaximize IPC when Minimize/Maximize are clicked", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+    fireEvent.click(screen.getByRole("button", { name: "Maximize" }));
+
+    expect(minimize).toHaveBeenCalledTimes(1);
+    expect(toggleMaximize).toHaveBeenCalledTimes(1);
+  });
 });

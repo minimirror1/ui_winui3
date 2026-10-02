@@ -119,6 +119,14 @@
    * opaque strong red with a white glyph in both themes, not the soft pink error-text fill.
    */
   --titlebar-close-hover: #c42b1c;
+
+  /*
+   * Windows caption Minimize/Maximize PointerOver (Phase 55) — light. Cites
+   * SerialMonitorWindow.xaml.cs:54 ButtonHoverBackgroundColor light FromArgb(255, 225, 225, 225).
+   * MainWindow itself has no ThemeResource for this (OS-drawn caption); this is the only
+   * in-repo WinUI path that customizes non-Close caption hover.
+   */
+  --titlebar-caption-hover: #e1e1e1;
 }
 
 .dark {
@@ -202,6 +210,10 @@
   /* Windows caption Close button PointerOver (Phase 51) — dark. Deliberately same hex as light,
      NOT --conn-critical dark #ff99a4 (see :root comment). */
   --titlebar-close-hover: #c42b1c;
+
+  /* Windows caption Minimize/Maximize PointerOver (Phase 55) — dark. Cites
+     SerialMonitorWindow.xaml.cs:54 ButtonHoverBackgroundColor dark FromArgb(255, 60, 60, 60). */
+  --titlebar-caption-hover: #3c3c3c;
 }
 
 body {
