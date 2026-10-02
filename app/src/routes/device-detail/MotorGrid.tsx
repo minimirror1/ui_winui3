@@ -98,10 +98,14 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
           <span className="text-sm font-semibold">{motor.displayId}</span>
           <span
             className={cn(
-              "rounded px-1.5 py-0.5 text-[10px] font-semibold text-white",
-              !motor.isError && "bg-green-600",
+              "rounded px-1.5 py-0.5 text-[10px] font-semibold",
+              motor.isError && "text-white",
             )}
-            style={motor.isError ? { backgroundColor: motorErrorBrush(true) } : undefined}
+            style={
+              motor.isError
+                ? { backgroundColor: motorErrorBrush(true) }
+                : { backgroundColor: "var(--conn-success-bg)", color: "var(--conn-success-fg)" }
+            }
           >
             {motor.isError ? "Error" : "OK"}
           </span>

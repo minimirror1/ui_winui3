@@ -83,8 +83,9 @@ describe("MotorGrid", () => {
     // inline style string the same way CompareDialog/DevicePane Phase 30 tests do.
     expect(stripe().style.backgroundColor).toBe("transparent");
     const okBadge = screen.getByText("OK");
-    expect(okBadge.className).toMatch(/bg-green-600/);
-    expect(okBadge.style.backgroundColor).not.toBe("var(--conn-motor-error)");
+    expect(okBadge.className).not.toMatch(/bg-green-600/);
+    expect(okBadge.style.backgroundColor).toBe("var(--conn-success-bg)");
+    expect(okBadge.style.color).toBe("var(--conn-success-fg)");
 
     useDeviceDetailStore.setState({
       motors: [{ ...MOTOR, isError: true, status: "Overload" }],

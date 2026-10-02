@@ -373,6 +373,19 @@
   불가 → 오케스트레이터 실측(2026-10-02 ~10:24 KST): typecheck/lint PASS, vitest **488**(82
   files; Phase 32 483 + CompareDialog 칩 1건 + DevicePane `it.each` 4건), cargo **584**/clippy
   clean — 아래 "Phase 33 verification" 참고.
+- Phase 34(MotorGrid **OK 배지** 패리티 — Phase 31 이 "`MotorErrorBrushConverter` 바인딩이
+  아니라 정적 테마 리소스"라며 범위 밖으로 남긴 "OK" 배지를 닫기) 구현 완료 → §6 "장치 상세 —
+  모터 그리드" 행이 갱신됐다 — 아래 "Phase 34 verification" 참고. WinUI 는 "OK" 배지에
+  `SystemFillColorSuccessBackgroundBrush`(배경) + `SystemFillColorSuccessBrush`(글자) 테마
+  리소스 쌍을 쓰는데, React 는 `bg-green-600` + `text-white` 였다. `app.css` 에
+  `--conn-success-bg`/`--conn-success-fg`(라이트/다크 2쌍, Fluent 헥스) 신규 토큰을 추가하고
+  — 기존 `--conn-success`(converter Ready/ON/unlocked 악센트, 다른 역할)는 그대로 둔 채 —
+  `MotorGrid.tsx` 의 OK 배지를 그 토큰 인라인 `style` 로 교체했다. Error 배지/스트라이프는
+  Phase 31 의 `motorErrorBrush` 그대로. 신규 테스트 파일/케이스를 추가하지 않고 기존
+  `MotorGrid.test.tsx` 의 Phase 31 어서션(OK 배지 부분)만 토큰으로 갱신했다. Claude 세션은
+  `pnpm` 권한 거부로 자체 검증 불가였으나, 오케스트레이터 실측(2026-10-02 ~10:46 KST):
+  typecheck/lint PASS, vitest **488**/82, cargo **584**, clippy clean — 아래 "Phase 34
+  verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -500,7 +513,9 @@
 `set(...)` 에서 `position`/`anglePosition` 과 함께 갱신. **Phase 31**: 에러 스트라이프(좌측
 3px)와 "Error" 배지 배경이 `motorErrorBrush` 를 쓴다(non-error=트랜스패런트) — "OK" 배지는
 `MotorErrorBrushConverter` 바인딩이 아니라(정적 `SystemFillColorSuccessBackgroundBrush`)
-손대지 않았다 |
+당시 손대지 않았다. **Phase 34**: "OK" 배지도 닫았다 — `bg-green-600`+`text-white` 대신
+`--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
+`SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
 | 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 21건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 7 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다 — 아이콘 Foreground/큰 라벨 텍스트는 XAML 이 정적 테마 리소스를 쓰므로 안 건드렸다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
@@ -4591,4 +4606,96 @@ and tokens were already correctly ported in Phase 19. Rust untouched. Added Vite
 of the `/20`-alpha classes; `DevicePane.test.tsx` adds a table-driven case covering all four badge
 states (idle/ok/diff/err) the same way. Orchestrator measured (2026-10-02 ~10:24 KST):
 typecheck/lint PASS, vitest **488**/82 files, cargo **584**, clippy clean.
+
+## Phase 34 verification (MotorGrid "OK" 배지 패리티 — `SystemFillColorSuccess*`)
+
+Phase 31 이 "`MotorErrorBrushConverter` 바인딩이 아니라 정적 `ThemeResource`"라며 명시적으로
+범위 밖에 남긴 MotorGrid "OK" 배지를 닫았다. WinUI 는
+`Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"` +
+`Foreground="{ThemeResource SystemFillColorSuccessBrush}"`(`DeviceDetailPage.xaml:439-444`)인데,
+React 는 `bg-green-600` + `text-white` 솔리드였다. 변환기가 아니라 정적 테마 리소스이므로
+가짜 `IValueConverter` 를 만들지 않고, 기존 `--conn-*` 패턴 그대로 CSS 토큰 2개를 추가해
+호출부에 인라인 `style` 로 꽂았다.
+
+### 구현 요약
+
+1. **`app.css` 신규 토큰**: `:root` 에 `--conn-success-fg: #0f7b0f` / `--conn-success-bg:
+   #dff6dd`(라이트), `.dark` 에 `--conn-success-fg: #6ccb5f` / `--conn-success-bg:
+   #393d1b`(다크) — Fluent WinUI `Common_themeresources` 의 `SystemFillColorSuccess`/
+   `SystemFillColorSuccessBackground` 헥스 그대로. 기존 `--conn-success`(`#6ccb5f`,
+   `deviceCardStatusBrush`/`powerStatusBrush`/`boolToRelayLockBrush` 가 쓰는 Ready/ON/unlocked
+   악센트)는 손대지 않았다 — 같은 다크 `SystemFillColorSuccess` 헥스를 우연히 공유할 뿐 역할이
+   다르다(악센트 vs OK 배지의 배경+글자 쌍).
+2. **`MotorGrid.tsx`**: OK 배지(`!motor.isError`)가 `bg-green-600` 클래스 대신
+   `style={{ backgroundColor: "var(--conn-success-bg)", color: "var(--conn-success-fg)" }}` 를
+   쓴다. `text-white` 클래스는 `motor.isError` 일 때만 적용하도록 조건을 뒤집었다(Error 배지는
+   여전히 흰 글자 온 `--conn-motor-error`). Error 경로(스트라이프 + 배지)는 Phase 31 의
+   `motorErrorBrush(true)` 그대로 — 손대지 않았다.
+3. **가짜 컨버터를 만들지 않았다** — OK 배지는 `ThemeResource` 바인딩이라 `lib/color.ts` 에
+   함수를 추가하지 않고 호출부에서 토큰 변수를 직접 참조한다(작업 지시와 동일한 선택).
+
+### 테스트
+
+- `MotorGrid.test.tsx` 의 기존 "colors the error stripe/badge..." 케이스를 갱신: OK 배지가
+  `style.backgroundColor === "var(--conn-success-bg)"` / `style.color ===
+  "var(--conn-success-fg)"` 인지, 그리고 `className` 에 `bg-green-600` 이 더 이상 없는지
+  어서션. Error 배지/스트라이프의 `--conn-motor-error` 어서션(Phase 31)은 그대로 유지 — 새
+  테스트 파일/케이스를 추가하지 않아 총 케이스 수는 불변.
+
+### 안 건드린 것 (의도적)
+
+- Error 배지/스트라이프, `motorErrorBrush`, 슬라이더 커밋 동작(Phase 16/20/31) — 전부 그대로.
+- Play 도트, ops 칩, Rust, autosync, PowerTab 정적 테마 잔여, Play/Stop 커맨드 — 범위 밖.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 `--conn-success-fg`/`--conn-success-bg` 신규 토큰 추가 |
+| `app/src/routes/device-detail/MotorGrid.tsx` | OK 배지를 `bg-green-600`+무조건 `text-white` 에서 `--conn-success-bg`/`--conn-success-fg` 인라인 `style` 로, `text-white` 는 Error 일 때만 적용 |
+| `app/src/routes/device-detail/MotorGrid.test.tsx` | OK 배지 어서션을 신규 토큰 + `bg-green-600` 부재로 갱신 |
+| `docs/migration-status.md` | 요약 Phase 34 항목 + §6 "장치 상세 — 모터 그리드" 행 + 이 절 |
+
+### ✅ Orchestrator verification (2026-10-02 ~10:46 KST)
+
+구현 Claude 세션은 `pnpm` 권한 거부로 자체 검증을 못 했고, 오케스트레이터가 아래를 **실측**했다.
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS — 488**/82 files (케이스 수 불변 = Phase 33; 어서션만 갱신) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX/CSS 전용이라 애초에 영향받지 않는다.
+- **실제 장치/브라우저 렌더 없음** — 라이트/다크 토큰이 화면에서 실제로 어떻게 보이는지는
+  Windows 호스트 또는 CI 에서 확인 필요.
+- **PowerTab 정적 테마 아이콘/라벨 잔여** — 별도 슬라이스 후보, 이번 범위 밖.
+
+### English summary
+
+Phase 31 deliberately left MotorGrid's "OK" badge out of scope because it binds WinUI
+`ThemeResource`s, not `MotorErrorBrushConverter`: `SystemFillColorSuccessBackgroundBrush`
+(background) + `SystemFillColorSuccessBrush` (foreground), vs. React's solid `bg-green-600` +
+`text-white`. Added two new theme-aware CSS tokens (`--conn-success-bg`/`--conn-success-fg`,
+light+dark Fluent hexes) following the existing `--conn-*` pattern, and wired `MotorGrid.tsx`'s OK
+badge to them via inline `style` — no fake `IValueConverter`, since this is a static theme
+resource, not a converter. Left the existing `--conn-success` token (Ready/ON/unlocked accent,
+`deviceCardStatusBrush`/`powerStatusBrush`/`boolToRelayLockBrush`) untouched — it shares the dark
+`SystemFillColorSuccess` hex by coincidence but serves a different role. Error badge/stripe stay on
+Phase 31's `motorErrorBrush`. Updated the existing `MotorGrid.test.tsx` assertions (no new
+file/case) to check the new token colors and the absence of `bg-green-600`. Claude could not run
+`pnpm` (permission denied); orchestrator measured 2026-10-02 ~10:46 KST: typecheck/lint PASS,
+vitest **488**/82, cargo **584**, clippy clean.
 

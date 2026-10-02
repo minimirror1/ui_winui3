@@ -45,6 +45,10 @@
   --ops-diff-muted: #9ca3af; /* OpsDiffDayTextBrushConverter: else (muted) */
   --ops-diff-highlight: rgba(251, 191, 36, 0.1765); /* OpsDiffHighlightConverter: alpha 45/255 */
   --ops-idle: rgba(156, 163, 175, 0.4706); /* OpsDeviceStatusBadge: idle, alpha 120/255 */
+
+  /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
+  --conn-success-fg: #0f7b0f;
+  --conn-success-bg: #dff6dd;
 }
 
 .dark {
@@ -60,6 +64,9 @@
   --serial-rx: 155 42% 60%;
   /* ThemeAwareBrushes.NeutralBrush — dark, alpha 92/255 white. */
   --conn-neutral: rgba(255, 255, 255, 0.3608);
+  /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — dark. */
+  --conn-success-fg: #6ccb5f;
+  --conn-success-bg: #393d1b;
 }
 
 body {
