@@ -1,5 +1,4 @@
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import { cn } from "@/lib/cn";
 import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
 
@@ -66,26 +65,11 @@ export function DeviceHeader({
   );
 }
 
-function IndicatorRow({
-  label,
-  active,
-  color,
-}: {
-  label: string;
-  active?: boolean;
-  color?: string;
-}) {
+function IndicatorRow({ label, color }: { label: string; color: string }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="w-10 text-[hsl(var(--muted-foreground))]">{label}</span>
-      {color ? (
-        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-      ) : (
-        <span
-          className={cn("h-2 w-2 rounded-full", active ? "bg-green-500" : "bg-[hsl(var(--border))]")}
-          aria-hidden="true"
-        />
-      )}
+      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
     </div>
   );
 }

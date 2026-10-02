@@ -112,26 +112,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   );
 }
 
-function IndicatorRow({
-  label,
-  active,
-  color,
-}: {
-  label: string;
-  active?: boolean;
-  color?: string;
-}) {
+function IndicatorRow({ label, color }: { label: string; color: string }) {
   return (
     <div className="flex items-center justify-end gap-1.5">
       <span>{label}</span>
-      {color ? (
-        <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-      ) : (
-        <span
-          className={cn("h-[7px] w-[7px] rounded-full", active ? "bg-green-500" : "bg-[hsl(var(--border))]")}
-          aria-hidden="true"
-        />
-      )}
+      <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
     </div>
   );
 }

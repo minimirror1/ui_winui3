@@ -455,6 +455,20 @@
   Power ON·OFF/자동 재잠금/Rust 는 전혀 건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~12:19 KST):
   typecheck/lint PASS, vitest **497**/82, cargo **584**, clippy clean — 아래 "Phase 40 verification"
   참고.
+- Phase 41(`DeviceCard.tsx`/`DeviceHeader.tsx` 로컬 `IndicatorRow` 의 죽은 `bg-green-500` Tailwind
+  폴백 제거 — Phase 31/32 가 "나중에" 로 미뤄 둔 마지막 자리) 구현 완료 → §6 "대시보드 — 장치 카드
+  그리드" / "장치 상세 — 헤더 / 상태 도트" 행이 갱신됐다 — 아래 "Phase 41 verification" 참고. 두
+  `IndicatorRow` 모두 `color?: string` + `active?: boolean` 를 받아 `color` 가 없으면
+  `active ? "bg-green-500" : "bg-[hsl(var(--border))]"` 로 떨어지는 분기가 있었는데, 현재 Com/
+  Relay/Play 호출부는 전부 `color=` 만 넘기고 `active` 는 아무도 안 쓴다 — 죽은 경로이자 나중에
+  `color` 를 빼먹으면 조용히 초록으로 돌아가는 함정이었다. 두 `IndicatorRow` 모두 `color` 를 필수
+  `string` 으로 바꾸고 `active`/Tailwind 폴백 분기를 지웠다(활성 경로는 기존 그대로 인라인
+  `style={{ backgroundColor: color }}`). `DeviceHeader.tsx` 는 `IndicatorRow` 안에서만 쓰던 `cn`
+  import 도 같이 지웠다(`DeviceCard.tsx` 는 루트 `<div>` className 에 `cn` 을 계속 쓰므로 유지).
+  브러시 선택(Com=`boolToColorBrush`, Relay=`powerStatusBrush`/`powerStatusDangerBrush`,
+  Play=`motionStateBrush`)·레이아웃·Rust 는 전혀 건드리지 않았다. 오케스트레이터 실측
+  (2026-10-02 ~12:28 KST): typecheck/lint PASS, vitest **497**/82, cargo **584**, clippy clean —
+  아래 "Phase 41 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -566,11 +580,11 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다 |
+| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다 — Com/Relay/Play 브러시 선택은 그대로 |
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
-| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다 |
+| 장치 상세 — 헤더 / 상태 도트 | `UI/Views/DeviceDetailPage.xaml:77-181` | React | `routes/device-detail/DeviceHeader.tsx` | `device_ping` (확장: `addressHex`/`motionDataCount`/`motionCreatedAt`) | RTL (Vitest, 3건 + Phase 28 1건) | `DONE` | `DeviceDetailPageXamlTests` 는 이식 불가. Com/Relay/Play 상태 도트는 대시보드 `IndicatorRow` 와 동일 패턴 재사용. **Phase 28**: 모션 필 도트가 로컬 `MOTION_STATE_COLOR`(Paused 도 Playing 과 동일한 `green-500`) 대신 `lib/color.ts::motionStateBrush` 를 쓴다 — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`. **Phase 31**: 좌측 악센트 바 + Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusDangerBrush` 를 쓴다 — Relay 는 `DeviceCard.tsx` 와 달리 `DeviceDetailPage.xaml:160` 이 `PowerStatusToDangerBrushConverter` 에 바인딩하므로 danger(빨강) 계열이 맞다(작업 지시 표는 `powerStatusBrush` 를 가정했으나 실제 XAML 과 달랐다). **Phase 32**: Play 도트도 모션 필이 이미 쓰던 `motionStateBrush(motionState)` 를 재사용한다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰), 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다(안 쓰던 `cn` import 도 지웠다) — Com/Relay/Play 브러시 선택은 그대로 |
 | 장치 상세 — 모션 제어 | `DeviceDetailPage.xaml:197-295`, `DeviceDetailViewModel.cs:298-344` | React | `routes/device-detail/MotionControlCard.tsx` | `device_motion_ctrl` (MOTION_CTRL 전송 + 재핑을 한 호출로 묶음) | Vitest (3건) | `DONE` | RepeatPlay 아이콘은 `Path` 3개 대신 텍스트 글리프(↻)로 단순화. Seek 은 Radix 가 아닌 네이티브 `<input type=range>` 의 `onPointerUp` 에서 커밋(드래그 중에는 로컬 상태만 이동, `PointerCaptureLost` 와 동일 타이밍) |
 | 장치 상세 — 모터 그리드 + 폴링 | `DeviceDetailPage.xaml:346-476`, `DeviceDetailViewModel.cs:212-296` | React + 가상화 불필요(≤수십) | `routes/device-detail/MotorGrid.tsx`, `routes/device-detail/useMotorPolling.ts` | `device_get_motors`(최초 1회) + `acc-xbee::motor_poll` 폴링 루프(`polling::device_motor_polling_ensure/_stop`, 패치 병합은 Rust `apply_patches`, `device://motor-state` emit) | Vitest(`useMotorPolling.test.ts` 8건) + `acc-xbee::motor_poll` 신규 fake-sink 테스트 6건 | `TESTING` | **Phase 15 — 구동 방식 변경.** 기존엔 프런트 `setInterval` 이 매 틱마다 `device_get_motor_state` 를 직접 호출했다(Phase 9d, §9 item 6 과 동일 패턴); 이제는 `useMotorPolling` 이 `device_motor_polling_ensure`/`_stop` 로 Rust 쪽 루프를 시작/정지만 하고, 결과는 `device://motor-state` 이벤트로 받아 적용한다(`applyMotorState`) — "개요 탭에서만 폴링"/언마운트 중단/간격 250~5000ms 는 그대로. 정지→재시작으로 인터벌 변경(`restartIfRunning: true`)을 흉내낸다(§9b의 `OnMotorPollingIntervalMsChanged` 와 동치, 재구현 아님). **Phase 16 — 모터별 `MoveMotorCommand` 배선 완료**: 슬라이더가 `readOnly` 표시 전용에서
 드래그 프리뷰 + `pointerUp`(= `PointerCaptureLost`) 커밋으로 바뀌었다. `device_move_motor` 가
@@ -5441,4 +5455,106 @@ codepoints may render as tofu/blank, which is documented as an accepted, honest 
 rather than a silent emoji fallback). Claude could not run `pnpm`/`cargo` in this session
 (permission denied, non-interactive); orchestrator measured typecheck/lint PASS, vitest
 **497**/82, cargo **584**, clippy clean (2026-10-02 ~12:19 KST).
+
+## Phase 41 verification (`IndicatorRow` 죽은 `bg-green-500` 폴백 제거 — `DeviceCard`/`DeviceHeader`)
+
+Phase 31/32 가 Com/Relay/Play `IndicatorRow` 호출부를 전부 테마 브러시(`boolToColorBrush`/
+`powerStatusBrush`/`powerStatusDangerBrush`/`motionStateBrush`)로 배선했지만, 두 로컬
+`IndicatorRow` 헬퍼 자체는 `color?: string`/`active?: boolean` 을 받아 `color` 가 없을 때
+`active ? "bg-green-500" : "bg-[hsl(var(--border))]"` 로 떨어지는 Tailwind 폴백 분기를 그대로
+갖고 있었다. 현재 호출부는 전부 `color=` 만 넘기고 `active` 는 아무도 안 써서 이 분기는 죽은
+코드였는데, 나중에 누가 `color` 를 빼먹으면 조용히 초록 점이 다시 나타나는 함정이기도 했다 —
+Phase 39/40 verification 에서 "tiny later" 로 명시적으로 미뤄 둔 자리다.
+
+### 구현 요약
+
+1. **`DeviceCard.tsx` `IndicatorRow`**: `{ label, active, color }: { label: string; active?:
+   boolean; color?: string }` → `{ label, color }: { label: string; color: string }`. `color ?
+   <span style/> : <span className={cn(...)} />` 삼항을 지우고 활성 경로(`<span className="h-[7px]
+   w-[7px] rounded-full" style={{ backgroundColor: color }} />`)만 남겼다. 루트 `<div>` 의
+   className 이 여전히 `cn(...)` 을 쓰므로 import 는 유지했다.
+2. **`DeviceHeader.tsx` `IndicatorRow`**: 같은 패턴 — `color` 필수 `string`, `active`/Tailwind
+   분기 삭제, `<span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />` 만
+   남겼다. 이 파일은 `cn` 을 `IndicatorRow` 안에서만 썼으므로 이제 안 쓰는 `import { cn } from
+   "@/lib/cn"` 도 지웠다.
+3. **호출부**: 6곳(`DeviceCard.tsx` Com/Relay/Play, `DeviceHeader.tsx` Com/Relay/Play) 모두 이미
+   `color=` 만 넘기고 있었으므로 **무변경** — `boolToColorBrush`/`powerStatusBrush`/
+   `powerStatusDangerBrush`/`motionStateBrush`(각각 `string` 리턴, `lib/color.ts` 확인 완료)가
+   새 필수 `color: string` 에 타입상 바로 맞는다.
+4. 레이아웃·크기(`h-[7px] w-[7px]` / `h-2 w-2`)·라벨·브러시 선택은 전혀 바꾸지 않았다 —
+   순수 타입/죽은 코드 정리.
+
+### 테스트
+
+- `DeviceCard.test.tsx`/`DeviceHeader.test.tsx` 의 기존 Com/Relay/Play 테마 토큰 어서션(
+  `toHaveStyle({ backgroundColor: ... })`) 과 `expect(dot.className).not.toMatch(/bg-green-500/)`
+  어서션은 전부 그대로 — 동작이 바뀌지 않았으므로 값도 그대로 통과해야 한다.
+- 각 파일에 Com 도트 테스트 케이스 시작 지점에 한 줄 주석만 추가해 `IndicatorRow.color` 가 이제
+  필수이고 죽은 `bg-green-500` 폴백이 제거됐음을 기록했다 — 새 테스트 스위트를 만들지 않았다(명세가
+  "작게" 를 요구).
+- TypeScript 자체가 회귀 방지 역할을 한다: `color` 를 빼먹고 `IndicatorRow` 를 호출하면 이제
+  컴파일 에러가 난다(이전에는 조용히 `active` 폴백으로 떨어졌다).
+- Claude 세션은 `pnpm` 권한 거부로 `typecheck`/`lint`/`test` 를 자체 실행하지 못했다(비대화형
+  세션, 승인 요청이 거부됨). 오케스트레이터가 실측했다(2026-10-02 ~12:28 KST).
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~12:28 KST)
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 실측 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **497** / **82** files (Phase 40 과 동일 — 신규 `it()` 없음, 주석만 추가) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- 앱 크레이트는 이 호스트에서 컴파일되지 않는다(`gio-sys`/`pkg-config`) — 이 슬라이스는 TS/TSX
+  전용이라 애초에 영향받지 않는다.
+
+### 안 건드린 것 (의도적)
+
+- Com/Relay/Play 가 쓰는 브러시 선택(Phase 31/32 배선) — 전혀 바꾸지 않았다.
+- `lib/color.ts`, PowerTab, SlideToUnlock, CompareDialog, Rust — 손대지 않았다.
+- DeviceCard/DeviceHeader 의 레이아웃, 상태 색, Play/Stop 버튼 TODO — 그대로.
+- ARM64, 운영시간 뒤로 버튼, `PasswordVault`, 골든 COM, 필드 파일럿, §11 Play/Stop 커맨드,
+  자동동기화 카운트다운, Segoe 폰트 번들링 — 손대지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/routes/dashboard/DeviceCard.tsx` | `IndicatorRow` 의 `active?`/`color?` → `color: string` 필수, 죽은 `bg-green-500`/보더 Tailwind 분기 삭제 |
+| `app/src/routes/device-detail/DeviceHeader.tsx` | 같은 `IndicatorRow` 정리 + 이제 안 쓰는 `cn` import 삭제 |
+| `app/src/routes/dashboard/DeviceCard.test.tsx` | Com 도트 테스트에 주석 1줄 추가(죽은 폴백 제거 기록) — 어서션 내용 무변경 |
+| `app/src/routes/device-detail/DeviceHeader.test.tsx` | 같은 주석 1줄 추가 — 어서션 내용 무변경 |
+| `docs/migration-status.md` | 요약 Phase 41 항목 + §6 "대시보드 — 장치 카드 그리드"/"장치 상세 — 헤더 / 상태 도트" 행 + 이 절 |
+| `docs/parity-checklist.md` | 해당 행의 "죽은 `bg-green-500` 폴백 남음" 메모 제거(있던 경우) |
+
+### English summary
+
+Phases 31–32 wired every Com/Relay/Play `IndicatorRow` call site to theme brush helpers, but both
+local `IndicatorRow` helpers (`DeviceCard.tsx`, `DeviceHeader.tsx`) still accepted an optional
+`color?: string` plus an unused `active?: boolean`, falling back to `active ? "bg-green-500" :
+"bg-[hsl(var(--border))]"` whenever `color` was omitted — dead in practice (no caller ever passes
+`active`) but a trap if someone later forgot `color` and silently got green back. Made `color` a
+required `string` on both helpers, deleted the `active`/Tailwind fallback branch entirely, and
+kept only the active visual path (`style={{ backgroundColor: color }}` on the same-sized dot
+`<span>`). `DeviceHeader.tsx`'s `cn` import became unused once its branch was removed (`cn` was
+only ever called inside that file's `IndicatorRow`) and was deleted; `DeviceCard.tsx` keeps `cn`
+since its root `<div>` className still uses it. All six call sites (Com/Relay/Play ×2 files)
+already passed only `color=`, so no call-site changes were needed — `boolToColorBrush`/
+`powerStatusBrush`/`powerStatusDangerBrush`/`motionStateBrush` all return plain `string`, matching
+the new required prop. Existing theme-token and `not.toMatch(/bg-green-500/)` assertions in both
+test files are unchanged (behavior is identical); added one comment line per file noting the dead
+fallback's removal rather than a new test suite. Claude could not run `pnpm` in this session
+(permission denied, non-interactive) — orchestrator measured 2026-10-02 ~12:28 KST: typecheck/lint
+PASS, vitest **497**/82, cargo **584**, clippy clean.
 

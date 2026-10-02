@@ -112,6 +112,7 @@ describe("DeviceCard", () => {
   });
 
   it("colors the Com dot with --conn-connected/--conn-disconnected (BoolToColorBrush parity)", () => {
+    // IndicatorRow's `color` prop is required (Phase 41 removed the dead bg-green-500 fallback).
     const { rerender } = render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, isConnected: true }} />

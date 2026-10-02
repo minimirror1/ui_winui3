@@ -68,6 +68,7 @@ describe("DeviceHeader", () => {
   });
 
   it("colors the left accent bar and Com dot with --conn-connected/--conn-disconnected (BoolToColorBrush parity)", () => {
+    // IndicatorRow's `color` prop is required (Phase 41 removed the dead bg-green-500 fallback).
     const { container, rerender } = render(
       <DeviceHeader device={{ ...DEVICE, isConnected: true }} onBack={() => {}} />,
     );
