@@ -161,7 +161,12 @@ export function DevicePane() {
         <Button variant="outline" disabled={busy} onClick={() => void compareCurrentDevice()}>
           {t("OperatingHours_Device_CompareOne")}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => void compareAllDevices()}>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => void compareAllDevices()}
+          className="border-[var(--ops-warning)] text-[var(--ops-warning)]"
+        >
           {t("OperatingHours_Device_CompareAll")}
         </Button>
       </div>

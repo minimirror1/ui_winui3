@@ -154,3 +154,28 @@ describe("DevicePane — chip background token (OperatingHoursSyncPage.xaml:373 
     expect(className).not.toContain("bg-[#1d3149]");
   });
 });
+
+/**
+ * `OpsWarningBrush` parity (Phase 57) — Compare-all's BorderBrush/Foreground bindings
+ * (`OperatingHoursSyncPage.xaml:623-635`) must come from the theme-aware warning token; the
+ * adjacent Compare-one button has no OpsWarningBrush binding and stays the plain outline default.
+ */
+describe("DevicePane — Compare-all warning chrome (OpsWarningBrush parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("colors the Compare-all button border and text with --ops-warning", () => {
+    render(<DevicePane />);
+
+    const className = screen.getByRole("button", { name: "전체 비교" }).className;
+    expect(className).toContain("border-[var(--ops-warning)]");
+    expect(className).toContain("text-[var(--ops-warning)]");
+  });
+
+  it("leaves the Compare-one button without the warning token", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: "이 장치와 비교" }).className).not.toContain("ops-warning");
+  });
+});

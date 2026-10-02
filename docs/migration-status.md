@@ -647,6 +647,18 @@
   FontIcon(`E895`)은 슬라이스를 작게 유지하기 위해 들이지 않았다(범위 밖, 텍스트만). DevicePane
   "전체 비교" `OpsWarningBrush`, ops 페이지/패널 배경 브러시, RailIndicators 칩 pill,
   `AppWindowTitleBar` 는 범위 밖으로 손대지 않았다.
+- Phase 57(DevicePane "전체 비교" 버튼의 평범한 `variant="outline"` 크롬을 WinUI
+  `OpsWarningBrush` 로 배선) 구현 완료 → §6 "운영시간 — 장치 패널" 행이 갱신됐다 — 아래 "Phase
+  57 verification" 참고. `OperatingHoursSyncPage.xaml:623-635` 의 Compare-all `<Button>` 은
+  `BorderBrush="{ThemeResource OpsWarningBrush}"` / `Foreground="{ThemeResource
+  OpsWarningBrush}"` 만 쓰고 `Background` 는 건드리지 않으므로 `variant="outline"` 은 그대로
+  두고 보더+텍스트 색만 새 토큰 `--ops-warning`(light `#d97706`
+  `OperatingHoursSyncPage.xaml:26` / dark `#f59e0b` `:40`)으로 배선했다. 바로 옆 Compare-one
+  버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없어 손대지 않았다. Fluent
+  `SystemFillColorCautionBrush`(`--conn-caution-*`, Phase 53/54)와는 다른 브러시라 재사용하지
+  않고 새 토큰을 만들었다. 로직(`compareAllDevices`/`busy`/i18n)은 전혀 건드리지 않았다 —
+  크롬(클래스) 한 줄만 바뀌었다. Send-one/Send-all, ops 페이지/패널 배경 브러시,
+  RailIndicators 칩 pill, `AppWindowTitleBar` 는 범위 밖으로 손대지 않았다.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -809,7 +821,7 @@
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴). **Phase 44**: LIVE 배지 글자/점이 하드코딩 `hsl(142_71%_45%)` 대신 `--conn-success-fg`(`SystemFillColorSuccessBrush`, Phase 34 가 MotorGrid 용으로 이미 추가) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
 | 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#223a2b]` 하드코딩 대신 `bg-[var(--ops-server-chip-bg)]`(`OperatingHoursSyncPage.xaml:139` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#223a2b`) |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`) |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`). **Phase 52**: 같은 캡션 칩의 배경이 `bg-[#1d3149]` 하드코딩 대신 `bg-[var(--ops-device-chip-bg)]`(`OperatingHoursSyncPage.xaml:373` 정적 `Border Background` 리터럴 — ThemeResource 아님, 라이트/다크 동일 `#1d3149`). **Phase 57**: "전체 비교" 버튼의 평범한 `variant="outline"` 크롬이 새 토큰 `--ops-warning`(`OpsWarningBrush` — 라이트 `#d97706`/다크 `#f59e0b`)으로 보더+텍스트만 배선됐다(`Background` 는 그대로 outline) — `OperatingHoursSyncPage.xaml:623-635`, 바로 옆 Compare-one 버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없어 건드리지 않았다 |
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경. **Phase 39**: 상단 요약 통계 그리드의 일치/불일치/응답없음 카운트 숫자가 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` Tailwind 근사치 대신 같은 `opsCompareStatusBrush` 인라인 `style.color` 를 써서 XAML 요약 `Foreground` 리터럴(`#4ade80`/`#fbbf24`/`#ef4444`, Phase 33 칩과 동일 토큰)과 맞춘다 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
@@ -7583,4 +7595,85 @@ rg 'hsl\(var\(--border\)\)|hsl\(var\(--muted-foreground\)\)' app/src/routes/oper
 Badge chrome now cites `--ops-autosync-badge-bg` / `--ops-device-panel-border` /
 `--ops-device-accent`; no muted border/foreground remains on the armed badge. Next candidate per
 the orchestrator's inventory: DevicePane "전체 비교" button → `OpsWarningBrush` (Phase 57).
+
+## Phase 57 verification (DevicePane "전체 비교" 버튼 평범한 outline 크롬 → `OpsWarningBrush` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~16:13 KST)는 Phase 56 이후 남은 "narrow, surgical" 후보로
+DevicePane 의 "전체 비교" 버튼을 지목했다 — WinUI Compare-all 은 `OpsWarningBrush` 로
+BorderBrush+Foreground 를 그리는데 React 는 평범한 `variant="outline"` 이었던 정직한 공백.
+
+### WinUI 대조 (정직하게 기록)
+
+- `legacy-winui/.../UI/Views/OperatingHoursSyncPage.xaml:623-635` 의 Compare-all `<Button>`:
+  ```xml
+  <Button Grid.Column="2"
+          MinWidth="118" Height="32" Padding="8,0"
+          HorizontalAlignment="Stretch"
+          Command="{x:Bind ViewModel.CompareAllDevicesCommand}"
+          BorderBrush="{ThemeResource OpsWarningBrush}"
+          Foreground="{ThemeResource OpsWarningBrush}">
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+          <FontIcon Glyph="&#xE8AB;" FontSize="13"/>
+          <TextBlock Text="전체 비교" FontSize="12" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+  </Button>
+  ```
+- ThemeDictionaries: `OperatingHoursSyncPage.xaml:26` light `OpsWarningBrush` `#d97706`, `:40` dark
+  `#f59e0b`.
+- WinUI 는 `Background` 를 지정하지 않는다 — border + foreground 만 바꾸고 채움은 기본값이다.
+  그래서 React 도 `variant="outline"` 을 그대로 두고 보더/텍스트 색만 바꿨다.
+- 바로 옆 Compare-one 버튼(`:612-622`)은 `OpsWarningBrush` 바인딩이 없다 — React Compare-one 은
+  건드리지 않았다.
+- `FontIcon`(`E8AB`)은 들이지 않았다 — Phase 56 과 같은 입장으로 슬라이스를 chrome-only 로 작게
+  유지하기 위해 텍스트만 포팅했다(범위 밖, 선택적).
+- `--conn-caution-*`(Fluent `SystemFillColorCautionBrush`, Phase 53/54, 헥스 `#9d5d00`/`#fce100`)
+  와는 다른 브러시라 재사용하지 않았다 — `OpsWarningBrush` 는 페이지-로컬 ThemeDictionary 브러시.
+
+### 구현 요약
+
+1. `app/src/app.css` 의 `:root` 에 `--ops-warning: #d97706;` 를 `--ops-autosync-badge-bg` 바로
+   뒤에 추가했다(주석: `OpsWarningBrush`, `OperatingHoursSyncPage.xaml:26`). `.dark` 에는
+   `--ops-warning: #f59e0b;` 를 같은 위치에 추가했다(주석: `:40`).
+2. `app/src/routes/operating-hours/DevicePane.tsx` 의 Compare-all `<Button>` 에
+   `className="border-[var(--ops-warning)] text-[var(--ops-warning)]"` 를 추가했다.
+   `variant="outline"`/`disabled={busy}`/`onClick={() => void compareAllDevices()}`/i18n 키는
+   그대로다.
+3. Compare-one, Send-one, Send-all, `compareAllDevices`/`compareCurrentDevice`/
+   `sendToCurrentDevice`/`sendToAllDevices` 스토어 로직, 이벤트 이름은 전혀 건드리지 않았다 —
+   변경은 Compare-all 의 클래스 한 줄뿐.
+
+### 테스트
+
+- 기존 `app/src/routes/operating-hours/DevicePane.test.tsx` 에 `describe` 블록 1개(새 `it()` 2개)
+  추가: ① Compare-all 버튼(`getByRole("button", { name: "전체 비교" })`)의 `className` 이
+  `border-[var(--ops-warning)]`/`text-[var(--ops-warning)]` 를 모두 포함하는지 확인 ② Compare-one
+  버튼(`"이 장치와 비교"`)의 `className` 에 `ops-warning` 이 전혀 없는지 확인. 기존 diff 행/상태
+  배지/패널 보더/악센트/칩 배경 `it()` 들은 그대로 유지했다. 파일 수는 84 로 불변.
+
+### Measured counts
+
+오케스트레이터 실측 (2026-10-02 ~16:25 KST) — Claude 세션은 `pnpm`/`cargo` 권한 거부로
+미실행이었고, 아래는 오케스트레이터가 미커밋 트리에서 직접 돌린 결과다.
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | PASS |
+| `cd app && pnpm lint` | PASS |
+| `cd app && pnpm test` | vitest **519** / **84** files (Phase 56 517 + `DevicePane.test.tsx` 새 `it()` 2건; 파일 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** passed (unchanged; Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | clean |
+
+직접 확인(코드 리뷰, 명령 실행 아님):
+
+```bash
+rg 'variant="outline" disabled={busy} onClick={\(\) => void compareAllDevices' app/src/routes/operating-hours/DevicePane.tsx
+# no hits — the plain-outline Compare-all button is gone; it now carries the --ops-warning className
+```
+
+Compare-all chrome now cites `--ops-warning`; Compare-one stays the plain outline default. 안
+건드린 것(의도적): Compare-one/Send-all 크롬, ops 페이지/패널/스케줄 배경 브러시
+(`OpsPageBackgroundBrush` 등, 레이아웃 재설계 보류), RailIndicators
+`TrafficIndicatorIdleChromeBrush` pill(레이아웃 재설계 보류), 분리창 `AppWindowTitleBar` 12색
+(Windows 전용), Rust 전체. 다음 후보(§11/§레이아웃 재설계 범위로 남음): ops 페이지/패널/스케줄
+배경 브러시, RailIndicators 칩 pill, `AppWindowTitleBar` 12색 — 모두 Phase 58+ 로 미룸.
 

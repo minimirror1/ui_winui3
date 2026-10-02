@@ -57,6 +57,8 @@
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 56, AutoSyncBadge Background) — light. */
   --ops-autosync-badge-bg: #2563eb; /* OpsAutoSyncBadgeBrush, OperatingHoursSyncPage.xaml:25 */
+  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — light. */
+  --ops-warning: #d97706; /* OpsWarningBrush, OperatingHoursSyncPage.xaml:26 */
 
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
   --conn-success-fg: #0f7b0f;
@@ -210,6 +212,8 @@
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 56, AutoSyncBadge Background) — dark. */
   --ops-autosync-badge-bg: #1f4f88; /* OpsAutoSyncBadgeBrush, OperatingHoursSyncPage.xaml:39 */
+  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — dark. */
+  --ops-warning: #f59e0b; /* OpsWarningBrush, OperatingHoursSyncPage.xaml:40 */
 
   /* Windows caption Close button PointerOver (Phase 51) — dark. Deliberately same hex as light,
      NOT --conn-critical dark #ff99a4 (see :root comment). */
