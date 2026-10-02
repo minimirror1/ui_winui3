@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDeviceStore } from "./deviceStore";
+import { deviceMotionCtrl } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+
+vi.mock("@/ipc/device", () => ({
+  deviceMotionCtrl: vi.fn(),
+  deviceScan: vi.fn(),
+}));
 
 function device(overrides: Partial<DeviceDto>): DeviceDto {
   return {
@@ -46,6 +52,58 @@ describe("deviceStore.applyDeviceStatus", () => {
     useDeviceStore.setState({ devices: {}, order: [] });
 
     useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true }));
+
+    expect(useDeviceStore.getState().devices).toEqual({});
+  });
+});
+
+describe("deviceStore.playMotion/stopMotion", () => {
+  const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
+
+  beforeEach(() => {
+    mockMotionCtrl.mockReset();
+    useDeviceStore.setState({ devices: { 2: device({}) }, order: [2] });
+  });
+
+  it("playMotion fires MOTION_CTRL Play and merges the re-pinged DTO", async () => {
+    mockMotionCtrl.mockResolvedValue(device({ motionState: "Playing", cardStatus: "Playing" }));
+
+    await useDeviceStore.getState().playMotion(2);
+
+    expect(mockMotionCtrl).toHaveBeenCalledWith(2, "Play");
+    expect(useDeviceStore.getState().devices[2].motionState).toBe("Playing");
+  });
+
+  it("stopMotion fires MOTION_CTRL Stop and merges the re-pinged DTO", async () => {
+    mockMotionCtrl.mockResolvedValue(device({ motionState: "Stopped", cardStatus: "Ready" }));
+
+    await useDeviceStore.getState().stopMotion(2);
+
+    expect(mockMotionCtrl).toHaveBeenCalledWith(2, "Stop");
+    expect(useDeviceStore.getState().devices[2].motionState).toBe("Stopped");
+  });
+
+  it("ignores a null DTO without throwing or inventing a device", async () => {
+    mockMotionCtrl.mockResolvedValue(null);
+
+    await expect(useDeviceStore.getState().playMotion(2)).resolves.toBeUndefined();
+
+    expect(useDeviceStore.getState().devices[2].motionState).toBe("Idle");
+  });
+
+  it("swallows a thrown IPC error (already toasted) without throwing", async () => {
+    mockMotionCtrl.mockRejectedValue(new Error("serial timeout"));
+
+    await expect(useDeviceStore.getState().stopMotion(2)).resolves.toBeUndefined();
+
+    expect(useDeviceStore.getState().devices[2].motionState).toBe("Idle");
+  });
+
+  it("does not add a device the grid no longer shows (id dropped by a later scan)", async () => {
+    useDeviceStore.setState({ devices: {}, order: [] });
+    mockMotionCtrl.mockResolvedValue(device({ id: 2, motionState: "Playing" }));
+
+    await useDeviceStore.getState().playMotion(2);
 
     expect(useDeviceStore.getState().devices).toEqual({});
   });

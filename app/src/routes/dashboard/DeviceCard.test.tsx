@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DeviceCard } from "./DeviceCard";
+import { useDeviceStore } from "@/stores/deviceStore";
 import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH } from "@/components/SegoeFluentIcon";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
@@ -33,6 +34,15 @@ function getPlayStopButton(name: RegExp) {
 }
 
 describe("DeviceCard", () => {
+  const playMotion = vi.fn();
+  const stopMotion = vi.fn();
+
+  beforeEach(() => {
+    playMotion.mockClear();
+    stopMotion.mockClear();
+    useDeviceStore.setState({ playMotion, stopMotion });
+  });
+
   it("shows the padded id, name, status and motor count", () => {
     render(
       <MemoryRouter>
@@ -73,7 +83,7 @@ describe("DeviceCard", () => {
     expect(screen.getByText("Detail for 3")).toBeInTheDocument();
   });
 
-  it("does not navigate when the Play/Stop button is clicked (visual-only, unimplemented)", () => {
+  it("does not navigate when the Play/Stop button is clicked", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
         <Routes>
@@ -86,6 +96,32 @@ describe("DeviceCard", () => {
     fireEvent.click(getPlayStopButton(/Play/));
 
     expect(screen.queryByText("Detail for 3")).not.toBeInTheDocument();
+  });
+
+  it("calls deviceStore.playMotion with the device id when the label is Play (Stopped/Paused)", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(getPlayStopButton(/Play/));
+
+    expect(playMotion).toHaveBeenCalledWith(3);
+    expect(stopMotion).not.toHaveBeenCalled();
+  });
+
+  it("calls deviceStore.stopMotion with the device id when the label is Stop (Playing)", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing" }} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(getPlayStopButton(/Stop/));
+
+    expect(stopMotion).toHaveBeenCalledWith(3);
+    expect(playMotion).not.toHaveBeenCalled();
   });
 
   it("colors a Ready card with --conn-success, distinct from Playing's --conn-accent", () => {

@@ -4,15 +4,20 @@ import { boolToColorBrush, deviceCardStatusBrush, motionStateBrush, powerStatusB
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { motionStateButtonLabel } from "@/lib/status";
 import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
+import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 /**
  * Port of `DashboardPage.xaml`'s device card template. Hover recoloring (originally ~100 lines
  * of `VisualTreeHelper` walking in the code-behind) is replaced by `group-hover:` classes; the
- * Play/Stop button stays an unimplemented TODO, as in `DashboardPage.xaml.cs.PlayStopButton_Click`.
+ * Play/Stop button fires the same MOTION_CTRL Play/Stop path as device-detail's
+ * `MotionControlCard` — a logic/feature-parity standing-ask deviation from
+ * `DashboardPage.xaml.cs.PlayStopButton_Click`'s unimplemented TODO (Phase 68).
  */
 export function DeviceCard({ device }: { device: DeviceDto }) {
   const navigate = useNavigate();
+  const playMotion = useDeviceStore((state) => state.playMotion);
+  const stopMotion = useDeviceStore((state) => state.stopMotion);
   const statusColor = deviceCardStatusBrush(device.cardStatus);
   const buttonLabel = motionStateButtonLabel(device.motionState);
 
@@ -90,8 +95,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             type="button"
             onClick={(event) => {
               event.stopPropagation();
-              // TODO: connect play/stop command — unimplemented in the legacy app too
-              // (DashboardPage.xaml.cs.PlayStopButton_Click).
+              if (buttonLabel === "Stop") {
+                void stopMotion(device.id);
+              } else {
+                void playMotion(device.id);
+              }
             }}
             className="rounded-md border border-[hsl(var(--border))] px-2 py-1 text-xs hover:bg-[hsl(var(--muted))]"
           >

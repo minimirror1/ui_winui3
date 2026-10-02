@@ -739,6 +739,23 @@
   `MOTION_PAUSE_GLYPH`, 12px) + 그대로인 `buttonLabel` 텍스트로 닫았다 — Phase 62 가 이미 만든
   상수를 재사용했을 뿐 새 글리프/토큰은 없다. Play/Stop 클릭 TODO, `stopPropagation`, Details
   버튼, 레이아웃/색/테두리/IndicatorRow/진행률 바는 전혀 건드리지 않았다.
+- **Next (Phase 68 — launched 2026-10-02 ~18:35 KST)**: surgical chrome queue **EXHAUSTED** after
+  Phase 67. Standing ask → logic/feature parity. Hostable slice chosen: **Dashboard `DeviceCard`
+  Play/Stop real wiring** (§11-1 option (b); WinUI still has `// TODO`, but user prefers implement
+  with mocks). Pattern: `deviceStore` → `deviceMotionCtrl(Play|Stop)` → `applyDeviceStatus`.
+  Claude Sonnet High brief: `/workspace/claude-tasks/phase68-devicecard-playstop-wiring.md`.
+  Skipped (not hostable / need product decision / Windows): terminal tab (§11-2), ops header back
+  (§11-4), PasswordVault live, golden COM, field pilot, packaging/signing, ARM64, app-crate
+  `gio-sys` compile. Do **not** invent fake chrome Phase 68.
+- Phase 68(Dashboard `DeviceCard` Play/Stop → real `device_motion_ctrl` wiring, §11-1 option (b))
+  구현 완료 → §6 "대시보드 — 장치 카드 그리드" 행과 §11-1 1번 행이 갱신됐다 — 아래 "Phase 68
+  verification" 참고. `deviceStore.ts` 에 `playMotion`/`stopMotion` 을 추가해
+  `deviceDetailStore.applyMotion` 과 같은 패턴(`deviceMotionCtrl(id, action)` → 성공 시
+  `applyDeviceStatus(device)` 로 병합, 실패/`null` 은 조용히 무시, `ipc/invoke.ts` 가 이미
+  토스트)으로 구현했고, `DeviceCard.tsx` 의 버튼 `onClick` 이 `buttonLabel`(`motionStateButtonLabel`)
+  이 "Stop" 이면 `stopMotion`, 아니면 `playMotion` 을 호출한다 — WinUI 는 여전히 TODO 지만,
+  사용자 standing ask 가 호스트 가능한 로직 갭을 implement 쪽으로 선택했다. Pause 호출/네비게이션/
+  낙관적 motionState 추정은 추가하지 않았다(브리프 명시 제외).
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -850,7 +867,7 @@
 
 | 기능명 | 기존 구현 위치 | migration 대상 | Frontend | Backend | Test | 상태 | 비고 |
 |---|---|---|---|---|---|---|---|
-| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. Play/Stop 버튼은 **현행 미구현(TODO) 유지**. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다 — Com/Relay/Play 브러시 선택은 그대로. **Phase 67**: Play/Stop 버튼이 유니코드 `▶`/`■` 접두 대신 `DashboardPage.xaml:254-257` `FontIcon`+`MotionStateToButtonIconConverter` 패리티인 선두 `SegoeFluentIcon`(`MOTION_PLAY_GLYPH`/`MOTION_PAUSE_GLYPH`, 12px) + `buttonLabel` 텍스트를 쓴다 — 버튼은 여전히 **현행 미구현(TODO) 유지**(클릭이 커맨드에 안 꽂힘), 라벨 텍스트/레이아웃/색/테두리는 그대로 |
+| 대시보드 — 장치 카드 그리드 | `UI/Views/DashboardPage.xaml`, `.xaml.cs`, `UI/ViewModels/DashboardViewModel.cs` | React 라우트 | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | `device_ping`, `device_scan`, `device_motion_ctrl` (`commands/device.rs`) | RTL + Vitest (5건 + Phase 28 3건 + Phase 29 1건 + Phase 68 `deviceStore` 5건) | `DONE` | Phase 9b. hover VisualTree 코드 100줄 → `group-hover:`. ~~`device_ping`/`device_scan` 은 매 호출마다 `acc_xbee::SerialService` 를 새로 구성~~ → **Phase 27**: `commands::device::live_service(&AppState).await` 가 `AppState::live_serial` 이 쥔 **하나**의 연결을 빌려 준다 — `serial_connect` 가 연 포트를 IPC/폴링이 차례로 쓴다. 가상 모드는 하드웨어를 열지 않고, 연결 전에 들어온 명령은 세션을 지연 생성해 예전과 같이 응답한다. `DeviceDto`/`ScanProgressPayload` 는 `ts-rs` 로 `ipc/*.ts` 생성. **Phase 28**: 상태 색(좌측 바/도트/진행률)이 `CARD_STATUS_COLOR`(Playing↔Ready 가 바뀐 Tailwind 맵) 대신 `lib/color.ts::deviceCardStatusBrush` 를 쓴다 — Playing=`--conn-accent`, Ready=`--conn-success`. 버튼 라벨도 `lib/status.ts::motionStateButtonLabel` 로 바꿔 Playing 만 "Stop"(Paused 는 "Play"). Com/Relay/Play 표시 도트는 여전히 `isPlaying(Playing‖Paused)` — 버튼 라벨과 다른 바인딩이라 분리 유지. **Phase 29**: 모션 현재/총 시간이 로컬 `formatDuration`(분 패딩 없음) 대신 `lib/format.ts::timeSpanToShortString` 을 쓴다 — `65_000`ms → `"01:05"`. **Phase 31**: Com 도트가 `boolToColorBrush`, Relay 도트가 `powerStatusBrush` 를 쓴다(이전엔 둘 다 `bg-green-500`/보더 토큰) — Play 도트는 `MotionStateToBrushConverter` 바인딩인데도 이번 Phase 범위(네 변환기) 밖이라 그대로 남겼다. **Phase 32**: Play 도트도 `motionStateBrush(motionState)` 를 쓴다(이전엔 `active={isPlaying}` → `bg-green-500`/보더 토큰) — Playing‖Paused=`--conn-accent`, else=`--conn-neutral`, 이제 안 쓰이는 `isPlaying` 은 지웠다. **Phase 41**: 로컬 `IndicatorRow` 의 `color?: string`/`active?: boolean` + 죽은 `bg-green-500`/보더 폴백 분기를 지우고 `color` 를 필수 `string` 으로 바꿨다 — Com/Relay/Play 브러시 선택은 그대로. **Phase 67**: Play/Stop 버튼이 유니코드 `▶`/`■` 접두 대신 `DashboardPage.xaml:254-257` `FontIcon`+`MotionStateToButtonIconConverter` 패리티인 선두 `SegoeFluentIcon`(`MOTION_PLAY_GLYPH`/`MOTION_PAUSE_GLYPH`, 12px) + `buttonLabel` 텍스트를 쓴다. **Phase 68**: Play/Stop 버튼이 더는 TODO 가 아니다 — `deviceStore.ts::playMotion`/`stopMotion` 이 `deviceDetailStore.applyMotion` 과 같은 패턴으로 `device_motion_ctrl(id, "Play"|"Stop")` 을 호출하고, 성공 시 재핑된 `DeviceDto` 를 `applyDeviceStatus` 로 그리드에 병합한다(그리드에 더는 없는 id 면 no-op, 기존 테스트로 커버). `DeviceCard.tsx` 의 버튼 `onClick` 이 `buttonLabel`("Stop"/"Play")에 따라 둘 중 하나를 호출 — WinUI 는 여전히 TODO 지만 user standing ask(§11-1 option (b))로 의도적 이탈. 네비게이션/Pause 호출/낙관적 motionState 추정은 추가하지 않았다 |
 | 대시보드 — 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | 동일 | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | `get_app_settings` 의 `pingTimeZoneId` (읽기 전용) · `get_time_sync_status` (무음, 기동 시) · `time://sync-status` 구독(`time_sync_now`/1시간 SNTP 루프 공통 emit) | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | `DONE` | Phase 9b, 프런트엔드 배선은 **Phase 26**. `stores/timeSyncStore.ts::hydrate()` 가 `get_app_settings` 와 `get_time_sync_status` 를 모두 읽어 기동 시 상태를 채우고, 신규 `routes/dashboard/useTimeSyncEvents.ts` 가 `time://sync-status`(Settings 의 `time_sync_now` 버튼과 1시간 백그라운드 루프가 공통으로 emit)를 구독해 같은 스토어의 `status` 를 갱신한다 — `TimeSyncCard.tsx` 는 무변경(커맨드가 이미 이벤트를 emit 중이었다). 배지는 `status.isSynchronized` 로 🟢/🟡 를 고르고, 1초 티커는 `now + correctionSeconds`(미동기화 시 0이라 `now` 와 동일)로 보정된 시각을 표시한다. 이벤트도 못 받고 `get_time_sync_status` 도 실패하면(백엔드 없음/웹 프리뷰) 정직하게 🟡 "PC 시계" 로 남는다 — 가짜 🟢 없음. G1/G2(Phase 25)의 PING 시간 페이로드 주입과는 **별개** 의, 그러나 이제 **닫힌** 갭 |
 | 장치 스캔 다이얼로그 | `UI/Views/ScanDialog.xaml`, `UI/ViewModels/ScanDialogViewModel.cs` | shadcn 유사 `Dialog`(Radix 미사용, `switch.tsx`/`select.tsx` 와 동일 컨벤션) | `routes/dashboard/ScanDialog.tsx` | `device_scan` + `device://scan-progress` | RTL + Vitest (4건, `ScanDialogViewModelTests` 의도 포함) | `DONE` | Phase 9b. 현행에 **취소 없음** 유지 — Close 버튼은 스캔을 멈추지 않고 다이얼로그만 닫는다. 다이얼로그 생성 책임을 VM→`DashboardPage` 컴포넌트로 이동. 시작/끝 ID 는 `get_app_settings` 의 `scanStartId`/`scanEndId` 로 시딩 |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297`, `Core/Utilities/DeviceStatusRefreshPolicy.cs` | Rust 태스크 | `routes/dashboard/useDeviceStatusEvents.ts` + `stores/deviceStore.ts::applyDeviceStatus` | `acc-xbee::status_poll` 폴링 루프 + `commands/device.rs::device_scan` → `polling::ensure_status_polling` | `DeviceStatusRefreshPolicyTests` → `acc-xbee::status_policy`(7건, 기존) + `acc-xbee::status_poll` 신규 fake-sink 테스트 6건 + Vitest(`deviceStore.test.ts` 2건, `useDeviceStatusEvents.test.ts` 2건) | `TESTING` | Phase 15. 정책(Phase 9b)을 실제로 구동하는 루프가 들어왔다 — 아래 "Phase 15 verification" 참고. `ping_device` 호출 + `ApplyDisconnectedStatus`/`ApplyDeviceStatus` 는 `acc_core::Device::{apply_disconnected_status, apply_status_from}` 로 이식, `device://status-changed` emit |
@@ -981,7 +998,7 @@ Segoe Fluent 코드포인트(`MOTOR_ID_GLYPH`, `components/SegoeFluentIcon.tsx` 
 
 | # | 항목 | 현행 상태 | 선택지 |
 |---|---|---|---|
-| 1 | 대시보드 Play/Stop 버튼 | `// TODO: connect play/stop command` — 클릭해도 아무 일 없음 | (a) 미구현 그대로 이식 **[기본]** (b) 구현 |
+| 1 | 대시보드 Play/Stop 버튼 | ~~`// TODO: connect play/stop command` — 클릭해도 아무 일 없음~~ → **Phase 68 에서 (b) 구현**: standing ask(logic/feature parity)가 호스트 가능한 갭을 implement 쪽으로 명시 선택, `deviceStore.playMotion`/`stopMotion` → `device_motion_ctrl` → `applyDeviceStatus` | (a) 미구현 그대로 이식 (b) 구현 **[Phase 68 에서 선택]** |
 | 2 | 장치 상세 터미널/로그 탭 | `Visibility="Collapsed"` 자리표시자 | (a) 이식하지 않음 **[기본]** (b) 이식 후 숨김 유지 |
 | 3 | 전원 탭 계측 4칸(전압/전류/전력/사이클) | `—` 하드코딩 | (a) 자리표시자 그대로 **[기본]** (b) 백엔드 `power_consumption` 연동 |
 | 4 | 운영시간 헤더 뒤로 버튼 | Click 핸들러 미연결 — **동작하지 않음** | (a) 동작하게 수정 (b) 현행 유지 |
@@ -8529,3 +8546,113 @@ FontIcon(Phase 61-66 완료), LOCK/UNLOCK 재배선(Phase 40), PacketRow `⚠`(F
   `TrafficIndicatorIdleChromeBrush` pill(레이아웃 리디자인), `AppWindowTitleBar` 12색
   (Windows 전용), §11 Play/Stop 커맨드 실연결(legacy 도 TODO) / ARM64 / PasswordVault /
   golden COM / field pilot **BLOCKED**
+
+## Next (orchestrator — 2026-10-02 ~18:46 KST)
+
+Chrome 1:1 queue exhausted (Phase 67). Hostable §11-1 Play/Stop wiring closed (Phase 68, measured
+green). **No honest Linux-hostable Phase 69** — do not invent chrome or fake logic slices.
+Leftovers: §11 product BLOCKED (terminal tab, ops back button, metrics placeholders, XBee UI,
+ARM64, etc.), Windows-only (PasswordVault live, golden COM, field pilot, packaging/signing,
+app-crate `gio-sys` compile), intentional lucide where Segoe was never the source, redesign-scope
+ops layout brushes. Ask user for next non-chrome scope.
+
+## Phase 68 verification (Dashboard `DeviceCard` Play/Stop → real `device_motion_ctrl` wiring)
+
+Surgical chrome queue stayed exhausted after Phase 67 (no `▶`/`■`/FontIcon/ThemeResource/
+Path-Viewbox 1:1 gap left). Standing ask (logic/feature parity vs legacy WinUI) picked the
+hostable remaining gap: §11-1's Play/Stop button, WinUI's own `// TODO: connect play/stop
+command` (`DashboardPage.xaml.cs:44-47`). §11-1 default was "(a) leave unimplemented"; the user's
+standing ask explicitly prefers "(b) implement" whenever hostable — device-detail's
+`MotionControlCard` already proved the `deviceMotionCtrl` IPC path works under Vitest mocks on
+this Linux host, so Dashboard's copy of the same gap was closed the same way.
+
+### WinUI reference (honest record)
+
+- `legacy-winui/.../UI/Views/DashboardPage.xaml.cs:44-47` — `PlayStopButton_Click` is an empty
+  handler with `// TODO: connect play/stop command`; it is unimplemented in the legacy app, not
+  just in this port. Implementing it here is a documented, user-directed divergence, not a parity
+  gap being silently closed.
+- `legacy-winui/.../UI/Converters/ConnectionConverters.cs:118-131` —
+  `MotionStateToButtonLabelConverter` (Playing→`"Stop"`, else→`"Play"`) decides which action the
+  click should fire; already ported as `lib/status.ts::motionStateButtonLabel` since Phase 28.
+- `legacy-winui/.../UI/ViewModels/DeviceDetailViewModel.cs` — `PlayMotionAsync`/`StopMotionAsync`
+  are the same MOTION_CTRL calls device-detail's `MotionControlCard` already fires via
+  `deviceDetailStore.playMotion`/`stopMotion`; Dashboard now reuses the identical backend path
+  through its own store action, not a copy of the detail store.
+
+### 구현 요약
+
+1. **`deviceStore.ts`** — added `playMotion(deviceId)`/`stopMotion(deviceId)`, built on a shared
+   internal `applyMotion(deviceId, action)` closure mirroring
+   `deviceDetailStore`'s `applyMotion`: `await deviceMotionCtrl(deviceId, action)`, then
+   `if (device) get().applyDeviceStatus(device)` inside a `try`, with an empty `catch` (the IPC
+   layer's `invokeWithToast`, Phase 18, already surfaces the failure — this just keeps the
+   fire-and-forget call from becoming an unhandled rejection). `applyDeviceStatus`'s existing
+   no-op-for-unknown-id guard is reused as-is, so a device the grid no longer shows (a later scan
+   replaced it) is silently ignored, exactly like a stray `device://status-changed` event.
+2. **`DeviceCard.tsx`** — the Play/Stop button's `onClick` now reads `buttonLabel` (already
+   computed via `motionStateButtonLabel`) and calls `stopMotion(device.id)` when it is `"Stop"`,
+   else `playMotion(device.id)`; `event.stopPropagation()` is unchanged, so the card still does not
+   navigate. The TODO comment and the file header doc-comment were updated to describe the real
+   wiring instead of "unimplemented TODO". No Pause call, no navigation, no optimistic
+   `motionState` write — the DTO only changes once `applyDeviceStatus` receives the re-pinged
+   device.
+3. **No Rust changes.** `device_motion_ctrl` already existed and was already exercised by
+   `deviceDetailStore`; Dashboard only needed a new store entry point around the same IPC call.
+4. No new CSS tokens, no glyph/label/layout changes — Phase 67's `SegoeFluentIcon` wiring,
+   `buttonLabel` text, borders, and Details button are untouched.
+
+### 테스트
+
+- `deviceStore.test.ts` — added a `deviceStore.playMotion/stopMotion` describe block mocking
+  `@/ipc/device`'s `deviceMotionCtrl` (and `deviceScan`, so the existing `scan()` import still
+  resolves). Covers: Play calls IPC with `"Play"` and merges the returned DTO; Stop calls IPC with
+  `"Stop"` and merges; a `null` return does not throw and leaves the card unchanged; a thrown IPC
+  error does not throw and leaves the card unchanged; and the pre-existing
+  `applyDeviceStatus`-no-op behavior extends to this path — a MOTION_CTRL result for an id no
+  longer in the grid does not resurrect it. 5 new `it()`s, no new file.
+- `DeviceCard.test.tsx` — replaced the old "visual-only, unimplemented" Play/Stop click test with
+  a renamed no-navigation test (still asserts the click does not navigate) plus two new `it()`s:
+  Stopped state clicking Play calls `playMotion(3)` and not `stopMotion`; Playing state clicking
+  Stop calls `stopMotion(3)` and not `playMotion`. Store actions are mocked via
+  `useDeviceStore.setState({ playMotion, stopMotion })` in a `beforeEach`, the same pattern
+  `MotionControlCard.test.tsx` uses for `useDeviceDetailStore`. All Phase 28/31/32/41/67 label/
+  color/glyph/layout assertions are untouched. 2 new `it()`s, no new file — file count stays at
+  **84**.
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~18:46 KST)
+
+Claude 세션은 `pnpm`/`cargo` 권한이 거부되어 구현만 남겼다. 오케스트레이터가 동일 호스트에서
+실측:
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **544**/84 files (Phase 67 537 + `deviceStore` 5 + `DeviceCard` 2; 파일 수 불변) |
+| `cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **584** (Rust 미변경) |
+| `cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **clean** |
+
+직접 확인:
+
+```bash
+rg -n 'playMotion|stopMotion' app/src/stores/deviceStore.ts app/src/routes/dashboard/DeviceCard.tsx
+```
+
+Dashboard Play/Stop now calls the same `device_motion_ctrl` IPC path device-detail's
+`MotionControlCard` uses. PowerTab/MotorGrid/ops/DeviceHeader/MotionControlCard/terminal tab/ops
+back button/StatusBar/XBee UI/scan cancel/registration rollback/Rust/serial/golden/packaging/
+PasswordVault were not touched.
+
+안 건드린 것(의도적): terminal tab(§11-2, Collapsed/기본 제외), ops 헤더 뒤로 버튼(§11-4, 제품
+결정 필요), PasswordVault live, golden COM, field pilot, Windows packaging/signing, ARM64, app
+크레이트 `gio-sys` 컴파일, Pause 호출(Dashboard 는 Pause 라벨이 없다), 낙관적 motionState 추정.
+
+다음 후보: 이번 phase 로 §11-1 의 호스트 가능한 로직 갭이 닫혔다. 남은 항목은 전부 Windows
+전용이거나 §11 제품 BLOCKED — 가짜 Phase 69 를 만들지 않는다:
+
+- §11-2 장치 상세 터미널/로그 탭 — 제품 결정(Collapsed 로 이식할지)
+- §11-4 운영시간 헤더 뒤로 버튼 — 제품 결정
+- §11-3 전원 탭 계측 4칸, §11-5~15 — 전부 제품 결정 또는 Windows 전용(ARM64, 패키징/서명)
+- PasswordVault 실사용, golden COM 캡처, 현장 파일럿 — 실장치/Windows 필요, 이 호스트에서 불가
+- 앱 크레이트(`animatronics-control-center`) 풀 컴파일 — `gio-sys` 로 이 호스트에서 계속 불가
