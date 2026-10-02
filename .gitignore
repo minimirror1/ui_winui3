@@ -353,6 +353,9 @@ app/src-tauri/target/
 # tauri-build output (capability JSON schemas), regenerated on every build.
 app/src-tauri/gen/
 app/.vite/
+# `[Bb]in/` in the Visual Studio build-results block above is MSBuild output; a Rust crate's
+# `src/bin/` is source, so un-ignore it (`acc-xbee`'s `acc-serial-debug`).
+!app/src-tauri/crates/*/src/bin/
 # Updater signing: `tauri signer generate` private key. The public half (`*.key.pub`) is safe
 # to publish and belongs in `tauri.conf.json`; the private key never enters the tree.
 # See docs/release-process.md §6.

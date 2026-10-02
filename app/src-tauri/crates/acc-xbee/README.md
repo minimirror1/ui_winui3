@@ -88,6 +88,19 @@ No test opens a port: `transport` talks to the `SerialLink` trait, and `tests/tr
 `tests/service.rs` and `tests/serial_service.rs` substitute in-memory links
 (`tests/support/mod.rs`).
 
+`src/bin/acc-serial-debug.rs` is the unattended Linux serial debug entry: it opens a real port
+with **virtual mode off**, reads `SH`/`SL` and PINGs devices 1, 2 and 3 through the same
+`SerialSession` + `SerialService` the app builds. From `app/src-tauri`:
+
+```text
+cargo run -p acc-xbee --bin acc-serial-debug -- /tmp/ttyVD0
+```
+
+`argv[1]` defaults to `/tmp/ttyVD0`. It prints one flushed line per device and exits non-zero
+with the reason on stderr. The GUI package itself does not build on Linux (`tauri-build` →
+`glib-sys` needs `pkg-config` and the GTK/WebKit headers), which is why the bin hangs off this
+crate.
+
 ## Deliberate deviations
 
 - **No read thread.** `SerialPortWrapper`'s background `Task.Run(ReadLoop)` + `OnDataReceived`
