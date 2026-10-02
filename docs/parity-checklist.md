@@ -98,8 +98,8 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 
 | 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
 |---|---|---|---|---|---|
-| 장치 카드 그리드 | `DashboardPage.xaml(.cs)`, `DashboardViewModel.cs` | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | Vitest 4건 | 스캔 결과 장치 수·ID·상태 도트 색 분류가 같다 | `COVERED` |
-| Play/Stop 버튼 | `// TODO: connect play/stop command` | 동일하게 미구현 | Vitest `DeviceCard.test.tsx` | **클릭해도 아무 일 없음**(§11-1 기본안) | `COVERED` |
+| 장치 카드 그리드 | `DashboardPage.xaml(.cs)`, `DashboardViewModel.cs` | `routes/dashboard/{DashboardPage,DeviceCard}.tsx`, `stores/deviceStore.ts` | Vitest 4건 + Phase 28 3건 | 스캔 결과 장치 수·ID·상태 도트 색 분류가 같다. **Phase 28 에서 닫힘**: 좌측 악센트 바/상태 도트/진행률 채움이 `deviceCardStatusBrush` 를 쓴다 — 이전에는 로컬 `CARD_STATUS_COLOR` 가 `DeviceCardStatusToBrushConverter` 와 Playing↔Ready 색이 바뀌어 있었다(이 행이 그 당시 `COVERED` 로 표기돼 있었던 것 자체가 Phase 19 가 기록한 미배선 갭이었다) | `COVERED` |
+| Play/Stop 버튼 | `// TODO: connect play/stop command` | 동일하게 미구현 | Vitest `DeviceCard.test.tsx` | **클릭해도 아무 일 없음**(§11-1 기본안). **라벨은 Phase 28 에서 `motionStateButtonLabel` 로 교정** — Playing 만 "Stop", Paused 는 "Play"(이전엔 Paused 도 Stop) | `COVERED` |
 | 시간 동기화 배지 | `DashboardViewModel.cs:56-90` | `routes/dashboard/{TimeSyncBadge,useTimeSyncEvents}.tsx`, `stores/timeSyncStore.ts` | Vitest 11건(`timeSyncStore.test.ts` 5 + `TimeSyncBadge.test.tsx` 4 + `useTimeSyncEvents.test.ts` 2) | 1초 티커 동작 + 🟢/🟡 전환. **Phase 26 에서 닫힘**: `stores/timeSyncStore.ts::hydrate()` 가 기동 시 `get_time_sync_status` 를 읽고, `useTimeSyncEvents.ts` 가 `time://sync-status`(`time_sync_now`/1시간 SNTP 루프 공통 emit)를 구독해 같은 스토어에 반영한다 — Mock 으로 synced/미동기화/호출 실패 세 경로를 모두 검증. 인터넷/백엔드가 없으면 정직하게 🟡 로 남는다(가짜 🟢 없음) | `COVERED` |
 | 장치 스캔 다이얼로그 | `ScanDialog.xaml`, `ScanDialogViewModel.cs` | `routes/dashboard/ScanDialog.tsx` | Vitest 4건 | 시작/끝 ID 가 설정에서 시딩, 진행률 증가, **취소 없음**(§11-9 기본안) | `COVERED` |
 | 장치 상태 주기 폴링 | `DashboardViewModel.cs:182-297` | 정책 함수만 (`acc-xbee::status_policy`) | cargo 7건 | 정책 함수 동일. **구동 루프 미구현** — migration-status §7 `NOT_STARTED` | `GAP`(기존 이연) |
@@ -108,7 +108,7 @@ WinUI 의 "개별 제거, 전체 재구성 금지" 주석(`SerialMonitorViewMode
 
 | 항목 | WinUI 참조 | Tauri 위치 | 검증 | 합격 기준 | 상태 |
 |---|---|---|---|---|---|
-| 헤더 / 상태 도트 | `DeviceDetailPage.xaml:77-181` | `routes/device-detail/DeviceHeader.tsx` | Vitest 3건 | PONG 투영 필드가 같은 라벨에 뜬다 | `COVERED` |
+| 헤더 / 상태 도트 | `DeviceDetailPage.xaml:77-181` | `routes/device-detail/DeviceHeader.tsx` | Vitest 3건 + Phase 28 1건 | PONG 투영 필드가 같은 라벨에 뜬다. **Phase 28 에서 닫힘**: 모션 필 도트가 `motionStateBrush` 를 쓴다 — 이전에는 로컬 `MOTION_STATE_COLOR` 가 Playing\|Paused 를 `green-500`(초록) 로 칠했는데, `MotionStateToBrushConverter` 는 accent(`#60CDFF`, 파랑) 다. 색 자체가 달랐던 진짜 불일치였다 | `COVERED` |
 | 모션 제어 | `DeviceDetailViewModel.cs:298-344` | `MotionControlCard.tsx` | Vitest 3건 + `virtual_device_manager_protocol.rs` 4건 | PLAY/PAUSE/STOP/SEEK 가 같은 MOTION_CTRL 바이트를 내고 위치 보고가 같이 움직인다 | `COVERED` |
 | 모터 그리드 + 폴링 | `DeviceDetailViewModel.cs:212-296` | `MotorGrid.tsx`, `useMotorPolling.ts` | Vitest 5건 + `acc-protocol/tests/motor_state.rs` | 부분 패치 머지 결과가 같다 | `COVERED` |
 | 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | `FileInfoCard.tsx` | Vitest (`DeviceDetailPage.test.tsx`) | Data Points 집계가 `count_motion_data_files` 와 일치 | `COVERED` |

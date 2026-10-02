@@ -47,4 +47,23 @@ describe("DeviceHeader", () => {
     expect(screen.getByText("Idle")).toBeInTheDocument();
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
+
+  it("colors the motion pill with --conn-accent while Playing|Paused, else --conn-neutral", () => {
+    const pillDot = (label: string) => {
+      // getByText returns the pill wrapper (text is a child node); the styled circle is inside it.
+      const pill = screen.getByText(label);
+      return pill.querySelector('[aria-hidden="true"]') as HTMLElement;
+    };
+
+    const { rerender } = render(
+      <DeviceHeader device={{ ...DEVICE, motionState: "Playing" }} onBack={() => {}} />,
+    );
+    expect(pillDot("Playing")).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
+
+    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Paused" }} onBack={() => {}} />);
+    expect(pillDot("Paused")).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
+
+    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Stopped" }} onBack={() => {}} />);
+    expect(pillDot("Stopped")).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
+  });
 });

@@ -65,4 +65,60 @@ describe("DeviceCard", () => {
 
     expect(screen.queryByText("Detail for 3")).not.toBeInTheDocument();
   });
+
+  it("colors a Ready card with --conn-success, distinct from Playing's --conn-accent", () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, cardStatus: "Ready" }} />
+      </MemoryRouter>,
+    );
+    // Status dot is the first 7×7 circle; Com/Relay/Play indicators also use that size but Tailwind classes.
+    const readyDot = container.querySelector(".h-\\[7px\\].w-\\[7px\\]") as HTMLElement;
+    const readyColor = readyDot.style.backgroundColor;
+    expect(readyColor).toBe("var(--conn-success)");
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, cardStatus: "Playing" }} />
+      </MemoryRouter>,
+    );
+    const playingDot = container.querySelector(".h-\\[7px\\].w-\\[7px\\]") as HTMLElement;
+    const playingColor = playingDot.style.backgroundColor;
+    expect(playingColor).toBe("var(--conn-accent)");
+    // Capture colors as strings — React reuses the DOM node, so readyDot.style mutates on rerender.
+    expect(playingColor).not.toBe(readyColor);
+  });
+
+  it("colors a Fault card with --conn-fault", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, cardStatus: "Fault" }} />
+      </MemoryRouter>,
+    );
+    const dot = container.querySelector(".h-\\[7px\\].w-\\[7px\\]") as HTMLElement;
+    expect(dot.style.backgroundColor).toBe("var(--conn-fault)");
+  });
+
+  it("shows Play for Stopped/Paused and Stop only for Playing (MotionStateToButtonLabelConverter parity)", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("▶ Play")).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Paused" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("▶ Play")).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("■ Stop")).toBeInTheDocument();
+  });
 });

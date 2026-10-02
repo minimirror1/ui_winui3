@@ -1,14 +1,7 @@
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { cn } from "@/lib/cn";
+import { motionStateBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
-
-/** `MotionStateToBrushConverter` — green while running, muted otherwise. */
-const MOTION_STATE_COLOR: Record<string, string> = {
-  Playing: "bg-green-500",
-  Paused: "bg-green-500",
-  Stopped: "bg-[hsl(var(--muted-foreground))]",
-  Idle: "bg-[hsl(var(--border))]",
-};
 
 /**
  * Port of `DeviceDetailPage.xaml`'s header: connection accent bar, back button, padded id, name,
@@ -23,7 +16,7 @@ export function DeviceHeader({
   onBack: () => void;
 }) {
   const motionState = device?.motionState ?? "Idle";
-  const motionColor = MOTION_STATE_COLOR[motionState] ?? MOTION_STATE_COLOR.Idle;
+  const motionColor = motionStateBrush(motionState);
   const isPlaying = motionState === "Playing" || motionState === "Paused";
 
   return (
@@ -47,7 +40,11 @@ export function DeviceHeader({
           </span>
           <span className="text-xl font-semibold">{device?.name || "—"}</span>
           <span className="flex items-center gap-1.5 rounded-full bg-[hsl(var(--muted))] px-2.5 py-1 text-xs">
-            <span className={cn("h-1.5 w-1.5 rounded-full", motionColor)} aria-hidden="true" />
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: motionColor }}
+              aria-hidden="true"
+            />
             {motionState}
           </span>
         </div>

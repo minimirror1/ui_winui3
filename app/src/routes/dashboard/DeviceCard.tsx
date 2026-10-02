@@ -1,14 +1,9 @@
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
+import { deviceCardStatusBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
+import { motionStateButtonLabel } from "@/lib/status";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-
-const CARD_STATUS_COLOR: Record<string, string> = {
-  Idle: "bg-[hsl(var(--border))]",
-  Ready: "bg-blue-500",
-  Playing: "bg-green-500",
-  Fault: "bg-red-500",
-};
 
 /** `TimeSpanToShortStringConverter` — `"1:05"` / `"12:03"`, minutes unbounded. */
 function formatDuration(ms: number): string {
@@ -25,8 +20,11 @@ function formatDuration(ms: number): string {
  */
 export function DeviceCard({ device }: { device: DeviceDto }) {
   const navigate = useNavigate();
-  const statusColor = CARD_STATUS_COLOR[device.cardStatus] ?? CARD_STATUS_COLOR.Idle;
+  const statusColor = deviceCardStatusBrush(device.cardStatus);
+  // Play indicator dot (Com/Relay/Play panel) reflects motion activity (Playing|Paused), distinct
+  // from the Play/Stop button label below, which is Playing-only per `MotionStateToButtonLabelConverter`.
   const isPlaying = device.motionState === "Playing" || device.motionState === "Paused";
+  const buttonLabel = motionStateButtonLabel(device.motionState);
 
   const goToDetail = () => navigate(`/devices/${device.id}`);
 
@@ -46,7 +44,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
         "hover:bg-[hsl(var(--muted))]",
       )}
     >
-      <span className={cn("absolute inset-y-0 left-0 w-[5px]", statusColor)} aria-hidden="true" />
+      <span
+        className="absolute inset-y-0 left-0 w-[5px]"
+        style={{ backgroundColor: statusColor }}
+        aria-hidden="true"
+      />
 
       <div className="flex flex-1 flex-col gap-3 p-3">
         <div className="flex items-start justify-between gap-2">
@@ -57,7 +59,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{device.name || `Device ${device.id}`}</p>
               <div className="flex items-center gap-1.5">
-                <span className={cn("h-[7px] w-[7px] rounded-full", statusColor)} aria-hidden="true" />
+                <span
+                  className="h-[7px] w-[7px] rounded-full"
+                  style={{ backgroundColor: statusColor }}
+                  aria-hidden="true"
+                />
                 <span className="truncate text-xs text-[hsl(var(--muted-foreground))]">
                   {device.statusMessage}
                 </span>
@@ -80,8 +86,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           </div>
           <div className="h-[3px] w-full overflow-hidden rounded-full bg-[hsl(var(--muted))]">
             <div
-              className={cn("h-full", statusColor)}
-              style={{ width: `${Math.round(device.motionProgress * 100)}%` }}
+              className="h-full"
+              style={{
+                width: `${Math.round(device.motionProgress * 100)}%`,
+                backgroundColor: statusColor,
+              }}
             />
           </div>
         </div>
@@ -96,7 +105,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             }}
             className="rounded-md border border-[hsl(var(--border))] px-2 py-1 text-xs hover:bg-[hsl(var(--muted))]"
           >
-            {isPlaying ? "■ Stop" : "▶ Play"}
+            {buttonLabel === "Stop" ? `■ ${buttonLabel}` : `▶ ${buttonLabel}`}
           </button>
           <button
             type="button"
