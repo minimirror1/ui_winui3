@@ -35,9 +35,13 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
       {saveBlockWarning !== "" && (
         <div
           role="alert"
-          className="flex gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm"
+          className="flex gap-2 rounded-md border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-sm"
         >
-          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-500" aria-hidden="true" />
+          <AlertTriangle
+            size={16}
+            className="mt-0.5 shrink-0 text-[var(--conn-caution-fg)]"
+            aria-hidden="true"
+          />
           <div>
             <p className="font-medium">{t("DeviceDetail_FileSaveBlocked")}</p>
             <p className="text-[hsl(var(--muted-foreground))]">{saveBlockWarning}</p>

@@ -144,6 +144,30 @@ describe("FilesTab", () => {
     expect(screen.getByLabelText("파일 내용")).toHaveValue("Val");
   });
 
+  it("paints the save-block warning with the shared caution tokens, not hardcoded amber", async () => {
+    getFile.mockResolvedValue(
+      read({
+        content: "Val",
+        receivedBytes: 3,
+        deviceFileSize: 11,
+        isTruncated: true,
+        isSaveBlocked: true,
+        saveBlockWarning: "장치가 파일을 잘라서 보냈습니다. 11바이트 중 3바이트만 수신했습니다.",
+        saveToken: null,
+      }),
+    );
+    render(<FilesTab deviceId={3} />);
+
+    await openTheFile();
+
+    const alert = screen.getByRole("alert");
+    expect(alert.className).toContain("conn-caution");
+    expect(alert.className).not.toContain("amber-");
+    const icon = alert.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("conn-caution");
+    expect(icon?.getAttribute("class")).not.toContain("amber-");
+  });
+
   it("warns and disables Save when the content could not be read at all", async () => {
     getFile.mockResolvedValue(
       read({
