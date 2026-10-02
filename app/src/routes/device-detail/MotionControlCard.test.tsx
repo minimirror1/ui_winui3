@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MotionControlCard } from "./MotionControlCard";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH, MOTION_STOP_GLYPH } from "@/components/SegoeFluentIcon";
 
 const DEVICE: DeviceDto = {
   id: 3,
@@ -64,6 +65,14 @@ describe("MotionControlCard", () => {
     expect(stopMotion).toHaveBeenCalledWith(3);
     expect(pauseMotion).toHaveBeenCalledWith(3);
     expect(repeatPlayMotion).toHaveBeenCalledWith(3);
+  });
+
+  it("renders Play/Stop/Pause as Segoe Fluent glyphs", () => {
+    render(<MotionControlCard deviceId={3} device={DEVICE} />);
+
+    expect(screen.getByRole("button", { name: "Play" })).toHaveTextContent(MOTION_PLAY_GLYPH);
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveTextContent(MOTION_STOP_GLYPH);
+    expect(screen.getByRole("button", { name: "Pause" })).toHaveTextContent(MOTION_PAUSE_GLYPH);
   });
 
   it("commits a seek only once the slider is released, not on every drag tick", () => {

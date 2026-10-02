@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import {
+  MOTION_PAUSE_GLYPH,
+  MOTION_PLAY_GLYPH,
+  MOTION_STOP_GLYPH,
+  SegoeFluentIcon,
+} from "@/components/SegoeFluentIcon";
 
 /** `DeviceDetailViewModel.FormatTime` — `time.ToString(@"hh\:mm\:ss")`. */
 function formatTime(ms: number): string {
@@ -77,7 +83,7 @@ export function MotionControlCard({
           title="Stop"
           className={ICON_BUTTON}
         >
-          ■
+          <SegoeFluentIcon glyph={MOTION_STOP_GLYPH} style={{ fontSize: 16 }} />
         </button>
         <div className="flex flex-col items-center gap-2">
           <button
@@ -87,7 +93,7 @@ export function MotionControlCard({
             title="Play"
             className="inline-flex items-center justify-center rounded-full bg-[hsl(var(--primary))] p-4 text-[hsl(var(--primary-foreground))] hover:opacity-90"
           >
-            ▶
+            <SegoeFluentIcon glyph={MOTION_PLAY_GLYPH} style={{ fontSize: 20 }} />
           </button>
           <button
             type="button"
@@ -106,7 +112,7 @@ export function MotionControlCard({
           title="Pause"
           className={ICON_BUTTON}
         >
-          ❚❚
+          <SegoeFluentIcon glyph={MOTION_PAUSE_GLYPH} style={{ fontSize: 16 }} />
         </button>
       </div>
     </div>

@@ -20,6 +20,14 @@ export const OPS_SEND_ALL_GLYPH = String.fromCharCode(0xe8f1); // :593 Device Se
 export const OPS_COMPARE_GLYPH = String.fromCharCode(0xe8ab); // :617/:630 Device Compare-one/all
 
 /**
+ * MotionControlCard transport glyphs, matching `DeviceDetailPage.xaml`'s Play/Stop/Pause
+ * `FontIcon`s. RepeatPlay (`:282-295`) is a custom `Path`/`Viewbox`, not a `FontIcon`.
+ */
+export const MOTION_PLAY_GLYPH = String.fromCharCode(0xe768); // :253 Play
+export const MOTION_STOP_GLYPH = String.fromCharCode(0xe71a); // :262 Stop
+export const MOTION_PAUSE_GLYPH = String.fromCharCode(0xe769); // :271 Pause
+
+/**
  * `FontFamily="Segoe Fluent Icons"` has no redistributable web equivalent, so this only prefers
  * it: where the font is installed (Windows, some Linux setups), the glyph renders like WinUI;
  * elsewhere the private-use codepoint renders as empty/tofu rather than falling back to emoji.
