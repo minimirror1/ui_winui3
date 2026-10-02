@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { LOCK_GLYPH, UNLOCK_GLYPH } from "@/components/SegoeFluentIcon";
 import {
   deviceErrorClear,
   devicePowerCtrl,
@@ -247,10 +248,12 @@ describe("PowerTab", () => {
   it("colors the lock icon/title with relay text tokens (page-local ThemeResource parity)", async () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
-    // SlideToUnlock also renders 🔒/🔓 — pick the PowerTab icon box (aria-hidden).
+    // SlideToUnlock's thumb also renders the glyph — pick the PowerTab icon box (aria-hidden),
+    // walking up from the glyph's own span since the color lives on that box, not the span.
     const lockedIcon = screen
-      .getAllByText("🔒")
-      .find((el) => el.getAttribute("aria-hidden") === "true") as HTMLElement;
+      .getAllByText(LOCK_GLYPH)
+      .map((el) => el.closest('[aria-hidden="true"]'))
+      .find((el): el is HTMLElement => el !== null) as HTMLElement;
     const lockedTitle = screen.getByText("안전 잠금 (기본값)");
     expect(lockedIcon.style.color).toBe("var(--relay-secondary-text)");
     expect(lockedTitle.style.color).toBe("var(--relay-primary-text)");
@@ -260,8 +263,9 @@ describe("PowerTab", () => {
     await slideToUnlock();
 
     const unlockedIcon = screen
-      .getAllByText("🔓")
-      .find((el) => el.getAttribute("aria-hidden") === "true") as HTMLElement;
+      .getAllByText(UNLOCK_GLYPH)
+      .map((el) => el.closest('[aria-hidden="true"]'))
+      .find((el): el is HTMLElement => el !== null) as HTMLElement;
     // SlideToUnlock status span also shows this string — pick the PowerTab title <p>.
     const unlockedTitle = screen
       .getAllByText("릴레이 제어 가능")

@@ -444,6 +444,17 @@
   33)·날짜 행 하이라이트/텍스트(Phase 30)·검사 장치 카운트·보조 라벨·비교 로직/스토어는 전혀
   건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~11:57 KST): typecheck/lint PASS, vitest
   **495**/82, cargo **584**, clippy clean — 아래 "Phase 39 verification" 참고.
+- Phase 40(`SlideToUnlock` 썸 + PowerTab 릴레이 잠금 아이콘의 이모지 `🔒`/`🔓` 를 Segoe Fluent
+  Icons 글리프로 닫기 — Phase 38 이 색만 닫고 명시적으로 미뤄 둔 자리) 구현 완료 → §6 "슬라이드-투-
+  언락 컨트롤" / "장치 상세 — 전원 릴레이" 행이 갱신됐다 — 아래 "Phase 40 verification" 참고.
+  `SlideToUnlockControl.xaml.cs` `ApplyUnlockedState` 와 `DeviceDetailPage.xaml` 의 PowerTab
+  `FontIcon`(두 곳 다 동일한 `FontFamily="Segoe Fluent Icons"` + `Glyph` 쌍)이 잠김 U+E72E /
+  해제 U+E73E 를 쓰는데 React 는 이모지였다 — 신규 `components/SegoeFluentIcon.tsx`(코드포인트
+  상수 `LOCK_GLYPH`/`UNLOCK_GLYPH` + 폰트 스택을 꽂는 작은 `<span>` 포트)로 `SlideToUnlock.tsx`
+  썸과 `PowerTab.tsx` 아이콘 박스 둘 다 같은 글리프/폰트 스택을 재사용한다. 제스처/Phase 38 토큰/
+  Power ON·OFF/자동 재잠금/Rust 는 전혀 건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~12:19 KST):
+  typecheck/lint PASS, vitest **497**/82, cargo **584**, clippy clean — 아래 "Phase 40 verification"
+  참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -575,9 +586,9 @@
 `--conn-success-bg`/`--conn-success-fg`(신규 `SystemFillColorSuccessBackgroundBrush`/
 `SystemFillColorSuccessBrush` 테마 토큰) 인라인 `style` |
 | 장치 상세 — 파일 정보 카드 | `DeviceDetailPage.xaml:297-339` | React | `routes/device-detail/FileInfoCard.tsx` | `device_ping` 의 `motionTotalTimeMs`/`motionDataCount`/`motionCreatedAt` | Vitest (`MotionControlCard`/`FileInfoCard` 는 `DeviceDetailPage` 통합 테스트로 커버) | `DONE` | 총 재생시간/생성일은 값이 없으면 `Unavailable`. Phase 9e 에서 데이터 포인트가 GET_FILES 기반 실제 값(`count_motion_data_files`)으로 채워졌다. 총 재생시간/생성일은 **여전히 항상 `Unavailable`** — `ApplyMotionFileSummary` 가 목록을 읽을 때마다 둘을 0/기본값으로 되돌리는 현행 동작을 그대로 이식했다 |
-| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다 |
+| 장치 상세 — 전원 릴레이 | `DeviceDetailPage.xaml:484-840`, `DeviceDetailViewModel.cs:780-844` | React | `PowerTab/PowerTab.tsx`, `stores/deviceDetailStore.ts` | `device_relay_unlock`, `device_relay_lock`, `device_power_ctrl`, `device_error_clear` (`commands/power.rs`) | Rust 7건(`relay_unlock_guard.rs`) + acc-xbee 2건 + Vitest 26건(`deviceDetailStore.power.test.ts` 13 / `PowerTab.test.tsx` 12 / 페이지 통합 1) | `TESTING` | Phase 9f. **안전 기능.** 슬라이드 해제 + 15초 자동 재잠금 + `CanExecute` 가드를 모두 이식했고, **해제 판정이 Rust 에 한 번 더 있다**(R3): `device_power_ctrl` 은 `acc_protocol::relay::RelayUnlockGuard` 의 "해제됨 + 유효시간(15초) 남음" 을 통과하지 못하면 장치에 POWER_CTRL 을 **보내지 않는다** — C# 은 `IsRelayUnlocked` 뷰모델 플래그와 `CanExecute` 뿐이어서 UI 상태 하나로 우회됐다. 유효창은 단조 시계(`AppState::monotonic_now_ms`)로 재고 아무도 재잠금을 호출하지 않아도 닫히므로, 프런트 1초 티커가 멈춰도(탭 전환/창 최소화) 자동 재잠금이 유지된다. 릴레이 상태 가드(`!IsRelayOn`/`IsRelayOn`)는 C# 과 같이 프런트에 둔다 — 백엔드에서 다시 판정하려면 명령마다 선행 PING 이 필요하다. `device_error_clear` 는 `CanClearError`(= `HasDeviceError`) 그대로, 해제를 요구하지 않는다. **Phase 31**: 히어로 LED + 큰 ON/OFF 텍스트가 `powerStatusDangerBrush`, 보조 "상태" 셀 텍스트가 `powerStatusBrush` 를 쓴다(XAML 의 두 변환기가 실제로 다르다), 상단 "제어 활성화" 배지 텍스트와 안전 아이콘 박스 `BorderBrush` 가 `boolToRelayLockBrush` 를 쓴다. **Phase 35**: 아이콘 Foreground(잠김=`--relay-secondary-text`/해제=`--relay-unlocked-text`), 큰 잠금 제목(잠김=`--relay-primary-text`/해제=`--relay-unlocked-text`), 에러 상태 원 Fill(정상=`--conn-success-fg` 재사용/에러=`--conn-critical`) 을 페이지-로컬/Fluent `ThemeResource` 패리티로 닫았다 — Phase 31/34 가 "정적 테마 리소스"라서 범위 밖으로 남긴 자리다. 이제 안 쓰이는 `relayOn`/`isRelayOn` 은 지웠다. **Phase 36**: Power OFF/ON 버튼 배경·글자·테두리(`--relay-power-off-bg/fg/border`/`--relay-power-on-bg/fg/border`)를 `RelayPowerOn/OffButton*Brush` 패리티로 닫았다 — Phase 35 가 "범위 밖"으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 37**: 같은 두 버튼의 PointerOver/Pressed hover/pressed 브러시(`--relay-power-{off,on}-{hover,pressed}-{bg,fg,border}`)를 `.relay-power-off-btn`/`.relay-power-on-btn` 의 `:hover`/`:active` 규칙으로 닫았다 — Phase 36 이 idle 패리티만 수용 기준으로 남긴 마지막 PowerTab 정적 테마 자리다. **Phase 40**: 36×36 아이콘 박스의 이모지 `🔒`/`🔓` 를 `DeviceDetailPage.xaml:649-656` 과 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E, `components/SegoeFluentIcon.tsx` 공유)로 교체했다 — Phase 35 의 색(테두리/아이콘 전경) 배선은 그대로 둔다 |
 | 장치 상세 — 계측 4칸 | `DeviceDetailPage.xaml:577-627` | React | `PowerTab/Metrics.tsx` | — | Vitest (`PowerTab.test.tsx` 의 자리표시자 1건) | `TESTING` | Phase 9f. **`—` 하드코딩 자리표시자 그대로.** 전압/전류/전력/사이클을 보고하는 커맨드가 프로토콜에 없다(`BinaryCommand` 에 해당 질의 없음) — 바인딩할 값 자체가 없으므로 값이 생길 때까지 자리표시자를 유지한다. 라벨만 i18n 4키로 옮겼다(XAML 은 한국어 하드코딩) |
-| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 12건(`SlideToUnlock.test.tsx`, pointer 이벤트 10 + Phase 38 토큰 2) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다. **Phase 38**: 트랙(잠김/해제)·힌트·썸·셔머 중간 색상(`--slide-lock-*`/`--slide-unlock-*` 9개 토큰)이 `emerald`/`muted` Tailwind 근사치 대신 XAML ThemeDictionaries 정확한 헥스를 쓴다 — 아래 "Phase 38 verification" 참고 |
+| 슬라이드-투-언락 컨트롤 | `UI/Controls/SlideToUnlockControl.xaml`, `.xaml.cs` | React | `components/SlideToUnlock.tsx` | — | Vitest 14건(`SlideToUnlock.test.tsx`, pointer 이벤트 10 + Phase 38 토큰 2 + Phase 40 글리프 2) | `TESTING` | Phase 9f. 임계값(끝에서 6px), 미달 복귀, `PointerCaptureLost` 리셋, 셔머(Storyboard -180→460 / 2.4s → `app.css` 의 `@keyframes slide-unlock-shimmer`). 키보드/클릭 경로는 원본과 같이 **없다**(한 번의 키 입력으로 해제되면 제스처의 의미가 없다). **원본보다 강해진 2건**: ①트랙 폭이 6px 미만이면 해제 불가 — WinUI 는 `_maxThumbX` 를 4로 클램프해서 폭 0(레이아웃 전/접힘) 상태에서는 아무 릴리즈나 임계값 안에 들어왔다 ②해제 호출 뒤에도 썸은 시작점으로 복귀 — 끝에 고정되는 것은 `isUnlocked` 가 참일 때뿐이다. WinUI 처럼 썸을 끝에 세워 두면 백엔드가 해제를 거부한 경우(새로 생긴 경로) 끝에 선 썸을 한 번 누르고 떼는 것만으로 임계값을 통과한다. jsdom 에 `PointerEvent` 가 없어 `test/setup.ts` 에 `MouseEvent` 기반 폴리필을 추가했다. **Phase 38**: 트랙(잠김/해제)·힌트·썸·셔머 중간 색상(`--slide-lock-*`/`--slide-unlock-*` 9개 토큰)이 `emerald`/`muted` Tailwind 근사치 대신 XAML ThemeDictionaries 정확한 헥스를 쓴다 — 아래 "Phase 38 verification" 참고. **Phase 40**: `ThumbIcon` 의 이모지 `🔒`/`🔓` 를 `.xaml.cs` `ApplyUnlockedState` 와 같은 Segoe Fluent Icons 코드포인트(잠김 U+E72E/해제 U+E73E)로 교체했다 — 신규 `components/SegoeFluentIcon.tsx` 가 코드포인트 상수와 `"Segoe Fluent Icons", "Segoe MDL2 Assets"` 폰트 스택을 PowerTab 과 공유한다. 폰트가 없는 Linux/CI 에서는 PUA 코드포인트가 빈칸/tofu 로 보일 수 있다 — 의도된 정직한 성능저하이며 이모지로 되돌리지 않는다 |
 | 장치 상세 — 파일 트리 | `DeviceDetailPage.xaml:850-883` | 자체(`react-arborist` 미도입 — 의존성 없이 50줄) | `FilesTab/{FileTree.tsx,fileTree.ts}` | `device_get_files` (`commands/files.rs`) | Vitest (8건, `fileTree.test.ts`) | `TESTING` | Phase 9e. `ParentIndex` 트리 복원 = `buildFileTree`. 범위를 벗어난 부모 인덱스는 C# 처럼 루트로 승격(목록이 항목 중간에서 잘려도 도착한 것은 다 보여준다), 순환 참조 항목은 어느 루트에서도 닿지 않아 그려지지 않는다 — WinUI `TreeView` 와 같고, 같은 이유로 무한 재귀가 불가능하다. **동작 차이 1건**: 디렉터리 클릭은 펼침만 하고 선택이 되지 않는다. C# `FileTreeView_ItemInvoked` 는 디렉터리도 선택해 디렉터리 경로로 GET_FILE 을 날렸고, 장치가 거부한 뒤 "읽기 실패 → 저장 차단" 상태를 남겼다 |
 | 장치 상세 — 파일 편집/저장/검증 | `DeviceDetailPage.xaml:885-921`, `DeviceDetailViewModel.cs:346-492` | React | `FilesTab/{FilesTab,FileEditor}.tsx`, `stores/deviceDetailStore.ts` | `device_get_file`, `device_save_file`, `device_verify_file` (`commands/files.rs`) | Rust 29건(`firmware_file_safety.rs` 22 + `verify_file_protocol.rs` 응답 투영 7) + Vitest 31건(`deviceDetailStore.files.test.ts` 22 / `FilesTab.test.tsx` 9) | `TESTING` | Phase 9e. **안전 로직 3종 전부 백엔드 판정**: ①잘림 — 판정 입력은 와이어 `content_len` 이고 판정 자체가 `evaluate_get_file_response` 안에 있어 프런트엔드가 길이를 다시 잴 여지가 없다(재인코딩 길이 대조군 테스트 유지) ②읽기 실패 — `try_ok_payload` 가 `Err` 면 그 자체로 저장 차단 ③선택 변경 경합 — 프런트는 `selectedFile.path` 로 늦게 온 응답을 버리고 선택이 바뀌는 순간 내용·허가를 비운다. 그 위에 **R2 의 토큰 가드**(`FileSaveGuard`): `device_save_file` 은 "이 세션에서 온전히 읽힌 (장치, 경로)" 에만 발급되는 토큰 없이는 장치에 아무것도 보내지 않는다 — C# 은 `IsFileSaveBlocked` 뷰모델 플래그 하나로만 막아서, 응답 대기 중 선택을 바꾸면 새 파일이 이전 파일 내용으로 덮어써지는 구멍이 있었다. CRLF 정규화도 백엔드(`normalize_line_endings_for_device`) — `<textarea>` value 는 사양상 LF 로 정규화돼 올라온다 |
 | 장치 상세 — 터미널/로그 탭 | `DeviceDetailPage.xaml:925-935` | — | — | — | — | `BLOCKED` | `Visibility="Collapsed"` 자리표시자. **삭제 여부 사용자 확인 필요** |
@@ -5307,4 +5318,127 @@ disambiguating the count node from the chip via the sibling label's `previousEle
 (same pattern as the existing `findChip` helper). Claude could not run `pnpm`/`cargo` in this
 session (permission denied, non-interactive); orchestrator measured typecheck/lint PASS, vitest
 **495**/82, cargo **584**, clippy clean (2026-10-02 ~11:57 KST).
+
+## Phase 40 verification (SlideToUnlock / PowerTab 잠금 아이콘 Segoe Fluent 글리프 패리티)
+
+Phase 38 이 `SlideToUnlock` 의 **색**을 닫으면서 이모지→Segoe Fluent 글리프 교체는 명시적으로
+범위 밖에 남겨 둔 자리를 닫았다. PowerTab 의 릴레이 잠금 아이콘도 같은 이모지/같은 코드포인트
+쌍을 쓰므로 이번 phase 에 함께 포함했다.
+
+### 구현 요약
+
+1. **XAML/`.xaml.cs`/PowerTab XAML 확인**: `SlideToUnlockControl.xaml` 의 `ThumbIcon` 기본
+   `Glyph="&#xE72E;"` + `FontFamily="Segoe Fluent Icons"`. `.xaml.cs` `ApplyUnlockedState`:
+   해제 시 `ThumbIcon.Glyph` 를 U+E73E 로, 잠김 복귀 시 U+E72E 로 설정한다. `DeviceDetailPage.xaml:649-656`
+   의 PowerTab 안전 아이콘도 **같은** 쌍(잠김 `&#xE72E;`/해제 `&#xE73E;`, 가시성 컨버터로 토글)을
+   쓴다 — 별도 글리프가 아니므로 두 표면이 같은 상수/폰트 스택을 공유해도 된다.
+2. **신규 `app/src/components/SegoeFluentIcon.tsx`**: `LOCK_GLYPH`(U+E72E)/`UNLOCK_GLYPH`
+   (U+E73E) 코드포인트 상수(`String.fromCharCode` — 소스에서 읽을 수 없는 문자 리터럴 대신)와,
+   `fontFamily: '"Segoe Fluent Icons", "Segoe MDL2 Assets", sans-
+   serif'` 를 꽂는 작은 `<span>` 컴포넌트 `SegoeFluentIcon`. 큰 아이콘 시스템은 만들지 않았다 —
+   글리프 하나를 렌더하는 포트일 뿐이다.
+3. **`SlideToUnlock.tsx`**: 썸 안의 `{isUnlocked ? "🔓" : "🔒"}` 를
+   `<SegoeFluentIcon glyph={isUnlocked ? UNLOCK_GLYPH : LOCK_GLYPH} />` 로 교체. 제스처 핸들러/
+   임계값/셔머 타이밍/`--slide-*` 토큰/언락 콜백은 전혀 건드리지 않았다.
+4. **`PowerTab.tsx`**: 36×36 안전 아이콘 박스의 같은 이모지 삼항식을 같은 패턴으로 교체. Phase
+   35 의 `boolToRelayLockBrush`(테두리)/`relayLockIconBrush`(아이콘 전경) 인라인 `style` 은 아이콘
+   박스 `<div>` 에 그대로 남아 있다 — `SegoeFluentIcon` 은 자기 `fontFamily` 만 추가하고 `color` 는
+   지정하지 않으므로 글리프는 부모의 색을 상속해서 그대로 보인다. Power ON/OFF 버튼/자동 재잠금/
+   `canSetPower`/스토어는 건드리지 않았다.
+5. **웹세이프 선택**: 프로프라이어터리 Segoe 폰트 파일을 레포에 넣는 대신 `font-family` 우선순위
+   스택만 썼다(요청 명세의 옵션 1). Segoe Fluent Icons/Segoe MDL2 Assets 가 설치된 Windows 에서는
+   WinUI 와 같은 글리프가 보이고, 그 폰트가 없는 Linux/CI 에서는 PUA 코드포인트가 빈칸/tofu 로
+   보일 수 있다 — **의도된 정직한 성능저하**이며, 이모지를 조용한 폴백으로 되살리지 않는다(요청이
+   명시적으로 금지).
+
+### 테스트
+
+- **`SlideToUnlock.test.tsx`**: 신규 케이스 2개 — 잠김 상태에서 썸이 `LOCK_GLYPH`(U+E72E)를
+  포함하고 `UNLOCK_GLYPH` 는 포함하지 않는지, 해제 상태에서 반대인지. 폰트 설치 여부와 무관하게
+  문자열 존재만 어서션(jsdom 에 폰트를 깔 수 없으므로, 명세가 요구한 대로 "코드포인트 존재"만
+  검증). 기존 pointer 이벤트 10건 + Phase 38 토큰 2건은 그대로 — 전혀 건드리지 않았다.
+- **`PowerTab.test.tsx`**: Phase 35 가 추가한 "잠금 아이콘/제목 색" 케이스가 `getAllByText("🔒")`/
+  `getAllByText("🔓")` 로 PowerTab 아이콘 박스를 찾았는데, 그 이모지가 사라졌으므로
+  `getAllByText(LOCK_GLYPH)`/`getAllByText(UNLOCK_GLYPH)` 로 바꿨다. 글리프 텍스트가 이제
+  `SegoeFluentIcon` 내부 `<span>` 에 있고 색은 그 부모 `<div aria-hidden="true">` 에 있으므로,
+  `.find((el) => el.getAttribute("aria-hidden") === "true")` 대신
+  `.map((el) => el.closest('[aria-hidden="true"]'))` 로 한 단계 위로 올라가 색을 가진 박스를
+  찾도록 고쳤다 — SlideToUnlock 썸(`role="slider"`, `aria-hidden` 없음)은 여전히 걸러진다.
+  `PowerTab.test.tsx` 의 나머지 13개 케이스(Power ON/OFF 토큰, hover/pressed, 에러 원, 자동
+  재잠금 등 — 전체 14개 중 이 1개만 수정)는 전혀 건드리지 않았다.
+- 신규 `SegoeFluentIcon.tsx` 자체에는 별도 유닛 테스트를 추가하지 않았다 — 코드포인트 2개짜리
+  상수와 글리프 하나 렌더하는 `<span>` 뿐이라, 위 두 테스트 파일의 글리프 어서션이 이미 호출부를
+  통해 간접 검증한다.
+- **jsdom 한계 — 정직하게 기록**: jsdom 은 폰트를 로드하지 않으므로, PUA 코드포인트가 실제로
+  Segoe Fluent Icons 글리프로 렌더되는지는 이 테스트 스위트로 검증할 수 없다(문자열 존재만).
+  Windows 호스트(폰트 설치됨)에서 눈으로 확인 필요 — Linux/CI 는 빈칸/tofu 가 정상이다.
+- Claude 세션은 `pnpm`/`cargo` 권한 거부로 자체 검증을 못 했다. 오케스트레이터가 실측했다
+  (2026-10-02 ~12:19 KST).
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~12:19 KST)
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 실측 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **497** / **82** files (Phase 39 495 + `SlideToUnlock.test.tsx` 신규 글리프 케이스 2; `PowerTab.test.tsx` 는 기존 케이스 제자리 수정) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- **앱 크레이트는 이 호스트에서 컴파일되지 않는다**(`gio-sys`/`pkg-config`) — 이 슬라이스는
+  TS/TSX 전용이라 애초에 영향받지 않는다.
+- **실제 Windows 렌더 없음** — Segoe Fluent Icons 설치 환경에서 글리프가 실제로 잠금/해제 아이콘
+  모양으로 보이는지는 이 세션에서 눈으로 확인할 수 없다. Linux/CI 에서는 PUA 코드포인트가
+  빈칸/tofu 로 보일 수 있음 — 이는 고장이 아니라 문서화된 한계다.
+
+### 안 건드린 것 (의도적)
+
+- Phase 38 `--slide-*` 토큰 헥스, Power ON/OFF idle/hover/pressed 토큰, 자동 재잠금 15초, 제스처/
+  임계값/셔머 타이밍, `canSetPower`, Rust, 스토어 — 전부 그대로.
+- CompareDialog, MotorGrid, DeviceCard/DeviceHeader, ARM64, 운영시간 뒤로 버튼, `PasswordVault`,
+  골든 COM, 필드 파일럿, §11 Play/Stop 커맨드, 자동동기화 카운트다운 — 손대지 않았다.
+- 프로프라이어터리 Segoe 폰트 파일을 레포에 추가하지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/components/SegoeFluentIcon.tsx` | 신규 — `LOCK_GLYPH`/`UNLOCK_GLYPH` 코드포인트 상수 + Segoe Fluent Icons 우선 폰트 스택을 꽂는 `<span>` 포트 |
+| `app/src/components/SlideToUnlock.tsx` | 썸의 이모지 `🔒`/`🔓` 를 `SegoeFluentIcon` 호출로 교체 |
+| `app/src/components/SlideToUnlock.test.tsx` | 신규 케이스 2건(잠김/해제 상태별 글리프 코드포인트 어서션) |
+| `app/src/routes/device-detail/PowerTab/PowerTab.tsx` | 안전 아이콘 박스의 이모지 `🔒`/`🔓` 를 `SegoeFluentIcon` 호출로 교체 |
+| `app/src/routes/device-detail/PowerTab/PowerTab.test.tsx` | 기존 Phase 35 케이스 2곳의 `getAllByText("🔒"/"🔓")` → 글리프 상수 + `closest('[aria-hidden="true"]')` 로 갱신 |
+| `docs/migration-status.md` | 요약 Phase 40 항목 + §6 "슬라이드-투-언락 컨트롤"/"장치 상세 — 전원 릴레이" 행 + 이 절 |
+| `docs/parity-checklist.md` | 릴레이/슬라이드 행에 이모지→Segoe Fluent 글리프 교체 반영 |
+
+### English summary
+
+Phase 38 closed SlideToUnlock's **colors** and explicitly deferred the emoji→Segoe Fluent Icons
+glyph swap. Confirmed `SlideToUnlockControl.xaml`'s `ThumbIcon` default glyph (`&#xE72E;`),
+`.xaml.cs` `ApplyUnlockedState` (unlocked U+E73E / locked U+E72E), and `DeviceDetailPage.xaml`
+:649-656's PowerTab safety `FontIcon`s use the **same** E72E/E73E pair — so PowerTab was folded
+into this phase too. Added a small `components/SegoeFluentIcon.tsx` (two codepoint constants +
+a `<span>` that applies a `"Segoe Fluent Icons", "Segoe MDL2 Assets", sans-serif` font stack, no
+larger icon system) and swapped both `SlideToUnlock.tsx`'s thumb and `PowerTab.tsx`'s 36×36 lock
+icon box from emoji to it. Left Phase 38 `--slide-*` tokens, gesture/threshold/shimmer timing,
+Power ON/OFF tokens, auto-relock, `canSetPower`, and Rust untouched. Updated two existing
+`PowerTab.test.tsx` Phase 35 assertions that located the icon via `getAllByText("🔒"/"🔓")` +
+`aria-hidden` — now `getAllByText(LOCK_GLYPH/UNLOCK_GLYPH)` + `.closest('[aria-hidden="true"]')`,
+since the glyph text now lives in `SegoeFluentIcon`'s inner span while the color stays on the
+parent box. Added two new `SlideToUnlock.test.tsx` cases asserting the locked/unlocked thumb
+contains the matching codepoint (string presence only — jsdom cannot load the proprietary font,
+and no proprietary Segoe font file was added to the repo; on Linux/CI without the font the PUA
+codepoints may render as tofu/blank, which is documented as an accepted, honest degradation
+rather than a silent emoji fallback). Claude could not run `pnpm`/`cargo` in this session
+(permission denied, non-interactive); orchestrator measured typecheck/lint PASS, vitest
+**497**/82, cargo **584**, clippy clean (2026-10-02 ~12:19 KST).
 

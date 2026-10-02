@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LOCK_GLYPH, SegoeFluentIcon, UNLOCK_GLYPH } from "@/components/SegoeFluentIcon";
 import { cn } from "@/lib/cn";
 
 /** `Canvas.Left="4"` — the thumb's resting offset, and the track's inset on both ends. */
@@ -192,7 +193,7 @@ export function SlideToUnlock({
         }}
       >
         {/* `ThumbIcon` — Segoe Fluent's lock (E72E) / unlock (E73E) glyphs. */}
-        {isUnlocked ? "🔓" : "🔒"}
+        <SegoeFluentIcon glyph={isUnlocked ? UNLOCK_GLYPH : LOCK_GLYPH} />
       </div>
     </div>
   );

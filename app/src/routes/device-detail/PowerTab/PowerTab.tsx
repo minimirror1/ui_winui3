@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { LOCK_GLYPH, SegoeFluentIcon, UNLOCK_GLYPH } from "@/components/SegoeFluentIcon";
 import { SlideToUnlock } from "@/components/SlideToUnlock";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -136,7 +137,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
                 color: relayLockIconBrush(isRelayUnlocked),
               }}
             >
-              {isRelayUnlocked ? "🔓" : "🔒"}
+              <SegoeFluentIcon glyph={isRelayUnlocked ? UNLOCK_GLYPH : LOCK_GLYPH} />
             </div>
             <div>
               <p

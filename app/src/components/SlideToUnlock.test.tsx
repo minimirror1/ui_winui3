@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { LOCK_GLYPH, UNLOCK_GLYPH } from "./SegoeFluentIcon";
 import { SlideToUnlock } from "./SlideToUnlock";
 
 /** The track width jsdom will report, so the drag has real geometry to work with. */
@@ -208,6 +209,20 @@ describe("SlideToUnlock", () => {
     const shimmer = container.querySelector(".slide-unlock-shimmer");
     expect(shimmer?.className).toContain("via-[var(--slide-lock-shimmer)]");
     expect(shimmer?.className).not.toMatch(/black|white/);
+  });
+
+  // Phase 40: `ThumbIcon.Glyph` swap (`SlideToUnlockControl.xaml.cs` `ApplyUnlockedState`) —
+  // locked E72E / unlocked E73E, ported from emoji to the Segoe Fluent Icons codepoints.
+  it("shows the Segoe Fluent locked glyph (E72E) on the thumb while locked", () => {
+    renderControl(false);
+    expect(thumb()).toHaveTextContent(LOCK_GLYPH);
+    expect(thumb()).not.toHaveTextContent(UNLOCK_GLYPH);
+  });
+
+  it("shows the Segoe Fluent unlocked glyph (E73E) on the thumb once unlocked", () => {
+    renderControl(true);
+    expect(thumb()).toHaveTextContent(UNLOCK_GLYPH);
+    expect(thumb()).not.toHaveTextContent(LOCK_GLYPH);
   });
 
   it("wires the unlocked track/hint/thumb to the slide-unlock tokens, keeping the lock-thumb brushes", () => {
