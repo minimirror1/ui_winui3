@@ -96,3 +96,27 @@ describe("ServerPane — panel border token (OpsServerPanelBorderBrush parity)",
     expect(section?.className).not.toContain("#22c55e");
   });
 });
+
+/**
+ * `OpsServerAccentBrush` parity (Phase 43) — the SERVER caption chip and the load-from-server
+ * button foreground must come from the theme-aware accent token.
+ */
+describe("ServerPane — accent token (OpsServerAccentBrush parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("colors the SERVER caption chip with --ops-server-accent", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByText("SERVER · UI").className).toContain("text-[var(--ops-server-accent)]");
+  });
+
+  it("colors the load-from-server button with --ops-server-accent", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByRole("button", { name: "서버에서 불러오기" }).className).toContain(
+      "text-[var(--ops-server-accent)]",
+    );
+  });
+});

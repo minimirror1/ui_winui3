@@ -46,7 +46,12 @@ export function DevicePane() {
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-device-panel-border)] p-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>
+          <div className="flex items-center gap-2">
+            <span className="rounded bg-[#1d3149] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
+              DEVICE
+            </span>
+            <h2 className="text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>
+          </div>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_Caption")}</p>
         </div>
         <label className="flex items-center gap-2 text-sm">
@@ -141,7 +146,12 @@ export function DevicePane() {
 
       <div className="flex flex-wrap items-center gap-2 border-t border-[hsl(var(--border))] pt-3">
         <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</span>
-        <Button variant="outline" disabled={busy} onClick={() => void sendToCurrentDevice()}>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => void sendToCurrentDevice()}
+          className="border-[var(--ops-device-panel-border)] text-[var(--ops-device-accent)]"
+        >
           {t("OperatingHours_Device_SendOne")}
         </Button>
         <Button variant="outline" disabled={busy} onClick={() => void sendToAllDevices()}>

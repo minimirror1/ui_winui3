@@ -481,6 +481,20 @@
   타이틀·버튼·day 에디터·배지·diff 하이라이트·Rust 는 전혀 건드리지 않았다. Claude 세션은 `pnpm`
   권한 거부로 자체 검증 불가 → 오케스트레이터 실측(2026-10-02 ~12:45 KST): typecheck/lint PASS,
   vitest **499**/82, cargo **584**, clippy clean — 아래 "Phase 42 verification" 참고.
+- Phase 43(`ServerPane.tsx`/`DevicePane.tsx` SERVER/DEVICE 캡션 칩 + Load/Send-one 버튼 Foreground
+  를 `OpsServerAccentBrush`/`OpsDeviceAccentBrush` ThemeDictionaries 토큰으로 배선) 구현 완료 → §6
+  "운영시간 — 서버 패널"/"운영시간 — 장치 패널" 행이 갱신됐다 — 아래 "Phase 43 verification" 참고.
+  오케스트레이터 인벤토리가 지적한 갭은 하드코딩 hex 잔여가 아니라 **누락된 XAML 악센트 표면** 이었다
+  — React 두 pane 에는 SERVER/DEVICE 캡션 칩과 Load/Send-one 버튼 악센트 Foreground 자체가 없었다.
+  `app.css` 에 `--ops-server-accent`(라이트 `#16a34a`/다크 `#4ade80`)/`--ops-device-accent`(라이트
+  `#2563eb`/다크 `#60a5fa`) 토큰을 추가하고, 두 pane 헤더에 리터럴 `"SERVER · UI"`/`"DEVICE"` 캡션
+  칩(XAML 정적 배경 `#223a2b`/`#1d3149` 그대로 복사, Foreground 만 토큰)을 넣었으며, Load(서버)/
+  Send-one(장치) 버튼에 `text-[var(--ops-...-accent)]` + `border-[var(--ops-...-panel-border)]`
+  클래스를 추가했다. Push/Send-all/Compare 버튼, day 에디터, 배지, diff 하이라이트, CompareDialog,
+  Rust 는 건드리지 않았다. Claude 세션은 `pnpm` 권한 거부로 자체 검증 불가 → 오케스트레이터 실측
+  (2026-10-02 ~13:05 KST): typecheck/lint PASS, vitest **503**/82 (Phase 42 499 + 캡션/버튼 악센트
+  `it()` 4건; Load/Send-one 버튼 매처를 i18n 키 → 한국어 `getByRole` 로 소폭 수정), cargo **584**,
+  clippy clean — 아래 "Phase 43 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -638,8 +652,8 @@
 | 시리얼 모니터 — COM Raw 탭 | `SerialMonitorPage.xaml:214-275` | 가상 리스트 | `routes/serial-monitor/SerialMonitorPage.tsx` (탭 분기) | `traffic_comraw_set_capture`, `traffic_comraw_snapshot` + `serial://comraw` | `tests/traffic_tap.rs`(이식 2건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. 기본 OFF 유지, 언마운트 시 `traffic_comraw_set_capture(false)`(= `SerialMonitorPage_Unloaded`). 별도 `ComRawTab.tsx` 는 만들지 않았다 — Serial 탭과 행 템플릿·가상 리스트가 같아 토글 바만 다르다 |
 | 시리얼 모니터 — 툴바/검색/내보내기 | `SerialMonitorPage.xaml:17-76`, `SerialMonitorViewModel.cs:494-651` | React | `routes/serial-monitor/{Toolbar,StatusBar,export}.ts(x)` | `traffic_export_log` + `tauri-plugin-dialog`/`clipboard-manager` | `serialMonitorStore.test.ts`(검색 4건), `SerialMonitorPage.test.tsx` | `DONE` | Phase 9c. HWND 전달 없음. **Serial / COM Raw 포맷은 바이트 동일**(`>[HH:mm:ss.fff]line`). 파일 쓰기는 `fs` 플러그인 대신 `traffic_export_log` 커맨드 — 사용자가 고른 임의 경로까지 `fs` scope 를 열지 않기 위함. 상태바 2가지 이탈: "카운터 초기화" 를 우클릭 `ContextFlyout` → 보이는 버튼으로, 하드코딩 "연결됨" 점은 **이식하지 않음**(아무것에도 바인딩되지 않은 XAML 리터럴) |
 | 시리얼 모니터 창 (별도 윈도우) | `UI/Views/SerialMonitorWindow.xaml`, `.xaml.cs`, `UI/Helpers/SerialMonitorWindowHost.cs` | 단일 창 라우트 + `WebviewWindow` | `routes/serial-monitor/{index,window}.tsx` | — | 수동 | `DONE` | Phase 9c. **R9 완화**: 기본은 셸 안 `/serial-monitor` 라우트이고, 툴바의 "새 창으로 열기" 가 `/serial-monitor/window`(셸 없는 같은 페이지)를 레이블 `serial-monitor` 로 띄운다. `SerialMonitorWindowHost.Show()` 처럼 이미 열려 있으면 포커스만 준다. 두 webview 는 Zustand 를 공유하지 않지만 **Rust 링버퍼가 진실의 출처**라 스냅샷 + 이벤트로 각자 재구성한다. `capabilities/default.json` 에 창 레이블과 `core:webview:allow-create-webview-window` 추가. 미이식: `MicaBackdrop` + `AppWindowTitleBar` 색 12종(네이티브 데코레이션 사용) |
-| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`) |
-| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다) |
+| 운영시간 — 서버 패널 | `UI/Views/OperatingHoursSyncPage.xaml:117-346`, `OperatingHoursSyncViewModel.cs:305-341` | React | `routes/operating-hours/ServerPane.tsx` | `ops_load_from_server`, `ops_push_to_server` | `OperatingHoursSourceTests`, `OperatingHoursSyncViewModelTests` 이식 | `TESTING` | `TimePicker` → `<input type="time">`. 캐시 폴백 배너 유지(`isFromCache`). **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#22c55e]` 하드코딩 대신 `border-t-[var(--ops-server-panel-border)]`(`OpsServerPanelBorderBrush` — 라이트/다크 동일 `#22c55e`). **Phase 43**: `"SERVER · UI"` 캡션 칩 + Load 버튼 Foreground 가 `--ops-server-accent`(`OpsServerAccentBrush` — 라이트 `#16a34a`/다크 `#4ade80`) |
+| 운영시간 — 장치 패널 | `OperatingHoursSyncPage.xaml:348-645`, `OperatingHoursSyncViewModel.cs:343-436` | React | `routes/operating-hours/DevicePane.tsx` | `ops_send_to_device/range`, `device_get_operating_hours` | `OperatingHoursDeviceSyncServiceTests` 이식 | `TESTING` | **체크섬 비대칭(R6) 유지**(`acc-backend` 핀 테스트 2건). diff 판정은 문자열 왕복 대신 분(minute) 기준(`computeIsDiff`/`day_diff_fields`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파) — XAML 이 그 행에 바인딩하는 건 `DiffHighlight` 뿐이라 텍스트 색은 안 건드림. **Phase 33**: 상태 배지가 `BADGE_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다 — ok/diff/err 는 불투명 토큰, idle 은 XAML 과 동일하게 반투명 `--ops-idle` 유지. **Phase 42**: 패널 상단 악센트 보더가 `border-t-[#60a5fa]` 라이트 전용 하드코딩 대신 `border-t-[var(--ops-device-panel-border)]`(`OpsDevicePanelBorderBrush` — 라이트 `#60a5fa`/다크 `#3b82f6`, 실제 패리티 갭이었다). **Phase 43**: `"DEVICE"` 캡션 칩 + Send-one 버튼 Foreground 가 `--ops-device-accent`(`OpsDeviceAccentBrush` — 라이트 `#2563eb`/다크 `#60a5fa`) |
 | 운영시간 — 비교 다이얼로그 | `UI/Views/OperatingHoursCompareDialog.xaml` | 수제 `Dialog` + 인라인 확장/축소(= `Accordion`, 전용 컴포넌트 없음) | `routes/operating-hours/CompareDialog.tsx` | `ops_compare_device/range` | Vitest | `TESTING` | chevron 글리프 비가시 리터럴 → `lucide-react`(`ChevronDown`/`ChevronRight`). **Phase 30**: 날짜 행 배경이 `lib/color.ts::opsDiffHighlight`(45/255 알파), 서버/장치 값 셀 텍스트가 `opsDiffDayTextBrush` 를 쓴다 — `DiffHighlight`/`DiffTextBrush` 패리티. **Phase 33**: 상태 칩이 `STATUS_CLASS`(알파 `/20` + 어두운 텍스트) 대신 `lib/color.ts::opsCompareStatusBrush` 인라인 `style` + `text-white` 를 쓴다 — `OpsCompareStatusToBrushConverter` 와 동일한 불투명 배경. **Phase 39**: 상단 요약 통계 그리드의 일치/불일치/응답없음 카운트 숫자가 `text-[#16a34a]`/`text-[#b45309]`/`text-[#b91c1c]` Tailwind 근사치 대신 같은 `opsCompareStatusBrush` 인라인 `style.color` 를 써서 XAML 요약 `Foreground` 리터럴(`#4ade80`/`#fbbf24`/`#ef4444`, Phase 33 칩과 동일 토큰)과 맞춘다 |
 | 운영시간 — 한국어 하드코딩 추출 | `OperatingHoursSyncPage.xaml`, `OperatingHoursSyncViewModel.cs` 전반 | i18n | `i18n/*.json` | — | RTL | `TESTING` | 요일 라벨, 상태 문구, 버튼 라벨 전부. en/ko 키 집합 동일(59개 추가) |
 | 운영시간 — 헤더 뒤로 버튼 | `OperatingHoursSyncPage.xaml:69-71` | — | — | — | — | `BLOCKED` | **현행에서 동작하지 않음**(핸들러 미연결). 버그 수정 여부 사용자 확인 필요 |
@@ -5664,4 +5678,116 @@ hex literal. Did not touch layout, titles, buttons, day editors, badges, diff hi
 wiring, or Rust. Claude could not run `pnpm` in this session (permission denied, non-interactive) —
 orchestrator measured 2026-10-02 ~12:45 KST: typecheck/lint PASS, vitest **499**/82, cargo **584**,
 clippy clean.
+
+## Phase 43 verification (ServerPane/DevicePane 악센트 Foreground 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~12:45 KST)는 `ServerPane.tsx`/`DevicePane.tsx` 에 하드코딩
+악센트 hex 잔여가 없다고 확인했지만, 그건 애초에 해당 XAML 악센트 표면(SERVER/DEVICE 캡션 칩,
+Load/Send-one 버튼 Foreground)이 React 로 전혀 이식되지 않았기 때문이었다. `OperatingHoursSyncPage.xaml`
+ThemeDictionaries 의 `OpsServerAccentBrush`(라이트 `#16a34a`/다크 `#4ade80`)/`OpsDeviceAccentBrush`
+(라이트 `#2563eb`/다크 `#60a5fa`)는 SERVER·UI/DEVICE 캡션 칩 Foreground, Load/Send-one 버튼
+Foreground, 그리고 서버 pane 의 출처 `Ellipse` Fill 에 쓰인다.
+
+### 구현 요약
+
+1. **`app.css`**: `:root` 에 `--ops-server-accent: #16a34a` / `--ops-device-accent: #2563eb`,
+   `.dark` 에 `--ops-server-accent: #4ade80` / `--ops-device-accent: #60a5fa` 를 Phase 42 패널
+   보더 토큰 바로 옆에 추가했다. 값은 전부 `OperatingHoursSyncPage.xaml` ThemeDictionaries
+   `Light`/`Dark` 딕셔너리에서 그대로 가져왔다(새 hex 없음).
+2. **`ServerPane.tsx`**: 헤더에 리터럴 `"SERVER · UI"` 캡션 칩(`<span>`, XAML 정적 배경 `#223a2b`
+   그대로 복사 + `text-[var(--ops-server-accent)]`)을 `h2` 앞에 추가했다. Load 버튼에
+   `border-[var(--ops-server-panel-border)] text-[var(--ops-server-accent)]` 클래스를 추가했다
+   (XAML Load 버튼은 `BorderBrush={ThemeResource OpsServerPanelBorderBrush}` +
+   `Foreground={ThemeResource OpsServerAccentBrush}`). Push 버튼은 XAML 에서도 악센트가 없어
+   그대로 뒀다.
+3. **`DevicePane.tsx`**: 헤더에 리터럴 `"DEVICE"` 캡션 칩(정적 배경 `#1d3149` +
+   `text-[var(--ops-device-accent)]`)을 `h2` 앞에 추가했다. Send-one 버튼에
+   `border-[var(--ops-device-panel-border)] text-[var(--ops-device-accent)]` 클래스를 추가했다.
+   Send-all/Compare 버튼은 XAML 에서도 악센트가 없어 그대로 뒀다.
+4. 서버 pane 출처 `Ellipse`(`OpsServerAccentBrush` Fill, 6×6)는 캐시 배너 레이아웃을 흔들 위험이
+   있어 이번 슬라이스에서는 생략했다(가이드의 "Skip the Ellipse if it forces layout churn" 조항).
+5. `Button`/`cn()` 은 className 을 그대로 이어붙이는 단순 join 이라(`lib/cn.ts`), `outline` variant
+   가 색을 지정하지 않는 두 버튼에 `text-[var(--ops-...-accent)]` 를 추가해도 충돌이 없다.
+6. 레이아웃, 타이틀 텍스트, day 에디터, 배지, diff 하이라이트, Push/Send-all/Compare 버튼,
+   CompareDialog, store 배선, Rust 는 전혀 건드리지 않았다.
+
+### 테스트
+
+- `ServerPane.test.tsx` / `DevicePane.test.tsx` 에 각각 작은 `describe` 블록을 추가해 캡션 칩과
+  Load/Send-one 버튼의 `className` 이 `text-[var(--ops-server-accent)]`/`text-[var(--ops-device-accent)]`
+  를 포함하는지 확인한다.
+- 기존 ServerPane 캐시 배너 테스트, DevicePane diff 하이라이트/상태 배지/패널 보더 테스트는 전혀
+  건드리지 않았다(동작 불변).
+- Claude 세션은 `pnpm` 권한 거부로 `typecheck`/`lint`/`test` 를 자체 실행하지 못했다(비대화형
+  세션, 승인 요청이 거부됨). 오케스트레이터가 실측했다(2026-10-02 ~13:05 KST). Load/Send-one
+  버튼 assertion 이 i18n 키 문자열(`OperatingHours_Server_LoadButton` /
+  `OperatingHours_Device_SendOne`)을 그대로 찾아 실패했으므로, Phase 14a 스타일로 한국어
+  `getByRole("button", { name: "서버에서 불러오기" | "이 장치에 보내기" })` 매처로만 고쳤다
+  (구현 로직 변경 없음).
+
+### Measured counts (오케스트레이터 실측 — 2026-10-02 ~13:05 KST)
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 실측 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **503** / **82** files (Phase 42 499 + 캡션/버튼 악센트 `it()` 4건) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS — 584**(Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS**(Rust 미변경) |
+
+### 이 호스트에서 여전히 PARTIAL 인 것
+
+- 앱 크레이트는 이 호스트에서 컴파일되지 않는다(`gio-sys`/`pkg-config`) — 이 슬라이스는 TS/TSX
+  전용이라 애초에 영향받지 않는다.
+
+### 안 건드린 것 (의도적)
+
+- 출처 `Ellipse`(`OpsServerAccentBrush` 6×6 dot) — 레이아웃 변경 위험으로 생략.
+- Push/Send-all/Compare 버튼, `CompareDialog`, day 에디터, 배지, diff 하이라이트, 패널 보더
+  토큰(Phase 42) — 이번 슬라이스 범위 밖.
+- `DeviceCard`/`DeviceHeader`/`PowerTab`/`SlideToUnlock`/Segoe 폰트 번들링, Rust — 손대지 않았다.
+- ARM64, 운영시간 뒤로 버튼, `PasswordVault`, 골든 COM, 필드 파일럿, §11 Play/Stop 커맨드,
+  자동동기화 카운트다운, Serial 모니터 StatusBar LIVE 배지, RailIndicators/ConnectionPopover
+  `hsl(142_71%_45%)` — 손대지 않았다.
+- 커밋/푸시하지 않았다.
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/app.css` | `:root`/`.dark` 에 `--ops-server-accent`/`--ops-device-accent` 토큰 추가 |
+| `app/src/routes/operating-hours/ServerPane.tsx` | SERVER 캡션 칩 추가 + Load 버튼 Foreground/Border 토큰 배선 |
+| `app/src/routes/operating-hours/DevicePane.tsx` | DEVICE 캡션 칩 추가 + Send-one 버튼 Foreground/Border 토큰 배선 |
+| `app/src/routes/operating-hours/ServerPane.test.tsx` | 악센트 토큰 `describe` 블록 추가 |
+| `app/src/routes/operating-hours/DevicePane.test.tsx` | 악센트 토큰 `describe` 블록 추가 |
+| `docs/migration-status.md` | 요약 Phase 43 항목 + §6 "운영시간 — 서버 패널"/"운영시간 — 장치 패널" 행 + 이 절 |
+| `docs/parity-checklist.md` | 서버/장치 패널 행에 악센트 Foreground 패리티 메모 추가 |
+
+### English summary
+
+The orchestrator's inventory confirmed no leftover hardcoded accent hexes in `ServerPane.tsx`/
+`DevicePane.tsx`, but that was because the XAML accent surfaces themselves — the SERVER/DEVICE
+caption chips and the Load/Send-one button foregrounds — had never been ported, not because a
+hex literal needed replacing. `OperatingHoursSyncPage.xaml`'s `OpsServerAccentBrush` (light
+`#16a34a`/dark `#4ade80`) and `OpsDeviceAccentBrush` (light `#2563eb`/dark `#60a5fa`) drive those
+chip/button foregrounds plus the server pane's source-origin `Ellipse` fill. Added
+`--ops-server-accent`/`--ops-device-accent` to both `:root` and `.dark` in `app.css` (values
+copied verbatim from the XAML dictionaries, placed next to Phase 42's panel-border tokens), then
+added a literal `"SERVER · UI"`/`"DEVICE"` caption chip to each pane header (copying the XAML's
+static chip background hex as a literal, with only the foreground wired to the new token) and
+wired the Load (ServerPane) / Send-one (DevicePane) button foreground + border to the matching
+accent/panel-border tokens, reusing the Tailwind arbitrary-var class pattern from Phase 38/42.
+Skipped the server pane's source-origin dot per the task's own guidance to avoid layout churn.
+Left Push/Send-all/Compare buttons, day editors, badges, diff highlighting, CompareDialog, store
+wiring, and Rust untouched. Added one small assertion per pane confirming the chip and
+Load/Send-one button carry the new accent token class. Claude could not run `pnpm` in this
+session (permission denied, non-interactive) — orchestrator measured 2026-10-02 ~13:05 KST:
+typecheck/lint PASS, vitest **503**/82 (also fixed Load/Send-one assertions to Korean
+`getByRole` matchers after i18n key literals failed), cargo **584**, clippy clean.
 

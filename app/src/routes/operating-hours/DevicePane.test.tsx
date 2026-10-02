@@ -112,3 +112,27 @@ describe("DevicePane — panel border token (OpsDevicePanelBorderBrush parity)",
     expect(section?.className).not.toContain("#60a5fa");
   });
 });
+
+/**
+ * `OpsDeviceAccentBrush` parity (Phase 43) — the DEVICE caption chip and the send-to-current-device
+ * button foreground must come from the theme-aware accent token.
+ */
+describe("DevicePane — accent token (OpsDeviceAccentBrush parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("colors the DEVICE caption chip with --ops-device-accent", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByText("DEVICE").className).toContain("text-[var(--ops-device-accent)]");
+  });
+
+  it("colors the send-to-current-device button with --ops-device-accent", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: "이 장치에 보내기" }).className).toContain(
+      "text-[var(--ops-device-accent)]",
+    );
+  });
+});
