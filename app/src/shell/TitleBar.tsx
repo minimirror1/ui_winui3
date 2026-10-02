@@ -74,7 +74,7 @@ export function TitleBar() {
           <button
             aria-label="Close"
             onClick={() => getCurrentWindow().close()}
-            className="rounded p-1 hover:bg-red-500 hover:text-white"
+            className="rounded p-1 hover:bg-[var(--titlebar-close-hover)] hover:text-white"
           >
             <X size={14} />
           </button>
