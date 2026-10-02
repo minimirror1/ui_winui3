@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
+import { opsDiffHighlight } from "@/lib/color";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { minutesToTimeInputValue } from "./time";
@@ -124,10 +125,8 @@ export function DevicePane() {
           return (
             <div
               key={meta.key}
-              className={cn(
-                "grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2 rounded px-1 py-0.5",
-                day.isDiff && "bg-[#fbbf24]/20",
-              )}
+              className="grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2 rounded px-1 py-0.5"
+              style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
             >
               <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
               <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>

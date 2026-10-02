@@ -55,9 +55,20 @@ describe("CompareDialog", () => {
     render(<CompareDialog />);
 
     // Single-device diff auto-expands (`IsExpanded` seeded from `status === "diff"`).
-    expect(screen.getByText("09:00 – 22:00")).toBeInTheDocument();
-    expect(screen.getByText("10:00 – 22:00")).toBeInTheDocument();
+    const serverCell = screen.getByText("09:00 – 22:00");
+    const deviceCell = screen.getByText("10:00 – 22:00");
+    expect(serverCell).toBeInTheDocument();
+    expect(deviceCell).toBeInTheDocument();
     expect(screen.getByText("오픈")).toBeInTheDocument();
+
+    // OpsDiffDayTextBrushConverter — diff day → amber text on both server/device columns.
+    expect(serverCell.style.color).toBe("var(--ops-diff)");
+    expect(deviceCell.style.color).toBe("var(--ops-diff)");
+
+    // OpsDiffHighlightConverter — diff day row background uses the 45/255-alpha token, not Tailwind `/20`.
+    const dayRow = serverCell.closest("div");
+    expect(dayRow?.style.backgroundColor).toBe("var(--ops-diff-highlight)");
+    expect(dayRow?.className ?? "").not.toContain("bg-[#fbbf24]/20");
   });
 
   it("toggles a row's expansion on click", () => {
@@ -91,6 +102,12 @@ describe("CompareDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /#001/ }));
     // Server and device columns both show the matching value.
-    expect(screen.getAllByText("09:00 – 22:00")).toHaveLength(2);
+    const matchCells = screen.getAllByText("09:00 – 22:00");
+    expect(matchCells).toHaveLength(2);
+
+    // Non-diff day → muted text and transparent row background (no highlight).
+    expect(matchCells[0].style.color).toBe("var(--ops-diff-muted)");
+    expect(matchCells[1].style.color).toBe("var(--ops-diff-muted)");
+    expect(matchCells[0].closest("div")?.style.backgroundColor).toBe("transparent");
   });
 });

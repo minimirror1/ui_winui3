@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { opsDiffDayTextBrush, opsDiffHighlight } from "@/lib/color";
 import type { OperatingHoursCompareDayDto } from "@/ipc/OperatingHoursCompareDayDto";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
@@ -90,14 +91,14 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
           {result.days.map((day: OperatingHoursCompareDayDto) => (
             <div
               key={day.dayOfWeek}
-              className={cn(
-                "grid grid-cols-[56px_1fr_1fr_1fr] items-center gap-2 rounded px-1 py-0.5 text-sm",
-                day.isDiff && "bg-[#fbbf24]/20",
-              )}
+              className="grid grid-cols-[56px_1fr_1fr_1fr] items-center gap-2 rounded px-1 py-0.5 text-sm"
+              style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
             >
               <span>{t(dayLabelKey(day.dayOfWeek))}</span>
-              <span>{dayValueText(t, true, day.serverIsClosed, day.serverOpenMinutes, day.serverCloseMinutes)}</span>
-              <span>
+              <span style={{ color: opsDiffDayTextBrush(day.isDiff) }}>
+                {dayValueText(t, true, day.serverIsClosed, day.serverOpenMinutes, day.serverCloseMinutes)}
+              </span>
+              <span style={{ color: opsDiffDayTextBrush(day.isDiff) }}>
                 {dayValueText(t, day.hasDeviceData, day.deviceIsClosed, day.deviceOpenMinutes, day.deviceCloseMinutes)}
               </span>
               <span className="text-xs text-[hsl(var(--muted-foreground))]">
