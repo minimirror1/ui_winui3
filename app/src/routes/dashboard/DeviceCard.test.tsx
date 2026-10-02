@@ -36,6 +36,18 @@ describe("DeviceCard", () => {
     expect(screen.getByText("4 MOTORS")).toBeInTheDocument();
   });
 
+  it("renders motion current/total time zero-padded (TimeSpanToShortStringConverter D2:D2 parity)", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("00:05")).toBeInTheDocument();
+    expect(screen.getByText("01:05")).toBeInTheDocument();
+    expect(screen.queryByText("1:05")).not.toBeInTheDocument();
+  });
+
   it("navigates to the device detail route when the card is clicked", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>

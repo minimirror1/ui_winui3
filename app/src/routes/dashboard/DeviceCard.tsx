@@ -1,17 +1,9 @@
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { deviceCardStatusBrush } from "@/lib/color";
-import { intToPaddedId } from "@/lib/format";
+import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { motionStateButtonLabel } from "@/lib/status";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-
-/** `TimeSpanToShortStringConverter` — `"1:05"` / `"12:03"`, minutes unbounded. */
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(Math.floor(ms / 1000), 0);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
 
 /**
  * Port of `DashboardPage.xaml`'s device card template. Hover recoloring (originally ~100 lines
@@ -80,9 +72,9 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
 
         <div className="mt-auto space-y-1">
           <div className="flex items-center justify-between text-[11px] text-[hsl(var(--muted-foreground))]">
-            <span>{formatDuration(device.motionCurrentTimeMs)}</span>
+            <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
             <span>{device.motorCount} MOTORS</span>
-            <span>{formatDuration(device.motionTotalTimeMs)}</span>
+            <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
           </div>
           <div className="h-[3px] w-full overflow-hidden rounded-full bg-[hsl(var(--muted))]">
             <div
