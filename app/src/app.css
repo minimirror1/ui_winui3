@@ -49,6 +49,15 @@
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
   --conn-success-fg: #0f7b0f;
   --conn-success-bg: #dff6dd;
+
+  /*
+   * DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 35, PowerTab lock icon/title) —
+   * light. SystemFillColorCriticalBrush (error ellipse) is Fluent, not page-local.
+   */
+  --relay-primary-text: #111827; /* RelayControlPrimaryTextBrush */
+  --relay-secondary-text: #475569; /* RelayControlSecondaryTextBrush */
+  --relay-unlocked-text: #047857; /* RelayControlUnlockedTextBrush */
+  --conn-critical: #c42b1c; /* SystemFillColorCriticalBrush (Fluent WinUI) — light */
 }
 
 .dark {
@@ -67,6 +76,12 @@
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — dark. */
   --conn-success-fg: #6ccb5f;
   --conn-success-bg: #393d1b;
+
+  /* DeviceDetailPage.xaml page-local ThemeDictionaries (Phase 35, PowerTab lock icon/title) — dark. */
+  --relay-primary-text: #f3f4f6; /* RelayControlPrimaryTextBrush */
+  --relay-secondary-text: #a3a3a3; /* RelayControlSecondaryTextBrush */
+  --relay-unlocked-text: #6ccb5f; /* RelayControlUnlockedTextBrush */
+  --conn-critical: #ff99a4; /* SystemFillColorCriticalBrush (Fluent WinUI) — dark */
 }
 
 body {

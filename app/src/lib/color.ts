@@ -57,6 +57,34 @@ export function boolToRelayLockBrush(isUnlocked: boolean): string {
   return isUnlocked ? "var(--conn-success)" : "var(--conn-neutral)";
 }
 
+/**
+ * `RelayControlSecondaryTextBrush` / `RelayControlUnlockedTextBrush` (page-local ThemeResources,
+ * `DeviceDetailPage.xaml:649-656`) — lock icon foreground: locked → secondary gray, unlocked →
+ * unlocked green. Distinct from `boolToRelayLockBrush`'s `--conn-success`/`--conn-neutral`, which
+ * stays on the icon's border.
+ */
+export function relayLockIconBrush(isUnlocked: boolean): string {
+  return isUnlocked ? "var(--relay-unlocked-text)" : "var(--relay-secondary-text)";
+}
+
+/**
+ * `RelayControlPrimaryTextBrush` / `RelayControlUnlockedTextBrush` (page-local ThemeResources,
+ * `DeviceDetailPage.xaml:661-667`) — lock title foreground: locked → primary text, unlocked →
+ * unlocked green.
+ */
+export function relayLockTitleBrush(isUnlocked: boolean): string {
+  return isUnlocked ? "var(--relay-unlocked-text)" : "var(--relay-primary-text)";
+}
+
+/**
+ * `SystemFillColorSuccessBrush` / `SystemFillColorCriticalBrush` (Fluent, `DeviceDetailPage.xaml:
+ * 787-790`) — error-status ellipse fill: no error → success (reuses `--conn-success-fg` from
+ * Phase 34's MotorGrid OK badge), error → critical red.
+ */
+export function deviceErrorEllipseBrush(hasError: boolean): string {
+  return hasError ? "var(--conn-critical)" : "var(--conn-success-fg)";
+}
+
 /** `OpsDiffHighlightConverter` — diff row background: amber (alpha 45/255) / else transparent. */
 export function opsDiffHighlight(isDiff: boolean): string {
   return isDiff ? "var(--ops-diff-highlight)" : TRANSPARENT;

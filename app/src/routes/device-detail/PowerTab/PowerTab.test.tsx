@@ -244,6 +244,55 @@ describe("PowerTab", () => {
     expect(unlockedBadge.className).not.toMatch(/text-emerald-600/);
   });
 
+  it("colors the lock icon/title with relay text tokens (page-local ThemeResource parity)", async () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    // SlideToUnlock also renders 🔒/🔓 — pick the PowerTab icon box (aria-hidden).
+    const lockedIcon = screen
+      .getAllByText("🔒")
+      .find((el) => el.getAttribute("aria-hidden") === "true") as HTMLElement;
+    const lockedTitle = screen.getByText("안전 잠금 (기본값)");
+    expect(lockedIcon.style.color).toBe("var(--relay-secondary-text)");
+    expect(lockedTitle.style.color).toBe("var(--relay-primary-text)");
+    expect(lockedIcon.className).not.toMatch(/text-emerald-600/);
+    expect(lockedTitle.className).not.toMatch(/text-emerald-600/);
+
+    await slideToUnlock();
+
+    const unlockedIcon = screen
+      .getAllByText("🔓")
+      .find((el) => el.getAttribute("aria-hidden") === "true") as HTMLElement;
+    // SlideToUnlock status span also shows this string — pick the PowerTab title <p>.
+    const unlockedTitle = screen
+      .getAllByText("릴레이 제어 가능")
+      .find((el) => el.tagName === "P" && el.className.includes("font-semibold")) as HTMLElement;
+    expect(unlockedIcon.style.color).toBe("var(--relay-unlocked-text)");
+    expect(unlockedTitle.style.color).toBe("var(--relay-unlocked-text)");
+    expect(unlockedIcon.className).not.toMatch(/text-emerald-600|dark:text-emerald-400/);
+    expect(unlockedTitle.className).not.toMatch(/text-emerald-600|dark:text-emerald-400/);
+  });
+
+  it("colors the error ellipse with --conn-success-fg/--conn-critical (SystemFillColorSuccess/Critical parity)", async () => {
+    const { container, rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
+
+    const ellipse = container.querySelector(
+      'span[aria-hidden="true"].shrink-0.rounded-full',
+    ) as HTMLElement;
+    expect(ellipse.style.backgroundColor).toBe("var(--conn-success-fg)");
+    expect(ellipse.className).not.toMatch(/bg-emerald-500|bg-red-500/);
+
+    await act(async () => {
+      useDeviceDetailStore.setState({ device: device({ hasError: true }) });
+    });
+    rerender(<PowerTab deviceId={DEVICE_ID} />);
+
+    const errorEllipse = container.querySelector(
+      'span[aria-hidden="true"].shrink-0.rounded-full',
+    ) as HTMLElement;
+    expect(errorEllipse.style.backgroundColor).toBe("var(--conn-critical)");
+    expect(errorEllipse.className).not.toMatch(/bg-emerald-500|bg-red-500/);
+  });
+
   it("offers error clear only while the device reports an error", async () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 

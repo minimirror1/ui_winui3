@@ -4,7 +4,14 @@ import { SlideToUnlock } from "@/components/SlideToUnlock";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
-import { boolToRelayLockBrush, powerStatusBrush, powerStatusDangerBrush } from "@/lib/color";
+import {
+  boolToRelayLockBrush,
+  deviceErrorEllipseBrush,
+  powerStatusBrush,
+  powerStatusDangerBrush,
+  relayLockIconBrush,
+  relayLockTitleBrush,
+} from "@/lib/color";
 import { canSetPower, useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { Metrics } from "./Metrics";
 
@@ -123,20 +130,18 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           <div className="flex items-center gap-3">
             <div
               aria-hidden="true"
-              className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-lg border bg-[hsl(var(--muted))]",
-                isRelayUnlocked ? "text-emerald-600 dark:text-emerald-400" : "text-[hsl(var(--muted-foreground))]",
-              )}
-              style={{ borderColor: boolToRelayLockBrush(isRelayUnlocked) }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border bg-[hsl(var(--muted))]"
+              style={{
+                borderColor: boolToRelayLockBrush(isRelayUnlocked),
+                color: relayLockIconBrush(isRelayUnlocked),
+              }}
             >
               {isRelayUnlocked ? "🔓" : "🔒"}
             </div>
             <div>
               <p
-                className={cn(
-                  "text-sm font-semibold",
-                  isRelayUnlocked && "text-emerald-600 dark:text-emerald-400",
-                )}
+                className="text-sm font-semibold"
+                style={{ color: relayLockTitleBrush(isRelayUnlocked) }}
               >
                 {isRelayUnlocked
                   ? t("DeviceDetail_RelayUnlocked")
@@ -198,10 +203,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           <div className="flex items-center gap-2.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] p-3">
             <span
               aria-hidden="true"
-              className={cn(
-                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] text-white",
-                hasError ? "bg-red-500" : "bg-emerald-500",
-              )}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] text-white"
+              style={{ backgroundColor: deviceErrorEllipseBrush(hasError) }}
             >
               !
             </span>
