@@ -110,6 +110,7 @@ dependencies = [
  "acc-core",
  "acc-protocol",
  "acc-xbee",
+ "chrono",
  "serde",
  "serde_json",
  "tauri",

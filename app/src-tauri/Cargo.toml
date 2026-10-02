@@ -25,6 +25,7 @@ acc-backend = { path = "crates/acc-backend" }
 acc-core = { path = "crates/acc-core" }
 acc-protocol = { path = "crates/acc-protocol" }
 acc-xbee = { path = "crates/acc-xbee" }
+chrono = "0.4"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
