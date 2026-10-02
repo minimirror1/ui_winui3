@@ -45,6 +45,9 @@
   --ops-diff-muted: #9ca3af; /* OpsDiffDayTextBrushConverter: else (muted) */
   --ops-diff-highlight: rgba(251, 191, 36, 0.1765); /* OpsDiffHighlightConverter: alpha 45/255 */
   --ops-idle: rgba(156, 163, 175, 0.4706); /* OpsDeviceStatusBadge: idle, alpha 120/255 */
+  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 42, panel top border accent) — light. */
+  --ops-server-panel-border: #22c55e; /* OpsServerPanelBorderBrush */
+  --ops-device-panel-border: #60a5fa; /* OpsDevicePanelBorderBrush */
 
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
   --conn-success-fg: #0f7b0f;
@@ -155,6 +158,10 @@
   --slide-unlock-track-bg: rgba(74, 222, 128, 0.1569); /* SlideUnlockTrackBackgroundBrush #284ADE80 */
   --slide-unlock-track-border: rgba(74, 222, 128, 0.451); /* SlideUnlockTrackBorderBrush #734ADE80 */
   --slide-unlock-hint: #4ade80; /* SlideUnlockHintBrush */
+
+  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 42, panel top border accent) — dark. */
+  --ops-server-panel-border: #22c55e; /* OpsServerPanelBorderBrush — same as light */
+  --ops-device-panel-border: #3b82f6; /* OpsDevicePanelBorderBrush — differs from light #60a5fa */
 }
 
 body {

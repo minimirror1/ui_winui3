@@ -93,3 +93,22 @@ describe("DevicePane — status badge (OpsDeviceStatusBadgeToBrushConverter pari
     expect(container.innerHTML).not.toContain("bg-[#ef4444]/20");
   });
 });
+
+/**
+ * `OpsDevicePanelBorderBrush` parity (Phase 42) — React previously painted `#60a5fa` in every
+ * theme; the XAML dark dictionary uses `#3b82f6`, so the pane must reference the theme-aware token
+ * instead of a light-only Tailwind hex literal.
+ */
+describe("DevicePane — panel border token (OpsDevicePanelBorderBrush parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("uses the --ops-device-panel-border token instead of a hardcoded hex", () => {
+    const { container } = render(<DevicePane />);
+
+    const section = container.querySelector("section");
+    expect(section?.className).toContain("border-t-[var(--ops-device-panel-border)]");
+    expect(section?.className).not.toContain("#60a5fa");
+  });
+});

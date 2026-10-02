@@ -78,3 +78,21 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
     expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
   });
 });
+
+/**
+ * `OpsServerPanelBorderBrush` parity (Phase 42) — the pane's top accent border must come from the
+ * theme-aware token, not a light-only Tailwind hex literal.
+ */
+describe("ServerPane — panel border token (OpsServerPanelBorderBrush parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("uses the --ops-server-panel-border token instead of a hardcoded hex", () => {
+    const { container } = render(<ServerPane />);
+
+    const section = container.querySelector("section");
+    expect(section?.className).toContain("border-t-[var(--ops-server-panel-border)]");
+    expect(section?.className).not.toContain("#22c55e");
+  });
+});
