@@ -82,7 +82,7 @@ export function ConnectionPopover() {
         className="flex h-9 w-9 items-center justify-center rounded-md text-[hsl(var(--foreground))] opacity-70 hover:bg-[hsl(var(--muted))] hover:opacity-100"
       >
         {status.connected ? (
-          <Plug size={16} className="text-[hsl(142_71%_45%)]" />
+          <Plug size={16} className="text-[var(--conn-success-fg)]" />
         ) : (
           <Unplug size={16} />
         )}

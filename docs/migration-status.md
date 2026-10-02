@@ -506,6 +506,17 @@
   RailIndicators/ConnectionPopover 의 같은 하드코딩 초록(범위 밖, 다음 후보)·Rust 는 건드리지 않았다.
   Claude 세션은 `pnpm` 권한 거부로 자체 검증 불가 → 아래 "Phase 44 verification" 참고(오케스트레이터
   실측 대기).
+- Phase 45(`RailIndicators.tsx` 활성 점 + `ConnectionPopover.tsx` 연결 Plug 아이콘을 같은
+  `--conn-success-fg` 토큰으로 배선) 구현 완료 → §5 "연결 상태 버튼 + 포트 Flyout"/"시리얼 트래픽
+  인디케이터"/"서버 트래픽 인디케이터" 행이 갱신됐다 — 아래 "Phase 45 verification" 참고. 두 곳
+  모두 하드코딩 `hsl(142_71%_45%)` 를 썼는데, WinUI 쪽은 Phase 44 의 `SystemFillColorSuccessBrush`
+  같은 깨끗한 1:1 ThemeResource 가 아니다 — `SettingsViewModel.cs:70-72` 의 `ConnectionStatusBrush`
+  는 연결됨 `#4CC980`/연결 끊김 회색을 **하드코딩 ARGB** 로 생성하고, `MainWindow.xaml.cs:21-25`
+  의 트래픽 브러시도 RX 청록(`#33D1C4`)/TX 주황(`#FFA33A`)/서버 `#4CD964` 하드코딩 상수다. 그래도
+  오케스트레이터 결정에 따라 새 토큰을 만들지 않고 Phase 34/44 가 쓰는 Fluent 성공 Foreground
+  토큰으로 통일했다 — React 의 단순화된 2-점 레이아웃(원래 WinUI 멀티닷 RX/TX/Server 크롬 대신)과
+  StatusBar(Phase 44 완료)는 건드리지 않았다. 오케스트레이터 실측(2026-10-02 ~13:38 KST):
+  typecheck/lint PASS, vitest **504**/83, cargo **584**, clippy clean — 아래 "Phase 45 verification" 참고.
 - `Frontend` / `Backend` 열은 **계획 경로**다(아직 존재하지 않음). `legacy-winui/` 접두는
   Phase 4-1 이동 후 경로이며, 현재 저장소에서는 `AnimatronicsControlCenter/...` 이다.
 - `Test` 열은 이식 대상 기존 테스트 또는 신규 테스트 계획을 적었다.
@@ -602,9 +613,9 @@
 |---|---|---|---|---|---|---|---|
 | 메인 셸 / 내비게이션 | `MainWindow.xaml`, `MainWindow.xaml.cs:165-239` | react-router + 사이드바 | `shell/AppShell.tsx` | — | RTL 라우팅 테스트 | `DONE` | Phase 9a. `MainWindowLayoutTests` 는 이식 불가 → RTL 로 목적 재구성(`App.test.tsx`). Dashboard/Settings 메인 메뉴 + 푸터 아이콘(Serial/Server Monitor, Backend Settings, Operating Hours) |
 | 커스텀 타이틀바 + 버전 배지 | `MainWindow.xaml:28-55`, `UI/Helpers/AppVersionProvider.cs` | `decorations:false` + 드래그 영역 | `shell/TitleBar.tsx` | `app_version` 커맨드 | `AppVersionTextTests` → Vitest | `DONE` | Phase 9a. 버전 못 읽을 때 `TitleBar_DevBuild` i18n 키("개발 빌드") 폴백. 배지 클릭 → 릴리즈 노트 라우트. 테마 선택기도 여기 동승(아래 테마 행 참고) |
-| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소 |
-| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — **Phase 23 에서 `acc-xbee::SerialService` 에 탭 이음매가 생겨**, 가상모드 핑/스캔/장치 명령이 데모 생성기 없이도 이 인디케이터를 움직인다(실장치 경로는 여전히 실기 미검증) |
-| 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연 |
+| 연결 상태 버튼 + 포트 Flyout | `MainWindow.xaml:76-164` | 커스텀 `Popover`(no Radix, `components/ui/dialog.tsx` 와 같은 컨벤션) | `shell/ConnectionPopover.tsx` + `shell/useSerialConnection.ts` + `stores/connectionStore.ts` | `list_serial_ports`, `serial_connect`, `serial_disconnect`, `serial_status` | RTL 6건(`ConnectionPopover.test.tsx`) + 5건(`connectionStore.test.ts`) | `TESTING` | Phase 14a + Phase 14b. 플러그 아이콘 2종은 `lucide-react`(`Plug`/`Unplug`)로 — 전용 SVG 를 새로 그리지 않았다. **범위를 줄였다**: 빠른 연결 표면이라 포트 + 가상 모드만 노출하고 보드레이트는 뺐다(여전히 Settings 페이지가 그 값의 주인). Phase 14b 에서 `architecture.md` §4.2 의 `stores/connectionStore.ts` 를 얇게 추가 — `shell/useSerialConnection.ts` 는 그 store 를 감싸는 훅이 됐고, `routes/settings/ConnectionSection.tsx` 도 `status`/`ports`/`connect`/`disconnect` 를 같은 store 에서 읽도록 최소로 고쳤다(보드레이트/자동연결/가상모드 토글은 그대로 로컬). 이제 Settings 페이지에서 연결하면 팝오버를 다시 열지 않아도 상태가 같다 — 아키텍처 문서가 지목했던 "Zustand store 분리" 갭 해소. **Phase 45**: 연결됨 `<Plug>` 아이콘의 하드코딩 `text-[hsl(142_71%_45%)]` 를 `text-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `ConnectionStatusBrush`(`SettingsViewModel.cs:70-72`)는 `#4CC980` 하드코딩 ARGB 라 1:1 ThemeResource 대응은 아니지만, Phase 34/44 가 쓰는 Fluent 성공 토큰으로 통일 |
+| 시리얼 트래픽 인디케이터 | `MainWindow.xaml:167-201`, `MainWindow.xaml.cs:268-314`, `Core/Utilities/SerialTrafficIndicatorState.cs` | 이벤트 + CSS | `shell/RailIndicators.tsx` | `acc-core/traffic.rs` | `SerialTrafficIndicatorStateTests` 이식 | `DONE` | Phase 9a. 16ms `DispatcherTimer` 제거 → `stores/trafficStore.ts` 가 이벤트당 300ms 활동창을 타임아웃 하나로 처리하고 CSS `transition-colors` 가 페이드. `serial://traffic` 리스너(`shell/useTrafficEvents.ts`)는 Phase 9c 의 `run_flush_loop` emitter 와 연결됐다 — **Phase 23 에서 `acc-xbee::SerialService` 에 탭 이음매가 생겨**, 가상모드 핑/스캔/장치 명령이 데모 생성기 없이도 이 인디케이터를 움직인다(실장치 경로는 여전히 실기 미검증). **Phase 45**: 활성 점의 하드코딩 `bg-[hsl(142_71%_45%)]` 를 `bg-[var(--conn-success-fg)]` 로 바꿨다 — WinUI `RxActiveTrafficBrush`/`TxActiveTrafficBrush`(`MainWindow.xaml.cs:21-25`, 청록/주황 멀티닷)는 이식 대상이 아니다(React 는 이미 Serial/Server 2-점으로 단순화, 파일 헤더 주석에 명시) |
+| 서버 트래픽 인디케이터 | `MainWindow.xaml:203-242`, `MainWindow.xaml.cs:316-332` | 동일 | 동일 | `acc-backend/traffic.rs` | `tests/traffic_state.rs` | `DONE` | Phase 9a. 위와 동일한 `RailIndicators.tsx`/`trafficStore.ts`. `backend://traffic-changed` 리스너도 연결됨, emitter 는 동일하게 이연. **Phase 45**: 같은 `RailIndicators.tsx` 의 활성 점 토큰 교체 — WinUI `ServerOnlineBrush`(`#4CD964` 하드코딩)도 1:1 대응은 아니지만 같은 `--conn-success-fg` 로 통일 |
 | 테마 (Default/Light/Dark) | `UI/Helpers/AppThemeHelper.cs`, 각 창 `ApplyTheme()`, `ThemeDictionaries` 5개 파일 | CSS 변수 + `dark:` | `app.css`, `shell/useApplyTheme.ts`, `stores/themeStore.ts` | `get_app_settings`/`set_theme` 커맨드 | `ThemeModeSupportTests` → Vitest(`useApplyTheme.test.tsx`) | `DONE` | Phase 9a. **재시작 요구 제거**(현행 대비 UX 개선) — `@custom-variant dark`로 `.dark` 클래스 토글, "Default" 는 `matchMedia` 구독으로 OS 변경에 실시간 반응. 토큰은 핵심 4종(`background`/`foreground`/`border`/`primary`+`muted`)만 우선 이식 — 레거시 브러시 ~60개 전부 토큰화는 후속 화면에서 |
 | 지역화 (ko-KR / en-US) | `Infrastructure/LocalizationService.cs`, `Strings/*/Resources.resw` (129키), `UI/Helpers/LocalizedStrings.cs` | react-i18next | `i18n/{ko,en}.json`, `i18n/index.ts` | — | RTL 언어 전환(`i18n/i18n.test.tsx`) | `DONE` | Phase 9a. 129키 전부 이식(키 이름 그대로, `keySeparator`/`nsSeparator` 비활성화로 `.Text`/`.Header` 접미사 보존) + 신규 `TitleBar_DevBuild` 1키. 언어는 `localStorage` 로컬 전용(설정 영속은 미연결) — 하드코딩 한국어 추출(§R8)은 여전히 별도 작업 |
 | 값 변환기 17종 | `UI/Converters/ConnectionConverters.cs`(16), `SerialDirectionToBrushConverter.cs`(1) | 순수 함수 + Tailwind | `lib/{format,status,color}.ts` | — | Vitest | `DONE` | 색 상수를 CSS 토큰으로. Phase 9c 에서 `SerialDirectionToBrushConverter` 1종 완료 → `lib/serialTraffic.ts` + `app.css` 의 `--serial-tx`/`--serial-rx`(TX 파랑 / RX 초록, 테마별 2쌍). `AppThemeHelper.IsLightTheme()` 분기는 `.dark` 클래스가 대신한다. **Phase 19 — `ConnectionConverters.cs` 의 공개 `IValueConverter` 18종 전부 이식 완료**(파일 doc-comment 기준 공개 클래스 수 — 작업 지시의 "16종"과 다름, 아래 verification 에 18개 전수 나열): 브러시 11종(`BoolToColorBrush`/`MotorErrorBrush`/`DeviceCardStatusToBrush`/`MotionStateToBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`/`OpsDiffHighlight`/`OpsCompareStatusToBrush`/`OpsDiffDayTextBrush`/`OpsDeviceStatusBadgeToBrush`) → `lib/color.ts`(각 함수가 `var(--conn-*)`/`var(--ops-*)` 문자열 반환, 토큰은 `app.css` `:root`/`.dark`), 라벨/아이콘/가시성 5종(`DeviceCardStatusToLabel`/`MotionStateToButtonLabel`/`MotionStateToButtonIcon`/`BoolToVisibility`/`InverseBoolToVisibility`) → `lib/status.ts`(`visibleWhen`/`hiddenWhen` 불리언 헬퍼로, WinUI `Visibility` 타입 없음), 숫자 포맷 2종(`TimeSpanToShortString`/`IntToPaddedId`) → `lib/format.ts`. `ThemeAwareBrushes.NeutralBrush` → `--conn-neutral`(라이트 `#6B7280` / 다크 `rgba(255,255,255,0.3608)`, 알파 92/255). 호출부 배선은 `IntToPaddedIdConverter` ↔ `DeviceCard.tsx`/`DeviceHeader.tsx` 의 `padStart(2,"0")` 저위험 1건만(동작 100% 동일). 나머지 알려진 중복은 의도적으로 안 건드림 — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 상태별 색과 `formatDuration` 은 C# 과 실제로 다르고(Playing/Ready 색이 서로 바뀌어 있음, 분 패딩 없음) 재배선이 시각적 변경이 되므로, 운영시간 비교 배지(`CompareDialog.tsx`/`DevicePane.tsx`)는 이미 C# 과 동일한 헥스를 쓰고 있어 재배선이 순수 리팩터일 뿐이라 둘 다 남겨뒀다(**→ 이 가정은 Phase 30/33 에서 둘 다 틀린 것으로 확인돼 닫혔다** — 날짜 행 알파 값은 Phase 30, 칩 채우기 모델(불투명 vs `/20` 알파 + 어두운 텍스트)은 Phase 33). Vitest: `lib/{color,status,format}.test.ts` 3개 파일, 표 기반 패리티 테스트 **62**건 실측 통과(오케스트레이터 2026-10-02 ~06:37 KST: typecheck/lint PASS, `pnpm test` **446**/77 files = Phase 18 384 + 62; cargo **564**/clippy clean — 아래 verification). **Phase 28 — 위 "안 건드림" 중 색/라벨 2건(DeviceCard/DeviceHeader 상태 색 교체, Playing-only Stop 라벨)을 닫았다**, 아래 "Phase 28 verification" 참고. **Phase 29 — `formatDuration` 분 패딩 갭도 닫았다**(`DeviceCard.tsx` 가 `timeSpanToShortString` 을 직접 쓴다), 아래 "Phase 29 verification" 참고. **Phase 30 — 운영시간 비교 배지의 "순수 리팩터" 가정이 틀렸음을 확인하고 닫았다**: 상태 칩 헥스는 실제로 C# 과 같지만, 날짜 행 하이라이트(`bg-[#fbbf24]/20` 알파 20%)는 `OpsDiffHighlightConverter` 의 45/255(≈17.65%)와 달랐고, `OpsDiffDayTextBrushConverter` 는 `CompareDialog.tsx` 호출부에 전혀 안 꽂혀 있었다 — `opsDiffHighlight`/`opsDiffDayTextBrush` 로 배선해 닫았다, 아래 "Phase 30 verification" 참고. **Phase 31 — `DeviceDetail`/`Dashboard` 의 나머지 호출부(`BoolToColorBrush`/`MotorErrorBrush`/`PowerStatusToBrush`/`PowerStatusToDangerBrush`/`BoolToRelayLockBrush`)를 닫았다** — `DeviceHeader.tsx`/`DeviceCard.tsx`/`MotorGrid.tsx`/`PowerTab.tsx` 호출부 배선, 아래 "Phase 31 verification" 참고. **Phase 32 — Phase 31 이 범위 밖으로 남긴 Com/Relay/Play 패널의 Play 인디케이터 도트(`MotionStateToBrush`)를 닫았다** — `DeviceCard.tsx`/`DeviceHeader.tsx` 의 Play 도트가 `active`+Tailwind 대신 `motionStateBrush` 를 쓴다, 아래 "Phase 32 verification" 참고. **Phase 33 — Phase 19/28/30 이 "순수 리팩터"라 범위 밖으로 남긴 운영시간 비교 UI 상태 칩(`OpsCompareStatusToBrush`/`OpsDeviceStatusBadgeToBrush`)을 닫았다** — `CompareDialog.tsx`/`DevicePane.tsx` 의 `STATUS_CLASS`/`BADGE_CLASS`(알파 `/20` 배경 + 어두운 텍스트) 대신 `opsCompareStatusBrush`/`opsDeviceStatusBadgeBrush` 인라인 `style` + `text-white` 를 쓴다, 아래 "Phase 33 verification" 참고 |
@@ -5888,4 +5899,117 @@ class pattern. Left the paused badge, counters, clear-counts button, layout, and
 carries the new token and no longer contains `142_71`. Claude could not run `pnpm` in this
 session (permission denied, non-interactive). Orchestrator measured 2026-10-02 ~13:31 KST:
 typecheck/lint PASS, vitest **503**/82, cargo **584**, clippy clean.
+
+## Phase 45 verification (RailIndicators + ConnectionPopover 하드코딩 초록 → `--conn-success-fg` 테마 토큰 배선)
+
+오케스트레이터 인벤토리(2026-10-02 ~13:31 KST)는 Phase 44 가 끝낸 뒤에도 셸 크롬에
+`hsl(142_71%_45%)` 하드코딩이 두 곳 남아 있다고 확인했다 — `RailIndicators.tsx:32` 의 활성 점,
+`ConnectionPopover.tsx:85` 의 연결됨 `<Plug>`. Phase 44 의 StatusBar LIVE 배지와 달리, 이 두
+표면의 WinUI 소스는 **깨끗한 1:1 `SystemFillColorSuccessBrush` ThemeResource 바인딩이 아니다**:
+
+- `UI/ViewModels/SettingsViewModel.cs:70-72` 의 `ConnectionStatusBrush` 는 연결됨 `Color.FromArgb(255,
+  76, 201, 128)`(`#4CC980`)/연결 끊김 회색을 **코드에서 직접 생성**한다(ThemeResource 아님).
+- `MainWindow.xaml.cs:21-25` 의 트래픽 브러시 상수도 하드코딩이다 — `RxActiveTrafficBrush`
+  `#33D1C4`(청록)/`TxActiveTrafficBrush` `#FFA33A`(주황)/`ServerOnlineBrush` `#4CD964`(초록). 게다가
+  WinUI 는 RX/TX/Server 세 종류를 별도 멀티닷(`MainWindow.xaml:167-242`)으로 그리는데, React
+  `RailIndicators.tsx` 는 파일 헤더 주석이 명시하듯 이미 Serial/Server 두 점으로 의도적으로
+  단순화했다 — 이번 슬라이스가 그 단순화를 되돌리지는 않는다.
+
+오케스트레이터 결정: 그래도 Phase 34/44 가 이미 `app.css` 에 둔 Fluent 성공 **Foreground** 토큰
+`--conn-success-fg`(라이트 `#0f7b0f`/다크 `#6ccb5f`, `SystemFillColorSuccessBrush`)로 두 곳을
+통일한다 — 새 토큰(`--rail-active`/`--conn-plug` 등)을 만들지 않고, Ready/ON 악센트인
+`--conn-success`(역할이 다름)도 재사용하지 않는다.
+
+### 구현 요약
+
+1. **`RailIndicators.tsx`**: `Dot` 의 active 분기 `bg-[hsl(142_71%_45%)]` 를
+   `bg-[var(--conn-success-fg)]` 로 바꿨다. idle 분기(`bg-[hsl(var(--muted-foreground))]`),
+   레이아웃, 라벨, `useTrafficEvents`/`useTrafficStore` 배선은 전혀 건드리지 않았다.
+2. **`ConnectionPopover.tsx`**: 연결됨 `<Plug>` 의 `text-[hsl(142_71%_45%)]` 를
+   `text-[var(--conn-success-fg)]` 로 바꿨다. 연결 끊김 `<Unplug>`, 트리거 버튼 크롬, 다이얼로그
+   레이아웃, 포트 Select, 연결/연결해제, 가상 모드는 전혀 건드리지 않았다.
+3. `app.css` 에 새 토큰을 추가하지 않았다 — `--conn-success-fg` 는 Phase 34 가 이미 넣었다.
+
+### 테스트
+
+- `app/src/shell/RailIndicators.test.tsx` **신규 파일**(기존에 전용 테스트가 없었다 — §7 "트래픽
+  인디케이터 감쇠" 행이 이미 그 공백을 지적해 뒀다): `@tauri-apps/api/event`'s `listen` 을 모킹하고
+  `useTrafficStore.setState({ serialActive: true })` 로 활성 상태를 만든 뒤 렌더, 첫 점의
+  `className` 이 `bg-[var(--conn-success-fg)]` 를 포함하고 `142_71` 을 더는 포함하지 않는지
+  확인하는 `it()` 1건.
+- `ConnectionPopover.test.tsx` 의 기존 "connects to the selected port" 테스트에 두 줄 추가 —
+  연결 성공 후 트리거 버튼 안의 `<svg>`(Plug 아이콘) `class` 속성이 `text-[var(--conn-success-fg)]`
+  를 포함하고 `142_71` 을 포함하지 않는지 확인. 새 `it()` 블록은 만들지 않고 기존 케이스에 끼워
+  넣었다(더 작은 diff).
+- 두 파일 모두 vitest 파일 수 변화: `RailIndicators.test.tsx` 신규 1개 파일 + `it()` 1건,
+  `ConnectionPopover.test.tsx` 는 기존 `it()` 6건 그대로(신규 assertion 2줄만 기존 테스트 안에 추가).
+
+### Measured counts
+
+Claude 세션은 `pnpm` 권한이 거부되어(비대화형, non-interactive) 자체 실행하지 못했다.
+오케스트레이터가 2026-10-02 ~13:38 KST 에 직접 실측했다:
+
+```bash
+cd app && pnpm typecheck && pnpm lint && pnpm test
+cd app/src-tauri && cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee
+cd app/src-tauri && cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings
+```
+
+| 명령 | 상태 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** (오케스트레이터 실측 2026-10-02 ~13:38 KST) |
+| `cd app && pnpm lint` | **PASS** |
+| `cd app && pnpm test` | **PASS** — vitest **504** / **83** files (Phase 44 503/82 + `RailIndicators.test.tsx` 신규 파일 1개·`it()` 1건; `ConnectionPopover.test.tsx` 는 기존 6건 안에 assertion 2줄만 추가해 `it()` 수 불변) |
+| `cargo test -p acc-backend -p acc-core -p acc-protocol -p acc-xbee` | **PASS** — **584** (Rust 미변경) |
+| `cargo clippy -p acc-backend -p acc-core -p acc-xbee --all-targets -- -D warnings` | **PASS** — clean |
+
+`rg '142_71' app/src` 실측: `ConnectionPopover.test.tsx`/`RailIndicators.test.tsx`/
+`SerialMonitorPage.test.tsx` 의 `not.toContain("142_71")` 어서션 문자열 3건만 남는다 — 실제 하드코딩
+클래스(`bg-[hsl(142_71%_45%)]`/`text-[hsl(142_71%_45%)]`)는 더 이상 없다.
+
+### 안 건드린 것 (의도적)
+
+- WinUI RX 청록/TX 주황/서버 초록 멀티닷 복원, React 의 Serial/Server 2-점 단순화 — 범위 밖.
+- `ConnectionStatusBrush`/`BoolToColorBrushConverter` 를 쓰는 `SettingsPage.xaml:96-109`(Settings
+  페이지의 다른 연결 표시 경로) — 이 크롬 슬라이스 범위 밖.
+- `--conn-success`(Ready/ON/unlocked 악센트) — 다크 hex 가 우연히 비슷해도 역할이 달라 재사용하지
+  않았다.
+- 새 토큰(`--rail-active`/`--conn-plug` 등) — 만들지 않았다.
+- ConnectionPopover 의 connect/disconnect/port-list/가상모드 로직, 레이아웃, StatusBar(Phase 44
+  완료), Rust, ARM64, `PasswordVault`, 골든 COM, 필드 파일럿, §11 Play/Stop 커맨드, 자동동기화
+  카운트다운, Segoe 폰트 번들링 — 전혀 건드리지 않았다.
+- 커밋/푸시하지 않았다(오케스트레이터가 커밋).
+
+### 변경 파일 목록
+
+| 파일 | 변경 |
+|---|---|
+| `app/src/shell/RailIndicators.tsx` | 활성 점 `hsl(142_71%_45%)` → `var(--conn-success-fg)` |
+| `app/src/shell/ConnectionPopover.tsx` | 연결됨 Plug `hsl(142_71%_45%)` → `var(--conn-success-fg)` |
+| `app/src/shell/RailIndicators.test.tsx` | 신규 — 활성 점 토큰 assertion 1건 |
+| `app/src/shell/ConnectionPopover.test.tsx` | 기존 "connects to the selected port" 케이스에 Plug 토큰 assertion 2줄 추가 |
+| `docs/migration-status.md` | 요약 Phase 45 항목 + §5 세 행(연결 상태 버튼/시리얼·서버 트래픽 인디케이터) + 이 절 |
+
+### English summary
+
+The orchestrator's inventory found two hardcoded `hsl(142_71%_45%)` success greens still left in
+shell chrome after Phase 44: `RailIndicators.tsx:32`'s active dot and `ConnectionPopover.tsx:85`'s
+connected `<Plug>`. Unlike Phase 44's StatusBar LIVE badge, neither WinUI source is a clean 1:1
+`SystemFillColorSuccessBrush` ThemeResource bind: `SettingsViewModel.cs:70-72`'s
+`ConnectionStatusBrush` hardcodes ARGB (`#4CC980` connected / gray disconnected) in code, and
+`MainWindow.xaml.cs:21-25`'s traffic brush constants are also hardcoded (`RxActiveTrafficBrush`
+`#33D1C4` teal, `TxActiveTrafficBrush` `#FFA33A` orange, `ServerOnlineBrush` `#4CD964` green) across
+a WinUI multi-dot RX/TX/Server layout that React's `RailIndicators.tsx` already intentionally
+simplified into two dots (Serial/Server), per its header comment — this slice does not restore
+that multi-dot chrome. The orchestrator's call was to unify both surfaces on the existing
+`--conn-success-fg` token (light `#0f7b0f`/dark `#6ccb5f`) from Phase 34/44 rather than invent a
+new token or reuse `--conn-success` (different role — Ready/ON). Swapped exactly the two classes;
+left idle dots, layout, connect/disconnect/port-list/virtual-mode logic, and StatusBar (Phase 44)
+untouched. Added a new `RailIndicators.test.tsx` (one `it()`, asserting the active dot's className
+carries the token and no longer contains `142_71`) since no dedicated test file existed before, and
+two assertion lines inside `ConnectionPopover.test.tsx`'s existing "connects to the selected port"
+case for the Plug icon. Claude could not run `pnpm`/`cargo` in this session (permission denied,
+non-interactive); the orchestrator measured 2026-10-02 ~13:38 KST: typecheck/lint PASS, vitest
+**504**/83, cargo **584**, clippy clean. `rg '142_71' app/src` after this change finds only the
+three `not.toContain("142_71")` assertion strings, no remaining hardcoded classes.
 

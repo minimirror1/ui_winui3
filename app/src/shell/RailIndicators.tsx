@@ -29,7 +29,7 @@ function Dot({ label, active }: { label: string; active: boolean }) {
       <span
         className={cn(
           "h-2 w-2 rounded-full transition-colors duration-300",
-          active ? "bg-[hsl(142_71%_45%)]" : "bg-[hsl(var(--muted-foreground))]",
+          active ? "bg-[var(--conn-success-fg)]" : "bg-[hsl(var(--muted-foreground))]",
         )}
       />
     </span>

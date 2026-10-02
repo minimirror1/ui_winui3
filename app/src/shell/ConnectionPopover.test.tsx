@@ -92,6 +92,10 @@ describe("shell — ConnectionPopover", () => {
       virtualMode: false,
     });
     expect(screen.getByText("연결됨")).toBeInTheDocument();
+
+    const plugIcon = screen.getByRole("button", { name: "연결 상태" }).querySelector("svg");
+    expect(plugIcon?.getAttribute("class")).toContain("text-[var(--conn-success-fg)]");
+    expect(plugIcon?.getAttribute("class")).not.toContain("142_71");
   });
 
   it("disconnects an active connection", async () => {
