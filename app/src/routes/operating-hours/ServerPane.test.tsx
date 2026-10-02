@@ -138,3 +138,29 @@ describe("ServerPane — chip background token (OperatingHoursSyncPage.xaml:139 
     expect(className).not.toContain("bg-[#223a2b]");
   });
 });
+
+/**
+ * Static XAML Button Background literal parity (Phase 59) — the load-from-server button fill
+ * must come from --ops-server-load-bg instead of being left unspecified / a hardcoded hex.
+ */
+describe("ServerPane — load button background token (OperatingHoursSyncPage.xaml:166 Background parity)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("fills the load-from-server button with --ops-server-load-bg", () => {
+    render(<ServerPane />);
+
+    const className = screen.getByRole("button", { name: "서버에서 불러오기" }).className;
+    expect(className).toContain("bg-[var(--ops-server-load-bg)]");
+    expect(className).not.toContain("bg-[#173922]");
+  });
+
+  it("does not put the load button's background on the push-to-server button", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByRole("button", { name: "서버로 전송" }).className).not.toContain(
+      "ops-server-load-bg",
+    );
+  });
+});

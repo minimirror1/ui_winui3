@@ -48,7 +48,7 @@ export function ServerPane() {
             variant="outline"
             disabled={isLoading}
             onClick={() => void loadFromServer()}
-            className="border-[var(--ops-server-panel-border)] text-[var(--ops-server-accent)]"
+            className="border-[var(--ops-server-panel-border)] bg-[var(--ops-server-load-bg)] text-[var(--ops-server-accent)]"
           >
             {t("OperatingHours_Server_LoadButton")}
           </Button>

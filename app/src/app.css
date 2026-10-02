@@ -55,6 +55,9 @@
      Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
   --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
+  /* OperatingHoursSyncPage.xaml static Button Background literal, NOT a ThemeDictionary key (Phase 59).
+     Same hex both themes — WinUI hardcodes this, it is not a ThemeResource. */
+  --ops-server-load-bg: #173922; /* OperatingHoursSyncPage.xaml:166 Load button Background */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 56, AutoSyncBadge Background) — light. */
   --ops-autosync-badge-bg: #2563eb; /* OpsAutoSyncBadgeBrush, OperatingHoursSyncPage.xaml:25 */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — light. */
@@ -212,6 +215,9 @@
      Same hex as light — WinUI hardcodes these, they are not ThemeResources. */
   --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
+  /* OperatingHoursSyncPage.xaml static Button Background literal, NOT a ThemeDictionary key (Phase 59).
+     Same hex as light — WinUI hardcodes this, it is not a ThemeResource. */
+  --ops-server-load-bg: #173922; /* OperatingHoursSyncPage.xaml:166 Load button Background */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 56, AutoSyncBadge Background) — dark. */
   --ops-autosync-badge-bg: #1f4f88; /* OpsAutoSyncBadgeBrush, OperatingHoursSyncPage.xaml:39 */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — dark. */
