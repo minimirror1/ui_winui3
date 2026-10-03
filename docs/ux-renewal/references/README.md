@@ -9,7 +9,6 @@
 | `grandma3-onpc.png` | grandMA3 onPC | https://help.malighting.com/grandMA3/2.3/HTML/qsg_first_view.html (`qsg_03_interface_v2-3.png`) |
 | `home-assistant-dashboard.png` | Home Assistant | https://www.home-assistant.io/dashboards/dashboards/ (`/images/dashboards/home-dashboard-overview.png`) |
 | `ur-polyscope-pendant.png` | Universal Robots PolyScope / Teach Pendant | https://www.universal-robots.com/products/standard-tp/ (Storyblok) |
-| `ha-sections.png` | Home Assistant (보조) | https://www.home-assistant.io/getting-started/onboarding_dashboard/ (`/images/dashboards/sections_view.png`) |
 
 작성 세션(Claude Fable, 비대화형)에서는 네트워크가 막혀 비어 있었고, 2026-10-03 ~10:21 KST 오케스트레이터 10분 점검에서 위 URL로 받았다.
 커뮤니티 칭찬 인용(§3 "확인 필요")은 아직 검증하지 않았다.
