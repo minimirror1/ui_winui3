@@ -42,6 +42,9 @@ export function SerialMonitorPage() {
   const isPaused = useSerialMonitorStore((state) => state.isPaused);
   const isComRawCaptureEnabled = useSerialMonitorStore((state) => state.isComRawCaptureEnabled);
   const setComRawCapture = useSerialMonitorStore((state) => state.setComRawCapture);
+  const selectedSeq = useSerialMonitorStore((state) => state.selectedSeq);
+  const select = useSerialMonitorStore((state) => state.select);
+  const selectedPacketSeq = useSerialMonitorStore((state) => state.selectedPacketSeq);
 
   const visibleEntries = useMemo(() => selectVisibleEntries({ entries, filter }), [entries, filter]);
   const visibleComRaw = useMemo(
@@ -55,11 +58,17 @@ export function SerialMonitorPage() {
 
   const exportItems =
     tab === "serial" ? visibleEntries : tab === "packets" ? visiblePackets : visibleComRaw;
+  const selectedItems =
+    tab === "packets"
+      ? visiblePackets.filter((entry) => entry.seq === selectedPacketSeq)
+      : (tab === "serial" ? visibleEntries : visibleComRaw).filter(
+          (entry) => entry.seq === selectedSeq,
+        );
   const autoScroll = isAutoScroll && !isPaused;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <Toolbar tab={tab} exportItems={exportItems} />
+      <Toolbar tab={tab} exportItems={exportItems} selectedItems={selectedItems} />
 
       <div role="tablist" aria-label={t("SerialMonitor_Title")} className="flex gap-1">
         {TABS.map((item) => (
@@ -89,7 +98,9 @@ export function SerialMonitorPage() {
             autoScroll={autoScroll}
             emptyLabel={t("SerialMonitor_Empty")}
             label={t("SerialMonitor_Tab_Serial")}
-            renderRow={(entry) => <TrafficRow entry={entry} />}
+            renderRow={(entry) => (
+              <TrafficRow entry={entry} selected={entry.seq === selectedSeq} onSelect={select} />
+            )}
           />
         )}
 
@@ -122,7 +133,9 @@ export function SerialMonitorPage() {
               autoScroll={autoScroll}
               emptyLabel={t("SerialMonitor_Empty")}
               label={t("SerialMonitor_Tab_ComRaw")}
-              renderRow={(entry) => <TrafficRow entry={entry} />}
+              renderRow={(entry) => (
+                <TrafficRow entry={entry} selected={entry.seq === selectedSeq} onSelect={select} />
+              )}
             />
           </>
         )}

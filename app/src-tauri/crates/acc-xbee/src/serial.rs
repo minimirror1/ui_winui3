@@ -129,6 +129,17 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         }
     }
 
+    /// `_settingsService.ResponseTimeoutSeconds`, pushed in rather than read live.
+    ///
+    /// C# reads `ISettingsService.ResponseTimeoutSeconds` fresh on every `SendBinaryQueryAsync`
+    /// (`SerialService.cs:163`); here one service is built per *connection*, not per command
+    /// (Phase 27), so there is nothing to read live from. The app layer calls this before every
+    /// command instead (`commands::device::live_service`), which gets the same effect: a change
+    /// on the Settings page takes hold on the very next query.
+    pub fn set_response_timeout_ms(&mut self, response_timeout_ms: u64) {
+        self.config.response_timeout_ms = response_timeout_ms;
+    }
+
     /// Attaches the shared serial-traffic tap (`AppState.traffic.serial`) so this service's
     /// protocol I/O feeds the same monitor the diagnostics IPC drains, instead of only the demo
     /// generator. Optional and chainable off [`SerialService::new`]; a service built without it

@@ -104,6 +104,7 @@ pub fn run() {
             commands::device::device_ping,
             commands::device::device_scan,
             commands::diagnostics::decode_packet_hex,
+            commands::diagnostics::decode_packets_hex,
             commands::files::device_get_file,
             commands::files::device_get_files,
             commands::files::device_save_file,

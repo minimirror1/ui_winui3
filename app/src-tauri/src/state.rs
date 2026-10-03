@@ -1,10 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use acc_backend::dashboard_sync::DeviceRoster;
 use acc_backend::{BackendServiceSupervisor, BackendTrafficTap};
+use acc_core::migrate;
 use acc_core::paths::SettingsPaths;
 use acc_core::settings::{AppSettings, BackendSettings};
 use acc_core::time_sync::NetworkTimeService;
@@ -126,11 +127,28 @@ pub struct AppState {
 impl AppState {
     /// Loads `app-settings.json` from under `data_dir` (Tauri's `app_local_data_dir()`).
     ///
-    /// TODO(Phase 9b+): run `acc_core::migrate` against the legacy WinUI data directories before
-    /// this load, so upgrading users keep their settings. Deferred here to keep this phase to the
-    /// Connection section; see docs/migration-plan.md R4.
+    /// The legacy WinUI data directories are migrated in first, so upgrading users keep their
+    /// settings; see `docs/migration-plan.md` R4.
     pub fn new(data_dir: PathBuf) -> Self {
         let paths = SettingsPaths::new(data_dir);
+
+        // `migration-plan.md` R4 — the Tauri bundle's data directory is not WinUI's, so the
+        // three JSON files are carried over before anything reads them. `%LOCALAPPDATA%` is
+        // absent off Windows, which is the only place WinUI ever ran: no variable, no legacy
+        // root, and `migrate_settings` reports every file as `NotFound`.
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            let report = migrate::migrate_settings(
+                &paths,
+                &migrate::legacy_roots_in(Path::new(&local_app_data)),
+            );
+            if report.copied_any() {
+                tracing::info!("settings: imported from the legacy WinUI data directory");
+            }
+            for (name, error) in report.failures() {
+                tracing::warn!(file = name, error, "settings: legacy copy could not be imported");
+            }
+        }
+
         let settings_file = paths.app_settings_file();
         let settings = AppSettings::load(&settings_file);
         let backend_settings_file = paths.backend_settings_file();

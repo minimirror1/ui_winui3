@@ -53,9 +53,12 @@ export function canSetPower(
   return isRelayUnlocked && (action === "On" ? !isRelayOn(device) : isRelayOn(device));
 }
 
-/** `RegisterLoadError(section, message)` — one line per failure, newline separated. */
-function appendLoadError(current: string, message: string): string {
-  const formatted = `Files: ${message}`;
+/**
+ * `RegisterLoadError(section, message)` — one line per failure, newline separated. `section` is
+ * C#'s own parameter; the two call sites here are `"Files"` and `"Motors"`.
+ */
+function appendLoadError(current: string, section: string, message: string): string {
+  const formatted = `${section}: ${message}`;
   return current.trim() === "" ? formatted : `${current}\n${formatted}`;
 }
 
@@ -272,7 +275,11 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
             motors.length === 0 ? "No motors found." : `Loaded ${motors.length} motors.`,
         });
       } catch (err) {
-        set({ motorsStatusMessage: err instanceof Error ? err.message : String(err) });
+        const message = toMessage(err);
+        set({
+          motorsStatusMessage: `Failed to load motors: ${message}`,
+          loadError: appendLoadError(get().loadError, "Motors", message),
+        });
       }
     },
 
@@ -286,6 +293,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     },
 
     refreshMotors: async (deviceId) => {
+      // `RefreshMotorsAsync` clears `LastLoadError` before loading.
+      set({ loadError: "" });
       await get().fetchMotors(deviceId);
       await get().pollMotorState(deviceId);
     },
@@ -339,7 +348,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           set({
             isFileLoading: false,
             filesStatusMessage: listing.statusMessage,
-            loadError: appendLoadError(get().loadError, listing.errorDetail),
+            loadError: appendLoadError(get().loadError, "Files", listing.errorDetail),
           });
           return;
         }
@@ -366,7 +375,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         set({
           isFileLoading: false,
           filesStatusMessage: `Failed to load files: ${message}`,
-          loadError: appendLoadError(get().loadError, message),
+          loadError: appendLoadError(get().loadError, "Files", message),
         });
       }
     },
@@ -401,7 +410,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           loadError:
             result.errorDetail === ""
               ? get().loadError
-              : appendLoadError(get().loadError, result.errorDetail),
+              : appendLoadError(get().loadError, "Files", result.errorDetail),
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -416,7 +425,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           fileSaveBlockWarning: READ_FAILURE_SAVE_BLOCK_WARNING,
           fileSaveToken: null,
           filesStatusMessage: `Failed to load file content: ${message}`,
-          loadError: appendLoadError(get().loadError, message),
+          loadError: appendLoadError(get().loadError, "Files", message),
         });
       }
     },
@@ -446,13 +455,13 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           filesStatusMessage: result.statusMessage,
           loadError: result.success
             ? get().loadError
-            : appendLoadError(get().loadError, result.errorDetail),
+            : appendLoadError(get().loadError, "Files", result.errorDetail),
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         set({
           filesStatusMessage: `Failed to save file: ${message}`,
-          loadError: appendLoadError(get().loadError, message),
+          loadError: appendLoadError(get().loadError, "Files", message),
         });
       }
     },
@@ -476,7 +485,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
             : `Verification failed: ${result.errorDetail}`,
           loadError: result.success
             ? get().loadError
-            : appendLoadError(get().loadError, result.errorDetail),
+            : appendLoadError(get().loadError, "Files", result.errorDetail),
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -484,7 +493,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           verificationResult: `Verification failed: ${message}`,
           isVerificationDialogOpen: true,
           filesStatusMessage: `Verification failed: ${message}`,
-          loadError: appendLoadError(get().loadError, message),
+          loadError: appendLoadError(get().loadError, "Files", message),
         });
       }
     },

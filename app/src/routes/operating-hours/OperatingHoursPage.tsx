@@ -1,5 +1,8 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
+import { OPS_BATCH_PROGRESS_EVENT } from "@/ipc/events";
+import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { AutosyncCountdownBadge } from "./AutosyncCountdownBadge";
 import { CompareDialog } from "./CompareDialog";
@@ -22,6 +25,16 @@ export function OperatingHoursPage() {
     void hydrate().then(() => loadFromServer());
     return () => reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<OpsBatchProgressPayload>(OPS_BATCH_PROGRESS_EVENT, (event) => {
+      useOperatingHoursStore.getState().applyBatchProgress(event.payload);
+    }).catch(() => undefined);
+
+    return () => {
+      void unlisten.then((fn) => fn?.());
+    };
   }, []);
 
   return (

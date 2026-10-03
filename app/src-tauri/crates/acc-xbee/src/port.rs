@@ -118,10 +118,54 @@ impl SerialLink for SerialPortLink {
     }
 }
 
+/// `SettingsViewModel.RefreshPorts`'s `OrderBy(option => option.PortName,
+/// StringComparer.OrdinalIgnoreCase)`.
+///
+/// The `then_with` is not in the C#: `StringComparer.OrdinalIgnoreCase` is a total order, so
+/// names differing only in case still get a stable, deterministic order instead of depending on
+/// the sort's tie-breaking.
+pub fn sort_port_names(names: &mut [String]) {
+    names.sort_by(|left, right| {
+        left.to_ascii_lowercase()
+            .cmp(&right.to_ascii_lowercase())
+            .then_with(|| left.cmp(right))
+    });
+}
+
 /// `SerialPortWrapper.GetPortNames` — port names, or an empty list when enumeration fails.
 #[must_use]
 pub fn list_ports() -> Vec<String> {
-    serialport::available_ports()
+    let mut names: Vec<String> = serialport::available_ports()
         .map(|ports| ports.into_iter().map(|port| port.port_name).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    sort_port_names(&mut names);
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sorts_ordinally_not_naturally() {
+        // `StringComparer.OrdinalIgnoreCase` is a plain string compare, not a natural sort, so
+        // "COM10" sorts before "COM2" — the '1' byte is less than the '2' byte.
+        let mut names = vec!["COM10".to_string(), "COM2".to_string(), "COM1".to_string()];
+        sort_port_names(&mut names);
+        assert_eq!(names, vec!["COM1", "COM10", "COM2"]);
+    }
+
+    #[test]
+    fn sorts_case_insensitively() {
+        let mut names = vec!["ttyUSB1".to_string(), "TTYUSB0".to_string()];
+        sort_port_names(&mut names);
+        assert_eq!(names, vec!["TTYUSB0", "ttyUSB1"]);
+    }
+
+    #[test]
+    fn empty_slice_is_a_no_op() {
+        let mut names: Vec<String> = Vec::new();
+        sort_port_names(&mut names);
+        assert!(names.is_empty());
+    }
 }

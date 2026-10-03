@@ -17,6 +17,7 @@ use ts_rs::TS;
 use acc_core::settings::{normalize_theme, AppSettings};
 use acc_core::timezone;
 
+use crate::commands::device::new_service;
 use crate::events::TIME_SYNC_STATUS;
 use crate::state::AppState;
 
@@ -102,16 +103,39 @@ pub fn set_theme(state: State<AppState>, theme: String) -> Result<AppSettingsDto
     Ok(AppSettingsDto::from(&*settings))
 }
 
-/// `IsVirtualModeEnabled` 토글. 모드가 바뀌면 지금 쥐고 있는 연결은 더 이상 유효하지 않다 —
-/// 실장치 → 가상이면 COM 포트를 계속 쥐고 있을 이유가 없고, 가상 → 실장치면 하드웨어 없는
-/// 세션으로 장치에 명령을 보낼 수는 없다. 그래서 어느 방향이든 먼저 끊는다 (Phase 27).
-/// 잠금 순서는 `live_serial` → `settings` → `serial`.
+/// `IsVirtualModeEnabled` 토글 — C# `OnIsVirtualModeEnabledChanged` 전체 ( `_ =
+/// ConnectCoreAsync(autoScanAfterConnect: false)` 쪽까지 ): 지금 쥐고 있는 연결은 모드가
+/// 바뀌는 순간 더 이상 유효하지 않으므로 먼저 끊는다 (Phase 27). 그다음은 세 갈래다 —
+/// 켜는데 원래 연결 중이었으면 그걸로 끝 (토글, 연결 안 됨); 켜는데 원래 연결 중이
+/// 아니었으면 가상 세션을 새로 연결 (하드웨어를 건드리지 않으므로 실패할 수 없다); 끄면
+/// 어느 쪽이든 연결 안 됨. 잠금 순서는 `live_serial` → `settings` → `serial` — 그래서
+/// 토글 직전 상태를 읽는 것도 `live_serial` 을 쥔 다음이다.
 #[tauri::command]
 pub async fn set_virtual_mode(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<AppSettingsDto, String> {
-    state.live_serial.lock().await.disconnect();
+    let mut session = state.live_serial.lock().await;
+    let was_connected = {
+        let serial = state.serial.lock().expect("serial mutex poisoned");
+        serial.connected
+    };
+
+    // 모드가 바뀌면 지금 쥐고 있는 연결은 더 이상 유효하지 않다 (Phase 27).
+    session.disconnect();
+
+    // C# `OnIsVirtualModeEnabledChanged(true)` 는 `ConnectCoreAsync` 로 간다: 그 전에 연결이
+    // 있었으면 끊고 끝나고(토글), 없었으면 바로 연결한다. 가상 모드의 연결은 하드웨어를
+    // 건드리지 않으므로 실패할 수 없다 — 포트/보율은 `new_service` 의 가상 분기가 무시한다.
+    let connected = if virtual_mode_connects(enabled, was_connected) {
+        session
+            .connect_with(|| new_service(&state, true, "", acc_xbee::port::DEFAULT_BAUD_RATE))
+            .map_err(|err| err.to_string())?;
+        true
+    } else {
+        false
+    };
+    drop(session);
 
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
     settings.is_virtual_mode_enabled = enabled;
@@ -120,13 +144,22 @@ pub async fn set_virtual_mode(
         .map_err(|err| err.to_string())?;
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
+    // 셋 중 하나다: 켜는데 원래 연결 중이었으면 토글(연결 해제), 켜는데 원래 연결 중이
+    // 아니었으면 방금 연결한 가상 세션, 끄면 항상 연결 안 됨.
     serial.virtual_mode = enabled;
-    // 방금 세션을 버렸으므로 어느 방향이든 "연결 안 됨" 이다. Phase 27 이전에는 실장치 →
-    // 가상 전환에서 이 플래그가 `true` 로 남았는데, 그때는 쥐고 있는 포트 자체가 없어서
-    // 거짓말이 될 수 없었다.
-    serial.connected = false;
+    serial.connected = connected;
 
     Ok(AppSettingsDto::from(&*settings))
+}
+
+/// The net effect of `OnIsVirtualModeEnabledChanged` / `ConnectCoreAsync`'s toggle-or-connect
+/// branch, pulled out of [`set_virtual_mode`] so the three-way behaviour is unit-testable without
+/// a live `AsyncMutex<SerialSession>`: turning it on while already connected is a pure toggle
+/// (disconnect, report not connected); turning it on while not connected opens the virtual session
+/// (which cannot fail to connect — see [`set_virtual_mode`]); turning it off always ends not
+/// connected.
+fn virtual_mode_connects(enabled: bool, was_connected: bool) -> bool {
+    enabled && !was_connected
 }
 
 #[tauri::command]
@@ -150,10 +183,12 @@ pub fn set_last_port_auto_connect(
 /// the settings screen cannot write an out-of-range value to disk.
 #[tauri::command]
 pub fn settings_patch(
+    app: AppHandle,
     state: State<AppState>,
     patch: SettingsPatch,
 ) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
+    let scan_range_before = settings.normalized_scan_range();
 
     if let Some(value) = patch.response_timeout_seconds {
         settings.response_timeout_seconds = clamp_seconds(value);
@@ -166,6 +201,15 @@ pub fn settings_patch(
     }
     if let Some(value) = patch.ping_country_code {
         settings.ping_country_code = timezone::normalize_country_code_or_default(&value);
+        // `OnPingCountryCodeChanged` — 국가를 고르면 그 나라의 첫 시간대가 함께 선택된다
+        // (`GetOptionsForCountry(normalized).FirstOrDefault()`); 카탈로그에 없는 나라면
+        // 국가 코드만 저장한다. 같은 패치가 시간대를 직접 지정했으면 아래의 그쪽이 이긴다.
+        if patch.ping_time_zone_id.is_none() {
+            if let Some(time_zone_id) = matching_time_zone_for_country(&settings.ping_country_code)
+            {
+                settings.ping_time_zone_id = time_zone_id.to_owned();
+            }
+        }
     }
     if let Some(value) = patch.ping_time_zone_id {
         settings.ping_time_zone_id = timezone::find_by_time_zone_id_or_default(Some(&value))
@@ -185,13 +229,33 @@ pub fn settings_patch(
     settings
         .save(&state.settings_file)
         .map_err(|err| err.to_string())?;
-    Ok(AppSettingsDto::from(&*settings))
+    let scan_range_changed = settings.normalized_scan_range() != scan_range_before;
+    let dto = AppSettingsDto::from(&*settings);
+    drop(settings);
+
+    // `OperatingHoursAutoSyncService.RunOnceAsync` 는 매 실행마다 `ScanStartId`/`ScanEndId` 를
+    // 다시 읽지만, 이쪽 루프는 시작할 때의 범위를 들고 있다. 범위가 실제로 바뀐 저장에서만
+    // 다시 세운다 — 숫자 칸에서 포커스가 빠질 때마다 세 루프를 재시작하지 않도록.
+    if scan_range_changed {
+        crate::background::restart_backend_services_if_running(&app);
+    }
+
+    Ok(dto)
 }
 
 /// `Math.Clamp(Math.Round(value, 1), 0.1, 60)` — the response-timeout/ping-interval `NumberBox`
 /// clamp, reapplied at the save boundary.
 fn clamp_seconds(value: f64) -> f64 {
     ((value * 10.0).round() / 10.0).clamp(0.1, 60.0)
+}
+
+/// `GetOptionsForCountry(normalized).FirstOrDefault()` — `None` when the (already normalized)
+/// country code has no catalog entry, matching `OnPingCountryCodeChanged`'s "country code only"
+/// fallback.
+fn matching_time_zone_for_country(country_code: &str) -> Option<&'static str> {
+    timezone::options_for_country(country_code)
+        .first()
+        .map(|option| option.time_zone_id)
 }
 
 /// `SettingsViewModel.PingPreviewText` + `FormatPingPayloadPreview`, evaluated at "now" since
@@ -291,4 +355,44 @@ fn open_path(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{matching_time_zone_for_country, virtual_mode_connects};
+
+    // `OnIsVirtualModeEnabledChanged` / `ConnectCoreAsync`'s net effect.
+
+    #[test]
+    fn turning_on_while_already_connected_is_a_toggle_off() {
+        assert!(!virtual_mode_connects(true, true));
+    }
+
+    #[test]
+    fn turning_on_while_not_connected_connects() {
+        assert!(virtual_mode_connects(true, false));
+    }
+
+    #[test]
+    fn turning_off_is_never_connected() {
+        assert!(!virtual_mode_connects(false, true));
+        assert!(!virtual_mode_connects(false, false));
+    }
+
+    // `OnPingCountryCodeChanged`'s auto-selected time zone.
+
+    #[test]
+    fn country_with_catalog_entries_picks_the_first_one() {
+        // `OPTIONS` lists the US zones in the order Eastern, Central, Mountain, Pacific.
+        assert_eq!(
+            matching_time_zone_for_country("US"),
+            Some("America/New_York")
+        );
+        assert_eq!(matching_time_zone_for_country("KR"), Some("Asia/Seoul"));
+    }
+
+    #[test]
+    fn country_without_catalog_entries_has_no_match() {
+        assert_eq!(matching_time_zone_for_country("ZZ"), None);
+    }
 }

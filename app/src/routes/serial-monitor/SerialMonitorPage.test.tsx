@@ -84,6 +84,26 @@ describe("SerialMonitorPage", () => {
     }
   });
 
+  it("selects a serial row on click and enables Copy selected only then", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<SerialMonitorPage />);
+      act(() => {
+        useSerialMonitorStore.getState().queueSerial(PING_BATCH);
+        vi.advanceTimersByTime(FLUSH_INTERVAL_MS);
+      });
+
+      const copySelectedButton = screen.getByRole("button", { name: "선택 복사" });
+      expect(copySelectedButton).toBeDisabled();
+
+      fireEvent.click(screen.getByRole("button", { name: /00 01 01 00 00/ }));
+
+      expect(copySelectedButton).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("switches to the Packets tab and shows the decoded summary row", async () => {
     vi.useFakeTimers();
     try {

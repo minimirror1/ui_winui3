@@ -45,7 +45,7 @@ use ts_rs::TS;
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
-use crate::events::OPS_AUTOSYNC_COUNTDOWN;
+use crate::events::{OPS_AUTOSYNC_COUNTDOWN, OPS_BATCH_PROGRESS};
 use crate::state::AppState;
 
 /// `CountdownStartRequested?.Invoke(this, 60)` — `OperatingHoursSyncViewModel.cs:323`, the fixed
@@ -216,6 +216,18 @@ pub struct OperatingHoursCompareResultDto {
     pub status: String,
     pub days: Vec<OperatingHoursCompareDayDto>,
     pub message: String,
+}
+
+/// `OperatingHoursSyncViewModel`'s `BatchDone`/`BatchTotal`/`BatchProgressValue` — one event per
+/// device written. `progress` travels pre-computed, same as `ScanProgressPayload` does for the
+/// scan dialog (`commands/device.rs`).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/OpsBatchProgressPayload.ts")]
+pub struct OpsBatchProgressPayload {
+    pub done: i32,
+    pub total: i32,
+    pub progress: f64,
 }
 
 // ── server load / push ─────────────────────────────────────────────────
@@ -438,18 +450,37 @@ pub async fn ops_send_to_device(
 /// `OperatingHoursDeviceSyncService.SyncRangeAsync` — sequential, inclusive, range auto-normalized
 /// (min/max swap if `from > to`). One device's failure does not stop the rest, same as C#'s
 /// per-iteration `try`/`catch`.
+///
+/// `BatchDone`/`BatchTotal`/`BatchProgressValue` (`OperatingHoursSyncViewModel.cs:226-238`) — one
+/// [`OPS_BATCH_PROGRESS`] event per device written, so the batch dialog's progress bar moves
+/// instead of sitting idle until the whole range finishes.
 #[tauri::command]
 pub async fn ops_send_to_device_range(
+    app: AppHandle,
     state: State<'_, AppState>,
     start_device_id: i32,
     end_device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
-    send_schedule_to_device_range(
+    send_schedule_to_device_range_reporting(
         &state,
         start_device_id,
         end_device_id,
         &schedule_for_device_push(&days),
+        |done, total| {
+            let _ = app.emit(
+                OPS_BATCH_PROGRESS,
+                OpsBatchProgressPayload {
+                    done,
+                    total,
+                    progress: if total > 0 {
+                        (f64::from(done) / f64::from(total)) * 100.0
+                    } else {
+                        0.0
+                    },
+                },
+            );
+        },
     )
     .await
 }
@@ -459,23 +490,45 @@ pub async fn ops_send_to_device_range(
 /// Split out of [`ops_send_to_device_range`] because the Phase 10 top-of-hour task
 /// (`background::AppOperatingHoursDeviceSync`) pushes the schedule the *server* returned, R6
 /// checksum and all, where the page rebuilds a null-metadata one — see
-/// `acc_backend::ops_autosync`'s module doc.
+/// `acc_backend::ops_autosync`'s module doc. That caller passes a no-op progress callback: nothing
+/// is listening to the unattended hourly write, so there is no dialog for it to update.
 pub(crate) async fn send_schedule_to_device_range(
     state: &AppState,
     start_device_id: i32,
     end_device_id: i32,
     schedule: &OperatingHoursSchedule,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    send_schedule_to_device_range_reporting(
+        state,
+        start_device_id,
+        end_device_id,
+        schedule,
+        |_, _| {},
+    )
+    .await
+}
+
+/// The reporting half of [`send_schedule_to_device_range`] — `on_progress(done, total)` fires
+/// after each device's write, `done` being the 1-based count pushed so far.
+async fn send_schedule_to_device_range_reporting(
+    state: &AppState,
+    start_device_id: i32,
+    end_device_id: i32,
+    schedule: &OperatingHoursSchedule,
+    on_progress: impl Fn(i32, i32),
+) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
     let mut service = live_service(state).await?;
 
     let (start, end) = clamp_range(start_device_id, end_device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(state);
+    let total = i32::from(end) - i32::from(start) + 1;
 
     let mut results = Vec::new();
-    for device_id in start..=end {
+    for (step, device_id) in (start..=end).enumerate() {
         results.push(
             send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await,
         );
+        on_progress(step as i32 + 1, total);
     }
     Ok(results)
 }
@@ -733,4 +786,91 @@ fn clamp_range(start_device_id: i32, end_device_id: i32) -> (u8, u8) {
     let lo = clamp_device_id(start_device_id.min(end_device_id));
     let hi = clamp_device_id(start_device_id.max(end_device_id));
     (lo, hi)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex as StdMutex;
+
+    use super::*;
+
+    /// A fresh, never-written-to settings directory per call, so parallel `#[tokio::test]`s do
+    /// not race on the same files `AppState::new` reads.
+    fn temp_state_dir() -> PathBuf {
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("acc-ops-test-{}-{id}", std::process::id()))
+    }
+
+    /// Virtual mode on, so [`live_service`] never needs a real COM port — `BinaryCommand::
+    /// SetOperateTime` is fully handled by `acc_core::VirtualDeviceManager`.
+    fn virtual_state() -> AppState {
+        let state = AppState::new(temp_state_dir());
+        state.serial.lock().expect("serial mutex poisoned").virtual_mode = true;
+        state
+    }
+
+    /// `BatchDone`/`BatchTotal` (`OperatingHoursSyncViewModel.cs:226-238`) tick up one device at a
+    /// time rather than jumping straight to the final count.
+    #[tokio::test]
+    async fn reporting_variant_reports_running_totals() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&[]);
+        let progress: StdMutex<Vec<(i32, i32)>> = StdMutex::new(Vec::new());
+
+        let results = send_schedule_to_device_range_reporting(
+            &state,
+            1,
+            3,
+            &schedule,
+            |done, total| {
+                progress
+                    .lock()
+                    .expect("progress mutex poisoned")
+                    .push((done, total));
+            },
+        )
+        .await
+        .expect("virtual mode never fails to borrow a service");
+
+        assert_eq!(results.len(), 3);
+        assert_eq!(
+            *progress.lock().expect("progress mutex poisoned"),
+            vec![(1, 3), (2, 3), (3, 3)],
+        );
+    }
+
+    /// The Phase 10 background task's entry point keeps working with nobody listening for
+    /// `OPS_BATCH_PROGRESS` — that is the reason [`send_schedule_to_device_range_reporting`]
+    /// exists as a separate, private function.
+    #[tokio::test]
+    async fn public_wrapper_tolerates_no_listener() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&[]);
+
+        let results = send_schedule_to_device_range(&state, 1, 2, &schedule)
+            .await
+            .expect("virtual mode never fails to borrow a service");
+
+        assert_eq!(results.len(), 2);
+    }
+
+    /// `BatchProgressValue => BatchTotal > 0 ? (double)BatchDone / BatchTotal * 100.0 : 0` —
+    /// pinned on the wire shape `ops_send_to_device_range`'s emit closure builds.
+    #[test]
+    fn batch_progress_payload_serializes_camel_case() {
+        let payload = OpsBatchProgressPayload {
+            done: 2,
+            total: 5,
+            progress: 40.0,
+        };
+
+        let json = serde_json::to_value(&payload).expect("serializes");
+
+        assert_eq!(json["done"], 2);
+        assert_eq!(json["total"], 5);
+        assert_eq!(json["progress"], 40.0);
+    }
 }

@@ -12,6 +12,7 @@ import {
   opsSendToDevice,
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
+import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { getAppSettings } from "@/ipc/settings";
 import { OPS_DAY_META, type OpsDayKey } from "@/routes/operating-hours/dayMeta";
 
@@ -125,6 +126,10 @@ export interface OperatingHoursState {
   isBatchInProgress: boolean;
   batchLabel: OpsBatchLabel;
   batchResultMessage: string;
+  /** `BatchDone` — devices written so far in the current batch send. */
+  batchDone: number;
+  /** `BatchTotal` — devices targeted by the current batch send. */
+  batchTotal: number;
 
   // compare
   compareOpen: boolean;
@@ -146,6 +151,8 @@ export interface OperatingHoursState {
   loadCurrentDevice: () => Promise<void>;
   sendToCurrentDevice: () => Promise<void>;
   sendToAllDevices: () => Promise<void>;
+  /** Applies an `ops://batch-progress` event — see `selectBatchProgressValue` for the bar value. */
+  applyBatchProgress: (payload: OpsBatchProgressPayload) => void;
 
   compareCurrentDevice: () => Promise<void>;
   compareAllDevices: () => Promise<void>;
@@ -175,6 +182,10 @@ const initialState = {
   isBatchInProgress: false,
   batchLabel: null as OpsBatchLabel,
   batchResultMessage: "",
+  batchDone: 0,
+  // `BatchTotal = 1` — the C# field initialiser; keeps BatchProgressValue at 0 rather than
+  // undefined before a batch has set a real total.
+  batchTotal: 1,
 
   compareOpen: false,
   compareBusy: false,
@@ -379,12 +390,22 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   sendToAllDevices: async () => {
     const { deviceRangeFrom, deviceRangeTo } = get();
-    set({ isBatchInProgress: true, batchLabel: "send", batchResultMessage: "" });
+    // `SendToAllDevicesAsync` — `BatchTotal = total; BatchDone = 0;` before the write, so the
+    // bar starts empty and the `ops://batch-progress` events fill it.
+    const total = Math.abs(deviceRangeTo - deviceRangeFrom) + 1;
+    set({
+      isBatchInProgress: true,
+      batchLabel: "send",
+      batchResultMessage: "",
+      batchDone: 0,
+      batchTotal: total,
+    });
     try {
       const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
       const okCount = results.filter((result) => result.success).length;
       set({
         isBatchInProgress: false,
+        batchDone: results.length,
         batchResultMessage: `${okCount}/${results.length}`,
       });
     } catch (error) {
@@ -392,6 +413,10 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     }
     await get().loadCurrentDevice();
   },
+
+  // `payload.progress` is ignored here — `selectBatchProgressValue` recomputes it from
+  // `batchDone`/`batchTotal` so there is one formula, not two.
+  applyBatchProgress: (payload) => set({ batchDone: payload.done, batchTotal: payload.total }),
 
   compareCurrentDevice: async () => {
     set({ compareBusy: true });
@@ -435,3 +460,10 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   reset: () => set({ ...initialState, serverDays: defaultServerDays(), deviceDays: emptyDeviceDays() }),
 }));
+
+/** `BatchProgressValue` — `BatchTotal > 0 ? BatchDone / BatchTotal * 100 : 0`. */
+export function selectBatchProgressValue(
+  state: Pick<OperatingHoursState, "batchDone" | "batchTotal">,
+): number {
+  return state.batchTotal > 0 ? (state.batchDone / state.batchTotal) * 100 : 0;
+}

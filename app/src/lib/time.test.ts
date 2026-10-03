@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBadgeTime, formatCurrentTime } from "./time";
+import { formatBadgeTime, formatCurrentTime, getOptionsForCountry, normalizeCountryCodeOrDefault } from "./time";
 
 /** Port of `TimeSyncDisplayFormatterTests.cs`. */
 describe("time formatter", () => {
@@ -56,5 +56,47 @@ describe("time formatter", () => {
     expect(text).toContain("UTC-04:00");
     expect(text).toContain(dstLabel);
     expect(text).not.toContain("2026");
+  });
+});
+
+/** Port of `PingTimeZoneCatalogTests.cs` — `NormalizeCountryCodeOrDefault`/`GetOptionsForCountry`. */
+describe("normalizeCountryCodeOrDefault", () => {
+  it("upper-cases a lower-case two-letter code", () => {
+    expect(normalizeCountryCodeOrDefault("us")).toBe("US");
+  });
+
+  it("falls back to KR for a three-letter code", () => {
+    expect(normalizeCountryCodeOrDefault("USA")).toBe("KR");
+  });
+
+  it("falls back to KR for an empty code", () => {
+    expect(normalizeCountryCodeOrDefault("")).toBe("KR");
+  });
+
+  it("falls back to KR when one character isn't a letter", () => {
+    expect(normalizeCountryCodeOrDefault("U1")).toBe("KR");
+  });
+});
+
+describe("getOptionsForCountry", () => {
+  it("returns the four US zones in catalog order, Eastern first", () => {
+    const options = getOptionsForCountry("us");
+
+    expect(options.map((option) => option.timeZoneId)).toEqual([
+      "America/New_York",
+      "America/Chicago",
+      "America/Denver",
+      "America/Los_Angeles",
+    ]);
+  });
+
+  it("returns an empty array for a two-letter code the catalog has no zone for", () => {
+    expect(getOptionsForCountry("ZZ")).toEqual([]);
+  });
+
+  it("returns the single KR zone for an empty code", () => {
+    const options = getOptionsForCountry("");
+
+    expect(options.map((option) => option.timeZoneId)).toEqual(["Asia/Seoul"]);
   });
 });

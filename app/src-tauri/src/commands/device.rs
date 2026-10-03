@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter, State};
 use tokio::sync::MutexGuard;
 use ts_rs::TS;
 
-use acc_core::device::{Device as CoreDevice, DeviceCardStatus, MotionState};
+use acc_core::device::{apply_backend_names, Device as CoreDevice, DeviceCardStatus, MotionState};
 use acc_core::settings::AppSettings;
 use acc_core::timezone;
 use acc_protocol::motors::MotorState as CoreMotorState;
@@ -237,6 +237,26 @@ pub(crate) fn ping_time_inputs(settings: &Mutex<AppSettings>) -> PingTimeInputs 
     }
 }
 
+/// `AppSettings::response_timeout_seconds`, in milliseconds, with the C# default as a fallback.
+///
+/// `SerialService.cs:163` does `TimeSpan.FromSeconds(_settingsService.ResponseTimeoutSeconds)`
+/// with no guard at all, so a zero or negative value would hang or fire instantly there too — it
+/// just can never arise, because every C# writer of the setting validates it first. A hand-edited
+/// `app-settings.json` can still hold `0` or a negative number, and `AppSettings::apply` does not
+/// guard against that, so this falls back to [`acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS`]
+/// rather than build a `SerialConfig` that can never get a response.
+fn response_timeout_ms(settings: &Mutex<AppSettings>) -> u64 {
+    let seconds = settings
+        .lock()
+        .expect("settings mutex poisoned")
+        .response_timeout_seconds;
+    if seconds.is_finite() && seconds > 0.0 {
+        (seconds * 1000.0).round() as u64
+    } else {
+        acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS
+    }
+}
+
 /// `PingTimePayloadFactory.Create(settings.PingCountryCode, settings.PingTimeZoneId, utcNow)` as
 /// the [`PingTimeSource`] `SerialService` calls for every PING it builds.
 ///
@@ -275,7 +295,7 @@ fn virtual_service(state: &AppState) -> SerialService<AnyLink, SystemClock> {
     SerialService::new(
         SerialConfig {
             virtual_mode: true,
-            ..SerialConfig::default()
+            response_timeout_ms: response_timeout_ms(&state.settings),
         },
         AnyLink::Virtual,
         SystemClock::new(),
@@ -311,7 +331,7 @@ pub(crate) fn new_service(
     Ok(SerialService::new(
         SerialConfig {
             virtual_mode: false,
-            ..SerialConfig::default()
+            response_timeout_ms: response_timeout_ms(&state.settings),
         },
         AnyLink::Real(link),
         SystemClock::new(),
@@ -349,6 +369,13 @@ pub(crate) async fn live_service(state: &AppState) -> Result<LiveService<'_>, St
         session
             .connect_with(|| Ok(virtual_service(state)))
             .map_err(|err| err.to_string())?;
+    }
+
+    // `SerialService.cs:163` reads `ResponseTimeoutSeconds` on every query; the Settings page
+    // can change it between two commands, so the held service is re-tuned on every borrow.
+    let timeout_ms = response_timeout_ms(&state.settings);
+    if let Some(service) = session.service_mut() {
+        service.set_response_timeout_ms(timeout_ms);
     }
 
     Ok(LiveService(session))
@@ -408,7 +435,12 @@ pub async fn device_scan(
     let mut service = live_service(&state).await?;
 
     let start = start_id.clamp(1, i32::from(u8::MAX));
-    let end = end_id.clamp(start, i32::from(u8::MAX));
+    // Clamped independently of `start`, not up to it: `StartScanAsync`'s `total = EndId - StartId
+    // + 1; if (total <= 0) return;` scans nothing for a reversed range, and clamping `end` up to
+    // `start` would instead turn e.g. `1..=0` into `1..=1` and scan one id. With this bound,
+    // `end < start` makes `(start..=end)` empty below, so the loop body — including the `total`
+    // division — never runs.
+    let end = end_id.clamp(1, i32::from(u8::MAX));
     let total = end - start + 1;
 
     let mut found = Vec::new();
@@ -435,6 +467,20 @@ pub async fn device_scan(
     // 스캔이 끝났으면 포트를 바로 놓아 준다 — 바로 아래 `ensure_status_polling` 이 띄우는
     // 상태 폴링 루프의 첫 틱이 이 커맨드가 반환될 때까지 기다리지 않도록.
     drop(service);
+
+    // `ApplyDeviceNames`, run on the found list before `ReplaceDashboardDevices` passes it on —
+    // a backend object mapping overrides whatever name the scan itself produced.
+    {
+        let backend_settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        apply_backend_names(
+            &mut found,
+            &backend_settings.device_object_mappings,
+            &backend_settings.server_objects,
+        );
+    }
 
     // `ReplaceDashboardDevices` -> `_backendDashboardSyncService.ReplaceDevices(Devices)` +
     // `EnsureStatusPolling` (Phase 15): the Phase 10 dashboard sync loop uploads this list, and

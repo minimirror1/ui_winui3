@@ -4,11 +4,14 @@
 //! `CardStatus` / `MotionProgress`; here those are plain fields and two derived getters,
 //! because change notification moves to the frontend store.
 
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use acc_protocol::motors::MotorState;
 use acc_protocol::PowerStatus;
 use chrono::{DateTime, Utc};
+
+use crate::settings::BackendServerObjectMappingSource;
 
 /// `MotionState` — playback state as the app tracks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -145,5 +148,36 @@ impl Device {
             status: "Disconnected".to_owned(),
             ..MotorState::default()
         });
+    }
+}
+
+/// `DashboardViewModel.ApplyDeviceNames` — stamps a device's name from the backend object it is
+/// mapped to, run over a freshly scanned list before `ReplaceDashboardDevices` hands it to
+/// `BackendDashboardSyncService.ReplaceDevices`.
+///
+/// A device with no mapping, or one mapped to an object id the cached catalog does not contain,
+/// keeps whatever name it already had. A mapped object whose `object_name` is `None` sets the
+/// device name to the empty string — C#'s `o.ObjectName ?? string.Empty` does the same, not a
+/// no-op.
+pub fn apply_backend_names(
+    devices: &mut [Device],
+    mappings: &BTreeMap<i32, String>,
+    server_objects: &[BackendServerObjectMappingSource],
+) {
+    // `ToDictionary(o => o.ObjectId, ...)` throws on a duplicate key; `or_insert` reproduces that
+    // by keeping the first entry for a given object id rather than the last.
+    let mut names: HashMap<&str, &str> = HashMap::new();
+    for object in server_objects {
+        names
+            .entry(object.object_id.as_str())
+            .or_insert_with(|| object.object_name.as_deref().unwrap_or(""));
+    }
+
+    for device in devices.iter_mut() {
+        if let Some(object_id) = mappings.get(&device.id) {
+            if let Some(name) = names.get(object_id.as_str()) {
+                device.name = (*name).to_owned();
+            }
+        }
     }
 }

@@ -266,6 +266,37 @@ pub fn stop_backend_services(app: &AppHandle) {
         .stop();
 }
 
+/// Rebuilds the three backend loops from the settings on disk, if they are currently running.
+///
+/// C#'s `ISettingsService` is a singleton every loop reads live — `BackendDashboardSyncService
+/// .RunAsync` re-reads `BackendSyncIntervalSeconds` every iteration, `OperatingHoursAutoSyncService
+/// .RunOnceAsync` re-reads `ScanStartId`/`ScanEndId` every run, and `BackendPowerSseService` is
+/// built over that same singleton. [`start_backend_services`] instead hands each loop a one-shot
+/// `BackendConfig`/scan-range snapshot, so a save made while the loops are already running would
+/// otherwise never reach them; this restarts them on the new snapshot.
+///
+/// A no-op when nothing is running — a save made before the boot gate opens (`docs/architecture.md`
+/// §9 item 5 / §10 item 10) still cannot start the services behind `useBackendServices`'s back, it
+/// only takes effect the next time that gate opens. [`start_backend_services`] re-checks the §10-10
+/// API-key gate on the way back up, so this restart can legitimately start nothing (e.g. the key
+/// was cleared while the loops were running).
+pub fn restart_backend_services_if_running(app: &AppHandle) {
+    let running = {
+        let state = app.state::<AppState>();
+        let supervisor = state
+            .backend_services
+            .lock()
+            .expect("backend services mutex poisoned");
+        supervisor.is_running()
+    };
+    if !running {
+        return;
+    }
+
+    stop_backend_services(app);
+    let _ = start_backend_services(app, true);
+}
+
 /// `NetworkTimeService.Start(TimeSpan.FromHours(1))` — architecture §9 item 1.
 ///
 /// `tokio::time::interval`'s first tick fires immediately, which is C#'s "즉시 1회 동기화" before

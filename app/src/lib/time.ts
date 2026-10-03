@@ -39,6 +39,23 @@ export function findByTimeZoneIdOrDefault(timeZoneId?: string | null): TimeZoneO
   return match ?? TIME_ZONE_OPTIONS.find((option) => option.timeZoneId === DEFAULT_TIME_ZONE_ID)!;
 }
 
+/** `PingTimeZoneCatalog.DefaultCountryCode`. */
+export const DEFAULT_COUNTRY_CODE = "KR";
+
+/** `PingTimeZoneCatalog.NormalizeCountryCodeOrDefault` — two ASCII letters upper-cased, else KR. */
+export function normalizeCountryCodeOrDefault(countryCode: string): string {
+  if (/^[A-Za-z]{2}$/.test(countryCode)) {
+    return countryCode.toUpperCase();
+  }
+  return DEFAULT_COUNTRY_CODE;
+}
+
+/** `PingTimeZoneCatalog.GetOptionsForCountry` — case-insensitive, blank/invalid codes read as KR. */
+export function getOptionsForCountry(countryCode: string): TimeZoneOption[] {
+  const normalized = normalizeCountryCodeOrDefault(countryCode);
+  return TIME_ZONE_OPTIONS.filter((option) => option.countryCode.toLowerCase() === normalized.toLowerCase());
+}
+
 /** `PingTimePayloadFactory.FormatOffset` — `"UTC+09:00"`, `"UTC-04:00"`. */
 export function formatOffset(utcOffsetMinutes: number): string {
   const sign = utcOffsetMinutes < 0 ? "-" : "+";

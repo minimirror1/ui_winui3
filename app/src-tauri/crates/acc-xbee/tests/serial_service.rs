@@ -359,6 +359,54 @@ async fn a_gap_longer_than_the_response_timeout_gives_up() {
 }
 
 #[tokio::test]
+async fn set_response_timeout_ms_tightens_the_deadline_for_the_next_query() {
+    let clock = ManualClock::new();
+    // Built generous enough that the 500 ms gap would succeed, matching
+    // `a_gap_longer_than_the_response_timeout_gives_up`'s link but not its construction-time
+    // timeout — `commands::device::live_service` re-tunes an already-built service instead of
+    // rebuilding it, which is what this exercises.
+    let link = PeerLink::new(clock.clone()).with_fragment_gap(500);
+    let mut service = real_service(&clock, link, 5_000);
+    service.set_response_timeout_ms(300);
+    let packet = service
+        .build_request_packet(DEVICE_ID, BinaryCommand::GetMotors)
+        .expect("GET_MOTORS needs no payload");
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetMotors, &packet)
+        .await
+        .expect("no serial error");
+
+    assert!(
+        response.is_none(),
+        "the tightened 300 ms deadline must apply, not the 5 s one the service was built with"
+    );
+}
+
+#[tokio::test]
+async fn set_response_timeout_ms_widens_the_deadline_for_the_next_query() {
+    let clock = ManualClock::new();
+    // Same transfer as `fragment_activity_keeps_extending_the_response_timeout`, but built with a
+    // deadline too short for it and then widened before the query runs.
+    let link = PeerLink::new(clock.clone()).with_fragment_gap(200);
+    let mut service = real_service(&clock, link, 50);
+    service.set_response_timeout_ms(300);
+    let packet = service
+        .build_request_packet(DEVICE_ID, BinaryCommand::GetMotors)
+        .expect("GET_MOTORS needs no payload");
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetMotors, &packet)
+        .await
+        .expect("no serial error");
+
+    assert!(
+        response.is_some(),
+        "the widened 300 ms deadline must apply, not the 50 ms one the service was built with"
+    );
+}
+
+#[tokio::test]
 async fn a_lost_response_fragment_is_recovered_by_a_nack() {
     let clock = ManualClock::new();
     // The peer swallows fragment 1 of its GET_MOTORS answer; only the NACK path can finish it.

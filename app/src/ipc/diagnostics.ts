@@ -52,6 +52,11 @@ export function decodePacketHex(hex: string): Promise<PacketDecodeDto> {
   return invoke<PacketDecodeDto>("decode_packet_hex", { hex });
 }
 
+/** `BuildPacketExport` — one decode for the whole exported list, not one per row. */
+export function decodePacketsHex(hex: string[]): Promise<PacketDecodeDto[]> {
+  return invoke<PacketDecodeDto[]>("decode_packets_hex", { hex });
+}
+
 /** Writes the formatted log to a path the user already picked with `tauri-plugin-dialog`. */
 export function trafficExportLog(path: string, content: string): Promise<void> {
   return invoke<void>("traffic_export_log", { path, content });

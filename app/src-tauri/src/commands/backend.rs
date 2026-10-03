@@ -46,7 +46,7 @@ use acc_backend::TrafficTap;
 use acc_core::secret::{ApiKeyStore, KeyringApiKeyStore};
 use acc_core::settings::{BackendServerObjectMappingSource, BackendSettings};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use crate::state::AppState;
@@ -295,6 +295,7 @@ pub fn backend_get_settings(state: State<AppState>) -> BackendSettingsDto {
 /// only, same as the WinUI "저장했지만 ... 실패했습니다" status line.
 #[tauri::command]
 pub async fn backend_save_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: BackendSettingsDto,
 ) -> Result<BackendSaveResultDto, String> {
@@ -309,6 +310,11 @@ pub async fn backend_save_settings(
             .save(&state.backend_settings_file)
             .map_err(|err| err.to_string())?;
     }
+
+    // Right after the local save: the three background loops hold a start-time snapshot of
+    // `BackendConfig` (see `background::restart_backend_services_if_running`), so without this
+    // the URL/token/interval just saved would not reach a loop that is already running.
+    crate::background::restart_backend_services_if_running(&app);
 
     if core_settings.store_id.trim().is_empty() || core_settings.pc_id.trim().is_empty() {
         return Ok(BackendSaveResultDto {

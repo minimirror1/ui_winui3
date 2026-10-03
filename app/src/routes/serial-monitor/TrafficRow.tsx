@@ -14,13 +14,23 @@ export const TRAFFIC_ROW_HEIGHT = 18;
  * (`SerialMonitorPage.xaml:96-127`): a 86px timestamp, a 14px direction arrow coloured by
  * direction, then the line itself in the plain foreground colour — the arrow carries the colour,
  * the payload stays readable (`SerialMonitorImproveTests` task 3 pinned exactly that).
+ *
+ * WinUI's `ItemsRepeater` had no selection at all; `selected`/`onSelect` exist only to feed
+ * `CopySelected` (`SerialMonitorViewModel.cs:555-581`), which the reference command supports but
+ * whose XAML never wires up. When `onSelect` is omitted the row stays the plain `<div>` it always
+ * was.
  */
-export function TrafficRow({ entry }: { entry: SerialTrafficEntryDto }) {
-  return (
-    <div
-      className="flex items-center gap-2 font-mono text-xs"
-      style={{ height: TRAFFIC_ROW_HEIGHT }}
-    >
+export function TrafficRow({
+  entry,
+  selected,
+  onSelect,
+}: {
+  entry: SerialTrafficEntryDto;
+  selected?: boolean;
+  onSelect?: (seq: number) => void;
+}) {
+  const content = (
+    <>
       <span className="w-[86px] shrink-0 text-[hsl(var(--muted-foreground))]">
         {timestampText(entry.timestampMs)}
       </span>
@@ -30,6 +40,32 @@ export function TrafficRow({ entry }: { entry: SerialTrafficEntryDto }) {
         {directionArrow(entry.direction)}
       </span>
       <span className="truncate whitespace-pre">{entry.line}</span>
+    </>
+  );
+
+  if (onSelect !== undefined) {
+    return (
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={() => onSelect(entry.seq)}
+        className={cn(
+          "flex w-full items-center gap-2 font-mono text-xs text-left",
+          selected ? "bg-[hsl(var(--muted))]" : "hover:bg-[hsl(var(--muted))]",
+        )}
+        style={{ height: TRAFFIC_ROW_HEIGHT }}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className="flex items-center gap-2 font-mono text-xs"
+      style={{ height: TRAFFIC_ROW_HEIGHT }}
+    >
+      {content}
     </div>
   );
 }

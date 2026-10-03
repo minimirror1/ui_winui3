@@ -2,8 +2,9 @@ import { useTranslation } from "react-i18next";
 import { OPS_COMPARE_GLYPH, OPS_PUSH_GLYPH, OPS_SEND_ALL_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
-import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { selectBatchProgressValue, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { minutesToTimeInputValue } from "./time";
 
@@ -32,6 +33,8 @@ export function DevicePane() {
   const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
   const batchLabel = useOperatingHoursStore((state) => state.batchLabel);
   const batchResultMessage = useOperatingHoursStore((state) => state.batchResultMessage);
+  const batchDone = useOperatingHoursStore((state) => state.batchDone);
+  const batchTotal = useOperatingHoursStore((state) => state.batchTotal);
   const compareBusy = useOperatingHoursStore((state) => state.compareBusy);
   const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
   const navigatePrevDevice = useOperatingHoursStore((state) => state.navigatePrevDevice);
@@ -106,9 +109,12 @@ export function DevicePane() {
       </div>
 
       {isBatchInProgress && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
-          {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
-        </p>
+        <div className="space-y-1">
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
+          </p>
+          <Progress value={selectBatchProgressValue({ batchDone, batchTotal })} />
+        </div>
       )}
 
       <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">

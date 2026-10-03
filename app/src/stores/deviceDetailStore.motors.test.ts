@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deviceMoveMotor } from "@/ipc/device";
+import { deviceGetMotors, deviceMoveMotor } from "@/ipc/device";
 import type { MotorDto } from "@/ipc/MotorDto";
 import { useDeviceDetailStore } from "./deviceDetailStore";
 
@@ -24,6 +24,7 @@ vi.mock("@/ipc/device", () => ({
 }));
 
 const moveMotor = vi.mocked(deviceMoveMotor);
+const getMotors = vi.mocked(deviceGetMotors);
 
 const DEVICE_ID = 3;
 
@@ -72,5 +73,49 @@ describe("deviceDetailStore — moveMotor optimistic update", () => {
     await useDeviceDetailStore.getState().moveMotor(DEVICE_ID, 1, 2048);
 
     expect(useDeviceDetailStore.getState().motors[0].positionDisplay).toBe("120.0°(2048)");
+  });
+});
+
+/**
+ * `RegisterLoadError` covers motor load failures too, not just the Files tab —
+ * `SetMotorsFailure` → `RegisterLoadError("Motors", message)`.
+ */
+describe("deviceDetailStore — fetchMotors failure registers LastLoadError", () => {
+  beforeEach(() => {
+    getMotors.mockReset();
+    useDeviceDetailStore.getState().reset();
+  });
+
+  it("sets motorsStatusMessage and appends a Motors line to loadError", async () => {
+    getMotors.mockRejectedValue(new Error("not connected"));
+
+    await useDeviceDetailStore.getState().fetchMotors(DEVICE_ID);
+
+    const state = useDeviceDetailStore.getState();
+    expect(state.motorsStatusMessage).toBe("Failed to load motors: not connected");
+    expect(state.loadError).toBe("Motors: not connected");
+  });
+
+  it("appends a second newline-separated line on a second failure", async () => {
+    getMotors.mockRejectedValue(new Error("not connected"));
+    await useDeviceDetailStore.getState().fetchMotors(DEVICE_ID);
+
+    getMotors.mockRejectedValue(new Error("timed out"));
+    await useDeviceDetailStore.getState().fetchMotors(DEVICE_ID);
+
+    expect(useDeviceDetailStore.getState().loadError).toBe(
+      "Motors: not connected\nMotors: timed out",
+    );
+  });
+
+  it("refreshMotors clears loadError before loading", async () => {
+    getMotors.mockRejectedValue(new Error("not connected"));
+    await useDeviceDetailStore.getState().fetchMotors(DEVICE_ID);
+    expect(useDeviceDetailStore.getState().loadError).toBe("Motors: not connected");
+
+    getMotors.mockResolvedValue([motor()]);
+    await useDeviceDetailStore.getState().refreshMotors(DEVICE_ID);
+
+    expect(useDeviceDetailStore.getState().loadError).toBe("");
   });
 });

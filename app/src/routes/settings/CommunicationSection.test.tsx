@@ -127,6 +127,52 @@ describe("Settings — Communication section", () => {
     });
   });
 
+  it("committing a country code upper-cases it and selects that country's first time zone", async () => {
+    render(<CommunicationSection />);
+    const countryCode = await screen.findByLabelText("국가 코드");
+
+    await act(async () => {
+      fireEvent.change(countryCode, { target: { value: "us" } });
+      fireEvent.blur(countryCode);
+    });
+
+    expect(countryCode).toHaveValue("US");
+    expect(screen.getByLabelText("시간대")).toHaveValue("America/New_York");
+    expect(settingsPatchMock).toHaveBeenCalledWith({
+      pingCountryCode: "US",
+      pingTimeZoneId: "America/New_York",
+    });
+  });
+
+  it("committing a country code the catalog has no zone for saves the country code alone", async () => {
+    render(<CommunicationSection />);
+    const countryCode = await screen.findByLabelText("국가 코드");
+
+    await act(async () => {
+      fireEvent.change(countryCode, { target: { value: "ZZ" } });
+      fireEvent.blur(countryCode);
+    });
+
+    expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "ZZ" });
+    expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+  });
+
+  it("committing an invalid country code normalizes it to KR and its time zone", async () => {
+    render(<CommunicationSection />);
+    const countryCode = await screen.findByLabelText("국가 코드");
+
+    await act(async () => {
+      fireEvent.change(countryCode, { target: { value: "USA" } });
+      fireEvent.blur(countryCode);
+    });
+
+    expect(countryCode).toHaveValue("KR");
+    expect(settingsPatchMock).toHaveBeenCalledWith({
+      pingCountryCode: "KR",
+      pingTimeZoneId: "Asia/Seoul",
+    });
+  });
+
   it("shows the live payload preview from ping_payload_preview", async () => {
     render(<CommunicationSection />);
 

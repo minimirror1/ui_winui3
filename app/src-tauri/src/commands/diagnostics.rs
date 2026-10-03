@@ -256,18 +256,32 @@ pub fn traffic_demo_set_enabled(state: State<AppState>, enabled: bool) {
     state.traffic.demo_enabled.store(enabled, Ordering::Relaxed);
 }
 
-/// `BinaryPacketDecoder.DecodeHex` — the Packets tab's detail pane.
-///
-/// Never fails: an unparseable frame comes back with `packet.parseError` set, exactly as the
-/// C# decoder did, so the monitor can show *why* rather than nothing.
-#[tauri::command]
-pub fn decode_packet_hex(hex: String) -> PacketDecodeDto {
+fn decode_one(hex: &str) -> PacketDecodeDto {
     let result = packet_decoder::decode_hex(hex.trim());
     PacketDecodeDto {
         packet: PacketSummaryDto::from(&result),
         details: result.details,
         raw_hex: result.raw_hex,
     }
+}
+
+/// `BinaryPacketDecoder.DecodeHex` — the Packets tab's detail pane.
+///
+/// Never fails: an unparseable frame comes back with `packet.parseError` set, exactly as the
+/// C# decoder did, so the monitor can show *why* rather than nothing.
+#[tauri::command]
+pub fn decode_packet_hex(hex: String) -> PacketDecodeDto {
+    decode_one(&hex)
+}
+
+/// `SerialMonitorViewModel.FormatPacketForExport`'s `BuildPacketExport` decodes every exported
+/// row, so Copy all / Save on the Packets tab needs the detail block for the whole list — one
+/// command rather than [`decode_packet_hex`] per row, because an export can hold thousands of
+/// frames. Inherits `decode_packet_hex`'s never-fails behaviour (`parseError` set instead) for
+/// every element.
+#[tauri::command]
+pub fn decode_packets_hex(hex: Vec<String>) -> Vec<PacketDecodeDto> {
+    hex.iter().map(|value| decode_one(value.as_str())).collect()
 }
 
 /// `SerialMonitorViewModel.SaveToFileAsync`'s `FileIO.WriteTextAsync` half — the frontend picks the
@@ -348,4 +362,47 @@ pub async fn run_demo_loop(taps: TrafficHandles) {
 fn record_frame(taps: &TrafficHandles, direction: TrafficDirection, frame: &[u8]) {
     taps.serial.record_bytes(direction, frame);
     taps.comraw.record_bytes(direction, frame);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_hex(bytes: &[u8]) -> String {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// `BuildPacketExport` needs the detail block for every exported frame, valid or not —
+    /// `decode_packets_hex` decodes each row independently, in order.
+    #[test]
+    fn decode_packets_hex_decodes_each_row_independently() {
+        let valid = to_hex(&encode_get_motors(HOST_ID, 3));
+        let results = decode_packets_hex(vec![valid, "not hex".to_owned()]);
+
+        assert_eq!(results.len(), 2);
+        assert!(results[0].packet.is_valid);
+        assert_eq!("GetMotors", results[0].packet.command);
+        assert!(!results[1].packet.is_valid);
+        assert!(results[1].packet.parse_error.is_some());
+    }
+
+    /// The batch command inherits `decode_packet_hex`'s never-fails behaviour and must decode a
+    /// row exactly as the single-row command would.
+    #[test]
+    fn decode_packets_hex_matches_decode_packet_hex_per_row() {
+        let hex = to_hex(&encode_get_motors(HOST_ID, 3));
+
+        let single = decode_packet_hex(hex.clone());
+        let mut batched = decode_packets_hex(vec![hex]);
+        let batched = batched.remove(0);
+
+        assert_eq!(single.details, batched.details);
+        assert_eq!(single.raw_hex, batched.raw_hex);
+        assert_eq!(single.packet.command, batched.packet.command);
+        assert_eq!(single.packet.is_valid, batched.packet.is_valid);
+    }
 }

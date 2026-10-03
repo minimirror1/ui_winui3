@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "@/i18n";
 import { settingsPatch, setTheme } from "@/ipc/settings";
 import { useThemeStore } from "@/stores/themeStore";
@@ -12,8 +13,11 @@ vi.mock("@/ipc/settings", () => ({
   settingsPatch: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: vi.fn() }));
+
 const settingsPatchMock = vi.mocked(settingsPatch);
 const setThemeIpcMock = vi.mocked(setTheme);
+const relaunchMock = vi.mocked(relaunch);
 
 function renderAppSection() {
   return render(
@@ -30,6 +34,7 @@ describe("Settings — App section", () => {
   beforeEach(() => {
     settingsPatchMock.mockReset().mockResolvedValue({} as never);
     setThemeIpcMock.mockReset().mockResolvedValue({} as never);
+    relaunchMock.mockReset().mockResolvedValue(undefined as never);
     act(() => useThemeStore.setState({ theme: "Default" }));
   });
 
@@ -73,5 +78,63 @@ describe("Settings — App section", () => {
     });
 
     expect(screen.getByText("시리얼 모니터 화면")).toBeInTheDocument();
+  });
+
+  it("changing the theme opens the restart prompt", async () => {
+    renderAppSection();
+    const select = screen.getByLabelText("화면 모드") as HTMLSelectElement;
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "Dark" } });
+    });
+
+    expect(screen.getByText("프로그램을 다시 시작할까요?")).toBeInTheDocument();
+  });
+
+  it("나중에 closes the restart prompt without restarting", async () => {
+    renderAppSection();
+    const select = screen.getByLabelText("화면 모드") as HTMLSelectElement;
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "Dark" } });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+    });
+
+    expect(screen.queryByText("프로그램을 다시 시작할까요?")).not.toBeInTheDocument();
+    expect(relaunchMock).not.toHaveBeenCalled();
+  });
+
+  it("지금 다시 시작 restarts the app", async () => {
+    renderAppSection();
+    const select = screen.getByLabelText("화면 모드") as HTMLSelectElement;
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "Dark" } });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "지금 다시 시작" }));
+    });
+
+    expect(relaunchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the failure dialog when relaunch rejects", async () => {
+    relaunchMock.mockRejectedValue(new Error("boom"));
+    renderAppSection();
+    const select = screen.getByLabelText("화면 모드") as HTMLSelectElement;
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "Dark" } });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "지금 다시 시작" }));
+    });
+
+    expect(screen.getByText("다시 시작할 수 없음")).toBeInTheDocument();
   });
 });

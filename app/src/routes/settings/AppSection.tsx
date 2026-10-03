@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { settingsPatch } from "@/ipc/settings";
 import { useThemeStore, type ThemeSetting } from "@/stores/themeStore";
@@ -20,19 +23,26 @@ const THEME_OPTIONS: { value: ThemeSetting; labelKey: string }[] = [
 
 /**
  * Port of the App section (`SettingsPage.xaml:253-291`) — theme, language, and the serial
- * monitor "open" shortcut. No `ThemeRestartRequested` dialog: the intentional UX change
- * (`docs/migration-status.md` §5) is that `useApplyTheme` re-themes every surface immediately,
- * so there is nothing to restart for.
+ * monitor "open" shortcut. Theme changes also raise the `ThemeRestartRequested` prompt
+ * (`SettingsPage.xaml.cs:101-160`, `SettingsViewModel.cs:339-344`): the view model applies the
+ * theme immediately via `useThemeStore.setTheme` (the `MainWindow.ApplyTheme()` half, see
+ * `useApplyTheme`) and only then asks whether to restart.
  *
- * Language is still primarily `localStorage`-driven (`i18n/index.ts`, read at app start before
- * any Tauri call could resolve) — this just adds persisting the choice into `app-settings.json`
- * alongside it, for whenever a later phase reads settings at boot.
+ * Boot-time language now comes from `app-settings.json` (`shell/useBootLanguage`) rather than
+ * `localStorage` alone; this section still persists a manual language change into
+ * `app-settings.json` via `settingsPatch` so the next boot picks it up.
  */
 export function AppSection() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
+
+  // `restartPromptOpen` is a boolean, so setting it `true` while already `true` is already a
+  // no-op re-render — this is the port of C#'s `_isThemeRestartDialogOpen` re-entrancy guard, a
+  // second theme change cannot stack a second dialog on top of the first.
+  const [restartPromptOpen, setRestartPromptOpen] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
 
   const currentLanguage =
     LANGUAGE_OPTIONS.find((option) => option.shortCode === i18n.language)?.code ?? "ko-KR";
@@ -48,6 +58,23 @@ export function AppSection() {
     });
   };
 
+  const handleThemeChange = (value: ThemeSetting) => {
+    setTheme(value);
+    setRestartPromptOpen(true);
+  };
+
+  const handleRestartNow = async () => {
+    setRestartPromptOpen(false);
+    try {
+      await relaunch();
+    } catch (err) {
+      // `RestartApplicationAsync`'s catch — WinUI reports the detail and leaves the app running.
+      // Unlike the C# version, there is no "did not return RestartPending" branch: `relaunch()`
+      // either resolves (the process is going away) or rejects, which is this catch.
+      setRestartError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
       <h2 className="text-sm font-semibold">{t("Section_App.Text")}</h2>
@@ -56,7 +83,7 @@ export function AppSection() {
         <Select
           aria-label={t("Theme_Header.Header")}
           value={theme}
-          onChange={(event) => setTheme(event.target.value as ThemeSetting)}
+          onChange={(event) => handleThemeChange(event.target.value as ThemeSetting)}
         >
           {THEME_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -85,6 +112,39 @@ export function AppSection() {
           {t("SerialMonitor_OpenButton")}
         </Button>
       </Field>
+
+      <Dialog open={restartPromptOpen} onOpenChange={setRestartPromptOpen}>
+        <DialogHeader>
+          <DialogTitle>{t("ThemeRestart_Title")}</DialogTitle>
+        </DialogHeader>
+
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          {t("ThemeRestart_Content")}
+        </p>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setRestartPromptOpen(false)}>
+            {t("ThemeRestartLater_Button")}
+          </Button>
+          <Button onClick={() => void handleRestartNow()}>
+            {t("ThemeRestartNow_Button")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog open={restartError !== null} onOpenChange={() => setRestartError(null)}>
+        <DialogHeader>
+          <DialogTitle>{t("ThemeRestartFailed_Title")}</DialogTitle>
+        </DialogHeader>
+
+        <p className="whitespace-pre-line text-sm text-[hsl(var(--muted-foreground))]">
+          {`${t("ThemeRestartFailed_Content")}\n\n${restartError}`}
+        </p>
+
+        <DialogFooter>
+          <Button onClick={() => setRestartError(null)}>OK</Button>
+        </DialogFooter>
+      </Dialog>
     </section>
   );
 }

@@ -3,9 +3,9 @@ import { useThemeStore } from "@/stores/themeStore";
 
 /**
  * Resolves `Default`/`Light`/`Dark` to the `.dark` class on `<html>` — the Tailwind `dark:`
- * variant reads this (see `@custom-variant dark` in `app.css`). No restart required, unlike
- * `MainWindow.ApplyTheme()` + `ThemeRestartRequested`; that dialog is intentionally dropped
- * (docs/migration-status.md §5).
+ * variant reads this (see `@custom-variant dark` in `app.css`). This is the `MainWindow.
+ * ApplyTheme()` half of the port — immediate, every surface, no restart. `AppSection` raises the
+ * `ThemeRestartRequested` prompt alongside it, same as the view model does right after applying.
  */
 export function useApplyTheme() {
   const theme = useThemeStore((state) => state.theme);

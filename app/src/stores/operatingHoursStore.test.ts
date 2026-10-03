@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useOperatingHoursStore } from "./operatingHoursStore";
+import { selectBatchProgressValue, useOperatingHoursStore } from "./operatingHoursStore";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceReadDto";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
@@ -52,6 +52,14 @@ function schedule(overrides: Partial<OperatingHoursScheduleDto> = {}): Operating
     ],
     ...overrides,
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
 }
 
 describe("useOperatingHoursStore", () => {
@@ -234,6 +242,45 @@ describe("useOperatingHoursStore", () => {
     expect(useOperatingHoursStore.getState().batchResultMessage).toBe("2/3");
     expect(useOperatingHoursStore.getState().isBatchInProgress).toBe(false);
     expect(deviceGetOperatingHours).toHaveBeenCalled();
+  });
+
+  it("sendToAllDevices sets batchTotal/batchDone before and after the write", async () => {
+    useOperatingHoursStore.getState().setDeviceRange(5, 8); // inclusive range of 4 devices
+    const pending = deferred<OperatingHoursWriteResultDto[]>();
+    opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+
+    const sendAll = useOperatingHoursStore.getState().sendToAllDevices();
+
+    // Before the write resolves: total is the inclusive range size, done is zeroed.
+    expect(useOperatingHoursStore.getState().batchTotal).toBe(4);
+    expect(useOperatingHoursStore.getState().batchDone).toBe(0);
+
+    const results: OperatingHoursWriteResultDto[] = [
+      { deviceId: 5, success: true, checksum: 1, message: "OK" },
+      { deviceId: 6, success: true, checksum: 1, message: "OK" },
+      { deviceId: 7, success: true, checksum: 1, message: "OK" },
+      { deviceId: 8, success: true, checksum: 1, message: "OK" },
+    ];
+    pending.resolve(results);
+    await sendAll;
+
+    expect(useOperatingHoursStore.getState().batchDone).toBe(4);
+    expect(useOperatingHoursStore.getState().batchTotal).toBe(4);
+  });
+
+  it("applyBatchProgress sets batchDone/batchTotal from the event payload", () => {
+    useOperatingHoursStore.getState().applyBatchProgress({ done: 3, total: 10, progress: 30 });
+
+    const state = useOperatingHoursStore.getState();
+    expect(state.batchDone).toBe(3);
+    expect(state.batchTotal).toBe(10);
+  });
+
+  it("selectBatchProgressValue mirrors BatchProgressValue's guarded percentage", () => {
+    expect(selectBatchProgressValue({ batchDone: 3, batchTotal: 10 })).toBe(30);
+    expect(selectBatchProgressValue({ batchDone: 0, batchTotal: 0 })).toBe(0);
+    expect(selectBatchProgressValue({ batchDone: 10, batchTotal: 10 })).toBe(100);
   });
 
   it("compareCurrentDevice opens the dialog with a single result", async () => {

@@ -4,7 +4,14 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { getAppSettings, pingPayloadPreview, settingsPatch } from "@/ipc/settings";
-import { findByTimeZoneIdOrDefault, formatOffset, getOffsetMinutes, TIME_ZONE_OPTIONS } from "@/lib/time";
+import {
+  findByTimeZoneIdOrDefault,
+  formatOffset,
+  getOffsetMinutes,
+  getOptionsForCountry,
+  normalizeCountryCodeOrDefault,
+  TIME_ZONE_OPTIONS,
+} from "@/lib/time";
 import { Field } from "./Field";
 import { TimeSyncCard } from "./TimeSyncCard";
 
@@ -107,8 +114,24 @@ export function CommunicationSection() {
     persist({ isPeriodicPingEnabled: enabled });
   };
 
+  /**
+   * `OnPingCountryCodeChanged` — committing a country code normalizes it and pulls the first
+   * time zone of that country along with it (`GetOptionsForCountry(normalized).FirstOrDefault()`,
+   * which in C# runs through `SelectedPingTimeZoneOption` and so saves both). A code the catalog
+   * has no zone for saves the country code alone.
+   */
   const handleCountryCodeCommit = () => {
-    persist({ pingCountryCode });
+    const normalized = normalizeCountryCodeOrDefault(pingCountryCode);
+    setPingCountryCode(normalized);
+
+    const match = getOptionsForCountry(normalized)[0];
+    if (match === undefined) {
+      persist({ pingCountryCode: normalized });
+      return;
+    }
+
+    setPingTimeZoneId(match.timeZoneId);
+    persist({ pingCountryCode: normalized, pingTimeZoneId: match.timeZoneId });
   };
 
   const handleTimeZoneChange = (timeZoneId: string) => {
