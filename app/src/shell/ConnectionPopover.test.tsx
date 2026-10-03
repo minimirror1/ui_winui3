@@ -161,6 +161,42 @@ describe("shell — ConnectionPopover", () => {
     expect(connectMock).toHaveBeenCalledWith({ port: "", baudRate: 115_200, virtualMode: true });
   });
 
+  it("connects to a typed port path instead of the enumerated selection", async () => {
+    connectMock.mockResolvedValue({
+      connected: true,
+      port: "/tmp/ttyVD0",
+      baudRate: 115_200,
+      virtualMode: false,
+    });
+
+    render(<ConnectionPopover />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByLabelText("포트 경로 직접 입력"), {
+      target: { value: "/tmp/ttyVD0" },
+    });
+    expect(screen.getByRole("switch", { name: "가상 모드" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /^연결$/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(connectMock).toHaveBeenCalledWith({
+      port: "/tmp/ttyVD0",
+      baudRate: 115_200,
+      virtualMode: false,
+    });
+    expect(setVirtualModeMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch", { name: "가상 모드" })).not.toBeChecked();
+  });
+
   it("colors the connection error paragraph via --conn-critical", async () => {
     connectMock.mockRejectedValue(new Error("connect failed"));
 

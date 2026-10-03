@@ -5,6 +5,7 @@
   "Connection_Header.Header": "연결",
   "ConnectionPopover_Title": "연결 상태",
   "Port_Header.Header": "COM 포트",
+  "ManualPort_Header.Header": "포트 경로 직접 입력",
   "BaudRate_Header.Header": "보드 레이트",
   "Refresh_Tooltip.Content": "포트 새로고침",
   "Connect_Text": "연결",

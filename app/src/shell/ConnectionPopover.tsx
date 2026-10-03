@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Plug, Unplug } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { setVirtualMode } from "@/ipc/settings";
@@ -23,6 +24,7 @@ export function ConnectionPopover() {
     useSerialConnection();
   const [open, setOpen] = useState(false);
   const [selectedPort, setSelectedPort] = useState("");
+  const [manualPort, setManualPort] = useState("");
   const [virtualMode, setVirtualModeState] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -57,7 +59,9 @@ export function ConnectionPopover() {
       await disconnect();
       return;
     }
-    await connect(selectedPort, status.baudRate ?? DEFAULT_BAUD_RATE, virtualMode);
+    const trimmedManualPort = manualPort.trim();
+    const port = trimmedManualPort || selectedPort;
+    await connect(port, status.baudRate ?? DEFAULT_BAUD_RATE, virtualMode);
   };
 
   const handleVirtualModeChange = async (enabled: boolean) => {
@@ -70,7 +74,8 @@ export function ConnectionPopover() {
     }
   };
 
-  const canConnect = status.connected || virtualMode || Boolean(selectedPort);
+  const canConnect =
+    status.connected || virtualMode || Boolean(selectedPort) || Boolean(manualPort.trim());
 
   return (
     <div className="relative" ref={containerRef}>
@@ -128,6 +133,14 @@ export function ConnectionPopover() {
                 ⟳
               </Button>
             </div>
+            <Input
+              type="text"
+              aria-label={t("ManualPort_Header.Header")}
+              placeholder={t("ManualPort_Header.Header")}
+              value={manualPort}
+              onChange={(event) => setManualPort(event.target.value)}
+              className="w-full"
+            />
           </div>
 
           <div className="flex items-center justify-between gap-4">

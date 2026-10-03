@@ -5,6 +5,7 @@
   "Connection_Header.Header": "Connection",
   "ConnectionPopover_Title": "Connection status",
   "Port_Header.Header": "COM Port",
+  "ManualPort_Header.Header": "Manual port path",
   "BaudRate_Header.Header": "Baud Rate",
   "Refresh_Tooltip.Content": "Refresh Ports",
   "Connect_Text": "Connect",
