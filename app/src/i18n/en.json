@@ -252,6 +252,7 @@
   "BackendApiKeyPrompt_Placeholder": "Enter the server API key",
   "BackendApiKeyPrompt_SaveButton": "Save",
   "BackendApiKeyPrompt_LaterButton": "Later",
+  "BackendApiKeyPrompt_StartWithoutKeyButton": "Start without API key",
   "ServerMonitor_Title": "Server Monitor",
   "ServerMonitor_Status_ServerUrl": "Server URL",
   "ServerMonitor_Status_Connection": "Connection",

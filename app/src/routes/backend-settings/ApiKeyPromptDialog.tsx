@@ -80,6 +80,9 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
         <Button variant="outline" onClick={onClose}>
           {t("BackendApiKeyPrompt_LaterButton")}
         </Button>
+        <Button variant="outline" onClick={onClose}>
+          {t("BackendApiKeyPrompt_StartWithoutKeyButton")}
+        </Button>
         <Button disabled={!canSave} onClick={() => void handleSave()}>
           {t("BackendApiKeyPrompt_SaveButton")}
         </Button>

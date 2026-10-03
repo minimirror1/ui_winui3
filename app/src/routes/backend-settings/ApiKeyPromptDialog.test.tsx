@@ -106,4 +106,21 @@ describe("ApiKeyPromptDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(setKey).not.toHaveBeenCalled();
   });
+
+  it("API 키 없이 시작 closes without saving or allowing backend tasks", () => {
+    const onClose = vi.fn();
+    const setApiKeySpy = vi.spyOn(useBackendSettingsStore.getState(), "setApiKey");
+    const setBackendTasksAllowedSpy = vi.spyOn(
+      useBackendSettingsStore.getState(),
+      "setBackendTasksAllowed",
+    );
+    render(<ApiKeyPromptDialog open onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "API 키 없이 시작" }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(setKey).not.toHaveBeenCalled();
+    expect(setApiKeySpy).not.toHaveBeenCalled();
+    expect(setBackendTasksAllowedSpy).not.toHaveBeenCalled();
+  });
 });

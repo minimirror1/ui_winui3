@@ -252,6 +252,7 @@
   "BackendApiKeyPrompt_Placeholder": "서버 API 키를 입력하세요",
   "BackendApiKeyPrompt_SaveButton": "저장",
   "BackendApiKeyPrompt_LaterButton": "나중에",
+  "BackendApiKeyPrompt_StartWithoutKeyButton": "API 키 없이 시작",
   "ServerMonitor_Title": "서버 모니터",
   "ServerMonitor_Status_ServerUrl": "서버 URL",
   "ServerMonitor_Status_Connection": "연결 상태",
