@@ -21,7 +21,7 @@
 | 지시문에 적힌 스크린샷 2장(`/home/box/agent-data/.../*.webp`) | **열지 못함** | 샌드박스 읽기 권한 거부. 대신 같은 화면을 찍은 `/tmp/computer-use` 캡처를 사용했다(내용은 지시문 설명과 일치: 장치 3개 대시보드, API 키 대화상자). |
 | 창 직접 조작·추가 캡처 | **못 함** | `xwininfo`/`xwd`/`import` 가 승인 대기로 막힘. 장치 상세 페이지는 캡처가 없어 **코드만으로** 평가했다. |
 | 온라인 커뮤니티 조사 | **못 함** | `WebSearch`/`WebFetch`/`curl`/`wget`/Python 네트워크가 전부 차단. §3 의 레퍼런스는 작성자의 사전 지식으로 쓴 것이고, **칭찬 인용문은 이 세션에서 한 건도 확인하지 못했다**. 각 절에 "확인 필요" 표식과 검증 절차를 남겼다. |
-| 레퍼런스 스크린샷 다운로드 | **실패** | 위와 같은 이유. `references/README.md` 에 실패 기록과 받을 위치를 적었다. 위조하지 않았다. |
+| 레퍼런스 스크린샷 다운로드 | **후속 완료(2026-10-03 10:21 KST)** | 작성 세션에서는 실패했으나, 오케스트레이터가 공식 문서/제품 페이지에서 5장을 `references/` 에 받아 임베드했다. 커뮤니티 칭찬 인용은 여전히 **확인 필요**. |
 | 픽셀 측정, 대비비, 응답 시간, 사용성 테스트 수치 | **하지 않음** | 지시대로 측정하지 않은 값은 쓰지 않는다. 치수는 코드에 적힌 Tailwind 클래스 값만 인용한다. |
 
 ### 0.3 Linux 호스트에서 생기는 렌더링 차이 (평가에서 분리)
@@ -216,7 +216,11 @@
   - 타임라인 진행 바가 큐 행 안에 그려진다.
 - ACC 와의 관계: "지금 무엇이 돌고 있고 다음이 무엇인가"를 한 화면에서 보여주는 방식, 재생 전 사전 검증 표시, 운영/편집 모드 분리.
 - 칭찬 출처(확인 필요): r/techtheatre, r/livesound 의 "QLab vs ..." 스레드, Figure 53 사용자 포럼(https://qlab.app/ 에서 링크). 검색어: `site:reddit.com/r/techtheatre qlab interface`.
-- 이미지: **다운로드 실패** (`references/README.md` 참조). 받을 곳: https://qlab.app/.
+- 이미지 (공식 문서):
+
+![QLab 5 cue list](references/qlab-cue-list.png)
+
+출처: [QLab 5 Documentation — The Workspace](https://qlab.app/docs/v5/fundamentals/workspace/) (`cue-list.png`).
 
 ### 3.2 Bitfocus Companion — 방송/이벤트 장비 버튼 콘솔
 
@@ -227,7 +231,11 @@
   - 페이지 단위 버튼 그리드, 큰 글자, 고대비. 손가락·장갑 전제.
 - ACC 와의 관계: 카드의 Play/Stop 버튼이 곧 상태 표시가 되어야 한다는 원칙. 연결 상태 페이지의 "장비별 OK/오류 한 줄" 모델은 ACC 의 장치 목록·서버 모니터에 맞는다.
 - 칭찬 출처(확인 필요): r/VIDEOENGINEERING, r/CommercialAV, Bitfocus 공식 Slack/Facebook 그룹, YouTube 리뷰 댓글. 검색어: `site:reddit.com companion bitfocus "game changer"`.
-- 이미지: **다운로드 실패**. 받을 곳: https://github.com/bitfocus/companion README 또는 https://bitfocus.io/companion.
+- 이미지 (공식 사용자 가이드):
+
+![Bitfocus Companion Buttons grid](references/companion-button-grid.png)
+
+출처: [Companion user guide — Buttons](https://github.com/bitfocus/companion/blob/stable-5.0/docs/user-guide/3_config/buttons/index.md) (`buttons.png`).
 
 ### 3.3 grandMA3 (MA Lighting) — 조명 콘솔
 
@@ -239,7 +247,11 @@
   - 다크 기본, 색은 상태 의미로만 사용.
 - ACC 와의 관계: 숙련 운영자를 위한 키보드/명령 경로, 상황별 레이아웃(운영 모드 vs 점검 모드), 실행 상태를 큰 블록으로.
 - 칭찬 출처(확인 필요): r/lightingdesign, Blue Room 포럼(blue-room.org.uk), ControlBooth 포럼. grandMA 는 "업계 표준"이라는 평이 많지만 "배우기 어렵다"는 평도 같이 있다는 점을 인용할 때 균형 있게 적어야 한다. 검색어: `site:reddit.com/r/lightingdesign grandma3 interface`.
-- 이미지: **다운로드 실패**. 받을 곳: https://www.malighting.com/ grandMA3 제품 페이지.
+- 이미지 (공식 퀵스타트 가이드):
+
+![grandMA3 onPC Display 1 interface](references/grandma3-onpc.png)
+
+출처: [grandMA3 Quick Start — First View Setup](https://help.malighting.com/grandMA3/2.3/HTML/qsg_first_view.html) (`qsg_03_interface_v2-3.png`).
 
 ### 3.4 Home Assistant — 홈 장치 대시보드
 
@@ -251,7 +263,11 @@
   - 다크/라이트 자동, 테마 변수 체계.
 - ACC 와의 관계: 장치 카드를 "상태 타일"로 재정의하는 모델, 응답 없음 상태의 시각화, 반응형 그리드, 상세 대화상자 패턴.
 - 칭찬 출처(확인 필요): r/homeassistant(연례 UI 업데이트 스레드), community.home-assistant.io, 2024~2025 "Sections" 대시보드 릴리스 블로그 댓글. 검색어: `site:reddit.com/r/homeassistant tile card dashboard "love"`.
-- 이미지: **다운로드 실패**. 받을 곳: https://www.home-assistant.io/ 데모 이미지.
+- 이미지 (공식 문서):
+
+![Home Assistant Home dashboard overview](references/home-assistant-dashboard.png)
+
+출처: [Home Assistant — Dashboards](https://www.home-assistant.io/dashboards/dashboards/) (`home-dashboard-overview.png`).
 
 ### 3.5 Universal Robots PolyScope — 협동로봇 티치 펜던트
 
@@ -263,7 +279,11 @@
   - 하드웨어 3단 enabling 스위치가 UI 밖에서 보완 — UI 단독으로 안전을 해결하지 않는다는 설계.
 - ACC 와의 관계: 이동하는 물리 장치 UI 의 기준. 정지 버튼 상시 고정, 단계적 전원/초기화, 안전 상태 상시 배지. ACC 의 전원 탭이 이미 이 방향이다.
 - 칭찬 출처(확인 필요): r/robotics, r/PLC, UR 포럼(forum.universal-robots.com), 자동화 매체 리뷰. 검색어: `polyscope "easy to use" teach pendant review`.
-- 이미지: **다운로드 실패**. 받을 곳: https://www.universal-robots.com/ 프레스 이미지.
+- 이미지 (공식 제품 페이지):
+
+![Universal Robots e-Series Teach Pendant](references/ur-polyscope-pendant.png)
+
+출처: [Universal Robots — Standard Teach Pendant](https://www.universal-robots.com/products/standard-tp/) (Storyblok 프레스 이미지).
 
 ### 3.6 레퍼런스 → ACC 대응표
 
