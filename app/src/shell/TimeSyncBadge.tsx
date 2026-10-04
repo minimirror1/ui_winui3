@@ -41,6 +41,7 @@ export function TimeSyncBadge() {
           status.isSynchronized ? "bg-[var(--status-ready)]" : "bg-[var(--status-pending)]"
         }`}
       />
+      <span className="text-[hsl(var(--muted-foreground))]">{title}</span>
       {text}
     </span>
   );

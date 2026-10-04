@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { useTrafficEvents } from "./useTrafficEvents";
@@ -10,6 +11,7 @@ import { useTrafficEvents } from "./useTrafficEvents";
  * downlink, driven by the already-debounced `BackendTrafficState` from the Rust side).
  */
 export function RailIndicators() {
+  const { t } = useTranslation();
   useTrafficEvents();
   const serialRxActive = useTrafficStore((state) => state.serialRxActive);
   const serialTxActive = useTrafficStore((state) => state.serialTxActive);
@@ -26,12 +28,14 @@ export function RailIndicators() {
           title="Serial RX"
           active={serialRxActive}
           activeColor="var(--traffic-rx-active)"
+          label={t("SerialMonitor_Filter_Rx")}
         />
         <Dot
           testId="traffic-dot-serial-tx"
           title="Serial TX"
           active={serialTxActive}
           activeColor="var(--traffic-tx-active)"
+          label={t("SerialMonitor_Filter_Tx")}
         />
       </div>
       <div className="flex flex-col items-center gap-1.5" title="Server activity">
@@ -41,18 +45,21 @@ export function RailIndicators() {
           title="Server online"
           active={serverOnline}
           activeColor="var(--traffic-online)"
+          label={serverOnline ? t("ServerMonitor_Status_Online") : t("ServerMonitor_Status_Offline")}
         />
         <Dot
           testId="traffic-dot-server-uplink"
           title="Server uplink"
           active={serverUplinkActive}
           activeColor="var(--traffic-tx-active)"
+          label={t("SerialMonitor_Filter_Tx")}
         />
         <Dot
           testId="traffic-dot-server-downlink"
           title="Server downlink"
           active={serverDownlinkActive}
           activeColor="var(--traffic-rx-active)"
+          label={t("SerialMonitor_Filter_Rx")}
         />
       </div>
     </div>
@@ -64,18 +71,23 @@ function Dot({
   title,
   active,
   activeColor,
+  label,
 }: {
   testId: string;
   title: string;
   active: boolean;
   activeColor: string;
+  label: string;
 }) {
   return (
-    <span
-      data-testid={testId}
-      title={`${title}: ${active ? "active" : "idle"}`}
-      className={cn("h-2 w-2 rounded-full transition-colors duration-300")}
-      style={{ backgroundColor: active ? activeColor : "var(--traffic-idle)", opacity: active ? 1 : 0.45 }}
-    />
+    <span className="flex items-center gap-1.5 text-xs">
+      <span
+        data-testid={testId}
+        title={`${title}: ${active ? "active" : "idle"}`}
+        className={cn("h-2 w-2 rounded-full transition-colors duration-300")}
+        style={{ backgroundColor: active ? activeColor : "var(--traffic-idle)", opacity: active ? 1 : 0.45 }}
+      />
+      <span>{label}</span>
+    </span>
   );
 }

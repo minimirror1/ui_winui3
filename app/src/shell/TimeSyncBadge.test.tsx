@@ -110,4 +110,26 @@ describe("TimeSyncBadge", () => {
       vi.useRealTimers();
     }
   });
+
+  it("shows the synced/PC-clock status as visible text beside the dot, not just in the title (P6 color-only status fix)", async () => {
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
+
+    const { unmount } = render(<TimeSyncBadge />);
+    await flushIpc();
+    expect(screen.getByText("PC 시계 사용 중")).toBeInTheDocument();
+    unmount();
+
+    getTimeSyncStatusMock.mockReset().mockResolvedValue({
+      isSynchronized: true,
+      syncedServer: "time.windows.com",
+      lastSyncUtc: "2026-01-15T06:30:00.000Z",
+      correctionSeconds: 5,
+      lastError: null,
+    });
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
+
+    render(<TimeSyncBadge />);
+    await flushIpc();
+    expect(screen.getByText("인터넷 시간 동기화됨")).toBeInTheDocument();
+  });
 });

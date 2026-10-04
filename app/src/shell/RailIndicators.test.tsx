@@ -57,6 +57,29 @@ describe("shell — RailIndicators", () => {
     expect(getByTestId("traffic-dot-server-downlink").style.backgroundColor).toBe("var(--traffic-rx-active)");
   });
 
+  it("labels the server group 온라인 when online and 오프라인 when offline (P6 color-only status fix)", () => {
+    act(() => {
+      useTrafficStore.setState({ ...IDLE_STATE, serverOnline: true });
+    });
+
+    const { getByText, rerender } = render(<RailIndicators />);
+    expect(getByText("온라인")).toBeInTheDocument();
+
+    act(() => {
+      useTrafficStore.setState({ ...IDLE_STATE, serverOnline: false });
+    });
+    rerender(<RailIndicators />);
+
+    expect(getByText("오프라인")).toBeInTheDocument();
+  });
+
+  it("labels the four activity dots by channel (수신/송신), not by active state (P6 color-only status fix)", () => {
+    const { getAllByText } = render(<RailIndicators />);
+
+    expect(getAllByText("수신")).toHaveLength(2);
+    expect(getAllByText("송신")).toHaveLength(2);
+  });
+
   describe("pulseSerial", () => {
     beforeEach(() => {
       // Fake timers for every test in this block, even ones that never advance them: otherwise a

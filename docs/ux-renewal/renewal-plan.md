@@ -198,6 +198,28 @@
 | 모션 안전 affordance | 3 | 전원은 모범, 모션은 Play/Stop 동일 버튼·전체 정지 없음 |
 | 오퍼레이터 속도 | 3 | 자동연결·이벤트 푸시는 빠름, 모달·왕복이 느림 |
 
+### 2.11 P6 재채점 (2026-10-04)
+
+정수만 쓴다. 각 변경은 특정 P0–P5 커밋 **과** 그 커밋(또는 P6 자체)이 추가한 테스트로만 근거를 댄다. 근거를 댈 수 없는 축은 2026-10-03 기준 점수에 그대로 둔다. 측정값(응답 시간·클릭 수·대비비 등)은 여전히 없으므로 쓰지 않는다.
+
+| 축 | 기준(2026-10-03) | P6 | 근거(커밋 + 테스트) |
+|---|---|---|---|
+| 편의성 | 3 | **4** | P2 `2b1f7bc` 빈 상태 3분기(`DashboardPage.test.tsx`), P4 `220b3b8` API 키 프롬프트 1회(`ApiKeyPromptDialog.test.tsx` "renders exactly two footer buttons, and API 키 없이 시작 writes the skip flag", `useBackendApiKeyBoot.test.tsx` "does not show the prompt when skipped, but still gates backend tasks on the real presence result"), P1 `a5ad539` 상태 바. |
+| 접근성 | 2 | **4** | P0 `a57b898` `dialog.test.tsx`(Escape 닫기 / 초기 포커스 / Tab 순환 / 포커스 회수 4건), P2 `2b1f7bc` `DeviceCard.test.tsx` "the card root is a plain \<article data-device-card\> with no role or tabindex, and is not among the button roles", P3 `a5fd761` 슬라이더 키보드 커밋(`MotorGrid.test.tsx` "commits a position on a key that moves the thumb (onKeyUp)", `MotionControlCard.test.tsx` "commits a seek on a key that moves the thumb (onKeyUp, not onChange)"), P4 `220b3b8` `Field.test.tsx` htmlFor, P6 색 전용 상태 제거(이 단계의 새 테스트: `RailIndicators.test.tsx`, `TimeSyncBadge.test.tsx`). 5 를 주지 않는 이유: `ConnectionPanel` 에 Escape/포커스 트랩이 여전히 없고(`docs/ux-renewal/checklists/keyboard-only-path.md` §1 알려진 한계), 토스트가 자동으로 사라지며, 색 대비는 측정하지 않았다. |
+| 난이도 | 3 | **4** | P4 `220b3b8` 용어 i18n 화 + 탭 이름(`ko.json` `DeviceDetail_Tab_Overview`="재생"/`DeviceDetail_Tab_Power`="전원", `DeviceHeader.test.tsx` 의 한국어 상태어 "통신"/"릴레이"/"재생"/"일시정지" 어서션), P5 `d58bf54` 툴바 3그룹 + 검색 Enter(`SerialMonitorPage.test.tsx` "moves the search hit with Enter and Shift+Enter"), 가상 모드 설명 문구 렌더(`ConnectionPanel.tsx` `VirtualMode_Desc.Text`). 잔여: `MotorGrid` 타일의 Error/OK/Position 영문(`MotorGrid.tsx:131,137`, P6 범위 밖으로 남김). |
+| 안정성 | 4 | **4**(재확인, 변동 없음) | P2 `2b1f7bc` 의 pending 중복 클릭 차단(`DeviceCard.test.tsx` "ignores a second click while the first action is still pending, and disables both transport buttons")은 개선이지만, 스캔 그리드 통째 교체와 raw 에러 토스트(`ipc/invoke.ts`)가 그대로라 점수를 올릴 근거가 부족하다. |
+| 디자인 | 2 | **3**(4 아님) | P0 `a57b898` 의미 토큰 + lucide 아이콘 교체, P2 `2b1f7bc` 반응형 그리드(`grid-cols-[repeat(auto-fill,minmax(280px,1fr))]`), `MotionControlCard.test.tsx` "renders Play/Stop using lucide icons while stopped, Pause once playing" / "renders Repeat Play using the lucide Repeat icon, not a hand-ported Unicode glyph". 4 를 주지 않는 이유: `PowerTab`/`SlideToUnlock` 이 회귀 금지 영역이라 Segoe PUA 글리프(`LOCK_GLYPH`/`UNLOCK_GLYPH`/`POWER_*_GLYPH`)가 남아 "아이콘 1계열" 기준에 미달하고, `--relay-*` 브러시 복제 변수도 그대로이며, Windows 실기 렌더는 이번 세션에서도 검증하지 못했다. |
+| 정보 밀도 | 2 | **4** | P2 `2b1f7bc` 상태 한 단어 + 오류/응답 없음/재생할 파일 없음/전원 텍스트 배지(`DeviceCard.test.tsx` "renders 오류 when hasError is true", "renders 재생할 파일 없음 when motionDataCount is 0", "dims the card and shows 응답 없음 when isConnected is false, with no seconds text absent a lastSeenAt entry"), P3 `a5fd761` `Metrics` 가 `null` 반환(`PowerTab/Metrics.tsx`)으로 빈 계측 4칸 제거. |
+| 오류 복구 | 3 | **4** | P1 `a5ad539` 끊김 시 상태 바 전체 offline(`TitleBar.test.tsx` "marks the operator status bar offline when the connection is disconnected"), P4 `220b3b8` 패널을 닫아도 상태 바에 오류 유지(`TitleBar.test.tsx` "shows the connection error on the status bar even while the panel is closed"), P2 `2b1f7bc` 미연결 빈 상태 CTA(`DashboardPage.test.tsx` "shows the not-connected empty state with a connect CTA when disconnected and no devices"). |
+| 모션 안전 affordance | 3 | **4** | P1 `a5ad539` `stopAll` 순차 호출·실패해도 계속(`deviceStore.test.ts` "calls deviceMotionCtrl Stop for every id in order, continuing past a rejected id and counting it as failed") + Esc 확인(`TitleBar.test.tsx` "Escape opens the stop-all confirm dialog when none is open"), P2 `2b1f7bc` Play/Stop 분리 + pending 가드(`DeviceCard.test.tsx` "calls stopMotion with the device id from the Stop button", "ignores a second click while the first action is still pending, and disables both transport buttons"), `PowerTab.test.tsx` / `SlideToUnlock.test.tsx` 무수정 통과(P6 이 두 파일을 건드리지 않았음을 재확인). |
+| 오퍼레이터 속도 | 3 | **4** | P3 `a5fd761` 장치 간 이동(`DeviceHeader.test.tsx` "navigates to the previous/next device in deviceStore.order"), P1 `a5ad539` Space 단축키(`useSpacePlayPause.test.tsx` "plays the focused card's motion on Space when focus is not in a form control"), P4 `220b3b8` 부팅 모달 1회(`useBackendApiKeyBoot.test.tsx`). 잔여: 모터 폴링이 탭 전환 시 재시작(`useMotorPolling.ts`, 손대지 않음). |
+
+검증하지 못한 것: Windows 실기 렌더, 색 대비비, 응답 시간/클릭 수/사용성 테스트 — 전부 미측정이고, 위 표의 어떤 축도 이 세 가지로는 점수를 올리지 않았다. 어떤 축도 5점에 도달하지 않았다.
+
+`docs/ux-renewal/current/*.webp` 는 2026-10-03 에 캡처한 **리뉴얼 이전(before)** 화면이고, **이후(after) 캡처는 없다**: 이 세션은 데스크톱이 없어 아무것도 캡처하지 못했고, 이미지 파일을 하나도 쓰지 않았다.
+
+관련 체크리스트: [`checklists/keyboard-only-path.md`](checklists/keyboard-only-path.md), [`checklists/dark-mode-and-status-color.md`](checklists/dark-mode-and-status-color.md)
+
 ---
 
 ## 3. 레퍼런스 분석
