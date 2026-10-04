@@ -22,6 +22,8 @@
 //! `Err` is reserved for [`live_service`] itself failing (e.g. not connected and not in virtual
 //! mode).
 
+use std::time::Duration;
+
 use serde::Serialize;
 use tauri::State;
 use ts_rs::TS;
@@ -38,7 +40,7 @@ use acc_protocol::serializer::{
 };
 use acc_protocol::{BinaryCommand, HOST_ID};
 
-use crate::commands::device::live_service;
+use crate::commands::device::{live_service, LiveService};
 use crate::commands::files::clamp_device_id;
 use crate::state::AppState;
 
@@ -169,12 +171,17 @@ pub async fn device_pull_motion_file(
     loop {
         let packet =
             encode_read_file_chunk(HOST_ID, target, &path, offset, MAX_READ_CHUNK_BYTES as u16);
-        let response = service
-            .send_binary_query(target, BinaryCommand::ReadFileChunk, &packet)
-            .await
-            .map_err(|err| err.to_string())?;
+        let Some(frame) =
+            send_motion_command(&mut service, target, BinaryCommand::ReadFileChunk, &packet)
+                .await?
+        else {
+            return Ok(pull_failure(
+                &path,
+                "The device stopped answering after 5 attempts.".to_owned(),
+            ));
+        };
 
-        let payload = match firmware::try_ok_payload(response.as_deref()) {
+        let payload = match firmware::try_ok_payload(Some(frame.as_slice())) {
             Ok(payload) => payload,
             Err(detail) => return Ok(pull_failure(&path, detail)),
         };
@@ -194,12 +201,16 @@ pub async fn device_pull_motion_file(
     }
 
     let crc_packet = encode_file_crc32(HOST_ID, target, &path);
-    let crc_response = service
-        .send_binary_query(target, BinaryCommand::FileCrc32, &crc_packet)
-        .await
-        .map_err(|err| err.to_string())?;
+    let Some(crc_frame) =
+        send_motion_command(&mut service, target, BinaryCommand::FileCrc32, &crc_packet).await?
+    else {
+        return Ok(pull_failure(
+            &path,
+            "The device stopped answering after 5 attempts.".to_owned(),
+        ));
+    };
 
-    let crc_payload = match firmware::try_ok_payload(crc_response.as_deref()) {
+    let crc_payload = match firmware::try_ok_payload(Some(crc_frame.as_slice())) {
         Ok(payload) => payload,
         Err(detail) => return Ok(pull_failure(&path, detail)),
     };
@@ -243,12 +254,19 @@ pub async fn device_push_motion_file(
 
     let begin_packet =
         encode_write_file_begin(HOST_ID, target, &path, bytes.len() as u32, host_crc32);
-    let begin_response = service
-        .send_binary_query(target, BinaryCommand::WriteFileBegin, &begin_packet)
-        .await
-        .map_err(|err| err.to_string())?;
+    let Some(begin_frame) = send_motion_command(
+        &mut service,
+        target,
+        BinaryCommand::WriteFileBegin,
+        &begin_packet,
+    )
+    .await?
+    else {
+        abort_push(&mut service, target, &path, PushPhase::Begin).await;
+        return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Begin)));
+    };
 
-    let begin_payload = match firmware::try_ok_payload(begin_response.as_deref()) {
+    let begin_payload = match firmware::try_ok_payload(Some(begin_frame.as_slice())) {
         Ok(payload) => payload,
         Err(detail) => return Ok(push_failure(&path, host_crc32, detail)),
     };
@@ -280,12 +298,19 @@ pub async fn device_push_motion_file(
     let mut offset: u32 = 0;
     for slice in bytes.chunks(step) {
         let chunk_packet = encode_write_file_chunk(HOST_ID, target, &path, offset, slice);
-        let chunk_response = service
-            .send_binary_query(target, BinaryCommand::WriteFileChunk, &chunk_packet)
-            .await
-            .map_err(|err| err.to_string())?;
+        let Some(chunk_frame) = send_motion_command(
+            &mut service,
+            target,
+            BinaryCommand::WriteFileChunk,
+            &chunk_packet,
+        )
+        .await?
+        else {
+            abort_push(&mut service, target, &path, PushPhase::Chunk).await;
+            return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Chunk)));
+        };
 
-        let chunk_payload = match firmware::try_ok_payload(chunk_response.as_deref()) {
+        let chunk_payload = match firmware::try_ok_payload(Some(chunk_frame.as_slice())) {
             Ok(payload) => payload,
             Err(detail) => return Ok(push_failure(&path, host_crc32, detail)),
         };
@@ -306,12 +331,18 @@ pub async fn device_push_motion_file(
     }
 
     let commit_packet = encode_write_file_commit(HOST_ID, target, &path);
-    let commit_response = service
-        .send_binary_query(target, BinaryCommand::WriteFileCommit, &commit_packet)
-        .await
-        .map_err(|err| err.to_string())?;
+    let Some(commit_frame) = send_motion_command(
+        &mut service,
+        target,
+        BinaryCommand::WriteFileCommit,
+        &commit_packet,
+    )
+    .await?
+    else {
+        return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Commit)));
+    };
 
-    let commit_payload = match firmware::try_ok_payload(commit_response.as_deref()) {
+    let commit_payload = match firmware::try_ok_payload(Some(commit_frame.as_slice())) {
         Ok(payload) => payload,
         Err(detail) => return Ok(push_failure(&path, host_crc32, detail)),
     };
@@ -325,6 +356,46 @@ pub async fn device_push_motion_file(
     };
 
     Ok(build_push_result(path, host_crc32, commit))
+}
+
+/// One motion command, sent stop-and-wait: the identical frame is re-sent on silence, up to
+/// `MOTION_COMMAND_ATTEMPTS` attempts with `retry_delay_ms` between them. `Ok(None)` is the
+/// give-up. `Err` is returned on the first failure and never retried.
+async fn send_motion_command(
+    service: &mut LiveService<'_>,
+    target: u8,
+    cmd: BinaryCommand,
+    packet: &[u8],
+) -> Result<Option<Vec<u8>>, String> {
+    for attempt in 1..=MOTION_COMMAND_ATTEMPTS {
+        let response = service
+            .send_binary_query(target, cmd, packet)
+            .await
+            .map_err(|err| err.to_string())?;
+        match decide_after_attempt(attempt, response.is_some()) {
+            AttemptDecision::Accept => return Ok(response),
+            AttemptDecision::Retry { delay_ms } => {
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            }
+            AttemptDecision::GiveUp => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
+/// Best-effort cleanup after a push gave up: one abort `CMD_WRITE_FILE_COMMIT` for the same path,
+/// at most `abort_commit_attempts` attempts, answer ignored. Stops early once the device answers
+/// at all. Nothing here can change what the push reports — it has already failed.
+async fn abort_push(service: &mut LiveService<'_>, target: u8, path: &str, phase: PushPhase) {
+    let packet = encode_write_file_commit(HOST_ID, target, path);
+    for _ in 0..abort_commit_attempts(phase) {
+        let response = service
+            .send_binary_query(target, BinaryCommand::WriteFileCommit, &packet)
+            .await;
+        if let Ok(Some(_)) = response {
+            return;
+        }
+    }
 }
 
 // ── pure helpers — factored out so the edge cases are unit-testable without a live device ──
@@ -378,6 +449,84 @@ fn fold_read_chunk(
     }
 
     Ok(false)
+}
+
+// ── stop-and-wait retry (motion commands only; 0x20-0x23 are untouched, see the module doc) ──
+
+/// Attempts per motion command frame: one initial send plus four retries.
+const MOTION_COMMAND_ATTEMPTS: u32 = 5;
+
+/// How long to wait before the retry that follows `attempt` (1-based), or `None` when `attempt`
+/// was the last one allowed.
+fn retry_delay_ms(attempt: u32) -> Option<u64> {
+    match attempt {
+        1 => Some(500),
+        2 => Some(1_000),
+        3 => Some(2_000),
+        4 => Some(4_000),
+        _ => None,
+    }
+}
+
+/// What the stop-and-wait loop does after one attempt. `Err` from `send_binary_query` never
+/// reaches here — the caller propagates it with `?`, which is what keeps it from being retried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttemptDecision {
+    /// A response frame arrived (OK or any ERR_*). Stop-and-wait is satisfied; stop retrying.
+    Accept,
+    /// Silence, and attempts remain: wait, then re-send the identical frame.
+    Retry { delay_ms: u64 },
+    /// Silence on the last allowed attempt.
+    GiveUp,
+}
+
+/// `responded` is whether the attempt returned `Ok(Some(_))`.
+fn decide_after_attempt(attempt: u32, responded: bool) -> AttemptDecision {
+    if responded {
+        return AttemptDecision::Accept;
+    }
+    match retry_delay_ms(attempt) {
+        Some(delay_ms) => AttemptDecision::Retry { delay_ms },
+        None => AttemptDecision::GiveUp,
+    }
+}
+
+/// Which phase of a push gave up — decides what cleanup the device is owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PushPhase {
+    Begin,
+    Chunk,
+    Commit,
+}
+
+/// Abort-COMMIT attempts owed by a give-up in `phase`.
+///
+/// BEGIN/CHUNK: the device may be holding an open write session, so one abort
+/// `CMD_WRITE_FILE_COMMIT` goes out to make it delete the partial file and free the session — at
+/// most 2 attempts, and its answer is ignored because the push has already failed. COMMIT: zero,
+/// because the device may already have stored the file and nothing more should go out.
+fn abort_commit_attempts(phase: PushPhase) -> u32 {
+    match phase {
+        PushPhase::Begin | PushPhase::Chunk => 2,
+        PushPhase::Commit => 0,
+    }
+}
+
+/// The detail text for a push that gave up in `phase`. Never claims the file was stored.
+///
+/// BEGIN/CHUNK: the device never confirmed the write even started/continued, so the push failed
+/// and the file was not stored — safe to say so. COMMIT: the device may or may not have stored
+/// the file by the time it stopped answering, so this says only that the commit was not
+/// confirmed and must not claim either outcome.
+fn push_give_up_detail(phase: PushPhase) -> String {
+    match phase {
+        PushPhase::Begin | PushPhase::Chunk => "The device stopped answering after 5 attempts. \
+             The push failed and the file was not stored."
+            .to_owned(),
+        PushPhase::Commit => "The device stopped answering after 5 attempts and did not confirm \
+             the commit."
+            .to_owned(),
+    }
 }
 
 /// Builds the final [`MotionPullDto`] from the assembled bytes and the device's own
@@ -710,5 +859,130 @@ mod tests {
     #[test]
     fn validate_push_request_accepts_a_zero_length_file() {
         validate_push_request("Motion/a.bin", &[]).expect("zero-length push is legal");
+    }
+
+    // ── stop-and-wait retry schedule (0x24-0x28 only; 0x20-0x23 is untouched) ─────────
+
+    #[test]
+    fn retry_delay_ms_follows_the_500_1000_2000_4000_schedule_then_stops() {
+        assert_eq!(Some(500), retry_delay_ms(1));
+        assert_eq!(Some(1_000), retry_delay_ms(2));
+        assert_eq!(Some(2_000), retry_delay_ms(3));
+        assert_eq!(Some(4_000), retry_delay_ms(4));
+        assert_eq!(None, retry_delay_ms(5), "5 attempts total: no fifth delay");
+        assert_eq!(None, retry_delay_ms(6), "the loop cannot be made to run on past 5");
+    }
+
+    /// Mirrors `send_motion_command`'s loop step for step — if that loop changes, this must
+    /// change with it. `outcomes` stands in for what `send_binary_query` would have returned on
+    /// each attempt; `Err` is propagated immediately (the production `?`), `Ok(Some(_))` is
+    /// accepted, and `Ok(None)` is handed to `decide_after_attempt` exactly as the loop does.
+    fn drive(outcomes: &[Result<Option<Vec<u8>>, String>]) -> (Vec<u64>, Option<&'static str>) {
+        let mut delays = Vec::new();
+        for (index, outcome) in outcomes.iter().enumerate() {
+            let attempt = (index + 1) as u32;
+            let response = match outcome {
+                Err(_) => return (delays, Some("error")),
+                Ok(response) => response,
+            };
+            match decide_after_attempt(attempt, response.is_some()) {
+                AttemptDecision::Accept => return (delays, Some("accept")),
+                AttemptDecision::Retry { delay_ms } => delays.push(delay_ms),
+                AttemptDecision::GiveUp => return (delays, Some("giveup")),
+            }
+        }
+        (delays, None)
+    }
+
+    #[test]
+    fn drive_gives_up_after_five_silent_attempts() {
+        let outcomes = vec![Ok(None), Ok(None), Ok(None), Ok(None), Ok(None)];
+        let (delays, ended) = drive(&outcomes);
+
+        assert_eq!(vec![500, 1_000, 2_000, 4_000], delays);
+        assert_eq!(Some("giveup"), ended);
+    }
+
+    #[test]
+    fn drive_accepts_an_ok_response_on_the_first_attempt() {
+        let outcomes = vec![Ok(Some(b"ok".to_vec()))];
+        let (delays, ended) = drive(&outcomes);
+
+        assert!(delays.is_empty());
+        assert_eq!(Some("accept"), ended);
+    }
+
+    #[test]
+    fn drive_accepts_an_err_frame_response_on_the_first_attempt() {
+        // Stands in for an ERR_* frame: `send_binary_query` returns `Ok(Some(_))` for those too,
+        // never `Err` — a response frame stops the retry whatever it says.
+        let outcomes = vec![Ok(Some(b"err-frame".to_vec()))];
+        let (delays, ended) = drive(&outcomes);
+
+        assert!(delays.is_empty());
+        assert_eq!(Some("accept"), ended);
+    }
+
+    #[test]
+    fn drive_accepts_after_two_silent_attempts() {
+        let outcomes = vec![Ok(None), Ok(None), Ok(Some(b"ok".to_vec()))];
+        let (delays, ended) = drive(&outcomes);
+
+        assert_eq!(vec![500, 1_000], delays);
+        assert_eq!(Some("accept"), ended);
+    }
+
+    #[test]
+    fn drive_never_retries_an_err() {
+        let outcomes = vec![Err("serial write failed".to_owned())];
+        let (delays, ended) = drive(&outcomes);
+
+        assert!(delays.is_empty());
+        assert_eq!(Some("error"), ended);
+    }
+
+    #[test]
+    fn drive_stops_on_an_err_even_mid_schedule() {
+        let outcomes = vec![Ok(None), Err("serial write failed".to_owned())];
+        let (delays, ended) = drive(&outcomes);
+
+        assert_eq!(vec![500], delays, "the one silent attempt still delays before the error");
+        assert_eq!(Some("error"), ended);
+    }
+
+    // ── abort-COMMIT bookkeeping on give-up ─────────────────────────
+
+    #[test]
+    fn abort_commit_attempts_owes_one_retried_abort_on_begin_or_chunk() {
+        assert_eq!(2, abort_commit_attempts(PushPhase::Begin));
+        assert_eq!(2, abort_commit_attempts(PushPhase::Chunk));
+    }
+
+    #[test]
+    fn abort_commit_attempts_sends_nothing_more_after_a_commit_giveup() {
+        assert_eq!(0, abort_commit_attempts(PushPhase::Commit));
+    }
+
+    #[test]
+    fn push_give_up_detail_begin_and_chunk_say_the_file_was_not_stored() {
+        assert!(push_give_up_detail(PushPhase::Begin).contains("not stored"));
+        assert!(push_give_up_detail(PushPhase::Chunk).contains("not stored"));
+    }
+
+    #[test]
+    fn push_give_up_detail_commit_says_unconfirmed_and_claims_neither_outcome() {
+        let detail = push_give_up_detail(PushPhase::Commit);
+
+        assert!(detail.contains("did not confirm the commit"));
+        assert!(!detail.contains("not stored"));
+    }
+
+    #[test]
+    fn push_give_up_detail_never_claims_the_file_was_saved() {
+        for phase in [PushPhase::Begin, PushPhase::Chunk, PushPhase::Commit] {
+            let detail = push_give_up_detail(phase);
+            assert!(!detail.contains("stored the file"));
+            assert!(!detail.contains("was saved"));
+        }
     }
 }
