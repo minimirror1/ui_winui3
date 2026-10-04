@@ -35,6 +35,26 @@ const PING_BATCH: SerialTrafficBatch = {
   counts: { tx: 1, rx: 0, total: 1 },
 };
 
+const PING_PONG_BATCH: SerialTrafficBatch = {
+  entries: [
+    {
+      seq: 1,
+      timestampMs: new Date(2026, 0, 15, 9, 15, 0, 828).getTime(),
+      direction: "tx",
+      line: "00 01 01 00 00",
+      packet: null,
+    },
+    {
+      seq: 2,
+      timestampMs: new Date(2026, 0, 15, 9, 15, 1, 0).getTime(),
+      direction: "rx",
+      line: "00 02 01 00 01",
+      packet: null,
+    },
+  ],
+  counts: { tx: 1, rx: 1, total: 2 },
+};
+
 describe("SerialMonitorPage", () => {
   beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
@@ -146,6 +166,31 @@ describe("SerialMonitorPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "재개" }));
 
       expect(screen.getByText("00 01 01 00 00")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves the search hit with Enter and Shift+Enter", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<SerialMonitorPage />);
+      act(() => {
+        useSerialMonitorStore.getState().queueSerial(PING_PONG_BATCH);
+        vi.advanceTimersByTime(FLUSH_INTERVAL_MS);
+      });
+
+      const searchInput = screen.getByLabelText("검색");
+      fireEvent.change(searchInput, { target: { value: "01" } });
+
+      fireEvent.keyDown(searchInput, { key: "Enter" });
+      expect(useSerialMonitorStore.getState().selectedSeq).toBe(1);
+
+      fireEvent.keyDown(searchInput, { key: "Enter" });
+      expect(useSerialMonitorStore.getState().selectedSeq).toBe(2);
+
+      fireEvent.keyDown(searchInput, { key: "Enter", shiftKey: true });
+      expect(useSerialMonitorStore.getState().selectedSeq).toBe(1);
     } finally {
       vi.useRealTimers();
     }

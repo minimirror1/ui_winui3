@@ -58,6 +58,9 @@ async function packetDetails(
  * `tauri-plugin-dialog` owns the parent window itself. Writing the file goes through
  * `traffic_export_log` rather than the `fs` plugin so no filesystem scope has to be widened to
  * cover wherever the user points the picker.
+ *
+ * The controls are grouped into three `role="group"` clusters — playback, view, export — each
+ * with its own `aria-label` for keyboard and screen-reader navigation.
  */
 export function Toolbar({
   tab,
@@ -71,7 +74,6 @@ export function Toolbar({
   const { t } = useTranslation();
   const isPaused = useSerialMonitorStore((state) => state.isPaused);
   const isAutoScroll = useSerialMonitorStore((state) => state.isAutoScroll);
-  const isDemoEnabled = useSerialMonitorStore((state) => state.isDemoEnabled);
   const filter = useSerialMonitorStore((state) => state.filter);
   const searchText = useSerialMonitorStore((state) => state.searchText);
   const togglePause = useSerialMonitorStore((state) => state.togglePause);
@@ -79,7 +81,6 @@ export function Toolbar({
   const setAutoScroll = useSerialMonitorStore((state) => state.setAutoScroll);
   const setFilter = useSerialMonitorStore((state) => state.setFilter);
   const setSearchText = useSerialMonitorStore((state) => state.setSearchText);
-  const setDemoEnabled = useSerialMonitorStore((state) => state.setDemoEnabled);
   const findNext = useSerialMonitorStore((state) => state.findNext);
   const findPrevious = useSerialMonitorStore((state) => state.findPrevious);
 
@@ -119,48 +120,61 @@ export function Toolbar({
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <Button variant="outline" onClick={togglePause}>
-        {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
-      </Button>
-      <Button variant="outline" onClick={() => void clear().catch(() => undefined)}>
-        {t("SerialMonitor_Clear")}
-      </Button>
+      <div
+        role="group"
+        aria-label={t("SerialMonitor_Group_Playback")}
+        className="flex items-center gap-2"
+      >
+        <Button variant="outline" onClick={togglePause}>
+          {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
+        </Button>
+        <Button variant="outline" onClick={() => void clear().catch(() => undefined)}>
+          {t("SerialMonitor_Clear")}
+        </Button>
 
-      <label className="flex items-center gap-2 text-sm">
-        {t("SerialMonitor_Filter")}
-        <Select
-          value={filter}
-          onChange={(event) => setFilter(event.target.value as TrafficFilter)}
-          aria-label={t("SerialMonitor_Filter")}
-        >
-          {FILTER_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.labelKey)}
-            </option>
-          ))}
-        </Select>
-      </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
+          {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
+        </label>
+      </div>
 
-      <label className="flex items-center gap-2 text-sm">
-        <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
-        {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
-      </label>
+      <div aria-hidden="true" className="h-5 w-px bg-[hsl(var(--border))]" />
 
-      <label className="flex items-center gap-2 text-sm">
-        <Switch
-          checked={isDemoEnabled}
-          onCheckedChange={(enabled) => void setDemoEnabled(enabled).catch(() => undefined)}
-        />
-        {t(isDemoEnabled ? "SerialMonitor_Demo_On" : "SerialMonitor_Demo_Off")}
-      </label>
+      <div
+        role="group"
+        aria-label={t("SerialMonitor_Group_View")}
+        className="flex items-center gap-2"
+      >
+        <label className="flex items-center gap-2 text-sm">
+          {t("SerialMonitor_Filter")}
+          <Select
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as TrafficFilter)}
+            aria-label={t("SerialMonitor_Filter")}
+          >
+            {FILTER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </Select>
+        </label>
 
-      <div className="ml-auto flex items-center gap-2">
         <Input
           className="w-60"
           placeholder={t("SerialMonitor_Search")}
           aria-label={t("SerialMonitor_Search")}
           value={searchText}
           onChange={(event) => setSearchText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            if (event.shiftKey) {
+              findPrevious();
+            } else {
+              findNext();
+            }
+          }}
         />
         <Button variant="outline" onClick={findPrevious}>
           {t("SerialMonitor_Prev")}
@@ -168,6 +182,15 @@ export function Toolbar({
         <Button variant="outline" onClick={findNext}>
           {t("SerialMonitor_Next")}
         </Button>
+      </div>
+
+      <div aria-hidden="true" className="h-5 w-px bg-[hsl(var(--border))]" />
+
+      <div
+        role="group"
+        aria-label={t("SerialMonitor_Group_Export")}
+        className="ml-auto flex items-center gap-2"
+      >
         <Button
           variant="outline"
           disabled={selectedItems.length === 0}
