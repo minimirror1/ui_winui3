@@ -1,9 +1,9 @@
 import { useNavigate } from "react-router-dom";
+import { Pause, Play } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { boolToColorBrush, deviceCardStatusBrush, motionStateBrush, powerStatusBrush } from "@/lib/color";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { motionStateButtonLabel } from "@/lib/status";
-import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
@@ -104,10 +104,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             className="rounded-md border border-[hsl(var(--border))] px-2 py-1 text-xs hover:bg-[hsl(var(--muted))]"
           >
             <span className="inline-flex items-center gap-1.5">
-              <SegoeFluentIcon
-                glyph={buttonLabel === "Stop" ? MOTION_PAUSE_GLYPH : MOTION_PLAY_GLYPH}
-                style={{ fontSize: 12 }}
-              />
+              {buttonLabel === "Stop" ? (
+                <Pause size={12} aria-hidden="true" />
+              ) : (
+                <Play size={12} aria-hidden="true" />
+              )}
               {buttonLabel}
             </span>
           </button>

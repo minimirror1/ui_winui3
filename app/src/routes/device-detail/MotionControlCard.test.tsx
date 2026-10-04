@@ -3,7 +3,6 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MotionControlCard } from "./MotionControlCard";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH, MOTION_STOP_GLYPH } from "@/components/SegoeFluentIcon";
 
 const DEVICE: DeviceDto = {
   id: 3,
@@ -67,22 +66,26 @@ describe("MotionControlCard", () => {
     expect(repeatPlayMotion).toHaveBeenCalledWith(3);
   });
 
-  it("renders Play/Stop/Pause as Segoe Fluent glyphs", () => {
+  it("renders Play/Stop/Pause using lucide icons", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
 
-    expect(screen.getByRole("button", { name: "Play" })).toHaveTextContent(MOTION_PLAY_GLYPH);
-    expect(screen.getByRole("button", { name: "Stop" })).toHaveTextContent(MOTION_STOP_GLYPH);
-    expect(screen.getByRole("button", { name: "Pause" })).toHaveTextContent(MOTION_PAUSE_GLYPH);
+    expect(
+      screen.getByRole("button", { name: "Play" }).querySelector("svg.lucide-play"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Stop" }).querySelector("svg.lucide-square"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Pause" }).querySelector("svg.lucide-pause"),
+    ).toBeInTheDocument();
   });
 
-  it("renders Repeat Play as the 3-Path Viewbox icon, not the Unicode glyph", () => {
+  it("renders Repeat Play using the lucide Repeat icon, not a hand-ported Unicode glyph", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
 
     const repeatPlayButton = screen.getByRole("button", { name: "Repeat Play" });
     expect(repeatPlayButton).not.toHaveTextContent("↻");
-    const svg = repeatPlayButton.querySelector("svg");
-    expect(svg).toBeInTheDocument();
-    expect(svg?.querySelectorAll("path")).toHaveLength(3);
+    expect(repeatPlayButton.querySelector("svg.lucide-repeat")).toBeInTheDocument();
   });
 
   it("commits a seek only once the slider is released, not on every drag tick", () => {

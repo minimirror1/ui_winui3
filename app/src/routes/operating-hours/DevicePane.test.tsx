@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { OPS_COMPARE_GLYPH, OPS_PUSH_GLYPH, OPS_SEND_ALL_GLYPH } from "@/components/SegoeFluentIcon";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META } from "./dayMeta";
 import { DevicePane } from "./DevicePane";
@@ -218,31 +217,39 @@ describe("DevicePane — send button fill tokens (static Background literal pari
 
 /**
  * `OperatingHoursSyncPage.xaml:580`/`:593`/`:617`/`:630` `FontIcon` parity (Phase 61) — the
- * Send-one/Send-all/Compare-one/Compare-all buttons must lead with the Segoe Fluent
- * E898/E8F1/E8AB glyphs, matching the WinUI `FontIcon`+`TextBlock` `StackPanel`s, not text-only
- * labels. Push and Send-one share E898; both Compares share E8AB.
+ * Send-one/Send-all/Compare-one/Compare-all buttons must lead with an icon, matching the WinUI
+ * `FontIcon`+`TextBlock` `StackPanel`s, not text-only labels. Segoe Fluent E898/E8F1/E8AB are now
+ * the lucide `Upload`/`Send`/`GitCompare` icons (ACC UX renewal P0).
  */
-describe("DevicePane — action glyphs (OperatingHoursSyncPage.xaml:580/:593/:617/:630 FontIcon parity)", () => {
+describe("DevicePane — action icons (OperatingHoursSyncPage.xaml:580/:593/:617/:630 FontIcon parity)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("shows the Segoe Fluent push glyph (E898) on the send-to-current-device button", () => {
+  it("shows the Upload icon on the send-to-current-device button", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toHaveTextContent(OPS_PUSH_GLYPH);
+    expect(
+      screen.getByRole("button", { name: /이 장치에 보내기$/ }).querySelector("svg.lucide-upload"),
+    ).toBeInTheDocument();
   });
 
-  it("shows the Segoe Fluent send-all glyph (E8F1) on the send-to-all-devices button", () => {
+  it("shows the Send icon on the send-to-all-devices button", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: /전체 전송$/ })).toHaveTextContent(OPS_SEND_ALL_GLYPH);
+    expect(
+      screen.getByRole("button", { name: /전체 전송$/ }).querySelector("svg.lucide-send"),
+    ).toBeInTheDocument();
   });
 
-  it("shows the Segoe Fluent compare glyph (E8AB) on both Compare buttons", () => {
+  it("shows the GitCompare icon on both Compare buttons", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: /이 장치와 비교$/ })).toHaveTextContent(OPS_COMPARE_GLYPH);
-    expect(screen.getByRole("button", { name: /전체 비교$/ })).toHaveTextContent(OPS_COMPARE_GLYPH);
+    expect(
+      screen.getByRole("button", { name: /이 장치와 비교$/ }).querySelector("svg.lucide-git-compare"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /전체 비교$/ }).querySelector("svg.lucide-git-compare"),
+    ).toBeInTheDocument();
   });
 });

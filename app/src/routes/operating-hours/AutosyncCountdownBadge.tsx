@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import { OPS_AUTOSYNC_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
+import { RefreshCcw } from "lucide-react";
 import { OPS_AUTOSYNC_COUNTDOWN_EVENT } from "@/ipc/events";
 
 /**
@@ -59,7 +59,7 @@ export function AutosyncCountdownBadge() {
 
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ops-device-panel-border)] bg-[var(--ops-autosync-badge-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--ops-device-accent)]">
-      <SegoeFluentIcon glyph={OPS_AUTOSYNC_GLYPH} style={{ fontSize: 11 }} />
+      <RefreshCcw size={11} aria-hidden="true" />
       {t("OperatingHours_AutosyncCountdown", { seconds: secondsRemaining })}
     </span>
   );

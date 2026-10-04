@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { listen } from "@tauri-apps/api/event";
-import { OPS_AUTOSYNC_GLYPH } from "@/components/SegoeFluentIcon";
 import { AutosyncCountdownBadge } from "./AutosyncCountdownBadge";
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -47,22 +46,30 @@ describe("operating-hours — AutosyncCountdownBadge", () => {
     act(() => {
       handler?.({ payload: { secondsRemaining: 3 } });
     });
-    expect(screen.getByText(/자동 동기화까지 3초/)).toHaveTextContent(OPS_AUTOSYNC_GLYPH);
+    expect(
+      screen.getByText(/자동 동기화까지 3초/).querySelector("svg.lucide-refresh-ccw"),
+    ).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(screen.getByText(/자동 동기화까지 2초/)).toHaveTextContent(OPS_AUTOSYNC_GLYPH);
+    expect(
+      screen.getByText(/자동 동기화까지 2초/).querySelector("svg.lucide-refresh-ccw"),
+    ).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(screen.getByText(/자동 동기화까지 0초/)).toHaveTextContent(OPS_AUTOSYNC_GLYPH);
+    expect(
+      screen.getByText(/자동 동기화까지 0초/).querySelector("svg.lucide-refresh-ccw"),
+    ).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(5000);
     });
-    expect(screen.getByText(/자동 동기화까지 0초/)).toHaveTextContent(OPS_AUTOSYNC_GLYPH);
+    expect(
+      screen.getByText(/자동 동기화까지 0초/).querySelector("svg.lucide-refresh-ccw"),
+    ).toBeInTheDocument();
   });
 
   it("cleans up its listener and timer on unmount, leaking nothing", async () => {
@@ -74,7 +81,9 @@ describe("operating-hours — AutosyncCountdownBadge", () => {
     act(() => {
       handler?.({ payload: { secondsRemaining: 10 } });
     });
-    expect(screen.getByText(/자동 동기화까지 10초/)).toHaveTextContent(OPS_AUTOSYNC_GLYPH);
+    expect(
+      screen.getByText(/자동 동기화까지 10초/).querySelector("svg.lucide-refresh-ccw"),
+    ).toBeInTheDocument();
 
     unmount();
     await act(async () => {
@@ -102,7 +111,7 @@ describe("operating-hours — AutosyncCountdownBadge", () => {
     expect(badge.className).not.toContain("muted-foreground");
   });
 
-  it("shows the Segoe Fluent autosync glyph (E895) leading the countdown text", async () => {
+  it("shows the lucide RefreshCcw icon leading the countdown text", async () => {
     render(<AutosyncCountdownBadge />);
     await act(async () => {
       await Promise.resolve();
@@ -112,6 +121,8 @@ describe("operating-hours — AutosyncCountdownBadge", () => {
       handler?.({ payload: { secondsRemaining: 7 } });
     });
 
-    expect(screen.getByText(/자동 동기화까지 7초/)).toHaveTextContent(OPS_AUTOSYNC_GLYPH);
+    expect(
+      screen.getByText(/자동 동기화까지 7초/).querySelector("svg.lucide-refresh-ccw"),
+    ).toBeInTheDocument();
   });
 });

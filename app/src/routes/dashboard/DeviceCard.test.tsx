@@ -3,7 +3,6 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DeviceCard } from "./DeviceCard";
 import { useDeviceStore } from "@/stores/deviceStore";
-import { MOTION_PAUSE_GLYPH, MOTION_PLAY_GLYPH } from "@/components/SegoeFluentIcon";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 const device: DeviceDto = {
@@ -200,7 +199,7 @@ describe("DeviceCard", () => {
 
   it("colors the Play dot with --conn-accent for Playing|Paused, else --conn-neutral (MotionStateToBrush parity)", () => {
     // Scoped to the indicator column: the Play/Stop button also renders a literal "Play"/"Stop"
-    // text label now that it leads with a SegoeFluentIcon, so an unscoped getByText("Play") would
+    // text label now that it leads with a lucide icon, so an unscoped getByText("Play") would
     // match both the IndicatorRow label and the button label for Stopped/Paused states.
     const { container, rerender } = render(
       <MemoryRouter>
@@ -254,14 +253,14 @@ describe("DeviceCard", () => {
     expect(getPlayStopButton(/Stop/)).toBeInTheDocument();
   });
 
-  it("wires the Play/Stop button icon via SegoeFluentIcon E768/E769, not Unicode ▶/■ (MotionStateToButtonIconConverter parity)", () => {
+  it("wires the Play/Stop button icon via lucide Play/Pause, not Unicode ▶/■ (MotionStateToButtonIconConverter parity)", () => {
     const { container, rerender } = render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, motionState: "Stopped" }} />
       </MemoryRouter>,
     );
     const playButton = getPlayStopButton(/Play/);
-    expect(playButton.textContent).toContain(MOTION_PLAY_GLYPH);
+    expect(playButton.querySelector("svg.lucide-play")).toBeInTheDocument();
     expect(playButton.textContent).not.toContain("▶");
     expect(playButton.textContent).not.toContain("■");
 
@@ -271,7 +270,7 @@ describe("DeviceCard", () => {
       </MemoryRouter>,
     );
     const stopButton = getPlayStopButton(/Stop/);
-    expect(stopButton.textContent).toContain(MOTION_PAUSE_GLYPH);
+    expect(stopButton.querySelector("svg.lucide-pause")).toBeInTheDocument();
     expect(stopButton.textContent).not.toContain("▶");
     expect(stopButton.textContent).not.toContain("■");
     expect(container.textContent).not.toContain("▶");

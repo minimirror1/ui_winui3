@@ -43,12 +43,12 @@
    * `.dark` override below replaces.
    */
   --conn-connected: #4cc980; /* BoolToColorBrushConverter: connected */
-  --conn-disconnected: #808080; /* BoolToColorBrushConverter: disconnected */
+  --conn-disconnected: var(--status-offline); /* BoolToColorBrushConverter: disconnected */
   --conn-motor-error: #dc3545; /* MotorErrorBrushConverter: error */
-  --conn-accent: #60cdff; /* DeviceCardStatus.Playing / MotionState Playing|Paused */
-  --conn-success: #6ccb5f; /* DeviceCardStatus.Ready / PowerStatus "ON" / relay unlocked */
-  --conn-fault: #ff99a4; /* DeviceCardStatus.Fault */
-  --conn-danger: #f87171; /* PowerStatusToDangerBrushConverter: "ON" */
+  --conn-accent: var(--status-running); /* DeviceCardStatus.Playing / MotionState Playing|Paused */
+  --conn-success: var(--status-ready); /* DeviceCardStatus.Ready / PowerStatus "ON" / relay unlocked */
+  --conn-fault: var(--status-fault); /* DeviceCardStatus.Fault */
+  --conn-danger: var(--danger); /* PowerStatusToDangerBrushConverter: "ON" */
   --conn-neutral: #6b7280; /* ThemeAwareBrushes.NeutralBrush — light */
   --ops-match: #4ade80; /* OpsCompareStatusToBrushConverter: Match / OpsDeviceStatusBadge "ok" */
   --ops-diff: #fbbf24; /* OpsCompareStatusToBrushConverter: Diff / OpsDiffDayText / badge "diff" */
@@ -150,9 +150,45 @@
    * in-repo WinUI path that customizes non-Close caption hover.
    */
   --titlebar-caption-hover: #e1e1e1;
+
+  /*
+   * Semantic token layer (ux-renewal P0) — layered on top of the WinUI brush variables above, no
+   * new colors: every value here resolves to a hex/HSL that already exists in this file. The
+   * legacy --conn-… / --relay-… names above are re-pointed at these where noted, keeping their own
+   * names and trailing comments so regression-forbidden files (PowerTab, SlideToUnlock) that
+   * still consume the old names compile unchanged.
+   */
+  --status-running: #60cdff; /* same ARGB as --conn-accent above — WinUI Playing cyan */
+  --status-ready: #6ccb5f; /* same ARGB as --conn-success above */
+  --status-fault: #ff99a4; /* same ARGB as --conn-fault above */
+  --status-offline: #808080; /* same ARGB as --conn-disconnected above */
+  --danger: #f87171; /* same ARGB as --conn-danger above */
+  /* --conn-caution-fg is the only pending/caution color already in the file (#9d5d00 light /
+     #fce100 dark via the .dark override below) — alias it one-directionally rather than
+     re-pointing it, to avoid a var() cycle. Not used to recolor any existing UI yet. */
+  --status-pending: var(--conn-caution-fg);
+  /* Aliases --primary, the app's existing interactive accent; --status-running (above) carries
+     the WinUI Playing cyan, which is a distinct status color, not the UI accent. */
+  --accent: hsl(var(--primary));
+  --surface-1: hsl(var(--background));
+  --surface-2: hsl(var(--muted));
+  /* No distinct third surface level exists yet; aliases --border, the closest existing token. */
+  --surface-3: hsl(var(--border));
+  --text-1: hsl(var(--foreground));
+  --text-2: hsl(var(--muted-foreground));
+  /* No distinct third text level exists yet; aliases --conn-neutral (ThemeAwareBrushes.NeutralBrush),
+     already a de-emphasized neutral gray/white in both themes. */
+  --text-3: var(--conn-neutral);
 }
 
 .dark {
+  /*
+   * The semantic layer above (--status-*, --accent, --surface-*, --text-*) is declared once in
+   * :root and is NOT restated here: every theme-aware token is var()/hsl(var()) indirection
+   * through a brush this block already overrides (--background, --muted, --border, --foreground,
+   * --muted-foreground, --conn-neutral, --conn-caution-fg), so it resolves to the correct dark
+   * value automatically.
+   */
   --background: 240 10% 4%;
   --foreground: 0 0% 98%;
   --border: 240 4% 16%;
@@ -276,6 +312,24 @@ body {
 
 .slide-unlock-shimmer {
   animation: slide-unlock-shimmer 2.4s linear infinite;
+}
+
+/*
+ * ux-renewal P0: honor the OS-level motion preference. Covers the shimmer keyframe animation
+ * above plus every Tailwind `transition-*` utility used across the app (e.g. `transition-colors`)
+ * — near-zero durations rather than `animation: none`/`transition: none`, so a `transitionend`/
+ * `animationend` listener still fires. SlideToUnlock's drag/unlock logic is JS, not CSS, so it is
+ * unaffected either way.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /*

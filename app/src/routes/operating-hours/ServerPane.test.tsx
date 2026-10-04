@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { OPS_LOAD_GLYPH, OPS_PUSH_GLYPH } from "@/components/SegoeFluentIcon";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { ServerPane } from "./ServerPane";
 
@@ -168,23 +167,27 @@ describe("ServerPane — load button background token (OperatingHoursSyncPage.xa
 
 /**
  * `OperatingHoursSyncPage.xaml:170`/`:178` `FontIcon` parity (Phase 61) — the Load/Push buttons
- * must lead with the Segoe Fluent E896/E898 glyphs, matching the WinUI `FontIcon`+`TextBlock`
- * `StackPanel`, not text-only labels.
+ * must lead with an icon, matching the WinUI `FontIcon`+`TextBlock` `StackPanel`, not text-only
+ * labels. Segoe Fluent E896/E898 are now the lucide `Download`/`Upload` icons (ACC UX renewal P0).
  */
-describe("ServerPane — action glyphs (OperatingHoursSyncPage.xaml:170/:178 FontIcon parity)", () => {
+describe("ServerPane — action icons (OperatingHoursSyncPage.xaml:170/:178 FontIcon parity)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("shows the Segoe Fluent load glyph (E896) on the load-from-server button", () => {
+  it("shows the Download icon on the load-from-server button", () => {
     render(<ServerPane />);
 
-    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ })).toHaveTextContent(OPS_LOAD_GLYPH);
+    expect(
+      screen.getByRole("button", { name: /서버에서 불러오기$/ }).querySelector("svg.lucide-download"),
+    ).toBeInTheDocument();
   });
 
-  it("shows the Segoe Fluent push glyph (E898) on the push-to-server button", () => {
+  it("shows the Upload icon on the push-to-server button", () => {
     render(<ServerPane />);
 
-    expect(screen.getByRole("button", { name: /서버로 전송$/ })).toHaveTextContent(OPS_PUSH_GLYPH);
+    expect(
+      screen.getByRole("button", { name: /서버로 전송$/ }).querySelector("svg.lucide-upload"),
+    ).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MOTOR_ID_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
+import { Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -98,7 +98,7 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1">
             <span aria-hidden="true" className="text-[hsl(var(--muted-foreground))]">
-              <SegoeFluentIcon glyph={MOTOR_ID_GLYPH} style={{ fontSize: 12 }} />
+              <Hash size={12} aria-hidden="true" />
             </span>
             <span className="text-sm font-semibold">{motor.displayId}</span>
           </span>

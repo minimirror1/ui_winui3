@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import type { ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 export interface DialogProps {
@@ -9,30 +9,96 @@ export interface DialogProps {
   children: ReactNode;
 }
 
+/** Threads the `DialogTitle` id to `Dialog` so the panel can set `aria-labelledby`. */
+const DialogTitleIdContext = createContext<string | undefined>(undefined);
+
+/** Elements the focus trap/initial-focus logic treats as reachable by Tab. */
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
  * Port of WinUI `ContentDialog` — a minimal shadcn-style modal, no Radix dep (matches
  * `components/ui/switch.tsx` / `select.tsx`). Controlled: the caller owns `open`.
  */
 export function Dialog({ open, onOpenChange, children }: DialogProps) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Hooks run unconditionally (no early return above them) — they just no-op while closed.
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const focusable = panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+    focusable?.[0]?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onOpenChange(false);
+        return;
+      }
+
+      if (event.key !== "Tab") {
+        return;
+      }
+
+      const panel = panelRef.current;
+      if (!panel) {
+        return;
+      }
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusable.length === 0) {
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!panel.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open, onOpenChange]);
+
   if (!open) {
     return null;
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div
-        className="absolute inset-0 bg-black/50"
-        onClick={() => onOpenChange(false)}
-        aria-hidden="true"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative z-10 min-w-[320px] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 shadow-lg"
-      >
-        {children}
+    <DialogTitleIdContext.Provider value={titleId}>
+      <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <div
+          className="absolute inset-0 bg-black/50"
+          onClick={() => onOpenChange(false)}
+          aria-hidden="true"
+        />
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          className="relative z-10 min-w-[320px] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 shadow-lg"
+        >
+          {children}
+        </div>
       </div>
-    </div>,
+    </DialogTitleIdContext.Provider>,
     document.body,
   );
 }
@@ -42,7 +108,12 @@ export function DialogHeader({ className, children }: { className?: string; chil
 }
 
 export function DialogTitle({ className, children }: { className?: string; children: ReactNode }) {
-  return <h2 className={cn("text-sm font-semibold", className)}>{children}</h2>;
+  const titleId = useContext(DialogTitleIdContext);
+  return (
+    <h2 id={titleId} className={cn("text-sm font-semibold", className)}>
+      {children}
+    </h2>
+  );
 }
 
 export function DialogFooter({ className, children }: { className?: string; children: ReactNode }) {

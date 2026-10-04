@@ -23,7 +23,7 @@ describe("ApiKeyPromptDialog", () => {
     const saveButton = screen.getByRole("button", { name: "저장" });
     expect(saveButton).toBeDisabled();
 
-    const input = screen.getByLabelText("백엔드 API 키") as HTMLInputElement;
+    const input = screen.getByLabelText("백엔드 API 키", { selector: "input" }) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "   " } });
     expect(saveButton).toBeDisabled();
 
@@ -45,7 +45,7 @@ describe("ApiKeyPromptDialog", () => {
     render(<ApiKeyPromptDialog open onClose={onClose} />);
 
     const SECRET = "sk-super-secret";
-    const input = screen.getByLabelText("백엔드 API 키") as HTMLInputElement;
+    const input = screen.getByLabelText("백엔드 API 키", { selector: "input" }) as HTMLInputElement;
     expect(input.type).toBe("password");
     fireEvent.change(input, { target: { value: SECRET } });
     expect(document.body.textContent).not.toContain(SECRET);
@@ -65,7 +65,7 @@ describe("ApiKeyPromptDialog", () => {
     const onClose = vi.fn();
     render(<ApiKeyPromptDialog open onClose={onClose} />);
 
-    fireEvent.change(screen.getByLabelText("백엔드 API 키"), { target: { value: "sk-1" } });
+    fireEvent.change(screen.getByLabelText("백엔드 API 키", { selector: "input" }), { target: { value: "sk-1" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "저장" }));
       await Promise.resolve();
@@ -83,7 +83,7 @@ describe("ApiKeyPromptDialog", () => {
     const onClose = vi.fn();
     render(<ApiKeyPromptDialog open onClose={onClose} />);
 
-    fireEvent.change(screen.getByLabelText("백엔드 API 키"), { target: { value: "sk-1" } });
+    fireEvent.change(screen.getByLabelText("백엔드 API 키", { selector: "input" }), { target: { value: "sk-1" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "저장" }));
       await Promise.resolve();

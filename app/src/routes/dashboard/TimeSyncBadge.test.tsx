@@ -41,7 +41,7 @@ describe("TimeSyncBadge", () => {
     await flushIpc();
 
     const badge = screen.getByTitle("PC 시계 사용 중");
-    expect(badge).toHaveTextContent("🟡");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
     expect(badge).toHaveTextContent("KR Korea");
     expect(badge).toHaveTextContent("15:30:45");
     expect(badge).toHaveTextContent("UTC+09:00");
@@ -55,7 +55,7 @@ describe("TimeSyncBadge", () => {
     await flushIpc();
 
     const badge = screen.getByTitle("PC 시계 사용 중");
-    expect(badge).toHaveTextContent("🟡");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
   });
 
   it("shows the internet-synced badge using the corrected time once get_time_sync_status reports a sync", async () => {
@@ -72,7 +72,7 @@ describe("TimeSyncBadge", () => {
     await flushIpc();
 
     const badge = screen.getByTitle("인터넷 시간 동기화됨");
-    expect(badge).toHaveTextContent("🟢");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
     expect(badge).toHaveTextContent("15:30:50");
   });
 
@@ -97,7 +97,7 @@ describe("TimeSyncBadge", () => {
       });
 
       const beforeTick = screen.getByTitle("인터넷 시간 동기화됨");
-      expect(beforeTick).toHaveTextContent("🟢");
+      expect(beforeTick.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
       const textBeforeTick = beforeTick.textContent;
 
       await act(async () => {

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { MOTOR_ID_GLYPH } from "@/components/SegoeFluentIcon";
 import { MotorGrid } from "./MotorGrid";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import type { MotorDto } from "@/ipc/MotorDto";
@@ -101,11 +100,11 @@ describe("MotorGrid", () => {
     expect(stripe().className).not.toMatch(/bg-red-500/);
   });
 
-  it("shows the motor-id glyph beside displayId (DeviceDetailPage.xaml:428 FontIcon E966)", () => {
+  it("shows a motor-id icon beside displayId (DeviceDetailPage.xaml:428 FontIcon E966 parity)", () => {
     render(<MotorGrid deviceId={3} />);
 
     const displayId = screen.getByText("1-1");
-    expect(displayId.parentElement).toHaveTextContent(MOTOR_ID_GLYPH);
+    expect(displayId.parentElement?.querySelector("svg.lucide-hash")).toBeInTheDocument();
     expect(displayId).toHaveTextContent("1-1");
   });
 });

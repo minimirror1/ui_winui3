@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { OPS_COMPARE_GLYPH, OPS_PUSH_GLYPH, OPS_SEND_ALL_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
+import { GitCompare, Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -160,7 +160,7 @@ export function DevicePane() {
           className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-[var(--ops-device-accent)]"
         >
           <span className="inline-flex items-center gap-1.5">
-            <SegoeFluentIcon glyph={OPS_PUSH_GLYPH} style={{ fontSize: 13 }} />
+            <Upload size={13} aria-hidden="true" />
             {t("OperatingHours_Device_SendOne")}
           </span>
         </Button>
@@ -171,14 +171,14 @@ export function DevicePane() {
           className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
         >
           <span className="inline-flex items-center gap-1.5">
-            <SegoeFluentIcon glyph={OPS_SEND_ALL_GLYPH} style={{ fontSize: 13 }} />
+            <Send size={13} aria-hidden="true" />
             {t("OperatingHours_Device_SendAll")}
           </span>
         </Button>
         <span className="ml-2 text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_CompareGroup")}</span>
         <Button variant="outline" disabled={busy} onClick={() => void compareCurrentDevice()}>
           <span className="inline-flex items-center gap-1.5">
-            <SegoeFluentIcon glyph={OPS_COMPARE_GLYPH} style={{ fontSize: 13 }} />
+            <GitCompare size={13} aria-hidden="true" />
             {t("OperatingHours_Device_CompareOne")}
           </span>
         </Button>
@@ -189,7 +189,7 @@ export function DevicePane() {
           className="border-[var(--ops-warning)] text-[var(--ops-warning)]"
         >
           <span className="inline-flex items-center gap-1.5">
-            <SegoeFluentIcon glyph={OPS_COMPARE_GLYPH} style={{ fontSize: 13 }} />
+            <GitCompare size={13} aria-hidden="true" />
             {t("OperatingHours_Device_CompareAll")}
           </span>
         </Button>

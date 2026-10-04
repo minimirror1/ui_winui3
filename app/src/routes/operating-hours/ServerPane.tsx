@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { OPS_LOAD_GLYPH, OPS_PUSH_GLYPH, SegoeFluentIcon } from "@/components/SegoeFluentIcon";
+import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -52,13 +52,13 @@ export function ServerPane() {
             className="border-[var(--ops-server-panel-border)] bg-[var(--ops-server-load-bg)] text-[var(--ops-server-accent)]"
           >
             <span className="inline-flex items-center gap-1.5">
-              <SegoeFluentIcon glyph={OPS_LOAD_GLYPH} style={{ fontSize: 13 }} />
+              <Download size={13} aria-hidden="true" />
               {t("OperatingHours_Server_LoadButton")}
             </span>
           </Button>
           <Button disabled={pushing} onClick={() => void pushToServer()}>
             <span className="inline-flex items-center gap-1.5">
-              <SegoeFluentIcon glyph={OPS_PUSH_GLYPH} style={{ fontSize: 13 }} />
+              <Upload size={13} aria-hidden="true" />
               {t("OperatingHours_Server_PushButton")}
             </span>
           </Button>

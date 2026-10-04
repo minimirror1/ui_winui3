@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plug, Unplug } from "lucide-react";
+import { Plug, RefreshCw, Unplug } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,7 +130,7 @@ export function ConnectionPopover() {
                 aria-label={t("Refresh_Tooltip.Content")}
                 title={t("Refresh_Tooltip.Content")}
               >
-                ⟳
+                <RefreshCw size={14} aria-hidden="true" />
               </Button>
             </div>
             <Input
