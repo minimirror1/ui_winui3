@@ -1,0 +1,28 @@
+import { invoke } from "./invoke";
+import type { MotionFileListingDto } from "./MotionFileListingDto";
+import type { MotionPullDto } from "./MotionPullDto";
+import type { MotionPushDto } from "./MotionPushDto";
+
+/** `device_list_motion_files` — `GET_FILES (0x20)` filtered to `Motion/`. */
+export function deviceListMotionFiles(deviceId: number): Promise<MotionFileListingDto> {
+  return invoke<MotionFileListingDto>("device_list_motion_files", { deviceId });
+}
+
+/** `device_pull_motion_file` — `CMD_READ_FILE_CHUNK (0x24)` loop + `CMD_FILE_CRC32 (0x25)`. */
+export function devicePullMotionFile(deviceId: number, path: string): Promise<MotionPullDto> {
+  return invoke<MotionPullDto>("device_pull_motion_file", { deviceId, path });
+}
+
+/**
+ * `device_push_motion_file` — `CMD_WRITE_FILE_BEGIN (0x26)` → `CMD_WRITE_FILE_CHUNK (0x27)` loop
+ * → `CMD_WRITE_FILE_COMMIT (0x28)`. `bytes` crosses the IPC boundary as a plain `number[]`
+ * (`Vec<u8>` on the Rust side) — the caller converts a file's `ArrayBuffer` with
+ * `Array.from(new Uint8Array(buffer))` before calling this.
+ */
+export function devicePushMotionFile(
+  deviceId: number,
+  path: string,
+  bytes: number[],
+): Promise<MotionPushDto> {
+  return invoke<MotionPushDto>("device_push_motion_file", { deviceId, path, bytes });
+}

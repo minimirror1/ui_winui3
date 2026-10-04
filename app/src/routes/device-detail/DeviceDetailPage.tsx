@@ -9,15 +9,17 @@ import { FileInfoCard } from "./FileInfoCard";
 import { MotorGrid } from "./MotorGrid";
 import { FilesTab } from "./FilesTab";
 import { PowerTab } from "./PowerTab";
+import { MotionTab } from "./MotionTab";
 import { useMotorPolling } from "./useMotorPolling";
 
-const TABS = ["overview", "power", "files"] as const;
+const TABS = ["overview", "power", "files", "motion"] as const;
 type DetailTab = (typeof TABS)[number];
 
 const TAB_LABEL_KEY: Record<DetailTab, string> = {
   overview: "DeviceDetail_Tab_Overview",
   power: "DeviceDetail_Tab_Power",
   files: "DeviceDetail_Tab_Files",
+  motion: "DeviceDetail_Tab_Motion",
 };
 
 /**
@@ -93,6 +95,8 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       {tab === "power" && <PowerTab deviceId={deviceId} />}
 
       {tab === "files" && <FilesTab deviceId={deviceId} />}
+
+      {tab === "motion" && <MotionTab deviceId={deviceId} />}
     </div>
   );
 }
