@@ -3,9 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Activity, Clock, LayoutDashboard, Server, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
 import { TitleBar } from "./TitleBar";
 import { RailIndicators } from "./RailIndicators";
 import { ConnectionPopover } from "./ConnectionPopover";
+import { useSpacePlayPause } from "./useSpacePlayPause";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -17,7 +19,7 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 
 const railIconLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "flex h-9 w-9 items-center justify-center rounded-md transition-colors",
+    "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
     isActive
       ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
       : "text-[hsl(var(--foreground))] opacity-70 hover:bg-[hsl(var(--muted))] hover:opacity-100",
@@ -26,6 +28,8 @@ const railIconLinkClass = ({ isActive }: { isActive: boolean }) =>
 /** Replaces the WinUI `NavigationView`: sidebar + routed content (`MainWindow.xaml`). */
 export function AppShell() {
   const { t } = useTranslation();
+  useTimeSyncEvents();
+  useSpacePlayPause();
 
   return (
     <div className="flex h-screen flex-col">
@@ -52,7 +56,7 @@ export function AppShell() {
               <ConnectionPopover />
             </div>
             <RailIndicators />
-            <ul className="flex flex-col items-center gap-1">
+            <ul className="flex flex-col gap-1">
               <li>
                 <NavLink
                   to="/serial-monitor"
@@ -61,6 +65,7 @@ export function AppShell() {
                   aria-label={t("SerialMonitor_Title")}
                 >
                   <Activity size={16} />
+                  <span className="truncate">{t("SerialMonitor_Title")}</span>
                 </NavLink>
               </li>
               <li>
@@ -71,6 +76,9 @@ export function AppShell() {
                   aria-label={t("ServerMonitor_Title", { defaultValue: "Server Monitor" })}
                 >
                   <Server size={16} />
+                  <span className="truncate">
+                    {t("ServerMonitor_Title", { defaultValue: "Server Monitor" })}
+                  </span>
                 </NavLink>
               </li>
               <li>
@@ -81,6 +89,9 @@ export function AppShell() {
                   aria-label={t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
                 >
                   <SettingsIcon size={16} />
+                  <span className="truncate">
+                    {t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
+                  </span>
                 </NavLink>
               </li>
               <li>
@@ -91,6 +102,9 @@ export function AppShell() {
                   aria-label={t("OperatingHours_Title", { defaultValue: "Operating Hours Sync" })}
                 >
                   <Clock size={16} />
+                  <span className="truncate">
+                    {t("OperatingHours_Title", { defaultValue: "Operating Hours Sync" })}
+                  </span>
                 </NavLink>
               </li>
             </ul>

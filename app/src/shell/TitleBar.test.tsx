@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TitleBar } from "./TitleBar";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 
 const getAppVersion = vi.fn();
 const minimize = vi.fn();
@@ -14,6 +15,13 @@ vi.mock("@/ipc/app", () => ({
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ minimize, toggleMaximize, close }),
+}));
+
+// `TitleBar` now always mounts `TimeSyncBadge`, whose `hydrate()` hits these two IPC calls — kept
+// rejecting so the suite stays quiet; `hydrate()` swallows the rejection itself.
+vi.mock("@/ipc/settings", () => ({
+  getAppSettings: vi.fn().mockRejectedValue(new Error("no backend")),
+  getTimeSyncStatus: vi.fn().mockRejectedValue(new Error("no backend")),
 }));
 
 /** Flushes the resolved/rejected `app_version` IPC call. */
@@ -38,6 +46,7 @@ describe("TitleBar", () => {
     minimize.mockReset();
     toggleMaximize.mockReset();
     close.mockReset();
+    useConnectionStore.setState(connectionInitialState);
   });
 
   afterEach(() => {
@@ -89,5 +98,48 @@ describe("TitleBar", () => {
 
     expect(minimize).toHaveBeenCalledTimes(1);
     expect(toggleMaximize).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the operator status bar offline when the connection is disconnected", async () => {
+    useConnectionStore.setState(connectionInitialState);
+    renderTitleBar();
+    await flushIpc();
+
+    const bar = screen.getByTestId("operator-status-bar");
+    expect(bar.className).toContain("status-offline");
+    expect(bar).toHaveStyle({ color: "var(--status-offline)" });
+  });
+
+  it("does not mark the operator status bar offline when connected", async () => {
+    useConnectionStore.setState({
+      ...connectionInitialState,
+      status: { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false },
+    });
+    renderTitleBar();
+    await flushIpc();
+
+    const bar = screen.getByTestId("operator-status-bar");
+    expect(bar.className).not.toContain("status-offline");
+  });
+
+  it("Escape opens the stop-all confirm dialog when none is open", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+  });
+
+  it("Escape does not stack a second dialog, and closes the confirm without reopening it on the same keystroke", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
   });
 });

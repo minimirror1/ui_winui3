@@ -4,23 +4,20 @@ import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, X } from "lucide-react";
 import { getAppVersion } from "@/ipc/app";
-import { Select } from "@/components/ui/select";
-import { useThemeStore, type ThemeSetting } from "@/stores/themeStore";
-
-const THEME_OPTIONS: ThemeSetting[] = ["Default", "Light", "Dark"];
-const THEME_LABEL_KEY: Record<ThemeSetting, string> = {
-  Default: "Theme_Default",
-  Light: "Theme_Light",
-  Dark: "Theme_Dark",
-};
+import { cn } from "@/lib/cn";
+import { useConnectionStore } from "@/stores/connectionStore";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { StopAllButton } from "./StopAllButton";
+import { TimeSyncBadge } from "./TimeSyncBadge";
 
 /** Custom titlebar required because `tauri.conf.json` sets `decorations: false`. */
 export function TitleBar() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [version, setVersion] = useState<string | null>(null);
-  const theme = useThemeStore((state) => state.theme);
-  const setTheme = useThemeStore((state) => state.setTheme);
+  const status = useConnectionStore((state) => state.status);
+  const order = useDeviceStore((state) => state.order);
+  const devices = useDeviceStore((state) => state.devices);
 
   useEffect(() => {
     getAppVersion()
@@ -28,10 +25,13 @@ export function TitleBar() {
       .catch(() => setVersion(null));
   }, []);
 
+  const responding = order.filter((id) => devices[id]?.isConnected === true).length;
+  const errorCount = order.filter((id) => devices[id]?.hasError === true).length;
+
   return (
     <header
       data-tauri-drag-region
-      className="flex h-9 shrink-0 items-center justify-between border-b border-[hsl(var(--border))] px-3 text-sm"
+      className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-3 py-1 text-sm"
     >
       <div data-tauri-drag-region className="flex items-center gap-2">
         <span className="font-medium">{t("App_Title")}</span>
@@ -43,42 +43,43 @@ export function TitleBar() {
           {version ? `v${version}` : t("TitleBar_DevBuild")}
         </button>
       </div>
-      <div className="flex items-center gap-2">
-        <Select
-          aria-label={t("Theme_Header.Header")}
-          value={theme}
-          onChange={(event) => setTheme(event.target.value as ThemeSetting)}
-          className="h-7 text-xs"
+
+      <div
+        data-testid="operator-status-bar"
+        className={cn("flex flex-1 items-center justify-end gap-3 text-xs", !status.connected && "status-offline")}
+        style={!status.connected ? { color: "var(--status-offline)" } : undefined}
+      >
+        <span>
+          {status.connected ? `${status.port} · ${status.baudRate}bps` : t("StatusBar_Disconnected")}
+        </span>
+        <span>{t("StatusBar_Devices", { responding, total: order.length })}</span>
+        <span>{t("StatusBar_Errors", { count: errorCount })}</span>
+        <TimeSyncBadge />
+        <StopAllButton />
+      </div>
+
+      <div className="flex items-center gap-1">
+        <button
+          aria-label="Minimize"
+          onClick={() => getCurrentWindow().minimize()}
+          className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
         >
-          {THEME_OPTIONS.map((option) => (
-            <option key={option} value={option}>
-              {t(THEME_LABEL_KEY[option])}
-            </option>
-          ))}
-        </Select>
-        <div className="flex items-center gap-1">
-          <button
-            aria-label="Minimize"
-            onClick={() => getCurrentWindow().minimize()}
-            className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
-          >
-            <Minus size={14} />
-          </button>
-          <button
-            aria-label="Maximize"
-            onClick={() => getCurrentWindow().toggleMaximize()}
-            className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
-          >
-            <Square size={12} />
-          </button>
-          <button
-            aria-label="Close"
-            onClick={() => getCurrentWindow().close()}
-            className="rounded p-1 hover:bg-[var(--titlebar-close-hover)] hover:text-white"
-          >
-            <X size={14} />
-          </button>
-        </div>
+          <Minus size={14} />
+        </button>
+        <button
+          aria-label="Maximize"
+          onClick={() => getCurrentWindow().toggleMaximize()}
+          className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
+        >
+          <Square size={12} />
+        </button>
+        <button
+          aria-label="Close"
+          onClick={() => getCurrentWindow().close()}
+          className="rounded p-1 hover:bg-[var(--titlebar-close-hover)] hover:text-white"
+        >
+          <X size={14} />
+        </button>
       </div>
     </header>
   );

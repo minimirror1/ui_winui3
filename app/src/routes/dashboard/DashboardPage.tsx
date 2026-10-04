@@ -5,9 +5,7 @@ import { Progress } from "@/components/ui/progress";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { DeviceCard } from "./DeviceCard";
 import { ScanDialog } from "./ScanDialog";
-import { TimeSyncBadge } from "./TimeSyncBadge";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
-import { useTimeSyncEvents } from "./useTimeSyncEvents";
 
 /**
  * Port of `DashboardPage.xaml` / `DashboardViewModel`. The `CommandBar` becomes a plain header
@@ -23,18 +21,14 @@ export default function DashboardRoute() {
   const isScanning = useDeviceStore((state) => state.isScanning);
 
   useDeviceStatusEvents();
-  useTimeSyncEvents();
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Button variant="outline" onClick={() => setScanOpen(true)} disabled={isScanning}>
-            {t("Dashboard_Scan.Label")}
-          </Button>
-          <h1 className="text-lg font-semibold">{t("Dashboard_Devices.Text")}</h1>
-        </div>
-        <TimeSyncBadge />
+      <div className="flex items-center gap-3">
+        <Button variant="outline" onClick={() => setScanOpen(true)} disabled={isScanning}>
+          {t("Dashboard_Scan.Label")}
+        </Button>
+        <h1 className="text-lg font-semibold">{t("Dashboard_Devices.Text")}</h1>
       </div>
 
       {isScanning && <Progress value={0} indeterminate />}

@@ -108,3 +108,34 @@ describe("deviceStore.playMotion/stopMotion", () => {
     expect(useDeviceStore.getState().devices).toEqual({});
   });
 });
+
+describe("deviceStore.stopAll", () => {
+  const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
+
+  beforeEach(() => {
+    mockMotionCtrl.mockReset();
+    useDeviceStore.setState({
+      devices: { 1: device({ id: 1 }), 2: device({ id: 2 }), 3: device({ id: 3 }) },
+      order: [1, 2, 3],
+    });
+  });
+
+  it("calls deviceMotionCtrl Stop for every id in order, continuing past a rejected id and counting it as failed", async () => {
+    const calledIds: number[] = [];
+    mockMotionCtrl.mockImplementation(async (id) => {
+      calledIds.push(id);
+      if (id === 2) {
+        throw new Error("serial timeout");
+      }
+      return device({ id, motionState: "Stopped" });
+    });
+
+    const result = await useDeviceStore.getState().stopAll();
+
+    expect(calledIds).toEqual([1, 2, 3]);
+    expect(mockMotionCtrl).toHaveBeenNthCalledWith(1, 1, "Stop");
+    expect(mockMotionCtrl).toHaveBeenNthCalledWith(2, 2, "Stop");
+    expect(mockMotionCtrl).toHaveBeenNthCalledWith(3, 3, "Stop");
+    expect(result).toEqual({ succeeded: 2, failedIds: [2] });
+  });
+});

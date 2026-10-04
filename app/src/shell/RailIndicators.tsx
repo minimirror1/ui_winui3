@@ -20,6 +20,7 @@ export function RailIndicators() {
   return (
     <div className="flex items-center justify-center gap-3 py-1 text-xs">
       <div className="flex flex-col items-center gap-2" title="Serial activity">
+        <span>Serial</span>
         <Dot
           testId="traffic-dot-serial-rx"
           title="Serial RX"
@@ -34,6 +35,7 @@ export function RailIndicators() {
         />
       </div>
       <div className="flex flex-col items-center gap-1.5" title="Server activity">
+        <span>Server</span>
         <Dot
           testId="traffic-dot-server-status"
           title="Server online"

@@ -27,9 +27,10 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
     <div
       role="button"
       tabIndex={0}
+      data-device-card={device.id}
       onClick={goToDetail}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.key === "Enter") {
           goToDetail();
         }
       }}

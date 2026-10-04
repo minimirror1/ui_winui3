@@ -27,6 +27,15 @@ interface DeviceState {
    */
   playMotion: (deviceId: number) => Promise<void>;
   stopMotion: (deviceId: number) => Promise<void>;
+  /**
+   * 전체 정지 — sequentially calls `device_motion_ctrl` Stop for every id in `order`, continuing
+   * past a rejected call so one unreachable device does not block the rest. Calls
+   * `deviceMotionCtrl` directly rather than `stopMotion`, which swallows IPC errors and so could
+   * not report which ids failed. A successful DTO is merged via `applyDeviceStatus`, same as
+   * `stopMotion`. Guarded against overlap by a closure flag (not store state) — a call while one
+   * is already in flight is a no-op that reports zero.
+   */
+  stopAll: () => Promise<{ succeeded: number; failedIds: number[] }>;
 }
 
 export const useDeviceStore = create<DeviceState>((set, get) => {
@@ -38,6 +47,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       // `ipc/invoke.ts` already toasted this (Phase 18) — the next status poll reconciles reality.
     }
   };
+
+  let stopAllInFlight = false;
 
   return {
     devices: {},
@@ -56,6 +67,29 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
 
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),
+
+    stopAll: async () => {
+      if (stopAllInFlight) {
+        return { succeeded: 0, failedIds: [] };
+      }
+      stopAllInFlight = true;
+      try {
+        let succeeded = 0;
+        const failedIds: number[] = [];
+        for (const id of get().order) {
+          try {
+            const device = await deviceMotionCtrl(id, "Stop");
+            if (device) get().applyDeviceStatus(device);
+            succeeded += 1;
+          } catch {
+            failedIds.push(id);
+          }
+        }
+        return { succeeded, failedIds };
+      } finally {
+        stopAllInFlight = false;
+      }
+    },
 
     scan: async (startId, endId) => {
       if (get().isScanning) {
