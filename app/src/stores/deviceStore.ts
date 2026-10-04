@@ -8,6 +8,12 @@ interface DeviceState {
   devices: Record<number, DeviceDto>;
   /** Card display order, `devices`' keys in the order the scan returned them. */
   order: number[];
+  /**
+   * Frontend-only — not on `DeviceDto`, never sent by Rust. `Date.now()` of the last
+   * `device://status-changed` event applied for each id still on the grid; `DeviceCard` reads it
+   * to render "마지막 응답 n초 전" while `isConnected` is false.
+   */
+  lastSeenAt: Record<number, number>;
   isScanning: boolean;
   scanProgress: ScanProgressPayload | null;
   /** `ScanDialogViewModel.StartScanAsync` — sequential ping over the id range, replacing the grid on completion. */
@@ -53,6 +59,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
   return {
     devices: {},
     order: [],
+    lastSeenAt: {},
     isScanning: false,
     scanProgress: null,
 
@@ -62,7 +69,10 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       if (!(device.id in get().devices)) {
         return;
       }
-      set((state) => ({ devices: { ...state.devices, [device.id]: device } }));
+      set((state) => ({
+        devices: { ...state.devices, [device.id]: device },
+        lastSeenAt: { ...state.lastSeenAt, [device.id]: Date.now() },
+      }));
     },
 
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
@@ -107,7 +117,16 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
           devices[device.id] = device;
           order.push(device.id);
         }
-        set({ devices, order });
+        // Prune lastSeenAt to the ids the new grid still shows — an id a stale poll might still
+        // be in flight for, but that this scan no longer found, should not keep a last-seen time.
+        const previousLastSeenAt = get().lastSeenAt;
+        const lastSeenAt: Record<number, number> = {};
+        for (const id of order) {
+          if (id in previousLastSeenAt) {
+            lastSeenAt[id] = previousLastSeenAt[id];
+          }
+        }
+        set({ devices, order, lastSeenAt });
       } finally {
         set({ isScanning: false });
       }

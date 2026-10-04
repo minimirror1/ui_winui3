@@ -1,43 +1,110 @@
-import { useNavigate } from "react-router-dom";
-import { Pause, Play } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { AlertTriangle, Loader2, Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { boolToColorBrush, deviceCardStatusBrush, motionStateBrush, powerStatusBrush } from "@/lib/color";
+import { deviceCardStatusBrush } from "@/lib/color";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
-import { motionStateButtonLabel } from "@/lib/status";
+import { deviceMotionCtrl } from "@/ipc/device";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
+/** The one large status word: no-response wins over error, which wins over the motion state. */
+function statusWordKey(device: DeviceDto): string {
+  if (device.isConnected === false) {
+    return "DeviceCard_Status_NoResponse";
+  }
+  if (device.hasError) {
+    return "DeviceCard_Status_Error";
+  }
+  switch (device.motionState) {
+    case "Playing":
+      return "DeviceCard_Status_Playing";
+    case "Paused":
+      return "DeviceCard_Status_Paused";
+    case "Stopped":
+      return "DeviceCard_Status_Stopped";
+    default:
+      return "DeviceCard_Status_Unknown";
+  }
+}
+
 /**
- * Port of `DashboardPage.xaml`'s device card template. Hover recoloring (originally ~100 lines
- * of `VisualTreeHelper` walking in the code-behind) is replaced by `group-hover:` classes; the
- * Play/Stop button fires the same MOTION_CTRL Play/Stop path as device-detail's
- * `MotionControlCard` — a logic/feature-parity standing-ask deviation from
- * `DashboardPage.xaml.cs.PlayStopButton_Click`'s unimplemented TODO (Phase 68).
+ * Dashboard tile: a plain `<article data-device-card>` (the `data-device-card` attribute is
+ * load-bearing for `shell/useSpacePlayPause.ts`'s `closest("[data-device-card]")` lookup — the
+ * root itself carries no `role`/`tabIndex`/`onClick`). The only navigation control is the
+ * name/status `<Link>`; Play/Pause and Stop are separate buttons sharing one `pending` guard.
+ * Pausing fires the same MOTION_CTRL Pause path `useSpacePlayPause` uses, re-merging the returned
+ * DTO via `applyDeviceStatus`. Power is a plain ON/OFF text badge — WinUI's Com/Relay/Play
+ * indicator dots and the nested Details button are gone.
  */
 export function DeviceCard({ device }: { device: DeviceDto }) {
-  const navigate = useNavigate();
+  const { t } = useTranslation();
   const playMotion = useDeviceStore((state) => state.playMotion);
   const stopMotion = useDeviceStore((state) => state.stopMotion);
-  const statusColor = deviceCardStatusBrush(device.cardStatus);
-  const buttonLabel = motionStateButtonLabel(device.motionState);
+  // Annotated: `lastSeenAt` is a `Record<number, number>` and the project does not enable
+  // `noUncheckedIndexedAccess`, so the index access alone would type as a non-optional `number`.
+  const lastSeenAt: number | undefined = useDeviceStore((state) => state.lastSeenAt[device.id]);
+  const [pending, setPending] = useState(false);
+  const [, setTick] = useState(0);
 
-  const goToDetail = () => navigate(`/devices/${device.id}`);
+  const isDisconnected = device.isConnected === false;
+  const isPlaying = device.motionState === "Playing";
+  const statusColor = deviceCardStatusBrush(device.cardStatus);
+
+  // Re-render once a second so "마지막 응답 n초 전" keeps counting up — only while there is
+  // something to count (disconnected, and at least one status event has landed for this id) so a
+  // never-seen or reconnected card does not keep a timer alive.
+  useEffect(() => {
+    if (!isDisconnected || lastSeenAt === undefined) {
+      return;
+    }
+    const interval = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(interval);
+  }, [isDisconnected, lastSeenAt]);
+
+  const handlePlayPause = async () => {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    try {
+      if (isPlaying) {
+        const dto = await deviceMotionCtrl(device.id, "Pause");
+        if (dto) useDeviceStore.getState().applyDeviceStatus(dto);
+      } else {
+        await playMotion(device.id);
+      }
+    } catch {
+      // `ipc/invoke.ts` already toasted this — the next status poll reconciles reality.
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleStop = async () => {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    try {
+      await stopMotion(device.id);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const secondsAgo =
+    lastSeenAt === undefined ? undefined : Math.max(0, Math.round((Date.now() - lastSeenAt) / 1000));
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
+    <article
       data-device-card={device.id}
-      onClick={goToDetail}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          goToDetail();
-        }
-      }}
       className={cn(
-        "group relative flex h-[216px] w-[320px] cursor-pointer flex-col overflow-hidden rounded-lg border",
-        "border-[hsl(var(--border))] bg-[hsl(var(--card))] pl-[5px] transition-colors",
-        "hover:bg-[hsl(var(--muted))]",
+        "relative flex flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
+        "border-[hsl(var(--border))] bg-[hsl(var(--card))]",
+        isDisconnected && "opacity-60",
       )}
     >
       <span
@@ -46,94 +113,72 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
         aria-hidden="true"
       />
 
-      <div className="flex flex-1 flex-col gap-3 p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 overflow-hidden">
-            <span className="text-3xl font-light leading-none">
-              {intToPaddedId(device.id)}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{device.name || `Device ${device.id}`}</p>
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="h-[7px] w-[7px] rounded-full"
-                  style={{ backgroundColor: statusColor }}
-                  aria-hidden="true"
-                />
-                <span className="truncate text-xs text-[hsl(var(--muted-foreground))]">
-                  {device.statusMessage}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1 text-right text-[11px] text-[hsl(var(--muted-foreground))]">
-            <IndicatorRow label="Com" color={boolToColorBrush(device.isConnected)} />
-            <IndicatorRow label="Relay" color={powerStatusBrush(device.powerStatus)} />
-            <IndicatorRow label="Play" color={motionStateBrush(device.motionState)} />
-          </div>
-        </div>
-
-        <div className="mt-auto space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[hsl(var(--muted-foreground))]">
-            <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
-            <span>{device.motorCount} MOTORS</span>
-            <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
-          </div>
-          <div className="h-[3px] w-full overflow-hidden rounded-full bg-[hsl(var(--muted))]">
-            <div
-              className="h-full"
-              style={{
-                width: `${Math.round(device.motionProgress * 100)}%`,
-                backgroundColor: statusColor,
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              if (buttonLabel === "Stop") {
-                void stopMotion(device.id);
-              } else {
-                void playMotion(device.id);
-              }
-            }}
-            className="rounded-md border border-[hsl(var(--border))] px-2 py-1 text-xs hover:bg-[hsl(var(--muted))]"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              {buttonLabel === "Stop" ? (
-                <Pause size={12} aria-hidden="true" />
-              ) : (
-                <Play size={12} aria-hidden="true" />
-              )}
-              {buttonLabel}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              goToDetail();
-            }}
-            className="rounded-md border border-[hsl(var(--border))] px-2 py-1 text-xs hover:bg-[hsl(var(--muted))]"
-          >
-            Details
-          </button>
-        </div>
+      <div className="flex items-start justify-between gap-2">
+        <Link to={`/devices/${device.id}`} className="min-w-0 hover:underline">
+          <p className="truncate text-xs text-[hsl(var(--muted-foreground))]">
+            {device.name || `Device ${device.id}`}
+          </p>
+          <p className="text-lg font-semibold leading-tight">{t(statusWordKey(device))}</p>
+        </Link>
+        <span className="shrink-0 text-sm font-light text-[hsl(var(--muted-foreground))]">
+          {intToPaddedId(device.id)}
+        </span>
       </div>
-    </div>
-  );
-}
 
-function IndicatorRow({ label, color }: { label: string; color: string }) {
-  return (
-    <div className="flex items-center justify-end gap-1.5">
-      <span>{label}</span>
-      <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-    </div>
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-[11px] text-[hsl(var(--muted-foreground))]">
+          <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
+          <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
+        </div>
+        <div className="h-[3px] w-full overflow-hidden rounded-full bg-[hsl(var(--muted))]">
+          <div
+            className="h-full"
+            style={{
+              width: `${Math.round(device.motionProgress * 100)}%`,
+              backgroundColor: statusColor,
+            }}
+          />
+        </div>
+        {device.motionDataCount === 0 && (
+          <div className="flex items-center gap-1.5 text-xs text-[var(--conn-caution-fg)]">
+            <AlertTriangle size={14} aria-hidden="true" />
+            {t("DeviceCard_NoFile")}
+          </div>
+        )}
+        {isDisconnected && secondsAgo !== undefined && (
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t("DeviceCard_LastSeen", { seconds: secondsAgo })}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-auto flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Button size="sm" className="gap-1.5" disabled={pending} onClick={() => void handlePlayPause()}>
+            {pending ? (
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            ) : isPlaying ? (
+              <Pause size={14} aria-hidden="true" />
+            ) : (
+              <Play size={14} aria-hidden="true" />
+            )}
+            {isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
+          </Button>
+          <Button
+            size="sm"
+            className="gap-1.5"
+            variant={isPlaying ? "danger" : "outline"}
+            disabled={pending}
+            onClick={() => void handleStop()}
+          >
+            {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            {t("DeviceCard_Stop")}
+          </Button>
+        </div>
+        <span className="shrink-0 rounded-full border border-[hsl(var(--border))] px-2 py-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+          {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
+        </span>
+      </div>
+    </article>
   );
 }

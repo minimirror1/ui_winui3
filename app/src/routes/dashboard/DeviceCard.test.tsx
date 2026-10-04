@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { DeviceCard } from "./DeviceCard";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { deviceMotionCtrl } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+
+vi.mock("@/ipc/device", () => ({
+  deviceMotionCtrl: vi.fn(),
+  deviceScan: vi.fn(),
+}));
 
 const device: DeviceDto = {
   id: 3,
@@ -19,30 +25,23 @@ const device: DeviceDto = {
   hasError: false,
   motorCount: 4,
   addressHex: "0x0013A20012345678",
-  motionDataCount: 0,
+  motionDataCount: 5,
   motionCreatedAt: null,
 };
-
-
-/** Prefer the real <button> over the card root (which also has role="button"). */
-function getPlayStopButton(name: RegExp) {
-  return screen.getByRole("button", {
-    name: (accessibleName, el) =>
-      el.tagName === "BUTTON" && name.test(accessibleName),
-  });
-}
 
 describe("DeviceCard", () => {
   const playMotion = vi.fn();
   const stopMotion = vi.fn();
+  const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
 
   beforeEach(() => {
-    playMotion.mockClear();
-    stopMotion.mockClear();
-    useDeviceStore.setState({ playMotion, stopMotion });
+    playMotion.mockReset();
+    stopMotion.mockReset();
+    mockMotionCtrl.mockReset();
+    useDeviceStore.setState({ playMotion, stopMotion, lastSeenAt: {} });
   });
 
-  it("shows the padded id, name, status and motor count", () => {
+  it("renders the padded id and the zero-padded current/total time (TimeSpanToShortStringConverter D2:D2 parity)", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={device} />
@@ -50,230 +49,154 @@ describe("DeviceCard", () => {
     );
 
     expect(screen.getByText("03")).toBeInTheDocument();
-    expect(screen.getByText("Dino")).toBeInTheDocument();
-    expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText("4 MOTORS")).toBeInTheDocument();
+    expect(screen.getByText("00:05")).toBeInTheDocument();
+    expect(screen.getByText("01:05")).toBeInTheDocument();
+    expect(screen.queryByText("1:05")).not.toBeInTheDocument();
   });
 
-  it("renders motion current/total time zero-padded (TimeSpanToShortStringConverter D2:D2 parity)", () => {
+  it("the name/status block is the only navigation control, linking to the device detail route", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("00:05")).toBeInTheDocument();
-    expect(screen.getByText("01:05")).toBeInTheDocument();
-    expect(screen.queryByText("1:05")).not.toBeInTheDocument();
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/devices/3");
   });
 
-  it("navigates to the device detail route when the card is clicked", () => {
-    render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
-        <Routes>
-          <Route path="/dashboard" element={<DeviceCard device={device} />} />
-          <Route path="/devices/:deviceId" element={<div>Detail for 3</div>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByText("Dino"));
-
-    expect(screen.getByText("Detail for 3")).toBeInTheDocument();
-  });
-
-  it("does not navigate when the Play/Stop button is clicked", () => {
-    render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
-        <Routes>
-          <Route path="/dashboard" element={<DeviceCard device={device} />} />
-          <Route path="/devices/:deviceId" element={<div>Detail for 3</div>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(getPlayStopButton(/Play/));
-
-    expect(screen.queryByText("Detail for 3")).not.toBeInTheDocument();
-  });
-
-  it("calls deviceStore.playMotion with the device id when the label is Play (Stopped/Paused)", () => {
+  it("the card root is a plain <article data-device-card> with no role or tabindex, and is not among the button roles", () => {
     render(
       <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
+        <DeviceCard device={device} />
       </MemoryRouter>,
     );
 
-    fireEvent.click(getPlayStopButton(/Play/));
+    const article = document.querySelector('article[data-device-card="3"]');
+    expect(article).not.toBeNull();
+    expect(article).not.toHaveAttribute("role");
+    expect(article).not.toHaveAttribute("tabindex");
+
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.every((el) => el.tagName !== "ARTICLE")).toBe(true);
+  });
+
+  it("calls playMotion with the device id when not playing", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "재생" }));
 
     expect(playMotion).toHaveBeenCalledWith(3);
     expect(stopMotion).not.toHaveBeenCalled();
   });
 
-  it("calls deviceStore.stopMotion with the device id when the label is Stop (Playing)", () => {
+  it("calls stopMotion with the device id from the Stop button", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "정지" }));
+
+    expect(stopMotion).toHaveBeenCalledWith(3);
+  });
+
+  it("while playing, the Play control is labelled Pause and calls deviceMotionCtrl(id, 'Pause') instead of playMotion/stopMotion", () => {
+    mockMotionCtrl.mockResolvedValue(null);
     render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, motionState: "Playing" }} />
       </MemoryRouter>,
     );
 
-    fireEvent.click(getPlayStopButton(/Stop/));
+    fireEvent.click(screen.getByRole("button", { name: "일시정지" }));
 
-    expect(stopMotion).toHaveBeenCalledWith(3);
+    expect(mockMotionCtrl).toHaveBeenCalledWith(3, "Pause");
     expect(playMotion).not.toHaveBeenCalled();
+    expect(stopMotion).not.toHaveBeenCalled();
   });
 
-  it("colors a Ready card with --conn-success, distinct from Playing's --conn-accent", () => {
+  it("ignores a second click while the first action is still pending, and disables both transport buttons", () => {
+    playMotion.mockReturnValue(new Promise(() => {}));
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    const playButton = screen.getByRole("button", { name: "재생" });
+    fireEvent.click(playButton);
+    fireEvent.click(playButton);
+
+    expect(playMotion).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "재생" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "정지" })).toBeDisabled();
+  });
+
+  it("renders 오류 when hasError is true", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, hasError: true }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("오류")).toBeInTheDocument();
+  });
+
+  it("renders 재생할 파일 없음 when motionDataCount is 0", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionDataCount: 0 }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("재생할 파일 없음")).toBeInTheDocument();
+  });
+
+  it("dims the card and shows 응답 없음 when isConnected is false, with no seconds text absent a lastSeenAt entry", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, isConnected: false }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("응답 없음")).toBeInTheDocument();
+    expect(screen.queryByText(/마지막 응답/)).not.toBeInTheDocument();
+    const article = document.querySelector('article[data-device-card="3"]') as HTMLElement;
+    expect(article.className).toMatch(/opacity-/);
+  });
+
+  it("renders the last-seen seconds once the store has a lastSeenAt entry for this device", () => {
+    useDeviceStore.setState({ lastSeenAt: { 3: Date.now() - 5_000 } });
+
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, isConnected: false }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("마지막 응답 5초 전")).toBeInTheDocument();
+  });
+
+  it("colors the status bar with --conn-success for Ready and --conn-fault for Fault (DeviceCardStatusToBrushConverter parity)", () => {
     const { container, rerender } = render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, cardStatus: "Ready" }} />
       </MemoryRouter>,
     );
-    // Status dot is the first 7×7 circle; Com/Relay/Play indicators also use that size but Tailwind classes.
-    const readyDot = container.querySelector(".h-\\[7px\\].w-\\[7px\\]") as HTMLElement;
-    const readyColor = readyDot.style.backgroundColor;
-    expect(readyColor).toBe("var(--conn-success)");
+    const readyBar = container.querySelector('[aria-hidden="true"]') as HTMLElement;
+    expect(readyBar.style.backgroundColor).toBe("var(--conn-success)");
 
     rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, cardStatus: "Playing" }} />
-      </MemoryRouter>,
-    );
-    const playingDot = container.querySelector(".h-\\[7px\\].w-\\[7px\\]") as HTMLElement;
-    const playingColor = playingDot.style.backgroundColor;
-    expect(playingColor).toBe("var(--conn-accent)");
-    // Capture colors as strings — React reuses the DOM node, so readyDot.style mutates on rerender.
-    expect(playingColor).not.toBe(readyColor);
-  });
-
-  it("colors a Fault card with --conn-fault", () => {
-    const { container } = render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, cardStatus: "Fault" }} />
       </MemoryRouter>,
     );
-    const dot = container.querySelector(".h-\\[7px\\].w-\\[7px\\]") as HTMLElement;
-    expect(dot.style.backgroundColor).toBe("var(--conn-fault)");
-  });
-
-  it("colors the Com dot with --conn-connected/--conn-disconnected (BoolToColorBrush parity)", () => {
-    // IndicatorRow's `color` prop is required (Phase 41 removed the dead bg-green-500 fallback).
-    const { rerender } = render(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, isConnected: true }} />
-      </MemoryRouter>,
-    );
-    const comDot = screen.getByText("Com").nextSibling as HTMLElement;
-    expect(comDot).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
-    expect(comDot.className).not.toMatch(/bg-green-500/);
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, isConnected: false }} />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText("Com").nextSibling as HTMLElement).toHaveStyle({
-      backgroundColor: "var(--conn-disconnected)",
-    });
-  });
-
-  it("colors the Relay dot with --conn-success/--conn-neutral (PowerStatusToBrush parity)", () => {
-    const { rerender } = render(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, powerStatus: "ON" }} />
-      </MemoryRouter>,
-    );
-    const relayDot = screen.getByText("Relay").nextSibling as HTMLElement;
-    expect(relayDot).toHaveStyle({ backgroundColor: "var(--conn-success)" });
-    expect(relayDot.className).not.toMatch(/bg-green-500/);
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, powerStatus: "OFF" }} />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
-      backgroundColor: "var(--conn-neutral)",
-    });
-  });
-
-  it("colors the Play dot with --conn-accent for Playing|Paused, else --conn-neutral (MotionStateToBrush parity)", () => {
-    // Scoped to the indicator column: the Play/Stop button also renders a literal "Play"/"Stop"
-    // text label now that it leads with a lucide icon, so an unscoped getByText("Play") would
-    // match both the IndicatorRow label and the button label for Stopped/Paused states.
-    const { container, rerender } = render(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Playing" }} />
-      </MemoryRouter>,
-    );
-    const indicators = () => within(container.querySelector(".text-right") as HTMLElement);
-    const playDot = indicators().getByText("Play").nextSibling as HTMLElement;
-    expect(playDot).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
-    expect(playDot.className).not.toMatch(/bg-green-500/);
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Paused" }} />
-      </MemoryRouter>,
-    );
-    expect(indicators().getByText("Play").nextSibling as HTMLElement).toHaveStyle({
-      backgroundColor: "var(--conn-accent)",
-    });
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
-      </MemoryRouter>,
-    );
-    const stoppedPlayDot = indicators().getByText("Play").nextSibling as HTMLElement;
-    expect(stoppedPlayDot).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
-    expect(stoppedPlayDot.className).not.toMatch(/bg-green-500/);
-  });
-
-  it("shows Play for Stopped/Paused and Stop only for Playing (MotionStateToButtonLabelConverter parity)", () => {
-    const { rerender } = render(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
-      </MemoryRouter>,
-    );
-    expect(getPlayStopButton(/Play/)).toBeInTheDocument();
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Paused" }} />
-      </MemoryRouter>,
-    );
-    expect(getPlayStopButton(/Play/)).toBeInTheDocument();
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Playing" }} />
-      </MemoryRouter>,
-    );
-    expect(getPlayStopButton(/Stop/)).toBeInTheDocument();
-  });
-
-  it("wires the Play/Stop button icon via lucide Play/Pause, not Unicode ▶/■ (MotionStateToButtonIconConverter parity)", () => {
-    const { container, rerender } = render(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Stopped" }} />
-      </MemoryRouter>,
-    );
-    const playButton = getPlayStopButton(/Play/);
-    expect(playButton.querySelector("svg.lucide-play")).toBeInTheDocument();
-    expect(playButton.textContent).not.toContain("▶");
-    expect(playButton.textContent).not.toContain("■");
-
-    rerender(
-      <MemoryRouter>
-        <DeviceCard device={{ ...device, motionState: "Playing" }} />
-      </MemoryRouter>,
-    );
-    const stopButton = getPlayStopButton(/Stop/);
-    expect(stopButton.querySelector("svg.lucide-pause")).toBeInTheDocument();
-    expect(stopButton.textContent).not.toContain("▶");
-    expect(stopButton.textContent).not.toContain("■");
-    expect(container.textContent).not.toContain("▶");
-    expect(container.textContent).not.toContain("■");
+    const faultBar = container.querySelector('[aria-hidden="true"]') as HTMLElement;
+    expect(faultBar.style.backgroundColor).toBe("var(--conn-fault)");
   });
 });

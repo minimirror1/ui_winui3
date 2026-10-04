@@ -31,7 +31,7 @@ function device(overrides: Partial<DeviceDto>): DeviceDto {
 
 describe("deviceStore.applyDeviceStatus", () => {
   beforeEach(() => {
-    useDeviceStore.setState({ devices: {}, order: [] });
+    useDeviceStore.setState({ devices: {}, order: [], lastSeenAt: {} });
   });
 
   it("merges a device://status-changed event onto the matching card", () => {
@@ -48,12 +48,25 @@ describe("deviceStore.applyDeviceStatus", () => {
     expect(useDeviceStore.getState().devices[2].statusMessage).toBe("Running");
   });
 
-  it("ignores an event for a device the grid no longer shows (replaced by a later scan)", () => {
-    useDeviceStore.setState({ devices: {}, order: [] });
+  it("sets lastSeenAt[id] for a device on the grid", () => {
+    useDeviceStore.setState({
+      devices: { 2: device({}) },
+      order: [2],
+    });
+
+    const before = Date.now();
+    useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true }));
+
+    expect(useDeviceStore.getState().lastSeenAt[2]).toBeGreaterThanOrEqual(before);
+  });
+
+  it("ignores an event for a device the grid no longer shows (replaced by a later scan), adding neither the device nor a lastSeenAt entry", () => {
+    useDeviceStore.setState({ devices: {}, order: [], lastSeenAt: {} });
 
     useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true }));
 
     expect(useDeviceStore.getState().devices).toEqual({});
+    expect(useDeviceStore.getState().lastSeenAt).toEqual({});
   });
 });
 
