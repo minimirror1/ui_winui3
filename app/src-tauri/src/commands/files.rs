@@ -339,7 +339,7 @@ fn save_failure(detail: &str) -> SaveFileDto {
     }
 }
 
-fn clamp_device_id(device_id: i32) -> u8 {
+pub(crate) fn clamp_device_id(device_id: i32) -> u8 {
     device_id.clamp(0, i32::from(u8::MAX)) as u8
 }
 

@@ -14,10 +14,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod crc32;
 pub mod deserializer;
 pub mod error;
 pub mod error_text;
 pub mod firmware;
+pub mod motion;
 pub mod motors;
 pub mod operating_hours;
 pub mod packet_decoder;

@@ -4,6 +4,7 @@
 //! 장치는 잘린 프레임에도 `BIN_STATUS_OK` 를 붙여 보내므로 파서가 관대해야 한다.
 
 use crate::error::ProtocolError;
+use crate::motion::READ_CHUNK_FLAG_EOF;
 use crate::motors::MotorStatePatch;
 use crate::operating_hours::{
     decode_day_of_week, OperatingHoursDay, OperatingHoursDeviceSchedule,
@@ -309,6 +310,150 @@ pub fn parse_verify_file_response(payload: &[u8]) -> bool {
     }
 
     payload[match_offset] != 0
+}
+
+// ── §0x24-0x28 motion 파일 청크 응답 — 엄격 파싱 ─────────────────────────
+//
+// 위의 `0x20`-`0x23` 디코더들은 관대하다: 잘린 payload 를 오류로 만들지 않고 빈 필드로
+// 흘려보낸다. 장치가 잘린 프레임에도 `BIN_STATUS_OK` 를 붙여 보내기 때문에 생긴 의도적인
+// 선택이고, 그 경로에서는 그대로 유지된다.
+//
+// 이 다섯 디코더는 반대로 엄격하다 (`Option` 반환, 길이가 어긋나면 `None`). 이 경로에서는
+// 관대함이 데이터 손상이 되기 때문이다 — 잘린 청크 응답을 "빈 청크" 로 읽으면 조립된 파일에
+// 소리 없이 구멍이 생긴다. 엄격한 파싱이 1차 방어선이고, 전구간 CRC32(§2.1)가 2차 방어선이다.
+// See docs/motion-file-transfer.md §5.
+
+/// Decoded §0x24 response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadFileChunk {
+    /// Offset the chunk started at (echoes the request).
+    pub offset: u32,
+    /// Raw bytes; may contain NUL.
+    pub data: Vec<u8>,
+    /// `flags` bit0 — this chunk ends the file.
+    pub end_of_file: bool,
+}
+
+/// Strict: requires `len >= 7` and `len == 4 + 2 + data_len + 1`, i.e. no trailing or missing
+/// bytes either way.
+pub fn parse_read_file_chunk_response(payload: &[u8]) -> Option<ReadFileChunk> {
+    if payload.len() < 7 {
+        return None;
+    }
+
+    let offset = read_u32_le(payload);
+    let data_len = usize::from(read_u16_le(&payload[4..]));
+    if payload.len() != 4 + 2 + data_len + 1 {
+        return None;
+    }
+
+    let data_start = 6;
+    let data = payload[data_start..data_start + data_len].to_vec();
+    let flags = payload[data_start + data_len];
+    Some(ReadFileChunk {
+        offset,
+        data,
+        end_of_file: (flags & READ_CHUNK_FLAG_EOF) != 0,
+    })
+}
+
+/// Decoded §0x25 response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCrc32 {
+    /// Path the device echoed back.
+    pub path: String,
+    /// ISO-HDLC CRC32 of the stored raw bytes.
+    pub crc32: u32,
+}
+
+/// Strict: requires `len >= 6` and `len == 2 + path_len + 4`.
+pub fn parse_file_crc32_response(payload: &[u8]) -> Option<FileCrc32> {
+    if payload.len() < 6 {
+        return None;
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    if payload.len() != 2 + path_len + 4 {
+        return None;
+    }
+
+    let path = decode_utf8(&payload[2..2 + path_len]);
+    let crc32 = read_u32_le(&payload[2 + path_len..]);
+    Some(FileCrc32 { path, crc32 })
+}
+
+/// §0x26 response — the path the device echoed.
+///
+/// Strict: requires `len >= 2` and `len == 2 + path_len`.
+pub fn parse_write_file_begin_response(payload: &[u8]) -> Option<String> {
+    if payload.len() < 2 {
+        return None;
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    if payload.len() != 2 + path_len {
+        return None;
+    }
+
+    Some(decode_utf8(&payload[2..2 + path_len]))
+}
+
+/// Decoded §0x27 response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WriteFileChunkAck {
+    /// Path the device echoed back.
+    pub path: String,
+    /// Offset the device accepted (echoes the request).
+    pub offset: u32,
+}
+
+/// Strict: requires `len >= 6` and `len == 2 + path_len + 4`.
+pub fn parse_write_file_chunk_response(payload: &[u8]) -> Option<WriteFileChunkAck> {
+    if payload.len() < 6 {
+        return None;
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    if payload.len() != 2 + path_len + 4 {
+        return None;
+    }
+
+    let path = decode_utf8(&payload[2..2 + path_len]);
+    let offset = read_u32_le(&payload[2 + path_len..]);
+    Some(WriteFileChunkAck { path, offset })
+}
+
+/// Decoded §0x28 response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WriteFileCommit {
+    /// Path the device echoed back.
+    pub path: String,
+    /// Whether the device's stored-bytes CRC32 matched the BEGIN-declared `expected_crc32`.
+    pub matched: bool,
+    /// CRC32 the device actually computed over the stored bytes.
+    pub device_crc32: u32,
+}
+
+/// Strict: requires `len >= 7` and `len == 2 + path_len + 1 + 4`.
+pub fn parse_write_file_commit_response(payload: &[u8]) -> Option<WriteFileCommit> {
+    if payload.len() < 7 {
+        return None;
+    }
+
+    let path_len = usize::from(read_u16_le(payload));
+    if payload.len() != 2 + path_len + 1 + 4 {
+        return None;
+    }
+
+    let path = decode_utf8(&payload[2..2 + path_len]);
+    let matched_offset = 2 + path_len;
+    let matched = payload[matched_offset] != 0;
+    let device_crc32 = read_u32_le(&payload[matched_offset + 1..]);
+    Some(WriteFileCommit {
+        path,
+        matched,
+        device_crc32,
+    })
 }
 
 // ── SET_OPERATE_TIME / GET_OPERATE_TIME 응답 ──────────────────────────

@@ -4,6 +4,7 @@
 //! Everything is little endian and tightly packed, with no alignment padding.
 
 use crate::error::ProtocolError;
+use crate::motion::MAX_READ_CHUNK_BYTES;
 use crate::operating_hours::{encode_day_of_week, OperatingHoursSchedule};
 use crate::proto::{
     BinaryCommand, BinaryMotionAction, BinaryPowerAction, PingTimePayload,
@@ -166,6 +167,83 @@ pub fn encode_set_operate_time(
 /// GET_OPERATE_TIME — payload 없음.
 pub fn encode_get_operate_time(src_id: u8, tar_id: u8) -> Vec<u8> {
     build_request(src_id, tar_id, BinaryCommand::GetOperateTime, &[])
+}
+
+// ── motion 파일 청크 전송 (§0x24-0x28) ────────────────────────────────
+
+/// §0x24 CMD_READ_FILE_CHUNK — `path_len(2) + path + offset(4) + max_len(2)`.
+/// `max_len` is clamped to `MAX_READ_CHUNK_BYTES` so the response fits one frame.
+pub fn encode_read_file_chunk(
+    src_id: u8,
+    tar_id: u8,
+    path: &str,
+    offset: u32,
+    max_len: u16,
+) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let clamped_max_len = max_len.min(MAX_READ_CHUNK_BYTES as u16);
+    let mut payload = Vec::with_capacity(2 + path_bytes.len() + 4 + 2);
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    payload.extend_from_slice(&offset.to_le_bytes());
+    payload.extend_from_slice(&clamped_max_len.to_le_bytes());
+    build_request(src_id, tar_id, BinaryCommand::ReadFileChunk, &payload)
+}
+
+/// §0x25 CMD_FILE_CRC32 — `path_len(2) + path`.
+pub fn encode_file_crc32(src_id: u8, tar_id: u8, path: &str) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let mut payload = Vec::with_capacity(2 + path_bytes.len());
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    build_request(src_id, tar_id, BinaryCommand::FileCrc32, &payload)
+}
+
+/// §0x26 CMD_WRITE_FILE_BEGIN — `path_len(2) + path + total_size(4) + expected_crc32(4)`.
+pub fn encode_write_file_begin(
+    src_id: u8,
+    tar_id: u8,
+    path: &str,
+    total_size: u32,
+    expected_crc32: u32,
+) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let mut payload = Vec::with_capacity(2 + path_bytes.len() + 4 + 4);
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    payload.extend_from_slice(&total_size.to_le_bytes());
+    payload.extend_from_slice(&expected_crc32.to_le_bytes());
+    build_request(src_id, tar_id, BinaryCommand::WriteFileBegin, &payload)
+}
+
+/// §0x27 CMD_WRITE_FILE_CHUNK — `path_len(2) + path + offset(4) + data_len(2) + data`.
+/// `data` is raw bytes and may contain NUL — this never goes through a C-string helper.
+/// Not clamped here: the caller is expected to chunk with `crate::motion::max_write_chunk_len`
+/// before calling this.
+pub fn encode_write_file_chunk(
+    src_id: u8,
+    tar_id: u8,
+    path: &str,
+    offset: u32,
+    data: &[u8],
+) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let mut payload = Vec::with_capacity(2 + path_bytes.len() + 4 + 2 + data.len());
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    payload.extend_from_slice(&offset.to_le_bytes());
+    payload.extend_from_slice(&(data.len() as u16).to_le_bytes());
+    payload.extend_from_slice(data);
+    build_request(src_id, tar_id, BinaryCommand::WriteFileChunk, &payload)
+}
+
+/// §0x28 CMD_WRITE_FILE_COMMIT — `path_len(2) + path`.
+pub fn encode_write_file_commit(src_id: u8, tar_id: u8, path: &str) -> Vec<u8> {
+    let path_bytes = path.as_bytes();
+    let mut payload = Vec::with_capacity(2 + path_bytes.len());
+    payload.extend_from_slice(&(path_bytes.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path_bytes);
+    build_request(src_id, tar_id, BinaryCommand::WriteFileCommit, &payload)
 }
 
 /// `EncodePathContent` — shared SAVE_FILE / VERIFY_FILE request body.

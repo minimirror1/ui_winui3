@@ -5,6 +5,7 @@ pub mod backend;
 pub mod device;
 pub mod diagnostics;
 pub mod files;
+pub mod motion_files;
 pub mod ops;
 pub mod power;
 pub mod serial;

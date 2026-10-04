@@ -75,6 +75,15 @@ wire_enum! {
         GetFile = 0x21,
         SaveFile = 0x22,
         VerifyFile = 0x23,
+        // `0x24`-`0x28` are NOT in the current `stm32_xbee_com` firmware: `.ref/stm32_xbee_com`'s
+        // `Inc/binary_com.h` leaves `0x24`-`0x2F` unused. These five are the contract STM32
+        // should implement later for chunked motion-file transfer; see
+        // docs/motion-file-transfer.md.
+        ReadFileChunk = 0x24,
+        FileCrc32 = 0x25,
+        WriteFileBegin = 0x26,
+        WriteFileChunk = 0x27,
+        WriteFileCommit = 0x28,
         SetOperateTime = 0x30,
         GetOperateTime = 0x31,
         Error = 0xFF,
