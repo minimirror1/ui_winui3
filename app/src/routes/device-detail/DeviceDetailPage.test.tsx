@@ -27,7 +27,7 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByRole("tab", { name: "개요" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "재생" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("모션 제어")).toBeInTheDocument();
     expect(screen.getByText("파일 정보")).toBeInTheDocument();
     expect(screen.getByText("모터")).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("tab", { name: "제어" }));
+    fireEvent.click(screen.getByRole("tab", { name: "전원" }));
 
     expect(screen.getByRole("heading", { name: /전원 릴레이/ })).toBeInTheDocument();
     expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();

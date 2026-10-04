@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pause, Play, Repeat, Square } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 
@@ -13,13 +14,23 @@ function formatTime(ms: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-const ICON_BUTTON =
-  "inline-flex items-center justify-center rounded-full border border-[hsl(var(--border))] p-3 hover:bg-[hsl(var(--muted))]";
+/** Keys that move a range input's thumb — the slider commits a seek on these, not on every tick. */
+const COMMIT_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
 
 /**
- * Port of the motion-control card: timeline slider + Play/Stop/Pause/RepeatPlay
- * (`DeviceDetailPage.xaml:198-295`). The slider mirrors the legacy `Slider`'s `PointerCaptureLost`
- * commit — dragging only updates the thumb locally; releasing fires `SeekMotionAsync`.
+ * Port of the motion-control card, now a sticky bottom transport bar (`sticky bottom-0`, never
+ * `fixed`, so the rail and title bar above it stay clickable): Stop, Play/Pause, Repeat, timeline.
+ * The slider mirrors the legacy `Slider`'s `PointerCaptureLost` commit — dragging only moves the
+ * thumb locally, and the committed `SeekMotionAsync` call fires on pointer-up or key-up.
  */
 export function MotionControlCard({
   deviceId,
@@ -35,6 +46,8 @@ export function MotionControlCard({
   const repeatPlayMotion = useDeviceDetailStore((state) => state.repeatPlayMotion);
   const seekMotion = useDeviceDetailStore((state) => state.seekMotion);
 
+  const [isRepeat, setIsRepeat] = useState(false);
+
   const currentMs = device?.motionCurrentTimeMs ?? 0;
   const totalMs = device?.motionTotalTimeMs ?? 0;
   const totalSeconds = totalMs / 1000;
@@ -43,14 +56,57 @@ export function MotionControlCard({
   useEffect(() => setDragSeconds(null), [currentMs]);
   const sliderSeconds = Math.min(dragSeconds ?? currentMs / 1000, totalSeconds);
 
+  const isPlaying = device?.motionState === "Playing";
+
+  const handleRepeatToggle = () => {
+    if (!isRepeat) {
+      setIsRepeat(true);
+      void repeatPlayMotion(deviceId);
+    } else {
+      // There is no protocol command to cancel repeat — turning it off only clears local state.
+      setIsRepeat(false);
+    }
+  };
+
   return (
-    <div className="space-y-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
       <div>
-        <h2 className="text-base font-semibold">{t("DeviceDetail_MotionControl")}</h2>
+        <h2 className="text-sm font-semibold">{t("DeviceDetail_MotionControl")}</h2>
         <p className="text-sm text-[hsl(var(--muted-foreground))]">{device?.motionState ?? "Idle"}</p>
       </div>
 
-      <div className="space-y-2">
+      <Button
+        variant="danger"
+        size="lg"
+        aria-label="Stop"
+        title="Stop"
+        onClick={() => void stopMotion(deviceId)}
+      >
+        <Square size={18} aria-hidden="true" />
+      </Button>
+
+      <Button
+        variant="default"
+        size="lg"
+        className="h-12 px-6"
+        aria-label={isPlaying ? "Pause" : "Play"}
+        title={isPlaying ? "Pause" : "Play"}
+        onClick={() => void (isPlaying ? pauseMotion(deviceId) : playMotion(deviceId))}
+      >
+        {isPlaying ? <Pause size={20} aria-hidden="true" /> : <Play size={20} aria-hidden="true" />}
+      </Button>
+
+      <Button
+        variant="outline"
+        aria-pressed={isRepeat}
+        aria-label="Repeat Play"
+        title="Repeat Play"
+        onClick={handleRepeatToggle}
+      >
+        <Repeat size={20} aria-hidden="true" />
+      </Button>
+
+      <div className="flex-1 min-w-[200px] space-y-2">
         <div className="flex justify-between text-xs text-[hsl(var(--muted-foreground))]">
           <span>{formatTime(currentMs)}</span>
           <span>{formatTime(totalMs)}</span>
@@ -66,49 +122,13 @@ export function MotionControlCard({
           onPointerUp={(event) =>
             void seekMotion(deviceId, Number((event.target as HTMLInputElement).value))
           }
+          onKeyUp={(event) => {
+            if (COMMIT_KEYS.has(event.key)) {
+              void seekMotion(deviceId, Number(event.currentTarget.value));
+            }
+          }}
           className="w-full"
         />
-      </div>
-
-      <div className="flex items-center justify-center gap-4">
-        <button
-          type="button"
-          onClick={() => void stopMotion(deviceId)}
-          aria-label="Stop"
-          title="Stop"
-          className={ICON_BUTTON}
-        >
-          <Square size={16} aria-hidden="true" />
-        </button>
-        <div className="flex flex-col items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void playMotion(deviceId)}
-            aria-label="Play"
-            title="Play"
-            className="inline-flex items-center justify-center rounded-full bg-[hsl(var(--primary))] p-4 text-[hsl(var(--primary-foreground))] hover:opacity-90"
-          >
-            <Play size={20} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void repeatPlayMotion(deviceId)}
-            aria-label="Repeat Play"
-            title="Repeat Play"
-            className={ICON_BUTTON}
-          >
-            <Repeat size={20} aria-hidden="true" />
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={() => void pauseMotion(deviceId)}
-          aria-label="Pause"
-          title="Pause"
-          className={ICON_BUTTON}
-        >
-          <Pause size={16} aria-hidden="true" />
-        </button>
       </div>
     </div>
   );

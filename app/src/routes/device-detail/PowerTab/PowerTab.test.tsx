@@ -124,14 +124,12 @@ describe("PowerTab", () => {
     expect(powerOff()).toBeDisabled();
   });
 
-  it("keeps the four metric cells as `—` placeholders", () => {
+  it("hides the four metric cells — the protocol reports no voltage/current/power/cycles", () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
     for (const label of ["전압", "전류", "전력", "사이클"]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
-    // The hero's "부하"/"상태" fields can read "—" too, so count only the metric cells' own.
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(4);
   });
 
   it("enables only the ON button after a slide unlock, and sends POWER_CTRL on click", async () => {

@@ -1,11 +1,51 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
+import { useDeviceStore } from "@/stores/deviceStore";
+
+/** Same priority and keys as the dashboard tile's status word (`DeviceCard.tsx`). */
+function statusWordKey(device: DeviceDto | null): string {
+  if (!device || device.isConnected === false) return "DeviceCard_Status_NoResponse";
+  if (device.hasError) return "DeviceCard_Status_Error";
+  switch (device.motionState) {
+    case "Playing":
+      return "DeviceCard_Status_Playing";
+    case "Paused":
+      return "DeviceCard_Status_Paused";
+    case "Stopped":
+      return "DeviceCard_Status_Stopped";
+    default:
+      return "DeviceCard_Status_Unknown";
+  }
+}
 
 /**
- * Port of `DeviceDetailPage.xaml`'s header: connection accent bar, back button, padded id, name,
- * motion-state pill, `Addr`, and the Com/Relay/Play status-dot panel
+ * The Play badge's state word. `Paused` gets its own word so the badge cannot read "정지" while
+ * `motionStateBrush` colours it as active and the status word above says "일시정지".
+ */
+function playBadgeKey(motionState: string | undefined): string {
+  if (motionState === "Playing") return "DeviceCard_Status_Playing";
+  if (motionState === "Paused") return "DeviceCard_Status_Paused";
+  return "DeviceCard_Status_Stopped";
+}
+
+function StateBadge({ label, state, color }: { label: string; state: string; color: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs">
+      <span className="text-[hsl(var(--muted-foreground))]">{label}</span>
+      <span className="font-semibold" style={{ color }}>
+        {state}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Port of `DeviceDetailPage.xaml`'s header: connection accent bar, back/prev/next navigation, the
+ * padded id and name, one large status word, `Addr`, and the Com/Relay/Play state badges
  * (`DeviceDetailViewModel.SelectedDeviceAddress`).
  */
 export function DeviceHeader({
@@ -15,8 +55,13 @@ export function DeviceHeader({
   device: DeviceDto | null;
   onBack: () => void;
 }) {
-  const motionState = device?.motionState ?? "Idle";
-  const motionColor = motionStateBrush(motionState);
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const order = useDeviceStore((state) => state.order);
+
+  const index = device ? order.indexOf(device.id) : -1;
+  const prevId = index > 0 ? order[index - 1] : undefined;
+  const nextId = index >= 0 && index < order.length - 1 ? order[index + 1] : undefined;
 
   return (
     <div className="grid grid-cols-[4px_1fr] overflow-hidden rounded-lg">
@@ -35,18 +80,29 @@ export function DeviceHeader({
           >
             <ArrowLeft size={14} aria-hidden="true" />
           </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/devices/${prevId}`)}
+            aria-label="Previous device"
+            disabled={prevId === undefined}
+            className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/devices/${nextId}`)}
+            aria-label="Next device"
+            disabled={nextId === undefined}
+            className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
           <span className="text-2xl font-semibold leading-none">
             {intToPaddedId(device?.id ?? 0)}
           </span>
           <span className="text-xl font-semibold">{device?.name || "—"}</span>
-          <span className="flex items-center gap-1.5 rounded-full bg-[hsl(var(--muted))] px-2.5 py-1 text-xs">
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: motionColor }}
-              aria-hidden="true"
-            />
-            {motionState}
-          </span>
+          <span className="text-2xl font-bold leading-none">{t(statusWordKey(device))}</span>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
@@ -56,21 +112,24 @@ export function DeviceHeader({
           </span>
         </div>
 
-        <div className="flex flex-col gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-2 text-[11px]">
-          <IndicatorRow label="Com" color={boolToColorBrush(device?.isConnected ?? false)} />
-          <IndicatorRow label="Relay" color={powerStatusDangerBrush(device?.powerStatus)} />
-          <IndicatorRow label="Play" color={motionColor} />
+        <div className="flex flex-wrap items-center gap-2">
+          <StateBadge
+            label="Com"
+            state={t(device?.isConnected ? "Status_Connected" : "Status_Disconnected")}
+            color={boolToColorBrush(device?.isConnected ?? false)}
+          />
+          <StateBadge
+            label="Relay"
+            state={device?.powerStatus?.toUpperCase() === "ON" ? "ON" : "OFF"}
+            color={powerStatusDangerBrush(device?.powerStatus)}
+          />
+          <StateBadge
+            label="Play"
+            state={t(playBadgeKey(device?.motionState))}
+            color={motionStateBrush(device?.motionState ?? "Idle")}
+          />
         </div>
       </div>
-    </div>
-  );
-}
-
-function IndicatorRow({ label, color }: { label: string; color: string }) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="w-10 text-[hsl(var(--muted-foreground))]">{label}</span>
-      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
     </div>
   );
 }

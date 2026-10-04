@@ -13,6 +13,18 @@ import { motorErrorBrush } from "@/lib/color";
 /** `MotorPollingIntervals` — the WinUI `ComboBox`'s fixed item list, 250–5000ms. */
 const POLLING_INTERVALS_MS = [250, 500, 1000, 2000, 5000];
 
+/** Keys that move a range input's thumb — same set `MotionControlCard`'s seek slider commits on. */
+const COMMIT_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
 /**
  * Port of the motor card (`DeviceDetailPage.xaml:347-476`): count + status caption, the
  * polling toggle/interval/refresh controls, and the motor grid itself.
@@ -26,6 +38,9 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
   const setMotorPollingEnabled = useDeviceDetailStore((state) => state.setMotorPollingEnabled);
   const setMotorPollingIntervalMs = useDeviceDetailStore((state) => state.setMotorPollingIntervalMs);
   const refreshMotors = useDeviceDetailStore((state) => state.refreshMotors);
+
+  // Error tiles surface first; Array#sort is stable, so the non-error order is preserved.
+  const sortedMotors = [...motors].sort((a, b) => Number(b.isError) - Number(a.isError));
 
   return (
     <div className="space-y-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
@@ -69,7 +84,7 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {motors.map((motor) => (
+        {sortedMotors.map((motor) => (
           <MotorTile key={motor.id} motor={motor} deviceId={deviceId} />
         ))}
       </div>
@@ -104,7 +119,7 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
           </span>
           <span
             className={cn(
-              "rounded px-1.5 py-0.5 text-[10px] font-semibold",
+              "rounded px-1.5 py-0.5 text-xs font-semibold",
               motor.isError && "text-white",
             )}
             style={
@@ -118,7 +133,7 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
         </div>
         <p className="text-xs text-[hsl(var(--muted-foreground))]">{motor.motorType}</p>
         <div>
-          <div className="flex justify-between text-[10px] text-[hsl(var(--muted-foreground))]">
+          <div className="flex justify-between text-xs text-[hsl(var(--muted-foreground))]">
             <span>Position</span>
             <span>{motor.positionDisplay}</span>
           </div>
@@ -136,6 +151,15 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
                 angleToRaw(motor, Number((event.target as HTMLInputElement).value)),
               )
             }
+            onKeyUp={(event) => {
+              if (COMMIT_KEYS.has(event.key)) {
+                void moveMotor(
+                  deviceId,
+                  motor.id,
+                  angleToRaw(motor, Number(event.currentTarget.value)),
+                );
+              }
+            }}
             className="w-full"
           />
         </div>

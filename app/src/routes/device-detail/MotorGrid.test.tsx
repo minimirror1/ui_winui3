@@ -107,4 +107,27 @@ describe("MotorGrid", () => {
     expect(displayId.parentElement?.querySelector("svg.lucide-hash")).toBeInTheDocument();
     expect(displayId).toHaveTextContent("1-1");
   });
+
+  it("commits a position on a key that moves the thumb (onKeyUp)", () => {
+    render(<MotorGrid deviceId={3} />);
+    const slider = screen.getByLabelText("1-1 position");
+
+    fireEvent.keyUp(slider, { key: "ArrowRight" });
+
+    expect(moveMotor).toHaveBeenCalledTimes(1);
+    const [deviceId, motorId] = moveMotor.mock.calls[0];
+    expect(deviceId).toBe(3);
+    expect(motorId).toBe(1);
+  });
+
+  it("renders error tiles first, ahead of healthy ones", () => {
+    useDeviceDetailStore.setState({
+      motors: [MOTOR, { ...MOTOR, id: 2, displayId: "1-2", isError: true }],
+      moveMotor,
+    });
+    render(<MotorGrid deviceId={3} />);
+
+    const labels = screen.getAllByText(/^1-[12]$/).map((el) => el.textContent);
+    expect(labels.indexOf("1-2")).toBeLessThan(labels.indexOf("1-1"));
+  });
 });

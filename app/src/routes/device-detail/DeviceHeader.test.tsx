@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { DeviceHeader } from "./DeviceHeader";
+import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 const DEVICE: DeviceDto = {
@@ -21,19 +23,37 @@ const DEVICE: DeviceDto = {
   motionCreatedAt: null,
 };
 
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="location">{location.pathname}</span>;
+}
+
+function renderHeader(device: DeviceDto | null, onBack: () => void = () => {}) {
+  return render(
+    <MemoryRouter initialEntries={["/devices/3"]}>
+      <LocationProbe />
+      <DeviceHeader device={device} onBack={onBack} />
+    </MemoryRouter>,
+  );
+}
+
 describe("DeviceHeader", () => {
+  beforeEach(() => {
+    useDeviceStore.setState({ order: [1, 3, 7] });
+  });
+
   it("shows the padded id, name, motion state, and address", () => {
-    render(<DeviceHeader device={DEVICE} onBack={() => {}} />);
+    renderHeader(DEVICE);
 
     expect(screen.getByText("03")).toBeInTheDocument();
     expect(screen.getByText("Dino")).toBeInTheDocument();
-    expect(screen.getByText("Playing")).toBeInTheDocument();
+    expect(screen.getByText("재생 중", { selector: ".text-2xl.font-bold" })).toBeInTheDocument();
     expect(screen.getByText("0x0013A20012345678")).toBeInTheDocument();
   });
 
   it("calls onBack when the back button is clicked", () => {
     const onBack = vi.fn();
-    render(<DeviceHeader device={DEVICE} onBack={onBack} />);
+    renderHeader(DEVICE, onBack);
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
@@ -41,88 +61,109 @@ describe("DeviceHeader", () => {
   });
 
   it("renders the Back button with the lucide ArrowLeft icon", () => {
-    render(<DeviceHeader device={DEVICE} onBack={() => {}} />);
+    renderHeader(DEVICE);
 
     const backButton = screen.getByRole("button", { name: "Back" });
     expect(backButton.querySelector("svg.lucide-arrow-left")).toBeInTheDocument();
   });
 
   it("falls back to placeholders before the device has loaded", () => {
-    render(<DeviceHeader device={null} onBack={() => {}} />);
+    renderHeader(null);
 
     expect(screen.getByText("00")).toBeInTheDocument();
-    expect(screen.getByText("Idle")).toBeInTheDocument();
+    expect(screen.getByText("응답 없음")).toBeInTheDocument();
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
 
-  it("colors the motion pill with --conn-accent while Playing|Paused, else --conn-neutral", () => {
-    const pillDot = (label: string) => {
-      // getByText returns the pill wrapper (text is a child node); the styled circle is inside it.
-      const pill = screen.getByText(label);
-      return pill.querySelector('[aria-hidden="true"]') as HTMLElement;
-    };
+  it("renders each badge's label and state text with connected/ON/Playing colors", () => {
+    const { container } = renderHeader({
+      ...DEVICE,
+      isConnected: true,
+      powerStatus: "ON",
+      motionState: "Playing",
+    });
 
-    const { rerender } = render(
-      <DeviceHeader device={{ ...DEVICE, motionState: "Playing" }} onBack={() => {}} />,
-    );
-    expect(pillDot("Playing")).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
+    expect(screen.getByText("Com")).toBeInTheDocument();
+    expect(screen.getByText("Com").nextSibling as HTMLElement).toHaveStyle({
+      color: "var(--conn-connected)",
+    });
+    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
+      color: "var(--conn-danger)",
+    });
+    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+      color: "var(--conn-accent)",
+    });
 
-    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Paused" }} onBack={() => {}} />);
-    expect(pillDot("Paused")).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
-
-    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Stopped" }} onBack={() => {}} />);
-    expect(pillDot("Stopped")).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
-  });
-
-  it("colors the left accent bar and Com dot with --conn-connected/--conn-disconnected (BoolToColorBrush parity)", () => {
-    // IndicatorRow's `color` prop is required (Phase 41 removed the dead bg-green-500 fallback).
-    const { container, rerender } = render(
-      <DeviceHeader device={{ ...DEVICE, isConnected: true }} onBack={() => {}} />,
-    );
     const accentBar = container.querySelector(".block") as HTMLElement;
     expect(accentBar).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
-    const comDot = screen.getByText("Com").nextSibling as HTMLElement;
-    expect(comDot).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
+    // Phase 41 removed the dead `bg-green-500` fallback; keep guarding it.
     expect(accentBar.className).not.toMatch(/bg-green-500/);
-    expect(comDot.className).not.toMatch(/bg-green-500/);
-
-    rerender(<DeviceHeader device={{ ...DEVICE, isConnected: false }} onBack={() => {}} />);
-    const disconnectedAccentBar = container.querySelector(".block") as HTMLElement;
-    expect(disconnectedAccentBar).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
-    const disconnectedComDot = screen.getByText("Com").nextSibling as HTMLElement;
-    expect(disconnectedComDot).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
   });
 
-  it("colors the Play dot with --conn-accent for Playing|Paused, else --conn-neutral (MotionStateToBrush parity)", () => {
-    const { rerender } = render(
-      <DeviceHeader device={{ ...DEVICE, motionState: "Playing" }} onBack={() => {}} />,
-    );
-    const playDot = screen.getByText("Play").nextSibling as HTMLElement;
-    expect(playDot).toHaveStyle({ backgroundColor: "var(--conn-accent)" });
-    expect(playDot.className).not.toMatch(/bg-green-500/);
+  it("gives Paused its own badge word so it cannot contradict the status word", () => {
+    renderHeader({ ...DEVICE, motionState: "Paused" });
 
-    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Paused" }} onBack={() => {}} />);
+    expect(screen.getByText("Play").nextSibling).toHaveTextContent("일시정지");
     expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
-      backgroundColor: "var(--conn-accent)",
+      color: "var(--conn-accent)",
     });
-
-    rerender(<DeviceHeader device={{ ...DEVICE, motionState: "Stopped" }} onBack={() => {}} />);
-    const stoppedPlayDot = screen.getByText("Play").nextSibling as HTMLElement;
-    expect(stoppedPlayDot).toHaveStyle({ backgroundColor: "var(--conn-neutral)" });
-    expect(stoppedPlayDot.className).not.toMatch(/bg-green-500/);
+    expect(
+      screen.getByText("일시정지", { selector: ".text-2xl.font-bold" }),
+    ).toBeInTheDocument();
   });
 
-  it("colors the Relay dot with --conn-danger/--conn-neutral (PowerStatusToDangerBrush parity)", () => {
-    const { rerender } = render(
-      <DeviceHeader device={{ ...DEVICE, powerStatus: "ON" }} onBack={() => {}} />,
-    );
-    const relayDot = screen.getByText("Relay").nextSibling as HTMLElement;
-    expect(relayDot).toHaveStyle({ backgroundColor: "var(--conn-danger)" });
-    expect(relayDot.className).not.toMatch(/bg-green-500/);
-
-    rerender(<DeviceHeader device={{ ...DEVICE, powerStatus: "OFF" }} onBack={() => {}} />);
-    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
-      backgroundColor: "var(--conn-neutral)",
+  it("renders disconnected/OFF/Stopped badge text and colors", () => {
+    const { container } = renderHeader({
+      ...DEVICE,
+      isConnected: false,
+      powerStatus: "OFF",
+      motionState: "Stopped",
     });
+
+    expect(screen.getByText("Com").nextSibling).toHaveTextContent("연결 끊김");
+    expect(screen.getByText("Relay").nextSibling).toHaveTextContent("OFF");
+    expect(screen.getByText("Play").nextSibling).toHaveTextContent("정지");
+    expect(screen.getByText("Com").nextSibling as HTMLElement).toHaveStyle({
+      color: "var(--conn-disconnected)",
+    });
+    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
+      color: "var(--conn-neutral)",
+    });
+    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+      color: "var(--conn-neutral)",
+    });
+
+    const accentBar = container.querySelector(".block") as HTMLElement;
+    expect(accentBar).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
+  });
+
+  it("navigates to the previous/next device in deviceStore.order", () => {
+    renderHeader(DEVICE);
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous device" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/devices/1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next device" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/devices/7");
+  });
+
+  it("disables Previous device at the start of order, Next device at the end", () => {
+    useDeviceStore.setState({ order: [3, 7] });
+    renderHeader(DEVICE);
+    expect(screen.getByRole("button", { name: "Previous device" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next device" })).toBeEnabled();
+  });
+
+  it("disables Next device at the start of order, Previous device at the end", () => {
+    useDeviceStore.setState({ order: [1, 3] });
+    renderHeader(DEVICE);
+    expect(screen.getByRole("button", { name: "Previous device" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Next device" })).toBeDisabled();
+  });
+
+  it("disables both prev/next buttons when device is null", () => {
+    renderHeader(null);
+    expect(screen.getByRole("button", { name: "Previous device" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next device" })).toBeDisabled();
   });
 });

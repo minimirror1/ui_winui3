@@ -80,13 +80,13 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       </div>
 
       {tab === "overview" && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_1fr]">
-          <div className="space-y-4">
-            <MotionControlCard deviceId={deviceId} device={device} />
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_1fr]">
             <FileInfoCard device={device} />
+            <MotorGrid deviceId={deviceId} />
           </div>
-          <MotorGrid deviceId={deviceId} />
-        </div>
+          <MotionControlCard deviceId={deviceId} device={device} />
+        </>
       )}
 
       {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}
