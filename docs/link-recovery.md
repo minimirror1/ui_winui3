@@ -84,6 +84,9 @@
 | `0x26` BEGIN / `0x27` CHUNK | 푸시 실패, **저장되지 않음** | 같은 경로로 abort `CMD_WRITE_FILE_COMMIT` **1건**, 최대 2회 시도, **답은 무시** |
 | `0x28` COMMIT | 실패, 상세에 **"장치가 커밋을 확인하지 않았다"** | **없음** |
 | `0x24` / `0x25` | 풀 실패 | 없음 |
+| **사용자 취소 (push, 청크 루프)** | 취소, **저장되지 않음** | BEGIN/CHUNK 포기와 **같은** abort COMMIT 1건 |
+| **사용자 취소 (push, BEGIN 전)** | 취소, 저장되지 않음 | 없음 — 전선에 나간 것이 없다 |
+| **사용자 취소 (pull)** | 취소, 받은 것 없음 | 없음 (§5.1) |
 
 * BEGIN/CHUNK 포기 시 장치는 세션을 열어 둔 채일 수 있다. abort COMMIT 은 **정상 COMMIT
   경로로 들어가** CRC 불일치 분기를 타고 부분 파일을 지우고 세션을 해제한다 — 장치에 별도
@@ -92,6 +95,22 @@
   그 상태는 ACC 가 알 수 없다. 그래서 결과 문구는 "저장됨"도 "저장되지 않음"도 주장하지
   않고 **확인되지 않았다**고만 말한다.
 * 어떤 경로에서도 결과 문구가 **저장되었다고 주장하지 않는다.**
+
+### 5.1 사용자 취소도 같은 길로 나간다
+
+취소는 **새 프로토콜이 아니다.** push 취소는 포기와 **똑같은 abort COMMIT** 을 쓰므로 장치에
+추가 처리가 필요 없고(§6), pull 취소는 호스트가 조립 중이던 바이트를 버리는 것으로 끝난다 —
+`0x24`/`0x25` 뒤에는 되돌릴 세션이 없으므로 **장치 쪽 읽기 abort 를 새로 만들지 않는다.**
+
+다만 **취소를 받아들이는 지점**은 포기와 다르게 못 박혀 있다. abort COMMIT 은 평범한 COMMIT
+이라서, 장치 버퍼가 `total_size` 에 못 미칠 때만 CRC 가 어긋나 부분 파일이 지워진다. 모든
+바이트가 이미 들어간 뒤라면 **같은 abort COMMIT 이 파일을 저장한다.** 그래서 ACC 는 취소를
+**청크를 내보내기 직전에만** 본다 (`acked < total_size` 가 보장되는 유일한 지점). **마지막 청크와
+COMMIT 사이에는 취소 검사가 없다.** 자세한 표는 `motion-file-transfer.md` §9.5.
+
+취소된 전송은 **언제나** `success: false` + `cancelled: true` 로 끝난다. 취소 명령 자체는
+진행 중인 전송이 없으면 `cancelled: false` 로 답하고, 그것은 오류가 아니라 정상이다 —
+`Result` 가 아니라 DTO 를 직접 돌려주므로 오류가 될 수 없다.
 
 ---
 
@@ -114,6 +133,10 @@ ACC 가 동일 프레임을 다시 보내므로, 장치는 중복을 **멱등하
 장치는 **목적지 파일을 삭제하고 세션을 해제한다.** ACC 가 포기하고 abort COMMIT 마저 잃은
 경우에도 장치가 세션을 영원히 붙들고 있지 않게 하는 마지막 그물이다.
 
+이것이 장치가 받는 중이던 임시 버퍼를 버리는 **두 가지 길 중 하나**다. 다른 하나가 abort
+패킷(§5·§5.1)이고, 둘 다 목적지 파일 삭제 + 세션 해제로 끝난다. **180 초는 이미 여기 적혀 있던
+허용치 그대로이며, 두 번째 타임아웃을 만들지 않는다.**
+
 ---
 
 ## 7. 바뀌지 않는 것
@@ -128,12 +151,15 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 
 | 저장소 | 파일 | 내용 |
 |---|---|---|
-| ACC | `app/src-tauri/src/commands/motion_files.rs` | 재시도 루프, 대기 시간, abort COMMIT, 저장을 주장하지 않는 결과 문구, 순수 헬퍼의 단위 테스트 |
-| ACC | `docs/motion-file-transfer.md` | 미래 STM32 계약 절 |
+| ACC | `app/src-tauri/src/commands/motion_files.rs` | 재시도 루프, 대기 시간, abort COMMIT, 저장을 주장하지 않는 결과 문구, 순수 헬퍼의 단위 테스트, 취소 플래그와 취소 지점, 진행 이벤트 |
+| ACC | `app/src-tauri/src/state.rs` | `AppState::motion_transfer` — 취소 플래그. `live_serial` 과 **별도**여야 취소가 전송 중에 도달한다 |
+| ACC | `app/src/routes/device-detail/MotionTab/` | 전송 패널과 비율·속도·ETA 순수 계산 |
+| ACC | `docs/motion-file-transfer.md` | 미래 STM32 계약 절, 진행·취소 계약(§9) |
 | ACC | `docs/link-recovery.md` | 이 문서 |
 | VD | `crates/vd-core/src/device.rs` | 중복 CHUNK 재-ack, COMMIT 마지막 결과 기억, `last_activity_ms`, `DeviceSim::advance` 의 180 s 폐기 |
-| VD | `crates/vd-core/tests/motion_file_transfer.rs` | 장치 규칙 테스트 |
+| VD | `crates/vd-core/tests/motion_file_transfer.rs` | 장치 규칙 테스트, abort·180 s 가 임시 버퍼를 비우는지 |
 | VD | `crates/vd-link/tests/fault_injection.rs` | `drop_outbound` 를 건 end-to-end 테스트 |
+| VD | `crates/vd-ui/tests/json_contract.rs` | VD 명령 목록 고정 — 전송 개시 컨트롤이 생기지 못하게 |
 | VD | `docs/motion-file-transfer.md` | 짧은 형태의 계약 + 이 문서로의 포인터 |
 
 재시도 루프는 **범용 `SerialService` 안이 아니라** 모션 명령 경로에 있다 — `MOTION_CTRL` 과
@@ -154,6 +180,16 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 | 기존 CRC 불일치 삭제 테스트가 그대로 성립 | VD `vd-core` (기존) |
 | 180 s 폐기가 목적지를 삭제하고 세션을 해제 | VD `vd-core` |
 | `acc-link` 의 빠진 조각 NACK 테스트는 **손대지 않고** 그대로 통과 | ACC `acc-link` (기존) |
+| 진행 이벤트가 전송 바이트와 전체 크기를 실어, UI 가 비율·속도·ETA 를 계산할 수 있다 | ACC `motion_files.rs`, `transferProgress.test.ts`, `MotionTab.test.tsx` |
+| 재시도 카운터가 재전송 1건당 1 을 세고 (시도 수가 아니다), 전송마다 0 에서 다시 시작 | ACC `motion_files.rs`, `MotionTab.test.tsx` |
+| 바가 바이트로만 움직인다 — 이벤트 없이 시간만 흘러도 전진하지 않는다 | ACC `MotionTab.test.tsx` |
+| 유휴 상태의 취소는 멱등하고 오류가 아니다 | ACC `motion_files.rs`, `MotionTab.test.tsx` |
+| 전송 중 취소가 성공을 보고하지 않는다 (pull·push 양쪽) | ACC `motion_files.rs`, `MotionTab.test.tsx` |
+| 취소는 abort COMMIT 이 부분 파일을 **지우는** 지점에서만 받아들여진다 | ACC `motion_files.rs` |
+| 취소가 다음 전송으로 새지 않는다 | ACC `motion_files.rs` |
+| abort 패킷이 임시 버퍼를 버리고 **파일을 남기지 않는다** (짧은 전송, BEGIN 직후 둘 다) | VD `vd-core` |
+| 180 s 폐기가 목적지뿐 아니라 **버퍼**를 비운다 — 다음 전송에 섞이지 않는다 | VD `vd-core` |
+| VD 명령 목록에 전송을 개시하는 명령이 없다 | VD `vd-ui` `json_contract.rs` |
 
 VD 에는 ACC 의 재시도 루프가 없다. 따라서 `vd-link` 의 end-to-end 테스트는 재전송을
 **테스트 본문에서 직접** 일으켜 **장치 규칙**이 실제 `VdEndpoint` 와 실제 드롭을 통과해

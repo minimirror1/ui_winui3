@@ -13,3 +13,8 @@ export const OPS_BATCH_PROGRESS_EVENT = "ops://batch-progress";
 export const OPS_AUTOSYNC_COUNTDOWN_EVENT = "ops://autosync-countdown";
 /** Emitted by `time_sync_now` and the hourly SNTP background loop — see `useTimeSyncEvents`. */
 export const TIME_SYNC_STATUS_EVENT = "time://sync-status";
+/**
+ * Emitted per acknowledged chunk by `device_pull_motion_file`/`device_push_motion_file` —
+ * see `MotionTab`'s transfer panel.
+ */
+export const MOTION_TRANSFER_PROGRESS_EVENT = "motion://transfer-progress";

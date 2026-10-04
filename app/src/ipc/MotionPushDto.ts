@@ -3,4 +3,9 @@
 /**
  * `device_push_motion_file`'s result. `success` is `matched`, never merely "the loop finished".
  */
-export type MotionPushDto = { success: boolean, path: string, matched: boolean, hostCrc32: number, deviceCrc32: number, statusMessage: string, errorDetail: string, };
+export type MotionPushDto = { success: boolean, path: string, matched: boolean, hostCrc32: number, deviceCrc32: number, 
+/**
+ * The user cancelled this transfer. Always paired with `success: false` / `matched: false`
+ * — see [`MotionPullDto::cancelled`].
+ */
+cancelled: boolean, statusMessage: string, errorDetail: string, };

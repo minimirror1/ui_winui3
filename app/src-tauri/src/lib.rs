@@ -112,6 +112,7 @@ pub fn run() {
             commands::motion_files::device_list_motion_files,
             commands::motion_files::device_pull_motion_file,
             commands::motion_files::device_push_motion_file,
+            commands::motion_files::device_cancel_motion_transfer,
             commands::ops::device_get_operating_hours,
             commands::ops::ops_compare_device,
             commands::ops::ops_compare_device_range,

@@ -373,3 +373,132 @@ VD(`../vd`)가 `0x24`–`0x28` 을 가상 SD 카드 위에서 처리한다. `cra
 "일치해야만 COMMIT", "불일치 시 부분 파일 삭제", `Motion/`-전용 쓰기, 그리고 `0x20`–`0x23`.
 
 결정 근거: `docs/link-recovery.md`.
+
+---
+
+## 9. 전송 진행 표시와 취소 (Motion 탭)
+
+stage 3. **전선 위에서 바뀌는 것은 아무것도 없다** — opcode 도, payload 레이아웃도, 장치가
+구현해야 할 규칙도 §3–§8 그대로다. 여기서 더해지는 것은 호스트 쪽 두 가지뿐이다: 진행
+이벤트 하나와 취소 명령 하나.
+
+### 9.1 `motion://transfer-progress`
+
+`device_pull_motion_file` / `device_push_motion_file` 가 **청크 하나가 응답될 때마다** 내보낸다.
+전송 시작 시점에도 한 번 나가서, UI 가 첫 프레임부터 바를 그릴 수 있다.
+
+| 필드 | 타입 | 내용 |
+|------|------|------|
+| `deviceId` | `i32` | 이 전송의 대상 장치 |
+| `path` | `string` | 이 전송의 경로 |
+| `transferredBytes` | `u32` | **이 전송이 실제로 옮긴 바이트 수** |
+| `totalBytes` | `u32?` | 전체 크기. 모르면 `null` (§9.2) |
+| `retries` | `u32` | **이 전송의** 명령 재전송 횟수 (§9.3) |
+
+`transferredBytes` 는 **실제 바이트**다 — pull 은 조립된 청크 데이터, push 는 장치가 ack 한
+청크 데이터. 경과 시간에서 끌어낸 값이 **아니다.** 멈춘 전송은 멈춘 바를 보여야 하고, 타이머로
+그린 바는 그걸 못 한다. 속도와 남은 시간(ETA)도 이 숫자의 연속된 값과 그 도착 시각에서
+파생된다 — 따로 보고되지 않는다.
+
+### 9.2 pull 은 끝나기 전까지 전체 크기를 모른다
+
+`CMD_READ_FILE_CHUNK (0x24)` 는 파일 길이를 **말하지 않는다** (§3.1). 그래서 pull 의
+`totalBytes` 는 EOF 청크가 올 때까지 `null` 이고, 그때 조립된 길이로 채워진다. 그 사이 UI 는
+`device_list_motion_files` 가 그 행에 대해 보고한 크기를 분모로 쓴다 — 장치가 보고한 실제
+숫자이지, 지어낸 값이 아니다. push 는 호스트 버퍼 길이를 처음부터 알므로 첫 이벤트부터 채워
+보낸다.
+
+여기서 크기를 알아내려고 **새 opcode 를 만들지 않는다.** 목록이 이미 그 숫자를 들고 있다.
+
+### 9.3 재시도 횟수는 전송당이다
+
+`retries` 는 §8.1 의 stop-and-wait **명령 재전송**을 하나당 하나씩 센다. 한 번에 응답된 명령은
+0 을 더하고, 다섯 번 시도하고 포기한 명령은 4 를 더한다. 한 전송 안의 모든 명령
+(BEGIN·CHUNK·COMMIT, 또는 청크 읽기들과 CRC32)이 **같은 카운터**에 누적되고, 그 카운터는 전송이
+시작될 때마다 0 에서 다시 시작한다 — 누적 수명 카운터가 아니다.
+
+**프래그먼트 NACK 재전송은 더하지 않는다.** 그것은 `send_binary_query` 아래 `acc-link` 계층의
+일이고, §8.1 과 `docs/link-recovery.md` §3 이 두 계층을 분리해 둔 그대로다. 올려 세려면
+`acc-link` 를 관통하는 배관이 필요하고, 같은 숫자에 섞으면 "프래그먼트 몇 개가 NACK 된 뒤 명령
+전체가 재전송된" 경우를 두 번 세게 된다.
+
+### 9.4 `device_cancel_motion_transfer`
+
+진행 중인 전송 하나를 멈춘다. **기존 세 명령의 이름은 바뀌지 않는다** —
+`device_list_motion_files` / `device_pull_motion_file` / `device_push_motion_file` 그대로이고,
+이것이 네 번째로 추가된다.
+
+| 상황 | 답 |
+|------|-----|
+| 전송 중 | `cancelled: true` |
+| 전송 없음 | `cancelled: false`, `"No motion file transfer is in progress."` |
+
+* **`Result` 가 아니라 DTO 를 직접 돌려준다.** 그래서 "할 일이 없었다" 가 오류가 될 수 **구조적
+  으로** 없다. 전송이 마지막 진행 이벤트와 클릭 사이에 끝났는지를 UI 는 알 수 없으므로, 그
+  경우는 정상이지 예외가 아니다.
+* **멱등하다.** 같은 전송 중에 두 번 눌러도 같은 no-op 이다.
+* 취소 자체는 성공을 보고하지 않는다. 결과를 보고하는 것은 전송 명령이고, 취소된 전송은 **항상**
+  `success: false` + `cancelled: true` 로 끝난다.
+* 이 명령은 **`AppState::live_serial` 을 잡지 않는다.** pull/push 가 전송 내내 그 잠금을 쥐고
+  있으므로, 같은 잠금을 잡아야 하는 취소는 멈추려던 전송이 끝난 **뒤에야** 실행될 수 있다.
+  원자 플래그 두 개면 잠금이 필요 없다.
+
+### 9.5 push 취소 — 취소를 받아들이는 지점이 안전장치다
+
+abort COMMIT 은 **평범한 COMMIT 이다**: 장치는 버퍼에 담긴 것을 CRC32 해서 BEGIN 이 선언한
+`expected_crc32` 와 비교한다(§3.5). 그래서 **언제 취소를 받아들이느냐가 결과를 결정한다.**
+
+* 버퍼가 `total_size` 에 **못 미치면** 두 CRC 는 어긋나고, 장치는 부분 파일을 지우고 세션을
+  놓는다. 취소가 원하는 정리다.
+* 모든 바이트가 이미 들어갔으면 두 CRC 는 **일치하고**, 같은 abort COMMIT 이 파일을 **저장한다.**
+
+따라서 `device_push_motion_file` 은 취소를 **청크 루프의 맨 위에서만** 본다 — 그 자리에서는
+보내려는 청크가 아직 안 나갔으므로 `acked < total_size` 가 항상 성립한다. **마지막 청크와 COMMIT
+사이에는 취소 검사가 없다.** 거기에 검사를 넣으면 동작이 정확히 뒤집힌다.
+
+| 취소 시점 | 보낸 것 | 결과 |
+|---|---|---|
+| BEGIN 전 | 없음 | 세션도 파일도 없음. abort 불필요 |
+| 청크 루프 안 | abort `CMD_WRITE_FILE_COMMIT` 1건 (최대 2회 시도, 답 무시) | 부분 파일 삭제, 세션 해제, **저장 안 됨** |
+| 마지막 청크 이후 | — | 취소 지점 없음. 전송이 끝나고 장치가 실제로 한 일을 보고 |
+
+0바이트 push 는 청크 루프에 **들어가지 않으므로** BEGIN 이후 취소 지점이 아예 없다 — 이 함정에
+걸릴 수 없다.
+
+### 9.6 pull 취소 — 호스트 쪽만으로 충분하다
+
+`0x24` / `0x25` 는 순수 읽기이고 그 뒤에 세션이 없다(§8.6). 장치에는 **되돌릴 임시 버퍼가 없다.**
+그래서 pull 취소는 호스트가 조립 중이던 `bytes` 를 버리는 것이 **정리의 전부**이고, 장치 쪽 읽기
+abort 프로토콜을 **새로 만들지 않는다.**
+
+취소된 pull 은 `success: false`, `crc_matches: false`, `bytes` 비움으로 끝난다. Motion 탭은
+`crcMatches` 일 때만 파일을 디스크에 쓰므로, 취소된 pull 이 반쯤 조립된 파일을 저장하는 경로는
+없다.
+
+### 9.7 장치가 들고 있던 것을 버리는 두 가지 길
+
+ACC 가 push 하고 장치가 임시 버퍼에 받는 중일 때, 그 버퍼가 사라지는 경우는 둘뿐이다.
+
+1. **abort 패킷** — 같은 경로의 `CMD_WRITE_FILE_COMMIT`. §8.3 의 포기와 §9.5 의 사용자 취소가
+   **같은 패킷**을 쓴다. 장치에 새 처리가 필요 없는 이유다.
+2. **비활성 폐기** — §8.7 의 **180초**. 이미 계약에 있는 허용치 그대로이며, **두 번째 타임아웃을
+   만들지 않는다.**
+
+둘 다 목적지 파일을 지우고 세션을 놓는다. 어느 쪽으로도 **장치에 파일이 남지 않는다.**
+
+### 9.8 전송을 시작하는 쪽은 ACC 뿐이다
+
+download 도 upload 도 **ACC 에서만** 시작된다. VD 는 이 교환에서 장치 역할이고, 장치는 전송을
+개시하지 않는다 — VD 에 파일을 보내거나 받게 하는 컨트롤은 **추가하지 않는다.** VD 의 명령
+목록이 그 경계이고, `crates/vd-ui/tests/json_contract.rs` 가 그 목록을 통째로 고정한다.
+
+### 9.9 구현 위치
+
+| 위치 | 내용 |
+|------|------|
+| `src/commands/motion_files.rs` | `MotionTransferControl`, `TransferSlot`, `TransferProgress`, `device_cancel_motion_transfer`, 취소 지점 |
+| `src/events.rs` | `MOTION_TRANSFER_PROGRESS` |
+| `src/state.rs` | `AppState::motion_transfer` (`live_serial` 과 **별도**) |
+| `src/routes/device-detail/MotionTab/transferProgress.ts` | 비율·속도·ETA 순수 계산 |
+| `src/routes/device-detail/MotionTab/MotionTab.tsx` | 전송 패널 (진행 바, 속도, 남은 시간, 재시도, 취소) |
+| `src/i18n/{ko,en}.json` | `DeviceDetail_MotionTransfer*` |

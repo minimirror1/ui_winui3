@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { listen } from "@tauri-apps/api/event";
+import { MOTION_TRANSFER_PROGRESS_EVENT } from "@/ipc/events";
 import {
+  deviceCancelMotionTransfer,
   deviceListMotionFiles,
   devicePullMotionFile,
   devicePushMotionFile,
@@ -8,17 +11,49 @@ import {
 import type { MotionFileDto } from "@/ipc/MotionFileDto";
 import type { MotionPullDto } from "@/ipc/MotionPullDto";
 import type { MotionPushDto } from "@/ipc/MotionPushDto";
+import type { MotionTransferProgressPayload } from "@/ipc/MotionTransferProgressPayload";
 import { MotionTab } from "./MotionTab";
 
 vi.mock("@/ipc/motionFiles", () => ({
+  deviceCancelMotionTransfer: vi.fn(),
   deviceListMotionFiles: vi.fn(),
   devicePullMotionFile: vi.fn(),
   devicePushMotionFile: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
+
+const cancelMotionTransfer = vi.mocked(deviceCancelMotionTransfer);
 const listMotionFiles = vi.mocked(deviceListMotionFiles);
 const pullMotionFile = vi.mocked(devicePullMotionFile);
 const pushMotionFile = vi.mocked(devicePushMotionFile);
+const listenMock = vi.mocked(listen);
+
+/** Handlers the tab registered for `motion://transfer-progress`, so a test can drive them. */
+const progressHandlers = new Set<(event: { payload: MotionTransferProgressPayload }) => void>();
+
+/**
+ * The clock `transferBytesPerSecond` measures against. Held still unless a test moves it, so
+ * speed and ETA are exact rather than dependent on how long the test took to run.
+ */
+let nowMs = 0;
+
+/** Delivers one `motion://transfer-progress` event, as the backend would mid-transfer. */
+async function emitProgress(payload: Partial<MotionTransferProgressPayload>) {
+  const full: MotionTransferProgressPayload = {
+    deviceId: 3,
+    path: "Motion/big.bin",
+    transferredBytes: 0,
+    totalBytes: null,
+    retries: 0,
+    ...payload,
+  };
+  await act(async () => {
+    for (const handler of progressHandlers) {
+      handler({ payload: full });
+    }
+  });
+}
 
 /** jsdom File lacks arrayBuffer(); real browsers have it. */
 function fileWithBytes(contents: string, name: string): File {
@@ -34,6 +69,9 @@ const FILES: MotionFileDto[] = [
   { name: "a.bin", size: 10, path: "Motion/a.bin" },
   { name: "b.bin", size: 20, path: "Motion/b.bin" },
 ];
+
+/** One file large enough that a half-finished transfer is a meaningful ratio. */
+const BIG_FILES: MotionFileDto[] = [{ name: "big.bin", size: 8_192, path: "Motion/big.bin" }];
 
 function listing(files: MotionFileDto[] = FILES) {
   return {
@@ -53,6 +91,7 @@ function pullDto(overrides: Partial<MotionPullDto> = {}): MotionPullDto {
     hostCrc32: 0xdeadbeef,
     deviceCrc32: 0xdeadbeef,
     crcMatches: true,
+    cancelled: false,
     statusMessage: "Pulled motion file (3 bytes); CRC32 matches the device.",
     errorDetail: "",
     ...overrides,
@@ -66,6 +105,7 @@ function pushDto(overrides: Partial<MotionPushDto> = {}): MotionPushDto {
     matched: true,
     hostCrc32: 0xdeadbeef,
     deviceCrc32: 0xdeadbeef,
+    cancelled: false,
     statusMessage: "Pushed motion file; the device's stored CRC32 matches.",
     errorDetail: "",
     ...overrides,
@@ -91,7 +131,24 @@ describe("MotionTab", () => {
     listMotionFiles.mockReset();
     pullMotionFile.mockReset();
     pushMotionFile.mockReset();
+    cancelMotionTransfer.mockReset();
+    cancelMotionTransfer.mockResolvedValue({
+      cancelled: true,
+      statusMessage: "Cancelling the motion file transfer.",
+    });
     listMotionFiles.mockResolvedValue(listing());
+
+    progressHandlers.clear();
+    listenMock.mockReset();
+    listenMock.mockImplementation((event, handler) => {
+      if (event === MOTION_TRANSFER_PROGRESS_EVENT) {
+        progressHandlers.add(handler as never);
+      }
+      return Promise.resolve(() => progressHandlers.delete(handler as never));
+    });
+
+    nowMs = 1_000;
+    vi.spyOn(Date, "now").mockImplementation(() => nowMs);
 
     // jsdom implements neither of these — the pull success path needs them to save the file.
     URL.createObjectURL = vi.fn(() => "blob:mock");
@@ -195,5 +252,277 @@ describe("MotionTab", () => {
 
     expect(pushMotionFile).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("2MB");
+  });
+});
+
+/**
+ * The transfer panel: progress, speed, ETA, retry count and cancel.
+ *
+ * Each test holds the pull or push promise open so the transfer really is "in flight" while
+ * `motion://transfer-progress` events are delivered — the same window in which the cancel
+ * button has to be reachable.
+ */
+describe("MotionTab transfer panel", () => {
+  /** The panel, by its accessible name. Absent entirely when no transfer is running. */
+  function panel() {
+    return screen.getByRole("region", { name: "전송 진행" });
+  }
+
+  /** Starts a pull of `big.bin` and leaves it unresolved. Returns its resolver. */
+  async function startPull() {
+    let resolvePull!: (dto: MotionPullDto) => void;
+    pullMotionFile.mockReturnValue(
+      new Promise<MotionPullDto>((resolve) => {
+        resolvePull = resolve;
+      }),
+    );
+    listMotionFiles.mockResolvedValue(listing(BIG_FILES));
+    await renderTab();
+
+    fireEvent.click(screen.getByText("big.bin"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "수신" }));
+    });
+    return resolvePull;
+  }
+
+  beforeEach(() => {
+    listMotionFiles.mockReset();
+    pullMotionFile.mockReset();
+    pushMotionFile.mockReset();
+    cancelMotionTransfer.mockReset();
+    cancelMotionTransfer.mockResolvedValue({
+      cancelled: true,
+      statusMessage: "Cancelling the motion file transfer.",
+    });
+    listMotionFiles.mockResolvedValue(listing(BIG_FILES));
+
+    progressHandlers.clear();
+    listenMock.mockReset();
+    listenMock.mockImplementation((event, handler) => {
+      if (event === MOTION_TRANSFER_PROGRESS_EVENT) {
+        progressHandlers.add(handler as never);
+      }
+      return Promise.resolve(() => progressHandlers.delete(handler as never));
+    });
+
+    nowMs = 1_000;
+    vi.spyOn(Date, "now").mockImplementation(() => nowMs);
+    URL.createObjectURL = vi.fn(() => "blob:mock");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.restoreAllMocks();
+  });
+
+  it("offers no transfer panel, and so no cancel, while nothing is running", async () => {
+    await renderTab();
+
+    expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "전송 취소" })).not.toBeInTheDocument();
+  });
+
+  it("derives the bar, the speed and the ETA from the transferred bytes the event carries", async () => {
+    const resolvePull = await startPull();
+
+    // Half of the 8192-byte file in two seconds: 2048 B/s, and 4096 bytes still to come.
+    nowMs = 3_000;
+    await emitProgress({ transferredBytes: 4_096 });
+
+    expect(within(panel()).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+    expect(panel()).toHaveTextContent("2.0 KB/s");
+    expect(panel()).toHaveTextContent("0:02");
+
+    // And the bytes themselves are on screen, so the ratio is checkable against real numbers.
+    expect(panel().textContent).toContain("4,096");
+    expect(panel().textContent).toContain("8,192");
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+  });
+
+  it("advances only when bytes move, never on a timer", async () => {
+    const resolvePull = await startPull();
+
+    nowMs = 3_000;
+    await emitProgress({ transferredBytes: 2_048 });
+    expect(within(panel()).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+
+    // Ten seconds pass with no event: a timer-driven bar would have crept on. This one holds.
+    nowMs = 13_000;
+    expect(within(panel()).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+  });
+
+  it("shows the retry count the event reports for this transfer", async () => {
+    const resolvePull = await startPull();
+
+    const retriesRow = () => within(panel()).getByText("재시도").parentElement;
+    expect(retriesRow()).toHaveTextContent("0");
+
+    nowMs = 3_000;
+    await emitProgress({ transferredBytes: 4_096, retries: 3 });
+    expect(retriesRow()).toHaveTextContent("3");
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+  });
+
+  it("resets the retry count for the next transfer instead of accumulating it", async () => {
+    const resolveFirst = await startPull();
+    await emitProgress({ transferredBytes: 4_096, retries: 3 });
+    expect(within(panel()).getByText("재시도").parentElement).toHaveTextContent("3");
+
+    await act(async () => {
+      resolveFirst(pullDto());
+    });
+    expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
+
+    // A second transfer opens its own panel, and it starts from zero — this is a per-transfer
+    // counter, not a lifetime one.
+    let resolveSecond!: (dto: MotionPullDto) => void;
+    pullMotionFile.mockReturnValue(
+      new Promise<MotionPullDto>((resolve) => {
+        resolveSecond = resolve;
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "수신" }));
+    });
+
+    expect(within(panel()).getByText("재시도").parentElement).toHaveTextContent("0");
+
+    await act(async () => {
+      resolveSecond(pullDto());
+    });
+  });
+
+  it("reaches the cancel command while a transfer is in progress", async () => {
+    const resolvePull = await startPull();
+
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole("button", { name: "전송 취소" }));
+    });
+
+    expect(cancelMotionTransfer).toHaveBeenCalledTimes(1);
+
+    // Pressing it again during the same transfer is harmless: the command is idempotent, so
+    // the tab just calls it again rather than guarding or erroring.
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole("button", { name: "전송 취소" }));
+    });
+    expect(cancelMotionTransfer).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+  });
+
+  it("raises nothing when the cancel lands after the transfer already finished", async () => {
+    // The idle answer from `device_cancel_motion_transfer`: not an error, and not a success.
+    cancelMotionTransfer.mockResolvedValue({
+      cancelled: false,
+      statusMessage: "No motion file transfer is in progress.",
+    });
+    const resolvePull = await startPull();
+
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole("button", { name: "전송 취소" }));
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+  });
+
+  it("reports a cancelled pull as cancelled, saving nothing and claiming no success", async () => {
+    const resolvePull = await startPull();
+
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole("button", { name: "전송 취소" }));
+    });
+    await act(async () => {
+      resolvePull(
+        pullDto({
+          success: false,
+          crcMatches: false,
+          bytes: [],
+          size: 0,
+          cancelled: true,
+          statusMessage: "Motion file transfer cancelled. Nothing was received.",
+          errorDetail: "",
+        }),
+      );
+    });
+
+    expect(screen.getByText(/cancelled/i)).toBeInTheDocument();
+    expect(screen.queryByText(/CRC32 matches the device/)).not.toBeInTheDocument();
+    // The half-assembled bytes never reach the disk: that only happens on `crcMatches`.
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    // A cancel is the user's choice, not a device fault, so it is not shouted as an alert.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reports a cancelled push as not stored, and does not refresh the listing", async () => {
+    let resolvePush!: (dto: MotionPushDto) => void;
+    pushMotionFile.mockReturnValue(
+      new Promise<MotionPushDto>((resolve) => {
+        resolvePush = resolve;
+      }),
+    );
+    await renderTab();
+    listMotionFiles.mockClear();
+
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hello", "clip.bin")] } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "전송" }));
+    });
+
+    await act(async () => {
+      fireEvent.click(within(panel()).getByRole("button", { name: "전송 취소" }));
+    });
+    expect(cancelMotionTransfer).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePush(
+        pushDto({
+          success: false,
+          matched: false,
+          cancelled: true,
+          statusMessage: "Motion file transfer cancelled. The file was not stored.",
+          errorDetail: "",
+        }),
+      );
+    });
+
+    expect(screen.getByText(/not stored/)).toBeInTheDocument();
+    expect(screen.queryByText(/stored CRC32 matches/)).not.toBeInTheDocument();
+    // Nothing landed on the device, so there is nothing new to list.
+    expect(listMotionFiles).not.toHaveBeenCalled();
+  });
+
+  it("closes the panel when the transfer ends, so cancel is not left pointing at nothing", async () => {
+    const resolvePull = await startPull();
+    expect(panel()).toBeInTheDocument();
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+
+    expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "전송 취소" })).not.toBeInTheDocument();
   });
 });

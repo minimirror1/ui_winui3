@@ -17,15 +17,22 @@
 //! CRC mismatch (§3.5) is the check that fits this path instead. The text-editor path
 //! (`0x21`/`0x22`/`0x23` + save token, `files.rs`) is not touched by anything here.
 //!
+//! Stage 3 adds two things on top of those three commands, both named in
+//! `docs/motion-file-transfer.md` §9: a `motion://transfer-progress` event carrying the **real
+//! transferred byte count** of the transfer in flight (never a timer — the Motion tab derives
+//! its ratio, speed and ETA from those bytes), and `device_cancel_motion_transfer`, which stops
+//! one. The three command names above are unchanged.
+//!
 //! Every command below returns `Ok(failure_dto)` for a device-level failure — no response, a
 //! malformed payload, a rejected offset, a CRC mismatch — the same convention `files.rs` uses.
 //! `Err` is reserved for [`live_service`] itself failing (e.g. not connected and not in virtual
 //! mode).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_protocol::crc32::crc32_iso_hdlc;
@@ -42,7 +49,115 @@ use acc_protocol::{BinaryCommand, HOST_ID};
 
 use crate::commands::device::{live_service, LiveService};
 use crate::commands::files::clamp_device_id;
+use crate::events::MOTION_TRANSFER_PROGRESS;
 use crate::state::AppState;
+
+/// The cancel flag for the one motion file transfer that can be in flight at a time.
+///
+/// **Why this is not behind [`crate::state::AppState::live_serial`]**: `device_pull_motion_file`
+/// and `device_push_motion_file` hold that lock from their first chunk to their last, which is
+/// the whole point of the transfer being serialised — but it also means a cancel that had to
+/// take the same lock could only ever run *after* the transfer it was meant to stop. Two atomic
+/// flags need no lock at all, so [`device_cancel_motion_transfer`] lands immediately.
+///
+/// `Ordering::Relaxed` is enough: these flags guard nothing but themselves, and the only
+/// requirement is that a cancel becomes visible to the transfer loop's next chunk boundary
+/// rather than at some exact instruction.
+#[derive(Debug, Default)]
+pub struct MotionTransferControl {
+    /// Set for exactly as long as a transfer loop is running — see [`TransferSlot`].
+    active: AtomicBool,
+    /// Set by [`device_cancel_motion_transfer`], cleared by the next transfer that starts.
+    cancel_requested: AtomicBool,
+}
+
+impl MotionTransferControl {
+    /// Whether the transfer in flight has been asked to stop. Checked at chunk boundaries.
+    fn is_cancelled(&self) -> bool {
+        self.cancel_requested.load(Ordering::Relaxed)
+    }
+
+    /// Asks the transfer in flight to stop, and reports whether there was one.
+    ///
+    /// `false` is the idle case and is **not** an error: pressing cancel when nothing is running
+    /// has to be a no-op, not a failure, because the UI cannot know whether the transfer
+    /// finished between the last progress event and the click.
+    fn request_cancel(&self) -> bool {
+        if self.active.load(Ordering::Relaxed) {
+            self.cancel_requested.store(true, Ordering::Relaxed);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Holds [`MotionTransferControl`] for the lifetime of one transfer.
+///
+/// RAII rather than a pair of calls because the two transfer commands return early from a dozen
+/// places; a missed release would leave `active` set forever, and every later cancel would claim
+/// to have stopped a transfer that was not running. Claiming also clears any cancel left over
+/// from the previous transfer, which is what makes a cancel apply to one transfer only.
+struct TransferSlot<'a>(&'a MotionTransferControl);
+
+impl<'a> TransferSlot<'a> {
+    /// Call this *after* `live_service` has been acquired: that lock is what guarantees only one
+    /// transfer is ever inside a slot, so the clear below cannot wipe a live transfer's flag.
+    fn claim(control: &'a MotionTransferControl) -> Self {
+        control.cancel_requested.store(false, Ordering::Relaxed);
+        control.active.store(true, Ordering::Relaxed);
+        Self(control)
+    }
+}
+
+impl Drop for TransferSlot<'_> {
+    fn drop(&mut self) {
+        self.0.active.store(false, Ordering::Relaxed);
+        self.0.cancel_requested.store(false, Ordering::Relaxed);
+    }
+}
+
+/// One `motion://transfer-progress` event: where the transfer in flight has got to.
+///
+/// `transferred_bytes` is **bytes of this transfer that the wire actually moved** — assembled
+/// chunk data on a pull, device-acknowledged chunk data on a push. Nothing here is derived from
+/// elapsed time; the Motion tab computes speed and ETA from successive values of this counter
+/// and their arrival times, so a stalled transfer shows a stalled bar rather than a bar that
+/// keeps creeping.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotionTransferProgressPayload.ts")]
+pub struct MotionTransferProgressPayload {
+    pub device_id: i32,
+    pub path: String,
+    pub transferred_bytes: u32,
+    /// The transfer's total size, once it is known. A push knows it from the host buffer before
+    /// the first byte goes out. A pull does **not**: `CMD_READ_FILE_CHUNK (0x24)` never states a
+    /// file length, so this stays `null` until the end-of-file chunk arrives and the UI falls
+    /// back to the size `device_list_motion_files` reported for the row being pulled.
+    pub total_bytes: Option<u32>,
+    /// Command retransmissions **in this transfer** — the stop-and-wait resends of
+    /// `docs/link-recovery.md` §3, counted once each. Starts at 0 for every transfer, so this is
+    /// a per-transfer number and never a lifetime total.
+    ///
+    /// Fragment-level NACK resends are deliberately **not** added in. They happen a layer below
+    /// `send_binary_query` inside `acc-link`, which this file cannot see, and the contract keeps
+    /// the two layers separate (`docs/link-recovery.md` §3). Counting them here would need them
+    /// plumbed up through `acc-link`, and mixing them into the same number would double-count a
+    /// command whose frames were partly NACKed and then retransmitted whole.
+    pub retries: u32,
+}
+
+/// `device_cancel_motion_transfer`'s result.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotionCancelDto.ts")]
+pub struct MotionCancelDto {
+    /// `true` when a transfer was in flight and has been asked to stop, `false` when there was
+    /// nothing to cancel. `false` is an ordinary answer, not a failure.
+    pub cancelled: bool,
+    pub status_message: String,
+}
 
 /// One `Motion/`-folder entry, as `device_list_motion_files` reports it.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -79,6 +194,10 @@ pub struct MotionPullDto {
     pub host_crc32: u32,
     pub device_crc32: u32,
     pub crc_matches: bool,
+    /// The user cancelled this transfer. Always paired with `success: false` — a cancel is
+    /// neither a success nor a device fault, and the UI needs to tell the two apart so it can
+    /// say "cancelled" instead of blaming the device.
+    pub cancelled: bool,
     pub status_message: String,
     pub error_detail: String,
 }
@@ -93,6 +212,9 @@ pub struct MotionPushDto {
     pub matched: bool,
     pub host_crc32: u32,
     pub device_crc32: u32,
+    /// The user cancelled this transfer. Always paired with `success: false` / `matched: false`
+    /// — see [`MotionPullDto::cancelled`].
+    pub cancelled: bool,
     pub status_message: String,
     pub error_detail: String,
 }
@@ -158,22 +280,41 @@ pub async fn device_list_motion_files(
 /// here.
 #[tauri::command]
 pub async fn device_pull_motion_file(
+    app: AppHandle,
     state: State<'_, AppState>,
     device_id: i32,
     path: String,
 ) -> Result<MotionPullDto, String> {
     let mut service = live_service(&state).await?;
     let target = clamp_device_id(device_id);
+    let _slot = TransferSlot::claim(&state.motion_transfer);
+
+    // `total_bytes` starts unknown: 0x24 never states a file length (contract §3.1), so the
+    // only honest total before EOF is "none" — see [`MotionTransferProgressPayload::total_bytes`].
+    let mut progress = TransferProgress::new(device_id, &path, None);
+    progress.emit(&app);
 
     let mut bytes: Vec<u8> = Vec::new();
     let mut offset: u32 = 0;
 
     loop {
+        // A pull has no device-side state to unwind: 0x24/0x25 are pure reads with no session
+        // behind them (contract §8.6), so dropping the assembled `bytes` *is* the whole abort.
+        // That is why no device-side read-abort opcode is invented here.
+        if state.motion_transfer.is_cancelled() {
+            return Ok(pull_cancelled(&path));
+        }
+
         let packet =
             encode_read_file_chunk(HOST_ID, target, &path, offset, MAX_READ_CHUNK_BYTES as u16);
-        let Some(frame) =
-            send_motion_command(&mut service, target, BinaryCommand::ReadFileChunk, &packet)
-                .await?
+        let Some(frame) = send_motion_command(
+            &mut service,
+            target,
+            BinaryCommand::ReadFileChunk,
+            &packet,
+            &mut progress.retries,
+        )
+        .await?
         else {
             return Ok(pull_failure(
                 &path,
@@ -194,15 +335,32 @@ pub async fn device_pull_motion_file(
         };
 
         match fold_read_chunk(&mut bytes, offset, &chunk) {
-            Ok(true) => break,
-            Ok(false) => offset = bytes.len() as u32,
+            Ok(true) => {
+                // EOF: the assembled length is the total, so the last event of a pull is the
+                // only one that can state a ratio of 1 rather than an open-ended byte count.
+                progress.transferred_bytes = bytes.len() as u32;
+                progress.total_bytes = Some(bytes.len() as u32);
+                progress.emit(&app);
+                break;
+            }
+            Ok(false) => {
+                offset = bytes.len() as u32;
+                progress.transferred_bytes = offset;
+                progress.emit(&app);
+            }
             Err(detail) => return Ok(pull_failure(&path, detail)),
         }
     }
 
     let crc_packet = encode_file_crc32(HOST_ID, target, &path);
-    let Some(crc_frame) =
-        send_motion_command(&mut service, target, BinaryCommand::FileCrc32, &crc_packet).await?
+    let Some(crc_frame) = send_motion_command(
+        &mut service,
+        target,
+        BinaryCommand::FileCrc32,
+        &crc_packet,
+        &mut progress.retries,
+    )
+    .await?
     else {
         return Ok(pull_failure(
             &path,
@@ -235,6 +393,7 @@ pub async fn device_pull_motion_file(
 /// `total_size = 0`, then straight to COMMIT.
 #[tauri::command]
 pub async fn device_push_motion_file(
+    app: AppHandle,
     state: State<'_, AppState>,
     device_id: i32,
     path: String,
@@ -249,8 +408,19 @@ pub async fn device_push_motion_file(
 
     let mut service = live_service(&state).await?;
     let target = clamp_device_id(device_id);
+    let _slot = TransferSlot::claim(&state.motion_transfer);
+
+    let total_bytes = bytes.len() as u32;
+    let mut progress = TransferProgress::new(device_id, &path, Some(total_bytes));
+    progress.emit(&app);
 
     let host_crc32 = crc32_iso_hdlc(&bytes);
+
+    // Cancelled before BEGIN: nothing has gone on the wire, so the device has no session and no
+    // destination file to unwind, and no abort COMMIT is owed.
+    if state.motion_transfer.is_cancelled() {
+        return Ok(push_cancelled(&path, host_crc32));
+    }
 
     let begin_packet =
         encode_write_file_begin(HOST_ID, target, &path, bytes.len() as u32, host_crc32);
@@ -259,6 +429,7 @@ pub async fn device_push_motion_file(
         target,
         BinaryCommand::WriteFileBegin,
         &begin_packet,
+        &mut progress.retries,
     )
     .await?
     else {
@@ -297,12 +468,25 @@ pub async fn device_push_motion_file(
 
     let mut offset: u32 = 0;
     for slice in bytes.chunks(step) {
+        // **The only place a cancel is honoured once a session is open, and deliberately before
+        // this chunk goes out rather than after the last one.** `offset` is what the device has
+        // acked, and this chunk is still unsent, so the device's buffer is strictly short of
+        // `total_bytes` — which is exactly what makes the abort COMMIT below *delete* the
+        // partial file instead of committing it. See [`cancel_abort_discards_the_partial_file`]
+        // for why a cancel check between the last chunk and COMMIT would do the opposite.
+        if state.motion_transfer.is_cancelled() {
+            debug_assert!(cancel_abort_discards_the_partial_file(offset, total_bytes));
+            abort_push(&mut service, target, &path, PushPhase::Chunk).await;
+            return Ok(push_cancelled(&path, host_crc32));
+        }
+
         let chunk_packet = encode_write_file_chunk(HOST_ID, target, &path, offset, slice);
         let Some(chunk_frame) = send_motion_command(
             &mut service,
             target,
             BinaryCommand::WriteFileChunk,
             &chunk_packet,
+            &mut progress.retries,
         )
         .await?
         else {
@@ -328,14 +512,21 @@ pub async fn device_push_motion_file(
         }
 
         offset += slice.len() as u32;
+        progress.transferred_bytes = offset;
+        progress.emit(&app);
     }
 
+    // No cancel check here: every byte is already in the device's buffer, so an abort COMMIT
+    // would match the CRC and *store* the file — see
+    // [`cancel_abort_discards_the_partial_file`]. From here the transfer finishes and reports
+    // what the device actually did.
     let commit_packet = encode_write_file_commit(HOST_ID, target, &path);
     let Some(commit_frame) = send_motion_command(
         &mut service,
         target,
         BinaryCommand::WriteFileCommit,
         &commit_packet,
+        &mut progress.retries,
     )
     .await?
     else {
@@ -358,14 +549,85 @@ pub async fn device_push_motion_file(
     Ok(build_push_result(path, host_crc32, commit))
 }
 
+/// Asks the motion file transfer in flight to stop.
+///
+/// **Takes no lock that a transfer holds.** `device_pull_motion_file`/`device_push_motion_file`
+/// own `AppState::live_serial` for their whole run, so this command deliberately touches only
+/// [`MotionTransferControl`]'s atomics — otherwise it would queue behind the very transfer it
+/// exists to interrupt and land after it finished.
+///
+/// **Idempotent, and it cannot fail.** The return type is the DTO itself rather than a
+/// `Result`, so pressing cancel when nothing is running is structurally incapable of raising an
+/// error: it answers `cancelled: false` and says so. That case is normal, not exceptional — the
+/// UI cannot know whether the transfer ended between the last progress event and the click.
+/// Pressing it twice during one transfer is the same no-op a second time. Nothing here reports
+/// success for a transfer, either: cancelling only sets a flag, and the transfer command itself
+/// is what reports the outcome (always with `success: false` once the flag has been seen).
+#[tauri::command]
+pub fn device_cancel_motion_transfer(state: State<AppState>) -> MotionCancelDto {
+    let cancelled = state.motion_transfer.request_cancel();
+    MotionCancelDto {
+        cancelled,
+        status_message: if cancelled {
+            "Cancelling the motion file transfer.".to_owned()
+        } else {
+            "No motion file transfer is in progress.".to_owned()
+        },
+    }
+}
+
+/// The running counters behind one transfer's `motion://transfer-progress` stream.
+///
+/// Both counters are per-transfer: a new [`TransferProgress`] is built at the top of each pull
+/// and push, so `retries` on screen is this transfer's retransmissions and resets with it.
+struct TransferProgress {
+    device_id: i32,
+    path: String,
+    total_bytes: Option<u32>,
+    transferred_bytes: u32,
+    retries: u32,
+}
+
+impl TransferProgress {
+    fn new(device_id: i32, path: &str, total_bytes: Option<u32>) -> Self {
+        Self {
+            device_id,
+            path: path.to_owned(),
+            total_bytes,
+            transferred_bytes: 0,
+            retries: 0,
+        }
+    }
+
+    /// Emits the counters as they stand. A failed emit means no window is listening; the
+    /// transfer is unaffected, the same way every other emitter in this app treats it.
+    fn emit(&self, app: &AppHandle) {
+        let _ = app.emit(
+            MOTION_TRANSFER_PROGRESS,
+            MotionTransferProgressPayload {
+                device_id: self.device_id,
+                path: self.path.clone(),
+                transferred_bytes: self.transferred_bytes,
+                total_bytes: self.total_bytes,
+                retries: self.retries,
+            },
+        );
+    }
+}
+
 /// One motion command, sent stop-and-wait: the identical frame is re-sent on silence, up to
 /// `MOTION_COMMAND_ATTEMPTS` attempts with `retry_delay_ms` between them. `Ok(None)` is the
 /// give-up. `Err` is returned on the first failure and never retried.
+///
+/// `retries` is incremented once per **retransmission** — so a command answered first time adds
+/// nothing, and a command that gave up after five attempts adds four. The caller passes the
+/// transfer's own counter, which is what keeps the number on screen scoped to this transfer.
 async fn send_motion_command(
     service: &mut LiveService<'_>,
     target: u8,
     cmd: BinaryCommand,
     packet: &[u8],
+    retries: &mut u32,
 ) -> Result<Option<Vec<u8>>, String> {
     for attempt in 1..=MOTION_COMMAND_ATTEMPTS {
         let response = service
@@ -375,6 +637,7 @@ async fn send_motion_command(
         match decide_after_attempt(attempt, response.is_some()) {
             AttemptDecision::Accept => return Ok(response),
             AttemptDecision::Retry { delay_ms } => {
+                *retries += 1;
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
             }
             AttemptDecision::GiveUp => return Ok(None),
@@ -512,6 +775,25 @@ fn abort_commit_attempts(phase: PushPhase) -> u32 {
     }
 }
 
+/// Whether honouring a cancel at this point still lets the abort `CMD_WRITE_FILE_COMMIT` throw
+/// the device's partial buffer away.
+///
+/// **This is the rule that keeps a cancelled push from storing a file.** The abort is an
+/// ordinary COMMIT: the device CRC32s whatever it has buffered and compares it against the
+/// `expected_crc32` BEGIN declared (contract §3.5). While the buffer is short of `total_bytes`
+/// those two disagree, so the device deletes the partial file and frees the session — the
+/// cleanup a cancel wants. Once every byte has been acked they *agree*, and the very same abort
+/// would commit the file instead.
+///
+/// So `device_push_motion_file` checks for a cancel only at the top of the chunk loop, where
+/// the chunk about to be sent has not been sent yet and `acked_bytes < total_bytes` always
+/// holds. A check between the last chunk and COMMIT would silently invert the behaviour. A
+/// zero-length push never enters that loop at all, so it has no cancel point after BEGIN and
+/// cannot hit this either.
+fn cancel_abort_discards_the_partial_file(acked_bytes: u32, total_bytes: u32) -> bool {
+    acked_bytes < total_bytes
+}
+
 /// The detail text for a push that gave up in `phase`. Never claims the file was stored.
 ///
 /// BEGIN/CHUNK: the device never confirmed the write even started/continued, so the push failed
@@ -557,6 +839,7 @@ fn build_pull_result(path: String, bytes: Vec<u8>, device_crc32: u32) -> MotionP
         host_crc32,
         device_crc32,
         crc_matches,
+        cancelled: false,
     }
 }
 
@@ -617,6 +900,7 @@ fn build_push_result(
         path,
         host_crc32,
         device_crc32: commit.device_crc32,
+        cancelled: false,
     }
 }
 
@@ -629,8 +913,27 @@ fn pull_failure(path: &str, detail: String) -> MotionPullDto {
         host_crc32: 0,
         device_crc32: 0,
         crc_matches: false,
+        cancelled: false,
         status_message: format!("Failed to pull motion file: {detail}"),
         error_detail: detail,
+    }
+}
+
+/// A pull the user cancelled. `success` is `false` and the assembled bytes are dropped, so
+/// nothing downstream can mistake this for a completed pull — the Motion tab only writes a file
+/// to disk on `crcMatches`, which a cancel never reaches.
+fn pull_cancelled(path: &str) -> MotionPullDto {
+    MotionPullDto {
+        success: false,
+        path: path.to_owned(),
+        bytes: Vec::new(),
+        size: 0,
+        host_crc32: 0,
+        device_crc32: 0,
+        crc_matches: false,
+        cancelled: true,
+        status_message: "Motion file transfer cancelled. Nothing was received.".to_owned(),
+        error_detail: String::new(),
     }
 }
 
@@ -641,8 +944,26 @@ fn push_failure(path: &str, host_crc32: u32, detail: String) -> MotionPushDto {
         matched: false,
         host_crc32,
         device_crc32: 0,
+        cancelled: false,
         status_message: format!("Failed to push motion file: {detail}"),
         error_detail: detail,
+    }
+}
+
+/// A push the user cancelled. `success`/`matched` stay `false`, and the message says the file
+/// was not stored: the cancel point guarantees the device's buffer was short
+/// ([`cancel_abort_discards_the_partial_file`]), so the abort COMMIT that just went out
+/// deleted it. `error_detail` is empty — a cancel is a choice, not a fault to diagnose.
+fn push_cancelled(path: &str, host_crc32: u32) -> MotionPushDto {
+    MotionPushDto {
+        success: false,
+        path: path.to_owned(),
+        matched: false,
+        host_crc32,
+        device_crc32: 0,
+        cancelled: true,
+        status_message: "Motion file transfer cancelled. The file was not stored.".to_owned(),
+        error_detail: String::new(),
     }
 }
 
@@ -878,6 +1199,16 @@ mod tests {
     /// each attempt; `Err` is propagated immediately (the production `?`), `Ok(Some(_))` is
     /// accepted, and `Ok(None)` is handed to `decide_after_attempt` exactly as the loop does.
     fn drive(outcomes: &[Result<Option<Vec<u8>>, String>]) -> (Vec<u64>, Option<&'static str>) {
+        let mut retries = 0;
+        drive_counting(outcomes, &mut retries)
+    }
+
+    /// As [`drive`], but also mirrors the production `*retries += 1` on the retry branch so the
+    /// per-transfer counter can be asserted on the same outcome sequences.
+    fn drive_counting(
+        outcomes: &[Result<Option<Vec<u8>>, String>],
+        retries: &mut u32,
+    ) -> (Vec<u64>, Option<&'static str>) {
         let mut delays = Vec::new();
         for (index, outcome) in outcomes.iter().enumerate() {
             let attempt = (index + 1) as u32;
@@ -887,7 +1218,10 @@ mod tests {
             };
             match decide_after_attempt(attempt, response.is_some()) {
                 AttemptDecision::Accept => return (delays, Some("accept")),
-                AttemptDecision::Retry { delay_ms } => delays.push(delay_ms),
+                AttemptDecision::Retry { delay_ms } => {
+                    *retries += 1;
+                    delays.push(delay_ms);
+                }
                 AttemptDecision::GiveUp => return (delays, Some("giveup")),
             }
         }
@@ -984,5 +1318,179 @@ mod tests {
             assert!(!detail.contains("stored the file"));
             assert!(!detail.contains("was saved"));
         }
+    }
+
+    // ── per-transfer retry counter ──────────────────────────────────
+
+    #[test]
+    fn the_retry_counter_counts_retransmissions_not_attempts() {
+        // Answered first time: nothing was retransmitted, so nothing is counted.
+        let mut retries = 0;
+        drive_counting(&[Ok(Some(b"ok".to_vec()))], &mut retries);
+        assert_eq!(0, retries);
+
+        // Two silences then an answer: two retransmissions.
+        let mut retries = 0;
+        drive_counting(
+            &[Ok(None), Ok(None), Ok(Some(b"ok".to_vec()))],
+            &mut retries,
+        );
+        assert_eq!(2, retries);
+
+        // Five silent attempts is one original plus four retransmissions — never five.
+        let mut retries = 0;
+        drive_counting(&[Ok(None), Ok(None), Ok(None), Ok(None), Ok(None)], &mut retries);
+        assert_eq!(MOTION_COMMAND_ATTEMPTS - 1, retries);
+    }
+
+    #[test]
+    fn the_retry_counter_accumulates_across_one_transfers_commands() {
+        // One `TransferProgress` spans a whole pull/push, so every command's retransmissions
+        // land in the same counter: this is the number the Motion tab shows for the transfer.
+        let mut retries = 0;
+        drive_counting(&[Ok(None), Ok(Some(b"begin-ok".to_vec()))], &mut retries);
+        drive_counting(&[Ok(Some(b"chunk-ok".to_vec()))], &mut retries);
+        drive_counting(
+            &[Ok(None), Ok(None), Ok(Some(b"commit-ok".to_vec()))],
+            &mut retries,
+        );
+
+        assert_eq!(3, retries);
+    }
+
+    #[test]
+    fn a_new_transfer_starts_its_retry_counter_at_zero() {
+        // `TransferProgress::new` is what each transfer calls, so the counter on screen is this
+        // transfer's retransmissions and not a lifetime total.
+        let mut first = TransferProgress::new(3, "Motion/a.bin", Some(100));
+        drive_counting(&[Ok(None), Ok(Some(b"ok".to_vec()))], &mut first.retries);
+        assert_eq!(1, first.retries);
+
+        let second = TransferProgress::new(3, "Motion/a.bin", Some(100));
+        assert_eq!(0, second.retries, "a new transfer must not inherit a retry count");
+        assert_eq!(0, second.transferred_bytes);
+    }
+
+    #[test]
+    fn a_transfers_progress_starts_at_zero_of_a_known_total() {
+        // The first event of a push states the real total up front, so the UI can draw a ratio
+        // from the very first frame rather than guessing one.
+        let push = TransferProgress::new(7, "Motion/a.bin", Some(4_096));
+        assert_eq!(0, push.transferred_bytes);
+        assert_eq!(Some(4_096), push.total_bytes);
+
+        // A pull cannot: 0x24 never states a file length, so the total stays unknown until EOF
+        // and the UI falls back to the listing size rather than inventing one.
+        let pull = TransferProgress::new(7, "Motion/a.bin", None);
+        assert_eq!(None, pull.total_bytes);
+    }
+
+    // ── cancel ──────────────────────────────────────────────────────
+
+    #[test]
+    fn cancelling_when_idle_is_a_no_op_rather_than_an_error() {
+        let control = MotionTransferControl::default();
+
+        // No transfer has ever run: nothing to cancel, and nothing is armed for the next one.
+        assert!(!control.request_cancel());
+        assert!(!control.is_cancelled());
+
+        // Pressing it again is the same no-op — no error storm, no state left behind.
+        assert!(!control.request_cancel());
+        assert!(!control.is_cancelled());
+    }
+
+    #[test]
+    fn cancelling_mid_transfer_is_seen_by_the_transfer_and_is_idempotent() {
+        let control = MotionTransferControl::default();
+        let slot = TransferSlot::claim(&control);
+
+        assert!(control.request_cancel(), "a running transfer can be cancelled");
+        assert!(control.is_cancelled(), "the transfer loop must see the request");
+
+        // Pressing cancel again during the same transfer changes nothing and still reports that
+        // a transfer is being cancelled, rather than failing.
+        assert!(control.request_cancel());
+        assert!(control.is_cancelled());
+
+        drop(slot);
+    }
+
+    #[test]
+    fn a_cancel_does_not_leak_into_the_next_transfer() {
+        let control = MotionTransferControl::default();
+
+        let first = TransferSlot::claim(&control);
+        assert!(control.request_cancel());
+        assert!(control.is_cancelled());
+        drop(first);
+
+        // Dropping the slot releases the transfer, so a cancel that arrives now has nothing to
+        // stop...
+        assert!(!control.request_cancel());
+
+        // ...and the next transfer starts clean rather than cancelling itself immediately.
+        let second = TransferSlot::claim(&control);
+        assert!(!control.is_cancelled(), "a stale cancel must not kill the next transfer");
+        drop(second);
+    }
+
+    #[test]
+    fn an_idle_cancel_reports_no_transfer_without_claiming_anything_succeeded() {
+        // What `device_cancel_motion_transfer` builds when nothing is running. It is not an
+        // `Err`, and it must not read as "the transfer completed".
+        let control = MotionTransferControl::default();
+        let cancelled = control.request_cancel();
+        let dto = MotionCancelDto {
+            cancelled,
+            status_message: "No motion file transfer is in progress.".to_owned(),
+        };
+
+        assert!(!dto.cancelled);
+        assert!(!dto.status_message.contains("success"));
+        assert!(!dto.status_message.contains("stored"));
+    }
+
+    #[test]
+    fn a_cancelled_pull_reports_neither_success_nor_a_device_fault() {
+        let dto = pull_cancelled("Motion/a.bin");
+
+        assert!(!dto.success, "a cancel is never a success");
+        assert!(dto.cancelled);
+        assert!(!dto.crc_matches, "the Motion tab only saves a file on crcMatches");
+        assert!(dto.bytes.is_empty(), "the partial assembly is dropped");
+        assert!(dto.error_detail.is_empty(), "a cancel is a choice, not a device fault");
+    }
+
+    #[test]
+    fn a_cancelled_push_reports_the_file_was_not_stored() {
+        let dto = push_cancelled("Motion/a.bin", 0xCBF4_3926);
+
+        assert!(!dto.success, "a cancel is never a success");
+        assert!(!dto.matched);
+        assert!(dto.cancelled);
+        assert!(dto.status_message.contains("not stored"));
+        assert!(!dto.status_message.contains("was saved"));
+    }
+
+    #[test]
+    fn a_cancel_is_only_honoured_while_the_abort_commit_would_still_delete_the_file() {
+        // The chunk loop checks for a cancel *before* sending a chunk, so what the device has
+        // acked is always short of the total — and a short buffer is what makes the abort
+        // COMMIT fail its CRC check and delete the partial file.
+        assert!(cancel_abort_discards_the_partial_file(0, 4_096));
+        assert!(cancel_abort_discards_the_partial_file(4_095, 4_096));
+
+        // The inverse is the trap this ordering exists to avoid: once every byte is buffered,
+        // the abort COMMIT's CRC *matches* and the device stores the file instead of dropping
+        // it. That is why there is no cancel check between the last chunk and COMMIT.
+        assert!(!cancel_abort_discards_the_partial_file(4_096, 4_096));
+    }
+
+    #[test]
+    fn a_cancelled_push_still_owes_the_device_an_abort_commit() {
+        // A cancel mid-chunk leaves a session open on the device, so it takes the same cleanup
+        // a give-up does — one abort COMMIT, answer ignored.
+        assert_eq!(2, abort_commit_attempts(PushPhase::Chunk));
     }
 }

@@ -17,6 +17,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::background::TauriSpawner;
 use crate::commands::device::AnyLink;
+use crate::commands::motion_files::MotionTransferControl;
 
 /// What the Connection section asked for, and whether it took — the flags `serial_status`
 /// reports (`SettingsViewModel`'s `IsConnected`/`SelectedPort`/`SelectedBaudRate`/
@@ -119,6 +120,11 @@ pub struct AppState {
     /// 장치별 세마포어 맵이 하나로 남는다. COM 포트 배타성이 우연히 직렬화해 주는 것은
     /// 게이트가 아니다.
     pub command_gate: Arc<DeviceCommandGate>,
+    /// 진행 중인 모션 파일 전송 하나의 취소 플래그 (`docs/motion-file-transfer.md` §9).
+    /// **[`AppState::live_serial`] 과 따로 두는 것이 요점이다** — pull/push 는 전송이 끝날
+    /// 때까지 그 잠금을 쥐고 있으므로, 같은 잠금을 잡아야 하는 취소는 전송이 도는 동안
+    /// 영원히 도달하지 못한다. 원자 플래그라 잠금이 아예 필요 없다.
+    pub motion_transfer: MotionTransferControl,
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
     started_at: Instant,
@@ -183,6 +189,7 @@ impl AppState {
             relay_unlock_guard: Mutex::new(RelayUnlockGuard::new()),
             time: Arc::new(NetworkTimeService::with_default_servers()),
             command_gate: Arc::new(DeviceCommandGate::new()),
+            motion_transfer: MotionTransferControl::default(),
             started_at: Instant::now(),
         }
     }

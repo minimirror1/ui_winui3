@@ -13,3 +13,6 @@ pub const BACKEND_POWER_COMMAND: &str = "backend://power-command";
 pub const TIME_SYNC_STATUS: &str = "time://sync-status";
 pub const OPS_BATCH_PROGRESS: &str = "ops://batch-progress";
 pub const OPS_AUTOSYNC_COUNTDOWN: &str = "ops://autosync-countdown";
+/// Emitted per acknowledged chunk by `device_pull_motion_file`/`device_push_motion_file` —
+/// see the Motion tab's transfer panel. Carries real transferred bytes, never a timer.
+pub const MOTION_TRANSFER_PROGRESS: &str = "motion://transfer-progress";

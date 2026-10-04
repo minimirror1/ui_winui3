@@ -1,4 +1,5 @@
 import { invoke } from "./invoke";
+import type { MotionCancelDto } from "./MotionCancelDto";
 import type { MotionFileListingDto } from "./MotionFileListingDto";
 import type { MotionPullDto } from "./MotionPullDto";
 import type { MotionPushDto } from "./MotionPushDto";
@@ -25,4 +26,17 @@ export function devicePushMotionFile(
   bytes: number[],
 ): Promise<MotionPushDto> {
   return invoke<MotionPushDto>("device_push_motion_file", { deviceId, path, bytes });
+}
+
+/**
+ * `device_cancel_motion_transfer` — stops the motion file transfer in flight.
+ *
+ * **Idempotent, and it never rejects for being early or late.** Calling it with nothing running
+ * answers `cancelled: false`; that is the ordinary idle answer, not a failure, because the UI
+ * cannot know whether the transfer ended between the last progress event and the click. The
+ * transfer's own `MotionPullDto`/`MotionPushDto` is what reports the outcome — a cancelled one
+ * always comes back `success: false` with `cancelled: true`.
+ */
+export function deviceCancelMotionTransfer(): Promise<MotionCancelDto> {
+  return invoke<MotionCancelDto>("device_cancel_motion_transfer");
 }
