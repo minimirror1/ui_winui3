@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiKeyGetPresence } from "@/ipc/backend";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { isApiKeyPromptSkipped } from "./apiKeyPromptSkip";
 
 /**
  * Port of `App.xaml.cs:39-65`'s boot sequence: check whether a backend API key is already
@@ -23,7 +24,7 @@ export function useBackendApiKeyBoot() {
           return;
         }
         setBackendTasksAllowed(present);
-        if (!present) {
+        if (!present && !isApiKeyPromptSkipped()) {
           setPromptOpen(true);
         }
       })

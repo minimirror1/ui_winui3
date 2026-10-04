@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
 import { setVirtualMode } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
-import { ConnectionPopover } from "./ConnectionPopover";
+import { ConnectionPanel } from "./ConnectionPanel";
 
 vi.mock("@/ipc/serial", () => ({
   listSerialPorts: vi.fn(),
@@ -24,9 +24,10 @@ const setVirtualModeMock = vi.mocked(setVirtualMode);
 
 const DISCONNECTED = { connected: false, port: null, baudRate: null, virtualMode: false };
 
-describe("shell — ConnectionPopover", () => {
+describe("shell — ConnectionPanel", () => {
   beforeEach(() => {
     useConnectionStore.setState(connectionInitialState);
+    localStorage.clear();
     listPortsMock.mockReset().mockResolvedValue(["COM3", "COM4"]);
     connectMock.mockReset();
     disconnectMock.mockReset();
@@ -35,7 +36,7 @@ describe("shell — ConnectionPopover", () => {
   });
 
   it("starts closed and shows the disconnected status via the trigger's title", async () => {
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -48,7 +49,7 @@ describe("shell — ConnectionPopover", () => {
   });
 
   it("lists ports once opened", async () => {
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -71,7 +72,7 @@ describe("shell — ConnectionPopover", () => {
       virtualMode: false,
     });
 
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -92,10 +93,103 @@ describe("shell — ConnectionPopover", () => {
       virtualMode: false,
     });
     expect(screen.getByText("연결됨")).toBeInTheDocument();
+  });
 
-    const plugIcon = screen.getByRole("button", { name: "연결 상태" }).querySelector("svg");
-    expect(plugIcon?.getAttribute("class")).toContain("text-[var(--conn-success-fg)]");
-    expect(plugIcon?.getAttribute("class")).not.toContain("142_71");
+  it("sends the panel's selected baud rate on connect", async () => {
+    connectMock.mockResolvedValue({
+      connected: true,
+      port: "COM3",
+      baudRate: 57_600,
+      virtualMode: false,
+    });
+
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM3" } });
+    fireEvent.change(screen.getByLabelText("보드 레이트"), { target: { value: "57600" } });
+    fireEvent.click(screen.getByRole("button", { name: /^연결$/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(connectMock).toHaveBeenCalledWith({
+      port: "COM3",
+      baudRate: 57_600,
+      virtualMode: false,
+    });
+  });
+
+  it("records a successful connect in acc:recentPorts and renders it as a quick choice next time", async () => {
+    connectMock.mockResolvedValue({
+      connected: true,
+      port: "COM3",
+      baudRate: 115_200,
+      virtualMode: false,
+    });
+
+    const { unmount } = render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM3" } });
+    fireEvent.click(screen.getByRole("button", { name: /^연결$/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(JSON.parse(localStorage.getItem("acc:recentPorts") ?? "[]")).toEqual(["COM3"]);
+
+    unmount();
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "COM3" })).toBeInTheDocument();
+  });
+
+  it("ignores corrupt acc:recentPorts storage instead of throwing", async () => {
+    localStorage.setItem("acc:recentPorts", "not json");
+
+    expect(() => render(<ConnectionPanel />)).not.toThrow();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByRole("button", { name: "COM3" })).not.toBeInTheDocument();
+  });
+
+  it("renders the virtual mode description text", async () => {
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("가상 장치 시뮬레이션 활성화")).toBeInTheDocument();
   });
 
   it("disconnects an active connection", async () => {
@@ -107,7 +201,7 @@ describe("shell — ConnectionPopover", () => {
     });
     disconnectMock.mockResolvedValue(DISCONNECTED);
 
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -122,7 +216,7 @@ describe("shell — ConnectionPopover", () => {
     });
 
     expect(disconnectMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("연결 끊김")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "연결 상태" })).toHaveTextContent("연결 끊김");
   });
 
   it("enables connecting in virtual mode without a port and persists the toggle", async () => {
@@ -133,7 +227,7 @@ describe("shell — ConnectionPopover", () => {
       virtualMode: true,
     });
 
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -169,7 +263,7 @@ describe("shell — ConnectionPopover", () => {
       virtualMode: false,
     });
 
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -200,7 +294,7 @@ describe("shell — ConnectionPopover", () => {
   it("colors the connection error paragraph via --conn-critical", async () => {
     connectMock.mockRejectedValue(new Error("connect failed"));
 
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -222,7 +316,7 @@ describe("shell — ConnectionPopover", () => {
   });
 
   it("closes when clicking outside the panel", async () => {
-    render(<ConnectionPopover />);
+    render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });

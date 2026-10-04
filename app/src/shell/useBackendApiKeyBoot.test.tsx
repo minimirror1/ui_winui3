@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { apiKeyGetPresence } from "@/ipc/backend";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { setApiKeyPromptSkipped } from "./apiKeyPromptSkip";
 import { useBackendApiKeyBoot } from "./useBackendApiKeyBoot";
 
 vi.mock("@/ipc/backend", () => ({
@@ -14,6 +15,7 @@ describe("useBackendApiKeyBoot", () => {
   beforeEach(() => {
     getPresence.mockReset();
     useBackendSettingsStore.setState(backendSettingsInitialState);
+    localStorage.clear();
   });
 
   it("shows the prompt and leaves the backend-tasks gate closed when no key is present", async () => {
@@ -51,6 +53,19 @@ describe("useBackendApiKeyBoot", () => {
 
     act(() => {
       result.current.dismiss();
+    });
+
+    expect(result.current.promptOpen).toBe(false);
+    expect(useBackendSettingsStore.getState().backendTasksAllowed).toBe(false);
+  });
+
+  it("does not show the prompt when skipped, but still gates backend tasks on the real presence result", async () => {
+    setApiKeyPromptSkipped(true);
+    getPresence.mockResolvedValue(false);
+
+    const { result } = renderHook(() => useBackendApiKeyBoot());
+    await act(async () => {
+      await Promise.resolve();
     });
 
     expect(result.current.promptOpen).toBe(false);

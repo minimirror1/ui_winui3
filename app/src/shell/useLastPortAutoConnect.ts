@@ -9,7 +9,7 @@ import { useDeviceStore } from "@/stores/deviceStore";
  * to the last-used port when the toggle allows it, then run the configured-range scan — mirroring
  * `StartLastPortAutoConnectIfEnabled()` -> `ConnectIfDisconnectedCoreAsync(autoScanAfterConnect:
  * true)` -> `_dashboardViewModel.ScanConfiguredRangeAsync(ScanStartId, ScanEndId)`. The manual
- * Connect button (`ConnectionSection`/`ConnectionPopover`) never scans after connecting — only
+ * Connect button (`ConnectionSection`/`ConnectionPanel`) never scans after connecting — only
  * this boot path does, same as WinUI's `autoScanAfterConnect: false` on the manual command.
  *
  * Runs once per app session: no Tauri backend, a disabled toggle, virtual mode, or a last port

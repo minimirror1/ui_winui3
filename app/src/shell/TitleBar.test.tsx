@@ -18,10 +18,21 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 // `TitleBar` now always mounts `TimeSyncBadge`, whose `hydrate()` hits these two IPC calls — kept
-// rejecting so the suite stays quiet; `hydrate()` swallows the rejection itself.
+// rejecting so the suite stays quiet; `hydrate()` swallows the rejection itself. It also always
+// mounts `ConnectionPanel`, hence the `setVirtualMode`/`@/ipc/serial` mocks below.
 vi.mock("@/ipc/settings", () => ({
   getAppSettings: vi.fn().mockRejectedValue(new Error("no backend")),
   getTimeSyncStatus: vi.fn().mockRejectedValue(new Error("no backend")),
+  setVirtualMode: vi.fn(),
+}));
+
+// Rejected, not resolved — a resolved `serialStatus()` would overwrite the `status`/`error` this
+// suite sets directly on `useConnectionStore` before the panel's own mount effect gets a chance.
+vi.mock("@/ipc/serial", () => ({
+  listSerialPorts: vi.fn().mockRejectedValue(new Error("no backend")),
+  serialConnect: vi.fn(),
+  serialDisconnect: vi.fn(),
+  serialStatus: vi.fn().mockRejectedValue(new Error("no backend")),
 }));
 
 /** Flushes the resolved/rejected `app_version` IPC call. */
@@ -120,6 +131,16 @@ describe("TitleBar", () => {
 
     const bar = screen.getByTestId("operator-status-bar");
     expect(bar.className).not.toContain("status-offline");
+  });
+
+  it("shows the connection error on the status bar even while the panel is closed", async () => {
+    useConnectionStore.setState({ ...connectionInitialState, error: "연결 실패" });
+    renderTitleBar();
+    await flushIpc();
+
+    const errorText = screen.getByTestId("connection-error");
+    expect(errorText).toHaveTextContent("연결 실패");
+    expect(errorText.className).toContain("text-[var(--conn-critical)]");
   });
 
   it("Escape opens the stop-all confirm dialog when none is open", async () => {

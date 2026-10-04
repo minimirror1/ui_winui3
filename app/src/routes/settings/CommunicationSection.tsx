@@ -145,7 +145,10 @@ export function CommunicationSection() {
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
       <h2 className="text-sm font-semibold">{t("Section_Communication.Text")}</h2>
 
-      <Field label={t("ResponseTimeout_Header.Header")}>
+      <Field
+        label={t("ResponseTimeout_Header.Header")}
+        description={t("ResponseTimeout_Desc.Text")}
+      >
         <Input
           type="number"
           step={0.1}
@@ -159,7 +162,7 @@ export function CommunicationSection() {
         />
       </Field>
 
-      <Field label={t("PeriodicPing_Header.Header")}>
+      <Field label={t("PeriodicPing_Header.Header")} description={t("PeriodicPing_Desc.Text")}>
         <Switch
           checked={isPeriodicPingEnabled}
           onCheckedChange={handlePeriodicPingChange}
@@ -167,7 +170,7 @@ export function CommunicationSection() {
         />
       </Field>
 
-      <Field label={t("PingInterval_Header.Header")}>
+      <Field label={t("PingInterval_Header.Header")} description={t("PingInterval_Desc.Text")}>
         <Input
           type="number"
           step={0.1}
@@ -181,9 +184,10 @@ export function CommunicationSection() {
         />
       </Field>
 
-      <Field label={t("ScanRange_Header.Header")}>
+      <Field label={t("ScanRange_Header.Header")} htmlFor="scan-start-id">
         <div className="flex items-center gap-2">
           <Input
+            id="scan-start-id"
             type="number"
             min={MIN_SCAN_ID}
             max={MAX_SCAN_ID}
@@ -206,7 +210,10 @@ export function CommunicationSection() {
         </div>
       </Field>
 
-      <Field label={t("PingCountryCode_Header.Header")}>
+      <Field
+        label={t("PingCountryCode_Header.Header")}
+        description={t("PingCountryCode_Desc.Text")}
+      >
         <Input
           type="text"
           maxLength={2}

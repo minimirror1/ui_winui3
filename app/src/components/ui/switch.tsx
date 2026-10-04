@@ -4,6 +4,7 @@ export interface SwitchProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  id?: string;
   "aria-label"?: string;
 }
 

@@ -1,31 +1,72 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plug, RefreshCw, Unplug } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { BAUD_RATES } from "@/lib/baudRates";
 import { setVirtualMode } from "@/ipc/settings";
+import { onOpenConnectionPanel } from "./connectionPanel";
 import { useSerialConnection } from "./useSerialConnection";
 
-const DEFAULT_BAUD_RATE = 115_200;
+const RECENT_PORTS_KEY = "acc:recentPorts";
+const MAX_RECENT_PORTS = 5;
+
+/** Guards against corrupt/foreign JSON in `acc:recentPorts` — any parse failure reads as empty. */
+function readRecentPorts(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RECENT_PORTS_KEY) ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Most-recent-first, de-duplicated, capped at `MAX_RECENT_PORTS`. */
+function pushRecentPort(port: string): string[] {
+  const next = [port, ...readRecentPorts().filter((existing) => existing !== port)].slice(
+    0,
+    MAX_RECENT_PORTS,
+  );
+  localStorage.setItem(RECENT_PORTS_KEY, JSON.stringify(next));
+  return next;
+}
 
 /**
- * Port of `MainWindow.xaml:76-164` — the nav rail's connection status button + port Flyout.
- * The commands themselves shipped in Phase 9a (`routes/settings/ConnectionSection.tsx`); this is
- * the quick-connect surface, so it only exposes port + virtual mode, not baud rate — that stays a
- * Settings-page concern. Status is refreshed on mount and whenever the popover opens, so it picks
- * up a connection made from the Settings page the next time it is opened.
+ * Port of `MainWindow.xaml:76-164`'s connection Flyout — now opened from the operator status bar
+ * (`shell/TitleBar.tsx`) instead of the nav rail. The trigger *is* the status bar's connection
+ * line (`port · baudbps`, or disconnected), and the dropdown anchors below it (`top-full`, since
+ * the title bar sits at the window's top edge, unlike the old bottom-anchored rail popover). The
+ * rail's plug button (`shell/AppShell.tsx`) is now just a shortcut that calls
+ * `openConnectionPanel()` (`shell/connectionPanel.ts`) to open this same panel, so there is only
+ * one connect surface in the app. Baud rate (`lib/baudRates.ts`, previously Settings-only) and
+ * recent ports (frontend-only, `localStorage`) live here too — the Settings page now only links
+ * to this panel instead of duplicating the form. Status is refreshed on mount and whenever the
+ * panel opens, so it picks up a connection made elsewhere the next time it is opened.
  */
-export function ConnectionPopover() {
+export function ConnectionPanel() {
   const { t } = useTranslation();
-  const { ports, status, connecting, error, refreshPorts, refreshStatus, connect, disconnect } =
-    useSerialConnection();
+  const {
+    ports,
+    status,
+    connecting,
+    error,
+    baudRate,
+    refreshPorts,
+    refreshStatus,
+    connect,
+    disconnect,
+    setBaudRate,
+  } = useSerialConnection();
   const [open, setOpen] = useState(false);
   const [selectedPort, setSelectedPort] = useState("");
   const [manualPort, setManualPort] = useState("");
   const [virtualMode, setVirtualModeState] = useState(false);
+  const [recentPorts, setRecentPorts] = useState<string[]>(() => readRecentPorts());
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -33,6 +74,9 @@ export function ConnectionPopover() {
       if (!next) return;
       setVirtualModeState(next.virtualMode);
       setSelectedPort((current) => current || next.port || "");
+      if (next.baudRate) {
+        setBaudRate(next.baudRate);
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -42,6 +86,8 @@ export function ConnectionPopover() {
     void refreshPorts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => onOpenConnectionPanel(() => setOpen(true)), []);
 
   useEffect(() => {
     if (!open) return;
@@ -61,7 +107,10 @@ export function ConnectionPopover() {
     }
     const trimmedManualPort = manualPort.trim();
     const port = trimmedManualPort || selectedPort;
-    await connect(port, status.baudRate ?? DEFAULT_BAUD_RATE, virtualMode);
+    const next = await connect(port, baudRate, virtualMode);
+    if (next && port.trim()) {
+      setRecentPorts(pushRecentPort(port.trim()));
+    }
   };
 
   const handleVirtualModeChange = async (enabled: boolean) => {
@@ -84,13 +133,9 @@ export function ConnectionPopover() {
         onClick={() => setOpen((current) => !current)}
         aria-label={t("ConnectionPopover_Title")}
         title={status.connected ? t("Status_Connected") : t("Status_Disconnected")}
-        className="flex h-9 w-9 items-center justify-center rounded-md text-[hsl(var(--foreground))] opacity-70 hover:bg-[hsl(var(--muted))] hover:opacity-100"
+        className="rounded px-1 py-0.5 hover:bg-[hsl(var(--muted))]"
       >
-        {status.connected ? (
-          <Plug size={16} className="text-[var(--conn-success-fg)]" />
-        ) : (
-          <Unplug size={16} />
-        )}
+        {status.connected ? `${status.port} · ${status.baudRate}bps` : t("StatusBar_Disconnected")}
       </button>
 
       {open && (
@@ -98,7 +143,7 @@ export function ConnectionPopover() {
           role="dialog"
           aria-label={t("ConnectionPopover_Title")}
           className={cn(
-            "absolute bottom-full left-0 z-50 mb-2 w-64 space-y-3 rounded-lg",
+            "absolute top-full right-0 z-50 mt-2 w-64 space-y-3 rounded-lg",
             "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 shadow-lg",
           )}
         >
@@ -141,10 +186,47 @@ export function ConnectionPopover() {
               onChange={(event) => setManualPort(event.target.value)}
               className="w-full"
             />
+            {recentPorts.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {recentPorts.map((port) => (
+                  <button
+                    key={port}
+                    type="button"
+                    onClick={() => setSelectedPort(port)}
+                    className="rounded border border-[hsl(var(--border))] px-1.5 py-0.5 text-xs hover:bg-[hsl(var(--muted))]"
+                  >
+                    {port}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-xs text-[hsl(var(--muted-foreground))]">
+              {t("BaudRate_Header.Header")}
+            </span>
+            <Select
+              aria-label={t("BaudRate_Header.Header")}
+              value={baudRate}
+              onChange={(event) => setBaudRate(Number(event.target.value))}
+              disabled={virtualMode}
+            >
+              {BAUD_RATES.map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate}
+                </option>
+              ))}
+            </Select>
           </div>
 
           <div className="flex items-center justify-between gap-4">
-            <span className="text-sm">{t("VirtualMode_Header.Header")}</span>
+            <div>
+              <span className="text-sm">{t("VirtualMode_Header.Header")}</span>
+              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                {t("VirtualMode_Desc.Text")}
+              </p>
+            </div>
             <Switch
               checked={virtualMode}
               onCheckedChange={(enabled) => void handleVirtualModeChange(enabled)}

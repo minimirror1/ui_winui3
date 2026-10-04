@@ -78,8 +78,9 @@ interface BackendSettingsState {
    * Phase 10's gate for starting backend background services (`App.xaml.cs:62-65`'s
    * `StartBackendServices()` call) — set once at boot by `useBackendApiKeyBoot` (`true` when a
    * key was already present, or after the startup prompt's 저장 saves one) and left `false` when
-   * the user dismisses the prompt with 나중에. Phase 10 reads this instead of re-deriving the
-   * WinUI boot sequence; it does not retroactively flip when `apiKeyPresent` changes afterwards
+   * the user dismisses the prompt without saving (Esc, a backdrop click, or "API 키 없이 시작").
+   * Phase 10 reads this instead of re-deriving the WinUI boot sequence; it does not
+   * retroactively flip when `apiKeyPresent` changes afterwards
    * (e.g. via `ConnectionSection`), matching WinUI's one-shot `OnLaunched` check.
    */
   backendTasksAllowed: boolean;

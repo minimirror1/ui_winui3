@@ -83,14 +83,14 @@ describe("DeviceHeader", () => {
       motionState: "Playing",
     });
 
-    expect(screen.getByText("Com")).toBeInTheDocument();
-    expect(screen.getByText("Com").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("통신")).toBeInTheDocument();
+    expect(screen.getByText("통신").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-connected)",
     });
-    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("릴레이").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-danger)",
     });
-    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("재생").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-accent)",
     });
 
@@ -103,8 +103,8 @@ describe("DeviceHeader", () => {
   it("gives Paused its own badge word so it cannot contradict the status word", () => {
     renderHeader({ ...DEVICE, motionState: "Paused" });
 
-    expect(screen.getByText("Play").nextSibling).toHaveTextContent("일시정지");
-    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("재생").nextSibling).toHaveTextContent("일시정지");
+    expect(screen.getByText("재생").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-accent)",
     });
     expect(
@@ -120,16 +120,16 @@ describe("DeviceHeader", () => {
       motionState: "Stopped",
     });
 
-    expect(screen.getByText("Com").nextSibling).toHaveTextContent("연결 끊김");
-    expect(screen.getByText("Relay").nextSibling).toHaveTextContent("OFF");
-    expect(screen.getByText("Play").nextSibling).toHaveTextContent("정지");
-    expect(screen.getByText("Com").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("통신").nextSibling).toHaveTextContent("연결 끊김");
+    expect(screen.getByText("릴레이").nextSibling).toHaveTextContent("OFF");
+    expect(screen.getByText("재생").nextSibling).toHaveTextContent("정지");
+    expect(screen.getByText("통신").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-disconnected)",
     });
-    expect(screen.getByText("Relay").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("릴레이").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-neutral)",
     });
-    expect(screen.getByText("Play").nextSibling as HTMLElement).toHaveStyle({
+    expect(screen.getByText("재생").nextSibling as HTMLElement).toHaveStyle({
       color: "var(--conn-neutral)",
     });
 

@@ -49,15 +49,15 @@ describe("MotionControlCard", () => {
 
     expect(screen.getByText("00:00:30")).toBeInTheDocument();
     expect(screen.getByText("00:02:00")).toBeInTheDocument();
-    expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.getByText("정지")).toBeInTheDocument();
   });
 
   it("calls play/stop/repeat-play with the device id while stopped, pause once playing", () => {
     const { rerender } = render(<MotionControlCard deviceId={3} device={DEVICE} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    fireEvent.click(screen.getByRole("button", { name: "Repeat Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "재생" }));
+    fireEvent.click(screen.getByRole("button", { name: "정지" }));
+    fireEvent.click(screen.getByRole("button", { name: "반복 재생" }));
 
     expect(playMotion).toHaveBeenCalledWith(3);
     expect(stopMotion).toHaveBeenCalledWith(3);
@@ -65,8 +65,8 @@ describe("MotionControlCard", () => {
 
     rerender(<MotionControlCard deviceId={3} device={{ ...DEVICE, motionState: "Playing" }} />);
 
-    expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.queryByRole("button", { name: "재생" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "일시정지" }));
     expect(pauseMotion).toHaveBeenCalledWith(3);
   });
 
@@ -74,30 +74,30 @@ describe("MotionControlCard", () => {
     const { rerender } = render(<MotionControlCard deviceId={3} device={DEVICE} />);
 
     expect(
-      screen.getByRole("button", { name: "Play" }).querySelector("svg.lucide-play"),
+      screen.getByRole("button", { name: "재생" }).querySelector("svg.lucide-play"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Stop" }).querySelector("svg.lucide-square"),
+      screen.getByRole("button", { name: "정지" }).querySelector("svg.lucide-square"),
     ).toBeInTheDocument();
 
     rerender(<MotionControlCard deviceId={3} device={{ ...DEVICE, motionState: "Playing" }} />);
 
     expect(
-      screen.getByRole("button", { name: "Pause" }).querySelector("svg.lucide-pause"),
+      screen.getByRole("button", { name: "일시정지" }).querySelector("svg.lucide-pause"),
     ).toBeInTheDocument();
   });
 
   it("renders Repeat Play using the lucide Repeat icon, not a hand-ported Unicode glyph", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
 
-    const repeatPlayButton = screen.getByRole("button", { name: "Repeat Play" });
+    const repeatPlayButton = screen.getByRole("button", { name: "반복 재생" });
     expect(repeatPlayButton).not.toHaveTextContent("↻");
     expect(repeatPlayButton.querySelector("svg.lucide-repeat")).toBeInTheDocument();
   });
 
   it("toggles Repeat's aria-pressed locally, calling repeatPlayMotion only when turning on", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
-    const repeatButton = screen.getByRole("button", { name: "Repeat Play" });
+    const repeatButton = screen.getByRole("button", { name: "반복 재생" });
 
     expect(repeatButton).toHaveAttribute("aria-pressed", "false");
 

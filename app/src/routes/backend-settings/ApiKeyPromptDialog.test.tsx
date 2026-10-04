@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { apiKeySet } from "@/ipc/backend";
+import { isApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { ApiKeyPromptDialog } from "./ApiKeyPromptDialog";
 
@@ -14,6 +15,7 @@ describe("ApiKeyPromptDialog", () => {
   beforeEach(() => {
     setKey.mockReset();
     useBackendSettingsStore.setState(backendSettingsInitialState);
+    localStorage.clear();
   });
 
   it("disables Save until the key is non-blank, and trims before sending", async () => {
@@ -97,14 +99,16 @@ describe("ApiKeyPromptDialog", () => {
     expect(errorText.className).not.toContain("text-red-500");
   });
 
-  it("나중에 closes without saving", () => {
+  it("renders exactly two footer buttons, and API 키 없이 시작 writes the skip flag", () => {
     const onClose = vi.fn();
     render(<ApiKeyPromptDialog open onClose={onClose} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "나중에" }));
+    expect(screen.getAllByRole("button")).toHaveLength(2);
 
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(setKey).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "API 키 없이 시작" }));
+
+    expect(isApiKeyPromptSkipped()).toBe(true);
+    expect(localStorage.getItem("acc:apiKeyPromptSkipped")).toBe("true");
   });
 
   it("API 키 없이 시작 closes without saving or allowing backend tasks", () => {

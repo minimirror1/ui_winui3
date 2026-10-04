@@ -106,7 +106,7 @@ export function DeviceHeader({
         </div>
 
         <div className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
-          <span>Addr</span>
+          <span>{t("DeviceDetail_Addr")}</span>
           <span className="font-semibold text-[hsl(var(--foreground))]">
             {device?.addressHex ?? "—"}
           </span>
@@ -114,17 +114,17 @@ export function DeviceHeader({
 
         <div className="flex flex-wrap items-center gap-2">
           <StateBadge
-            label="Com"
+            label={t("DeviceDetail_Badge_Com")}
             state={t(device?.isConnected ? "Status_Connected" : "Status_Disconnected")}
             color={boolToColorBrush(device?.isConnected ?? false)}
           />
           <StateBadge
-            label="Relay"
+            label={t("DeviceDetail_Badge_Relay")}
             state={device?.powerStatus?.toUpperCase() === "ON" ? "ON" : "OFF"}
             color={powerStatusDangerBrush(device?.powerStatus)}
           />
           <StateBadge
-            label="Play"
+            label={t("DeviceDetail_Badge_Play")}
             state={t(playBadgeKey(device?.motionState))}
             color={motionStateBrush(device?.motionState ?? "Idle")}
           />

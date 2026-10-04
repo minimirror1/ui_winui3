@@ -7,8 +7,9 @@ import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
  *
  * The gate is `backendSettingsStore.backendTasksAllowed`, set by
  * [`useBackendApiKeyBoot`](./useBackendApiKeyBoot.ts) (a key was already stored) or by
- * `ApiKeyPromptDialog`'s 저장. Dismissing the prompt with 나중에 leaves it closed, and this hook
- * then never asks Rust to start anything — WinUI's one-shot `OnLaunched` check, preserved.
+ * `ApiKeyPromptDialog`'s 저장. Dismissing the prompt without saving (Esc, a backdrop click, or
+ * "API 키 없이 시작") leaves it closed, and this hook then never asks Rust to start anything —
+ * WinUI's one-shot `OnLaunched` check, preserved.
  *
  * Only the opening direction is mirrored. The gate does not re-close during a session, and
  * stopping the services is Rust-owned (`WindowEvent::CloseRequested` /

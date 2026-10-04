@@ -14,6 +14,20 @@ function formatTime(ms: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
+/** Status word for the transport bar — same priority as `DeviceCard_Status_*`, but keyed only off `motionState` (no connectivity/error check here, unlike `DeviceHeader`'s big status word). */
+function motionStateStatusKey(state: string | undefined): string {
+  switch (state) {
+    case "Playing":
+      return "DeviceCard_Status_Playing";
+    case "Paused":
+      return "DeviceCard_Status_Paused";
+    case "Stopped":
+      return "DeviceCard_Status_Stopped";
+    default:
+      return "DeviceCard_Status_Unknown";
+  }
+}
+
 /** Keys that move a range input's thumb — the slider commits a seek on these, not on every tick. */
 const COMMIT_KEYS = new Set([
   "ArrowLeft",
@@ -72,14 +86,16 @@ export function MotionControlCard({
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
       <div>
         <h2 className="text-sm font-semibold">{t("DeviceDetail_MotionControl")}</h2>
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{device?.motionState ?? "Idle"}</p>
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          {t(motionStateStatusKey(device?.motionState))}
+        </p>
       </div>
 
       <Button
         variant="danger"
         size="lg"
-        aria-label="Stop"
-        title="Stop"
+        aria-label={t("DeviceCard_Stop")}
+        title={t("DeviceCard_Stop")}
         onClick={() => void stopMotion(deviceId)}
       >
         <Square size={18} aria-hidden="true" />
@@ -89,8 +105,8 @@ export function MotionControlCard({
         variant="default"
         size="lg"
         className="h-12 px-6"
-        aria-label={isPlaying ? "Pause" : "Play"}
-        title={isPlaying ? "Pause" : "Play"}
+        aria-label={isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
+        title={isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
         onClick={() => void (isPlaying ? pauseMotion(deviceId) : playMotion(deviceId))}
       >
         {isPlaying ? <Pause size={20} aria-hidden="true" /> : <Play size={20} aria-hidden="true" />}
@@ -99,8 +115,8 @@ export function MotionControlCard({
       <Button
         variant="outline"
         aria-pressed={isRepeat}
-        aria-label="Repeat Play"
-        title="Repeat Play"
+        aria-label={t("DeviceDetail_RepeatPlay")}
+        title={t("DeviceDetail_RepeatPlay")}
         onClick={handleRepeatToggle}
       >
         <Repeat size={20} aria-hidden="true" />

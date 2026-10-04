@@ -1,12 +1,21 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Activity, Clock, LayoutDashboard, Server, Settings as SettingsIcon } from "lucide-react";
+import {
+  Activity,
+  Clock,
+  LayoutDashboard,
+  Plug,
+  Server,
+  Settings as SettingsIcon,
+  Unplug,
+} from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
+import { useConnectionStore } from "@/stores/connectionStore";
 import { TitleBar } from "./TitleBar";
 import { RailIndicators } from "./RailIndicators";
-import { ConnectionPopover } from "./ConnectionPopover";
+import { openConnectionPanel } from "./connectionPanel";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -28,6 +37,7 @@ const railIconLinkClass = ({ isActive }: { isActive: boolean }) =>
 /** Replaces the WinUI `NavigationView`: sidebar + routed content (`MainWindow.xaml`). */
 export function AppShell() {
   const { t } = useTranslation();
+  const status = useConnectionStore((state) => state.status);
   useTimeSyncEvents();
   useSpacePlayPause();
 
@@ -53,7 +63,19 @@ export function AppShell() {
 
           <div className="space-y-2 px-2">
             <div className="flex justify-center">
-              <ConnectionPopover />
+              <button
+                type="button"
+                onClick={openConnectionPanel}
+                aria-label={t("Connect_Text")}
+                title={t("Connect_Text")}
+                className="flex h-9 w-9 items-center justify-center rounded-md text-[hsl(var(--foreground))] opacity-70 hover:bg-[hsl(var(--muted))] hover:opacity-100"
+              >
+                {status.connected ? (
+                  <Plug size={16} className="text-[var(--conn-success-fg)]" />
+                ) : (
+                  <Unplug size={16} />
+                )}
+              </button>
             </div>
             <RailIndicators />
             <ul className="flex flex-col gap-1">

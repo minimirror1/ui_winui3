@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { setApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 
 export interface ApiKeyPromptDialogProps {
@@ -17,8 +18,10 @@ export interface ApiKeyPromptDialogProps {
  * (저장) saves the trimmed key through the shared `backendSettingsStore.setApiKey` action and —
  * **unlike WinUI, which saves unconditionally** — only flips the Phase 10 gate and closes once
  * the store confirms the key actually persisted; a failed save (e.g. the OS keyring rejects it)
- * keeps the dialog open with the error instead of silently reporting success. Close/나중에 leaves
- * the gate `false`, same as declining in WinUI.
+ * keeps the dialog open with the error instead of silently reporting success. Closing without
+ * saving — Esc, a backdrop click, or "API 키 없이 시작" — leaves the gate `false`, same as
+ * declining in WinUI; "API 키 없이 시작" additionally persists a skip flag
+ * (`shell/apiKeyPromptSkip.ts`) so `useBackendApiKeyBoot` does not reopen this prompt next launch.
  *
  * `apiKeyInput` is local state, never written anywhere else, and is cleared immediately after
  * the save attempt — the plaintext key never outlives this component's own input box.
@@ -48,11 +51,17 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
     setApiKeyInput("");
 
     if (useBackendSettingsStore.getState().apiKeyPresent) {
+      setApiKeyPromptSkipped(false);
       setBackendTasksAllowed(true);
       onClose();
     } else {
       setError(useBackendSettingsStore.getState().localStatusMessage);
     }
+  };
+
+  const handleStartWithoutKey = () => {
+    setApiKeyPromptSkipped(true);
+    onClose();
   };
 
   return (
@@ -77,10 +86,7 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
       </div>
 
       <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
-          {t("BackendApiKeyPrompt_LaterButton")}
-        </Button>
-        <Button variant="outline" onClick={onClose}>
+        <Button variant="outline" onClick={handleStartWithoutKey}>
           {t("BackendApiKeyPrompt_StartWithoutKeyButton")}
         </Button>
         <Button disabled={!canSave} onClick={() => void handleSave()}>

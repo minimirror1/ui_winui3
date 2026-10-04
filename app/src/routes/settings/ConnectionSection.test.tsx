@@ -1,36 +1,37 @@
-import { describe, expect, it } from "vitest";
-import { act, render, screen } from "@testing-library/react";
-import { useConnectionStore } from "@/stores/connectionStore";
+import { beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { ConnectionSection } from "./ConnectionSection";
 
 describe("Settings — Connection section", () => {
-  it("renders the port, baud rate, virtual mode, and connect controls", async () => {
+  beforeEach(() => {
+    useConnectionStore.setState(connectionInitialState);
+  });
+
+  it("keeps baud rate and last-port auto-connect, and links to the connection panel", async () => {
     render(<ConnectionSection />);
 
     expect(screen.getByText("연결 설정")).toBeInTheDocument();
-    expect(screen.getByLabelText("COM 포트")).toBeInTheDocument();
     expect(screen.getByLabelText("보드 레이트")).toBeInTheDocument();
-    expect(screen.getByLabelText("가상 모드")).toBeInTheDocument();
     expect(screen.getByLabelText("이전 포트 자동연결")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "연결" })).toBeInTheDocument();
-    expect(screen.getByText("연결 끊김")).toBeInTheDocument();
 
-    // Flushes the rejected IPC calls (no Tauri backend in tests) so later tests start clean.
+    // Flushes the rejected IPC call (no Tauri backend in tests) so later tests start clean.
     await act(async () => {
       await Promise.resolve();
     });
   });
 
-  it("colors the disconnected status chip via boolToColorBrush", async () => {
-    const { container } = render(<ConnectionSection />);
-
-    const icon = container.querySelector("svg.lucide-unplug");
-    expect(icon).toBeInTheDocument();
-    expect(icon).toHaveStyle({ color: "var(--conn-disconnected)" });
+  it("writes a changed baud rate to the shared connection store", async () => {
+    render(<ConnectionSection />);
 
     await act(async () => {
       await Promise.resolve();
     });
+
+    fireEvent.change(screen.getByLabelText("보드 레이트"), { target: { value: "57600" } });
+
+    expect(useConnectionStore.getState().baudRate).toBe(57_600);
   });
 
   it("colors the connection error paragraph via --conn-critical", async () => {

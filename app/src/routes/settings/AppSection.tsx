@@ -79,7 +79,7 @@ export function AppSection() {
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
       <h2 className="text-sm font-semibold">{t("Section_App.Text")}</h2>
 
-      <Field label={t("Theme_Header.Header")}>
+      <Field label={t("Theme_Header.Header")} description={t("Theme_Desc.Text")}>
         <Select
           aria-label={t("Theme_Header.Header")}
           value={theme}
@@ -107,8 +107,11 @@ export function AppSection() {
         </Select>
       </Field>
 
-      <Field label={t("SerialMonitor_Header.Header")}>
-        <Button type="button" onClick={() => navigate("/serial-monitor")}>
+      <Field
+        label={t("SerialMonitor_Header.Header")}
+        description={t("SerialMonitor_Desc.Text")}
+      >
+        <Button type="button" aria-label={t("SerialMonitor_OpenButton")} onClick={() => navigate("/serial-monitor")}>
           {t("SerialMonitor_OpenButton")}
         </Button>
       </Field>

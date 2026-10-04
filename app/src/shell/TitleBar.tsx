@@ -7,6 +7,7 @@ import { getAppVersion } from "@/ipc/app";
 import { cn } from "@/lib/cn";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { ConnectionPanel } from "./ConnectionPanel";
 import { StopAllButton } from "./StopAllButton";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 
@@ -16,6 +17,7 @@ export function TitleBar() {
   const navigate = useNavigate();
   const [version, setVersion] = useState<string | null>(null);
   const status = useConnectionStore((state) => state.status);
+  const error = useConnectionStore((state) => state.error);
   const order = useDeviceStore((state) => state.order);
   const devices = useDeviceStore((state) => state.devices);
 
@@ -49,9 +51,12 @@ export function TitleBar() {
         className={cn("flex flex-1 items-center justify-end gap-3 text-xs", !status.connected && "status-offline")}
         style={!status.connected ? { color: "var(--status-offline)" } : undefined}
       >
-        <span>
-          {status.connected ? `${status.port} · ${status.baudRate}bps` : t("StatusBar_Disconnected")}
-        </span>
+        <ConnectionPanel />
+        {error && (
+          <span data-testid="connection-error" className="text-[var(--conn-critical)]">
+            {error}
+          </span>
+        )}
         <span>{t("StatusBar_Devices", { responding, total: order.length })}</span>
         <span>{t("StatusBar_Errors", { count: errorCount })}</span>
         <TimeSyncBadge />
