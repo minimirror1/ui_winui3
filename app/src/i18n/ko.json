@@ -167,7 +167,7 @@
   "DeviceDetail_MotionPick": "파일 선택",
   "DeviceDetail_MotionFileName": "파일 이름",
   "DeviceDetail_MotionSend": "전송",
-  "DeviceDetail_MotionSizeTooLarge": "파일이 10MB를 초과합니다.",
+  "DeviceDetail_MotionSizeTooLarge": "파일이 2MB를 초과합니다.",
   "DeviceDetail_MotionInvalidName": "올바른 파일 이름을 입력하세요.",
   "DeviceDetail_VerifyDialogTitle": "검증 결과",
   "DeviceDetail_VerifyDialogOK": "확인",

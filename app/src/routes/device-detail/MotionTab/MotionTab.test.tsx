@@ -181,11 +181,11 @@ describe("MotionTab", () => {
     expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/renamed.bin", expect.any(Array));
   });
 
-  it("refuses to push a file over the 10MB cap without calling devicePushMotionFile", async () => {
+  it("refuses to push a file over the 2MB cap without calling devicePushMotionFile", async () => {
     await renderTab();
 
     const file = new File(["hello"], "big.bin", { type: "application/octet-stream" });
-    Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 + 1 });
+    Object.defineProperty(file, "size", { value: 2 * 1024 * 1024 + 1 });
     const input = screen.getByLabelText("파일 선택", { selector: "input" });
     fireEvent.change(input, { target: { files: [file] } });
 
@@ -194,6 +194,6 @@ describe("MotionTab", () => {
     });
 
     expect(pushMotionFile).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("10MB");
+    expect(screen.getByRole("alert")).toHaveTextContent("2MB");
   });
 });

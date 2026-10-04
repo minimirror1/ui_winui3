@@ -35,7 +35,7 @@ opcode 는 그 옆에 추가되는 별도 경로다. `0x20`–`0x23` 의 대체�
 * 청크 `data` 는 **raw 바이트**이고 **내부에 `0x00` 이 들어올 수 있다.** 그래서 이 payload 들은
   C 문자열 파서(`BoundedCStrLen`, `parse_path` 의 content 절반)를 **절대 통과시키지 않는다.**
 * 경로 길이는 기존 경로 규칙을 따른다: `path_len >= APP_PATH_MAX_LEN(128)` → `ERR_INVALID_PARAM`.
-* 파일 크기 상한은 `MAX_MOTION_FILE_BYTES = 10 * 1024 * 1024 = 10_485_760` 바이트다. 이를 넘는
+* 파일 크기 상한은 `MAX_MOTION_FILE_BYTES = 2 * 1024 * 1024 = 2_097_152` 바이트다. 이를 넘는
   요청은 오류이고, **부분 파일을 남기지 않는다.**
 * `0x24` / `0x25` 는 `APP_CONTENT_MAX_LEN` 을 **참조하지 않는다.** 2048 바이트 상한을 피하는 것이
   이 경로의 존재 이유다. 반대로 프레임 상한 4096 은 그대로 지킨다 — 한 청크가 그 안에 들어간다.
@@ -161,7 +161,7 @@ Offset  Size      Field      Type    Description
 |------|------|
 | payload 길이 불일치 | `ERR_INVALID_INPUT (0x01)` |
 | `path_len >= 128` | `ERR_INVALID_PARAM (0x03)` |
-| `total_size > 10_485_760` | `ERR_INVALID_PARAM (0x03)` |
+| `total_size > 2_097_152` | `ERR_INVALID_PARAM (0x03)` |
 | 경로가 `Motion/` 직하의 단일 파일이 아님 | `ERR_INVALID_PARAM (0x03)` |
 | **다른 경로로** 세션이 이미 열려 있음 | `ERR_TX_BUSY (0x07)` |
 

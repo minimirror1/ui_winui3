@@ -150,8 +150,8 @@ pub async fn device_list_motion_files(
 /// consistent (right offsets, an eventual EOF flag) still needs the CRC check to be caught.
 ///
 /// Holds the live-service lock for the whole chunk loop, the same way `files.rs`'s commands hold
-/// it for one request — just for longer: a 10MB file at `MAX_READ_CHUNK_BYTES` (4083) is roughly
-/// 2500 round trips before this returns. Stage 2 will likely want to stream straight to disk
+/// it for one request — just for longer: a 2MB file at `MAX_READ_CHUNK_BYTES` (4083) is roughly
+/// 500 round trips before this returns. Stage 2 will likely want to stream straight to disk
 /// instead of handing a multi-megabyte `Vec<u8>` back over Tauri IPC; that rework is out of scope
 /// here.
 #[tauri::command]

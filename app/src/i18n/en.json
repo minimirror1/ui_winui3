@@ -167,7 +167,7 @@
   "DeviceDetail_MotionPick": "Choose File",
   "DeviceDetail_MotionFileName": "File name",
   "DeviceDetail_MotionSend": "Send",
-  "DeviceDetail_MotionSizeTooLarge": "File exceeds the 10MB limit.",
+  "DeviceDetail_MotionSizeTooLarge": "File exceeds the 2MB limit.",
   "DeviceDetail_MotionInvalidName": "Enter a valid file name.",
   "DeviceDetail_VerifyDialogTitle": "Verification Result",
   "DeviceDetail_VerifyDialogOK": "OK",

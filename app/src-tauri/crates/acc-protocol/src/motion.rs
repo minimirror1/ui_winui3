@@ -10,8 +10,8 @@ use crate::proto::{DEVICE_FRAME_MAX_BYTES, REQUEST_HEADER_SIZE, RESPONSE_HEADER_
 /// same path style as the existing `Media/`.
 pub const MOTION_DIR: &str = "Motion/";
 
-/// 10 * 1024 * 1024.
-pub const MAX_MOTION_FILE_BYTES: u32 = 10 * 1024 * 1024;
+/// 2 * 1024 * 1024.
+pub const MAX_MOTION_FILE_BYTES: u32 = 2 * 1024 * 1024;
 
 /// Largest `data` a CMD_READ_FILE_CHUNK response can carry inside the 4096-byte frame limit.
 /// DEVICE_FRAME_MAX_BYTES - RESPONSE_HEADER_SIZE - 4(offset) - 2(data_len) - 1(flags) = 4083

@@ -13,7 +13,7 @@ import type { MotionPushDto } from "@/ipc/MotionPushDto";
 
 /** `docs/motion-file-transfer.md` §2: `MAX_MOTION_FILE_BYTES`. Checked here too so an oversized
  * pick never reaches `devicePushMotionFile`. */
-const MAX_MOTION_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_MOTION_FILE_BYTES = 2 * 1024 * 1024;
 
 /** `docs/motion-file-transfer.md` §3.3's `Motion/<name>` rules, the subset the UI pre-flights. */
 function isValidPushName(name: string): boolean {
