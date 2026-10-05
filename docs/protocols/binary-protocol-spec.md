@@ -121,6 +121,7 @@ JSON                          → Binary
 | `0x03` | CMD_MOVE | `"move"` | REQ/RESP |
 | `0x04` | CMD_MOTION_CTRL | `"motion_ctrl"` | REQ/RESP |
 | `0x05` | CMD_POWER_CTRL | `"power_ctrl"` | REQ/RESP |
+| `0x07` | CMD_GET_VERSION | `"get_version"` | REQ/RESP |
 | `0x10` | CMD_GET_MOTORS | `"get_motors"` | REQ/RESP |
 | `0x11` | CMD_GET_MOTOR_STATE | `"get_motor_state"` | REQ/RESP |
 | `0x20` | CMD_GET_FILES | `"get_files"` | REQ/RESP |
@@ -128,6 +129,10 @@ JSON                          → Binary
 | `0x22` | CMD_SAVE_FILE | `"save_file"` | REQ/RESP |
 | `0x23` | CMD_VERIFY_FILE | `"verify_file"` | REQ/RESP |
 | `0xFF` | CMD_ERROR | `"error"` | RESP only |
+
+> **`0x07` CMD_GET_VERSION 은 현재 `stm32_xbee_com` 에 아직 없다.** 펌웨어/통신 라이브러리 버전을
+> 4자리로 묻는 질의이고, 요청·응답 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에
+> 있다. 구형 보드는 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
 
 > **예약 범위 (현재 사용 금지):**
 > - `0xE0~0xEF` — 향후 STM32→PC 비요청 이벤트(Push) 명령 블록 (§2.1 참조)

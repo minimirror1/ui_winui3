@@ -69,6 +69,11 @@ wire_enum! {
         MotionCtrl = 0x04,
         PowerCtrl = 0x05,
         ErrorClear = 0x06,
+        // `0x07` is NOT in the current `stm32_xbee_com` firmware: `.ref/stm32_xbee_com`'s
+        // `Inc/binary_com.h` jumps from `0x06` straight to `0x10`, leaving `0x07`-`0x0F` unused.
+        // This is the contract STM32 should implement later for the firmware/protocol version
+        // query; see docs/device-version.md.
+        GetVersion = 0x07,
         GetMotors = 0x10,
         GetMotorState = 0x11,
         GetFiles = 0x20,

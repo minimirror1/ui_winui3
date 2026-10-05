@@ -99,6 +99,7 @@ pub fn run() {
             commands::backend::backend_update_store,
             commands::device::device_get_motor_state,
             commands::device::device_get_motors,
+            commands::device::device_get_version,
             commands::device::device_motion_ctrl,
             commands::device::device_move_motor,
             commands::device::device_ping,

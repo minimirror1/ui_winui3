@@ -25,8 +25,14 @@ use ts_rs::TS;
 use acc_core::device::{apply_backend_names, Device as CoreDevice, DeviceCardStatus, MotionState};
 use acc_core::settings::AppSettings;
 use acc_core::timezone;
+use acc_protocol::deserializer::parse_get_version_response;
+use acc_protocol::firmware;
 use acc_protocol::motors::MotorState as CoreMotorState;
-use acc_protocol::{motors, serializer::encode_move, BinaryMotionAction, HOST_ID};
+use acc_protocol::{
+    motors,
+    serializer::{encode_get_version, encode_move},
+    BinaryCommand, BinaryMotionAction, HOST_ID,
+};
 use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
@@ -205,6 +211,21 @@ fn card_status_str(status: DeviceCardStatus) -> &'static str {
         DeviceCardStatus::Playing => "Playing",
         DeviceCardStatus::Fault => "Fault",
     }
+}
+
+/// What `device_get_version` reports: the two four-part versions, or why there are none.
+///
+/// Both strings are `null` whenever the query did not produce a version — no answer, a refusal, a
+/// malformed payload — and `error` then carries the sentence to show. **A version is never
+/// invented**: a board that does not know `CMD_GET_VERSION` has to read as "unknown", not as
+/// `0.0.0.0`. See `docs/device-version.md` §4.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/DeviceVersionDto.ts")]
+pub struct DeviceVersionDto {
+    pub firmware_version: Option<String>,
+    pub protocol_version: Option<String>,
+    pub error: Option<String>,
 }
 
 /// `ScanDialogViewModel.Progress` — one event per id scanned, in range order.
@@ -529,6 +550,48 @@ pub async fn device_get_motor_state(
     motors::apply_patches(&mut current, &patches);
 
     Ok(current.iter().map(MotorDto::from).collect())
+}
+
+/// `CMD_GET_VERSION` (`0x07`) — the device's firmware version and the version of the XBee
+/// communication library (`stm32_xbee_com`) it was built against.
+///
+/// Built, sent and parsed here with `acc_protocol`'s encoder/decoder over
+/// `SerialService::send_binary_query`, the same shape `commands/ops.rs` uses for
+/// GET_OPERATE_TIME — no dedicated `acc_xbee::SerialService` method, and no retry policy of its
+/// own: this is one ordinary query with the ordinary response timeout. A board that predates the
+/// opcode refuses with `ERR_UNKNOWN_CMD`, which the correlator folds onto this waiter
+/// (`acc_xbee::correlation`), so the refusal arrives instead of a timeout.
+#[tauri::command]
+pub async fn device_get_version(
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<DeviceVersionDto, String> {
+    let mut service = live_service(&state).await?;
+
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let packet = encode_get_version(HOST_ID, device_id);
+    let outcome = service
+        .send_binary_query(device_id, BinaryCommand::GetVersion, &packet)
+        .await
+        .map_err(|err| err.to_string())
+        .and_then(|response| firmware::try_ok_payload(response.as_deref()))
+        .and_then(|payload| {
+            parse_get_version_response(&payload)
+                .ok_or_else(|| "Invalid version payload.".to_owned())
+        });
+
+    Ok(match outcome {
+        Ok(version) => DeviceVersionDto {
+            firmware_version: Some(version.firmware.to_string()),
+            protocol_version: Some(version.protocol.to_string()),
+            error: None,
+        },
+        Err(message) => DeviceVersionDto {
+            firmware_version: None,
+            protocol_version: None,
+            error: Some(message),
+        },
+    })
 }
 
 /// `PlayMotionAsync`/`StopMotionAsync`/`PauseMotionAsync`/`RepeatPlayMotionAsync`/

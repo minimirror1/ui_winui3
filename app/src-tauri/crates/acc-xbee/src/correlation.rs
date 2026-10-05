@@ -64,6 +64,17 @@ fn is_motion_file_command(cmd: u8) -> bool {
     )
 }
 
+/// The commands a `CMD_ERROR` (`0xFF`) frame may complete — see
+/// [`ResponseCorrelator::take_cmd_error`].
+///
+/// Deliberately a *different* set from [`is_motion_file_command`], which is the DONE-timeout
+/// predicate: `CMD_GET_VERSION` folds a refusal but keeps the ordinary response timeout, because
+/// it neither retries on silence nor is one of the opcodes `docs/link-recovery.md` §3 shortened
+/// the DONE wait for.
+fn folds_cmd_error(cmd: u8) -> bool {
+    is_motion_file_command(cmd) || cmd == BinaryCommand::GetVersion.as_u8()
+}
+
 /// `GetCmdFromPacket` — the command byte of a request packet, or
 /// [`BinaryCommand::Error`] for a packet too short to have one.
 #[must_use]
@@ -159,10 +170,10 @@ impl ResponseCorrelator {
         if self.pending.remove(&key) {
             return Some(key);
         }
-        self.take_motion_error(&header)
+        self.take_cmd_error(&header)
     }
 
-    /// The motion waiter a `CMD_ERROR` (`0xFF`) frame answers, removing it.
+    /// The waiter a `CMD_ERROR` (`0xFF`) frame answers, removing it.
     ///
     /// The firmware refuses a request with its own `CMD_ERROR` command byte rather than the one
     /// it was asked with — `SendBinaryResponse(ctx, tar_id, (uint8_t)CMD_ERROR, ...)`, which VD's
@@ -170,14 +181,17 @@ impl ResponseCorrelator {
     /// would be dropped. For `0x24`-`0x28` that is the difference between showing the device's
     /// own refusal and reading it as silence: the stop-and-wait of
     /// `docs/motion-file-transfer.md` §8.1 would re-send the identical frame five times and then
-    /// report that the device stopped answering.
+    /// report that the device stopped answering. For `CMD_GET_VERSION` (`0x07`) it is the whole
+    /// answer a board that predates the opcode can give — `ERR_UNKNOWN_CMD` — and dropping it
+    /// would make an old board indistinguishable from a silent one for a response timeout
+    /// (`docs/device-version.md` §4).
     ///
-    /// Only those five opcodes fold it, because they are the only ones that retry on silence; a
-    /// `CMD_ERROR` arriving while any other command is pending stays unmatched, as before. The
+    /// Only the commands in [`folds_cmd_error`] fold it; a `CMD_ERROR` arriving while any other
+    /// command is pending stays unmatched, as before. The
     /// [`DeviceCommandGate`](crate::gate::DeviceCommandGate) holds one request per device at a
     /// time, so there is normally exactly one candidate — when there is more than one the lowest
-    /// command byte is taken, so that one motion waiter and nothing else is ever consumed.
-    fn take_motion_error(&mut self, header: &ResponseHeader) -> Option<ResponseKey> {
+    /// command byte is taken, so that one waiter and nothing else is ever consumed.
+    fn take_cmd_error(&mut self, header: &ResponseHeader) -> Option<ResponseKey> {
         if header.cmd != BinaryCommand::Error.as_u8() {
             return None;
         }
@@ -186,9 +200,7 @@ impl ResponseCorrelator {
             .pending
             .iter()
             .copied()
-            .filter(|pending| {
-                pending.device_id == header.src_id && is_motion_file_command(pending.cmd)
-            })
+            .filter(|pending| pending.device_id == header.src_id && folds_cmd_error(pending.cmd))
             .min_by_key(|pending| pending.cmd)?;
         self.pending.remove(&key);
         Some(key)

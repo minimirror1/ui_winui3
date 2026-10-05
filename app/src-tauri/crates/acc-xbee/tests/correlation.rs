@@ -211,6 +211,88 @@ fn a_cmd_error_frame_consumes_one_motion_waiter_and_nothing_else() {
     assert_eq!(correlator.pending_count(), 3);
 }
 
+// ── a `CMD_ERROR` refusal of `CMD_GET_VERSION` (`0x07`) ───────────────────────────
+
+#[test]
+fn a_cmd_error_frame_answers_the_get_version_that_asked() {
+    // A board that predates `0x07` answers `ERR_UNKNOWN_CMD` under `CMD_ERROR`. Dropping that
+    // frame would make an old board look like a silent one for a whole response timeout, and the
+    // version fields would sit on "—" until it expired instead of immediately.
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::GetVersion.as_u8());
+    assert!(correlator.register(key));
+
+    let matched = correlator.take_match(&error_response(1, BinaryErrorCode::UnknownCmd));
+
+    assert_eq!(
+        matched,
+        Some(key),
+        "CMD_ERROR must fold onto the pending 0x07"
+    );
+    assert!(!correlator.is_pending(key), "matching consumes the waiter");
+    assert_eq!(correlator.pending_count(), 0);
+}
+
+#[test]
+fn a_cmd_error_frame_from_another_device_does_not_answer_the_get_version_waiter() {
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::GetVersion.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&error_response(2, BinaryErrorCode::UnknownCmd)),
+        None
+    );
+    assert!(correlator.is_pending(key), "the waiter is untouched");
+    assert_eq!(correlator.pending_count(), 1);
+}
+
+#[test]
+fn a_real_get_version_answer_still_matches() {
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::GetVersion.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&response(1, BinaryCommand::GetVersion)),
+        Some(key)
+    );
+    assert_eq!(correlator.pending_count(), 0);
+}
+
+#[test]
+fn a_cmd_error_frame_consumes_one_waiter_when_get_version_and_a_motion_opcode_both_wait() {
+    // Same rule as the motion-only case above: the gate allows one request per device, so this
+    // should not arise; if it does, the lowest command byte is taken and nothing else is touched.
+    let mut correlator = ResponseCorrelator::new();
+    let version = ResponseKey::for_request(1, BinaryCommand::GetVersion.as_u8());
+    let read = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    for key in [version, read] {
+        assert!(correlator.register(key));
+    }
+
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::UnknownCmd)),
+        Some(version)
+    );
+    assert!(correlator.is_pending(read));
+    assert_eq!(correlator.pending_count(), 1);
+}
+
+#[test]
+fn get_version_keeps_the_ordinary_send_and_done_bounds() {
+    // Folding `CMD_ERROR` is the *only* thing `0x07` was given. It does not retry on silence, so
+    // it must not inherit the motion opcodes' two-interval DONE give-up.
+    assert_eq!(
+        done_timeout_ms(BinaryCommand::GetVersion.as_u8()),
+        SESSION_TIMEOUT_MS
+    );
+    assert_eq!(
+        session_timeout_ms(BinaryCommand::GetVersion.as_u8()),
+        SESSION_TIMEOUT_MS
+    );
+}
+
 #[test]
 fn registering_the_same_key_twice_reports_the_collision() {
     let mut correlator = ResponseCorrelator::new();

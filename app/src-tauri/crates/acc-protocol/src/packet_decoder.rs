@@ -274,6 +274,7 @@ fn decode_response_payload(header: &ResponseHeader, payload: &[u8]) -> String {
 
     match header.command() {
         Some(BinaryCommand::Pong) => decode_pong(payload, header),
+        Some(BinaryCommand::GetVersion) => decode_device_version(payload, header),
         Some(BinaryCommand::SaveFile) => decode_path_payload(payload, header, "path"),
         Some(BinaryCommand::VerifyFile) => decode_verify(payload, header),
         Some(BinaryCommand::MotionCtrl) => decode_motion_ctrl(payload, header),
@@ -307,6 +308,20 @@ fn decode_pong(payload: &[u8], header: &ResponseHeader) -> String {
     lines.push(format!("total_ms={total_ms}"));
     lines.push(format!("current={}", format_timespan(current_ms)));
     lines.push(format!("total={}", format_timespan(total_ms)));
+    lines.push(format!("raw={}", to_hex(payload)));
+    join(&lines)
+}
+
+fn decode_device_version(payload: &[u8], header: &ResponseHeader) -> String {
+    let Some(version) = deserializer::parse_get_version_response(payload) else {
+        return malformed_payload(header, payload, "invalid GET_VERSION payload");
+    };
+
+    let firmware = version.firmware;
+    let protocol = version.protocol;
+    let mut lines = response_header_lines(header);
+    lines.push(format!("firmware={firmware}"));
+    lines.push(format!("protocol={protocol}"));
     lines.push(format!("raw={}", to_hex(payload)));
     join(&lines)
 }
@@ -565,6 +580,7 @@ fn try_parse_hex(hex: &str) -> Option<Vec<u8>> {
 /// `ProtocolCommandName` — the firmware's own `CMD_*` spelling.
 fn protocol_command_name(cmd: u8) -> String {
     match BinaryCommand::from_u8(cmd) {
+        Some(BinaryCommand::GetVersion) => "GET_VERSION".to_owned(),
         Some(BinaryCommand::GetMotors) => "GET_MOTORS".to_owned(),
         Some(BinaryCommand::GetMotorState) => "GET_MOTOR_STATE".to_owned(),
         Some(BinaryCommand::GetFiles) => "GET_FILES".to_owned(),

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { invoke as invokeWithToast } from "./invoke";
 import type { DeviceDto } from "./DeviceDto";
+import type { DeviceVersionDto } from "./DeviceVersionDto";
 import type { FileListingDto } from "./FileListingDto";
 import type { GetFileDto } from "./GetFileDto";
 import type { MotorDto } from "./MotorDto";
@@ -32,6 +33,18 @@ export function deviceGetMotors(deviceId: number): Promise<MotorDto[]> {
 /** `RefreshMotorStateForDeviceAsync` — GET_MOTOR_STATE, merged onto `motors` by the backend. */
 export function deviceGetMotorState(deviceId: number, motors: MotorDto[]): Promise<MotorDto[]> {
   return invoke<MotorDto[]>("device_get_motor_state", { deviceId, motors });
+}
+
+/**
+ * `CMD_GET_VERSION` — the device's firmware version and the version of the XBee communication
+ * library it was built against, both as `"a.b.c.d"`.
+ *
+ * Plain `invoke`, not the toast wrapper: a board that does not know the opcode refuses every time
+ * it is asked, and the header shows that as `—` with the device's sentence in a tooltip rather
+ * than as a toast per device visit.
+ */
+export function deviceGetVersion(deviceId: number): Promise<DeviceVersionDto> {
+  return invoke<DeviceVersionDto>("device_get_version", { deviceId });
 }
 
 /**

@@ -94,6 +94,12 @@ pub fn encode_error_clear(src_id: u8, tar_id: u8) -> Vec<u8> {
     build_request(src_id, tar_id, BinaryCommand::ErrorClear, &[])
 }
 
+/// `0x07` CMD_GET_VERSION — payload 없음. 비어 있지 않은 payload 는 장치가
+/// `ERR_INVALID_INPUT` 로 거절한다. See docs/device-version.md.
+pub fn encode_get_version(src_id: u8, tar_id: u8) -> Vec<u8> {
+    build_request(src_id, tar_id, BinaryCommand::GetVersion, &[])
+}
+
 /// §4.4 GET_MOTORS — payload 없음.
 pub fn encode_get_motors(src_id: u8, tar_id: u8) -> Vec<u8> {
     build_request(src_id, tar_id, BinaryCommand::GetMotors, &[])

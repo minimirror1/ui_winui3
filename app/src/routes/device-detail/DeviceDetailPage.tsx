@@ -11,6 +11,7 @@ import { FilesTab } from "./FilesTab";
 import { PowerTab } from "./PowerTab";
 import { MotionTab } from "./MotionTab";
 import { useMotorPolling } from "./useMotorPolling";
+import { useDeviceVersion } from "./useDeviceVersion";
 
 const TABS = ["overview", "power", "files", "motion"] as const;
 type DetailTab = (typeof TABS)[number];
@@ -51,9 +52,13 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   // `SetMotorsPollingAllowed` — only polls while this component has the Overview tab mounted.
   useMotorPolling(tab === "overview" ? deviceId : null);
 
+  // Asked once per device id, whatever tab is open — the header is always on screen. Not polled;
+  // see `useDeviceVersion`.
+  const version = useDeviceVersion(deviceId);
+
   return (
     <div className="space-y-4">
-      <DeviceHeader device={device} onBack={() => navigate("/dashboard")} />
+      <DeviceHeader device={device} version={version} onBack={() => navigate("/dashboard")} />
 
       {loadError && (
         <p className="text-sm text-[var(--conn-critical)]" role="alert">

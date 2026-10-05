@@ -3,6 +3,7 @@
 //! STM32 → PC 방향 응답 디코딩. 부분/절단 응답을 던지지 않고 흘려보내는 C# 동작을 유지한다 —
 //! 장치는 잘린 프레임에도 `BIN_STATUS_OK` 를 붙여 보내므로 파서가 관대해야 한다.
 
+use crate::device_version::{DeviceVersion, VersionQuad, DEVICE_VERSION_PAYLOAD_SIZE};
 use crate::error::ProtocolError;
 use crate::motion::READ_CHUNK_FLAG_EOF;
 use crate::motors::MotorStatePatch;
@@ -91,6 +92,25 @@ fn decode_power_status(payload: &[u8]) -> PowerStatus {
 fn decode_error_status(payload: &[u8]) -> bool {
     let offset = PONG_PAYLOAD_SIZE + 1;
     payload.len() > offset && payload[offset] != 0x00
+}
+
+// ── 0x07 CMD_GET_VERSION 응답 ─────────────────────────────────────────
+
+/// `CMD_GET_VERSION` 응답 — 펌웨어 버전과 XBee 프로토콜(통신 라이브러리) 버전.
+///
+/// [`DEVICE_VERSION_PAYLOAD_SIZE`] 보다 짧으면 `None`: 두 버전 중 하나를 0 으로 꾸며서
+/// 돌려주면 "버전을 모른다" 와 "버전이 0.0.0.0 이다" 를 구분할 수 없다. 반대로 8바이트를 넘는
+/// 뒷부분은 **무시한다** — 그 자리는 예약이고, 모르는 필드 때문에 아는 두 버전을 버릴 이유가
+/// 없다. See docs/device-version.md §3.
+pub fn parse_get_version_response(payload: &[u8]) -> Option<DeviceVersion> {
+    if payload.len() < DEVICE_VERSION_PAYLOAD_SIZE {
+        return None;
+    }
+
+    Some(DeviceVersion {
+        firmware: VersionQuad::new(payload[0], payload[1], payload[2], payload[3]),
+        protocol: VersionQuad::new(payload[4], payload[5], payload[6], payload[7]),
+    })
 }
 
 // ── §4.5 GET_MOTOR_STATE 응답 ─────────────────────────────────────────

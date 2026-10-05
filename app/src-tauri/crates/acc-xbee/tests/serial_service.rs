@@ -15,10 +15,10 @@ use acc_core::{DeviceCardStatus, MotionState};
 use acc_protocol::deserializer::{
     parse_get_motors_response, parse_read_file_chunk_response, parse_write_file_chunk_response,
 };
-use acc_protocol::serializer::{encode_ping_with_time, encode_power_ctrl};
+use acc_protocol::serializer::{encode_get_version, encode_ping_with_time, encode_power_ctrl};
 use acc_protocol::{
-    BinaryCommand, BinaryPowerAction, LocalTimestamp, PingTimePayload, PowerStatus, HOST_ID,
-    REQUEST_HEADER_SIZE,
+    BinaryCommand, BinaryErrorCode, BinaryPowerAction, LocalTimestamp, PingTimePayload,
+    PowerStatus, HOST_ID, REQUEST_HEADER_SIZE,
 };
 use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
 use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialService};
@@ -605,6 +605,47 @@ async fn a_cmd_error_refusal_answers_the_motion_query_instead_of_timing_out() {
     assert_eq!(
         acc_protocol::firmware::try_ok_payload(Some(&response)).unwrap_err(),
         "File not found."
+    );
+}
+
+#[tokio::test]
+async fn a_cmd_error_refusal_answers_the_get_version_query_instead_of_timing_out() {
+    // A board that predates `0x07` answers `ERR_UNKNOWN_CMD` under `CMD_ERROR`. The query has to
+    // come back with that frame, so the version fields fall to "—" at once rather than after a
+    // whole response timeout. `CMD_GET_VERSION` keeps the ordinary send/DONE bounds either way —
+    // `tests/correlation.rs` pins that.
+    let clock = ManualClock::new();
+    let unknown_cmd = BinaryErrorCode::UnknownCmd.as_u8();
+    let link = ScriptedLink::new(
+        clock.clone(),
+        [
+            (0, support::done_frame(1)),
+            (0, error_read(DEVICE_ID, unknown_cmd)),
+        ],
+    );
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 1_000,
+        },
+        link,
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query(
+            DEVICE_ID,
+            BinaryCommand::GetVersion,
+            &encode_get_version(HOST_ID, DEVICE_ID),
+        )
+        .await
+        .expect("no serial error")
+        .expect("the refusal is a response, not silence");
+
+    assert_eq!(
+        acc_protocol::firmware::try_ok_payload(Some(&response)).unwrap_err(),
+        "Device did not recognize the command."
     );
 }
 
