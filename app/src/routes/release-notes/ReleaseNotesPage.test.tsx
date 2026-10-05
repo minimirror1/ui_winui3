@@ -36,7 +36,7 @@ describe("ReleaseNotesPage", () => {
   });
 
   it("renders every version in the list, newest first", async () => {
-    getAppVersion.mockResolvedValue("1.1.17");
+    getAppVersion.mockResolvedValue("1.1.18");
     renderPage();
     await flushIpc();
 
@@ -49,7 +49,7 @@ describe("ReleaseNotesPage", () => {
   });
 
   it("defaults the selection to the release note matching the running app version", async () => {
-    getAppVersion.mockResolvedValue("1.1.17");
+    getAppVersion.mockResolvedValue("1.1.18");
     renderPage();
     await flushIpc();
 
@@ -67,7 +67,7 @@ describe("ReleaseNotesPage", () => {
   });
 
   it("shows no installed badge for a version that isn't the running app version", async () => {
-    getAppVersion.mockResolvedValue("1.1.17");
+    getAppVersion.mockResolvedValue("1.1.18");
     renderPage();
     await flushIpc();
 
@@ -79,7 +79,7 @@ describe("ReleaseNotesPage", () => {
   });
 
   it("selecting a version shows its items", async () => {
-    getAppVersion.mockResolvedValue("1.1.17");
+    getAppVersion.mockResolvedValue("1.1.18");
     renderPage();
     await flushIpc();
 
