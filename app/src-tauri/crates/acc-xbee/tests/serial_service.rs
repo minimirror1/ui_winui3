@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
-use acc_protocol::deserializer::parse_get_motors_response;
+use acc_protocol::deserializer::{parse_get_motors_response, parse_write_file_chunk_response};
 use acc_protocol::serializer::{encode_ping_with_time, encode_power_ctrl};
 use acc_protocol::{
     BinaryCommand, BinaryPowerAction, LocalTimestamp, PingTimePayload, PowerStatus, HOST_ID,
@@ -424,6 +424,150 @@ async fn a_lost_response_fragment_is_recovered_by_a_nack() {
 
     assert!(ok_payload(&response, BinaryCommand::GetMotors).is_some());
     assert_eq!(service.xbee().nacks_sent(), 1);
+}
+
+// ── the response-acceptance predicate (the motion stop-and-wait's stale answers) ────────
+//
+// `send_binary_query_accepting` is what lets a caller that may re-send the identical frame say
+// which of two answers carrying the same `(device, command)` key is its own. The frames below
+// are hand-built rather than produced by `PeerLink`: `VirtualDeviceManager` does not speak
+// `0x24`-`0x28`, and what is under test here is the correlation layer, not the device.
+
+/// A `0x27` ack frame — `[SrcId][TarId][Cmd][Status][PayloadLen LE]` + `path_len(2) + path +
+/// offset(4)` — already fragmented and wrapped as an RX Packet from the peer.
+fn chunk_ack_read(device_id: u8, path: &str, offset: u32) -> Vec<u8> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&(path.len() as u16).to_le_bytes());
+    payload.extend_from_slice(path.as_bytes());
+    payload.extend_from_slice(&offset.to_le_bytes());
+
+    let mut frame = vec![
+        device_id,
+        HOST_ID,
+        BinaryCommand::WriteFileChunk.as_u8(),
+        0x00,
+    ];
+    frame.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+    frame.extend_from_slice(&payload);
+
+    let fragments = support::fragments_of(&frame);
+    assert_eq!(fragments.len(), 1, "an ack has to stay one fragment here");
+    support::rx_packet_frame(&fragments[0], PEER_ADDRESS)
+}
+
+/// The two acks, in the order a lost answer puts them on the air: the previous chunk's ack
+/// first, then this chunk's.
+fn stale_then_fresh_link(clock: &ManualClock, path: &str) -> ScriptedLink {
+    ScriptedLink::new(
+        clock.clone(),
+        [
+            // The DONE for the request this test sends, so the send itself succeeds.
+            (0, support::done_frame(1)),
+            (0, chunk_ack_read(DEVICE_ID, path, 0)),
+            (0, chunk_ack_read(DEVICE_ID, path, 4_083)),
+        ],
+    )
+}
+
+#[tokio::test]
+async fn a_stale_ack_echoing_a_lower_offset_is_discarded_and_the_fresh_one_is_accepted() {
+    let clock = ManualClock::new();
+    let path = "Motion/a.bin";
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 5_000,
+        },
+        stale_then_fresh_link(&clock, path),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query_accepting(
+            DEVICE_ID,
+            BinaryCommand::WriteFileChunk,
+            b"request",
+            |frame| echoed_ack_offset(frame) >= Some(4_083),
+        )
+        .await
+        .expect("no serial error")
+        .expect("the fresh ack still arrives");
+
+    assert_eq!(
+        echoed_ack_offset(&response),
+        Some(4_083),
+        "the stale ack must not be returned as this query's answer"
+    );
+}
+
+#[tokio::test]
+async fn without_a_predicate_the_stale_ack_is_what_the_query_returns() {
+    // The control for the test above: `send_binary_query` keys on `(device, command)` alone, so
+    // the previous attempt's ack is handed to this query — which is exactly the failure the
+    // predicate exists to stop.
+    let clock = ManualClock::new();
+    let path = "Motion/a.bin";
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 5_000,
+        },
+        stale_then_fresh_link(&clock, path),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::WriteFileChunk, b"request")
+        .await
+        .expect("no serial error")
+        .expect("something answered");
+
+    assert_eq!(echoed_ack_offset(&response), Some(0));
+}
+
+#[tokio::test]
+async fn a_rejected_answer_does_not_end_the_query_as_a_silence() {
+    // Nothing but the stale ack ever arrives: the predicate discards it and the query waits out
+    // its own window, then reports silence — `Ok(None)`, the stop-and-wait's retry trigger —
+    // rather than returning the wrong frame or failing.
+    let clock = ManualClock::new();
+    let path = "Motion/a.bin";
+    let link = ScriptedLink::new(
+        clock.clone(),
+        [
+            (0, support::done_frame(1)),
+            (0, chunk_ack_read(DEVICE_ID, path, 0)),
+        ],
+    );
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 1_000,
+        },
+        link,
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query_accepting(
+            DEVICE_ID,
+            BinaryCommand::WriteFileChunk,
+            b"request",
+            |frame| echoed_ack_offset(frame) >= Some(4_083),
+        )
+        .await
+        .expect("no serial error");
+
+    assert!(response.is_none());
+}
+
+/// The offset a `0x27` ack echoes, read straight off the response frame.
+fn echoed_ack_offset(frame: &[u8]) -> Option<u32> {
+    let payload = ok_payload(frame, BinaryCommand::WriteFileChunk)?;
+    parse_write_file_chunk_response(&payload).map(|ack| ack.offset)
 }
 
 // ── the shared device command gate ──────────────────────────────────────

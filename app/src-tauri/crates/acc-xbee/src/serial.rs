@@ -36,7 +36,9 @@ use acc_protocol::{
 };
 
 use crate::clock::Clock;
-use crate::correlation::{command_from_packet, session_timeout_ms, ResponseKey, SlidingDeadline};
+use crate::correlation::{
+    command_from_packet, done_timeout_ms, session_timeout_ms, ResponseKey, SlidingDeadline,
+};
 use crate::error::SerialError;
 use crate::frame::BROADCAST_ADDRESS_64;
 use crate::gate::DeviceCommandGate;
@@ -255,9 +257,13 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             return Ok(());
         }
 
-        let timeout_ms = session_timeout_ms(command_from_packet(packet));
-        self.xbee
-            .send_message(packet, BROADCAST_ADDRESS_64, timeout_ms)?;
+        let cmd = command_from_packet(packet);
+        self.xbee.send_message(
+            packet,
+            BROADCAST_ADDRESS_64,
+            session_timeout_ms(cmd),
+            done_timeout_ms(cmd),
+        )?;
         Ok(())
     }
 
@@ -271,6 +277,35 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         Ok(self
             .send_binary_query_with_source(device_id, cmd, packet)
             .await?
+            .map(|response| response.data))
+    }
+
+    /// [`SerialService::send_binary_query`] with a say in *which* answer counts.
+    ///
+    /// The correlator keys on `(device, command)` alone, which is all C# ever had. Once a caller
+    /// may re-send the identical frame — the motion stop-and-wait of `docs/link-recovery.md` §3 —
+    /// a late answer to the *previous* attempt carries that same key and would be handed to the
+    /// query now waiting. `accept` is the caller's chance to recognise one: a frame it rejects is
+    /// discarded and the wait continues inside the same response window, instead of being
+    /// returned as this query's answer. Accepting everything is exactly
+    /// [`SerialService::send_binary_query`].
+    ///
+    /// Draining the service's pending events before sending would not do: a stale frame can
+    /// still be sitting in the OS serial buffer, unread.
+    pub async fn send_binary_query_accepting(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+        accept: impl Fn(&[u8]) -> bool,
+    ) -> Result<Option<Vec<u8>>, SerialError> {
+        if !self.is_connected() {
+            return Ok(None);
+        }
+
+        let _permit = self.gate.acquire(device_id).await;
+        Ok(self
+            .query_locked_accepting(device_id, cmd, packet, &accept)?
             .map(|response| response.data))
     }
 
@@ -439,12 +474,24 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         }
     }
 
-    /// The body of `SendBinaryQueryWithSourceAsync` that runs with the device's gate held.
+    /// The body of `SendBinaryQueryWithSourceAsync` that runs with the device's gate held,
+    /// accepting whatever answer the correlator matches.
     fn query_locked(
         &mut self,
         device_id: u8,
         cmd: BinaryCommand,
         packet: &[u8],
+    ) -> Result<Option<ReceivedResponse>, SerialError> {
+        self.query_locked_accepting(device_id, cmd, packet, &|_| true)
+    }
+
+    /// [`SerialService::query_locked`] with the caller's acceptance predicate.
+    fn query_locked_accepting(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+        accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
         self.record_tx(packet);
 
@@ -463,11 +510,13 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         let key = ResponseKey::for_request(device_id, cmd.as_u8());
         self.correlator.register(key);
 
-        // `using var sendCts = new CancellationTokenSource(GetSessionTimeoutMs(cmd))`.
+        // `using var sendCts = new CancellationTokenSource(GetSessionTimeoutMs(cmd))`, plus the
+        // DONE bound the send gives up on when nothing of it reached the device at all.
         let sent = self.xbee.send_message(
             packet,
             BROADCAST_ADDRESS_64,
             session_timeout_ms(cmd.as_u8()),
+            done_timeout_ms(cmd.as_u8()),
         );
         match sent {
             Ok(true) => {}
@@ -483,13 +532,14 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             }
         }
 
-        self.await_response(key)
+        self.await_response(key, accept)
     }
 
     /// The `timeoutCts` wait, with `OnFragmentActivity` re-arming it.
     fn await_response(
         &mut self,
         key: ResponseKey,
+        accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
         let mut deadline =
             SlidingDeadline::new(self.clock.now_ms(), self.config.response_timeout_ms);
@@ -522,10 +572,17 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                         }
                         let matched = self.correlator.take_match(&data);
                         if matched == Some(key) {
-                            return Ok(Some(ReceivedResponse {
-                                data,
-                                source_address,
-                            }));
+                            if accept(&data) {
+                                return Ok(Some(ReceivedResponse {
+                                    data,
+                                    source_address,
+                                }));
+                            }
+                            // Not this query's answer after all: `take_match` has already
+                            // consumed the waiter, so put it back and keep waiting out the same
+                            // window. The frame is dropped, not failed on and not counted as a
+                            // response.
+                            self.correlator.register(key);
                         }
                     }
                     _ => {}

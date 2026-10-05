@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use acc_link::fragment::SESSION_TIMEOUT_MS;
+use acc_link::fragment::{DONE_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 use acc_link::session::Millis;
 use acc_protocol::deserializer::try_parse_response_header;
 use acc_protocol::{BinaryCommand, ResponseHeader};
@@ -29,6 +29,39 @@ pub fn session_timeout_ms(cmd: u8) -> u64 {
     } else {
         SESSION_TIMEOUT_MS
     }
+}
+
+/// How long the sender waits for a DONE after its last fragment went out, by command.
+///
+/// The five motion opcodes (`0x24`-`0x28`) get the firmware's own two-interval give-up,
+/// [`DONE_TIMEOUT_MS`]; every other command keeps the [`SESSION_TIMEOUT_MS`] bound it has always
+/// had. This is the one clock `docs/link-recovery.md` §3 changes: a single-fragment motion
+/// request lost on the air has no RX session on the device, so no NACK and no DONE ever come
+/// back, and 30 s of silence per attempt is thirty times what the firmware itself waits.
+///
+/// `PING` is deliberately not special-cased here — its 2 s
+/// [`session_timeout_ms`] budget already caps the DONE wait well below either value.
+#[must_use]
+pub fn done_timeout_ms(cmd: u8) -> u64 {
+    if is_motion_file_command(cmd) {
+        DONE_TIMEOUT_MS
+    } else {
+        SESSION_TIMEOUT_MS
+    }
+}
+
+/// The five chunked motion-file-transfer opcodes, `0x24`-`0x28`.
+fn is_motion_file_command(cmd: u8) -> bool {
+    matches!(
+        BinaryCommand::from_u8(cmd),
+        Some(
+            BinaryCommand::ReadFileChunk
+                | BinaryCommand::FileCrc32
+                | BinaryCommand::WriteFileBegin
+                | BinaryCommand::WriteFileChunk
+                | BinaryCommand::WriteFileCommit
+        )
+    )
 }
 
 /// `GetCmdFromPacket` — the command byte of a request packet, or

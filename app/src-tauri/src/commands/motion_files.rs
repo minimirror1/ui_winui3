@@ -299,7 +299,7 @@ pub async fn device_pull_motion_file(
 
     loop {
         // A pull has no device-side state to unwind: 0x24/0x25 are pure reads with no session
-        // behind them (contract §8.6), so dropping the assembled `bytes` *is* the whole abort.
+        // behind them (contract §8.8), so dropping the assembled `bytes` *is* the whole abort.
         // That is why no device-side read-abort opcode is invented here.
         if state.motion_transfer.is_cancelled() {
             return Ok(pull_cancelled(&path));
@@ -312,6 +312,7 @@ pub async fn device_pull_motion_file(
             target,
             BinaryCommand::ReadFileChunk,
             &packet,
+            Some(offset),
             &mut progress.retries,
         )
         .await?
@@ -358,6 +359,7 @@ pub async fn device_pull_motion_file(
         target,
         BinaryCommand::FileCrc32,
         &crc_packet,
+        None,
         &mut progress.retries,
     )
     .await?
@@ -429,6 +431,7 @@ pub async fn device_push_motion_file(
         target,
         BinaryCommand::WriteFileBegin,
         &begin_packet,
+        None,
         &mut progress.retries,
     )
     .await?
@@ -486,6 +489,7 @@ pub async fn device_push_motion_file(
             target,
             BinaryCommand::WriteFileChunk,
             &chunk_packet,
+            Some(offset),
             &mut progress.retries,
         )
         .await?
@@ -526,6 +530,7 @@ pub async fn device_push_motion_file(
         target,
         BinaryCommand::WriteFileCommit,
         &commit_packet,
+        None,
         &mut progress.retries,
     )
     .await?
@@ -622,16 +627,23 @@ impl TransferProgress {
 /// `retries` is incremented once per **retransmission** — so a command answered first time adds
 /// nothing, and a command that gave up after five attempts adds four. The caller passes the
 /// transfer's own counter, which is what keeps the number on screen scoped to this transfer.
+///
+/// `requested_offset` is the offset `0x24`/`0x27` asked about, and is what lets a stale answer to
+/// a previous attempt be told apart from this one's — see [`is_fresh_motion_answer`]. `None` for
+/// the three commands whose answers carry no offset.
 async fn send_motion_command(
     service: &mut LiveService<'_>,
     target: u8,
     cmd: BinaryCommand,
     packet: &[u8],
+    requested_offset: Option<u32>,
     retries: &mut u32,
 ) -> Result<Option<Vec<u8>>, String> {
     for attempt in 1..=MOTION_COMMAND_ATTEMPTS {
         let response = service
-            .send_binary_query(target, cmd, packet)
+            .send_binary_query_accepting(target, cmd, packet, |frame| {
+                is_fresh_motion_answer(cmd, requested_offset, frame)
+            })
             .await
             .map_err(|err| err.to_string())?;
         match decide_after_attempt(attempt, response.is_some()) {
@@ -712,6 +724,46 @@ fn fold_read_chunk(
     }
 
     Ok(false)
+}
+
+// ── telling this attempt's answer from the previous attempt's (0x24 / 0x27 only) ──────────
+
+/// Whether `frame` is an answer to the attempt now waiting, rather than a late answer to one of
+/// its predecessors.
+///
+/// The mirror of VD's `0x27` duplicate re-ack. Because the stop-and-wait re-sends the identical
+/// frame, one request can produce two answers, and the correlator keys only on
+/// `(device, command)` — so the first attempt's ack can be handed to the *next* chunk's query and
+/// fail it on offset mismatch. `0x24` and `0x27` answers echo the offset they are about, which is
+/// enough to tell the two apart:
+///
+/// * **Lower than requested** — a stale duplicate of an answer already accepted. Discarded; the
+///   query keeps waiting inside the same response window. Not a response, not a failure.
+/// * **Equal** — this attempt's answer.
+/// * **Higher than requested** — not a staleness problem but a device fault, and it stays one:
+///   this accepts it so [`fold_read_chunk`] / [`check_chunk_ack`] fail the transfer as before.
+///
+/// Anything with no offset to read — the other three opcodes, an `ERR_*` frame, a malformed
+/// payload — is accepted, leaving every existing verdict exactly where it was.
+fn is_fresh_motion_answer(cmd: BinaryCommand, requested_offset: Option<u32>, frame: &[u8]) -> bool {
+    let (Some(requested), Some(echoed)) = (requested_offset, echoed_offset(cmd, frame)) else {
+        return true;
+    };
+    echoed >= requested
+}
+
+/// The offset a `0x24` or `0x27` answer echoes, or `None` when there is none to read.
+fn echoed_offset(cmd: BinaryCommand, frame: &[u8]) -> Option<u32> {
+    let payload = firmware::try_ok_payload(Some(frame)).ok()?;
+    match cmd {
+        BinaryCommand::ReadFileChunk => {
+            deserializer::parse_read_file_chunk_response(&payload).map(|chunk| chunk.offset)
+        }
+        BinaryCommand::WriteFileChunk => {
+            deserializer::parse_write_file_chunk_response(&payload).map(|ack| ack.offset)
+        }
+        _ => None,
+    }
 }
 
 // ── stop-and-wait retry (motion commands only; 0x20-0x23 are untouched, see the module doc) ──
@@ -1180,6 +1232,124 @@ mod tests {
     #[test]
     fn validate_push_request_accepts_a_zero_length_file() {
         validate_push_request("Motion/a.bin", &[]).expect("zero-length push is legal");
+    }
+
+    // ── stale-answer rejection by echoed offset (0x24 / 0x27) ───────
+
+    /// `[SrcId][TarId][Cmd][Status][PayloadLen LE]` + payload — what a device's answer looks
+    /// like by the time `send_binary_query_accepting` hands it to the predicate.
+    fn response_frame(cmd: BinaryCommand, status: u8, payload: &[u8]) -> Vec<u8> {
+        let mut frame = vec![1, HOST_ID, cmd.as_u8(), status];
+        frame.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    /// A `0x24` answer: `offset(4) + data_len(2) + data + flags(1)`.
+    fn read_chunk_frame(offset: u32, data: &[u8], end_of_file: bool) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&offset.to_le_bytes());
+        payload.extend_from_slice(&(data.len() as u16).to_le_bytes());
+        payload.extend_from_slice(data);
+        payload.push(u8::from(end_of_file));
+        response_frame(BinaryCommand::ReadFileChunk, 0, &payload)
+    }
+
+    /// A `0x27` ack: `path_len(2) + path + offset(4)`.
+    fn chunk_ack_frame(path: &str, offset: u32) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&(path.len() as u16).to_le_bytes());
+        payload.extend_from_slice(path.as_bytes());
+        payload.extend_from_slice(&offset.to_le_bytes());
+        response_frame(BinaryCommand::WriteFileChunk, 0, &payload)
+    }
+
+    #[test]
+    fn a_chunk_ack_echoing_a_lower_offset_is_discarded_as_stale() {
+        // The ack for the chunk at 0, arriving while the chunk at 4083 is the one being waited
+        // for: a duplicate of an answer already accepted, not this query's.
+        assert!(!is_fresh_motion_answer(
+            BinaryCommand::WriteFileChunk,
+            Some(4_083),
+            &chunk_ack_frame("Motion/a.bin", 0)
+        ));
+    }
+
+    #[test]
+    fn a_chunk_ack_echoing_the_requested_offset_is_accepted() {
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileChunk,
+            Some(4_083),
+            &chunk_ack_frame("Motion/a.bin", 4_083)
+        ));
+    }
+
+    #[test]
+    fn a_chunk_ack_echoing_a_higher_offset_still_reaches_the_offset_check() {
+        // A higher offset is a device fault, not a stale duplicate, so the predicate lets it
+        // through and `check_chunk_ack` fails the push exactly as it did before.
+        let frame = chunk_ack_frame("Motion/a.bin", 8_166);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileChunk,
+            Some(4_083),
+            &frame
+        ));
+        check_chunk_ack("Motion/a.bin", 4_083, &ack("Motion/a.bin", 8_166)).unwrap_err();
+    }
+
+    #[test]
+    fn a_read_chunk_answer_echoing_a_lower_offset_is_discarded_as_stale() {
+        assert!(!is_fresh_motion_answer(
+            BinaryCommand::ReadFileChunk,
+            Some(4_083),
+            &read_chunk_frame(0, b"abc", false)
+        ));
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::ReadFileChunk,
+            Some(4_083),
+            &read_chunk_frame(4_083, b"abc", false)
+        ));
+    }
+
+    #[test]
+    fn a_read_chunk_answer_echoing_a_higher_offset_still_reaches_the_offset_check() {
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::ReadFileChunk,
+            Some(4_083),
+            &read_chunk_frame(8_166, b"abc", false)
+        ));
+
+        let mut bytes = Vec::new();
+        fold_read_chunk(&mut bytes, 4_083, &chunk(8_166, b"abc", false)).unwrap_err();
+    }
+
+    #[test]
+    fn answers_with_no_offset_to_read_are_always_accepted() {
+        // The three commands whose answers carry no offset keep today's behaviour: whatever the
+        // correlator matched is this query's answer.
+        let commit = response_frame(BinaryCommand::WriteFileCommit, 0, &[]);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileCommit,
+            None,
+            &commit
+        ));
+
+        // An `ERR_*` frame has no readable ack payload, and §3 of `docs/link-recovery.md` says a
+        // response frame of any kind stops the stop-and-wait — so it must not be discarded.
+        let rejected = response_frame(BinaryCommand::WriteFileChunk, 1, &[0x03]);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileChunk,
+            Some(4_083),
+            &rejected
+        ));
+
+        // So does an OK frame whose payload the strict decoder cannot read.
+        let malformed = response_frame(BinaryCommand::WriteFileChunk, 0, &[0x01]);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileChunk,
+            Some(4_083),
+            &malformed
+        ));
     }
 
     // ── stop-and-wait retry schedule (0x24-0x28 only; 0x20-0x23 is untouched) ─────────

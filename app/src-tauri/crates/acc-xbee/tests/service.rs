@@ -6,7 +6,10 @@ mod support;
 use std::sync::Arc;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap};
-use acc_link::fragment::{done, MAX_MESSAGE_SIZE, MAX_NACK_ROUNDS};
+use acc_link::fragment::{
+    done, DONE_TIMEOUT_MS, FRAGMENT_TIMEOUT_MS, MAX_MESSAGE_SIZE, MAX_NACK_ROUNDS,
+    SESSION_TIMEOUT_MS,
+};
 use acc_link::{DropReason, NackMessage};
 use acc_xbee::frame::BROADCAST_ADDRESS_64;
 use acc_xbee::service::ServiceEvent;
@@ -18,6 +21,11 @@ use support::{
 
 /// `GetSessionTimeoutMs(Ping)`, the budget `SerialService` hands most sends.
 const BUDGET_MS: u64 = 2_000;
+
+/// `done_timeout_ms(cmd)` for every command but the five motion opcodes — what the DONE wait was
+/// bounded by before `docs/link-recovery.md` §3 and still is for `PING`, `MOTION_CTRL`,
+/// `SAVE_FILE` and the rest.
+const NON_MOTION_DONE_MS: u64 = SESSION_TIMEOUT_MS;
 
 type TestService = XBeeService<ScriptedLink, ManualClock>;
 
@@ -50,7 +58,7 @@ fn a_single_fragment_message_is_acknowledged_by_done() {
     let mut service = service(&clock, [(0, done_frame(1))]);
 
     let acknowledged = service
-        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error");
 
     assert!(acknowledged);
@@ -74,7 +82,7 @@ fn with_comraw_tap_records_fragment_tx_and_peer_rx() {
         service(&clock, [(0, done_frame(1))]).with_comraw_tap(Arc::clone(&tap));
 
     let acknowledged = service
-        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error");
 
     assert!(acknowledged);
@@ -96,7 +104,7 @@ fn fragments_are_paced_by_the_send_plan_delay() {
     let mut service = service(&clock, [(0, done_frame(1))]);
 
     assert!(service
-        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error"));
 
     let times: Vec<u64> = service
@@ -123,6 +131,7 @@ fn a_message_over_the_ceiling_is_rejected_without_touching_the_port() {
             &vec![0u8; MAX_MESSAGE_SIZE + 1],
             BROADCAST_ADDRESS_64,
             BUDGET_MS,
+            NON_MOTION_DONE_MS,
         )
         .expect("no serial error");
 
@@ -140,7 +149,7 @@ fn a_send_with_no_done_gives_up_at_the_caller_budget() {
     let mut service = service(&clock, []);
 
     let acknowledged = service
-        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error");
 
     assert!(!acknowledged);
@@ -153,6 +162,115 @@ fn a_send_with_no_done_gives_up_at_the_caller_budget() {
         (0, 0),
         "the C# `finally` cleans up"
     );
+}
+
+/// The motion half of the test above: the same silence, but bounded by the two-interval DONE
+/// deadline instead of the caller's budget, so the stop-and-wait above hears about it in about a
+/// second rather than after the 30 s session budget.
+#[test]
+fn a_motion_send_with_no_done_gives_up_two_fragment_intervals_after_the_last_fragment() {
+    let clock = ManualClock::new();
+    let mut service = service(&clock, []);
+
+    let acknowledged = service
+        .send_message(
+            b"READ_FILE_CHUNK",
+            BROADCAST_ADDRESS_64,
+            SESSION_TIMEOUT_MS,
+            DONE_TIMEOUT_MS,
+        )
+        .expect("no serial error");
+
+    assert!(!acknowledged);
+    assert!(
+        clock.now_ms() > DONE_TIMEOUT_MS,
+        "the DONE deadline is what fired (gave up at {} ms)",
+        clock.now_ms()
+    );
+    assert!(
+        clock.now_ms() < DONE_TIMEOUT_MS + 2 * FRAGMENT_TIMEOUT_MS,
+        "and it fired at the deadline, not at the 30 s budget (gave up at {} ms)",
+        clock.now_ms()
+    );
+    assert_eq!(service.session_counts(), (0, 0));
+}
+
+/// Strictly `>`, the way `Src/fragment_tx.c` compares: a DONE that lands *on* the two-interval
+/// deadline is still in time. The companion give-up above only proves the wait ends; this is
+/// what pins which side of 1000 ms it ends on.
+#[test]
+fn a_done_landing_exactly_on_the_two_interval_deadline_is_still_accepted() {
+    let clock = ManualClock::new();
+    let mut service = service(&clock, [(DONE_TIMEOUT_MS, done_frame(1))]);
+
+    let acknowledged = service
+        .send_message(
+            b"READ_FILE_CHUNK",
+            BROADCAST_ADDRESS_64,
+            SESSION_TIMEOUT_MS,
+            DONE_TIMEOUT_MS,
+        )
+        .expect("no serial error");
+
+    assert!(acknowledged, "still waiting at exactly {DONE_TIMEOUT_MS} ms");
+    assert_eq!(clock.now_ms(), DONE_TIMEOUT_MS);
+}
+
+/// `session->last_send_tick = now` on a repair: a NACK round means the sender has just finished
+/// sending again, so its two intervals of silence start over. Without the restart the DONE below
+/// — which arrives a full interval after the retransmission — would miss the deadline.
+#[test]
+fn a_nack_retransmission_restarts_the_done_clock() {
+    let clock = ManualClock::new();
+    let message = vec![0x22u8; 100];
+    let nack_at = DONE_TIMEOUT_MS - FRAGMENT_TIMEOUT_MS / 2;
+    let mut service = service(
+        &clock,
+        [
+            (nack_at, nack_frame(1, &[2])),
+            (nack_at + DONE_TIMEOUT_MS, done_frame(1)),
+        ],
+    );
+
+    let acknowledged = service
+        .send_message(
+            &message,
+            BROADCAST_ADDRESS_64,
+            SESSION_TIMEOUT_MS,
+            DONE_TIMEOUT_MS,
+        )
+        .expect("no serial error");
+
+    assert!(
+        acknowledged,
+        "the repair restarted the clock, so the DONE at {} ms was still in time",
+        nack_at + DONE_TIMEOUT_MS
+    );
+    assert_eq!(service.retransmitted_fragments(), 1);
+    assert!(
+        clock.now_ms() > DONE_TIMEOUT_MS,
+        "and it arrived past the deadline the original send would have had"
+    );
+}
+
+/// The mirror: no repair, so the clock is never restarted and the same late DONE is too late.
+#[test]
+fn without_a_retransmission_the_same_late_done_misses_the_deadline() {
+    let clock = ManualClock::new();
+    let message = vec![0x22u8; 100];
+    let nack_at = DONE_TIMEOUT_MS - FRAGMENT_TIMEOUT_MS / 2;
+    let mut service = service(&clock, [(nack_at + DONE_TIMEOUT_MS, done_frame(1))]);
+
+    let acknowledged = service
+        .send_message(
+            &message,
+            BROADCAST_ADDRESS_64,
+            SESSION_TIMEOUT_MS,
+            DONE_TIMEOUT_MS,
+        )
+        .expect("no serial error");
+
+    assert!(!acknowledged);
 }
 
 #[test]
@@ -203,7 +321,7 @@ fn a_nack_retransmits_only_the_missing_fragments() {
     let mut service = service(&clock, [(0, nack_frame(1, &[1, 3])), (0, done_frame(1))]);
 
     assert!(service
-        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error"));
 
     assert_eq!(service.retransmitted_fragments(), 2);
@@ -233,7 +351,7 @@ fn too_many_nack_rounds_abandons_the_send_without_waiting_for_the_budget() {
     let mut service = service(&clock, reads);
 
     let acknowledged = service
-        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error");
 
     assert!(
@@ -341,7 +459,7 @@ fn reset_stats_zeroes_both_halves() {
         .chain([(0, done_frame(1))]);
     let mut service = service(&clock, reads);
     assert!(service
-        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS)
+        .send_message(&message, BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
         .expect("no serial error"));
     assert!(service.total_fragments_sent() > 0);
     assert!(service.total_fragments_received() > 0);

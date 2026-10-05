@@ -36,8 +36,14 @@
 * **빠진 계층을 정확히 채운다.** fragment 계층은 이미 **메시지 내부**의 조각 손실을 NACK
   으로 복구한다. 복구되지 않던 것은 **명령 또는 응답 전체가 사라진 경우** — 단일 조각
   메시지는 NACK 할 세션 자체가 없다. stop-and-wait 는 그 한 칸 위에서 그것만 담당한다.
-* **최악 지연이 유계다.** 5회 × 2000 ms 응답 창 + 대기 7500 ms = **명령당 최대 17.5 초**.
-  `SESSION_TIMEOUT_MS`(30 s)는 **시도 하나**에 걸리는 값이므로 충돌하지 않는다.
+* **최악 지연이 유계다 — 단, 요청이 통째로 사라진 경우는 달랐다.** 응답 창만 센 "5회 ×
+  2000 ms + 대기 7500 ms = 명령당 최대 17.5 초"는 **요청이 장치에 도착한** 경우의 값이다.
+  단일 조각 요청(`0x24`·`0x25`·`0x26`·`0x28`)이 **공중에서 사라지면** 장치에 RX 세션이
+  없으므로 NACK 도 DONE 도 오지 않고, `send_message` 가 `Ok(false)` 를 돌려줄 때까지 ACC 는
+  `SESSION_TIMEOUT_MS`(30 s)를 통째로 기다렸다 — **시도 하나의 실제 비용이 2000 ms 가 아니라
+  30 초**였고, stop-and-wait 는 그동안 아무것도 하지 못했다. §3.1 의 2-인터벌 DONE 기한이
+  고치는 것이 바로 이 한 칸이다. 그 뒤로 시도 하나의 비용은 **1000 ms + 2000 ms**, 명령
+  하나의 최악은 5 × (1000 + 2000) + 7500 = **22.5 초**로 유계가 된다.
 
 ---
 
@@ -57,6 +63,63 @@
 * **fragment NACK 동작은 그대로다.** 빠진 조각은 **RX 세션이 존재할 때에만** NACK 된다.
   stop-and-wait 는 그 위 계층이며 NACK 규칙을 바꾸지 않는다.
 
+### 3.1 송신 측 2-인터벌 DONE 기한 (`0x24`–`0x28` 전용)
+
+`Ok(None)` 을 **언제** 보게 되는가가 §2 가 틀렸던 지점이다. ACC 의 송신기는 이제 펌웨어와
+같은 시계를 쓴다.
+
+| 역할 | 침묵을 알아채는 쪽 | 트리거 | 상수 |
+|---|---|---|---|
+| 여러 조각 메시지의 **수신자** | 수신자 | **1 인터벌** 동안 새 조각 없음, 또는 마지막 인덱스에 구멍 | `FRAGMENT_TIMEOUT_MS` = 500 ms, 엄격한 `>`, `CLEANUP_INTERVAL_MS` = 500 ms 주기 → NACK |
+| 모든 메시지의 **송신자** (VD·펌웨어, 기존) | 송신자 | 마지막 조각 이후 **2 인터벌** 동안 DONE 도 NACK 도 없음 | `DONE_TIMEOUT_MS` = `FRAG_TIMEOUT_MS * 2` = 1000 ms, 엄격한 `>` |
+| 모션 명령의 **송신자** (ACC, **이번 결정**) | 송신자 | **같은 2 인터벌** | `2 * FRAGMENT_TIMEOUT_MS` = 1000 ms, 엄격한 `>`, `SESSION_TIMEOUT_MS` 대신 |
+| 명령 전체 (ACC) | 명령 계층 | 조각 활동도 응답도 없음 | 2000 ms 슬라이딩 창(`DEFAULT_RESPONSE_TIMEOUT_MS`) → `Ok(None)` |
+
+* **한 인터벌은 `FRAGMENT_TIMEOUT_MS`(500 ms)**, 두 인터벌은 `2 × FRAGMENT_TIMEOUT_MS`
+  (1000 ms)다. **새 숫자가 아니다**: `acc-link` 는 `DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS`
+  라는 **파생 이름**으로 선언하고, VD 의 `DONE_TIMEOUT_MS` 와 `Src/fragment_tx.c` 의
+  `FRAG_TIMEOUT_MS * 2` 와 같은 값이다.
+* **엄격한 `>` 다.** 기한에 **정확히** 도착한 DONE 은 아직 유효하다 —
+  `now - last_send_tick > FRAG_TIMEOUT_MS * 2` 라는 펌웨어의 비교 그대로.
+* 시계는 **마지막 조각이 나간 순간**(`last_send_tick`)부터 센다. **NACK 재전송마다 다시
+  시작**한다 — 방금 다시 보냈으므로 침묵이 다시 0 에서 시작하는 것이고, 이는
+  `VirtualRadio::route_rx_events` 가 `done_deadline_ms` 를 재설정하는 것과 같다.
+* **1000 ms 가 수신자의 500 ms NACK 보다 안전한 이유**: 조각을 하나라도 받은 수신자는 한
+  인터벌 안에 NACK 을 보내고, 그 NACK 이 송신자의 2 인터벌 기한 전에 도착해 기한을 되돌린다.
+  2 인터벌까지 가는 것은 **아무것도 도착하지 않은** 메시지뿐이며, 그것이 바로 stop-and-wait
+  가 존재하는 경우다.
+* **조각 간격**(`fragment_spacing_ms` / `inter_fragment_delay_ms`, 10–30 ms)은 이 인터벌이
+  **아니다.** 두 간격(≤ 60 ms)은 DigiMesh MAC 재시도와 라우팅 지연보다 짧아 상시 오작동하고,
+  펌웨어도 그것을 손실 탐지기로 쓰지 않는다.
+* **적용 범위는 `0x24`–`0x28` 뿐이다.** PING 은 `SHORT_SESSION_TIMEOUT_MS`, 나머지 전부는
+  `SESSION_TIMEOUT_MS` 그대로다 — `MOTION_CTRL`, `SAVE_FILE`, 폴링, 스캔은 비트 단위로
+  동일하다. 분기점은 `acc-xbee/src/correlation.rs` 의 `done_timeout_ms(cmd)` 하나이며,
+  기존 `session_timeout_ms(cmd)` 옆에 나란히 있다.
+* 이 규칙은 `send_message` **안**, `query_locked` **아래**에 산다. 2 인터벌 포기가
+  `send_message` 를 `Ok(false)` 로 만들고, `query_locked` 는 그것을 지금과 **똑같이**
+  `Ok(None)` 으로 바꾼다. `motion_files.rs` 의 판단은 **한 줄도 바뀌지 않는다** — 침묵을
+  30 초가 아니라 약 1 초 만에 보게 될 뿐이다. 30 초 **전송 예산**(`send_plan` 의 조각별
+  기한 검사)도 그대로다.
+
+### 3.2 에코된 offset 으로 지난 시도의 답을 가려낸다 (`0x24` / `0x27`)
+
+ACC 가 동일 프레임을 다시 보내므로 **답도 둘이 될 수 있다.** 상관기(correlator)의 키는
+`(device, cmd)` 뿐이라, 첫 시도의 늦은 ack 이 **다음 청크**의 질의에 매칭되어 offset 불일치로
+푸시를 실패시킬 수 있다. 포기가 빨라지면 이 경로에 더 자주 닿으므로 규칙을 함께 넣는다.
+`0x24` 와 `0x27` 의 응답은 자기 offset 을 **에코**하므로 그것으로 가른다.
+
+| 에코된 offset | 처리 |
+|---|---|
+| 요청한 값보다 **작다** | 이미 받아들인 답의 **중복** — 버리고 **같은 응답 창 안에서 계속 기다린다.** 응답으로 세지 않고, 실패로도 만들지 않는다 |
+| 요청한 값과 **같다** | 이 시도의 답 |
+| 요청한 값보다 **크다** | 중복이 아니라 **장치 결함** — 지금처럼 `fold_read_chunk` / `check_chunk_ack` 가 실패시킨다 |
+
+offset 이 없는 답(나머지 세 opcode, `ERR_*` 프레임, 파싱 불가 payload)은 **전부 그대로
+받아들인다** — §3 의 "어떤 응답 프레임이든 재시도를 멈춘다"가 유지된다. 구현은
+`await_response` 에 거는 수용 술어(`send_binary_query_accepting`)이며, 보내기 전에
+`XBeeService::pending` 을 비우는 것으로는 **부족하다**: 묵은 프레임이 OS 직렬 버퍼에 아직
+남아 있을 수 있다. 이것은 VD 의 `0x27` 중복 재-ack(§6)의 **호스트 쪽 거울**이다.
+
 ---
 
 ## 4. 경계값
@@ -66,9 +129,14 @@
 | 명령당 시도 횟수 | **5** (최초 1 + 재시도 4) |
 | 재시도 1·2·3·4 직전 대기 | **500 / 1000 / 2000 / 4000 ms** |
 | 시도별 타이머 | **기존 값 그대로** |
+| 모션 명령의 DONE 기한 (`0x24`–`0x28`) | **`DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` = 1000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
+| 그 밖의 명령의 DONE 기한 | **`SESSION_TIMEOUT_MS` 그대로** (PING 은 2000 ms 전송 예산이 먼저 건다) |
+| 명령당 최악 지연 | 5 × (1000 + 2000) + 7500 = **22.5 초** |
 
-다음 상수는 **하나도 바뀌지 않는다**: `SESSION_TIMEOUT_MS`, 2000 ms 응답 창,
-`FRAGMENT_TIMEOUT_MS`, `MAX_NACK_ROUNDS`, `NACK_INTERVAL_MS`, `MAX_PAYLOAD_SIZE = 30`.
+다음 상수는 **하나도 바뀌지 않는다**: `SESSION_TIMEOUT_MS`(값도, 모션 외 명령에서의 용도도),
+2000 ms 응답 창, `FRAGMENT_TIMEOUT_MS`, `MAX_NACK_ROUNDS`, `NACK_INTERVAL_MS`,
+`MAX_PAYLOAD_SIZE = 30`. `DONE_TIMEOUT_MS` 는 새 숫자가 아니라
+`FRAGMENT_TIMEOUT_MS` 에서 **파생된 이름**이다.
 
 재전송은 이 파일이 소유한 모션 opcode — `0x24`, `0x25`, `0x26`, `0x27`, `0x28` — 에만 걸린다.
 `MOTION_CTRL` 과 `SAVE_FILE` 은 재전송되지 않는다: 그래서 재시도 루프가 범용
@@ -151,7 +219,11 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 
 | 저장소 | 파일 | 내용 |
 |---|---|---|
-| ACC | `app/src-tauri/src/commands/motion_files.rs` | 재시도 루프, 대기 시간, abort COMMIT, 저장을 주장하지 않는 결과 문구, 순수 헬퍼의 단위 테스트, 취소 플래그와 취소 지점, 진행 이벤트 |
+| ACC | `app/src-tauri/src/commands/motion_files.rs` | 재시도 루프, 대기 시간, abort COMMIT, 저장을 주장하지 않는 결과 문구, 순수 헬퍼의 단위 테스트, 취소 플래그와 취소 지점, 진행 이벤트, 에코된 offset 수용 규칙(§3.2) |
+| ACC | `app/src-tauri/crates/acc-link/src/fragment.rs` | `DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` — 파생 이름 하나 (§3.1) |
+| ACC | `app/src-tauri/crates/acc-xbee/src/correlation.rs` | `done_timeout_ms(cmd)` — `0x24`–`0x28` 만 2 인터벌, 나머지는 `SESSION_TIMEOUT_MS` |
+| ACC | `app/src-tauri/crates/acc-xbee/src/service.rs` | `send_message` 의 DONE 기한 인자, 마지막 조각 시각, NACK 재전송 시 재시작, 엄격한 `>` |
+| ACC | `app/src-tauri/crates/acc-xbee/src/serial.rs` | `send_binary_query_accepting` 수용 술어, `query_locked` 가 `done_timeout_ms(cmd)` 를 넘김 |
 | ACC | `app/src-tauri/src/state.rs` | `AppState::motion_transfer` — 취소 플래그. `live_serial` 과 **별도**여야 취소가 전송 중에 도달한다 |
 | ACC | `app/src/routes/device-detail/MotionTab/` | 전송 패널과 비율·속도·ETA 순수 계산 |
 | ACC | `docs/motion-file-transfer.md` | 미래 STM32 계약 절, 진행·취소 계약(§9) |
@@ -162,9 +234,10 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 | VD | `crates/vd-ui/tests/json_contract.rs` | VD 명령 목록 고정 — 전송 개시 컨트롤이 생기지 못하게 |
 | VD | `docs/motion-file-transfer.md` | 짧은 형태의 계약 + 이 문서로의 포인터 |
 
-재시도 루프는 **범용 `SerialService` 안이 아니라** 모션 명령 경로에 있다 — `MOTION_CTRL` 과
-`SAVE_FILE` 이 재전송되지 않아야 하기 때문이다. `acc-link` / `acc-xbee` 소스는 건드리지
-않는다.
+재시도 루프는 여전히 **범용 `SerialService` 안이 아니라** 모션 명령 경로에 있다 —
+`MOTION_CTRL` 과 `SAVE_FILE` 이 재전송되지 않아야 하기 때문이다. §3.1 의 DONE 기한은 그 아래
+계층의 **시계 하나**뿐이라 `acc-link` / `acc-xbee` 에 들어가지만, 명령별 분기(`0x24`–`0x28`
+전용)를 가지므로 다른 명령의 동작은 바뀌지 않는다.
 
 ---
 
@@ -180,6 +253,13 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 | 기존 CRC 불일치 삭제 테스트가 그대로 성립 | VD `vd-core` (기존) |
 | 180 s 폐기가 목적지를 삭제하고 세션을 해제 | VD `vd-core` |
 | `acc-link` 의 빠진 조각 NACK 테스트는 **손대지 않고** 그대로 통과 | ACC `acc-link` (기존) |
+| `DONE_TIMEOUT_MS == 2 * FRAGMENT_TIMEOUT_MS == 1000` | ACC `acc-link/tests/fragment_frames.rs` |
+| DONE 없는 모션 전송이 30 초 예산이 아니라 2 인터벌 직후에 `Ok(false)` 를 돌려주고, 기한에 **정확히** 도착한 DONE 은 받아들인다 | ACC `acc-xbee/tests/service.rs` |
+| NACK 재전송이 DONE 시계를 되돌린다 (되돌리지 않으면 같은 DONE 이 늦는다) | ACC `acc-xbee/tests/service.rs` |
+| PING 과 모션 아닌 명령은 기존 DONE 기한 그대로 | ACC `acc-xbee/tests/correlation.rs` |
+| 낮은 offset 의 묵은 `0x27` ack 은 버려지고 새 ack 이 받아들여진다 (술어 없이는 묵은 쪽이 돌아온다). 버린 뒤에도 실패가 아니라 침묵으로 끝난다 | ACC `acc-xbee/tests/serial_service.rs` |
+| 에코된 offset 이 낮으면 버리고, 같으면 받고, 높으면 **여전히 실패** | ACC `motion_files.rs` |
+| 64 KB 를 `one_in(10)` `drop_outbound` / `drop_inbound` 양쪽에서 push·pull — 카드 바이트 동일, CRC 일치, 중복 append 없음 | VD `vd-link/tests/fault_injection.rs` |
 | 진행 이벤트가 전송 바이트와 전체 크기를 실어, UI 가 비율·속도·ETA 를 계산할 수 있다 | ACC `motion_files.rs`, `transferProgress.test.ts`, `MotionTab.test.tsx` |
 | 재시도 카운터가 재전송 1건당 1 을 세고 (시도 수가 아니다), 전송마다 0 에서 다시 시작 | ACC `motion_files.rs`, `MotionTab.test.tsx` |
 | 바가 바이트로만 움직인다 — 이벤트 없이 시간만 흘러도 전진하지 않는다 | ACC `MotionTab.test.tsx` |

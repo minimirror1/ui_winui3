@@ -1,8 +1,10 @@
 //! Response correlation and the two timeouts from `SerialService`.
 
-use acc_link::fragment::SESSION_TIMEOUT_MS;
+use acc_link::fragment::{DONE_TIMEOUT_MS, FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 use acc_protocol::{BinaryCommand, ResponseHeader};
-use acc_xbee::correlation::{command_from_packet, session_timeout_ms, SHORT_SESSION_TIMEOUT_MS};
+use acc_xbee::correlation::{
+    command_from_packet, done_timeout_ms, session_timeout_ms, SHORT_SESSION_TIMEOUT_MS,
+};
 use acc_xbee::{ResponseCorrelator, ResponseKey, SlidingDeadline};
 
 /// `[SrcId][TarId][Cmd][Status][PayloadLen LE]`.
@@ -101,6 +103,52 @@ fn ping_gets_the_short_session_timeout() {
         assert_eq!(session_timeout_ms(cmd.as_u8()), SESSION_TIMEOUT_MS);
     }
     assert_eq!(SESSION_TIMEOUT_MS, 30_000);
+}
+
+#[test]
+fn only_the_five_motion_opcodes_get_the_two_interval_done_bound() {
+    assert_eq!(DONE_TIMEOUT_MS, 2 * FRAGMENT_TIMEOUT_MS);
+
+    for cmd in [
+        BinaryCommand::ReadFileChunk,
+        BinaryCommand::FileCrc32,
+        BinaryCommand::WriteFileBegin,
+        BinaryCommand::WriteFileChunk,
+        BinaryCommand::WriteFileCommit,
+    ] {
+        assert_eq!(done_timeout_ms(cmd.as_u8()), DONE_TIMEOUT_MS);
+    }
+}
+
+#[test]
+fn ping_and_every_non_motion_command_keep_their_existing_done_bound() {
+    // `PING`'s own 2 s send budget still caps its DONE wait below either value; what matters
+    // here is that nothing outside `0x24`-`0x28` was given the shorter give-up.
+    assert_eq!(done_timeout_ms(BinaryCommand::Ping.as_u8()), SESSION_TIMEOUT_MS);
+    assert_eq!(
+        session_timeout_ms(BinaryCommand::Ping.as_u8()),
+        SHORT_SESSION_TIMEOUT_MS
+    );
+
+    for cmd in [
+        BinaryCommand::MotionCtrl,
+        BinaryCommand::SaveFile,
+        BinaryCommand::GetFiles,
+        BinaryCommand::GetFile,
+        BinaryCommand::VerifyFile,
+        BinaryCommand::GetMotors,
+        BinaryCommand::GetOperateTime,
+    ] {
+        assert_eq!(
+            done_timeout_ms(cmd.as_u8()),
+            SESSION_TIMEOUT_MS,
+            "{cmd} must be bit-identical to what it was"
+        );
+    }
+
+    // An undefined byte is not a motion opcode either.
+    assert_eq!(done_timeout_ms(0x24 - 1), SESSION_TIMEOUT_MS);
+    assert_eq!(done_timeout_ms(0x28 + 1), SESSION_TIMEOUT_MS);
 }
 
 #[test]

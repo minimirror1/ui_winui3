@@ -15,7 +15,6 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use acc_core::traffic::TrafficTap;
-use acc_link::fragment::SESSION_TIMEOUT_MS;
 use acc_link::receiver::DropReason;
 use acc_link::session::{Millis, CLEANUP_INTERVAL_MS};
 use acc_link::transmitter::{SendPlan, RETRANSMIT_PAUSE_EVERY, RETRANSMIT_PAUSE_MS};
@@ -57,13 +56,15 @@ pub enum ServiceEvent {
         msg_id: u16,
     },
     /// A TX session was given up on — [`MAX_NACK_ROUNDS`](acc_link::fragment::MAX_NACK_ROUNDS)
-    /// exceeded, or the session outlived [`SESSION_TIMEOUT_MS`]. Both complete the session with
-    /// `false` in C#, which makes `SendMessageAsync` return immediately.
+    /// exceeded, or the session outlived
+    /// [`SESSION_TIMEOUT_MS`](acc_link::fragment::SESSION_TIMEOUT_MS). Both complete the session
+    /// with `false` in C#, which makes `SendMessageAsync` return immediately.
     TxAbandoned {
         /// Message that will never be acknowledged.
         msg_id: u16,
     },
-    /// An incomplete RX session outlived [`SESSION_TIMEOUT_MS`] and was dropped.
+    /// An incomplete RX session outlived
+    /// [`SESSION_TIMEOUT_MS`](acc_link::fragment::SESSION_TIMEOUT_MS) and was dropped.
     RxExpired {
         /// Message that will never be reassembled.
         msg_id: u16,
@@ -84,6 +85,11 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     /// Events produced while [`XBeeService::send_message`] was waiting for its DONE, handed to
     /// the next [`XBeeService::pump`] rather than dropped.
     pending: VecDeque<ServiceEvent>,
+    /// `(msg_id, when)` of the last data fragment this service put on the air for a TX session —
+    /// `session->last_send_tick` in `Src/fragment_tx.c`. It is set when a send plan finishes
+    /// writing and reset by every NACK-driven retransmission, and it is what
+    /// [`XBeeService::wait_for_done`] measures its DONE deadline from.
+    last_tx_fragment: Option<(u16, Millis)>,
     last_cleanup_ms: Millis,
     connected: bool,
 }
@@ -113,6 +119,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             transmitter: FragmentTransmitter::new(),
             clock,
             pending: VecDeque::new(),
+            last_tx_fragment: None,
             last_cleanup_ms,
             connected: true,
         }
@@ -171,15 +178,21 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     /// peer's DONE.
     ///
     /// `timeout_ms` is the caller's budget, which C# passes in as a `CancellationToken` built
-    /// from [`session_timeout_ms`](crate::correlation::session_timeout_ms); the DONE wait is
-    /// additionally capped at [`SESSION_TIMEOUT_MS`]. `Ok(false)` is every C# `return false`:
-    /// a message over the 10 KiB ceiling, the budget running out mid-send, no DONE before the
-    /// deadline, and a session abandoned after too many NACK rounds.
+    /// from [`session_timeout_ms`](crate::correlation::session_timeout_ms). `done_timeout_ms` is
+    /// the second bound on the DONE wait, measured from the **last fragment sent** rather than
+    /// from the start of the send: C# used a fresh
+    /// [`SESSION_TIMEOUT_MS`](acc_link::fragment::SESSION_TIMEOUT_MS) token for it, and
+    /// [`done_timeout_ms`](crate::correlation::done_timeout_ms) keeps that for every command but
+    /// the five motion opcodes, which get the firmware's two-interval give-up instead
+    /// (`docs/link-recovery.md` §3). `Ok(false)` is every C# `return false`: a message over the
+    /// 10 KiB ceiling, the budget running out mid-send, no DONE before either deadline, and a
+    /// session abandoned after too many NACK rounds.
     pub fn send_message(
         &mut self,
         data: &[u8],
         dest_address64: u64,
         timeout_ms: u64,
+        done_timeout_ms: u64,
     ) -> Result<bool, SerialError> {
         let start = self.clock.now_ms();
         // C# logs "Message too large" and returns false; `begin_send` is the only failure.
@@ -189,10 +202,11 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
 
         let msg_id = plan.msg_id;
         let deadline = start.saturating_add(timeout_ms);
-        let acknowledged = self.send_plan(&plan, dest_address64, deadline);
+        let acknowledged = self.send_plan(&plan, dest_address64, deadline, done_timeout_ms);
 
         // The C# `finally`: harmless once a DONE has already removed the session.
         self.sessions.complete_tx_session(msg_id, false);
+        self.last_tx_fragment = None;
         acknowledged
     }
 
@@ -261,6 +275,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         plan: &SendPlan,
         dest_address64: u64,
         deadline: Millis,
+        done_timeout_ms: u64,
     ) -> Result<bool, SerialError> {
         let last = plan.fragments.len().saturating_sub(1);
         for (index, fragment) in plan.fragments.iter().enumerate() {
@@ -276,16 +291,37 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             }
         }
 
-        self.wait_for_done(plan.msg_id, deadline)
+        // `session->last_send_tick`: the DONE deadline counts silence from here, not from the
+        // start of a send that may have taken seconds to pace out.
+        self.last_tx_fragment = Some((plan.msg_id, self.clock.now_ms()));
+
+        self.wait_for_done(plan.msg_id, deadline, done_timeout_ms)
     }
 
     /// `await session.Completion.Task.WaitAsync(linked.Token)`, where `linked` is the caller's
-    /// token and a fresh [`SESSION_TIMEOUT_MS`] token.
-    fn wait_for_done(&mut self, msg_id: u16, deadline: Millis) -> Result<bool, SerialError> {
-        let now = self.clock.now_ms();
-        let done_deadline = deadline.min(now.saturating_add(SESSION_TIMEOUT_MS));
+    /// token and a fresh `done_timeout_ms` token.
+    ///
+    /// Two deadlines bound the wait and they are read differently on purpose. The caller's
+    /// `deadline` is C#'s `CancellationTokenSource`, which fires *at* its instant. The DONE
+    /// deadline is `Src/fragment_tx.c`'s `now - last_send_tick > FRAG_TIMEOUT_MS * 2`, which is
+    /// strictly `>`: a DONE landing exactly on it is still in time. It is re-read every pass
+    /// because a NACK-driven retransmission restarts it.
+    fn wait_for_done(
+        &mut self,
+        msg_id: u16,
+        deadline: Millis,
+        done_timeout_ms: u64,
+    ) -> Result<bool, SerialError> {
+        loop {
+            let now = self.clock.now_ms();
+            if now >= deadline {
+                return Ok(false);
+            }
+            if self.done_deadline_passed(msg_id, done_timeout_ms, now) {
+                tracing::warn!(msg_id, done_timeout_ms, "link: no DONE, giving up on the send");
+                return Ok(false);
+            }
 
-        while self.clock.now_ms() < done_deadline {
             let mut events = Vec::new();
             self.pump_once(&mut events)?;
 
@@ -308,8 +344,16 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                 return Ok(result);
             }
         }
+    }
 
-        Ok(false)
+    /// Whether `done_timeout_ms` has elapsed since this session's last fragment went out.
+    ///
+    /// `false` while no fragment of `msg_id` has been recorded, which is the same "not armed
+    /// yet" state `VirtualRadio` keeps as `done_deadline_ms: None`.
+    fn done_deadline_passed(&self, msg_id: u16, done_timeout_ms: u64, now: Millis) -> bool {
+        self.last_tx_fragment.is_some_and(|(id, sent_at)| {
+            id == msg_id && now > sent_at.saturating_add(done_timeout_ms)
+        })
     }
 
     /// `SerialPortWrapper.OnDataReceived` → `XBeeDevice.HandleFrame` → the four subscriptions,
@@ -355,6 +399,10 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                 } => match self.transmitter.handle_nack(&mut self.sessions, &nack) {
                     NackOutcome::Retransmit { frames, .. } => {
                         self.retransmit(&frames, source_address)?;
+                        // `session->last_send_tick = now`: the board has just finished sending
+                        // again, so the DONE deadline starts over — the same reset
+                        // `VirtualRadio::route_rx_events` performs on its side.
+                        self.last_tx_fragment = Some((nack.msg_id, self.clock.now_ms()));
                     }
                     NackOutcome::MaxRoundsExceeded => {
                         tracing::warn!(

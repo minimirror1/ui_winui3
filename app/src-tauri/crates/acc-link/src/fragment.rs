@@ -29,6 +29,17 @@ pub const FRAGMENT_TIMEOUT_MS: u64 = 500;
 /// Total lifetime of a TX or RX session before it is abandoned.
 pub const SESSION_TIMEOUT_MS: u64 = 30_000;
 
+/// Silence since the last fragment went out that makes the **sender** conclude the message never
+/// landed: two packet intervals, the firmware's own DONE give-up.
+///
+/// `Src/fragment_tx.c` abandons a TX session when `now - session->last_send_tick >
+/// FRAG_TIMEOUT_MS * 2`, and VD mirrors it as `vd_link::DONE_TIMEOUT_MS`. The comparison is
+/// strictly `>`, so a DONE landing exactly on the deadline is still accepted. Derived from
+/// [`FRAGMENT_TIMEOUT_MS`] rather than written as 1000 because it is the same interval counted
+/// twice, not a new number — one interval is what the receiver waits before NACKing a hole, two
+/// is what the sender waits before giving up. See `docs/link-recovery.md` §3.
+pub const DONE_TIMEOUT_MS: u64 = 2 * FRAGMENT_TIMEOUT_MS;
+
 /// Minimum spacing between NACK rounds.
 ///
 /// Declared in C# but never read by the link layer; the RX NACK cadence comes from

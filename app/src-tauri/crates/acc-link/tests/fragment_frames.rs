@@ -23,6 +23,15 @@ fn constants_match_the_csharp_source() {
     assert_eq!(FragmentType::from_u8(0x04), None);
 }
 
+/// Two packet intervals, not a new number: the sender's DONE give-up is
+/// `FRAG_TIMEOUT_MS * 2` in `Src/fragment_tx.c` and 1 000 ms in `vd_link::DONE_TIMEOUT_MS`, and
+/// ACC now measures the same thing with the same value (`docs/link-recovery.md` §3).
+#[test]
+fn the_done_wait_is_twice_the_fragment_timeout() {
+    assert_eq!(fragment::DONE_TIMEOUT_MS, 2 * fragment::FRAGMENT_TIMEOUT_MS);
+    assert_eq!(fragment::DONE_TIMEOUT_MS, 1_000);
+}
+
 #[test]
 fn header_round_trips_through_golden_bytes() {
     const GOLDEN: [u8; 13] = [
