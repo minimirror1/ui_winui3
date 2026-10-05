@@ -156,7 +156,42 @@ impl ResponseCorrelator {
     pub fn take_match(&mut self, data: &[u8]) -> Option<ResponseKey> {
         let header = try_parse_response_header(data)?;
         let key = ResponseKey::for_response(&header);
-        self.pending.remove(&key).then_some(key)
+        if self.pending.remove(&key) {
+            return Some(key);
+        }
+        self.take_motion_error(&header)
+    }
+
+    /// The motion waiter a `CMD_ERROR` (`0xFF`) frame answers, removing it.
+    ///
+    /// The firmware refuses a request with its own `CMD_ERROR` command byte rather than the one
+    /// it was asked with — `SendBinaryResponse(ctx, tar_id, (uint8_t)CMD_ERROR, ...)`, which VD's
+    /// `DeviceSim::error` reproduces — so the frame carries a key no request ever registered and
+    /// would be dropped. For `0x24`-`0x28` that is the difference between showing the device's
+    /// own refusal and reading it as silence: the stop-and-wait of
+    /// `docs/motion-file-transfer.md` §8.1 would re-send the identical frame five times and then
+    /// report that the device stopped answering.
+    ///
+    /// Only those five opcodes fold it, because they are the only ones that retry on silence; a
+    /// `CMD_ERROR` arriving while any other command is pending stays unmatched, as before. The
+    /// [`DeviceCommandGate`](crate::gate::DeviceCommandGate) holds one request per device at a
+    /// time, so there is normally exactly one candidate — when there is more than one the lowest
+    /// command byte is taken, so that one motion waiter and nothing else is ever consumed.
+    fn take_motion_error(&mut self, header: &ResponseHeader) -> Option<ResponseKey> {
+        if header.cmd != BinaryCommand::Error.as_u8() {
+            return None;
+        }
+
+        let key = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|pending| {
+                pending.device_id == header.src_id && is_motion_file_command(pending.cmd)
+            })
+            .min_by_key(|pending| pending.cmd)?;
+        self.pending.remove(&key);
+        Some(key)
     }
 }
 

@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
-use acc_protocol::deserializer::{parse_get_motors_response, parse_write_file_chunk_response};
+use acc_protocol::deserializer::{
+    parse_get_motors_response, parse_read_file_chunk_response, parse_write_file_chunk_response,
+};
 use acc_protocol::serializer::{encode_ping_with_time, encode_power_ctrl};
 use acc_protocol::{
     BinaryCommand, BinaryPowerAction, LocalTimestamp, PingTimePayload, PowerStatus, HOST_ID,
@@ -562,6 +564,70 @@ async fn a_rejected_answer_does_not_end_the_query_as_a_silence() {
         .expect("no serial error");
 
     assert!(response.is_none());
+}
+
+#[tokio::test]
+async fn a_cmd_error_refusal_answers_the_motion_query_instead_of_timing_out() {
+    // The device refuses the read under `CMD_ERROR (0xFF)`, not `0x24`. Before the correlator
+    // folded it, the frame matched no waiter, the query ran out its window, and the caller's
+    // stop-and-wait re-sent the request five times before reporting silence. It must come back
+    // as this query's answer, carrying the device's own `ERR_FILE_NOT_FOUND`.
+    let clock = ManualClock::new();
+    let link = ScriptedLink::new(
+        clock.clone(),
+        [
+            (0, support::done_frame(1)),
+            (0, error_read(DEVICE_ID, 0x04)),
+        ],
+    );
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 1_000,
+        },
+        link,
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query_accepting(
+            DEVICE_ID,
+            BinaryCommand::ReadFileChunk,
+            b"request",
+            // `is_fresh_motion_answer`: a refusal echoes no offset, so it is this attempt's.
+            |frame| echoed_read_offset(frame).is_none_or(|offset| offset >= 4_083),
+        )
+        .await
+        .expect("no serial error")
+        .expect("the refusal is a response, not silence");
+
+    assert_eq!(
+        acc_protocol::firmware::try_ok_payload(Some(&response)).unwrap_err(),
+        "File not found."
+    );
+}
+
+/// A refusal as the firmware sends it — `CMD_ERROR` as the command byte, `BIN_STATUS_ERROR`, and
+/// `error_code(1) + msg_len(1)` with an empty message — wrapped as an RX Packet from the peer.
+fn error_read(device_id: u8, error_code: u8) -> Vec<u8> {
+    let mut frame = vec![device_id, HOST_ID, BinaryCommand::Error.as_u8(), 0x01];
+    frame.extend_from_slice(&2u16.to_le_bytes());
+    frame.extend_from_slice(&[error_code, 0x00]);
+
+    let fragments = support::fragments_of(&frame);
+    assert_eq!(
+        fragments.len(),
+        1,
+        "a refusal has to stay one fragment here"
+    );
+    support::rx_packet_frame(&fragments[0], PEER_ADDRESS)
+}
+
+/// The offset a `0x24` answer echoes, or `None` when there is none to read.
+fn echoed_read_offset(frame: &[u8]) -> Option<u32> {
+    let payload = ok_payload(frame, BinaryCommand::ReadFileChunk)?;
+    parse_read_file_chunk_response(&payload).map(|chunk| chunk.offset)
 }
 
 /// The offset a `0x27` ack echoes, read straight off the response frame.

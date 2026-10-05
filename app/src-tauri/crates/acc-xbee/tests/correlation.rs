@@ -1,7 +1,7 @@
 //! Response correlation and the two timeouts from `SerialService`.
 
 use acc_link::fragment::{DONE_TIMEOUT_MS, FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
-use acc_protocol::{BinaryCommand, ResponseHeader};
+use acc_protocol::{BinaryCommand, BinaryErrorCode, ResponseHeader, ResponseStatus};
 use acc_xbee::correlation::{
     command_from_packet, done_timeout_ms, session_timeout_ms, SHORT_SESSION_TIMEOUT_MS,
 };
@@ -10,6 +10,22 @@ use acc_xbee::{ResponseCorrelator, ResponseKey, SlidingDeadline};
 /// `[SrcId][TarId][Cmd][Status][PayloadLen LE]`.
 fn response(src_id: u8, cmd: BinaryCommand) -> Vec<u8> {
     vec![src_id, 0x00, cmd.as_u8(), 0x00, 0x00, 0x00]
+}
+
+/// A refusal as the firmware builds it: `CMD_ERROR` as the command byte — not the opcode it was
+/// asked with — `BIN_STATUS_ERROR`, and `error_code(1) + msg_len(1)` as the payload. VD's
+/// `DeviceSim::error` sends exactly this, with an empty message.
+fn error_response(src_id: u8, code: BinaryErrorCode) -> Vec<u8> {
+    vec![
+        src_id,
+        0x00,
+        BinaryCommand::Error.as_u8(),
+        ResponseStatus::Error.as_u8(),
+        0x02,
+        0x00,
+        code.as_u8(),
+        0x00,
+    ]
 }
 
 #[test]
@@ -67,6 +83,132 @@ fn unsolicited_and_truncated_messages_are_dropped() {
     );
     // Shorter than the 6-byte response header.
     assert_eq!(correlator.take_match(&[0x01, 0x00, 0x02]), None);
+}
+
+// ── a `CMD_ERROR` refusal of a motion command (`0x24`-`0x28`) ─────────────────────
+
+#[test]
+fn a_cmd_error_frame_answers_the_read_file_chunk_that_asked() {
+    // A 0x24 for a file that is not on the card: the device answers ERR_FILE_NOT_FOUND under
+    // `CMD_ERROR`, and that has to complete the waiter rather than look like silence.
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    assert!(correlator.register(key));
+
+    let matched = correlator.take_match(&error_response(1, BinaryErrorCode::FileNotFound));
+
+    assert_eq!(
+        matched,
+        Some(key),
+        "CMD_ERROR must fold onto the pending 0x24"
+    );
+    assert!(!correlator.is_pending(key), "matching consumes the waiter");
+    assert_eq!(correlator.pending_count(), 0);
+}
+
+#[test]
+fn a_cmd_error_frame_answers_the_write_file_begin_that_asked() {
+    // BEGIN of an oversized file, or of a second path while a session is open.
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::WriteFileBegin.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::InvalidParam)),
+        Some(key)
+    );
+    assert_eq!(correlator.pending_count(), 0);
+
+    assert!(correlator.register(key));
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::TxBusy)),
+        Some(key)
+    );
+    assert_eq!(correlator.pending_count(), 0);
+}
+
+#[test]
+fn a_cmd_error_frame_is_still_unmatched_while_a_non_motion_command_waits() {
+    // Only the five opcodes that retry on silence fold `CMD_ERROR`; everything else keeps the
+    // behaviour it has always had, which is to drop the frame.
+    let mut correlator = ResponseCorrelator::new();
+    for cmd in [BinaryCommand::GetFiles, BinaryCommand::Ping] {
+        let key = ResponseKey::for_request(1, cmd.as_u8());
+        assert!(correlator.register(key));
+
+        assert_eq!(
+            correlator.take_match(&error_response(1, BinaryErrorCode::InvalidParam)),
+            None,
+            "{cmd} must not be completed by a CMD_ERROR frame"
+        );
+        assert!(correlator.is_pending(key), "the waiter is untouched");
+        assert!(correlator.cancel(key));
+    }
+}
+
+#[test]
+fn a_cmd_error_frame_from_another_device_does_not_answer_the_motion_waiter() {
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&error_response(2, BinaryErrorCode::FileNotFound)),
+        None
+    );
+    assert!(correlator.is_pending(key), "the waiter is untouched");
+    assert_eq!(correlator.pending_count(), 1);
+}
+
+#[test]
+fn a_successful_answer_to_another_command_still_does_not_match_a_motion_waiter() {
+    // The fold is for `CMD_ERROR` only: an OK frame whose command byte is not the request's is
+    // dropped exactly as before.
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&response(1, BinaryCommand::GetFiles)),
+        None
+    );
+    assert!(correlator.is_pending(key), "the waiter is untouched");
+}
+
+#[test]
+fn a_real_read_file_chunk_answer_still_matches() {
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&response(1, BinaryCommand::ReadFileChunk)),
+        Some(key)
+    );
+    assert_eq!(correlator.pending_count(), 0);
+}
+
+#[test]
+fn a_cmd_error_frame_consumes_one_motion_waiter_and_nothing_else() {
+    // The gate allows only one request per device at a time, so this should not arise; if it
+    // ever does, the lowest motion opcode is taken and no other waiter is disturbed.
+    let mut correlator = ResponseCorrelator::new();
+    let read = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    let commit = ResponseKey::for_request(1, BinaryCommand::WriteFileCommit.as_u8());
+    let other_device = ResponseKey::for_request(2, BinaryCommand::WriteFileBegin.as_u8());
+    let non_motion = ResponseKey::for_request(1, BinaryCommand::GetFiles.as_u8());
+    for key in [read, commit, other_device, non_motion] {
+        assert!(correlator.register(key));
+    }
+
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::InvalidParam)),
+        Some(read)
+    );
+    assert!(correlator.is_pending(commit));
+    assert!(correlator.is_pending(other_device));
+    assert!(correlator.is_pending(non_motion));
+    assert_eq!(correlator.pending_count(), 3);
 }
 
 #[test]

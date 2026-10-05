@@ -1352,6 +1352,46 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_cmd_error_refusal_is_accepted_and_carries_the_devices_own_message() {
+        // The device refuses under `CMD_ERROR (0xFF)` rather than the opcode it was asked with
+        // (`DeviceSim::error`), so the frame has no offset to echo and the predicate must let it
+        // through — for the correlator's part, see `ResponseCorrelator::take_motion_error`.
+        // `try_ok_payload` then turns it into the device's own sentence, with no retransmission.
+        let file_not_found = response_frame(BinaryCommand::Error, 1, &[0x04, 0x00]);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::ReadFileChunk,
+            Some(4_083),
+            &file_not_found
+        ));
+        assert_eq!(
+            firmware::try_ok_payload(Some(file_not_found.as_slice())).unwrap_err(),
+            "File not found."
+        );
+
+        let invalid_param = response_frame(BinaryCommand::Error, 1, &[0x03, 0x00]);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileBegin,
+            None,
+            &invalid_param
+        ));
+        assert_eq!(
+            firmware::try_ok_payload(Some(invalid_param.as_slice())).unwrap_err(),
+            "Device rejected the request parameters."
+        );
+
+        let tx_busy = response_frame(BinaryCommand::Error, 1, &[0x07, 0x00]);
+        assert!(is_fresh_motion_answer(
+            BinaryCommand::WriteFileBegin,
+            None,
+            &tx_busy
+        ));
+        assert_eq!(
+            firmware::try_ok_payload(Some(tx_busy.as_slice())).unwrap_err(),
+            "Device transmitter is busy. Try again."
+        );
+    }
+
     // ── stop-and-wait retry schedule (0x24-0x28 only; 0x20-0x23 is untouched) ─────────
 
     #[test]
