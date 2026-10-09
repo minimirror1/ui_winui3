@@ -120,7 +120,14 @@ pub enum ConnectionTestCode {
     NotApplicable,
     Timeout,
     Cancelled,
+    /// A prior step actually failed (`StepStatus::Fail`) and this step never ran.
     Skipped,
+    /// A prior step was itself `Skip` (not `Fail`) for a reason this step doesn't forward
+    /// verbatim — e.g. `Endpoint` after an `Auth` skipped for anything but `NoApiKey`.
+    PriorSkipped,
+    /// `Tls` only: the `Http` probe never produced a response, so whether TLS itself succeeded
+    /// could not be determined either way.
+    TlsUndetermined,
 }
 
 /// One finished step. `elapsed_ms` is `None` for every `Skip` row — nothing ran to time.
@@ -1009,7 +1016,9 @@ pub async fn run_connection_test(
 }
 
 /// `Tls` when the `Http` probe produced no response at all: `NotApplicable` for a plain `http://`
-/// target (scheme alone decides), else `Skipped` with the "can't tell" detail the plan calls for.
+/// target (scheme alone decides), else `TlsUndetermined` — nothing upstream of `Tls` failed or was
+/// skipped; the `Http` probe itself (which this is derived from) just never completed, so whether
+/// TLS succeeded can't be told either way.
 fn no_response_tls_step(target: &Target) -> StepResult {
     if target.insecure {
         skip_step(StepId::Tls, ConnectionTestCode::NotApplicable)
@@ -1018,7 +1027,7 @@ fn no_response_tls_step(target: &Target) -> StepResult {
             id: StepId::Tls,
             status: StepStatus::Skip,
             elapsed_ms: None,
-            code: Some(ConnectionTestCode::Skipped),
+            code: Some(ConnectionTestCode::TlsUndetermined),
             detail: Some("undetermined".to_owned()),
         }
     }
@@ -1035,7 +1044,19 @@ async fn run_endpoint_step(
     auth: &StepResult,
 ) -> StepResult {
     if auth.status != StepStatus::Pass {
-        return skip_step(StepId::Endpoint, ConnectionTestCode::Skipped);
+        // `Auth` itself being `Skip` (e.g. no credentials) isn't a failure, so `Endpoint` must not
+        // say "a prior step failed" for it: forward `NoApiKey` verbatim, and use `PriorSkipped` for
+        // any other skip reason. Only `Auth` actually failing (`AuthRejected`/`AuthForbidden`)
+        // earns the "a prior step failed" `Skipped` code.
+        let code = if auth.status == StepStatus::Skip {
+            match auth.code {
+                Some(ConnectionTestCode::NoApiKey) => ConnectionTestCode::NoApiKey,
+                _ => ConnectionTestCode::PriorSkipped,
+            }
+        } else {
+            ConnectionTestCode::Skipped
+        };
+        return skip_step(StepId::Endpoint, code);
     }
     if store_id.trim().is_empty() {
         return skip_step(StepId::Endpoint, ConnectionTestCode::StoreNotConfigured);

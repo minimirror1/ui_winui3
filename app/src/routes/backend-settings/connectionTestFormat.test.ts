@@ -10,6 +10,7 @@ import {
   codeCauseKey,
   formatConnectionTestLog,
   missingMappingsCountFromDetail,
+  normalizeTxtSavePath,
   skewSecondsFromDetail,
 } from "./connectionTestFormat";
 
@@ -55,6 +56,35 @@ describe("missingMappingsCountFromDetail", () => {
     expect(missingMappingsCountFromDetail("2 of 4 mapped objects not in store")).toBe(2);
     expect(missingMappingsCountFromDetail(null)).toBeNull();
     expect(missingMappingsCountFromDetail("skew +1 s")).toBeNull();
+  });
+});
+
+describe("normalizeTxtSavePath", () => {
+  it("collapses a GTK-duplicated trailing .txt.txt to a single .txt, case-insensitively", () => {
+    expect(normalizeTxtSavePath("/tmp/server-connection-test.txt.txt")).toBe(
+      "/tmp/server-connection-test.txt",
+    );
+    expect(normalizeTxtSavePath("/tmp/server-connection-test.TXT.txt")).toBe(
+      "/tmp/server-connection-test.TXT",
+    );
+  });
+
+  it("appends .txt only when the path has no .txt extension at all", () => {
+    expect(normalizeTxtSavePath("/tmp/server-connection-test")).toBe(
+      "/tmp/server-connection-test.txt",
+    );
+    expect(normalizeTxtSavePath("/tmp/server-connection-test.log")).toBe(
+      "/tmp/server-connection-test.log.txt",
+    );
+  });
+
+  it("leaves a path that already ends in a single .txt unchanged", () => {
+    expect(normalizeTxtSavePath("/tmp/server-connection-test.txt")).toBe(
+      "/tmp/server-connection-test.txt",
+    );
+    expect(normalizeTxtSavePath("/tmp/server-connection-test.TXT")).toBe(
+      "/tmp/server-connection-test.TXT",
+    );
   });
 });
 

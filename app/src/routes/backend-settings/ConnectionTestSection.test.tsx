@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -26,6 +27,18 @@ function renderSectionWithState(state: Record<string, unknown> | null) {
     <MemoryRouter initialEntries={[{ pathname: "/settings/backend", state }]}>
       <ConnectionTestSection />
     </MemoryRouter>,
+  );
+}
+
+/** `StrictMode` makes React double-invoke effects in dev — this is what actually reproduces the
+ * rail dot's double-trigger bug, as opposed to just calling the effect function twice by hand. */
+function renderSectionWithStateStrict(state: Record<string, unknown> | null) {
+  return render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[{ pathname: "/settings/backend", state }]}>
+        <ConnectionTestSection />
+      </MemoryRouter>
+    </StrictMode>,
   );
 }
 
@@ -259,6 +272,54 @@ describe("ConnectionTestSection", () => {
 
     expect(runTest).not.toHaveBeenCalled();
     expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { replace: true, state: null });
+  });
+
+  it("autoRun under StrictMode's double effect invocation still only calls runTest once", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    renderSectionWithStateStrict({ autoRun: true });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(runTest).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows '테스트가 취소되었습니다' when the overall result is Cancelled", async () => {
+    runTest.mockResolvedValue({ ...FAILED_REPORT, overall: "Cancelled" });
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("테스트가 취소되었습니다")).toBeInTheDocument();
+  });
+
+  it("normalizes a GTK-duplicated '.txt.txt' save path to a single '.txt' before exporting", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    saveMock.mockResolvedValue("/tmp/server-connection-test.txt.txt");
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "진단 로그 저장" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(trafficExportLogMock).toHaveBeenCalledWith(
+      "/tmp/server-connection-test.txt",
+      formatConnectionTestLog(FAILED_REPORT, i18n.getFixedT("ko")),
+    );
   });
 
   it("never renders a query string for the target URL", async () => {

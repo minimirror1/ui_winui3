@@ -88,15 +88,34 @@ describe("shell — RailIndicators", () => {
   });
 
   it("navigates to Backend Settings with autoRun when the Server dot is clicked", () => {
-    const { getByTitle } = render(
+    const { getByRole } = render(
       <MemoryRouter>
         <RailIndicators />
       </MemoryRouter>,
     );
 
-    fireEvent.click(getByTitle("서버 연결 테스트"));
+    fireEvent.click(getByRole("button", { name: "서버 연결 테스트 (클릭) — 오프라인" }));
 
     expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { state: { autoRun: true } });
+  });
+
+  it("gives the Server button a localized tooltip/aria-label with the click action plus live status, and the inner online dot matches it instead of a generic English 'active/idle' title", () => {
+    act(() => {
+      useTrafficStore.setState({ ...IDLE_STATE, serverOnline: true });
+    });
+
+    const { getByRole, getByTestId } = render(
+      <MemoryRouter>
+        <RailIndicators />
+      </MemoryRouter>,
+    );
+
+    const button = getByRole("button", { name: "서버 연결 테스트 (클릭) — 온라인" });
+    expect(button).toHaveAttribute("title", "서버 연결 테스트 (클릭) — 온라인");
+    expect(getByTestId("traffic-dot-server-status")).toHaveAttribute(
+      "title",
+      "서버 연결 테스트 (클릭) — 온라인",
+    );
   });
 
   describe("pulseSerial", () => {

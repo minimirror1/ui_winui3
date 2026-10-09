@@ -21,6 +21,14 @@ export function RailIndicators() {
   const serverUplinkActive = useTrafficStore((state) => state.serverUplinkActive);
   const serverDownlinkActive = useTrafficStore((state) => state.serverDownlinkActive);
 
+  const serverStatusLabel = serverOnline
+    ? t("ServerMonitor_Status_Online")
+    : t("ServerMonitor_Status_Offline");
+  // [EXTRA] the button's own tooltip/aria-label states the click action plus live status; the
+  // "Server online" dot nested inside it reuses the exact same text (via `titleOverride`) so
+  // hovering the small dot doesn't show a different, English-only tooltip instead.
+  const serverButtonTooltip = t("RailIndicators_ServerButton_Tooltip", { status: serverStatusLabel });
+
   return (
     <div className="flex items-center justify-center gap-3 py-1 text-xs">
       <div className="flex flex-col items-center gap-2" title="Serial activity">
@@ -42,7 +50,8 @@ export function RailIndicators() {
       </div>
       <button
         type="button"
-        title={t("BackendTest_Header.Text")}
+        title={serverButtonTooltip}
+        aria-label={serverButtonTooltip}
         onClick={() => navigate("/settings/backend", { state: { autoRun: true } })}
         className="flex flex-col items-center gap-1.5"
       >
@@ -50,9 +59,10 @@ export function RailIndicators() {
         <Dot
           testId="traffic-dot-server-status"
           title="Server online"
+          titleOverride={serverButtonTooltip}
           active={serverOnline}
           activeColor="var(--traffic-online)"
-          label={serverOnline ? t("ServerMonitor_Status_Online") : t("ServerMonitor_Status_Offline")}
+          label={serverStatusLabel}
         />
         <Dot
           testId="traffic-dot-server-uplink"
@@ -79,18 +89,22 @@ function Dot({
   active,
   activeColor,
   label,
+  titleOverride,
 }: {
   testId: string;
   title: string;
   active: boolean;
   activeColor: string;
   label: string;
+  /** Used verbatim instead of the generic `${title}: active/idle` composition — for a dot whose
+   * tooltip must match its enclosing button's (already-localized) tooltip exactly. */
+  titleOverride?: string;
 }) {
   return (
     <span className="flex items-center gap-1.5 text-xs">
       <span
         data-testid={testId}
-        title={`${title}: ${active ? "active" : "idle"}`}
+        title={titleOverride ?? `${title}: ${active ? "active" : "idle"}`}
         className={cn("h-2 w-2 rounded-full transition-colors duration-300")}
         style={{ backgroundColor: active ? activeColor : "var(--traffic-idle)", opacity: active ? 1 : 0.45 }}
       />

@@ -89,7 +89,8 @@ impl From<StepStatus> for BackendConnectionTestStatusDto {
 }
 
 /// `acc_backend::connection_test::ConnectionTestCode` — the 31 variants of
-/// `docs/server-connection-test-plan.md` §4.1 verbatim, plus `MappingObjectsMissing` (§7.5).
+/// `docs/server-connection-test-plan.md` §4.1 verbatim, plus `MappingObjectsMissing` (§7.5) and the
+/// accurate-skip-reason codes `PriorSkipped`/`TlsUndetermined`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../../src/ipc/BackendConnectionTestCodeDto.ts")]
 pub enum BackendConnectionTestCodeDto {
@@ -125,6 +126,8 @@ pub enum BackendConnectionTestCodeDto {
     Timeout,
     Cancelled,
     Skipped,
+    PriorSkipped,
+    TlsUndetermined,
 }
 
 impl From<ConnectionTestCode> for BackendConnectionTestCodeDto {
@@ -162,6 +165,8 @@ impl From<ConnectionTestCode> for BackendConnectionTestCodeDto {
             ConnectionTestCode::Timeout => Self::Timeout,
             ConnectionTestCode::Cancelled => Self::Cancelled,
             ConnectionTestCode::Skipped => Self::Skipped,
+            ConnectionTestCode::PriorSkipped => Self::PriorSkipped,
+            ConnectionTestCode::TlsUndetermined => Self::TlsUndetermined,
         }
     }
 }
@@ -364,7 +369,7 @@ pub fn backend_connection_test_cancel(state: State<AppState>) -> bool {
 mod tests {
     use super::*;
 
-    const ALL_CODES: [ConnectionTestCode; 32] = [
+    const ALL_CODES: [ConnectionTestCode; 34] = [
         ConnectionTestCode::InvalidUrl,
         ConnectionTestCode::InsecureScheme,
         ConnectionTestCode::ClientBuildFailed,
@@ -397,6 +402,8 @@ mod tests {
         ConnectionTestCode::Timeout,
         ConnectionTestCode::Cancelled,
         ConnectionTestCode::Skipped,
+        ConnectionTestCode::PriorSkipped,
+        ConnectionTestCode::TlsUndetermined,
     ];
 
     /// Pins that every `ConnectionTestCode` variant's JSON string matches its Rust `Debug` name —

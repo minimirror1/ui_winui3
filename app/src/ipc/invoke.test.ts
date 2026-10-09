@@ -40,4 +40,16 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
 
     expect(useToastStore.getState().toasts[0]).toMatchObject({ message: "boom" });
   });
+
+  it("localizes a known raw backend error instead of toasting it in raw English", async () => {
+    tauriInvokeMock.mockRejectedValue(new Error("Connection test already running."));
+
+    await expect(invoke("backend_connection_test")).rejects.toThrow(
+      "Connection test already running.",
+    );
+
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ message: "연결 테스트가 이미 진행 중입니다" }),
+    ]);
+  });
 });

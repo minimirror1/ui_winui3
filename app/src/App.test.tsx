@@ -17,7 +17,7 @@ describe("App shell routing", () => {
 
     expect(screen.getByText("장치 목록")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /대시보드/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /설정/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "설정" })).toBeInTheDocument();
   });
 
   it("navigates to the settings route via the sidebar", async () => {

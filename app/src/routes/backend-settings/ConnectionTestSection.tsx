@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -15,6 +15,7 @@ import {
   codeHintKey,
   formatConnectionTestLog,
   missingMappingsCountFromDetail,
+  normalizeTxtSavePath,
   skewSecondsFromDetail,
   statusLabelKey,
   stepLabelKey,
@@ -118,16 +119,19 @@ export function ConnectionTestSection() {
 
   // [EXTRA] the rail's "Server" dot navigates here with `autoRun` set, so the operator lands on
   // a result instead of an empty card. The state is cleared right away so going back/forward or
-  // remounting this page never re-triggers the run.
+  // remounting this page never re-triggers the run. `autoRanRef` (rather than `running`, which is
+  // a stale closure value within a single effect pass) guards against React StrictMode's
+  // dev-mode double effect invocation calling `run()` twice before either call's state commits;
+  // `run()` itself also no-ops synchronously when already running, as a second line of defense.
+  const autoRanRef = useRef(false);
   useEffect(() => {
     const state = location.state as { autoRun?: boolean } | null;
-    if (!state?.autoRun) {
+    if (!state?.autoRun || autoRanRef.current) {
       return;
     }
+    autoRanRef.current = true;
     navigate(location.pathname, { replace: true, state: null });
-    if (!running) {
-      void run({ baseUrl, bearerToken });
-    }
+    void run({ baseUrl, bearerToken });
     // Runs once on mount only — re-running on every `baseUrl`/`bearerToken` edit would restart
     // the test mid-typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -158,7 +162,7 @@ export function ConnectionTestSection() {
       if (path === null) {
         return;
       }
-      await trafficExportLog(path, formatConnectionTestLog(report, t));
+      await trafficExportLog(normalizeTxtSavePath(path), formatConnectionTestLog(report, t));
     } catch {
       // trafficExportLog already toasts via ipc/invoke.ts; nothing more to show here.
     }

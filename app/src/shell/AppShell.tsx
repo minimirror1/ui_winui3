@@ -107,12 +107,12 @@ export function AppShell() {
                 <NavLink
                   to="/settings/backend"
                   className={railIconLinkClass}
-                  title={t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
-                  aria-label={t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
+                  title={t("BackendSettings_Title.Text", { defaultValue: "Backend Settings" })}
+                  aria-label={t("BackendSettings_Title.Text", { defaultValue: "Backend Settings" })}
                 >
                   <SettingsIcon size={16} />
                   <span className="truncate">
-                    {t("BackendSettings_Title", { defaultValue: "Backend Settings" })}
+                    {t("BackendSettings_Title.Text", { defaultValue: "Backend Settings" })}
                   </span>
                 </NavLink>
               </li>

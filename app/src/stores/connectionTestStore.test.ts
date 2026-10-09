@@ -80,13 +80,34 @@ describe("connectionTestStore", () => {
   });
 
   it("run() rejection stores errorMessage and clears running", async () => {
-    runTest.mockRejectedValue(new Error("Connection test already running."));
+    runTest.mockRejectedValue(new Error("boom"));
 
     await useConnectionTestStore.getState().run(null);
 
     expect(useConnectionTestStore.getState().running).toBe(false);
-    expect(useConnectionTestStore.getState().errorMessage).toBe("Connection test already running.");
+    expect(useConnectionTestStore.getState().errorMessage).toBe("boom");
     expect(useConnectionTestStore.getState().report).toBeNull();
+  });
+
+  it("run() rejection localizes the backend's raw 'already running' error instead of showing it in English", async () => {
+    runTest.mockRejectedValue(new Error("Connection test already running."));
+
+    await useConnectionTestStore.getState().run(null);
+
+    expect(useConnectionTestStore.getState().errorMessage).toBe("연결 테스트가 이미 진행 중입니다");
+  });
+
+  it("run() is a synchronous no-op while a run is already in progress, so a duplicate trigger never reaches the backend", async () => {
+    const { promise, resolve } = deferred<BackendConnectionTestReportDto>();
+    runTest.mockReturnValue(promise);
+
+    const first = useConnectionTestStore.getState().run(null);
+    const second = useConnectionTestStore.getState().run(null);
+
+    expect(runTest).toHaveBeenCalledTimes(1);
+
+    resolve(report());
+    await Promise.all([first, second]);
   });
 
   it("applyStep replaces a row with the same id only while running", () => {

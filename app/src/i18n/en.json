@@ -556,5 +556,10 @@
   "BackendTest_Code_Timeout": "The overall test time limit (15 s) was exceeded",
   "BackendTest_Hint_Timeout": "The network is very slow or unresponsive. Check the earlier steps",
   "BackendTest_Code_Cancelled": "Cancelled by the user",
-  "BackendTest_Code_Skipped": "Skipped because an earlier step failed"
+  "BackendTest_Code_Skipped": "Skipped because an earlier step failed",
+  "BackendTest_Code_PriorSkipped": "Skipped because a previous step was skipped",
+  "BackendTest_Code_TlsUndetermined": "Could not determine whether the TLS connection succeeded because no response was received",
+  "BackendTest_AlreadyRunning": "A connection test is already running.",
+
+  "RailIndicators_ServerButton_Tooltip": "Server connection test (click) — {{status}}"
 }

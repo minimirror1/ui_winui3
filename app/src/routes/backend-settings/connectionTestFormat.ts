@@ -52,6 +52,8 @@ export const CONNECTION_TEST_CODES = [
   "Timeout",
   "Cancelled",
   "Skipped",
+  "PriorSkipped",
+  "TlsUndetermined",
 ] as const satisfies readonly BackendConnectionTestCodeDto[];
 
 export function stepLabelKey(id: BackendConnectionTestStepIdDto): string {
@@ -87,6 +89,23 @@ export function missingMappingsCountFromDetail(detail: string | null): number | 
   }
   const match = /^(\d+) of \d+ mapped objects not in store$/.exec(detail);
   return match ? Number.parseInt(match[1], 10) : null;
+}
+
+/**
+ * Linux GTK's save dialog preselects the default filter's extension as the filename stem, so
+ * typing a full path ending in `.txt` into the field can leave the dialog's own `.txt` appended
+ * after it (e.g. `/tmp/server-connection-test.txt` → `/tmp/server-connection-test.txt.txt`).
+ * Collapses that duplication back to one `.txt`, and adds a `.txt` only when the path has none at
+ * all; any other path (including one that already ends in a single `.txt`) is left unchanged.
+ */
+export function normalizeTxtSavePath(path: string): string {
+  if (/\.txt\.txt$/i.test(path)) {
+    return path.slice(0, -4);
+  }
+  if (/\.txt$/i.test(path)) {
+    return path;
+  }
+  return `${path}.txt`;
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;

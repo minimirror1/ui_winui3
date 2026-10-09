@@ -2,6 +2,7 @@
 
 /**
  * `acc_backend::connection_test::ConnectionTestCode` — the 31 variants of
- * `docs/server-connection-test-plan.md` §4.1 verbatim, plus `MappingObjectsMissing` (§7.5).
+ * `docs/server-connection-test-plan.md` §4.1 verbatim, plus `MappingObjectsMissing` (§7.5) and the
+ * accurate-skip-reason codes `PriorSkipped`/`TlsUndetermined`.
  */
-export type BackendConnectionTestCodeDto = "InvalidUrl" | "InsecureScheme" | "ClientBuildFailed" | "DnsFailed" | "TcpRefused" | "TcpTimeout" | "TcpFailed" | "TlsFailed" | "HttpTimeout" | "HttpFailed" | "Redirected" | "AuthRejected" | "AuthForbidden" | "EndpointNotFound" | "ServerError" | "UnexpectedStatus" | "InvalidResponse" | "StoreNotFound" | "PcNotFound" | "MappingObjectsMissing" | "SlowLatency" | "ClockSkew" | "NoDateHeader" | "NoApiKey" | "StoreNotConfigured" | "SyncDisabled" | "ServicesNotRunning" | "NoMappings" | "NotApplicable" | "Timeout" | "Cancelled" | "Skipped";
+export type BackendConnectionTestCodeDto = "InvalidUrl" | "InsecureScheme" | "ClientBuildFailed" | "DnsFailed" | "TcpRefused" | "TcpTimeout" | "TcpFailed" | "TlsFailed" | "HttpTimeout" | "HttpFailed" | "Redirected" | "AuthRejected" | "AuthForbidden" | "EndpointNotFound" | "ServerError" | "UnexpectedStatus" | "InvalidResponse" | "StoreNotFound" | "PcNotFound" | "MappingObjectsMissing" | "SlowLatency" | "ClockSkew" | "NoDateHeader" | "NoApiKey" | "StoreNotConfigured" | "SyncDisabled" | "ServicesNotRunning" | "NoMappings" | "NotApplicable" | "Timeout" | "Cancelled" | "Skipped" | "PriorSkipped" | "TlsUndetermined";

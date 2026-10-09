@@ -352,6 +352,33 @@ async fn no_credentials_skip_auth_with_warn_overall() {
     assert!(!probe_head.contains("authorization"));
 }
 
+/// No API key means `Auth` is `Skip`/`NoApiKey` — nothing failed. `Endpoint`'s own skip must say
+/// the same thing (`NoApiKey`), not the generic "a prior step failed" `Skipped` the old code used
+/// for every non-`Pass` `Auth` regardless of why.
+#[tokio::test]
+async fn no_api_key_skips_endpoint_with_no_api_key_not_prior_failed() {
+    let date = mock_http::http_date(Utc::now());
+    let server = mock_http::spawn(move |_head| MockReply::Http {
+        status: 200,
+        headers: vec![("Date", date.clone())],
+        body: "{}".to_owned(),
+    })
+    .await;
+
+    let mut config = test_config(format!("http://{}", server.addr));
+    config.api_key = String::new();
+    config.bearer_token = String::new();
+    let (report, _order, _tap) = run(&config, "store-1", "pc-1").await;
+
+    let endpoint = step(&report, StepId::Endpoint);
+    assert_eq!(endpoint.status, StepStatus::Skip);
+    assert_eq!(
+        endpoint.code,
+        Some(ConnectionTestCode::NoApiKey),
+        "endpoint must not be labelled Skipped (prior failed) when nothing failed",
+    );
+}
+
 #[tokio::test]
 async fn store_detail_404_is_store_not_found() {
     let date = mock_http::http_date(Utc::now());
@@ -496,6 +523,7 @@ async fn hanging_server_times_out_http() {
     );
     let tls = step(&report, StepId::Tls);
     assert_eq!(tls.status, StepStatus::Skip);
+    assert_eq!(tls.code, Some(ConnectionTestCode::TlsUndetermined));
     assert_eq!(tls.detail, Some("undetermined".to_owned()));
     assert_eq!(step(&report, StepId::Latency).status, StepStatus::Skip);
     assert_eq!(step(&report, StepId::Auth).status, StepStatus::Skip);
@@ -542,6 +570,20 @@ async fn cancel_during_http_probe_records_tap_error_and_skips_rest() {
     assert_eq!(http.status, StepStatus::Skip);
     assert_eq!(http.code, Some(ConnectionTestCode::Cancelled));
     assert_eq!(report.overall, Overall::Cancelled);
+
+    // Every step after the in-flight one must carry the same `Cancelled` code, not a generic
+    // "prior failed"/timeout reason — nothing failed, the run was cut short.
+    for id in [
+        StepId::Tls,
+        StepId::Latency,
+        StepId::Auth,
+        StepId::Endpoint,
+        StepId::Clock,
+    ] {
+        let remaining = step(&report, id);
+        assert_eq!(remaining.status, StepStatus::Skip);
+        assert_eq!(remaining.code, Some(ConnectionTestCode::Cancelled));
+    }
 
     let entries = tap.entries();
     let probe_error = entries
@@ -605,6 +647,12 @@ async fn redirect_is_warned_with_location() {
     assert_eq!(http.code, Some(ConnectionTestCode::Redirected));
     assert!(http.detail.as_ref().unwrap().contains("other.example"));
     assert_eq!(step(&report, StepId::Auth).status, StepStatus::Skip);
+
+    // `Auth` was itself skipped (not failed), so `Endpoint`'s cascading skip must say so too,
+    // rather than the generic "a prior step failed" `Skipped`.
+    let endpoint = step(&report, StepId::Endpoint);
+    assert_eq!(endpoint.status, StepStatus::Skip);
+    assert_eq!(endpoint.code, Some(ConnectionTestCode::PriorSkipped));
 }
 
 #[tokio::test]
