@@ -1,20 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { apiKeySet } from "@/ipc/backend";
+import { apiKeySet, backendConnectionTest } from "@/ipc/backend";
 import { isApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
+import { useToastStore } from "@/stores/toastStore";
 import { ApiKeyPromptDialog } from "./ApiKeyPromptDialog";
 
 vi.mock("@/ipc/backend", () => ({
   apiKeySet: vi.fn(),
+  backendConnectionTest: vi.fn(),
+  backendConnectionTestCancel: vi.fn(),
 }));
 
 const setKey = vi.mocked(apiKeySet);
+const runTest = vi.mocked(backendConnectionTest);
 
 describe("ApiKeyPromptDialog", () => {
   beforeEach(() => {
     setKey.mockReset();
+    runTest.mockReset();
     useBackendSettingsStore.setState(backendSettingsInitialState);
+    useConnectionTestStore.setState(connectionTestInitialState);
+    useToastStore.setState({ toasts: [] });
     localStorage.clear();
   });
 
@@ -75,6 +83,37 @@ describe("ApiKeyPromptDialog", () => {
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("[EXTRA] runs the connection test after a successful save and toasts the outcome", async () => {
+    setKey.mockResolvedValue(true);
+    runTest.mockResolvedValue({
+      startedAtMs: 0,
+      totalMs: 214,
+      overall: "Pass",
+      targetUrl: "https://example.test",
+      scheme: "https",
+      host: "example.test",
+      port: 443,
+      probePath: "/v1/service/stores",
+      apiKeyPresent: true,
+      bearerPresent: false,
+      steps: [],
+    });
+    render(<ApiKeyPromptDialog open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByLabelText("백엔드 API 키", { selector: "input" }), { target: { value: "sk-1" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(runTest).toHaveBeenCalledWith(null);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain(
+      "서버 연결 정상 (214 ms)",
+    );
   });
 
   it("keeps the dialog open and shows the error when the save fails", async () => {

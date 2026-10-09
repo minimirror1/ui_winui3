@@ -11,6 +11,10 @@
 //! start/stop lifetime of those two plus [`sse`] behind the "no API key, no backend task" guard
 //! of `docs/architecture.md` §10 item 10.
 //!
+//! [`connection_test`] runs the ten-step server diagnostic of
+//! `docs/server-connection-test-plan.md` §3 — the one-click "where exactly does the connection
+//! break" check behind the Backend Settings page's "서버 연결 테스트" card.
+//!
 //! Ten endpoints, all under `/v1/service`:
 //!
 //! | Method | Path | Entry point |
@@ -38,6 +42,7 @@
 pub mod catalog;
 pub mod compare;
 pub mod config;
+pub mod connection_test;
 pub mod dashboard_sync;
 pub mod dto;
 pub mod error;

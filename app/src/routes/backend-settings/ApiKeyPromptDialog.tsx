@@ -5,6 +5,8 @@ import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { setApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useConnectionTestStore } from "@/stores/connectionTestStore";
+import { useToastStore } from "@/stores/toastStore";
 
 export interface ApiKeyPromptDialogProps {
   open: boolean;
@@ -54,6 +56,17 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
       setApiKeyPromptSkipped(false);
       setBackendTasksAllowed(true);
       onClose();
+      // [EXTRA] so the operator learns within seconds of onboarding whether the server is
+      // actually reachable, without having to visit Backend Settings first.
+      void useConnectionTestStore
+        .getState()
+        .run(null)
+        .then(() => {
+          const r = useConnectionTestStore.getState().report;
+          if (r) {
+            useToastStore.getState().show(t(`BackendTest_Overall_${r.overall}`, { totalMs: Math.round(r.totalMs) }));
+          }
+        });
     } else {
       setError(useBackendSettingsStore.getState().localStatusMessage);
     }

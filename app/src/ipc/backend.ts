@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { invoke as invokeWithToast } from "./invoke";
 import type { BackendComparisonDto } from "./BackendComparisonDto";
+import type { BackendConnectionTestOverridesDto } from "./BackendConnectionTestOverridesDto";
+import type { BackendConnectionTestReportDto } from "./BackendConnectionTestReportDto";
 import type { BackendLocalSnapshotDto } from "./BackendLocalSnapshotDto";
 import type { BackendMutationResultDto } from "./BackendMutationResultDto";
 import type { BackendObjectCreateRequestDto } from "./BackendObjectCreateRequestDto";
@@ -119,4 +121,18 @@ export function backendUpdateObject(
  */
 export function backendTasksSetAllowed(allowed: boolean): Promise<number> {
   return invoke<number>("backend_tasks_set_allowed", { allowed });
+}
+
+// ── server connection test (docs/server-connection-test-plan.md) ──────────
+
+/** Runs the ten-step diagnostic against `overrides` (the form's draft) or the saved settings. */
+export function backendConnectionTest(
+  overrides: BackendConnectionTestOverridesDto | null,
+): Promise<BackendConnectionTestReportDto> {
+  return invokeWithToast<BackendConnectionTestReportDto>("backend_connection_test", { overrides });
+}
+
+/** Cancel must never toast — pressing it while nothing is running is not an error. */
+export function backendConnectionTestCancel(): Promise<boolean> {
+  return invoke<boolean>("backend_connection_test_cancel");
 }

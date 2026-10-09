@@ -87,6 +87,9 @@ pub struct AppState {
     /// Starts empty: nothing runs until `backend_tasks_set_allowed(true)` passes the
     /// "no API key, no backend task" gate of `docs/architecture.md` §10 item 10.
     pub backend_services: Mutex<BackendServiceSupervisor>,
+    /// The cancellation token of the one `backend_connection_test` run that may be in flight
+    /// (`docs/server-connection-test-plan.md` §4.2). `None` or a cancelled token means idle.
+    pub connection_test_cancel: Mutex<Option<acc_backend::services::CancellationToken>>,
     /// `BackendDashboardSyncService.ReplaceDevices`'s list — what the 5-second log loop uploads,
     /// and (Phase 15) what the device-status polling loop pings and writes back onto. Written by
     /// `device_scan` (WinUI's `ReplaceDashboardDevices` does the same), read by both loops. Empty
@@ -187,6 +190,7 @@ impl AppState {
                 demo_enabled: Arc::new(AtomicBool::new(false)),
             },
             backend_traffic: Arc::new(BackendTrafficTap::new()),
+            connection_test_cancel: Mutex::new(None),
             backend_services: Mutex::new(BackendServiceSupervisor::new(Arc::new(TauriSpawner))),
             device_roster: Arc::new(DeviceRoster::new()),
             status_polling: Mutex::new(acc_xbee::polling::LoopSupervisor::new()),

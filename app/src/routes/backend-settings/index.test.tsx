@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import BackendSettingsRoute from "./index";
 
@@ -11,6 +12,8 @@ vi.mock("@/ipc/backend", () => ({
   backendCompare: vi.fn(),
   apiKeyGetPresence: vi.fn().mockRejectedValue(new Error("no tauri backend")),
   apiKeySet: vi.fn(),
+  backendConnectionTest: vi.fn(),
+  backendConnectionTestCancel: vi.fn(),
 }));
 
 describe("Backend Settings — page composition", () => {
@@ -19,11 +22,16 @@ describe("Backend Settings — page composition", () => {
   });
 
   it("composes the server, connection, local, and mapping sections under one title", async () => {
-    render(<BackendSettingsRoute />);
+    render(
+      <MemoryRouter>
+        <BackendSettingsRoute />
+      </MemoryRouter>,
+    );
 
     expect(screen.getByText("백엔드 설정")).toBeInTheDocument();
     expect(screen.getByText("서버 선택")).toBeInTheDocument();
     expect(screen.getByText("서버 접속 정보")).toBeInTheDocument();
+    expect(screen.getByText("서버 연결 테스트")).toBeInTheDocument();
     expect(screen.getByText("로컬 PC 설정")).toBeInTheDocument();
     expect(screen.getByText("오브제 매핑")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "저장" })).toBeInTheDocument();

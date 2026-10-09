@@ -1,11 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { RailIndicators } from "./RailIndicators";
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(() => Promise.resolve(vi.fn())),
 }));
+
+const navigateMock = vi.fn();
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => navigateMock };
+});
 
 const IDLE_STATE = {
   serialRxActive: false,
@@ -28,7 +35,7 @@ describe("shell — RailIndicators", () => {
       useTrafficStore.setState({ ...IDLE_STATE, serialRxActive: true });
     });
 
-    const { getByTestId } = render(<RailIndicators />);
+    const { getByTestId } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
 
     expect(getByTestId("traffic-dot-serial-rx").style.backgroundColor).toBe("var(--traffic-rx-active)");
     expect(getByTestId("traffic-dot-serial-tx").style.backgroundColor).toBe("var(--traffic-idle)");
@@ -39,7 +46,7 @@ describe("shell — RailIndicators", () => {
       useTrafficStore.setState({ ...IDLE_STATE, serverOnline: true });
     });
 
-    const { getByTestId } = render(<RailIndicators />);
+    const { getByTestId } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
 
     expect(getByTestId("traffic-dot-server-status").style.backgroundColor).toBe("var(--traffic-online)");
     expect(getByTestId("traffic-dot-server-uplink").style.backgroundColor).toBe("var(--traffic-idle)");
@@ -51,7 +58,7 @@ describe("shell — RailIndicators", () => {
       useTrafficStore.setState({ ...IDLE_STATE, serverUplinkActive: true, serverDownlinkActive: true });
     });
 
-    const { getByTestId } = render(<RailIndicators />);
+    const { getByTestId } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
 
     expect(getByTestId("traffic-dot-server-uplink").style.backgroundColor).toBe("var(--traffic-tx-active)");
     expect(getByTestId("traffic-dot-server-downlink").style.backgroundColor).toBe("var(--traffic-rx-active)");
@@ -62,22 +69,34 @@ describe("shell — RailIndicators", () => {
       useTrafficStore.setState({ ...IDLE_STATE, serverOnline: true });
     });
 
-    const { getByText, rerender } = render(<RailIndicators />);
+    const { getByText, rerender } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
     expect(getByText("온라인")).toBeInTheDocument();
 
     act(() => {
       useTrafficStore.setState({ ...IDLE_STATE, serverOnline: false });
     });
-    rerender(<RailIndicators />);
+    rerender(<MemoryRouter><RailIndicators /></MemoryRouter>);
 
     expect(getByText("오프라인")).toBeInTheDocument();
   });
 
   it("labels the four activity dots by channel (수신/송신), not by active state (P6 color-only status fix)", () => {
-    const { getAllByText } = render(<RailIndicators />);
+    const { getAllByText } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
 
     expect(getAllByText("수신")).toHaveLength(2);
     expect(getAllByText("송신")).toHaveLength(2);
+  });
+
+  it("navigates to Backend Settings with autoRun when the Server dot is clicked", () => {
+    const { getByTitle } = render(
+      <MemoryRouter>
+        <RailIndicators />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(getByTitle("서버 연결 테스트"));
+
+    expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { state: { autoRun: true } });
   });
 
   describe("pulseSerial", () => {
@@ -96,7 +115,7 @@ describe("shell — RailIndicators", () => {
         useTrafficStore.getState().pulseSerial("rx");
       });
 
-      const { getByTestId } = render(<RailIndicators />);
+      const { getByTestId } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
 
       expect(getByTestId("traffic-dot-serial-rx").style.backgroundColor).toBe("var(--traffic-rx-active)");
       expect(getByTestId("traffic-dot-serial-tx").style.backgroundColor).toBe("var(--traffic-idle)");
@@ -111,7 +130,7 @@ describe("shell — RailIndicators", () => {
         useTrafficStore.getState().pulseSerial("tx");
       });
 
-      const { getByTestId } = render(<RailIndicators />);
+      const { getByTestId } = render(<MemoryRouter><RailIndicators /></MemoryRouter>);
       expect(getByTestId("traffic-dot-serial-rx").style.backgroundColor).toBe("var(--traffic-rx-active)");
       expect(getByTestId("traffic-dot-serial-tx").style.backgroundColor).toBe("var(--traffic-tx-active)");
 

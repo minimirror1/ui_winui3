@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { ConnectionSection } from "./ConnectionSection";
+import { ConnectionTestSection } from "./ConnectionTestSection";
 import { LocalPanel } from "./LocalPanel";
 import { MappingList } from "./MappingList";
 import { ServerPanel } from "./ServerPanel";
@@ -50,6 +51,7 @@ export default function BackendSettingsRoute() {
         <div className="space-y-4">
           <ServerPanel />
           <ConnectionSection />
+          <ConnectionTestSection />
         </div>
         <div className="space-y-4">
           <LocalPanel />

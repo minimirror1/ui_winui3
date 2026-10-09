@@ -22,3 +22,5 @@ export const TIME_SYNC_STATUS_EVENT = "time://sync-status";
  * see `MotionTab`'s transfer panel.
  */
 export const MOTION_TRANSFER_PROGRESS_EVENT = "motion://transfer-progress";
+/** Emitted once per finished step by `backend_connection_test` — see `useConnectionTestEvents`. */
+export const BACKEND_CONNECTION_TEST_STEP_EVENT = "backend://connection-test-step";

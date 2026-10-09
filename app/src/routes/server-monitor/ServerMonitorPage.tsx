@@ -1,4 +1,8 @@
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { ConnectionTestSteps } from "@/routes/backend-settings/ConnectionTestSection";
+import { useConnectionTestEvents } from "@/routes/backend-settings/useConnectionTestEvents";
+import { useConnectionTestStore } from "@/stores/connectionTestStore";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
 import { CountCards } from "./CountCards";
 import { StatusPanel } from "./StatusPanel";
@@ -14,6 +18,7 @@ import { useServerTrafficEvents } from "./useServerTrafficEvents";
 export function ServerMonitorPage() {
   const { t } = useTranslation();
   useServerTrafficEvents();
+  useConnectionTestEvents();
 
   const status = useServerMonitorStore((state) => state.status);
   const counts = useServerMonitorStore((state) => state.counts);
@@ -22,11 +27,26 @@ export function ServerMonitorPage() {
   const clearCounts = useServerMonitorStore((state) => state.clearCounts);
   const toggleSelected = useServerMonitorStore((state) => state.toggleSelected);
 
+  const testRunning = useConnectionTestStore((state) => state.running);
+  const testSteps = useConnectionTestStore((state) => state.steps);
+  const runConnectionTest = useConnectionTestStore((state) => state.run);
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-4">
       <h1 className="text-lg font-semibold">{t("ServerMonitor_Title")}</h1>
 
-      <StatusPanel status={status} />
+      <div className="flex items-start justify-between gap-4">
+        <StatusPanel status={status} />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={testRunning}
+          onClick={() => void runConnectionTest(null)}
+        >
+          {t(testRunning ? "BackendTest_Running_Button" : "BackendTest_Run_Button")}
+        </Button>
+      </div>
+      <ConnectionTestSteps steps={testSteps} running={testRunning} />
 
       <CountCards counts={counts} onClearCounts={() => void clearCounts().catch(() => undefined)} />
 

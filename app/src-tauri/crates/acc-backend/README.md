@@ -25,6 +25,7 @@ Source of truth (read-only):
 | `resolver` | `BackendObjectIdResolver.cs` — device id → object id |
 | `snapshot` | `BackendServerSnapshot.cs` — the seven records the settings page passes around |
 | `compare` | `BackendSettingsComparison.cs` — server-vs-local, Korean messages verbatim |
+| `connection_test` | none — new in this port; `docs/server-connection-test-plan.md`'s ten-step diagnostic over the two existing `GET` endpoints |
 | `sse` | `BackendPowerSseService.cs` — subscription loop, `data:` parser, dual-encoding reader, `POWER_CTRL` forwarding |
 
 ## The endpoints

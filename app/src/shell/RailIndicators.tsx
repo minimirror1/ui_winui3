@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { useTrafficEvents } from "./useTrafficEvents";
@@ -12,6 +13,7 @@ import { useTrafficEvents } from "./useTrafficEvents";
  */
 export function RailIndicators() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   useTrafficEvents();
   const serialRxActive = useTrafficStore((state) => state.serialRxActive);
   const serialTxActive = useTrafficStore((state) => state.serialTxActive);
@@ -38,7 +40,12 @@ export function RailIndicators() {
           label={t("SerialMonitor_Filter_Tx")}
         />
       </div>
-      <div className="flex flex-col items-center gap-1.5" title="Server activity">
+      <button
+        type="button"
+        title={t("BackendTest_Header.Text")}
+        onClick={() => navigate("/settings/backend", { state: { autoRun: true } })}
+        className="flex flex-col items-center gap-1.5"
+      >
         <span>Server</span>
         <Dot
           testId="traffic-dot-server-status"
@@ -61,7 +68,7 @@ export function RailIndicators() {
           activeColor="var(--traffic-rx-active)"
           label={t("SerialMonitor_Filter_Rx")}
         />
-      </div>
+      </button>
     </div>
   );
 }

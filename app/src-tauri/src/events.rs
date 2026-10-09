@@ -19,3 +19,6 @@ pub const OPS_AUTOSYNC_COUNTDOWN: &str = "ops://autosync-countdown";
 /// Emitted per acknowledged chunk by `device_pull_motion_file`/`device_push_motion_file` —
 /// see the Motion tab's transfer panel. Carries real transferred bytes, never a timer.
 pub const MOTION_TRANSFER_PROGRESS: &str = "motion://transfer-progress";
+/// Emitted once per finished step by `backend_connection_test`; payload
+/// `BackendConnectionTestStepDto`.
+pub const BACKEND_CONNECTION_TEST_STEP: &str = "backend://connection-test-step";

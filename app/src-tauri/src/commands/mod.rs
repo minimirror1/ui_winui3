@@ -2,6 +2,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 pub mod backend;
+pub mod connection_test;
 pub mod device;
 pub mod diagnostics;
 pub mod files;

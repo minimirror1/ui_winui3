@@ -2,7 +2,11 @@
 //! Recording transports shared by the client tests, standing in for the MSTest
 //! `RecordingHandler` / `ThrowingHandler` / `SseHandler` / `QueueSseHandler` fakes.
 //!
-//! Nothing here opens a socket, so the whole suite runs offline.
+//! Nothing here opens a socket, so the whole suite runs offline. [`mock_http`] is the one
+//! exception, used only by `tests/connection_test.rs`, which needs a real (but local-only) TCP
+//! server to exercise DNS/TCP/TLS failure modes a recording fake cannot produce.
+
+pub mod mock_http;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};

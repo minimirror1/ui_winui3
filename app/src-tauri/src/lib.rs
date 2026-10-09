@@ -97,6 +97,8 @@ pub fn run() {
             commands::backend::backend_update_object,
             commands::backend::backend_update_pc,
             commands::backend::backend_update_store,
+            commands::connection_test::backend_connection_test,
+            commands::connection_test::backend_connection_test_cancel,
             commands::device::device_get_motor_state,
             commands::device::device_get_motors,
             commands::device::device_get_version,

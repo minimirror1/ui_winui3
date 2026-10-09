@@ -1,0 +1,198 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { backendConnectionTest } from "@/ipc/backend";
+import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTestReportDto";
+import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
+import { useToastStore } from "@/stores/toastStore";
+import { formatConnectionTestLog } from "./connectionTestFormat";
+import { ConnectionTestSection } from "./ConnectionTestSection";
+import i18n from "@/i18n/index";
+
+function renderSection() {
+  return render(
+    <MemoryRouter>
+      <ConnectionTestSection />
+    </MemoryRouter>,
+  );
+}
+
+vi.mock("@/ipc/backend", () => ({
+  backendGetSettings: vi.fn(),
+  backendSaveSettings: vi.fn(),
+  backendGetStoreList: vi.fn(),
+  backendGetStoreDetail: vi.fn(),
+  backendCompare: vi.fn(),
+  apiKeyGetPresence: vi.fn(),
+  apiKeySet: vi.fn(),
+  backendCreateStore: vi.fn(),
+  backendUpdateStore: vi.fn(),
+  backendCreatePc: vi.fn(),
+  backendUpdatePc: vi.fn(),
+  backendCreateObject: vi.fn(),
+  backendUpdateObject: vi.fn(),
+  backendTasksSetAllowed: vi.fn(),
+  backendConnectionTest: vi.fn(),
+  backendConnectionTestCancel: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+  writeText: vi.fn(),
+}));
+
+const runTest = vi.mocked(backendConnectionTest);
+const writeTextMock = vi.mocked(writeText);
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const FAILED_REPORT: BackendConnectionTestReportDto = {
+  startedAtMs: 0,
+  totalMs: 214,
+  overall: "Fail",
+  targetUrl: "https://robot-monitor-api.innergm.com",
+  scheme: "https",
+  host: "robot-monitor-api.innergm.com",
+  port: 443,
+  probePath: "/v1/service/stores",
+  apiKeyPresent: true,
+  bearerPresent: false,
+  steps: [
+    { id: "Config", status: "Pass", elapsedMs: 0, code: null, detail: "https robot-monitor-api.innergm.com:443" },
+    { id: "Dns", status: "Pass", elapsedMs: 12, code: null, detail: "203.0.113.4" },
+    { id: "Tcp", status: "Pass", elapsedMs: 31, code: null, detail: "203.0.113.4:443 (31 ms)" },
+    { id: "Tls", status: "Pass", elapsedMs: 85, code: null, detail: null },
+    { id: "Http", status: "Pass", elapsedMs: 85, code: null, detail: "HTTP 401 (85 ms)" },
+    { id: "Latency", status: "Pass", elapsedMs: 85, code: null, detail: "tcp 31 ms · http 85 ms" },
+    { id: "Auth", status: "Fail", elapsedMs: 85, code: "AuthRejected", detail: "HTTP 401" },
+    { id: "Endpoint", status: "Skip", elapsedMs: null, code: "Skipped", detail: null },
+    { id: "Clock", status: "Pass", elapsedMs: null, code: null, detail: "skew +1 s" },
+    { id: "Sync", status: "Skip", elapsedMs: null, code: "NoApiKey", detail: null },
+  ],
+};
+
+describe("ConnectionTestSection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useBackendSettingsStore.setState({
+      ...backendSettingsInitialState,
+      baseUrl: "https://robot-monitor-api.innergm.com",
+      bearerToken: "draft-bearer",
+      apiKeyPresent: true,
+    });
+    useConnectionTestStore.setState(connectionTestInitialState);
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("calls backendConnectionTest with the form's draft baseUrl/bearerToken", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(runTest).toHaveBeenCalledWith({
+      baseUrl: "https://robot-monitor-api.innergm.com",
+      bearerToken: "draft-bearer",
+    });
+  });
+
+  it("shows Testing…/Cancel and ten pending rows while running", async () => {
+    const { promise, resolve } = deferred<BackendConnectionTestReportDto>();
+    runTest.mockReturnValue(promise);
+    renderSection();
+
+    fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "테스트 중…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "취소" })).toBeInTheDocument();
+    expect(screen.getAllByText("대기")).toHaveLength(10);
+
+    await act(async () => {
+      resolve(FAILED_REPORT);
+      await Promise.resolve();
+    });
+  });
+
+  it("renders the Auth row as Fail with its Korean cause/hint and 85 ms once the report resolves", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const authRow = screen.getByTestId("connection-test-row-Auth");
+    expect(authRow).toHaveAttribute("data-status", "Fail");
+    expect(authRow.textContent).toContain("85 ms");
+    expect(authRow.textContent).toContain("API 키가 거부되었습니다 (HTTP 401)");
+    expect(authRow.textContent).toContain(
+      "X-API-Key를 다시 설정하세요. 키가 만료되었거나 다른 서버의 키일 수 있습니다",
+    );
+    expect(screen.getByText(/서버 연결 실패/)).toBeInTheDocument();
+  });
+
+  it("copies the diagnostic log and toasts once copied", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    writeTextMock.mockResolvedValue(undefined);
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "진단 로그 복사" }));
+      await Promise.resolve();
+    });
+
+    const expectedLog = formatConnectionTestLog(FAILED_REPORT, i18n.getFixedT("ko"));
+    expect(writeTextMock).toHaveBeenCalledWith(expectedLog);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain(
+      "진단 로그를 복사했습니다",
+    );
+  });
+
+  it("shows the no-API-key notice when apiKeyPresent is false", () => {
+    useBackendSettingsStore.setState({ ...backendSettingsInitialState, apiKeyPresent: false });
+    renderSection();
+
+    expect(
+      screen.getByText("API 키가 없어 인증 단계는 건너뜁니다. 서버 도달 여부만 확인합니다."),
+    ).toBeInTheDocument();
+  });
+
+  it("never renders a query string for the target URL", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).not.toContain("?");
+  });
+});
