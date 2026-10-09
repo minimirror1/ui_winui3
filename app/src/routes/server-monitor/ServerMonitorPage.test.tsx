@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ServerMonitorPage } from "./ServerMonitorPage";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
+import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
 import type { BackendTrafficBatchDto } from "@/ipc/BackendTrafficBatchDto";
 
 const trafficBackendSnapshot = vi.fn();
@@ -87,12 +88,22 @@ describe("ServerMonitorPage", () => {
     trafficBackendDemoRecord.mockReset().mockResolvedValue(undefined);
     writeText.mockReset().mockResolvedValue(undefined);
     useServerMonitorStore.getState().reset();
+    useConnectionTestStore.setState(connectionTestInitialState);
   });
 
   afterEach(() => {
     Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
     Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
     useServerMonitorStore.getState().reset();
+    useConnectionTestStore.setState(connectionTestInitialState);
+  });
+
+  it("does not render connection test rows before the first run", async () => {
+    render(<ServerMonitorPage />);
+    await flushIpc();
+
+    expect(screen.queryByTestId("connection-test-row-Config")).not.toBeInTheDocument();
+    expect(screen.queryByText("대기")).not.toBeInTheDocument();
   });
 
   it("hydrates on mount and shows the empty state", async () => {

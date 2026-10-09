@@ -788,12 +788,30 @@ pub async fn run_connection_test(
 
     let (http_step, tls_step, latency, auth_step, endpoint_step, clock_step) = match send_outcome {
         Bounded::Cancelled => {
+            if let Some(tap) = &input.traffic_tap {
+                tap.record_error(
+                    HttpMethod::Get,
+                    &probe_uri.absolute_path,
+                    Duration::ZERO,
+                    "cancelled",
+                    Utc::now(),
+                );
+            }
             runner.push(skip_step(StepId::Http, ConnectionTestCode::Cancelled));
             runner.skip_rest(ConnectionTestCode::Cancelled);
             runner.push(sync_step(input.config, &input.sync));
             return meta.finish(runner);
         }
         Bounded::DeadlineExceeded => {
+            if let Some(tap) = &input.traffic_tap {
+                tap.record_error(
+                    HttpMethod::Get,
+                    &probe_uri.absolute_path,
+                    Duration::ZERO,
+                    "timed out",
+                    Utc::now(),
+                );
+            }
             runner.push(StepResult {
                 id: StepId::Http,
                 status: StepStatus::Fail,
@@ -1038,21 +1056,54 @@ async fn run_endpoint_step(
 
     let started = Instant::now();
     match runner.bounded(runner.remaining(), builder.send()).await {
-        Bounded::Cancelled => skip_step(StepId::Endpoint, ConnectionTestCode::Cancelled),
-        Bounded::DeadlineExceeded => StepResult {
-            id: StepId::Endpoint,
-            status: StepStatus::Fail,
-            elapsed_ms: Some(ms(started.elapsed())),
-            code: Some(ConnectionTestCode::Timeout),
-            detail: None,
-        },
-        Bounded::TimedOut => StepResult {
-            id: StepId::Endpoint,
-            status: StepStatus::Fail,
-            elapsed_ms: Some(ms(started.elapsed())),
-            code: Some(ConnectionTestCode::HttpTimeout),
-            detail: Some("timed out".to_owned()),
-        },
+        Bounded::Cancelled => {
+            if let Some(tap) = traffic_tap {
+                tap.record_error(
+                    HttpMethod::Get,
+                    &uri.absolute_path,
+                    Duration::ZERO,
+                    "cancelled",
+                    Utc::now(),
+                );
+            }
+            skip_step(StepId::Endpoint, ConnectionTestCode::Cancelled)
+        }
+        Bounded::DeadlineExceeded => {
+            if let Some(tap) = traffic_tap {
+                tap.record_error(
+                    HttpMethod::Get,
+                    &uri.absolute_path,
+                    Duration::ZERO,
+                    "timed out",
+                    Utc::now(),
+                );
+            }
+            StepResult {
+                id: StepId::Endpoint,
+                status: StepStatus::Fail,
+                elapsed_ms: Some(ms(started.elapsed())),
+                code: Some(ConnectionTestCode::Timeout),
+                detail: None,
+            }
+        }
+        Bounded::TimedOut => {
+            if let Some(tap) = traffic_tap {
+                tap.record_error(
+                    HttpMethod::Get,
+                    &uri.absolute_path,
+                    Duration::ZERO,
+                    "timed out",
+                    Utc::now(),
+                );
+            }
+            StepResult {
+                id: StepId::Endpoint,
+                status: StepStatus::Fail,
+                elapsed_ms: Some(ms(started.elapsed())),
+                code: Some(ConnectionTestCode::HttpTimeout),
+                detail: Some("timed out".to_owned()),
+            }
+        }
         Bounded::Done(Err(error)) => {
             let elapsed = ms(started.elapsed());
             let (code, text) = classify_transport_error(error);

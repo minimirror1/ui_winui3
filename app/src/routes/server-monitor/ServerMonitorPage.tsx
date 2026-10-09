@@ -46,7 +46,9 @@ export function ServerMonitorPage() {
           {t(testRunning ? "BackendTest_Running_Button" : "BackendTest_Run_Button")}
         </Button>
       </div>
-      <ConnectionTestSteps steps={testSteps} running={testRunning} />
+      {(testRunning || testSteps.length > 0) && (
+        <ConnectionTestSteps steps={testSteps} running={testRunning} />
+      )}
 
       <CountCards counts={counts} onClearCounts={() => void clearCounts().catch(() => undefined)} />
 

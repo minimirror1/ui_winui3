@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { trafficExportLog } from "@/ipc/diagnostics";
@@ -102,6 +102,7 @@ export function ConnectionTestSteps({
 export function ConnectionTestSection() {
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   useConnectionTestEvents();
 
   const baseUrl = useBackendSettingsStore((state) => state.baseUrl);
@@ -116,10 +117,15 @@ export function ConnectionTestSection() {
   const cancel = useConnectionTestStore((state) => state.cancel);
 
   // [EXTRA] the rail's "Server" dot navigates here with `autoRun` set, so the operator lands on
-  // a result instead of an empty card.
+  // a result instead of an empty card. The state is cleared right away so going back/forward or
+  // remounting this page never re-triggers the run.
   useEffect(() => {
     const state = location.state as { autoRun?: boolean } | null;
-    if (state?.autoRun) {
+    if (!state?.autoRun) {
+      return;
+    }
+    navigate(location.pathname, { replace: true, state: null });
+    if (!running) {
       void run({ baseUrl, bearerToken });
     }
     // Runs once on mount only — re-running on every `baseUrl`/`bearerToken` edit would restart
@@ -144,14 +150,18 @@ export function ConnectionTestSection() {
     if (!report) {
       return;
     }
-    const path = await save({
-      defaultPath: "server-connection-test.txt",
-      filters: [{ name: "Text", extensions: ["txt"] }],
-    });
-    if (path === null) {
-      return;
+    try {
+      const path = await save({
+        defaultPath: "server-connection-test.txt",
+        filters: [{ name: "Text", extensions: ["txt"] }],
+      });
+      if (path === null) {
+        return;
+      }
+      await trafficExportLog(path, formatConnectionTestLog(report, t));
+    } catch {
+      // trafficExportLog already toasts via ipc/invoke.ts; nothing more to show here.
     }
-    await trafficExportLog(path, formatConnectionTestLog(report, t));
   };
 
   return (

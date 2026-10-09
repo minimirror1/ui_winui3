@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { save } from "@tauri-apps/plugin-dialog";
 import { backendConnectionTest } from "@/ipc/backend";
+import { trafficExportLog } from "@/ipc/diagnostics";
 import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTestReportDto";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
@@ -18,6 +20,20 @@ function renderSection() {
     </MemoryRouter>,
   );
 }
+
+function renderSectionWithState(state: Record<string, unknown> | null) {
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: "/settings/backend", state }]}>
+      <ConnectionTestSection />
+    </MemoryRouter>,
+  );
+}
+
+const navigateMock = vi.fn();
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => navigateMock };
+});
 
 vi.mock("@/ipc/backend", () => ({
   backendGetSettings: vi.fn(),
@@ -46,8 +62,18 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  save: vi.fn(),
+}));
+
+vi.mock("@/ipc/diagnostics", () => ({
+  trafficExportLog: vi.fn(),
+}));
+
 const runTest = vi.mocked(backendConnectionTest);
 const writeTextMock = vi.mocked(writeText);
+const saveMock = vi.mocked(save);
+const trafficExportLogMock = vi.mocked(trafficExportLog);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -181,6 +207,58 @@ describe("ConnectionTestSection", () => {
     expect(
       screen.getByText("API 키가 없어 인증 단계는 건너뜁니다. 서버 도달 여부만 확인합니다."),
     ).toBeInTheDocument();
+  });
+
+  it("does not leave an unhandled rejection when saving the log fails", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    saveMock.mockResolvedValue("/tmp/server-connection-test.txt");
+    trafficExportLogMock.mockRejectedValue(new Error("disk full"));
+    renderSection();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "연결 테스트" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "진단 로그 저장" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(trafficExportLogMock).toHaveBeenCalledWith(
+      "/tmp/server-connection-test.txt",
+      formatConnectionTestLog(FAILED_REPORT, i18n.getFixedT("ko")),
+    );
+  });
+
+  it("auto-runs once from the rail's Server dot's location.state.autoRun, then clears the state", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    renderSectionWithState({ autoRun: true });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(runTest).toHaveBeenCalledWith({
+      baseUrl: "https://robot-monitor-api.innergm.com",
+      bearerToken: "draft-bearer",
+    });
+    expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { replace: true, state: null });
+  });
+
+  it("does not start a second run when autoRun fires while a test is already running, but still clears the state", async () => {
+    useConnectionTestStore.setState({ ...connectionTestInitialState, running: true });
+    renderSectionWithState({ autoRun: true });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(runTest).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { replace: true, state: null });
   });
 
   it("never renders a query string for the target URL", async () => {

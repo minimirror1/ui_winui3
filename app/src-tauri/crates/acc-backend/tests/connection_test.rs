@@ -20,6 +20,7 @@ use acc_backend::connection_test::{
     ConnectionTestInput, ConnectionTestReport, ConnectionTestTimeouts, LocalSyncState, Overall,
     StepId, StepResult, StepStatus,
 };
+use acc_backend::traffic::BackendTrafficPhase;
 use chrono::Utc;
 use support::mock_http::{self, MockReply};
 use support::tap_handle;
@@ -500,6 +501,56 @@ async fn hanging_server_times_out_http() {
     assert_eq!(step(&report, StepId::Auth).status, StepStatus::Skip);
     assert_eq!(step(&report, StepId::Endpoint).status, StepStatus::Skip);
     assert_eq!(step(&report, StepId::Clock).status, StepStatus::Skip);
+}
+
+/// Cancelling mid-probe must still leave the tap with an outcome for the request it already
+/// recorded — otherwise the Server Monitor shows a request that never got a response or an error.
+#[tokio::test]
+async fn cancel_during_http_probe_records_tap_error_and_skips_rest() {
+    let server = mock_http::spawn(|_head| MockReply::Hang).await;
+    let config = test_config(format!("http://{}", server.addr));
+    let tap = std::sync::Arc::new(acc_backend::BackendTrafficTap::new());
+    let mut order = Vec::new();
+    let mut on_step = |step: &StepResult| order.push(step.id);
+    let cancel = CancellationToken::new();
+
+    let cancel_later = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        cancel_later.cancel();
+    });
+
+    let report = run_connection_test(
+        ConnectionTestInput {
+            config: &config,
+            country_code: "KR",
+            store_id: "store-1",
+            pc_id: "pc-1",
+            sync: LocalSyncState {
+                services_running: true,
+                running_task_count: 3,
+            },
+            timeouts: test_timeouts(),
+            traffic_tap: Some(tap_handle(&tap)),
+        },
+        cancel,
+        &mut on_step,
+    )
+    .await;
+
+    let http = step(&report, StepId::Http);
+    assert_eq!(http.status, StepStatus::Skip);
+    assert_eq!(http.code, Some(ConnectionTestCode::Cancelled));
+    assert_eq!(report.overall, Overall::Cancelled);
+
+    let entries = tap.entries();
+    let probe_error = entries
+        .iter()
+        .find(|entry| {
+            entry.path == "/v1/service/stores" && entry.phase == BackendTrafficPhase::Error
+        })
+        .expect("the stores probe recorded an error entry even though it was cancelled");
+    assert_eq!(probe_error.message, "cancelled");
 }
 
 #[tokio::test]
