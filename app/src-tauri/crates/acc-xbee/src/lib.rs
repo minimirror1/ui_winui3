@@ -48,7 +48,7 @@ pub use builder::{BuiltFrame, FrameBuilder};
 pub use clock::{Clock, SystemClock};
 pub use correlation::{ResponseCorrelator, ResponseKey, SlidingDeadline};
 pub use device::{DeviceEvent, XBeeDevice};
-pub use error::SerialError;
+pub use error::{is_link_lost, SerialError};
 pub use frame::{
     ApiFrame, AtCommandResponseFrame, DeliveryStatus, ExplicitRxFrame, FramePayload, RxPacketFrame,
     TxRequestFrame, TxStatusFrame, BROADCAST_ADDRESS_64,

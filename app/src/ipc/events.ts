@@ -1,6 +1,8 @@
 /** Mirrors `app/src-tauri/src/events.rs` — event names emitted via `app.emit()`. */
 export const SERIAL_TRAFFIC_EVENT = "serial://traffic";
 export const SERIAL_COMRAW_EVENT = "serial://comraw";
+/** Emitted when a status-poll tick finds the serial peer gone — see `useConnectionEvents`. */
+export const SERIAL_CONNECTION_CHANGED_EVENT = "serial://connection-changed";
 export const BACKEND_TRAFFIC_CHANGED_EVENT = "backend://traffic-changed";
 export const DEVICE_SCAN_PROGRESS_EVENT = "device://scan-progress";
 /** Emitted twice per id by `device_scan` — see `ScanDialog`'s log. */

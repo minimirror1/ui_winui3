@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
+import { useToastStore } from "@/stores/toastStore";
 import { connectionInitialState, useConnectionStore } from "./connectionStore";
 
 vi.mock("@/ipc/serial", () => ({
@@ -75,5 +76,36 @@ describe("stores — connectionStore", () => {
 
     expect(result).toBeNull();
     expect(useConnectionStore.getState().status).toEqual(CONNECTED);
+  });
+
+  describe("applyConnectionChanged", () => {
+    beforeEach(() => {
+      useToastStore.setState({ toasts: [] });
+    });
+
+    it("updates the status and toasts when connected transitions to disconnected", () => {
+      useConnectionStore.setState({ status: CONNECTED });
+
+      useConnectionStore.getState().applyConnectionChanged(DISCONNECTED);
+
+      expect(useConnectionStore.getState().status).toEqual(DISCONNECTED);
+      expect(useToastStore.getState().toasts).toHaveLength(1);
+    });
+
+    it("does not toast when already disconnected", () => {
+      useConnectionStore.setState({ status: DISCONNECTED });
+
+      useConnectionStore.getState().applyConnectionChanged(DISCONNECTED);
+
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+    });
+
+    it("does not toast on a connected->connected update", () => {
+      useConnectionStore.setState({ status: CONNECTED });
+
+      useConnectionStore.getState().applyConnectionChanged(CONNECTED);
+
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+    });
   });
 });

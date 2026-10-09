@@ -34,10 +34,11 @@ use acc_protocol::motors::{apply_patches, MotorState as CoreMotorState, MotorSta
 use acc_xbee::motor_poll::{self, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
 use acc_xbee::polling::BoxFuture;
 use acc_xbee::status_poll::{self, DeviceStatusPingSink, DeviceStatusSink, StatusPollingSettings};
-use acc_xbee::SerialError;
+use acc_xbee::{is_link_lost, SerialError};
 
 use crate::background::TauriSpawner;
 use crate::commands::device::{live_service, DeviceDto, MotorDto};
+use crate::commands::serial::handle_link_lost;
 use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
 
@@ -59,7 +60,18 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
                 return Ok(None);
             };
 
-            service.ping_device(device_id).await
+            match service.ping_device(device_id).await {
+                Err(err) if is_link_lost(&err) => {
+                    // The peer is gone (Issue #7): nothing was tearing the held session down or
+                    // telling the frontend, so ACC kept showing "connected" forever. `ping`'s own
+                    // doc already treats any `Err` the same as `Ok(None)` for the sweep's
+                    // purposes; this just also does the teardown + emit before returning that.
+                    tracing::warn!(error = %err, "status poll: link lost, disconnecting");
+                    handle_link_lost(&app, &state, &mut service);
+                    Ok(None)
+                }
+                other => other,
+            }
         })
     }
 }

@@ -1,5 +1,7 @@
 import { create } from "zustand";
+import i18n from "@/i18n";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
+import { useToastStore } from "@/stores/toastStore";
 import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
 
 const INITIAL_STATUS: SerialConnectionStatus = {
@@ -27,6 +29,8 @@ interface ConnectionState extends ConnectionData {
   ) => Promise<SerialConnectionStatus | null>;
   disconnect: () => Promise<SerialConnectionStatus | null>;
   setBaudRate: (rate: number) => void;
+  /** `serial://connection-changed` — see `useConnectionEvents`. */
+  applyConnectionChanged: (status: SerialConnectionStatus) => void;
 }
 
 /** For tests: `useConnectionStore.setState(connectionInitialState)` between cases. */
@@ -49,10 +53,21 @@ export const connectionInitialState: ConnectionData = {
  * virtual-mode toggling stay local to each caller — this store only covers what both screens
  * render identically.
  */
-export const useConnectionStore = create<ConnectionState>((set) => ({
+export const useConnectionStore = create<ConnectionState>((set, get) => ({
   ...connectionInitialState,
 
   setBaudRate: (rate) => set({ baudRate: rate }),
+
+  applyConnectionChanged: (status) => {
+    const wasConnected = get().status.connected;
+    set({ status });
+    // The event only fires when the status-poll sweep finds the peer gone (Issue #7) — a
+    // user-initiated disconnect updates `status` straight from this store's own `disconnect()`
+    // return value instead, so this is always the unexpected case the toast is for.
+    if (wasConnected && !status.connected) {
+      useToastStore.getState().show(i18n.t("Connection_Lost_Toast"));
+    }
+  },
 
   refreshPorts: async () => {
     try {

@@ -99,8 +99,8 @@ impl SerialLink for SerialPortLink {
         match self.port.read(buf) {
             Ok(read) => Ok(read),
             // `ReadLoop` swallows TimeoutException and keeps going. A port with nothing to say
-            // reports TimedOut on Windows and either TimedOut or an empty read on Linux.
-            Err(err) if err.kind() == ErrorKind::TimedOut => Ok(0),
+            // reports TimedOut on Windows and either TimedOut or WouldBlock on Linux.
+            Err(err) if is_harmless_read_error(err.kind()) => Ok(0),
             Err(err) => {
                 let err = SerialError::Read(err);
                 tracing::error!(error = %err, "link: port error");
@@ -116,6 +116,15 @@ impl SerialLink for SerialPortLink {
             err
         })
     }
+}
+
+/// Whether a read error is a "nothing arrived in time" blip rather than a real link failure.
+/// `TimedOut` is `READ_TIMEOUT_MS` expiring, as documented on [`SerialLink::read_chunk`];
+/// `WouldBlock` is the same outcome from a non-blocking read on some Linux serial drivers. Real
+/// failures — `BrokenPipe`/`Other`(EIO) from a dead peer, or anything a real COM error reports on
+/// Windows — fall through and are not harmless.
+fn is_harmless_read_error(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::TimedOut | ErrorKind::WouldBlock)
 }
 
 /// `SettingsViewModel.RefreshPorts`'s `OrderBy(option => option.PortName,
@@ -167,5 +176,26 @@ mod tests {
         let mut names: Vec<String> = Vec::new();
         sort_port_names(&mut names);
         assert!(names.is_empty());
+    }
+
+    #[test]
+    fn timed_out_is_harmless() {
+        assert!(is_harmless_read_error(ErrorKind::TimedOut));
+    }
+
+    #[test]
+    fn would_block_is_harmless() {
+        assert!(is_harmless_read_error(ErrorKind::WouldBlock));
+    }
+
+    #[test]
+    fn broken_pipe_is_not_harmless() {
+        assert!(!is_harmless_read_error(ErrorKind::BrokenPipe));
+    }
+
+    #[test]
+    fn other_is_not_harmless() {
+        // EIO ("input/output error") from a vanished peer surfaces as `ErrorKind::Other` on Linux.
+        assert!(!is_harmless_read_error(ErrorKind::Other));
     }
 }

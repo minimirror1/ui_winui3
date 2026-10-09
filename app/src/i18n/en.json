@@ -455,5 +455,6 @@
   "Update_Failed": "Update check failed",
   "ErrorBoundary_Title": "Something went wrong",
   "ErrorBoundary_RetryButton": "Try again",
-  "GlobalErrorHooks_Toast": "An unexpected error occurred"
+  "GlobalErrorHooks_Toast": "An unexpected error occurred",
+  "Connection_Lost_Toast": "Connection lost"
 }

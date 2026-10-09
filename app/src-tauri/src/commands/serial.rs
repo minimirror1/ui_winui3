@@ -14,12 +14,13 @@
 //! at once; see `AppState::live_serial`.
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_xbee::port::list_ports;
 
-use crate::commands::device::new_service;
+use crate::commands::device::{new_service, LiveService};
+use crate::events::SERIAL_CONNECTION_CHANGED;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -139,13 +140,40 @@ pub fn serial_status(state: State<AppState>) -> SerialConnectionStatus {
     status_from(&serial)
 }
 
-fn status_from(serial: &crate::state::SerialConnectionState) -> SerialConnectionStatus {
+pub(crate) fn status_from(serial: &crate::state::SerialConnectionState) -> SerialConnectionStatus {
     SerialConnectionStatus {
         connected: serial.connected,
         port: serial.port.clone(),
         baud_rate: serial.baud_rate,
         virtual_mode: serial.virtual_mode,
     }
+}
+
+/// The shared tail of `serial_disconnect` and a status-poll tick that just found the peer gone
+/// (`polling::AppDeviceStatusPingSink::ping`, Issue #7): stand the held session down, flip
+/// `serial.connected`, and tell the frontend — `serial_disconnect`'s own `SerialConnectionStatus`
+/// return value already does the first two for a user-initiated disconnect, but nothing was
+/// emitting the event this frontend listener needs for the *unexpected* case, since the port
+/// never told the Rust side the peer vanished.
+///
+/// Takes `service` — the guard [`live_service`](crate::commands::device::live_service) already
+/// holds — and tears down through it rather than locking `AppState::live_serial` again, which
+/// would deadlock (see [`LiveService::disconnect`]).
+pub(crate) fn handle_link_lost(
+    app: &AppHandle,
+    state: &AppState,
+    service: &mut LiveService<'_>,
+) -> SerialConnectionStatus {
+    service.disconnect();
+
+    let status = {
+        let mut serial = state.serial.lock().expect("serial mutex poisoned");
+        serial.connected = false;
+        status_from(&serial)
+    };
+
+    let _ = app.emit(SERIAL_CONNECTION_CHANGED, status.clone());
+    status
 }
 
 #[cfg(all(test, not(windows)))]

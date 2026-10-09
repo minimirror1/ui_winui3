@@ -462,6 +462,16 @@ impl DerefMut for LiveService<'_> {
     }
 }
 
+impl LiveService<'_> {
+    /// `SerialSession::disconnect` through the guard this already holds, for a caller that just
+    /// learned the link is gone (`commands::serial::handle_link_lost`). Locking `live_serial`
+    /// again here — the way `serial_disconnect` does when it has no guard yet — would deadlock:
+    /// this guard already holds it and `tokio::sync::Mutex` is not reentrant.
+    pub(crate) fn disconnect(&mut self) {
+        self.0.disconnect();
+    }
+}
+
 /// `SerialService.PingDeviceAsync` as a command — `ScanDialogViewModel.StartScanAsync`'s inner
 /// loop calls the same operation per id; this is also what a future single-device refresh uses.
 #[tauri::command]
