@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { serialPortPathExists } from "@/ipc/serial";
 import { getAppSettings } from "@/ipc/settings";
 import { resolveAutoConnectPort } from "@/lib/autoConnect";
 import { useConnectionStore } from "@/stores/connectionStore";
@@ -13,9 +14,11 @@ import { useDeviceStore } from "@/stores/deviceStore";
  * this boot path does, same as WinUI's `autoScanAfterConnect: false` on the manual command.
  *
  * Runs once per app session: no Tauri backend, a disabled toggle, virtual mode, or a last port
- * that is not currently enumerated all leave this silent, same spirit as `useBackendApiKeyBoot`.
- * A connect failure also skips the scan, since `ConnectIfDisconnectedCoreAsync`'s catch block
- * never reaches its own `ScanConfiguredRangeAsync` call either.
+ * that is neither currently enumerated nor an existing custom device path (`/dev/...`,
+ * `/tmp/...` — a symlink to a pty never shows up in `availablePorts`) all leave this silent, same
+ * spirit as `useBackendApiKeyBoot`. A connect failure also skips the scan, since
+ * `ConnectIfDisconnectedCoreAsync`'s catch block never reaches its own `ScanConfiguredRangeAsync`
+ * call either.
  */
 export function useLastPortAutoConnect() {
   const started = useRef(false);
@@ -33,12 +36,16 @@ export function useLastPortAutoConnect() {
       }
 
       const availablePorts = await useConnectionStore.getState().refreshPorts();
+      const customPathExists = await serialPortPathExists(settings.lastComPort).catch(
+        () => false,
+      );
 
       const resolved = resolveAutoConnectPort({
         autoConnectEnabled: settings.isLastPortAutoConnectEnabled,
         virtualMode: settings.isVirtualModeEnabled,
         lastComPort: settings.lastComPort,
         availablePorts,
+        customPathExists,
       });
 
       if (!resolved) {

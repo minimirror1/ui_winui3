@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { getAppSettings } from "@/ipc/settings";
-import { listSerialPorts, serialConnect } from "@/ipc/serial";
+import { listSerialPorts, serialConnect, serialPortPathExists } from "@/ipc/serial";
 import { deviceScan } from "@/ipc/device";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -17,6 +17,7 @@ vi.mock("@/ipc/serial", () => ({
   serialConnect: vi.fn(),
   serialDisconnect: vi.fn(),
   serialStatus: vi.fn(),
+  serialPortPathExists: vi.fn(),
 }));
 vi.mock("@/ipc/device", () => ({
   deviceScan: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("@/ipc/device", () => ({
 const getAppSettingsMock = vi.mocked(getAppSettings);
 const listSerialPortsMock = vi.mocked(listSerialPorts);
 const serialConnectMock = vi.mocked(serialConnect);
+const serialPortPathExistsMock = vi.mocked(serialPortPathExists);
 const deviceScanMock = vi.mocked(deviceScan);
 
 /**
@@ -63,6 +65,8 @@ describe("useLastPortAutoConnect", () => {
     getAppSettingsMock.mockReset();
     listSerialPortsMock.mockReset();
     serialConnectMock.mockReset();
+    serialPortPathExistsMock.mockReset();
+    serialPortPathExistsMock.mockResolvedValue(false);
     deviceScanMock.mockReset();
   });
 
@@ -142,6 +146,46 @@ describe("useLastPortAutoConnect", () => {
     });
 
     expect(serialConnectMock).toHaveBeenCalledTimes(1);
+    expect(deviceScanMock).not.toHaveBeenCalled();
+  });
+
+  it("connects to a custom device path that exists on disk but is never enumerated", async () => {
+    getAppSettingsMock.mockResolvedValue(settings({ lastComPort: "/tmp/ttyVD-gui" }));
+    listSerialPortsMock.mockResolvedValue(["COM3", "COM4"]);
+    serialPortPathExistsMock.mockResolvedValue(true);
+    serialConnectMock.mockResolvedValue({
+      connected: true,
+      port: "/tmp/ttyVD-gui",
+      baudRate: 115_200,
+      virtualMode: false,
+    });
+    deviceScanMock.mockResolvedValue([]);
+
+    renderHook(() => useLastPortAutoConnect());
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(serialPortPathExistsMock).toHaveBeenCalledWith("/tmp/ttyVD-gui");
+    expect(serialConnectMock).toHaveBeenCalledWith({
+      port: "/tmp/ttyVD-gui",
+      baudRate: 115_200,
+      virtualMode: false,
+    });
+    expect(deviceScanMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not connect to a custom device path that does not exist on disk", async () => {
+    getAppSettingsMock.mockResolvedValue(settings({ lastComPort: "/tmp/ttyVD-gui" }));
+    listSerialPortsMock.mockResolvedValue(["COM3", "COM4"]);
+    serialPortPathExistsMock.mockResolvedValue(false);
+
+    renderHook(() => useLastPortAutoConnect());
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(serialConnectMock).not.toHaveBeenCalled();
     expect(deviceScanMock).not.toHaveBeenCalled();
   });
 

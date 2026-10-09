@@ -8,6 +8,7 @@ describe("resolveAutoConnectPort", () => {
     virtualMode: false,
     lastComPort: "COM3",
     availablePorts: ["COM3", "COM4"],
+    customPathExists: false,
   };
 
   it("resolves the last port when every guard passes", () => {
@@ -42,5 +43,61 @@ describe("resolveAutoConnectPort", () => {
 
   it("returns null when the available port list is empty", () => {
     expect(resolveAutoConnectPort({ ...BASE, availablePorts: [] })).toBeNull();
+  });
+
+  it("falls back to a custom device path that exists on disk but is never enumerated", () => {
+    expect(
+      resolveAutoConnectPort({
+        ...BASE,
+        lastComPort: "/tmp/ttyVD-gui",
+        availablePorts: [],
+        customPathExists: true,
+      }),
+    ).toEqual({ port: "/tmp/ttyVD-gui" });
+  });
+
+  it("returns null for a custom device path that does not exist on disk", () => {
+    expect(
+      resolveAutoConnectPort({
+        ...BASE,
+        lastComPort: "/tmp/ttyVD-gui",
+        availablePorts: [],
+        customPathExists: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("prefers the enumerated match over the custom path fallback", () => {
+    expect(
+      resolveAutoConnectPort({
+        ...BASE,
+        lastComPort: "COM3",
+        availablePorts: ["COM3"],
+        customPathExists: true,
+      }),
+    ).toEqual({ port: "COM3" });
+  });
+
+  it("returns null when a missing port is not shaped like a custom absolute path", () => {
+    expect(
+      resolveAutoConnectPort({
+        ...BASE,
+        lastComPort: "COM9",
+        availablePorts: ["COM3"],
+        customPathExists: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("does not fall back to a custom path when the toggle is disabled", () => {
+    expect(
+      resolveAutoConnectPort({
+        ...BASE,
+        autoConnectEnabled: false,
+        lastComPort: "/tmp/ttyVD-gui",
+        availablePorts: [],
+        customPathExists: true,
+      }),
+    ).toBeNull();
   });
 });

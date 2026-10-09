@@ -19,3 +19,8 @@ export function serialDisconnect(): Promise<SerialConnectionStatus> {
 export function serialStatus(): Promise<SerialConnectionStatus> {
   return invoke<SerialConnectionStatus>("serial_status");
 }
+
+/** `false` on Windows and for any non-absolute path — see `serial_port_path_exists` in Rust. */
+export function serialPortPathExists(path: string): Promise<boolean> {
+  return invoke<boolean>("serial_port_path_exists", { path });
+}

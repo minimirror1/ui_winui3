@@ -145,6 +145,7 @@ pub fn run() {
             commands::serial::list_serial_ports,
             commands::serial::serial_connect,
             commands::serial::serial_disconnect,
+            commands::serial::serial_port_path_exists,
             commands::serial::serial_status,
             commands::server_monitor::traffic_backend_clear_counts,
             commands::server_monitor::traffic_backend_demo_record,

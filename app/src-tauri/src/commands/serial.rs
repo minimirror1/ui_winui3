@@ -47,6 +47,25 @@ pub fn list_serial_ports() -> Vec<String> {
     list_ports()
 }
 
+/// Whether a custom serial device path (e.g. `/dev/ttyUSB0`, a symlink like `/tmp/ttyVD-gui`)
+/// exists on disk — `resolveAutoConnectPort`'s fallback for a `lastComPort` the OS never
+/// enumerates. Always `false` on Windows, where a `lastComPort` is a COM port name and must
+/// still come from [`list_serial_ports`], and for any path that is not absolute.
+#[tauri::command]
+pub fn serial_port_path_exists(path: String) -> bool {
+    #[cfg(windows)]
+    {
+        let _ = path;
+        false
+    }
+
+    #[cfg(not(windows))]
+    {
+        let candidate = std::path::Path::new(&path);
+        candidate.is_absolute() && candidate.exists()
+    }
+}
+
 /// `ConnectCoreAsync` — open the port and hold it.
 ///
 /// `SerialSession::connect_with` drops whatever was held *before* building the new service, so
@@ -126,5 +145,57 @@ fn status_from(serial: &crate::state::SerialConnectionState) -> SerialConnection
         port: serial.port.clone(),
         baud_rate: serial.baud_rate,
         virtual_mode: serial.virtual_mode,
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn true_for_an_absolute_path_that_exists() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("ttyVD-gui");
+        std::fs::write(&path, b"").expect("a write");
+
+        assert!(serial_port_path_exists(path.to_str().unwrap().to_owned()));
+    }
+
+    #[test]
+    fn true_for_a_symlink_whose_target_exists() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let target = dir.path().join("pty0");
+        std::fs::write(&target, b"").expect("a write");
+        let link = dir.path().join("ttyVD-gui");
+        std::os::unix::fs::symlink(&target, &link).expect("a symlink");
+
+        assert!(serial_port_path_exists(link.to_str().unwrap().to_owned()));
+    }
+
+    #[test]
+    fn false_for_a_broken_symlink() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let link = dir.path().join("ttyVD-gui");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &link).expect("a symlink");
+
+        assert!(!serial_port_path_exists(link.to_str().unwrap().to_owned()));
+    }
+
+    #[test]
+    fn false_for_an_absolute_path_that_does_not_exist() {
+        assert!(!serial_port_path_exists("/tmp/does-not-exist-ttyVD".to_owned()));
+    }
+
+    #[test]
+    fn false_for_a_relative_path_even_if_it_exists() {
+        // `Cargo.toml` is relative to this crate's own root and always exists, but
+        // `serial_port_path_exists` must reject it on the absoluteness check alone, before ever
+        // touching the filesystem.
+        assert!(!serial_port_path_exists("Cargo.toml".to_owned()));
+    }
+
+    #[test]
+    fn false_for_empty_path() {
+        assert!(!serial_port_path_exists(String::new()));
     }
 }
