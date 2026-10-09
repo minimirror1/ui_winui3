@@ -9,6 +9,7 @@ import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import type { DeviceSource } from "@/lib/deviceMerge";
 
 /** The one large status word: no-response wins over error, which wins over the motion state. */
 function statusWordKey(device: DeviceDto): string {
@@ -39,7 +40,14 @@ function statusWordKey(device: DeviceDto): string {
  * DTO via `applyDeviceStatus`. Power is a plain ON/OFF text badge — WinUI's Com/Relay/Play
  * indicator dots and the nested Details button are gone.
  */
-export function DeviceCard({ device }: { device: DeviceDto }) {
+export function DeviceCard({
+  device,
+  source,
+}: {
+  device: DeviceDto;
+  /** Set when the saved-list merge view model (`lib/deviceMerge.ts`) is in play; omitted when no saved list is loaded. */
+  source?: Exclude<DeviceSource, "saved">;
+}) {
   const { t } = useTranslation();
   const playMotion = useDeviceStore((state) => state.playMotion);
   const stopMotion = useDeviceStore((state) => state.stopMotion);
@@ -120,7 +128,15 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           </p>
           <p className="text-lg font-semibold leading-tight">{t(statusWordKey(device))}</p>
         </Link>
-        <span className="shrink-0 text-sm font-light text-[hsl(var(--muted-foreground))]">
+        <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-[hsl(var(--muted-foreground))]">
+          {source && (
+            <span
+              data-testid="device-source-badge"
+              className="rounded-full border border-[hsl(var(--border))] px-1.5 py-0.5 text-[10px] font-normal"
+            >
+              {t(source === "both" ? "DeviceCard_Source_Both" : "DeviceCard_Source_Scan")}
+            </span>
+          )}
           {intToPaddedId(device.id)}
         </span>
       </div>

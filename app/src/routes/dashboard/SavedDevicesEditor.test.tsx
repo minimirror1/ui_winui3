@@ -1,0 +1,212 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { SavedDevicesEditor } from "./SavedDevicesEditor";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
+import type { DeviceDto } from "@/ipc/DeviceDto";
+import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
+
+function device(overrides: Partial<DeviceDto>): DeviceDto {
+  return {
+    id: 1,
+    name: "Device 1",
+    isConnected: true,
+    statusMessage: "Unknown",
+    motionTotalTimeMs: 0,
+    motionCurrentTimeMs: 0,
+    motionState: "Idle",
+    cardStatus: "Idle",
+    motionProgress: 0,
+    powerStatus: "OFF",
+    hasError: false,
+    motorCount: 0,
+    addressHex: "—",
+    motionDataCount: 0,
+    motionCreatedAt: null,
+    ...overrides,
+  };
+}
+
+function list(overrides: Partial<SavedDeviceListDto> = {}): SavedDeviceListDto {
+  return {
+    version: 1,
+    savedAt: "2026-10-09T03:12:45Z",
+    devices: [{ id: 1, name: "Device 1", note: "메모" }],
+    ...overrides,
+  };
+}
+
+function rows() {
+  return screen.queryAllByTestId("saved-device-row");
+}
+
+describe("SavedDevicesEditor", () => {
+  beforeEach(() => {
+    useSavedDevicesStore.setState({
+      ...savedDevicesInitialState,
+      saveEdited: vi.fn().mockResolvedValue(undefined),
+      clear: vi.fn().mockResolvedValue(undefined),
+    });
+    useDeviceStore.setState({ devices: {}, order: [] });
+  });
+
+  it("seeds the draft from the store's list when opened", () => {
+    useSavedDevicesStore.setState({ list: list() });
+
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+
+    const inputs = within(rows()[0]).getAllByRole("textbox");
+    expect(inputs[0]).toHaveValue("Device 1");
+    expect(inputs[1]).toHaveValue("메모");
+  });
+
+  it("adds a row via 행 추가 and removes it via 삭제", () => {
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+    expect(rows()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    expect(rows()).toHaveLength(1);
+
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: "삭제" }));
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("disables 저장 and shows the duplicate-id message for duplicate ids", () => {
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    const idInputs = rows().map((row) => within(row).getByRole("spinbutton"));
+    fireEvent.change(idInputs[0], { target: { value: "5" } });
+    fireEvent.change(idInputs[1], { target: { value: "5" } });
+
+    expect(screen.getByText(/중복된 ID가 있습니다/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+  });
+
+  it("shows the id-range message for an out-of-range id", () => {
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    const idInput = within(rows()[0]).getByRole("spinbutton");
+    fireEvent.change(idInput, { target: { value: "256" } });
+
+    expect(screen.getByText("ID는 1–255 사이여야 합니다")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+  });
+
+  it("검색 결과로 채우기 fills ids/names from the grid, keeping notes for matching ids", () => {
+    useSavedDevicesStore.setState({ list: list({ devices: [{ id: 1, name: "Old", note: "유지됨" }] }) });
+    useDeviceStore.setState({
+      devices: { 1: device({ id: 1, name: "New Name" }), 2: device({ id: 2, name: "Device 2" }) },
+      order: [1, 2],
+    });
+
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "검색 결과로 채우기" }));
+
+    expect(rows()).toHaveLength(2);
+    const row1 = within(rows()[0]).getAllByRole("textbox");
+    expect(row1[0]).toHaveValue("New Name");
+    expect(row1[1]).toHaveValue("유지됨");
+    const row2 = within(rows()[1]).getAllByRole("textbox");
+    expect(row2[0]).toHaveValue("Device 2");
+    expect(row2[1]).toHaveValue("");
+  });
+
+  it("저장 calls saveEdited with the draft rows and closes the dialog", async () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    await fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+    expect(useSavedDevicesStore.getState().saveEdited).toHaveBeenCalledWith([
+      { id: 1, name: "Device 1", note: "메모" },
+    ]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows a 'Device {id}' placeholder once the name is cleared", () => {
+    useSavedDevicesStore.setState({ list: list() });
+
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+    const nameInput = within(rows()[0]).getAllByRole("textbox")[0];
+    fireEvent.change(nameInput, { target: { value: "" } });
+
+    expect(nameInput).toHaveAttribute("placeholder", "Device 1");
+  });
+
+  it("닫기 closes immediately when there are no unsaved changes", () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("닫기 with unsaved edits shows a discard confirm instead of closing", () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByText("저장하지 않은 변경 사항이 있습니다")).toBeInTheDocument();
+  });
+
+  it("pressing Esc with unsaved edits shows the discard confirm instead of closing", () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByText("저장하지 않은 변경 사항이 있습니다")).toBeInTheDocument();
+  });
+
+  it("계속 편집 returns to the editor without closing or discarding the draft", () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    fireEvent.click(screen.getByRole("button", { name: "계속 편집" }));
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("버리기 discards the draft and closes the dialog", () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    fireEvent.click(screen.getByRole("button", { name: "버리기" }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("저장 목록 삭제 requires a second click before calling clear()", () => {
+    useSavedDevicesStore.setState({ list: list() });
+
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+
+    const deleteButton = screen.getByRole("button", { name: "저장 목록 삭제" });
+    fireEvent.click(deleteButton);
+    expect(screen.getByRole("button", { name: "정말 삭제 (다시 클릭)" })).toBeInTheDocument();
+    expect(useSavedDevicesStore.getState().clear).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "정말 삭제 (다시 클릭)" }));
+    expect(useSavedDevicesStore.getState().clear).toHaveBeenCalledTimes(1);
+  });
+});

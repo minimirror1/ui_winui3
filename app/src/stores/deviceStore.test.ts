@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDeviceStore } from "./deviceStore";
-import { deviceMotionCtrl } from "@/ipc/device";
+import { deviceMotionCtrl, deviceScan } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
 vi.mock("@/ipc/device", () => ({
@@ -150,5 +150,92 @@ describe("deviceStore.stopAll", () => {
     expect(mockMotionCtrl).toHaveBeenNthCalledWith(2, 2, "Stop");
     expect(mockMotionCtrl).toHaveBeenNthCalledWith(3, 3, "Stop");
     expect(result).toEqual({ succeeded: 2, failedIds: [2] });
+  });
+});
+
+describe("deviceStore.scan", () => {
+  const mockScan = vi.mocked(deviceScan);
+
+  beforeEach(() => {
+    mockScan.mockReset();
+    useDeviceStore.setState({
+      devices: {},
+      order: [],
+      lastSeenAt: {},
+      isScanning: false,
+      scanProgress: null,
+      scanLog: [],
+      lastScan: null,
+    });
+  });
+
+  it("clears the log and appends a started line then a completed line on success", async () => {
+    mockScan.mockResolvedValue([device({ id: 5 })]);
+
+    await useDeviceStore.getState().scan(1, 10);
+
+    const log = useDeviceStore.getState().scanLog;
+    expect(log).toHaveLength(2);
+    expect(log[0]).toMatchObject({ id: null, phase: "started" });
+    expect(log[1]).toMatchObject({ id: null, phase: "completed", message: "1" });
+  });
+
+  it("appends a failed line and sets lastScan.failed on rejection, rethrowing the error", async () => {
+    mockScan.mockRejectedValue(new Error("serial timeout"));
+
+    await expect(useDeviceStore.getState().scan(1, 10)).rejects.toThrow("serial timeout");
+
+    const log = useDeviceStore.getState().scanLog;
+    expect(log[log.length - 1]).toMatchObject({
+      id: null,
+      phase: "failed",
+      message: "serial timeout",
+    });
+    expect(useDeviceStore.getState().lastScan?.failed).toBe(true);
+  });
+
+  it("increments lastScan.seq on every completion, success or failure", async () => {
+    mockScan.mockResolvedValueOnce([]);
+    await useDeviceStore.getState().scan(1, 10);
+    expect(useDeviceStore.getState().lastScan?.seq).toBe(1);
+
+    mockScan.mockRejectedValueOnce(new Error("fail"));
+    await expect(useDeviceStore.getState().scan(1, 10)).rejects.toThrow();
+    expect(useDeviceStore.getState().lastScan?.seq).toBe(2);
+  });
+
+  it("defaults trigger to manual when not given", async () => {
+    mockScan.mockResolvedValue([]);
+
+    await useDeviceStore.getState().scan(1, 10);
+
+    expect(useDeviceStore.getState().lastScan).toMatchObject({ trigger: "manual", failed: false });
+  });
+
+  it("records the trigger passed in (e.g. boot)", async () => {
+    mockScan.mockResolvedValue([]);
+
+    await useDeviceStore.getState().scan(1, 10, "boot");
+
+    expect(useDeviceStore.getState().lastScan).toMatchObject({ trigger: "boot" });
+  });
+});
+
+describe("deviceStore.appendScanLog", () => {
+  beforeEach(() => {
+    useDeviceStore.setState({ scanLog: [] });
+  });
+
+  it("caps the log at 1000 entries, dropping the oldest", () => {
+    for (let i = 0; i < 1005; i += 1) {
+      useDeviceStore
+        .getState()
+        .appendScanLog({ id: i, phase: "probing", message: "", elapsedMs: 0 });
+    }
+
+    const log = useDeviceStore.getState().scanLog;
+    expect(log).toHaveLength(1000);
+    expect(log[0].id).toBe(5);
+    expect(log[log.length - 1].id).toBe(1004);
   });
 });

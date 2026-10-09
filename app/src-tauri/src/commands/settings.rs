@@ -349,7 +349,7 @@ pub fn settings_open_folder(app: AppHandle, state: State<AppState>) -> Result<()
     open_path(&app, directory)
 }
 
-fn open_path(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
+pub(crate) fn open_path(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
 
     app.opener()

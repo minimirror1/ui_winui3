@@ -86,6 +86,17 @@ impl DeviceRoster {
             apply(device);
         }
     }
+
+    /// Adds `device`, or replaces the existing entry with the same id — the missing-device
+    /// retry's path for a device it recovers (`docs/scan-saved-devices-plan.md` §10 F5), which
+    /// `replace` cannot express without first reading the whole roster back out.
+    pub fn upsert(&self, device: Device) {
+        let mut devices = self.devices.lock().expect("device roster mutex poisoned");
+        match devices.iter_mut().find(|existing| existing.id == device.id) {
+            Some(existing) => *existing = device,
+            None => devices.push(device),
+        }
+    }
 }
 
 /// `BackendDashboardSyncService` — the upload loop and its interval.

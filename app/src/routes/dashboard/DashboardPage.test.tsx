@@ -1,20 +1,42 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import DashboardRoute from "./DashboardPage";
+import { DEVICE_SCAN_LOG_EVENT } from "@/ipc/events";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { missingDevicesInitialState, useMissingDevicesStore } from "@/stores/missingDevicesStore";
+import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 
-/** Flushes the rejected `getAppSettings`/`listen`/`device_scan` IPC calls (no Tauri backend in tests). */
+type ListenCallback = (event: { payload: unknown }) => void;
+
+const listenCallbacks: Record<string, ListenCallback> = {};
+const unlisten = vi.fn();
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((event: string, callback: ListenCallback) => {
+    listenCallbacks[event] = callback;
+    return Promise.resolve(unlisten);
+  }),
+}));
+
+/**
+ * Flushes the rejected `getAppSettings`/`device_scan` IPC calls (no Tauri backend in tests) and
+ * the resolved (mocked) `listen` calls. A macrotask flush drains the whole microtask queue first,
+ * however deep the awaited chain — see `shell/useLastPortAutoConnect.test.tsx`'s `flushMicrotasks`.
+ */
 async function flushIpc() {
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
 describe("DashboardPage", () => {
   beforeEach(() => {
+    for (const key of Object.keys(listenCallbacks)) {
+      delete listenCallbacks[key];
+    }
+    unlisten.mockClear();
     useConnectionStore.setState(connectionInitialState);
     useDeviceStore.setState({
       devices: {},
@@ -22,16 +44,22 @@ describe("DashboardPage", () => {
       lastSeenAt: {},
       isScanning: false,
       scanProgress: null,
+      scanLog: [],
+      lastScan: null,
     });
+    useSavedDevicesStore.setState(savedDevicesInitialState);
+    useMissingDevicesStore.setState(missingDevicesInitialState);
   });
 
-  it("seeds the start/end id inputs to 1 and 10 when settings are unavailable", async () => {
+  it("opens the scan dialog from '장치 검색' and seeds its start/end id inputs to 1 and 10 when settings are unavailable", async () => {
     render(
       <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
     await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "장치 검색" }));
 
     expect(screen.getByLabelText("시작 ID")).toHaveValue(1);
     expect(screen.getByLabelText("종료 ID")).toHaveValue(10);
@@ -80,7 +108,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByText("연결 후 장치를 검색하세요")).not.toBeInTheDocument();
   });
 
-  it("starts a scan from the inline '장치 검색' button without throwing when device_scan rejects", async () => {
+  it("opens the dialog and starts a scan from '검색 시작' without throwing when device_scan rejects", async () => {
     useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
 
     render(
@@ -91,8 +119,91 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     fireEvent.click(screen.getByRole("button", { name: "장치 검색" }));
+    fireEvent.click(screen.getByRole("button", { name: "검색 시작" }));
     await flushIpc();
 
     expect(useDeviceStore.getState().isScanning).toBe(false);
+  });
+
+  it("appends a device://scan-log event onto the store", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(listenCallbacks[DEVICE_SCAN_LOG_EVENT]).toBeDefined();
+    act(() => {
+      listenCallbacks[DEVICE_SCAN_LOG_EVENT]?.({
+        payload: { id: 3, phase: "found", message: "Device 3", elapsedMs: 42 },
+      });
+    });
+
+    expect(useDeviceStore.getState().scanLog).toHaveLength(1);
+    expect(useDeviceStore.getState().scanLog[0]).toMatchObject({
+      id: 3,
+      phase: "found",
+      message: "Device 3",
+      elapsedMs: 42,
+    });
+  });
+
+  it("renders a missing-device placeholder card and the source summary when a saved device is not on the grid", async () => {
+    useSavedDevicesStore.setState({
+      loaded: true,
+      list: {
+        version: 1,
+        savedAt: "2026-10-09T03:12:45Z",
+        devices: [{ id: 9, name: "Left Arm", note: null }],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByTestId("missing-device-card")).toHaveTextContent("Left Arm");
+    expect(screen.getByText(/저장 1 · 검색 0 · 일치 0 · 누락 1 · 추가 0/)).toBeInTheDocument();
+  });
+
+  it("shows the missing-devices banner when a saved device is not on the grid", async () => {
+    useSavedDevicesStore.setState({
+      loaded: true,
+      list: {
+        version: 1,
+        savedAt: "2026-10-09T03:12:45Z",
+        devices: [{ id: 9, name: "Left Arm", note: null }],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았습니다");
+  });
+
+  it("shows the loadError notice with an edit button when the saved list failed to load", async () => {
+    useSavedDevicesStore.setState({
+      loaded: true,
+      loadError: "저장 장치 목록 파일이 손상되었습니다: bad json",
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByText(/저장 목록을 읽을 수 없습니다/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "저장 목록 편집" }).length).toBeGreaterThan(0);
   });
 });

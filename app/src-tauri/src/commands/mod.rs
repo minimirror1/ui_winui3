@@ -8,6 +8,7 @@ pub mod files;
 pub mod motion_files;
 pub mod ops;
 pub mod power;
+pub mod saved_devices;
 pub mod serial;
 pub mod server_monitor;
 pub mod settings;

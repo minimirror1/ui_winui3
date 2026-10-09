@@ -30,6 +30,10 @@ pub const BACKEND_SETTINGS_FILE_NAME: &str = "backend-settings.json";
 /// `OperatingHoursCache.FileName`.
 pub const OPERATING_HOURS_CACHE_FILE_NAME: &str = "operating-hours-cache.json";
 
+/// The operator's expected-device list (`docs/scan-saved-devices-plan.md` §2). Not in
+/// [`MIGRATED_FILE_NAMES`] — WinUI never had this file.
+pub const SAVED_DEVICES_FILE_NAME: &str = "saved-devices.json";
+
 /// Every file [`crate::migrate`] carries over, in the order it reports them.
 pub const MIGRATED_FILE_NAMES: [&str; 3] = [
     APP_SETTINGS_FILE_NAME,
@@ -67,5 +71,10 @@ impl SettingsPaths {
     /// Where `OperatingHoursCache` keeps its copy of the schedule.
     pub fn operating_hours_cache_file(&self) -> PathBuf {
         self.root.join(OPERATING_HOURS_CACHE_FILE_NAME)
+    }
+
+    /// Where [`crate::saved_devices`] keeps the operator's expected-device list.
+    pub fn saved_devices_file(&self) -> PathBuf {
+        self.root.join(SAVED_DEVICES_FILE_NAME)
     }
 }

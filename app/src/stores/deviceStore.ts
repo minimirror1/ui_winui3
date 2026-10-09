@@ -1,7 +1,41 @@
 import { create } from "zustand";
 import { deviceMotionCtrl, deviceScan } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import type { ScanLogPhase } from "@/ipc/ScanLogPhase";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
+
+/** `scanLog` is capped at this many entries (oldest dropped) — see `appendScanLog`. */
+const SCAN_LOG_MAX = 1000;
+
+/** One line of the scan dialog's log — `ScanDialog`'s `role="log"` renders these via `scanLogFormat.ts`. */
+export interface ScanLogEntry {
+  /** `Date.now()` when the line was appended. */
+  at: number;
+  /** `null` for scan-level lines (`started`/`completed`/`failed`). */
+  id: number | null;
+  phase: ScanLogPhase | "started" | "completed" | "failed" | "retryFound" | "retryMissed";
+  /**
+   * Device name / error text / the `"{startId}-{endId}"` range for `started` / found count for
+   * `completed`; the retry attempt number (as a string) for `retryFound`/`retryMissed`; `""`
+   * otherwise.
+   */
+  message: string;
+  elapsedMs: number;
+}
+
+/** `"boot"` from `useLastPortAutoConnect`, `"manual"` from the dashboard's `장치 검색` button (the default). */
+export type ScanTrigger = "boot" | "manual";
+
+/** What the scan dialog's auto-close effect and the missing-device compare (Stage B) key off. */
+export interface LastScan {
+  /** Increments on every completion, success or failure — lets a subscriber detect "a new scan finished". */
+  seq: number;
+  startId: number;
+  endId: number;
+  trigger: ScanTrigger;
+  completedAt: number;
+  failed: boolean;
+}
 
 interface DeviceState {
   /** Dashboard card grid — replaced wholesale by `scan`, as `DashboardViewModel.ReplaceDashboardDevices` did. */
@@ -16,16 +50,29 @@ interface DeviceState {
   lastSeenAt: Record<number, number>;
   isScanning: boolean;
   scanProgress: ScanProgressPayload | null;
+  /** Cleared at the start of every `scan()`; `ScanDialog`'s log reads this. */
+  scanLog: ScanLogEntry[];
+  /** `null` until the first `scan()` completes (success or failure) in this session. */
+  lastScan: LastScan | null;
   /** `ScanDialogViewModel.StartScanAsync` — sequential ping over the id range, replacing the grid on completion. */
-  scan: (startId: number, endId: number) => Promise<void>;
+  scan: (startId: number, endId: number, trigger?: ScanTrigger) => Promise<void>;
   /** Applied by a `device://scan-progress` listener while `scan` is in flight. */
   applyScanProgress: (payload: ScanProgressPayload) => void;
+  /** Appended by `device://scan-log` listener and by `scan()` itself for the scan-level lines. */
+  appendScanLog: (entry: Omit<ScanLogEntry, "at">) => void;
   /**
    * `UpdateDeviceStatus` — a `device://status-changed` event from the Rust-side device-status
    * polling loop. A ping result for a device the grid does not currently show (e.g. a scan
    * replaced the grid after this poll was already in flight) is a no-op.
    */
   applyDeviceStatus: (device: DeviceDto) => void;
+  /**
+   * A device the missing-device retry (`lib/missingDevicesRetry.ts`) recovered — appended to
+   * `devices`/`order` (sorted by id) and stamped in `lastSeenAt`. Unlike `applyDeviceStatus` this
+   * *adds* an id the grid does not already show, since the whole point of the retry is to bring
+   * back a device a scan missed.
+   */
+  addFoundDevice: (device: DeviceDto) => void;
   /**
    * Dashboard card Play/Stop — the same MOTION_CTRL Play/Stop path
    * `deviceDetailStore.playMotion`/`stopMotion` use, with the re-pinged DTO merged back onto the
@@ -62,8 +109,15 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     lastSeenAt: {},
     isScanning: false,
     scanProgress: null,
+    scanLog: [],
+    lastScan: null,
 
     applyScanProgress: (payload) => set({ scanProgress: payload }),
+
+    appendScanLog: (entry) =>
+      set((state) => ({
+        scanLog: [...state.scanLog, { ...entry, at: Date.now() }].slice(-SCAN_LOG_MAX),
+      })),
 
     applyDeviceStatus: (device) => {
       if (!(device.id in get().devices)) {
@@ -74,6 +128,15 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
         lastSeenAt: { ...state.lastSeenAt, [device.id]: Date.now() },
       }));
     },
+
+    addFoundDevice: (device) =>
+      set((state) => ({
+        devices: { ...state.devices, [device.id]: device },
+        order: state.order.includes(device.id)
+          ? state.order
+          : [...state.order, device.id].sort((a, b) => a - b),
+        lastSeenAt: { ...state.lastSeenAt, [device.id]: Date.now() },
+      })),
 
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),
@@ -101,14 +164,22 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       }
     },
 
-    scan: async (startId, endId) => {
+    scan: async (startId, endId, trigger = "manual") => {
       if (get().isScanning) {
         return;
       }
 
       const total = Math.max(endId - startId + 1, 0);
-      set({ isScanning: true, scanProgress: { scanned: 0, total, progress: 0 } });
+      const startedAt = Date.now();
+      set({ isScanning: true, scanProgress: { scanned: 0, total, progress: 0 }, scanLog: [] });
+      get().appendScanLog({
+        id: null,
+        phase: "started",
+        message: `${startId}-${endId}`,
+        elapsedMs: 0,
+      });
 
+      let failed = false;
       try {
         const found = await deviceScan(startId, endId);
         const devices: Record<number, DeviceDto> = {};
@@ -127,8 +198,33 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
           }
         }
         set({ devices, order, lastSeenAt });
+        get().appendScanLog({
+          id: null,
+          phase: "completed",
+          message: String(found.length),
+          elapsedMs: Date.now() - startedAt,
+        });
+      } catch (err) {
+        failed = true;
+        get().appendScanLog({
+          id: null,
+          phase: "failed",
+          message: err instanceof Error ? err.message : String(err),
+          elapsedMs: Date.now() - startedAt,
+        });
+        throw err;
       } finally {
-        set({ isScanning: false });
+        set((state) => ({
+          isScanning: false,
+          lastScan: {
+            seq: (state.lastScan?.seq ?? 0) + 1,
+            startId,
+            endId,
+            trigger,
+            completedAt: Date.now(),
+            failed,
+          },
+        }));
       }
     },
   };

@@ -5,6 +5,9 @@
 pub const DEVICE_STATUS_CHANGED: &str = "device://status-changed";
 pub const DEVICE_MOTOR_STATE: &str = "device://motor-state";
 pub const DEVICE_SCAN_PROGRESS: &str = "device://scan-progress";
+/// Emitted twice per id by `device_scan` (before and after `ping_device`) — see
+/// `routes/dashboard/ScanDialog.tsx`'s log. Carries the probe result, never a timer.
+pub const DEVICE_SCAN_LOG: &str = "device://scan-log";
 pub const SERIAL_TRAFFIC: &str = "serial://traffic";
 pub const SERIAL_COMRAW: &str = "serial://comraw";
 pub const SERIAL_CONNECTION_CHANGED: &str = "serial://connection-changed";

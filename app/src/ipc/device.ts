@@ -25,6 +25,25 @@ export function deviceScan(startId: number, endId: number): Promise<DeviceDto[]>
   return invokeWithToast<DeviceDto[]>("device_scan", { startId, endId });
 }
 
+/**
+ * `device_ping` without the toast wrapper — the missing-device retry
+ * (`lib/missingDevicesRetry.ts`) pings up to 3 × N ids and reports the outcome in its own banner,
+ * so a per-ping toast would be noise. Same precedent as `deviceGetVersion`.
+ */
+export function devicePingSilent(deviceId: number): Promise<DeviceDto | null> {
+  return invoke<DeviceDto | null>("device_ping", { deviceId });
+}
+
+/**
+ * `device_ping`, but on success also adopts the device into the Rust roster and restarts status
+ * polling — used as the missing-device retry's (`lib/missingDevicesRetry.ts`) `ping` dependency
+ * instead of `devicePingSilent`, so a card the retry recovers gets live status updates instead of
+ * waiting for the next full scan (`docs/scan-saved-devices-plan.md` §10 F5).
+ */
+export function deviceRosterAdopt(deviceId: number): Promise<DeviceDto | null> {
+  return invoke<DeviceDto | null>("device_roster_adopt", { deviceId });
+}
+
 /** `LoadMotorsForDeviceAsync` — GET_MOTORS as a full motor-state snapshot. */
 export function deviceGetMotors(deviceId: number): Promise<MotorDto[]> {
   return invoke<MotorDto[]>("device_get_motors", { deviceId });

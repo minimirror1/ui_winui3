@@ -22,6 +22,7 @@ pub mod device;
 pub mod migrate;
 pub mod ops_cache;
 pub mod paths;
+pub mod saved_devices;
 pub mod secret;
 pub mod settings;
 pub mod status;

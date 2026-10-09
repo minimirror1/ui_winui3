@@ -60,6 +60,10 @@ pub struct AppState {
     /// `operating-hours-cache.json` — the last schedule `ops_load_from_server` fetched, read back
     /// when the server is unreachable (Phase 9k, port of `OperatingHoursCache`).
     pub operating_hours_cache_file: PathBuf,
+    /// `saved-devices.json` — the operator's expected-device list
+    /// (`docs/scan-saved-devices-plan.md` §2). Not cached here: `commands::saved_devices` reads
+    /// and writes the file directly on every call, the frontend store caches it for rendering.
+    pub saved_devices_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
     /// **상시 연결 유지** (Phase 27) — C# 의 `AddSingleton<ISerialService, SerialService>()`
     /// 수명. `serial_connect` 가 포트를 열어 여기에 넣고, `serial_disconnect` 가 꺼내 버린다.
@@ -160,6 +164,7 @@ impl AppState {
         let backend_settings_file = paths.backend_settings_file();
         let backend_settings = BackendSettings::load(&backend_settings_file);
         let operating_hours_cache_file = paths.operating_hours_cache_file();
+        let saved_devices_file = paths.saved_devices_file();
         let serial = SerialConnectionState {
             virtual_mode: settings.is_virtual_mode_enabled,
             ..Default::default()
@@ -171,6 +176,7 @@ impl AppState {
             backend_settings: Mutex::new(backend_settings),
             backend_settings_file,
             operating_hours_cache_file,
+            saved_devices_file,
             serial: Mutex::new(serial),
             live_serial: AsyncMutex::new(SerialSession::new()),
             traffic: TrafficHandles {

@@ -1,0 +1,258 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { savedDevicesOpenFile } from "@/ipc/savedDevices";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
+import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
+
+export interface SavedDevicesEditorProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** How long a first click on 저장 목록 삭제 keeps the confirm label up before reverting. */
+const DELETE_CONFIRM_MS = 3000;
+
+interface DraftValidation {
+  duplicateIds: number[];
+  outOfRangeIds: number[];
+}
+
+/** Client-side mirror of `acc_core::saved_devices::validate` (§2.2) — the Rust side re-checks regardless. */
+function validateDraft(rows: SavedDeviceDto[]): DraftValidation {
+  const counts = new Map<number, number>();
+  for (const row of rows) {
+    counts.set(row.id, (counts.get(row.id) ?? 0) + 1);
+  }
+  const duplicateIds = [...counts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => id);
+  const outOfRangeIds = rows.map((row) => row.id).filter((id) => id < 1 || id > 255);
+  return { duplicateIds, outOfRangeIds };
+}
+
+/**
+ * In-app editor for `saved-devices.json` (`docs/scan-saved-devices-plan.md` §4.4). The raw file is
+ * never hand-edited by the UI — this dialog is the only writer besides `saveFromScan`. The draft
+ * is local `useState`, re-seeded from the store every time the dialog opens.
+ */
+export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorProps) {
+  const { t } = useTranslation();
+  const list = useSavedDevicesStore((state) => state.list);
+  const saveEdited = useSavedDevicesStore((state) => state.saveEdited);
+  const clear = useSavedDevicesStore((state) => state.clear);
+  const devices = useDeviceStore((state) => state.devices);
+  const order = useDeviceStore((state) => state.order);
+
+  const [rows, setRows] = useState<SavedDeviceDto[]>([]);
+  const [savedSnapshot, setSavedSnapshot] = useState<SavedDeviceDto[]>([]);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const seeded = (list?.devices ?? []).map((device) => ({ ...device }));
+    setRows(seeded);
+    setSavedSnapshot(seeded);
+    setConfirmingDelete(false);
+    setConfirmDiscardOpen(false);
+  }, [open, list]);
+
+  useEffect(
+    () => () => {
+      if (confirmTimerRef.current) {
+        clearTimeout(confirmTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const { duplicateIds, outOfRangeIds } = validateDraft(rows);
+  const isValid = duplicateIds.length === 0 && outOfRangeIds.length === 0;
+  const hasUnsavedChanges = JSON.stringify(rows) !== JSON.stringify(savedSnapshot);
+
+  /** Esc / overlay click / 닫기 all funnel here — only one of the two dialog "views" below is ever open. */
+  function requestClose() {
+    if (confirmDiscardOpen) {
+      setConfirmDiscardOpen(false);
+      return;
+    }
+    if (hasUnsavedChanges) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onOpenChange(false);
+  }
+
+  function handleDiscard() {
+    setConfirmDiscardOpen(false);
+    onOpenChange(false);
+  }
+
+  function updateRow(index: number, patch: Partial<SavedDeviceDto>) {
+    setRows((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  function addRow() {
+    setRows((current) => [...current, { id: 1, name: "", note: null }]);
+  }
+
+  function removeRow(index: number) {
+    setRows((current) => current.filter((_, i) => i !== index));
+  }
+
+  function fillFromScan() {
+    const existingNotes = new Map(rows.map((row) => [row.id, row.note]));
+    setRows(
+      order.map((id) => ({
+        id,
+        name: devices[id]?.name || `Device ${id}`,
+        note: existingNotes.get(id) ?? null,
+      })),
+    );
+  }
+
+  async function handleSave() {
+    await saveEdited(rows);
+    onOpenChange(false);
+  }
+
+  function handleDeleteClick() {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      confirmTimerRef.current = setTimeout(() => setConfirmingDelete(false), DELETE_CONFIRM_MS);
+      return;
+    }
+    if (confirmTimerRef.current) {
+      clearTimeout(confirmTimerRef.current);
+    }
+    setConfirmingDelete(false);
+    void clear();
+  }
+
+  if (confirmDiscardOpen) {
+    return (
+      <Dialog open={open} onOpenChange={requestClose}>
+        <DialogHeader>
+          <DialogTitle>{t("SavedDevices_UnsavedChangesTitle")}</DialogTitle>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={requestClose}>
+            {t("SavedDevices_KeepEditingButton")}
+          </Button>
+          <Button variant="danger" onClick={handleDiscard}>
+            {t("SavedDevices_DiscardButton")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={requestClose}>
+      <DialogHeader>
+        <DialogTitle>{t("SavedDevices_EditorTitle")}</DialogTitle>
+      </DialogHeader>
+
+      <div className="min-w-[480px] space-y-3">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-[hsl(var(--muted-foreground))]">
+              <th className="w-16 pb-1">{t("SavedDevices_Col_Id")}</th>
+              <th className="pb-1">{t("SavedDevices_Col_Name")}</th>
+              <th className="pb-1">{t("SavedDevices_Col_Note")}</th>
+              <th className="w-10 pb-1" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index} data-testid="saved-device-row">
+                <td className="pb-2 pr-2">
+                  <Input
+                    type="number"
+                    value={row.id}
+                    onChange={(event) => updateRow(index, { id: Number(event.target.value) })}
+                  />
+                </td>
+                <td className="pb-2 pr-2">
+                  <Input
+                    value={row.name}
+                    placeholder={`Device ${row.id}`}
+                    onChange={(event) => updateRow(index, { name: event.target.value })}
+                  />
+                </td>
+                <td className="pb-2 pr-2">
+                  <Input
+                    value={row.note ?? ""}
+                    onChange={(event) => updateRow(index, { note: event.target.value || null })}
+                  />
+                </td>
+                <td className="pb-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    onClick={() => removeRow(index)}
+                  >
+                    {t("SavedDevices_RemoveRow")}
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {rows.length === 0 && (
+          <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("SavedDevices_Empty")}</p>
+        )}
+
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={addRow}>
+            {t("SavedDevices_AddRow")}
+          </Button>
+          <Button variant="outline" size="sm" onClick={fillFromScan}>
+            {t("SavedDevices_FillFromScan")}
+          </Button>
+        </div>
+
+        {duplicateIds.length > 0 && (
+          <p className="text-xs text-[var(--danger)]">
+            {t("SavedDevices_Invalid_DuplicateId", { ids: duplicateIds.join(", ") })}
+          </p>
+        )}
+        {outOfRangeIds.length > 0 && (
+          <p className="text-xs text-[var(--danger)]">{t("SavedDevices_Invalid_IdRange")}</p>
+        )}
+      </div>
+
+      <DialogFooter>
+        <Button variant="danger" className="mr-auto" onClick={handleDeleteClick}>
+          {t(confirmingDelete ? "SavedDevices_DeleteConfirm" : "SavedDevices_Delete")}
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            void savedDevicesOpenFile().catch(() => {
+              // `ipc/invoke.ts` already toasted this — just keep the click handler from
+              // becoming an unhandled rejection.
+            })
+          }
+        >
+          {t("SavedDevices_OpenFile")}
+        </Button>
+        <Button variant="outline" onClick={requestClose}>
+          {t("ScanDialog_Close")}
+        </Button>
+        <Button disabled={!isValid} onClick={() => void handleSave()}>
+          {t("SavedDevices_Save")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}

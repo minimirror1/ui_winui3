@@ -199,4 +199,34 @@ describe("DeviceCard", () => {
     const faultBar = container.querySelector('[aria-hidden="true"]') as HTMLElement;
     expect(faultBar.style.backgroundColor).toBe("var(--conn-fault)");
   });
+
+  it("renders no source badge when source is omitted", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("device-source-badge")).not.toBeInTheDocument();
+  });
+
+  it("renders the 저장+검색 badge for source=\"both\"", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} source="both" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("device-source-badge")).toHaveTextContent("저장+검색");
+  });
+
+  it("renders the 검색 badge for source=\"scan\"", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} source="scan" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("device-source-badge")).toHaveTextContent("검색");
+  });
 });

@@ -53,7 +53,7 @@ export function useLastPortAutoConnect() {
         return;
       }
 
-      await useDeviceStore.getState().scan(settings.scanStartId, settings.scanEndId);
+      await useDeviceStore.getState().scan(settings.scanStartId, settings.scanEndId, "boot");
     })();
   }, []);
 }

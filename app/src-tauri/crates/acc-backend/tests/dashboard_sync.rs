@@ -265,6 +265,36 @@ fn update_is_a_no_op_for_an_id_the_roster_does_not_hold() {
     assert!(!roster.snapshot()[0].is_connected);
 }
 
+/// `DeviceRoster::upsert` (§10 F5) — replaces the matching id in place rather than appending a
+/// second entry for it.
+#[test]
+fn upsert_replaces_the_matching_device_in_place() {
+    let roster = DeviceRoster::new();
+    roster.replace(vec![Device::new(2), Device::new(3)]);
+
+    let mut replacement = Device::new(3);
+    replacement.is_connected = true;
+    roster.upsert(replacement);
+
+    let snapshot = roster.snapshot();
+    assert_eq!(snapshot.len(), 2);
+    assert!(snapshot.iter().find(|device| device.id == 3).unwrap().is_connected);
+}
+
+/// `DeviceRoster::upsert` for an id the roster does not already hold — appends it rather than
+/// requiring a caller to read the roster back out first.
+#[test]
+fn upsert_appends_a_new_device() {
+    let roster = DeviceRoster::new();
+    roster.replace(vec![Device::new(2)]);
+
+    roster.upsert(Device::new(5));
+
+    let snapshot = roster.snapshot();
+    assert_eq!(snapshot.len(), 2);
+    assert!(snapshot.iter().any(|device| device.id == 5));
+}
+
 /// Cancellation ends the loop even while the roster still has work queued, which is what
 /// `WindowEvent::CloseRequested` relies on.
 #[tokio::test]

@@ -3,6 +3,8 @@ export const SERIAL_TRAFFIC_EVENT = "serial://traffic";
 export const SERIAL_COMRAW_EVENT = "serial://comraw";
 export const BACKEND_TRAFFIC_CHANGED_EVENT = "backend://traffic-changed";
 export const DEVICE_SCAN_PROGRESS_EVENT = "device://scan-progress";
+/** Emitted twice per id by `device_scan` — see `ScanDialog`'s log. */
+export const DEVICE_SCAN_LOG_EVENT = "device://scan-log";
 /** Emitted by the device-status polling loop (Phase 15) — see `useDeviceStatusEvents`. */
 export const DEVICE_STATUS_CHANGED_EVENT = "device://status-changed";
 /** Emitted by the motor-status polling loop (Phase 15) — see `useMotorPolling`. */

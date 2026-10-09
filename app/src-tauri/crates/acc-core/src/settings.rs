@@ -446,6 +446,37 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), Set
     })
 }
 
+/// `write_json`, but via `<path>.tmp` + `fs::rename` so a crash mid-write never leaves a
+/// half-written file where a valid one was. `rename` replaces an existing target on both Windows
+/// (`MOVEFILE_REPLACE_EXISTING`) and POSIX. Used by [`crate::saved_devices`], whose corrupt-file
+/// handling (unlike `app-settings.json`'s silent-defaults load) depends on a write never being
+/// observed half-finished.
+pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory).map_err(|source| SettingsError::CreateDirectory {
+            path: directory.to_path_buf(),
+            source,
+        })?;
+    }
+
+    let tmp_path = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(value)?;
+    if let Err(source) = fs::write(&tmp_path, json) {
+        return Err(SettingsError::Write {
+            path: tmp_path,
+            source,
+        });
+    }
+
+    fs::rename(&tmp_path, path).map_err(|source| {
+        let _ = fs::remove_file(&tmp_path);
+        SettingsError::Write {
+            path: path.to_path_buf(),
+            source,
+        }
+    })
+}
+
 /// C# `target = loaded ?? target` — a key the file does not carry leaves the default in place.
 fn keep_default(target: &mut String, loaded: Option<String>) {
     if let Some(value) = loaded {
@@ -466,4 +497,22 @@ pub fn normalize_theme(theme: Option<&str>) -> &'static str {
 fn clamp_scan_id(value: i32, fallback: i32) -> i32 {
     let id = if value == 0 { fallback } else { value };
     id.clamp(MIN_SCAN_ID, MAX_SCAN_ID)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_json_atomic_creates_parent_and_file() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = directory.path().join("nested/saved-devices.json");
+
+        write_json_atomic(&path, &serde_json::json!({ "a": 1 })).expect("a write");
+
+        assert!(path.is_file());
+        assert!(!path.with_extension("json.tmp").exists());
+        let json = fs::read_to_string(&path).expect("the written file");
+        assert!(json.contains("\"a\": 1"));
+    }
 }

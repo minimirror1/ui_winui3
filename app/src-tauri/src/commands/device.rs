@@ -16,6 +16,7 @@
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -37,7 +38,7 @@ use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
 
-use crate::events::DEVICE_SCAN_PROGRESS;
+use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS};
 use crate::state::AppState;
 
 /// The byte pipe a device command drives: either nothing (virtual mode never touches it) or a
@@ -236,6 +237,42 @@ pub struct ScanProgressPayload {
     pub scanned: i32,
     pub total: i32,
     pub progress: f64,
+}
+
+/// One line of the scan dialog's log. `probing` goes out before the PING, one of the other three
+/// after it. `message` is the device name for `found`, the error text for `error`, empty
+/// otherwise; the frontend localizes the sentence itself from `phase`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../src/ipc/ScanLogPhase.ts")]
+pub enum ScanLogPhase {
+    Probing,
+    Found,
+    Timeout,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/ScanLogPayload.ts")]
+pub struct ScanLogPayload {
+    pub id: i32,
+    pub phase: ScanLogPhase,
+    pub message: String,
+    /// Wall time the PING took, 0 for `probing`. `u32` so ts-rs maps it to `number`.
+    pub elapsed_ms: u32,
+}
+
+fn scan_log(app: &AppHandle, id: i32, phase: ScanLogPhase, message: impl Into<String>, elapsed_ms: u32) {
+    let _ = app.emit(
+        DEVICE_SCAN_LOG,
+        ScanLogPayload {
+            id,
+            phase,
+            message: message.into(),
+            elapsed_ms,
+        },
+    );
 }
 
 /// `PingTimePayloadFactory`'s two `AppSettings` inputs, read out from under the settings lock.
@@ -443,6 +480,35 @@ pub async fn device_ping(
     Ok(device.as_ref().map(DeviceDto::from))
 }
 
+/// `device_ping`, but on `Some` also adopts the device into the Rust roster (`DeviceRoster::upsert`)
+/// and restarts status polling — the missing-device retry's `ping` dependency
+/// (`docs/scan-saved-devices-plan.md` §10 F5), so a card the retry recovers gets live status
+/// updates instead of waiting for the next full `device_scan`.
+#[tauri::command]
+pub async fn device_roster_adopt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<Option<DeviceDto>, String> {
+    let mut service = live_service(&state).await?;
+
+    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let device = service
+        .ping_device(device_id)
+        .await
+        .map_err(|err| err.to_string())?;
+
+    if let Some(found) = &device {
+        state.device_roster.upsert(found.clone());
+        // Released before restarting polling, same as `device_scan` — the first tick should not
+        // wait on this command's return.
+        drop(service);
+        crate::polling::ensure_status_polling(&app);
+    }
+
+    Ok(device.as_ref().map(DeviceDto::from))
+}
+
 /// `ScanDialogViewModel.StartScanAsync` — sequential ping over `start_id..=end_id`, emitting
 /// [`DEVICE_SCAN_PROGRESS`] after every id so the dialog's progress bar tracks it live. Unlike
 /// `SerialService::scan_devices`, the loop lives here so progress can be reported per step.
@@ -466,10 +532,23 @@ pub async fn device_scan(
 
     let mut found = Vec::new();
     for (step, id) in (start..=end).enumerate() {
-        let device = service
-            .ping_device(id as u8)
-            .await
-            .map_err(|err| err.to_string())?;
+        scan_log(&app, id, ScanLogPhase::Probing, "", 0);
+        let started = Instant::now();
+        let pinged = service.ping_device(id as u8).await;
+        let elapsed_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+        let device = match pinged {
+            Ok(device) => device,
+            Err(err) => {
+                scan_log(&app, id, ScanLogPhase::Error, err.to_string(), elapsed_ms);
+                return Err(err.to_string());
+            }
+        };
+        match &device {
+            Some(found_device) => {
+                scan_log(&app, id, ScanLogPhase::Found, found_device.name.clone(), elapsed_ms)
+            }
+            None => scan_log(&app, id, ScanLogPhase::Timeout, "", elapsed_ms),
+        }
         if let Some(device) = device {
             found.push(device);
         }
@@ -653,5 +732,20 @@ fn parse_motion_action(action: &str) -> Result<BinaryMotionAction, String> {
         "Seek" => Ok(BinaryMotionAction::Seek),
         "RepeatPlay" => Ok(BinaryMotionAction::RepeatPlay),
         other => Err(format!("Unknown motion action: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The only part of `ScanLogPayload` the frontend depends on — `scanLogFormat.ts` switches on
+    /// this string to pick the log line's i18n key.
+    #[test]
+    fn scan_log_phase_serializes_lowercase() {
+        assert_eq!(
+            serde_json::to_string(&ScanLogPhase::Timeout).unwrap(),
+            "\"timeout\""
+        );
     }
 }

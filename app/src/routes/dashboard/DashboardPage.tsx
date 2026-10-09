@@ -1,50 +1,73 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
-import { DEVICE_SCAN_PROGRESS_EVENT } from "@/ipc/events";
-import { getAppSettings } from "@/ipc/settings";
+import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
+import { DEVICE_SCAN_LOG_EVENT, DEVICE_SCAN_PROGRESS_EVENT } from "@/ipc/events";
+import type { ScanLogPayload } from "@/ipc/ScanLogPayload";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { useMissingDevicesStore } from "@/stores/missingDevicesStore";
+import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { DeviceCard } from "./DeviceCard";
+import { DeviceSourceSummary } from "./DeviceSourceSummary";
+import { MissingDeviceCard } from "./MissingDeviceCard";
+import { MissingDevicesBanner } from "./MissingDevicesBanner";
+import { SavedDevicesEditor } from "./SavedDevicesEditor";
+import { ScanDialog } from "./ScanDialog";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
+import { useMissingDevicesRetry } from "./useMissingDevicesRetry";
 
 /**
  * Port of `DashboardPage.xaml` / `DashboardViewModel`. The `CommandBar` becomes a plain header
- * row with the scan range inline instead of opening a modal `ScanDialog` (the legacy dialog had
- * no cancel button either, so nothing is lost by dropping the dialog chrome); the `GridView`
- * becomes a responsive CSS grid. `DashboardViewModel.ScanAsync` opened the dialog and read
- * `FoundDevices` back out of it — here the header and the grid both read and write the same
+ * row whose `장치 검색` button opens the modal `ScanDialog` (docs/scan-saved-devices-plan.md
+ * §4.4) — the range inputs and the "검색 시작" action live there now; the `GridView` becomes a
+ * responsive CSS grid. `DashboardViewModel.ScanAsync` opened the dialog and read `FoundDevices`
+ * back out of it — here the header, the dialog and the grid all read and write the same
  * `deviceStore` directly, so there is nothing to hand back explicitly.
  */
 export default function DashboardRoute() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [startId, setStartId] = useState(1);
-  const [endId, setEndId] = useState(10);
+  const [scanDialogOpen, setScanDialogOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const order = useDeviceStore((state) => state.order);
   const devices = useDeviceStore((state) => state.devices);
+  const lastScan = useDeviceStore((state) => state.lastScan);
   const isScanning = useDeviceStore((state) => state.isScanning);
   const scanProgress = useDeviceStore((state) => state.scanProgress);
   const connected = useConnectionStore((state) => state.status.connected);
+  const savedList = useSavedDevicesStore((state) => state.list);
+  const savedDevicesLoaded = useSavedDevicesStore((state) => state.loaded);
+  const loadError = useSavedDevicesStore((state) => state.loadError);
+  const retryState = useMissingDevicesStore((state) => state);
+  const hasSavedList = savedList !== null;
+
+  const rows = useMemo(
+    () => mergeDashboardDevices(savedList?.devices ?? null, devices, order),
+    [savedList, devices, order],
+  );
+  const summary = useMemo(
+    () =>
+      summarizeMerge(
+        rows,
+        lastScan ? { startId: lastScan.startId, endId: lastScan.endId } : null,
+      ),
+    [rows, lastScan],
+  );
 
   useDeviceStatusEvents();
+  useMissingDevicesRetry();
 
   useEffect(() => {
-    getAppSettings()
-      .then((settings) => {
-        setStartId(settings.scanStartId);
-        setEndId(settings.scanEndId);
-      })
-      .catch(() => {
-        // No Tauri backend (tests / web preview) — keeps the component defaults (1–10).
-      });
-  }, []);
+    if (!savedDevicesLoaded) {
+      void useSavedDevicesStore.getState().load();
+    }
+  }, [savedDevicesLoaded]);
 
   useEffect(() => {
     const unlisten = listen<ScanProgressPayload>(DEVICE_SCAN_PROGRESS_EVENT, (event) => {
@@ -56,47 +79,64 @@ export default function DashboardRoute() {
     };
   }, []);
 
-  const handleStartScan = async () => {
-    try {
-      await useDeviceStore.getState().scan(startId, endId);
-    } catch {
-      // A failed scan (e.g. real mode with no port connected) has no dedicated error UI here,
-      // matching the legacy dialog, which had none either — `ipc/invoke.ts` toasts it instead.
-    }
-  };
+  useEffect(() => {
+    const unlisten = listen<ScanLogPayload>(DEVICE_SCAN_LOG_EVENT, (event) => {
+      useDeviceStore.getState().appendScanLog({
+        id: event.payload.id,
+        phase: event.payload.phase,
+        message: event.payload.message,
+        elapsedMs: event.payload.elapsedMs,
+      });
+    }).catch(() => undefined);
 
-  const skeletonCount = scanProgress?.total ?? Math.max(endId - startId + 1, 0);
+    return () => {
+      void unlisten.then((fn) => fn?.());
+    };
+  }, []);
+
+  const skeletonCount = scanProgress?.total ?? 0;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-lg font-semibold">{t("Dashboard_Devices.Text")}</h1>
-        <label className="flex flex-col gap-1 text-xs">
-          {t("ScanDialog_StartId")}
-          <Input
-            type="number"
-            value={startId}
-            disabled={isScanning}
-            onChange={(event) => setStartId(Number(event.target.value))}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          {t("ScanDialog_EndId")}
-          <Input
-            type="number"
-            value={endId}
-            disabled={isScanning}
-            onChange={(event) => setEndId(Number(event.target.value))}
-          />
-        </label>
-        <Button disabled={isScanning} onClick={() => void handleStartScan()}>
+        <Button disabled={isScanning} onClick={() => setScanDialogOpen(true)}>
           {t("Dashboard_Scan.Label")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={order.length === 0 || isScanning}
+          onClick={() =>
+            void useSavedDevicesStore.getState().saveFromScan(order.map((id) => devices[id]))
+          }
+        >
+          {t("SavedDevices_SaveFromScan")}
+        </Button>
+        <Button variant="outline" onClick={() => setEditorOpen(true)}>
+          {t("SavedDevices_Edit")}
         </Button>
       </div>
 
+      <ScanDialog open={scanDialogOpen} onOpenChange={setScanDialogOpen} />
+      <SavedDevicesEditor open={editorOpen} onOpenChange={setEditorOpen} />
+
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--conn-caution-fg)] px-3 py-2 text-sm text-[var(--conn-caution-fg)]">
+          <span>{t("SavedDevices_LoadError", { message: loadError })}</span>
+          <Button variant="outline" size="sm" onClick={() => setEditorOpen(true)}>
+            {t("SavedDevices_Edit")}
+          </Button>
+        </div>
+      )}
+
+      {hasSavedList && <DeviceSourceSummary summary={summary} />}
+      {summary.missingIds.length > 0 && (
+        <MissingDevicesBanner summary={summary} retry={retryState} />
+      )}
+
       {isScanning && <Progress value={scanProgress?.progress ?? 0} />}
 
-      {!connected && !isScanning && order.length === 0 && (
+      {!connected && !isScanning && rows.length === 0 && (
         <div className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-6 text-center">
           <p className="text-sm text-[hsl(var(--muted-foreground))]">
             {t("Dashboard_Empty_NotConnected")}
@@ -105,7 +145,7 @@ export default function DashboardRoute() {
         </div>
       )}
 
-      {connected && order.length === 0 && !isScanning && (
+      {connected && rows.length === 0 && !isScanning && (
         <div className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-6 text-center">
           <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("Dashboard_Empty_Scan")}</p>
         </div>
@@ -117,9 +157,17 @@ export default function DashboardRoute() {
           isScanning && "opacity-60",
         )}
       >
-        {order.map((id) => (
-          <DeviceCard key={id} device={devices[id]} />
-        ))}
+        {rows.map((row) =>
+          row.device ? (
+            <DeviceCard
+              key={row.id}
+              device={row.device}
+              source={hasSavedList ? (row.source === "both" ? "both" : "scan") : undefined}
+            />
+          ) : (
+            <MissingDeviceCard key={row.id} saved={row.saved!} retry={retryState} />
+          ),
+        )}
         {isScanning &&
           Array.from({ length: skeletonCount }, (_, index) => (
             <div
