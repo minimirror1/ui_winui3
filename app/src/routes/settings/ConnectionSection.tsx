@@ -45,12 +45,19 @@ export function ConnectionSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Default the port selection to the connected port, else `lastComPort`, else the first
+  // enumerated port — all three are fetched together so the priority is resolved once, not
+  // raced across `refreshStatus`/`refreshPorts`/`getAppSettings` resolving in whatever order.
   useEffect(() => {
-    void refreshStatus().then((next) => {
-      if (!next) return;
-      setSelectedPort((current) => current || next.port || "");
-    });
-    void refreshPorts();
+    void Promise.all([getAppSettings().catch(() => null), refreshStatus(), refreshPorts()]).then(
+      ([settings, connStatus, portNames]) => {
+        const defaultPort =
+          connStatus?.connected && connStatus.port
+            ? connStatus.port
+            : settings?.lastComPort || portNames[0] || "";
+        setSelectedPort((current) => current || defaultPort);
+      },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -63,6 +70,11 @@ export function ConnectionSection() {
       // the choice regardless.
     }
   };
+
+  // A connected or saved port that the enumerator did not return (e.g. a virtual device path)
+  // still has to appear as an option, or the native <select> silently falls back to whichever
+  // option happens to be first.
+  const portOptions = selectedPort && !ports.includes(selectedPort) ? [selectedPort, ...ports] : ports;
 
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
@@ -85,8 +97,8 @@ export function ConnectionSection() {
             onChange={(event) => setSelectedPort(event.target.value)}
             className="flex-1"
           >
-            {ports.length === 0 && <option value="">—</option>}
-            {ports.map((port) => (
+            {portOptions.length === 0 && <option value="">—</option>}
+            {portOptions.map((port) => (
               <option key={port} value={port}>
                 {port}
               </option>

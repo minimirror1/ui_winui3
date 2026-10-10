@@ -14,7 +14,7 @@ import { useTimeSyncStore } from "@/stores/timeSyncStore";
  * the same status as visible text.
  */
 export function TimeSyncBadge() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const timeZoneId = useTimeSyncStore((state) => state.timeZoneId);
   const now = useTimeSyncStore((state) => state.now);
@@ -32,7 +32,7 @@ export function TimeSyncBadge() {
   const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
   const clock = formatBadgeClock(timeZoneId, correctedNow);
   const statusLabel = t(status.isSynchronized ? "TimeSync_Badge_Synced" : "TimeSync_Badge_PcClock");
-  const title = `${statusLabel} · ${formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"))}`;
+  const title = `${statusLabel} · ${formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"), i18n.language)}`;
 
   return (
     <button

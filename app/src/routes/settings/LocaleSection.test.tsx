@@ -105,6 +105,12 @@ describe("Settings — LocaleSection", () => {
     });
   });
 
+  it("shows localized country names in the time-zone options (ko UI)", async () => {
+    render(<LocaleSection />);
+
+    expect(await screen.findByRole("option", { name: /^KR 대한민국/ })).toBeInTheDocument();
+  });
+
   it("reports the hydrated time zone up through onTimeZoneChange", async () => {
     getAppSettingsMock.mockResolvedValue(settings({ pingTimeZoneId: "America/New_York" }));
     const onTimeZoneChange = vi.fn();

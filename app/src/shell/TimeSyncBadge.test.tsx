@@ -59,7 +59,9 @@ describe("TimeSyncBadge", () => {
     const badge = screen.getByRole("button", { name: /PC 시계 사용 중/ });
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
     const title = badge.getAttribute("title") ?? "";
-    expect(title).toContain("KR Korea");
+    // The title tooltip now localizes the country name for the active (ko) UI language
+    // (`lib/time.ts`'s `localizedCountryName`) instead of always showing the English catalog name.
+    expect(title).toContain("KR 대한민국");
     expect(title).toContain("UTC+09:00");
     expect(badge).toHaveTextContent("15:30:45");
   });

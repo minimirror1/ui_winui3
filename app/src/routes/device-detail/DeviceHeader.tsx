@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
+import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
 import { useDeviceStore } from "@/stores/deviceStore";
 
@@ -102,7 +103,9 @@ export function DeviceHeader({
           <span className="text-2xl font-semibold leading-none">
             {intToPaddedId(device?.id ?? 0)}
           </span>
-          <span className="text-xl font-semibold">{device?.name || "—"}</span>
+          <span className="text-xl font-semibold">
+            {device ? displayDeviceName(device.name, device.id, t) : "—"}
+          </span>
           <span className="text-2xl font-bold leading-none">{t(statusWordKey(device))}</span>
         </div>
 

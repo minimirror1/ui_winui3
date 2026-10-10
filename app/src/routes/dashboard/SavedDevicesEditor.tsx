@@ -183,7 +183,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
                 <td className="pb-2 pr-2">
                   <Input
                     value={row.name}
-                    placeholder={`Device ${row.id}`}
+                    placeholder={t("Device_DefaultName", { id: row.id })}
                     onChange={(event) => updateRow(index, { name: event.target.value })}
                   />
                 </td>

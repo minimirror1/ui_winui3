@@ -5,6 +5,7 @@ import { AlertTriangle, Loader2, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { deviceCardStatusBrush } from "@/lib/color";
+import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -130,7 +131,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${device.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
           <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
-            {device.name || t("Device_DefaultName", { id: device.id })}
+            {displayDeviceName(device.name, device.id, t)}
           </p>
           <p className="text-lg font-semibold leading-tight">{t(statusWordKey(device))}</p>
         </Link>

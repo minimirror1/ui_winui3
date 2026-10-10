@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { listSerialPorts, serialStatus } from "@/ipc/serial";
+import { getAppSettings } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { openConnectionPanel } from "@/shell/connectionPanel";
+import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
 import { ConnectionSection } from "./ConnectionSection";
 
 vi.mock("@/ipc/serial", () => ({
@@ -12,12 +14,34 @@ vi.mock("@/ipc/serial", () => ({
   serialStatus: vi.fn(),
 }));
 
+vi.mock("@/ipc/settings", () => ({
+  getAppSettings: vi.fn(),
+  setLastPortAutoConnect: vi.fn(),
+}));
+
 vi.mock("@/shell/connectionPanel", () => ({
   openConnectionPanel: vi.fn(),
 }));
 
+const DEFAULT_SETTINGS: AppSettingsDto = {
+  lastComPort: "",
+  lastBaudRate: 115_200,
+  theme: "Default",
+  isVirtualModeEnabled: false,
+  isLastPortAutoConnectEnabled: false,
+  language: "ko",
+  responseTimeoutSeconds: 5,
+  isPeriodicPingEnabled: false,
+  pingIntervalSeconds: 60,
+  pingCountryCode: "KR",
+  pingTimeZoneId: "Asia/Seoul",
+  scanStartId: 1,
+  scanEndId: 255,
+};
+
 const listPortsMock = vi.mocked(listSerialPorts);
 const statusMock = vi.mocked(serialStatus);
+const getAppSettingsMock = vi.mocked(getAppSettings);
 const openConnectionPanelMock = vi.mocked(openConnectionPanel);
 
 describe("Settings — Connection section", () => {
@@ -30,6 +54,7 @@ describe("Settings — Connection section", () => {
       baudRate: null,
       virtualMode: false,
     });
+    getAppSettingsMock.mockReset().mockResolvedValue(DEFAULT_SETTINGS);
     openConnectionPanelMock.mockReset();
   });
 
@@ -99,6 +124,33 @@ describe("Settings — Connection section", () => {
     render(<ConnectionSection />);
 
     expect(await screen.findByText("연결 끊김")).toBeInTheDocument();
+  });
+
+  it("defaults the selection to the connected port, adding it as an option when the enumerator did not return it", async () => {
+    listPortsMock.mockResolvedValue(["COM1", "COM3"]);
+    statusMock.mockResolvedValue({
+      connected: true,
+      port: "/tmp/ttyVD-gui",
+      baudRate: 115_200,
+      virtualMode: false,
+    });
+
+    render(<ConnectionSection />);
+
+    const select = (await screen.findByLabelText("COM 포트")) as HTMLSelectElement;
+    expect(select).toHaveValue("/tmp/ttyVD-gui");
+    expect(screen.getByRole("option", { name: "/tmp/ttyVD-gui" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "COM1" })).toBeInTheDocument();
+  });
+
+  it("falls back to lastComPort from app settings when disconnected", async () => {
+    listPortsMock.mockResolvedValue(["COM3", "COM5"]);
+    getAppSettingsMock.mockResolvedValue({ ...DEFAULT_SETTINGS, lastComPort: "COM5" });
+
+    render(<ConnectionSection />);
+
+    const select = (await screen.findByLabelText("COM 포트")) as HTMLSelectElement;
+    expect(select).toHaveValue("COM5");
   });
 
   it("opens the connection panel with the selected port", async () => {

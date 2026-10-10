@@ -4,7 +4,9 @@ import {
   formatBadgeTime,
   formatCurrentTime,
   getOptionsForCountry,
+  localizedCountryName,
   normalizeCountryCodeOrDefault,
+  TIME_ZONE_OPTIONS,
 } from "./time";
 
 /** Port of `TimeSyncDisplayFormatterTests.cs`. */
@@ -70,6 +72,47 @@ describe("time formatter", () => {
     const text = formatBadgeClock("America/New_York", summerUtc);
 
     expect(text).toBe("02:30:45");
+  });
+
+  it("formatCurrentTime: defaults to the English catalog name when no language is given", () => {
+    const winterUtc = new Date(Date.UTC(2026, 0, 15, 6, 30, 45));
+
+    expect(formatCurrentTime("Asia/Seoul", winterUtc, dstLabel)).toContain("KR Korea");
+  });
+
+  it("formatCurrentTime/formatBadgeTime: localize the country name for ko, keep en unchanged", () => {
+    const winterUtc = new Date(Date.UTC(2026, 0, 15, 6, 30, 45));
+    const koName = localizedCountryName(TIME_ZONE_OPTIONS[0], "ko");
+
+    expect(formatCurrentTime("Asia/Seoul", winterUtc, dstLabel, "ko")).toContain(`KR ${koName}`);
+    expect(formatCurrentTime("Asia/Seoul", winterUtc, dstLabel, "en")).toContain("KR Korea");
+    expect(formatBadgeTime("Asia/Seoul", winterUtc, dstLabel, "ko")).toContain(`KR ${koName}`);
+  });
+});
+
+describe("localizedCountryName", () => {
+  const korea = TIME_ZONE_OPTIONS[0];
+
+  it("keeps the catalog's English name for en", () => {
+    expect(localizedCountryName(korea, "en")).toBe("Korea");
+  });
+
+  it("uses Intl.DisplayNames for ko", () => {
+    expect(localizedCountryName(korea, "ko")).toBe(
+      new Intl.DisplayNames(["ko"], { type: "region" }).of("KR"),
+    );
+  });
+
+  it("falls back to the catalog name if Intl.DisplayNames is unavailable", () => {
+    const original = Intl.DisplayNames;
+    // @ts-expect-error — simulating a runtime without Intl.DisplayNames (e.g. no full ICU).
+    delete Intl.DisplayNames;
+    try {
+      expect(localizedCountryName(korea, "ko")).toBe("Korea");
+    } finally {
+      // @ts-expect-error — restoring the deleted global.
+      Intl.DisplayNames = original;
+    }
   });
 });
 

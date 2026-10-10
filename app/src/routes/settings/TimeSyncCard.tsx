@@ -24,7 +24,7 @@ const INITIAL_STATUS: TimeSyncStatusDto = {
  * as the WinUI page's `Unloaded` handler.
  */
 export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<TimeSyncStatusDto>(INITIAL_STATUS);
   const [now, setNow] = useState(() => new Date());
   const [syncing, setSyncing] = useState(false);
@@ -68,7 +68,12 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
   const detailTitle = !status.isSynchronized && status.lastError ? status.lastError : undefined;
 
   const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
-  const currentTimeText = formatCurrentTime(timeZoneId, correctedNow, t("TimeSync_DstActive"));
+  const currentTimeText = formatCurrentTime(
+    timeZoneId,
+    correctedNow,
+    t("TimeSync_DstActive"),
+    i18n.language,
+  );
 
   return (
     <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">

@@ -30,6 +30,20 @@ describe("MissingDeviceCard", () => {
     expect(screen.getByText("응답 없음")).toBeInTheDocument();
   });
 
+  it("renders 장치 3 for a saved placeholder name 'Device 3', but keeps a custom name verbatim", () => {
+    renderCard(retry({}));
+    expect(screen.getByText("Left Arm")).toBeInTheDocument();
+
+    render(
+      <MemoryRouter>
+        <MissingDeviceCard saved={{ id: 3, name: "Device 3", note: null }} retry={retry({})} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("장치 3")).toBeInTheDocument();
+    expect(screen.queryByText("Device 3")).not.toBeInTheDocument();
+  });
+
   it("has no data-device-card attribute so Space play/pause ignores it", () => {
     renderCard(retry({}));
 

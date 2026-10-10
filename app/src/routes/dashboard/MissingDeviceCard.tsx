@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
+import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
 import type { RetryState } from "@/lib/missingDevicesRetry";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
@@ -60,7 +61,7 @@ export function MissingDeviceCard({
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${saved.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
           <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
-            {saved.name}
+            {displayDeviceName(saved.name, saved.id, t)}
           </p>
           <p className="text-lg font-semibold leading-tight">
             {t("DeviceCard_Status_NoResponse")}

@@ -123,7 +123,7 @@ export function Toolbar({
       <div
         role="group"
         aria-label={t("SerialMonitor_Group_Playback")}
-        className="flex items-center gap-2"
+        className="flex flex-wrap items-center gap-2"
       >
         <Button variant="outline" onClick={togglePause}>
           {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
@@ -132,18 +132,18 @@ export function Toolbar({
           {t("SerialMonitor_Clear")}
         </Button>
 
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
           <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
           {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
         </label>
       </div>
 
-      <div aria-hidden="true" className="h-5 w-px bg-[hsl(var(--border))]" />
+      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-[hsl(var(--border))]" />
 
       <div
         role="group"
         aria-label={t("SerialMonitor_Group_View")}
-        className="flex items-center gap-2"
+        className="flex flex-wrap items-center gap-2"
       >
         <label className="flex items-center gap-2 text-sm">
           {t("SerialMonitor_Filter")}
@@ -184,12 +184,12 @@ export function Toolbar({
         </Button>
       </div>
 
-      <div aria-hidden="true" className="h-5 w-px bg-[hsl(var(--border))]" />
+      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-[hsl(var(--border))]" />
 
       <div
         role="group"
         aria-label={t("SerialMonitor_Group_Export")}
-        className="ml-auto flex items-center gap-2"
+        className="ml-auto flex flex-wrap items-center gap-2"
       >
         <Button
           variant="outline"

@@ -56,6 +56,22 @@ export function getOptionsForCountry(countryCode: string): TimeZoneOption[] {
   return TIME_ZONE_OPTIONS.filter((option) => option.countryCode.toLowerCase() === normalized.toLowerCase());
 }
 
+/**
+ * `option.displayName` is the catalog's English name (what English output keeps showing
+ * verbatim). For any other UI language, prefer `Intl.DisplayNames`'s localized region name (e.g.
+ * "대한민국" for `ko`), falling back to the catalog name if the runtime lacks the data.
+ */
+export function localizedCountryName(option: TimeZoneOption, language: string): string {
+  if (language.toLowerCase().startsWith("en")) {
+    return option.displayName;
+  }
+  try {
+    return new Intl.DisplayNames([language], { type: "region" }).of(option.countryCode) ?? option.displayName;
+  } catch {
+    return option.displayName;
+  }
+}
+
 /** `PingTimePayloadFactory.FormatOffset` — `"UTC+09:00"`, `"UTC-04:00"`. */
 export function formatOffset(utcOffsetMinutes: number): string {
   const sign = utcOffsetMinutes < 0 ? "-" : "+";
@@ -65,13 +81,18 @@ export function formatOffset(utcOffsetMinutes: number): string {
   return `UTC${sign}${pad2(hours)}:${pad2(minutes)}`;
 }
 
-/** `TimeSyncDisplayFormatter.FormatCurrentTime` — `"2026-07-15 02:30:45 (US Eastern, UTC-04:00 · DST active)"`. */
+/**
+ * `TimeSyncDisplayFormatter.FormatCurrentTime` — `"2026-07-15 02:30:45 (US Eastern, UTC-04:00 ·
+ * DST active)"`. `language` defaults to `"en"` so existing callers keep the English country name
+ * unchanged; pass the active i18n language to localize it (`localizedCountryName`).
+ */
 export function formatCurrentTime(
   timeZoneId: string | null | undefined,
   utcNow: Date,
   dstActiveLabel: string,
+  language = "en",
 ): string {
-  return format(timeZoneId, utcNow, dstActiveLabel, true);
+  return format(timeZoneId, utcNow, dstActiveLabel, true, language);
 }
 
 /** `TimeSyncDisplayFormatter.FormatBadgeTime` — same, without the leading date. */
@@ -79,8 +100,9 @@ export function formatBadgeTime(
   timeZoneId: string | null | undefined,
   utcNow: Date,
   dstActiveLabel: string,
+  language = "en",
 ): string {
-  return format(timeZoneId, utcNow, dstActiveLabel, false);
+  return format(timeZoneId, utcNow, dstActiveLabel, false, language);
 }
 
 /** `"HH:mm:ss"` in `timeZoneId`, with no zone/offset/DST text — the title-bar clock chip's visible form. */
@@ -101,9 +123,10 @@ function format(
   utcNow: Date,
   dstActiveLabel: string,
   includeDate: boolean,
+  language: string,
 ): string {
   const option = findByTimeZoneIdOrDefault(timeZoneId);
-  const country = `${option.countryCode} ${option.displayName}`;
+  const country = `${option.countryCode} ${localizedCountryName(option, language)}`;
   const offset = formatOffset(getOffsetMinutes(option.timeZoneId, utcNow));
   const dstSuffix = isDaylightSavingTime(option.timeZoneId, utcNow) ? ` · ${dstActiveLabel}` : "";
   const { date, time } = localDateTimeParts(option.timeZoneId, utcNow);

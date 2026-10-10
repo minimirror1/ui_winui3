@@ -82,6 +82,17 @@ describe("DeviceCard", () => {
     expect(screen.queryByText("Device 3")).not.toBeInTheDocument();
   });
 
+  it("treats a persisted literal 'Device 3' name as a placeholder too", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, name: "Device 3" }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("장치 3")).toBeInTheDocument();
+    expect(screen.queryByText("Device 3")).not.toBeInTheDocument();
+  });
+
   it("clicking the card body navigates to /devices/:id", () => {
     render(
       <MemoryRouter>

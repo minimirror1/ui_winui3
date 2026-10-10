@@ -141,14 +141,14 @@ describe("SavedDevicesEditor", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("shows a 'Device {id}' placeholder once the name is cleared", () => {
+  it("shows the localized default-name placeholder once the name is cleared", () => {
     useSavedDevicesStore.setState({ list: list() });
 
     render(<SavedDevicesEditor open onOpenChange={() => {}} />);
     const nameInput = within(rows()[0]).getAllByRole("textbox")[0];
     fireEvent.change(nameInput, { target: { value: "" } });
 
-    expect(nameInput).toHaveAttribute("placeholder", "Device 1");
+    expect(nameInput).toHaveAttribute("placeholder", "장치 1");
   });
 
   it("닫기 closes immediately when there are no unsaved changes", () => {

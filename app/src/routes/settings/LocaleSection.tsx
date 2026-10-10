@@ -8,6 +8,7 @@ import {
   formatOffset,
   getOffsetMinutes,
   getOptionsForCountry,
+  localizedCountryName,
   normalizeCountryCodeOrDefault,
   TIME_ZONE_OPTIONS,
 } from "@/lib/time";
@@ -23,7 +24,7 @@ export function LocaleSection({
 }: {
   onTimeZoneChange?: (timeZoneId: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [pingCountryCode, setPingCountryCode] = useState("KR");
   const [pingTimeZoneId, setPingTimeZoneId] = useState("Asia/Seoul");
 
@@ -102,7 +103,7 @@ export function LocaleSection({
         >
           {TIME_ZONE_OPTIONS.map((option) => (
             <option key={option.timeZoneId} value={option.timeZoneId}>
-              {option.countryCode} {option.displayName}{" "}
+              {option.countryCode} {localizedCountryName(option, i18n.language)}{" "}
               {formatOffset(getOffsetMinutes(option.timeZoneId, new Date()))}
             </option>
           ))}
