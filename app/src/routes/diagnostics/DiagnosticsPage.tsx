@@ -39,7 +39,9 @@ export function DiagnosticsPage() {
       {section === "status" && <ConnectionStatusTab />}
       {section === "serial" && <SerialMonitorRoute />}
       {section === "server" && <ServerMonitorRoute />}
-      <AdvancedSection />
+      {/* Keyed by section so each tab's fold starts collapsed instead of sharing one instance's
+          open state across tab switches. */}
+      <AdvancedSection key={section} />
     </div>
   );
 }

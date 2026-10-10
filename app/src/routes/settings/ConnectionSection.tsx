@@ -10,22 +10,28 @@ import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
 
 /**
- * Port of `SettingsPage.xaml`'s Connection section (`SettingsViewModel.ConnectCoreAsync`) — now
- * just baud rate and last-port auto-connect, the two fields that stay Settings-only. Port
- * selection, virtual mode, and the connect/disconnect toggle moved to the status bar's
- * `shell/ConnectionPanel.tsx` (opened here via `openConnectionPanel()`), so there is a single
- * connect surface instead of two. Baud rate lives in `stores/connectionStore.ts` so this page and
- * the panel share one value instead of each tracking its own; it still seeds from
- * `getAppSettings()` on mount, and auto-connect still persists through `setLastPortAutoConnect`,
- * same as before.
+ * Port of `SettingsPage.xaml`'s Connection section (`SettingsViewModel.ConnectCoreAsync`) — baud
+ * rate, last-port auto-connect, and a port name/selector so the current port is visible without
+ * opening the panel. Virtual mode and the actual connect/disconnect toggle stay on the status
+ * bar's `shell/ConnectionPanel.tsx`: the 연결 button here just opens that panel (via
+ * `openConnectionPanel(selectedPort)`), so there is still a single connect surface. `ports` and
+ * `status` come from the same `stores/connectionStore.ts` the panel reads, so a connection made
+ * on either screen shows up on both. Baud rate lives there too so this page and the panel share
+ * one value instead of each tracking its own; it still seeds from `getAppSettings()` on mount,
+ * and auto-connect still persists through `setLastPortAutoConnect`, same as before.
  */
 export function ConnectionSection() {
   const { t } = useTranslation();
   const error = useConnectionStore((state) => state.error);
   const baudRate = useConnectionStore((state) => state.baudRate);
   const setBaudRate = useConnectionStore((state) => state.setBaudRate);
+  const ports = useConnectionStore((state) => state.ports);
+  const status = useConnectionStore((state) => state.status);
+  const refreshPorts = useConnectionStore((state) => state.refreshPorts);
+  const refreshStatus = useConnectionStore((state) => state.refreshStatus);
 
   const [autoConnect, setAutoConnect] = useState(false);
+  const [selectedPort, setSelectedPort] = useState("");
 
   useEffect(() => {
     getAppSettings()
@@ -36,6 +42,15 @@ export function ConnectionSection() {
       .catch(() => {
         // No Tauri backend (tests / web preview) — form keeps its component-local defaults.
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    void refreshStatus().then((next) => {
+      if (!next) return;
+      setSelectedPort((current) => current || next.port || "");
+    });
+    void refreshPorts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -53,10 +68,38 @@ export function ConnectionSection() {
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
       <h2 className="text-sm font-semibold">{t("Section_Connection.Text")}</h2>
 
-      <Field label={t("Port_Header.Header")}>
-        <Button type="button" aria-label={t("Connect_Text")} onClick={openConnectionPanel}>
-          {t("Connect_Text")}
-        </Button>
+      <Field
+        label={t("Port_Header.Header")}
+        htmlFor="connection-section-port"
+        description={
+          status.connected
+            ? `${status.port} · ${status.baudRate}bps`
+            : t("Status_Disconnected")
+        }
+      >
+        <div className="flex items-center gap-2">
+          <Select
+            id="connection-section-port"
+            aria-label={t("Port_Header.Header")}
+            value={selectedPort}
+            onChange={(event) => setSelectedPort(event.target.value)}
+            className="flex-1"
+          >
+            {ports.length === 0 && <option value="">—</option>}
+            {ports.map((port) => (
+              <option key={port} value={port}>
+                {port}
+              </option>
+            ))}
+          </Select>
+          <Button
+            type="button"
+            aria-label={t("Connect_Text")}
+            onClick={() => openConnectionPanel(selectedPort)}
+          >
+            {t("Connect_Text")}
+          </Button>
+        </div>
       </Field>
 
       <Field label={t("BaudRate_Header.Header")}>

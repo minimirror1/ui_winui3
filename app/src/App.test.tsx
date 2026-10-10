@@ -88,4 +88,14 @@ describe("App shell routing", () => {
     expect(screen.getByRole("link", { name: "현황" })).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "진단" })).not.toHaveAttribute("aria-current");
   });
+
+  it("highlights 현황 on a device detail route, and only 현황", async () => {
+    window.location.hash = "#/devices/7";
+    render(<App />);
+    await flushIpc();
+
+    expect(screen.getByRole("link", { name: "현황" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "설정" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "진단" })).not.toHaveAttribute("aria-current");
+  });
 });

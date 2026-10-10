@@ -57,7 +57,7 @@ export function ConnectionStatusTab() {
             label={t("SerialMonitor_Filter_Tx")}
           />
         </div>
-        <Button type="button" variant="outline" onClick={openConnectionPanel}>
+        <Button type="button" variant="outline" onClick={() => openConnectionPanel()}>
           {t("Diagnostics_OpenConnectionPanel")}
         </Button>
       </section>

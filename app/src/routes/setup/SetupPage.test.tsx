@@ -65,7 +65,7 @@ describe("SetupPage", () => {
     renderAt("/setup/server");
     await flushIpc();
 
-    expect(screen.getByRole("link", { name: "매장·서버" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "매장/서버" })).toHaveAttribute(
       "aria-current",
       "page",
     );

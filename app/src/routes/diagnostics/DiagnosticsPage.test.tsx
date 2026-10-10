@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DiagnosticsPage } from "./DiagnosticsPage";
 
@@ -56,6 +56,19 @@ describe("DiagnosticsPage", () => {
     await flushIpc();
 
     expect(screen.getByRole("button", { name: "고급" })).toBeInTheDocument();
+  });
+
+  it("collapses 고급 independently when switching tabs (not a shared instance)", async () => {
+    renderAt("/diagnostics/status");
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "고급" }));
+    expect(screen.getByRole("button", { name: "고급" })).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByRole("link", { name: "서버 트래픽" }));
+    await flushIpc();
+
+    expect(screen.getByRole("button", { name: "고급" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("marks only the current section's tab as aria-current", async () => {

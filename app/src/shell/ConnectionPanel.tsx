@@ -87,7 +87,16 @@ export function ConnectionPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => onOpenConnectionPanel(() => setOpen(true)), []);
+  useEffect(
+    () =>
+      onOpenConnectionPanel((initialPort) => {
+        if (initialPort) {
+          setSelectedPort(initialPort);
+        }
+        setOpen(true);
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!open) return;

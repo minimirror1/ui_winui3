@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { LayoutDashboard, Settings as SettingsIcon, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -18,8 +18,13 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 /** Replaces the WinUI `NavigationView`: sidebar + routed content (`MainWindow.xaml`). */
 export function AppShell() {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
   useTimeSyncEvents();
   useSpacePlayPause();
+
+  // `/devices/:id` has no `/dashboard` prefix, so `NavLink`'s own match can't cover it — 현황
+  // is still "where you are" when looking at a device's detail, so it highlights for both.
+  const isDashboardActive = pathname === "/dashboard" || pathname.startsWith("/devices/");
 
   return (
     <div className="flex h-screen flex-col">
@@ -28,10 +33,14 @@ export function AppShell() {
         <nav className="flex w-48 shrink-0 flex-col border-r border-[hsl(var(--border))] py-2">
           <ul className="space-y-1 px-2">
             <li>
-              <NavLink to="/dashboard" className={navLinkClass}>
+              <Link
+                to="/dashboard"
+                aria-current={isDashboardActive ? "page" : undefined}
+                className={navLinkClass({ isActive: isDashboardActive })}
+              >
                 <LayoutDashboard size={16} />
                 {t("Nav_Dashboard")}
-              </NavLink>
+              </Link>
             </li>
             <li>
               <NavLink to="/setup" className={navLinkClass}>

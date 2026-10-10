@@ -246,6 +246,39 @@ describe("ConnectionTestSection", () => {
     );
   });
 
+  it("does not auto-run on a plain mount with no location.state", async () => {
+    renderSectionWithState(null);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(runTest).not.toHaveBeenCalled();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-run again on a fresh mount after the autoRun flag was already consumed", async () => {
+    runTest.mockResolvedValue(FAILED_REPORT);
+    const { unmount } = renderSectionWithState({ autoRun: true });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(runTest).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Simulates the real app: `navigate(..., { replace: true, state: null })` already rewrote
+    // this route's history entry, so re-entering it (tab switch, Back, sidebar) mounts fresh with
+    // `state: null` instead of the original `{ autoRun: true }`.
+    renderSectionWithState(null);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(runTest).toHaveBeenCalledTimes(1);
+  });
+
   it("auto-runs once from the rail's Server dot's location.state.autoRun, then clears the state", async () => {
     runTest.mockResolvedValue(FAILED_REPORT);
     renderSectionWithState({ autoRun: true });
