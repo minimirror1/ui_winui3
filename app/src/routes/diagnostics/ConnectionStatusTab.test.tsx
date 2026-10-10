@@ -95,4 +95,42 @@ describe("ConnectionStatusTab", () => {
 
     expect(screen.getAllByRole("button", { name: "연결 테스트" })).toHaveLength(1);
   });
+
+  it("colors the serial RX dot active and leaves TX idle (SerialTrafficIndicatorState RX/TX independence)", async () => {
+    act(() => {
+      useTrafficStore.setState({ ...IDLE_TRAFFIC, serialRxActive: true });
+    });
+    renderTab();
+    await flushIpc();
+
+    expect(screen.getByTestId("connection-status-serial-rx").style.backgroundColor).toBe(
+      "var(--traffic-rx-active)",
+    );
+    expect(screen.getByTestId("connection-status-serial-tx").style.backgroundColor).toBe(
+      "var(--traffic-idle)",
+    );
+  });
+
+  it("reuses TX's colour for uplink and RX's for downlink (MainWindow.xaml.cs:320-322)", async () => {
+    act(() => {
+      useTrafficStore.setState({ ...IDLE_TRAFFIC, serverUplinkActive: true, serverDownlinkActive: true });
+    });
+    renderTab();
+    await flushIpc();
+
+    expect(screen.getByTestId("connection-status-server-uplink").style.backgroundColor).toBe(
+      "var(--traffic-tx-active)",
+    );
+    expect(screen.getByTestId("connection-status-server-downlink").style.backgroundColor).toBe(
+      "var(--traffic-rx-active)",
+    );
+  });
+
+  it("labels the four activity dots by channel (수신/송신), not by active state (P6 color-only status fix)", async () => {
+    renderTab();
+    await flushIpc();
+
+    expect(screen.getAllByText("수신")).toHaveLength(2);
+    expect(screen.getAllByText("송신")).toHaveLength(2);
+  });
 });

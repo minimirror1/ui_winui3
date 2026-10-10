@@ -7,9 +7,9 @@
 ## 1. 연결
 
 - [ ] 타이틀바 버전 버튼(`shell/TitleBar.tsx:40-46`, 라벨 `v{version}` 또는 `TitleBar_DevBuild`)에서 Tab 하면 상태 바의 연결 트리거로 이동한다.
-- [ ] 연결 트리거는 `shell/ConnectionPanel.tsx:131-139` 의 `<button>` 이다. 라벨은 연결 중엔 `포트 · baudbps`, 아니면 `StatusBar_Disconnected`("연결 끊김"). `shell/TitleBar.tsx:54` 에서 상태 바에 마운트된다.
+- [ ] 연결 트리거는 `shell/ConnectionPanel.tsx:131-139` 의 `<button>` 이다. 라벨은 연결 중엔 `포트 · baudbps`, 아니면 `StatusBar_Disconnected`("연결 끊김"). `shell/TitleBar.tsx:55` 에서 상태 바에 마운트된다.
 - [ ] 이 버튼에서 Enter 또는 Space 를 누르면 패널이 열린다(네이티브 `<button>` 이라 기본 동작으로 충분, 별도 `onKeyDown` 없음).
-- [ ] 같은 패널은 네비 레일의 플러그 아이콘 버튼(`shell/AppShell.tsx:66-78`)에서도 열 수 있다 — `openConnectionPanel()`(`shell/connectionPanel.ts:8-10`) 을 호출해 `ConnectionPanel` 의 `onOpenConnectionPanel` 구독자(`shell/ConnectionPanel.tsx:90`)를 깨운다. 두 트리거 모두 네이티브 버튼이라 Enter/Space 모두 동작한다.
+- [ ] 네비 레일의 플러그 아이콘 버튼은 §A4 에서 제거되었다 — 연결 패널을 여는 트리거는 이제 상태 바의 연결 트리거 하나뿐이다(`openConnectionPanel()`(`shell/connectionPanel.ts:8-10`)은 여전히 진단 › 연결 상태의 "연결 패널 열기" 버튼 등 다른 곳에서 같은 패널을 열 때 쓰인다).
 - [ ] 패널이 열리면 DOM 순서대로 Tab 이 다음과 같이 이동한다(`shell/ConnectionPanel.tsx`):
   1. 포트 `Select`(네이티브 `<select>`, 157-170행) — 화살표 키로 옵션 선택.
   2. 새로고침 `Button`(171-179행) — Enter/Space.

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { formatBadgeClock, formatBadgeTime } from "@/lib/time";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 
@@ -9,10 +10,12 @@ import { useTimeSyncStore } from "@/stores/timeSyncStore";
  * via `useTimeSyncEvents`): a green dot once SNTP has synced, displaying the corrected instant
  * (`now + correctionSeconds`); a yellow dot for "PC clock" otherwise — including the
  * no-backend/web-preview case, where `correctionSeconds` stays `0` and the corrected instant
- * collapses back to `now`.
+ * collapses back to `now`. Clicking navigates to 진단 › 연결 상태 (§A4), where 시간 동기화 shows
+ * the same status as visible text.
  */
 export function TimeSyncBadge() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const timeZoneId = useTimeSyncStore((state) => state.timeZoneId);
   const now = useTimeSyncStore((state) => state.now);
   const status = useTimeSyncStore((state) => state.status);
@@ -32,9 +35,12 @@ export function TimeSyncBadge() {
   const title = `${statusLabel} · ${formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"))}`;
 
   return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs"
+    <button
+      type="button"
+      onClick={() => navigate("/diagnostics/status")}
+      aria-label={title}
       title={title}
+      className="inline-flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs"
     >
       <span
         aria-hidden="true"
@@ -44,6 +50,6 @@ export function TimeSyncBadge() {
       />
       <span className="sr-only">{statusLabel}</span>
       {clock}
-    </span>
+    </button>
   );
 }

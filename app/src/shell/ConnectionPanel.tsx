@@ -40,13 +40,13 @@ function pushRecentPort(port: string): string[] {
  * Port of `MainWindow.xaml:76-164`'s connection Flyout — now opened from the operator status bar
  * (`shell/TitleBar.tsx`) instead of the nav rail. The trigger *is* the status bar's connection
  * line (`port · baudbps`, or disconnected), and the dropdown anchors below it (`top-full`, since
- * the title bar sits at the window's top edge, unlike the old bottom-anchored rail popover). The
- * rail's plug button (`shell/AppShell.tsx`) is now just a shortcut that calls
- * `openConnectionPanel()` (`shell/connectionPanel.ts`) to open this same panel, so there is only
- * one connect surface in the app. Baud rate (`lib/baudRates.ts`, previously Settings-only) and
- * recent ports (frontend-only, `localStorage`) live here too — the Settings page now only links
- * to this panel instead of duplicating the form. Status is refreshed on mount and whenever the
- * panel opens, so it picks up a connection made elsewhere the next time it is opened.
+ * the title bar sits at the window's top edge, unlike the old bottom-anchored rail popover).
+ * `openConnectionPanel()` (`shell/connectionPanel.ts`) lets other spots (an auto-connect failure,
+ * etc.) open this same panel, so there is only one connect surface in the app. Baud rate
+ * (`lib/baudRates.ts`, previously Settings-only) and recent ports (frontend-only, `localStorage`)
+ * live here too — the Settings page now only links to this panel instead of duplicating the form.
+ * Status is refreshed on mount and whenever the panel opens, so it picks up a connection made
+ * elsewhere the next time it is opened.
  */
 export function ConnectionPanel() {
   const { t } = useTranslation();

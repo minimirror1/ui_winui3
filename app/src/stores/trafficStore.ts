@@ -22,12 +22,12 @@ let txTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Mirrors `MainWindow`'s two traffic-dot stacks (`MainWindow.xaml:167-242`,
- * `SerialTrafficIndicatorState`/`BackendTrafficState`). `RailIndicators.tsx` subscribes via
+ * `SerialTrafficIndicatorState`/`BackendTrafficState`). `shell/ServerChip.tsx` subscribes via
  * `useTrafficEvents`, which calls `pulseSerial`/`applyServerStatus` for the Tauri events
  * `serial://traffic` and `backend://traffic-changed`.
  *
  * `pulseSerial` tracks RX and TX independently, each with its own 180ms decay timeout (the CSS
- * `transition-colors` in `RailIndicators.tsx` does the visual fade), matching
+ * `transition-colors` on each `ActivityDot` does the visual fade), matching
  * `SerialTrafficIndicatorState.ActivityWindow`.
  *
  * `applyServerStatus` writes the three server flags straight through with no local timer: Rust

@@ -9,6 +9,14 @@ const minimize = vi.fn();
 const toggleMaximize = vi.fn();
 const close = vi.fn();
 
+// `ServerChip` mounts `useTrafficEvents()`, which calls `listen()` — rejected, not mocked away,
+// since the hook already swallows that rejection outside a Tauri webview.
+const navigateMock = vi.fn();
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => navigateMock };
+});
+
 vi.mock("@/ipc/app", () => ({
   getAppVersion: (...args: unknown[]) => getAppVersion(...args),
 }));
@@ -57,6 +65,7 @@ describe("TitleBar", () => {
     minimize.mockReset();
     toggleMaximize.mockReset();
     close.mockReset();
+    navigateMock.mockReset();
     useConnectionStore.setState(connectionInitialState);
   });
 
@@ -141,6 +150,32 @@ describe("TitleBar", () => {
     const errorText = screen.getByTestId("connection-error");
     expect(errorText).toHaveTextContent("연결 실패");
     expect(errorText.className).toContain("text-[var(--conn-critical)]");
+  });
+
+  it("renders the server chip and navigates to /diagnostics/status with autoRun when clicked while offline", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: /서버 오프라인/ }));
+
+    expect(navigateMock).toHaveBeenCalledWith("/diagnostics/status", { state: { autoRun: true } });
+  });
+
+  it("renders the clock chip and navigates to /diagnostics/status when clicked", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: /PC 시계 사용 중/ }));
+
+    expect(navigateMock).toHaveBeenCalledWith("/diagnostics/status");
+  });
+
+  it("always renders 전체 정지, even while disconnected", async () => {
+    useConnectionStore.setState(connectionInitialState);
+    renderTitleBar();
+    await flushIpc();
+
+    expect(screen.getByRole("button", { name: "전체 정지" })).toBeInTheDocument();
   });
 
   it("Escape opens the stop-all confirm dialog when none is open", async () => {

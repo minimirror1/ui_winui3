@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { act, render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import App from "./App";
 
 // Flushes the rejected IPC promises (`getAppVersion`, `getAppSettings`, ...) that fire when
@@ -43,6 +43,14 @@ describe("App shell routing", () => {
     expect(screen.getByRole("link", { name: "현황" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "설정" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "진단" })).toBeInTheDocument();
+  });
+
+  it("no longer renders a plug/connect button in the sidebar (§A4 — the status chips moved to the title bar)", async () => {
+    render(<App />);
+    await flushIpc();
+
+    const sidebar = screen.getByRole("navigation");
+    expect(within(sidebar).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("redirects #/settings/backend to #/setup/server", async () => {

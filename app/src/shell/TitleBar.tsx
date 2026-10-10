@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { ConnectionPanel } from "./ConnectionPanel";
+import { ServerChip } from "./ServerChip";
 import { StopAllButton } from "./StopAllButton";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 
@@ -58,7 +59,10 @@ export function TitleBar() {
           </span>
         )}
         <span>{t("StatusBar_Devices", { responding, total: order.length })}</span>
-        <span>{t("StatusBar_Errors", { count: errorCount })}</span>
+        <span className={cn(errorCount > 0 && "text-[var(--conn-critical)]")}>
+          {t("StatusBar_Errors", { count: errorCount })}
+        </span>
+        <ServerChip />
         <TimeSyncBadge />
         <StopAllButton />
       </div>

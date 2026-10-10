@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import { getAppSettings, getTimeSyncStatus } from "@/ipc/settings";
@@ -12,6 +13,20 @@ vi.mock("@/ipc/settings", () => ({
 
 const getAppSettingsMock = vi.mocked(getAppSettings);
 const getTimeSyncStatusMock = vi.mocked(getTimeSyncStatus);
+
+const navigateMock = vi.fn();
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => navigateMock };
+});
+
+function renderBadge() {
+  return render(
+    <MemoryRouter>
+      <TimeSyncBadge />
+    </MemoryRouter>,
+  );
+}
 
 const UNSYNCED: TimeSyncStatusDto = {
   isSynchronized: false,
@@ -31,16 +46,17 @@ describe("TimeSyncBadge", () => {
   beforeEach(() => {
     getAppSettingsMock.mockReset().mockRejectedValue(new Error("no backend"));
     getTimeSyncStatusMock.mockReset().mockResolvedValue(UNSYNCED);
+    navigateMock.mockReset();
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date(), status: UNSYNCED });
   });
 
   it("shows the PC-clock badge with the formatted local time when never synced", async () => {
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 
-    render(<TimeSyncBadge />);
+    renderBadge();
     await flushIpc();
 
-    const badge = screen.getByTitle(/PC 시계 사용 중/);
+    const badge = screen.getByRole("button", { name: /PC 시계 사용 중/ });
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
     const title = badge.getAttribute("title") ?? "";
     expect(title).toContain("KR Korea");
@@ -52,10 +68,10 @@ describe("TimeSyncBadge", () => {
     getTimeSyncStatusMock.mockReset().mockRejectedValue(new Error("command error"));
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 
-    render(<TimeSyncBadge />);
+    renderBadge();
     await flushIpc();
 
-    const badge = screen.getByTitle(/PC 시계 사용 중/);
+    const badge = screen.getByRole("button", { name: /PC 시계 사용 중/ });
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
   });
 
@@ -69,10 +85,10 @@ describe("TimeSyncBadge", () => {
     });
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 
-    render(<TimeSyncBadge />);
+    renderBadge();
     await flushIpc();
 
-    const badge = screen.getByTitle(/인터넷 시간 동기화됨/);
+    const badge = screen.getByRole("button", { name: /인터넷 시간 동기화됨/ });
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
     expect(badge).toHaveTextContent("15:30:50");
   });
@@ -81,7 +97,7 @@ describe("TimeSyncBadge", () => {
     vi.useFakeTimers();
     try {
       useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date(), status: UNSYNCED });
-      render(<TimeSyncBadge />);
+      renderBadge();
       await act(async () => {
         await Promise.resolve();
       });
@@ -97,7 +113,7 @@ describe("TimeSyncBadge", () => {
         await Promise.resolve();
       });
 
-      const beforeTick = screen.getByTitle(/인터넷 시간 동기화됨/);
+      const beforeTick = screen.getByRole("button", { name: /인터넷 시간 동기화됨/ });
       expect(beforeTick.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
       const textBeforeTick = beforeTick.textContent;
 
@@ -105,7 +121,7 @@ describe("TimeSyncBadge", () => {
         vi.advanceTimersByTime(1000);
       });
 
-      const afterTick = screen.getByTitle(/인터넷 시간 동기화됨/);
+      const afterTick = screen.getByRole("button", { name: /인터넷 시간 동기화됨/ });
       expect(afterTick.textContent).not.toBe(textBeforeTick);
     } finally {
       vi.useRealTimers();
@@ -117,7 +133,7 @@ describe("TimeSyncBadge", () => {
   it("shows the synced/PC-clock status as visible text beside the dot, not just in the title (P6 color-only status fix)", async () => {
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 
-    const { unmount } = render(<TimeSyncBadge />);
+    const { unmount } = renderBadge();
     await flushIpc();
     expect(screen.getByText("PC 시계 사용 중")).toBeInTheDocument();
     unmount();
@@ -131,8 +147,19 @@ describe("TimeSyncBadge", () => {
     });
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 
-    render(<TimeSyncBadge />);
+    renderBadge();
     await flushIpc();
     expect(screen.getByText("인터넷 시간 동기화됨")).toBeInTheDocument();
+  });
+
+  it("navigates to /diagnostics/status when clicked", async () => {
+    useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
+
+    renderBadge();
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: /PC 시계 사용 중/ }));
+
+    expect(navigateMock).toHaveBeenCalledWith("/diagnostics/status");
   });
 });

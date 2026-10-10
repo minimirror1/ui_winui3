@@ -6,11 +6,11 @@ import type { BackendTrafficBatchDto } from "@/ipc/BackendTrafficBatchDto";
 import type { SerialTrafficBatch } from "@/ipc/SerialTrafficBatch";
 
 /**
- * Subscribes `RailIndicators` to the Rust-side traffic events: `serial://traffic` (the protocol
- * tap only — WinUI's indicator never reads `serial://comraw`, `MainWindow.xaml.cs:78`) feeds
- * `pulseSerial` per entry, and `backend://traffic-changed` feeds `applyServerStatus`. Outside a
- * Tauri webview (tests, web preview) `listen()` rejects and is swallowed, since a missing
- * live-traffic subscription isn't an actionable error for the user.
+ * Subscribes `ServerChip` (§A4; previously `RailIndicators`) to the Rust-side traffic events:
+ * `serial://traffic` (the protocol tap only — WinUI's indicator never reads `serial://comraw`,
+ * `MainWindow.xaml.cs:78`) feeds `pulseSerial` per entry, and `backend://traffic-changed` feeds
+ * `applyServerStatus`. Outside a Tauri webview (tests, web preview) `listen()` rejects and is
+ * swallowed, since a missing live-traffic subscription isn't an actionable error for the user.
  */
 export function useTrafficEvents() {
   useEffect(() => {

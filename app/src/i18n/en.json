@@ -585,5 +585,5 @@
   "BackendTest_Code_TlsUndetermined": "Could not determine whether the TLS connection succeeded because no response was received",
   "BackendTest_AlreadyRunning": "A connection test is already running.",
 
-  "RailIndicators_ServerButton_Tooltip": "Server connection test (click) — {{status}}"
+  "RailIndicators_ServerButton_Tooltip": "Server {{status}} — open Diagnostics › Connection status"
 }
