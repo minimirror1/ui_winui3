@@ -3,8 +3,10 @@ import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
 import SerialMonitorRoute from "@/routes/serial-monitor";
 import ServerMonitorRoute from "@/routes/server-monitor";
+import { AdvancedSection } from "./AdvancedSection";
+import { ConnectionStatusTab } from "./ConnectionStatusTab";
 
-const SECTIONS = ["serial", "server"] as const;
+const SECTIONS = ["status", "serial", "server"] as const;
 type Section = (typeof SECTIONS)[number];
 
 function isSection(value: string | undefined): value is Section {
@@ -12,15 +14,15 @@ function isSection(value: string | undefined): value is Section {
 }
 
 /**
- * `/diagnostics/:section` — the existing Serial Monitor/Server Monitor pages mounted as-is under
- * a shared tab bar. §A3 adds the `status` section and switches the default to it.
+ * `/diagnostics/:section` — 연결 상태 · 시리얼 모니터 · 서버 트래픽 under a shared tab bar, plus a
+ * page-level 고급 fold under whichever tab is open (§A3).
  */
 export function DiagnosticsPage() {
   const { t } = useTranslation();
   const { section } = useParams<{ section: string }>();
 
   if (!isSection(section)) {
-    return <Navigate to="/diagnostics/serial" replace />;
+    return <Navigate to="/diagnostics/status" replace />;
   }
 
   return (
@@ -29,12 +31,15 @@ export function DiagnosticsPage() {
       <SectionTabs
         label={t("Diagnostics_Tabs_Label")}
         items={[
+          { to: "/diagnostics/status", label: t("Diagnostics_Tab_Status") },
           { to: "/diagnostics/serial", label: t("SerialMonitor_Title") },
           { to: "/diagnostics/server", label: t("Diagnostics_Tab_ServerTraffic") },
         ]}
       />
+      {section === "status" && <ConnectionStatusTab />}
       {section === "serial" && <SerialMonitorRoute />}
       {section === "server" && <ServerMonitorRoute />}
+      <AdvancedSection />
     </div>
   );
 }

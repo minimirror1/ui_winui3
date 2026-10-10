@@ -6,14 +6,7 @@ import { ConnectionTab } from "./ConnectionTab";
 vi.mock("@/ipc/settings", () => ({
   getAppSettings: vi.fn().mockRejectedValue(new Error("no tauri backend")),
   settingsPatch: vi.fn(),
-  pingPayloadPreview: vi.fn(),
-  settingsOpenFile: vi.fn(),
-  settingsOpenFolder: vi.fn(),
   setLastPortAutoConnect: vi.fn(),
-}));
-
-vi.mock("@/ipc/diagnostics", () => ({
-  trafficDemoSetEnabled: vi.fn(),
 }));
 
 vi.mock("@/ipc/savedDevices", () => ({

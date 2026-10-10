@@ -11,8 +11,9 @@ import {
   settingsOpenFolder,
   settingsPatch,
 } from "@/ipc/settings";
+import { trafficBackendDemoRecord } from "@/ipc/serverMonitor";
 import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
-import { Field } from "./Field";
+import { Field } from "@/routes/settings/Field";
 
 /** `Math.Clamp(Math.Round(value, 1), 0.1, 60)` — `OnResponseTimeoutSecondsChanged`/`OnPingIntervalSecondsChanged`. */
 function clampSeconds(value: number): number {
@@ -23,10 +24,11 @@ function clampSeconds(value: number): number {
 }
 
 /**
- * Developer/support items folded behind 고급 — settings file shortcuts (moved from the page
- * header), the response timeout/periodic PING/PING interval and payload preview, and the
- * virtual-traffic toggle (moved from [`AppSection`]). The timing fields and the preview all moved
- * from the former Communication section; because the preview's inputs (country code/time zone)
+ * Developer/support items folded behind 고급 — settings file shortcuts, the response
+ * timeout/periodic PING/PING interval and payload preview, the virtual-traffic toggle, and
+ * "데모 트래픽 추가" (moved from `ServerMonitorPage`'s C2-4 fold). Moved from `routes/settings/` to
+ * `routes/diagnostics/` in §A3: it now renders once at the Diagnostics page level, under whichever
+ * tab is open, instead of per-settings-tab. Because the preview's inputs (country code/time zone)
  * no longer live here, it re-fetches `getAppSettings()` on mount instead of watching them live —
  * it refreshes each time 고급 is opened rather than on every keystroke.
  */
@@ -164,6 +166,16 @@ export function AdvancedSection() {
           <p className="font-mono text-xs text-[hsl(var(--muted-foreground))]">
             payload: {preview.payloadHex}
           </p>
+        </div>
+
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void trafficBackendDemoRecord().catch(() => undefined)}
+          >
+            {t("ServerMonitor_Demo")}
+          </Button>
         </div>
       </div>
     </Disclosure>

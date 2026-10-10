@@ -7,8 +7,6 @@ vi.mock("@/ipc/settings", () => ({
   getAppSettings: vi.fn().mockRejectedValue(new Error("no tauri backend")),
   setTheme: vi.fn(),
   settingsPatch: vi.fn(),
-  getTimeSyncStatus: vi.fn().mockRejectedValue(new Error("no tauri backend")),
-  timeSyncNow: vi.fn(),
 }));
 
 describe("AppTab", () => {

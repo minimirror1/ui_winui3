@@ -9,6 +9,7 @@ import {
 } from "@/ipc/settings";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
 import { trafficDemoSetEnabled } from "@/ipc/diagnostics";
+import { trafficBackendDemoRecord } from "@/ipc/serverMonitor";
 import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
 import { AdvancedSection } from "./AdvancedSection";
 
@@ -24,12 +25,17 @@ vi.mock("@/ipc/diagnostics", () => ({
   trafficDemoSetEnabled: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("@/ipc/serverMonitor", () => ({
+  trafficBackendDemoRecord: vi.fn().mockResolvedValue(undefined),
+}));
+
 const getAppSettingsMock = vi.mocked(getAppSettings);
 const pingPayloadPreviewMock = vi.mocked(pingPayloadPreview);
 const settingsOpenFileMock = vi.mocked(settingsOpenFile);
 const settingsOpenFolderMock = vi.mocked(settingsOpenFolder);
 const settingsPatchMock = vi.mocked(settingsPatch);
 const trafficDemoSetEnabledMock = vi.mocked(trafficDemoSetEnabled);
+const trafficBackendDemoRecordMock = vi.mocked(trafficBackendDemoRecord);
 
 function settings(overrides: Partial<AppSettingsDto> = {}): AppSettingsDto {
   return {
@@ -54,7 +60,7 @@ function open() {
   fireEvent.click(screen.getByRole("button", { name: "고급" }));
 }
 
-describe("Settings — AdvancedSection", () => {
+describe("Diagnostics — AdvancedSection", () => {
   beforeEach(() => {
     getAppSettingsMock.mockReset().mockResolvedValue(settings());
     pingPayloadPreviewMock.mockReset().mockResolvedValue({ text: "KR 2026-01-01", payloadHex: "01 02" });
@@ -62,6 +68,7 @@ describe("Settings — AdvancedSection", () => {
     settingsOpenFolderMock.mockReset().mockResolvedValue(undefined);
     settingsPatchMock.mockReset().mockImplementation(async (patch) => settings(patch as never));
     trafficDemoSetEnabledMock.mockReset().mockResolvedValue(undefined);
+    trafficBackendDemoRecordMock.mockReset().mockResolvedValue(undefined);
     act(() => useSerialMonitorStore.getState().reset());
   });
 
@@ -169,5 +176,19 @@ describe("Settings — AdvancedSection", () => {
     });
 
     expect(settingsPatchMock).toHaveBeenCalledWith({ isPeriodicPingEnabled: false });
+  });
+
+  it("데모 트래픽 추가 is only visible when opened and calls trafficBackendDemoRecord", async () => {
+    render(<AdvancedSection />);
+
+    expect(screen.queryByRole("button", { name: "데모 트래픽 추가" })).not.toBeInTheDocument();
+
+    open();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "데모 트래픽 추가" }));
+    });
+
+    expect(trafficBackendDemoRecordMock).toHaveBeenCalledTimes(1);
   });
 });

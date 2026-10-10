@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { SetupPage } from "./SetupPage";
 
@@ -22,20 +22,13 @@ function renderAt(path: string) {
 }
 
 describe("SetupPage", () => {
-  it("mounts the Connection tab at /setup/connection, with 고급 collapsed", async () => {
+  it("mounts the Connection tab at /setup/connection", async () => {
     renderAt("/setup/connection");
     await flushIpc();
 
     expect(screen.getByText("연결 설정")).toBeInTheDocument();
-    expect(screen.getByText("고급")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "설정파일 폴더 열기" })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "고급" }));
-
-    expect(screen.getByRole("button", { name: "설정파일 폴더 열기" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "설정파일 열기" })).toBeInTheDocument();
-
-    await flushIpc();
+    // The 고급 fold moved to the Diagnostics page (§A3) — no longer duplicated here.
+    expect(screen.queryByRole("button", { name: "고급" })).not.toBeInTheDocument();
   });
 
   it("mounts the Server tab at /setup/server", async () => {

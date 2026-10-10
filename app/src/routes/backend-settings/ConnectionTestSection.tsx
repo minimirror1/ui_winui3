@@ -99,7 +99,7 @@ export function ConnectionTestSteps({
   );
 }
 
-/** The "서버 연결 테스트" card — Backend Settings page, under `ConnectionSection`. */
+/** The "서버 연결 테스트" card — mounted once, on Diagnostics › 연결 상태 (§A3). */
 export function ConnectionTestSection() {
   const { t } = useTranslation();
   const location = useLocation();

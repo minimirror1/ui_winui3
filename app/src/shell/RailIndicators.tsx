@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { cn } from "@/lib/cn";
 import { useTrafficStore } from "@/stores/trafficStore";
+import { ActivityDot } from "./ActivityDot";
 import { useTrafficEvents } from "./useTrafficEvents";
 
 /**
@@ -33,14 +33,14 @@ export function RailIndicators() {
     <div className="flex items-center justify-center gap-3 py-1 text-xs">
       <div className="flex flex-col items-center gap-2" title="Serial activity">
         <span>Serial</span>
-        <Dot
+        <ActivityDot
           testId="traffic-dot-serial-rx"
           title="Serial RX"
           active={serialRxActive}
           activeColor="var(--traffic-rx-active)"
           label={t("SerialMonitor_Filter_Rx")}
         />
-        <Dot
+        <ActivityDot
           testId="traffic-dot-serial-tx"
           title="Serial TX"
           active={serialTxActive}
@@ -52,11 +52,11 @@ export function RailIndicators() {
         type="button"
         title={serverButtonTooltip}
         aria-label={serverButtonTooltip}
-        onClick={() => navigate("/setup/server", { state: { autoRun: true } })}
+        onClick={() => navigate("/diagnostics/status", { state: { autoRun: true } })}
         className="flex flex-col items-center gap-1.5"
       >
         <span>Server</span>
-        <Dot
+        <ActivityDot
           testId="traffic-dot-server-status"
           title="Server online"
           titleOverride={serverButtonTooltip}
@@ -64,14 +64,14 @@ export function RailIndicators() {
           activeColor="var(--traffic-online)"
           label={serverStatusLabel}
         />
-        <Dot
+        <ActivityDot
           testId="traffic-dot-server-uplink"
           title="Server uplink"
           active={serverUplinkActive}
           activeColor="var(--traffic-tx-active)"
           label={t("SerialMonitor_Filter_Tx")}
         />
-        <Dot
+        <ActivityDot
           testId="traffic-dot-server-downlink"
           title="Server downlink"
           active={serverDownlinkActive}
@@ -80,35 +80,5 @@ export function RailIndicators() {
         />
       </button>
     </div>
-  );
-}
-
-function Dot({
-  testId,
-  title,
-  active,
-  activeColor,
-  label,
-  titleOverride,
-}: {
-  testId: string;
-  title: string;
-  active: boolean;
-  activeColor: string;
-  label: string;
-  /** Used verbatim instead of the generic `${title}: active/idle` composition — for a dot whose
-   * tooltip must match its enclosing button's (already-localized) tooltip exactly. */
-  titleOverride?: string;
-}) {
-  return (
-    <span className="flex items-center gap-1.5 text-xs">
-      <span
-        data-testid={testId}
-        title={titleOverride ?? `${title}: ${active ? "active" : "idle"}`}
-        className={cn("h-2 w-2 rounded-full transition-colors duration-300")}
-        style={{ backgroundColor: active ? activeColor : "var(--traffic-idle)", opacity: active ? 1 : 0.45 }}
-      />
-      <span>{label}</span>
-    </span>
   );
 }

@@ -16,13 +16,11 @@ function renderPage() {
 
 const trafficBackendSnapshot = vi.fn();
 const trafficBackendClearCounts = vi.fn();
-const trafficBackendDemoRecord = vi.fn();
 const writeText = vi.fn();
 
 vi.mock("@/ipc/serverMonitor", () => ({
   trafficBackendSnapshot: (...args: unknown[]) => trafficBackendSnapshot(...args),
   trafficBackendClearCounts: (...args: unknown[]) => trafficBackendClearCounts(...args),
-  trafficBackendDemoRecord: (...args: unknown[]) => trafficBackendDemoRecord(...args),
 }));
 
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
@@ -94,7 +92,6 @@ describe("ServerMonitorPage", () => {
       errorCount: 0,
       totalCount: 0,
     });
-    trafficBackendDemoRecord.mockReset().mockResolvedValue(undefined);
     writeText.mockReset().mockResolvedValue(undefined);
     useServerMonitorStore.getState().reset();
     useConnectionTestStore.setState(connectionTestInitialState);
@@ -107,7 +104,7 @@ describe("ServerMonitorPage", () => {
     useConnectionTestStore.setState(connectionTestInitialState);
   });
 
-  it("never renders connection-test rows, even when the store has steps, and links to 매장·서버 설정 instead", async () => {
+  it("never renders connection-test rows, even when the store has steps, and links to 연결 상태 instead", async () => {
     useConnectionTestStore.setState({
       steps: [{ id: "Config", status: "Pass", elapsedMs: 0, code: null, detail: "https robot-monitor-api.innergm.com:443" }],
     });
@@ -117,9 +114,9 @@ describe("ServerMonitorPage", () => {
 
     expect(screen.queryByTestId("connection-test-row-Config")).not.toBeInTheDocument();
     expect(screen.queryByText("대기")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "서버 연결 테스트 열기 (매장·서버 설정)" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "연결 상태에서 서버 연결 테스트 열기" })).toHaveAttribute(
       "href",
-      "/setup/server",
+      "/diagnostics/status",
     );
   });
 
@@ -129,20 +126,14 @@ describe("ServerMonitorPage", () => {
 
     expect(trafficBackendSnapshot).toHaveBeenCalledTimes(1);
     expect(screen.getByText("기록된 백엔드 트래픽이 없습니다.")).toBeInTheDocument();
-    expect(screen.getByText("오프라인")).toBeInTheDocument();
-    // Server URL / last success / last failure / latest error all fall back to "-".
-    expect(screen.getAllByText("-")).toHaveLength(4);
   });
 
-  it("renders a hydrated snapshot's status, counts and traffic row", async () => {
+  it("renders a hydrated snapshot's counts and traffic row", async () => {
     trafficBackendSnapshot.mockResolvedValue(BATCH);
 
     renderPage();
     await flushIpc();
 
-    expect(screen.getByText("https://example.invalid")).toBeInTheDocument();
-    expect(screen.getByText("온라인")).toBeInTheDocument();
-    expect(screen.getByText("2026-05-11 10:00:00")).toBeInTheDocument();
     expect(screen.getByText("10:00:00.123")).toBeInTheDocument();
     expect(screen.getByText("/v1/service/stores")).toBeInTheDocument();
     expect(screen.getByText("25 ms")).toBeInTheDocument();
@@ -186,20 +177,5 @@ describe("ServerMonitorPage", () => {
 
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText.mock.calls[0][0]).toContain("/v1/service/stores");
-  });
-
-  it("데모 트래픽 추가 is behind 고급 and calls trafficBackendDemoRecord", async () => {
-    renderPage();
-    await flushIpc();
-
-    expect(screen.queryByRole("button", { name: "데모 트래픽 추가" })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "고급" }));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "데모 트래픽 추가" }));
-    });
-
-    expect(trafficBackendDemoRecord).toHaveBeenCalledTimes(1);
   });
 });

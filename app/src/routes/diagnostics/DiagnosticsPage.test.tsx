@@ -23,6 +23,13 @@ function renderAt(path: string) {
 }
 
 describe("DiagnosticsPage", () => {
+  it("mounts the Connection status tab at /diagnostics/status", async () => {
+    renderAt("/diagnostics/status");
+    await flushIpc();
+
+    expect(screen.getByText("연결 끊김")).toBeInTheDocument();
+  });
+
   it("mounts the Serial Monitor page at /diagnostics/serial", async () => {
     renderAt("/diagnostics/serial");
     await flushIpc();
@@ -37,11 +44,18 @@ describe("DiagnosticsPage", () => {
     expect(screen.getByRole("heading", { name: "서버 모니터" })).toBeInTheDocument();
   });
 
-  it("redirects an unknown section to /diagnostics/serial", async () => {
+  it("redirects an unknown section to /diagnostics/status", async () => {
     renderAt("/diagnostics/bogus");
     await flushIpc();
 
-    expect(screen.getByRole("tablist", { name: "시리얼 모니터" })).toBeInTheDocument();
+    expect(screen.getByText("연결 끊김")).toBeInTheDocument();
+  });
+
+  it("renders the 고급 fold under every tab", async () => {
+    renderAt("/diagnostics/serial");
+    await flushIpc();
+
+    expect(screen.getByRole("button", { name: "고급" })).toBeInTheDocument();
   });
 
   it("marks only the current section's tab as aria-current", async () => {
