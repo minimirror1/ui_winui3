@@ -1,11 +1,12 @@
 import { Navigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
-import BackendSettingsRoute from "@/routes/backend-settings";
-import OperatingHoursRoute from "@/routes/operating-hours";
-import SettingsRoute from "@/routes/settings";
+import { AppTab } from "./AppTab";
+import { ConnectionTab } from "./ConnectionTab";
+import { HoursTab } from "./HoursTab";
+import { ServerTab } from "./ServerTab";
 
-const SECTIONS = ["connection", "server", "hours"] as const;
+const SECTIONS = ["connection", "server", "hours", "app"] as const;
 type Section = (typeof SECTIONS)[number];
 
 function isSection(value: string | undefined): value is Section {
@@ -13,9 +14,8 @@ function isSection(value: string | undefined): value is Section {
 }
 
 /**
- * `/setup/:section` — the existing Settings/Backend Settings/Operating Hours pages mounted as-is
- * under a shared tab bar. They keep their own `<h1>`s for now (double titles are an accepted
- * interim); §A2 folds their fields together and drops the duplicates.
+ * `/setup/:section` — 연결 · 매장/서버 · 운영시간 · 앱 under a shared tab bar (§A2). Each tab's own
+ * duplicate `<h1>` from §A1 is gone; this page's `<h1>` is the only title.
  */
 export function SetupPage() {
   const { t } = useTranslation();
@@ -34,11 +34,13 @@ export function SetupPage() {
           { to: "/setup/connection", label: t("Setup_Tab_Connection") },
           { to: "/setup/server", label: t("Setup_Tab_Server") },
           { to: "/setup/hours", label: t("Setup_Tab_Hours") },
+          { to: "/setup/app", label: t("Setup_Tab_App") },
         ]}
       />
-      {section === "connection" && <SettingsRoute />}
-      {section === "server" && <BackendSettingsRoute />}
-      {section === "hours" && <OperatingHoursRoute />}
+      {section === "connection" && <ConnectionTab />}
+      {section === "server" && <ServerTab />}
+      {section === "hours" && <HoursTab />}
+      {section === "app" && <AppTab />}
     </div>
   );
 }

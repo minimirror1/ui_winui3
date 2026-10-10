@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "@/i18n";
 import { settingsPatch, setTheme } from "@/ipc/settings";
@@ -20,14 +19,7 @@ const setThemeIpcMock = vi.mocked(setTheme);
 const relaunchMock = vi.mocked(relaunch);
 
 function renderAppSection() {
-  return render(
-    <MemoryRouter initialEntries={["/settings"]}>
-      <Routes>
-        <Route path="/settings" element={<AppSection />} />
-        <Route path="/diagnostics/serial" element={<div>시리얼 모니터 화면</div>} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  return render(<AppSection />);
 }
 
 describe("Settings — App section", () => {
@@ -76,14 +68,10 @@ describe("Settings — App section", () => {
     expect(screen.queryByRole("switch", { name: /가상 트래픽/ })).not.toBeInTheDocument();
   });
 
-  it("opens the serial monitor route", async () => {
+  it("no longer renders the serial monitor shortcut", () => {
     renderAppSection();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "열기" }));
-    });
-
-    expect(screen.getByText("시리얼 모니터 화면")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "열기" })).not.toBeInTheDocument();
   });
 
   it("changing the theme opens the restart prompt", async () => {

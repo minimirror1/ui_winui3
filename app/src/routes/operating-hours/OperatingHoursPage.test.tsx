@@ -26,10 +26,9 @@ describe("Operating Hours — page composition", () => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("composes the server pane and device pane under one title", async () => {
+  it("composes the server pane and device pane (title now lives in the Setup tab bar, §A2)", async () => {
     render(<OperatingHoursRoute />);
 
-    expect(screen.getByText("운영시간 동기화")).toBeInTheDocument();
     expect(screen.getByText("서버 마스터 스케줄")).toBeInTheDocument();
     expect(screen.getByText("장치 저장 스케줄")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /서버에서 불러오기$/ })).toBeInTheDocument();

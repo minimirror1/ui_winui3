@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,8 +21,9 @@ const THEME_OPTIONS: { value: ThemeSetting; labelKey: string }[] = [
 ];
 
 /**
- * Port of the App section (`SettingsPage.xaml:253-291`) — theme, language, and the serial
- * monitor "open" shortcut. Theme changes also raise the `ThemeRestartRequested` prompt
+ * Port of the App section (`SettingsPage.xaml:253-291`) — theme and language (the serial monitor
+ * "open" shortcut moved out in §A2; the Diagnostics tab's 시리얼 모니터 section is the way there
+ * now). Theme changes also raise the `ThemeRestartRequested` prompt
  * (`SettingsPage.xaml.cs:101-160`, `SettingsViewModel.cs:339-344`): the view model applies the
  * theme immediately via `useThemeStore.setTheme` (the `MainWindow.ApplyTheme()` half, see
  * `useApplyTheme`) and only then asks whether to restart.
@@ -34,7 +34,6 @@ const THEME_OPTIONS: { value: ThemeSetting; labelKey: string }[] = [
  */
 export function AppSection() {
   const { t, i18n } = useTranslation();
-  const navigate = useNavigate();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
 
@@ -105,15 +104,6 @@ export function AppSection() {
             </option>
           ))}
         </Select>
-      </Field>
-
-      <Field
-        label={t("SerialMonitor_Header.Header")}
-        description={t("SerialMonitor_Desc.Text")}
-      >
-        <Button type="button" aria-label={t("SerialMonitor_OpenButton")} onClick={() => navigate("/diagnostics/serial")}>
-          {t("SerialMonitor_OpenButton")}
-        </Button>
       </Field>
 
       <Dialog open={restartPromptOpen} onOpenChange={setRestartPromptOpen}>

@@ -2,20 +2,20 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
-import { ConnectionSection } from "./ConnectionSection";
-import { ConnectionTestSection } from "./ConnectionTestSection";
-import { LocalPanel } from "./LocalPanel";
-import { MappingList } from "./MappingList";
-import { ServerPanel } from "./ServerPanel";
+import { ConnectionSection } from "@/routes/backend-settings/ConnectionSection";
+import { ConnectionTestSection } from "@/routes/backend-settings/ConnectionTestSection";
+import { LocalPanel } from "@/routes/backend-settings/LocalPanel";
+import { MappingList } from "@/routes/backend-settings/MappingList";
+import { ServerPanel } from "@/routes/backend-settings/ServerPanel";
 
 /**
- * Backend Settings screen (`BackendSettingsPage.xaml`) — the main panels only (Phase 9h):
- * server-selection cascade ([`ServerPanel`]), connection/API-key ([`ConnectionSection`]),
- * local settings + compare ([`LocalPanel`]), and the read-only mapping list ([`MappingList`]).
- * The registration wizard, the mapping-edit dialog, the API-key startup prompt, and the server
- * monitor are separate screens — see `docs/migration-status.md` for their status.
+ * `/setup/server` — the former Backend Settings page's body (§A2), minus its own `<h1>`: the
+ * Setup tab bar above already names the section. Server-selection cascade ([`ServerPanel`]),
+ * connection/API-key ([`ConnectionSection`]), the one connection test ([`ConnectionTestSection`],
+ * until §A3 moves it to Diagnostics), local settings + compare ([`LocalPanel`]), and the
+ * read-only mapping list ([`MappingList`]).
  */
-export default function BackendSettingsRoute() {
+export function ServerTab() {
   const { t } = useTranslation();
   const hydrate = useBackendSettingsStore((state) => state.hydrate);
   const save = useBackendSettingsStore((state) => state.save);
@@ -29,12 +29,9 @@ export default function BackendSettingsRoute() {
   return (
     <div className="max-w-5xl space-y-6">
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-semibold">{t("BackendSettings_Title.Text")}</h1>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
-            {t("BackendSettings_Subtitle.Text")}
-          </p>
-        </div>
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {t("BackendSettings_Subtitle.Text")}
+        </p>
         <div className="flex items-center gap-3">
           {localStatusMessage && (
             <span className="max-w-xs text-xs text-[hsl(var(--muted-foreground))]">

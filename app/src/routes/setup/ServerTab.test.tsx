@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
-import BackendSettingsRoute from "./index";
+import { ServerTab } from "./ServerTab";
 
 vi.mock("@/ipc/backend", () => ({
   backendGetSettings: vi.fn().mockRejectedValue(new Error("no tauri backend")),
@@ -16,19 +16,18 @@ vi.mock("@/ipc/backend", () => ({
   backendConnectionTestCancel: vi.fn(),
 }));
 
-describe("Backend Settings — page composition", () => {
+describe("ServerTab", () => {
   beforeEach(() => {
     useBackendSettingsStore.setState(backendSettingsInitialState);
   });
 
-  it("composes the server, connection, local, and mapping sections under one title", async () => {
+  it("composes the server, connection, local, and mapping sections", async () => {
     render(
       <MemoryRouter>
-        <BackendSettingsRoute />
+        <ServerTab />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("매장·서버 설정")).toBeInTheDocument();
     expect(screen.getByText("서버 선택")).toBeInTheDocument();
     expect(screen.getByText("서버 접속 정보")).toBeInTheDocument();
     expect(screen.getByText("서버 연결 테스트")).toBeInTheDocument();

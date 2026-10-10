@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { SetupPage } from "./SetupPage";
 
@@ -22,25 +22,43 @@ function renderAt(path: string) {
 }
 
 describe("SetupPage", () => {
-  it("mounts the Settings page at /setup/connection", async () => {
+  it("mounts the Connection tab at /setup/connection, with 고급 collapsed", async () => {
     renderAt("/setup/connection");
     await flushIpc();
 
     expect(screen.getByText("연결 설정")).toBeInTheDocument();
+    expect(screen.getByText("고급")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "설정파일 폴더 열기" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "고급" }));
+
+    expect(screen.getByRole("button", { name: "설정파일 폴더 열기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "설정파일 열기" })).toBeInTheDocument();
+
+    await flushIpc();
   });
 
-  it("mounts the Backend Settings page at /setup/server", async () => {
+  it("mounts the Server tab at /setup/server", async () => {
     renderAt("/setup/server");
     await flushIpc();
 
     expect(screen.getByText("서버 선택")).toBeInTheDocument();
   });
 
-  it("mounts the Operating Hours page at /setup/hours", async () => {
+  it("mounts the Hours tab at /setup/hours", async () => {
     renderAt("/setup/hours");
     await flushIpc();
 
-    expect(screen.getByText("운영시간 동기화")).toBeInTheDocument();
+    expect(screen.getByText("서버 마스터 스케줄")).toBeInTheDocument();
+    expect(screen.getByText("장치 저장 스케줄")).toBeInTheDocument();
+  });
+
+  it("mounts the App tab at /setup/app", async () => {
+    renderAt("/setup/app");
+    await flushIpc();
+
+    expect(screen.getByText("앱 설정")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "릴리즈 노트 · 업데이트 확인" })).toBeInTheDocument();
   });
 
   it("redirects an unknown section to /setup/connection", async () => {
