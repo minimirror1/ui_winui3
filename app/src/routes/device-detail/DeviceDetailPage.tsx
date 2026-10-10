@@ -1,34 +1,35 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/button";
 import { DeviceHeader } from "./DeviceHeader";
 import { MotionControlCard } from "./MotionControlCard";
 import { FileInfoCard } from "./FileInfoCard";
+import { DeviceInfoCard } from "./DeviceInfoCard";
 import { MotorGrid } from "./MotorGrid";
-import { FilesTab } from "./FilesTab";
+import { FileManagementTab } from "./FileManagementTab";
 import { PowerTab } from "./PowerTab";
-import { MotionTab } from "./MotionTab";
 import { useMotorPolling } from "./useMotorPolling";
 import { useDeviceVersion } from "./useDeviceVersion";
 
-const TABS = ["overview", "power", "motion", "files", "inspect"] as const;
+const TABS = ["overview", "power", "files", "inspect"] as const;
 type DetailTab = (typeof TABS)[number];
 
 const TAB_LABEL_KEY: Record<DetailTab, string> = {
   overview: "DeviceDetail_Tab_Overview",
   power: "DeviceDetail_Tab_Power",
-  motion: "DeviceDetail_Tab_Motion",
-  files: "DeviceDetail_Tab_Files",
+  files: "DeviceDetail_Tab_FileManagement",
   inspect: "DeviceDetail_Tab_Inspect",
 };
 
 /**
  * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, the Overview
- * (재생) tab (motion control + file info), the Power tab (relay safety lock), the Motion/Files
- * transfer tabs, and the Inspect (점검) tab (motor grid — moved here from Overview so Overview is
- * playback-only).
+ * (재생) tab (motion control + file info + a shortcut into 파일 관리), the Power tab (relay
+ * safety lock), the 파일 관리 tab (motion transfer, with the 장치 파일 (고급) editor folded
+ * underneath), and the Inspect (점검) tab (motor grid + device identity — moved here from the
+ * header so Overview is playback-only and the header stays a one-line summary).
  */
 export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
@@ -60,7 +61,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
 
   return (
     <div className="space-y-4">
-      <DeviceHeader device={device} version={version} onBack={() => navigate("/dashboard")} />
+      <DeviceHeader device={device} onBack={() => navigate("/dashboard")} />
 
       {loadError && (
         <p className="text-sm text-[var(--conn-critical)]" role="alert">
@@ -90,8 +91,11 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
 
       {tab === "overview" && (
         <>
-          <div className="max-w-md">
+          <div className="max-w-md space-y-3">
             <FileInfoCard device={device} />
+            <Button variant="outline" onClick={() => setTab("files")}>
+              {t("DeviceDetail_ChangeFile")}
+            </Button>
           </div>
           <MotionControlCard deviceId={deviceId} device={device} />
         </>
@@ -100,11 +104,17 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}
       {tab === "power" && <PowerTab deviceId={deviceId} />}
 
-      {tab === "motion" && <MotionTab deviceId={deviceId} />}
+      {tab === "files" && <FileManagementTab deviceId={deviceId} />}
 
-      {tab === "files" && <FilesTab deviceId={deviceId} />}
-
-      {tab === "inspect" && <MotorGrid deviceId={deviceId} />}
+      {tab === "inspect" && (
+        <>
+          <MotorGrid deviceId={deviceId} />
+          <DeviceInfoCard device={device} version={version} />
+          <Link to="/diagnostics/serial" className="text-xs underline">
+            {t("DeviceDetail_OpenSerialMonitor")}
+          </Link>
+        </>
+      )}
     </div>
   );
 }

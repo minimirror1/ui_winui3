@@ -1,8 +1,7 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import type { DeviceVersionState } from "./useDeviceVersion";
 import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -46,19 +45,15 @@ function StateBadge({ label, state, color }: { label: string; state: string; col
 
 /**
  * Port of `DeviceDetailPage.xaml`'s header: connection accent bar, back/prev/next navigation, the
- * padded id and name, one large status word, `Addr`, the two device versions, and the
- * Com/Relay/Play state badges (`DeviceDetailViewModel.SelectedDeviceAddress`).
- *
- * `version` is the page's [`useDeviceVersion`](./useDeviceVersion) state; this component only
- * renders it and drives its refresh button.
+ * padded id and name, one large status word, and the Com/Relay/Play state badges
+ * (`DeviceDetailViewModel.SelectedDeviceAddress`). `Addr` and the two device versions moved to
+ * `DeviceInfoCard` on the 점검 tab (A5) so this always-visible header stays a one-line summary.
  */
 export function DeviceHeader({
   device,
-  version,
   onBack,
 }: {
   device: DeviceDto | null;
-  version: DeviceVersionState;
   onBack: () => void;
 }) {
   const { t } = useTranslation();
@@ -109,40 +104,6 @@ export function DeviceHeader({
           </span>
           <span className="text-xl font-semibold">{device?.name || "—"}</span>
           <span className="text-2xl font-bold leading-none">{t(statusWordKey(device))}</span>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
-          <span>{t("DeviceDetail_Addr")}</span>
-          <span className="font-semibold text-[hsl(var(--foreground))]">
-            {device?.addressHex ?? "—"}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
-          <span>{t("DeviceDetail_FirmwareVersion")}</span>
-          <span
-            className="font-semibold text-[hsl(var(--foreground))]"
-            title={version.error ?? undefined}
-          >
-            {version.firmwareVersion ?? "—"}
-          </span>
-          <span>{t("DeviceDetail_ProtocolVersion")}</span>
-          <span
-            className="font-semibold text-[hsl(var(--foreground))]"
-            title={version.error ?? undefined}
-          >
-            {version.protocolVersion ?? "—"}
-          </span>
-          <button
-            type="button"
-            onClick={version.refresh}
-            disabled={version.isLoading}
-            aria-label={t("DeviceDetail_VersionRefresh")}
-            title={t("DeviceDetail_VersionRefresh")}
-            className="rounded-md p-1 hover:bg-[hsl(var(--muted))] disabled:opacity-50"
-          >
-            <RefreshCw size={12} aria-hidden="true" />
-          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

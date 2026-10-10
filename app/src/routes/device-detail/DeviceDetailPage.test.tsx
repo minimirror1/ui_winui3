@@ -33,7 +33,7 @@ describe("DeviceDetailPage", () => {
     expect(screen.queryByText("모터")).not.toBeInTheDocument();
   });
 
-  it("switches to the 장치 파일 (고급) tab and stops showing the Overview cards", async () => {
+  it("switches to the 파일 관리 tab and stops showing the Overview cards", async () => {
     render(
       <MemoryRouter>
         <DeviceDetailPage deviceId={3} />
@@ -41,14 +41,35 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("tab", { name: "장치 파일 (고급)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "파일 관리" }));
 
-    expect(screen.getByRole("tab", { name: "장치 파일 (고급)" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "파일 관리" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
     expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
+    expect(screen.getByText("장치에서 받기")).toBeInTheDocument();
+    expect(screen.queryByText("선택된 파일 없음")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "장치 파일 (고급)" }));
+
     expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
+  });
+
+  it("재생 tab's 파일 바꾸기 switches to 파일 관리", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "파일 바꾸기" }));
+
+    expect(screen.getByRole("tab", { name: "파일 관리" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("점검 tab shows the motor grid and none of the Overview cards", async () => {
