@@ -137,6 +137,9 @@ pub struct OperatingHoursLoadResultDto {
     pub success: bool,
     pub from_cache: bool,
     pub message: String,
+    /// Stable, UI-facing reason for `success == false`; `None` when `message` is already the
+    /// server's/transport's own text.
+    pub code: Option<String>,
     pub schedule: Option<OperatingHoursScheduleDto>,
 }
 
@@ -274,7 +277,8 @@ pub async fn ops_push_to_server(
         settings.store_id.clone()
     };
     if store_id.trim().is_empty() {
-        return Ok(failure_result(
+        return Ok(failure_with_code(
+            "store_not_selected",
             "Backend store id is not selected.".to_owned(),
         ));
     }
@@ -328,7 +332,10 @@ pub(crate) async fn load_from_server_or_cache(state: &AppState) -> OperatingHour
         settings.store_id.clone()
     };
     if store_id.trim().is_empty() {
-        return failure_result("Backend store id is not selected.".to_owned());
+        return failure_with_code(
+            "store_not_selected",
+            "Backend store id is not selected.".to_owned(),
+        );
     }
 
     let config = {
@@ -371,6 +378,7 @@ pub(crate) async fn load_from_server_or_cache(state: &AppState) -> OperatingHour
                 success: true,
                 from_cache: false,
                 message: "Loaded operating hours from server.".to_owned(),
+                code: None,
                 schedule: Some(OperatingHoursScheduleDto::from(&schedule)),
             }
         }
@@ -384,6 +392,7 @@ fn load_cache_or_failure(state: &AppState, message: String) -> OperatingHoursLoa
             success: true,
             from_cache: true,
             message: "Loaded operating hours from local cache.".to_owned(),
+            code: None,
             schedule: Some(OperatingHoursScheduleDto::from(&schedule)),
         },
         None => failure_result(message),
@@ -395,6 +404,17 @@ fn failure_result(message: String) -> OperatingHoursLoadResultDto {
         success: false,
         from_cache: false,
         message,
+        code: None,
+        schedule: None,
+    }
+}
+
+fn failure_with_code(code: &str, message: String) -> OperatingHoursLoadResultDto {
+    OperatingHoursLoadResultDto {
+        success: false,
+        from_cache: false,
+        message,
+        code: Some(code.to_owned()),
         schedule: None,
     }
 }

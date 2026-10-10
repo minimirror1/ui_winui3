@@ -5,9 +5,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { settingsPatch } from "@/ipc/settings";
-import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
 import { useThemeStore, type ThemeSetting } from "@/stores/themeStore";
 import { Field } from "./Field";
 
@@ -39,8 +37,6 @@ export function AppSection() {
   const navigate = useNavigate();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
-  const isDemoEnabled = useSerialMonitorStore((state) => state.isDemoEnabled);
-  const setDemoEnabled = useSerialMonitorStore((state) => state.setDemoEnabled);
 
   // `restartPromptOpen` is a boolean, so setting it `true` while already `true` is already a
   // no-op re-render — this is the port of C#'s `_isThemeRestartDialogOpen` re-entrancy guard, a
@@ -118,14 +114,6 @@ export function AppSection() {
         <Button type="button" aria-label={t("SerialMonitor_OpenButton")} onClick={() => navigate("/serial-monitor")}>
           {t("SerialMonitor_OpenButton")}
         </Button>
-      </Field>
-
-      <Field label={t(isDemoEnabled ? "SerialMonitor_Demo_On" : "SerialMonitor_Demo_Off")}>
-        <Switch
-          checked={isDemoEnabled}
-          onCheckedChange={(enabled) => void setDemoEnabled(enabled).catch(() => undefined)}
-          aria-label={t(isDemoEnabled ? "SerialMonitor_Demo_On" : "SerialMonitor_Demo_Off")}
-        />
       </Field>
 
       <Dialog open={restartPromptOpen} onOpenChange={setRestartPromptOpen}>

@@ -32,8 +32,8 @@ describe("Backend Settings — ServerPanel", () => {
     render(<ServerPanel />);
 
     expect(screen.getByText("서버 선택")).toBeInTheDocument();
-    expect(screen.getByLabelText("Country Code")).toBeInTheDocument();
-    expect(screen.getByLabelText("Store")).toBeInTheDocument();
+    expect(screen.getByLabelText("국가 코드")).toBeInTheDocument();
+    expect(screen.getByLabelText("매장")).toBeInTheDocument();
     expect(screen.getByLabelText("PC")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "서버 값 적용" })).toBeDisabled();
   });
@@ -83,7 +83,7 @@ describe("Backend Settings — ServerPanel", () => {
 
     const openButton = screen.getByRole("button", { name: "등록 마법사 열기" });
     expect(openButton).toBeDisabled();
-    expect(screen.getByText("등록하려면 먼저 Country Code를 선택하세요.")).toBeInTheDocument();
+    expect(screen.getByText("등록하려면 먼저 국가 코드를 선택하세요.")).toBeInTheDocument();
 
     getStoreList.mockResolvedValue([]);
     await act(async () => {
@@ -91,7 +91,7 @@ describe("Backend Settings — ServerPanel", () => {
     });
 
     expect(openButton).not.toBeDisabled();
-    expect(screen.queryByText("등록하려면 먼저 Country Code를 선택하세요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("등록하려면 먼저 국가 코드를 선택하세요.")).not.toBeInTheDocument();
   });
 
   it("opens the registration wizard once a country code is selected", async () => {
@@ -103,6 +103,6 @@ describe("Backend Settings — ServerPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "등록 마법사 열기" }));
 
-    expect(screen.getByText("단계 1/3 — Store")).toBeInTheDocument();
+    expect(screen.getByText("단계 1/3 — 매장")).toBeInTheDocument();
   });
 });

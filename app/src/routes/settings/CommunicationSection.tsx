@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { getAppSettings, pingPayloadPreview, settingsPatch } from "@/ipc/settings";
+import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import {
   findByTimeZoneIdOrDefault,
   formatOffset,
@@ -55,7 +55,6 @@ export function CommunicationSection() {
   const [pingTimeZoneId, setPingTimeZoneId] = useState("Asia/Seoul");
   const [scanStartId, setScanStartId] = useState(1);
   const [scanEndId, setScanEndId] = useState(10);
-  const [preview, setPreview] = useState({ text: "", payloadHex: "" });
 
   useEffect(() => {
     getAppSettings()
@@ -72,14 +71,6 @@ export function CommunicationSection() {
         // No Tauri backend (tests / web preview) — form keeps its component-local defaults.
       });
   }, []);
-
-  useEffect(() => {
-    pingPayloadPreview(pingCountryCode, pingTimeZoneId)
-      .then(setPreview)
-      .catch(() => {
-        // No Tauri backend — leaves the previous (or empty) preview on screen.
-      });
-  }, [pingCountryCode, pingTimeZoneId]);
 
   const persist = (patch: Parameters<typeof settingsPatch>[0]) => {
     void settingsPatch(patch).catch(() => {
@@ -239,14 +230,6 @@ export function CommunicationSection() {
           ))}
         </Select>
       </Field>
-
-      <div className="space-y-1 rounded-md border border-[hsl(var(--border))] p-3">
-        <p className="text-xs font-medium">{t("PingPreview_Header.Header")}</p>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{preview.text}</p>
-        <p className="font-mono text-xs text-[hsl(var(--muted-foreground))]">
-          payload: {preview.payloadHex}
-        </p>
-      </div>
 
       <TimeSyncCard timeZoneId={pingTimeZoneId} />
     </section>

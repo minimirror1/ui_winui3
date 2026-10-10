@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { ServerMonitorPage } from "./ServerMonitorPage";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
 import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
 import type { BackendTrafficBatchDto } from "@/ipc/BackendTrafficBatchDto";
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ServerMonitorPage />
+    </MemoryRouter>,
+  );
+}
 
 const trafficBackendSnapshot = vi.fn();
 const trafficBackendClearCounts = vi.fn();
@@ -98,16 +107,24 @@ describe("ServerMonitorPage", () => {
     useConnectionTestStore.setState(connectionTestInitialState);
   });
 
-  it("does not render connection test rows before the first run", async () => {
-    render(<ServerMonitorPage />);
+  it("never renders connection-test rows, even when the store has steps, and links to 매장·서버 설정 instead", async () => {
+    useConnectionTestStore.setState({
+      steps: [{ id: "Config", status: "Pass", elapsedMs: 0, code: null, detail: "https robot-monitor-api.innergm.com:443" }],
+    });
+
+    renderPage();
     await flushIpc();
 
     expect(screen.queryByTestId("connection-test-row-Config")).not.toBeInTheDocument();
     expect(screen.queryByText("대기")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "서버 연결 테스트 열기 (매장·서버 설정)" })).toHaveAttribute(
+      "href",
+      "/settings/backend",
+    );
   });
 
   it("hydrates on mount and shows the empty state", async () => {
-    render(<ServerMonitorPage />);
+    renderPage();
     await flushIpc();
 
     expect(trafficBackendSnapshot).toHaveBeenCalledTimes(1);
@@ -120,7 +137,7 @@ describe("ServerMonitorPage", () => {
   it("renders a hydrated snapshot's status, counts and traffic row", async () => {
     trafficBackendSnapshot.mockResolvedValue(BATCH);
 
-    render(<ServerMonitorPage />);
+    renderPage();
     await flushIpc();
 
     expect(screen.getByText("https://example.invalid")).toBeInTheDocument();
@@ -133,7 +150,7 @@ describe("ServerMonitorPage", () => {
 
   it("clear counts resets the counters but keeps the traffic row", async () => {
     trafficBackendSnapshot.mockResolvedValue(BATCH);
-    render(<ServerMonitorPage />);
+    renderPage();
     await flushIpc();
 
     fireEvent.click(screen.getByRole("button", { name: "카운터 초기화" }));
@@ -145,7 +162,7 @@ describe("ServerMonitorPage", () => {
 
   it("copy all puts the TSV text on the clipboard", async () => {
     trafficBackendSnapshot.mockResolvedValue(BATCH);
-    render(<ServerMonitorPage />);
+    renderPage();
     await flushIpc();
 
     fireEvent.click(screen.getByRole("button", { name: "전체 복사" }));
@@ -159,7 +176,7 @@ describe("ServerMonitorPage", () => {
 
   it("copy selected is disabled until a row is selected, then copies only that row", async () => {
     trafficBackendSnapshot.mockResolvedValue(BATCH);
-    render(<ServerMonitorPage />);
+    renderPage();
     await flushIpc();
 
     expect(screen.getByRole("button", { name: "선택 복사" })).toBeDisabled();
@@ -169,5 +186,20 @@ describe("ServerMonitorPage", () => {
 
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText.mock.calls[0][0]).toContain("/v1/service/stores");
+  });
+
+  it("데모 트래픽 추가 is behind 고급 and calls trafficBackendDemoRecord", async () => {
+    renderPage();
+    await flushIpc();
+
+    expect(screen.queryByRole("button", { name: "데모 트래픽 추가" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "고급" }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "데모 트래픽 추가" }));
+    });
+
+    expect(trafficBackendDemoRecord).toHaveBeenCalledTimes(1);
   });
 });

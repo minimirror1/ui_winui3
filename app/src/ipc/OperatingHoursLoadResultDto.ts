@@ -6,5 +6,6 @@ export type OperatingHoursLoadResultDto = {
   success: boolean;
   fromCache: boolean;
   message: string;
+  code: string | null;
   schedule: OperatingHoursScheduleDto | null;
 };

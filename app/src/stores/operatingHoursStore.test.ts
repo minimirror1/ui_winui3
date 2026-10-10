@@ -105,6 +105,7 @@ describe("useOperatingHoursStore", () => {
       success: true,
       fromCache: false,
       message: "Loaded operating hours from server.",
+      code: null,
       schedule: schedule(),
     };
     opsLoadFromServer.mockResolvedValue(result);
@@ -141,6 +142,7 @@ describe("useOperatingHoursStore", () => {
       success: false,
       fromCache: false,
       message: "Backend store id is not selected.",
+      code: "store_not_selected",
       schedule: null,
     });
     const before = useOperatingHoursStore.getState().serverDays;
@@ -150,6 +152,7 @@ describe("useOperatingHoursStore", () => {
     const state = useOperatingHoursStore.getState();
     expect(state.loadStatus).toBe("error");
     expect(state.serverStatusMessage).toBe("Backend store id is not selected.");
+    expect(state.serverStatusCode).toBe("store_not_selected");
     expect(state.serverDays).toBe(before);
   });
 

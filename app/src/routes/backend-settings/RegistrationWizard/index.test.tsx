@@ -29,28 +29,28 @@ const getStoreDetail = vi.mocked(backendGetStoreDetail);
 
 async function fillStoreStepAsNew() {
   fireEvent.click(screen.getByRole("button", { name: "신규 등록" }));
-  fireEvent.change(screen.getByLabelText("Store Name"), { target: { value: "Gentle Store" } });
-  fireEvent.change(screen.getByLabelText("Country Code"), { target: { value: "KR" } });
-  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "Seoul" } });
-  fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "37.5665" } });
-  fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "126.9780" } });
-  fireEvent.change(screen.getByLabelText("Timezone"), { target: { value: "Asia/Seoul" } });
+  fireEvent.change(screen.getByLabelText("매장 이름"), { target: { value: "Gentle Store" } });
+  fireEvent.change(screen.getByLabelText("국가 코드"), { target: { value: "KR" } });
+  fireEvent.change(screen.getByLabelText("주소"), { target: { value: "Seoul" } });
+  fireEvent.change(screen.getByLabelText("위도"), { target: { value: "37.5665" } });
+  fireEvent.change(screen.getByLabelText("경도"), { target: { value: "126.9780" } });
+  fireEvent.change(screen.getByLabelText("시간대"), { target: { value: "Asia/Seoul" } });
 }
 
 async function fillPcStepAsNew() {
   fireEvent.click(screen.getByRole("button", { name: "신규 등록" }));
-  fireEvent.change(screen.getByLabelText("PC Name"), { target: { value: "PC-1" } });
-  fireEvent.change(screen.getByLabelText("Software Version"), { target: { value: "1.0.0" } });
+  fireEvent.change(screen.getByLabelText("PC 이름"), { target: { value: "PC-1" } });
+  fireEvent.change(screen.getByLabelText("소프트웨어 버전"), { target: { value: "1.0.0" } });
 }
 
 async function fillObjectStepAsNew() {
   fireEvent.click(screen.getByRole("button", { name: "신규 등록" }));
-  fireEvent.change(screen.getByLabelText("Object Name"), { target: { value: "Arm" } });
-  fireEvent.change(screen.getByLabelText("Start Time"), { target: { value: "09:00" } });
-  fireEvent.change(screen.getByLabelText("End Time"), { target: { value: "18:00" } });
-  fireEvent.change(screen.getByLabelText("Board ID"), { target: { value: "1-0" } });
-  fireEvent.change(screen.getByLabelText("Board Type"), { target: { value: "Servo" } });
-  fireEvent.change(screen.getByLabelText("Firmware Version"), { target: { value: "1.0.0" } });
+  fireEvent.change(screen.getByLabelText("오브제 이름"), { target: { value: "Arm" } });
+  fireEvent.change(screen.getByLabelText("시작 시각"), { target: { value: "09:00" } });
+  fireEvent.change(screen.getByLabelText("종료 시각"), { target: { value: "18:00" } });
+  fireEvent.change(screen.getByLabelText("보드 ID"), { target: { value: "1-0" } });
+  fireEvent.change(screen.getByLabelText("보드 유형"), { target: { value: "Servo" } });
+  fireEvent.change(screen.getByLabelText("펌웨어 버전"), { target: { value: "1.0.0" } });
 }
 
 describe("RegistrationWizard", () => {
@@ -67,7 +67,7 @@ describe("RegistrationWizard", () => {
     createStore.mockResolvedValue({ id: "store-1", storeName: "Gentle Store" });
 
     render(<RegistrationWizard open onOpenChange={() => {}} />);
-    expect(screen.getByText("단계 1/3 — Store")).toBeInTheDocument();
+    expect(screen.getByText("단계 1/3 — 매장")).toBeInTheDocument();
 
     await fillStoreStepAsNew();
     await act(async () => {
@@ -91,7 +91,7 @@ describe("RegistrationWizard", () => {
     expect(screen.getByText("단계 2/3 — PC")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
-    expect(screen.getByText("단계 1/3 — Store")).toBeInTheDocument();
+    expect(screen.getByText("단계 1/3 — 매장")).toBeInTheDocument();
     expect(createStore).toHaveBeenCalledTimes(1);
   });
 
@@ -110,7 +110,7 @@ describe("RegistrationWizard", () => {
     expect(statusText).toBeInTheDocument();
     expect(statusText.className).toContain("text-[var(--conn-critical)]");
     expect(statusText.className).not.toContain("text-red-500");
-    expect(screen.getByText("단계 1/3 — Store")).toBeInTheDocument();
+    expect(screen.getByText("단계 1/3 — 매장")).toBeInTheDocument();
   });
 
   it("runs the full create/create/create happy path and applies the result on finish", async () => {

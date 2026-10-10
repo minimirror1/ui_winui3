@@ -3,9 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "@/i18n";
-import { trafficDemoSetEnabled } from "@/ipc/diagnostics";
 import { settingsPatch, setTheme } from "@/ipc/settings";
-import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { AppSection } from "./AppSection";
 
@@ -15,16 +13,11 @@ vi.mock("@/ipc/settings", () => ({
   settingsPatch: vi.fn(),
 }));
 
-vi.mock("@/ipc/diagnostics", () => ({
-  trafficDemoSetEnabled: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: vi.fn() }));
 
 const settingsPatchMock = vi.mocked(settingsPatch);
 const setThemeIpcMock = vi.mocked(setTheme);
 const relaunchMock = vi.mocked(relaunch);
-const trafficDemoSetEnabledMock = vi.mocked(trafficDemoSetEnabled);
 
 function renderAppSection() {
   return render(
@@ -42,9 +35,7 @@ describe("Settings — App section", () => {
     settingsPatchMock.mockReset().mockResolvedValue({} as never);
     setThemeIpcMock.mockReset().mockResolvedValue({} as never);
     relaunchMock.mockReset().mockResolvedValue(undefined as never);
-    trafficDemoSetEnabledMock.mockReset().mockResolvedValue(undefined);
     act(() => useThemeStore.setState({ theme: "Default" }));
-    act(() => useSerialMonitorStore.getState().reset());
   });
 
   afterEach(async () => {
@@ -79,17 +70,10 @@ describe("Settings — App section", () => {
     expect(settingsPatchMock).toHaveBeenCalledWith({ language: "en-US" });
   });
 
-  it("moves the virtual-traffic toggle into the App section", async () => {
+  it("no longer renders the virtual-traffic toggle (moved to AdvancedSection)", () => {
     renderAppSection();
-    const demoSwitch = screen.getByRole("switch", { name: "가상 트래픽 끔" });
-    expect(demoSwitch).toHaveAttribute("aria-checked", "false");
 
-    await act(async () => {
-      fireEvent.click(demoSwitch);
-    });
-
-    expect(useSerialMonitorStore.getState().isDemoEnabled).toBe(true);
-    expect(trafficDemoSetEnabledMock).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole("switch", { name: /가상 트래픽/ })).not.toBeInTheDocument();
   });
 
   it("opens the serial monitor route", async () => {

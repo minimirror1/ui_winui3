@@ -29,7 +29,7 @@ describe("Backend Settings — ConnectionSection", () => {
     render(<ConnectionSection />);
     fireEvent.click(screen.getByRole("button", { name: "서버 접속 정보 수정" }));
 
-    const apiKeyInput = screen.getByLabelText("X-API-Key") as HTMLInputElement;
+    const apiKeyInput = screen.getByLabelText("API 키 (X-API-Key)") as HTMLInputElement;
     expect(apiKeyInput.type).toBe("password");
 
     fireEvent.change(apiKeyInput, { target: { value: SECRET } });

@@ -26,10 +26,10 @@ describe("Backend Settings — LocalPanel", () => {
     render(<LocalPanel />);
 
     expect(screen.getByText("로컬 PC 설정")).toBeInTheDocument();
-    expect(screen.getByLabelText("PC Name")).toBeInTheDocument();
-    expect(screen.getByLabelText("Software Version")).toBeInTheDocument();
+    expect(screen.getByLabelText("PC 이름")).toBeInTheDocument();
+    expect(screen.getByLabelText("소프트웨어 버전")).toBeInTheDocument();
     expect(screen.getByText("스토어 및 PC 식별자")).toBeInTheDocument();
-    expect(screen.getByLabelText("Store ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("매장 ID")).toBeInTheDocument();
     expect(screen.getByLabelText("PC ID")).toBeInTheDocument();
   });
 

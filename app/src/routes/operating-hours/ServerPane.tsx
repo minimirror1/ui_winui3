@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
+import { opsErrorKey } from "./opsErrorKey";
 import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
 
 /**
@@ -21,6 +22,7 @@ export function ServerPane() {
   const loadStatus = useOperatingHoursStore((state) => state.loadStatus);
   const isFromCache = useOperatingHoursStore((state) => state.isFromCache);
   const serverStatusMessage = useOperatingHoursStore((state) => state.serverStatusMessage);
+  const serverStatusCode = useOperatingHoursStore((state) => state.serverStatusCode);
   const pushing = useOperatingHoursStore((state) => state.pushing);
   const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
   const pushToServer = useOperatingHoursStore((state) => state.pushToServer);
@@ -86,7 +88,12 @@ export function ServerPane() {
         </p>
       )}
       {loadStatus === "error" && (
-        <p className="text-xs text-[hsl(var(--destructive,0_84%_60%))]">{serverStatusMessage}</p>
+        <p className="text-xs text-[hsl(var(--destructive,0_84%_60%))]">
+          {(() => {
+            const key = opsErrorKey(serverStatusCode);
+            return key ? t(key) : serverStatusMessage;
+          })()}
+        </p>
       )}
 
       <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">

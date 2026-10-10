@@ -111,6 +111,7 @@ export interface OperatingHoursState {
   loadStatus: OpsLoadStatus;
   isFromCache: boolean;
   serverStatusMessage: string;
+  serverStatusCode: string | null;
   pushing: boolean;
 
   // device pane
@@ -168,6 +169,7 @@ const initialState = {
   loadStatus: "idle" as OpsLoadStatus,
   isFromCache: false,
   serverStatusMessage: "",
+  serverStatusCode: null as string | null,
   pushing: false,
 
   deviceRangeFrom: 1,
@@ -220,20 +222,21 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     try {
       const result = await opsLoadFromServer();
       if (!result.success || !result.schedule) {
-        set({ loadStatus: "error", serverStatusMessage: result.message });
+        set({ loadStatus: "error", serverStatusMessage: result.message, serverStatusCode: result.code ?? null });
         return;
       }
       set({
         loadStatus: "loaded",
         isFromCache: result.fromCache,
         serverStatusMessage: result.message,
+        serverStatusCode: result.code ?? null,
         serverDays: applyScheduleToServerDays(result.schedule.days),
         schedule: result.schedule,
         storeId: result.schedule.storeId,
       });
       get().refreshDeviceDiffs();
     } catch (error) {
-      set({ loadStatus: "error", serverStatusMessage: messageOf(error) });
+      set({ loadStatus: "error", serverStatusMessage: messageOf(error), serverStatusCode: null });
     }
   },
 
@@ -242,7 +245,12 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     try {
       const result = await opsPushToServer(toDayDtos(get().serverDays));
       if (!result.success || !result.schedule) {
-        set({ pushing: false, loadStatus: "error", serverStatusMessage: result.message });
+        set({
+          pushing: false,
+          loadStatus: "error",
+          serverStatusMessage: result.message,
+          serverStatusCode: result.code ?? null,
+        });
         return;
       }
       set({
@@ -250,13 +258,14 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         loadStatus: "loaded",
         isFromCache: result.fromCache,
         serverStatusMessage: result.message,
+        serverStatusCode: result.code ?? null,
         serverDays: applyScheduleToServerDays(result.schedule.days),
         schedule: result.schedule,
         storeId: result.schedule.storeId,
       });
       get().refreshDeviceDiffs();
     } catch (error) {
-      set({ pushing: false, loadStatus: "error", serverStatusMessage: messageOf(error) });
+      set({ pushing: false, loadStatus: "error", serverStatusMessage: messageOf(error), serverStatusCode: null });
     }
   },
 

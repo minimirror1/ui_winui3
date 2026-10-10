@@ -1,25 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import {
-  getAppSettings,
-  getTimeSyncStatus,
-  pingPayloadPreview,
-  settingsPatch,
-} from "@/ipc/settings";
+import { getAppSettings, getTimeSyncStatus, settingsPatch } from "@/ipc/settings";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
 import { CommunicationSection } from "./CommunicationSection";
 
 vi.mock("@/ipc/settings", () => ({
   getAppSettings: vi.fn(),
   settingsPatch: vi.fn(),
-  pingPayloadPreview: vi.fn(),
   getTimeSyncStatus: vi.fn(),
   timeSyncNow: vi.fn(),
 }));
 
 const getAppSettingsMock = vi.mocked(getAppSettings);
 const settingsPatchMock = vi.mocked(settingsPatch);
-const pingPayloadPreviewMock = vi.mocked(pingPayloadPreview);
 const getTimeSyncStatusMock = vi.mocked(getTimeSyncStatus);
 
 function settings(overrides: Partial<AppSettingsDto> = {}): AppSettingsDto {
@@ -45,7 +38,6 @@ describe("Settings — Communication section", () => {
   beforeEach(() => {
     getAppSettingsMock.mockReset().mockResolvedValue(settings());
     settingsPatchMock.mockReset().mockImplementation(async (patch) => settings(patch as never));
-    pingPayloadPreviewMock.mockReset().mockResolvedValue({ text: "KR 2026-01-01", payloadHex: "01 02" });
     getTimeSyncStatusMock.mockReset().mockResolvedValue({
       isSynchronized: false,
       syncedServer: null,
@@ -171,13 +163,6 @@ describe("Settings — Communication section", () => {
       pingCountryCode: "KR",
       pingTimeZoneId: "Asia/Seoul",
     });
-  });
-
-  it("shows the live payload preview from ping_payload_preview", async () => {
-    render(<CommunicationSection />);
-
-    expect(await screen.findByText("KR 2026-01-01")).toBeInTheDocument();
-    expect(screen.getByText("payload: 01 02")).toBeInTheDocument();
   });
 
   it("toggling periodic PING persists the new value", async () => {

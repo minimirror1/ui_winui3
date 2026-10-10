@@ -70,12 +70,29 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
       loadStatus: "error",
       isFromCache: false,
       serverStatusMessage: "Backend store id is not selected.",
+      serverStatusCode: "store_not_selected",
     });
 
     render(<ServerPane />);
 
-    expect(screen.getByText("Backend store id is not selected.")).toBeInTheDocument();
+    expect(
+      screen.getByText("매장 ID가 선택되지 않았습니다. 매장·서버 설정에서 매장을 선택하고 저장하세요."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Backend store id is not selected.")).not.toBeInTheDocument();
     expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
+  });
+
+  it("shows the raw message for an unknown/null code", () => {
+    useOperatingHoursStore.setState({
+      loadStatus: "error",
+      isFromCache: false,
+      serverStatusMessage: "Backend response body is empty.",
+      serverStatusCode: null,
+    });
+
+    render(<ServerPane />);
+
+    expect(screen.getByText("Backend response body is empty.")).toBeInTheDocument();
   });
 });
 
