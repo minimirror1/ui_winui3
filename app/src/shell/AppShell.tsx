@@ -1,12 +1,10 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
-  Activity,
-  Clock,
   LayoutDashboard,
   Plug,
-  Server,
   Settings as SettingsIcon,
+  Stethoscope,
   Unplug,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -26,9 +24,6 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
       : "text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]",
   );
 
-const navGroupHeaderClass =
-  "block px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted-foreground))]";
-
 /** Replaces the WinUI `NavigationView`: sidebar + routed content (`MainWindow.xaml`). */
 export function AppShell() {
   const { t } = useTranslation();
@@ -41,63 +36,24 @@ export function AppShell() {
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
         <nav className="flex w-48 shrink-0 flex-col justify-between border-r border-[hsl(var(--border))] py-2">
-          <ul className="space-y-3 px-2">
+          <ul className="space-y-1 px-2">
             <li>
-              <span id="nav-group-operate" className={navGroupHeaderClass}>
-                {t("Nav_Operate")}
-              </span>
-              <ul aria-labelledby="nav-group-operate">
-                <li>
-                  <NavLink to="/dashboard" className={navLinkClass}>
-                    <LayoutDashboard size={16} />
-                    {t("Nav_Dashboard")}
-                  </NavLink>
-                </li>
-              </ul>
+              <NavLink to="/dashboard" className={navLinkClass}>
+                <LayoutDashboard size={16} />
+                {t("Nav_Dashboard")}
+              </NavLink>
             </li>
             <li>
-              <span id="nav-group-setup" className={navGroupHeaderClass}>
+              <NavLink to="/setup" className={navLinkClass}>
+                <SettingsIcon size={16} />
                 {t("Nav_Setup")}
-              </span>
-              <ul aria-labelledby="nav-group-setup">
-                <li>
-                  <NavLink to="/settings" end className={navLinkClass}>
-                    <SettingsIcon size={16} />
-                    {t("Nav_Settings")}
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink to="/settings/backend" className={navLinkClass}>
-                    <SettingsIcon size={16} />
-                    {t("BackendSettings_Title.Text")}
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink to="/operating-hours" className={navLinkClass}>
-                    <Clock size={16} />
-                    {t("OperatingHours_Title")}
-                  </NavLink>
-                </li>
-              </ul>
+              </NavLink>
             </li>
             <li>
-              <span id="nav-group-diagnostics" className={navGroupHeaderClass}>
+              <NavLink to="/diagnostics" className={navLinkClass}>
+                <Stethoscope size={16} />
                 {t("Nav_Diagnostics")}
-              </span>
-              <ul aria-labelledby="nav-group-diagnostics">
-                <li>
-                  <NavLink to="/serial-monitor" className={navLinkClass}>
-                    <Activity size={16} />
-                    {t("SerialMonitor_Title")}
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink to="/server-monitor" className={navLinkClass}>
-                    <Server size={16} />
-                    {t("ServerMonitor_Title")}
-                  </NavLink>
-                </li>
-              </ul>
+              </NavLink>
             </li>
           </ul>
 

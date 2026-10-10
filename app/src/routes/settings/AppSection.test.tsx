@@ -24,7 +24,7 @@ function renderAppSection() {
     <MemoryRouter initialEntries={["/settings"]}>
       <Routes>
         <Route path="/settings" element={<AppSection />} />
-        <Route path="/serial-monitor" element={<div>시리얼 모니터 화면</div>} />
+        <Route path="/diagnostics/serial" element={<div>시리얼 모니터 화면</div>} />
       </Routes>
     </MemoryRouter>,
   );

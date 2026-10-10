@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "./components/Toaster";
 import { AppShell } from "./shell/AppShell";
 import { useApplyTheme } from "./shell/useApplyTheme";
@@ -13,13 +13,17 @@ import { useThemeStore } from "./stores/themeStore";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
 import DashboardRoute from "./routes/dashboard";
 import DeviceDetailRoute from "./routes/device-detail";
-import SettingsRoute from "./routes/settings";
-import BackendSettingsRoute from "./routes/backend-settings";
-import ServerMonitorRoute from "./routes/server-monitor";
-import OperatingHoursRoute from "./routes/operating-hours";
-import SerialMonitorRoute from "./routes/serial-monitor";
+import SetupRoute from "./routes/setup";
+import DiagnosticsRoute from "./routes/diagnostics";
 import SerialMonitorWindowRoute from "./routes/serial-monitor/window";
 import ReleaseNotesRoute from "./routes/release-notes";
+
+/** Preserves `location.state` across a redirect — the rail dot's `autoRun` must survive the hop
+ * from a pre-A1 path (e.g. `/settings/backend`) to its `/setup/...`/`/diagnostics/...` home. */
+function RedirectWithState({ to }: { to: string }) {
+  const { state } = useLocation();
+  return <Navigate to={to} replace state={state} />;
+}
 
 export default function App() {
   useApplyTheme();
@@ -42,12 +46,18 @@ export default function App() {
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardRoute />} />
             <Route path="/devices/:deviceId" element={<DeviceDetailRoute />} />
-            <Route path="/settings" element={<SettingsRoute />} />
-            <Route path="/settings/backend" element={<BackendSettingsRoute />} />
-            <Route path="/server-monitor" element={<ServerMonitorRoute />} />
-            <Route path="/operating-hours" element={<OperatingHoursRoute />} />
-            <Route path="/serial-monitor" element={<SerialMonitorRoute />} />
+            <Route path="/setup" element={<Navigate to="/setup/connection" replace />} />
+            <Route path="/setup/:section" element={<SetupRoute />} />
+            <Route path="/diagnostics" element={<Navigate to="/diagnostics/serial" replace />} />
+            <Route path="/diagnostics/:section" element={<DiagnosticsRoute />} />
             <Route path="/release-notes" element={<ReleaseNotesRoute />} />
+            {/* State-preserving redirects from pre-A1 paths, so e.g. the rail dot's autoRun
+                state survives the hop to its new home. */}
+            <Route path="/settings" element={<RedirectWithState to="/setup/connection" />} />
+            <Route path="/settings/backend" element={<RedirectWithState to="/setup/server" />} />
+            <Route path="/operating-hours" element={<RedirectWithState to="/setup/hours" />} />
+            <Route path="/serial-monitor" element={<RedirectWithState to="/diagnostics/serial" />} />
+            <Route path="/server-monitor" element={<RedirectWithState to="/diagnostics/server" />} />
           </Route>
           {/* Outside <AppShell/>: the detached monitor window is the page alone, no sidebar. */}
           <Route path="/serial-monitor/window" element={<SerialMonitorWindowRoute />} />

@@ -145,7 +145,7 @@ export default function DashboardRoute() {
           <p className="text-sm text-[hsl(var(--muted-foreground))]">
             {t("Dashboard_Empty_NotConnected")}
           </p>
-          <Button onClick={() => navigate("/settings")}>{t("Dashboard_Empty_Connect")}</Button>
+          <Button onClick={() => navigate("/setup/connection")}>{t("Dashboard_Empty_Connect")}</Button>
         </div>
       )}
 

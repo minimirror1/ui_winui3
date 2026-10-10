@@ -34,7 +34,7 @@ export function ServerMonitorPage() {
 
       <div className="flex items-start justify-between gap-4">
         <StatusPanel status={status} />
-        <Link to="/settings/backend" className="text-xs underline">
+        <Link to="/setup/server" className="text-xs underline">
           {t("ServerMonitor_ConnectionTestLink")}
         </Link>
       </div>

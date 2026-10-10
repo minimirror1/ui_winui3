@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { DiagnosticsPage } from "./DiagnosticsPage";
+
+// Flushes the rejected IPC promises the mounted pages fire when rendering outside a Tauri
+// webview, so later assertions don't trip React's act() warning.
+async function flushIpc() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/diagnostics/:section" element={<DiagnosticsPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe("DiagnosticsPage", () => {
+  it("mounts the Serial Monitor page at /diagnostics/serial", async () => {
+    renderAt("/diagnostics/serial");
+    await flushIpc();
+
+    expect(screen.getByRole("tablist", { name: "시리얼 모니터" })).toBeInTheDocument();
+  });
+
+  it("mounts the Server Monitor page at /diagnostics/server", async () => {
+    renderAt("/diagnostics/server");
+    await flushIpc();
+
+    expect(screen.getByRole("heading", { name: "서버 모니터" })).toBeInTheDocument();
+  });
+
+  it("redirects an unknown section to /diagnostics/serial", async () => {
+    renderAt("/diagnostics/bogus");
+    await flushIpc();
+
+    expect(screen.getByRole("tablist", { name: "시리얼 모니터" })).toBeInTheDocument();
+  });
+
+  it("marks only the current section's tab as aria-current", async () => {
+    renderAt("/diagnostics/server");
+    await flushIpc();
+
+    expect(screen.getByRole("link", { name: "서버 트래픽" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "시리얼 모니터" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+});

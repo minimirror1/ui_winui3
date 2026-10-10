@@ -24,7 +24,7 @@ function renderSection() {
 
 function renderSectionWithState(state: Record<string, unknown> | null) {
   return render(
-    <MemoryRouter initialEntries={[{ pathname: "/settings/backend", state }]}>
+    <MemoryRouter initialEntries={[{ pathname: "/setup/server", state }]}>
       <ConnectionTestSection />
     </MemoryRouter>,
   );
@@ -35,7 +35,7 @@ function renderSectionWithState(state: Record<string, unknown> | null) {
 function renderSectionWithStateStrict(state: Record<string, unknown> | null) {
   return render(
     <StrictMode>
-      <MemoryRouter initialEntries={[{ pathname: "/settings/backend", state }]}>
+      <MemoryRouter initialEntries={[{ pathname: "/setup/server", state }]}>
         <ConnectionTestSection />
       </MemoryRouter>
     </StrictMode>,
@@ -259,7 +259,7 @@ describe("ConnectionTestSection", () => {
       baseUrl: "https://robot-monitor-api.innergm.com",
       bearerToken: "draft-bearer",
     });
-    expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { replace: true, state: null });
+    expect(navigateMock).toHaveBeenCalledWith("/setup/server", { replace: true, state: null });
   });
 
   it("does not start a second run when autoRun fires while a test is already running, but still clears the state", async () => {
@@ -271,7 +271,7 @@ describe("ConnectionTestSection", () => {
     });
 
     expect(runTest).not.toHaveBeenCalled();
-    expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { replace: true, state: null });
+    expect(navigateMock).toHaveBeenCalledWith("/setup/server", { replace: true, state: null });
   });
 
   it("autoRun under StrictMode's double effect invocation still only calls runTest once", async () => {

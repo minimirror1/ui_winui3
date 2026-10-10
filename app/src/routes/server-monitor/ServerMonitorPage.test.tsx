@@ -119,7 +119,7 @@ describe("ServerMonitorPage", () => {
     expect(screen.queryByText("대기")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "서버 연결 테스트 열기 (매장·서버 설정)" })).toHaveAttribute(
       "href",
-      "/settings/backend",
+      "/setup/server",
     );
   });
 

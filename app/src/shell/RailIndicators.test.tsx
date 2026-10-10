@@ -96,7 +96,7 @@ describe("shell — RailIndicators", () => {
 
     fireEvent.click(getByRole("button", { name: "서버 연결 테스트 (클릭) — 오프라인" }));
 
-    expect(navigateMock).toHaveBeenCalledWith("/settings/backend", { state: { autoRun: true } });
+    expect(navigateMock).toHaveBeenCalledWith("/setup/server", { state: { autoRun: true } });
   });
 
   it("gives the Server button a localized tooltip/aria-label with the click action plus live status, and the inner online dot matches it instead of a generic English 'active/idle' title", () => {

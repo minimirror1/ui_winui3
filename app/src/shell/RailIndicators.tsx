@@ -52,7 +52,7 @@ export function RailIndicators() {
         type="button"
         title={serverButtonTooltip}
         aria-label={serverButtonTooltip}
-        onClick={() => navigate("/settings/backend", { state: { autoRun: true } })}
+        onClick={() => navigate("/setup/server", { state: { autoRun: true } })}
         className="flex flex-col items-center gap-1.5"
       >
         <span>Server</span>

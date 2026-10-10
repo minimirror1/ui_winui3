@@ -111,7 +111,7 @@ export function AppSection() {
         label={t("SerialMonitor_Header.Header")}
         description={t("SerialMonitor_Desc.Text")}
       >
-        <Button type="button" aria-label={t("SerialMonitor_OpenButton")} onClick={() => navigate("/serial-monitor")}>
+        <Button type="button" aria-label={t("SerialMonitor_OpenButton")} onClick={() => navigate("/diagnostics/serial")}>
           {t("SerialMonitor_OpenButton")}
         </Button>
       </Field>
