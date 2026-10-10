@@ -126,15 +126,27 @@ describe("ServerPane — accent token (OpsServerAccentBrush parity)", () => {
   it("colors the SERVER caption chip with --ops-server-accent", () => {
     render(<ServerPane />);
 
-    expect(screen.getByText("SERVER · UI").className).toContain("text-[var(--ops-server-accent)]");
+    expect(screen.getByText("서버 · 화면").className).toContain("text-[var(--ops-server-accent)]");
+  });
+});
+
+/**
+ * GUI review (ACC IA renewal, polish P2) — the load-from-server button previously paired
+ * `--ops-server-accent` text on `--ops-server-load-bg`, which reads as green-on-dark-green (WCAG
+ * contrast ~3.9:1, below the 4.5:1 AA threshold for normal text). White text on the same dark
+ * background clears AA comfortably in both themes.
+ */
+describe("ServerPane — load button text contrast (polish P2)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
   });
 
-  it("colors the load-from-server button with --ops-server-accent", () => {
+  it("colors the load-from-server button text white for contrast", () => {
     render(<ServerPane />);
 
-    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ }).className).toContain(
-      "text-[var(--ops-server-accent)]",
-    );
+    const className = screen.getByRole("button", { name: /서버에서 불러오기$/ }).className;
+    expect(className).toContain("text-white");
+    expect(className).not.toContain("text-[var(--ops-server-accent)]");
   });
 });
 
@@ -150,7 +162,7 @@ describe("ServerPane — chip background token (OperatingHoursSyncPage.xaml:139 
   it("colors the SERVER caption chip background with --ops-server-chip-bg", () => {
     render(<ServerPane />);
 
-    const className = screen.getByText("SERVER · UI").className;
+    const className = screen.getByText("서버 · 화면").className;
     expect(className).toContain("bg-[var(--ops-server-chip-bg)]");
     expect(className).not.toContain("bg-[#223a2b]");
   });

@@ -125,15 +125,27 @@ describe("DevicePane — accent token (OpsDeviceAccentBrush parity)", () => {
   it("colors the DEVICE caption chip with --ops-device-accent", () => {
     render(<DevicePane />);
 
-    expect(screen.getByText("DEVICE").className).toContain("text-[var(--ops-device-accent)]");
+    expect(screen.getByText("장치").className).toContain("text-[var(--ops-device-accent)]");
+  });
+});
+
+/**
+ * GUI review (ACC IA renewal, polish P2) — the send-to-current-device button previously paired
+ * `--ops-device-accent` text on `--ops-device-send-one-bg`, which reads as blue-on-dark-blue (WCAG
+ * contrast ~1.6:1, far below the 4.5:1 AA threshold). White text on the same dark background
+ * clears AA comfortably in both themes.
+ */
+describe("DevicePane — send-one button text contrast (polish P2)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
   });
 
-  it("colors the send-to-current-device button with --ops-device-accent", () => {
+  it("colors the send-to-current-device button text white for contrast", () => {
     render(<DevicePane />);
 
-    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ }).className).toContain(
-      "text-[var(--ops-device-accent)]",
-    );
+    const className = screen.getByRole("button", { name: /이 장치에 보내기$/ }).className;
+    expect(className).toContain("text-white");
+    expect(className).not.toContain("text-[var(--ops-device-accent)]");
   });
 });
 
@@ -149,7 +161,7 @@ describe("DevicePane — chip background token (OperatingHoursSyncPage.xaml:373 
   it("colors the DEVICE caption chip background with --ops-device-chip-bg", () => {
     render(<DevicePane />);
 
-    const className = screen.getByText("DEVICE").className;
+    const className = screen.getByText("장치").className;
     expect(className).toContain("bg-[var(--ops-device-chip-bg)]");
     expect(className).not.toContain("bg-[#1d3149]");
   });

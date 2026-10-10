@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import i18n from "@/i18n";
 import {
   apiKeyGetPresence,
   apiKeySet,
@@ -8,6 +9,7 @@ import {
   backendGetStoreList,
   backendSaveSettings,
 } from "@/ipc/backend";
+import { classifyServerError, serverErrorMessageKey, serverErrorRawDetail } from "@/lib/serverErrorText";
 import type { BackendComparisonDto } from "@/ipc/BackendComparisonDto";
 import type { BackendMappingEntryDto } from "@/ipc/BackendMappingEntryDto";
 import type { BackendObjectSummaryDto } from "@/ipc/BackendObjectSummaryDto";
@@ -88,6 +90,8 @@ interface BackendSettingsState {
   // ── compare / save ──
   comparison: BackendComparisonDto | null;
   localStatusMessage: string;
+  /** Raw detail behind `localStatusMessage` for a tooltip — set only for a translated server error. */
+  localStatusDetail: string | null;
   saving: boolean;
 
   hydrate: () => Promise<void>;
@@ -153,6 +157,7 @@ export const backendSettingsInitialState = {
 
   comparison: null as BackendComparisonDto | null,
   localStatusMessage: "",
+  localStatusDetail: null as string | null,
   saving: false,
 };
 
@@ -334,14 +339,22 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
         serverObjects: state.serverObjects,
         syncIntervalSeconds: state.syncIntervalSeconds,
       });
-      set({
-        localStatusMessage:
-          result.pcSyncOk === false
-            ? `저장했지만 PC metadata 보고에 실패했습니다. ${result.pcSyncMessage ?? ""}`
-            : "저장했습니다.",
-      });
+      if (result.pcSyncOk === false) {
+        // `pcSyncMessage` is the raw PUT response (a JSON error body or an HTML error page) —
+        // show a friendly summary and keep the raw text around for a tooltip.
+        const category = classifyServerError(null, result.pcSyncMessage);
+        set({
+          localStatusMessage: `저장했지만 PC metadata 보고에 실패했습니다. ${i18n.t(serverErrorMessageKey(category))}`,
+          localStatusDetail: serverErrorRawDetail(result.pcSyncMessage),
+        });
+      } else {
+        set({ localStatusMessage: "저장했습니다.", localStatusDetail: null });
+      }
     } catch (err) {
-      set({ localStatusMessage: err instanceof Error ? err.message : String(err) });
+      set({
+        localStatusMessage: err instanceof Error ? err.message : String(err),
+        localStatusDetail: null,
+      });
     } finally {
       set({ saving: false });
     }

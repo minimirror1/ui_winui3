@@ -80,13 +80,13 @@ describe("Settings — TimeSyncCard", () => {
     expect(screen.getByText(/\+10\.00s/)).toBeInTheDocument();
   });
 
-  it("falls back to the last error when a sync attempt fails", async () => {
+  it("shows a friendly message when a sync attempt fails, with the raw error in a title tooltip", async () => {
     timeSyncNowMock.mockResolvedValue({
       isSynchronized: false,
       syncedServer: null,
       lastSyncUtc: null,
       correctionSeconds: 0,
-      lastError: "time.windows.com: offline",
+      lastError: "Resource temporarily unavailable (os error 11)",
     });
     render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
     await screen.findByText("PC 시계 (동기화 안 됨)");
@@ -95,6 +95,9 @@ describe("Settings — TimeSyncCard", () => {
       fireEvent.click(screen.getByRole("button", { name: "지금 동기화" }));
     });
 
-    expect(screen.getByText("마지막 오류: time.windows.com: offline")).toBeInTheDocument();
+    const detail = screen.getByText("시간 서버에 연결할 수 없어 PC 시계를 사용합니다");
+    expect(detail).toBeInTheDocument();
+    expect(detail).toHaveAttribute("title", "Resource temporarily unavailable (os error 11)");
+    expect(screen.queryByText(/os error 11/)).not.toBeInTheDocument();
   });
 });

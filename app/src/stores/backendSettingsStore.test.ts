@@ -175,20 +175,22 @@ describe("backendSettingsStore — save / API key", () => {
     expect(JSON.stringify(state)).not.toContain("super-secret-key");
   });
 
-  it("reports a failed PC-metadata sync without discarding the local save", async () => {
+  it("reports a failed PC-metadata sync with a friendly message, keeping the raw detail", async () => {
     saveSettings.mockResolvedValue({
       settings: settingsDto({ storeId: "s1", pcId: "p1" }),
       pcSyncOk: false,
-      pcSyncMessage: "offline",
+      pcSyncMessage: '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}',
     });
     useBackendSettingsStore.setState({ storeId: "s1", pcId: "p1" });
 
     await useBackendSettingsStore.getState().save();
 
-    expect(useBackendSettingsStore.getState().localStatusMessage).toBe(
-      "저장했지만 PC metadata 보고에 실패했습니다. offline",
+    const state = useBackendSettingsStore.getState();
+    expect(state.localStatusMessage).toBe(
+      "저장했지만 PC metadata 보고에 실패했습니다. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
     );
-    expect(useBackendSettingsStore.getState().saving).toBe(false);
+    expect(state.localStatusDetail).toBe('{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
+    expect(state.saving).toBe(false);
   });
 
   it("setBackendTasksAllowed just flips the Phase 10 gate flag", () => {

@@ -71,6 +71,17 @@ describe("DeviceCard", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "/devices/3");
   });
 
+  it("falls back to the translated default name when the device has none", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, name: "" }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("장치 3")).toBeInTheDocument();
+    expect(screen.queryByText("Device 3")).not.toBeInTheDocument();
+  });
+
   it("clicking the card body navigates to /devices/:id", () => {
     render(
       <MemoryRouter>

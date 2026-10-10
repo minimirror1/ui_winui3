@@ -114,6 +114,20 @@ describe("SavedDevicesEditor", () => {
     expect(row2[1]).toHaveValue("");
   });
 
+  it("검색 결과로 채우기 falls back to the translated default name for an unnamed device", () => {
+    useSavedDevicesStore.setState({ list: list({ devices: [] }) });
+    useDeviceStore.setState({
+      devices: { 2: device({ id: 2, name: "" }) },
+      order: [2],
+    });
+
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "검색 결과로 채우기" }));
+
+    const row = within(rows()[0]).getAllByRole("textbox");
+    expect(row[0]).toHaveValue("장치 2");
+  });
+
   it("저장 calls saveEdited with the draft rows and closes the dialog", async () => {
     useSavedDevicesStore.setState({ list: list() });
     const onOpenChange = vi.fn();

@@ -139,6 +139,46 @@ describe("ServerMonitorPage", () => {
     expect(screen.getByText("25 ms")).toBeInTheDocument();
   });
 
+  it("shows a friendly message for a failed response, with the raw body in a tooltip", async () => {
+    trafficBackendSnapshot.mockResolvedValue({
+      ...EMPTY_SNAPSHOT,
+      counts: { requestCount: 0, responseCount: 1, errorCount: 0, totalCount: 1 },
+      entries: [
+        {
+          timestampMs: new Date(2026, 4, 11, 10, 0, 0, 123).getTime(),
+          phase: "Response",
+          method: "GET",
+          path: "/v1/service/stores",
+          statusCode: 401,
+          durationMs: 8,
+          message: '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}',
+        },
+      ],
+    });
+
+    renderPage();
+    await flushIpc();
+
+    const friendly = screen.getByText("인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.");
+    expect(friendly).toBeInTheDocument();
+    expect(friendly).toHaveAttribute(
+      "title",
+      '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}',
+    );
+    expect(screen.queryByText(/errorCode/)).not.toBeInTheDocument();
+  });
+
+  it("translates the 단계 (phase) cell instead of showing the raw wire value", async () => {
+    trafficBackendSnapshot.mockResolvedValue(BATCH);
+
+    renderPage();
+    await flushIpc();
+
+    // "응답" also labels the response count card, so the row's own instance is the second match.
+    expect(screen.getAllByText("응답")).toHaveLength(2);
+    expect(screen.queryByText("Response")).not.toBeInTheDocument();
+  });
+
   it("clear counts resets the counters but keeps the traffic row", async () => {
     trafficBackendSnapshot.mockResolvedValue(BATCH);
     renderPage();

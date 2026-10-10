@@ -1,8 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
-const UNAVAILABLE = "Unavailable";
-
 /** `FormatTime` — `hh:mm:ss`, shared with `MotionControlCard`'s timeline labels. */
 function formatTime(ms: number): string {
   const totalSeconds = Math.max(Math.floor(ms / 1000), 0);
@@ -25,12 +23,13 @@ function formatCreatedAt(iso: string): string {
  */
 export function FileInfoCard({ device }: { device: DeviceDto | null }) {
   const { t } = useTranslation();
+  const unavailable = t("DeviceDetail_Unavailable");
 
   const totalDuration =
-    !device || device.motionTotalTimeMs === 0 ? UNAVAILABLE : formatTime(device.motionTotalTimeMs);
+    !device || device.motionTotalTimeMs === 0 ? unavailable : formatTime(device.motionTotalTimeMs);
   const dataPoints = String(device?.motionDataCount ?? 0);
   const createdAt =
-    !device || !device.motionCreatedAt ? UNAVAILABLE : formatCreatedAt(device.motionCreatedAt);
+    !device || !device.motionCreatedAt ? unavailable : formatCreatedAt(device.motionCreatedAt);
 
   return (
     <div className="space-y-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">

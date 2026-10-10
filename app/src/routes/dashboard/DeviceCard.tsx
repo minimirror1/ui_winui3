@@ -130,7 +130,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${device.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
           <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
-            {device.name || `Device ${device.id}`}
+            {device.name || t("Device_DefaultName", { id: device.id })}
           </p>
           <p className="text-lg font-semibold leading-tight">{t(statusWordKey(device))}</p>
         </Link>

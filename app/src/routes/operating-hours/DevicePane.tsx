@@ -51,10 +51,10 @@ export function DevicePane() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
-              DEVICE
+            <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
+              {t("OperatingHours_Device_Badge")}
             </span>
-            <h2 className="text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>
+            <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>
           </div>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_Caption")}</p>
         </div>
@@ -157,7 +157,7 @@ export function DevicePane() {
           variant="outline"
           disabled={busy}
           onClick={() => void sendToCurrentDevice()}
-          className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-[var(--ops-device-accent)]"
+          className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-white"
         >
           <span className="inline-flex items-center gap-1.5">
             <Upload size={13} aria-hidden="true" />

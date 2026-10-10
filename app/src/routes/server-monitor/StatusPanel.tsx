@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { dateTimeText } from "@/lib/backendTraffic";
+import { classifyServerError, serverErrorMessageKey, serverErrorRawDetail } from "@/lib/serverErrorText";
 import type { BackendTrafficStatusDto } from "@/ipc/BackendTrafficStatusDto";
 
 /**
@@ -11,7 +12,15 @@ import type { BackendTrafficStatusDto } from "@/ipc/BackendTrafficStatusDto";
 export function StatusPanel({ status }: { status: BackendTrafficStatusDto }) {
   const { t } = useTranslation();
 
-  const rows: { label: string; value: string }[] = [
+  // `lastErrorMessage` carries the raw response body or transport message (e.g. a JSON
+  // `{"errorCode":...}` body or a raw HTML error page) — translate it to a friendly summary and
+  // keep the raw text one hover away in the `title` tooltip.
+  const latestErrorDetail = status.lastErrorMessage ? serverErrorRawDetail(status.lastErrorMessage) : null;
+  const latestErrorText = status.lastErrorMessage
+    ? t(serverErrorMessageKey(classifyServerError(null, status.lastErrorMessage)))
+    : "-";
+
+  const rows: { label: string; value: string; title?: string }[] = [
     { label: t("ServerMonitor_Status_ServerUrl"), value: status.serverUrl || "-" },
     {
       label: t("ServerMonitor_Status_Connection"),
@@ -19,7 +28,11 @@ export function StatusPanel({ status }: { status: BackendTrafficStatusDto }) {
     },
     { label: t("ServerMonitor_Status_LastSuccess"), value: dateTimeText(status.lastSuccessAt) },
     { label: t("ServerMonitor_Status_LastFailure"), value: dateTimeText(status.lastFailureAt) },
-    { label: t("ServerMonitor_Status_LatestError"), value: status.lastErrorMessage ?? "-" },
+    {
+      label: t("ServerMonitor_Status_LatestError"),
+      value: latestErrorText,
+      title: latestErrorDetail ?? undefined,
+    },
   ];
 
   return (
@@ -27,7 +40,9 @@ export function StatusPanel({ status }: { status: BackendTrafficStatusDto }) {
       {rows.map((row) => (
         <div key={row.label} className="contents">
           <dt className="font-semibold">{row.label}</dt>
-          <dd className="break-words">{row.value}</dd>
+          <dd className="break-words" title={row.title}>
+            {row.value}
+          </dd>
         </div>
       ))}
     </dl>

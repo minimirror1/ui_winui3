@@ -40,4 +40,27 @@ describe("ServerTab", () => {
       await Promise.resolve();
     });
   });
+
+  it("shows the friendly PC-sync status message with the raw detail in a title tooltip", async () => {
+    useBackendSettingsStore.setState({
+      localStatusMessage:
+        "저장했지만 PC metadata 보고에 실패했습니다. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
+      localStatusDetail: '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}',
+    });
+
+    render(
+      <MemoryRouter>
+        <ServerTab />
+      </MemoryRouter>,
+    );
+
+    const status = screen.getByText(
+      "저장했지만 PC metadata 보고에 실패했습니다. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
+    );
+    expect(status).toHaveAttribute("title", '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+  });
 });

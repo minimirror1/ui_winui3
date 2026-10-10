@@ -112,7 +112,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
     setRows(
       order.map((id) => ({
         id,
-        name: devices[id]?.name || `Device ${id}`,
+        name: devices[id]?.name || t("Device_DefaultName", { id }),
         note: existingNotes.get(id) ?? null,
       })),
     );

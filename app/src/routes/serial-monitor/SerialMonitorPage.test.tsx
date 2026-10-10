@@ -200,7 +200,7 @@ describe("SerialMonitorPage", () => {
     render(<SerialMonitorPage />);
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("tab", { name: "COM Raw" }));
+    fireEvent.click(screen.getByRole("tab", { name: "원시 데이터 (COM)" }));
 
     expect(screen.getByText("Raw 캡처 꺼짐")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Raw 캡처 켜짐" })).toHaveAttribute(

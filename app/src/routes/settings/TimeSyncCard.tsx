@@ -58,11 +58,14 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
     ? `${t("TimeSync_SourceInternet")} (${status.syncedServer})`
     : t("TimeSync_SourcePcClock");
 
+  // `status.lastError` is the raw OS/transport error (e.g. "Resource temporarily unavailable
+  // (os error 11)") — show a friendly summary instead, with the raw text in a title tooltip.
   const detailText = !status.isSynchronized
     ? status.lastError
-      ? `${t("TimeSync_LastError")}: ${status.lastError}`
+      ? t("TimeSync_ConnectFailed")
       : t("TimeSync_NeverSynced")
     : formatSyncedDetail(t, status, timeZoneId);
+  const detailTitle = !status.isSynchronized && status.lastError ? status.lastError : undefined;
 
   const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
   const currentTimeText = formatCurrentTime(timeZoneId, correctedNow, t("TimeSync_DstActive"));
@@ -75,7 +78,9 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
       <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("TimeSync_Desc.Text")}</p>
 
       <p className="text-sm">{sourceText}</p>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">{detailText}</p>
+      <p className="text-xs text-[hsl(var(--muted-foreground))]" title={detailTitle}>
+        {detailText}
+      </p>
       <p className="font-mono text-xs text-[hsl(var(--muted-foreground))]">{currentTimeText}</p>
 
       <Button type="button" onClick={() => void handleSyncNow()} disabled={syncing}>

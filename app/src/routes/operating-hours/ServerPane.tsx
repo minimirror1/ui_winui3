@@ -39,27 +39,27 @@ export function ServerPane() {
 
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
-            SERVER · UI
+          <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
+            {t("OperatingHours_Server_Badge")}
           </span>
-          <h2 className="text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
+          <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             disabled={isLoading}
             onClick={() => void loadFromServer()}
-            className="border-[var(--ops-server-panel-border)] bg-[var(--ops-server-load-bg)] text-[var(--ops-server-accent)]"
+            className="shrink-0 border-[var(--ops-server-panel-border)] bg-[var(--ops-server-load-bg)] text-white"
           >
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <Download size={13} aria-hidden="true" />
               {t("OperatingHours_Server_LoadButton")}
             </span>
           </Button>
-          <Button disabled={pushing} onClick={() => void pushToServer()}>
-            <span className="inline-flex items-center gap-1.5">
+          <Button disabled={pushing} onClick={() => void pushToServer()} className="shrink-0">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <Upload size={13} aria-hidden="true" />
               {t("OperatingHours_Server_PushButton")}
             </span>

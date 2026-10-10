@@ -21,6 +21,7 @@ export function ServerTab() {
   const save = useBackendSettingsStore((state) => state.save);
   const saving = useBackendSettingsStore((state) => state.saving);
   const localStatusMessage = useBackendSettingsStore((state) => state.localStatusMessage);
+  const localStatusDetail = useBackendSettingsStore((state) => state.localStatusDetail);
 
   useEffect(() => {
     void hydrate();
@@ -34,7 +35,10 @@ export function ServerTab() {
         </p>
         <div className="flex items-center gap-3">
           {localStatusMessage && (
-            <span className="max-w-xs text-xs text-[hsl(var(--muted-foreground))]">
+            <span
+              className="max-w-xs text-xs text-[hsl(var(--muted-foreground))]"
+              title={localStatusDetail ?? undefined}
+            >
               {localStatusMessage}
             </span>
           )}
