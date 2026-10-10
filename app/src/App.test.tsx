@@ -21,7 +21,7 @@ describe("App shell routing", () => {
     render(<App />);
     await flushIpc();
 
-    expect(screen.getByText("장치 목록")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "현황" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /현황/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "설정" })).toBeInTheDocument();
   });

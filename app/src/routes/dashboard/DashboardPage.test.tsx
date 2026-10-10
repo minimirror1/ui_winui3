@@ -259,6 +259,50 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("menuitem", { name: "검색 결과를 저장 목록으로 저장" })).toBeDisabled();
   });
 
+  it("shows the summary strip once there are rows, and hides it on the empty grid", async () => {
+    useDeviceStore.setState({
+      devices: {
+        9: {
+          id: 9,
+          name: "Left Arm",
+          isConnected: true,
+          statusMessage: "Playing",
+          motionTotalTimeMs: 0,
+          motionCurrentTimeMs: 0,
+          motionState: "Playing",
+          cardStatus: "Playing",
+          motionProgress: 0,
+          powerStatus: "ON",
+          hasError: false,
+          motorCount: 4,
+          addressHex: "0x0013A20012345678",
+          motionDataCount: 5,
+          motionCreatedAt: null,
+        },
+      },
+      order: [9],
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByText("재생 1")).toBeInTheDocument();
+
+    useDeviceStore.setState({ devices: {}, order: [] });
+    rerender(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.queryByText(/^재생 /)).not.toBeInTheDocument();
+  });
+
   it("shows the loadError notice with an edit button when the saved list failed to load", async () => {
     useSavedDevicesStore.setState({
       loaded: true,

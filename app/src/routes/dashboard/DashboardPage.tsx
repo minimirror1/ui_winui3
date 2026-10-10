@@ -7,6 +7,7 @@ import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
 import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
+import { summarizeDevices } from "@/lib/deviceSummary";
 import { DEVICE_SCAN_LOG_EVENT, DEVICE_SCAN_PROGRESS_EVENT } from "@/ipc/events";
 import type { ScanLogPayload } from "@/ipc/ScanLogPayload";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
@@ -20,6 +21,7 @@ import { MissingDeviceCard } from "./MissingDeviceCard";
 import { MissingDevicesBanner } from "./MissingDevicesBanner";
 import { SavedDevicesEditor } from "./SavedDevicesEditor";
 import { ScanDialog } from "./ScanDialog";
+import { SummaryStrip } from "./SummaryStrip";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
 import { useMissingDevicesRetry } from "./useMissingDevicesRetry";
 
@@ -60,6 +62,7 @@ export default function DashboardRoute() {
       ),
     [rows, lastScan],
   );
+  const deviceSummary = useMemo(() => summarizeDevices(rows), [rows]);
 
   useDeviceStatusEvents();
   useMissingDevicesRetry();
@@ -132,6 +135,8 @@ export default function DashboardRoute() {
           </Button>
         </div>
       )}
+
+      {rows.length > 0 && <SummaryStrip summary={deviceSummary} />}
 
       {hasSavedList && summary.missingIds.length > 0 && <DeviceSourceSummary summary={summary} />}
       {summary.missingIds.length > 0 && (
