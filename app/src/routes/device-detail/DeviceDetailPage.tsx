@@ -13,20 +13,22 @@ import { MotionTab } from "./MotionTab";
 import { useMotorPolling } from "./useMotorPolling";
 import { useDeviceVersion } from "./useDeviceVersion";
 
-const TABS = ["overview", "power", "files", "motion"] as const;
+const TABS = ["overview", "power", "motion", "files", "inspect"] as const;
 type DetailTab = (typeof TABS)[number];
 
 const TAB_LABEL_KEY: Record<DetailTab, string> = {
   overview: "DeviceDetail_Tab_Overview",
   power: "DeviceDetail_Tab_Power",
-  files: "DeviceDetail_Tab_Files",
   motion: "DeviceDetail_Tab_Motion",
+  files: "DeviceDetail_Tab_Files",
+  inspect: "DeviceDetail_Tab_Inspect",
 };
 
 /**
  * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, the Overview
- * tab (motion control, file info, motor grid), the Power tab (relay safety lock) and the Files
- * tab.
+ * (재생) tab (motion control + file info), the Power tab (relay safety lock), the Motion/Files
+ * transfer tabs, and the Inspect (점검) tab (motor grid — moved here from Overview so Overview is
+ * playback-only).
  */
 export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
@@ -49,8 +51,8 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
     return () => useDeviceDetailStore.getState().reset();
   }, [deviceId]);
 
-  // `SetMotorsPollingAllowed` — only polls while this component has the Overview tab mounted.
-  useMotorPolling(tab === "overview" ? deviceId : null);
+  // `SetMotorsPollingAllowed` — only polls while this component has the Inspect tab mounted.
+  useMotorPolling(tab === "inspect" ? deviceId : null);
 
   // Asked once per device id, whatever tab is open — the header is always on screen. Not polled;
   // see `useDeviceVersion`.
@@ -88,9 +90,8 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
 
       {tab === "overview" && (
         <>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_1fr]">
+          <div className="max-w-md">
             <FileInfoCard device={device} />
-            <MotorGrid deviceId={deviceId} />
           </div>
           <MotionControlCard deviceId={deviceId} device={device} />
         </>
@@ -99,9 +100,11 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}
       {tab === "power" && <PowerTab deviceId={deviceId} />}
 
+      {tab === "motion" && <MotionTab deviceId={deviceId} />}
+
       {tab === "files" && <FilesTab deviceId={deviceId} />}
 
-      {tab === "motion" && <MotionTab deviceId={deviceId} />}
+      {tab === "inspect" && <MotorGrid deviceId={deviceId} />}
     </div>
   );
 }

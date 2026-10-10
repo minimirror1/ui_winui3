@@ -83,6 +83,12 @@ export function formatBadgeTime(
   return format(timeZoneId, utcNow, dstActiveLabel, false);
 }
 
+/** `"HH:mm:ss"` in `timeZoneId`, with no zone/offset/DST text — the title-bar clock chip's visible form. */
+export function formatBadgeClock(timeZoneId: string | null | undefined, utcNow: Date): string {
+  const option = findByTimeZoneIdOrDefault(timeZoneId);
+  return localDateTimeParts(option.timeZoneId, utcNow).time;
+}
+
 /** `"2026-07-15 02:30:45"` in `timeZoneId` — no zone label, no offset. `TimeSyncCard`'s last-sync line. */
 export function formatLocalDateTime(timeZoneId: string | null | undefined, date: Date): string {
   const option = findByTimeZoneIdOrDefault(timeZoneId);

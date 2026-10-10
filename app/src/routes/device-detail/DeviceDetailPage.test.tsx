@@ -19,7 +19,7 @@ describe("DeviceDetailPage", () => {
     useDeviceDetailStore.getState().reset();
   });
 
-  it("opens on the Overview tab with the motion control, file info, and motor cards", async () => {
+  it("opens on the Overview tab with the motion control and file info cards, and no motor card", async () => {
     render(
       <MemoryRouter>
         <DeviceDetailPage deviceId={3} />
@@ -30,10 +30,10 @@ describe("DeviceDetailPage", () => {
     expect(screen.getByRole("tab", { name: "재생" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("모션 제어")).toBeInTheDocument();
     expect(screen.getByText("파일 정보")).toBeInTheDocument();
-    expect(screen.getByText("모터")).toBeInTheDocument();
+    expect(screen.queryByText("모터")).not.toBeInTheDocument();
   });
 
-  it("switches to the Files tab and stops showing the Overview cards", async () => {
+  it("switches to the 장치 파일 (고급) tab and stops showing the Overview cards", async () => {
     render(
       <MemoryRouter>
         <DeviceDetailPage deviceId={3} />
@@ -41,11 +41,29 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("tab", { name: "파일" }));
+    fireEvent.click(screen.getByRole("tab", { name: "장치 파일 (고급)" }));
 
-    expect(screen.getByRole("tab", { name: "파일" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "장치 파일 (고급)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
     expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
+  });
+
+  it("점검 tab shows the motor grid and none of the Overview cards", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("tab", { name: "점검" }));
+
+    expect(screen.getByRole("tab", { name: "점검" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("모터")).toBeInTheDocument();
+    expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
   });
 
   it("switches to the Power tab, which opens with the relay locked", async () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatBadgeTime, formatCurrentTime, getOptionsForCountry, normalizeCountryCodeOrDefault } from "./time";
+import {
+  formatBadgeClock,
+  formatBadgeTime,
+  formatCurrentTime,
+  getOptionsForCountry,
+  normalizeCountryCodeOrDefault,
+} from "./time";
 
 /** Port of `TimeSyncDisplayFormatterTests.cs`. */
 describe("time formatter", () => {
@@ -56,6 +62,14 @@ describe("time formatter", () => {
     expect(text).toContain("UTC-04:00");
     expect(text).toContain(dstLabel);
     expect(text).not.toContain("2026");
+  });
+
+  it("formatBadgeClock: only HH:mm:ss, no zone name, offset or date", () => {
+    const summerUtc = new Date(Date.UTC(2026, 6, 15, 6, 30, 45));
+
+    const text = formatBadgeClock("America/New_York", summerUtc);
+
+    expect(text).toBe("02:30:45");
   });
 });
 

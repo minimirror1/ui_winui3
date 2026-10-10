@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { formatBadgeTime } from "@/lib/time";
+import { formatBadgeClock, formatBadgeTime } from "@/lib/time";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 
 /**
@@ -27,8 +27,9 @@ export function TimeSyncBadge() {
   }, []);
 
   const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
-  const text = formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"));
-  const title = t(status.isSynchronized ? "TimeSync_Badge_Synced" : "TimeSync_Badge_PcClock");
+  const clock = formatBadgeClock(timeZoneId, correctedNow);
+  const statusLabel = t(status.isSynchronized ? "TimeSync_Badge_Synced" : "TimeSync_Badge_PcClock");
+  const title = `${statusLabel} · ${formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"))}`;
 
   return (
     <span
@@ -41,8 +42,8 @@ export function TimeSyncBadge() {
           status.isSynchronized ? "bg-[var(--status-ready)]" : "bg-[var(--status-pending)]"
         }`}
       />
-      <span className="text-[hsl(var(--muted-foreground))]">{title}</span>
-      {text}
+      <span className="sr-only">{statusLabel}</span>
+      {clock}
     </span>
   );
 }

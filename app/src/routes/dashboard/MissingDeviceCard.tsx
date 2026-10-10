@@ -1,4 +1,6 @@
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router-dom";
 import { intToPaddedId } from "@/lib/format";
 import type { RetryState } from "@/lib/missingDevicesRetry";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
@@ -21,7 +23,8 @@ function retryLineKey(retry: RetryState): string | null {
  * Dashboard placeholder for a saved device the last scan did not find
  * (`docs/scan-saved-devices-plan.md` §4.4). Deliberately has **no** `data-device-card` — this is
  * what keeps `shell/useSpacePlayPause.ts`'s `closest("[data-device-card]")` from ever targeting a
- * placeholder.
+ * placeholder. The root delegates clicks to the device detail route the same way `DeviceCard`
+ * does; the name/status `<Link>` is the keyboard entry.
  */
 export function MissingDeviceCard({
   saved,
@@ -31,31 +34,39 @@ export function MissingDeviceCard({
   retry: RetryState;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const isRetrying = retry.missingIds.includes(saved.id);
   const lineKey = isRetrying ? retryLineKey(retry) : null;
   const seconds = retry.nextAttemptAt
     ? Math.max(0, Math.ceil((retry.nextAttemptAt - Date.now()) / 1000))
     : 0;
 
+  const handleCardClick = (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest("a, button, input, select, textarea, [role='button']")) {
+      return;
+    }
+    if (window.getSelection()?.toString()) {
+      return;
+    }
+    navigate(`/devices/${saved.id}`);
+  };
+
   return (
     <article
       data-testid="missing-device-card"
-      className="relative flex flex-col gap-3 overflow-hidden rounded-lg border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] py-3 pl-4 pr-3 opacity-80"
+      onClick={handleCardClick}
+      className="group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] py-3 pl-4 pr-3 opacity-80"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-xs text-[hsl(var(--muted-foreground))]">{saved.name}</p>
+        <Link to={`/devices/${saved.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
+          <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
+            {saved.name}
+          </p>
           <p className="text-lg font-semibold leading-tight">
             {t("DeviceCard_Status_NoResponse")}
           </p>
-        </div>
+        </Link>
         <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-[hsl(var(--muted-foreground))]">
-          <span
-            data-testid="device-source-badge"
-            className="rounded-full border border-[hsl(var(--border))] px-1.5 py-0.5 text-[10px] font-normal"
-          >
-            {t("DeviceCard_Source_Saved")}
-          </span>
           {intToPaddedId(saved.id)}
         </span>
       </div>
@@ -72,6 +83,13 @@ export function MissingDeviceCard({
           })}
         </p>
       )}
+
+      <span
+        aria-hidden="true"
+        className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
+      >
+        {t("DeviceCard_DetailHint")}
+      </span>
     </article>
   );
 }

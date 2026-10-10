@@ -11,6 +11,12 @@ vi.mock("@/ipc/device", () => ({
   deviceScan: vi.fn(),
 }));
 
+const navigateMock = vi.fn();
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => navigateMock };
+});
+
 const device: DeviceDto = {
   id: 3,
   name: "Dino",
@@ -38,6 +44,7 @@ describe("DeviceCard", () => {
     playMotion.mockReset();
     stopMotion.mockReset();
     mockMotionCtrl.mockReset();
+    navigateMock.mockReset();
     useDeviceStore.setState({ playMotion, stopMotion, lastSeenAt: {} });
   });
 
@@ -54,7 +61,7 @@ describe("DeviceCard", () => {
     expect(screen.queryByText("1:05")).not.toBeInTheDocument();
   });
 
-  it("the name/status block is the only navigation control, linking to the device detail route", () => {
+  it("the name/status link is the keyboard entry to the device detail route", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={device} />
@@ -62,6 +69,42 @@ describe("DeviceCard", () => {
     );
 
     expect(screen.getByRole("link")).toHaveAttribute("href", "/devices/3");
+  });
+
+  it("clicking the card body navigates to /devices/:id", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    const article = document.querySelector('article[data-device-card="3"]') as HTMLElement;
+    fireEvent.click(article);
+
+    expect(navigateMock).toHaveBeenCalledWith("/devices/3");
+  });
+
+  it("clicking 재생 does not navigate", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "재생" }));
+
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(playMotion).toHaveBeenCalledWith(3);
+  });
+
+  it("renders the 상세 › hint", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("상세 ›")).toBeInTheDocument();
   });
 
   it("the card root is a plain <article data-device-card> with no role or tabindex, and is not among the button roles", () => {
@@ -200,7 +243,7 @@ describe("DeviceCard", () => {
     expect(faultBar.style.backgroundColor).toBe("var(--conn-fault)");
   });
 
-  it("renders no source badge when source is omitted", () => {
+  it("never renders a source badge", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={device} />
@@ -208,25 +251,5 @@ describe("DeviceCard", () => {
     );
 
     expect(screen.queryByTestId("device-source-badge")).not.toBeInTheDocument();
-  });
-
-  it("renders the 저장+검색 badge for source=\"both\"", () => {
-    render(
-      <MemoryRouter>
-        <DeviceCard device={device} source="both" />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByTestId("device-source-badge")).toHaveTextContent("저장+검색");
-  });
-
-  it("renders the 검색 badge for source=\"scan\"", () => {
-    render(
-      <MemoryRouter>
-        <DeviceCard device={device} source="scan" />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByTestId("device-source-badge")).toHaveTextContent("검색");
   });
 });

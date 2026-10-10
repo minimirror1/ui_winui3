@@ -170,6 +170,48 @@ describe("DashboardPage", () => {
     expect(screen.getByText(/저장 1 · 검색 0 · 일치 0 · 누락 1 · 추가 0/)).toBeInTheDocument();
   });
 
+  it("hides the source summary when every saved device was found", async () => {
+    useDeviceStore.setState({
+      devices: {
+        9: {
+          id: 9,
+          name: "Left Arm",
+          isConnected: true,
+          statusMessage: "Ready",
+          motionTotalTimeMs: 0,
+          motionCurrentTimeMs: 0,
+          motionState: "Stopped",
+          cardStatus: "Ready",
+          motionProgress: 0,
+          powerStatus: "ON",
+          hasError: false,
+          motorCount: 4,
+          addressHex: "0x0013A20012345678",
+          motionDataCount: 5,
+          motionCreatedAt: null,
+        },
+      },
+      order: [9],
+    });
+    useSavedDevicesStore.setState({
+      loaded: true,
+      list: {
+        version: 1,
+        savedAt: "2026-10-09T03:12:45Z",
+        devices: [{ id: 9, name: "Left Arm", note: null }],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.queryByText(/저장 1 · 검색/)).not.toBeInTheDocument();
+  });
+
   it("shows the missing-devices banner when a saved device is not on the grid", async () => {
     useSavedDevicesStore.setState({
       loaded: true,
@@ -188,6 +230,33 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았습니다");
+  });
+
+  it("⋯ menu opens the saved list editor", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "목록 관리" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "저장 목록 편집" }));
+
+    expect(screen.getByText("저장 장치 목록 편집")).toBeInTheDocument();
+  });
+
+  it("⋯ menu's save-from-scan is disabled with no devices", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "목록 관리" }));
+
+    expect(screen.getByRole("menuitem", { name: "검색 결과를 저장 목록으로 저장" })).toBeDisabled();
   });
 
   it("shows the loadError notice with an edit button when the saved list failed to load", async () => {

@@ -28,7 +28,7 @@ describe("Backend Settings — page composition", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("백엔드 설정")).toBeInTheDocument();
+    expect(screen.getByText("매장·서버 설정")).toBeInTheDocument();
     expect(screen.getByText("서버 선택")).toBeInTheDocument();
     expect(screen.getByText("서버 접속 정보")).toBeInTheDocument();
     expect(screen.getByText("서버 연결 테스트")).toBeInTheDocument();

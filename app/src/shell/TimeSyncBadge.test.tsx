@@ -40,11 +40,12 @@ describe("TimeSyncBadge", () => {
     render(<TimeSyncBadge />);
     await flushIpc();
 
-    const badge = screen.getByTitle("PC 시계 사용 중");
+    const badge = screen.getByTitle(/PC 시계 사용 중/);
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
-    expect(badge).toHaveTextContent("KR Korea");
+    const title = badge.getAttribute("title") ?? "";
+    expect(title).toContain("KR Korea");
+    expect(title).toContain("UTC+09:00");
     expect(badge).toHaveTextContent("15:30:45");
-    expect(badge).toHaveTextContent("UTC+09:00");
   });
 
   it("falls back to the honest PC-clock badge when get_time_sync_status fails", async () => {
@@ -54,7 +55,7 @@ describe("TimeSyncBadge", () => {
     render(<TimeSyncBadge />);
     await flushIpc();
 
-    const badge = screen.getByTitle("PC 시계 사용 중");
+    const badge = screen.getByTitle(/PC 시계 사용 중/);
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
   });
 
@@ -71,7 +72,7 @@ describe("TimeSyncBadge", () => {
     render(<TimeSyncBadge />);
     await flushIpc();
 
-    const badge = screen.getByTitle("인터넷 시간 동기화됨");
+    const badge = screen.getByTitle(/인터넷 시간 동기화됨/);
     expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
     expect(badge).toHaveTextContent("15:30:50");
   });
@@ -96,7 +97,7 @@ describe("TimeSyncBadge", () => {
         await Promise.resolve();
       });
 
-      const beforeTick = screen.getByTitle("인터넷 시간 동기화됨");
+      const beforeTick = screen.getByTitle(/인터넷 시간 동기화됨/);
       expect(beforeTick.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
       const textBeforeTick = beforeTick.textContent;
 
@@ -104,13 +105,15 @@ describe("TimeSyncBadge", () => {
         vi.advanceTimersByTime(1000);
       });
 
-      const afterTick = screen.getByTitle("인터넷 시간 동기화됨");
+      const afterTick = screen.getByTitle(/인터넷 시간 동기화됨/);
       expect(afterTick.textContent).not.toBe(textBeforeTick);
     } finally {
       vi.useRealTimers();
     }
   });
 
+  // The status text is `sr-only` since C1-5 (the clock chip shortened its visible text to just
+  // the time) — `getByText` still finds it, and the screen-reader path stays intact.
   it("shows the synced/PC-clock status as visible text beside the dot, not just in the title (P6 color-only status fix)", async () => {
     useTimeSyncStore.setState({ timeZoneId: "Asia/Seoul", now: new Date("2026-01-15T06:30:45Z"), status: UNSYNCED });
 

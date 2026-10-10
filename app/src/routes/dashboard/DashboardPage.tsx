@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
 import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
@@ -103,18 +104,21 @@ export default function DashboardRoute() {
         <Button disabled={isScanning} onClick={() => setScanDialogOpen(true)}>
           {t("Dashboard_Scan.Label")}
         </Button>
-        <Button
-          variant="outline"
-          disabled={order.length === 0 || isScanning}
-          onClick={() =>
-            void useSavedDevicesStore.getState().saveFromScan(order.map((id) => devices[id]))
-          }
-        >
-          {t("SavedDevices_SaveFromScan")}
-        </Button>
-        <Button variant="outline" onClick={() => setEditorOpen(true)}>
-          {t("SavedDevices_Edit")}
-        </Button>
+        <Menu
+          label={t("Dashboard_MoreActions")}
+          items={[
+            {
+              label: t("SavedDevices_SaveFromScan"),
+              disabled: order.length === 0 || isScanning,
+              onSelect: () =>
+                void useSavedDevicesStore.getState().saveFromScan(order.map((id) => devices[id])),
+            },
+            {
+              label: t("SavedDevices_Edit"),
+              onSelect: () => setEditorOpen(true),
+            },
+          ]}
+        />
       </div>
 
       <ScanDialog open={scanDialogOpen} onOpenChange={setScanDialogOpen} />
@@ -129,7 +133,7 @@ export default function DashboardRoute() {
         </div>
       )}
 
-      {hasSavedList && <DeviceSourceSummary summary={summary} />}
+      {hasSavedList && summary.missingIds.length > 0 && <DeviceSourceSummary summary={summary} />}
       {summary.missingIds.length > 0 && (
         <MissingDevicesBanner summary={summary} retry={retryState} />
       )}
@@ -159,11 +163,7 @@ export default function DashboardRoute() {
       >
         {rows.map((row) =>
           row.device ? (
-            <DeviceCard
-              key={row.id}
-              device={row.device}
-              source={hasSavedList ? (row.source === "both" ? "both" : "scan") : undefined}
-            />
+            <DeviceCard key={row.id} device={row.device} />
           ) : (
             <MissingDeviceCard key={row.id} saved={row.saved!} retry={retryState} />
           ),

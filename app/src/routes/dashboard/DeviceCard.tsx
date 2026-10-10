@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, Loader2, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -9,7 +9,6 @@ import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import type { DeviceSource } from "@/lib/deviceMerge";
 
 /** The one large status word: no-response wins over error, which wins over the motion state. */
 function statusWordKey(device: DeviceDto): string {
@@ -34,21 +33,17 @@ function statusWordKey(device: DeviceDto): string {
 /**
  * Dashboard tile: a plain `<article data-device-card>` (the `data-device-card` attribute is
  * load-bearing for `shell/useSpacePlayPause.ts`'s `closest("[data-device-card]")` lookup — the
- * root itself carries no `role`/`tabIndex`/`onClick`). The only navigation control is the
- * name/status `<Link>`; Play/Pause and Stop are separate buttons sharing one `pending` guard.
- * Pausing fires the same MOTION_CTRL Pause path `useSpacePlayPause` uses, re-merging the returned
- * DTO via `applyDeviceStatus`. Power is a plain ON/OFF text badge — WinUI's Com/Relay/Play
- * indicator dots and the nested Details button are gone.
+ * root itself carries no `role`/`tabIndex`). The whole card delegates clicks to the device detail
+ * route via `handleCardClick` (guarded so Play/Pause/Stop and text selection don't navigate); the
+ * name/status `<Link>` stays the keyboard entry point (first Tab stop, Enter navigates). Play/Pause
+ * and Stop are separate buttons sharing one `pending` guard. Pausing fires the same MOTION_CTRL
+ * Pause path `useSpacePlayPause` uses, re-merging the returned DTO via `applyDeviceStatus`. Power
+ * is a plain ON/OFF text badge — WinUI's Com/Relay/Play indicator dots and the nested Details
+ * button are gone.
  */
-export function DeviceCard({
-  device,
-  source,
-}: {
-  device: DeviceDto;
-  /** Set when the saved-list merge view model (`lib/deviceMerge.ts`) is in play; omitted when no saved list is loaded. */
-  source?: Exclude<DeviceSource, "saved">;
-}) {
+export function DeviceCard({ device }: { device: DeviceDto }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const playMotion = useDeviceStore((state) => state.playMotion);
   const stopMotion = useDeviceStore((state) => state.stopMotion);
   // Annotated: `lastSeenAt` is a `Record<number, number>` and the project does not enable
@@ -106,11 +101,22 @@ export function DeviceCard({
   const secondsAgo =
     lastSeenAt === undefined ? undefined : Math.max(0, Math.round((Date.now() - lastSeenAt) / 1000));
 
+  const handleCardClick = (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest("a, button, input, select, textarea, [role='button']")) {
+      return;
+    }
+    if (window.getSelection()?.toString()) {
+      return;
+    }
+    navigate(`/devices/${device.id}`);
+  };
+
   return (
     <article
       data-device-card={device.id}
+      onClick={handleCardClick}
       className={cn(
-        "relative flex flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
+        "group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
         "border-[hsl(var(--border))] bg-[hsl(var(--card))]",
         isDisconnected && "opacity-60",
       )}
@@ -122,21 +128,13 @@ export function DeviceCard({
       />
 
       <div className="flex items-start justify-between gap-2">
-        <Link to={`/devices/${device.id}`} className="min-w-0 hover:underline">
-          <p className="truncate text-xs text-[hsl(var(--muted-foreground))]">
+        <Link to={`/devices/${device.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
+          <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
             {device.name || `Device ${device.id}`}
           </p>
           <p className="text-lg font-semibold leading-tight">{t(statusWordKey(device))}</p>
         </Link>
         <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-[hsl(var(--muted-foreground))]">
-          {source && (
-            <span
-              data-testid="device-source-badge"
-              className="rounded-full border border-[hsl(var(--border))] px-1.5 py-0.5 text-[10px] font-normal"
-            >
-              {t(source === "both" ? "DeviceCard_Source_Both" : "DeviceCard_Source_Scan")}
-            </span>
-          )}
           {intToPaddedId(device.id)}
         </span>
       </div>
@@ -191,6 +189,12 @@ export function DeviceCard({
             {t("DeviceCard_Stop")}
           </Button>
         </div>
+        <span
+          aria-hidden="true"
+          className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
+        >
+          {t("DeviceCard_DetailHint")}
+        </span>
         <span className="shrink-0 rounded-full border border-[hsl(var(--border))] px-2 py-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
           {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
         </span>

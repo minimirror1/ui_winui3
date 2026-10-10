@@ -29,4 +29,28 @@ describe("App shell routing", () => {
     expect(screen.getByText("연결 설정")).toBeInTheDocument();
     await flushIpc();
   });
+
+  it("shows the three nav groups", async () => {
+    render(<App />);
+    await flushIpc();
+
+    expect(screen.getByText("운영")).toBeInTheDocument();
+    expect(screen.getByText("진단")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "설정" })).toBeInTheDocument();
+    expect(screen.getAllByText("설정").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("highlights only 매장·서버 설정 at /settings/backend", async () => {
+    render(<App />);
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("link", { name: "매장·서버 설정" }));
+    await flushIpc();
+
+    expect(screen.getByRole("link", { name: "매장·서버 설정" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "설정" })).not.toHaveAttribute("aria-current");
+  });
 });
