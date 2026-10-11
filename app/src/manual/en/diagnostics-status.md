@@ -36,7 +36,11 @@ Communication with the store server. The table shows the following.
 | **Latest error** | The most recent error, in plain words |
 
 Hover over **Latest error** to see exactly what the server sent back.
-The **Tx** · **Rx** dots below blink the moment anything is exchanged with the server.
+
+Below the table there is one more line reading **Online** or **Offline** (the same thing as the
+**Connection** row). Under that, the **Tx** · **Rx** dots blink the moment anything is exchanged
+with the server. The **Serial** card above orders them **Rx** · **Tx** and this card orders them
+**Tx** · **Rx**, so read the labels rather than the positions.
 
 ## Server connection test {#서버-연결-테스트}
 

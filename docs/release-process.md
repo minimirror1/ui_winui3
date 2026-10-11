@@ -136,6 +136,11 @@ https://releases.invalid/acc/latest.json
       `routes/release-notes/icons.ts` 의 키 중 하나)
 - [ ] `pnpm test` — `src/data/release-notes.test.ts` 가 "최신 카탈로그 항목 == 앱 버전"을
       강제한다. 노트를 빠뜨리면 여기서 깨진다.
+- [ ] **앱 내 매뉴얼** (`app/src/manual/{ko,en}/*.md`, 규칙: `docs/manual/CONTENT-GUIDE.md`):
+      이번 릴리즈에서 바뀐 화면·라벨·동작을 한국어 원문에 먼저 반영하고 영어 번역을 맞춘다.
+      새 기능이면 토픽 frontmatter `since: X.Y.Z` 또는 본문 `> [!SINCE X.Y.Z]` 를 붙이고,
+      보드 펌웨어가 필요한 기능은 `firmware:` / `> [!WARNING]` 으로 표시한다.
+      `pnpm test` 가 ko/en 토픽·앵커 동일성, 화면 키 커버리지, 링크·버전 형식을 검사한다.
 
 ### 3.3 Windows 에서 빌드 + 서명
 

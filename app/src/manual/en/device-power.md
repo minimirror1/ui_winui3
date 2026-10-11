@@ -5,6 +5,7 @@ section: operate
 order: 10
 parent: device-detail
 summary: Slide the safety lock open and switch the power relay ON/OFF. You also clear the error state here.
+since: 1.1.9
 keywords: [power, relay, safety lock#안전-잠금, slide to unlock#안전-잠금, slider#안전-잠금, auto-lock#자동-잠금, apply power, cut power, clear error#오류-상태, reset error#오류-상태]
 screens: [device/power]
 ---
@@ -18,15 +19,24 @@ A **safety lock** guards it so a stray click cannot cut power to the device.
 > The relay directly cuts or supplies device power. Avoid switching OFF during motion playback,
 > and verify load safety before switching ON.
 
-> [!SINCE 1.1.9]
-> Relay control on the Power tab exists from 1.1.9.
-
 ## What is on the screen {#화면-구성}
 
-The heading is **Power Relay**, with the current lock state at the right.
+The heading is **Power Relay**. The lock state is shown in two places with different wording, so
+keep track of which one you are reading.
+
+**The badge at the right end of the heading** — the current lock state, in one phrase.
 
 - **● Safety lock** — locked (the default).
 - **● Control enabled** — the lock is open.
+
+**The title of the safety-control area on the right** — the same state next to a padlock icon,
+with an explanation.
+
+- While locked — **Safety Lock (default)** / *Disabled to prevent accidental clicks*
+- While open — **Relay Control Active** / *Re-locks automatically 15s after an action*
+
+The text inside the slider bar below it also changes: **▶ Slide to unlock relay** while locked,
+**Relay Control Active** once it is open.
 
 The status area on the left shows **Current status** and, under the **Main Power** label, `ON`
 or `OFF` in large text, with **Load** and **Status** below it.
@@ -38,7 +48,8 @@ or `OFF` in large text, with **Load** and **Status** below it.
 ## Opening the safety lock {#안전-잠금}
 
 1. **Drag** the handle of the rounded bar labelled **▶ Slide to unlock relay** all the way to the end.
-2. Let go at the end and the lock opens. The indicator changes to **Relay Control Active**.
+2. Let go at the end and the lock opens. The heading badge changes to **● Control enabled**, and
+   the safety-control title and the text inside the bar change to **Relay Control Active**.
 3. If you let go before the end, the handle snaps back and the lock stays closed.
 
 > [!NOTE]
@@ -59,8 +70,10 @@ Slide the lock open again and act within 15 seconds.
 
 ## Switching power on / off {#전원-조작}
 
-- **Apply Power (ON)** — only available while the lock is open and the current state is `OFF`.
+There are two buttons: **Cut Power (OFF)** on the left and **Apply Power (ON)** on the right.
+
 - **Cut Power (OFF)** — only available while the lock is open and the current state is `ON`.
+- **Apply Power (ON)** — only available while the lock is open and the current state is `OFF`.
 
 In other words, the button for the state you are already in is always disabled.
 If a command is rejected, the reason appears in red under the button.

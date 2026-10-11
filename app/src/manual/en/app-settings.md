@@ -45,11 +45,13 @@ These values are used to build the time sent to the devices.
 - **Country Code** — *2-letter ISO country code (e.g. KR)*. Only two letters go in and they are
   upper-cased automatically. It is saved when the field loses focus, and the first time zone of
   that country is selected along with it.
-- **Time Zone** — pick it by region name. Picking one also changes the country code to match.
+- **Time Zone** — pick it from the list. Each entry reads **country code · country name · current
+  offset** (for example `KR 대한민국 +09:00`). The offset is for today's date, so it shifts with
+  daylight saving time. Picking one also changes the country code to match.
 
 > [!SINCE 1.1.16]
-> Picking a time zone by region name is how it works from 1.1.16. The dates on which daylight
-> saving time starts and ends are applied automatically.
+> Picking by time zone instead of a fixed per-country offset is how it works from 1.1.16. The
+> dates on which daylight saving time starts and ends are applied automatically.
 
 > [!TIP]
 > You can see which time is being sent to the devices right now on the

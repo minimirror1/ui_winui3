@@ -4,6 +4,7 @@ title: Store and server connection settings
 section: setup
 order: 20
 summary: Sets up the server connection from end to end — the API key, registering the store, PC and objects, the mapping, and saving.
+since: 1.1.7
 keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, object#오브제-매핑, mapping#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
 screens: [setup/server]
 ---
@@ -13,6 +14,10 @@ screens: [setup/server]
 **Setup › Store & server** is the screen that attaches this PC to the store server.
 *Compare and sync the server catalog with this PC's local backend settings.*
 
+The screen is split into two columns. **Server selection** (plus **Open registration wizard**)
+and **Connection info** are on the left; **Local PC settings** and **Object mapping** are on
+the right.
+
 When installing, work through it in this order.
 
 1. Enter the [API key](#api-키).
@@ -20,14 +25,21 @@ When installing, work through it in this order.
 3. If they are not on the server yet, create the store, the PC and the objects with the
    [registration wizard](#등록-마법사).
 4. Match the server objects to device IDs under [Object mapping](#오브제-매핑).
-5. Press **Save** at the top right.
+5. Press **Save** at the top right. The result message appears to the left of the **Save**
+   button — for example **저장했습니다.** ("Saved.").
 6. Confirm with **Test connection** on
    [Diagnostics › Connection status](manual:diagnostics-status#서버-연결-테스트).
 
 > [!WARNING]
 > Values on this screen are only written to this PC when you press **Save**. Do not leave the
-> screen without pressing it. The **API key** is the one exception — it is saved separately the
-> moment you press the **Set** button beside its field.
+> screen without pressing it. There are two exceptions: the **API key** is saved separately the
+> moment you press the **Set** button beside its field, and **Save** in the **Edit object
+> mapping** dialog also writes straight away. Neither needs the screen's **Save** afterwards.
+
+> [!NOTE]
+> The status messages this screen shows next to **Save** (saving, applying server values,
+> comparing, the store list being empty) are hard-coded in Korean and stay Korean even with the
+> app set to English. Only the field labels and buttons are translated.
 
 ## API key {#api-키}
 
@@ -60,10 +72,11 @@ If no key is stored, the **Backend API key** dialog appears when you start the p
 ### Entering or changing the key later {#api-키-변경}
 
 1. On the **Connection info** card, press **Edit connection info**.
-2. Enter the key in the **X-API-Key** field.
+2. Enter the key in the field inside the **X-API-Key** box that unfolds below.
 3. Press **Set** next to it.
-4. Check that the card changes to **An API key is set.**
+4. Check that the note in the same box changes to **An API key is set.**
    While there is none it reads **No API key is set.**
+   That note is only visible while **Edit connection info** has the card unfolded.
 
 ## Server selection {#서버-선택}
 
@@ -77,6 +90,8 @@ from the server.
    **Local PC settings** and **Store & PC identifiers** below.
 
 - **Loading…** is shown while a list is being fetched.
+- If the chosen country has no stores, **해당 국가에 등록된 스토어가 없습니다.** ("No stores are
+  registered for this country.") appears.
 - If a list could not be fetched, the reason appears in its place.
 - **Apply server values** can only be pressed once the PC is picked and all its details are loaded.
 
@@ -86,10 +101,13 @@ read-only. When there are none it reads **No objects yet.**
 ## Registration wizard {#등록-마법사}
 
 Use this when putting a new store or a new PC on the server for the first time.
-Press **Open registration wizard**. It is disabled until a country code is picked, with the hint
+Press **Open registration wizard**, right below **Apply server values** on the
+**Server selection** card. It is disabled until a country code is picked, with the hint
 **Select a country code first to enable registration.**
 
 There are three steps, and in each one you choose either **Select existing** or **Create new**.
+The **Edit** button on the **Select existing** side is disabled until you pick an item from the
+list first.
 
 > [!WARNING]
 > **If a step fails partway through, any Store/PC/Object already created will not be rolled back
@@ -122,7 +140,9 @@ There are three steps, and in each one you choose either **Select existing** or 
   **End Time** · **Board ID** · **Board Type** · **Firmware Version** are all filled in.
 
 Pressing **Finish** applies the result to **Server selection** and the identifier fields below,
-and closes the dialog. **Back** returns to the previous step, and **Cancel** closes the dialog.
+and closes the dialog. **Back** appears from step 2 and returns to the previous step. **Cancel**
+closes the dialog at any point. If a step fails, the reason stays in red at the bottom of the
+dialog and it does not advance.
 
 ## Connection info {#서버-접속-정보}
 
@@ -130,7 +150,11 @@ This is normally locked (**Connection info is locked.**).
 To change it, press **Edit connection info**, and lock it again with **Lock connection info**
 when you are done.
 
-- **Sync Enabled** — turn it off and nothing is exchanged with the server periodically.
+- **Sync Enabled** — turn it off and nothing is exchanged with the server periodically. This
+  switch sits outside the lock, so you can flip it without pressing **Edit connection info**.
+
+The three items below are only visible once **Edit connection info** has unlocked the card.
+
 - **Base URL** — enter the full address starting with `https://`. Paths such as `/v1/service` are
   appended by the program, so do not type them.
 - **Bearer Token** — only fill this in when the server requires it.
@@ -151,9 +175,10 @@ Below it, **Store & PC identifiers** holds **Store ID** · **Store Name** ·
 **Store Country Code** · **PC ID**. **Apply server values** or the registration wizard usually
 fills these in, so you rarely need to edit them yourself.
 
-**Compare with server** checks these values against the server values and shows a summary plus
-per-item results in the **Comparison result** box. Items that do not match are in red, and the
-reason also appears under the matching input field.
+**Compare with server**, at the right of the card heading, checks these values against the server
+values and shows a summary plus per-item results in the **Comparison result** box at the bottom
+of the card. Items that do not match are in red. For three of them — **Software Version** ·
+**Store Country Code** · **PC ID** — the reason also appears directly under the input field.
 
 ## Object mapping {#오브제-매핑}
 
@@ -171,9 +196,7 @@ The columns are **Object name** · **Server object ID** · **Local ID**.
   **Not in current server list** area at the bottom of the dialog. That means the object was
   deleted on the server or you picked a different store — clear the field if you do not need it.
 - Closing with **Cancel** discards your edits.
-
-> [!SINCE 1.1.7]
-> The store/server settings screen and the object mapping editor exist from 1.1.7.
+- If there are no server objects at all, the dialog only shows **No objects yet.**
 
 > [!TIP]
 > With an empty mapping there is no data to upload to the server. The **Sync status** step of the

@@ -5,7 +5,7 @@ section: operate
 order: 20
 parent: device-detail
 summary: Send motion files to and from the device, and open and edit the settings files stored on it.
-firmware: "Sending and receiving motion files requires support in the board firmware"
+firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
 keywords: [files, motion files#모션-파일, send#장치로-보내기, receive#장치에서-받기, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
@@ -18,10 +18,12 @@ The **Files** tab has two parts.
 2. **Device files (advanced)** — a collapsed area. Edits the small settings files on the device directly.
 
 > [!WARNING]
-> Sending and receiving **Motion files** only works if the board firmware supports the
-> dedicated commands (chunked transfer). Those commands are not in the real board firmware yet
-> and today only the virtual device answers them. On a real device the list may be empty or you
-> may get errors. Ask your installer about the firmware schedule.
+> **Receive** and **Send** need the board firmware to support the dedicated chunked-transfer
+> commands, and those commands are not in the real board firmware yet (today only the virtual
+> device answers them). So both actions fail on a real device.
+> Those two actions are the only parts that need firmware. Listing the files (**Refresh**) uses a
+> command that has always existed and works on a real device. Seeing the list does not mean
+> transfers will work. Ask your installer about the firmware schedule.
 
 > [!SINCE 1.1.18]
 > Motion file transfer and the transfer progress display exist from 1.1.18.
@@ -54,9 +56,10 @@ Two things are checked before sending.
 
 ### Transfer {#전송-진행}
 
-When a transfer starts, a **Transfer** box opens at the top.
+When a transfer starts, a progress box opens above the two sections.
+Its heading is **Receiving** or **Sending** followed by the file name (for example
+**Sending — mt_01.csv**).
 
-- Its heading is **Receiving** or **Sending** plus the file name.
 - Alongside the progress bar you get `bytes transferred / total bytes` as numbers.
 - **Speed**, **Time remaining** and **Retries** are shown too. **Retries** counts only this transfer.
 - **Cancel transfer** can be pressed at any time while the box is up. Pressing it after the

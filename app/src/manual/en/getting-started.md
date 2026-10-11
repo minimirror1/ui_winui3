@@ -17,13 +17,15 @@ how the screen is divided.
 
 | Where | Name | What it does |
 |-------|------|--------------|
-| Top | Title bar | Indicators for the current state, and the **Stop All** button |
+| Top | Title bar | On the left the program name, the version badge and the **Manual** button; on the right the state indicators and the **Stop All** button |
 | Left | Menu | Moves between **Overview**, **Setup** and **Diagnostics** |
 | Middle | Body | The content of the selected screen |
 
 ## Title bar {#titlebar}
 
-The items below sit in the title bar, from left to right.
+The items below sit in the title bar, from left to right. The first two (the **version badge**
+and the **Manual** button) sit right beside the program name; the rest are gathered at the right
+end.
 
 ### Version badge {#version-badge}
 
@@ -33,6 +35,11 @@ If the version cannot be read, it shows **dev build**.
 
 > [!SINCE 1.1.17]
 > The version in the title bar and the release notes screen exist from 1.1.17.
+
+### Manual button {#manual-button}
+
+The **Manual** button sits immediately to the right of the version badge. Pressing it opens this
+manual. All the ways in are collected [below](#manual).
 
 ### Connection chip {#connection-chip}
 
@@ -57,12 +64,13 @@ If you press it while **Offline**, the server connection test runs automatically
 ### Clock chip {#clock-chip}
 
 Shows the time being sent to the devices. A green dot means **Internet time synced**, a yellow
-dot means **Using PC clock**. Press it to jump to the **Time Synchronization** card on
-[Diagnostics › Connection status](manual:diagnostics-status#시간-동기화).
+dot means **Using PC clock** (that wording appears when you hover over the chip). Press it to go
+to [Diagnostics › Connection status](manual:diagnostics-status#시간-동기화); the
+**Time Synchronization** card at the bottom of that screen spells out the same thing in text.
 
 ### Stop All {#stop-all-chip}
 
-The red **Stop All** button. It stops every device in the list at once.
+The red **Stop All** button. It stops every device the last **Scan Devices** run found, at once.
 [Stop All](manual:stop-all) covers it in detail.
 
 ## Left menu {#sidebar}
@@ -78,9 +86,23 @@ The red **Stop All** button. It stops every device in the list at once.
 
 ## How to open the manual {#manual}
 
-- Press the **Manual** button in the title bar.
-- Or press `F1` on the keyboard.
-- Press a **?** button inside a screen to open the page for that screen directly.
+There are three ways in.
+
+- **The Manual button in the title bar** — opens the manual screen. On the left you get a
+  **Search manual** field, an **Index** link and the full table of contents below them; opening a
+  page adds that page's **On this page** list. On a narrow window the left pane folds behind a
+  **Contents** button.
+- **`F1`** — raises the help for the screen you are on as a small dialog. On a screen with no
+  page of its own (the manual screen itself, for instance) it opens the manual home instead.
+  `F1` does nothing while another dialog is open.
+- **The ? (Help) button inside a screen** — raises the same dialog as `F1`. You will find it
+  next to the heading on **Overview**, **Setup** and **Diagnostics**, at the right end of the tab
+  row on **device detail**, and next to the **Release Notes** heading. On **Setup**,
+  **Diagnostics** and **device detail** it opens the page for the tab that is currently open.
+
+The help dialog has **Open in manual** and **Close** buttons at the bottom.
+**Open in manual** opens the same page full-size on the manual screen.
+`Esc` closes it too.
 
 ## Order to follow on a first install {#first-run}
 

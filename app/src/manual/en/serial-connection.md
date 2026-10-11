@@ -66,6 +66,11 @@ This is the ID range that **Scan Devices** on **Overview** uses by default. Ente
 fields, **Start ID** and **End ID**. Values are clamped to 1–254, and if the start is greater
 than the end the two are swapped automatically. The values are saved when the field loses focus.
 
+> [!NOTE]
+> The limit here is **254**, but the **Scan Devices** dialog and the saved list accept up to
+> **255**. A device with ID 255 is out of reach of this field, so find it once by typing 255
+> into **End ID** in the scan dialog. → [Overview dashboard](manual:dashboard#장치-검색)
+
 > [!TIP]
 > If a device in the saved list is reported as "missing" even though it is running fine, its ID
 > may be outside this range. See the [Overview dashboard](manual:dashboard#누락-장치).

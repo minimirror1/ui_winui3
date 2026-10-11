@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { HelpSheet } from "./HelpSheet";
 import { useHelpStore } from "@/stores/helpStore";
 import { StopAllButton } from "@/shell/StopAllButton";
-import { getTopic, type Topic } from "@/manual";
+import { getTopic, renderTopic, type Topic } from "@/manual";
 
 vi.mock("@/manual", async () => {
   const actual = await vi.importActual<typeof import("@/manual")>("@/manual");
@@ -52,7 +52,9 @@ describe("HelpSheet", () => {
     const topic = getTopic("ko", "getting-started")!;
     expect(screen.getByRole("heading", { name: topic.title, level: 2 })).toBeInTheDocument();
     expect(screen.getByText(topic.summary)).toBeInTheDocument();
-    expect(screen.getByText("왼쪽부터 오른쪽으로 다음 항목이 놓여 있습니다.")).toBeInTheDocument();
+    // Content-agnostic: the first h2 of the real topic body is rendered inside the sheet.
+    const firstH2 = renderTopic(topic.body, "ko").headings.find((h) => h.level === 2)!;
+    expect(screen.getByRole("heading", { name: firstH2.text, level: 2 })).toBeInTheDocument();
   });
 
   it("renders a since badge when the topic defines one", () => {

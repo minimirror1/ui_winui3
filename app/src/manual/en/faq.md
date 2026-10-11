@@ -130,10 +130,12 @@ Saving in that state would wipe the tail of the original file on the device, so 
 
 ## Motion files cannot be transferred {#모션-파일-전송-불가}
 
-This is when the list under **Files › Motion files** is empty or a transfer fails.
+This is when **Receive** or **Send** fails under **Files › Motion files**. Seeing the list while
+only the transfer fails is the expected state today.
 
-This feature only works if the board firmware supports the dedicated commands. Those commands are
-not in the real board firmware yet. Ask your installer whether the firmware has been applied.
+**Receive** and **Send** only work if the board firmware supports the dedicated chunked-transfer
+commands, and those commands are not in the real board firmware yet. Listing uses an older
+command and does work on a real device. Ask your installer whether the firmware has been applied.
 → [Files tab](manual:device-files#모션-파일)
 
 ## The power buttons cannot be pressed {#전원-버튼-비활성}

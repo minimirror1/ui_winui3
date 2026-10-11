@@ -11,8 +11,8 @@ screens: [dashboard]
 # Overview dashboard
 
 **Overview** in the left menu is the operating screen that shows the store devices as cards.
-The heading is **Overview**, with a **Scan Devices** button and a **⋯** (**List actions**)
-button next to it.
+The heading is **Overview**, followed by a **?** (**Help**) button, a **Scan Devices** button
+and a **⋯** (**List actions**) button.
 
 ## Summary row {#요약-줄}
 
@@ -87,8 +87,15 @@ The device list is built by sweeping a range of IDs.
 
 If a value is wrong, **Start Scan** is disabled and the reason is shown.
 
-- **Ids must be between 1 and 255**
+- **Ids must be between 1 and 255** — when either field is empty or outside 1–255
 - **Start ID cannot be greater than End ID**
+
+> [!NOTE]
+> The upper limit differs by place. The **Scan Devices** dialog and the
+> [saved list](#저장-목록) accept **1–255**, but **Scan Range** on **Setup › Connection** is
+> clamped to **1–254**. A device with ID 255 is therefore out of reach of **Scan Range** and has
+> to be found by typing 255 into **End ID** in the scan dialog.
+> → [Serial connection settings](manual:serial-connection#스캔-범위)
 
 ## Saved list {#저장-목록}
 
@@ -107,7 +114,7 @@ In the editor you can edit the **ID** · **Name** · **Note** columns directly.
 3. Press **Save**. A **Saved device list (N)** notification appears.
 
 - If IDs collide, **Duplicate ids: …** appears and you cannot save.
-- If an ID is out of range, **Ids must be between 1 and 255** appears.
+- If an ID falls outside 1–255, **Ids must be between 1 and 255** appears and you cannot save.
 - To clear the whole list, press **Delete saved list**, then press it once more while the label
   reads **Really delete (click again)**. It reverts if you do not press it again within 3 seconds.
 - If you try to close with unsaved changes, the **You have unsaved changes** dialog appears.

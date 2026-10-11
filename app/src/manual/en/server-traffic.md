@@ -4,6 +4,7 @@ title: Server traffic
 section: troubleshoot
 order: 30
 summary: See the record of requests and responses exchanged with the server, and copy or save it to a file.
+since: 1.1.7
 keywords: [server traffic, server monitor, request#카운터, response#카운터, error#카운터, path, status code#트래픽-목록, duration#트래픽-목록, 401, 403, copy#내보내기]
 screens: [diagnostics/server]
 ---
@@ -13,10 +14,7 @@ screens: [diagnostics/server]
 **Diagnostics › Server traffic** shows the record of what this PC exchanged with the store server.
 The screen heading is **Server Monitor**.
 
-> [!SINCE 1.1.7]
-> The server traffic indicators and the monitor screen exist from 1.1.7.
-
-The **Open server connection test (Connection status)** link at the top takes you to
+The **Open server connection test (Connection status)** link under the heading takes you to
 [Connection status and the server connection test](manual:diagnostics-status#서버-연결-테스트).
 
 ## Counters {#카운터}

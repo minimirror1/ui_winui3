@@ -4,14 +4,14 @@ title: Stop All
 section: operate
 order: 10
 parent: getting-started
-summary: Stops every device at once. The Esc key opens it too.
+summary: Stops every scanned device at once. The Esc key opens it too.
 keywords: [stop all, emergency stop, halt, stop, Esc, shortcut, stop everything]
 ---
 
 # Stop All
 
 The red **Stop All** button at the right of the title bar sends a stop command to every device
-currently in the **Overview** list. You can use it from any screen.
+the last **Scan Devices** run found. You can use it from any screen.
 
 ## How to use it {#how-to}
 
@@ -26,18 +26,26 @@ For example: **Succeeded 2 / Failed 1 (device 003)**
 
 ## What it stops and what it does not {#scope}
 
-- What it stops: **motion playback** on each device in the list. Devices are stopped one after another.
+- What it stops: **motion playback** on each device the last **Scan Devices** run found.
+  Devices are stopped one after another.
 - What it does not stop: **power**. The power relay is left alone.
   If you need to cut power, do it per device from the [Power tab](manual:device-power).
 
 > [!WARNING]
-> Devices that are not in the list are not stopped. The **Overview** list is built from the last
-> **Scan Devices** result and the saved list. To be sure every device in the store stops, first
-> check that they are all in the
-> [saved device list](manual:serial-connection#저장-장치-목록).
+> **A device that was not found by the scan is not stopped.** What counts is the
+> **scan result, not the saved list**. The dashed cards on **Overview** — devices that are in the
+> saved list but were not found by the last scan — get no stop command, and adding a device to
+> the saved list does not change that.
+> To be sure every device in the store stops, run **Scan Devices** until they are all found and
+> then press **Stop All**. If a dashed card is still there, this button cannot stop that device.
+> → [Missing devices](manual:dashboard#누락-장치)
 
 ## How the Esc key behaves {#esc}
 
 `Esc` only raises **Confirm Stop All** when no dialog is open.
-If another dialog (for example **Scan Devices**) is open, `Esc` closes that dialog instead.
-Press `Esc` once more after closing it and the confirmation dialog opens.
+
+- If another dialog is open (for example **Scan Devices**, or the help dialog), `Esc` closes that
+  dialog instead. Press `Esc` once more after closing it and the confirmation dialog opens.
+- While the **Connection status** panel is open, `Esc` does nothing at all. That panel does not
+  close on `Esc`, so click outside it once to dismiss it and then press `Esc`.
+- While the **⋯** (**List actions**) menu is open, `Esc` only closes the menu.

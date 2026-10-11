@@ -18,7 +18,8 @@ The tab that opens first is **Overview**.
 A single line at the top of the screen gathers the summary for that device.
 
 - Left arrow — goes back to **Overview**.
-- **‹** / **›** — moves to the previous / next device in the list. Disabled at either end.
+- **‹** / **›** — moves to the previous / next device in the list, keeping the tab you were on.
+  Disabled at either end.
 - The 3-digit ID, the device name, and the status in large text (**No response** / **Error** /
   **Playing** / **Paused** / **Stopped** / **Unknown**)
 - Three badges on the right
@@ -34,6 +35,9 @@ A single line at the top of the screen gathers the summary for that device.
 | **Power** | Power relay ON/OFF → [Power tab](manual:device-power) |
 | **Files** | Sending and receiving motion files, editing device files → [Files tab](manual:device-files) |
 | **Inspect** | Motor status and device information → [Inspect tab](manual:device-inspect) |
+
+The **?** (**Help**) button at the right end of the tab row raises the help for the tab that is
+currently open, and so does `F1`. Switch tabs and the help switches with it.
 
 ## File Information {#파일-정보}
 

@@ -85,4 +85,4 @@ A single line at the bottom of the screen.
 
 - `TX` / `RX` / `Total` — bytes sent, bytes received, and the sum
 - **Clear counts** — resets just those three numbers to 0. The list above is not cleared.
-- At the right end you get **LIVE** (green dot) or **Paused**.
+- To the right of it you get **LIVE** (green dot) or **● Paused**.
