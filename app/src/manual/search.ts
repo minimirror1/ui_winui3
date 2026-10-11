@@ -65,7 +65,7 @@ function buildIndex(lang: SupportedLanguage): MiniSearch<IndexedDoc> {
   metaByLang.set(lang, meta);
 
   const docs: IndexedDoc[] = getAllTopics(lang).map((topic) => {
-    const { headings } = renderTopic(topic.body, lang);
+    const { headings } = renderTopic(topic.body, lang, topic.title);
     meta.set(topic.id, { topic, headings });
     return {
       id: topic.id,

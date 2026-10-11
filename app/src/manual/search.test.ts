@@ -44,6 +44,25 @@ describe("searchManual", () => {
     expect(hits.some((hit) => hit.id === "device-power")).toBe(true);
   });
 
+  it("'estop' and 'emergency stop' surface stop-all near the top via the 전체 정지 synonym group", () => {
+    for (const query of ["estop", "emergency stop"]) {
+      const hits = searchManual("ko", query).slice(0, 3);
+      expect(hits.some((hit) => hit.id === "stop-all")).toBe(true);
+    }
+  });
+
+  it("'serial' (English) surfaces a serial topic near the top via the 시리얼/serial synonym group", () => {
+    const hits = searchManual("ko", "serial").slice(0, 3);
+
+    expect(hits.some((hit) => hit.id === "serial-connection" || hit.id === "serial-monitor")).toBe(true);
+  });
+
+  it("'dashboard' (English) surfaces the 현황 topic near the top via the 현황/dashboard synonym group", () => {
+    const hits = searchManual("ko", "dashboard").slice(0, 3);
+
+    expect(hits.some((hit) => hit.id === "dashboard")).toBe(true);
+  });
+
   it("resolves a matched heading anchor and the topic's summary as the snippet", () => {
     const topic = getTopic("ko", "getting-started")!;
     const headingIds = new Set(renderTopic(topic.body, "ko").headings.map((h) => h.id));

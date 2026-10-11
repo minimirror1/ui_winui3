@@ -70,6 +70,17 @@ describe("ManualTopicPage", () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
+  it("resets the content scroll position to top when navigating to a new topic without ?h=", () => {
+    renderAt("/manual/getting-started");
+
+    const scrollContainer = screen.getByTestId("manual-scroll-container");
+    scrollContainer.scrollTop = 200;
+
+    fireEvent.click(screen.getByText(/^다음:/));
+
+    expect(scrollContainer.scrollTop).toBe(0);
+  });
+
   it("highlights the active heading when IntersectionObserver reports it visible", () => {
     renderAt("/manual/getting-started");
 

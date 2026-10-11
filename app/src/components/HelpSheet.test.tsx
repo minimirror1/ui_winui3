@@ -175,6 +175,43 @@ describe("HelpSheet", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/manual/getting-started");
   });
 
+  it("opens with focus on the heading, not on a content link, and scrolled to the top", () => {
+    render(
+      <MemoryRouter>
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+
+    act(() => {
+      useHelpStore.getState().open({ topicId: "getting-started" });
+    });
+
+    const topic = getTopic("ko", "getting-started")!;
+    const heading = screen.getByRole("heading", { name: topic.title, level: 2 });
+    expect(document.activeElement).toBe(heading);
+    expect(document.activeElement?.tagName).not.toBe("A");
+  });
+
+  it("resets the content scroll position when switching topics while open", () => {
+    render(
+      <MemoryRouter>
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+
+    act(() => {
+      useHelpStore.getState().open({ topicId: "getting-started" });
+    });
+    const scrollContainer = document.querySelector(".manual-prose.overflow-y-auto") as HTMLElement;
+    scrollContainer.scrollTop = 150;
+
+    act(() => {
+      useHelpStore.getState().open({ topicId: "device-power" });
+    });
+
+    expect(scrollContainer.scrollTop).toBe(0);
+  });
+
   it("'닫기' closes the sheet without navigating", () => {
     render(
       <MemoryRouter>

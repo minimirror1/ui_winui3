@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { SupportedLanguage } from "@/i18n";
@@ -43,11 +43,14 @@ export function ManualShell({
   lang,
   currentTopicId,
   headingToc,
+  contentRef,
   children,
 }: {
   lang: SupportedLanguage;
   currentTopicId: string | null;
   headingToc?: ManualShellHeadingToc;
+  /** Attached to the scrollable content pane, so a page (e.g. `ManualTopicPage`) can reset scroll on topic change. */
+  contentRef?: RefObject<HTMLDivElement>;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -97,7 +100,9 @@ export function ManualShell({
             )}
           </nav>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div ref={contentRef} data-testid="manual-scroll-container" className="min-h-0 flex-1 overflow-y-auto">
+          {children}
+        </div>
       </div>
     </div>
   );

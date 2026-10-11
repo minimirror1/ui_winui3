@@ -55,6 +55,31 @@ function stripExplicitHeadingIds(markdown: string): { markdown: string; explicit
   return { markdown: stripped, explicitIds };
 }
 
+const LEADING_H1_RE = /^#(?!#)[ \t]+([^\n]*)\n?/;
+
+/**
+ * The reader (`ManualTopicPage`) and `HelpSheet` already render the frontmatter `title` as the
+ * page/sheet heading, so a body that repeats it as `# Title` (every topic does, see
+ * `docs/manual/CONTENT-GUIDE.md`) would show it twice — and unstyled the second time, since
+ * `.manual-prose` has no `h1` rule. Dropping it here (rather than in all ~32 source files) keeps
+ * the fix in one place. If the leading H1 doesn't match `title` it is demoted to `##` instead of
+ * dropped, so real content is never silently discarded — it just loses the "is this a duplicate
+ * title" ambiguity and renders/indexes like any other heading.
+ */
+function stripLeadingTitleHeading(markdown: string, title?: string): string {
+  if (title === undefined) {
+    return markdown;
+  }
+  const match = LEADING_H1_RE.exec(markdown);
+  if (!match) {
+    return markdown;
+  }
+  if (match[1].trim() !== title.trim()) {
+    return `#${markdown}`;
+  }
+  return markdown.slice(match[0].length).replace(/^\n+/, "");
+}
+
 const CALLOUT_RE =
   /^ {0,3}>[ \t]?\[!(NOTE|TIP|WARNING|SINCE[ \t]+(\d+\.\d+\.\d+))\][ \t]*(?:\r?\n|$)((?: {0,3}>[ \t]?.*(?:\r?\n|$))*)/;
 
@@ -158,8 +183,8 @@ const marked = new Marked({
   },
 });
 
-export function renderTopic(markdown: string, lang: SupportedLanguage): RenderResult {
-  const { markdown: stripped, explicitIds } = stripExplicitHeadingIds(markdown);
+export function renderTopic(markdown: string, lang: SupportedLanguage, title?: string): RenderResult {
+  const { markdown: stripped, explicitIds } = stripExplicitHeadingIds(stripLeadingTitleHeading(markdown, title));
   currentLang = lang;
   explicitIdQueue = explicitIds;
   headingPointer = 0;

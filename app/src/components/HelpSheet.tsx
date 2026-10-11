@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,18 @@ export function HelpSheet() {
   const close = useHelpStore((state) => state.close);
   const topic = topicId ? getTopic(lang, topicId) : undefined;
 
-  const rendered = useMemo(() => (topic ? renderTopic(topic.body, lang) : null), [topic, lang]);
+  const rendered = useMemo(() => (topic ? renderTopic(topic.body, lang, topic.title) : null), [topic, lang]);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Reopening (or switching topics while open) must not leave the sheet scrolled to wherever the
+  // previous content's focused link happened to be — see M7.
+  useEffect(() => {
+    if (topicId && scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [topicId]);
 
   const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-manual-link]");
@@ -35,11 +46,13 @@ export function HelpSheet() {
   };
 
   return (
-    <Dialog open={topic !== undefined} onOpenChange={(open) => !open && close()}>
+    <Dialog open={topic !== undefined} onOpenChange={(open) => !open && close()} initialFocusRef={headingRef}>
       {topic && rendered && (
         <>
           <DialogHeader>
-            <DialogTitle>{topic.title}</DialogTitle>
+            <DialogTitle ref={headingRef} tabIndex={-1}>
+              {topic.title}
+            </DialogTitle>
             {topic.since && (
               <span className="inline-block rounded bg-[hsl(var(--muted))] px-2 py-0.5 text-xs text-[hsl(var(--muted-foreground))]">
                 {t("Manual_SinceBadge", { version: topic.since })}
@@ -54,6 +67,7 @@ export function HelpSheet() {
           </DialogHeader>
 
           <div
+            ref={scrollRef}
             className="manual-prose max-h-[70vh] overflow-y-auto"
             onClick={handleBodyClick}
             dangerouslySetInnerHTML={{ __html: rendered.html }}

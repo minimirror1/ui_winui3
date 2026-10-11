@@ -26,8 +26,10 @@ keep track of which one you are reading.
 
 **The badge at the right end of the heading** — the current lock state, in one phrase.
 
-- **● Safety lock** — locked (the default).
-- **● Control enabled** — the lock is open.
+| Badge | Meaning |
+|-------|---------|
+| ● Safety lock | Locked (the default). |
+| ● Control enabled | The lock is open. |
 
 **The title of the safety-control area on the right** — the same state next to a padlock icon,
 with an explanation.

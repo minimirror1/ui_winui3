@@ -234,7 +234,10 @@ export function validateHeadingParity(
 function buildHeadingsByTopic(topics: Map<string, Topic>, lang: SupportedLanguage): Map<string, Set<string>> {
   const headings = new Map<string, Set<string>>();
   for (const topic of topics.values()) {
-    headings.set(topic.id, new Set(renderTopic(topic.body, lang).headings.map((heading) => heading.id)));
+    headings.set(
+      topic.id,
+      new Set(renderTopic(topic.body, lang, topic.title).headings.map((heading) => heading.id)),
+    );
   }
   return headings;
 }

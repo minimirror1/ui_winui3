@@ -25,6 +25,36 @@ describe("renderTopic — headings", () => {
   });
 });
 
+describe("renderTopic — leading H1", () => {
+  it("drops a leading H1 that matches the given title, and doesn't count it as a heading", () => {
+    const { html, headings } = renderTopic("# 시작하기\n\nBody text.", "ko", "시작하기");
+
+    expect(html).not.toMatch(/<h1[ >]/);
+    expect(html).toContain("Body text.");
+    expect(headings).toEqual([]);
+  });
+
+  it("demotes a leading H1 to h2 (keeping it, as a real heading) when it doesn't match the title", () => {
+    const { html, headings } = renderTopic("# 다른 제목\n\nBody text.", "ko", "시작하기");
+
+    expect(html).not.toMatch(/<h1[ >]/);
+    expect(html).toContain('<h2 id="다른-제목">다른 제목</h2>');
+    expect(headings).toEqual([{ level: 2, text: "다른 제목", id: "다른-제목" }]);
+  });
+
+  it("leaves a leading H1 untouched when no title is given", () => {
+    const { html } = renderTopic("# 시작하기\n\nBody text.", "ko");
+
+    expect(html).toContain("<h1>시작하기</h1>");
+  });
+
+  it("only treats the very first line as the duplicate title — a later H1 renders normally", () => {
+    const { html } = renderTopic("Intro.\n\n# 시작하기\n\nMore.", "ko", "시작하기");
+
+    expect(html).toContain("<h1>시작하기</h1>");
+  });
+});
+
 describe("renderTopic — callouts", () => {
   it("renders NOTE/TIP/WARNING as an aside with the Korean label", () => {
     const { html } = renderTopic("> [!NOTE]\n> 참고 내용.", "ko");
@@ -100,11 +130,32 @@ describe("renderTopic — images", () => {
   });
 });
 
-describe("renderTopic — real ko/en corpus", () => {
-  it("renders every topic in both languages without throwing", () => {
+describe("renderTopic — list items don't start with a literal bullet-like glyph", () => {
+  it("never renders <li> content starting with ●/○/■/◆/▲ (would double up with the list marker)", () => {
     for (const lang of ["ko", "en"] as const) {
       for (const topic of getAllTopics(lang)) {
-        expect(() => renderTopic(topic.body, lang)).not.toThrow();
+        const { html } = renderTopic(topic.body, lang, topic.title);
+        expect(html).not.toMatch(/<li>(?:<strong>)?[●○■◆▲]/);
+      }
+    }
+  });
+
+  it("shows the device-power lock-state badges as a table instead of a bulleted ● line", () => {
+    for (const lang of ["ko", "en"] as const) {
+      const topic = getAllTopics(lang).find((t) => t.id === "device-power")!;
+      const { html } = renderTopic(topic.body, lang, topic.title);
+      expect(html).toContain("●");
+      expect(html).toMatch(/<table>[\s\S]*●[\s\S]*<\/table>/);
+    }
+  });
+});
+
+describe("renderTopic — real ko/en corpus", () => {
+  it("renders every topic in both languages without throwing, and drops its duplicate H1 title", () => {
+    for (const lang of ["ko", "en"] as const) {
+      for (const topic of getAllTopics(lang)) {
+        const { html } = renderTopic(topic.body, lang, topic.title);
+        expect(html).not.toMatch(/<h1[ >]/);
       }
     }
   });
@@ -113,10 +164,11 @@ describe("renderTopic — real ko/en corpus", () => {
     for (const lang of ["ko", "en"] as const) {
       const topics = getAllTopics(lang);
       const largest = topics.reduce((a, b) => (b.body.length > a.body.length ? b : a));
-      const { html } = renderTopic(largest.body, lang);
+      const { html } = renderTopic(largest.body, lang, largest.title);
 
       expect(html).not.toContain("> [!");
       expect(html).not.toContain("{#");
+      expect(html).not.toMatch(/<h1[ >]/);
       expect(html).toMatch(/manual-callout/);
       expect(html).toMatch(/<(ul|ol)>/);
       if (/^\s*\|.*\|\s*$/m.test(largest.body)) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { getFirstTopicId } from "@/manual";
@@ -27,8 +27,9 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
   const [searchParams] = useSearchParams();
   const anchor = searchParams.get("h");
   const [activeId, setActiveId] = useState<string | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
-  const rendered = useMemo(() => renderTopic(topic.body, lang), [topic.body, lang]);
+  const rendered = useMemo(() => renderTopic(topic.body, lang, topic.title), [topic.body, lang, topic.title]);
   const toc = useMemo(() => buildToc(rendered.headings), [rendered.headings]);
   const flat = useMemo(() => flattenManifest(buildManifest(getAllTopics(lang))), [lang]);
   const index = flat.findIndex((item) => item.id === topic.id);
@@ -59,11 +60,16 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
     return () => observer.disconnect();
   }, [rendered.headings]);
 
+  // Switching topics must land at the top of the new article, not wherever the previous one left
+  // the scroll container — unless the link that brought us here points at a specific heading.
   useEffect(() => {
-    if (!anchor) {
+    if (anchor) {
+      document.getElementById(anchor)?.scrollIntoView();
       return;
     }
-    document.getElementById(anchor)?.scrollIntoView();
+    if (contentRef.current) {
+      contentRef.current.scrollTop = 0;
+    }
   }, [anchor, topic.id]);
 
   const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -82,6 +88,7 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
       lang={lang}
       currentTopicId={topic.id}
       headingToc={{ nodes: toc, activeId, onSelect: (id) => navigate(`/manual/${topic.id}?h=${id}`) }}
+      contentRef={contentRef}
     >
       <article>
         <h1 className="text-lg font-semibold">{topic.title}</h1>

@@ -1,5 +1,15 @@
 import { createPortal } from "react-dom";
-import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  forwardRef,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { cn } from "@/lib/cn";
 
 export interface DialogProps {
@@ -7,6 +17,11 @@ export interface DialogProps {
   /** Called when the user asks to dismiss the dialog (overlay click or the explicit close button). */
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
+  /**
+   * Focus this element on open instead of the first focusable element in the panel — e.g. a
+   * heading, so a screen reader announces the dialog's subject before any content inside it.
+   */
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /** Threads the `DialogTitle` id to `Dialog` so the panel can set `aria-labelledby`. */
@@ -20,7 +35,7 @@ const FOCUSABLE_SELECTOR =
  * Port of WinUI `ContentDialog` — a minimal shadcn-style modal, no Radix dep (matches
  * `components/ui/switch.tsx` / `select.tsx`). Controlled: the caller owns `open`.
  */
-export function Dialog({ open, onOpenChange, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, children, initialFocusRef }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -29,9 +44,13 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
     if (!open) {
       return;
     }
+    if (initialFocusRef?.current) {
+      initialFocusRef.current.focus();
+      return;
+    }
     const focusable = panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
     focusable?.[0]?.focus();
-  }, [open]);
+  }, [open, initialFocusRef]);
 
   useEffect(() => {
     if (!open) {
@@ -107,14 +126,12 @@ export function DialogHeader({ className, children }: { className?: string; chil
   return <div className={cn("mb-3 space-y-1", className)}>{children}</div>;
 }
 
-export function DialogTitle({ className, children }: { className?: string; children: ReactNode }) {
-  const titleId = useContext(DialogTitleIdContext);
-  return (
-    <h2 id={titleId} className={cn("text-sm font-semibold", className)}>
-      {children}
-    </h2>
-  );
-}
+export const DialogTitle = forwardRef<HTMLHeadingElement, ComponentPropsWithoutRef<"h2">>(
+  function DialogTitle({ className, ...props }, ref) {
+    const titleId = useContext(DialogTitleIdContext);
+    return <h2 ref={ref} id={titleId} className={cn("text-sm font-semibold", className)} {...props} />;
+  },
+);
 
 export function DialogFooter({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("mt-4 flex justify-end gap-2", className)}>{children}</div>;
