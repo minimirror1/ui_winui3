@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
+import { HelpButton } from "@/components/HelpButton";
 import { getAppVersion } from "@/ipc/app";
 import {
   findReleaseNote,
@@ -40,7 +41,10 @@ export function ReleaseNotesPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-[hsl(var(--border))] px-4">
-        <span className="text-sm font-medium">{t("ReleaseNotes_Title")}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium">{t("ReleaseNotes_Title")}</span>
+          <HelpButton screenKey="release-notes" />
+        </div>
         <div className="flex items-center gap-2">
           <UpdateCheckButton />
           <button

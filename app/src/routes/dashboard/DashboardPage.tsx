@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { HelpButton } from "@/components/HelpButton";
 import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
@@ -104,6 +105,7 @@ export default function DashboardRoute() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-lg font-semibold">{t("Dashboard_Devices.Text")}</h1>
+        <HelpButton screenKey="dashboard" />
         <Button disabled={isScanning} onClick={() => setScanDialogOpen(true)}>
           {t("Dashboard_Scan.Label")}
         </Button>

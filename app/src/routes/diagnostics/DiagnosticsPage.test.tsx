@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DiagnosticsPage } from "./DiagnosticsPage";
+import { useHelpStore } from "@/stores/helpStore";
+import { getTopicForScreen } from "@/manual";
 
 // Flushes the rejected IPC promises the mounted pages fire when rendering outside a Tauri
 // webview, so later assertions don't trip React's act() warning.
@@ -23,6 +25,10 @@ function renderAt(path: string) {
 }
 
 describe("DiagnosticsPage", () => {
+  afterEach(() => {
+    useHelpStore.getState().close();
+  });
+
   it("mounts the Connection status tab at /diagnostics/status", async () => {
     renderAt("/diagnostics/status");
     await flushIpc();
@@ -82,5 +88,14 @@ describe("DiagnosticsPage", () => {
     expect(screen.getByRole("link", { name: "시리얼 모니터" })).not.toHaveAttribute(
       "aria-current",
     );
+  });
+
+  it("renders a 도움말 button that opens help for the active section", async () => {
+    renderAt("/diagnostics/serial");
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "도움말" }));
+
+    expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "diagnostics/serial")?.id);
   });
 });

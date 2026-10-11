@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { HelpButton } from "@/components/HelpButton";
+import type { ScreenKey } from "@/manual";
 import { DeviceHeader } from "./DeviceHeader";
 import { MotionControlCard } from "./MotionControlCard";
 import { FileInfoCard } from "./FileInfoCard";
@@ -24,6 +26,17 @@ const TAB_LABEL_KEY: Record<DetailTab, string> = {
   inspect: "DeviceDetail_Tab_Inspect",
 };
 
+const TAB_SCREEN_KEY: Record<DetailTab, ScreenKey> = {
+  overview: "device/overview",
+  power: "device/power",
+  files: "device/files",
+  inspect: "device/inspect",
+};
+
+function isDetailTab(value: string | null): value is DetailTab {
+  return value !== null && (TABS as readonly string[]).includes(value);
+}
+
 /**
  * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, the Overview
  * (재생) tab (motion control + file info + a shortcut into 파일 관리), the Power tab (relay
@@ -34,7 +47,19 @@ const TAB_LABEL_KEY: Record<DetailTab, string> = {
 export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<DetailTab>("overview");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab: DetailTab = isDetailTab(tabParam) ? tabParam : "overview";
+  const setTab = (next: DetailTab) => {
+    setSearchParams(
+      (params) => {
+        const updated = new URLSearchParams(params);
+        updated.set("tab", next);
+        return updated;
+      },
+      { replace: true },
+    );
+  };
 
   const device = useDeviceDetailStore((state) => state.device);
   const loadError = useDeviceDetailStore((state) => state.loadError);
@@ -61,7 +86,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
 
   return (
     <div className="space-y-4">
-      <DeviceHeader device={device} onBack={() => navigate("/dashboard")} />
+      <DeviceHeader device={device} onBack={() => navigate("/dashboard")} tab={tab} />
 
       {loadError && (
         <p className="text-sm text-[var(--conn-critical)]" role="alert">
@@ -69,24 +94,27 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
         </p>
       )}
 
-      <div role="tablist" className="flex gap-1 border-b border-[hsl(var(--border))]">
-        {TABS.map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={cn(
-              "px-3 py-2 text-sm font-medium",
-              tab === key
-                ? "border-b-2 border-[hsl(var(--primary))] text-[hsl(var(--foreground))]"
-                : "text-[hsl(var(--muted-foreground))]",
-            )}
-          >
-            {t(TAB_LABEL_KEY[key])}
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-2 border-b border-[hsl(var(--border))]">
+        <div role="tablist" className="flex gap-1">
+          {TABS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={cn(
+                "px-3 py-2 text-sm font-medium",
+                tab === key
+                  ? "border-b-2 border-[hsl(var(--primary))] text-[hsl(var(--foreground))]"
+                  : "text-[hsl(var(--muted-foreground))]",
+              )}
+            >
+              {t(TAB_LABEL_KEY[key])}
+            </button>
+          ))}
+        </div>
+        <HelpButton screenKey={TAB_SCREEN_KEY[tab]} />
       </div>
 
       {tab === "overview" && (

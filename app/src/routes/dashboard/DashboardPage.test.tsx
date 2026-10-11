@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import DashboardRoute from "./DashboardPage";
 import { DEVICE_SCAN_LOG_EVENT } from "@/ipc/events";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { useHelpStore } from "@/stores/helpStore";
 import { missingDevicesInitialState, useMissingDevicesStore } from "@/stores/missingDevicesStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
+import { getTopicForScreen } from "@/manual";
 
 type ListenCallback = (event: { payload: unknown }) => void;
 
@@ -49,6 +51,10 @@ describe("DashboardPage", () => {
     });
     useSavedDevicesStore.setState(savedDevicesInitialState);
     useMissingDevicesStore.setState(missingDevicesInitialState);
+  });
+
+  afterEach(() => {
+    useHelpStore.getState().close();
   });
 
   it("opens the scan dialog from '장치 검색' and seeds its start/end id inputs to 1 and 10 when settings are unavailable", async () => {
@@ -318,5 +324,18 @@ describe("DashboardPage", () => {
 
     expect(screen.getByText(/저장 목록을 읽을 수 없습니다/)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "저장 목록 편집" }).length).toBeGreaterThan(0);
+  });
+
+  it("renders a 도움말 button that opens help for the dashboard", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "도움말" }));
+
+    expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "dashboard")?.id);
   });
 });

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { DeviceDetailPage } from "./DeviceDetailPage";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { useHelpStore } from "@/stores/helpStore";
+import { getTopicForScreen } from "@/manual";
 
 /** Flushes the rejected `devicePing`/`deviceGetMotors` IPC calls (no Tauri backend in tests). */
 async function flushIpc() {
@@ -14,9 +16,22 @@ async function flushIpc() {
   });
 }
 
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="location">
+      {location.pathname}
+      {location.search}
+    </span>
+  );
+}
+
 describe("DeviceDetailPage", () => {
   afterEach(() => {
     useDeviceDetailStore.getState().reset();
+    act(() => {
+      useHelpStore.getState().close();
+    });
   });
 
   it("opens on the Overview tab with the motion control and file info cards, and no motor card", async () => {
@@ -115,5 +130,54 @@ describe("DeviceDetailPage", () => {
     expect(alert).toBeInTheDocument();
     expect(alert.className).toMatch(/text-\[var\(--conn-critical\)\]/);
     expect(alert.className).not.toMatch(/text-red-500/);
+  });
+
+  it("deep link ?tab=power opens the 전원 tab", async () => {
+    render(
+      <MemoryRouter initialEntries={["/devices/3?tab=power"]}>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByRole("tab", { name: "전원" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("falls back to the 재생 tab for an invalid ?tab=", async () => {
+    render(
+      <MemoryRouter initialEntries={["/devices/3?tab=bogus"]}>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByRole("tab", { name: "재생" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("clicking a tab updates the ?tab= query (with history replace)", async () => {
+    render(
+      <MemoryRouter initialEntries={["/devices/3"]}>
+        <LocationProbe />
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("tab", { name: "전원" }));
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/devices/3?tab=power");
+  });
+
+  it("renders a 도움말 button next to the tab strip that opens help for the active tab", async () => {
+    render(
+      <MemoryRouter initialEntries={["/devices/3?tab=power"]}>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "도움말" }));
+
+    expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "device/power")?.id);
   });
 });

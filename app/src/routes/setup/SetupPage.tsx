@@ -1,6 +1,8 @@
 import { Navigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
+import { HelpButton } from "@/components/HelpButton";
+import type { ScreenKey } from "@/manual";
 import { AppTab } from "./AppTab";
 import { ConnectionTab } from "./ConnectionTab";
 import { HoursTab } from "./HoursTab";
@@ -12,6 +14,13 @@ type Section = (typeof SECTIONS)[number];
 function isSection(value: string | undefined): value is Section {
   return SECTIONS.includes(value as Section);
 }
+
+const SECTION_SCREEN_KEY: Record<Section, ScreenKey> = {
+  connection: "setup/connection",
+  server: "setup/server",
+  hours: "setup/hours",
+  app: "setup/app",
+};
 
 /**
  * `/setup/:section` — 연결 · 매장/서버 · 운영시간 · 앱 under a shared tab bar (§A2). Each tab's own
@@ -27,7 +36,10 @@ export function SetupPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
+        <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
+      </div>
       <SectionTabs
         label={t("Setup_Tabs_Label")}
         items={[

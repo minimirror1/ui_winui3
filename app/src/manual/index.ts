@@ -41,6 +41,8 @@ export {
 
 export { useManualLang } from "./useManualLang";
 
+export { useCurrentScreenKey, screenKeyForPath } from "./useCurrentScreenKey";
+
 export { slugify, dedupeSlug } from "./slug";
 
 export { parseFrontmatter, type Frontmatter } from "./frontmatter";

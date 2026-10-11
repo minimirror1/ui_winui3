@@ -53,9 +53,11 @@ function StateBadge({ label, state, color }: { label: string; state: string; col
 export function DeviceHeader({
   device,
   onBack,
+  tab,
 }: {
   device: DeviceDto | null;
   onBack: () => void;
+  tab: string;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -84,7 +86,7 @@ export function DeviceHeader({
           </button>
           <button
             type="button"
-            onClick={() => navigate(`/devices/${prevId}`)}
+            onClick={() => navigate(`/devices/${prevId}?tab=${tab}`)}
             aria-label="Previous device"
             disabled={prevId === undefined}
             className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
@@ -93,7 +95,7 @@ export function DeviceHeader({
           </button>
           <button
             type="button"
-            onClick={() => navigate(`/devices/${nextId}`)}
+            onClick={() => navigate(`/devices/${nextId}?tab=${tab}`)}
             aria-label="Next device"
             disabled={nextId === undefined}
             className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"

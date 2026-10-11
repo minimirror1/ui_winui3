@@ -1,6 +1,8 @@
 import { Navigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
+import { HelpButton } from "@/components/HelpButton";
+import type { ScreenKey } from "@/manual";
 import SerialMonitorRoute from "@/routes/serial-monitor";
 import ServerMonitorRoute from "@/routes/server-monitor";
 import { AdvancedSection } from "./AdvancedSection";
@@ -12,6 +14,12 @@ type Section = (typeof SECTIONS)[number];
 function isSection(value: string | undefined): value is Section {
   return SECTIONS.includes(value as Section);
 }
+
+const SECTION_SCREEN_KEY: Record<Section, ScreenKey> = {
+  status: "diagnostics/status",
+  serial: "diagnostics/serial",
+  server: "diagnostics/server",
+};
 
 /**
  * `/diagnostics/:section` — 연결 상태 · 시리얼 모니터 · 서버 트래픽 under a shared tab bar, plus a
@@ -27,7 +35,10 @@ export function DiagnosticsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold">{t("Nav_Diagnostics")}</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="text-lg font-semibold">{t("Nav_Diagnostics")}</h1>
+        <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
+      </div>
       <SectionTabs
         label={t("Diagnostics_Tabs_Label")}
         items={[

@@ -615,5 +615,10 @@
   "Manual_Prev": "Previous",
   "Manual_Next": "Next",
   "Manual_ToggleNav": "Contents",
-  "Manual_KeywordOtherGroup": "Other"
+  "Manual_KeywordOtherGroup": "Other",
+
+  "Help_ButtonLabel": "Help",
+  "Help_OpenInManual": "Open in manual",
+  "Help_Close": "Close",
+  "Help_F1Hint": "F1: help for this screen"
 }

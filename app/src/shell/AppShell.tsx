@@ -3,8 +3,10 @@ import { useTranslation } from "react-i18next";
 import { LayoutDashboard, Settings as SettingsIcon, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { HelpSheet } from "@/components/HelpSheet";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
 import { TitleBar } from "./TitleBar";
+import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -21,6 +23,7 @@ export function AppShell() {
   const { pathname } = useLocation();
   useTimeSyncEvents();
   useSpacePlayPause();
+  useHelpHotkey();
 
   // `/devices/:id` has no `/dashboard` prefix, so `NavLink`'s own match can't cover it — 현황
   // is still "where you are" when looking at a device's detail, so it highlights for both.
@@ -62,6 +65,7 @@ export function AppShell() {
           </ErrorBoundary>
         </main>
       </div>
+      <HelpSheet />
     </div>
   );
 }

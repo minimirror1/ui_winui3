@@ -615,5 +615,10 @@
   "Manual_Prev": "이전",
   "Manual_Next": "다음",
   "Manual_ToggleNav": "목차",
-  "Manual_KeywordOtherGroup": "기타"
+  "Manual_KeywordOtherGroup": "기타",
+
+  "Help_ButtonLabel": "도움말",
+  "Help_OpenInManual": "매뉴얼에서 열기",
+  "Help_Close": "닫기",
+  "Help_F1Hint": "F1: 현재 화면 도움말"
 }

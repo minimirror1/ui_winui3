@@ -25,14 +25,23 @@ const DEVICE: DeviceDto = {
 
 function LocationProbe() {
   const location = useLocation();
-  return <span data-testid="location">{location.pathname}</span>;
+  return (
+    <span data-testid="location">
+      {location.pathname}
+      {location.search}
+    </span>
+  );
 }
 
-function renderHeader(device: DeviceDto | null, onBack: () => void = () => {}) {
+function renderHeader(
+  device: DeviceDto | null,
+  onBack: () => void = () => {},
+  tab = "overview",
+) {
   return render(
     <MemoryRouter initialEntries={["/devices/3"]}>
       <LocationProbe />
-      <DeviceHeader device={device} onBack={onBack} />
+      <DeviceHeader device={device} onBack={onBack} tab={tab} />
     </MemoryRouter>,
   );
 }
@@ -165,5 +174,12 @@ describe("DeviceHeader", () => {
     renderHeader(null);
     expect(screen.getByRole("button", { name: "Previous device" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Next device" })).toBeDisabled();
+  });
+
+  it("keeps the current tab in the query string when navigating to the previous/next device", () => {
+    renderHeader(DEVICE, () => {}, "power");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next device" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/devices/7?tab=power");
   });
 });
