@@ -14,14 +14,14 @@ describe("useHelpStore", () => {
 
   it("resolves a screen key to the topic that claims it", () => {
     useHelpStore.getState().open({ screenKey: "dashboard" });
-    expect(useHelpStore.getState().topicId).toBe("getting-started");
+    expect(useHelpStore.getState().topicId).toBe("dashboard");
   });
 
   it("resolves a screen key against the current i18n language", async () => {
     await i18n.changeLanguage("en");
     try {
       useHelpStore.getState().open({ screenKey: "device/power" });
-      expect(useHelpStore.getState().topicId).toBe("troubleshooting-basics");
+      expect(useHelpStore.getState().topicId).toBe("device-power");
     } finally {
       await i18n.changeLanguage("ko");
     }

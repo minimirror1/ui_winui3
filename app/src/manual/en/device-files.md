@@ -1,0 +1,95 @@
+---
+id: device-files
+title: Device detail — Files tab
+section: operate
+order: 20
+parent: device-detail
+summary: Send motion files to and from the device, and open and edit the settings files stored on it.
+firmware: "Sending and receiving motion files requires support in the board firmware"
+keywords: [files, motion files#모션-파일, send#장치로-보내기, receive#장치에서-받기, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
+screens: [device/files]
+---
+
+# Device detail — Files tab
+
+The **Files** tab has two parts.
+
+1. **Motion files** — sends and receives the motion files in the device's `Motion` folder.
+2. **Device files (advanced)** — a collapsed area. Edits the small settings files on the device directly.
+
+> [!WARNING]
+> Sending and receiving **Motion files** only works if the board firmware supports the
+> dedicated commands (chunked transfer). Those commands are not in the real board firmware yet
+> and today only the virtual device answers them. On a real device the list may be empty or you
+> may get errors. Ask your installer about the firmware schedule.
+
+> [!SINCE 1.1.18]
+> Motion file transfer and the transfer progress display exist from 1.1.18.
+
+## Motion files {#모션-파일}
+
+### Receive from Device {#장치에서-받기}
+
+1. Press **Refresh** to re-read the list. Opening the tab reads it once automatically.
+2. Pick one file from the list. Its size in bytes appears on the right.
+3. Press **Receive**.
+4. If the contents pass the CRC32 check, the file is downloaded to the PC.
+
+If the check does not match, the reason appears in red along with both CRC values
+(`host: 0x… / device: 0x…`). The file is not saved in that case. Nothing is saved if you
+cancel either.
+
+### Send to Device {#장치로-보내기}
+
+1. Press **Choose File** and pick a file on the PC.
+2. Check the **File name**. The file is stored in the device's `Motion` folder under this name.
+   You can change the name if you need to.
+3. Press **Send**.
+4. On success the list is re-read automatically.
+
+Two things are checked before sending.
+
+- **File exceeds the 2MB limit.** — 2MB is the most you can send at once.
+- **Enter a valid file name.** — you cannot send if the name is empty or contains `/`, `\` or `..`.
+
+### Transfer {#전송-진행}
+
+When a transfer starts, a **Transfer** box opens at the top.
+
+- Its heading is **Receiving** or **Sending** plus the file name.
+- Alongside the progress bar you get `bytes transferred / total bytes` as numbers.
+- **Speed**, **Time remaining** and **Retries** are shown too. **Retries** counts only this transfer.
+- **Cancel transfer** can be pressed at any time while the box is up. Pressing it after the
+  transfer has already finished does not cause an error.
+
+> [!NOTE]
+> Cancelling midway through a send does not leave a half-written file on the device.
+
+## Device files (advanced) {#장치-파일-고급}
+
+Press the **Device files (advanced)** header to unfold it. This is where you open and edit the
+small text files on the device (settings files and the like); it is not used in normal operation.
+
+1. Pick a file from the tree on the left. If the list is stale, press **Refresh**.
+2. The contents load into the **File content** box on the right.
+3. Edit the contents.
+4. **Verify** checks them against the contents on the device and shows the outcome in a
+   **Verification Result** dialog.
+5. **Save to Device** writes them to the device.
+
+With no file picked, the heading reads **No File Selected** and nothing can be pressed.
+
+### Save blocked {#저장-차단됨}
+
+If the contents were truncated while being read, or the read failed outright, a yellow warning
+box shows **Save blocked** and **Save to Device** is disabled.
+
+> [!WARNING]
+> This is a safety guard. Saving truncated contents would wipe the tail of the original file on
+> the device. When you see the warning, press **Refresh** to re-read the file and only save once
+> the warning is gone.
+
+> [!SINCE 1.1.17]
+> Blocking the save of a truncated file exists from 1.1.17. The same version also raised the
+> settings-file chunk size from 512 to 2048 bytes, but that part only takes effect once the
+> device firmware is updated as well.

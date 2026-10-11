@@ -1,0 +1,105 @@
+---
+id: operating-hours
+title: Operating hours sync
+section: setup
+order: 30
+summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
+keywords: [operating hours, business hours, open, close, closed, schedule, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send to all#장치에-보내기, compare#장치와-비교, mismatch#장치와-비교, auto-sync#자동-동기화-배지]
+screens: [setup/hours]
+---
+
+# Operating hours sync
+
+**Setup › Operating hours** is the screen for business hours per day of the week.
+On the left is the **Server Master Schedule**, on the right the **Device Stored Schedule**.
+Opening the screen loads the server schedule once automatically.
+
+> [!SINCE 1.1.11]
+> Saving operating hours to the server exists from 1.1.11.
+
+## Server Master Schedule {#서버-마스터-스케줄}
+
+The left panel, with the **SERVER · UI** badge. These values are the reference.
+
+1. Press **Load from Server** to fetch the server values.
+2. Edit the **Open** and **Close** time for each day. Turning the **Closed** switch on disables
+   the time fields for that day.
+3. Press **Push to Server** to upload what you changed.
+
+Above the table you get the **Store ID** (read-only) and the store name · timezone ·
+**Modified {date}**.
+
+The status line shows where the values came from.
+
+- **Loaded from server · …** — fetched straight from the server.
+- **Loaded from cache · …** — the server could not be reached, so values fetched earlier are
+  shown. They are marked with a grey box, so do check them.
+
+If no store has been picked yet you get this instead.
+
+> **No store is selected. Pick a store in Store & server settings and save.**
+
+In that case pick a store in
+[Store and server connection settings](manual:server-setup#서버-선택), press **Save**, and come back.
+
+## Auto-sync badge {#자동-동기화-배지}
+
+After a successful load from the server, an **Auto-sync in Ns** badge appears at the top right of
+the screen and counts down every second. The badge does not appear if you have never loaded.
+
+## Device Stored Schedule {#장치-저장-스케줄}
+
+The right panel, with the **DEVICE** badge.
+It is *Operating hours read from the selected device — read-only*, so values cannot be edited here.
+
+- **Device ID range** — enter the ID range of the devices to work with in the two fields.
+- **‹** / **›** — step through the devices in the range one at a time. The current ID (`#003`)
+  is in the middle.
+- The badge next to the ID is the comparison result.
+
+| Badge | Meaning |
+|-------|---------|
+| **Not read yet** | This device has not been read yet |
+| **Match** | Same as the server values |
+| **Mismatch** | Different from the server values |
+| **No response** | The device is not answering |
+
+Days that differ from the server values have their row highlighted. A day with no value shows
+`--:--`, and a day that is closed shows **Closed**.
+
+### Sending to devices {#장치에-보내기}
+
+The **Send** area at the bottom of the panel.
+
+- **Send to this device** — writes the server schedule to the one device you are looking at.
+- **Send to all** — writes it to every device in the **Device ID range**.
+
+During **Send to all** you get a **Batch send in progress…** hint and a progress bar, and when it
+ends, **Batch complete · … succeeded**.
+
+> [!WARNING]
+> **Send to all** overwrites every device in the range. Before sending, check that the values in
+> the left panel are right and that **Device ID range** is the range you intended.
+
+### Comparing with devices {#장치와-비교}
+
+The **Compare** area.
+
+- **Compare this device** — reads one device and matches it against the server values.
+- **Compare all** — reads every device in the range, one after another.
+
+The result appears in a dialog.
+
+- One device: **Device #003 comparison result**
+  - If everything matches: **Device schedule fully matches the server.**
+  - If not: **Differences found in N day(s).** followed, per day, by **Server (UI)** ·
+    **Device** · **Diff fields** (**Closed status** / **Open time** / **Close time**).
+  - If it cannot be reached: **Failed to communicate with the device.**
+- All devices: **Device comparison results (batch)** — with a summary below it such as
+  **3 / 5 match · 1 mismatch · 1 no response**.
+
+**Close** closes the dialog.
+
+> [!TIP]
+> The quickest routine check is **Compare all** → look only at the devices that differ →
+> **Send to all**.

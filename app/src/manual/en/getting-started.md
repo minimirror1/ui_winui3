@@ -1,41 +1,100 @@
 ---
 id: getting-started
-title: Getting started
-section: setup
+title: Getting started — the screen layout
+section: operate
 order: 10
-summary: Connect a device and finish first-time setup.
-since: 1.0.0
-keywords: [getting started, connect#connect-step]
-screens: [dashboard, setup/connection, setup/server, setup/hours, setup/app]
+summary: How to read the title bar indicators and the left menu, plus the order to follow when installing.
+keywords: [getting started, screen layout, title bar#titlebar, titlebar#titlebar, status indicators, left menu#sidebar, sidebar#sidebar, manual#manual, version#version-badge, install order#first-run]
 ---
 
-Welcome to the ACC manual. This document covers the screens you see when setting up a device at
-a store for the first time.
+# Getting started — the screen layout
 
-## Connecting a device {#connect-step}
+**Animatronics Control Center** is a Windows program that shows the state of the store
+devices at a glance and controls playback, power and operating hours. This page starts with
+how the screen is divided.
 
-Follow these steps to connect a device.
+## The screen has three parts {#layout}
 
-1. Connect the device to the PC over USB.
-2. On the **Setup › Connection** screen, choose the port.
-3. Press **Connect**.
+| Where | Name | What it does |
+|-------|------|--------------|
+| Top | Title bar | Indicators for the current state, and the **Stop All** button |
+| Left | Menu | Moves between **Overview**, **Setup** and **Diagnostics** |
+| Middle | Body | The content of the selected screen |
+
+## Title bar {#titlebar}
+
+The items below sit in the title bar, from left to right.
+
+### Version badge {#version-badge}
+
+The blue badge next to the program name shows the version you are running (for example
+`v1.1.18`). Press the badge to open the [release notes](manual:app-settings#릴리즈-노트).
+If the version cannot be read, it shows **dev build**.
+
+> [!SINCE 1.1.17]
+> The version in the title bar and the release notes screen exist from 1.1.17.
+
+### Connection chip {#connection-chip}
+
+This is the serial connection state. When connected it shows the port and baud rate, like
+`COM3 · 115200bps`; when not connected it shows **Disconnected**. Press it to unfold the
+**Connection status** panel, where you can connect or disconnect right away. For details, see
+[Serial connection settings](manual:serial-connection#연결-패널).
+
+When a connection fails, the error text is shown in red to the right of the chip.
+
+### Devices n/n · Errors n {#device-counts}
+
+- **Devices 2/3** — 2 of the 3 devices in the list are responding.
+- **Errors 0** — the number of devices reporting an error. It turns red when it is 1 or more.
+
+### Server chip {#server-chip}
+
+**Online** when this PC can talk to the store server, **Offline** when it cannot.
+Press it to go to [Diagnostics › Connection status](manual:diagnostics-status).
+If you press it while **Offline**, the server connection test runs automatically on that screen.
+
+### Clock chip {#clock-chip}
+
+Shows the time being sent to the devices. A green dot means **Internet time synced**, a yellow
+dot means **Using PC clock**. Press it to jump to the **Time Synchronization** card on
+[Diagnostics › Connection status](manual:diagnostics-status#시간-동기화).
+
+### Stop All {#stop-all-chip}
+
+The red **Stop All** button. It stops every device in the list at once.
+[Stop All](manual:stop-all) covers it in detail.
+
+## Left menu {#sidebar}
+
+- **Overview** — the grid of device cards. Most daily work happens on this screen.
+  → [Overview dashboard](manual:dashboard)
+- **Setup** — four tabs: **Connection**, **Store & server**, **Operating hours** and **App**.
+- **Diagnostics** — three tabs: **Connection status**, **Serial Monitor** and **Server traffic**.
 
 > [!NOTE]
-> If the device doesn't show up in the port list, try unplugging and replugging the USB cable.
+> **Overview** stays selected in the left menu even while you are looking at a device detail
+> screen. That is because device detail is a sub-screen you enter from **Overview**.
 
-### Supported ports
+## How to open the manual {#manual}
 
-| Port type | Description |
-| --- | --- |
-| USB | The most common connection |
-| Wireless (XBee) | Used for store installs |
+- Press the **Manual** button in the title bar.
+- Or press `F1` on the keyboard.
+- Press a **?** button inside a screen to open the page for that screen directly.
 
-![Connection example](/manual/en/getting-started-example.svg)
+## Order to follow on a first install {#first-run}
 
-> [!TIP]
-> If the connection keeps dropping, see [Troubleshooting basics](manual:troubleshooting-basics#device-offline).
+After installing on a new store PC, work through the steps below.
 
-## Next steps
-
-- Enter the server address on **Setup › Store/server**.
-- Set the store's operating hours on **Setup › Operating hours**.
+1. When the program starts, the **Backend API key** dialog appears. Enter the key and press **Save**.
+   → [Store and server connection settings](manual:server-setup#api-키)
+2. On **Setup › Connection**, set the COM port and baud rate, then connect.
+   → [Serial connection settings](manual:serial-connection)
+3. On **Overview**, run **Scan Devices** to find the devices, then save the result as the saved list.
+   → [Overview dashboard](manual:dashboard#장치-검색)
+4. On **Setup › Store & server**, register the store, the PC and the objects, and fix up the mapping.
+   → [Store and server connection settings](manual:server-setup)
+5. On **Setup › Operating hours**, load the server schedule and send it to the devices.
+   → [Operating hours sync](manual:operating-hours)
+6. On **Diagnostics › Connection status**, run **Test connection** to confirm everything is healthy.
+   → [Connection status and the server connection test](manual:diagnostics-status#서버-연결-테스트)

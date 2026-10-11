@@ -1,5 +1,6 @@
 import type { SupportedLanguage } from "@/i18n";
 import { parseFrontmatter, type Frontmatter } from "./frontmatter";
+import { renderTopic } from "./render";
 
 export const SECTION_VALUES = ["operate", "setup", "troubleshoot"] as const;
 export type Section = (typeof SECTION_VALUES)[number];
@@ -174,6 +175,70 @@ function loadLanguage(modules: Record<string, string>, lang: SupportedLanguage):
   return topics;
 }
 
+const MANUAL_LINK_RE = /\]\(manual:([a-z0-9-]+)(?:#([^\s)]+))?\)/g;
+
+/**
+ * Validates every keyword `#anchor` and `manual:topic(#anchor)` link in a language's topics:
+ * keyword anchors must resolve to a heading in their own topic; link targets must be a real
+ * topic id, and a link's `#anchor` must resolve to a heading in *that* topic. `headingsByTopic`
+ * is precomputed (via {@link renderTopic}) rather than taken as markdown, so tests can exercise
+ * this with inline fixtures instead of real content.
+ */
+export function validateAnchors(
+  topics: Map<string, Topic>,
+  headingsByTopic: Map<string, Set<string>>,
+  lang: SupportedLanguage,
+): void {
+  for (const topic of topics.values()) {
+    for (const keyword of topic.keywords) {
+      if (keyword.anchor && !headingsByTopic.get(topic.id)?.has(keyword.anchor)) {
+        throw new Error(
+          `manual (${lang}) topic "${topic.id}": keyword "${keyword.word}" anchor "#${keyword.anchor}" does not match a heading`,
+        );
+      }
+    }
+
+    for (const match of topic.body.matchAll(MANUAL_LINK_RE)) {
+      const [, targetId, anchor] = match;
+      if (!topics.has(targetId)) {
+        throw new Error(`manual (${lang}) topic "${topic.id}": links to unknown topic "${targetId}"`);
+      }
+      if (anchor && !headingsByTopic.get(targetId)?.has(anchor)) {
+        throw new Error(
+          `manual (${lang}) topic "${topic.id}": link "manual:${targetId}#${anchor}" does not match a heading in "${targetId}"`,
+        );
+      }
+    }
+  }
+}
+
+/** Validates that every shared topic id has the exact same set of heading anchors in ko and en. */
+export function validateHeadingParity(
+  koHeadings: Map<string, Set<string>>,
+  enHeadings: Map<string, Set<string>>,
+  topicIds: Iterable<string>,
+): void {
+  for (const id of topicIds) {
+    const koSet = koHeadings.get(id) ?? new Set<string>();
+    const enSet = enHeadings.get(id) ?? new Set<string>();
+    const onlyInKo = [...koSet].filter((anchor) => !enSet.has(anchor)).sort();
+    const onlyInEn = [...enSet].filter((anchor) => !koSet.has(anchor)).sort();
+    if (onlyInKo.length > 0 || onlyInEn.length > 0) {
+      throw new Error(
+        `manual topic "${id}": heading anchors differ between ko (${onlyInKo}) and en (${onlyInEn})`,
+      );
+    }
+  }
+}
+
+function buildHeadingsByTopic(topics: Map<string, Topic>, lang: SupportedLanguage): Map<string, Set<string>> {
+  const headings = new Map<string, Set<string>>();
+  for (const topic of topics.values()) {
+    headings.set(topic.id, new Set(renderTopic(topic.body, lang).headings.map((heading) => heading.id)));
+  }
+  return headings;
+}
+
 function validateParity(ko: Map<string, Topic>, en: Map<string, Topic>): void {
   const koIds = [...ko.keys()].sort();
   const enIds = [...en.keys()].sort();
@@ -212,6 +277,15 @@ const TOPICS_BY_LANG: Record<SupportedLanguage, Map<string, Topic>> = {
 };
 
 validateParity(TOPICS_BY_LANG.ko, TOPICS_BY_LANG.en);
+
+const HEADINGS_BY_LANG: Record<SupportedLanguage, Map<string, Set<string>>> = {
+  ko: buildHeadingsByTopic(TOPICS_BY_LANG.ko, "ko"),
+  en: buildHeadingsByTopic(TOPICS_BY_LANG.en, "en"),
+};
+
+validateAnchors(TOPICS_BY_LANG.ko, HEADINGS_BY_LANG.ko, "ko");
+validateAnchors(TOPICS_BY_LANG.en, HEADINGS_BY_LANG.en, "en");
+validateHeadingParity(HEADINGS_BY_LANG.ko, HEADINGS_BY_LANG.en, TOPICS_BY_LANG.ko.keys());
 
 export function getAllTopics(lang: SupportedLanguage): Topic[] {
   return [...TOPICS_BY_LANG[lang].values()];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderTopic } from "./render";
+import { getAllTopics } from "./loader";
 
 describe("renderTopic — headings", () => {
   it("slugifies heading text and collects it in the headings list", () => {
@@ -96,5 +97,31 @@ describe("renderTopic — images", () => {
 
     expect(html).toContain('src="/manual/ko/example.svg"');
     expect(html).not.toContain("onerror=");
+  });
+});
+
+describe("renderTopic — real ko/en corpus", () => {
+  it("renders every topic in both languages without throwing", () => {
+    for (const lang of ["ko", "en"] as const) {
+      for (const topic of getAllTopics(lang)) {
+        expect(() => renderTopic(topic.body, lang)).not.toThrow();
+      }
+    }
+  });
+
+  it("renders the largest topic in each language with callouts and lists, and no raw markdown leaks", () => {
+    for (const lang of ["ko", "en"] as const) {
+      const topics = getAllTopics(lang);
+      const largest = topics.reduce((a, b) => (b.body.length > a.body.length ? b : a));
+      const { html } = renderTopic(largest.body, lang);
+
+      expect(html).not.toContain("> [!");
+      expect(html).not.toContain("{#");
+      expect(html).toMatch(/manual-callout/);
+      expect(html).toMatch(/<(ul|ol)>/);
+      if (/^\s*\|.*\|\s*$/m.test(largest.body)) {
+        expect(html).toContain('<div class="manual-table-scroll">');
+      }
+    }
   });
 });

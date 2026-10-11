@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { searchManual } from "./search";
+import { getTopic } from "./loader";
+import { renderTopic } from "./render";
 
 describe("searchManual", () => {
   it("returns nothing for an empty query", () => {
@@ -7,34 +9,50 @@ describe("searchManual", () => {
   });
 
   it("prefix-matches a partial English word", () => {
-    const hits = searchManual("ko", "ser");
+    const hits = searchManual("en", "seri");
 
-    expect(hits.some((hit) => hit.id === "getting-started-advanced")).toBe(true);
+    expect(hits.some((hit) => hit.id.startsWith("serial-"))).toBe(true);
   });
 
-  it("fuzzy-matches a typo against an indexed keyword", () => {
-    const hits = searchManual("ko", "seriel");
+  it("fuzzy-matches a typo against a serial-* topic", () => {
+    const hits = searchManual("en", "seriel").slice(0, 5);
 
-    expect(hits.some((hit) => hit.id === "getting-started-advanced")).toBe(true);
-  });
-
-  it("expands a synonym ('끊김') to find a topic whose text says '응답 없음'", () => {
-    const hits = searchManual("ko", "끊김");
-
-    expect(hits.some((hit) => hit.id === "troubleshooting-basics")).toBe(true);
+    expect(hits.some((hit) => hit.id.startsWith("serial-"))).toBe(true);
   });
 
   it("matches a partial Korean word via shared character bigrams", () => {
     const hits = searchManual("ko", "초기");
 
-    expect(hits.some((hit) => hit.id === "troubleshooting-basics")).toBe(true);
+    expect(hits.some((hit) => hit.id === "server-traffic" || hit.id === "serial-monitor")).toBe(true);
   });
 
-  it("resolves the matched heading anchor and a snippet", () => {
-    const hits = searchManual("ko", "연결하기");
+  it("expands the synonym '끊김' to find the FAQ's connection-drop topic", () => {
+    const hits = searchManual("ko", "끊김").slice(0, 5);
+
+    expect(hits.some((hit) => hit.id === "faq")).toBe(true);
+  });
+
+  it("'API 키' surfaces the store/server setup topic near the top", () => {
+    const hits = searchManual("ko", "API 키").slice(0, 3);
+
+    expect(hits.some((hit) => hit.id === "server-setup")).toBe(true);
+  });
+
+  it("'relay' (English) surfaces device-power via the ko 릴레이/relay synonym group", () => {
+    const hits = searchManual("ko", "relay").slice(0, 3);
+
+    expect(hits.some((hit) => hit.id === "device-power")).toBe(true);
+  });
+
+  it("resolves a matched heading anchor and the topic's summary as the snippet", () => {
+    const topic = getTopic("ko", "getting-started")!;
+    const headingIds = new Set(renderTopic(topic.body, "ko").headings.map((h) => h.id));
+
+    const hits = searchManual("ko", "제목 줄");
     const hit = hits.find((h) => h.id === "getting-started");
 
-    expect(hit?.anchor).toBe("connect-step");
-    expect(hit?.snippet).toBe("장치를 연결하고 처음 설정을 마칩니다.");
+    expect(hit?.anchor).toBeDefined();
+    expect(headingIds.has(hit!.anchor!)).toBe(true);
+    expect(hit?.snippet).toBe(topic.summary);
   });
 });

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { SCREEN_KEYS, getAllTopics, getTopic, getTopicForScreen, parseTopic } from "./loader";
+import {
+  SCREEN_KEYS,
+  getAllTopics,
+  getTopic,
+  getTopicForScreen,
+  parseTopic,
+  validateAnchors,
+  validateHeadingParity,
+  type Topic,
+} from "./loader";
 import type { Frontmatter } from "./frontmatter";
+import { renderTopic } from "./render";
 
 function fixture(data: Record<string, string | string[]>, body = "Body."): Frontmatter {
   return { data, body };
@@ -63,12 +73,91 @@ describe("parseTopic — validation", () => {
   });
 });
 
+function topic(overrides: Partial<Topic>): Topic {
+  return {
+    id: "a",
+    title: "A",
+    section: "setup",
+    order: 10,
+    summary: "s",
+    keywords: [],
+    screens: [],
+    body: "",
+    ...overrides,
+  };
+}
+
+describe("validateAnchors", () => {
+  it("throws when a keyword anchor doesn't match a heading in its own topic", () => {
+    const topics = new Map([["a", topic({ keywords: [{ word: "x", anchor: "missing" }] })]]);
+    const headings = new Map([["a", new Set(["present"])]]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).toThrow(/keyword "x" anchor "#missing"/);
+  });
+
+  it("passes when a keyword anchor matches a heading in its own topic", () => {
+    const topics = new Map([["a", topic({ keywords: [{ word: "x", anchor: "present" }] })]]);
+    const headings = new Map([["a", new Set(["present"])]]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).not.toThrow();
+  });
+
+  it("throws when a manual: link points to a topic that doesn't exist", () => {
+    const topics = new Map([["a", topic({ body: "[x](manual:missing)" })]]);
+    const headings = new Map([["a", new Set<string>()]]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).toThrow(/unknown topic "missing"/);
+  });
+
+  it("throws when a manual: link's #anchor doesn't match a heading in the target topic", () => {
+    const topics = new Map([
+      ["a", topic({ body: "[x](manual:b#missing)" })],
+      ["b", topic({ id: "b" })],
+    ]);
+    const headings = new Map([
+      ["a", new Set<string>()],
+      ["b", new Set(["present"])],
+    ]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).toThrow(/does not match a heading in "b"/);
+  });
+
+  it("passes when a manual: link (with or without an anchor) resolves", () => {
+    const topics = new Map([
+      ["a", topic({ body: "[x](manual:b#present) and [y](manual:b)" })],
+      ["b", topic({ id: "b" })],
+    ]);
+    const headings = new Map([
+      ["a", new Set<string>()],
+      ["b", new Set(["present"])],
+    ]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).not.toThrow();
+  });
+});
+
+describe("validateHeadingParity", () => {
+  it("throws when ko/en heading anchor sets differ for a topic", () => {
+    const ko = new Map([["a", new Set(["x", "y"])]]);
+    const en = new Map([["a", new Set(["x"])]]);
+
+    expect(() => validateHeadingParity(ko, en, ["a"])).toThrow(/heading anchors differ/);
+  });
+
+  it("passes when ko/en heading anchor sets match, regardless of order", () => {
+    const ko = new Map([["a", new Set(["x", "y"])]]);
+    const en = new Map([["a", new Set(["y", "x"])]]);
+
+    expect(() => validateHeadingParity(ko, en, ["a"])).not.toThrow();
+  });
+});
+
 describe("the real ko/en topic set", () => {
-  it("loads the same 3 placeholder topics for ko and en", () => {
+  it("loads the same 16 topic ids for ko and en", () => {
+    expect(getAllTopics("ko")).toHaveLength(16);
     expect(getAllTopics("ko").map((t) => t.id).sort()).toEqual(
       getAllTopics("en").map((t) => t.id).sort(),
     );
-    expect(getAllTopics("ko")).toHaveLength(3);
   });
 
   it("keeps section/parent/order/since/screens identical between ko and en", () => {
@@ -91,12 +180,38 @@ describe("the real ko/en topic set", () => {
     }
   });
 
-  it("nests getting-started-advanced under getting-started", () => {
-    expect(getTopic("ko", "getting-started-advanced")?.parent).toBe("getting-started");
+  it("nests device-power/device-files/device-inspect under device-detail, and stop-all under getting-started", () => {
+    for (const lang of ["ko", "en"] as const) {
+      expect(getTopic(lang, "device-power")?.parent).toBe("device-detail");
+      expect(getTopic(lang, "device-files")?.parent).toBe("device-detail");
+      expect(getTopic(lang, "device-inspect")?.parent).toBe("device-detail");
+      expect(getTopic(lang, "stop-all")?.parent).toBe("getting-started");
+      expect(getTopic(lang, "advanced-settings")?.parent).toBe("diagnostics-status");
+    }
   });
 
   it("getTopicForScreen resolves the topic that claims a screen key", () => {
-    expect(getTopicForScreen("ko", "dashboard")?.id).toBe("getting-started");
-    expect(getTopicForScreen("ko", "device/inspect")?.id).toBe("troubleshooting-basics");
+    expect(getTopicForScreen("ko", "dashboard")?.id).toBe("dashboard");
+    expect(getTopicForScreen("ko", "device/inspect")?.id).toBe("device-inspect");
+    expect(getTopicForScreen("en", "setup/server")?.id).toBe("server-setup");
+  });
+
+  it("every keyword anchor and manual: link resolves, in both languages", () => {
+    for (const lang of ["ko", "en"] as const) {
+      const topics = new Map(getAllTopics(lang).map((t) => [t.id, t]));
+      const headings = new Map(
+        getAllTopics(lang).map((t) => [t.id, new Set(renderTopic(t.body, lang).headings.map((h) => h.id))]),
+      );
+      expect(() => validateAnchors(topics, headings, lang)).not.toThrow();
+    }
+  });
+
+  it("ko/en heading anchor sets are identical per topic", () => {
+    const headingsFor = (lang: "ko" | "en") =>
+      new Map(getAllTopics(lang).map((t) => [t.id, new Set(renderTopic(t.body, lang).headings.map((h) => h.id))]));
+    const koHeadings = headingsFor("ko");
+    const enHeadings = headingsFor("en");
+
+    expect(() => validateHeadingParity(koHeadings, enHeadings, koHeadings.keys())).not.toThrow();
   });
 });

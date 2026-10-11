@@ -1,0 +1,132 @@
+---
+id: diagnostics-status
+title: Connection status and the server connection test
+section: troubleshoot
+order: 10
+summary: See the serial, server and time-sync state on one screen, and check the server connection step by step.
+keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, sync now#시간-동기화, offline#서버, online#서버, pass, fail, warning]
+screens: [diagnostics/status]
+---
+
+# Connection status and the server connection test
+
+**Diagnostics › Connection status** gathers "what works and what does not right now" onto one
+screen. Start here when something goes wrong. From the top it is laid out as **Serial** ·
+**Server** · **Time Synchronization**.
+
+## Serial {#시리얼}
+
+The connection between the PC and the devices.
+
+- When connected it reads **Connected — COM3 · 115200**; when not, **Disconnected**.
+- The **Rx** · **Tx** dots blink while data flows. If both are quiet, nothing is being exchanged.
+- The **Open connection panel** button raises the connect/disconnect panel directly.
+  → [Serial connection settings](manual:serial-connection#연결-패널)
+
+## Server {#서버}
+
+Communication with the store server. The table shows the following.
+
+| Item | Meaning |
+|------|---------|
+| **Server URL** | The server address in use right now |
+| **Connection** | **Online** or **Offline** |
+| **Last success** | When it last succeeded |
+| **Last failure** | When it last failed |
+| **Latest error** | The most recent error, in plain words |
+
+Hover over **Latest error** to see exactly what the server sent back.
+The **Tx** · **Rx** dots below blink the moment anything is exchanged with the server.
+
+## Server connection test {#서버-연결-테스트}
+
+*Checks the server connection step by step using the connection info entered above. Only
+read-only requests are sent.*
+
+1. Press **Test connection**. While it runs it turns into **Testing…**.
+2. Ten steps fill in one after another.
+3. Press **Cancel** to stop it.
+4. When it finishes, the overall result appears at the bottom.
+
+> [!NOTE]
+> The test only sends **read requests** to the server. It changes no settings and uploads no
+> data, so it is safe to run while the store is operating. The overall time limit is 15 seconds.
+
+If there is no API key, the notice **No API key is set, so the authentication step is skipped.
+Only reachability is checked.** appears first.
+
+### The ten steps {#테스트-단계}
+
+| Step | What it checks |
+|------|----------------|
+| **URL check** | Whether the **Base URL** is in a valid format |
+| **DNS lookup** | Whether the host name in the address resolves to an IP |
+| **TCP connect** | Whether a connection opens to that IP and port |
+| **TLS handshake** | Whether the encrypted connection is established |
+| **HTTP response** | Whether the server answers over HTTP |
+| **Latency** | How long the response takes (**Warning** above 1 second) |
+| **API key authentication** | Whether `X-API-Key` is accepted |
+| **Store lookup** | Whether the configured **Store ID** · **PC ID** · mapping really exist on the server |
+| **Clock skew** | The difference between the PC clock and the server time |
+| **Sync status** | Whether server sync is on and there is data to upload |
+
+### Reading the result {#테스트-결과}
+
+Each row carries a status on the left.
+
+- **Pass** — nothing wrong.
+- **Warning** — it works, but it needs a look.
+- **Fail** — this is where it stopped.
+- **Skipped** — an earlier step failed, so this could not be checked.
+- **Pending** — its turn has not come yet.
+
+**Fail** and **Warning** rows come with a **Cause** and a **What to do**. The "what to do" text
+is written so you can simply follow it. On the right is how long that step took, in milliseconds.
+
+The overall result at the bottom is one of four.
+
+- **Server connection OK (N ms)**
+- **Connected with warnings (N ms)**
+- **Server connection failed (N ms)**
+- **Test cancelled**
+
+Below it, lines such as **Target: {url}** and **X-API-Key: set (masked) · Bearer: not set**
+record what the test ran with. The key value itself is never shown.
+
+> [!TIP]
+> You only need to look at the first step that came back **Fail**. Most of what follows will be
+> **Skipped**. Common failures are collected in the
+> [Troubleshooting FAQ](manual:faq#서버-연결-실패).
+
+### Diagnostic log {#진단-로그}
+
+Two buttons appear once the test finishes.
+
+- **Copy diagnostic log** — puts the result, cause and advice for every step on the clipboard as
+  text. A **Diagnostic log copied** notification confirms it.
+- **Save diagnostic log** — saves the same content as a `.txt` file.
+
+> [!TIP]
+> When you ask the server administrator for help, paste what **Copy diagnostic log** gave you
+> instead of writing a description. It contains the address, the time each step took and the
+> reason for every failure.
+
+## Time Synchronization {#시간-동기화}
+
+*Source and status of the time sent to devices*
+
+- **Internet time server (…)** — the time is aligned to internet standard time.
+  **Last sync** and **Correction** are shown below it.
+- **PC clock (not synchronized)** — the PC clock is being used as is. Below it you get
+  **Not synchronized yet** or **Could not reach the time server — using the PC clock**.
+  Hover over the latter to see the original error.
+
+The line below that is the time being sent to the devices right now, and it updates every second.
+**Sync now** re-aligns it immediately.
+
+> [!NOTE]
+> The program never changes the PC clock. It only remembers the difference from internet time and
+> applies it when sending to devices.
+
+> [!SINCE 1.1.16]
+> Internet time synchronization exists from 1.1.16. It re-aligns at startup and once an hour.

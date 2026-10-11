@@ -23,15 +23,28 @@ describe("groupKeywords", () => {
 describe("buildKeywordEntries — real ko topics", () => {
   it("includes the explicit anchor from a 'word#anchor' keyword", () => {
     const entries = buildKeywordEntries("ko");
-    const connect = entries.find((e) => e.keyword === "연결");
+    const apiKey = entries.find((e) => e.keyword === "API 키");
 
-    expect(connect).toMatchObject({ topicId: "getting-started", anchor: "connect-step" });
+    expect(apiKey).toMatchObject({ topicId: "server-setup", anchor: "api-키" });
   });
 
   it("includes a plain keyword with no anchor", () => {
     const entries = buildKeywordEntries("ko");
-    const factoryReset = entries.find((e) => e.keyword === "출고초기화");
+    const esc = entries.find((e) => e.keyword === "Esc" && e.topicId === "stop-all");
 
-    expect(factoryReset).toMatchObject({ topicId: "troubleshooting-basics", anchor: undefined });
+    expect(esc).toMatchObject({ topicId: "stop-all", anchor: undefined });
+  });
+
+  it("has at least 40 keyword entries, each group internally sorted 가나다", () => {
+    const entries = buildKeywordEntries("ko");
+    expect(entries.length).toBeGreaterThanOrEqual(40);
+
+    const groups = groupKeywords(entries, "ko");
+    const collator = new Intl.Collator("ko");
+    for (const group of groups) {
+      for (let i = 1; i < group.entries.length; i += 1) {
+        expect(collator.compare(group.entries[i - 1].keyword, group.entries[i].keyword)).toBeLessThanOrEqual(0);
+      }
+    }
   });
 });

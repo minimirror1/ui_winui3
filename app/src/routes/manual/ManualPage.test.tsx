@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import ManualTopicPage from "./ManualTopicPage";
+import { getTopic } from "@/manual";
 
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = [];
@@ -49,21 +50,22 @@ describe("ManualTopicPage", () => {
     renderAt("/manual/getting-started");
 
     const nav = screen.getByRole("navigation", { name: "매뉴얼" });
-    expect(within(nav).getByText("시작하기").closest("a")).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByText("고급 설정")).toBeInTheDocument();
-    expect(within(nav).getByText("문제 해결 기본")).toBeInTheDocument();
+    const currentTitle = getTopic("ko", "getting-started")!.title;
+    expect(within(nav).getByText(currentTitle).closest("a")).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByText(getTopic("ko", "operating-hours")!.title)).toBeInTheDocument();
+    expect(within(nav).getByText(getTopic("ko", "faq")!.title)).toBeInTheDocument();
   });
 
   it("renders the current topic's heading TOC", () => {
     renderAt("/manual/getting-started");
 
     const nav = screen.getByRole("navigation", { name: "매뉴얼" });
-    expect(within(nav).getByText("연결하기")).toBeInTheDocument();
-    expect(within(nav).getByText("지원 포트")).toBeInTheDocument();
+    expect(within(nav).getByText("제목 줄")).toBeInTheDocument();
+    expect(within(nav).getByText("왼쪽 메뉴")).toBeInTheDocument();
   });
 
   it("scrolls to the heading named by ?h= after render", () => {
-    renderAt("/manual/getting-started?h=connect-step");
+    renderAt("/manual/getting-started?h=titlebar");
 
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
@@ -72,7 +74,7 @@ describe("ManualTopicPage", () => {
     renderAt("/manual/getting-started");
 
     const observer = FakeIntersectionObserver.instances[0];
-    const target = document.getElementById("connect-step")!;
+    const target = document.getElementById("titlebar")!;
     act(() => {
       observer.callback(
         [{ isIntersecting: true, target } as unknown as IntersectionObserverEntry],
@@ -81,17 +83,17 @@ describe("ManualTopicPage", () => {
     });
 
     const nav = screen.getByRole("navigation", { name: "매뉴얼" });
-    expect(within(nav).getByText("연결하기")).toHaveAttribute("aria-current", "true");
+    expect(within(nav).getByText("제목 줄")).toHaveAttribute("aria-current", "true");
   });
 
   it("search replaces the tree with results", () => {
     renderAt("/manual/getting-started");
     const nav = screen.getByRole("navigation", { name: "매뉴얼" });
 
-    fireEvent.change(within(nav).getByPlaceholderText("매뉴얼 검색"), { target: { value: "펌웨어" } });
+    fireEvent.change(within(nav).getByPlaceholderText("매뉴얼 검색"), { target: { value: "안전 잠금" } });
 
-    expect(within(nav).getByText("고급 설정")).toBeInTheDocument();
-    expect(within(nav).queryByText("문제 해결 기본")).not.toBeInTheDocument();
+    expect(within(nav).getByText(getTopic("ko", "device-power")!.title)).toBeInTheDocument();
+    expect(within(nav).queryByText(getTopic("ko", "operating-hours")!.title)).not.toBeInTheDocument();
   });
 
   it("Escape in the search input clears the query and prevents the default action", () => {
@@ -99,7 +101,7 @@ describe("ManualTopicPage", () => {
     const nav = screen.getByRole("navigation", { name: "매뉴얼" });
     const input = within(nav).getByPlaceholderText("매뉴얼 검색") as HTMLInputElement;
 
-    fireEvent.change(input, { target: { value: "펌웨어" } });
+    fireEvent.change(input, { target: { value: "안전 잠금" } });
     const notCanceled = fireEvent.keyDown(input, { key: "Escape" });
 
     expect(notCanceled).toBe(false);

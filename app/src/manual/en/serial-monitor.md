@@ -1,0 +1,88 @@
+---
+id: serial-monitor
+title: Serial Monitor
+section: troubleshoot
+order: 20
+summary: See what was really exchanged with the devices, filter it, and copy it to pass on.
+keywords: [serial monitor, traffic, packets#패킷-탭, Tx, Rx, filter#도구-모음, search#도구-모음, save#도구-모음, copy all#도구-모음, COM raw#원시-데이터-com, Raw, new window#도구-모음]
+screens: [diagnostics/serial]
+---
+
+# Serial Monitor
+
+**Diagnostics › Serial Monitor** shows exactly what the PC and the devices exchanged.
+Use it to check situations like "I sent a command but the device is not reacting".
+
+> [!SINCE 1.1.9]
+> The status bar, the direction and device filters, and the time / direction / byte-count columns
+> exist from 1.1.9.
+
+## Toolbar {#도구-모음}
+
+The toolbar at the top is split into three groups.
+
+**Playback**
+
+- **Pause** / **Resume** — stops the screen from updating. Recording itself continues.
+- **Clear** — clears every record.
+- **Auto-scroll On** / **Auto-scroll Off** — whether the view follows new lines as they arrive.
+
+**View**
+
+- **Filter** — **All** / **Tx** / **Rx**
+- **Search** field — type text and press `Enter` to go to the next match, `Shift+Enter` for the
+  previous one. The **Prev** · **Next** buttons do the same.
+
+**Export**
+
+- **Copy selected** — only the rows you picked, to the clipboard. Disabled when nothing is picked.
+- **Copy all** — every row currently visible, to the clipboard.
+- **Save** — saves as a `.log` file.
+- **Open in new window** — raises a separate window with just the monitor in it. If one is
+  already open, that window comes to the front.
+
+> [!TIP]
+> When asking for support, press **Pause** to freeze the screen first, then use **Copy all** or
+> **Save**.
+
+## The three tabs {#탭}
+
+### Serial {#시리얼}
+
+Time, direction, byte count and content stack up one line at a time.
+With no records it reads **No traffic recorded yet.**
+
+### Packets {#패킷-탭}
+
+The same traffic, decoded packet by packet. There are six filters at the top.
+
+- **Direction** — **All** / **↑ Tx** / **↓ Rx**
+- **Src ID** · **Tar ID** — narrow by device number.
+- **Command** — narrow by command type.
+- **Status** — `All` / `Ok` / `Error`
+- **Errors only** — turn it on to keep only error packets.
+
+At the far left you also get the **Parse errors:** count.
+
+Pick a row and the **Decoded** form (field by field) and the **Raw bytes** (hexadecimal) appear
+on the right. Until you pick one it reads **Select a packet to see its decoded form.**
+
+### COM raw {#원시-데이터-com}
+
+The tab that records every frame actually written to and read from the COM port.
+
+> **Capture full frames written to and read from the COM port only while this switch is enabled.**
+
+With the switch on it reads **Raw capture On**, with it off, **Raw capture Off**.
+
+> [!NOTE]
+> It is off by default. It produces a lot of data, so turn it on only when you need it and turn
+> it off again once you are done.
+
+## Status bar {#상태-표시줄}
+
+A single line at the bottom of the screen.
+
+- `TX` / `RX` / `Total` — bytes sent, bytes received, and the sum
+- **Clear counts** — resets just those three numbers to 0. The list above is not cleared.
+- At the right end you get **LIVE** (green dot) or **Paused**.

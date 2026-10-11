@@ -1,0 +1,139 @@
+---
+id: dashboard
+title: Overview dashboard
+section: operate
+order: 20
+summary: Read the device cards, scan for devices and manage the saved list.
+keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, play, pause, Space#단축키]
+screens: [dashboard]
+---
+
+# Overview dashboard
+
+**Overview** in the left menu is the operating screen that shows the store devices as cards.
+The heading is **Overview**, with a **Scan Devices** button and a **⋯** (**List actions**)
+button next to it.
+
+## Summary row {#요약-줄}
+
+When there is at least one card, chips above the grid show how many devices are in each state.
+
+| Chip | Meaning |
+|------|---------|
+| **Playing N** | Devices playing a motion |
+| **Paused N** | Devices that are paused (hidden when it is 0) |
+| **Stopped N** | Devices that are stopped |
+| **No response N** | Devices that are not answering. Red border when it is 1 or more |
+| **Errors N** | Devices reporting an error. Red border when it is 1 or more |
+| **Power OFF N** | Devices whose power is OFF |
+
+If you use a saved list and some devices are missing, one more line appears below it.
+For example: **Saved 10 · Scanned 9 · Both 9 · Missing 1 · Extra 0**
+
+## Reading a card {#카드-읽기}
+
+One card is one device. From the top: the name, the status in large text, and the 3-digit
+device ID on the right.
+
+The status text is one of the following, and the ones higher in the list win.
+
+1. **No response** — the device is not answering.
+2. **Error** — the device reported an error state.
+3. **Playing** / **Paused** / **Stopped** / **Unknown**
+
+The vertical strip on the left of the card and the progress bar change color with the status.
+
+- The current playback time and the total playback time appear above and below the progress bar.
+- If there is no data to play, a **No file to play** warning appears.
+- For a device that is not answering, **Last response Ns ago** appears and updates every second.
+- The rounded badge at the bottom right is **Power ON** or **Power OFF**.
+
+### What you can do from a card {#카드-조작}
+
+- **Play** / **Pause** — turns into **Pause** while the device is playing.
+- **Stop** — stops playback. It is red while the device is playing.
+- **Details ›** — pressing an empty spot on the card or the device name also opens device detail.
+  → [Device detail](manual:device-detail)
+
+### Keyboard shortcut {#단축키}
+
+With a card focused, `Space` toggles play/pause for that card.
+`Tab` moves between cards.
+
+> [!NOTE]
+> `Space` only works on the **Overview** screen. It does nothing while the cursor is in an
+> input field or a dialog is open.
+
+## Scan Devices {#장치-검색}
+
+The device list is built by sweeping a range of IDs.
+
+1. Press **Scan Devices**. The **Scan Devices** dialog opens.
+2. Enter a **Start ID** and an **End ID**. The defaults come from **Scan Range** on
+   **Setup › Connection**.
+3. If you have a saved list, press **Range from saved list** to set the range to the lowest and
+   highest saved ID.
+4. Press **Start Scan**.
+5. The progress (**45% (5/11)**) and a per-ID log appear live.
+6. When it finishes, a **Scan complete: N found** line is written at the end of the log.
+
+- With **Close on completion** turned on, the dialog closes by itself when the scan finishes
+  successfully. It stays open if the scan fails.
+- **Copy log** puts the whole log on the clipboard. Paste it as-is when you ask for support.
+
+> [!WARNING]
+> Once a scan has started it cannot be stopped partway. Closing the dialog does not stop it —
+> the scan keeps running and stays visible on the progress bar of the **Overview** screen.
+
+If a value is wrong, **Start Scan** is disabled and the reason is shown.
+
+- **Ids must be between 1 and 255**
+- **Start ID cannot be greater than End ID**
+
+## Saved list {#저장-목록}
+
+Save the scan result to a file and you can read the overview against the devices that
+*should* be there, without scanning every time. The **⋯** (**List actions**) button next to the
+heading has two items.
+
+- **Save scan result as device list** — turns the devices found right now into the saved list.
+  (Not available when there is no scan result or while a scan is running.)
+- **Edit saved list** — opens the **Edit saved device list** dialog.
+
+In the editor you can edit the **ID** · **Name** · **Note** columns directly.
+
+1. Use **Add row** to add a line, or **Remove** at the right of a line to delete it.
+2. **Fill from scan** overwrites everything with the devices found by the current scan. Notes are kept.
+3. Press **Save**. A **Saved device list (N)** notification appears.
+
+- If IDs collide, **Duplicate ids: …** appears and you cannot save.
+- If an ID is out of range, **Ids must be between 1 and 255** appears.
+- To clear the whole list, press **Delete saved list**, then press it once more while the label
+  reads **Really delete (click again)**. It reverts if you do not press it again within 3 seconds.
+- If you try to close with unsaved changes, the **You have unsaved changes** dialog appears.
+  Choose **Keep Editing** or **Discard**.
+
+The same editor can also be opened from the **Saved device list** card on **Setup › Connection**.
+
+## Missing devices {#누락-장치}
+
+A device that is in the saved list but was not found by the last scan stays as a card with a
+dashed border, and a yellow notice appears above the grid.
+
+For example: **1 saved device(s) not found (ID 003)**
+
+- The program retries automatically up to 3 times, 10 seconds apart.
+  The second line of the notice shows **Retry 1/3 in 7s** or **Retry 1/3 — pinging…**.
+- To check right away instead of waiting, press **Retry now**. It does not use up a retry.
+- When everything is found you get **All missing devices found**; if some are still missing at
+  the end you get **Retries exhausted — N still missing**.
+- If a saved ID is outside the scan range, **Outside the scan range: …** appears as well. In
+  that case widen the scan range or use **Range from saved list**.
+
+## When there are no devices at all {#빈-화면}
+
+- When not connected, you get **Connect, then scan for devices** and a **Connect** button.
+  **Connect** takes you to **Setup › Connection**.
+- When connected but you have not scanned yet, you get **Set an id range and scan for devices**.
+- If the saved list file cannot be read, you get **Could not read the saved list: …** together
+  with an **Edit saved list** button.

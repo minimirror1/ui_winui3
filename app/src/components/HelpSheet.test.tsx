@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { HelpSheet } from "./HelpSheet";
 import { useHelpStore } from "@/stores/helpStore";
 import { StopAllButton } from "@/shell/StopAllButton";
+import { getTopic, type Topic } from "@/manual";
+
+vi.mock("@/manual", async () => {
+  const actual = await vi.importActual<typeof import("@/manual")>("@/manual");
+  return { ...actual, getTopic: vi.fn(actual.getTopic) };
+});
 
 function LocationProbe() {
   const location = useLocation();
@@ -32,7 +38,7 @@ describe("HelpSheet", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("renders the topic's title, since badge, summary, and body once opened", () => {
+  it("renders the topic's title, summary, and body once opened", () => {
     render(
       <MemoryRouter>
         <HelpSheet />
@@ -43,10 +49,37 @@ describe("HelpSheet", () => {
       useHelpStore.getState().open({ topicId: "getting-started" });
     });
 
-    expect(screen.getByRole("heading", { name: "시작하기" })).toBeInTheDocument();
-    expect(screen.getByText("v1.0.0 이상")).toBeInTheDocument();
-    expect(screen.getByText("장치를 연결하고 처음 설정을 마칩니다.")).toBeInTheDocument();
-    expect(screen.getByText("연결하기")).toBeInTheDocument();
+    const topic = getTopic("ko", "getting-started")!;
+    expect(screen.getByRole("heading", { name: topic.title, level: 2 })).toBeInTheDocument();
+    expect(screen.getByText(topic.summary)).toBeInTheDocument();
+    expect(screen.getByText("왼쪽부터 오른쪽으로 다음 항목이 놓여 있습니다.")).toBeInTheDocument();
+  });
+
+  it("renders a since badge when the topic defines one", () => {
+    const fixtureTopic: Topic = {
+      id: "fixture-since",
+      title: "고정 주제",
+      section: "setup",
+      order: 1,
+      summary: "요약",
+      since: "9.9.9",
+      keywords: [],
+      screens: [],
+      body: "Body.",
+    };
+    vi.mocked(getTopic).mockImplementationOnce(() => fixtureTopic);
+
+    render(
+      <MemoryRouter>
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+
+    act(() => {
+      useHelpStore.getState().open({ topicId: "fixture-since" });
+    });
+
+    expect(screen.getByText("v9.9.9 이상")).toBeInTheDocument();
   });
 
   it("renders the firmware note when the topic has one", () => {
@@ -57,10 +90,11 @@ describe("HelpSheet", () => {
     );
 
     act(() => {
-      useHelpStore.getState().open({ topicId: "getting-started-advanced" });
+      useHelpStore.getState().open({ topicId: "device-files" });
     });
 
-    expect(screen.getByText("펌웨어 1.2 이상 필요")).toBeInTheDocument();
+    const topic = getTopic("ko", "device-files")!;
+    expect(screen.getByText(topic.firmware!)).toBeInTheDocument();
   });
 
   it("Esc closes the sheet via the shared Dialog", () => {
@@ -112,12 +146,13 @@ describe("HelpSheet", () => {
       useHelpStore.getState().open({ topicId: "getting-started" });
     });
 
-    fireEvent.click(screen.getByText("문제 해결 기본"));
+    // Dialog portals to document.body, so the link lives outside RTL's own `container`.
+    const candidates = document.querySelectorAll<HTMLElement>('[data-manual-link="server-setup"]');
+    const link = Array.from(candidates).find((el) => el.dataset.manualAnchor === "api-키")!;
+    fireEvent.click(link);
 
     expect(useHelpStore.getState().topicId).toBeNull();
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/manual/troubleshooting-basics?h=device-offline",
-    );
+    expect(screen.getByTestId("location")).toHaveTextContent("/manual/server-setup?h=api-키");
   });
 
   it("'매뉴얼에서 열기' closes the sheet and navigates to the topic's manual page", () => {
