@@ -597,5 +597,23 @@
   "BackendTest_Code_TlsUndetermined": "Could not determine whether the TLS connection succeeded because no response was received",
   "BackendTest_AlreadyRunning": "A connection test is already running.",
 
-  "RailIndicators_ServerButton_Tooltip": "Server {{status}} — open Diagnostics › Connection status"
+  "RailIndicators_ServerButton_Tooltip": "Server {{status}} — open Diagnostics › Connection status",
+
+  "TitleBar_Manual": "Manual",
+  "Manual_SearchPlaceholder": "Search manual",
+  "Manual_SearchNoResults": "No results found",
+  "Manual_IndexLink": "Index",
+  "Manual_SectionOperate": "Daily operation",
+  "Manual_SectionSetup": "Setup",
+  "Manual_SectionTroubleshoot": "Troubleshooting",
+  "Manual_SinceBadge": "v{{version}}+",
+  "Manual_FirmwareNoteLabel": "Firmware note",
+  "Manual_CalloutNote": "Note",
+  "Manual_CalloutTip": "Tip",
+  "Manual_CalloutWarning": "Warning",
+  "Manual_TocTitle": "On this page",
+  "Manual_Prev": "Previous",
+  "Manual_Next": "Next",
+  "Manual_ToggleNav": "Contents",
+  "Manual_KeywordOtherGroup": "Other"
 }

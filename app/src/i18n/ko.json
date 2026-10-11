@@ -597,5 +597,23 @@
   "BackendTest_Code_TlsUndetermined": "응답을 받지 못해 TLS 연결 성공 여부를 확인할 수 없습니다",
   "BackendTest_AlreadyRunning": "연결 테스트가 이미 진행 중입니다",
 
-  "RailIndicators_ServerButton_Tooltip": "서버 {{status}} — 진단 › 연결 상태 열기"
+  "RailIndicators_ServerButton_Tooltip": "서버 {{status}} — 진단 › 연결 상태 열기",
+
+  "TitleBar_Manual": "매뉴얼",
+  "Manual_SearchPlaceholder": "매뉴얼 검색",
+  "Manual_SearchNoResults": "검색 결과가 없습니다",
+  "Manual_IndexLink": "색인",
+  "Manual_SectionOperate": "일상 운영",
+  "Manual_SectionSetup": "설치·설정",
+  "Manual_SectionTroubleshoot": "문제 해결·진단",
+  "Manual_SinceBadge": "v{{version}} 이상",
+  "Manual_FirmwareNoteLabel": "펌웨어 안내",
+  "Manual_CalloutNote": "참고",
+  "Manual_CalloutTip": "팁",
+  "Manual_CalloutWarning": "주의",
+  "Manual_TocTitle": "이 문서 목차",
+  "Manual_Prev": "이전",
+  "Manual_Next": "다음",
+  "Manual_ToggleNav": "목차",
+  "Manual_KeywordOtherGroup": "기타"
 }

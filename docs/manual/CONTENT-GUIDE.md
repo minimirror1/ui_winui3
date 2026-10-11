@@ -1,0 +1,50 @@
+# In-app manual — content contract
+
+The in-app manual (title bar › 매뉴얼, F1, `?` buttons) is bundled Markdown in
+`app/src/manual/{ko,en}/*.md`. **Korean is the source of truth**; English is a translation.
+Audience: store operators and installers, not developers.
+
+## Files
+
+- One topic per file: `app/src/manual/<lang>/<id>.md`. `<id>` is kebab-case ASCII and is the
+  same in `ko/` and `en/` (a test enforces identical topic sets and identical `section`,
+  `parent`, `order`, `since`, `screens` per id).
+- Images (optional): `app/public/manual/<lang>/<file>.webp`, referenced as
+  `![alt](/manual/<lang>/<file>.webp)`. A missing `en` image falls back to `ko`.
+
+## Frontmatter (YAML subset: `key: value`, inline lists `[a, b]`; strings may be quoted)
+
+```yaml
+---
+id: server-setup                 # required, = file name
+title: 매장·서버 연결 설정        # required
+section: setup                   # required: operate (일상 운영) | setup (설치·설정) | troubleshoot (문제 해결·진단)
+order: 10                        # required integer, sort within section/parent
+parent: getting-started          # optional parent topic id (one level of nesting)
+summary: 한 줄 요약               # required; shown in the help sheet and search results
+since: 1.1.0                     # optional semver X.Y.Z → badge "v1.1.0 이상"
+firmware: "보드 펌웨어 지원 필요" # optional; shown as a firmware-requirement note under the title
+keywords: [API 키, 인증#api-key]  # optional; 색인 entries; "word#anchor" links to a heading anchor
+screens: [setup/server]          # optional; screen keys this topic is the help for (see below)
+---
+```
+
+## Screen keys (F1 / `?` mapping)
+
+`dashboard`, `setup/connection`, `setup/server`, `setup/hours`, `setup/app`,
+`diagnostics/status`, `diagnostics/serial`, `diagnostics/server`,
+`device/overview`, `device/power`, `device/files`, `device/inspect`, `release-notes`.
+Every key must be claimed by at least one topic (lowest `order` wins when several claim it).
+
+## Body
+
+- Use `##` and `###` headings; they build the per-topic heading TOC. Anchors are generated
+  from the heading text (lowercase, spaces → `-`, punctuation removed, Hangul kept), or set
+  explicitly with a trailing `{#anchor-id}`.
+- Callouts (GitHub style blockquotes):
+  `> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!SINCE 1.2.0]` (version must be X.Y.Z).
+- Tables, ordered/unordered lists, inline code, bold, links. Links to other topics:
+  `[text](manual:topic-id)` or `[text](manual:topic-id#anchor)`.
+- Refer to UI labels exactly as they appear in the Korean UI (e.g. **설정 › 매장/서버**).
+- Do not document features that do not exist. Mark firmware-dependent behaviour with
+  `firmware:` and/or a `> [!WARNING]` callout.

@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { renderTopic } from "./render";
+
+describe("renderTopic — headings", () => {
+  it("slugifies heading text and collects it in the headings list", () => {
+    const { html, headings } = renderTopic("## 연결하기\n\nBody.", "ko");
+
+    expect(html).toContain('<h2 id="연결하기">연결하기</h2>');
+    expect(headings).toEqual([{ level: 2, text: "연결하기", id: "연결하기" }]);
+  });
+
+  it("uses an explicit {#id} instead of slugifying, and strips it from the rendered heading", () => {
+    const { html, headings } = renderTopic("## 연결하기 {#connect-step}\n\nBody.", "ko");
+
+    expect(html).toContain('<h2 id="connect-step">연결하기</h2>');
+    expect(html).not.toContain("{#connect-step}");
+    expect(headings[0].id).toBe("connect-step");
+  });
+
+  it("dedupes a repeated heading slug with -2", () => {
+    const { headings } = renderTopic("## 설정\n\nA.\n\n## 설정\n\nB.", "ko");
+
+    expect(headings.map((h) => h.id)).toEqual(["설정", "설정-2"]);
+  });
+});
+
+describe("renderTopic — callouts", () => {
+  it("renders NOTE/TIP/WARNING as an aside with the Korean label", () => {
+    const { html } = renderTopic("> [!NOTE]\n> 참고 내용.", "ko");
+
+    expect(html).toContain('class="manual-callout manual-callout-note"');
+    expect(html).toContain("참고");
+    expect(html).toContain("참고 내용.");
+  });
+
+  it("renders the same callout with the English label when lang is en", () => {
+    const { html } = renderTopic("> [!TIP]\n> Helpful tip.", "en");
+
+    expect(html).toContain('class="manual-callout manual-callout-tip"');
+    expect(html).toContain(">Tip<");
+  });
+
+  it("shows the version in a SINCE callout", () => {
+    const { html } = renderTopic("> [!SINCE 1.2.0]\n> New in this release.", "ko");
+
+    expect(html).toContain("v1.2.0 이상");
+    expect(html).toContain("New in this release.");
+  });
+});
+
+describe("renderTopic — tables", () => {
+  it("wraps the table in a horizontally-scrolling container", () => {
+    const { html } = renderTopic("| A | B |\n| --- | --- |\n| 1 | 2 |", "ko");
+
+    expect(html).toContain('<div class="manual-table-scroll">');
+    expect(html).toContain("<table>");
+  });
+});
+
+describe("renderTopic — manual: links", () => {
+  it("renders a manual: link as an anchor with the data-manual-link attribute", () => {
+    const { html } = renderTopic("[보기](manual:other-topic)", "ko");
+
+    expect(html).toContain('data-manual-link="other-topic"');
+    expect(html).not.toContain('data-manual-anchor');
+  });
+
+  it("includes data-manual-anchor when the link has a #anchor", () => {
+    const { html } = renderTopic("[보기](manual:other-topic#some-heading)", "ko");
+
+    expect(html).toContain('data-manual-link="other-topic"');
+    expect(html).toContain('data-manual-anchor="some-heading"');
+  });
+});
+
+describe("renderTopic — raw HTML", () => {
+  it("escapes raw HTML instead of rendering it", () => {
+    const { html } = renderTopic("<script>alert(1)</script>", "ko");
+
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("renderTopic — images", () => {
+  it("adds an onerror fallback to the ko file for an en image path", () => {
+    const { html } = renderTopic("![예시](/manual/en/example.svg)", "en");
+
+    expect(html).toContain('src="/manual/en/example.svg"');
+    expect(html).toContain("onerror=");
+    expect(html).toContain("/manual/ko/example.svg");
+  });
+
+  it("does not add a fallback for a ko image path", () => {
+    const { html } = renderTopic("![예시](/manual/ko/example.svg)", "ko");
+
+    expect(html).toContain('src="/manual/ko/example.svg"');
+    expect(html).not.toContain("onerror=");
+  });
+});

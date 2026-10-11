@@ -152,6 +152,19 @@ describe("TitleBar", () => {
     expect(errorText.className).toContain("text-[var(--conn-critical)]");
   });
 
+  it("renders the 매뉴얼 button immediately after the version badge and navigates to /manual", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    const versionButton = screen.getByRole("button", { name: "v1.1.17" });
+    const manualButton = screen.getByRole("button", { name: "매뉴얼" });
+    expect(versionButton.nextElementSibling).toBe(manualButton);
+
+    fireEvent.click(manualButton);
+
+    expect(navigateMock).toHaveBeenCalledWith("/manual");
+  });
+
   it("renders the server chip and navigates to /diagnostics/status with autoRun when clicked while offline", async () => {
     renderTitleBar();
     await flushIpc();

@@ -45,6 +45,13 @@ export function TitleBar() {
         >
           {version ? `v${version}` : t("TitleBar_DevBuild")}
         </button>
+        <button
+          type="button"
+          onClick={() => navigate("/manual")}
+          className="rounded border border-[hsl(var(--border))] px-2 py-0.5 text-xs hover:bg-[hsl(var(--muted))]"
+        >
+          {t("TitleBar_Manual")}
+        </button>
       </div>
 
       <div

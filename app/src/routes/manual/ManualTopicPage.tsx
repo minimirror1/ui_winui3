@@ -1,0 +1,116 @@
+import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { getFirstTopicId } from "@/manual";
+import { getAllTopics, getTopic, type Topic } from "@/manual/loader";
+import { buildManifest, flattenManifest } from "@/manual/manifest";
+import { renderTopic } from "@/manual/render";
+import { buildToc } from "@/manual/toc";
+import { useManualLang } from "@/manual/useManualLang";
+import type { SupportedLanguage } from "@/i18n";
+import { ManualShell } from "./ManualShell";
+
+export default function ManualTopicPage() {
+  const { topicId = "" } = useParams();
+  const lang = useManualLang();
+  const topic = getTopic(lang, topicId);
+
+  if (!topic) {
+    return <Navigate to={`/manual/${getFirstTopicId(lang) ?? ""}`} replace />;
+  }
+  return <ManualTopicView topic={topic} lang={lang} />;
+}
+
+function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguage }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const anchor = searchParams.get("h");
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  const rendered = useMemo(() => renderTopic(topic.body, lang), [topic.body, lang]);
+  const toc = useMemo(() => buildToc(rendered.headings), [rendered.headings]);
+  const flat = useMemo(() => flattenManifest(buildManifest(getAllTopics(lang))), [lang]);
+  const index = flat.findIndex((item) => item.id === topic.id);
+  const prev = index > 0 ? flat[index - 1] : undefined;
+  const next = index >= 0 && index < flat.length - 1 ? flat[index + 1] : undefined;
+
+  // jsdom has no IntersectionObserver — guarded so the page still mounts in tests.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const elements = rendered.headings
+      .map((heading) => document.getElementById(heading.id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (elements.length === 0) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting);
+        if (visible) {
+          setActiveId(visible.target.id);
+        }
+      },
+      { rootMargin: "-10% 0px -80% 0px" },
+    );
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [rendered.headings]);
+
+  useEffect(() => {
+    if (!anchor) {
+      return;
+    }
+    document.getElementById(anchor)?.scrollIntoView();
+  }, [anchor, topic.id]);
+
+  const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const link = (event.target as HTMLElement).closest<HTMLElement>("[data-manual-link]");
+    if (!link) {
+      return;
+    }
+    event.preventDefault();
+    const id = link.dataset.manualLink;
+    const linkAnchor = link.dataset.manualAnchor;
+    navigate(`/manual/${id}${linkAnchor ? `?h=${linkAnchor}` : ""}`);
+  };
+
+  return (
+    <ManualShell
+      lang={lang}
+      currentTopicId={topic.id}
+      headingToc={{ nodes: toc, activeId, onSelect: (id) => navigate(`/manual/${topic.id}?h=${id}`) }}
+    >
+      <article>
+        <h1 className="text-lg font-semibold">{topic.title}</h1>
+        {topic.since && (
+          <span className="mt-1 inline-block rounded bg-[hsl(var(--muted))] px-2 py-0.5 text-xs text-[hsl(var(--muted-foreground))]">
+            {t("Manual_SinceBadge", { version: topic.since })}
+          </span>
+        )}
+        {topic.firmware && (
+          <p className="mt-2 rounded border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] px-3 py-2 text-sm text-[var(--conn-caution-fg)]">
+            <strong>{t("Manual_FirmwareNoteLabel")}:</strong> {topic.firmware}
+          </p>
+        )}
+        <div className="manual-prose mt-4" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />
+        <nav className="mt-6 flex justify-between border-t border-[hsl(var(--border))] pt-3 text-sm">
+          {prev ? (
+            <Link to={`/manual/${prev.id}`} className="text-[hsl(var(--primary))] hover:underline">
+              ← {t("Manual_Prev")}: {prev.title}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {next && (
+            <Link to={`/manual/${next.id}`} className="text-[hsl(var(--primary))] hover:underline">
+              {t("Manual_Next")}: {next.title} →
+            </Link>
+          )}
+        </nav>
+      </article>
+    </ManualShell>
+  );
+}

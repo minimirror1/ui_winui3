@@ -1,0 +1,171 @@
+import { Marked, Renderer } from "marked";
+import type { Token, Tokens, TokenizerAndRendererExtension } from "marked";
+import i18n, { type SupportedLanguage } from "@/i18n";
+import { dedupeSlug, slugify } from "./slug";
+
+export interface RenderedHeading {
+  level: 2 | 3;
+  text: string;
+  id: string;
+}
+
+export interface RenderResult {
+  html: string;
+  headings: RenderedHeading[];
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function flattenInlineText(tokens: Token[]): string {
+  return tokens
+    .map((token) => {
+      const generic = token as unknown as { tokens?: Token[]; text?: string };
+      if (generic.tokens) {
+        return flattenInlineText(generic.tokens);
+      }
+      return typeof generic.text === "string" ? generic.text : "";
+    })
+    .join("");
+}
+
+/**
+ * Strips a heading's trailing `{#explicit-id}` from the raw markdown *before* marked tokenizes
+ * it, so the inline lexer never sees (and renders) the `{#...}` literal. Explicit ids are
+ * collected in document order, in parallel with `null` placeholders for headings that don't have
+ * one, so the `heading` renderer below can consume them in the same order it is called.
+ */
+function stripExplicitHeadingIds(markdown: string): { markdown: string; explicitIds: (string | null)[] } {
+  const explicitIds: (string | null)[] = [];
+  const stripped = markdown.replace(/^(#{2,3})[ \t]+(.*)$/gm, (full, hashes: string, rest: string) => {
+    const match = /^(.*?)[ \t]*\{#([^}]+)\}[ \t]*$/.exec(rest);
+    if (match) {
+      explicitIds.push(match[2].trim());
+      return `${hashes} ${match[1].trim()}`;
+    }
+    explicitIds.push(null);
+    return full;
+  });
+  return { markdown: stripped, explicitIds };
+}
+
+const CALLOUT_RE =
+  /^ {0,3}>[ \t]?\[!(NOTE|TIP|WARNING|SINCE[ \t]+(\d+\.\d+\.\d+))\][ \t]*(?:\r?\n|$)((?: {0,3}>[ \t]?.*(?:\r?\n|$))*)/;
+
+type CalloutType = "NOTE" | "TIP" | "WARNING" | "SINCE";
+
+const CALLOUT_LABEL_KEYS: Record<Exclude<CalloutType, "SINCE">, string> = {
+  NOTE: "Manual_CalloutNote",
+  TIP: "Manual_CalloutTip",
+  WARNING: "Manual_CalloutWarning",
+};
+
+/**
+ * GitHub-style callout blocks (`> [!NOTE]` etc.) as a marked block extension — runs before the
+ * default `blockquote` tokenizer, so a plain `>` quote (none in use yet) still falls through to
+ * the default renderer untouched.
+ */
+const calloutExtension: TokenizerAndRendererExtension = {
+  name: "callout",
+  level: "block",
+  tokenizer(src) {
+    const match = CALLOUT_RE.exec(src);
+    if (!match) {
+      return undefined;
+    }
+    const [raw, marker, version, continuation] = match;
+    const calloutType: CalloutType = marker.startsWith("SINCE") ? "SINCE" : (marker as CalloutType);
+    const bodyMarkdown = continuation
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.replace(/^ {0,3}>[ \t]?/, ""))
+      .join("\n")
+      .replace(/\n$/, "");
+    const tokens = this.lexer.blockTokens(bodyMarkdown, []);
+    return { type: "callout", raw, calloutType, version, tokens };
+  },
+  renderer(token) {
+    const t = i18n.getFixedT(currentLang);
+    const calloutType = token.calloutType as CalloutType;
+    const label =
+      calloutType === "SINCE" ? t("Manual_SinceBadge", { version: token.version }) : t(CALLOUT_LABEL_KEYS[calloutType]);
+    const body = this.parser.parse((token.tokens ?? []) as Token[]);
+    return `<aside class="manual-callout manual-callout-${calloutType.toLowerCase()}" role="note"><p class="manual-callout-label">${escapeHtml(label)}</p>${body}</aside>`;
+  },
+  childTokens: ["tokens"],
+};
+
+// Per-`renderTopic` call state. marked's renderer callbacks take no caller context, so the
+// current language and heading bookkeeping live here, reset at the top of every call — safe
+// because rendering is synchronous and never re-entrant.
+let currentLang: SupportedLanguage = "ko";
+let explicitIdQueue: (string | null)[] = [];
+let headingPointer = 0;
+let usedSlugCounts = new Map<string, number>();
+let collectedHeadings: RenderedHeading[] = [];
+
+const marked = new Marked({
+  gfm: true,
+  extensions: [calloutExtension],
+  renderer: {
+    heading(token: Tokens.Heading) {
+      const { tokens, depth } = token;
+      if (depth !== 2 && depth !== 3) {
+        return `<h${depth}>${this.parser.parseInline(tokens)}</h${depth}>`;
+      }
+      const explicit = explicitIdQueue[headingPointer] ?? null;
+      headingPointer += 1;
+      const plainText = flattenInlineText(tokens);
+      const id = dedupeSlug(explicit ?? slugify(plainText), usedSlugCounts);
+      collectedHeadings.push({ level: depth, text: plainText, id });
+      return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>`;
+    },
+    html({ text }: Tokens.HTML | Tokens.Tag) {
+      return escapeHtml(text);
+    },
+    link({ href, title, tokens }: Tokens.Link) {
+      const manualMatch = /^manual:([a-z0-9-]+)(?:#([^\s]+))?$/.exec(href);
+      const inner = this.parser.parseInline(tokens);
+      if (manualMatch) {
+        const [, id, anchor] = manualMatch;
+        const anchorAttr = anchor ? ` data-manual-anchor="${escapeHtml(anchor)}"` : "";
+        return `<a href="#" data-manual-link="${escapeHtml(id)}"${anchorAttr} class="manual-link">${inner}</a>`;
+      }
+      const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+      return `<a href="${escapeHtml(href)}"${titleAttr}>${inner}</a>`;
+    },
+    image({ href, title, text }: Tokens.Image) {
+      const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+      const altAttr = ` alt="${escapeHtml(text)}"`;
+      // Korean is the source of truth (docs/manual/CONTENT-GUIDE.md) — a missing `en` image is
+      // expected, not an error, so it swaps to the `ko` file on load failure instead of 404ing.
+      if (currentLang === "en" && href.startsWith("/manual/en/")) {
+        const fallback = href.replace("/manual/en/", "/manual/ko/");
+        return `<img src="${escapeHtml(href)}"${altAttr}${titleAttr} loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(fallback)}';" />`;
+      }
+      return `<img src="${escapeHtml(href)}"${altAttr}${titleAttr} loading="lazy" />`;
+    },
+    table(token: Tokens.Table) {
+      const html = Renderer.prototype.table.call(this, token);
+      return `<div class="manual-table-scroll">${html}</div>`;
+    },
+  },
+});
+
+export function renderTopic(markdown: string, lang: SupportedLanguage): RenderResult {
+  const { markdown: stripped, explicitIds } = stripExplicitHeadingIds(markdown);
+  currentLang = lang;
+  explicitIdQueue = explicitIds;
+  headingPointer = 0;
+  usedSlugCounts = new Map();
+  collectedHeadings = [];
+
+  const html = marked.parse(stripped, { async: false }) as string;
+  return { html, headings: collectedHeadings };
+}

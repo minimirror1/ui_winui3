@@ -10,6 +10,8 @@ import { useConnectionEvents } from "./shell/useConnectionEvents";
 import { useGlobalErrorHooks } from "./shell/useGlobalErrorHooks";
 import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
 import { useThemeStore } from "./stores/themeStore";
+import { getFirstTopicId } from "./manual";
+import { useManualLang } from "./manual/useManualLang";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
 import DashboardRoute from "./routes/dashboard";
 import DeviceDetailRoute from "./routes/device-detail";
@@ -17,12 +19,20 @@ import SetupRoute from "./routes/setup";
 import DiagnosticsRoute from "./routes/diagnostics";
 import SerialMonitorWindowRoute from "./routes/serial-monitor/window";
 import ReleaseNotesRoute from "./routes/release-notes";
+import ManualTopicPage from "./routes/manual/ManualTopicPage";
+import ManualIndexPage from "./routes/manual/ManualIndexPage";
 
 /** Preserves `location.state` across a redirect — the rail dot's `autoRun` must survive the hop
  * from a pre-A1 path (e.g. `/settings/backend`) to its `/setup/...`/`/diagnostics/...` home. */
 function RedirectWithState({ to }: { to: string }) {
   const { state } = useLocation();
   return <Navigate to={to} replace state={state} />;
+}
+
+/** `/manual` has no topic of its own — redirects to the first topic in the current manifest. */
+function ManualHome() {
+  const lang = useManualLang();
+  return <Navigate to={`/manual/${getFirstTopicId(lang) ?? ""}`} replace />;
 }
 
 export default function App() {
@@ -51,6 +61,9 @@ export default function App() {
             <Route path="/diagnostics" element={<Navigate to="/diagnostics/status" replace />} />
             <Route path="/diagnostics/:section" element={<DiagnosticsRoute />} />
             <Route path="/release-notes" element={<ReleaseNotesRoute />} />
+            <Route path="/manual" element={<ManualHome />} />
+            <Route path="/manual/:topicId" element={<ManualTopicPage />} />
+            <Route path="/manual-index" element={<ManualIndexPage />} />
             {/* State-preserving redirects from pre-A1 paths, so e.g. the rail dot's autoRun
                 state survives the hop to its new home. */}
             <Route path="/settings" element={<RedirectWithState to="/setup/connection" />} />

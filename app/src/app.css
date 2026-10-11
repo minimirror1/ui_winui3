@@ -360,3 +360,115 @@ body {
   color: var(--relay-power-on-pressed-fg) !important;
   border-color: var(--relay-power-on-pressed-border) !important;
 }
+
+/*
+ * In-app manual (M1) — scoped prose styles for topic bodies rendered by `manual/render.ts` via
+ * `dangerouslySetInnerHTML`, since Tailwind utility classes can't reach into that raw HTML.
+ */
+.manual-prose h2 {
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+}
+
+.manual-prose h3 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+}
+
+.manual-prose p {
+  margin-bottom: 0.75rem;
+  line-height: 1.6;
+  color: hsl(var(--foreground));
+}
+
+.manual-prose ul,
+.manual-prose ol {
+  margin-bottom: 0.75rem;
+  padding-left: 1.5rem;
+}
+
+.manual-prose ul {
+  list-style: disc;
+}
+
+.manual-prose ol {
+  list-style: decimal;
+}
+
+.manual-prose li {
+  margin-bottom: 0.25rem;
+}
+
+.manual-prose code {
+  border-radius: 0.25rem;
+  background-color: hsl(var(--muted));
+  padding: 0.125rem 0.375rem;
+  font-size: 0.85em;
+}
+
+.manual-prose a {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+}
+
+.manual-prose img {
+  max-width: 100%;
+  border-radius: 0.375rem;
+}
+
+.manual-prose table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.manual-prose th,
+.manual-prose td {
+  border: 1px solid hsl(var(--border));
+  padding: 0.375rem 0.625rem;
+  text-align: left;
+}
+
+.manual-prose th {
+  background-color: hsl(var(--muted));
+  font-weight: 600;
+}
+
+.manual-table-scroll {
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+}
+
+.manual-callout {
+  margin-bottom: 0.75rem;
+  border-left: 3px solid hsl(var(--primary));
+  border-radius: 0.375rem;
+  background-color: hsl(var(--muted));
+  padding: 0.5rem 0.75rem;
+}
+
+.manual-callout-label {
+  margin-bottom: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+}
+
+.manual-callout-tip {
+  border-left-color: var(--conn-success-fg);
+}
+
+.manual-callout-warning {
+  border-left-color: var(--conn-caution-fg);
+  background-color: var(--conn-caution-bg);
+}
+
+.manual-callout-warning .manual-callout-label {
+  color: var(--conn-caution-fg);
+}
