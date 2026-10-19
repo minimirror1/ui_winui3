@@ -8694,14 +8694,16 @@ UX P0–P6 과 모션 전송 stage 1 처럼 그보다 며칠 앞선 커밋도 �
 | IA 리뉴얼 다듬기 | `92f85c6` · `c7f5ef2` · `e51489f` polish P1–P3 · `a236fc4` Switch 썸 오버플로 | 10-10 | — |
 | 앱 내 매뉴얼 M1–M7 | `d101b19` M1 엔진/리더/검색/색인 · `aef0ae8` M2 F1·`?`·HelpSheet · `dccd5d4` M3–M5 본문(ko/en) · `d126ba1` 실수로 추적된 `*.TXT` 정리 · `8ed17b9` M6 정확도 점검 · `1f455f6` M7 다듬기 | 10-11 | `docs/manual/CONTENT-GUIDE.md` |
 | 릴리스 전 점검 후속 | `6646ec5` clippy 1.99 · `404b298` 연결 테스트 슬롯 · `471d8fd` `serial_connect` 설정 저장 실패 시 세션 해제 · `6e70205` 푸시 이름 `.` 거부 · `b2c9288` 테스트 보강(같은 토픽 앵커, 슬라이드-투-언락 키보드, SINCE 버전) | 10-19 | — |
+| 전체 정지 Esc 가드 | `360bc43` 입력란·선택 목록 포커스나 Ctrl/Alt/Meta/Shift 가 눌린 상태에서는 Esc 가 확인창을 열지 않음(`isFormControl` 공용화) | 10-20 | `docs/ux-renewal/checklists/keyboard-only-path.md` |
+| 1.1.19 릴리스 | 이 절을 고친 `chore(release)` 커밋 — 버전 4곳 + `1.1.19.0` 릴리즈 노트 | 10-20 | `docs/release-process.md` |
 
-### Measured counts (2026-10-19, 위 표의 `b2c9288` 시점)
+### Measured counts (2026-10-20, 1.1.19 릴리스 커밋 시점)
 
 | 명령 | 결과 |
 |---|---|
 | `cd app && pnpm typecheck` | **PASS** |
 | `cd app && pnpm lint` | **PASS** — 0 errors, 경고 1건(`MotionTab.tsx:131` `react-hooks/exhaustive-deps`, 기존) |
-| `cd app && pnpm test` | **1080**/140 files |
+| `cd app && pnpm test` | **1092**/141 files |
 | `cd app/src-tauri && cargo test --workspace` | **929** passed / 0 failed / 3 ignored (`acc-core` doc 예제 3개, `#[ignore]` 테스트 아님) |
 | `cd app/src-tauri && cargo clippy --workspace --all-targets -- -D warnings` | **clean** (stable 1.99) |
 
@@ -8712,14 +8714,13 @@ ts-rs 로 `app/src/ipc/*.ts` 를 다시 쓰고 빌드는 `app/tsconfig.tsbuildin
 
 ### 아직 열려 있는 것
 
-- **릴리즈 노트/버전 — 보류.** `app/src/data/release-notes.ts` 의 최신 항목은 `1.1.18.0`(2026-10-06,
-  `34c5051`)이고 `tauri.conf.json` · `package.json` · `Cargo.toml` 도 1.1.18 이다. 그 뒤의 작업
-  (스캔 로그/저장 장치, 연결 끊김 감지, Linux 경로 자동 연결, 서버 연결 테스트, IA 리뉴얼, 앱 내
-  매뉴얼과 F1/`?` 도움말)에는 릴리즈 노트도 버전 범프도 아직 없다. 새 항목을 `RAW_RELEASE_NOTES`
-  맨 앞에 넣을지(예: 1.1.19), 1.1.18 항목을 늘릴지는 결정 대기 — 절차는 `docs/release-process.md`
-  §3.1–3.2. `release-notes.test.ts` 는 "최신 항목 ≈ 앱 버전"만 강제하므로 이 빈틈을 잡아 주지 않는다.
-  (매뉴얼의 `since:` / `> [!SINCE x.y.z]` 가 릴리즈 노트에 있는 버전만 가리키는지는 `loader.test.ts`
-  가 확인한다.)
+- **릴리즈 노트/버전 — 1.1.19 로 정리됨(2026-10-20).** `RAW_RELEASE_NOTES` 맨 앞에 `1.1.19.0` 항목을 넣고
+  `tauri.conf.json` · `package.json` · `Cargo.toml` · `Cargo.lock` 을 1.1.19 로 올렸다(절차는
+  `docs/release-process.md` §3.1–3.2). 항목은 장치 검색 진행/누락 알림, 서버 연결 테스트, 화면 구성 개편,
+  앱 내 매뉴얼, 안정성 수정, 전체 정지 Esc 가드다. 모션 파일 전송은 펌웨어(`0x24`–`0x28`)가 없어 이번
+  노트에서 새 기능으로 다루지 않았다. 아직 남은 것: `v1.1.19.0` 태그(만들지 않았다)와 Windows 빌드·서명·
+  배포(§3.3–3.6). `release-notes.test.ts` 는 "최신 항목 ≈ 앱 버전"만 강제하므로, 노트에 어떤 작업이
+  들어갔는지는 사람이 `git log v1.1.18.0..HEAD` 로 대조해야 한다.
 - **Rust 쪽 영어 사용자 문구의 i18n 추출 — 미착수.** `acc-protocol` 의 `error_text.rs` /
   `firmware.rs` `try_ok_payload`, `motion_files.rs` 의 `status_message` 는 영어 문장이 그대로
   사용자에게 보인다(장치 거절·모션 전송 경로). 디코더가 `description=` 줄에 문구를 박기 때문에

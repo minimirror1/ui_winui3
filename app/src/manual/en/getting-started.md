@@ -30,7 +30,7 @@ end.
 ### Version badge {#version-badge}
 
 The blue badge next to the program name shows the version you are running (for example
-`v1.1.18`). Press the badge to open the [release notes](manual:app-settings#릴리즈-노트).
+`v1.1.19`). Press the badge to open the [release notes](manual:app-settings#릴리즈-노트).
 If the version cannot be read, it shows **dev build**.
 
 > [!SINCE 1.1.17]
