@@ -37,7 +37,7 @@ function isValidPushName(name: string): boolean {
   if (trimmed.includes("/") || trimmed.includes("\\")) {
     return false;
   }
-  if (trimmed === "..") {
+  if (trimmed === "." || trimmed === "..") {
     return false;
   }
   return true;

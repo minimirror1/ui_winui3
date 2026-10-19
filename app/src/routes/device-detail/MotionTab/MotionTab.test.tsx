@@ -253,6 +253,25 @@ describe("MotionTab", () => {
     expect(pushMotionFile).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("2MB");
   });
+
+  // `docs/motion-file-transfer.md` §3.3: "." and ".." are not file names under Motion/.
+  it.each([".", ".."])(
+    "refuses to push the dot name %j without calling devicePushMotionFile",
+    async (dotName) => {
+      await renderTab();
+
+      const input = screen.getByLabelText("파일 선택", { selector: "input" });
+      fireEvent.change(input, { target: { files: [fileWithBytes("hello", "clip.bin")] } });
+      fireEvent.change(screen.getByLabelText("파일 이름"), { target: { value: dotName } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "전송" }));
+      });
+
+      expect(pushMotionFile).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent("올바른 파일 이름을 입력하세요.");
+    },
+  );
 });
 
 /**
