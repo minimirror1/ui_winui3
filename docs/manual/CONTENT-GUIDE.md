@@ -44,7 +44,10 @@ Every key must be claimed by at least one topic (lowest `order` wins when severa
 - Callouts (GitHub style blockquotes):
   `> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!SINCE 1.2.0]` (version must be X.Y.Z).
 - Tables, ordered/unordered lists, inline code, bold, links. Links to other topics:
-  `[text](manual:topic-id)` or `[text](manual:topic-id#anchor)`.
+  `[text](manual:topic-id)` or `[text](manual:topic-id#anchor)`. Links to a heading in the
+  *same* topic: `[text](#anchor)`. All three forms are checked when the manual loads — an
+  unknown topic or an anchor that matches no heading in the target topic throws at module load
+  (so the tests, and the app, fail).
 - Refer to UI labels exactly as they appear in the Korean UI (e.g. **설정 › 매장/서버**).
 - Do not document features that do not exist. Mark firmware-dependent behaviour with
   `firmware:` and/or a `> [!WARNING]` callout.

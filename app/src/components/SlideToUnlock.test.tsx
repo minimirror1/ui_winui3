@@ -148,6 +148,19 @@ describe("SlideToUnlock", () => {
     expect(onUnlock).not.toHaveBeenCalled();
   });
 
+  it("never unlocks from the keyboard or a bare click — the slide is pointer-only", () => {
+    // 회귀 금지: no single keypress or click may release the relay lock. If someone wires an
+    // `onKeyDown`/`onClick` that calls `onUnlock`, this is the test that must fail.
+    stubTrackWidth(TRACK_WIDTH);
+    const { onUnlock } = renderControl();
+
+    fireEvent.keyDown(thumb(), { key: "Enter" });
+    fireEvent.keyDown(thumb(), { key: " " });
+    fireEvent.click(thumb());
+
+    expect(onUnlock).not.toHaveBeenCalled();
+  });
+
   it("ignores pointer input once unlocked and parks the thumb at the end", () => {
     stubTrackWidth(TRACK_WIDTH);
     const { onUnlock } = renderControl(true);

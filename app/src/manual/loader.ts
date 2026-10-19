@@ -176,13 +176,14 @@ function loadLanguage(modules: Record<string, string>, lang: SupportedLanguage):
 }
 
 const MANUAL_LINK_RE = /\]\(manual:([a-z0-9-]+)(?:#([^\s)]+))?\)/g;
+const SAME_TOPIC_ANCHOR_RE = /\]\(#([^\s)]+)\)/g;
 
 /**
- * Validates every keyword `#anchor` and `manual:topic(#anchor)` link in a language's topics:
- * keyword anchors must resolve to a heading in their own topic; link targets must be a real
- * topic id, and a link's `#anchor` must resolve to a heading in *that* topic. `headingsByTopic`
- * is precomputed (via {@link renderTopic}) rather than taken as markdown, so tests can exercise
- * this with inline fixtures instead of real content.
+ * Validates every keyword `#anchor`, `](#anchor)` and `manual:topic(#anchor)` link in a language's
+ * topics: keyword anchors and same-topic `](#anchor)` links must resolve to a heading in their own
+ * topic; link targets must be a real topic id, and a link's `#anchor` must resolve to a heading in
+ * *that* topic. `headingsByTopic` is precomputed (via {@link renderTopic}) rather than taken as
+ * markdown, so tests can exercise this with inline fixtures instead of real content.
  */
 export function validateAnchors(
   topics: Map<string, Topic>,
@@ -194,6 +195,14 @@ export function validateAnchors(
       if (keyword.anchor && !headingsByTopic.get(topic.id)?.has(keyword.anchor)) {
         throw new Error(
           `manual (${lang}) topic "${topic.id}": keyword "${keyword.word}" anchor "#${keyword.anchor}" does not match a heading`,
+        );
+      }
+    }
+
+    for (const [, anchor] of topic.body.matchAll(SAME_TOPIC_ANCHOR_RE)) {
+      if (!headingsByTopic.get(topic.id)?.has(anchor)) {
+        throw new Error(
+          `manual (${lang}) topic "${topic.id}": link "#${anchor}" does not match a heading in this topic`,
         );
       }
     }

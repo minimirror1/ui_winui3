@@ -11,6 +11,7 @@ import {
 } from "./loader";
 import type { Frontmatter } from "./frontmatter";
 import { renderTopic } from "./render";
+import { releaseNotes, versionsMatch } from "../data/release-notes";
 
 function fixture(data: Record<string, string | string[]>, body = "Body."): Frontmatter {
   return { data, body };
@@ -122,6 +123,29 @@ describe("validateAnchors", () => {
     expect(() => validateAnchors(topics, headings, "ko")).toThrow(/does not match a heading in "b"/);
   });
 
+  it("throws when a same-topic ](#anchor) link doesn't match a heading in its own topic", () => {
+    const topics = new Map([
+      ["a", topic({ body: "[x](#missing)" })],
+      ["b", topic({ id: "b" })],
+    ]);
+    // "missing" exists in the *other* topic only — a same-topic link must not resolve there.
+    const headings = new Map([
+      ["a", new Set(["present"])],
+      ["b", new Set(["missing"])],
+    ]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).toThrow(
+      /topic "a": link "#missing" does not match a heading in this topic/,
+    );
+  });
+
+  it("passes when a same-topic ](#anchor) link matches a heading in its own topic", () => {
+    const topics = new Map([["a", topic({ body: "[x](#present)" })]]);
+    const headings = new Map([["a", new Set(["present"])]]);
+
+    expect(() => validateAnchors(topics, headings, "ko")).not.toThrow();
+  });
+
   it("passes when a manual: link (with or without an anchor) resolves", () => {
     const topics = new Map([
       ["a", topic({ body: "[x](manual:b#present) and [y](manual:b)" })],
@@ -203,6 +227,30 @@ describe("the real ko/en topic set", () => {
         getAllTopics(lang).map((t) => [t.id, new Set(renderTopic(t.body, lang).headings.map((h) => h.id))]),
       );
       expect(() => validateAnchors(topics, headings, lang)).not.toThrow();
+    }
+  });
+
+  it("every `since:` frontmatter and `> [!SINCE x.y.z]` callout names a version in the release notes", () => {
+    const callout = /^ {0,3}>[ \t]?\[!SINCE[ \t]+(\d+\.\d+\.\d+)\]/gm;
+    const used = new Map<string, string[]>();
+    for (const lang of ["ko", "en"] as const) {
+      for (const t of getAllTopics(lang)) {
+        const versions = [t.since, ...[...t.body.matchAll(callout)].map((m) => m[1])];
+        for (const version of versions) {
+          if (version) {
+            used.set(version, [...(used.get(version) ?? []), `${lang}/${t.id}`]);
+          }
+        }
+      }
+    }
+
+    // Guard against the scan silently matching nothing.
+    expect(used.size).toBeGreaterThan(0);
+    for (const [version, where] of used) {
+      expect(
+        releaseNotes.some((note) => versionsMatch(version, note.version)),
+        `manual version "${version}" (${where.join(", ")}) has no entry in data/release-notes.ts`,
+      ).toBe(true);
     }
   });
 
