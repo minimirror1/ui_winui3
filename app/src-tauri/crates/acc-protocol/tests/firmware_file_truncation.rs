@@ -86,10 +86,12 @@ fn inspect_warning_stays_truthful_when_app_limit_exceeds_device_behaviour() {
     let result = firmware::inspect_truncation(1120, 511);
 
     assert!(result.is_truncated);
-    assert!(
-        1120 < MAX_CONTENT_UTF8_BYTES,
-        "이 테스트의 전제: 파일이 앱 한계보다 작아야 모순 상황이 성립한다."
-    );
+    const {
+        assert!(
+            1120 < MAX_CONTENT_UTF8_BYTES,
+            "이 테스트의 전제: 파일이 앱 한계보다 작아야 모순 상황이 성립한다."
+        );
+    }
     assert!(result.warning_message.contains("1120"));
     assert!(result.warning_message.contains("511"));
 }

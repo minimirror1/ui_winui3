@@ -256,6 +256,7 @@ pub struct MotorStatePayload {
 /// caller passes `false`, matching C#'s default parameter. `motors` seeds the merge target with
 /// the frontend's current grid, so the first interval tick merges onto real data.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // the argument list is the IPC contract the frontend calls
 pub fn device_motor_polling_ensure(
     app: AppHandle,
     state: State<'_, AppState>,
