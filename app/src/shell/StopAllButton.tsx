@@ -5,11 +5,17 @@ import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui
 import { intToPaddedId } from "@/lib/format";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useToastStore } from "@/stores/toastStore";
+import { isFormControl } from "./isFormControl";
 
 /**
  * 전체 정지 — the status bar's danger "stop all" button: a confirm dialog (openable by click or
  * the global Escape shortcut) that calls `deviceStore.stopAll()` once and reports the result as a
  * single summary toast. Mounted once from `TitleBar`'s operator status bar.
+ *
+ * The Escape shortcut is deliberately narrow: it stays out of the way while the user is typing
+ * (focus or the event target is a form control — Escape there means "cancel this edit", not
+ * "stop every device") and ignores any Ctrl/Alt/Meta/Shift+Escape chord (the OS and browser own
+ * those, e.g. Ctrl+Shift+Esc).
  *
  * The Escape listener below is registered at mount (before any dialog exists), while `Dialog`
  * registers its own `document` keydown listener only once it opens — so for the same Escape
@@ -26,6 +32,13 @@ export function StopAllButton() {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (isFormControl(document.activeElement) || isFormControl(target)) {
         return;
       }
       if (document.querySelector('[role="dialog"]')) {

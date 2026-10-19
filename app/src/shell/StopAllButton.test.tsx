@@ -1,0 +1,137 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { StopAllButton } from "./StopAllButton";
+import { HelpSheet } from "@/components/HelpSheet";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { useHelpStore } from "@/stores/helpStore";
+
+const originalStopAll = useDeviceStore.getState().stopAll;
+const stopAll = vi.fn();
+
+/** jsdom has no `isContentEditable`; real browsers derive it from the `contenteditable` attribute. */
+function contentEditableDiv(): HTMLElement {
+  const div = document.createElement("div");
+  div.setAttribute("contenteditable", "true");
+  div.tabIndex = 0;
+  Object.defineProperty(div, "isContentEditable", { value: true });
+  return div;
+}
+
+function select(): HTMLElement {
+  const el = document.createElement("select");
+  el.append(new Option("a"), new Option("b"));
+  return el;
+}
+
+const mounted: HTMLElement[] = [];
+
+/** Puts `el` in the document and removes it again after the test. */
+function mount(el: HTMLElement): HTMLElement {
+  document.body.append(el);
+  mounted.push(el);
+  return el;
+}
+
+function renderButton() {
+  return render(
+    <MemoryRouter>
+      <StopAllButton />
+      <HelpSheet />
+    </MemoryRouter>,
+  );
+}
+
+describe("StopAllButton — Escape shortcut", () => {
+  beforeEach(() => {
+    stopAll.mockReset().mockResolvedValue({ succeeded: 0, failedIds: [] });
+    useDeviceStore.setState({ stopAll });
+  });
+
+  afterEach(() => {
+    act(() => {
+      useHelpStore.getState().close();
+    });
+    useDeviceStore.setState({ stopAll: originalStopAll });
+    mounted.splice(0).forEach((el) => el.remove());
+  });
+
+  it("plain Escape on the body opens the confirm dialog with focus on 취소", () => {
+    renderButton();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "취소" })).toHaveFocus();
+    expect(stopAll).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an input", () => document.createElement("input")],
+    ["a textarea", () => document.createElement("textarea")],
+    ["a select", select],
+    ["a contenteditable element", contentEditableDiv],
+  ])("Escape while typing in %s does not open the confirm dialog", (_name, create) => {
+    renderButton();
+    const field = mount(create());
+    field.focus();
+    expect(document.activeElement).toBe(field);
+
+    fireEvent.keyDown(field, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(stopAll).not.toHaveBeenCalled();
+  });
+
+  it("Escape dispatched on the document while a field has focus does not open the confirm dialog", () => {
+    renderButton();
+    const input = mount(document.createElement("input"));
+    input.focus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("Escape whose target is a field does not open the confirm dialog even if focus is elsewhere", () => {
+    renderButton();
+    const input = mount(document.createElement("input"));
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([["ctrlKey"], ["altKey"], ["metaKey"], ["shiftKey"]])(
+    "Escape with %s held does not open the confirm dialog",
+    (modifier) => {
+      renderButton();
+
+      fireEvent.keyDown(document.body, { key: "Escape", [modifier]: true });
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(stopAll).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Escape with the help sheet open only closes the sheet, and the next Escape opens the confirm", () => {
+    renderButton();
+    act(() => {
+      useHelpStore.getState().open({ topicId: "getting-started" });
+    });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    expect(useHelpStore.getState().topicId).toBeNull();
+    expect(screen.queryByRole("button", { name: "정지" })).not.toBeInTheDocument();
+    expect(stopAll).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+    expect(stopAll).not.toHaveBeenCalled();
+  });
+});

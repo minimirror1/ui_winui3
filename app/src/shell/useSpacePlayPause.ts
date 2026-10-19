@@ -2,20 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { useDeviceStore } from "@/stores/deviceStore";
-
-function isFormControl(target: Element | null): boolean {
-  if (!target) {
-    return false;
-  }
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
-    return true;
-  }
-  if ((target as HTMLElement).isContentEditable) {
-    return true;
-  }
-  return target.getAttribute("role") === "textbox";
-}
+import { isFormControl } from "./isFormControl";
 
 /**
  * 전역 Space 단축키 — Play/Pauses whichever dashboard card contains focus

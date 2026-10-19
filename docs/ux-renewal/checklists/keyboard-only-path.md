@@ -21,7 +21,7 @@
 
 ### 알려진 한계 (막는 것이 아니라 기록)
 
-- `ConnectionPanel.tsx` 에는 Escape 핸들러도, 포커스 트랩도, 열릴 때의 초기 포커스 지정도 없다. 바깥 `mousedown` 만 감지해 닫는다(101-110행). P0 의 Escape/포커스 트랩 작업은 `components/ui/dialog.tsx` 에 들어갔지만, 이 드롭다운은 `Dialog` 를 쓰지 않는다 — `role="dialog"` 속성만 달려 있을 뿐(152행) 실제 `Dialog` 컴포넌트가 아니다. 그 `role="dialog"` 때문에 패널이 열려 있는 동안에는 `StopAllButton` 의 Esc 리스너(`shell/StopAllButton.tsx:31`)도 무시된다 — 즉 이 동안 Esc 는 패널을 닫지도, 전체 정지 확인창을 열지도 않는다.
+- `ConnectionPanel.tsx` 에는 Escape 핸들러도, 포커스 트랩도, 열릴 때의 초기 포커스 지정도 없다. 바깥 `mousedown` 만 감지해 닫는다(101-110행). P0 의 Escape/포커스 트랩 작업은 `components/ui/dialog.tsx` 에 들어갔지만, 이 드롭다운은 `Dialog` 를 쓰지 않는다 — `role="dialog"` 속성만 달려 있을 뿐(152행) 실제 `Dialog` 컴포넌트가 아니다. 그 `role="dialog"` 때문에 패널이 열려 있는 동안에는 `StopAllButton` 의 Esc 리스너(`shell/StopAllButton.tsx:44`)도 무시된다 — 즉 이 동안 Esc 는 패널을 닫지도, 전체 정지 확인창을 열지도 않는다.
 - 키보드 사용자가 패널을 닫는 방법: Shift+Tab 으로 트리거 버튼까지 되돌아간 뒤 Enter(트리거를 다시 눌러 `open` 상태를 토글). 이것이 **P6 이후 남는 접근성 공백**이다. P6 은 이 패널 자체를 고치지 않는다(범위 밖).
 
 ## 2. 검색
@@ -30,7 +30,7 @@ P2(`2b1f7bc`)는 모달 `ScanDialog` 를 지우고 범위 입력을 대시보드
 
 - [ ] 장치 검색 `Button`(`routes/dashboard/DashboardPage.tsx:109-111`, 라벨 `Dashboard_Scan.Label` "장치 검색") — Enter/Space 로 `ScanDialog` 를 연다(`setScanDialogOpen(true)`, 렌더는 129행). 스캔 중에는 `disabled`(109행)라서 Tab 이 건너뛴다.
 - [ ] `ScanDialog`(`routes/dashboard/ScanDialog.tsx`)는 공용 `components/ui/dialog.tsx` 의 `Dialog` 를 쓴다(144행). 열리면 패널 안의 첫 포커스 가능 요소에 포커스가 가고(`dialog.tsx:43-53`), Tab/Shift+Tab 은 패널 안에서만 순환한다(`dialog.tsx:66-91`).
-- [ ] **Esc 로 닫힌다**(`dialog.tsx:60-64`) — 첫 Esc 는 스캔 대화상자만 닫고, 같은 키 입력으로 전체 정지 확인창이 열리지는 않는다. `StopAllButton` 의 Esc 리스너(`shell/StopAllButton.tsx:26-39`)가 `[role="dialog"]` 가 이미 있으면 무시하기 때문이다(31행; `Dialog` 패널이 `role="dialog"`, `dialog.tsx:112`). 한 번 더 Esc 를 눌러야 전체 정지 확인창이 열린다.
+- [ ] **Esc 로 닫힌다**(`dialog.tsx:60-64`) — 첫 Esc 는 스캔 대화상자만 닫고, 같은 키 입력으로 전체 정지 확인창이 열리지는 않는다. `StopAllButton` 의 Esc 리스너(`shell/StopAllButton.tsx:32-52`)가 `[role="dialog"]` 가 이미 있으면 무시하기 때문이다(44행; `Dialog` 패널이 `role="dialog"`, `dialog.tsx:112`). 한 번 더 Esc 를 눌러야 전체 정지 확인창이 열린다.
 - [ ] 대화상자를 닫아도 스캔은 멈추지 않는다(`ScanDialog.tsx:43-48` 주석 — `device_scan` 이 포트를 쥐고 있어 멈출 방법이 없다). 대시보드의 인라인 `Progress`(`DashboardPage.tsx:148`)와 스켈레톤 카드(`DashboardPage.tsx:178-185`)가 계속 진행 상황을 보여 준다 — 포커스를 뺏지 않는다.
 - [ ] 대화상자 안의 Tab 순서(DOM 순서, `ScanDialog.tsx`):
   1. 시작 ID `Input type="number"`(151-159행, 라벨 `ScanDialog_StartId` "시작 ID") — 타이핑 또는 Arrow Up/Down.
@@ -46,22 +46,23 @@ P2(`2b1f7bc`)는 모달 `ScanDialog` 를 지우고 범위 입력을 대시보드
 ## 3. 재생
 
 - [ ] 카드별 Tab 순서(`routes/dashboard/DeviceCard.tsx`, 카드 루트 `<article data-device-card>` 는 117행): 이름/상태 `Link`(132행) → Play/Pause `Button`(172-181행) → Stop `Button`(182-191행). Enter 로 각각 활성화.
-- [ ] 전역 Space 단축키(`shell/useSpacePlayPause.ts`)가 `/dashboard` 에서 포커스가 들어 있는 카드(`[data-device-card]`)를 Play/Pause 한다. 폼 컨트롤에 포커스가 있거나(`isFormControl`, 6-18행) 다이얼로그(`[role="dialog"]`)가 열려 있으면 무시된다(39-44행).
+- [ ] 전역 Space 단축키(`shell/useSpacePlayPause.ts`)가 `/dashboard` 에서 포커스가 들어 있는 카드(`[data-device-card]`)를 Play/Pause 한다. 폼 컨트롤에 포커스가 있거나(`isFormControl`, `shell/isFormControl.ts`; 호출은 `useSpacePlayPause.ts:26`) 다이얼로그(`[role="dialog"]`)가 열려 있으면 무시된다(26-31행).
 
 ### 주의 — Space 와 Stop 버튼
 
-- [ ] `useSpacePlayPause.ts:53` 의 전역 핸들러가 Space keydown 에 `event.preventDefault()` 를 호출한다. 포커스가 카드의 **Stop** 버튼에 있을 때 Space 를 누르면, 네이티브 버튼의 기본 "Space 로 클릭" 동작이 막히고 대신 그 카드의 Play/Pause 가 실행된다. **Stop 버튼은 Space 가 아니라 Enter 로 활성화한다.** Space 는 카드 단위 재생/일시정지 단축키로만 쓴다.
+- [ ] `useSpacePlayPause.ts:40` 의 전역 핸들러가 Space keydown 에 `event.preventDefault()` 를 호출한다. 포커스가 카드의 **Stop** 버튼에 있을 때 Space 를 누르면, 네이티브 버튼의 기본 "Space 로 클릭" 동작이 막히고 대신 그 카드의 Play/Pause 가 실행된다. **Stop 버튼은 Space 가 아니라 Enter 로 활성화한다.** Space 는 카드 단위 재생/일시정지 단축키로만 쓴다.
 
 ## 4. 정지
 
 - [ ] 장치별: 카드의 Stop `Button`(`DeviceCard.tsx:182-191`) — Tab, Enter.
-- [ ] 전체: 상태 바의 전체 정지 버튼(`shell/StopAllButton.tsx:65-67`, 라벨 `StopAll_Button` "전체 정지") — Tab + Enter, 또는 다이얼로그가 하나도 안 열려 있을 때 어디서든 **Esc**(26-39행의 `document` keydown 리스너, `[role="dialog"]` 가 이미 있으면 — 장치 검색 `ScanDialog` 포함 — 무시해 두 번째 다이얼로그를 띄우지 않는다, 31행).
-- [ ] 확인 다이얼로그는 `components/ui/dialog.tsx` 의 `Dialog` 를 쓴다: 열리면 패널 안의 첫 포커스 가능 요소(= 취소 버튼, `StopAllButton.tsx:75-77`)에 포커스를 주고(`dialog.tsx:43-53`), Tab/Shift+Tab 을 패널 안에서 순환시키며(66-91행), Escape 로 닫힌다(60-64행). 정지 확인 버튼(`StopAll_ConfirmButton`)에서 Enter.
+- [ ] 전체: 상태 바의 전체 정지 버튼(`shell/StopAllButton.tsx:78-80`, 라벨 `StopAll_Button` "전체 정지") — Tab + Enter, 또는 다이얼로그가 하나도 안 열려 있을 때 어디서든 **Esc**(32-52행의 `document` keydown 리스너, `[role="dialog"]` 가 이미 있으면 — 장치 검색 `ScanDialog` 포함 — 무시해 두 번째 다이얼로그를 띄우지 않는다, 44행). 단 **입력란·텍스트 영역·선택 목록·`contenteditable` 에 포커스가 있을 때**(`isFormControl`, 41행)와 **Ctrl/Alt/Meta/Shift 를 누른 채일 때**(37행)는 Esc 가 전체 정지 확인창을 열지 않는다 — 글자를 입력하다 누른 Esc 나 `Ctrl+Shift+Esc` 같은 조합으로 장치가 멈추려 하지 않게 하려는 것이다. 이 경우 칸 밖을 클릭하거나 Tab 으로 빠져나온 뒤 Esc 를 누른다.
+- [ ] 확인 다이얼로그는 `components/ui/dialog.tsx` 의 `Dialog` 를 쓴다: 열리면 패널 안의 첫 포커스 가능 요소(= 취소 버튼, `StopAllButton.tsx:88-90`)에 포커스를 주고(`dialog.tsx:43-53`), Tab/Shift+Tab 을 패널 안에서 순환시키며(66-91행), Escape 로 닫힌다(60-64행). 정지 확인 버튼(`StopAll_ConfirmButton`)에서 Enter.
 - [ ] 장치 상세 화면의 트랜스포트 바 Stop(`routes/device-detail/MotionControlCard.tsx:94-102`)도 Tab/Enter 로 도달·실행된다.
 
 ### 이미 자동화 테스트로 커버되는 것 (수동 점검을 짧게 끝내도 되는 이유)
 
 - `shell/TitleBar.test.tsx` — "Escape opens the stop-all confirm dialog when none is open", "Escape does not stack a second dialog, and closes the confirm without reopening it on the same keystroke".
+- `shell/StopAllButton.test.tsx` — 맨 Esc 는 확인창을 열고 포커스가 취소 버튼에 간다; 입력란·텍스트 영역·선택 목록·`contenteditable` 안의 Esc, Ctrl/Alt/Meta/Shift+Esc 는 확인창을 열지 않는다; 도움말 창이 열려 있을 때의 Esc 는 도움말 창만 닫고 `stopAll` 을 부르지 않으며, 다음 Esc 가 확인창을 연다.
 - `components/ui/dialog.test.tsx` — Escape 로 닫힘, 초기 포커스, Tab 순환, body 로 포커스가 빠졌을 때의 포커스 회수. (`ScanDialog` 전용 Esc 테스트는 없다 — 공용 `Dialog` 의 위 테스트와 `TitleBar.test.tsx` 의 "does not stack" 으로 커버된다고 본다.)
 - `shell/useSpacePlayPause.test.tsx` — "plays the focused card's motion on Space when focus is not in a form control", "ignores Space while focus is in an input".
 

@@ -15,7 +15,8 @@ the last **Scan Devices** run found. You can use it from any screen.
 
 ## How to use it {#how-to}
 
-1. Press **Stop All**. Or press `Esc` on the keyboard.
+1. Press **Stop All**. Or press `Esc` on the keyboard (except while the cursor is in a field —
+   see [How the Esc key behaves](#esc)).
 2. The **Confirm Stop All** dialog appears.
    It reads: *This immediately stops motion on every connected device. Continue?*
 3. Press **Stop**. To back out, press **Cancel**.
@@ -42,10 +43,16 @@ For example: **Succeeded 2 / Failed 1 (device 003)**
 
 ## How the Esc key behaves {#esc}
 
-`Esc` only raises **Confirm Stop All** when no dialog is open.
+`Esc` only raises **Confirm Stop All** when no dialog is open, you are not typing in a field, and
+no other key is held down.
 
 - If another dialog is open (for example **Scan Devices**, or the help dialog), `Esc` closes that
   dialog instead. Press `Esc` once more after closing it and the confirmation dialog opens.
 - While the **Connection status** panel is open, `Esc` does nothing at all. That panel does not
   close on `Esc`, so click outside it once to dismiss it and then press `Esc`.
 - While the **⋯** (**List actions**) menu is open, `Esc` only closes the menu.
+- While the cursor is in a text box, a text area, or a drop-down list, `Esc` does not raise
+  **Confirm Stop All**. This keeps an `Esc` pressed while typing from trying to stop the devices.
+  If you need Stop All, click outside the field once or leave it with `Tab`, then press `Esc`.
+- Holding `Ctrl`, `Alt`, `Shift` or `Windows` while pressing `Esc` (for example `Ctrl+Shift+Esc`)
+  does not raise **Confirm Stop All** either. Press `Esc` on its own.
