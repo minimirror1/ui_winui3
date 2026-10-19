@@ -88,7 +88,8 @@ pub struct AppState {
     /// "no API key, no backend task" gate of `docs/architecture.md` §10 item 10.
     pub backend_services: Mutex<BackendServiceSupervisor>,
     /// The cancellation token of the one `backend_connection_test` run that may be in flight
-    /// (`docs/server-connection-test-plan.md` §4.2). `None` or a cancelled token means idle.
+    /// (`docs/server-connection-test-plan.md` §4.2). `None` means idle; a token — cancelled or not —
+    /// means a run still owns the slot (`commands::connection_test::ConnectionTestSlot` clears it).
     pub connection_test_cancel: Mutex<Option<acc_backend::services::CancellationToken>>,
     /// `BackendDashboardSyncService.ReplaceDevices`'s list — what the 5-second log loop uploads,
     /// and (Phase 15) what the device-status polling loop pings and writes back onto. Written by

@@ -12,6 +12,7 @@ use acc_backend::connection_test::{
 };
 use acc_backend::services::CancellationToken;
 use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
@@ -271,6 +272,34 @@ fn apply_overrides(
     config
 }
 
+/// Holds the `connection_test_cancel` slot for the lifetime of one run.
+///
+/// A present token means a run is still in flight — *cancelled or not*: cancelling only asks the
+/// run to wind down, and its in-flight step may take a moment to notice. Treating a cancelled token
+/// as "free" let a second run claim the slot, after which the first run's tail cleared the second
+/// run's token and its cancel became a no-op. RAII (as `TransferSlot` in `motion_files.rs`) so the
+/// slot is released on every exit, including a dropped future, and only by the run that owns it.
+struct ConnectionTestSlot<'a>(&'a Mutex<Option<CancellationToken>>);
+
+impl<'a> ConnectionTestSlot<'a> {
+    /// `None` when another run — cancelled or not — still holds the slot.
+    fn claim(slot: &'a Mutex<Option<CancellationToken>>) -> Option<(Self, CancellationToken)> {
+        let mut guard = slot.lock().expect("connection test cancel mutex poisoned");
+        if guard.is_some() {
+            return None;
+        }
+        let token = CancellationToken::new();
+        *guard = Some(token.clone());
+        Some((Self(slot), token))
+    }
+}
+
+impl Drop for ConnectionTestSlot<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
 /// Runs the ten-step server diagnostic of `docs/server-connection-test-plan.md` §3 against the
 /// saved backend settings, with `overrides` (the Backend Settings form's unsaved draft) applied on
 /// top. The API key always comes from the credential store and never from the caller.
@@ -304,17 +333,8 @@ pub async fn backend_connection_test(
         }
     };
 
-    let cancel = {
-        let mut slot = state
-            .connection_test_cancel
-            .lock()
-            .expect("connection test cancel mutex poisoned");
-        if matches!(&*slot, Some(token) if !token.is_cancelled()) {
-            return Err("Connection test already running.".into());
-        }
-        let token = CancellationToken::new();
-        *slot = Some(token.clone());
-        token
+    let Some((_slot, cancel)) = ConnectionTestSlot::claim(&state.connection_test_cancel) else {
+        return Err("Connection test already running.".into());
     };
 
     let mut emit = |step: &StepResult| {
@@ -339,10 +359,6 @@ pub async fn backend_connection_test(
     )
     .await;
 
-    *state
-        .connection_test_cancel
-        .lock()
-        .expect("connection test cancel mutex poisoned") = None;
     tracing::info!(overall = ?report.overall, total_ms = report.total_ms, "backend connection test finished");
 
     Ok(BackendConnectionTestReportDto::from(report))
@@ -439,5 +455,38 @@ mod tests {
         let untouched = apply_overrides(base, None);
         assert_eq!(untouched.base_url, "https://original.example");
         assert_eq!(untouched.bearer_token, "original-bearer");
+    }
+
+    #[test]
+    fn a_cancelled_run_still_blocks_a_new_one_until_it_finishes() {
+        let slot = Mutex::new(None);
+
+        let (first, first_token) = ConnectionTestSlot::claim(&slot).expect("idle slot is free");
+        assert!(ConnectionTestSlot::claim(&slot).is_none());
+
+        // Cancelling only asks the run to wind down; it still owns the slot until it drops.
+        first_token.cancel();
+        assert!(ConnectionTestSlot::claim(&slot).is_none());
+
+        drop(first);
+        let (_second, second_token) =
+            ConnectionTestSlot::claim(&slot).expect("a finished run releases the slot");
+        assert!(!second_token.is_cancelled());
+    }
+
+    #[test]
+    fn the_slot_holds_the_running_runs_own_token() {
+        let slot = Mutex::new(None);
+
+        let (_run, run_token) = ConnectionTestSlot::claim(&slot).expect("idle slot is free");
+
+        // `backend_connection_test_cancel` cancels whatever the slot holds; it must be this run's.
+        let held = slot
+            .lock()
+            .expect("slot lock")
+            .clone()
+            .expect("the run's token is in the slot");
+        held.cancel();
+        assert!(run_token.is_cancelled());
     }
 }
