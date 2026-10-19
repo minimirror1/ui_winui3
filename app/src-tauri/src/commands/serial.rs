@@ -98,15 +98,26 @@ pub async fn serial_connect(
                 .connected = false;
             return Err(err.to_string());
         }
-    }
 
-    {
-        let mut settings = state.settings.lock().expect("settings mutex poisoned");
-        settings.last_com_port = request.port.clone();
-        settings.last_baud_rate = request.baud_rate as i32;
-        settings
-            .save(&state.settings_file)
-            .map_err(|err| err.to_string())?;
+        // 포트는 이미 열려 있다. `session` 을 쥔 채로 저장해서, 실패하면 방금 연 세션을 그대로
+        // 내리고 오류를 돌려준다 — 포트는 쥐고 있는데 상태는 "연결 끊김" 인 상황을 만들지 않는다.
+        let saved = {
+            let mut settings = state.settings.lock().expect("settings mutex poisoned");
+            settings.last_com_port = request.port.clone();
+            settings.last_baud_rate = request.baud_rate as i32;
+            settings
+                .save(&state.settings_file)
+                .map_err(|err| err.to_string())
+        };
+        if let Err(err) = saved {
+            session.disconnect();
+            state
+                .serial
+                .lock()
+                .expect("serial mutex poisoned")
+                .connected = false;
+            return Err(err);
+        }
     }
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
