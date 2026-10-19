@@ -2,7 +2,8 @@
 //!
 //! The strings stay here rather than moving to the frontend i18n bundle for now: the packet
 //! decoder embeds them in its `description=` line, so they have to exist on the Rust side.
-//! Extracting them into i18n keys is tracked separately in `docs/migration-status.md`.
+//! Extracting them into i18n keys is tracked as an open item in the "2026-10-06 이후" section of
+//! `docs/migration-status.md`.
 
 use crate::proto::{BinaryCommand, BinaryErrorCode};
 

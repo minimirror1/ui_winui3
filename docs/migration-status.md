@@ -8667,3 +8667,64 @@ PasswordVault were not touched.
 - §11-3 전원 탭 계측 4칸, §11-5~15 — 전부 제품 결정 또는 Windows 전용(ARM64, 패키징/서명)
 - PasswordVault 실사용, golden COM 캡처, 현장 파일럿 — 실장치/Windows 필요, 이 호스트에서 불가
 - 앱 크레이트(`animatronics-control-center`) 풀 컴파일 — `gio-sys` 로 이 호스트에서 계속 불가
+
+---
+
+## 2026-10-06 이후 — Phase 68 다음에 쌓인 작업
+
+위 Phase 68(2026-10-02; 이 문서를 마지막으로 만진 커밋은 `ffc2c7e`) 이 마지막 Phase 기록이다. 그 뒤로는 번호 붙은 Phase 를
+이어 붙이지 않고, 작업마다 **자기 계획/결정 문서**를 두는 방식으로 진행됐다 — 이 절은 그 작업들의
+지도일 뿐이고 상세는 각 문서가 소유한다. 제목의 2026-10-06 은 1.1.18 릴리스(`34c5051`) 날짜다.
+UX P0–P6 과 모션 전송 stage 1 처럼 그보다 며칠 앞선 커밋도 같은 묶음이라 함께 적는다. 날짜는
+커밋 날짜(`git log --format=%ad --date=short`), 해시는 `git log --oneline ffc2c7e..HEAD` 에서 옮겼다.
+
+| 작업 | 커밋 | 날짜 | 상세 문서 |
+|---|---|---|---|
+| Phase 68 직후 호스트 쪽 잔여 | `2da6ca2` acc-serial-debug · `6a1f173` Linux 에서 `chrono` 빌드 · `5ebc4ff` API 키 없이 시작 · `675c526` 시리얼 포트 경로 직접 입력 · `040f079` 호스트 기능 패리티 갭 | 10-03 ~ 10-04 | — |
+| ACC UX 리뉴얼 P0–P6 | `5520713` 계획 · `a57b898` P0 · `a5ad539` P1 · `2b1f7bc` P2 · `a5fd761` P3 · `220b3b8` P4 · `d58bf54` P5 · `8ef8f7f` P6 | 10-03 ~ 10-04 | `docs/ux-renewal/renewal-plan.md`, `docs/ux-renewal/checklists/` |
+| 모션 파일 주고받기 (`0x24`–`0x28`) stage 1–3 | `e8993a4` stage 1 프로토콜 · `e988547` stage 2 Motion 탭 UI · `28a60b5` 2MB 상한 · `dd8ac7b` stage 3 진행/속도/ETA/재시도 횟수/취소 | 10-04 ~ 10-05 | `docs/motion-file-transfer.md` |
+| 링크 복구 (stop-and-wait ARQ) | `7b16fa2` 조각 유실 복구 · `984cb1f` 무응답 시 명령 재전송 · `2d64a37` 장치 거절을 침묵 재시도 대신 표시 | 10-05 | `docs/link-recovery.md` |
+| 장치 버전 조회 `0x07` | `716e5bb` 펌웨어/XBee 프로토콜 버전 | 10-05 | `docs/device-version.md` |
+| 1.1.18 릴리스 | `34c5051` 버전 + 릴리즈 노트 · `af5ef0c` 관련 저장소 링크(docs) | 10-06 | `docs/release-process.md` |
+| 스캔 로그 + 저장 장치 | `87c779c` 계획 · `52a88b0` 구현(모달 `ScanDialog` 복원 포함) | 10-09 | `docs/scan-saved-devices-plan.md` |
+| Linux 사용자 지정 경로 자동 연결 | `d5088ab` | 10-09 | — |
+| 시리얼 연결 끊김 감지 (#7) | `4350d5d` | 10-09 | — |
+| 서버 연결 테스트 (10단계 진단) | `6075655` 계획 · `783960a` 구현 · `92ec23d` · `0c8287e` 보정 | 10-09 | `docs/server-connection-test-plan.md` |
+| UX 진단 → IA 리뉴얼 | `dcab579` 진단 · `ed9e025` 계획 · `d27b287` C1 · `8928fa2` C2 · `8a3ce99` A1 · `c486440` A2 · `cd16a10` A3 · `4c58466` A4 · `b728d81` A5 · `d5d3ef9` A6 | 10-10 | `docs/ux-renewal/diagnosis-2026-10-10.md`, `docs/ux-renewal/ia-renewal-plan.md` |
+| IA 리뉴얼 다듬기 | `92f85c6` · `c7f5ef2` · `e51489f` polish P1–P3 · `a236fc4` Switch 썸 오버플로 | 10-10 | — |
+| 앱 내 매뉴얼 M1–M7 | `d101b19` M1 엔진/리더/검색/색인 · `aef0ae8` M2 F1·`?`·HelpSheet · `dccd5d4` M3–M5 본문(ko/en) · `d126ba1` 실수로 추적된 `*.TXT` 정리 · `8ed17b9` M6 정확도 점검 · `1f455f6` M7 다듬기 | 10-11 | `docs/manual/CONTENT-GUIDE.md` |
+| 릴리스 전 점검 후속 | `6646ec5` clippy 1.99 · `404b298` 연결 테스트 슬롯 · `471d8fd` `serial_connect` 설정 저장 실패 시 세션 해제 · `6e70205` 푸시 이름 `.` 거부 · `b2c9288` 테스트 보강(같은 토픽 앵커, 슬라이드-투-언락 키보드, SINCE 버전) | 10-19 | — |
+
+### Measured counts (2026-10-19, 위 표의 `b2c9288` 시점)
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && pnpm typecheck` | **PASS** |
+| `cd app && pnpm lint` | **PASS** — 0 errors, 경고 1건(`MotionTab.tsx:131` `react-hooks/exhaustive-deps`, 기존) |
+| `cd app && pnpm test` | **1080**/140 files |
+| `cd app/src-tauri && cargo test --workspace` | **929** passed / 0 failed / 3 ignored (`acc-core` doc 예제 3개, `#[ignore]` 테스트 아님) |
+| `cd app/src-tauri && cargo clippy --workspace --all-targets -- -D warnings` | **clean** (stable 1.99) |
+
+Phase 68 의 "앱 크레이트 풀 컴파일 불가(`gio-sys`)" 는 더 이상 사실이 아니다 — 이 호스트에 시스템
+라이브러리가 설치되어 `cargo test --workspace` 가 앱 크레이트까지 빌드·실행한다. `cargo test` 는
+ts-rs 로 `app/src/ipc/*.ts` 를 다시 쓰고 빌드는 `app/tsconfig.tsbuildinfo` 를 건드리므로, 커밋 전에
+`git checkout -- app/src/ipc app/tsconfig.tsbuildinfo` 로 되돌린다.
+
+### 아직 열려 있는 것
+
+- **릴리즈 노트/버전 — 보류.** `app/src/data/release-notes.ts` 의 최신 항목은 `1.1.18.0`(2026-10-06,
+  `34c5051`)이고 `tauri.conf.json` · `package.json` · `Cargo.toml` 도 1.1.18 이다. 그 뒤의 작업
+  (스캔 로그/저장 장치, 연결 끊김 감지, Linux 경로 자동 연결, 서버 연결 테스트, IA 리뉴얼, 앱 내
+  매뉴얼과 F1/`?` 도움말)에는 릴리즈 노트도 버전 범프도 아직 없다. 새 항목을 `RAW_RELEASE_NOTES`
+  맨 앞에 넣을지(예: 1.1.19), 1.1.18 항목을 늘릴지는 결정 대기 — 절차는 `docs/release-process.md`
+  §3.1–3.2. `release-notes.test.ts` 는 "최신 항목 ≈ 앱 버전"만 강제하므로 이 빈틈을 잡아 주지 않는다.
+  (매뉴얼의 `since:` / `> [!SINCE x.y.z]` 가 릴리즈 노트에 있는 버전만 가리키는지는 `loader.test.ts`
+  가 확인한다.)
+- **Rust 쪽 영어 사용자 문구의 i18n 추출 — 미착수.** `acc-protocol` 의 `error_text.rs` /
+  `firmware.rs` `try_ok_payload`, `motion_files.rs` 의 `status_message` 는 영어 문장이 그대로
+  사용자에게 보인다(장치 거절·모션 전송 경로). 디코더가 `description=` 줄에 문구를 박기 때문에
+  Rust 쪽에 있어야 한다는 제약이 있고, 범위(문구 전부 vs 코드로 내보내고 프런트에서 번역)는 제품
+  판단이 필요하다. `crates/acc-protocol/src/error_text.rs` 머리 주석이 이 항목을 가리킨다.
+- **Windows/실장치 확인 대기.** `0x24`–`0x28` 과 `0x07` 은 어떤 출시 펌웨어에도 없고(ACC↔VD 로만
+  검증), 모션 파일 pull 의 `<a download>` 저장, 2MB 실전 송수신, 업데이터 서명 키/엔드포인트
+  (`tauri.conf.json` 의 `pubkey` 가 비어 있다)는 Windows 에서 확인해야 한다.
