@@ -1703,4 +1703,97 @@ mod tests {
         // a give-up does — one abort COMMIT, answer ignored.
         assert_eq!(2, abort_commit_attempts(PushPhase::Chunk));
     }
+
+    // ── a transfer in flight must not occupy the async workers ───────
+
+    /// A pull-shaped loop (`live_service` held, [`TransferSlot`] claimed, cancel checked at the top
+    /// of each chunk, [`send_motion_command`] per chunk) over the virtual device, whose 20 ms
+    /// simulated round trip is a real `std::thread::sleep` — the same blocking section the radio's
+    /// fragment pacing is. The runtime has **one** worker, so the only way the cancel below can run
+    /// while that loop is mid-chunk is for the serial stack to have handed the worker off.
+    ///
+    /// Without that hand-off the cancel task queues behind the whole loop, `request_cancel` finds
+    /// the transfer already finished and answers `false`, and this fails on `landed`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn cancel_lands_while_a_transfer_is_blocking_inside_the_serial_stack() {
+        /// 60 chunks × 20 ms ≈ 1.2 s if nothing cancels the loop.
+        const CHUNKS_IF_NEVER_CANCELLED: u32 = 60;
+
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let state = std::sync::Arc::new(AppState::new(dir.path().to_path_buf()));
+        state
+            .serial
+            .lock()
+            .expect("serial mutex poisoned")
+            .virtual_mode = true;
+
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let transfer = tokio::spawn({
+            let state = std::sync::Arc::clone(&state);
+            async move {
+                let mut service = live_service(&state)
+                    .await
+                    .expect("virtual mode materialises a session");
+                let _slot = TransferSlot::claim(&state.motion_transfer);
+                let _ = started_tx.send(());
+
+                let packet = encode_read_file_chunk(
+                    HOST_ID,
+                    2,
+                    "Motion/a.bin",
+                    0,
+                    MAX_READ_CHUNK_BYTES as u16,
+                );
+                let mut retries = 0;
+                let mut chunks = 0;
+                while chunks < CHUNKS_IF_NEVER_CANCELLED {
+                    if state.motion_transfer.is_cancelled() {
+                        break;
+                    }
+                    send_motion_command(
+                        &mut service,
+                        2,
+                        BinaryCommand::ReadFileChunk,
+                        &packet,
+                        Some(0),
+                        &mut retries,
+                    )
+                    .await
+                    .expect("the virtual device answers");
+                    chunks += 1;
+                }
+                chunks
+            }
+        });
+        started_rx.await.expect("the transfer started");
+        // Let the loop get into its first blocking chunk.
+        std::thread::sleep(Duration::from_millis(50));
+
+        let spawned = std::time::Instant::now();
+        let (landed, waited) = tokio::spawn({
+            let state = std::sync::Arc::clone(&state);
+            async move {
+                // The body of `device_cancel_motion_transfer`; the command itself needs a Tauri
+                // `State`. It takes no `live_serial` lock, which is why it can run at all.
+                let landed = state.motion_transfer.request_cancel();
+                (landed, spawned.elapsed())
+            }
+        })
+        .await
+        .expect("the cancel task finished");
+        let chunks = transfer.await.expect("the transfer task finished");
+
+        assert!(
+            landed,
+            "the transfer had already ended: the cancel was starved behind it"
+        );
+        assert!(
+            waited < Duration::from_millis(200),
+            "the cancel took {waited:?} to run while a transfer was blocking"
+        );
+        assert!(
+            chunks < CHUNKS_IF_NEVER_CANCELLED,
+            "the loop ran all {chunks} chunks: it never saw the cancel at a chunk boundary"
+        );
+    }
 }

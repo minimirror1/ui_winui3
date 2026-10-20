@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod blocking;
 pub mod builder;
 pub mod clock;
 pub mod correlation;

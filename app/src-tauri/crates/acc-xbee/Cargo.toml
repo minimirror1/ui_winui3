@@ -12,8 +12,9 @@ acc-protocol = { path = "../acc-protocol" }
 serialport = { version = "4", default-features = false }
 thiserror = "2"
 # `rt` is what `TokioSpawner` (`polling.rs`) needs for `tokio::spawn`; `time` is the status/motor
-# polling loops' `tokio::time::timeout`.
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+# polling loops' `tokio::time::timeout`; `rt-multi-thread` is `tokio::task::block_in_place`, which
+# `blocking::run_blocking` uses to keep the gate-held serial waits off the async workers.
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = "0.7"
 tracing = "0.1"
 

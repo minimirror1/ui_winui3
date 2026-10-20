@@ -141,8 +141,12 @@ crate.
   time. Nothing in the service path depends on it.
 - **`SerialService`'s critical section is synchronous.** C# fills a `TaskCompletionSource` from a
   background read thread, so the `await` is cheap; here the response arrives by pumping the port,
-  so the gate is taken with `await` and the wait that follows blocks. The service must therefore
-  be driven from a dedicated thread or `spawn_blocking` once it is wired into Tauri.
+  so the gate is taken with `await` and the wait that follows blocks. Each gate-held body (and
+  `SerialSession::connect_with`) therefore runs through `blocking::run_blocking`, which is
+  `tokio::task::block_in_place` on a multi-thread runtime and a plain call on a current-thread
+  one (or none), so a Tokio async worker is never held for a fragment-paced send or a response
+  wait. `spawn_blocking` is not used: the section borrows `&mut SerialService` from behind the
+  app's `live_serial` guard, and `block_in_place` needs no `'static` closure.
 - **`ISettingsService` becomes `SerialConfig`.** Only `IsVirtualModeEnabled` and
   `ResponseTimeoutSeconds` reach this file. PING's local-time payload — built in C# from the
   timezone catalog and the SNTP-corrected clock, neither of which is ported — is injected as a

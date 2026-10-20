@@ -15,6 +15,7 @@
 //! wraps it in the one mutex that serialises access to the single physical port, and supplies
 //! the "open the port" closure.
 
+use crate::blocking::run_blocking;
 use crate::clock::Clock;
 use crate::error::SerialError;
 use crate::port::SerialLink;
@@ -68,16 +69,22 @@ impl<L: SerialLink, C: Clock + Clone> SerialSession<L, C> {
     /// `ConnectAsync` opens with `Disconnect()` already called). A failing build or a failing
     /// connect leaves the session empty rather than restoring the old service: the old port is
     /// closed by then, and C#'s `ConnectAsync` likewise ends disconnected when it throws.
+    ///
+    /// Opening a real port and the `SH`/`SL` read in [`SerialService::connect`] block (up to
+    /// [`AT_COMMAND_TIMEOUT_MS`](crate::transport::AT_COMMAND_TIMEOUT_MS) each), so the whole
+    /// step runs through [`run_blocking`] and an async caller does not tie up a Tokio worker.
     pub fn connect_with<F>(&mut self, build: F) -> Result<(), SerialError>
     where
         F: FnOnce() -> Result<SerialService<L, C>, SerialError>,
     {
-        self.disconnect();
+        run_blocking(|| {
+            self.disconnect();
 
-        let mut service = build()?;
-        service.connect()?;
-        self.service = Some(service);
-        Ok(())
+            let mut service = build()?;
+            service.connect()?;
+            self.service = Some(service);
+            Ok(())
+        })
     }
 
     /// `Disconnect` — stand the held service down and drop it, which closes the port (the link

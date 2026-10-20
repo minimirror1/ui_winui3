@@ -9,8 +9,9 @@
 //!
 //! * **The critical section is synchronous.** C# fills a `TaskCompletionSource` from a
 //!   background read thread; here the response arrives by pumping the port, so the gate is taken
-//!   asynchronously and the wait that follows blocks. Drive a `SerialService` from a dedicated
-//!   thread (or `spawn_blocking`) when it is wired into Tauri.
+//!   asynchronously and the wait that follows blocks. Each method therefore runs that section
+//!   through [`run_blocking`], which keeps it off a Tokio async worker, so callers can `.await`
+//!   a `SerialService` from an ordinary async task.
 //! * **Settings are a struct, not a service.** Only two of `ISettingsService`'s fields reach this
 //!   file, and the PING time payload — which needs the timezone catalog and the SNTP-corrected
 //!   clock on top of two more settings fields — is injected as a [`PingTimeSource`] instead. See
@@ -35,6 +36,7 @@ use acc_protocol::{
     RESPONSE_HEADER_SIZE,
 };
 
+use crate::blocking::run_blocking;
 use crate::clock::Clock;
 use crate::correlation::{
     command_from_packet, done_timeout_ms, session_timeout_ms, ResponseKey, SlidingDeadline,
@@ -248,23 +250,25 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         }
 
         let _permit = self.gate.acquire(device_id).await;
-        self.record_tx(packet);
+        run_blocking(|| {
+            self.record_tx(packet);
 
-        if self.config.virtual_mode {
-            // C# discards the response the simulator produces, exactly as a broadcast with no
-            // listener would.
-            self.virtual_devices.process_binary_command(packet);
-            return Ok(());
-        }
+            if self.config.virtual_mode {
+                // C# discards the response the simulator produces, exactly as a broadcast with
+                // no listener would.
+                self.virtual_devices.process_binary_command(packet);
+                return Ok(());
+            }
 
-        let cmd = command_from_packet(packet);
-        self.xbee.send_message(
-            packet,
-            BROADCAST_ADDRESS_64,
-            session_timeout_ms(cmd),
-            done_timeout_ms(cmd),
-        )?;
-        Ok(())
+            let cmd = command_from_packet(packet);
+            self.xbee.send_message(
+                packet,
+                BROADCAST_ADDRESS_64,
+                session_timeout_ms(cmd),
+                done_timeout_ms(cmd),
+            )?;
+            Ok(())
+        })
     }
 
     /// `SendBinaryQueryAsync(deviceId, cmd, packet)` — send and return the response frame.
@@ -486,7 +490,21 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     }
 
     /// [`SerialService::query_locked`] with the caller's acceptance predicate.
+    ///
+    /// The one place every query's blocking section (fragment pacing, the DONE wait, the
+    /// response pump, the virtual device's simulated delay) is handed to [`run_blocking`].
     fn query_locked_accepting(
+        &mut self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+        accept: &dyn Fn(&[u8]) -> bool,
+    ) -> Result<Option<ReceivedResponse>, SerialError> {
+        run_blocking(|| self.exchange_locked(device_id, cmd, packet, accept))
+    }
+
+    /// The blocking body of [`SerialService::query_locked_accepting`].
+    fn exchange_locked(
         &mut self,
         device_id: u8,
         cmd: BinaryCommand,
