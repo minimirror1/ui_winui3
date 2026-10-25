@@ -1,3 +1,5 @@
+import type { DeviceDto } from "@/ipc/DeviceDto";
+
 /** A promise settled from outside, so a test controls exactly when an awaited call "returns". */
 export function deferred<T>(): {
   promise: Promise<T>;
@@ -11,4 +13,29 @@ export function deferred<T>(): {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+/**
+ * A freshly-listed, idle, powered-off `DeviceDto`, so a test names only the fields it reads.
+ * `name` stays "Device 1" when `id` is overridden — tests that want them tied pass both.
+ */
+export function makeDevice(overrides: Partial<DeviceDto> = {}): DeviceDto {
+  return {
+    id: 1,
+    name: "Device 1",
+    isConnected: true,
+    statusMessage: "Unknown",
+    motionTotalTimeMs: 0,
+    motionCurrentTimeMs: 0,
+    motionState: "Idle",
+    cardStatus: "Idle",
+    motionProgress: 0,
+    powerStatus: "OFF",
+    hasError: false,
+    motorCount: 0,
+    addressHex: "—",
+    motionDataCount: 0,
+    motionCreatedAt: null,
+    ...overrides,
+  };
 }

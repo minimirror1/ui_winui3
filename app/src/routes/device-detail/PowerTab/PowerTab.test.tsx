@@ -14,6 +14,7 @@ import {
   deviceRelayUnlock,
 } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { PowerTab } from "./PowerTab";
 
@@ -48,24 +49,15 @@ const TRACK_WIDTH = 320;
 const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
 
 function device(overrides: Partial<DeviceDto> = {}): DeviceDto {
-  return {
+  return makeDevice({
     id: DEVICE_ID,
     name: `Device ${DEVICE_ID}`,
-    isConnected: true,
     statusMessage: "Stopped",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
     motionState: "Stopped",
     cardStatus: "Ready",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
     motorCount: 3,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
     ...overrides,
-  };
+  });
 }
 
 const powerOn = () => screen.getByRole("button", { name: "전원 인가 (ON)" });

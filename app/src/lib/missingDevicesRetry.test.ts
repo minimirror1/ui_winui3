@@ -6,25 +6,10 @@ import {
   type RetryState,
 } from "./missingDevicesRetry";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
 function device(id: number): DeviceDto {
-  return {
-    id,
-    name: `Device ${id}`,
-    isConnected: true,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
-    cardStatus: "Idle",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
-  };
+  return makeDevice({ id, name: `Device ${id}` });
 }
 
 function buildDeps() {

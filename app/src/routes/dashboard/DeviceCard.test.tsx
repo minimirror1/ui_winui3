@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { DeviceCard } from "./DeviceCard";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { deviceMotionCtrl } from "@/ipc/device";
-import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
@@ -17,10 +17,9 @@ vi.mock("react-router-dom", async (importOriginal) => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-const device: DeviceDto = {
+const device = makeDevice({
   id: 3,
   name: "Dino",
-  isConnected: true,
   statusMessage: "Ready",
   motionTotalTimeMs: 65_000,
   motionCurrentTimeMs: 5_000,
@@ -28,12 +27,10 @@ const device: DeviceDto = {
   cardStatus: "Ready",
   motionProgress: 5_000 / 65_000,
   powerStatus: "ON",
-  hasError: false,
   motorCount: 4,
   addressHex: "0x0013A20012345678",
   motionDataCount: 5,
-  motionCreatedAt: null,
-};
+});
 
 describe("DeviceCard", () => {
   const playMotion = vi.fn();

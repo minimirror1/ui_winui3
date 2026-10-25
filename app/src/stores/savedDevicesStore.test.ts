@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { savedDevicesClear, savedDevicesLoad, savedDevicesSave } from "@/ipc/savedDevices";
 import { useToastStore } from "@/stores/toastStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "./savedDevicesStore";
-import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
+import { makeDevice as device } from "@/test/fixtures";
 
 vi.mock("@/ipc/savedDevices", () => ({
   savedDevicesLoad: vi.fn(),
@@ -14,27 +14,6 @@ vi.mock("@/ipc/savedDevices", () => ({
 const mockLoad = vi.mocked(savedDevicesLoad);
 const mockSave = vi.mocked(savedDevicesSave);
 const mockClear = vi.mocked(savedDevicesClear);
-
-function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
-    id: 1,
-    name: "Device 1",
-    isConnected: true,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
-    cardStatus: "Idle",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
-    ...overrides,
-  };
-}
 
 function list(overrides: Partial<SavedDeviceListDto> = {}): SavedDeviceListDto {
   return {

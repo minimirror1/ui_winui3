@@ -4,11 +4,11 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { DeviceHeader } from "./DeviceHeader";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
-const DEVICE: DeviceDto = {
+const DEVICE = makeDevice({
   id: 3,
   name: "Dino",
-  isConnected: true,
   statusMessage: "Ready",
   motionTotalTimeMs: 65_000,
   motionCurrentTimeMs: 5_000,
@@ -16,12 +16,10 @@ const DEVICE: DeviceDto = {
   cardStatus: "Playing",
   motionProgress: 5_000 / 65_000,
   powerStatus: "ON",
-  hasError: false,
   motorCount: 2,
   addressHex: "0x0013A20012345678",
   motionDataCount: 10,
-  motionCreatedAt: null,
-};
+});
 
 function LocationProbe() {
   const location = useLocation();

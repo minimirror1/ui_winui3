@@ -4,7 +4,7 @@ import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { FileListingDto } from "@/ipc/FileListingDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
-import { deferred } from "@/test/fixtures";
+import { deferred, makeDevice } from "@/test/fixtures";
 import { useDeviceDetailStore } from "./deviceDetailStore";
 
 vi.mock("@/ipc/device", () => ({
@@ -435,23 +435,16 @@ describe("deviceDetailStore — files", () => {
       // `ApplyMotionFileSummary` — 데이터 포인트만 실제 값이고, 총 재생시간·생성일은 이
       // 경로에서 초기화된다 (현행 동작: 그래서 둘은 항상 "Unavailable").
       useDeviceDetailStore.setState({
-        device: {
+        device: makeDevice({
           id: DEVICE_ID,
           name: "Dino",
-          isConnected: true,
           statusMessage: "Ready",
           motionTotalTimeMs: 120_000,
-          motionCurrentTimeMs: 0,
           motionState: "Stopped",
           cardStatus: "Ready",
-          motionProgress: 0,
-          powerStatus: "OFF",
-          hasError: false,
           motorCount: 2,
-          addressHex: "—",
-          motionDataCount: 0,
           motionCreatedAt: "2026-09-23T10:00:00+09:00",
-        },
+        }),
       });
       getFiles.mockResolvedValueOnce(listing([], 6));
 

@@ -2,26 +2,10 @@ import { describe, expect, it } from "vitest";
 import { summarizeDevices } from "./deviceSummary";
 import type { MergedDevice } from "./deviceMerge";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
 function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
-    id: 1,
-    name: "Device 1",
-    isConnected: true,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Stopped",
-    cardStatus: "Idle",
-    motionProgress: 0,
-    powerStatus: "ON",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
-    ...overrides,
-  };
+  return makeDevice({ motionState: "Stopped", powerStatus: "ON", ...overrides });
 }
 
 function row(overrides: Partial<MergedDevice>): MergedDevice {

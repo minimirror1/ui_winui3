@@ -7,6 +7,7 @@ import {
 } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { PowerCtrlDto } from "@/ipc/PowerCtrlDto";
+import { makeDevice } from "@/test/fixtures";
 import { useDeviceDetailStore } from "./deviceDetailStore";
 
 /**
@@ -40,24 +41,15 @@ const errorClear = vi.mocked(deviceErrorClear);
 const DEVICE_ID = 3;
 
 function device(overrides: Partial<DeviceDto> = {}): DeviceDto {
-  return {
+  return makeDevice({
     id: DEVICE_ID,
     name: `Device ${DEVICE_ID}`,
-    isConnected: true,
     statusMessage: "Stopped",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
     motionState: "Stopped",
     cardStatus: "Ready",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
     motorCount: 3,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
     ...overrides,
-  };
+  });
 }
 
 function powerResult(overrides: Partial<PowerCtrlDto> = {}): PowerCtrlDto {

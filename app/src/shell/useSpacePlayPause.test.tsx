@@ -5,6 +5,7 @@ import { useSpacePlayPause } from "./useSpacePlayPause";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { deviceMotionCtrl } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
@@ -14,24 +15,14 @@ vi.mock("@/ipc/device", () => ({
 const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
 
 function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
+  return makeDevice({
     id: 2,
     name: "Device 2",
-    isConnected: true,
     statusMessage: "Ready",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
     cardStatus: "Ready",
-    motionProgress: 0,
     powerStatus: "ON",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
     ...overrides,
-  };
+  });
 }
 
 /** Stands in for the dashboard: one text field plus one focusable `DeviceCard` root. */

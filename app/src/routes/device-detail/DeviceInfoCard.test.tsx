@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { DeviceInfoCard } from "./DeviceInfoCard";
-import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 import type { DeviceVersionState } from "./useDeviceVersion";
 
-const DEVICE: DeviceDto = {
+const DEVICE = makeDevice({
   id: 3,
   name: "Dino",
-  isConnected: true,
   statusMessage: "Ready",
   motionTotalTimeMs: 65_000,
   motionCurrentTimeMs: 5_000,
@@ -15,12 +14,10 @@ const DEVICE: DeviceDto = {
   cardStatus: "Playing",
   motionProgress: 5_000 / 65_000,
   powerStatus: "ON",
-  hasError: false,
   motorCount: 2,
   addressHex: "0x0013A20012345678",
   motionDataCount: 10,
-  motionCreatedAt: null,
-};
+});
 
 /** Nothing queried yet — what the card shows before `useDeviceVersion`'s first answer. */
 const NO_VERSION: DeviceVersionState = {

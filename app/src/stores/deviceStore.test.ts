@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDeviceStore } from "./deviceStore";
 import { deviceMotionCtrl, deviceScan } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
@@ -9,24 +10,13 @@ vi.mock("@/ipc/device", () => ({
 }));
 
 function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
+  return makeDevice({
     id: 2,
     name: "Device 2",
     isConnected: false,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
     cardStatus: "Fault",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
     ...overrides,
-  };
+  });
 }
 
 describe("deviceStore.applyDeviceStatus", () => {

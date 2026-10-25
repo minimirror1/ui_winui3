@@ -9,6 +9,7 @@ import { useHelpStore } from "@/stores/helpStore";
 import { missingDevicesInitialState, useMissingDevicesStore } from "@/stores/missingDevicesStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { getTopicForScreen } from "@/manual";
+import { makeDevice } from "@/test/fixtures";
 
 type ListenCallback = (event: { payload: unknown }) => void;
 
@@ -179,23 +180,17 @@ describe("DashboardPage", () => {
   it("hides the source summary when every saved device was found", async () => {
     useDeviceStore.setState({
       devices: {
-        9: {
+        9: makeDevice({
           id: 9,
           name: "Left Arm",
-          isConnected: true,
           statusMessage: "Ready",
-          motionTotalTimeMs: 0,
-          motionCurrentTimeMs: 0,
           motionState: "Stopped",
           cardStatus: "Ready",
-          motionProgress: 0,
           powerStatus: "ON",
-          hasError: false,
           motorCount: 4,
           addressHex: "0x0013A20012345678",
           motionDataCount: 5,
-          motionCreatedAt: null,
-        },
+        }),
       },
       order: [9],
     });
@@ -268,23 +263,17 @@ describe("DashboardPage", () => {
   it("shows the summary strip once there are rows, and hides it on the empty grid", async () => {
     useDeviceStore.setState({
       devices: {
-        9: {
+        9: makeDevice({
           id: 9,
           name: "Left Arm",
-          isConnected: true,
           statusMessage: "Playing",
-          motionTotalTimeMs: 0,
-          motionCurrentTimeMs: 0,
           motionState: "Playing",
           cardStatus: "Playing",
-          motionProgress: 0,
           powerStatus: "ON",
-          hasError: false,
           motorCount: 4,
           addressHex: "0x0013A20012345678",
           motionDataCount: 5,
-          motionCreatedAt: null,
-        },
+        }),
       },
       order: [9],
     });

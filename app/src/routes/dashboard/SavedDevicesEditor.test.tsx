@@ -3,29 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { SavedDevicesEditor } from "./SavedDevicesEditor";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
-import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
-
-function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
-    id: 1,
-    name: "Device 1",
-    isConnected: true,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
-    cardStatus: "Idle",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
-    ...overrides,
-  };
-}
+import { makeDevice as device } from "@/test/fixtures";
 
 function list(overrides: Partial<SavedDeviceListDto> = {}): SavedDeviceListDto {
   return {

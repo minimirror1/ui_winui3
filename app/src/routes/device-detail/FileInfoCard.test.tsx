@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { FileInfoCard } from "./FileInfoCard";
-import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
-const DEVICE: DeviceDto = {
+const DEVICE = makeDevice({
   id: 3,
   name: "Dino",
-  isConnected: true,
   statusMessage: "Ready",
   motionTotalTimeMs: 65_000,
   motionCurrentTimeMs: 5_000,
@@ -14,12 +13,11 @@ const DEVICE: DeviceDto = {
   cardStatus: "Playing",
   motionProgress: 5_000 / 65_000,
   powerStatus: "ON",
-  hasError: false,
   motorCount: 2,
   addressHex: "0x0013A20012345678",
   motionDataCount: 10,
   motionCreatedAt: "2026-05-11T10:00:00Z",
-};
+});
 
 describe("FileInfoCard", () => {
   it("shows the formatted duration and created-at when the device has them", () => {

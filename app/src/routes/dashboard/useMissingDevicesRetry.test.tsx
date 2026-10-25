@@ -8,8 +8,8 @@ import { useDeviceStore } from "@/stores/deviceStore";
 import { missingDevicesInitialState, useMissingDevicesStore } from "@/stores/missingDevicesStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { useMissingDevicesRetry } from "./useMissingDevicesRetry";
-import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
+import { makeDevice as device } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   devicePingSilent: vi.fn(),
@@ -24,27 +24,6 @@ vi.mock("@/lib/missingDevicesReport", () => ({
 const mockPing = vi.mocked(devicePingSilent);
 const mockAdopt = vi.mocked(deviceRosterAdopt);
 const mockReport = vi.mocked(reportMissingDevices);
-
-function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
-    id: 1,
-    name: "Device 1",
-    isConnected: true,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
-    cardStatus: "Idle",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
-    ...overrides,
-  };
-}
 
 function savedList(overrides: Partial<SavedDeviceListDto> = {}): SavedDeviceListDto {
   return {

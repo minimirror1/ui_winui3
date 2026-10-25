@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
 let listenCallback: ((event: { payload: unknown }) => void) | undefined;
 const unlisten = vi.fn();
@@ -15,24 +16,13 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 function device(overrides: Partial<DeviceDto>): DeviceDto {
-  return {
+  return makeDevice({
     id: 2,
     name: "Device 2",
     isConnected: false,
-    statusMessage: "Unknown",
-    motionTotalTimeMs: 0,
-    motionCurrentTimeMs: 0,
-    motionState: "Idle",
     cardStatus: "Fault",
-    motionProgress: 0,
-    powerStatus: "OFF",
-    hasError: false,
-    motorCount: 0,
-    addressHex: "—",
-    motionDataCount: 0,
-    motionCreatedAt: null,
     ...overrides,
-  };
+  });
 }
 
 describe("useDeviceStatusEvents", () => {

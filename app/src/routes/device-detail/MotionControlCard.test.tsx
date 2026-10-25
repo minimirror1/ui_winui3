@@ -2,25 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MotionControlCard } from "./MotionControlCard";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
-import type { DeviceDto } from "@/ipc/DeviceDto";
+import { makeDevice } from "@/test/fixtures";
 
-const DEVICE: DeviceDto = {
+const DEVICE = makeDevice({
   id: 3,
   name: "Dino",
-  isConnected: true,
   statusMessage: "Ready",
   motionTotalTimeMs: 120_000,
   motionCurrentTimeMs: 30_000,
   motionState: "Stopped",
   cardStatus: "Ready",
   motionProgress: 30_000 / 120_000,
-  powerStatus: "OFF",
-  hasError: false,
   motorCount: 2,
-  addressHex: "—",
-  motionDataCount: 0,
-  motionCreatedAt: null,
-};
+});
 
 describe("MotionControlCard", () => {
   const playMotion = vi.fn();
