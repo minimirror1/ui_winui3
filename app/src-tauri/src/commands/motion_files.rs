@@ -307,32 +307,23 @@ pub async fn device_pull_motion_file(
 
         let packet =
             encode_read_file_chunk(HOST_ID, target, &path, offset, MAX_READ_CHUNK_BYTES as u16);
-        let Some(frame) = send_motion_command(
+        let chunk = match motion_query(
             &mut service,
             target,
             BinaryCommand::ReadFileChunk,
             &packet,
             Some(offset),
             &mut progress.retries,
+            MotionReply {
+                parse: deserializer::parse_read_file_chunk_response,
+                malformed: "Malformed CMD_READ_FILE_CHUNK response.",
+            },
         )
         .await?
-        else {
-            return Ok(pull_failure(
-                &path,
-                "The device stopped answering after 5 attempts.".to_owned(),
-            ));
-        };
-
-        let payload = match firmware::try_ok_payload(Some(frame.as_slice())) {
-            Ok(payload) => payload,
-            Err(detail) => return Ok(pull_failure(&path, detail)),
-        };
-
-        let Some(chunk) = deserializer::parse_read_file_chunk_response(&payload) else {
-            return Ok(pull_failure(
-                &path,
-                "Malformed CMD_READ_FILE_CHUNK response.".to_owned(),
-            ));
+        {
+            Ok(chunk) => chunk,
+            Err(QueryFail::GaveUp) => return Ok(pull_failure(&path, pull_give_up_detail())),
+            Err(QueryFail::Detail(detail)) => return Ok(pull_failure(&path, detail)),
         };
 
         match fold_read_chunk(&mut bytes, offset, &chunk) {
@@ -354,32 +345,23 @@ pub async fn device_pull_motion_file(
     }
 
     let crc_packet = encode_file_crc32(HOST_ID, target, &path);
-    let Some(crc_frame) = send_motion_command(
+    let crc = match motion_query(
         &mut service,
         target,
         BinaryCommand::FileCrc32,
         &crc_packet,
         None,
         &mut progress.retries,
+        MotionReply {
+            parse: deserializer::parse_file_crc32_response,
+            malformed: "Malformed CMD_FILE_CRC32 response.",
+        },
     )
     .await?
-    else {
-        return Ok(pull_failure(
-            &path,
-            "The device stopped answering after 5 attempts.".to_owned(),
-        ));
-    };
-
-    let crc_payload = match firmware::try_ok_payload(Some(crc_frame.as_slice())) {
-        Ok(payload) => payload,
-        Err(detail) => return Ok(pull_failure(&path, detail)),
-    };
-
-    let Some(crc) = deserializer::parse_file_crc32_response(&crc_payload) else {
-        return Ok(pull_failure(
-            &path,
-            "Malformed CMD_FILE_CRC32 response.".to_owned(),
-        ));
+    {
+        Ok(crc) => crc,
+        Err(QueryFail::GaveUp) => return Ok(pull_failure(&path, pull_give_up_detail())),
+        Err(QueryFail::Detail(detail)) => return Ok(pull_failure(&path, detail)),
     };
 
     Ok(build_pull_result(path, bytes, crc.crc32))
@@ -426,31 +408,26 @@ pub async fn device_push_motion_file(
 
     let begin_packet =
         encode_write_file_begin(HOST_ID, target, &path, bytes.len() as u32, host_crc32);
-    let Some(begin_frame) = send_motion_command(
+    let echoed_path = match motion_query(
         &mut service,
         target,
         BinaryCommand::WriteFileBegin,
         &begin_packet,
         None,
         &mut progress.retries,
+        MotionReply {
+            parse: deserializer::parse_write_file_begin_response,
+            malformed: "Malformed CMD_WRITE_FILE_BEGIN response.",
+        },
     )
     .await?
-    else {
-        abort_push(&mut service, target, &path, PushPhase::Begin).await;
-        return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Begin)));
-    };
-
-    let begin_payload = match firmware::try_ok_payload(Some(begin_frame.as_slice())) {
-        Ok(payload) => payload,
-        Err(detail) => return Ok(push_failure(&path, host_crc32, detail)),
-    };
-
-    let Some(echoed_path) = deserializer::parse_write_file_begin_response(&begin_payload) else {
-        return Ok(push_failure(
-            &path,
-            host_crc32,
-            "Malformed CMD_WRITE_FILE_BEGIN response.".to_owned(),
-        ));
+    {
+        Ok(echoed_path) => echoed_path,
+        Err(QueryFail::GaveUp) => {
+            abort_push(&mut service, target, &path, PushPhase::Begin).await;
+            return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Begin)));
+        }
+        Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
     };
     if echoed_path != path {
         return Ok(push_failure(
@@ -484,31 +461,26 @@ pub async fn device_push_motion_file(
         }
 
         let chunk_packet = encode_write_file_chunk(HOST_ID, target, &path, offset, slice);
-        let Some(chunk_frame) = send_motion_command(
+        let ack = match motion_query(
             &mut service,
             target,
             BinaryCommand::WriteFileChunk,
             &chunk_packet,
             Some(offset),
             &mut progress.retries,
+            MotionReply {
+                parse: deserializer::parse_write_file_chunk_response,
+                malformed: "Malformed CMD_WRITE_FILE_CHUNK response.",
+            },
         )
         .await?
-        else {
-            abort_push(&mut service, target, &path, PushPhase::Chunk).await;
-            return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Chunk)));
-        };
-
-        let chunk_payload = match firmware::try_ok_payload(Some(chunk_frame.as_slice())) {
-            Ok(payload) => payload,
-            Err(detail) => return Ok(push_failure(&path, host_crc32, detail)),
-        };
-
-        let Some(ack) = deserializer::parse_write_file_chunk_response(&chunk_payload) else {
-            return Ok(push_failure(
-                &path,
-                host_crc32,
-                "Malformed CMD_WRITE_FILE_CHUNK response.".to_owned(),
-            ));
+        {
+            Ok(ack) => ack,
+            Err(QueryFail::GaveUp) => {
+                abort_push(&mut service, target, &path, PushPhase::Chunk).await;
+                return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Chunk)));
+            }
+            Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
         };
 
         if let Err(detail) = check_chunk_ack(&path, offset, &ack) {
@@ -525,30 +497,26 @@ pub async fn device_push_motion_file(
     // [`cancel_abort_discards_the_partial_file`]. From here the transfer finishes and reports
     // what the device actually did.
     let commit_packet = encode_write_file_commit(HOST_ID, target, &path);
-    let Some(commit_frame) = send_motion_command(
+    let commit = match motion_query(
         &mut service,
         target,
         BinaryCommand::WriteFileCommit,
         &commit_packet,
         None,
         &mut progress.retries,
+        MotionReply {
+            parse: deserializer::parse_write_file_commit_response,
+            malformed: "Malformed CMD_WRITE_FILE_COMMIT response.",
+        },
     )
     .await?
-    else {
-        return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Commit)));
-    };
-
-    let commit_payload = match firmware::try_ok_payload(Some(commit_frame.as_slice())) {
-        Ok(payload) => payload,
-        Err(detail) => return Ok(push_failure(&path, host_crc32, detail)),
-    };
-
-    let Some(commit) = deserializer::parse_write_file_commit_response(&commit_payload) else {
-        return Ok(push_failure(
-            &path,
-            host_crc32,
-            "Malformed CMD_WRITE_FILE_COMMIT response.".to_owned(),
-        ));
+    {
+        Ok(commit) => commit,
+        // No abort: the device may already have stored the file, so nothing more goes out.
+        Err(QueryFail::GaveUp) => {
+            return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Commit)));
+        }
+        Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
     };
 
     Ok(build_push_result(path, host_crc32, commit))
@@ -656,6 +624,50 @@ async fn send_motion_command(
         }
     }
     Ok(None)
+}
+
+/// Why [`motion_query`] produced no parsed answer. The two cases are kept apart because a push
+/// owes the device an abort COMMIT on [`QueryFail::GaveUp`] and must never send one on
+/// [`QueryFail::Detail`].
+enum QueryFail {
+    /// Every attempt went unanswered.
+    GaveUp,
+    /// The device answered, but with an `ERR_*` frame (its own sentence) or a payload `parse`
+    /// rejected (`MotionReply::malformed`).
+    Detail(String),
+}
+
+/// How [`motion_query`] reads an answer: the opcode's parser, and the failure text for a payload
+/// it rejects.
+struct MotionReply<T> {
+    parse: fn(&[u8]) -> Option<T>,
+    malformed: &'static str,
+}
+
+/// [`send_motion_command`], then the OK-payload check and `reply.parse` that every motion answer
+/// goes through. `send_motion_command`'s `Err` is the outer `Err`, so the caller's `?` still
+/// propagates it unretried; the inner `Err` is what the caller turns into a failure DTO.
+async fn motion_query<T>(
+    service: &mut LiveService<'_>,
+    target: u8,
+    cmd: BinaryCommand,
+    packet: &[u8],
+    requested_offset: Option<u32>,
+    retries: &mut u32,
+    reply: MotionReply<T>,
+) -> Result<Result<T, QueryFail>, String> {
+    let Some(frame) =
+        send_motion_command(service, target, cmd, packet, requested_offset, retries).await?
+    else {
+        return Ok(Err(QueryFail::GaveUp));
+    };
+
+    let payload = match firmware::try_ok_payload(Some(frame.as_slice())) {
+        Ok(payload) => payload,
+        Err(detail) => return Ok(Err(QueryFail::Detail(detail))),
+    };
+
+    Ok((reply.parse)(&payload).ok_or_else(|| QueryFail::Detail(reply.malformed.to_owned())))
 }
 
 /// Best-effort cleanup after a push gave up: one abort `CMD_WRITE_FILE_COMMIT` for the same path,
@@ -854,13 +866,21 @@ fn cancel_abort_discards_the_partial_file(acked_bytes: u32, total_bytes: u32) ->
 /// confirmed and must not claim either outcome.
 fn push_give_up_detail(phase: PushPhase) -> String {
     match phase {
-        PushPhase::Begin | PushPhase::Chunk => "The device stopped answering after 5 attempts. \
+        PushPhase::Begin | PushPhase::Chunk => format!(
+            "The device stopped answering after {MOTION_COMMAND_ATTEMPTS} attempts. \
              The push failed and the file was not stored."
-            .to_owned(),
-        PushPhase::Commit => "The device stopped answering after 5 attempts and did not confirm \
-             the commit."
-            .to_owned(),
+        ),
+        PushPhase::Commit => format!(
+            "The device stopped answering after {MOTION_COMMAND_ATTEMPTS} attempts and did not \
+             confirm the commit."
+        ),
     }
+}
+
+/// The detail text for a pull that gave up on `CMD_READ_FILE_CHUNK` or `CMD_FILE_CRC32`. A pull
+/// has no device-side state, so unlike [`push_give_up_detail`] there is nothing to qualify.
+fn pull_give_up_detail() -> String {
+    format!("The device stopped answering after {MOTION_COMMAND_ATTEMPTS} attempts.")
 }
 
 /// Builds the final [`MotionPullDto`] from the assembled bytes and the device's own
