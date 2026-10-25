@@ -759,71 +759,31 @@ async fn probe_steps(
         "/v1/service/stores?country_code={}",
         escape_data_string(probe_country_code(input.country_code))
     );
-    let probe_uri = try_create_uri(&input.config.base_url, &probe_query)
-        .expect("base url already validated by parse_target");
-    let probe_request = create_request(input.config, HttpMethod::Get, &probe_uri.url);
+    let probe = probe_get(
+        runner,
+        &client,
+        input.config,
+        &probe_query,
+        input.timeouts.http,
+        input.traffic_tap.as_ref(),
+    )
+    .await;
 
-    if let Some(tap) = &input.traffic_tap {
-        tap.record_request(HttpMethod::Get, &probe_uri.absolute_path, Utc::now());
-    }
-
-    let mut probe_builder = client.get(&probe_uri.url);
-    for (name, value) in &probe_request.headers {
-        probe_builder = probe_builder.header(name, value);
-    }
-
-    let http_started = Instant::now();
-    let send_outcome = runner
-        .bounded(input.timeouts.http, probe_builder.send())
-        .await;
-
-    let (http_step, tls_step, latency, auth_step, endpoint_step, clock_step) = match send_outcome {
-        Bounded::Cancelled => {
-            if let Some(tap) = &input.traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &probe_uri.absolute_path,
-                    Duration::ZERO,
-                    "cancelled",
-                    Utc::now(),
-                );
-            }
+    let (http_step, tls_step, latency, auth_step, endpoint_step, clock_step) = match probe {
+        Probe::Cancelled => {
             runner.push(skip_step(StepId::Http, ConnectionTestCode::Cancelled));
             return Err(ConnectionTestCode::Cancelled);
         }
-        Bounded::DeadlineExceeded => {
-            if let Some(tap) = &input.traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &probe_uri.absolute_path,
-                    Duration::ZERO,
-                    "timed out",
-                    Utc::now(),
-                );
-            }
-            runner.push(StepResult::deadline_exceeded(
-                StepId::Http,
-                ms(http_started.elapsed()),
-            ));
+        Probe::DeadlineExceeded { elapsed_ms } => {
+            runner.push(StepResult::deadline_exceeded(StepId::Http, elapsed_ms));
             return Err(ConnectionTestCode::Timeout);
         }
-        Bounded::TimedOut => {
-            let http_elapsed = ms(http_started.elapsed());
-            let text = "timed out".to_owned();
-            if let Some(tap) = &input.traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &probe_uri.absolute_path,
-                    Duration::ZERO,
-                    &text,
-                    Utc::now(),
-                );
-            }
+        Probe::TimedOut { elapsed_ms } => {
             let http_step = StepResult::fail(
                 StepId::Http,
-                http_elapsed,
+                elapsed_ms,
                 ConnectionTestCode::HttpTimeout,
-                text,
+                "timed out",
             );
             let tls_step = no_response_tls_step(&target);
             (
@@ -835,18 +795,11 @@ async fn probe_steps(
                 skip_step(StepId::Clock, ConnectionTestCode::Skipped),
             )
         }
-        Bounded::Done(Err(error)) => {
-            let http_elapsed = ms(http_started.elapsed());
-            let (code, text) = classify_transport_error(error);
-            if let Some(tap) = &input.traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &probe_uri.absolute_path,
-                    Duration::ZERO,
-                    &text,
-                    Utc::now(),
-                );
-            }
+        Probe::Transport {
+            code,
+            text,
+            elapsed_ms: http_elapsed,
+        } => {
             let http_step = StepResult::fail(StepId::Http, http_elapsed, code, text.clone());
             let tls_step = if code == ConnectionTestCode::TlsFailed {
                 StepResult::fail(
@@ -867,42 +820,13 @@ async fn probe_steps(
                 skip_step(StepId::Clock, ConnectionTestCode::Skipped),
             )
         }
-        Bounded::Done(Ok(response)) => {
-            let status = response.status().as_u16();
-            let date_header = response
-                .headers()
-                .get(reqwest::header::DATE)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned);
-            let location_header = response
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned);
-
-            let body_outcome = runner.bounded(runner.remaining(), response.text()).await;
-            let http_elapsed = ms(http_started.elapsed());
-            let body = match body_outcome {
-                Bounded::Done(Ok(text)) => text,
-                _ => String::new(),
-            };
-
-            if let Some(tap) = &input.traffic_tap {
-                let message = if (200..=299).contains(&status) {
-                    "OK".to_owned()
-                } else {
-                    body.clone()
-                };
-                tap.record_response(
-                    HttpMethod::Get,
-                    &probe_uri.absolute_path,
-                    status,
-                    Duration::from_millis(http_elapsed),
-                    &message,
-                    Utc::now(),
-                );
-            }
-
+        Probe::Response {
+            status,
+            date: date_header,
+            location: location_header,
+            elapsed_ms: http_elapsed,
+            ..
+        } => {
             let (http_status, http_code) = classify_status(status);
             let http_detail = if http_code == Some(ConnectionTestCode::Redirected) {
                 location_header.clone().unwrap_or_default()
@@ -1001,6 +925,138 @@ fn no_response_tls_step(target: &Target) -> StepResult {
     }
 }
 
+/// What one [`probe_get`] came to; the traffic tap has already been told, so callers only map it
+/// to a step.
+enum Probe {
+    Cancelled,
+    DeadlineExceeded { elapsed_ms: u64 },
+    TimedOut { elapsed_ms: u64 },
+    Transport {
+        code: ConnectionTestCode,
+        text: String,
+        elapsed_ms: u64,
+    },
+    Response {
+        status: u16,
+        date: Option<String>,
+        location: Option<String>,
+        body: String,
+        elapsed_ms: u64,
+    },
+}
+
+/// The `GET` plumbing shared by `Http` and `Endpoint`, so request building and traffic-tap
+/// bookkeeping can't drift between them: one `record_request` before the send, then exactly one
+/// `record_error`/`record_response`. `timeout` bounds the send only; the body read gets whatever
+/// the overall budget has left. `elapsed_ms` runs from just before the send — for a response, to
+/// the end of the body read.
+async fn probe_get(
+    runner: &Runner<'_>,
+    client: &reqwest::Client,
+    config: &BackendConfig,
+    path_and_query: &str,
+    timeout: Duration,
+    traffic_tap: Option<&Arc<dyn TrafficTap>>,
+) -> Probe {
+    let uri = try_create_uri(&config.base_url, path_and_query)
+        .expect("base url already validated by parse_target");
+    let request = create_request(config, HttpMethod::Get, &uri.url);
+
+    if let Some(tap) = traffic_tap {
+        tap.record_request(HttpMethod::Get, &uri.absolute_path, Utc::now());
+    }
+
+    let mut builder = client.get(&uri.url);
+    for (name, value) in &request.headers {
+        builder = builder.header(name, value);
+    }
+
+    let record_error = |text: &str| {
+        if let Some(tap) = traffic_tap {
+            tap.record_error(
+                HttpMethod::Get,
+                &uri.absolute_path,
+                Duration::ZERO,
+                text,
+                Utc::now(),
+            );
+        }
+    };
+
+    let started = Instant::now();
+    match runner.bounded(timeout, builder.send()).await {
+        Bounded::Cancelled => {
+            record_error("cancelled");
+            Probe::Cancelled
+        }
+        Bounded::DeadlineExceeded => {
+            let elapsed_ms = ms(started.elapsed());
+            record_error("timed out");
+            Probe::DeadlineExceeded { elapsed_ms }
+        }
+        Bounded::TimedOut => {
+            let elapsed_ms = ms(started.elapsed());
+            record_error("timed out");
+            Probe::TimedOut { elapsed_ms }
+        }
+        Bounded::Done(Err(error)) => {
+            let elapsed_ms = ms(started.elapsed());
+            let (code, text) = classify_transport_error(error);
+            record_error(&text);
+            Probe::Transport {
+                code,
+                text,
+                elapsed_ms,
+            }
+        }
+        Bounded::Done(Ok(response)) => {
+            let status = response.status().as_u16();
+            // Taken before `text()` consumes the response.
+            let date = response
+                .headers()
+                .get(reqwest::header::DATE)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+
+            let body_outcome = runner.bounded(runner.remaining(), response.text()).await;
+            let elapsed_ms = ms(started.elapsed());
+            let body = match body_outcome {
+                Bounded::Done(Ok(text)) => text,
+                _ => String::new(),
+            };
+
+            if let Some(tap) = traffic_tap {
+                let message = if (200..=299).contains(&status) {
+                    "OK"
+                } else {
+                    body.as_str()
+                };
+                tap.record_response(
+                    HttpMethod::Get,
+                    &uri.absolute_path,
+                    status,
+                    Duration::from_millis(elapsed_ms),
+                    message,
+                    Utc::now(),
+                );
+            }
+
+            Probe::Response {
+                status,
+                date,
+                location,
+                body,
+                elapsed_ms,
+            }
+        }
+    }
+}
+
 /// The `Endpoint` step — only reached once `Auth` has a verdict.
 async fn run_endpoint_step(
     runner: &Runner<'_>,
@@ -1031,115 +1087,38 @@ async fn run_endpoint_step(
     }
 
     let path = format!("/v1/service/stores/{}/detail", escape_data_string(store_id));
-    let uri = try_create_uri(&config.base_url, &path).expect("base url already validated earlier");
-    let request = create_request(config, HttpMethod::Get, &uri.url);
+    let probe = probe_get(
+        runner,
+        client,
+        config,
+        &path,
+        runner.remaining(),
+        traffic_tap,
+    )
+    .await;
 
-    if let Some(tap) = traffic_tap {
-        tap.record_request(HttpMethod::Get, &uri.absolute_path, Utc::now());
-    }
-
-    let mut builder = client.get(&uri.url);
-    for (name, value) in &request.headers {
-        builder = builder.header(name, value);
-    }
-
-    let started = Instant::now();
-    match runner.bounded(runner.remaining(), builder.send()).await {
-        Bounded::Cancelled => {
-            if let Some(tap) = traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &uri.absolute_path,
-                    Duration::ZERO,
-                    "cancelled",
-                    Utc::now(),
-                );
-            }
-            skip_step(StepId::Endpoint, ConnectionTestCode::Cancelled)
+    match probe {
+        Probe::Cancelled => skip_step(StepId::Endpoint, ConnectionTestCode::Cancelled),
+        Probe::DeadlineExceeded { elapsed_ms } => {
+            StepResult::deadline_exceeded(StepId::Endpoint, elapsed_ms)
         }
-        Bounded::DeadlineExceeded => {
-            if let Some(tap) = traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &uri.absolute_path,
-                    Duration::ZERO,
-                    "timed out",
-                    Utc::now(),
-                );
-            }
-            StepResult {
-                id: StepId::Endpoint,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(ms(started.elapsed())),
-                code: Some(ConnectionTestCode::Timeout),
-                detail: None,
-            }
-        }
-        Bounded::TimedOut => {
-            if let Some(tap) = traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &uri.absolute_path,
-                    Duration::ZERO,
-                    "timed out",
-                    Utc::now(),
-                );
-            }
-            StepResult {
-                id: StepId::Endpoint,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(ms(started.elapsed())),
-                code: Some(ConnectionTestCode::HttpTimeout),
-                detail: Some("timed out".to_owned()),
-            }
-        }
-        Bounded::Done(Err(error)) => {
-            let elapsed = ms(started.elapsed());
-            let (code, text) = classify_transport_error(error);
-            if let Some(tap) = traffic_tap {
-                tap.record_error(
-                    HttpMethod::Get,
-                    &uri.absolute_path,
-                    Duration::ZERO,
-                    &text,
-                    Utc::now(),
-                );
-            }
-            StepResult {
-                id: StepId::Endpoint,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(elapsed),
-                code: Some(code),
-                detail: Some(text),
-            }
-        }
-        Bounded::Done(Ok(response)) => {
-            let status = response.status().as_u16();
-            let body_outcome = runner.bounded(runner.remaining(), response.text()).await;
-            let elapsed = ms(started.elapsed());
-            let body = match body_outcome {
-                Bounded::Done(Ok(text)) => text,
-                _ => String::new(),
-            };
-
-            if let Some(tap) = traffic_tap {
-                let message = if (200..=299).contains(&status) {
-                    "OK".to_owned()
-                } else {
-                    body.clone()
-                };
-                tap.record_response(
-                    HttpMethod::Get,
-                    &uri.absolute_path,
-                    status,
-                    Duration::from_millis(elapsed),
-                    &message,
-                    Utc::now(),
-                );
-            }
-
-            endpoint_result_for_status(status, elapsed, &body, pc_id, config)
-        }
+        Probe::TimedOut { elapsed_ms } => StepResult::fail(
+            StepId::Endpoint,
+            elapsed_ms,
+            ConnectionTestCode::HttpTimeout,
+            "timed out",
+        ),
+        Probe::Transport {
+            code,
+            text,
+            elapsed_ms,
+        } => StepResult::fail(StepId::Endpoint, elapsed_ms, code, text),
+        Probe::Response {
+            status,
+            body,
+            elapsed_ms,
+            ..
+        } => endpoint_result_for_status(status, elapsed_ms, &body, pc_id, config),
     }
 }
 
