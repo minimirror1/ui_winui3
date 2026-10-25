@@ -7,21 +7,7 @@ import { useDeviceDetailStore } from "./deviceDetailStore";
  * Phase 20 — `moveMotor`'s optimistic update must refresh `positionDisplay` too, not just
  * `position`/`anglePosition`, so the grid label does not wait for the next poll.
  */
-vi.mock("@/ipc/device", () => ({
-  deviceGetMotors: vi.fn(),
-  deviceGetMotorState: vi.fn(),
-  deviceMoveMotor: vi.fn(),
-  deviceMotionCtrl: vi.fn(),
-  deviceGetFiles: vi.fn(),
-  deviceGetFile: vi.fn(),
-  deviceSaveFile: vi.fn(),
-  deviceVerifyFile: vi.fn(),
-  deviceRelayUnlock: vi.fn(),
-  deviceRelayLock: vi.fn(),
-  devicePowerCtrl: vi.fn(),
-  deviceErrorClear: vi.fn(),
-  devicePing: vi.fn(),
-}));
+vi.mock("@/ipc/device");
 
 const moveMotor = vi.mocked(deviceMoveMotor);
 const getMotors = vi.mocked(deviceGetMotors);

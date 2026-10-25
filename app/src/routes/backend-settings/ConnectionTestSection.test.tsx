@@ -49,24 +49,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-vi.mock("@/ipc/backend", () => ({
-  backendGetSettings: vi.fn(),
-  backendSaveSettings: vi.fn(),
-  backendGetStoreList: vi.fn(),
-  backendGetStoreDetail: vi.fn(),
-  backendCompare: vi.fn(),
-  apiKeyGetPresence: vi.fn(),
-  apiKeySet: vi.fn(),
-  backendCreateStore: vi.fn(),
-  backendUpdateStore: vi.fn(),
-  backendCreatePc: vi.fn(),
-  backendUpdatePc: vi.fn(),
-  backendCreateObject: vi.fn(),
-  backendUpdateObject: vi.fn(),
-  backendTasksSetAllowed: vi.fn(),
-  backendConnectionTest: vi.fn(),
-  backendConnectionTestCancel: vi.fn(),
-}));
+vi.mock("@/ipc/backend");
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),

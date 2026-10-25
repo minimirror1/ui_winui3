@@ -7,17 +7,7 @@ import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
 import { deferred, makeDevice } from "@/test/fixtures";
 import { useDeviceDetailStore } from "./deviceDetailStore";
 
-vi.mock("@/ipc/device", () => ({
-  devicePing: vi.fn(),
-  deviceScan: vi.fn(),
-  deviceGetMotors: vi.fn(),
-  deviceGetMotorState: vi.fn(),
-  deviceMotionCtrl: vi.fn(),
-  deviceGetFiles: vi.fn(),
-  deviceGetFile: vi.fn(),
-  deviceSaveFile: vi.fn(),
-  deviceVerifyFile: vi.fn(),
-}));
+vi.mock("@/ipc/device");
 
 const getFiles = vi.mocked(deviceGetFiles);
 const getFile = vi.mocked(deviceGetFile);

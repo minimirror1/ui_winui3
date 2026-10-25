@@ -17,21 +17,7 @@ import { useDeviceDetailStore } from "./deviceDetailStore";
  * 조작이 장치에 닿지 않는다는 것. 백엔드 쪽 같은 판정은
  * `src-tauri/crates/acc-protocol/tests/relay_unlock_guard.rs` 에 있다.
  */
-vi.mock("@/ipc/device", () => ({
-  devicePing: vi.fn(),
-  deviceScan: vi.fn(),
-  deviceGetMotors: vi.fn(),
-  deviceGetMotorState: vi.fn(),
-  deviceMotionCtrl: vi.fn(),
-  deviceGetFiles: vi.fn(),
-  deviceGetFile: vi.fn(),
-  deviceSaveFile: vi.fn(),
-  deviceVerifyFile: vi.fn(),
-  deviceRelayUnlock: vi.fn(),
-  deviceRelayLock: vi.fn(),
-  devicePowerCtrl: vi.fn(),
-  deviceErrorClear: vi.fn(),
-}));
+vi.mock("@/ipc/device");
 
 const relayUnlock = vi.mocked(deviceRelayUnlock);
 const relayLock = vi.mocked(deviceRelayLock);

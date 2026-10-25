@@ -22,21 +22,7 @@ import { PowerTab } from "./PowerTab";
  * **안전 기능 전용 회귀 테스트** (`docs/migration-plan.md` R3). 슬라이드 해제 → 조작 가능 →
  * 15초 자동 재잠금, 그리고 잠겨 있거나 릴레이 상태가 맞지 않으면 버튼이 눌리지 않는다.
  */
-vi.mock("@/ipc/device", () => ({
-  devicePing: vi.fn(),
-  deviceScan: vi.fn(),
-  deviceGetMotors: vi.fn(),
-  deviceGetMotorState: vi.fn(),
-  deviceMotionCtrl: vi.fn(),
-  deviceGetFiles: vi.fn(),
-  deviceGetFile: vi.fn(),
-  deviceSaveFile: vi.fn(),
-  deviceVerifyFile: vi.fn(),
-  deviceRelayUnlock: vi.fn(),
-  deviceRelayLock: vi.fn(),
-  devicePowerCtrl: vi.fn(),
-  deviceErrorClear: vi.fn(),
-}));
+vi.mock("@/ipc/device");
 
 const relayUnlock = vi.mocked(deviceRelayUnlock);
 const relayLock = vi.mocked(deviceRelayLock);

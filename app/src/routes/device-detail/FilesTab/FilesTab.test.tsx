@@ -6,17 +6,7 @@ import type { GetFileDto } from "@/ipc/GetFileDto";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { FilesTab } from "./FilesTab";
 
-vi.mock("@/ipc/device", () => ({
-  devicePing: vi.fn(),
-  deviceScan: vi.fn(),
-  deviceGetMotors: vi.fn(),
-  deviceGetMotorState: vi.fn(),
-  deviceMotionCtrl: vi.fn(),
-  deviceGetFiles: vi.fn(),
-  deviceGetFile: vi.fn(),
-  deviceSaveFile: vi.fn(),
-  deviceVerifyFile: vi.fn(),
-}));
+vi.mock("@/ipc/device");
 
 const getFiles = vi.mocked(deviceGetFiles);
 const getFile = vi.mocked(deviceGetFile);

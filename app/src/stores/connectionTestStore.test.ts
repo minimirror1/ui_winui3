@@ -5,24 +5,7 @@ import type { BackendConnectionTestStepDto } from "@/ipc/BackendConnectionTestSt
 import { deferred } from "@/test/fixtures";
 import { connectionTestInitialState, useConnectionTestStore } from "./connectionTestStore";
 
-vi.mock("@/ipc/backend", () => ({
-  backendGetSettings: vi.fn(),
-  backendSaveSettings: vi.fn(),
-  backendGetStoreList: vi.fn(),
-  backendGetStoreDetail: vi.fn(),
-  backendCompare: vi.fn(),
-  apiKeyGetPresence: vi.fn(),
-  apiKeySet: vi.fn(),
-  backendCreateStore: vi.fn(),
-  backendUpdateStore: vi.fn(),
-  backendCreatePc: vi.fn(),
-  backendUpdatePc: vi.fn(),
-  backendCreateObject: vi.fn(),
-  backendUpdateObject: vi.fn(),
-  backendTasksSetAllowed: vi.fn(),
-  backendConnectionTest: vi.fn(),
-  backendConnectionTestCancel: vi.fn(),
-}));
+vi.mock("@/ipc/backend");
 
 const runTest = vi.mocked(backendConnectionTest);
 const cancelTest = vi.mocked(backendConnectionTestCancel);
