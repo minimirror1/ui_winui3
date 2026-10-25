@@ -9,6 +9,7 @@ import {
   backendSaveSettings,
 } from "@/ipc/backend";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
+import { deferred } from "@/test/fixtures";
 import { backendSettingsInitialState, useBackendSettingsStore } from "./backendSettingsStore";
 
 function settingsDto(overrides: Partial<BackendSettingsDto> = {}): BackendSettingsDto {
@@ -46,17 +47,6 @@ const compareMock = vi.mocked(backendCompare);
 const saveSettings = vi.mocked(backendSaveSettings);
 const apiKeyPresence = vi.mocked(apiKeyGetPresence);
 const apiKeySetMock = vi.mocked(apiKeySet);
-
-/** Resolves/rejects on demand, so a test can control exactly when a fetch "returns". */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 describe("backendSettingsStore — server-selection cascade", () => {
   beforeEach(() => {

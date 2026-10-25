@@ -5,6 +5,7 @@ import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceRead
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
+import { deferred } from "@/test/fixtures";
 
 const opsLoadFromServer = vi.fn();
 const opsPushToServer = vi.fn();
@@ -52,14 +53,6 @@ function schedule(overrides: Partial<OperatingHoursScheduleDto> = {}): Operating
     ],
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
 }
 
 describe("useOperatingHoursStore", () => {

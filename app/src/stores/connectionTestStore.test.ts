@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { backendConnectionTest, backendConnectionTestCancel } from "@/ipc/backend";
 import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTestReportDto";
 import type { BackendConnectionTestStepDto } from "@/ipc/BackendConnectionTestStepDto";
+import { deferred } from "@/test/fixtures";
 import { connectionTestInitialState, useConnectionTestStore } from "./connectionTestStore";
 
 vi.mock("@/ipc/backend", () => ({
@@ -45,16 +46,6 @@ function report(overrides: Partial<BackendConnectionTestReportDto> = {}): Backen
     steps: [step("Config")],
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 describe("connectionTestStore", () => {

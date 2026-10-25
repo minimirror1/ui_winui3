@@ -10,6 +10,7 @@ import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTest
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
 import { useToastStore } from "@/stores/toastStore";
+import { deferred } from "@/test/fixtures";
 import { formatConnectionTestLog } from "./connectionTestFormat";
 import { ConnectionTestSection } from "./ConnectionTestSection";
 import i18n from "@/i18n/index";
@@ -87,14 +88,6 @@ const runTest = vi.mocked(backendConnectionTest);
 const writeTextMock = vi.mocked(writeText);
 const saveMock = vi.mocked(save);
 const trafficExportLogMock = vi.mocked(trafficExportLog);
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const FAILED_REPORT: BackendConnectionTestReportDto = {
   startedAtMs: 0,

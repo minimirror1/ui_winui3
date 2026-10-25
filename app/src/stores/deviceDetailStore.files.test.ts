@@ -4,6 +4,7 @@ import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { FileListingDto } from "@/ipc/FileListingDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
+import { deferred } from "@/test/fixtures";
 import { useDeviceDetailStore } from "./deviceDetailStore";
 
 vi.mock("@/ipc/device", () => ({
@@ -104,14 +105,6 @@ function listing(entries: FileEntryDto[], motionDataCount = 0): FileListingDto {
     errorDetail: "",
     motionDataCount,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
 }
 
 const store = () => useDeviceDetailStore.getState();
