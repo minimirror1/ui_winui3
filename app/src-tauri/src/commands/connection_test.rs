@@ -35,161 +35,124 @@ pub struct BackendConnectionTestOverridesDto {
     pub bearer_token: Option<String>,
 }
 
-/// `acc_backend::connection_test::StepId`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "../../src/ipc/BackendConnectionTestStepIdDto.ts")]
-pub enum BackendConnectionTestStepIdDto {
-    Config,
-    Dns,
-    Tcp,
-    Tls,
-    Http,
-    Latency,
-    Auth,
-    Endpoint,
-    Clock,
-    Sync,
+/// Declares a DTO enum mirroring an `acc_backend` enum variant-for-variant, plus its `From` impl.
+/// `acc-backend` stays IPC-agnostic (no `Serialize`/`TS`), so the DTO lives here; adding a code means
+/// editing the `acc-backend` enum and the one variant list below — the exhaustive `match` fails to
+/// compile until both agree. Outer attributes (docs, `derive`, `ts(..)`) pass through verbatim, since
+/// ts-rs copies the doc comment into the generated `.ts`. Test builds also get `ALL_SOURCE` (the
+/// source variants in order) so tests need no hand-kept copy of the list.
+macro_rules! mirror_enum {
+    (
+        $(#[$meta:meta])*
+        pub enum $dto:ident from $src:ident {
+            $($variant:ident),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        pub enum $dto {
+            $($variant),+
+        }
+
+        impl From<$src> for $dto {
+            fn from(value: $src) -> Self {
+                match value {
+                    $($src::$variant => Self::$variant),+
+                }
+            }
+        }
+
+        #[cfg(test)]
+        impl $dto {
+            // Only the `ConnectionTestCode` round-trip test reads it; the others share the macro.
+            #[allow(dead_code)]
+            const ALL_SOURCE: &'static [$src] = &[$($src::$variant),+];
+        }
+    };
 }
 
-impl From<StepId> for BackendConnectionTestStepIdDto {
-    fn from(value: StepId) -> Self {
-        match value {
-            StepId::Config => Self::Config,
-            StepId::Dns => Self::Dns,
-            StepId::Tcp => Self::Tcp,
-            StepId::Tls => Self::Tls,
-            StepId::Http => Self::Http,
-            StepId::Latency => Self::Latency,
-            StepId::Auth => Self::Auth,
-            StepId::Endpoint => Self::Endpoint,
-            StepId::Clock => Self::Clock,
-            StepId::Sync => Self::Sync,
-        }
+mirror_enum! {
+    /// `acc_backend::connection_test::StepId`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+    #[ts(export, export_to = "../../src/ipc/BackendConnectionTestStepIdDto.ts")]
+    pub enum BackendConnectionTestStepIdDto from StepId {
+        Config,
+        Dns,
+        Tcp,
+        Tls,
+        Http,
+        Latency,
+        Auth,
+        Endpoint,
+        Clock,
+        Sync,
     }
 }
 
-/// `acc_backend::connection_test::StepStatus`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "../../src/ipc/BackendConnectionTestStatusDto.ts")]
-pub enum BackendConnectionTestStatusDto {
-    Pass,
-    Warn,
-    Fail,
-    Skip,
-}
-
-impl From<StepStatus> for BackendConnectionTestStatusDto {
-    fn from(value: StepStatus) -> Self {
-        match value {
-            StepStatus::Pass => Self::Pass,
-            StepStatus::Warn => Self::Warn,
-            StepStatus::Fail => Self::Fail,
-            StepStatus::Skip => Self::Skip,
-        }
+mirror_enum! {
+    /// `acc_backend::connection_test::StepStatus`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+    #[ts(export, export_to = "../../src/ipc/BackendConnectionTestStatusDto.ts")]
+    pub enum BackendConnectionTestStatusDto from StepStatus {
+        Pass,
+        Warn,
+        Fail,
+        Skip,
     }
 }
 
-/// `acc_backend::connection_test::ConnectionTestCode` — the 31 variants of
-/// `docs/server-connection-test-plan.md` §4.1 verbatim, plus `MappingObjectsMissing` (§7.5) and the
-/// accurate-skip-reason codes `PriorSkipped`/`TlsUndetermined`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "../../src/ipc/BackendConnectionTestCodeDto.ts")]
-pub enum BackendConnectionTestCodeDto {
-    InvalidUrl,
-    InsecureScheme,
-    ClientBuildFailed,
-    DnsFailed,
-    TcpRefused,
-    TcpTimeout,
-    TcpFailed,
-    TlsFailed,
-    HttpTimeout,
-    HttpFailed,
-    Redirected,
-    AuthRejected,
-    AuthForbidden,
-    EndpointNotFound,
-    ServerError,
-    UnexpectedStatus,
-    InvalidResponse,
-    StoreNotFound,
-    PcNotFound,
-    MappingObjectsMissing,
-    SlowLatency,
-    ClockSkew,
-    NoDateHeader,
-    NoApiKey,
-    StoreNotConfigured,
-    SyncDisabled,
-    ServicesNotRunning,
-    NoMappings,
-    NotApplicable,
-    Timeout,
-    Cancelled,
-    Skipped,
-    PriorSkipped,
-    TlsUndetermined,
-}
-
-impl From<ConnectionTestCode> for BackendConnectionTestCodeDto {
-    fn from(value: ConnectionTestCode) -> Self {
-        match value {
-            ConnectionTestCode::InvalidUrl => Self::InvalidUrl,
-            ConnectionTestCode::InsecureScheme => Self::InsecureScheme,
-            ConnectionTestCode::ClientBuildFailed => Self::ClientBuildFailed,
-            ConnectionTestCode::DnsFailed => Self::DnsFailed,
-            ConnectionTestCode::TcpRefused => Self::TcpRefused,
-            ConnectionTestCode::TcpTimeout => Self::TcpTimeout,
-            ConnectionTestCode::TcpFailed => Self::TcpFailed,
-            ConnectionTestCode::TlsFailed => Self::TlsFailed,
-            ConnectionTestCode::HttpTimeout => Self::HttpTimeout,
-            ConnectionTestCode::HttpFailed => Self::HttpFailed,
-            ConnectionTestCode::Redirected => Self::Redirected,
-            ConnectionTestCode::AuthRejected => Self::AuthRejected,
-            ConnectionTestCode::AuthForbidden => Self::AuthForbidden,
-            ConnectionTestCode::EndpointNotFound => Self::EndpointNotFound,
-            ConnectionTestCode::ServerError => Self::ServerError,
-            ConnectionTestCode::UnexpectedStatus => Self::UnexpectedStatus,
-            ConnectionTestCode::InvalidResponse => Self::InvalidResponse,
-            ConnectionTestCode::StoreNotFound => Self::StoreNotFound,
-            ConnectionTestCode::PcNotFound => Self::PcNotFound,
-            ConnectionTestCode::MappingObjectsMissing => Self::MappingObjectsMissing,
-            ConnectionTestCode::SlowLatency => Self::SlowLatency,
-            ConnectionTestCode::ClockSkew => Self::ClockSkew,
-            ConnectionTestCode::NoDateHeader => Self::NoDateHeader,
-            ConnectionTestCode::NoApiKey => Self::NoApiKey,
-            ConnectionTestCode::StoreNotConfigured => Self::StoreNotConfigured,
-            ConnectionTestCode::SyncDisabled => Self::SyncDisabled,
-            ConnectionTestCode::ServicesNotRunning => Self::ServicesNotRunning,
-            ConnectionTestCode::NoMappings => Self::NoMappings,
-            ConnectionTestCode::NotApplicable => Self::NotApplicable,
-            ConnectionTestCode::Timeout => Self::Timeout,
-            ConnectionTestCode::Cancelled => Self::Cancelled,
-            ConnectionTestCode::Skipped => Self::Skipped,
-            ConnectionTestCode::PriorSkipped => Self::PriorSkipped,
-            ConnectionTestCode::TlsUndetermined => Self::TlsUndetermined,
-        }
+mirror_enum! {
+    /// `acc_backend::connection_test::ConnectionTestCode` — the 31 variants of
+    /// `docs/server-connection-test-plan.md` §4.1 verbatim, plus `MappingObjectsMissing` (§7.5) and the
+    /// accurate-skip-reason codes `PriorSkipped`/`TlsUndetermined`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+    #[ts(export, export_to = "../../src/ipc/BackendConnectionTestCodeDto.ts")]
+    pub enum BackendConnectionTestCodeDto from ConnectionTestCode {
+        InvalidUrl,
+        InsecureScheme,
+        ClientBuildFailed,
+        DnsFailed,
+        TcpRefused,
+        TcpTimeout,
+        TcpFailed,
+        TlsFailed,
+        HttpTimeout,
+        HttpFailed,
+        Redirected,
+        AuthRejected,
+        AuthForbidden,
+        EndpointNotFound,
+        ServerError,
+        UnexpectedStatus,
+        InvalidResponse,
+        StoreNotFound,
+        PcNotFound,
+        MappingObjectsMissing,
+        SlowLatency,
+        ClockSkew,
+        NoDateHeader,
+        NoApiKey,
+        StoreNotConfigured,
+        SyncDisabled,
+        ServicesNotRunning,
+        NoMappings,
+        NotApplicable,
+        Timeout,
+        Cancelled,
+        Skipped,
+        PriorSkipped,
+        TlsUndetermined,
     }
 }
 
-/// `acc_backend::connection_test::Overall`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "../../src/ipc/BackendConnectionTestOverallDto.ts")]
-pub enum BackendConnectionTestOverallDto {
-    Pass,
-    Warn,
-    Fail,
-    Cancelled,
-}
-
-impl From<Overall> for BackendConnectionTestOverallDto {
-    fn from(value: Overall) -> Self {
-        match value {
-            Overall::Pass => Self::Pass,
-            Overall::Warn => Self::Warn,
-            Overall::Fail => Self::Fail,
-            Overall::Cancelled => Self::Cancelled,
-        }
+mirror_enum! {
+    /// `acc_backend::connection_test::Overall`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+    #[ts(export, export_to = "../../src/ipc/BackendConnectionTestOverallDto.ts")]
+    pub enum BackendConnectionTestOverallDto from Overall {
+        Pass,
+        Warn,
+        Fail,
+        Cancelled,
     }
 }
 
@@ -385,48 +348,11 @@ pub fn backend_connection_test_cancel(state: State<AppState>) -> bool {
 mod tests {
     use super::*;
 
-    const ALL_CODES: [ConnectionTestCode; 34] = [
-        ConnectionTestCode::InvalidUrl,
-        ConnectionTestCode::InsecureScheme,
-        ConnectionTestCode::ClientBuildFailed,
-        ConnectionTestCode::DnsFailed,
-        ConnectionTestCode::TcpRefused,
-        ConnectionTestCode::TcpTimeout,
-        ConnectionTestCode::TcpFailed,
-        ConnectionTestCode::TlsFailed,
-        ConnectionTestCode::HttpTimeout,
-        ConnectionTestCode::HttpFailed,
-        ConnectionTestCode::Redirected,
-        ConnectionTestCode::AuthRejected,
-        ConnectionTestCode::AuthForbidden,
-        ConnectionTestCode::EndpointNotFound,
-        ConnectionTestCode::ServerError,
-        ConnectionTestCode::UnexpectedStatus,
-        ConnectionTestCode::InvalidResponse,
-        ConnectionTestCode::StoreNotFound,
-        ConnectionTestCode::PcNotFound,
-        ConnectionTestCode::MappingObjectsMissing,
-        ConnectionTestCode::SlowLatency,
-        ConnectionTestCode::ClockSkew,
-        ConnectionTestCode::NoDateHeader,
-        ConnectionTestCode::NoApiKey,
-        ConnectionTestCode::StoreNotConfigured,
-        ConnectionTestCode::SyncDisabled,
-        ConnectionTestCode::ServicesNotRunning,
-        ConnectionTestCode::NoMappings,
-        ConnectionTestCode::NotApplicable,
-        ConnectionTestCode::Timeout,
-        ConnectionTestCode::Cancelled,
-        ConnectionTestCode::Skipped,
-        ConnectionTestCode::PriorSkipped,
-        ConnectionTestCode::TlsUndetermined,
-    ];
-
     /// Pins that every `ConnectionTestCode` variant's JSON string matches its Rust `Debug` name —
     /// i.e. the TS union member names match the `BackendTest_Code_<Variant>` i18n key suffixes.
     #[test]
     fn code_dto_round_trips_every_variant() {
-        for code in ALL_CODES {
+        for &code in BackendConnectionTestCodeDto::ALL_SOURCE {
             let dto = BackendConnectionTestCodeDto::from(code);
             let json = serde_json::to_string(&dto).expect("code dto serialises");
             assert_eq!(json, format!("\"{code:?}\""));
