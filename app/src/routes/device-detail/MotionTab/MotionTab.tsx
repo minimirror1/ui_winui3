@@ -96,13 +96,11 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
   const [isListLoading, setIsListLoading] = useState(false);
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const [isPulling, setIsPulling] = useState(false);
   const [pullResult, setPullResult] = useState<MotionPullDto | null>(null);
   const [pullError, setPullError] = useState("");
 
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState("");
-  const [isPushing, setIsPushing] = useState(false);
   const [pushResult, setPushResult] = useState<MotionPushDto | null>(null);
   const [pushError, setPushError] = useState("");
 
@@ -203,7 +201,6 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       return;
     }
 
-    setIsPulling(true);
     setPullResult(null);
     setPullError("");
     // The listing's size is the only total available until the end-of-file chunk arrives.
@@ -220,7 +217,6 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       const message = err instanceof Error ? err.message : String(err);
       setPullError(`Failed to pull motion file: ${message}`);
     } finally {
-      setIsPulling(false);
       setTransfer(null);
     }
   }
@@ -255,7 +251,6 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       return;
     }
 
-    setIsPushing(true);
     beginTransfer("push", trimmedName, pickedFile.size);
     try {
       const buffer = await pickedFile.arrayBuffer();
@@ -269,7 +264,6 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       const message = err instanceof Error ? err.message : String(err);
       setPushError(`Failed to push motion file: ${message}`);
     } finally {
-      setIsPushing(false);
       setTransfer(null);
     }
   }
@@ -280,6 +274,9 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
   const total = transfer?.totalBytes ?? null;
   const speed = transfer === null ? null : transferBytesPerSecond(transfer.start, transfer.latest);
   const eta = transferEtaSeconds(transferred, total, speed);
+  // One transfer at a time: the single panel can't show two, and whichever finished first would
+  // clear it (`setTransfer(null)`) out from under the other. Cancel is deliberately not gated.
+  const busy = transfer !== null;
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -358,7 +355,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
           ))}
         </ul>
 
-        <Button onClick={() => void handleReceive()} disabled={!selectedPath || isPulling}>
+        <Button onClick={() => void handleReceive()} disabled={!selectedPath || busy}>
           {t("DeviceDetail_MotionReceive")}
         </Button>
 
@@ -415,7 +412,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
               className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-2 py-1 text-sm"
             />
 
-            <Button onClick={() => void handleSend()} disabled={isPushing}>
+            <Button onClick={() => void handleSend()} disabled={busy}>
               {t("DeviceDetail_MotionSend")}
             </Button>
           </>

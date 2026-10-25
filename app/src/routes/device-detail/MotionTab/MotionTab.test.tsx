@@ -305,6 +305,12 @@ describe("MotionTab transfer panel", () => {
     return resolvePull;
   }
 
+  /** Picks `clip.bin` to push. The pick control is never gated, so this works mid-transfer too. */
+  function pickFile() {
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hello", "clip.bin")] } });
+  }
+
   beforeEach(() => {
     listMotionFiles.mockReset();
     pullMotionFile.mockReset();
@@ -543,5 +549,53 @@ describe("MotionTab transfer panel", () => {
 
     expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "전송 취소" })).not.toBeInTheDocument();
+  });
+
+  // Both directions share the one panel, so a second transfer started mid-flight would overwrite
+  // it and the first to finish would close it for both.
+  it("disables Send while a pull is in flight, and re-enables both once it finishes", async () => {
+    const resolvePull = await startPull();
+    pickFile();
+
+    expect(screen.getByRole("button", { name: "전송" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "수신" })).toBeDisabled();
+
+    await act(async () => {
+      resolvePull(pullDto());
+    });
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "전송" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "수신" })).toBeEnabled();
+    expect(pushMotionFile).not.toHaveBeenCalled();
+  });
+
+  it("disables Receive while a push is in flight, and re-enables both once it finishes", async () => {
+    let resolvePush!: (dto: MotionPushDto) => void;
+    pushMotionFile.mockReturnValue(
+      new Promise<MotionPushDto>((resolve) => {
+        resolvePush = resolve;
+      }),
+    );
+    await renderTab();
+
+    fireEvent.click(screen.getByText("big.bin"));
+    pickFile();
+    // Receive is ready before the push starts, so the disabled state below is the push's doing.
+    expect(screen.getByRole("button", { name: "수신" })).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "전송" }));
+    });
+
+    expect(screen.getByRole("button", { name: "수신" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "전송" })).toBeDisabled();
+
+    await act(async () => {
+      resolvePush(pushDto());
+    });
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "수신" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "전송" })).toBeEnabled();
+    expect(pullMotionFile).not.toHaveBeenCalled();
   });
 });
