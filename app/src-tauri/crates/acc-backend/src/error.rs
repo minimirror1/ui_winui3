@@ -110,4 +110,51 @@ impl<T> BackendFetchResult<T> {
             data: None,
         }
     }
+
+    /// The parsed body on success, otherwise the failure message.
+    ///
+    /// The constructors above make `success` and `data.is_some()` equivalent; the fields are
+    /// `pub`, so a hand-built `success` result without a body still maps to an `Err` rather than
+    /// a panic.
+    pub fn into_data(self) -> Result<T, String> {
+        if !self.success {
+            return Err(self.message);
+        }
+        self.data
+            .ok_or_else(|| "Backend response body is empty.".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn into_data_returns_the_body_on_ok() {
+        assert_eq!(BackendFetchResult::ok(200, 7).into_data(), Ok(7));
+    }
+
+    #[test]
+    fn into_data_returns_the_message_on_rejected_and_failed() {
+        assert_eq!(
+            BackendFetchResult::<i32>::rejected(404, "not found").into_data(),
+            Err("not found".to_owned())
+        );
+        assert_eq!(
+            BackendFetchResult::<i32>::failed("connection refused").into_data(),
+            Err("connection refused".to_owned())
+        );
+    }
+
+    #[test]
+    fn into_data_reports_a_success_without_a_body() {
+        let result = BackendFetchResult::<i32> {
+            data: None,
+            ..BackendFetchResult::ok(200, 0)
+        };
+        assert_eq!(
+            result.into_data(),
+            Err("Backend response body is empty.".to_owned())
+        );
+    }
 }

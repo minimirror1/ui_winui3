@@ -324,9 +324,7 @@ pub async fn backend_save_settings(
         });
     }
 
-    let config = build_config(&core_settings);
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client_with(&state, build_config(&core_settings))?;
     let result = client
         .update_pc_metadata(
             &core_settings.store_id,
@@ -353,23 +351,8 @@ pub async fn backend_get_store_list(
     state: State<'_, AppState>,
     country_code: String,
 ) -> Result<Vec<BackendStoreSummaryDto>, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
-    let result = client.get_store_list(&country_code).await;
-
-    if !result.success {
-        return Err(result.message);
-    }
-    let data = result
-        .data
-        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    let client = catalog_client(&state)?;
+    let data = client.get_store_list(&country_code).await.into_data()?;
 
     Ok(data
         .stores
@@ -388,23 +371,8 @@ pub async fn backend_get_store_detail(
     state: State<'_, AppState>,
     store_id: String,
 ) -> Result<BackendStoreDetailDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
-    let result = client.get_store_detail(&store_id).await;
-
-    if !result.success {
-        return Err(result.message);
-    }
-    let detail = result
-        .data
-        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    let client = catalog_client(&state)?;
+    let detail = client.get_store_detail(&store_id).await.into_data()?;
 
     Ok(BackendStoreDetailDto::from(&detail))
 }
@@ -500,6 +468,36 @@ pub(crate) fn build_config(settings: &BackendSettings) -> BackendConfig {
         device_object_mappings: settings.device_object_mappings.clone(),
         sync_interval_seconds: u32::try_from(settings.sync_interval_seconds.max(0)).unwrap_or(5),
     }
+}
+
+/// A fresh catalog client over the current settings. The settings lock is released before this
+/// returns, so callers can `.await` on the client; `commands/ops.rs` reuses it for the same reason
+/// as [`build_config`].
+pub(crate) fn catalog_client(
+    state: &AppState,
+) -> Result<BackendServerCatalogClient<ReqwestTransport>, String> {
+    let config = {
+        let settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        build_config(&settings)
+    };
+    catalog_client_with(state, config)
+}
+
+/// [`catalog_client`] over an explicit config, for `backend_save_settings`, which must use the
+/// settings it just saved rather than re-reading the lock.
+fn catalog_client_with(
+    state: &AppState,
+    config: BackendConfig,
+) -> Result<BackendServerCatalogClient<ReqwestTransport>, String> {
+    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    Ok(BackendServerCatalogClient::new(
+        transport,
+        config,
+        traffic_tap(state),
+    ))
 }
 
 /// `IBackendApiKeyStore.Load` presence check — `ApiKeyPromptDialog`/`ConnectionSection`'s "key is
@@ -702,15 +700,7 @@ pub async fn backend_create_store(
     state: State<'_, AppState>,
     request: BackendStoreCreateRequestDto,
 ) -> Result<BackendStoreCreateResponseDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
     let payload = BackendStoreCreateRequest {
         store_name: request.store_name,
         country_code: request.country_code,
@@ -720,13 +710,7 @@ pub async fn backend_create_store(
         timezone: request.timezone,
         operate_times: request.operate_times.into_iter().map(Into::into).collect(),
     };
-    let result = client.create_store(&payload).await;
-    if !result.success {
-        return Err(result.message);
-    }
-    let data = result
-        .data
-        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    let data = client.create_store(&payload).await.into_data()?;
     Ok(BackendStoreCreateResponseDto {
         id: data.id,
         store_name: data.store_name,
@@ -740,15 +724,7 @@ pub async fn backend_update_store(
     store_id: String,
     request: BackendStoreUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
     let payload = BackendStoreUpdateRequest {
         store_name: request.store_name,
         country_code: request.country_code,
@@ -772,26 +748,12 @@ pub async fn backend_create_pc(
     store_id: String,
     request: BackendPcCreateRequestDto,
 ) -> Result<BackendPcAddResponseDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
     let payload = BackendPcCreateRequest {
         pc_name: request.pc_name,
         sw_version: request.sw_version,
     };
-    let result = client.create_pc(&store_id, &payload).await;
-    if !result.success {
-        return Err(result.message);
-    }
-    let data = result
-        .data
-        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    let data = client.create_pc(&store_id, &payload).await.into_data()?;
     Ok(BackendPcAddResponseDto {
         store_id: data.store_id,
         pc_id: data.pc_id,
@@ -808,15 +770,7 @@ pub async fn backend_update_pc(
     pc_id: String,
     request: BackendPcUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
     let payload = BackendPcUpdateRequest {
         pc_name: request.pc_name,
         sw_version: request.sw_version,
@@ -836,15 +790,7 @@ pub async fn backend_create_object(
     pc_id: String,
     request: BackendObjectCreateRequestDto,
 ) -> Result<BackendObjectCreateResponseDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
     let payload = BackendObjectCreateRequest {
         object_name: request.object_name,
         object_operation_time: request.object_operation_time.into(),
@@ -852,13 +798,10 @@ pub async fn backend_create_object(
         firmware_version: request.firmware_version.into(),
         operation_status: request.operation_status,
     };
-    let result = client.create_object(&store_id, &pc_id, &payload).await;
-    if !result.success {
-        return Err(result.message);
-    }
-    let data = result
-        .data
-        .ok_or_else(|| "Backend response body is empty.".to_owned())?;
+    let data = client
+        .create_object(&store_id, &pc_id, &payload)
+        .await
+        .into_data()?;
     Ok(BackendObjectCreateResponseDto {
         object_id: data.object_id,
     })
@@ -872,15 +815,7 @@ pub async fn backend_update_object(
     object_id: String,
     request: BackendObjectUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
     let payload = BackendObjectUpdateRequest {
         object_name: request.object_name,
         object_operation_time: request.object_operation_time.map(Into::into),

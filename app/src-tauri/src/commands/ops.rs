@@ -24,9 +24,7 @@
 
 use std::collections::HashMap;
 
-use acc_backend::catalog::BackendServerCatalogClient;
 use acc_backend::dto::BackendStoreUpdateRequest;
-use acc_backend::http::ReqwestTransport;
 use acc_backend::operating_hours::{operate_times_from_days, schedule_from_store_detail};
 use acc_backend::ops_autosync::AutosyncCountdownPayload;
 use acc_core::ops_cache;
@@ -43,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
-use crate::commands::backend::{build_config, traffic_tap};
+use crate::commands::backend::catalog_client;
 use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
 use crate::events::{OPS_AUTOSYNC_COUNTDOWN, OPS_BATCH_PROGRESS};
 use crate::state::AppState;
@@ -283,22 +281,11 @@ pub async fn ops_push_to_server(
         ));
     }
 
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
-    };
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(&state));
+    let client = catalog_client(&state)?;
 
-    let detail_result = client.get_store_detail(&store_id).await;
-    if !detail_result.success {
-        return Ok(failure_result(detail_result.message));
-    }
-    let Some(detail) = detail_result.data else {
-        return Ok(failure_result("Backend response body is empty.".to_owned()));
+    let detail = match client.get_store_detail(&store_id).await.into_data() {
+        Ok(detail) => detail,
+        Err(message) => return Ok(failure_result(message)),
     };
 
     let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
@@ -338,25 +325,14 @@ pub(crate) async fn load_from_server_or_cache(state: &AppState) -> OperatingHour
         );
     }
 
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings)
+    let client = match catalog_client(state) {
+        Ok(client) => client,
+        Err(message) => return load_cache_or_failure(state, message),
     };
-    let transport = match ReqwestTransport::new() {
-        Ok(transport) => transport,
-        Err(err) => return load_cache_or_failure(state, err.to_string()),
-    };
-    let client = BackendServerCatalogClient::new(transport, config, traffic_tap(state));
 
-    let result = client.get_store_detail(&store_id).await;
-    if !result.success {
-        return load_cache_or_failure(state, result.message);
-    }
-    let Some(detail) = result.data else {
-        return load_cache_or_failure(state, "Backend response body is empty.".to_owned());
+    let detail = match client.get_store_detail(&store_id).await.into_data() {
+        Ok(detail) => detail,
+        Err(message) => return load_cache_or_failure(state, message),
     };
     let has_operate_times = detail
         .operate_times
