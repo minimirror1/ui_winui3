@@ -34,20 +34,6 @@ pub enum StepId {
     Sync,
 }
 
-/// `StepId` in run order, used to drive [`Runner::skip_rest`] and the report's step list.
-const STEP_ORDER: [StepId; 10] = [
-    StepId::Config,
-    StepId::Dns,
-    StepId::Tcp,
-    StepId::Tls,
-    StepId::Http,
-    StepId::Latency,
-    StepId::Auth,
-    StepId::Endpoint,
-    StepId::Clock,
-    StepId::Sync,
-];
-
 /// Every step but `Config`/`Sync` — the ones the skip-forward rule cascades over.
 const NETWORK_STEP_ORDER: [StepId; 8] = [
     StepId::Dns,
@@ -138,6 +124,46 @@ pub struct StepResult {
     pub elapsed_ms: Option<u64>,
     pub code: Option<ConnectionTestCode>,
     pub detail: Option<String>,
+}
+
+impl StepResult {
+    /// A step that ran and passed; `skip_step` covers the steps that never ran.
+    fn pass(id: StepId, elapsed_ms: u64, detail: impl Into<String>) -> Self {
+        Self {
+            id,
+            status: StepStatus::Pass,
+            elapsed_ms: Some(elapsed_ms),
+            code: None,
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// A step that ran and failed with `code`.
+    fn fail(
+        id: StepId,
+        elapsed_ms: u64,
+        code: ConnectionTestCode,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            id,
+            status: StepStatus::Fail,
+            elapsed_ms: Some(elapsed_ms),
+            code: Some(code),
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// A step the overall deadline cut off: `Timeout`, with no detail to give.
+    fn deadline_exceeded(id: StepId, elapsed_ms: u64) -> Self {
+        Self {
+            id,
+            status: StepStatus::Fail,
+            elapsed_ms: Some(elapsed_ms),
+            code: Some(ConnectionTestCode::Timeout),
+            detail: None,
+        }
+    }
 }
 
 /// The full diagnostic run, always exactly ten steps in [`StepId`] order.
@@ -455,7 +481,8 @@ impl<'a> Runner<'a> {
         Self {
             deadline: Instant::now() + overall_timeout,
             cancel,
-            steps: Vec::with_capacity(STEP_ORDER.len()),
+            // A report always carries exactly ten steps.
+            steps: Vec::with_capacity(10),
             on_step,
         }
     }
@@ -542,7 +569,6 @@ pub async fn run_connection_test(
 ) -> ConnectionTestReport {
     let api_key_present = !input.config.api_key.trim().is_empty();
     let bearer_present = !input.config.bearer_token.trim().is_empty();
-    let country_code = probe_country_code(input.country_code).to_owned();
 
     let mut meta = ReportMeta {
         started_at: Utc::now(),
@@ -556,30 +582,34 @@ pub async fn run_connection_test(
     };
     let mut runner = Runner::new(input.timeouts.overall, cancel, on_step);
 
+    // `Sync` is local-only, so it runs whether or not the probe got anywhere.
+    if let Err(code) = probe_steps(&input, &mut runner, &mut meta).await {
+        runner.skip_rest(code);
+    }
+    runner.push(sync_step(input.config, &input.sync));
+
+    meta.finish(runner)
+}
+
+/// `Config` through `Clock`, i.e. every step but `Sync`. `Err(code)` means the run stopped early:
+/// the failing row is already pushed and the caller must `skip_rest(code)` over the rest.
+async fn probe_steps(
+    input: &ConnectionTestInput<'_>,
+    runner: &mut Runner<'_>,
+    meta: &mut ReportMeta,
+) -> Result<(), ConnectionTestCode> {
     // ── Config ──
     let target = match parse_target(&input.config.base_url) {
         Err((code, detail)) => {
-            runner.push(StepResult {
-                id: StepId::Config,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(0),
-                code: Some(code),
-                detail: Some(detail),
-            });
-            None
+            runner.push(StepResult::fail(StepId::Config, 0, code, detail));
+            return Err(ConnectionTestCode::Skipped);
         }
         Ok(target) => {
             meta.scheme = target.scheme.clone();
             meta.host = target.host.clone();
             meta.port = target.port;
-            Some(target)
+            target
         }
-    };
-
-    let Some(target) = target else {
-        runner.skip_rest(ConnectionTestCode::Skipped);
-        runner.push(sync_step(input.config, &input.sync));
-        return meta.finish(runner);
     };
 
     let client = match reqwest::Client::builder()
@@ -589,16 +619,13 @@ pub async fn run_connection_test(
         .build()
     {
         Err(error) => {
-            runner.push(StepResult {
-                id: StepId::Config,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(0),
-                code: Some(ConnectionTestCode::ClientBuildFailed),
-                detail: Some(error.to_string()),
-            });
-            runner.skip_rest(ConnectionTestCode::Skipped);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::fail(
+                StepId::Config,
+                0,
+                ConnectionTestCode::ClientBuildFailed,
+                error.to_string(),
+            ));
+            return Err(ConnectionTestCode::Skipped);
         }
         Ok(client) => {
             let (status, code) = if target.insecure {
@@ -630,60 +657,41 @@ pub async fn run_connection_test(
     let addrs: Vec<SocketAddr> = match dns_outcome {
         Bounded::Cancelled => {
             runner.push(skip_step(StepId::Dns, ConnectionTestCode::Cancelled));
-            runner.skip_rest(ConnectionTestCode::Cancelled);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            return Err(ConnectionTestCode::Cancelled);
         }
         Bounded::DeadlineExceeded => {
-            runner.push(StepResult {
-                id: StepId::Dns,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(dns_elapsed),
-                code: Some(ConnectionTestCode::Timeout),
-                detail: None,
-            });
-            runner.skip_rest(ConnectionTestCode::Timeout);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::deadline_exceeded(StepId::Dns, dns_elapsed));
+            return Err(ConnectionTestCode::Timeout);
         }
         Bounded::TimedOut => {
-            runner.push(StepResult {
-                id: StepId::Dns,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(dns_elapsed),
-                code: Some(ConnectionTestCode::DnsFailed),
-                detail: Some("timed out".to_owned()),
-            });
-            runner.skip_rest(ConnectionTestCode::Skipped);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::fail(
+                StepId::Dns,
+                dns_elapsed,
+                ConnectionTestCode::DnsFailed,
+                "timed out",
+            ));
+            return Err(ConnectionTestCode::Skipped);
         }
         Bounded::Done(Err(error)) => {
-            runner.push(StepResult {
-                id: StepId::Dns,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(dns_elapsed),
-                code: Some(ConnectionTestCode::DnsFailed),
-                detail: Some(error.to_string()),
-            });
-            runner.skip_rest(ConnectionTestCode::Skipped);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::fail(
+                StepId::Dns,
+                dns_elapsed,
+                ConnectionTestCode::DnsFailed,
+                error.to_string(),
+            ));
+            return Err(ConnectionTestCode::Skipped);
         }
         Bounded::Done(Ok(iter)) => iter.collect(),
     };
 
     if addrs.is_empty() {
-        runner.push(StepResult {
-            id: StepId::Dns,
-            status: StepStatus::Fail,
-            elapsed_ms: Some(dns_elapsed),
-            code: Some(ConnectionTestCode::DnsFailed),
-            detail: Some("no addresses found".to_owned()),
-        });
-        runner.skip_rest(ConnectionTestCode::Skipped);
-        runner.push(sync_step(input.config, &input.sync));
-        return meta.finish(runner);
+        runner.push(StepResult::fail(
+            StepId::Dns,
+            dns_elapsed,
+            ConnectionTestCode::DnsFailed,
+            "no addresses found",
+        ));
+        return Err(ConnectionTestCode::Skipped);
     }
 
     let dns_detail = addrs
@@ -692,13 +700,7 @@ pub async fn run_connection_test(
         .map(|addr| addr.ip().to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    runner.push(StepResult {
-        id: StepId::Dns,
-        status: StepStatus::Pass,
-        elapsed_ms: Some(dns_elapsed),
-        code: None,
-        detail: Some(dns_detail),
-    });
+    runner.push(StepResult::pass(StepId::Dns, dns_elapsed, dns_detail));
 
     // ── Tcp ──
     let first_addr = addrs[0];
@@ -714,33 +716,20 @@ pub async fn run_connection_test(
     match tcp_outcome {
         Bounded::Cancelled => {
             runner.push(skip_step(StepId::Tcp, ConnectionTestCode::Cancelled));
-            runner.skip_rest(ConnectionTestCode::Cancelled);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            return Err(ConnectionTestCode::Cancelled);
         }
         Bounded::DeadlineExceeded => {
-            runner.push(StepResult {
-                id: StepId::Tcp,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(tcp_elapsed),
-                code: Some(ConnectionTestCode::Timeout),
-                detail: None,
-            });
-            runner.skip_rest(ConnectionTestCode::Timeout);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::deadline_exceeded(StepId::Tcp, tcp_elapsed));
+            return Err(ConnectionTestCode::Timeout);
         }
         Bounded::TimedOut => {
-            runner.push(StepResult {
-                id: StepId::Tcp,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(tcp_elapsed),
-                code: Some(ConnectionTestCode::TcpTimeout),
-                detail: Some("timed out".to_owned()),
-            });
-            runner.skip_rest(ConnectionTestCode::Skipped);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::fail(
+                StepId::Tcp,
+                tcp_elapsed,
+                ConnectionTestCode::TcpTimeout,
+                "timed out",
+            ));
+            return Err(ConnectionTestCode::Skipped);
         }
         Bounded::Done(Err(error)) => {
             let code = if error.kind() == std::io::ErrorKind::ConnectionRefused {
@@ -748,32 +737,27 @@ pub async fn run_connection_test(
             } else {
                 ConnectionTestCode::TcpFailed
             };
-            runner.push(StepResult {
-                id: StepId::Tcp,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(tcp_elapsed),
-                code: Some(code),
-                detail: Some(error.to_string()),
-            });
-            runner.skip_rest(ConnectionTestCode::Skipped);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::fail(
+                StepId::Tcp,
+                tcp_elapsed,
+                code,
+                error.to_string(),
+            ));
+            return Err(ConnectionTestCode::Skipped);
         }
         Bounded::Done(Ok(_stream)) => {
-            runner.push(StepResult {
-                id: StepId::Tcp,
-                status: StepStatus::Pass,
-                elapsed_ms: Some(tcp_elapsed),
-                code: None,
-                detail: Some(format!("{first_addr} ({tcp_elapsed} ms)")),
-            });
+            runner.push(StepResult::pass(
+                StepId::Tcp,
+                tcp_elapsed,
+                format!("{first_addr} ({tcp_elapsed} ms)"),
+            ));
         }
     }
 
     // ── Http probe ──
     let probe_query = format!(
         "/v1/service/stores?country_code={}",
-        escape_data_string(&country_code)
+        escape_data_string(probe_country_code(input.country_code))
     );
     let probe_uri = try_create_uri(&input.config.base_url, &probe_query)
         .expect("base url already validated by parse_target");
@@ -805,9 +789,7 @@ pub async fn run_connection_test(
                 );
             }
             runner.push(skip_step(StepId::Http, ConnectionTestCode::Cancelled));
-            runner.skip_rest(ConnectionTestCode::Cancelled);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            return Err(ConnectionTestCode::Cancelled);
         }
         Bounded::DeadlineExceeded => {
             if let Some(tap) = &input.traffic_tap {
@@ -819,16 +801,11 @@ pub async fn run_connection_test(
                     Utc::now(),
                 );
             }
-            runner.push(StepResult {
-                id: StepId::Http,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(ms(http_started.elapsed())),
-                code: Some(ConnectionTestCode::Timeout),
-                detail: None,
-            });
-            runner.skip_rest(ConnectionTestCode::Timeout);
-            runner.push(sync_step(input.config, &input.sync));
-            return meta.finish(runner);
+            runner.push(StepResult::deadline_exceeded(
+                StepId::Http,
+                ms(http_started.elapsed()),
+            ));
+            return Err(ConnectionTestCode::Timeout);
         }
         Bounded::TimedOut => {
             let http_elapsed = ms(http_started.elapsed());
@@ -842,13 +819,12 @@ pub async fn run_connection_test(
                     Utc::now(),
                 );
             }
-            let http_step = StepResult {
-                id: StepId::Http,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(http_elapsed),
-                code: Some(ConnectionTestCode::HttpTimeout),
-                detail: Some(text),
-            };
+            let http_step = StepResult::fail(
+                StepId::Http,
+                http_elapsed,
+                ConnectionTestCode::HttpTimeout,
+                text,
+            );
             let tls_step = no_response_tls_step(&target);
             (
                 http_step,
@@ -871,21 +847,14 @@ pub async fn run_connection_test(
                     Utc::now(),
                 );
             }
-            let http_step = StepResult {
-                id: StepId::Http,
-                status: StepStatus::Fail,
-                elapsed_ms: Some(http_elapsed),
-                code: Some(code),
-                detail: Some(text.clone()),
-            };
+            let http_step = StepResult::fail(StepId::Http, http_elapsed, code, text.clone());
             let tls_step = if code == ConnectionTestCode::TlsFailed {
-                StepResult {
-                    id: StepId::Tls,
-                    status: StepStatus::Fail,
-                    elapsed_ms: Some(http_elapsed),
-                    code: Some(ConnectionTestCode::TlsFailed),
-                    detail: Some(text),
-                }
+                StepResult::fail(
+                    StepId::Tls,
+                    http_elapsed,
+                    ConnectionTestCode::TlsFailed,
+                    text,
+                )
             } else {
                 no_response_tls_step(&target)
             };
@@ -962,7 +931,7 @@ pub async fn run_connection_test(
 
             let latency = latency_step(tcp_elapsed, http_elapsed);
 
-            let auth_step = if !api_key_present && !bearer_present {
+            let auth_step = if !meta.api_key_present && !meta.bearer_present {
                 skip_step(StepId::Auth, ConnectionTestCode::NoApiKey)
             } else if http_step.status != StepStatus::Pass {
                 skip_step(StepId::Auth, ConnectionTestCode::Skipped)
@@ -978,7 +947,7 @@ pub async fn run_connection_test(
             };
 
             let endpoint_step = run_endpoint_step(
-                &runner,
+                runner,
                 input.config,
                 input.store_id,
                 input.pc_id,
@@ -1010,9 +979,8 @@ pub async fn run_connection_test(
     runner.push(auth_step);
     runner.push(endpoint_step);
     runner.push(clock_step);
-    runner.push(sync_step(input.config, &input.sync));
 
-    meta.finish(runner)
+    Ok(())
 }
 
 /// `Tls` when the `Http` probe produced no response at all: `NotApplicable` for a plain `http://`
