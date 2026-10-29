@@ -9,6 +9,7 @@ import {
   backendGetStoreList,
   backendSaveSettings,
 } from "@/ipc/backend";
+import { parseCountryCode } from "@/lib/countries";
 import { classifyServerError, serverErrorMessageKey, serverErrorRawDetail } from "@/lib/serverErrorText";
 import type { BackendComparisonDto } from "@/ipc/BackendComparisonDto";
 import type { BackendMappingEntryDto } from "@/ipc/BackendMappingEntryDto";
@@ -16,9 +17,6 @@ import type { BackendObjectSummaryDto } from "@/ipc/BackendObjectSummaryDto";
 import type { BackendPcSummaryDto } from "@/ipc/BackendPcSummaryDto";
 import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
 import type { BackendStoreSummaryDto } from "@/ipc/BackendStoreSummaryDto";
-
-/** `BackendSettingsViewModel.AvailableCountryCodes`. */
-export const AVAILABLE_COUNTRY_CODES = ["KR", "JP", "US", "CN", "GB"] as const;
 
 /**
  * `RegistrationResult` — what the registration wizard (`routes/backend-settings/RegistrationWizard`)
@@ -193,10 +191,17 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
   },
 
   selectCountryCode: async (countryCode) => {
+    // Blank clears the cascade. Anything else has to be on the ISO 3166-1 list (either case):
+    // an unknown code is neither selected nor sent to the server, and leaves the state as it was.
+    const code = countryCode === "" ? "" : parseCountryCode(countryCode);
+    if (code === null) {
+      return;
+    }
+
     const generation = ++countryRequestGeneration;
     set({
-      selectedCountryCode: countryCode,
-      cascadeStatus: countryCode ? "loadingStores" : "idle",
+      selectedCountryCode: code,
+      cascadeStatus: code ? "loadingStores" : "idle",
       cascadeMessage: "",
       storeList: [],
       selectedStoreId: "",
@@ -205,12 +210,12 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
       storeDetail: null,
     });
 
-    if (!countryCode) {
+    if (!code) {
       return;
     }
 
     try {
-      const stores = await backendGetStoreList(countryCode);
+      const stores = await backendGetStoreList(code);
       if (generation !== countryRequestGeneration) {
         return; // A newer country selection superseded this fetch.
       }
@@ -387,11 +392,23 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
       return;
     }
 
+    // Same allowlist as `selectCountryCode`: a store whose country is off the list (legacy data)
+    // is not looked up by that code.
+    const countryCode = parseCountryCode(result.countryCode);
+    if (countryCode === null) {
+      set({
+        cascadeStatus: "error",
+        cascadeMessage:
+          "등록 결과의 CountryCode가 ISO 3166-1 국가 코드가 아니어서 스토어 목록을 갱신할 수 없습니다.",
+      });
+      return;
+    }
+
     const generation = ++countryRequestGeneration;
-    set({ selectedCountryCode: result.countryCode, cascadeStatus: "loadingStores", cascadeMessage: "" });
+    set({ selectedCountryCode: countryCode, cascadeStatus: "loadingStores", cascadeMessage: "" });
 
     try {
-      const stores = await backendGetStoreList(result.countryCode);
+      const stores = await backendGetStoreList(countryCode);
       if (generation !== countryRequestGeneration) {
         return; // A newer country selection superseded this fetch.
       }

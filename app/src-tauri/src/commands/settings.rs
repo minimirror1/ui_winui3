@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
+use acc_core::country;
 use acc_core::settings::{normalize_theme, AppSettings};
 use acc_core::timezone;
 
@@ -180,7 +181,8 @@ pub fn set_last_port_auto_connect(
 /// `OnSelectedPingTimeZoneOptionChanged`/`OnScanStartIdChanged`/`OnScanEndIdChanged`/
 /// `OnSelectedLanguageChanged`, collapsed into one command. Each clamp/normalize rule is
 /// reapplied here (not just in the frontend `NumberBox`) so a patch sent by anything other than
-/// the settings screen cannot write an out-of-range value to disk.
+/// the settings screen cannot write an out-of-range value to disk — and a ping country code that
+/// is not on the ISO 3166-1 list is refused rather than defaulted.
 #[tauri::command]
 pub fn settings_patch(
     app: AppHandle,
@@ -189,6 +191,38 @@ pub fn settings_patch(
 ) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
     let scan_range_before = settings.normalized_scan_range();
+
+    apply_settings_patch(&mut settings, patch)?;
+
+    settings
+        .save(&state.settings_file)
+        .map_err(|err| err.to_string())?;
+    let scan_range_changed = settings.normalized_scan_range() != scan_range_before;
+    let dto = AppSettingsDto::from(&*settings);
+    drop(settings);
+
+    // `OperatingHoursAutoSyncService.RunOnceAsync` 는 매 실행마다 `ScanStartId`/`ScanEndId` 를
+    // 다시 읽지만, 이쪽 루프는 시작할 때의 범위를 들고 있다. 범위가 실제로 바뀐 저장에서만
+    // 다시 세운다 — 숫자 칸에서 포커스가 빠질 때마다 세 루프를 재시작하지 않도록.
+    if scan_range_changed {
+        crate::background::restart_backend_services_if_running(&app);
+    }
+
+    Ok(dto)
+}
+
+/// The field-by-field half of [`settings_patch`], split out so a refused patch is testable without
+/// a Tauri app. The ping country code must be on the ISO 3166-1 list ([`country`]) and that is
+/// checked before any field is written, so a refused patch leaves `settings` exactly as it was
+/// instead of half applied. (`normalize_country_code_or_default` still serves the PING payload and
+/// the catalog lookups; here an unknown code is an error, not a silent KR.)
+fn apply_settings_patch(settings: &mut AppSettings, patch: SettingsPatch) -> Result<(), String> {
+    let ping_country_code = patch
+        .ping_country_code
+        .as_deref()
+        .map(country::parse_country_code)
+        .transpose()
+        .map_err(|err| err.to_string())?;
 
     if let Some(value) = patch.response_timeout_seconds {
         settings.response_timeout_seconds = clamp_seconds(value);
@@ -199,8 +233,8 @@ pub fn settings_patch(
     if let Some(value) = patch.ping_interval_seconds {
         settings.ping_interval_seconds = clamp_seconds(value);
     }
-    if let Some(value) = patch.ping_country_code {
-        settings.ping_country_code = timezone::normalize_country_code_or_default(&value);
+    if let Some(country_code) = ping_country_code {
+        settings.ping_country_code = country_code.to_owned();
         // `OnPingCountryCodeChanged` — 국가를 고르면 그 나라의 첫 시간대가 함께 선택된다
         // (`GetOptionsForCountry(normalized).FirstOrDefault()`); 카탈로그에 없는 나라면
         // 국가 코드만 저장한다. 같은 패치가 시간대를 직접 지정했으면 아래의 그쪽이 이긴다.
@@ -226,21 +260,7 @@ pub fn settings_patch(
         settings.language = value;
     }
 
-    settings
-        .save(&state.settings_file)
-        .map_err(|err| err.to_string())?;
-    let scan_range_changed = settings.normalized_scan_range() != scan_range_before;
-    let dto = AppSettingsDto::from(&*settings);
-    drop(settings);
-
-    // `OperatingHoursAutoSyncService.RunOnceAsync` 는 매 실행마다 `ScanStartId`/`ScanEndId` 를
-    // 다시 읽지만, 이쪽 루프는 시작할 때의 범위를 들고 있다. 범위가 실제로 바뀐 저장에서만
-    // 다시 세운다 — 숫자 칸에서 포커스가 빠질 때마다 세 루프를 재시작하지 않도록.
-    if scan_range_changed {
-        crate::background::restart_backend_services_if_running(&app);
-    }
-
-    Ok(dto)
+    Ok(())
 }
 
 /// `Math.Clamp(Math.Round(value, 1), 0.1, 60)` — the response-timeout/ping-interval `NumberBox`
@@ -359,7 +379,10 @@ pub(crate) fn open_path(app: &AppHandle, path: &std::path::Path) -> Result<(), S
 
 #[cfg(test)]
 mod tests {
-    use super::{matching_time_zone_for_country, virtual_mode_connects};
+    use super::{
+        apply_settings_patch, matching_time_zone_for_country, virtual_mode_connects, AppSettings,
+        SettingsPatch,
+    };
 
     // `OnIsVirtualModeEnabledChanged` / `ConnectCoreAsync`'s net effect.
 
@@ -394,5 +417,104 @@ mod tests {
     #[test]
     fn country_without_catalog_entries_has_no_match() {
         assert_eq!(matching_time_zone_for_country("ZZ"), None);
+    }
+
+    // `settings_patch`'s ping country code is strict: only the ISO 3166-1 list gets in.
+
+    fn country_patch(code: &str) -> SettingsPatch {
+        SettingsPatch {
+            ping_country_code: Some(code.to_owned()),
+            ..SettingsPatch::default()
+        }
+    }
+
+    #[test]
+    fn a_listed_country_code_is_saved_in_canonical_case_with_its_first_zone() {
+        let mut settings = AppSettings::default();
+
+        apply_settings_patch(&mut settings, country_patch("us")).unwrap();
+
+        assert_eq!(settings.ping_country_code, "US");
+        assert_eq!(settings.ping_time_zone_id, "America/New_York");
+    }
+
+    #[test]
+    fn a_listed_country_without_a_catalog_zone_saves_the_code_alone() {
+        let mut settings = AppSettings {
+            ping_country_code: "US".to_owned(),
+            ping_time_zone_id: "America/Denver".to_owned(),
+            ..AppSettings::default()
+        };
+
+        apply_settings_patch(&mut settings, country_patch("th")).unwrap();
+
+        assert_eq!(settings.ping_country_code, "TH");
+        assert_eq!(settings.ping_time_zone_id, "America/Denver");
+    }
+
+    #[test]
+    fn a_time_zone_in_the_same_patch_wins_over_the_countrys_first_zone() {
+        let mut settings = AppSettings::default();
+        let patch = SettingsPatch {
+            ping_country_code: Some("US".to_owned()),
+            ping_time_zone_id: Some("America/Denver".to_owned()),
+            ..SettingsPatch::default()
+        };
+
+        apply_settings_patch(&mut settings, patch).unwrap();
+
+        assert_eq!(settings.ping_country_code, "US");
+        assert_eq!(settings.ping_time_zone_id, "America/Denver");
+    }
+
+    #[test]
+    fn an_unknown_country_code_is_refused_instead_of_defaulted_to_kr() {
+        for code in ["ZZ", "XX", "K1", "", "KOR", "UK"] {
+            let mut settings = AppSettings {
+                ping_country_code: "JP".to_owned(),
+                ..AppSettings::default()
+            };
+            let before = settings.clone();
+
+            let err = apply_settings_patch(&mut settings, country_patch(code)).unwrap_err();
+
+            assert!(err.contains("ISO 3166-1"), "{code:?}: {err}");
+            assert_eq!(settings, before, "{code:?} must not touch the settings");
+        }
+    }
+
+    #[test]
+    fn a_refused_patch_writes_none_of_its_other_fields() {
+        let mut settings = AppSettings::default();
+        let patch = SettingsPatch {
+            response_timeout_seconds: Some(9.0),
+            scan_end_id: Some(99),
+            language: Some("en".to_owned()),
+            ping_country_code: Some("ZZ".to_owned()),
+            ..SettingsPatch::default()
+        };
+
+        assert!(apply_settings_patch(&mut settings, patch).is_err());
+
+        assert_eq!(settings, AppSettings::default());
+    }
+
+    #[test]
+    fn a_patch_without_a_country_code_leaves_a_stored_legacy_one_alone() {
+        // A file written before the allowlist can hold `ZZ`; patching another field must not
+        // trip over it (the load path is not the strict one).
+        let mut settings = AppSettings {
+            ping_country_code: "ZZ".to_owned(),
+            ..AppSettings::default()
+        };
+        let patch = SettingsPatch {
+            ping_interval_seconds: Some(7.0),
+            ..SettingsPatch::default()
+        };
+
+        apply_settings_patch(&mut settings, patch).unwrap();
+
+        assert_eq!(settings.ping_country_code, "ZZ");
+        assert_eq!(settings.ping_interval_seconds, 7.0);
     }
 }

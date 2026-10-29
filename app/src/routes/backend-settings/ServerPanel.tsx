@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CountryCodeInput } from "@/components/CountryCodeInput";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { AVAILABLE_COUNTRY_CODES, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { Field } from "./Field";
 import { RegistrationWizard } from "./RegistrationWizard";
 
@@ -29,6 +30,13 @@ export function ServerPanel() {
   const selectPc = useBackendSettingsStore((state) => state.selectPc);
   const applyServerValues = useBackendSettingsStore((state) => state.applyServerValues);
   const [wizardOpen, setWizardOpen] = useState(false);
+  // What is typed in the country box. It follows the store when the selection changes under it
+  // (the registration wizard finishing), but a half-typed or rejected entry stays put until a
+  // code on the ISO 3166-1 list is committed — only that ever reaches `selectCountryCode`.
+  const [countryText, setCountryText] = useState(selectedCountryCode);
+  useEffect(() => {
+    setCountryText(selectedCountryCode);
+  }, [selectedCountryCode]);
 
   const isLoading = cascadeStatus === "loadingStores" || cascadeStatus === "loadingDetail";
   const canApply = cascadeStatus === "detailLoaded" && Boolean(selectedPcId);
@@ -41,18 +49,17 @@ export function ServerPanel() {
       <h2 className="text-sm font-semibold">{t("BackendSettings_ServerSelection_Header.Text")}</h2>
 
       <Field label={t("BackendSettings_CountryCode_Header.Header")}>
-        <Select
+        <CountryCodeInput
           aria-label={t("BackendSettings_CountryCode_Header.Header")}
-          value={selectedCountryCode}
-          onChange={(event) => void selectCountryCode(event.target.value)}
-        >
-          <option value="">—</option>
-          {AVAILABLE_COUNTRY_CODES.map((code) => (
-            <option key={code} value={code}>
-              {code}
-            </option>
-          ))}
-        </Select>
+          value={countryText}
+          onChange={setCountryText}
+          onCommit={(code) => {
+            if (code !== selectedCountryCode) {
+              void selectCountryCode(code);
+            }
+          }}
+          allowEmpty
+        />
       </Field>
 
       <Field label={t("BackendSettings_Store_Header.Header")}>

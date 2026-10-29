@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod country;
 pub mod device;
 pub mod migrate;
 pub mod ops_cache;

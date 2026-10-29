@@ -43,6 +43,7 @@ use acc_backend::snapshot::{
     BackendLocalSettingsSnapshot, BackendServerObjectSnapshot, BackendServerSnapshot,
 };
 use acc_backend::TrafficTap;
+use acc_core::country;
 use acc_core::secret::{ApiKeyStore, KeyringApiKeyStore};
 use acc_core::settings::{BackendServerObjectMappingSource, BackendSettings};
 use serde::{Deserialize, Serialize};
@@ -694,22 +695,59 @@ pub struct BackendMutationResultDto {
 
 // ── registration wizard / mapping dialog mutation commands (Phase 9i) ─────
 
+/// A store request's `country_code` as the server should get it: the canonical upper-case code
+/// from the ISO 3166-1 list ([`country`]). Anything else is an error, and callers build their
+/// payload before the catalog client, so a bad code never reaches the credential store or the
+/// network.
+fn checked_country_code(code: &str) -> Result<String, String> {
+    country::parse_country_code(code)
+        .map(str::to_owned)
+        .map_err(|err| err.to_string())
+}
+
+/// The `POST /stores` body for `request`, refusing a country code that is not on the list.
+fn store_create_payload(
+    request: BackendStoreCreateRequestDto,
+) -> Result<BackendStoreCreateRequest, String> {
+    Ok(BackendStoreCreateRequest {
+        store_name: request.store_name,
+        country_code: checked_country_code(&request.country_code)?,
+        address: request.address,
+        latitude: request.latitude,
+        longitude: request.longitude,
+        timezone: request.timezone,
+        operate_times: request.operate_times.into_iter().map(Into::into).collect(),
+    })
+}
+
+/// The `PUT /stores/{id}` body for `request`. `None` leaves the country alone and needs no check;
+/// a present code (blank included) must be on the list.
+fn store_update_payload(
+    request: BackendStoreUpdateRequestDto,
+) -> Result<BackendStoreUpdateRequest, String> {
+    Ok(BackendStoreUpdateRequest {
+        store_name: request.store_name,
+        country_code: request
+            .country_code
+            .as_deref()
+            .map(checked_country_code)
+            .transpose()?,
+        address: request.address,
+        latitude: request.latitude,
+        longitude: request.longitude,
+        timezone: request.timezone,
+        operate_times: None,
+    })
+}
+
 /// `BackendServerCatalogClient.CreateStoreAsync` — the Step 1 "신규 등록" branch.
 #[tauri::command]
 pub async fn backend_create_store(
     state: State<'_, AppState>,
     request: BackendStoreCreateRequestDto,
 ) -> Result<BackendStoreCreateResponseDto, String> {
+    let payload = store_create_payload(request)?;
     let client = catalog_client(&state)?;
-    let payload = BackendStoreCreateRequest {
-        store_name: request.store_name,
-        country_code: request.country_code,
-        address: request.address,
-        latitude: request.latitude,
-        longitude: request.longitude,
-        timezone: request.timezone,
-        operate_times: request.operate_times.into_iter().map(Into::into).collect(),
-    };
     let data = client.create_store(&payload).await.into_data()?;
     Ok(BackendStoreCreateResponseDto {
         id: data.id,
@@ -724,16 +762,8 @@ pub async fn backend_update_store(
     store_id: String,
     request: BackendStoreUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
+    let payload = store_update_payload(request)?;
     let client = catalog_client(&state)?;
-    let payload = BackendStoreUpdateRequest {
-        store_name: request.store_name,
-        country_code: request.country_code,
-        address: request.address,
-        latitude: request.latitude,
-        longitude: request.longitude,
-        timezone: request.timezone,
-        operate_times: None,
-    };
     let result = client.update_store(&store_id, &payload).await;
     Ok(BackendMutationResultDto {
         success: result.success,
@@ -828,4 +858,116 @@ pub async fn backend_update_object(
         success: result.success,
         message: result.message,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use acc_backend::dto::{
+        BackendStoreCreateRequest, BackendStoreOperateTime, BackendStoreUpdateRequest,
+    };
+
+    use super::{
+        store_create_payload, store_update_payload, BackendStoreCreateRequestDto,
+        BackendStoreOperateTimeDto, BackendStoreUpdateRequestDto,
+    };
+
+    // The store requests' country code is strict (ISO 3166-1 list) and is checked while the
+    // payload is built — before `backend_create_store`/`backend_update_store` make a client, let
+    // alone a request.
+
+    fn create_request(country_code: &str) -> BackendStoreCreateRequestDto {
+        BackendStoreCreateRequestDto {
+            store_name: "Gentle Store".to_owned(),
+            country_code: country_code.to_owned(),
+            address: "Seoul".to_owned(),
+            latitude: 37.5665,
+            longitude: 126.978,
+            timezone: "Asia/Seoul".to_owned(),
+            operate_times: vec![BackendStoreOperateTimeDto {
+                day_of_week: "MON".to_owned(),
+                open_time: "09:00".to_owned(),
+                close_time: "18:00".to_owned(),
+            }],
+        }
+    }
+
+    fn update_request(country_code: Option<&str>) -> BackendStoreUpdateRequestDto {
+        BackendStoreUpdateRequestDto {
+            store_name: Some("Gentle Store".to_owned()),
+            country_code: country_code.map(str::to_owned),
+            address: None,
+            latitude: None,
+            longitude: None,
+            timezone: None,
+        }
+    }
+
+    #[test]
+    fn create_sends_the_canonical_code_and_everything_else_as_given() {
+        let payload = store_create_payload(create_request("kr")).unwrap();
+
+        assert_eq!(
+            payload,
+            BackendStoreCreateRequest {
+                store_name: "Gentle Store".to_owned(),
+                country_code: "KR".to_owned(),
+                address: "Seoul".to_owned(),
+                latitude: 37.5665,
+                longitude: 126.978,
+                timezone: "Asia/Seoul".to_owned(),
+                operate_times: vec![BackendStoreOperateTime {
+                    day_of_week: "MON".to_owned(),
+                    open_time: "09:00".to_owned(),
+                    close_time: "18:00".to_owned(),
+                }],
+            }
+        );
+    }
+
+    #[test]
+    fn create_accepts_listed_codes_in_either_case() {
+        for (typed, sent) in [("KR", "KR"), ("US", "US"), ("th", "TH"), (" Th ", "TH")] {
+            let payload = store_create_payload(create_request(typed)).unwrap();
+
+            assert_eq!(payload.country_code, sent);
+        }
+    }
+
+    #[test]
+    fn create_refuses_a_country_code_that_is_not_on_the_list() {
+        for code in ["ZZ", "XX", "K1", "", "  ", "KOR", "UK"] {
+            let err = store_create_payload(create_request(code)).unwrap_err();
+
+            assert!(err.contains("ISO 3166-1"), "{code:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn update_without_a_country_code_leaves_it_out_and_checks_nothing() {
+        let payload = store_update_payload(update_request(None)).unwrap();
+
+        assert_eq!(
+            payload,
+            BackendStoreUpdateRequest {
+                store_name: Some("Gentle Store".to_owned()),
+                ..BackendStoreUpdateRequest::default()
+            }
+        );
+    }
+
+    #[test]
+    fn update_sends_a_present_country_code_in_canonical_case() {
+        let payload = store_update_payload(update_request(Some("th"))).unwrap();
+
+        assert_eq!(payload.country_code.as_deref(), Some("TH"));
+    }
+
+    #[test]
+    fn update_refuses_a_present_country_code_that_is_not_on_the_list() {
+        for code in ["ZZ", "XX", "K1", "", "KOR"] {
+            let err = store_update_payload(update_request(Some(code))).unwrap_err();
+
+            assert!(err.contains("ISO 3166-1"), "{code:?}: {err}");
+        }
+    }
 }

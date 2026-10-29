@@ -105,4 +105,104 @@ describe("Backend Settings — ServerPanel", () => {
 
     expect(screen.getByText("단계 1/3 — 매장")).toBeInTheDocument();
   });
+
+  async function typeCountry(text: string, andLeave = true) {
+    const input = screen.getByLabelText("국가 코드");
+    await act(async () => {
+      fireEvent.change(input, { target: { value: text } });
+      if (andLeave) {
+        fireEvent.blur(input);
+      }
+    });
+    return input;
+  }
+
+  it("selects the country typed in the box (either case) and fetches its stores", async () => {
+    getStoreList.mockResolvedValue([{ storeId: "us-1", storeName: "NYC", countryCode: "US" }]);
+    render(<ServerPanel />);
+
+    const input = await typeCountry("us");
+
+    expect(input).toHaveValue("US");
+    expect(getStoreList).toHaveBeenCalledTimes(1);
+    expect(getStoreList).toHaveBeenCalledWith("US");
+    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("US");
+    expect(screen.getByRole("option", { name: "NYC" })).toBeInTheDocument();
+  });
+
+  it("selects a country picked from the suggestions by name", async () => {
+    getStoreList.mockResolvedValue([]);
+    render(<ServerPanel />);
+
+    await typeCountry("thai", false);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("option", { name: /^TH / }));
+    });
+
+    expect(getStoreList).toHaveBeenCalledTimes(1);
+    expect(getStoreList).toHaveBeenCalledWith("TH");
+    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("TH");
+  });
+
+  it.each(["ZZ", "XX", "K1"])(
+    "never queries stores for %s: inline error, nothing selected, registration stays disabled",
+    async (code) => {
+      render(<ServerPanel />);
+
+      const input = await typeCountry(code);
+
+      expect(screen.getByRole("alert")).toHaveTextContent("ISO 3166-1");
+      expect(input).toHaveValue(code);
+      expect(getStoreList).not.toHaveBeenCalled();
+      expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("");
+      expect(useBackendSettingsStore.getState().cascadeStatus).toBe("idle");
+      expect(screen.getByRole("button", { name: "등록 마법사 열기" })).toBeDisabled();
+    },
+  );
+
+  it("keeps the current selection and its stores when a bad code is typed over it", async () => {
+    getStoreList.mockResolvedValue([{ storeId: "kr-1", storeName: "Seoul HQ", countryCode: "KR" }]);
+    render(<ServerPanel />);
+    await typeCountry("KR");
+
+    await typeCountry("ZZ");
+
+    expect(getStoreList).toHaveBeenCalledTimes(1);
+    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("KR");
+    expect(screen.getByRole("option", { name: "Seoul HQ" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("clears the cascade when the box is emptied", async () => {
+    getStoreList.mockResolvedValue([{ storeId: "kr-1", storeName: "Seoul HQ", countryCode: "KR" }]);
+    render(<ServerPanel />);
+    await typeCountry("KR");
+
+    await typeCountry("");
+
+    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("");
+    expect(useBackendSettingsStore.getState().storeList).toEqual([]);
+    expect(screen.queryByRole("option", { name: "Seoul HQ" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not refetch when the same country is committed again", async () => {
+    getStoreList.mockResolvedValue([]);
+    render(<ServerPanel />);
+    await typeCountry("KR");
+
+    await typeCountry("kr");
+
+    expect(getStoreList).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the store when the selected country changes under it", async () => {
+    render(<ServerPanel />);
+
+    await act(async () => {
+      useBackendSettingsStore.setState({ selectedCountryCode: "JP" });
+    });
+
+    expect(screen.getByLabelText("국가 코드")).toHaveValue("JP");
+  });
 });

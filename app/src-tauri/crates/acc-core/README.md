@@ -28,6 +28,7 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
 | `migrate` | new — the one-shot copy out of the WinUI locations |
 | `secret` | `Infrastructure/BackendApiKeyStore.cs` — `PasswordVault` → `keyring` |
 | `timezone` | `Core/Protocol/PingTimeSettings.cs` — the ten IANA zones and the PING time payload factory |
+| `country` | new — the ISO 3166-1 alpha-2 list (`app/src/data/iso3166-1-alpha-2.json`, shared with the frontend) and the strict `parse_country_code` allowlist check |
 | `time_sync` | `Core/Utilities/SntpPacket.cs` + `Infrastructure/NetworkTimeService.cs` |
 | `ops_cache` | `Infrastructure/OperatingHoursCache.cs` — `operating-hours-cache.json` |
 | `traffic` | `Infrastructure/SerialTrafficTap.cs` + `Infrastructure/ComRawTrafficTap.cs` — both taps as one `TrafficTap` |

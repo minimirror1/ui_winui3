@@ -42,9 +42,12 @@ Pick **한국어** or **English**. It changes immediately and is kept for the ne
 
 These values are used to build the time sent to the devices.
 
-- **Country Code** — *2-letter ISO country code (e.g. KR)*. Only two letters go in and they are
-  upper-cased automatically. It is saved when the field loses focus, and the first time zone of
-  that country is selected along with it.
+- **Country Code** — *2-letter ISO 3166-1 country code (e.g. KR) — type a code or name and pick
+  from the list*. Type a code (it is upper-cased automatically) or part of a country name and
+  pick from the suggestions; every ISO 3166-1 country is on the list. A code that is not on the
+  list shows an error and is not saved. A listed code is saved when you pick it or when the
+  field loses focus, and the first time zone of that country is selected along with it (when
+  the **Time Zone** list has one).
 - **Time Zone** — pick it from the list. Each entry reads **country code · country name · current
   offset** (for example `KR 대한민국 +09:00`). The offset is for today's date, so it shifts with
   daylight saving time. Picking one also changes the country code to match.

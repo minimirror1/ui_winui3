@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { CountryCodeInput } from "@/components/CountryCodeInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -72,10 +73,10 @@ export function StoreStep({ state, patch, availableStores, onToggleEdit }: Store
                 />
               </Field>
               <Field label={t("BackendSettings_CountryCode_Header.Header")}>
-                <Input
+                <CountryCodeInput
                   aria-label={t("BackendSettings_CountryCode_Header.Header")}
                   value={state.editStoreCountryCode}
-                  onChange={(event) => patch({ editStoreCountryCode: event.target.value })}
+                  onChange={(value) => patch({ editStoreCountryCode: value })}
                 />
               </Field>
               <Field label={t("BackendRegistration_Address_Header")}>
@@ -119,10 +120,10 @@ export function StoreStep({ state, patch, availableStores, onToggleEdit }: Store
             />
           </Field>
           <Field label={t("BackendSettings_CountryCode_Header.Header")}>
-            <Input
+            <CountryCodeInput
               aria-label={t("BackendSettings_CountryCode_Header.Header")}
               value={state.newStoreCountryCode}
-              onChange={(event) => patch({ newStoreCountryCode: event.target.value })}
+              onChange={(value) => patch({ newStoreCountryCode: value })}
             />
           </Field>
           <Field label={t("BackendRegistration_Address_Header")}>

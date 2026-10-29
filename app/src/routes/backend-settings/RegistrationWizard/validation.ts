@@ -1,5 +1,20 @@
+import { isValidCountryCode } from "@/lib/countries";
 import { parseInvariantFloat } from "./invariantFloat";
-import type { RegistrationFormState } from "./types";
+import { hasAnyStoreEdit, type RegistrationFormState } from "./types";
+
+/**
+ * The edit form's country code only goes out with `backendUpdateStore` when the form is open and
+ * changed (`processStoreStep`), and a blank one goes out as `null` ("leave it as is") — so only a
+ * non-blank code in a form that will be submitted has to be on the ISO 3166-1 list.
+ */
+function isEditCountryCodeAcceptable(state: RegistrationFormState): boolean {
+  const submitted = state.editExpanded && hasAnyStoreEdit(state);
+  return (
+    !submitted ||
+    state.editStoreCountryCode.trim() === "" ||
+    isValidCountryCode(state.editStoreCountryCode)
+  );
+}
 
 /**
  * `CanGoNext` — the gate behind the Next/Finish button, pulled out as a pure function so step
@@ -8,11 +23,11 @@ import type { RegistrationFormState } from "./types";
 export function canGoNext(state: RegistrationFormState): boolean {
   if (state.step === 1) {
     if (state.mode === "select") {
-      return state.selectedStoreId !== "";
+      return state.selectedStoreId !== "" && isEditCountryCodeAcceptable(state);
     }
     return (
       state.newStoreName.trim() !== "" &&
-      state.newStoreCountryCode.trim() !== "" &&
+      isValidCountryCode(state.newStoreCountryCode) &&
       state.newStoreAddress.trim() !== "" &&
       parseInvariantFloat(state.newStoreLatitude) !== null &&
       parseInvariantFloat(state.newStoreLongitude) !== null &&

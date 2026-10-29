@@ -279,3 +279,113 @@ describe("backendSettingsStore — applyRegistrationResult", () => {
     );
   });
 });
+
+describe("backendSettingsStore — country allowlist", () => {
+  beforeEach(() => {
+    getStoreList.mockReset();
+    getStoreDetail.mockReset();
+    useBackendSettingsStore.setState(backendSettingsInitialState);
+  });
+
+  const registrationResult = (countryCode: string | null) => ({
+    storeId: "store-1",
+    storeName: "Gentle Store",
+    countryCode,
+    pcId: "pc-1",
+    pcName: "PC-1",
+    objectId: "obj-1",
+    objectName: "Arm",
+  });
+
+  it.each(["ZZ", "XX", "K1", "KOR", "UK", " "])(
+    "selectCountryCode(%j) is not a country: no fetch, state untouched",
+    async (code) => {
+      await useBackendSettingsStore.getState().selectCountryCode(code);
+
+      expect(getStoreList).not.toHaveBeenCalled();
+      const state = useBackendSettingsStore.getState();
+      expect(state.selectedCountryCode).toBe("");
+      expect(state.cascadeStatus).toBe("idle");
+      expect(state.cascadeMessage).toBe("");
+    },
+  );
+
+  it("leaves a current selection, its stores and its status alone when handed an unknown code", async () => {
+    getStoreList.mockResolvedValue([{ storeId: "kr-1", storeName: "Seoul", countryCode: "KR" }]);
+    await useBackendSettingsStore.getState().selectCountryCode("KR");
+
+    await useBackendSettingsStore.getState().selectCountryCode("ZZ");
+
+    expect(getStoreList).toHaveBeenCalledTimes(1);
+    const state = useBackendSettingsStore.getState();
+    expect(state.selectedCountryCode).toBe("KR");
+    expect(state.cascadeStatus).toBe("storesLoaded");
+    expect(state.storeList).toEqual([{ storeId: "kr-1", storeName: "Seoul", countryCode: "KR" }]);
+  });
+
+  it("does not let an unknown code supersede an in-flight fetch for a valid one", async () => {
+    const pending = deferred<Awaited<ReturnType<typeof backendGetStoreList>>>();
+    getStoreList.mockReturnValueOnce(pending.promise);
+    const krPromise = useBackendSettingsStore.getState().selectCountryCode("KR");
+
+    await useBackendSettingsStore.getState().selectCountryCode("ZZ");
+    pending.resolve([{ storeId: "kr-1", storeName: "Seoul", countryCode: "KR" }]);
+    await krPromise;
+
+    expect(useBackendSettingsStore.getState().cascadeStatus).toBe("storesLoaded");
+    expect(useBackendSettingsStore.getState().storeList).toHaveLength(1);
+  });
+
+  it("fetches with the canonical upper-case code", async () => {
+    getStoreList.mockResolvedValue([]);
+
+    await useBackendSettingsStore.getState().selectCountryCode("th");
+
+    expect(getStoreList).toHaveBeenCalledWith("TH");
+    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("TH");
+  });
+
+  it("an empty code still clears the cascade, without a fetch", async () => {
+    getStoreList.mockResolvedValue([{ storeId: "kr-1", storeName: "Seoul", countryCode: "KR" }]);
+    await useBackendSettingsStore.getState().selectCountryCode("KR");
+
+    await useBackendSettingsStore.getState().selectCountryCode("");
+
+    expect(getStoreList).toHaveBeenCalledTimes(1);
+    const state = useBackendSettingsStore.getState();
+    expect(state.selectedCountryCode).toBe("");
+    expect(state.cascadeStatus).toBe("idle");
+    expect(state.storeList).toEqual([]);
+  });
+
+  it("applyRegistrationResult does not look up a country that is not on the list", async () => {
+    await useBackendSettingsStore.getState().applyRegistrationResult(registrationResult("ZZ"));
+
+    expect(getStoreList).not.toHaveBeenCalled();
+    const state = useBackendSettingsStore.getState();
+    expect(state.selectedCountryCode).toBe("");
+    expect(state.cascadeStatus).toBe("error");
+    expect(state.cascadeMessage).toBe(
+      "등록 결과의 CountryCode가 ISO 3166-1 국가 코드가 아니어서 스토어 목록을 갱신할 수 없습니다.",
+    );
+  });
+
+  it("applyRegistrationResult selects and fetches the canonical form of a listed code", async () => {
+    getStoreList.mockResolvedValue([{ storeId: "store-1", storeName: "Gentle Store", countryCode: "KR" }]);
+    getStoreDetail.mockResolvedValue({
+      storeId: "store-1",
+      storeName: "Gentle Store",
+      countryCode: "KR",
+      pcs: [],
+      address: null,
+      latitude: null,
+      longitude: null,
+      timezone: null,
+    });
+
+    await useBackendSettingsStore.getState().applyRegistrationResult(registrationResult(" kr"));
+
+    expect(getStoreList).toHaveBeenCalledWith("KR");
+    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("KR");
+  });
+});

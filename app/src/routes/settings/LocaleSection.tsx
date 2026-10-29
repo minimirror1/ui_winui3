@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Input } from "@/components/ui/input";
+import { CountryCodeInput } from "@/components/CountryCodeInput";
 import { Select } from "@/components/ui/select";
 import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import {
@@ -9,7 +9,6 @@ import {
   getOffsetMinutes,
   getOptionsForCountry,
   localizedCountryName,
-  normalizeCountryCodeOrDefault,
   TIME_ZONE_OPTIONS,
 } from "@/lib/time";
 import { Field } from "./Field";
@@ -50,23 +49,23 @@ export function LocaleSection({
   };
 
   /**
-   * `OnPingCountryCodeChanged` — committing a country code normalizes it and pulls the first
-   * time zone of that country along with it (`GetOptionsForCountry(normalized).FirstOrDefault()`,
-   * which in C# runs through `SelectedPingTimeZoneOption` and so saves both). A code the catalog
-   * has no zone for saves the country code alone.
+   * `OnPingCountryCodeChanged` — committing a country code pulls the first time zone of that
+   * country along with it (`GetOptionsForCountry(normalized).FirstOrDefault()`, which in C# runs
+   * through `SelectedPingTimeZoneOption` and so saves both). A code the catalog has no zone for
+   * saves the country code alone. `CountryCodeInput` only ever commits a code from the ISO
+   * 3166-1 list: anything else stays in the box with its inline error and is never saved.
    */
-  const handleCountryCodeCommit = () => {
-    const normalized = normalizeCountryCodeOrDefault(pingCountryCode);
-    setPingCountryCode(normalized);
+  const handleCountryCodeCommit = (countryCode: string) => {
+    setPingCountryCode(countryCode);
 
-    const match = getOptionsForCountry(normalized)[0];
+    const match = getOptionsForCountry(countryCode)[0];
     if (match === undefined) {
-      persist({ pingCountryCode: normalized });
+      persist({ pingCountryCode: countryCode });
       return;
     }
 
     setPingTimeZoneId(match.timeZoneId);
-    persist({ pingCountryCode: normalized, pingTimeZoneId: match.timeZoneId });
+    persist({ pingCountryCode: countryCode, pingTimeZoneId: match.timeZoneId });
   };
 
   const handleTimeZoneChange = (timeZoneId: string) => {
@@ -84,14 +83,11 @@ export function LocaleSection({
         label={t("PingCountryCode_Header.Header")}
         description={t("PingCountryCode_Desc.Text")}
       >
-        <Input
-          type="text"
-          maxLength={2}
+        <CountryCodeInput
           aria-label={t("PingCountryCode_Header.Header")}
           value={pingCountryCode}
-          onChange={(event) => setPingCountryCode(event.target.value.toUpperCase())}
-          onBlur={handleCountryCodeCommit}
-          className="w-20"
+          onChange={setPingCountryCode}
+          onCommit={handleCountryCodeCommit}
         />
       </Field>
 

@@ -83,7 +83,8 @@ If no key is stored, the **Backend API key** dialog appears when you start the p
 You narrow things down in order: country code → store → PC. Picking one step fills the next list
 from the server.
 
-1. Pick a **Country Code**.
+1. Type or pick a **Country Code**. Only codes on the ISO 3166-1 list are accepted; anything else
+   shows an error and no stores are looked up.
 2. Pick a **Store**. It is disabled until a country is picked.
 3. Pick a **PC**. It is disabled until a store is picked.
 4. Press **Apply server values**. The values of the store and PC you picked fill
@@ -120,8 +121,8 @@ list first.
   server so you can change **Store Name** · **Country Code** · **Address** · **Latitude** ·
   **Longitude** · **Timezone**. Anything you changed is pushed to the server when you press **Next**.
 - **Create new** — **Next** is only enabled once **Store Name** · **Country Code** · **Address** ·
-  **Latitude** · **Longitude** · **Timezone** are all filled in. Latitude and longitude must be
-  numbers. The **Operating hours** table below also takes the **Open** and **Close** time for
+  **Latitude** · **Longitude** · **Timezone** are all filled in. The country code must be on the
+  ISO 3166-1 list, and latitude and longitude must be numbers. The **Operating hours** table below also takes the **Open** and **Close** time for
   each day.
 
 ### Step 2/3 — PC {#등록-단계-2}
