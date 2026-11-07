@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BAUD_RATES } from "@/lib/baudRates";
 import { setVirtualMode } from "@/ipc/settings";
-import { onOpenConnectionPanel } from "./connectionPanel";
+import { onOpenConnectionPanel } from "./connectionPanelEvents";
 import { useSerialConnection } from "./useSerialConnection";
 
 const RECENT_PORTS_KEY = "acc:recentPorts";
@@ -41,7 +41,7 @@ function pushRecentPort(port: string): string[] {
  * (`shell/TitleBar.tsx`) instead of the nav rail. The trigger *is* the status bar's connection
  * line (`port · baudbps`, or disconnected), and the dropdown anchors below it (`top-full`, since
  * the title bar sits at the window's top edge, unlike the old bottom-anchored rail popover).
- * `openConnectionPanel()` (`shell/connectionPanel.ts`) lets other spots (an auto-connect failure,
+ * `openConnectionPanel()` (`shell/connectionPanelEvents.ts`) lets other spots (an auto-connect failure,
  * etc.) open this same panel, so there is only one connect surface in the app. Baud rate
  * (`lib/baudRates.ts`, previously Settings-only) and recent ports (frontend-only, `localStorage`)
  * live here too — the Settings page now only links to this panel instead of duplicating the form.

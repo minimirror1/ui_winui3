@@ -5,7 +5,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BAUD_RATES } from "@/lib/baudRates";
 import { getAppSettings, setLastPortAutoConnect } from "@/ipc/settings";
-import { openConnectionPanel } from "@/shell/connectionPanel";
+import { openConnectionPanel } from "@/shell/connectionPanelEvents";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
 

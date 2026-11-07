@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { FileTreeNode } from "./fileTree";
+import type { FileTreeNode } from "./fileTreeModel";
 
 interface FileTreeProps {
   nodes: FileTreeNode[];

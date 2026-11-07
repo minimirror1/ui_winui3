@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { listSerialPorts, serialStatus } from "@/ipc/serial";
 import { getAppSettings } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
-import { openConnectionPanel } from "@/shell/connectionPanel";
+import { openConnectionPanel } from "@/shell/connectionPanelEvents";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
 import { ConnectionSection } from "./ConnectionSection";
 
@@ -19,7 +19,7 @@ vi.mock("@/ipc/settings", () => ({
   setLastPortAutoConnect: vi.fn(),
 }));
 
-vi.mock("@/shell/connectionPanel", () => ({
+vi.mock("@/shell/connectionPanelEvents", () => ({
   openConnectionPanel: vi.fn(),
 }));
 

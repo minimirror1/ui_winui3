@@ -52,6 +52,14 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Test Windows-compatible module imports
+        run: >-
+          pnpm test src/routes/device-detail/FilesTab/fileTreeModel.test.ts
+          src/routes/settings/ConnectionSection.test.tsx
+          src/shell/ConnectionPanel.test.tsx
+          src/stores/deviceDetailStore.files.test.ts
+          src/shell/TitleBar.test.tsx
+
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.
       - name: Build NSIS and MSI installers (unsigned)

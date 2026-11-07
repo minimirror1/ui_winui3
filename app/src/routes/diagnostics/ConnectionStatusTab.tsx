@@ -5,7 +5,7 @@ import { StatusPanel } from "@/routes/server-monitor/StatusPanel";
 import { useServerTrafficEvents } from "@/routes/server-monitor/useServerTrafficEvents";
 import { TimeSyncCard } from "@/routes/settings/TimeSyncCard";
 import { ActivityDot } from "@/shell/ActivityDot";
-import { openConnectionPanel } from "@/shell/connectionPanel";
+import { openConnectionPanel } from "@/shell/connectionPanelEvents";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";

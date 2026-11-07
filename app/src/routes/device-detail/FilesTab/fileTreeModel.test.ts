@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
-import { buildFileTree } from "./fileTree";
+import { buildFileTree } from "./fileTreeModel";
 
 function entry(overrides: Partial<FileEntryDto> & Pick<FileEntryDto, "name">): FileEntryDto {
   return {

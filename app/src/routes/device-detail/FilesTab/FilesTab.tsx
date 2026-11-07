@@ -4,7 +4,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
-import { buildFileTree } from "./fileTree";
+import { buildFileTree } from "./fileTreeModel";
 import { FileTree } from "./FileTree";
 import { FileEditor } from "./FileEditor";
 

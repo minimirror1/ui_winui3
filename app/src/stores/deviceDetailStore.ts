@@ -21,7 +21,7 @@ import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { MotorDto } from "@/ipc/MotorDto";
 import type { RelayLockDto } from "@/ipc/RelayLockDto";
 import { formatPositionDisplay, rawToAngle } from "@/lib/motor";
-import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
+import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
 
 /**
  * Mirror of `acc_protocol::firmware::READ_FAILURE_SAVE_BLOCK_WARNING`, for the one failure the

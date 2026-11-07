@@ -3,7 +3,7 @@ import { deviceGetFile, deviceGetFiles, deviceSaveFile, deviceVerifyFile } from 
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { FileListingDto } from "@/ipc/FileListingDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
-import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTree";
+import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
 import { deferred, makeDevice } from "@/test/fixtures";
 import { useDeviceDetailStore } from "./deviceDetailStore";
 
