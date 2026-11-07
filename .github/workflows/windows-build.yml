@@ -55,9 +55,11 @@ jobs:
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.
       - name: Build NSIS and MSI installers (unsigned)
-        run: >-
-          pnpm tauri build --ci --no-sign --bundles nsis,msi
-          --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: |
+          # Pass a file, not inline JSON: pnpm.cmd otherwise strips JSON quotes.
+          $config = Join-Path $env:RUNNER_TEMP "tauri-ci.json"
+          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $config -Encoding utf8
+          pnpm tauri build --ci --no-sign --bundles nsis,msi --config $config
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v4
