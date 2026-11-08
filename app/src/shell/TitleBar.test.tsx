@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TitleBar } from "./TitleBar";
+import i18n from "@/i18n";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 
 const getAppVersion = vi.fn();
@@ -58,6 +59,187 @@ function renderTitleBar() {
     </MemoryRouter>,
   );
 }
+
+/**
+ * Mirror of the decision logic in Tauri 2.12.1's `src/window/scripts/drag.js` (the script the
+ * runtime injects into every webview): given the element a left-button mousedown landed on, does it
+ * start `start_dragging` (single click) / `internal_toggle_maximize` (double click)? Kept in step
+ * with the pinned `tauri` version in `Cargo.lock` — `src/test/window-chrome.test.ts` fails if that
+ * drops below the version this was read from.
+ */
+const CLICKABLE_TAGS = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"]);
+const INTERACTIVE_ROLES = new Set([
+  "button",
+  "link",
+  "menuitem",
+  "tab",
+  "checkbox",
+  "radio",
+  "switch",
+  "option",
+]);
+
+function isClickableElement(el: HTMLElement): boolean {
+  return (
+    CLICKABLE_TAGS.has(el.tagName) ||
+    (el.hasAttribute("contenteditable") && el.getAttribute("contenteditable") !== "false") ||
+    (el.hasAttribute("tabindex") && el.getAttribute("tabindex") !== "-1") ||
+    INTERACTIVE_ROLES.has(el.getAttribute("role") ?? "")
+  );
+}
+
+function startsWindowDrag(target: Element): boolean {
+  const path: Element[] = [];
+  for (let el: Element | null = target; el; el = el.parentElement) {
+    path.push(el);
+  }
+  for (const el of path) {
+    if (!(el instanceof HTMLElement)) continue;
+    const attr = el.getAttribute("data-tauri-drag-region");
+    if (isClickableElement(el) && attr === null) return false;
+    if (attr === null) continue;
+    if (attr === "false") return false;
+    if (attr === "deep") return true;
+    if (attr === "" || attr === "true") return el === path[0];
+  }
+  return false;
+}
+
+const CONTROL_SELECTOR = "button, a, input, select, textarea, [role='button']";
+
+function descendantsOf(root: Element): Element[] {
+  return Array.from(root.querySelectorAll("*"));
+}
+
+describe("TitleBar drag region", () => {
+  beforeEach(() => {
+    getAppVersion.mockReset().mockResolvedValue("1.1.17");
+    navigateMock.mockReset();
+    useConnectionStore.setState(connectionInitialState);
+  });
+
+  async function renderBar() {
+    const { container } = renderTitleBar();
+    await flushIpc();
+    const header = container.querySelector("header") as HTMLElement;
+    return { header };
+  }
+
+  it("makes the whole bar one deep drag region", async () => {
+    const { header } = await renderBar();
+
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+  });
+
+  it("sets no drag attribute on any wrapper below the header — a bare one would block its children from dragging", async () => {
+    const { header } = await renderBar();
+
+    expect(header.querySelectorAll("[data-tauri-drag-region]")).toHaveLength(0);
+  });
+
+  it("starts a window drag from the bar itself, the grip, the title text and the status bar's empty and text areas", async () => {
+    useConnectionStore.setState({ ...connectionInitialState, error: "연결 실패" });
+    const { header } = await renderBar();
+
+    const grip = screen.getByTestId("titlebar-grip");
+    const title = screen.getByText("애니메트로닉스 제어 센터");
+    const statusBar = screen.getByTestId("operator-status-bar");
+
+    expect(startsWindowDrag(header)).toBe(true);
+    expect(startsWindowDrag(grip)).toBe(true);
+    expect(startsWindowDrag(grip.firstElementChild as Element)).toBe(true);
+    expect(startsWindowDrag(title)).toBe(true);
+    expect(startsWindowDrag(statusBar)).toBe(true);
+    expect(startsWindowDrag(screen.getByTestId("connection-error"))).toBe(true);
+    expect(startsWindowDrag(screen.getByText(/^장치 /))).toBe(true);
+  });
+
+  it("never starts a drag from an interactive control or anything inside one", async () => {
+    const { header } = await renderBar();
+
+    const controls = Array.from(header.querySelectorAll(CONTROL_SELECTOR));
+    // version, manual, port trigger, server chip, clock chip, 전체 정지, minimize/maximize/close
+    expect(controls.length).toBeGreaterThanOrEqual(9);
+    for (const control of controls) {
+      expect(startsWindowDrag(control), control.outerHTML).toBe(false);
+      for (const inner of descendantsOf(control)) {
+        expect(startsWindowDrag(inner), inner.outerHTML).toBe(false);
+      }
+    }
+  });
+
+  it("leaves no dead zone: every element in the bar either drags or is (inside) a control", async () => {
+    const { header } = await renderBar();
+
+    for (const el of descendantsOf(header)) {
+      const insideControl = el.closest(CONTROL_SELECTOR) !== null;
+      expect(insideControl || startsWindowDrag(el), el.outerHTML).toBe(true);
+    }
+  });
+
+  it("shows a non-interactive move handle — grip, 창 이동 label, move cursor, drag/maximize tooltip — ahead of the unchanged title and controls", async () => {
+    const { header } = await renderBar();
+
+    const handle = screen.getByTestId("titlebar-drag-handle");
+    expect(handle.tagName).toBe("SPAN");
+    expect(handle).not.toHaveAttribute("role");
+    expect(handle).not.toHaveAttribute("tabindex");
+    expect(handle.className).toContain("cursor-move");
+    expect(handle).toHaveAttribute(
+      "title",
+      "상단 바를 끌어 창을 이동하고, 더블클릭하면 최대화/복원합니다",
+    );
+    expect(handle).toContainElement(screen.getByTestId("titlebar-grip"));
+    expect(handle).toHaveTextContent("창 이동");
+    expect(startsWindowDrag(handle)).toBe(true);
+    expect(startsWindowDrag(screen.getByText("창 이동"))).toBe(true);
+
+    const title = screen.getByText("애니메트로닉스 제어 센터");
+    const version = screen.getByRole("button", { name: "v1.1.17" });
+    const manual = screen.getByRole("button", { name: "매뉴얼" });
+    expect(handle.nextElementSibling).toBe(title);
+    expect(title.nextElementSibling).toBe(version);
+    expect(version.nextElementSibling).toBe(manual);
+    // The bar stays visually neutral — the handle, not a permanent background, carries the cue.
+    expect(header.className).not.toMatch(/(^|\s)bg-/);
+  });
+
+  it("localizes the handle label and tooltip in English", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    try {
+      await renderBar();
+
+      const handle = screen.getByTestId("titlebar-drag-handle");
+      expect(handle).toHaveAttribute(
+        "title",
+        "Drag the top bar to move the window; double-click to maximize or restore",
+      );
+      expect(handle).toHaveTextContent("Move window");
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
+  });
+
+  it("keeps the connection dropdown from dragging the window, while the bar around it still drags", async () => {
+    const { header } = await renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await flushIpc();
+    const panel = screen.getByRole("dialog", { name: "연결 상태" });
+
+    expect(panel).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(header.contains(panel)).toBe(true);
+    for (const el of [panel, ...descendantsOf(panel)]) {
+      expect(startsWindowDrag(el), el.outerHTML).toBe(false);
+    }
+    expect(startsWindowDrag(header)).toBe(true);
+    expect(startsWindowDrag(screen.getByTestId("operator-status-bar"))).toBe(true);
+  });
+});
 
 describe("TitleBar", () => {
   beforeEach(() => {

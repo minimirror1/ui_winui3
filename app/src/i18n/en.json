@@ -603,6 +603,8 @@
   "RailIndicators_ServerButton_Tooltip": "Server {{status}} — open Diagnostics › Connection status",
 
   "TitleBar_Manual": "Manual",
+  "TitleBar_DragLabel": "Move window",
+  "TitleBar_DragHint": "Drag the top bar to move the window; double-click to maximize or restore",
   "Manual_SearchPlaceholder": "Search manual",
   "Manual_SearchNoResults": "No results found",
   "Manual_IndexLink": "Index",

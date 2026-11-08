@@ -151,6 +151,8 @@ export function ConnectionPanel() {
         <div
           role="dialog"
           aria-label={t("ConnectionPopover_Title")}
+          // Sits inside the title bar's drag region; its labels and padding must not drag the window.
+          data-tauri-drag-region="false"
           className={cn(
             "absolute top-full right-0 z-50 mt-2 w-64 space-y-3 rounded-lg",
             "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 shadow-lg",

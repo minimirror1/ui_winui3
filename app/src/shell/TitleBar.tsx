@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Minus, Square, X } from "lucide-react";
+import { GripVertical, Minus, Square, X } from "lucide-react";
 import { getAppVersion } from "@/ipc/app";
 import { cn } from "@/lib/cn";
 import { useConnectionStore } from "@/stores/connectionStore";
@@ -12,7 +12,18 @@ import { ServerChip } from "./ServerChip";
 import { StopAllButton } from "./StopAllButton";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 
-/** Custom titlebar required because `tauri.conf.json` sets `decorations: false`. */
+/**
+ * Custom titlebar required because `tauri.conf.json` sets `decorations: false`.
+ *
+ * The whole bar is one drag region: `data-tauri-drag-region="deep"` (Tauri 2.12's `drag.js`) makes
+ * every descendant a drag handle except clickable elements (`<button>`, links, form controls…),
+ * which block it themselves — so the title, the empty space and the status text drag the window and
+ * double-click toggles maximize, while the chips and caption buttons stay plain buttons. A bare
+ * `data-tauri-drag-region` only matches the element that is itself under the cursor, which left the
+ * flex-1 status area and the title text undraggable; and a bare attribute on an *intermediate*
+ * wrapper would block the deep walk for its children, so none is set below the header. Anything
+ * non-clickable that must not drag (a popover panel) opts out with `data-tauri-drag-region="false"`.
+ */
 export function TitleBar() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -33,10 +44,21 @@ export function TitleBar() {
 
   return (
     <header
-      data-tauri-drag-region
+      data-tauri-drag-region="deep"
       className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-3 py-1 text-sm"
     >
-      <div data-tauri-drag-region className="flex items-center gap-2">
+      <div className="flex items-center gap-2">
+        {/* Plain span, not a control: it inherits the bar's deep drag region, so it drags too. The
+            label is dropped below `xl` (default window width) where the status chips need the room;
+            the tooltip stays. */}
+        <span
+          data-testid="titlebar-drag-handle"
+          title={t("TitleBar_DragHint")}
+          className="flex cursor-move items-center gap-1 text-xs text-[hsl(var(--muted-foreground))]"
+        >
+          <GripVertical aria-hidden="true" data-testid="titlebar-grip" size={14} />
+          <span className="hidden xl:inline">{t("TitleBar_DragLabel")}</span>
+        </span>
         <span className="font-medium">{t("App_Title")}</span>
         <button
           type="button"

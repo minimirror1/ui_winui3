@@ -603,6 +603,8 @@
   "RailIndicators_ServerButton_Tooltip": "서버 {{status}} — 진단 › 연결 상태 열기",
 
   "TitleBar_Manual": "매뉴얼",
+  "TitleBar_DragLabel": "창 이동",
+  "TitleBar_DragHint": "상단 바를 끌어 창을 이동하고, 더블클릭하면 최대화/복원합니다",
   "Manual_SearchPlaceholder": "매뉴얼 검색",
   "Manual_SearchNoResults": "검색 결과가 없습니다",
   "Manual_IndexLink": "색인",
