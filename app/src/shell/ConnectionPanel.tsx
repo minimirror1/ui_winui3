@@ -155,7 +155,9 @@ export function ConnectionPanel() {
           data-tauri-drag-region="false"
           className={cn(
             "absolute top-full right-0 z-50 mt-2 w-64 space-y-3 rounded-lg",
-            "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 shadow-lg",
+            // Own foreground too: the status bar around it sets an inline `--status-offline` grey
+            // while disconnected, which the labels, port select and its options would inherit.
+            "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-[hsl(var(--foreground))] shadow-lg",
           )}
         >
           <h2 className="text-sm font-semibold">{t("ConnectionPopover_Title")}</h2>

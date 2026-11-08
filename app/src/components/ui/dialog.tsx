@@ -112,7 +112,7 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef }: Dialog
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="relative z-10 min-w-[320px] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 shadow-lg"
+          className="relative z-10 min-w-[320px] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 text-[hsl(var(--foreground))] shadow-lg"
         >
           {children}
         </div>

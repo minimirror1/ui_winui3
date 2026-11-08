@@ -14,7 +14,7 @@ import {
 } from "./color";
 
 describe("boolToColorBrush", () => {
-  it("connected is var(--conn-connected) #4CC980, disconnected is var(--conn-disconnected) #808080", () => {
+  it("connected is var(--conn-connected) #4CC980, disconnected is var(--conn-disconnected)", () => {
     expect(boolToColorBrush(true)).toBe("var(--conn-connected)");
     expect(boolToColorBrush(false)).toBe("var(--conn-disconnected)");
   });

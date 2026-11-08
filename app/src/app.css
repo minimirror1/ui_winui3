@@ -14,15 +14,28 @@
  * CSS variables.
  */
 :root {
+  /*
+   * Tells the webview which scheme its own drawing uses: a native <select>'s popup list, scrollbars,
+   * spin buttons, the time/file pickers. Left at `normal` those stay light whatever `.dark` does, so
+   * a dark-themed select opens a white list holding near-white option text. `.dark` below flips it;
+   * `shell/useApplyTheme.ts` toggles that class for Light/Dark/Default alike.
+   */
+  color-scheme: light;
   --background: 0 0% 100%;
   /* Surface for `bg-[hsl(var(--card))]` panels — equal to --background (shadcn convention). */
   --card: 0 0% 100%;
   --foreground: 240 10% 4%;
   --border: 240 6% 90%;
-  --primary: 217 91% 60%;
+  /*
+   * 50% (was 60%): white on 217 91% 60% was 3.63:1 for the Button/chip/selected-row label and for
+   * links. At 221 83% 50% it is 5.78:1 on the page, 5.02:1 on --muted, and the label stays >= 4.8:1
+   * under `hover:opacity-90` (the element, text included, is composited over the page).
+   */
+  --primary: 221 83% 50%;
   --primary-foreground: 0 0% 100%;
   --muted: 240 6% 94%;
-  --muted-foreground: 240 4% 46%;
+  /* 43% (was 46%): 4.22:1 on --muted failed AA for the secondary text on hovered/selected rows. */
+  --muted-foreground: 240 4% 43%;
   /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. */
   --serial-tx: 221 83% 53%;
   --serial-rx: 163 94% 24%;
@@ -163,8 +176,13 @@
   --status-running: #60cdff; /* same ARGB as --conn-accent above — WinUI Playing cyan */
   --status-ready: #6ccb5f; /* same ARGB as --conn-success above */
   --status-fault: #ff99a4; /* same ARGB as --conn-fault above */
-  --status-offline: #808080; /* same ARGB as --conn-disconnected above */
-  --danger: #f87171; /* same ARGB as --conn-danger above */
+  /* Light is #6b6b6b, not WinUI's #808080 (3.95:1 on the page): it is the status bar's text color
+     while disconnected, also on the --muted hover fill of its connection trigger. `.dark` has its own. */
+  --status-offline: #6b6b6b; /* --conn-disconnected above */
+  /* Light is #c42b1c (= --conn-critical): red-400 was 2.77:1 as error text and under a white Button
+     label. `.dark` keeps #f87171 with a dark label. */
+  --danger: #c42b1c; /* --conn-danger above */
+  --danger-foreground: 0 0% 100%; /* label on a `variant="danger"` Button */
   /* --conn-caution-fg is the only pending/caution color already in the file (#9d5d00 light /
      #fce100 dark via the .dark override below) — alias it one-directionally rather than
      re-pointing it, to avoid a var() cycle. Not used to recolor any existing UI yet. */
@@ -184,19 +202,23 @@
 }
 
 .dark {
+  color-scheme: dark;
   /*
    * The semantic layer above (--status-*, --accent, --surface-*, --text-*) is declared once in
    * :root and is NOT restated here: every theme-aware token is var()/hsl(var()) indirection
    * through a brush this block already overrides (--background, --muted, --border, --foreground,
    * --muted-foreground, --conn-neutral, --conn-caution-fg), so it resolves to the correct dark
-   * value automatically.
+   * value automatically. The exceptions are the readability overrides at the end of this block
+   * (--status-offline, --danger, --danger-foreground), whose light values had to move.
    */
   --background: 240 10% 4%;
   --card: 240 10% 4%;
   --foreground: 0 0% 98%;
   --border: 240 4% 16%;
-  --primary: 217 91% 60%;
-  --primary-foreground: 0 0% 100%;
+  /* 64% (was 60%): link text on --muted (callouts, table heads) was 4.09:1. The label flips to the
+     page's near-black — white on this blue would be 3.2:1 — which is 5.26:1 even under opacity hover. */
+  --primary: 217 91% 64%;
+  --primary-foreground: 240 10% 4%;
   --muted: 240 4% 16%;
   --muted-foreground: 240 5% 65%;
   /* DarkTxBrush / DarkRxBrush. */
@@ -290,6 +312,12 @@
   /* Windows caption Minimize/Maximize PointerOver (Phase 55) — dark. Cites
      SerialMonitorWindow.xaml.cs:54 ButtonHoverBackgroundColor dark FromArgb(255, 60, 60, 60). */
   --titlebar-caption-hover: #3c3c3c;
+
+  /* Readability overrides (see the :root notes). #808080 was 3.77:1 on the --muted hover fill of the
+     connection trigger; red-400 stays here with a near-black label (7.18:1, 5.96:1 under hover). */
+  --status-offline: #999999;
+  --danger: #f87171;
+  --danger-foreground: 240 10% 4%;
 }
 
 body {
@@ -298,6 +326,18 @@ body {
   transition:
     background-color 150ms ease,
     color 150ms ease;
+}
+
+/*
+ * A native <select>'s popup list. An <option> inherits `color` from its <select> but leaves its own
+ * background transparent, so the list shows whatever fill the OS picked — any disagreement between
+ * the two reads as invisible text. Paint both, from the same tokens as every other popup surface.
+ * Every select in the app goes through `components/ui/select.tsx` (`test/native-controls.test.ts`).
+ */
+select option,
+select optgroup {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
 }
 
 /*

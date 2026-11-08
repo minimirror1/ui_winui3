@@ -10,7 +10,7 @@
 
 const TRANSPARENT = "transparent";
 
-/** `BoolToColorBrushConverter` — connected `#4CC980` green / disconnected `#808080` gray. */
+/** `BoolToColorBrushConverter` — connected `#4CC980` green / disconnected `--status-offline` gray (WinUI `#808080`, darker/lighter per theme in `app.css` for contrast). */
 export function boolToColorBrush(isConnected: boolean): string {
   return isConnected ? "var(--conn-connected)" : "var(--conn-disconnected)";
 }

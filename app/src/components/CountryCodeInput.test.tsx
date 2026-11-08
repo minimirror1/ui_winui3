@@ -199,6 +199,19 @@ describe("CountryCodeInput", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("marks the arrow-key highlight with an outline, not only the faint --muted fill", () => {
+    render(<Harness />);
+    const input = screen.getByLabelText("국가 코드");
+    type(input, "u");
+    const options = screen.getAllByRole("option");
+    expect(options[0].className).not.toContain("outline-2");
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(options[0].className).toContain("outline-2");
+    expect(options[0].className).toContain("outline-[hsl(var(--primary))]");
+    expect(options[1].className).not.toContain("outline-2");
+  });
+
   it("walks the suggestions with the arrow keys and picks the highlighted one with Enter", () => {
     const onCommit = vi.fn();
     render(<Harness onCommit={onCommit} />);

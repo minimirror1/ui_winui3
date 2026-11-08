@@ -167,7 +167,7 @@ export function CountryCodeInput({
           aria-label={t("CountryCodeInput_ListLabel")}
           // Keep focus in the input while an option is pressed, so the click lands before any blur.
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute right-0 z-20 mt-1 max-h-52 w-72 overflow-y-auto rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] py-1 shadow-lg"
+          className="absolute right-0 z-20 mt-1 max-h-52 w-72 overflow-y-auto rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] py-1 text-[hsl(var(--foreground))] shadow-lg"
         >
           {suggestions.map((suggestion, index) => (
             <li
@@ -176,9 +176,13 @@ export function CountryCodeInput({
               role="option"
               aria-selected={index === activeIndex}
               onClick={() => pick(suggestion)}
+              // Focus never leaves the input, so the highlighted row is the only cue for the arrow
+              // keys. The --muted fill alone is ~1.1–1.3:1 against the list; the outline carries it
+              // (and, unlike a box-shadow ring, survives forced-colors mode).
               className={cn(
                 "flex cursor-pointer gap-2 px-2 py-1 text-sm",
-                index === activeIndex && "bg-[hsl(var(--muted))]",
+                index === activeIndex &&
+                  "bg-[hsl(var(--muted))] outline-2 -outline-offset-2 outline-[hsl(var(--primary))]",
               )}
             >
               <span className="w-6 shrink-0 font-mono">{suggestion.code}</span>{" "}

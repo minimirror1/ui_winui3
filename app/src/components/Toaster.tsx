@@ -44,7 +44,7 @@ function ToastItem({
   return (
     <div
       role="alert"
-      className="flex min-w-[240px] max-w-sm items-start justify-between gap-2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-sm shadow-lg"
+      className="flex min-w-[240px] max-w-sm items-start justify-between gap-2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-sm text-[hsl(var(--foreground))] shadow-lg"
     >
       <span>{message}</span>
       <button

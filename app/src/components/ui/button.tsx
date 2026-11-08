@@ -22,7 +22,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           "border border-[hsl(var(--border))] hover:bg-[hsl(var(--muted))]",
         variant === "ghost" && "hover:bg-[hsl(var(--muted))]",
         variant === "danger" &&
-          "bg-[var(--danger)] text-[hsl(var(--primary-foreground))] hover:opacity-90",
+          "bg-[var(--danger)] text-[hsl(var(--danger-foreground))] hover:opacity-90",
         className,
       )}
       {...props}

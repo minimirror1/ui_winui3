@@ -59,6 +59,10 @@ jobs:
           src/shell/ConnectionPanel.test.tsx
           src/stores/deviceDetailStore.files.test.ts
           src/shell/TitleBar.test.tsx
+          src/shell/useApplyTheme.test.tsx
+          src/test/window-chrome.test.ts
+          src/test/native-controls.test.ts
+          src/test/theme-contrast.test.ts
 
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.

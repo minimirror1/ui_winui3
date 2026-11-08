@@ -324,6 +324,21 @@ describe("TitleBar", () => {
     expect(bar.className).not.toContain("status-offline");
   });
 
+  it("sets its own text color on the connection panel so the offline grey of the bar around it is not inherited", async () => {
+    useConnectionStore.setState(connectionInitialState);
+    renderTitleBar();
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    await flushIpc();
+    const panel = screen.getByRole("dialog", { name: "연결 상태" });
+
+    const bar = screen.getByTestId("operator-status-bar");
+    expect(bar).toHaveStyle({ color: "var(--status-offline)" });
+    expect(bar.contains(panel)).toBe(true);
+    expect(panel.className).toContain("text-[hsl(var(--foreground))]");
+  });
+
   it("shows the connection error on the status bar even while the panel is closed", async () => {
     useConnectionStore.setState({ ...connectionInitialState, error: "연결 실패" });
     renderTitleBar();

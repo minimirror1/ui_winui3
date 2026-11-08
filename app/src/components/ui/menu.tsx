@@ -107,7 +107,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
           onKeyDown={handleKeyDown}
           className={cn(
             "absolute right-0 top-full z-50 mt-1 min-w-[200px] space-y-0.5 rounded-lg",
-            "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-1 shadow-lg",
+            "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-1 text-[hsl(var(--foreground))] shadow-lg",
           )}
         >
           {items.map((item, index) => (
