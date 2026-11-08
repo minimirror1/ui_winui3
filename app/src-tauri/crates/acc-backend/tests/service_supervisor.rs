@@ -4,12 +4,12 @@
 //! The three `docs/migration-plan.md` Phase 10 verification points live here:
 //!
 //! * **(a)** no API key / gate shut → nothing starts,
-//! * **(b)** key present and gate open → all three tasks start,
+//! * **(b)** key present and gate open → both tasks start,
 //! * **(c)** shutdown → every task observes cancellation and finishes.
 //!
 //! The tasks are counters rather than the real services, so what is under test is the lifetime
-//! and the guard; each real service's own guard is covered in `dashboard_sync.rs`,
-//! `ops_autosync.rs` and `power_sse.rs`.
+//! and the guard; each real service's own guard is covered in `dashboard_sync.rs` and
+//! `power_sse.rs`.
 
 mod support;
 
@@ -86,7 +86,7 @@ async fn start_without_an_api_key_starts_nothing() {
     config.api_key = String::new();
     let mut supervisor = supervisor();
 
-    let started = supervisor.start(true, &config, ledger_tasks(&ledger, 3));
+    let started = supervisor.start(true, &config, ledger_tasks(&ledger, 2));
 
     assert_eq!(started, 0);
     assert!(!supervisor.is_running());
@@ -103,7 +103,7 @@ async fn start_with_the_boot_gate_shut_starts_nothing() {
     let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
     let mut supervisor = supervisor();
 
-    let started = supervisor.start(false, &config, ledger_tasks(&ledger, 3));
+    let started = supervisor.start(false, &config, ledger_tasks(&ledger, 2));
 
     assert_eq!(started, 0);
     assert!(!supervisor.is_running());
@@ -111,19 +111,19 @@ async fn start_with_the_boot_gate_shut_starts_nothing() {
     assert_eq!(ledger.started(), 0);
 }
 
-/// **(b)** Key present and gate open → all three tasks start.
+/// **(b)** Key present and gate open → both tasks start.
 #[tokio::test]
-async fn start_with_a_key_starts_all_three_tasks() {
+async fn start_with_a_key_starts_both_tasks() {
     let ledger = Arc::new(TaskLedger::default());
     let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
     let mut supervisor = supervisor();
 
-    let started = supervisor.start(true, &config, ledger_tasks(&ledger, 3));
+    let started = supervisor.start(true, &config, ledger_tasks(&ledger, 2));
 
-    assert_eq!(started, 3);
+    assert_eq!(started, 2);
     assert!(supervisor.is_running());
-    assert_eq!(supervisor.running_task_count(), 3);
-    wait_until("all three tasks running", || ledger.started() == 3).await;
+    assert_eq!(supervisor.running_task_count(), 2);
+    wait_until("both tasks running", || ledger.started() == 2).await;
 
     supervisor.stop();
 }
@@ -135,12 +135,12 @@ async fn stop_cancels_every_started_task() {
     let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
     let mut supervisor = supervisor();
 
-    supervisor.start(true, &config, ledger_tasks(&ledger, 3));
-    wait_until("all three tasks running", || ledger.started() == 3).await;
+    supervisor.start(true, &config, ledger_tasks(&ledger, 2));
+    wait_until("both tasks running", || ledger.started() == 2).await;
 
     supervisor.stop();
 
-    wait_until("all three tasks finished", || ledger.finished() == 3).await;
+    wait_until("both tasks finished", || ledger.finished() == 2).await;
     assert!(!supervisor.is_running());
     assert_eq!(supervisor.running_task_count(), 0);
 }
@@ -156,13 +156,13 @@ async fn stop_is_idempotent() {
 
     let ledger = Arc::new(TaskLedger::default());
     let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
-    supervisor.start(true, &config, ledger_tasks(&ledger, 3));
-    wait_until("all three tasks running", || ledger.started() == 3).await;
+    supervisor.start(true, &config, ledger_tasks(&ledger, 2));
+    wait_until("both tasks running", || ledger.started() == 2).await;
 
     supervisor.stop();
     supervisor.stop();
 
-    wait_until("all three tasks finished", || ledger.finished() == 3).await;
+    wait_until("both tasks finished", || ledger.finished() == 2).await;
 }
 
 /// C#'s `if (_cts is { IsCancellationRequested: false }) return;` — a second start while the
@@ -173,12 +173,12 @@ async fn start_while_already_running_starts_nothing_more() {
     let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
     let mut supervisor = supervisor();
 
-    assert_eq!(supervisor.start(true, &config, ledger_tasks(&ledger, 3)), 3);
-    wait_until("all three tasks running", || ledger.started() == 3).await;
+    assert_eq!(supervisor.start(true, &config, ledger_tasks(&ledger, 2)), 2);
+    wait_until("both tasks running", || ledger.started() == 2).await;
 
-    assert_eq!(supervisor.start(true, &config, ledger_tasks(&ledger, 3)), 0);
+    assert_eq!(supervisor.start(true, &config, ledger_tasks(&ledger, 2)), 0);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(ledger.started(), 3);
+    assert_eq!(ledger.started(), 2);
 
     supervisor.stop();
 }
@@ -192,15 +192,15 @@ async fn start_after_stop_starts_a_fresh_set() {
     let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
     let mut supervisor = supervisor();
 
-    supervisor.start(true, &config, ledger_tasks(&first, 3));
-    wait_until("the first set running", || first.started() == 3).await;
+    supervisor.start(true, &config, ledger_tasks(&first, 2));
+    wait_until("the first set running", || first.started() == 2).await;
     supervisor.stop();
-    wait_until("the first set finished", || first.finished() == 3).await;
+    wait_until("the first set finished", || first.finished() == 2).await;
 
-    assert_eq!(supervisor.start(true, &config, ledger_tasks(&second, 3)), 3);
-    wait_until("the second set running", || second.started() == 3).await;
+    assert_eq!(supervisor.start(true, &config, ledger_tasks(&second, 2)), 2);
+    wait_until("the second set running", || second.started() == 2).await;
     // The first set stayed down: its token is a different one.
-    assert_eq!(first.started(), 3);
+    assert_eq!(first.started(), 2);
 
     supervisor.stop();
 }
@@ -213,9 +213,9 @@ async fn dropping_the_supervisor_cancels_its_tasks() {
 
     {
         let mut supervisor = supervisor();
-        supervisor.start(true, &config, ledger_tasks(&ledger, 3));
-        wait_until("all three tasks running", || ledger.started() == 3).await;
+        supervisor.start(true, &config, ledger_tasks(&ledger, 2));
+        wait_until("both tasks running", || ledger.started() == 2).await;
     }
 
-    wait_until("all three tasks finished", || ledger.finished() == 3).await;
+    wait_until("both tasks finished", || ledger.finished() == 2).await;
 }

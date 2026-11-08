@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  deviceGetOperatingHours,
+  opsSendToDevice,
+  opsSendToDeviceRange,
+} from "@/ipc/operatingHours";
+import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META } from "./dayMeta";
 import { DevicePane } from "./DevicePane";
 
@@ -263,5 +268,124 @@ describe("DevicePane — action icons (OperatingHoursSyncPage.xaml:580/:593/:617
     expect(
       screen.getByRole("button", { name: /전체 비교$/ }).querySelector("svg.lucide-git-compare"),
     ).toBeInTheDocument();
+  });
+});
+
+/**
+ * The explicit manual send path. The automatic push to every device (at startup and at each top of
+ * the hour) was removed, so these two buttons are the only way a schedule reaches a device: they
+ * have to stay findable, send what is on screen, and say what happened.
+ */
+describe("DevicePane — explicit manual schedule send (the only way a schedule reaches a device)", () => {
+  /** What the server pane shows: Mon–Fri 09:00–22:00, Sat an edited 10:00–18:00, Sun closed. */
+  const SERVER_DAYS: OpsServerDay[] = [
+    ...(["MON", "TUE", "WED", "THU", "FRI"] as const).map((dayKey) => ({
+      dayKey,
+      openMinutes: 540,
+      closeMinutes: 1320,
+      isClosed: false,
+    })),
+    { dayKey: "SAT", openMinutes: 600, closeMinutes: 1080, isClosed: false },
+    { dayKey: "SUN", openMinutes: 540, closeMinutes: 1320, isClosed: true },
+  ];
+
+  /** The same schedule on the wire — a closed day travels as 0/0. */
+  const SENT_DAYS = [
+    ...["MON", "TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({
+      dayOfWeek,
+      openMinutes: 540,
+      closeMinutes: 1320,
+    })),
+    { dayOfWeek: "SAT", openMinutes: 600, closeMinutes: 1080 },
+    { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+  ];
+
+  /** The read-back after a send finishes, so no store update lands after the test ends. */
+  async function readBackSettled() {
+    await waitFor(() => expect(deviceGetOperatingHours).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(useOperatingHoursStore.getState().deviceReading).toBe(false));
+  }
+
+  beforeEach(() => {
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    // The device does not answer the read-back, which keeps the badge logic out of these tests.
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({
+      success: false,
+      schedule: null,
+      message: "no response",
+    });
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({
+      deviceRangeFrom: 2,
+      deviceRangeTo: 4,
+      currentDeviceId: 3,
+      serverDays: SERVER_DAYS,
+    });
+  });
+
+  it("offers both send buttons under the 전송 group, enabled and untouched until pressed", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByText("전송")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("sends the schedule on screen to the current device and shows the device's answer", async () => {
+    vi.mocked(opsSendToDevice).mockResolvedValue({ deviceId: 3, success: true, checksum: 9, message: "OK" });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
+
+    expect(await screen.findByText("OK")).toBeInTheDocument();
+    expect(opsSendToDevice).toHaveBeenCalledTimes(1);
+    expect(opsSendToDevice).toHaveBeenCalledWith(3, SENT_DAYS);
+    // The device is read back so its badge reflects what it now holds.
+    await readBackSettled();
+  });
+
+  it("reports a checksum mismatch from the device instead of staying silent", async () => {
+    vi.mocked(opsSendToDevice).mockResolvedValue({
+      deviceId: 3,
+      success: false,
+      checksum: 7,
+      message: "Checksum mismatch.",
+    });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
+
+    expect(await screen.findByText("Checksum mismatch.")).toBeInTheDocument();
+    await readBackSettled();
+  });
+
+  it("shows the error when the send itself fails", async () => {
+    vi.mocked(opsSendToDevice).mockRejectedValue(new Error("Serial port is not connected."));
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
+
+    expect(await screen.findByText("Serial port is not connected.")).toBeInTheDocument();
+    await readBackSettled();
+  });
+
+  it("sends the whole range and reports how many devices took it", async () => {
+    vi.mocked(opsSendToDeviceRange).mockResolvedValue([
+      { deviceId: 2, success: true, checksum: 9, message: "OK" },
+      { deviceId: 3, success: false, checksum: 0, message: "Checksum mismatch." },
+      { deviceId: 4, success: true, checksum: 9, message: "OK" },
+    ]);
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 전송$/ }));
+
+    expect(await screen.findByText("일괄 완료 · 2/3 성공")).toBeInTheDocument();
+    expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
+    expect(opsSendToDeviceRange).toHaveBeenCalledWith(2, 4, SENT_DAYS);
+    await readBackSettled();
   });
 });

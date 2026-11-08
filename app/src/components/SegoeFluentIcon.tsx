@@ -13,7 +13,6 @@ export const UNLOCK_GLYPH = String.fromCharCode(0xe73e);
  * Ops action glyphs, matching `OperatingHoursSyncPage.xaml`'s `FontIcon`s. Push (`:178`) and
  * Send-one (`:580`) share E898; Compare-one (`:617`) and Compare-all (`:630`) share E8AB.
  */
-export const OPS_AUTOSYNC_GLYPH = String.fromCharCode(0xe895); // :100 Autosync badge
 export const OPS_LOAD_GLYPH = String.fromCharCode(0xe896); // :170 Server Load
 export const OPS_PUSH_GLYPH = String.fromCharCode(0xe898); // :178 Server Push, :580 Device Send-one
 export const OPS_SEND_ALL_GLYPH = String.fromCharCode(0xe8f1); // :593 Device Send-all

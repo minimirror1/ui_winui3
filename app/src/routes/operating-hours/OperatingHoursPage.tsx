@@ -12,8 +12,12 @@ import { ServerPane } from "./ServerPane";
  * mounted alongside. The header back button (`:69-71`) is intentionally omitted: its WinUI handler
  * was never wired (`docs/migration-status.md` row "운영시간 — 헤더 뒤로 버튼", `BLOCKED`), so there
  * is no behavior to port here, and the footer rail nav already gets users back to the dashboard.
- * The title/subtitle and `AutosyncCountdownBadge` moved out to `routes/setup/HoursTab.tsx` (§A2) —
- * the Setup tab bar already names the section, so this component is the panes alone.
+ * The title/subtitle moved out (§A2) — the Setup tab bar already names the section, so this
+ * component is the panes alone.
+ *
+ * Nothing on this page sends a schedule to a device by itself: opening it only *loads* the server
+ * schedule, and a device is written only when the operator presses "이 장치에 보내기" or "전체 전송"
+ * in `DevicePane`.
  */
 export function OperatingHoursPage() {
   const hydrate = useOperatingHoursStore((state) => state.hydrate);

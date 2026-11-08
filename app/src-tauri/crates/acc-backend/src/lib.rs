@@ -6,10 +6,13 @@
 //! `BackendMonitoringService`, `BackendObjectIdResolver`, `BackendPowerSseService` and
 //! `BackendTrafficTap`.
 //!
-//! Phase 10 adds the background half: [`dashboard_sync`] (the 5-second object-log loop),
-//! [`ops_autosync`] (the top-of-hour operating-hours push) and [`services`], which owns the
-//! start/stop lifetime of those two plus [`sse`] behind the "no API key, no backend task" guard
-//! of `docs/architecture.md` §10 item 10.
+//! Phase 10 adds the background half: [`dashboard_sync`] (the 5-second object-log loop) and
+//! [`services`], which owns the start/stop lifetime of that loop plus [`sse`] behind the "no API
+//! key, no backend task" guard of `docs/architecture.md` §10 item 10.
+//!
+//! Nothing in this crate writes operating hours to a device. SET_OPERATE_TIME is sent only by the
+//! operator-triggered `ops_send_to_device*` commands in the app crate, never by a background task;
+//! `tests/no_auto_operating_hours_send.rs` guards that.
 //!
 //! [`connection_test`] runs the ten-step server diagnostic of
 //! `docs/server-connection-test-plan.md` §3 — the one-click "where exactly does the connection
@@ -50,7 +53,6 @@ pub mod http;
 pub mod mapper;
 pub mod monitoring;
 pub mod operating_hours;
-pub mod ops_autosync;
 pub mod resolver;
 pub mod services;
 pub mod snapshot;

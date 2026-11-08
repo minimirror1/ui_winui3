@@ -10,20 +10,18 @@
 //! [`backend_tasks_allowed`], and it is enforced *here*, on the Rust side, rather than trusted
 //! from the frontend: the boot gate (`backendSettingsStore.backendTasksAllowed`, set by
 //! `shell/useBackendApiKeyBoot`) is only one of its two inputs. A frontend that asked to start
-//! with no key stored still starts nothing. Each of the three services re-checks its own half of
-//! the guard as well — [`crate::sse::BackendPowerSseService::subscription_object_ids`],
-//! [`crate::dashboard_sync::BackendDashboardSyncService::is_startable`] and
-//! [`crate::ops_autosync::OperatingHoursAutoSyncService::is_startable`].
+//! with no key stored still starts nothing. Each of the two services re-checks its own half of
+//! the guard as well — [`crate::sse::BackendPowerSseService::subscription_object_ids`] and
+//! [`crate::dashboard_sync::BackendDashboardSyncService::is_startable`].
 //!
 //! The boot gate is deliberately not the same thing as "a key exists": dismissing the startup
 //! prompt with 나중에 leaves the gate closed for the rest of the session even though a key could
 //! be written later from the Backend Settings page, matching WinUI's one-shot `OnLaunched` check.
 //!
 //! Tasks are handed in as closures rather than built here, because the real ones need
-//! `acc-xbee` (the `POWER_CTRL` sink) and the app's `AppState` (the operating-hours source). That
-//! also means the supervisor is testable with trivial tasks, which is how the three Phase 10
-//! requirements — not started without a key, three started with one, all stopped on shutdown —
-//! are covered in `tests/service_supervisor.rs`.
+//! `acc-xbee` (the `POWER_CTRL` sink). That also means the supervisor is testable with trivial
+//! tasks, which is how the three Phase 10 requirements — not started without a key, both started
+//! with one, all stopped on shutdown — are covered in `tests/service_supervisor.rs`.
 
 use std::sync::Arc;
 
@@ -68,7 +66,7 @@ pub fn backend_tasks_allowed(boot_gate_allowed: bool, config: &BackendConfig) ->
     boot_gate_allowed && !config.api_key.trim().is_empty()
 }
 
-/// The three backend background services' shared lifetime.
+/// The backend background services' shared lifetime.
 ///
 /// Holds one [`CancellationToken`] for all of them, so [`stop`](Self::stop) is the single
 /// teardown `WindowEvent::CloseRequested` / `RunEvent::ExitRequested` needs.
@@ -130,7 +128,7 @@ impl BackendServiceSupervisor {
         started
     }
 
-    /// `Stop()` ×3 — cancels every task this supervisor started. Idempotent, and safe to call
+    /// `Stop()` ×2 — cancels every task this supervisor started. Idempotent, and safe to call
     /// when nothing ever started.
     pub fn stop(&mut self) {
         if let Some(cancel) = self.cancel.take() {

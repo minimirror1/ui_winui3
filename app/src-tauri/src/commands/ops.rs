@@ -18,6 +18,11 @@
 //! intentionally uses the null-metadata one. See `docs/migration-plan.md` R6 and
 //! `acc-backend/src/operating_hours.rs`'s pin tests.
 //!
+//! **Every SET_OPERATE_TIME write is operator-triggered.** [`ops_send_to_device`] and
+//! [`ops_send_to_device_range`] are the only writers, and the frontend calls them only from the
+//! Operating Hours page's send buttons — no background task, startup hook or timer sends a
+//! schedule. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that.
+//!
 //! **Diff detection is minute-based**, not a string round trip: both the device panel's per-day
 //! highlight and the compare dialog's diff fields come from [`day_diff_fields`], which compares
 //! `OperatingHoursDay`'s typed `open_minutes`/`close_minutes`/`is_closed()` directly.
@@ -26,7 +31,6 @@ use std::collections::HashMap;
 
 use acc_backend::dto::BackendStoreUpdateRequest;
 use acc_backend::operating_hours::{operate_times_from_days, schedule_from_store_detail};
-use acc_backend::ops_autosync::AutosyncCountdownPayload;
 use acc_core::ops_cache;
 use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
@@ -43,12 +47,8 @@ use ts_rs::TS;
 
 use crate::commands::backend::catalog_client;
 use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
-use crate::events::{OPS_AUTOSYNC_COUNTDOWN, OPS_BATCH_PROGRESS};
+use crate::events::OPS_BATCH_PROGRESS;
 use crate::state::AppState;
-
-/// `CountdownStartRequested?.Invoke(this, 60)` — `OperatingHoursSyncViewModel.cs:323`, the fixed
-/// 60-second window `AutosyncCountdownBadge` counts down from.
-const AUTOSYNC_COUNTDOWN_SECONDS: u32 = 60;
 
 // ── DTOs ────────────────────────────────────────────────────────────────
 
@@ -106,23 +106,6 @@ impl From<&OperatingHoursSchedule> for OperatingHoursScheduleDto {
                 .map(OperatingHoursDayDto::from)
                 .collect(),
             checksum: schedule.checksum,
-        }
-    }
-}
-
-impl From<&OperatingHoursScheduleDto> for OperatingHoursSchedule {
-    /// The inverse of the `From<&OperatingHoursSchedule>` above, for `background.rs`'s
-    /// auto-sync source: it reads the schedule back out of [`OperatingHoursLoadResultDto`] to
-    /// push it at the devices. Lossless — the checksum travels rather than being recomputed, so
-    /// the **R6** server-metadata checksum survives the round trip (see the module doc).
-    fn from(dto: &OperatingHoursScheduleDto) -> Self {
-        Self {
-            store_id: dto.store_id.clone(),
-            store_name: dto.store_name.clone(),
-            timezone: dto.timezone.clone(),
-            modified_at: dto.modified_at.clone(),
-            days: dto.days.iter().map(OperatingHoursDay::from).collect(),
-            checksum: dto.checksum,
         }
     }
 }
@@ -238,25 +221,13 @@ pub struct OpsBatchProgressPayload {
 /// malformed `"HH:mm"` the server sent). A successful server load also refreshes the cache, same
 /// as C#'s `_cache.SaveAsync` after a good read.
 ///
-/// `LoadFromServerAsync`'s trailing `CountdownStartRequested?.Invoke(this, 60)`
-/// (`OperatingHoursSyncViewModel.cs:323`) fires here too, on the same `result.Success` the page's
-/// `AutosyncCountdownBadge` already listens for — see `events::OPS_AUTOSYNC_COUNTDOWN`'s module
-/// doc and `docs/migration-status.md` §7.
+/// Loading never writes to a device: the schedule only reaches one through
+/// [`ops_send_to_device`]/[`ops_send_to_device_range`], which the operator presses by hand.
 #[tauri::command]
 pub async fn ops_load_from_server(
-    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<OperatingHoursLoadResultDto, String> {
-    let result = load_from_server_or_cache(&state).await;
-    if result.success {
-        let _ = app.emit(
-            OPS_AUTOSYNC_COUNTDOWN,
-            AutosyncCountdownPayload {
-                seconds_remaining: AUTOSYNC_COUNTDOWN_SECONDS,
-            },
-        );
-    }
-    Ok(result)
+    Ok(load_from_server_or_cache(&state).await)
 }
 
 /// `OperatingHoursSource.SaveAsync` — read-modify-write: re-fetch the store detail for every field
@@ -307,10 +278,7 @@ pub async fn ops_push_to_server(
     Ok(load_from_server_or_cache(&state).await)
 }
 
-/// `pub(crate)` for `background::AppOperatingHoursSource`, the Phase 10 top-of-hour task's
-/// `IOperatingHoursSource` — it needs exactly this server-then-cache behaviour, so it shares the
-/// implementation rather than repeating it.
-pub(crate) async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
+async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
     let store_id = {
         let settings = state
             .backend_settings
@@ -481,31 +449,10 @@ pub async fn ops_send_to_device_range(
     .await
 }
 
-/// `OperatingHoursDeviceSyncService.SyncRangeAsync` proper, taking an already-built schedule.
-///
-/// Split out of [`ops_send_to_device_range`] because the Phase 10 top-of-hour task
-/// (`background::AppOperatingHoursDeviceSync`) pushes the schedule the *server* returned, R6
-/// checksum and all, where the page rebuilds a null-metadata one — see
-/// `acc_backend::ops_autosync`'s module doc. That caller passes a no-op progress callback: nothing
-/// is listening to the unattended hourly write, so there is no dialog for it to update.
-pub(crate) async fn send_schedule_to_device_range(
-    state: &AppState,
-    start_device_id: i32,
-    end_device_id: i32,
-    schedule: &OperatingHoursSchedule,
-) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
-    send_schedule_to_device_range_reporting(
-        state,
-        start_device_id,
-        end_device_id,
-        schedule,
-        |_, _| {},
-    )
-    .await
-}
-
-/// The reporting half of [`send_schedule_to_device_range`] — `on_progress(done, total)` fires
-/// after each device's write, `done` being the 1-based count pushed so far.
+/// `OperatingHoursDeviceSyncService.SyncRangeAsync` proper, taking an already-built schedule —
+/// `on_progress(done, total)` fires after each device's write, `done` being the 1-based count
+/// pushed so far. It takes `&AppState` rather than Tauri's `State` so the tests below can drive it
+/// without an app.
 async fn send_schedule_to_device_range_reporting(
     state: &AppState,
     start_device_id: i32,
@@ -836,21 +783,6 @@ mod tests {
             *progress.lock().expect("progress mutex poisoned"),
             vec![(1, 3), (2, 3), (3, 3)],
         );
-    }
-
-    /// The Phase 10 background task's entry point keeps working with nobody listening for
-    /// `OPS_BATCH_PROGRESS` — that is the reason [`send_schedule_to_device_range_reporting`]
-    /// exists as a separate, private function.
-    #[tokio::test]
-    async fn public_wrapper_tolerates_no_listener() {
-        let state = virtual_state();
-        let schedule = schedule_for_device_push(&[]);
-
-        let results = send_schedule_to_device_range(&state, 1, 2, &schedule)
-            .await
-            .expect("virtual mode never fails to borrow a service");
-
-        assert_eq!(results.len(), 2);
     }
 
     /// `BatchProgressValue => BatchTotal > 0 ? (double)BatchDone / BatchTotal * 100.0 : 0` —

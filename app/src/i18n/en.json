@@ -421,7 +421,6 @@
   "ServerMonitor_Demo": "Add demo traffic",
   "ServerMonitor_ConnectionTestLink": "Open server connection test (Connection status)",
 
-  "OperatingHours_AutosyncCountdown": "Auto-sync in {{seconds}}s",
   "OperatingHours_Day_MON": "Mon",
   "OperatingHours_Day_TUE": "Tue",
   "OperatingHours_Day_WED": "Wed",

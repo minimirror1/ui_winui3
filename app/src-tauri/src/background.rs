@@ -13,17 +13,23 @@
 //!    calls once the boot gate (`backendSettingsStore.backendTasksAllowed`) has settled.
 //!
 //! Teardown is Rust-owned: `lib.rs` calls [`stop_backend_services`] from both
-//! `WindowEvent::CloseRequested` and `RunEvent::ExitRequested`, so the SSE subscriptions, the
-//! dashboard log loop and the top-of-hour sync all stop with the window — one more than WinUI,
-//! which leaves `BackendDashboardSyncService` running until the process dies.
+//! `WindowEvent::CloseRequested` and `RunEvent::ExitRequested`, so the SSE subscriptions and the
+//! dashboard log loop both stop with the window — the dashboard loop being the one WinUI leaves
+//! running until the process dies.
 //!
 //! **`docs/architecture.md` §10 item 10 — no API key, no backend task.** The decision is
 //! [`acc_backend::services::backend_tasks_allowed`], re-checked here against the credential store
-//! on every start, so the frontend cannot talk the three services into existence without a key;
+//! on every start, so the frontend cannot talk the two services into existence without a key;
 //! see `acc_backend::services`' module doc. Each service re-checks its own half too.
 //!
+//! **No operating-hours write starts from here.** SET_OPERATE_TIME goes out only when the operator
+//! presses a send button on the Operating Hours page (`commands::ops`) — never at startup and
+//! never on a timer; `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that. The one
+//! hourly timer in this module is the SNTP clock sync ([`run_network_time_loop`]), which never
+//! writes to a device.
+//!
 //! This module holds the *adapters* the `acc-backend` services need and nothing else: the loops
-//! themselves live in `acc_backend::{sse, dashboard_sync, ops_autosync}`, where they are tested
+//! themselves live in `acc_backend::{sse, dashboard_sync}`, where they are tested
 //! without a socket or a COM port (this crate cannot be compiled on a host without the GUI
 //! system libraries, so logic does not belong here).
 
@@ -32,18 +38,13 @@ use std::time::Duration;
 
 use acc_backend::dashboard_sync::BackendDashboardSyncService;
 use acc_backend::http::{BoxFuture, ReqwestTransport};
-use acc_backend::ops_autosync::{
-    OperatingHoursAutoSyncService, OperatingHoursDeviceSync, OperatingHoursScheduleSource,
-};
 use acc_backend::services::{CancellationToken, ServiceTask, TaskSpawner};
 use acc_backend::sse::{BackendPowerSseService, PowerCommandSink};
 use acc_backend::{TrafficTap, TransportError};
-use acc_protocol::operating_hours::OperatingHoursSchedule;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::device::live_service;
-use crate::commands::ops;
 use crate::commands::settings::TimeSyncStatusDto;
 use crate::events::TIME_SYNC_STATUS;
 use crate::state::AppState;
@@ -113,78 +114,9 @@ impl PowerCommandSink for SerialPowerSink {
     }
 }
 
-/// `IOperatingHoursSource` for the top-of-hour task — the same server-then-cache load the
-/// Operating Hours page's "서버에서 불러오기" button runs.
-pub struct AppOperatingHoursSource {
-    app: AppHandle,
-}
-
-impl AppOperatingHoursSource {
-    /// A source over the app's backend settings and `operating-hours-cache.json`.
-    pub fn new(app: AppHandle) -> Self {
-        Self { app }
-    }
-}
-
-impl OperatingHoursScheduleSource for AppOperatingHoursSource {
-    fn load(&self) -> BoxFuture<'_, Option<OperatingHoursSchedule>> {
-        let app = self.app.clone();
-
-        Box::pin(async move {
-            let state = app.state::<AppState>();
-            let result = ops::load_from_server_or_cache(&state).await;
-
-            // `!result.Success || result.Schedule is null` — one early return in C#.
-            if !result.success {
-                return None;
-            }
-
-            result.schedule.as_ref().map(OperatingHoursSchedule::from)
-        })
-    }
-}
-
-/// `IOperatingHoursDeviceSyncService` for the top-of-hour task — the batch SET_OPERATE_TIME write
-/// over the configured scan range.
-pub struct AppOperatingHoursDeviceSync {
-    app: AppHandle,
-}
-
-impl AppOperatingHoursDeviceSync {
-    /// A device sync over whatever port the Connection section currently holds.
-    pub fn new(app: AppHandle) -> Self {
-        Self { app }
-    }
-}
-
-impl OperatingHoursDeviceSync for AppOperatingHoursDeviceSync {
-    fn sync_range(
-        &self,
-        start_device_id: i32,
-        end_device_id: i32,
-        schedule: OperatingHoursSchedule,
-    ) -> BoxFuture<'_, ()> {
-        let app = self.app.clone();
-
-        Box::pin(async move {
-            let state = app.state::<AppState>();
-            // Results are dropped, as in `RunOnceAsync`: there is no UI listening to an
-            // unattended hourly write, and a disconnected port must not stop the next hour's
-            // attempt. The failure is still visible in the serial traffic log.
-            let _ = ops::send_schedule_to_device_range(
-                &state,
-                start_device_id,
-                end_device_id,
-                &schedule,
-            )
-            .await;
-        })
-    }
-}
-
-/// `StartBackendServices()` — builds the three services and hands them to the supervisor.
+/// `StartBackendServices()` — builds the two services and hands them to the supervisor.
 ///
-/// Returns how many tasks actually started: `3` when the gate is open, `0` when it is shut
+/// Returns how many tasks actually started: `2` when the gate is open, `0` when it is shut
 /// (§10-10) or when a start is already in effect. `Err` only when the HTTP client itself cannot
 /// be constructed, in which case nothing started — the supervisor is never left half-up.
 pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Result<usize, String> {
@@ -197,10 +129,6 @@ pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Resul
             .lock()
             .expect("backend settings mutex poisoned");
         build_config(&settings)
-    };
-    let (scan_start_id, scan_end_id) = {
-        let settings = state.settings.lock().expect("settings mutex poisoned");
-        (settings.scan_start_id, settings.scan_end_id)
     };
 
     // Ask before building: a shut gate must not even construct a client.
@@ -222,13 +150,6 @@ pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Resul
         traffic_tap(&state),
         state.device_roster.clone(),
     ));
-    let autosync = Arc::new(OperatingHoursAutoSyncService::new(
-        &config,
-        scan_start_id,
-        scan_end_id,
-        Arc::new(AppOperatingHoursSource::new(app.clone())),
-        Arc::new(AppOperatingHoursDeviceSync::new(app.clone())),
-    ));
 
     // Each task's return type is spelled out because `ServiceTask` erases it: without the
     // annotation the closure's concrete future type never gets unsized to `BoxFuture`.
@@ -240,23 +161,15 @@ pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Resul
         Box::new(move |cancel: CancellationToken| -> BoxFuture<'static, ()> {
             Box::pin(async move { dashboard.run(cancel).await })
         });
-    let autosync_task: ServiceTask =
-        Box::new(move |cancel: CancellationToken| -> BoxFuture<'static, ()> {
-            Box::pin(async move { autosync.run(cancel).await })
-        });
 
     let mut supervisor = state
         .backend_services
         .lock()
         .expect("backend services mutex poisoned");
-    Ok(supervisor.start(
-        boot_gate_allowed,
-        &config,
-        vec![sse_task, dashboard_task, autosync_task],
-    ))
+    Ok(supervisor.start(boot_gate_allowed, &config, vec![sse_task, dashboard_task]))
 }
 
-/// `MainWindow_Closed`'s `Stop()` calls — one cancellation for all three services. Idempotent, so
+/// `MainWindow_Closed`'s `Stop()` calls — one cancellation for both services. Idempotent, so
 /// `WindowEvent::CloseRequested` and `RunEvent::ExitRequested` can both fire for one shutdown.
 pub fn stop_backend_services(app: &AppHandle) {
     app.state::<AppState>()
@@ -266,13 +179,12 @@ pub fn stop_backend_services(app: &AppHandle) {
         .stop();
 }
 
-/// Rebuilds the three backend loops from the settings on disk, if they are currently running.
+/// Rebuilds the two backend loops from the settings on disk, if they are currently running.
 ///
 /// C#'s `ISettingsService` is a singleton every loop reads live — `BackendDashboardSyncService
-/// .RunAsync` re-reads `BackendSyncIntervalSeconds` every iteration, `OperatingHoursAutoSyncService
-/// .RunOnceAsync` re-reads `ScanStartId`/`ScanEndId` every run, and `BackendPowerSseService` is
-/// built over that same singleton. [`start_backend_services`] instead hands each loop a one-shot
-/// `BackendConfig`/scan-range snapshot, so a save made while the loops are already running would
+/// .RunAsync` re-reads `BackendSyncIntervalSeconds` every iteration, and `BackendPowerSseService`
+/// is built over that same singleton. [`start_backend_services`] instead hands each loop a
+/// one-shot `BackendConfig` snapshot, so a save made while the loops are already running would
 /// otherwise never reach them; this restarts them on the new snapshot.
 ///
 /// A no-op when nothing is running — a save made before the boot gate opens (`docs/architecture.md`
@@ -325,7 +237,7 @@ pub async fn run_network_time_loop(app: AppHandle) {
     }
 }
 
-/// `setBackendTasksAllowed`'s Rust half — the frontend mirroring its boot gate onto the three
+/// `setBackendTasksAllowed`'s Rust half — the frontend mirroring its boot gate onto the two
 /// backend background services.
 ///
 /// `true` runs `StartBackendServices()` and reports how many tasks started (`0` if no key is

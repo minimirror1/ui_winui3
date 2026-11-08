@@ -4,7 +4,7 @@ title: Operating hours sync
 section: setup
 order: 30
 summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
-keywords: [operating hours, business hours, open, close, closed, schedule, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send to all#장치에-보내기, compare#장치와-비교, mismatch#장치와-비교, auto-sync#자동-동기화-배지]
+keywords: [operating hours, business hours, open, close, closed, schedule, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, compare#장치와-비교, mismatch#장치와-비교]
 screens: [setup/hours]
 ---
 
@@ -13,6 +13,12 @@ screens: [setup/hours]
 **Setup › Operating hours** is the screen for business hours per day of the week.
 On the left is the **Server Master Schedule**, on the right the **Device Stored Schedule**.
 Opening the screen loads the server schedule once automatically.
+
+> [!NOTE]
+> Devices are written **only when you press a button**. The program does not send operating
+> hours to the devices on its own — not when it starts and not at any set time. After changing the
+> server values, press **Send to this device** or **Send to all** under
+> [Sending to devices](#장치에-보내기).
 
 > [!SINCE 1.1.11]
 > Saving operating hours to the server exists from 1.1.11.
@@ -42,11 +48,6 @@ If no store has been picked yet you get this instead.
 In that case pick a store in
 [Store and server connection settings](manual:server-setup#서버-선택), press **Save**, and come back.
 
-## Auto-sync badge {#자동-동기화-배지}
-
-After a successful load from the server, an **Auto-sync in Ns** badge appears at the top right of
-the screen and counts down every second. The badge does not appear if you have never loaded.
-
 ## Device Stored Schedule {#장치-저장-스케줄}
 
 The right panel, with the **DEVICE** badge.
@@ -69,13 +70,28 @@ Days that differ from the server values have their row highlighted. A day with n
 
 ### Sending to devices {#장치에-보내기}
 
-The **Send** area at the bottom of the panel.
+The **Send** area at the bottom of the panel. These two buttons are the only way to write
+operating hours to a device, and they send only when pressed.
 
 - **Send to this device** — writes the server schedule to the one device you are looking at.
 - **Send to all** — writes it to every device in the **Device ID range**.
 
-During **Send to all** you get a **Batch send in progress…** hint and a progress bar, and when it
-ends, **Batch complete · … succeeded**.
+What gets sent is the values currently showing in the left **Server Master Schedule** panel.
+Edits you have not saved with **Push to Server** are sent as they are.
+
+The result shows up like this.
+
+- **Send to this device** — one line under the panel gives the device's answer. `OK` if it went
+  in, `Checksum mismatch.` if the confirmation value (checksum) the device returned does not match
+  what was sent, or the error text if communication failed. The device is then read back and the
+  badge next to the ID changes to **Match**, **Mismatch** or **No response**.
+- **Send to all** — while it runs you get a **Batch send in progress…** hint and a progress bar,
+  and when it ends the number of devices that succeeded is shown, as in
+  **Batch complete · 3/5 succeeded**. The device you are looking at is read back here too, to
+  refresh its badge.
+
+If some devices fail, the rest are still sent. The success count alone does not tell you which
+devices failed, so follow up with **Compare all**.
 
 > [!WARNING]
 > **Send to all** overwrites every device in the range. Before sending, check that the values in

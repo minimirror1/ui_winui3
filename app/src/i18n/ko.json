@@ -421,7 +421,6 @@
   "ServerMonitor_Demo": "데모 트래픽 추가",
   "ServerMonitor_ConnectionTestLink": "연결 상태에서 서버 연결 테스트 열기",
 
-  "OperatingHours_AutosyncCountdown": "자동 동기화까지 {{seconds}}초",
   "OperatingHours_Day_MON": "월",
   "OperatingHours_Day_TUE": "화",
   "OperatingHours_Day_WED": "수",

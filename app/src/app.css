@@ -88,8 +88,6 @@
      Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
   --ops-device-send-one-bg: #1d4f86; /* OperatingHoursSyncPage.xaml:576 Send-one Button Background */
   --ops-device-send-all-bg: #3b82f6; /* OperatingHoursSyncPage.xaml:590 Send-all Button Background */
-  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 56, AutoSyncBadge Background) — light. */
-  --ops-autosync-badge-bg: #2563eb; /* OpsAutoSyncBadgeBrush, OperatingHoursSyncPage.xaml:25 */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — light. */
   --ops-warning: #d97706; /* OpsWarningBrush, OperatingHoursSyncPage.xaml:26 */
 
@@ -300,8 +298,6 @@
      Same hex as light — WinUI hardcodes these, they are not ThemeResources. */
   --ops-device-send-one-bg: #1d4f86; /* OperatingHoursSyncPage.xaml:576 Send-one Button Background */
   --ops-device-send-all-bg: #3b82f6; /* OperatingHoursSyncPage.xaml:590 Send-all Button Background */
-  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 56, AutoSyncBadge Background) — dark. */
-  --ops-autosync-badge-bg: #1f4f88; /* OpsAutoSyncBadgeBrush, OperatingHoursSyncPage.xaml:39 */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — dark. */
   --ops-warning: #f59e0b; /* OpsWarningBrush, OperatingHoursSyncPage.xaml:40 */
 

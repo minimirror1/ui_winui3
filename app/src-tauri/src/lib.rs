@@ -64,8 +64,8 @@ pub fn run() {
             });
 
             // `App.xaml.cs:33` — step 2 of the start sequence: SNTP now, then hourly. Unlike the
-            // three backend services below it, this is not gated on the API key, so it starts
-            // here rather than waiting for the frontend's boot gate (see `background.rs`).
+            // backend services (SSE, dashboard sync), this is not gated on the API key, so it
+            // starts here rather than waiting for the frontend's boot gate (see `background.rs`).
             let time_sync_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 background::run_network_time_loop(time_sync_handle).await;
@@ -73,8 +73,8 @@ pub fn run() {
 
             Ok(())
         })
-        // `MainWindow_Closed` — `BackendPowerSseService.Stop()` /
-        // `OperatingHoursAutoSyncService.Stop()`, plus the dashboard sync loop WinUI forgot.
+        // `MainWindow_Closed` — `BackendPowerSseService.Stop()`, plus the dashboard sync loop WinUI
+        // forgot.
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                 background::stop_backend_services(window.app_handle());
@@ -166,7 +166,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Animatronics Control Center")
         // `RunEvent::ExitRequested` is the other half of the teardown: a quit that never raised
-        // `CloseRequested` (tray/menu quit, `tauri-plugin-process` restart) still stops the three
+        // `CloseRequested` (tray/menu quit, `tauri-plugin-process` restart) still stops both
         // services. `stop_backend_services` is idempotent, so both firing is fine.
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {

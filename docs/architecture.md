@@ -375,9 +375,10 @@ app/src-tauri/
 `backend_send_object_log` 로 노출. SSE 는 커맨드가 아니라 `backend_sse_start/stop` +
 이벤트로 다룬다 (`IBackendPowerSseService.Start/Stop` 과 동형).
 
-**operating-hours** (`IOperatingHoursSource`, `IOperatingHoursDeviceSyncService`, `IOperatingHoursAutoSyncService`)
+**operating-hours** (`IOperatingHoursSource`, `IOperatingHoursDeviceSyncService`)
 → `ops_load_from_server`, `ops_push_to_server`, `ops_send_to_device`, `ops_send_to_range`,
-`ops_compare_device`, `ops_compare_range`, `ops_autosync_start/stop`.
+`ops_compare_device`, `ops_compare_range`. `IOperatingHoursAutoSyncService` 는 이식하지 않는다 —
+장치 쓰기(SET_OPERATE_TIME)는 사용자가 전송 버튼을 눌렀을 때만 일어난다 (§9 #4).
 
 **settings** (`ISettingsService`, `IBackendApiKeyStore`, `IBackendSettingsPathProvider`)
 → `settings_get`, `settings_patch`, `settings_save`, `settings_paths`,
@@ -405,7 +406,6 @@ API 키 평문은 프런트로 되돌려 주지 않고 **존재 여부만** 반�
 | `backend://power-command` | `{ object_id, action }` | SSE → `POWER_CTRL` 포워딩 관측용 |
 | `time://sync-status` | `TimeSyncStatus` | `INetworkTimeService.StatusChanged` |
 | `ops://batch-progress` | `{ label, done, total }` | `OperatingHoursSyncViewModel.BatchDone/BatchTotal` |
-| `ops://autosync-countdown` | `{ seconds }` | `CountdownStartRequested` |
 
 **이벤트 폭주 주의**: `serial://traffic` 는 패킷마다 발생한다. 현행은 탭에서
 `EntryRecorded` 를 받아 VM 큐에 쌓고 75ms 마다 최대 500건만 UI 로 밀어 넣는다
@@ -467,7 +467,7 @@ UI 상태를 재구성하는 흐름이다. Zustand 로 옮길 때는 **단일 st
 
 // stores/operatingHoursStore.ts
 { serverDays: OpsDay[7], deviceDays: OpsDayView[7], deviceRange, currentDeviceId,
-  batch, compareResults, autoSyncCountdown }
+  batch, compareResults }
 
 // stores/settingsStore.ts     // SettingsService 미러 + optimistic write-through
 { settings: AppSettings, patch(), save(), isDirty }
@@ -682,7 +682,7 @@ UI 상태를 재구성하는 흐름이다. Zustand 로 옮길 때는 **단일 st
 | 1 | 앱 시작 즉시 + **1시간** | SNTP 동기화 `System.Threading.Timer` (`App.xaml.cs:33`, `NetworkTimeService.Start`) | Rust `tokio::time::interval` |
 | 2 | **5초**(기본, `BackendSyncIntervalSeconds`) | 장치별 `POST /objects/{id}/logs` 루프 (`BackendDashboardSyncService.RunAsync`) | Rust 태스크 |
 | 3 | 연결 유지 + **5초** 재연결 | 매핑된 object 마다 SSE 구독 태스크 (`BackendPowerSseService.Start` → `Task.Run` per objectId) | Rust 태스크 (objectId 별) |
-| 4 | **매시 정각** | 운영시간 서버→장치 자동 동기화 (`OperatingHoursAutoSyncService.GetDelayToNextTopOfHour`) | Rust 태스크 |
+| 4 | **매시 정각** | 운영시간 서버→장치 자동 동기화 (`OperatingHoursAutoSyncService.GetDelayToNextTopOfHour`) | **이식하지 않음** — 무인 SET_OPERATE_TIME 쓰기는 하지 않는다. 운영시간은 전송 버튼을 눌렀을 때만 장치에 쓴다 |
 | 5 | `PingIntervalSeconds`(기본 5초) | 대시보드 장치 상태 폴링 (`DashboardViewModel.RunStatusPollingLoopAsync`) | Rust 태스크 → `device://status-changed` |
 | 6 | 250/500/1000/2000/5000ms 선택 | 모터 상태 폴링 `PeriodicTimer` (`DeviceDetailViewModel.RunMotorsPollingLoopAsync`) | Rust 태스크, 화면 진입/이탈로 start/stop |
 | 7 | **16ms** ×2 | 시리얼/서버 트래픽 인디케이터 감쇠 `DispatcherTimer` (`MainWindow.xaml.cs:67-76`) — 활동 없으면 자동 정지 | 프런트 CSS 트랜지션 + 이벤트 타임스탬프 (타이머 불필요) |
@@ -690,7 +690,7 @@ UI 상태를 재구성하는 흐름이다. Zustand 로 옮길 때는 **단일 st
 | 9 | **1초** | 대시보드 시간 배지 갱신 (`DashboardViewModel.StartTimeBadgeTicker`) | 프런트 `setInterval` |
 | 10 | **1초** | 설정 화면 현재시각 갱신 (`SettingsViewModel.StartTimeSyncTicker`, 언로드 시 정지) | 프런트 `setInterval` + cleanup |
 | 11 | **1초 × 15** | 릴레이 자동 재잠금 카운트다운 (`DeviceDetailViewModel.StartRelayAutoLockTimer`) | 프런트 타이머 (안전 기능 — §10) |
-| 12 | **1초 × 60** | 운영시간 자동동기화 예고 카운트다운 (`OperatingHoursSyncPage.xaml.cs:33-55`) | 프런트 타이머 |
+| 12 | **1초 × 60** | 운영시간 자동동기화 예고 카운트다운 (`OperatingHoursSyncPage.xaml.cs:33-55`) | **이식하지 않음** — #4 와 함께 배지를 없앴다 |
 | 13 | 이벤트 | 시리얼 포트 백그라운드 읽기 루프 (`SerialPortWrapper.ReadLoop`, `Task.Run` + `Thread.Sleep(1)` 폴링) | Rust blocking 스레드 → mpsc |
 | 14 | 이벤트 | Fragment 세션 타임아웃/NACK 재전송 (`Core/Link/SessionManager.cs`, `FragmentReceiver`, `FragmentTransmitter`) | Rust `acc-link` 내부 타이머 |
 
@@ -703,7 +703,7 @@ UI 상태를 재구성하는 흐름이다. Zustand 로 옮길 때는 **단일 st
 5. `MainWindow.Activate()`
 6. API 키가 비어 있으면 `BackendApiKeyPromptDialog` 표시 → 저장
 7. API 키가 있으면 `BackendPowerSseService.Start()`, `BackendDashboardSyncService.Start()`,
-   `OperatingHoursAutoSyncService.Start()`
+   `OperatingHoursAutoSyncService.Start()` — Tauri 는 앞의 둘만 기동한다 (`OperatingHoursAutoSyncService` 는 이식하지 않음, §9 #4)
 
 종료 시 (`MainWindow_Closed`, `MainWindow.xaml.cs:358-371`): 이벤트 구독 해제, 타이머 정지,
 `BackendPowerSseService.Stop()`, `OperatingHoursAutoSyncService.Stop()`.

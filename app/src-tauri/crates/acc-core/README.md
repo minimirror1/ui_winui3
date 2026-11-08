@@ -210,7 +210,6 @@ Some(&app_settings.ping_time_zone_id), time_service.utc_now())` is exactly the
 
 Still assigned to `acc-core` by `docs/migration-status.md`:
 
-- The operating-hours auto-sync service (`OperatingHoursAutoSyncService`).
 - The serial / COM-raw / backend traffic taps.
 
 ## Tests

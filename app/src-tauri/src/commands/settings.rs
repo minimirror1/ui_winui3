@@ -185,30 +185,17 @@ pub fn set_last_port_auto_connect(
 /// is not on the ISO 3166-1 list is refused rather than defaulted.
 #[tauri::command]
 pub fn settings_patch(
-    app: AppHandle,
     state: State<AppState>,
     patch: SettingsPatch,
 ) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
-    let scan_range_before = settings.normalized_scan_range();
 
     apply_settings_patch(&mut settings, patch)?;
 
     settings
         .save(&state.settings_file)
         .map_err(|err| err.to_string())?;
-    let scan_range_changed = settings.normalized_scan_range() != scan_range_before;
-    let dto = AppSettingsDto::from(&*settings);
-    drop(settings);
-
-    // `OperatingHoursAutoSyncService.RunOnceAsync` 는 매 실행마다 `ScanStartId`/`ScanEndId` 를
-    // 다시 읽지만, 이쪽 루프는 시작할 때의 범위를 들고 있다. 범위가 실제로 바뀐 저장에서만
-    // 다시 세운다 — 숫자 칸에서 포커스가 빠질 때마다 세 루프를 재시작하지 않도록.
-    if scan_range_changed {
-        crate::background::restart_backend_services_if_running(&app);
-    }
-
-    Ok(dto)
+    Ok(AppSettingsDto::from(&*settings))
 }
 
 /// The field-by-field half of [`settings_patch`], split out so a refused patch is testable without

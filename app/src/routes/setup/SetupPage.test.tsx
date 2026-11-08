@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { SetupPage } from "./SetupPage";
 import { useHelpStore } from "@/stores/helpStore";
-import { getTopicForScreen } from "@/manual";
+import { getTopic, getTopicForScreen } from "@/manual";
 
 // Flushes the rejected IPC promises the mounted pages fire when rendering outside a Tauri
 // webview, so later assertions don't trip React's act() warning.
@@ -50,6 +50,30 @@ describe("SetupPage", () => {
 
     expect(screen.getByText("서버 마스터 스케줄")).toBeInTheDocument();
     expect(screen.getByText("장치 저장 스케줄")).toBeInTheDocument();
+  });
+
+  it("puts the explicit schedule send buttons on the Hours tab, with no countdown badge", async () => {
+    renderAt("/setup/hours");
+    await flushIpc();
+
+    // The only way a schedule reaches a device now is these two buttons — see
+    // `test/no-auto-operating-hours-send.test.ts`.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled(),
+    );
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+    expect(screen.queryByText(/자동 동기화/)).not.toBeInTheDocument();
+  });
+
+  it("links the Hours tab's 도움말 button to the topic that explains how to send a schedule", async () => {
+    renderAt("/setup/hours");
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "도움말" }));
+
+    const topicId = useHelpStore.getState().topicId;
+    expect(topicId).toBe("operating-hours");
+    expect(getTopic("ko", topicId!)?.body).toContain("이 장치에 보내기");
   });
 
   it("mounts the App tab at /setup/app", async () => {
