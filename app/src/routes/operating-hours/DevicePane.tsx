@@ -8,8 +8,9 @@ import { cn } from "@/lib/cn";
 import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
 import {
   selectBatchProgressValue,
-  selectCanSendToDevices,
+  selectSendBlockedReason,
   useOperatingHoursStore,
+  type OpsSendBlockedReason,
 } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import {
@@ -35,6 +36,13 @@ const ERR_BADGE_LABEL_KEY: Record<OpsDeviceReadError, string> = {
 
 /** Ties the note under the send buttons to the buttons it explains. */
 const SEND_BLOCKED_REASON_ID = "ops-send-blocked-reason";
+
+/** What the note under the send buttons says, by what holds them off. */
+const SEND_BLOCKED_NOTE_KEY: Record<OpsSendBlockedReason, string> = {
+  notLoaded: "OperatingHours_Device_SendBlocked_NotLoaded",
+  loadFailed: "OperatingHours_Device_SendBlocked_LoadFailed",
+  equalTimes: "OperatingHours_Device_SendBlocked_EqualTimes",
+};
 
 /** The IDs a device can have: the range inputs' own `min`/`max`, and what the backend clamps to (a `u8`). */
 const DEVICE_ID_MIN = 0;
@@ -63,8 +71,9 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
  * "Send to all" and "Compare all" walk — and ‹ › step through the same list. Picking an ID reads
  * that device (GET_OPERATE_TIME only); nothing is written.
  *
- * The two send buttons stay off until the server schedule has loaded (`selectCanSendToDevices`),
- * and the note under them says why and offers the load again. The compare buttons only read from
+ * The two send buttons stay off until the server schedule has loaded and no row of it opens and
+ * closes at the same minute (`selectSendBlockedReason`), and the note under them says which, and
+ * offers the load again when the load is what is missing. The compare buttons only read from
  * devices and are not gated.
  *
  * "장치 값 다시 읽기" reads the selected device again on demand — GET_OPERATE_TIME only, nothing is
@@ -92,7 +101,7 @@ export function DevicePane() {
   const batchTotal = useOperatingHoursStore((state) => state.batchTotal);
   const compareBusy = useOperatingHoursStore((state) => state.compareBusy);
   const loadStatus = useOperatingHoursStore((state) => state.loadStatus);
-  const canSend = useOperatingHoursStore(selectCanSendToDevices);
+  const sendBlockedReason = useOperatingHoursStore(selectSendBlockedReason);
   const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
   const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
   const setCurrentDeviceId = useOperatingHoursStore((state) => state.setCurrentDeviceId);
@@ -105,6 +114,7 @@ export function DevicePane() {
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
 
   const busy = deviceReading || deviceSending || isBatchInProgress || compareBusy;
+  const canSend = sendBlockedReason === null;
   const deviceIds = deviceIdOptions(deviceRangeFrom, deviceRangeTo, currentDeviceId);
   const sendBlockedReasonId = canSend ? undefined : SEND_BLOCKED_REASON_ID;
   const badgeLabelKey =
@@ -329,27 +339,25 @@ export function DevicePane() {
         </Button>
       </div>
 
-      {!canSend && (
+      {sendBlockedReason !== null && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
           <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
-            {t(
-              loadStatus === "error"
-                ? "OperatingHours_Device_SendBlocked_LoadFailed"
-                : "OperatingHours_Device_SendBlocked_NotLoaded",
-            )}
+            {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loadStatus === "loading"}
-            onClick={() => void loadFromServer()}
-            className="bg-[hsl(var(--background))]"
-          >
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Download size={13} aria-hidden="true" />
-              {t("OperatingHours_Server_LoadButton")}
-            </span>
-          </Button>
+          {sendBlockedReason !== "equalTimes" && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={loadStatus === "loading"}
+              onClick={() => void loadFromServer()}
+              className="bg-[hsl(var(--background))]"
+            >
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Download size={13} aria-hidden="true" />
+                {t("OperatingHours_Server_LoadButton")}
+              </span>
+            </Button>
+          )}
         </div>
       )}
     </section>

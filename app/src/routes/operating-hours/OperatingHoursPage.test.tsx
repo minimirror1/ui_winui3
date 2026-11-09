@@ -568,3 +568,111 @@ describe("Operating Hours — the help sheet does not drop unsaved edits", () =>
     expect(screen.getByText(MANUAL_PAGE)).toBeInTheDocument();
   });
 });
+
+/**
+ * The whole page, through the real store: a row that opens and closes at the same minute is flagged
+ * in the server pane, and "서버로 전송" and both device send buttons stay off until it is fixed. The
+ * "휴무" switch is the way to close a day — nothing on the page turns 00:00–00:00 into one.
+ */
+describe("Operating Hours — a day that opens and closes at the same minute blocks every write", () => {
+  const SEND_ONE = /이 장치에 보내기$/;
+  const SEND_ALL = /전체 전송$/;
+  const PUSH = /서버로 전송$/;
+  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
+  const DEVICE_NOTE = /서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않습니다/;
+
+  /** Monday's row in the server pane — the one `월` label whose row holds time fields. */
+  function mondayRow(): HTMLElement {
+    const label = screen
+      .getAllByText("월")
+      .find((element) => element.closest("button") === null && element.parentElement?.querySelector('input[type="time"]'));
+    return label!.parentElement!;
+  }
+
+  function mondayFields(): HTMLInputElement[] {
+    return Array.from(mondayRow().querySelectorAll<HTMLInputElement>('input[type="time"]'));
+  }
+
+  function expectAllWritesOn() {
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(DEVICE_NOTE)).not.toBeInTheDocument();
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED);
+    vi.mocked(opsPushToServer).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDevice).mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+  });
+
+  it("clearing a row's two fields leaves 00:00–00:00: flagged, every write off, and the 휴무 switch is the way out", async () => {
+    render(<OperatingHoursRoute />);
+    await flush();
+    expectAllWritesOn();
+
+    fireEvent.change(mondayFields()[0], { target: { value: "" } });
+    fireEvent.change(mondayFields()[1], { target: { value: "" } });
+    await flush();
+
+    // Flagged under Monday's row, still an open day — and every button that would write it is off.
+    expect(within(mondayRow()).getByText(ROW_MESSAGE)).toBeInTheDocument();
+    expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(DEVICE_NOTE)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: PUSH }));
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    await flush();
+
+    expect(opsPushToServer).not.toHaveBeenCalled();
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+
+    // The switch closes the day on purpose; only then is a closed Monday (0/0) what goes out.
+    fireEvent.click(within(mondayRow()).getByRole("switch"));
+    await flush();
+
+    expectAllWritesOn();
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    await flush();
+
+    expect(opsSendToDevice).toHaveBeenCalledTimes(1);
+    expect(opsSendToDevice).toHaveBeenCalledWith(1, [
+      { dayOfWeek: "MON", openMinutes: 0, closeMinutes: 0 },
+      ...["TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 540, closeMinutes: 1320 })),
+      { dayOfWeek: "SAT", openMinutes: 0, closeMinutes: 0 },
+      { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+    ]);
+  });
+
+  it("an equal pair typed into the weekday form never reaches the rows, so nothing is blocked", async () => {
+    render(<OperatingHoursRoute />);
+    await flush();
+    const form = within(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" }));
+
+    fireEvent.change(form.getByLabelText("오픈"), { target: { value: "00:00" } });
+    fireEvent.change(form.getByLabelText("마감"), { target: { value: "00:00" } });
+    fireEvent.click(form.getByRole("button", { name: "월" }));
+    await flush();
+
+    expect(form.getByRole("button", { name: "선택한 요일에 적용" })).toBeDisabled();
+    expect(form.getByText(/여는 시간과 닫는 시간이 같습니다/)).toBeInTheDocument();
+    // The form refuses before any row changes: Monday is as loaded, the writes stay on.
+    expect(mondayFields().map((field) => field.value)).toEqual(["09:00", "22:00"]);
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+  });
+});

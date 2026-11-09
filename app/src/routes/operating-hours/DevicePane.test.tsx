@@ -733,6 +733,159 @@ describe("DevicePane — send buttons wait for a loaded server schedule", () => 
 });
 
 /**
+ * A row that is not closed but opens and closes at the same minute would go out as a closed day —
+ * 00:00–00:00 is how the wire says "closed" — so the send buttons stay off while one is on screen.
+ * The note under them says why, and has no "load again" button: a load is not what is missing.
+ */
+describe("DevicePane — send buttons wait for rows that mean what they show", () => {
+  const SEND_ONE = /이 장치에 보내기$/;
+  const SEND_ALL = /전체 전송$/;
+  const LOAD_AGAIN = /서버에서 불러오기$/;
+  const EQUAL_TIMES_NOTE =
+    "서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않습니다. 해당 요일의 시간을 고치거나 휴무로 지정하세요.";
+  const NOT_LOADED_NOTE = "서버에서 운영시간을 불러온 뒤에 장치로 보낼 수 있습니다.";
+  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/;
+
+  /** Mon–Sun 09:00–22:00, with Monday replaced. */
+  const week = (monday: Partial<OpsServerDay>): OpsServerDay[] =>
+    OPS_DAY_META.map(({ key }) => ({
+      dayKey: key,
+      openMinutes: 540,
+      closeMinutes: 1320,
+      isClosed: false,
+      ...(key === "MON" ? monday : {}),
+    }));
+
+  /** A load that succeeded, with Monday 00:00–00:00 on screen and the open switch off. */
+  function loadedWithEqualMonday() {
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      schedule: LOADED_SCHEDULE,
+      serverDays: week({ openMinutes: 0, closeMinutes: 0 }),
+    });
+  }
+
+  beforeEach(() => {
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("loaded, but a day opens and closes at the same minute: both send buttons are off and the note says so, with no load button", () => {
+    loadedWithEqualMonday();
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(EQUAL_TIMES_NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: LOAD_AGAIN })).not.toBeInTheDocument();
+    expect(screen.queryByText(NOT_LOADED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+  });
+
+  it("names an equal pair that is not midnight the same way", () => {
+    loadedWithEqualMonday();
+    useOperatingHoursStore.setState({ serverDays: week({ openMinutes: 540, closeMinutes: 540 }) });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByText(EQUAL_TIMES_NOTE)).toBeInTheDocument();
+  });
+
+  it("ties the note to both send buttons for assistive technology", () => {
+    loadedWithEqualMonday();
+
+    render(<DevicePane />);
+
+    const note = screen.getByText(EQUAL_TIMES_NOTE);
+    expect(note.id).not.toBe("");
+    expect(screen.getByRole("button", { name: SEND_ONE })).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.getByRole("button", { name: SEND_ALL })).toHaveAttribute("aria-describedby", note.id);
+  });
+
+  it("clicking a disabled send button sends nothing, and nothing is read back either", () => {
+    loadedWithEqualMonday();
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+  });
+
+  it("leaves the compare buttons and the re-read alone — they only read from devices", () => {
+    loadedWithEqualMonday();
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: /이 장치와 비교$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /전체 비교$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /장치 값 다시 읽기$/ })).toBeEnabled();
+  });
+
+  it.each([
+    ["a time of the day is changed", { openMinutes: 0, closeMinutes: 600 }],
+    ["the day is marked closed", { isClosed: true }],
+    ["the day is marked closed over 00:00–00:00", { openMinutes: 0, closeMinutes: 0, isClosed: true }],
+  ] as const)("turns the buttons on and the note off when %s", (_what, fix) => {
+    loadedWithEqualMonday();
+    render(<DevicePane />);
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+
+    act(() => {
+      useOperatingHoursStore.getState().setServerDay("MON", fix);
+    });
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(EQUAL_TIMES_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SEND_ONE })).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("names the load first when it is missing too — loading again is what fixes the rows on screen", () => {
+    loadedWithEqualMonday();
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+
+    render(<DevicePane />);
+
+    expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(EQUAL_TIMES_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: LOAD_AGAIN })).toBeEnabled();
+  });
+
+  it("says it in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    loadedWithEqualMonday();
+
+    render(<DevicePane />);
+
+    expect(
+      screen.getByText(
+        "Some days in the Server Master Schedule have the same open and close time, so nothing is sent to devices. Change the times of those days or mark them closed.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to this device" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send to all" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Load from Server" })).not.toBeInTheDocument();
+  });
+});
+
+/**
  * "장치 값 다시 읽기" — an on-demand GET_OPERATE_TIME of the selected device. It reads and nothing
  * else: no send command is reachable from it, even while the send buttons are on.
  */

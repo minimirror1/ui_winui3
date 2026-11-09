@@ -85,6 +85,22 @@ function toDayDtos(days: OpsServerDay[]): OperatingHoursDayDto[] {
   }));
 }
 
+/**
+ * A day that is not marked closed but opens and closes at the same minute.
+ *
+ * The wire has no closed flag — open 0 and close 0 *is* "closed" — so a row of 00:00–00:00 would be
+ * written, to a device and to the server, as a closed day while the screen shows an open one, and
+ * an equal non-zero pair (09:00–09:00) has no meaning the protocol defines. The "휴무" switch is the
+ * only way to close a day, so such a row is invalid until a time changes or that switch goes on; it
+ * is never turned into a closed day behind the operator's back. Open later than close (overnight)
+ * is not judged here: what the firmware makes of it is not known.
+ */
+export function isEqualTimeDay(
+  day: Pick<OpsServerDay, "isClosed" | "openMinutes" | "closeMinutes">,
+): boolean {
+  return !day.isClosed && day.openMinutes === day.closeMinutes;
+}
+
 /** `ComputeIsDiff` — minute-based, closed-flag mismatch always counts. */
 function computeIsDiff(
   server: OpsServerDay,
@@ -290,6 +306,11 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   pushToServer: async () => {
+    // The same line as the disabled "서버로 전송" button: a row that opens and closes at the same
+    // minute would be saved as a closed day, not the one the screen shows.
+    if (selectHasEqualTimeDays(get())) {
+      return;
+    }
     set({ pushing: true });
     try {
       const result = await opsPushToServer(toDayDtos(get().serverDays));
@@ -478,7 +499,8 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   sendToCurrentDevice: async () => {
     // The same gate as the disabled buttons: with no loaded schedule there is nothing to send but
-    // the initial 09:00–22:00 rows, so a call that gets past the UI still reaches no device.
+    // the initial 09:00–22:00 rows, and a row with equal open and close times would go out as a
+    // closed day — so a call that gets past the UI still reaches no device.
     if (!selectCanSendToDevices(get())) {
       return;
     }
@@ -585,12 +607,36 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
  * (the operator keeps their edits and can see what was there) but are not sendable: the last
  * contact with the server failed, so the screen can no longer be vouched for. They become
  * sendable again once a load succeeds — "서버에서 불러오기" is the retry. A failed save leaves the
- * same state. Edits made while loaded stay sendable; they change `serverDays`, not `loadStatus`.
+ * same state. Edits made while loaded stay sendable — they change `serverDays`, not `loadStatus` —
+ * unless one leaves a day opening and closing at the same minute ([`isEqualTimeDay`]): that row
+ * would reach the device as a closed day, so nothing is sent until it is fixed or marked closed.
  */
 export function selectCanSendToDevices(
-  state: Pick<OperatingHoursState, "loadStatus" | "schedule">,
+  state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays">,
 ): boolean {
-  return state.loadStatus === "loaded" && state.schedule !== null;
+  return selectSendBlockedReason(state) === null;
+}
+
+/** What holds the device send buttons off — see [`selectSendBlockedReason`]. */
+export type OpsSendBlockedReason = "notLoaded" | "loadFailed" | "equalTimes";
+
+/**
+ * Why [`selectCanSendToDevices`] is `false` — the one reason the note under the send buttons gives —
+ * or `null` while the rows may be sent. A load that has not succeeded is named first: it is what
+ * "서버에서 불러오기" fixes, and a successful load replaces the rows anyway.
+ */
+export function selectSendBlockedReason(
+  state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays">,
+): OpsSendBlockedReason | null {
+  if (state.loadStatus !== "loaded" || state.schedule === null) {
+    return state.loadStatus === "error" ? "loadFailed" : "notLoaded";
+  }
+  return selectHasEqualTimeDays(state) ? "equalTimes" : null;
+}
+
+/** Whether any row in the editor is an [`isEqualTimeDay`] — it keeps "서버로 전송" off as well as the device sends. */
+export function selectHasEqualTimeDays(state: Pick<OperatingHoursState, "serverDays">): boolean {
+  return state.serverDays.some(isEqualTimeDay);
 }
 
 /**

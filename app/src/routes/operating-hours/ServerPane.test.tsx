@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import i18n from "@/i18n";
+import { opsPushToServer } from "@/ipc/operatingHours";
+import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
+import { OPS_DAY_META, type OpsDayKey } from "./dayMeta";
 import { ServerPane } from "./ServerPane";
 
 vi.mock("@/ipc/operatingHours", () => ({
@@ -218,5 +221,208 @@ describe("ServerPane — action icons (OperatingHoursSyncPage.xaml:170/:178 Font
     expect(
       screen.getByRole("button", { name: /서버로 전송$/ }).querySelector("svg.lucide-upload"),
     ).toBeInTheDocument();
+  });
+});
+
+/**
+ * 00:00–00:00 is how the wire says "closed" (there is no closed flag) and an equal non-zero pair has
+ * no meaning of its own, so a row that is not closed but opens and closes at the same minute is
+ * invalid: it says so under itself, "서버로 전송" stays off, and the row is never turned into a closed
+ * day for the operator — the "휴무" switch is the only way to close it. The device sends follow the
+ * same rows (`DevicePane.test.tsx`, `operatingHoursStore.test.ts`).
+ */
+describe("ServerPane — a row that opens and closes at the same minute", () => {
+  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
+  const PUSH = /서버로 전송$/;
+
+  /** Mon–Sun 09:00–22:00, with the given days replaced. */
+  function week(replace: Partial<Record<OpsDayKey, Omit<OpsServerDay, "dayKey">>> = {}): OpsServerDay[] {
+    return OPS_DAY_META.map(({ key }) => ({
+      dayKey: key,
+      openMinutes: 540,
+      closeMinutes: 1320,
+      isClosed: false,
+      ...replace[key],
+    }));
+  }
+
+  /** A day's row in the table: its label's parent holds the two time fields, the switch and the message. */
+  function dayRow(day: string): HTMLElement {
+    const label = screen.getAllByText(day).find((element) => element.closest("button") === null)!;
+    return label.parentElement!;
+  }
+
+  function timeFields(day: string): HTMLInputElement[] {
+    return Array.from(dayRow(day).querySelectorAll<HTMLInputElement>('input[type="time"]'));
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(opsPushToServer).mockReset();
+    vi.mocked(opsPushToServer).mockResolvedValue({
+      success: false,
+      fromCache: false,
+      message: "Backend is unreachable.",
+      code: null,
+      schedule: null,
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("says so under that row alone, ties its two fields and the push button to the message, and keeps the row open", () => {
+    useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 0, closeMinutes: 0, isClosed: false } }) });
+
+    render(<ServerPane />);
+
+    const message = within(dayRow("월")).getByText(ROW_MESSAGE);
+    expect(message).toHaveAttribute("role", "alert");
+    expect(message.id).not.toBe("");
+    for (const field of timeFields("월")) {
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(field).toHaveAttribute("aria-describedby", message.id);
+    }
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+    expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", message.id);
+
+    // Only Monday is flagged, and it is still an open day: nothing closed it for the operator.
+    expect(screen.getAllByText(ROW_MESSAGE)).toHaveLength(1);
+    for (const field of timeFields("화")) {
+      expect(field).not.toHaveAttribute("aria-invalid");
+      expect(field).not.toHaveAttribute("aria-describedby");
+    }
+    expect(within(dayRow("월")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(timeFields("월").map((field) => field.value)).toEqual(["00:00", "00:00"]);
+  });
+
+  it("flags an equal pair that is not midnight the same way, once per row", () => {
+    useOperatingHoursStore.setState({
+      serverDays: week({ TUE: { openMinutes: 540, closeMinutes: 540, isClosed: false }, THU: { openMinutes: 1439, closeMinutes: 1439, isClosed: false } }),
+    });
+
+    render(<ServerPane />);
+
+    expect(screen.getAllByText(ROW_MESSAGE)).toHaveLength(2);
+    const tuesdayMessage = within(dayRow("화")).getByText(ROW_MESSAGE);
+    const thursdayMessage = within(dayRow("목")).getByText(ROW_MESSAGE);
+    expect(tuesdayMessage.id).not.toBe(thursdayMessage.id);
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+    // One reason is enough for the button; it is the first flagged row's.
+    expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", tuesdayMessage.id);
+  });
+
+  it("raises the message when a row's own fields are edited into the same time, and takes it away again", () => {
+    useOperatingHoursStore.setState({ serverDays: week() });
+    render(<ServerPane />);
+    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+
+    fireEvent.change(timeFields("수")[1], { target: { value: "09:00" } });
+
+    expect(within(dayRow("수")).getByText(ROW_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+
+    fireEvent.change(timeFields("수")[1], { target: { value: "09:01" } });
+
+    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(timeFields("수")[1]).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+  });
+
+  it("flags 00:00–00:00 when both fields of a row are cleared — what used to go out as a closed day", () => {
+    useOperatingHoursStore.setState({ serverDays: week() });
+    render(<ServerPane />);
+
+    fireEvent.change(timeFields("금")[0], { target: { value: "" } });
+    fireEvent.change(timeFields("금")[1], { target: { value: "" } });
+
+    expect(timeFields("금").map((field) => field.value)).toEqual(["00:00", "00:00"]);
+    expect(within(dayRow("금")).getByText(ROW_MESSAGE)).toBeInTheDocument();
+    expect(within(dayRow("금")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+  });
+
+  it("is cleared by the 휴무 switch, the one way to close a day — the row keeps the times it had", () => {
+    useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 0, closeMinutes: 0, isClosed: false } }) });
+    render(<ServerPane />);
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+
+    fireEvent.click(within(dayRow("월")).getByRole("switch"));
+
+    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    for (const field of timeFields("월")) {
+      expect(field).toBeDisabled();
+      expect(field).not.toHaveAttribute("aria-invalid");
+    }
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+    expect(useOperatingHoursStore.getState().serverDays[0]).toEqual({
+      dayKey: "MON",
+      openMinutes: 0,
+      closeMinutes: 0,
+      isClosed: true,
+    });
+  });
+
+  it("is no error for a closed day, with 00:00 on both fields or any equal pair behind its switch", () => {
+    useOperatingHoursStore.setState({
+      serverDays: week({
+        SAT: { openMinutes: 0, closeMinutes: 0, isClosed: true },
+        SUN: { openMinutes: 600, closeMinutes: 600, isClosed: true },
+      }),
+    });
+
+    render(<ServerPane />);
+
+    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+    expect(screen.getByRole("button", { name: PUSH })).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("leaves a row that opens after it closes alone", () => {
+    useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 1320, closeMinutes: 120, isClosed: false } }) });
+
+    render(<ServerPane />);
+
+    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+  });
+
+  it("keeps the push button off for such a row — a click saves nothing — and lets it save once the row is fixed", async () => {
+    useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 540, closeMinutes: 540, isClosed: false } }) });
+    render(<ServerPane />);
+
+    fireEvent.click(screen.getByRole("button", { name: PUSH }));
+    expect(opsPushToServer).not.toHaveBeenCalled();
+
+    fireEvent.change(timeFields("월")[1], { target: { value: "18:00" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: PUSH }));
+    });
+
+    expect(opsPushToServer).toHaveBeenCalledTimes(1);
+    expect(opsPushToServer).toHaveBeenCalledWith([
+      { dayOfWeek: "MON", openMinutes: 540, closeMinutes: 1080 },
+      ...["TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 540, closeMinutes: 1320 })),
+    ]);
+  });
+
+  it("says it in English too, naming the switch as the row labels it", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 0, closeMinutes: 0, isClosed: false } }) });
+
+    render(<ServerPane />);
+
+    expect(
+      within(dayRow("Mon")).getByText("Open and close times are the same. Use the 'Closed' switch to mark a closed day."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Push to Server" })).toBeDisabled();
   });
 });

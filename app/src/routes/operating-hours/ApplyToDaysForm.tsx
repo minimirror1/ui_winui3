@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { isEqualTimeDay, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META, type OpsDayKey } from "./dayMeta";
 import { timeInputValueToMinutes } from "./time";
 
@@ -12,21 +12,33 @@ import { timeInputValueToMinutes } from "./time";
  * written to every weekday the operator picks, instead of once per row of the table below.
  *
  * The time fields start empty, so the time is something the operator enters rather than a default
- * the days inherit, and "apply" stays off until there is both a time and at least one day. Picking
- * days changes nothing by itself; days that are not picked keep their row as it is. It edits the
- * same on-screen rows the table does (`setServerDays`) — nothing is saved to the server or written
- * to a device until the operator presses "서버로 전송" or one of the device send buttons.
+ * the days inherit, and "apply" stays off until there is both a time and at least one day. Two equal
+ * times are not a time (`isEqualTimeDay`): 00:00–00:00 would be read as a closed day, so "apply"
+ * stays off and a message points at the "휴무로 적용" switch instead of closing the days for the
+ * operator. Picking days changes nothing by itself; days that are not picked keep their row as it
+ * is. It edits the same on-screen rows the table does (`setServerDays`) — nothing is saved to the
+ * server or written to a device until the operator presses "서버로 전송" or one of the device send
+ * buttons.
  */
 export function ApplyToDaysForm() {
   const { t } = useTranslation();
   const setServerDays = useOperatingHoursStore((state) => state.setServerDays);
   const daysLabelId = useId();
+  const equalTimesId = useId();
   const [open, setOpen] = useState("");
   const [close, setClose] = useState("");
   const [closed, setClosed] = useState(false);
   const [days, setDays] = useState<OpsDayKey[]>([]);
 
-  const hasTime = closed || (open !== "" && close !== "");
+  const timesEntered = open !== "" && close !== "";
+  const equalTimes =
+    timesEntered &&
+    isEqualTimeDay({
+      isClosed: closed,
+      openMinutes: timeInputValueToMinutes(open),
+      closeMinutes: timeInputValueToMinutes(close),
+    });
+  const hasTime = closed || (timesEntered && !equalTimes);
 
   const toggleDay = (key: OpsDayKey) =>
     setDays((current) => (current.includes(key) ? current.filter((day) => day !== key) : [...current, key]));
@@ -59,6 +71,8 @@ export function ApplyToDaysForm() {
             className="w-28"
             disabled={closed}
             value={open}
+            aria-invalid={equalTimes || undefined}
+            aria-describedby={equalTimes ? equalTimesId : undefined}
             onChange={(event) => setOpen(event.target.value)}
           />
         </label>
@@ -69,6 +83,8 @@ export function ApplyToDaysForm() {
             className="w-28"
             disabled={closed}
             value={close}
+            aria-invalid={equalTimes || undefined}
+            aria-describedby={equalTimes ? equalTimesId : undefined}
             onChange={(event) => setClose(event.target.value)}
           />
         </label>
@@ -77,6 +93,11 @@ export function ApplyToDaysForm() {
           <Switch checked={closed} onCheckedChange={setClosed} aria-label={t("OperatingHours_Apply_Closed")} />
         </div>
       </div>
+      {equalTimes && (
+        <p id={equalTimesId} role="alert" className="break-keep text-xs text-[var(--conn-critical)]">
+          {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Apply_Closed") })}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span id={daysLabelId} className="text-xs text-[hsl(var(--muted-foreground))]">
@@ -98,7 +119,13 @@ export function ApplyToDaysForm() {
             );
           })}
         </div>
-        <Button size="sm" disabled={!hasTime || days.length === 0} onClick={apply} className="ml-auto">
+        <Button
+          size="sm"
+          disabled={!hasTime || days.length === 0}
+          aria-describedby={equalTimes ? equalTimesId : undefined}
+          onClick={apply}
+          className="ml-auto"
+        >
           {t("OperatingHours_Apply_Button")}
         </Button>
       </div>

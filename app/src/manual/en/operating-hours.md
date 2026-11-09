@@ -45,6 +45,11 @@ also edit its **Open** and **Close** time, or its **Closed** switch, in the tabl
   time on more days, just pick those days again.
 - **Apply as closed** makes the picked days closed. Applying a time to a day that was closed opens
   it again.
+- If **Open** and **Close** are typed as the same time, **Apply to selected days** stays off. If the
+  two times of a day in the table become the same, a message appears under that row, and
+  **Push to Server** and the two buttons in the Sending to devices section below stay off until you
+  change a time or turn **Closed** on. A device reads 00:00–00:00 as closed, not as open 24 hours,
+  so a closed day is set only with **Apply as closed** or the **Closed** switch in the table.
 - Applying changes only the table on screen. Saving to the server takes **Push to Server**, and
   writing to the devices takes a press on a button in the Sending to devices section below.
 
@@ -131,6 +136,10 @@ screen are never sent in that state. A schedule loaded from the server, or shown
 **Loaded from cache**, counts as loaded, and edits you make after that are sent as they are. If
 loading again or **Push to Server** fails, the buttons go off again — press **Load from Server**
 to retry.
+
+The two buttons are also off while a day in the **Server Master Schedule** has the same **Open** and
+**Close** time, and a note under them says so. Change that day's time or turn **Closed** on and they
+work again.
 
 The result shows up like this.
 

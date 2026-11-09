@@ -1,9 +1,10 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { isEqualTimeDay, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
@@ -16,9 +17,14 @@ import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
  * rather than being folded into the status line, so it survives a glance. [`ApplyToDaysForm`]
  * above the table takes one time and writes it to the days the operator picks; the rows below
  * stay editable one by one.
+ *
+ * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) says so under
+ * itself, and while one exists "서버로 전송" stays off — and, through the store, so do the device
+ * sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
  */
 export function ServerPane() {
   const { t } = useTranslation();
+  const equalTimesId = useId();
   const storeId = useOperatingHoursStore((state) => state.storeId);
   const serverDays = useOperatingHoursStore((state) => state.serverDays);
   const schedule = useOperatingHoursStore((state) => state.schedule);
@@ -33,6 +39,8 @@ export function ServerPane() {
 
   const isLoading = loadStatus === "loading";
   const isLoaded = loadStatus === "loaded";
+  const equalTimeDayMessageId = (dayKey: string) => `${equalTimesId}-${dayKey}`;
+  const firstEqualTimeDay = serverDays.find(isEqualTimeDay);
 
   const storeInfoParts = [
     schedule?.storeName,
@@ -61,7 +69,12 @@ export function ServerPane() {
               {t("OperatingHours_Server_LoadButton")}
             </span>
           </Button>
-          <Button disabled={pushing} onClick={() => void pushToServer()} className="shrink-0">
+          <Button
+            disabled={pushing || firstEqualTimeDay !== undefined}
+            aria-describedby={firstEqualTimeDay ? equalTimeDayMessageId(firstEqualTimeDay.dayKey) : undefined}
+            onClick={() => void pushToServer()}
+            className="shrink-0"
+          >
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <Upload size={13} aria-hidden="true" />
               {t("OperatingHours_Server_PushButton")}
@@ -113,6 +126,8 @@ export function ServerPane() {
           if (!day) {
             return null;
           }
+          const equalTimes = isEqualTimeDay(day);
+          const messageId = equalTimeDayMessageId(meta.key);
           return (
             <div key={meta.key} className="grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2">
               <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
@@ -120,6 +135,8 @@ export function ServerPane() {
                 type="time"
                 disabled={day.isClosed}
                 value={minutesToTimeInputValue(day.openMinutes)}
+                aria-invalid={equalTimes || undefined}
+                aria-describedby={equalTimes ? messageId : undefined}
                 onChange={(event) =>
                   setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
                 }
@@ -128,6 +145,8 @@ export function ServerPane() {
                 type="time"
                 disabled={day.isClosed}
                 value={minutesToTimeInputValue(day.closeMinutes)}
+                aria-invalid={equalTimes || undefined}
+                aria-describedby={equalTimes ? messageId : undefined}
                 onChange={(event) =>
                   setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
                 }
@@ -137,6 +156,11 @@ export function ServerPane() {
                 onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
                 aria-label={t("OperatingHours_Column_Closed")}
               />
+              {equalTimes && (
+                <p id={messageId} role="alert" className="col-span-4 break-keep text-xs text-[var(--conn-critical)]">
+                  {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}
+                </p>
+              )}
             </div>
           );
         })}
