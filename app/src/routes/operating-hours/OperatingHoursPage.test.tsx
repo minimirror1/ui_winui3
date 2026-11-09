@@ -13,6 +13,7 @@ import {
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import { useHelpStore } from "@/stores/helpStore";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { deferred } from "@/test/fixtures";
 import { HoursTab } from "@/routes/setup/HoursTab";
 import OperatingHoursRoute from "./index";
 
@@ -421,6 +422,63 @@ describe("Operating Hours — entering a time, then picking the days", () => {
 
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    expect(opsPushToServer).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The page loads the server schedule every time it opens, and that load replaces every row when it
+ * lands — so an apply made in that window used to vanish (pstack N2). The whole page, through the
+ * real store: the apply button and the table's fields stay off until the load has landed, and an
+ * apply made after it stays.
+ */
+describe("Operating Hours — nothing applied while the page is still loading is lost", () => {
+  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없습니다.";
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsPushToServer).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+  });
+
+  it("keeps apply and the table's fields off until the opening load lands, and an apply after that stays", async () => {
+    const load = deferred<OperatingHoursLoadResultDto>();
+    vi.mocked(opsLoadFromServer).mockReturnValue(load.promise);
+    render(<OperatingHoursRoute />);
+    await flush();
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+
+    const form = within(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" }));
+    fireEvent.change(form.getByLabelText("오픈"), { target: { value: "07:00" } });
+    fireEvent.change(form.getByLabelText("마감"), { target: { value: "19:00" } });
+    fireEvent.click(form.getByRole("button", { name: "월" }));
+
+    expect(screen.getByText(LOADING_REASON)).toBeInTheDocument();
+    expect(form.getByRole("button", { name: "선택한 요일에 적용" })).toBeDisabled();
+    // Monday's own open field — the first 09:00 on the page — is off as well.
+    expect(screen.getAllByDisplayValue("09:00")[0]).toBeDisabled();
+
+    await act(async () => {
+      load.resolve(LOADED_MONDAY_AT_TEN);
+    });
+    await flush();
+
+    expect(screen.queryByText(LOADING_REASON)).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("10:00")).toBeInTheDocument(); // Monday as the server has it
+    expect(form.getByRole("button", { name: "선택한 요일에 적용" })).toBeEnabled();
+
+    fireEvent.click(form.getByRole("button", { name: "선택한 요일에 적용" }));
+
+    expect(useOperatingHoursStore.getState().serverDays[0]).toEqual({
+      dayKey: "MON",
+      openMinutes: 420,
+      closeMinutes: 1140,
+      isClosed: false,
+    });
     expect(opsPushToServer).not.toHaveBeenCalled();
   });
 });

@@ -40,7 +40,10 @@ If the days need different times, repeat steps 2–4 for each time. To change ju
 also edit its **Open** and **Close** time, or its **Closed** switch, in the table directly.
 
 - **Apply to selected days** works once a time (or **Apply as closed**) is set and at least one day
-  is picked.
+  is picked. It does not work while loading from the server or while **Push to Server** is running,
+  and a line says why. What the server returns replaces the whole table, so a change made in that
+  time would be lost; the **Open**, **Close** and **Closed** cells of the table are off for the same
+  time. It works again when that ends.
 - After applying, the picked days are deselected and the time you entered stays. To use the same
   time on more days, just pick those days again.
 - **Apply as closed** makes the picked days closed. Applying a time to a day that was closed opens

@@ -19,8 +19,14 @@ import { timeInputValueToMinutes } from "./time";
  * is. It edits the same on-screen rows the table does (`setServerDays`) — nothing is saved to the
  * server or written to a device until the operator presses "서버로 전송" or one of the device send
  * buttons.
+ *
+ * While the pane holds the rows still (a load or a save is replacing them) it passes `lockReason`
+ * and "apply" is off: it points at the pane's reason line by `id`, and `text` is its tooltip — on a
+ * wrapper, since a disabled button takes no pointer events and a `title` on it would never show.
+ * Typing a time and picking days stay open meanwhile: that is this form's own state, not rows a
+ * landing load would replace.
  */
-export function ApplyToDaysForm() {
+export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; text: string } }) {
   const { t } = useTranslation();
   const setServerDays = useOperatingHoursStore((state) => state.setServerDays);
   const daysLabelId = useId();
@@ -39,6 +45,8 @@ export function ApplyToDaysForm() {
       closeMinutes: timeInputValueToMinutes(close),
     });
   const hasTime = closed || (timesEntered && !equalTimes);
+  // The reason for being held off is what "apply" points at; the equal-times message stays on the fields.
+  const applyDescribedBy = lockReason?.id ?? (equalTimes ? equalTimesId : undefined);
 
   const toggleDay = (key: OpsDayKey) =>
     setDays((current) => (current.includes(key) ? current.filter((day) => day !== key) : [...current, key]));
@@ -119,15 +127,16 @@ export function ApplyToDaysForm() {
             );
           })}
         </div>
-        <Button
-          size="sm"
-          disabled={!hasTime || days.length === 0}
-          aria-describedby={equalTimes ? equalTimesId : undefined}
-          onClick={apply}
-          className="ml-auto"
-        >
-          {t("OperatingHours_Apply_Button")}
-        </Button>
+        <span className="ml-auto" title={lockReason?.text}>
+          <Button
+            size="sm"
+            disabled={!hasTime || days.length === 0 || lockReason !== undefined}
+            aria-describedby={applyDescribedBy}
+            onClick={apply}
+          >
+            {t("OperatingHours_Apply_Button")}
+          </Button>
+        </span>
       </div>
     </div>
   );

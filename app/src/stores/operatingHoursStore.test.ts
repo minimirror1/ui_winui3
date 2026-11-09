@@ -6,6 +6,7 @@ import {
   selectHasEqualTimeDays,
   selectHasUnsavedEdits,
   selectSendBlockedReason,
+  selectServerEditLocked,
   useOperatingHoursStore,
 } from "./operatingHoursStore";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
@@ -1216,6 +1217,108 @@ describe("useOperatingHoursStore", () => {
         { dayOfWeek: "SAT", openMinutes: 0, closeMinutes: 0 },
         { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
       ]);
+    });
+  });
+
+  /**
+   * A load or a save that lands replaces every row (`serverDays`), so a row edited while one is in
+   * flight is overwritten without a word — the rows and the weekday apply button stay off until it
+   * ends. The selector is what both read.
+   */
+  describe("selectServerEditLocked", () => {
+    const lock = () => selectServerEditLocked(useOperatingHoursStore.getState());
+
+    async function load() {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+    }
+
+    it.each([
+      [{ loadStatus: "idle", pushing: false }, null],
+      [{ loadStatus: "loaded", pushing: false }, null],
+      [{ loadStatus: "error", pushing: false }, null],
+      [{ loadStatus: "loading", pushing: false }, "loading"],
+      [{ loadStatus: "loaded", pushing: true }, "pushing"],
+      [{ loadStatus: "error", pushing: true }, "pushing"],
+      [{ loadStatus: "loading", pushing: true }, "loading"],
+    ] as const)("reads %j as %s", (state, expected) => {
+      expect(selectServerEditLocked(state)).toBe(expected);
+    });
+
+    it("is free before anything has happened", () => {
+      expect(lock()).toBeNull();
+    });
+
+    it("is on for the whole of a load and off when it lands", async () => {
+      const answer = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValue(answer.promise);
+
+      const loading = useOperatingHoursStore.getState().loadFromServer();
+      expect(lock()).toBe("loading");
+
+      answer.resolve(LOADED_FROM_SERVER);
+      await loading;
+      expect(lock()).toBeNull();
+    });
+
+    it("is off again when a load answers that it failed, and when the call itself throws", async () => {
+      const failed = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValue(failed.promise);
+      const first = useOperatingHoursStore.getState().loadFromServer();
+      expect(lock()).toBe("loading");
+      failed.resolve(LOAD_FAILED);
+      await first;
+      expect(lock()).toBeNull();
+
+      const thrown = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValue(thrown.promise);
+      const second = useOperatingHoursStore.getState().loadFromServer();
+      expect(lock()).toBe("loading");
+      thrown.reject(new Error("no tauri backend"));
+      await second;
+      expect(lock()).toBeNull();
+    });
+
+    it("is on for the whole of a save and off when it lands", async () => {
+      await load();
+      const answer = deferred<OperatingHoursLoadResultDto>();
+      opsPushToServer.mockReturnValue(answer.promise);
+
+      const saving = useOperatingHoursStore.getState().pushToServer();
+      expect(lock()).toBe("pushing");
+
+      answer.resolve(LOADED_FROM_SERVER);
+      await saving;
+      expect(lock()).toBeNull();
+    });
+
+    it("is off again when a save answers that it failed, and when the call itself throws", async () => {
+      await load();
+      const failed = deferred<OperatingHoursLoadResultDto>();
+      opsPushToServer.mockReturnValue(failed.promise);
+      const first = useOperatingHoursStore.getState().pushToServer();
+      expect(lock()).toBe("pushing");
+      failed.resolve({ ...LOAD_FAILED, message: "Server rejected the update." });
+      await first;
+      expect(lock()).toBeNull();
+
+      const thrown = deferred<OperatingHoursLoadResultDto>();
+      opsPushToServer.mockReturnValue(thrown.promise);
+      const second = useOperatingHoursStore.getState().pushToServer();
+      expect(lock()).toBe("pushing");
+      thrown.reject(new Error("no tauri backend"));
+      await second;
+      expect(lock()).toBeNull();
+    });
+
+    it("is never on for a save that was refused because a day opens and closes at the same minute", async () => {
+      await load();
+      useOperatingHoursStore.getState().setServerDay("TUE", { openMinutes: 540, closeMinutes: 540 });
+
+      await useOperatingHoursStore.getState().pushToServer();
+
+      expect(opsPushToServer).not.toHaveBeenCalled();
+      expect(lock()).toBeNull();
     });
   });
 

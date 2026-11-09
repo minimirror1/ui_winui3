@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import i18n from "@/i18n";
 import enJson from "@/i18n/en.json";
 import koJson from "@/i18n/ko.json";
-import { opsPushToServer, opsSendToDevice, opsSendToDeviceRange } from "@/ipc/operatingHours";
+import { opsLoadFromServer, opsPushToServer, opsSendToDevice, opsSendToDeviceRange } from "@/ipc/operatingHours";
+import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import { getTopic } from "@/manual";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
+import { deferred } from "@/test/fixtures";
 import { ServerPane } from "./ServerPane";
 
 vi.mock("@/ipc/operatingHours", () => ({
@@ -474,6 +476,318 @@ describe("the equal-times strings", () => {
       "OperatingHours_Server_PushButton",
     ] as const) {
       expect(body).toContain(`**${json[key]}**`);
+    }
+  });
+});
+
+/**
+ * A load or a save that lands replaces every row, so an apply made while one is in flight would be
+ * overwritten without a word (pstack N2). "Apply" stays off for that long and says why — in a line
+ * it points at, and as a tooltip — and so do the table's own editors. The form's fields and day
+ * chips are its own state, not rows a landing load would replace, so they stay open.
+ */
+describe("ApplyToDaysForm — held off while a load or a save is replacing the rows", () => {
+  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없습니다.";
+  const PUSHING_REASON = "서버로 전송하는 중에는 적용할 수 없습니다.";
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+  const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
+  const IN_FLIGHT = [
+    ["a load", { loadStatus: "loading" }, LOADING_REASON],
+    ["a save", { pushing: true }, PUSHING_REASON],
+  ] as const;
+
+  /** What a load or a save comes back with: `WEEK`, except that Monday opens at 07:00 and closes at 12:00. */
+  const FROM_SERVER: OperatingHoursLoadResultDto = {
+    success: true,
+    fromCache: false,
+    message: "Loaded operating hours from server.",
+    code: null,
+    schedule: {
+      storeId: "store-1",
+      storeName: "Store One",
+      timezone: "Asia/Seoul",
+      modifiedAt: null,
+      checksum: 1,
+      days: WEEK.map((day) => ({
+        dayOfWeek: day.dayKey,
+        openMinutes: day.isClosed ? 0 : day.dayKey === "MON" ? 420 : day.openMinutes,
+        closeMinutes: day.isClosed ? 0 : day.dayKey === "MON" ? 720 : day.closeMinutes,
+      })),
+    },
+  };
+
+  /** A day's row in the table: its two time fields and its 휴무 switch. */
+  function rowControls(day: string) {
+    const label = screen.getAllByText(day).find((element) => element.closest("button") === null)!;
+    const row = label.parentElement!;
+    return {
+      fields: Array.from(row.querySelectorAll<HTMLInputElement>('input[type="time"]')),
+      closedSwitch: within(row).getByRole("switch"),
+    };
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({ serverDays: WEEK });
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsPushToServer).mockReset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it.each(IN_FLIGHT)("while %s is in flight, apply is off even with a time and a day, and says why", (_what, patch, reason) => {
+    render(<ServerPane />);
+    enterTime("11:00", "19:00");
+    pickDays("월", "화");
+    expect(applyButton()).toBeEnabled();
+
+    act(() => {
+      useOperatingHoursStore.setState(patch);
+    });
+
+    expect(applyButton()).toBeDisabled();
+    const line = screen.getByText(reason);
+    expect(line.id).not.toBe("");
+    expect(applyButton()).toHaveAttribute("aria-describedby", line.id);
+    expect(applyButton()).toHaveAccessibleDescription(reason);
+    // On a wrapper: a disabled button takes no pointer events, so a title on it would never show.
+    expect(applyButton().closest("[title]")).toHaveAttribute("title", reason);
+
+    fireEvent.click(applyButton());
+
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(WEEK);
+    expect(rowShows("월")).toEqual(["09:00", "22:00", false]);
+  });
+
+  it("is on when the rows are free: no reason line, no description, no tooltip", () => {
+    render(<ServerPane />);
+    enterTime("11:00", "19:00");
+    pickDays("월");
+
+    expect(applyButton()).toBeEnabled();
+    expect(screen.queryByText(LOADING_REASON)).not.toBeInTheDocument();
+    expect(screen.queryByText(PUSHING_REASON)).not.toBeInTheDocument();
+    expect(applyButton()).not.toHaveAttribute("aria-describedby");
+    expect(applyButton().closest("[title]")).toBeNull();
+
+    fireEvent.click(applyButton());
+    expect(rowShows("월")).toEqual(["11:00", "19:00", false]);
+  });
+
+  it("leaves the form's own fields and day chips open meanwhile, so the next apply can be prepared", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loading" });
+    render(<ServerPane />);
+
+    enterTime("11:00", "19:00");
+    pickDays("월");
+    fireEvent.click(form().getByRole("switch", { name: CLOSED_SWITCH }));
+
+    expect(form().getByRole("switch", { name: CLOSED_SWITCH })).toHaveAttribute("aria-checked", "true");
+    expect(form().getByRole("button", { name: "월" })).toHaveAttribute("aria-pressed", "true");
+    expect(form().getByRole("button", { name: "월" })).toBeEnabled();
+    expect(form().getByLabelText("오픈")).toHaveValue("11:00");
+    expect(applyButton()).toBeDisabled();
+  });
+
+  it("holds apply off through the whole load, then applies for good: the typed time and the picked day survived, the rows are the server's", async () => {
+    const answer = deferred<OperatingHoursLoadResultDto>();
+    vi.mocked(opsLoadFromServer).mockReturnValue(answer.promise);
+    render(<ServerPane />);
+    enterTime("11:00", "19:00");
+    pickDays("월");
+
+    act(() => {
+      void useOperatingHoursStore.getState().loadFromServer();
+    });
+    expect(applyButton()).toBeDisabled();
+    expect(screen.getByText(LOADING_REASON)).toBeInTheDocument();
+
+    await act(async () => {
+      answer.resolve(FROM_SERVER);
+    });
+
+    // The load replaced the rows — Monday is the server's 07:00–12:00 — and lifted the hold.
+    expect(rowShows("월")).toEqual(["07:00", "12:00", false]);
+    expect(screen.queryByText(LOADING_REASON)).not.toBeInTheDocument();
+    expect(applyButton()).toBeEnabled();
+    expect(form().getByLabelText("오픈")).toHaveValue("11:00");
+    expect(form().getByRole("button", { name: "월" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(applyButton());
+
+    expect(rowShows("월")).toEqual(["11:00", "19:00", false]);
+    expect(useOperatingHoursStore.getState().serverDays[0]).toEqual({
+      dayKey: "MON",
+      openMinutes: 660,
+      closeMinutes: 1140,
+      isClosed: false,
+    });
+  });
+
+  it("holds apply off through a save too, and what is applied afterwards sits on the rows the save returned", async () => {
+    const answer = deferred<OperatingHoursLoadResultDto>();
+    vi.mocked(opsPushToServer).mockReturnValue(answer.promise);
+    render(<ServerPane />);
+    enterTime("11:00", "19:00");
+    pickDays("화");
+
+    act(() => {
+      void useOperatingHoursStore.getState().pushToServer();
+    });
+    expect(opsPushToServer).toHaveBeenCalledTimes(1);
+    expect(applyButton()).toBeDisabled();
+    expect(screen.getByText(PUSHING_REASON)).toBeInTheDocument();
+
+    await act(async () => {
+      answer.resolve(FROM_SERVER);
+    });
+
+    expect(screen.queryByText(PUSHING_REASON)).not.toBeInTheDocument();
+    expect(applyButton()).toBeEnabled();
+    expect(rowShows("월")).toEqual(["07:00", "12:00", false]);
+
+    fireEvent.click(applyButton());
+
+    expect(rowShows("화")).toEqual(["11:00", "19:00", false]);
+  });
+
+  it("gives one reason when a load and a save overlap: the load's", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loading", pushing: true });
+
+    render(<ServerPane />);
+
+    expect(screen.getByText(LOADING_REASON)).toBeInTheDocument();
+    expect(screen.queryByText(PUSHING_REASON)).not.toBeInTheDocument();
+  });
+
+  it("puts the busy reason ahead of the equal-times message on apply, keeps flagging the fields, and gives the message back afterwards", () => {
+    render(<ServerPane />);
+    enterTime("09:00", "09:00");
+    pickDays("월");
+    const message = form().getByText(EQUAL_TIMES_MESSAGE);
+    expect(applyButton()).toHaveAttribute("aria-describedby", message.id);
+
+    act(() => {
+      useOperatingHoursStore.setState({ loadStatus: "loading" });
+    });
+
+    expect(applyButton()).toBeDisabled();
+    expect(applyButton()).toHaveAttribute("aria-describedby", screen.getByText(LOADING_REASON).id);
+    expect(form().getByText(EQUAL_TIMES_MESSAGE)).toBe(message);
+    for (const input of [form().getByLabelText("오픈"), form().getByLabelText("마감")]) {
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAttribute("aria-describedby", message.id);
+    }
+
+    act(() => {
+      useOperatingHoursStore.setState({ loadStatus: "loaded" });
+    });
+
+    expect(screen.queryByText(LOADING_REASON)).not.toBeInTheDocument();
+    expect(applyButton()).toBeDisabled(); // two equal times are still not a time
+    expect(applyButton()).toHaveAttribute("aria-describedby", message.id);
+  });
+
+  it.each(IN_FLIGHT)("while %s is in flight, every row's time fields and 휴무 switch are off and tied to the same line", (_what, patch, reason) => {
+    useOperatingHoursStore.setState(patch);
+    render(<ServerPane />);
+
+    const line = screen.getByText(reason);
+    for (const day of DAYS) {
+      const { fields, closedSwitch } = rowControls(day);
+      expect(fields).toHaveLength(2);
+      for (const control of [...fields, closedSwitch]) {
+        expect(control).toBeDisabled();
+        expect(control).toHaveAttribute("aria-describedby", line.id);
+      }
+    }
+
+    fireEvent.click(rowControls("월").closedSwitch);
+
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(WEEK);
+  });
+
+  it("gives the rows back when the round trip ends — a closed day keeps its time fields off behind its switch", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loading" });
+    render(<ServerPane />);
+
+    act(() => {
+      useOperatingHoursStore.setState({ loadStatus: "loaded" });
+    });
+
+    expect(screen.queryByText(LOADING_REASON)).not.toBeInTheDocument();
+    for (const day of DAYS) {
+      const { fields, closedSwitch } = rowControls(day);
+      for (const field of fields) {
+        expect(field).toHaveProperty("disabled", day === "일");
+        expect(field).not.toHaveAttribute("aria-describedby");
+      }
+      expect(closedSwitch).toBeEnabled();
+      expect(closedSwitch).not.toHaveAttribute("aria-describedby");
+    }
+
+    fireEvent.click(rowControls("월").closedSwitch);
+
+    expect(rowShows("월")).toEqual(["09:00", "22:00", true]);
+  });
+
+  it("says it in English too, on the line and on the tooltip", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    useOperatingHoursStore.setState({ loadStatus: "loading" });
+
+    render(<ServerPane />);
+
+    const english = within(
+      screen.getByRole("group", { name: "Enter the time first, then pick the days to apply it to" }),
+    );
+    const apply = () => english.getByRole("button", { name: "Apply to selected days" });
+    expect(screen.getByText("Can't apply while loading from the server.")).toBeInTheDocument();
+    expect(apply()).toBeDisabled();
+    expect(apply().closest("[title]")).toHaveAttribute("title", "Can't apply while loading from the server.");
+
+    act(() => {
+      useOperatingHoursStore.setState({ loadStatus: "loaded", pushing: true });
+    });
+
+    expect(screen.getByText("Can't apply while sending to the server.")).toBeInTheDocument();
+    expect(apply()).toBeDisabled();
+    expect(apply().closest("[title]")).toHaveAttribute("title", "Can't apply while sending to the server.");
+  });
+});
+
+describe("the apply-lock strings", () => {
+  it.each([
+    ["ko", koJson],
+    ["en", enJson],
+  ] as const)("exist in %s, one per cause", (_lang, json) => {
+    const loading = json.OperatingHours_Server_EditLocked_Loading;
+    const pushing = json.OperatingHours_Server_EditLocked_Pushing;
+
+    expect(loading.trim()).not.toBe("");
+    expect(pushing.trim()).not.toBe("");
+    expect(loading).not.toBe(pushing);
+  });
+
+  /** The manual's apply bullet, as written: when "apply" is off for a load or a save, and what else goes off with it. */
+  const MANUAL_SAYS: Record<"ko" | "en", string[]> = {
+    ko: ["서버에서 불러오는 중이거나 **서버로 전송**하는 중에는 눌리지 않고", "표의 **오픈** · **마감** · **휴무** 칸도 같은 동안 꺼집니다"],
+    en: [
+      "It does not work while loading from the server or while **Push to Server** is running",
+      "the **Open**, **Close** and **Closed** cells of the table are off for the same",
+    ],
+  };
+
+  it.each(["ko", "en"] as const)("the manual says apply and the table's cells are off during a load or a save (%s)", (lang) => {
+    const { body } = getTopic(lang, "operating-hours")!;
+
+    for (const sentence of MANUAL_SAYS[lang]) {
+      expect(body).toContain(sentence);
     }
   });
 });

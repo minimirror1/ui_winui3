@@ -444,6 +444,8 @@
   "OperatingHours_Server_ModifiedAt": "수정 {{date}}",
   "OperatingHours_Server_LoadedFromCache": "캐시에서 로드됨 · {{message}}",
   "OperatingHours_Server_LoadedFromServer": "서버에서 로드됨 · {{message}}",
+  "OperatingHours_Server_EditLocked_Loading": "서버에서 불러오는 중에는 적용할 수 없습니다.",
+  "OperatingHours_Server_EditLocked_Pushing": "서버로 전송하는 중에는 적용할 수 없습니다.",
   "OperatingHours_Apply_Title": "시간을 먼저 입력하고, 적용할 요일을 고르세요",
   "OperatingHours_Apply_Closed": "휴무로 적용",
   "OperatingHours_Apply_Days": "적용할 요일",

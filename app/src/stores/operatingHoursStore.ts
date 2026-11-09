@@ -639,6 +639,25 @@ export function selectHasEqualTimeDays(state: Pick<OperatingHoursState, "serverD
   return state.serverDays.some(isEqualTimeDay);
 }
 
+/** What holds the server rows still — see [`selectServerEditLocked`]. */
+export type OpsServerEditLock = "loading" | "pushing";
+
+/**
+ * Whether a server round trip is in flight that replaces `serverDays` wholesale when it lands —
+ * `loadFromServer` with the schedule it fetched, `pushToServer` with the one the server saved. An
+ * edit made meanwhile is overwritten without a word, so the row editors and the weekday apply
+ * button stay off until it ends. `null` while the rows may be edited; a load started during a push
+ * reads as `"loading"`.
+ */
+export function selectServerEditLocked(
+  state: Pick<OperatingHoursState, "loadStatus" | "pushing">,
+): OpsServerEditLock | null {
+  if (state.loadStatus === "loading") {
+    return "loading";
+  }
+  return state.pushing ? "pushing" : null;
+}
+
 /**
  * Whether the rows on screen differ from the schedule last loaded from, or saved to, the server —
  * the edits that leaving the page throws away, because the page unmounts and `reset()`s this store.

@@ -4,11 +4,22 @@ import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { isEqualTimeDay, useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import {
+  isEqualTimeDay,
+  selectServerEditLocked,
+  useOperatingHoursStore,
+  type OpsServerEditLock,
+} from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
 import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
+
+/** What the one line above the form says while the rows are held still, by what holds them. */
+const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
+  loading: "OperatingHours_Server_EditLocked_Loading",
+  pushing: "OperatingHours_Server_EditLocked_Pushing",
+};
 
 /**
  * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
@@ -21,10 +32,15 @@ import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
  * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) says so under
  * itself, and while one exists "서버로 전송" stays off — and, through the store, so do the device
  * sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
+ *
+ * While a load or a save is in flight (`selectServerEditLocked`) the rows and the form's apply
+ * button are off, and one line above the form says why: whatever lands replaces every row, so an
+ * edit made meanwhile would vanish without a word.
  */
 export function ServerPane() {
   const { t } = useTranslation();
   const equalTimesId = useId();
+  const editLockId = useId();
   const storeId = useOperatingHoursStore((state) => state.storeId);
   const serverDays = useOperatingHoursStore((state) => state.serverDays);
   const schedule = useOperatingHoursStore((state) => state.schedule);
@@ -33,12 +49,14 @@ export function ServerPane() {
   const serverStatusMessage = useOperatingHoursStore((state) => state.serverStatusMessage);
   const serverStatusCode = useOperatingHoursStore((state) => state.serverStatusCode);
   const pushing = useOperatingHoursStore((state) => state.pushing);
+  const editLock = useOperatingHoursStore(selectServerEditLocked);
   const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
   const pushToServer = useOperatingHoursStore((state) => state.pushToServer);
   const setServerDay = useOperatingHoursStore((state) => state.setServerDay);
 
   const isLoading = loadStatus === "loading";
   const isLoaded = loadStatus === "loaded";
+  const editLockedBy = editLock ? editLockId : undefined;
   const equalTimeDayMessageId = (dayKey: string) => `${equalTimesId}-${dayKey}`;
   const firstEqualTimeDay = serverDays.find(isEqualTimeDay);
 
@@ -112,7 +130,13 @@ export function ServerPane() {
         </p>
       )}
 
-      <ApplyToDaysForm />
+      {editLock && (
+        <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+          {t(EDIT_LOCK_KEY[editLock])}
+        </p>
+      )}
+
+      <ApplyToDaysForm lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined} />
 
       <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
         <span>{t("OperatingHours_Column_Day")}</span>
@@ -128,33 +152,37 @@ export function ServerPane() {
           }
           const equalTimes = isEqualTimeDay(day);
           const messageId = equalTimeDayMessageId(meta.key);
+          // While the rows are held still that is the reason given; the row's own message is back with the editors.
+          const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
           return (
             <div key={meta.key} className="grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2">
               <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
               <Input
                 type="time"
-                disabled={day.isClosed}
+                disabled={day.isClosed || editLock !== null}
                 value={minutesToTimeInputValue(day.openMinutes)}
                 aria-invalid={equalTimes || undefined}
-                aria-describedby={equalTimes ? messageId : undefined}
+                aria-describedby={describedBy}
                 onChange={(event) =>
                   setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
                 }
               />
               <Input
                 type="time"
-                disabled={day.isClosed}
+                disabled={day.isClosed || editLock !== null}
                 value={minutesToTimeInputValue(day.closeMinutes)}
                 aria-invalid={equalTimes || undefined}
-                aria-describedby={equalTimes ? messageId : undefined}
+                aria-describedby={describedBy}
                 onChange={(event) =>
                   setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
                 }
               />
               <Switch
                 checked={day.isClosed}
+                disabled={editLock !== null}
                 onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
                 aria-label={t("OperatingHours_Column_Closed")}
+                aria-describedby={editLockedBy}
               />
               {equalTimes && (
                 <p id={messageId} role="alert" className="col-span-4 break-keep text-xs text-[var(--conn-critical)]">

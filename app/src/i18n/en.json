@@ -444,6 +444,8 @@
   "OperatingHours_Server_ModifiedAt": "Modified {{date}}",
   "OperatingHours_Server_LoadedFromCache": "Loaded from cache · {{message}}",
   "OperatingHours_Server_LoadedFromServer": "Loaded from server · {{message}}",
+  "OperatingHours_Server_EditLocked_Loading": "Can't apply while loading from the server.",
+  "OperatingHours_Server_EditLocked_Pushing": "Can't apply while sending to the server.",
   "OperatingHours_Apply_Title": "Enter the time first, then pick the days to apply it to",
   "OperatingHours_Apply_Closed": "Apply as closed",
   "OperatingHours_Apply_Days": "Apply to",

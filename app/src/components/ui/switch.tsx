@@ -6,6 +6,7 @@ export interface SwitchProps {
   disabled?: boolean;
   id?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
 }
 
 /** Port of WinUI `ToggleSwitch` — minimal shadcn-style switch, no Radix dep. */
