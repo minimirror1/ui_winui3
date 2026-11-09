@@ -40,4 +40,23 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Rust commands are called through the typed wrappers in `src/ipc/` (a raw `invoke` outside it
+    // would skip the guards pinned around them, e.g. `src/test/no-auto-operating-hours-send.test.ts`).
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/ipc/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@tauri-apps/api/core",
+              message: "Call Rust commands through a wrapper in src/ipc/ instead of invoke().",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

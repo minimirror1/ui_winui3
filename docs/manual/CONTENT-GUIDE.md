@@ -47,7 +47,10 @@ Every key must be claimed by at least one topic (lowest `order` wins when severa
   `[text](manual:topic-id)` or `[text](manual:topic-id#anchor)`. Links to a heading in the
   *same* topic: `[text](#anchor)`. All three forms are checked when the manual loads — an
   unknown topic or an anchor that matches no heading in the target topic throws at module load
-  (so the tests, and the app, fail).
+  (so the tests, and the app, fail). The reader and the help sheet scroll a `#anchor` link in
+  place; in the help sheet a `manual:` link to the *same* topic instead closes the sheet and
+  opens the full manual at that heading. A bare `#anchor` must never reach the browser: it would
+  change the URL hash to a route that does not exist and blank the window.
 - Refer to UI labels exactly as they appear in the Korean UI (e.g. **설정 › 매장/서버**).
 - Do not document features that do not exist. Mark firmware-dependent behaviour with
   `firmware:` and/or a `> [!WARNING]` callout.

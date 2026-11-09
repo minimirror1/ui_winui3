@@ -128,30 +128,14 @@ describe("Operating Hours — nothing sends a schedule on its own", () => {
     expect(vi.mocked(listen).mock.calls.map(([event]) => event)).toEqual(["ops://batch-progress"]);
   });
 
-  it("shows no countdown badge after a successful server load, whatever the backend emits", async () => {
-    type Handler = (event: { payload: unknown }) => void;
-    const listeners = new Map<string, Handler>();
-    vi.mocked(listen).mockImplementation(async (event, handler) => {
-      listeners.set(event, handler as unknown as Handler);
-      return () => {};
-    });
-
+  it("shows no auto-sync countdown after a successful server load, nor two hours of front-end timers later", async () => {
     render(<HoursTab />);
     await flush();
 
-    // The load did succeed — this is the state the badge used to appear in.
+    // The load did succeed — this is the state the badge used to appear in. The page registers no
+    // listener for the removed countdown event (see the test above), so nothing could arm it.
     expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/서버에서 로드됨/)).toBeInTheDocument();
-
-    // The backend used to follow a good load with a 60-second countdown event. Hand that payload
-    // to every listener the page registered for anything but batch progress: none may react.
-    await act(async () => {
-      for (const [event, handler] of listeners) {
-        if (event !== "ops://batch-progress") {
-          handler({ payload: { secondsRemaining: 60 } });
-        }
-      }
-    });
     expect(screen.queryByText(/자동 동기화/)).not.toBeInTheDocument();
 
     await act(async () => {
@@ -160,7 +144,10 @@ describe("Operating Hours — nothing sends a schedule on its own", () => {
     expect(screen.queryByText(/자동 동기화/)).not.toBeInTheDocument();
   });
 
-  it("writes to no device on mount, on a successful load, or as two top-of-the-hour marks pass", async () => {
+  // Fake timers move only this page's own (front-end) timers. The removed hourly push ran in a Rust
+  // tokio task, which no jsdom test can advance — that half is guarded by acc-backend's
+  // `tests/no_auto_operating_hours_send.rs`.
+  it("writes to no device on mount, on a successful load, or while front-end timers run for two hours", async () => {
     render(<HoursTab />);
     await flush();
 

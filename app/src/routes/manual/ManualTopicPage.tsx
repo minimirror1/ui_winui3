@@ -5,6 +5,7 @@ import { getFirstTopicId } from "@/manual";
 import { getAllTopics, getTopic, type Topic } from "@/manual/loader";
 import { buildManifest, flattenManifest } from "@/manual/manifest";
 import { renderTopic } from "@/manual/render";
+import { followSamePageAnchor } from "@/manual/samePageAnchor";
 import { buildToc } from "@/manual/toc";
 import { useManualLang } from "@/manual/useManualLang";
 import type { SupportedLanguage } from "@/i18n";
@@ -75,6 +76,7 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
   const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-manual-link]");
     if (!link) {
+      followSamePageAnchor(event);
       return;
     }
     event.preventDefault();

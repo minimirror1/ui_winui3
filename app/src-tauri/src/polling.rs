@@ -2,7 +2,7 @@
 //! status sweep and `DeviceDetailViewModel`'s motor status sweep
 //! (`docs/migration-status.md` §7's `장치 상태 폴링`/`모터 상태 폴링` rows).
 //!
-//! Unlike `background.rs`'s three Phase 10 services, neither loop is started from `setup()` or
+//! Unlike `background.rs`'s two Phase 10 services, neither loop is started from `setup()` or
 //! gated on the API key — [`ensure_status_polling`] runs from `commands::device::device_scan`
 //! (`ReplaceDashboardDevices` → `EnsureStatusPolling`), and the motor loop is driven entirely by
 //! [`device_motor_polling_ensure`]/[`device_motor_polling_stop`], which the Overview tab calls on
@@ -317,7 +317,7 @@ pub fn device_motor_polling_stop(state: State<'_, AppState>) {
 }
 
 /// `MainWindow_Closed` teardown's Phase 15 half — stops both screen-lifecycle loops alongside
-/// the three Phase 10 backend services.
+/// the two Phase 10 backend services.
 pub fn stop_all_polling(app: &AppHandle) {
     let state = app.state::<AppState>();
     state

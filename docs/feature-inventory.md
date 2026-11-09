@@ -269,6 +269,10 @@ ISerialService (SerialService)
         └─ 자동 동기화: OperatingHoursAutoSyncService, 매시 정각 (서버 로드 → 범위 전송)
 ```
 
+> **Superseded (2026-11-09, 2cb5840):** 위 "자동 동기화"(시작 직후와 매시 정각에 범위 전송)는 WinUI 의 동작이고
+> Tauri 포트에서는 **의도적으로 제거**됐다. 운영시간은 "이 장치에 보내기"/"전체 전송"을 눌렀을 때만 장치에
+> 쓰인다 (`architecture.md` §9 #4, `parity-checklist.md`).
+
 `IsClosed` 판정은 "오픈 0분 && 마감 0분" 이다 (`OperatingHoursDay.IsClosed`).
 장치에 보낼 때 휴무는 `(0, 0)` 으로 인코딩된다.
 

@@ -127,6 +127,8 @@ export interface OperatingHoursState {
   isBatchInProgress: boolean;
   batchLabel: OpsBatchLabel;
   batchResultMessage: string;
+  /** Why the last batch (`batchLabel`) failed outright — its IPC call rejected, so there is no tally. */
+  batchError: string;
   /** `BatchDone` — devices written so far in the current batch send. */
   batchDone: number;
   /** `BatchTotal` — devices targeted by the current batch send. */
@@ -184,6 +186,7 @@ const initialState = {
   isBatchInProgress: false,
   batchLabel: null as OpsBatchLabel,
   batchResultMessage: "",
+  batchError: "",
   batchDone: 0,
   // `BatchTotal = 1` — the C# field initialiser; keeps BatchProgressValue at 0 rather than
   // undefined before a batch has set a real total.
@@ -414,6 +417,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       isBatchInProgress: true,
       batchLabel: "send",
       batchResultMessage: "",
+      batchError: "",
       batchDone: 0,
       batchTotal: total,
     });
@@ -426,7 +430,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         batchResultMessage: `${okCount}/${results.length}`,
       });
     } catch (error) {
-      set({ isBatchInProgress: false, batchResultMessage: messageOf(error) });
+      set({ isBatchInProgress: false, batchError: messageOf(error) });
     }
     await get().loadCurrentDevice();
   },
@@ -459,7 +463,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   compareAllDevices: async () => {
     const { deviceRangeFrom, deviceRangeTo } = get();
-    set({ isBatchInProgress: true, batchLabel: "compare" });
+    set({ isBatchInProgress: true, batchLabel: "compare", batchError: "" });
     try {
       const results = await opsCompareDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
       set({
@@ -469,7 +473,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         compareResults: results,
       });
     } catch (error) {
-      set({ isBatchInProgress: false, batchResultMessage: messageOf(error) });
+      set({ isBatchInProgress: false, batchError: messageOf(error) });
     }
   },
 

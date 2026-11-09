@@ -3,13 +3,16 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import i18n from "@/i18n";
 import {
   deviceGetOperatingHours,
+  opsCompareDeviceRange,
   opsLoadFromServer,
   opsSendToDevice,
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
+import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
+import { deferred } from "@/test/fixtures";
 import { OPS_DAY_META } from "./dayMeta";
 import { DevicePane } from "./DevicePane";
 
@@ -330,6 +333,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
   beforeEach(() => {
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(opsCompareDeviceRange).mockReset();
     vi.mocked(deviceGetOperatingHours).mockReset();
     // The device does not answer the read-back, which keeps the badge logic out of these tests.
     vi.mocked(deviceGetOperatingHours).mockResolvedValue({
@@ -346,6 +350,12 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       deviceRangeTo: 4,
       currentDeviceId: 3,
       serverDays: SERVER_DAYS,
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
     });
   });
 
@@ -411,6 +421,135 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
     expect(opsSendToDeviceRange).toHaveBeenCalledWith(2, 4, SENT_DAYS);
     await readBackSettled();
+  });
+
+  it("reports a range send that is rejected as a failure, not as a success tally", async () => {
+    vi.mocked(opsSendToDeviceRange).mockRejectedValue(new Error("Not connected to a serial port"));
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 전송$/ }));
+
+    expect(await screen.findByText("일괄 전송 실패 · Not connected to a serial port")).toBeInTheDocument();
+    expect(screen.queryByText(/일괄 완료/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/성공/)).not.toBeInTheDocument();
+    await readBackSettled();
+  });
+
+  it("says a rejected range send failed in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    vi.mocked(opsSendToDeviceRange).mockRejectedValue(new Error("Not connected to a serial port"));
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send to all" }));
+
+    expect(await screen.findByText("Batch send failed · Not connected to a serial port")).toBeInTheDocument();
+    expect(screen.queryByText(/Batch complete/)).not.toBeInTheDocument();
+    await readBackSettled();
+  });
+
+  it("reports a compare-all that is rejected as a failed batch compare, in Korean and English", async () => {
+    vi.mocked(opsCompareDeviceRange).mockRejectedValue(new Error("Not connected to a serial port"));
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 비교$/ }));
+
+    expect(await screen.findByText("일괄 비교 실패 · Not connected to a serial port")).toBeInTheDocument();
+    expect(screen.queryByText(/일괄 완료/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("Batch compare failed · Not connected to a serial port")).toBeInTheDocument();
+  });
+
+  it("while a range send is in flight: shows the hint and the progress, locks every button, then frees them", async () => {
+    const pending = deferred<OperatingHoursWriteResultDto[]>();
+    vi.mocked(opsSendToDeviceRange).mockReturnValueOnce(pending.promise);
+    const everyButton = [
+      /이 장치에 보내기$/,
+      /전체 전송$/,
+      /이 장치와 비교$/,
+      /전체 비교$/,
+      "이전 장치",
+      "다음 장치",
+    ];
+    render(<DevicePane />);
+    for (const name of everyButton) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 전송$/ }));
+
+    expect(await screen.findByText("일괄 전송 중...")).toBeInTheDocument();
+    // Starts empty; each `ops://batch-progress` event moves it.
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+    act(() => {
+      useOperatingHoursStore.getState().applyBatchProgress({ done: 2, total: 3, progress: 66.6 });
+    });
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "67");
+    for (const name of everyButton) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+
+    await act(async () => {
+      pending.resolve([
+        { deviceId: 2, success: true, checksum: 9, message: "OK" },
+        { deviceId: 3, success: true, checksum: 9, message: "OK" },
+        { deviceId: 4, success: true, checksum: 9, message: "OK" },
+      ]);
+    });
+
+    expect(await screen.findByText("일괄 완료 · 3/3 성공")).toBeInTheDocument();
+    expect(screen.queryByText("일괄 전송 중...")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    await readBackSettled();
+    for (const name of everyButton) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+  });
+
+  it("while a compare-all is in flight: says so and locks every button", async () => {
+    const pending = deferred<never[]>();
+    vi.mocked(opsCompareDeviceRange).mockReturnValueOnce(pending.promise);
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 비교$/ }));
+
+    expect(await screen.findByText("일괄 비교 중...")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    for (const name of [/이 장치에 보내기$/, /전체 전송$/, /이 장치와 비교$/, /전체 비교$/]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+
+    await act(async () => {
+      pending.resolve([]);
+    });
+    await waitFor(() => expect(screen.queryByText("일괄 비교 중...")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+  });
+
+  it("while a single send is in flight: no progress bar, every button locked, then freed", async () => {
+    const pending = deferred<OperatingHoursWriteResultDto>();
+    vi.mocked(opsSendToDevice).mockReturnValueOnce(pending.promise);
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled());
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /이 장치와 비교$/ })).toBeDisabled();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+
+    await act(async () => {
+      pending.resolve({ deviceId: 3, success: true, checksum: 9, message: "OK" });
+    });
+
+    expect(await screen.findByText("OK")).toBeInTheDocument();
+    await readBackSettled();
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
   });
 });
 

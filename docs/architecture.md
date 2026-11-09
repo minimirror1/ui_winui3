@@ -376,8 +376,8 @@ app/src-tauri/
 이벤트로 다룬다 (`IBackendPowerSseService.Start/Stop` 과 동형).
 
 **operating-hours** (`IOperatingHoursSource`, `IOperatingHoursDeviceSyncService`)
-→ `ops_load_from_server`, `ops_push_to_server`, `ops_send_to_device`, `ops_send_to_range`,
-`ops_compare_device`, `ops_compare_range`. `IOperatingHoursAutoSyncService` 는 이식하지 않는다 —
+→ `ops_load_from_server`, `ops_push_to_server`, `ops_send_to_device`, `ops_send_to_device_range`,
+`ops_compare_device`, `ops_compare_device_range`. `IOperatingHoursAutoSyncService` 는 이식하지 않는다 —
 장치 쓰기(SET_OPERATE_TIME)는 사용자가 전송 버튼을 눌렀을 때만 일어난다 (§9 #4).
 
 **settings** (`ISettingsService`, `IBackendApiKeyStore`, `IBackendSettingsPathProvider`)
@@ -706,7 +706,8 @@ UI 상태를 재구성하는 흐름이다. Zustand 로 옮길 때는 **단일 st
    `OperatingHoursAutoSyncService.Start()` — Tauri 는 앞의 둘만 기동한다 (`OperatingHoursAutoSyncService` 는 이식하지 않음, §9 #4)
 
 종료 시 (`MainWindow_Closed`, `MainWindow.xaml.cs:358-371`): 이벤트 구독 해제, 타이머 정지,
-`BackendPowerSseService.Stop()`, `OperatingHoursAutoSyncService.Stop()`.
+`BackendPowerSseService.Stop()` (`OperatingHoursAutoSyncService.Stop()` 은 이식하지 않은 서비스의 정지라 Tauri 에
+없다, §9 #4 — 대신 WinUI 가 빠뜨린 대시보드 동기화 루프도 함께 멈춘다).
 → Tauri 에서는 `RunEvent::ExitRequested` / `WindowEvent::CloseRequested` 에 대응시킨다.
 
 ---

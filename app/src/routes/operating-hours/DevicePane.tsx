@@ -44,6 +44,7 @@ export function DevicePane() {
   const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
   const batchLabel = useOperatingHoursStore((state) => state.batchLabel);
   const batchResultMessage = useOperatingHoursStore((state) => state.batchResultMessage);
+  const batchError = useOperatingHoursStore((state) => state.batchError);
   const batchDone = useOperatingHoursStore((state) => state.batchDone);
   const batchTotal = useOperatingHoursStore((state) => state.batchTotal);
   const compareBusy = useOperatingHoursStore((state) => state.compareBusy);
@@ -160,10 +161,21 @@ export function DevicePane() {
       </div>
 
       {deviceSendMessage && <p className="text-xs text-[hsl(var(--muted-foreground))]">{deviceSendMessage}</p>}
-      {batchResultMessage && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
-          {t("OperatingHours_Device_BatchResult", { result: batchResultMessage })}
+      {batchError ? (
+        <p className="text-xs text-[var(--conn-critical)]">
+          {t(
+            batchLabel === "compare"
+              ? "OperatingHours_Device_BatchCompareFailed"
+              : "OperatingHours_Device_BatchSendFailed",
+            { error: batchError },
+          )}
         </p>
+      ) : (
+        batchResultMessage && (
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t("OperatingHours_Device_BatchResult", { result: batchResultMessage })}
+          </p>
+        )
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-[hsl(var(--border))] pt-3">

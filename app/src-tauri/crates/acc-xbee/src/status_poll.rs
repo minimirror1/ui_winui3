@@ -10,7 +10,7 @@
 //! * [`StatusPollingSettings`] — `ISettingsService.IsPeriodicPingEnabled` /
 //!   `PingIntervalSeconds`, read live on every pass exactly as C# does
 //!   (`GetIntervalMs(_settingsService.PingIntervalSeconds)` inside the loop, not a snapshot
-//!   taken at start — unlike `acc_backend`'s three Phase 10 loops, which do snapshot their
+//!   taken at start — unlike `acc_backend`'s two Phase 10 loops, which do snapshot their
 //!   interval; see that crate's `config` module doc for why those three differ).
 //!
 //! What a ping produces is applied through [`acc_core::device::Device::apply_status_from`] /

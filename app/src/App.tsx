@@ -71,6 +71,8 @@ export default function App() {
             <Route path="/operating-hours" element={<RedirectWithState to="/setup/hours" />} />
             <Route path="/serial-monitor" element={<RedirectWithState to="/diagnostics/serial" />} />
             <Route path="/server-monitor" element={<RedirectWithState to="/diagnostics/server" />} />
+            {/* A hash no route matches (a stray `<a href="#...">`) would otherwise render nothing. */}
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Route>
           {/* Outside <AppShell/>: the detached monitor window is the page alone, no sidebar. */}
           <Route path="/serial-monitor/window" element={<SerialMonitorWindowRoute />} />

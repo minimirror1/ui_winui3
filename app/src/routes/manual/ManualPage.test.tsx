@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import ManualTopicPage from "./ManualTopicPage";
 import { getTopic } from "@/manual";
 
@@ -25,9 +25,20 @@ class FakeIntersectionObserver {
   }
 }
 
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="location">
+      {location.pathname}
+      {location.search}
+    </span>
+  );
+}
+
 function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
+      <LocationProbe />
       <Routes>
         <Route path="/manual/:topicId" element={<ManualTopicPage />} />
       </Routes>
@@ -68,6 +79,33 @@ describe("ManualTopicPage", () => {
     renderAt("/manual/getting-started?h=titlebar");
 
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("the operating-hours NOTE's link to the send section follows the manual link handler, not a bare #hash", () => {
+    // A plain <a href="#장치에-보내기"> would change location.hash, which HashRouter reads as a route
+    // that no <Route> matches — the whole window goes blank.
+    renderAt("/manual/operating-hours");
+
+    fireEvent.click(screen.getByRole("link", { name: "장치에 보내기" }));
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/manual/operating-hours?h=장치에-보내기");
+    expect(document.getElementById("장치에-보내기")).not.toBeNull();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("a bare #anchor link scrolls to its heading in place instead of changing the URL hash", () => {
+    // `[API 키](#api-키)` renders as <a href="#api-키">; left to the browser it would set
+    // location.hash to a route no <Route> matches and blank the window.
+    renderAt("/manual/server-setup");
+    const link = document.querySelector<HTMLAnchorElement>('.manual-prose a[href="#api-키"]')!;
+
+    const notCanceled = fireEvent.click(link);
+
+    expect(notCanceled).toBe(false);
+    expect(window.location.hash).toBe("");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/manual\/server-setup$/);
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+    expect(scrolled.map((element) => element.id)).toEqual(["api-키"]);
   });
 
   it("resets the content scroll position to top when navigating to a new topic without ?h=", () => {

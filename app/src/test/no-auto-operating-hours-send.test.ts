@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { releaseNotes } from "@/data/release-notes";
 import enJson from "@/i18n/en.json";
@@ -53,6 +54,30 @@ const APP_SOURCES = FILES.filter(
   (file) => /\.tsx?$/.test(file.path) && !/\.test\.tsx?$/.test(file.path),
 );
 
+/** The IPC module that holds the only `invoke` of the device-write commands. */
+const OPERATING_HOURS_IPC = "ipc/operatingHours.ts";
+
+/** Both device-write command names: `ops_send_to_device` is also the start of `ops_send_to_device_range`. */
+const SEND_COMMAND = /ops_send_to_device/;
+
+/**
+ * Every string literal in `source` that names a device-write command. Parsed rather than grepped,
+ * so a command named in a comment (`ipc/events.ts` documents one) does not count while an
+ * `invoke("ops_send_to_device_range", …)` anywhere does.
+ */
+function sendCommandLiterals(relativePath: string, source: string): string[] {
+  const file = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isStringLiteralLike(node) && SEND_COMMAND.test(node.text)) {
+      found.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
 function pathsMatching(files: SourceFile[], pattern: RegExp): string[] {
   return files
     .filter((file) => pattern.test(file.text))
@@ -94,8 +119,8 @@ describe("the auto-sync countdown is gone from the UI", () => {
 describe("the operating-hours manual", () => {
   /** Phrases that would promise an automatic, startup, hourly or scheduled push to the devices. */
   const AUTO_SEND_CLAIM: Record<"ko" | "en", RegExp> = {
-    ko: /자동 ?(동기화|전송)|매 ?시(간| 정각)?|정각|정시|시간마다/,
-    en: /auto-?sync|automatic(ally)? (send|push|sync|writ)|hourly|every hour|top of the hour|on the hour/i,
+    ko: /자동(으로)?[^.\n]{0,20}(동기화|전송|보내|보냅)|매 ?시(간| 정각)?|정각|정시|시간마다/,
+    en: /auto-?sync|automatic(ally)? (send|push|sync|writ)|(send|sent|push|write|written|sync)\w*\b[^.]{0,40}\bautomatically|hourly|every hour|top of the hour|on the hour/i,
   };
 
   /** The sentence that tells the operator nothing is sent until they press a button. */
@@ -115,6 +140,20 @@ describe("the operating-hours manual", () => {
     ko: ["이 장치에 보내기", "전체 전송"],
     en: ["Send to this device", "Send to all"],
   };
+
+  it.each([
+    ["ko", "운영시간이 자동으로 전송됩니다"],
+    ["ko", "운영시간을 자동으로 장치에 전송합니다"],
+    ["ko", "서버 값을 자동으로 장치에 보냅니다"],
+    ["ko", "자동 전송"],
+    ["ko", "매시 정각에 보냅니다"],
+    ["en", "Operating hours are sent automatically."],
+    ["en", "The program pushes the schedule to every device automatically."],
+    ["en", "It writes to the devices every hour."],
+  ] as const)("the %s claim pattern catches '%s'", (lang, claim) => {
+    // Written so the rule below is not vacuous: the first wording used to slip through.
+    expect(AUTO_SEND_CLAIM[lang].test(claim)).toBe(true);
+  });
 
   it.each(["ko", "en"] as const)("claims no startup, hourly or scheduled push (%s)", (lang) => {
     const topic = getTopic(lang, "operating-hours")!;
@@ -203,9 +242,35 @@ describe("release notes", () => {
 describe("the device-write IPC has one way in", () => {
   it("is called only by the operating-hours store", () => {
     expect(pathsMatching(APP_SOURCES, /\bopsSendToDevice(Range)?\b/)).toEqual([
-      "ipc/operatingHours.ts",
+      OPERATING_HOURS_IPC,
       "stores/operatingHoursStore.ts",
     ]);
+  });
+
+  it("is invoked by its raw command name only in ipc/operatingHours.ts", () => {
+    // A component or store that calls `invoke("ops_send_to_device_range", …)` itself passes every
+    // wrapper-name check here, and the page tests mock `@/ipc/operatingHours`, so they never see it.
+    const offending = APP_SOURCES.filter(
+      (file) => file.path !== OPERATING_HOURS_IPC && sendCommandLiterals(file.path, file.text).length > 0,
+    ).map((file) => file.path);
+    expect(offending).toEqual([]);
+
+    const wrapper = FILES.find((file) => file.path === OPERATING_HOURS_IPC)!;
+    expect(sendCommandLiterals(wrapper.path, wrapper.text).sort()).toEqual([
+      "ops_send_to_device",
+      "ops_send_to_device_range",
+    ]);
+  });
+
+  it.each([
+    ['setInterval(() => invoke("ops_send_to_device_range", { days }), 3_600_000);', ["ops_send_to_device_range"]],
+    ["useEffect(() => { void invokeWithToast(`ops_send_to_device`, args); }, []);", ["ops_send_to_device"]],
+    ['const command = "ops_send_to_device"; invoke(command);', ["ops_send_to_device"]],
+    ['// invoke("ops_send_to_device")\n/** Emitted by `ops_send_to_device_range`. */ export const x = 1;', []],
+    ["opsSendToDeviceRange(1, 5, days);", []],
+  ])("finds a raw device-write command in %s", (source, expected) => {
+    // The scanner behind the test above, run on the kinds of mutant it exists to catch.
+    expect(sendCommandLiterals("routes/operating-hours/OperatingHoursPage.tsx", source)).toEqual(expected);
   });
 
   it("is reached from the store only through DevicePane's two send buttons", () => {

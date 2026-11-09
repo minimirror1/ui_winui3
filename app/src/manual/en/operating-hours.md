@@ -18,7 +18,7 @@ Opening the screen loads the server schedule once automatically.
 > Devices are written **only when you press a button**. The program does not send operating
 > hours to the devices on its own — not when it starts and not at any set time. After changing the
 > server values, press **Send to this device** or **Send to all** under
-> [Sending to devices](#장치에-보내기).
+> [Sending to devices](manual:operating-hours#장치에-보내기).
 
 > [!SINCE 1.1.11]
 > Saving operating hours to the server exists from 1.1.11.

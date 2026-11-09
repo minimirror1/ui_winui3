@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import App from "./App";
 
@@ -77,6 +77,43 @@ describe("App shell routing", () => {
 
     expect(screen.getByRole("tablist", { name: "시리얼 모니터" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "현황" })).not.toBeInTheDocument();
+  });
+
+  it("redirects a hash that matches no route to the dashboard instead of rendering nothing", async () => {
+    window.location.hash = "#/장치에-보내기";
+    render(<App />);
+    await flushIpc();
+
+    expect(window.location.hash).toBe("#/dashboard");
+    expect(screen.getByRole("heading", { name: "현황" })).toBeInTheDocument();
+  });
+
+  it("a same-page link in a manual topic scrolls in place and keeps the app on screen", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    window.location.hash = "#/manual/server-setup";
+    render(<App />);
+    await flushIpc();
+
+    fireEvent.click(document.querySelector<HTMLAnchorElement>('.manual-prose a[href="#api-키"]')!);
+    await flushIpc();
+
+    expect(window.location.hash).toBe("#/manual/server-setup");
+    expect(screen.getByRole("link", { name: "현황" })).toBeInTheDocument();
+    expect(document.querySelector(".manual-prose")).not.toBeNull();
+  });
+
+  it("the operating-hours NOTE's link to the send section keeps the app on screen", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    window.location.hash = "#/manual/operating-hours";
+    render(<App />);
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("link", { name: "장치에 보내기" }));
+    await flushIpc();
+
+    expect(decodeURIComponent(window.location.hash)).toBe("#/manual/operating-hours?h=장치에-보내기");
+    expect(screen.getByRole("link", { name: "현황" })).toBeInTheDocument();
+    expect(document.getElementById("장치에-보내기")).not.toBeNull();
   });
 
   it("only one sidebar link is current at /setup/server", async () => {

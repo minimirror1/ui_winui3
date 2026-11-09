@@ -157,6 +157,32 @@ describe("HelpSheet", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/manual/server-setup?h=api-키");
   });
 
+  it("a bare #anchor link scrolls to its heading inside the sheet, leaving it open and the URL alone", () => {
+    // `[API 키](#api-키)` renders as <a href="#api-키">; left to the browser it would set
+    // location.hash to a route no <Route> matches and blank the window.
+    Element.prototype.scrollIntoView = vi.fn();
+    render(
+      <MemoryRouter>
+        <LocationProbe />
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+    act(() => {
+      useHelpStore.getState().open({ topicId: "server-setup" });
+    });
+    const link = document.querySelector<HTMLAnchorElement>('.manual-prose a[href="#api-키"]')!;
+
+    const notCanceled = fireEvent.click(link);
+
+    expect(notCanceled).toBe(false);
+    expect(useHelpStore.getState().topicId).toBe("server-setup");
+    expect(window.location.hash).toBe("");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+    expect(scrolled.map((element) => element.id)).toEqual(["api-키"]);
+    expect(scrolled[0].closest(".manual-prose")).toBe(link.closest(".manual-prose"));
+  });
+
   it("'매뉴얼에서 열기' closes the sheet and navigates to the topic's manual page", () => {
     render(
       <MemoryRouter>

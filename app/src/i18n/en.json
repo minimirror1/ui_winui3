@@ -456,6 +456,8 @@
   "OperatingHours_Device_BatchSend": "Batch send in progress…",
   "OperatingHours_Device_BatchCompare": "Batch compare in progress…",
   "OperatingHours_Device_BatchResult": "Batch complete · {{result}} succeeded",
+  "OperatingHours_Device_BatchSendFailed": "Batch send failed · {{error}}",
+  "OperatingHours_Device_BatchCompareFailed": "Batch compare failed · {{error}}",
   "OperatingHours_Device_SendGroup": "Send",
   "OperatingHours_Device_SendOne": "Send to this device",
   "OperatingHours_Device_SendAll": "Send to all",

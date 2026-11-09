@@ -160,6 +160,17 @@ describe("renderTopic — real ko/en corpus", () => {
     }
   });
 
+  it("renders the operating-hours topic with no literal ** left over from a bold run that never closed", () => {
+    // `**수정 {날짜}**가` stayed literal: a closing `**` after punctuation and before a Korean
+    // particle is not a closing delimiter, so the bold item needs a space after it.
+    for (const lang of ["ko", "en"] as const) {
+      const topic = getAllTopics(lang).find((t) => t.id === "operating-hours")!;
+      const text = renderTopic(topic.body, lang, topic.title).html.replace(/<[^>]+>/g, "");
+
+      expect(text).not.toContain("**");
+    }
+  });
+
   it("renders the largest topic in each language with callouts and lists, and no raw markdown leaks", () => {
     for (const lang of ["ko", "en"] as const) {
       const topics = getAllTopics(lang);

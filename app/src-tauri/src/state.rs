@@ -83,7 +83,7 @@ pub struct AppState {
     /// `commands/backend.rs`, and read by `commands/server_monitor.rs`'s snapshot/clear commands
     /// and emit loop (Phase 9j).
     pub backend_traffic: Arc<BackendTrafficTap>,
-    /// Phase 10 — the three backend background services' shared lifetime (`src/background.rs`).
+    /// Phase 10 — the two backend background services' (SSE, dashboard sync) shared lifetime (`src/background.rs`).
     /// Starts empty: nothing runs until `backend_tasks_set_allowed(true)` passes the
     /// "no API key, no backend task" gate of `docs/architecture.md` §10 item 10.
     pub backend_services: Mutex<BackendServiceSupervisor>,
@@ -98,7 +98,7 @@ pub struct AppState {
     pub device_roster: Arc<DeviceRoster>,
     /// Phase 15 — the dashboard's device-status polling loop (`polling::ensure_status_polling`).
     /// `EnsureStatusPolling`/`StopStatusPolling`'s `CancellationTokenSource` field, collapsed into
-    /// one supervisor the way [`BackendServiceSupervisor`] collapses the three Phase 10 services.
+    /// one supervisor the way [`BackendServiceSupervisor`] collapses the two Phase 10 services.
     pub status_polling: Mutex<acc_xbee::polling::LoopSupervisor>,
     /// Phase 15 — the device-detail Overview tab's motor-status polling loop
     /// (`polling::device_motor_polling_ensure`/`_stop`). `EnsureMotorsPollingState`/

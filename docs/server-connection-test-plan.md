@@ -79,7 +79,7 @@ then `X-API-Key`, each only if the trimmed setting is non-blank. The test reuses
 Key-less mode: `shell/useBackendApiKeyBoot.ts` checks presence at boot; `ApiKeyPromptDialog`'s
 "API 키 없이 시작" sets `localStorage["acc:apiKeyPromptSkipped"]="true"` (`shell/apiKeyPromptSkip.ts`)
 and leaves `backendSettingsStore.backendTasksAllowed = false`, so `useBackendServices` never calls
-`backend_tasks_set_allowed(true)` and the three background loops never start. Rust re-checks with
+`backend_tasks_set_allowed(true)` and the two background loops (SSE, dashboard sync) never start. Rust re-checks with
 `acc_backend::backend_tasks_allowed(boot_gate_allowed, &config)` (`crates/acc-backend/src/services.rs`)
 and `BackendServiceSupervisor::is_running()` / `running_task_count()` expose the result. The test's
 `sync` step reads exactly those.
@@ -116,7 +116,7 @@ apply to all of them:
 | 7 | `Auth` | Interpret the probe's status. | 2xx; detail `"HTTP 200"` | — | 401 → `AuthRejected`; 403 → `AuthForbidden` | no API key **and** no bearer token → `NoApiKey` (step still shows the hint); step 5 not `Pass` → `Skipped` |
 | 8 | `Endpoint` | If `store_id` is blank → skip. Else `GET /v1/service/stores/{escape_data_string(store_id)}/detail` (5 s, same headers, recorded into the tap under its path), parse as `acc_backend::dto::BackendStoreDetailResponse`. | 2xx + parsed; detail `"store {store_name} · {n} PCs"` | `pc_id` configured and not in `detail.pcs` → `PcNotFound` (detail: `"pc {pc_id} not in [{ids}]"`) | 404 → `StoreNotFound`; 401/403 → `AuthRejected`/`AuthForbidden`; 5xx → `ServerError`; 2xx with empty/unparseable body → `InvalidResponse`; transport → `HttpTimeout`/`HttpFailed` | `StoreNotConfigured` when `store_id` blank; `Skipped` when step 7 is not `Pass` |
 | 9 | `Clock` | Parse the probe response's `Date` header with `chrono::DateTime::parse_from_rfc2822` (IMF-fixdate with `GMT` parses); skew = server − `Utc::now()` taken at response receipt, in whole seconds. HTTP `Date` has 1 s resolution. | `abs(skew) ≤ 5`; detail `"skew +1 s"` | `abs(skew) > 5` → `ClockSkew` (detail `"skew +42 s"`; the i18n cause interpolates `seconds`) | — (never fails; nothing in this app signs requests) | no/unparseable header → `NoDateHeader`; step 5 got no response → `Skipped` |
-| 10 | `Sync` | Local only. Inputs: `config.is_backend_sync_enabled`, `api_key_present`, `supervisor.is_running()`, `running_task_count()`, `device_object_mappings.len()`, `effective_sync_interval_seconds()`. | sync on, key present, supervisor running with 3 tasks, ≥ 1 mapping; detail `"3 tasks · 4 mappings · every 5 s"` | key present + sync on but supervisor not running → `ServicesNotRunning`; running but 0 mappings → `NoMappings` | — | sync off → `SyncDisabled`; no key → `NoApiKey` |
+| 10 | `Sync` | Local only. Inputs: `config.is_backend_sync_enabled`, `api_key_present`, `supervisor.is_running()`, `running_task_count()`, `device_object_mappings.len()`, `effective_sync_interval_seconds()`. | sync on, key present, supervisor running with 2 tasks, ≥ 1 mapping; detail `"2 tasks · 4 mappings · every 5 s"` | key present + sync on but supervisor not running → `ServicesNotRunning`; running but 0 mappings → `NoMappings` | — | sync off → `SyncDisabled`; no key → `NoApiKey` |
 
 **Overall** (`Overall`): `Cancelled` if any step has code `Cancelled`; else `Fail` if any step is
 `Fail`; else `Warn` if any step is `Warn`; else `Pass`.
@@ -670,7 +670,7 @@ pub fn http_date(now: DateTime<Utc>) -> String;  // now.format("%a, %d %b %Y %H:
 | `redirect_is_warned_with_location` | 302 + `Location: https://other.example/` | `Http` Warn/`Redirected`, detail contains `other.example`, `Auth` Skip |
 | `server_error_fails_http` | 503 | `Http` Fail/`ServerError` |
 | `clock_skew_warns_beyond_five_seconds` | `Date` = now − 42 s | `Clock` Warn/`ClockSkew`, detail `"skew -42 s"`; and `clock_skew_seconds("not a date", now) == None` → `NoDateHeader` path via a mock with no `Date` header |
-| `sync_step_matrix` | pure `sync_step` | disabled → Skip/`SyncDisabled`; no key → Skip/`NoApiKey`; not running → Warn/`ServicesNotRunning`; running + 0 mappings → Warn/`NoMappings`; running + mappings → Pass with `"3 tasks · 2 mappings · every 5 s"` |
+| `sync_step_matrix` | pure `sync_step` | disabled → Skip/`SyncDisabled`; no key → Skip/`NoApiKey`; not running → Warn/`ServicesNotRunning`; running + 0 mappings → Warn/`NoMappings`; running + mappings → Pass with `"2 tasks · 2 mappings · every 5 s"` |
 | `precancelled_token_skips_everything_after_config` | `cancel.cancel()` before the call | `Config` Pass, `Dns` Skip/`Cancelled`, overall `Cancelled`, `Sync` present |
 | `dns_failure_skips_network_steps` | `https://nonexistent-host.invalid` (RFC 2606 reserved TLD; resolves to nothing with or without a resolver) | `Dns` Fail/`DnsFailed`, finishes within the DNS budget |
 

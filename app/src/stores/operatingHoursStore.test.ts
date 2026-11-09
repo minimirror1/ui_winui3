@@ -264,6 +264,41 @@ describe("useOperatingHoursStore", () => {
     expect(deviceGetOperatingHours).toHaveBeenCalled();
   });
 
+  it("sendToAllDevices keeps a rejected batch's error out of the success tally", async () => {
+    opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+    await useOperatingHoursStore.getState().loadFromServer();
+    useOperatingHoursStore.getState().setDeviceRange(1, 3);
+    opsSendToDeviceRange.mockRejectedValue(new Error("Not connected to a serial port"));
+    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+
+    await useOperatingHoursStore.getState().sendToAllDevices();
+
+    const state = useOperatingHoursStore.getState();
+    expect(state.batchError).toBe("Not connected to a serial port");
+    expect(state.batchResultMessage).toBe("");
+    expect(state.batchLabel).toBe("send");
+    expect(state.isBatchInProgress).toBe(false);
+  });
+
+  it("sendToAllDevices clears the previous batch's error and tally when it starts", async () => {
+    opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+    await useOperatingHoursStore.getState().loadFromServer();
+    useOperatingHoursStore.setState({ batchError: "Not connected to a serial port", batchResultMessage: "1/3" });
+    const pending = deferred<OperatingHoursWriteResultDto[]>();
+    opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+
+    const sendAll = useOperatingHoursStore.getState().sendToAllDevices();
+
+    expect(useOperatingHoursStore.getState().batchError).toBe("");
+    expect(useOperatingHoursStore.getState().batchResultMessage).toBe("");
+
+    pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
+    await sendAll;
+    expect(useOperatingHoursStore.getState().batchError).toBe("");
+    expect(useOperatingHoursStore.getState().batchResultMessage).toBe("1/1");
+  });
+
   it("sendToAllDevices sets batchTotal/batchDone before and after the write", async () => {
     opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
     await useOperatingHoursStore.getState().loadFromServer();
@@ -336,6 +371,28 @@ describe("useOperatingHoursStore", () => {
     expect(state.compareOpen).toBe(true);
     expect(state.compareIsBatch).toBe(true);
     expect(state.compareResults).toHaveLength(2);
+  });
+
+  it("compareAllDevices keeps a rejected batch's error out of the success tally, and clears it on the next run", async () => {
+    useOperatingHoursStore.getState().setDeviceRange(1, 2);
+    useOperatingHoursStore.setState({ batchResultMessage: "2/3" });
+    opsCompareDeviceRange.mockRejectedValueOnce(new Error("Not connected to a serial port"));
+
+    await useOperatingHoursStore.getState().compareAllDevices();
+
+    let state = useOperatingHoursStore.getState();
+    expect(state.batchError).toBe("Not connected to a serial port");
+    expect(state.batchLabel).toBe("compare");
+    expect(state.isBatchInProgress).toBe(false);
+    expect(state.compareOpen).toBe(false);
+    expect(state.batchResultMessage).toBe("2/3");
+
+    opsCompareDeviceRange.mockResolvedValueOnce([{ deviceId: 1, status: "match", days: [], message: "OK" }]);
+    await useOperatingHoursStore.getState().compareAllDevices();
+
+    state = useOperatingHoursStore.getState();
+    expect(state.batchError).toBe("");
+    expect(state.compareOpen).toBe(true);
   });
 
   it("closeCompare hides the dialog without clearing the results", () => {

@@ -13,7 +13,7 @@ const setAllowed = vi.mocked(backendTasksSetAllowed);
 describe("useBackendServices", () => {
   beforeEach(() => {
     setAllowed.mockReset();
-    setAllowed.mockResolvedValue(3);
+    setAllowed.mockResolvedValue(2);
     useBackendSettingsStore.setState(backendSettingsInitialState);
   });
 

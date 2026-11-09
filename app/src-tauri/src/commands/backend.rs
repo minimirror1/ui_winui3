@@ -312,7 +312,7 @@ pub async fn backend_save_settings(
             .map_err(|err| err.to_string())?;
     }
 
-    // Right after the local save: the three background loops hold a start-time snapshot of
+    // Right after the local save: the two background loops hold a start-time snapshot of
     // `BackendConfig` (see `background::restart_backend_services_if_running`), so without this
     // the URL/token/interval just saved would not reach a loop that is already running.
     crate::background::restart_backend_services_if_running(&app);

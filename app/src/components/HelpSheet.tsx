@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getTopic, renderTopic, useManualLang } from "@/manual";
+import { followSamePageAnchor } from "@/manual/samePageAnchor";
 import { useHelpStore } from "@/stores/helpStore";
 
 /**
@@ -36,6 +37,7 @@ export function HelpSheet() {
   const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-manual-link]");
     if (!link) {
+      followSamePageAnchor(event);
       return;
     }
     event.preventDefault();

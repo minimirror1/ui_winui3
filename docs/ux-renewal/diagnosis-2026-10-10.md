@@ -95,7 +95,7 @@ Evidence
 - `/devices/:deviceId` (`App.tsx:46`) and `/release-notes` (`App.tsx:52`, reached by clicking the version chip `TitleBar.tsx:40-46`) have no nav presence or breadcrumb. Page titles also disagree with nav labels (nav 대시보드, page 장치 목록 `DashboardPage.tsx:102`).
 - Labels are subsystem nouns: 시리얼, 서버, 백엔드. Two "settings" pages and two "monitors".
 
-Why it hurts: seven flat destinations for an app whose daily job is two screens. The operator has to know the architecture (serial vs backend vs ops autosync) to guess where 매장 등록 or 운영시간 live. The renewal's P1 only "added text labels to the four rail icons" (`renewal-plan.md` §5 P1) and explicitly deferred mode separation (§4.1 item 7 "후순위").
+Why it hurts: seven flat destinations for an app whose daily job is two screens. The operator has to know the architecture (serial vs backend vs ops autosync — the last was removed in 2cb5840) to guess where 매장 등록 or 운영시간 live. The renewal's P1 only "added text labels to the four rail icons" (`renewal-plan.md` §5 P1) and explicitly deferred mode separation (§4.1 item 7 "후순위").
 
 #### 1.2 The dashboard → device-detail path is invisible
 
@@ -125,7 +125,7 @@ Evidence
 - Header: 장치 검색 / 검색 결과를 저장 목록으로 저장 / 저장 목록 편집 (`DashboardPage.tsx:103-117`) — three equally weighted buttons, two of which are setup tasks (capture 01).
 - `DeviceSourceSummary.tsx` prints `저장 {{saved}} · 검색 {{scanned}} · 일치 {{both}} · 누락 {{missing}} · 추가 {{extra}}` (`ko.json:257`) whenever a saved list exists; every card wears a 저장+검색 / 검색 badge (`DeviceCard.tsx:132-139`). These are `lib/deviceMerge.ts` internals (`DeviceSource = "saved" | "scan" | "both"`).
 - Eight identical cards (capture 01): same status word, same `0000 / 00:10`, same yellow "재생할 파일 없음" (`DeviceCard.tsx:158-163`, `--conn-caution-fg`), same 재생/정지/전원 OFF. Nothing varies, so nothing can be scanned. The card never shows which motion file is loaded (`DeviceDto` has `motionDataCount`, `motionTotalTimeMs`, `motionCreatedAt` but no name is rendered).
-- No site-level line: how many playing / stopped / no-response, whether the backend sync is on, whether the store is inside operating hours (the Rust side already runs `dashboard_sync`, `ops_autosync` and remote power over SSE — `src-tauri/src/background.rs:26-39, 213`).
+- No site-level line: how many playing / stopped / no-response, whether the backend sync is on, whether the store is inside operating hours (the Rust side already runs `dashboard_sync`, `ops_autosync` and remote power over SSE — `src-tauri/src/background.rs:26-39, 213`; *superseded: `ops_autosync` was removed in 2cb5840, the Rust side no longer writes operating hours on its own*).
 
 Why it hurts: role A needs "all good?" in three seconds. The screen answers "here are 11 rows of a merge result and the list-management toolbar".
 
@@ -295,6 +295,6 @@ Structural — route/store changes, multi-day:
 ### 7. Open questions for HoSick
 
 1. Does store staff ever touch ACC, or is it HoSick + remote backend only? (Decides how far 진단 should be hidden.)
-2. Is daily playback driven by the schedule/backend (SSE power, ops autosync) rather than manual 재생? If so the dashboard's primary verb is "confirm", not "play".
+2. Is daily playback driven by the schedule/backend (SSE power; *ops autosync no longer exists since 2cb5840*) rather than manual 재생? If so the dashboard's primary verb is "confirm", not "play".
 3. Should 전체 정지 stay in the title bar (recommended) or move onto the dashboard summary strip?
 4. Is the device filesystem editor (today's 파일 tab) still needed by anyone but developers? If not it belongs in 진단, not in device detail.

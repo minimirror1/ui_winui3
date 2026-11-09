@@ -109,10 +109,10 @@ export function backendUpdateObject(
 }
 
 /**
- * `StartBackendServices()` / `MainWindow_Closed`'s stops — Phase 10's three backend background
- * services. Returns how many tasks started: `3` when a key is stored, `0` when Rust's
- * "no API key, no backend task" gate (`docs/architecture.md` §10 item 10) refused, or when they
- * were already running. `false` stops them.
+ * `StartBackendServices()` / `MainWindow_Closed`'s stops — Phase 10's two backend background
+ * services (SSE, dashboard sync). Returns how many tasks started: `2` when a key is stored, `0`
+ * when Rust's "no API key, no backend task" gate (`docs/architecture.md` §10 item 10) refused, or
+ * when they were already running. `false` stops them.
  *
  * Stays on the bare `invoke` (Phase 18, `docs/migration-status.md` §5): its only call site
  * (`useBackendServices`) fires on every boot where a key is already stored, not just from an

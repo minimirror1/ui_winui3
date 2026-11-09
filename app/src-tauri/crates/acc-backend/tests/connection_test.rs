@@ -68,7 +68,7 @@ async fn run(
             pc_id,
             sync: LocalSyncState {
                 services_running: true,
-                running_task_count: 3,
+                running_task_count: 2,
             },
             timeouts: test_timeouts(),
             traffic_tap: Some(tap_handle(&tap)),
@@ -135,7 +135,7 @@ fn sync_step_matrix() {
     };
     let running = LocalSyncState {
         services_running: true,
-        running_task_count: 3,
+        running_task_count: 2,
     };
 
     let disabled = sync_step(&config, &not_running);
@@ -169,7 +169,7 @@ fn sync_step_matrix() {
     assert_eq!(pass_result.status, StepStatus::Pass);
     assert_eq!(
         pass_result.detail,
-        Some("3 tasks · 2 mappings · every 5 s".to_owned())
+        Some("2 tasks · 2 mappings · every 5 s".to_owned())
     );
 }
 
@@ -556,7 +556,7 @@ async fn cancel_during_http_probe_records_tap_error_and_skips_rest() {
             pc_id: "pc-1",
             sync: LocalSyncState {
                 services_running: true,
-                running_task_count: 3,
+                running_task_count: 2,
             },
             timeouts: test_timeouts(),
             traffic_tap: Some(tap_handle(&tap)),
@@ -730,7 +730,7 @@ async fn precancelled_token_skips_everything_after_config() {
             pc_id: "pc-1",
             sync: LocalSyncState {
                 services_running: true,
-                running_task_count: 3,
+                running_task_count: 2,
             },
             timeouts: test_timeouts(),
             traffic_tap: Some(tap_handle(&tap)),

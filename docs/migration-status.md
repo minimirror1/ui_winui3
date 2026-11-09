@@ -2150,6 +2150,11 @@ C# 보다 강해진 지점이 셋이다.
 
 ## Phase 10 verification
 
+> **Superseded (2026-11-09, 2cb5840):** 아래 기록의 `OperatingHoursAutoSyncService` 이식(`acc-backend::ops_autosync`,
+> 세 번째 백엔드 태스크, 매시 정각 동기화)은 이후 제거됐다. 백엔드 서비스는 SSE·대시보드 동기화 2개이고, 운영시간은
+> 전송 버튼을 눌렀을 때만 장치에 쓰인다 (§7 "운영시간 자동 동기화" 행,
+> `acc-backend/tests/no_auto_operating_hours_send.rs`). 이 절은 당시 기록으로 남긴다.
+
 Phase 10 **1차 슬라이스** — `migration-plan.md` Phase 10 / `architecture.md` §9 의 "백엔드
 백그라운드 서비스 3개"를 앱 시작/종료 시퀀스에 붙이는 일. §9 의 14개 항목 전수가 아니다
 (이미 끝난 FE 타이머/링크 계층 항목과 장치·모터 폴링은 아래 "이연" 참고).
@@ -2865,6 +2870,10 @@ cd app && pnpm typecheck && pnpm lint && pnpm test
 ---
 
 ## Phase 14b verification (`ops://autosync-countdown` emitter + connection store)
+
+> **Superseded (2026-11-09, 2cb5840):** 이 절의 `ops://autosync-countdown` emitter 와
+> `AutosyncCountdownPayload`(`acc_backend::ops_autosync`)는 자동 동기화와 함께 제거됐고 카운트다운 배지도 없다.
+> 이 절은 당시 기록으로 남긴다.
 
 Phase 14a 가 이연했던 두 갭을 메웠다. (1) `ops_load_from_server` 성공 시
 `ops://autosync-countdown` emit, (2) ConnectionPopover ↔ Settings 공유 Zustand store.

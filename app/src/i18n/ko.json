@@ -456,6 +456,8 @@
   "OperatingHours_Device_BatchSend": "일괄 전송 중...",
   "OperatingHours_Device_BatchCompare": "일괄 비교 중...",
   "OperatingHours_Device_BatchResult": "일괄 완료 · {{result}} 성공",
+  "OperatingHours_Device_BatchSendFailed": "일괄 전송 실패 · {{error}}",
+  "OperatingHours_Device_BatchCompareFailed": "일괄 비교 실패 · {{error}}",
   "OperatingHours_Device_SendGroup": "전송",
   "OperatingHours_Device_SendOne": "이 장치에 보내기",
   "OperatingHours_Device_SendAll": "전체 전송",
