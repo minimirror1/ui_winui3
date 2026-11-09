@@ -12,7 +12,7 @@ import {
   useOperatingHoursStore,
   type OpsSendBlockedReason,
 } from "@/stores/operatingHoursStore";
-import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
+import { dayLabelKey, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import {
   opsDeviceReadErrorDetail,
   opsDeviceReadErrorKey,
@@ -79,6 +79,10 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
  * "장치 값 다시 읽기" reads the selected device again on demand — GET_OPERATE_TIME only, nothing is
  * written. Under the rows it shows when that last happened, and if the read left them empty, why:
  * no response, an error from the device, or nothing stored yet.
+ *
+ * Four direct children, one per row of the grid the section shares with `ServerPane`
+ * (`grid-rows-subgrid`): header, context, day table, action box. Anything conditional lives inside
+ * one of them, so the two panes' rows stay at the same heights.
  */
 export function DevicePane() {
   const { t } = useTranslation();
@@ -133,9 +137,9 @@ export function DevicePane() {
     : readErrorSummary;
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-device-panel-border)] p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
+    <section className="row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-device-panel-border)] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
               {t("OperatingHours_Device_Badge")}
@@ -145,7 +149,7 @@ export function DevicePane() {
           <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_Caption")}</p>
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_RangeLabel")}</span>
+          <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_RangeLabel")}</span>
           <Input
             type="number"
             className="w-16"
@@ -166,7 +170,7 @@ export function DevicePane() {
         </label>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center gap-1">
         <Button
           variant="ghost"
           disabled={busy || currentDeviceId <= deviceRangeFrom}
@@ -175,27 +179,19 @@ export function DevicePane() {
         >
           ‹
         </Button>
-        <div className="flex items-center gap-2">
-          <Select
-            aria-label={t("OperatingHours_Device_SelectLabel")}
-            className="w-24 font-mono"
-            value={currentDeviceId}
-            disabled={busy}
-            onChange={(event) => setCurrentDeviceId(Number(event.target.value))}
-          >
-            {deviceIds.map((id) => (
-              <option key={id} value={id}>
-                {`#${String(id).padStart(3, "0")}`}
-              </option>
-            ))}
-          </Select>
-          <span
-            className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
-            style={{ backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge) }}
-          >
-            {t(badgeLabelKey)}
-          </span>
-        </div>
+        <Select
+          aria-label={t("OperatingHours_Device_SelectLabel")}
+          className="w-24 font-mono"
+          value={currentDeviceId}
+          disabled={busy}
+          onChange={(event) => setCurrentDeviceId(Number(event.target.value))}
+        >
+          {deviceIds.map((id) => (
+            <option key={id} value={id}>
+              {`#${String(id).padStart(3, "0")}`}
+            </option>
+          ))}
+        </Select>
         <Button
           variant="ghost"
           disabled={busy || currentDeviceId >= deviceRangeTo}
@@ -204,162 +200,183 @@ export function DevicePane() {
         >
           ›
         </Button>
-      </div>
-
-      {isBatchInProgress && (
-        <div className="space-y-1">
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
-            {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
-          </p>
-          <Progress value={selectBatchProgressValue({ batchDone, batchTotal })} />
-        </div>
-      )}
-
-      <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
-        <span>{t("OperatingHours_Column_Day")}</span>
-        <span>{t("OperatingHours_Column_Open")}</span>
-        <span>{t("OperatingHours_Column_Close")}</span>
-        <span>{t("OperatingHours_Column_Closed")}</span>
-      </div>
-      <div className="space-y-1">
-        {OPS_DAY_META.map((meta) => {
-          const day = deviceDays.find((d) => d.dayKey === meta.key);
-          if (!day) {
-            return null;
-          }
-          return (
-            <div
-              key={meta.key}
-              className="grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2 rounded px-1 py-0.5"
-              style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
-            >
-              <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
-              <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>
-              <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}</span>
-              <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          aria-busy={busy}
-          onClick={() => void loadCurrentDevice()}
+        <span
+          className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium text-white"
+          style={{ backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge) }}
         >
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <RefreshCw size={13} className={busy ? "animate-spin" : undefined} aria-hidden="true" />
-            {t("OperatingHours_Device_Reread")}
-          </span>
-        </Button>
-        {deviceReadAt !== null && (
-          <span className="text-xs text-[hsl(var(--muted-foreground))]">
-            {t("OperatingHours_Device_LastRead", { time: clockTimeText(deviceReadAt) })}
-          </span>
+          {t(badgeLabelKey)}
+        </span>
+      </div>
+
+      <div className="space-y-2">
+        <div className={cn(OPS_DAY_GRID, "text-xs font-medium text-[hsl(var(--muted-foreground))]")}>
+          <span>{t("OperatingHours_Column_Day")}</span>
+          <span>{t("OperatingHours_Column_Open")}</span>
+          <span>{t("OperatingHours_Column_Close")}</span>
+          <span>{t("OperatingHours_Column_Closed")}</span>
+        </div>
+        <div className="space-y-1">
+          {OPS_DAY_META.map((meta) => {
+            const day = deviceDays.find((d) => d.dayKey === meta.key);
+            if (!day) {
+              return null;
+            }
+            return (
+              <div
+                key={meta.key}
+                className={cn(OPS_DAY_GRID, "min-h-9 rounded")}
+                style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
+              >
+                <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
+                <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>
+                <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}</span>
+                <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-md border border-[hsl(var(--border))] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => void loadCurrentDevice()}
+          >
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <RefreshCw size={13} className={busy ? "animate-spin" : undefined} aria-hidden="true" />
+              {t("OperatingHours_Device_Reread")}
+            </span>
+          </Button>
+          {deviceReadAt !== null && (
+            <span className="text-xs text-[hsl(var(--muted-foreground))]">
+              {t("OperatingHours_Device_LastRead", { time: clockTimeText(deviceReadAt) })}
+            </span>
+          )}
+        </div>
+        {deviceReadError && (
+          <p
+            role={deviceReadError === "notStored" ? "status" : "alert"}
+            className={cn(
+              "break-keep text-xs",
+              deviceReadError === "notStored"
+                ? "text-[hsl(var(--muted-foreground))]"
+                : "text-[var(--conn-critical)]",
+            )}
+          >
+            {readErrorText}
+          </p>
+        )}
+
+        <div className="grid grid-cols-2 gap-3 border-t border-[hsl(var(--border))] pt-3">
+          <div className="space-y-1">
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !canSend}
+                aria-describedby={sendBlockedReasonId}
+                onClick={() => void sendToCurrentDevice()}
+                className="grow border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-white"
+              >
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Upload size={13} aria-hidden="true" />
+                  {t("OperatingHours_Device_SendOne")}
+                </span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !canSend}
+                aria-describedby={sendBlockedReasonId}
+                onClick={() => void sendToAllDevices()}
+                className="grow border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
+              >
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Send size={13} aria-hidden="true" />
+                  {t("OperatingHours_Device_SendAll")}
+                </span>
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_CompareGroup")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void compareCurrentDevice()} className="grow">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <GitCompare size={13} aria-hidden="true" />
+                  {t("OperatingHours_Device_CompareOne")}
+                </span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void compareAllDevices()}
+                className="grow border-[var(--ops-warning)] text-[var(--ops-warning)]"
+              >
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <GitCompare size={13} aria-hidden="true" />
+                  {t("OperatingHours_Device_CompareAll")}
+                </span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {isBatchInProgress && (
+          <div className="space-y-1">
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
+            </p>
+            <Progress value={selectBatchProgressValue({ batchDone, batchTotal })} />
+          </div>
+        )}
+
+        {deviceSendMessage && <p className="text-xs text-[hsl(var(--muted-foreground))]">{deviceSendMessage}</p>}
+        {batchError ? (
+          <p className="text-xs text-[var(--conn-critical)]">
+            {t(
+              batchLabel === "compare"
+                ? "OperatingHours_Device_BatchCompareFailed"
+                : "OperatingHours_Device_BatchSendFailed",
+              { error: batchError },
+            )}
+          </p>
+        ) : (
+          batchResultMessage && (
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              {t("OperatingHours_Device_BatchResult", { result: batchResultMessage })}
+            </p>
+          )
+        )}
+
+        {sendBlockedReason !== null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
+            <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
+              {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
+            </p>
+            {sendBlockedReason !== "equalTimes" && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loadStatus === "loading"}
+                onClick={() => void loadFromServer()}
+                className="bg-[hsl(var(--background))]"
+              >
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Download size={13} aria-hidden="true" />
+                  {t("OperatingHours_Server_LoadButton")}
+                </span>
+              </Button>
+            )}
+          </div>
         )}
       </div>
-      {deviceReadError && (
-        <p
-          role={deviceReadError === "notStored" ? "status" : "alert"}
-          className={cn(
-            "break-keep text-xs",
-            deviceReadError === "notStored"
-              ? "text-[hsl(var(--muted-foreground))]"
-              : "text-[var(--conn-critical)]",
-          )}
-        >
-          {readErrorText}
-        </p>
-      )}
-
-      {deviceSendMessage && <p className="text-xs text-[hsl(var(--muted-foreground))]">{deviceSendMessage}</p>}
-      {batchError ? (
-        <p className="text-xs text-[var(--conn-critical)]">
-          {t(
-            batchLabel === "compare"
-              ? "OperatingHours_Device_BatchCompareFailed"
-              : "OperatingHours_Device_BatchSendFailed",
-            { error: batchError },
-          )}
-        </p>
-      ) : (
-        batchResultMessage && (
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
-            {t("OperatingHours_Device_BatchResult", { result: batchResultMessage })}
-          </p>
-        )
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-[hsl(var(--border))] pt-3">
-        <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</span>
-        <Button
-          variant="outline"
-          disabled={busy || !canSend}
-          aria-describedby={sendBlockedReasonId}
-          onClick={() => void sendToCurrentDevice()}
-          className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-white"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Upload size={13} aria-hidden="true" />
-            {t("OperatingHours_Device_SendOne")}
-          </span>
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy || !canSend}
-          aria-describedby={sendBlockedReasonId}
-          onClick={() => void sendToAllDevices()}
-          className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Send size={13} aria-hidden="true" />
-            {t("OperatingHours_Device_SendAll")}
-          </span>
-        </Button>
-        <span className="ml-2 text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_CompareGroup")}</span>
-        <Button variant="outline" disabled={busy} onClick={() => void compareCurrentDevice()}>
-          <span className="inline-flex items-center gap-1.5">
-            <GitCompare size={13} aria-hidden="true" />
-            {t("OperatingHours_Device_CompareOne")}
-          </span>
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => void compareAllDevices()}
-          className="border-[var(--ops-warning)] text-[var(--ops-warning)]"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <GitCompare size={13} aria-hidden="true" />
-            {t("OperatingHours_Device_CompareAll")}
-          </span>
-        </Button>
-      </div>
-
-      {sendBlockedReason !== null && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
-          <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
-            {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
-          </p>
-          {sendBlockedReason !== "equalTimes" && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={loadStatus === "loading"}
-              onClick={() => void loadFromServer()}
-              className="bg-[hsl(var(--background))]"
-            >
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Download size={13} aria-hidden="true" />
-                {t("OperatingHours_Server_LoadButton")}
-              </span>
-            </Button>
-          )}
-        </div>
-      )}
     </section>
   );
 }

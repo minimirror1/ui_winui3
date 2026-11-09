@@ -42,7 +42,7 @@ export function OperatingHoursPage() {
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4">
+    <div className="mx-auto w-full max-w-7xl">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ServerPane />
         <DevicePane />

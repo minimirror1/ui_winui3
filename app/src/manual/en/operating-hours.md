@@ -28,7 +28,7 @@ Opening the screen loads the server schedule once automatically.
 The left panel, with the **SERVER · UI** badge. These values are the reference.
 
 1. Press **Load from Server** to fetch the server values.
-2. In the box right above the table, **enter the time first**: the **Open** and **Close** time.
+2. In the box right below the table, **enter the time first**: the **Open** and **Close** time.
    To make days closed instead, turn on the **Apply as closed** switch, which disables the time
    fields.
 3. Under **Apply to**, press every day that should get that time. Press a day again to deselect it.

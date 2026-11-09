@@ -9,7 +9,7 @@ import { timeInputValueToMinutes } from "./time";
 
 /**
  * "Enter the time first, then pick the days" — one open/close pair (or "closed") is typed once and
- * written to every weekday the operator picks, instead of once per row of the table below.
+ * written to every weekday the operator picks, instead of once per row of the table above.
  *
  * The time fields start empty, so the time is something the operator enters rather than a default
  * the days inherit, and "apply" stays off until there is both a time and at least one day. Two equal

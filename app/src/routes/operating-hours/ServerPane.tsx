@@ -4,6 +4,7 @@ import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/cn";
 import {
   isEqualTimeDay,
   selectServerEditLocked,
@@ -11,11 +12,11 @@ import {
   type OpsServerEditLock,
 } from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm } from "./ApplyToDaysForm";
-import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
+import { dayLabelKey, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
 import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
 
-/** What the one line above the form says while the rows are held still, by what holds them. */
+/** What the one line in the context row says while the rows are held still, by what holds them. */
 const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
   loading: "OperatingHours_Server_EditLocked_Loading",
   pushing: "OperatingHours_Server_EditLocked_Pushing",
@@ -26,7 +27,7 @@ const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
  * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a plain `<input type="time">`
  * per day, the "휴무" toggle button becomes [`Switch`]. Cache-fallback stays visible as a banner
  * rather than being folded into the status line, so it survives a glance. [`ApplyToDaysForm`]
- * above the table takes one time and writes it to the days the operator picks; the rows below
+ * under the table takes one time and writes it to the days the operator picks; the rows above
  * stay editable one by one.
  *
  * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) says so under
@@ -34,8 +35,12 @@ const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
  * sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
  *
  * While a load or a save is in flight (`selectServerEditLocked`) the rows and the form's apply
- * button are off, and one line above the form says why: whatever lands replaces every row, so an
- * edit made meanwhile would vanish without a word.
+ * button are off, and one line in the context row says why: whatever lands replaces every row, so
+ * an edit made meanwhile would vanish without a word.
+ *
+ * Four direct children, one per row of the grid the section shares with `DevicePane`
+ * (`grid-rows-subgrid`): header, context, day table, form. Anything conditional lives inside one of
+ * them, so the two panes' rows stay at the same heights.
  */
 export function ServerPane() {
   const { t } = useTranslation();
@@ -67,13 +72,18 @@ export function ServerPane() {
   ].filter((part): part is string => Boolean(part));
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
-            {t("OperatingHours_Server_Badge")}
-          </span>
-          <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
+    <section className="row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
+              {t("OperatingHours_Server_Badge")}
+            </span>
+            <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
+          </div>
+          {storeInfoParts.length > 0 && (
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">{storeInfoParts.join(" · ")}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -101,98 +111,97 @@ export function ServerPane() {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <label className="flex items-center gap-2 text-sm">
-          <span className="text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
+          <span className="whitespace-nowrap text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
           <Input value={storeId} readOnly className="w-40" />
         </label>
-        {storeInfoParts.length > 0 && (
-          <span className="text-xs text-[hsl(var(--muted-foreground))]">{storeInfoParts.join(" · ")}</span>
-        )}
+        <div className="min-w-0 space-y-1">
+          {isLoaded && isFromCache && (
+            <p className="rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
+              {t("OperatingHours_Server_LoadedFromCache", { message: serverStatusMessage })}
+            </p>
+          )}
+          {isLoaded && !isFromCache && (
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              {t("OperatingHours_Server_LoadedFromServer", { message: serverStatusMessage })}
+            </p>
+          )}
+          {loadStatus === "error" && (
+            <p className="text-xs text-[hsl(var(--destructive,0_84%_60%))]">
+              {(() => {
+                const key = opsErrorKey(serverStatusCode);
+                return key ? t(key) : serverStatusMessage;
+              })()}
+            </p>
+          )}
+          {editLock && (
+            <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+              {t(EDIT_LOCK_KEY[editLock])}
+            </p>
+          )}
+        </div>
       </div>
 
-      {isLoaded && isFromCache && (
-        <p className="rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
-          {t("OperatingHours_Server_LoadedFromCache", { message: serverStatusMessage })}
-        </p>
-      )}
-      {isLoaded && !isFromCache && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
-          {t("OperatingHours_Server_LoadedFromServer", { message: serverStatusMessage })}
-        </p>
-      )}
-      {loadStatus === "error" && (
-        <p className="text-xs text-[hsl(var(--destructive,0_84%_60%))]">
-          {(() => {
-            const key = opsErrorKey(serverStatusCode);
-            return key ? t(key) : serverStatusMessage;
-          })()}
-        </p>
-      )}
-
-      {editLock && (
-        <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
-          {t(EDIT_LOCK_KEY[editLock])}
-        </p>
-      )}
+      <div className="space-y-2">
+        <div className={cn(OPS_DAY_GRID, "text-xs font-medium text-[hsl(var(--muted-foreground))]")}>
+          <span>{t("OperatingHours_Column_Day")}</span>
+          <span>{t("OperatingHours_Column_Open")}</span>
+          <span>{t("OperatingHours_Column_Close")}</span>
+          <span>{t("OperatingHours_Column_Closed")}</span>
+        </div>
+        <div className="space-y-1">
+          {OPS_DAY_META.map((meta) => {
+            const day = serverDays.find((d) => d.dayKey === meta.key);
+            if (!day) {
+              return null;
+            }
+            const equalTimes = isEqualTimeDay(day);
+            const messageId = equalTimeDayMessageId(meta.key);
+            // While the rows are held still that is the reason given; the row's own message is back with the editors.
+            const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
+            return (
+              <div key={meta.key} className={OPS_DAY_GRID}>
+                <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
+                <Input
+                  type="time"
+                  disabled={day.isClosed || editLock !== null}
+                  value={minutesToTimeInputValue(day.openMinutes)}
+                  aria-invalid={equalTimes || undefined}
+                  aria-describedby={describedBy}
+                  onChange={(event) =>
+                    setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
+                  }
+                />
+                <Input
+                  type="time"
+                  disabled={day.isClosed || editLock !== null}
+                  value={minutesToTimeInputValue(day.closeMinutes)}
+                  aria-invalid={equalTimes || undefined}
+                  aria-describedby={describedBy}
+                  onChange={(event) =>
+                    setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
+                  }
+                />
+                <Switch
+                  checked={day.isClosed}
+                  disabled={editLock !== null}
+                  onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
+                  aria-label={t("OperatingHours_Column_Closed")}
+                  aria-describedby={editLockedBy}
+                />
+                {equalTimes && (
+                  <p id={messageId} role="alert" className="col-span-4 break-keep text-xs text-[var(--conn-critical)]">
+                    {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       <ApplyToDaysForm lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined} />
-
-      <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
-        <span>{t("OperatingHours_Column_Day")}</span>
-        <span>{t("OperatingHours_Column_Open")}</span>
-        <span>{t("OperatingHours_Column_Close")}</span>
-        <span>{t("OperatingHours_Column_Closed")}</span>
-      </div>
-      <div className="space-y-1">
-        {OPS_DAY_META.map((meta) => {
-          const day = serverDays.find((d) => d.dayKey === meta.key);
-          if (!day) {
-            return null;
-          }
-          const equalTimes = isEqualTimeDay(day);
-          const messageId = equalTimeDayMessageId(meta.key);
-          // While the rows are held still that is the reason given; the row's own message is back with the editors.
-          const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
-          return (
-            <div key={meta.key} className="grid grid-cols-[56px_1fr_1fr_62px] items-center gap-2">
-              <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
-              <Input
-                type="time"
-                disabled={day.isClosed || editLock !== null}
-                value={minutesToTimeInputValue(day.openMinutes)}
-                aria-invalid={equalTimes || undefined}
-                aria-describedby={describedBy}
-                onChange={(event) =>
-                  setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
-                }
-              />
-              <Input
-                type="time"
-                disabled={day.isClosed || editLock !== null}
-                value={minutesToTimeInputValue(day.closeMinutes)}
-                aria-invalid={equalTimes || undefined}
-                aria-describedby={describedBy}
-                onChange={(event) =>
-                  setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
-                }
-              />
-              <Switch
-                checked={day.isClosed}
-                disabled={editLock !== null}
-                onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
-                aria-label={t("OperatingHours_Column_Closed")}
-                aria-describedby={editLockedBy}
-              />
-              {equalTimes && (
-                <p id={messageId} role="alert" className="col-span-4 break-keep text-xs text-[var(--conn-critical)]">
-                  {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
     </section>
   );
 }
