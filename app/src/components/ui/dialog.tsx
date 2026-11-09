@@ -31,6 +31,26 @@ const DialogTitleIdContext = createContext<string | undefined>(undefined);
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Keystrokes a dialog has already answered — see `answersKey`. */
+const answeredKeys = new WeakSet<Event>();
+
+/**
+ * Whether this dialog answers the keystroke: it must be the topmost, the last modal panel in the
+ * body, since a dialog opened over another (the unsaved-edits confirm over the help sheet) mounts
+ * after it. Every open dialog has its own `document` listener, so without this the sheet would
+ * close on the very Escape that dismisses the confirm, and the two focus traps would pull Tab back
+ * and forth. A keystroke is answered once: a browser can commit React between two listeners of one
+ * event, and then the dialog that answered is already gone and the one underneath looks topmost.
+ */
+function answersKey(panel: HTMLElement | null, event: KeyboardEvent): boolean {
+  const panels = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+  if (answeredKeys.has(event) || panels[panels.length - 1] !== panel) {
+    return false;
+  }
+  answeredKeys.add(event);
+  return true;
+}
+
 /**
  * Port of WinUI `ContentDialog` — a minimal shadcn-style modal, no Radix dep (matches
  * `components/ui/switch.tsx` / `select.tsx`). Controlled: the caller owns `open`.
@@ -58,6 +78,10 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef }: Dialog
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (!answersKey(panelRef.current, event)) {
+        return;
+      }
+
       if (event.key === "Escape") {
         onOpenChange(false);
         return;

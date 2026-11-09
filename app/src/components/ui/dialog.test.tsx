@@ -1,3 +1,5 @@
+import { useCallback, useState } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Dialog, DialogHeader, DialogTitle } from "./dialog";
@@ -74,5 +76,118 @@ describe("Dialog", () => {
     fireEvent.keyDown(document, { key: "Tab" });
 
     expect(document.activeElement).toBe(screen.getByText("First"));
+  });
+});
+
+/**
+ * A dialog opened over another (the unsaved-edits confirm over the help sheet). Both listen on
+ * `document`, so without a rule for who answers, Escape would close both and each focus trap would
+ * pull Tab back into its own panel.
+ */
+describe("Dialog — one opened over another", () => {
+  function Stack({
+    topOpen,
+    onUnderOpenChange,
+    onTopOpenChange,
+  }: {
+    topOpen: boolean;
+    onUnderOpenChange: (open: boolean) => void;
+    onTopOpenChange: (open: boolean) => void;
+  }) {
+    return (
+      <>
+        <Dialog open onOpenChange={onUnderOpenChange}>
+          <DialogHeader>
+            <DialogTitle>Under</DialogTitle>
+          </DialogHeader>
+          <button>Under first</button>
+          <button>Under last</button>
+        </Dialog>
+        <Dialog open={topOpen} onOpenChange={onTopOpenChange}>
+          <DialogHeader>
+            <DialogTitle>Top</DialogTitle>
+          </DialogHeader>
+          <button>Top first</button>
+          <button>Top last</button>
+        </Dialog>
+      </>
+    );
+  }
+
+  /** The lower dialog is open first; the upper one opens on the re-render, like a confirm. */
+  function openStack() {
+    const under = vi.fn();
+    const top = vi.fn();
+    const view = render(<Stack topOpen={false} onUnderOpenChange={under} onTopOpenChange={top} />);
+    view.rerender(<Stack topOpen onUnderOpenChange={under} onTopOpenChange={top} />);
+    return { under, top, view };
+  }
+
+  it("answers Escape in the topmost dialog only", () => {
+    const { under, top } = openStack();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(top).toHaveBeenCalledTimes(1);
+    expect(top).toHaveBeenCalledWith(false);
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  it("gives Escape back to the dialog underneath once the top one is closed", () => {
+    const { under, top, view } = openStack();
+
+    view.rerender(<Stack topOpen={false} onUnderOpenChange={under} onTopOpenChange={top} />);
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(under).toHaveBeenCalledWith(false);
+    expect(top).not.toHaveBeenCalled();
+  });
+
+  it("keeps Tab inside the topmost dialog: wraps within it, and leaves a Tab in the middle to the browser", () => {
+    openStack();
+    const topFirst = screen.getByText("Top first");
+    const topLast = screen.getByText("Top last");
+    expect(document.activeElement).toBe(topFirst);
+
+    // Not at an edge: the browser moves focus. The dialog underneath must not cancel that and
+    // pull focus into its own panel.
+    expect(fireEvent.keyDown(topFirst, { key: "Tab" })).toBe(true);
+    expect(document.activeElement).toBe(topFirst);
+
+    topLast.focus();
+    expect(fireEvent.keyDown(topLast, { key: "Tab" })).toBe(false);
+    expect(document.activeElement).toBe(topFirst);
+
+    expect(fireEvent.keyDown(topFirst, { key: "Tab", shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(topLast);
+  });
+
+  it("does not hand the keystroke down when the top dialog closes itself in the middle of it", () => {
+    // In a browser React can commit between two listeners of one event, so by the time the lower
+    // dialog's listener runs, the dialog that answered Escape is already gone. A dialog whose
+    // `onOpenChange` changes re-adds its listener, which puts the lower one after the upper one,
+    // as here: only the lower handler changes, the upper one is stable.
+    const under = vi.fn();
+    function Harness({ underHandler }: { underHandler: (open: boolean) => void }) {
+      const [topOpen, setTopOpen] = useState(false);
+      const closeTop = useCallback(() => flushSync(() => setTopOpen(false)), []);
+      return (
+        <>
+          <button onClick={() => setTopOpen(true)}>open top</button>
+          <Stack topOpen={topOpen} onUnderOpenChange={underHandler} onTopOpenChange={closeTop} />
+        </>
+      );
+    }
+    const view = render(<Harness underHandler={under} />);
+    fireEvent.click(screen.getByText("open top"));
+    expect(screen.getAllByRole("dialog")).toHaveLength(2);
+    const reSubscribedUnder = vi.fn();
+    view.rerender(<Harness underHandler={reSubscribedUnder} />);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(reSubscribedUnder).not.toHaveBeenCalled();
+    expect(under).not.toHaveBeenCalled();
   });
 });

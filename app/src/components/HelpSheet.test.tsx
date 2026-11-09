@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { HelpSheet } from "./HelpSheet";
+import i18n from "@/i18n";
 import { useHelpStore } from "@/stores/helpStore";
+import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { StopAllButton } from "@/shell/StopAllButton";
 import { getTopic, renderTopic, type Topic } from "@/manual";
 
@@ -254,5 +256,266 @@ describe("HelpSheet", () => {
 
     expect(useHelpStore.getState().topicId).toBeNull();
     expect(screen.getByTestId("location")).toHaveTextContent("/");
+  });
+});
+
+/**
+ * Leaving the operating-hours page unmounts it and `reset()`s its store, so a link in the sheet that
+ * navigates away used to drop schedule edits that were never pushed to the server, silently. With
+ * edits on screen the sheet asks first, and stays open underneath the question.
+ */
+describe("HelpSheet — unsaved operating-hours edits", () => {
+  const CONFIRM_TITLE = "저장하지 않은 변경이 있습니다";
+  /** The NOTE at the top of the operating-hours topic: a `manual:` link to its own send section. */
+  const NOTE_LINK = '[data-manual-link="operating-hours"][data-manual-anchor="장치에-보내기"]';
+
+  afterEach(async () => {
+    useOperatingHoursStore.getState().reset();
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  /** Monday's open time changed on screen and nothing saved — what typing into a row leaves behind. */
+  function editMonday() {
+    act(() => {
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+    });
+  }
+
+  function mondayOpensAt() {
+    return useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "MON")?.openMinutes;
+  }
+
+  function openSheet(topicId = "operating-hours") {
+    render(
+      <MemoryRouter>
+        <LocationProbe />
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+    act(() => {
+      useHelpStore.getState().open({ topicId });
+    });
+  }
+
+  function noteLink() {
+    return document.querySelector<HTMLElement>(NOTE_LINK)!;
+  }
+
+  /** What pressing a link does in a browser: it takes focus, then the click lands. */
+  function press(element: HTMLElement) {
+    element.focus();
+    fireEvent.click(element);
+  }
+
+  const question = () => screen.queryByRole("dialog", { name: CONFIRM_TITLE });
+
+  it("asks before a manual: link leaves the page, and changes nothing until it is answered", () => {
+    editMonday();
+    openSheet();
+
+    press(noteLink());
+
+    const dialog = screen.getByRole("dialog", { name: CONFIRM_TITLE });
+    expect(
+      within(dialog).getByText("이동하면 서버로 전송하지 않은 운영시간 수정 내용이 사라집니다. 이동하시겠습니까?"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "이동" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "취소" })).toBeInTheDocument();
+    // Still on the page, and the sheet still open underneath the question.
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+    expect(useHelpStore.getState().topicId).toBe("operating-hours");
+    expect(screen.getAllByRole("dialog")).toHaveLength(2);
+  });
+
+  it("opens with the default focus on 취소, not on 이동", () => {
+    editMonday();
+    openSheet();
+
+    press(noteLink());
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "취소" }));
+  });
+
+  it("취소 keeps the user where they were: edits intact, sheet open, focus back on the link", () => {
+    editMonday();
+    openSheet();
+    const link = noteLink();
+    press(link);
+
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(useHelpStore.getState().topicId).toBe("operating-hours");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+    expect(mondayOpensAt()).toBe(600);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it("asks again on the next click after a 취소", () => {
+    editMonday();
+    openSheet();
+    press(noteLink());
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+
+    press(noteLink());
+
+    expect(question()).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+  });
+
+  it("이동 leaves as before: the sheet closes and the manual opens at the linked heading", () => {
+    editMonday();
+    openSheet();
+    press(noteLink());
+
+    fireEvent.click(screen.getByRole("button", { name: "이동" }));
+
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    expect(useHelpStore.getState().topicId).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("/manual/operating-hours?h=장치에-보내기");
+  });
+
+  it("does not ask when nothing is unsaved: the link navigates at once", () => {
+    openSheet();
+
+    press(noteLink());
+
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    expect(useHelpStore.getState().topicId).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("/manual/operating-hours?h=장치에-보내기");
+  });
+
+  it("checks for unsaved edits when the link is pressed, not when the sheet was opened", () => {
+    openSheet();
+    editMonday();
+    press(noteLink());
+    expect(question()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+
+    act(() => {
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 540 });
+    });
+    press(noteLink());
+
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/manual/operating-hours?h=장치에-보내기");
+  });
+
+  it("Escape answers the question with 취소 and closes nothing else, until the next Escape", () => {
+    editMonday();
+    openSheet();
+    const link = noteLink();
+    press(link);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(useHelpStore.getState().topicId).toBe("operating-hours");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+    expect(mondayOpensAt()).toBe(600);
+    expect(document.activeElement).toBe(link);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    expect(useHelpStore.getState().topicId).toBeNull();
+  });
+
+  it("a click outside the question is a 취소 too, and does not close the sheet behind it", () => {
+    editMonday();
+    openSheet();
+    const link = noteLink();
+    press(link);
+    // The dimmed backdrop is the panel's previous sibling inside the dialog's overlay.
+    const backdrop = screen.getByRole("dialog", { name: CONFIRM_TITLE }).previousElementSibling!;
+
+    fireEvent.click(backdrop);
+
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(useHelpStore.getState().topicId).toBe("operating-hours");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+    expect(mondayOpensAt()).toBe(600);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it("keeps Tab inside the question: 취소 and 이동 are reachable, the sheet behind them is not", () => {
+    editMonday();
+    openSheet();
+    press(noteLink());
+    const cancel = screen.getByRole("button", { name: "취소" });
+    const leave = screen.getByRole("button", { name: "이동" });
+
+    // Tab from 취소 to 이동 is the browser's own move; the sheet's trap must not cancel it.
+    expect(fireEvent.keyDown(cancel, { key: "Tab" })).toBe(true);
+    expect(document.activeElement).toBe(cancel);
+
+    leave.focus();
+    fireEvent.keyDown(leave, { key: "Tab" });
+    expect(document.activeElement).toBe(cancel);
+
+    fireEvent.keyDown(cancel, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(leave);
+  });
+
+  it("never asks for a bare #anchor link: it scrolls in place, unsaved edits or not", () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    editMonday();
+    openSheet("server-setup");
+    const link = document.querySelector<HTMLAnchorElement>('.manual-prose a[href="#api-키"]')!;
+
+    press(link);
+
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(useHelpStore.getState().topicId).toBe("server-setup");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+    expect(scrolled.map((element) => element.id)).toEqual(["api-키"]);
+  });
+
+  it("guards '매뉴얼에서 열기' the same way", () => {
+    editMonday();
+    openSheet();
+    const button = screen.getByRole("button", { name: "매뉴얼에서 열기" });
+
+    press(button);
+
+    expect(question()).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+
+    expect(useHelpStore.getState().topicId).toBe("operating-hours");
+    expect(document.activeElement).toBe(button);
+
+    press(button);
+    fireEvent.click(screen.getByRole("button", { name: "이동" }));
+
+    expect(useHelpStore.getState().topicId).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("/manual/operating-hours");
+  });
+
+  it("asks in English in an English UI", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    editMonday();
+    openSheet();
+
+    press(noteLink());
+
+    const dialog = screen.getByRole("dialog", { name: "You have unsaved changes" });
+    expect(
+      within(dialog).getByText(
+        "If you leave, the operating-hours edits you have not pushed to the server will be discarded. Leave anyway?",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Leave" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 });

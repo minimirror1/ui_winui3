@@ -6,12 +6,17 @@ import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui
 import { getTopic, renderTopic, useManualLang } from "@/manual";
 import { followSamePageAnchor } from "@/manual/samePageAnchor";
 import { useHelpStore } from "@/stores/helpStore";
+import { useLeaveGuard } from "./useLeaveGuard";
 
 /**
  * F1 / `?`'s contextual help popup — built on the shared `Dialog` (so Esc closes it the same way
  * as every other dialog, and `StopAllButton`/`useSpacePlayPause`'s own `[role="dialog"]` checks
  * already treat it like any other open dialog). Mounted once in `AppShell`; `useHelpStore` is
  * what both F1 (`useHelpHotkey`) and every page's `?` (`HelpButton`) write to.
+ *
+ * Both ways the sheet leaves the page (a `manual:` link, "매뉴얼에서 열기") go through
+ * `useLeaveGuard`, which asks first when the page holds unsaved edits. A bare `#anchor` link only
+ * scrolls the sheet, so it never asks.
  */
 export function HelpSheet() {
   const { t } = useTranslation();
@@ -20,6 +25,13 @@ export function HelpSheet() {
   const topicId = useHelpStore((state) => state.topicId);
   const close = useHelpStore((state) => state.close);
   const topic = topicId ? getTopic(lang, topicId) : undefined;
+  const { guardLeave, leaveDialog } = useLeaveGuard();
+
+  const leaveTo = (path: string) =>
+    guardLeave(() => {
+      close();
+      navigate(path);
+    });
 
   const rendered = useMemo(() => (topic ? renderTopic(topic.body, lang, topic.title) : null), [topic, lang]);
 
@@ -43,8 +55,7 @@ export function HelpSheet() {
     event.preventDefault();
     const id = link.dataset.manualLink;
     const anchor = link.dataset.manualAnchor;
-    close();
-    navigate(`/manual/${id}${anchor ? `?h=${anchor}` : ""}`);
+    leaveTo(`/manual/${id}${anchor ? `?h=${anchor}` : ""}`);
   };
 
   return (
@@ -77,17 +88,13 @@ export function HelpSheet() {
 
           <p className="mt-3 text-xs text-[hsl(var(--muted-foreground))]">{t("Help_F1Hint")}</p>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                close();
-                navigate(`/manual/${topic.id}`);
-              }}
-            >
+            <Button variant="outline" onClick={() => leaveTo(`/manual/${topic.id}`)}>
               {t("Help_OpenInManual")}
             </Button>
             <Button onClick={() => close()}>{t("Help_Close")}</Button>
           </DialogFooter>
+          {/* A dialog of its own: it portals to the body, over this one. */}
+          {leaveDialog}
         </>
       )}
     </Dialog>

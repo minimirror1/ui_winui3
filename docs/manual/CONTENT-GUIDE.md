@@ -49,8 +49,13 @@ Every key must be claimed by at least one topic (lowest `order` wins when severa
   unknown topic or an anchor that matches no heading in the target topic throws at module load
   (so the tests, and the app, fail). The reader and the help sheet scroll a `#anchor` link in
   place; in the help sheet a `manual:` link to the *same* topic instead closes the sheet and
-  opens the full manual at that heading. A bare `#anchor` must never reach the browser: it would
-  change the URL hash to a route that does not exist and blank the window.
+  opens the full manual at that heading. Leaving a screen unmounts it, so when 설정 › 운영시간 has
+  rows that were edited but not yet pushed to the server, the sheet first asks "저장하지 않은 변경이
+  있습니다" (이동 / 취소; 취소, Esc or a click outside keeps the sheet open and the edits as they
+  were) — for a `manual:` link and for **매뉴얼에서 열기** alike. With nothing unsaved it navigates
+  at once, and a `#anchor` link never asks, since it only scrolls. A bare `#anchor` must never
+  reach the browser: it would change the URL hash to a route that does not exist and blank the
+  window.
 - Refer to UI labels exactly as they appear in the Korean UI (e.g. **설정 › 매장/서버**).
 - Do not document features that do not exist. Mark firmware-dependent behaviour with
   `firmware:` and/or a `> [!WARNING]` callout.

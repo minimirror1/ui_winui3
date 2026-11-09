@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   selectBatchProgressValue,
   selectCanSendToDevices,
+  selectHasUnsavedEdits,
   useOperatingHoursStore,
 } from "./operatingHoursStore";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
@@ -681,6 +682,131 @@ describe("useOperatingHoursStore", () => {
       useOperatingHoursStore.getState().reset();
 
       expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+    });
+  });
+
+  describe("unsaved edits", () => {
+    const hasUnsavedEdits = () => selectHasUnsavedEdits(useOperatingHoursStore.getState());
+
+    async function load() {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+    }
+
+    it("is clean on a page that was only opened, before and after the first load", async () => {
+      expect(hasUnsavedEdits()).toBe(false);
+
+      await load();
+
+      expect(hasUnsavedEdits()).toBe(false);
+    });
+
+    it("turns on with an edit to a row and off again when the edit is undone by hand", async () => {
+      await load();
+
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+      expect(hasUnsavedEdits()).toBe(true);
+
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 540 });
+      expect(hasUnsavedEdits()).toBe(false);
+    });
+
+    it("counts closing an open day and opening a closed one", async () => {
+      await load();
+
+      useOperatingHoursStore.getState().setServerDay("MON", { isClosed: true });
+      expect(hasUnsavedEdits()).toBe(true);
+      useOperatingHoursStore.getState().setServerDay("MON", { isClosed: false });
+      expect(hasUnsavedEdits()).toBe(false);
+
+      // Sat is closed on the server: opening it would save 09:00–22:00 for a day that is closed.
+      useOperatingHoursStore.getState().setServerDay("SAT", { isClosed: false });
+      expect(hasUnsavedEdits()).toBe(true);
+    });
+
+    it("counts the weekday apply form's edit", async () => {
+      await load();
+
+      useOperatingHoursStore.getState().setServerDays(["SAT", "SUN"], {
+        isClosed: false,
+        openMinutes: 600,
+        closeMinutes: 1080,
+      });
+
+      expect(hasUnsavedEdits()).toBe(true);
+    });
+
+    it("does not count the times a closed day keeps behind its closed switch", async () => {
+      await load();
+
+      useOperatingHoursStore.getState().setServerDay("SAT", { openMinutes: 600, closeMinutes: 1080 });
+
+      expect(useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "SAT")?.isClosed).toBe(true);
+      expect(hasUnsavedEdits()).toBe(false);
+    });
+
+    it("compares against the initial rows until a load succeeds — a failed load alone is not an edit", async () => {
+      opsLoadFromServer.mockResolvedValue(LOAD_FAILED);
+      await useOperatingHoursStore.getState().loadFromServer();
+
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("error");
+      expect(hasUnsavedEdits()).toBe(false);
+
+      useOperatingHoursStore.getState().setServerDay("MON", { closeMinutes: 1200 });
+      expect(hasUnsavedEdits()).toBe(true);
+    });
+
+    it("keeps comparing against the loaded schedule after a failed reload", async () => {
+      await load();
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+
+      opsLoadFromServer.mockResolvedValue(LOAD_FAILED);
+      await useOperatingHoursStore.getState().loadFromServer();
+
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("error");
+      expect(hasUnsavedEdits()).toBe(true);
+
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 540 });
+      expect(hasUnsavedEdits()).toBe(false);
+    });
+
+    it("is clean again once a load replaces the rows", async () => {
+      await load();
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+      expect(hasUnsavedEdits()).toBe(true);
+
+      await load();
+
+      expect(hasUnsavedEdits()).toBe(false);
+    });
+
+    it("is clean after a save to the server succeeds, and stays on after one fails", async () => {
+      await load();
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+
+      opsPushToServer.mockResolvedValue({ ...LOAD_FAILED, message: "Server rejected the update." });
+      await useOperatingHoursStore.getState().pushToServer();
+      expect(hasUnsavedEdits()).toBe(true);
+
+      opsPushToServer.mockResolvedValue({
+        ...LOADED_FROM_SERVER,
+        schedule: schedule({
+          days: schedule().days.map((day) => (day.dayOfWeek === "MON" ? { ...day, openMinutes: 600 } : day)),
+        }),
+      });
+      await useOperatingHoursStore.getState().pushToServer();
+
+      expect(useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "MON")?.openMinutes).toBe(600);
+      expect(hasUnsavedEdits()).toBe(false);
+    });
+
+    it("is clean again on reset, which is what leaving the page does", async () => {
+      await load();
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+
+      useOperatingHoursStore.getState().reset();
+
+      expect(hasUnsavedEdits()).toBe(false);
     });
   });
 

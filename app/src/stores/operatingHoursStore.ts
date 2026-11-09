@@ -514,6 +514,26 @@ export function selectCanSendToDevices(
   return state.loadStatus === "loaded" && state.schedule !== null;
 }
 
+/**
+ * Whether the rows on screen differ from the schedule last loaded from, or saved to, the server —
+ * the edits that leaving the page throws away, because the page unmounts and `reset()`s this store.
+ *
+ * Rows are compared the way the device pane compares a device (`computeIsDiff`): a closed-switch
+ * mismatch counts, the times a closed day keeps behind its switch do not. With no schedule yet
+ * (nothing loaded, or the first load failed) the baseline is the initial 09:00–22:00 rows, so a page
+ * that was only opened is clean, and after a failed reload the last loaded schedule stays the
+ * baseline, like the rows themselves.
+ */
+export function selectHasUnsavedEdits(
+  state: Pick<OperatingHoursState, "serverDays" | "schedule">,
+): boolean {
+  const saved = state.schedule ? applyScheduleToServerDays(state.schedule.days) : defaultServerDays();
+  return state.serverDays.some((day) => {
+    const savedDay = saved.find((candidate) => candidate.dayKey === day.dayKey);
+    return savedDay === undefined || computeIsDiff(day, savedDay);
+  });
+}
+
 /** `BatchProgressValue` — `BatchTotal > 0 ? BatchDone / BatchTotal * 100 : 0`. */
 export function selectBatchProgressValue(
   state: Pick<OperatingHoursState, "batchDone" | "batchTotal">,

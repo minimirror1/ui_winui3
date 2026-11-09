@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
+import { HelpSheet } from "@/components/HelpSheet";
 import {
   deviceGetOperatingHours,
   opsLoadFromServer,
@@ -9,6 +11,7 @@ import {
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
+import { useHelpStore } from "@/stores/helpStore";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { HoursTab } from "@/routes/setup/HoursTab";
 import OperatingHoursRoute from "./index";
@@ -419,5 +422,149 @@ describe("Operating Hours — entering a time, then picking the days", () => {
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
     expect(opsPushToServer).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The help sheet's links used to leave this page, and unmounting it `reset()`s the store: rows the
+ * operator had edited but not pushed to the server vanished without a word. The whole path — the
+ * real page, store and sheet. With unsaved edits the sheet asks first; "취소" keeps the page as it
+ * was, and nothing in either answer saves or sends anything.
+ */
+describe("Operating Hours — the help sheet does not drop unsaved edits", () => {
+  const QUESTION = "저장하지 않은 변경이 있습니다";
+  const MANUAL_PAGE = "매뉴얼 화면";
+
+  function renderPageWithSheet() {
+    return render(
+      <MemoryRouter initialEntries={["/setup/hours"]}>
+        <Routes>
+          <Route path="/setup/hours" element={<HoursTab />} />
+          <Route path="/manual/:topicId" element={<p>{MANUAL_PAGE}</p>} />
+        </Routes>
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+  }
+
+  /** Monday's open time in the server pane — the first 09:00 on a page that just loaded 09:00–22:00. */
+  function mondayOpen() {
+    return screen.getAllByDisplayValue("09:00")[0];
+  }
+
+  /** The NOTE at the top of this page's help topic: a `manual:` link, the one that used to drop edits. */
+  function pressNoteLink() {
+    act(() => {
+      useHelpStore.getState().open({ screenKey: "setup/hours" });
+    });
+    const link = document.querySelector<HTMLElement>(
+      '[data-manual-link="operating-hours"][data-manual-anchor="장치에-보내기"]',
+    )!;
+    link.focus();
+    fireEvent.click(link);
+  }
+
+  function expectNothingSentAnywhere() {
+    expect(opsPushToServer).not.toHaveBeenCalled();
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED);
+    vi.mocked(opsPushToServer).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+  });
+
+  afterEach(() => {
+    act(() => {
+      useHelpStore.getState().close();
+    });
+  });
+
+  it("asks first with an edited row, and 취소 keeps the same page, the same row and the sheet", async () => {
+    renderPageWithSheet();
+    await flush();
+    const input = mondayOpen();
+    fireEvent.change(input, { target: { value: "07:00" } });
+
+    pressNoteLink();
+
+    expect(screen.getByRole("dialog", { name: QUESTION })).toBeInTheDocument();
+    expect(screen.queryByText(MANUAL_PAGE)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    await flush();
+
+    expect(screen.queryByRole("dialog", { name: QUESTION })).not.toBeInTheDocument();
+    expect(screen.queryByText(MANUAL_PAGE)).not.toBeInTheDocument();
+    // The very element the operator typed into, not a remounted page that reloaded 09:00.
+    expect(screen.getByDisplayValue("07:00")).toBe(input);
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+    expect(useHelpStore.getState().topicId).toBe("operating-hours");
+    expectNothingSentAnywhere();
+  });
+
+  it("이동 leaves for the manual as before: the page unmounts and its edits go", async () => {
+    renderPageWithSheet();
+    await flush();
+    fireEvent.change(mondayOpen(), { target: { value: "07:00" } });
+    pressNoteLink();
+
+    fireEvent.click(screen.getByRole("button", { name: "이동" }));
+    await flush();
+
+    expect(screen.getByText(MANUAL_PAGE)).toBeInTheDocument();
+    expect(screen.queryByText("서버 마스터 스케줄")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(useHelpStore.getState().topicId).toBeNull();
+    // `reset()` on unmount: nothing of the edit is left for the next visit.
+    expect(useOperatingHoursStore.getState().schedule).toBeNull();
+    expect(useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "MON")?.openMinutes).toBe(540);
+    expectNothingSentAnywhere();
+  });
+
+  it("does not ask when nothing was edited: the link goes straight to the manual", async () => {
+    renderPageWithSheet();
+    await flush();
+
+    pressNoteLink();
+    await flush();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(MANUAL_PAGE)).toBeInTheDocument();
+    expectNothingSentAnywhere();
+  });
+
+  it("does not ask for an edit that was already pushed to the server", async () => {
+    vi.mocked(opsPushToServer).mockResolvedValue({
+      ...LOADED,
+      schedule: {
+        ...LOADED.schedule!,
+        days: LOADED.schedule!.days.map((day) =>
+          day.dayOfWeek === "MON" ? { ...day, openMinutes: 420 } : day,
+        ),
+      },
+    });
+    renderPageWithSheet();
+    await flush();
+    fireEvent.change(mondayOpen(), { target: { value: "07:00" } });
+    fireEvent.click(screen.getByRole("button", { name: /서버로 전송$/ }));
+    await flush();
+    expect(opsPushToServer).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue("07:00")).toBeInTheDocument();
+
+    pressNoteLink();
+    await flush();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(MANUAL_PAGE)).toBeInTheDocument();
   });
 });
