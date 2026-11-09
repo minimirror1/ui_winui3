@@ -15,3 +15,10 @@ export function timeInputValueToMinutes(value: string): number {
   }
   return hours * 60 + minutes;
 }
+
+/** `"HH:mm:ss"` in the viewer's local time — the device pane's "last read" stamp. */
+export function clockTimeText(timestampMs: number): string {
+  const at = new Date(timestampMs);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
+}

@@ -274,13 +274,368 @@ describe("useOperatingHoursStore", () => {
   });
 
   it("loadCurrentDevice reports no response as the err badge and clears day data", async () => {
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "GET_OPERATE_TIME failed." });
+    deviceGetOperatingHours.mockResolvedValue({
+      success: false,
+      schedule: null,
+      message: "No response from device.",
+    });
 
     await useOperatingHoursStore.getState().loadCurrentDevice();
 
     const state = useOperatingHoursStore.getState();
     expect(state.deviceStatusBadge).toBe("err");
+    expect(state.deviceReadError).toBe("noResponse");
     expect(state.deviceDays.every((day) => !day.hasData)).toBe(true);
+  });
+
+  describe("re-reading the current device", () => {
+    /** A device open 09:00–22:00 all week — the same as the store's initial server rows, so it reads as a match. */
+    const STORED: OperatingHoursDeviceReadDto = {
+      success: true,
+      message: "OK",
+      schedule: {
+        timezoneOffsetMinutes: 540,
+        checksum: 1,
+        days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+          dayOfWeek,
+          openMinutes: 540,
+          closeMinutes: 1320,
+        })),
+      },
+    };
+    const NO_RESPONSE: OperatingHoursDeviceReadDto = {
+      success: false,
+      schedule: null,
+      message: "No response from device.",
+    };
+    const NOW = new Date(2026, 10, 9, 14, 3, 7);
+
+    const state = () => useOperatingHoursStore.getState();
+    const hasNoRows = () => state().deviceDays.every((day) => !day.hasData);
+
+    beforeEach(() => {
+      // Only the clock: promises and `waitFor` keep their real timers.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+      state().setDeviceRange(1, 5);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("starts with nothing read: no kind, no time", () => {
+      expect(state().deviceReadError).toBeNull();
+      expect(state().deviceReadAt).toBeNull();
+    });
+
+    it("reads the selected device once, by its ID, and writes nothing", async () => {
+      useOperatingHoursStore.setState({ currentDeviceId: 3 });
+      deviceGetOperatingHours.mockResolvedValue(STORED);
+
+      await state().loadCurrentDevice();
+
+      expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+      expect(deviceGetOperatingHours).toHaveBeenCalledWith(3);
+      expect(opsSendToDevice).not.toHaveBeenCalled();
+      expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+      expect(opsPushToServer).not.toHaveBeenCalled();
+      expect(state().deviceDays.every((day) => day.hasData)).toBe(true);
+    });
+
+    it("stamps the finish time of a read that found a schedule, and has no error", async () => {
+      deviceGetOperatingHours.mockResolvedValue(STORED);
+
+      await state().loadCurrentDevice();
+
+      expect(state().deviceReadError).toBeNull();
+      expect(state().deviceReadAt).toBe(NOW.getTime());
+      expect(state().deviceStatusBadge).toBe("ok");
+      expect(state().deviceReading).toBe(false);
+    });
+
+    it("tells no response apart: the backend's no-response sentence, with the badge and a time", async () => {
+      deviceGetOperatingHours.mockResolvedValue(NO_RESPONSE);
+
+      await state().loadCurrentDevice();
+
+      expect(state().deviceReadError).toBe("noResponse");
+      expect(state().deviceStatusBadge).toBe("err");
+      expect(state().deviceReadAt).toBe(NOW.getTime());
+      expect(hasNoRows()).toBe(true);
+    });
+
+    it("tells a call that is rejected apart as no response, and keeps its reason", async () => {
+      deviceGetOperatingHours.mockRejectedValue(new Error("Not connected to a serial port"));
+
+      await state().loadCurrentDevice();
+
+      expect(state().deviceReadError).toBe("noResponse");
+      expect(state().deviceStatusBadge).toBe("err");
+      expect(state().deviceStatusMessage).toBe("Not connected to a serial port");
+      expect(state().deviceReadAt).toBe(NOW.getTime());
+      expect(state().deviceReading).toBe(false);
+    });
+
+    it("tells an error from the device apart, and keeps the device's words", async () => {
+      deviceGetOperatingHours.mockResolvedValue({
+        success: false,
+        schedule: null,
+        message: "Device did not recognize the command.",
+      });
+
+      await state().loadCurrentDevice();
+
+      expect(state().deviceReadError).toBe("deviceError");
+      expect(state().deviceStatusBadge).toBe("err");
+      expect(state().deviceStatusMessage).toBe("Device did not recognize the command.");
+      expect(hasNoRows()).toBe(true);
+    });
+
+    it("tells a device that answers with no day data apart: nothing stored, not no response", async () => {
+      deviceGetOperatingHours.mockResolvedValue({
+        success: true,
+        message: "OK",
+        schedule: { timezoneOffsetMinutes: 540, checksum: 0, days: [] },
+      } satisfies OperatingHoursDeviceReadDto);
+
+      await state().loadCurrentDevice();
+
+      expect(state().deviceReadError).toBe("notStored");
+      expect(state().deviceStatusBadge).toBe("err");
+      expect(state().deviceReadAt).toBe(NOW.getTime());
+      expect(hasNoRows()).toBe(true);
+    });
+
+    it("moves the time on with every read and drops an earlier error once a read finds a schedule", async () => {
+      deviceGetOperatingHours.mockResolvedValueOnce(NO_RESPONSE).mockResolvedValueOnce(STORED);
+
+      await state().loadCurrentDevice();
+      expect(state().deviceReadError).toBe("noResponse");
+
+      vi.setSystemTime(new Date(2026, 10, 9, 14, 5, 9));
+      await state().loadCurrentDevice();
+
+      expect(state().deviceReadError).toBeNull();
+      expect(state().deviceReadAt).toBe(new Date(2026, 10, 9, 14, 5, 9).getTime());
+      expect(state().deviceStatusBadge).toBe("ok");
+    });
+
+    it("keeps the previous rows and time while a re-read of the same device is under way", async () => {
+      deviceGetOperatingHours.mockResolvedValueOnce(STORED);
+      await state().loadCurrentDevice();
+      const pending = deferred<OperatingHoursDeviceReadDto>();
+      deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+
+      const reading = state().loadCurrentDevice();
+
+      expect(state().deviceReading).toBe(true);
+      expect(state().deviceReadAt).toBe(NOW.getTime());
+      expect(hasNoRows()).toBe(false);
+
+      pending.resolve(NO_RESPONSE);
+      await reading;
+      expect(state().deviceReading).toBe(false);
+      expect(state().deviceReadError).toBe("noResponse");
+    });
+
+    describe("an answer that arrives after the pane has moved on", () => {
+      it("is dropped when another device was selected: the new device's own read decides", async () => {
+        const first = deferred<OperatingHoursDeviceReadDto>();
+        const second = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours
+          .mockReturnValueOnce(first.promise)
+          .mockReturnValueOnce(second.promise);
+        const readingFirst = state().loadCurrentDevice();
+
+        state().setCurrentDeviceId(2);
+        expect(deviceGetOperatingHours).toHaveBeenNthCalledWith(1, 1);
+        expect(deviceGetOperatingHours).toHaveBeenNthCalledWith(2, 2);
+
+        first.resolve(STORED);
+        await readingFirst;
+
+        // Device 1's schedule is nowhere, and the pane is still waiting for device 2.
+        expect(state().currentDeviceId).toBe(2);
+        expect(hasNoRows()).toBe(true);
+        expect(state().deviceStatusBadge).toBe("idle");
+        expect(state().deviceReadAt).toBeNull();
+        expect(state().deviceReading).toBe(true);
+
+        second.resolve(NO_RESPONSE);
+        await vi.waitFor(() => expect(state().deviceReading).toBe(false));
+        expect(state().deviceReadError).toBe("noResponse");
+        expect(hasNoRows()).toBe(true);
+      });
+
+      it("is dropped, failure or not, and does not leave the pane reading", async () => {
+        const first = deferred<OperatingHoursDeviceReadDto>();
+        const second = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours
+          .mockReturnValueOnce(first.promise)
+          .mockReturnValueOnce(second.promise);
+        const readingFirst = state().loadCurrentDevice();
+        state().setCurrentDeviceId(2);
+
+        first.reject(new Error("Not connected to a serial port"));
+        await readingFirst;
+
+        expect(state().deviceReadError).toBeNull();
+        expect(state().deviceStatusMessage).toBe("");
+        expect(state().deviceReading).toBe(true);
+
+        second.resolve(STORED);
+        await vi.waitFor(() => expect(state().deviceReading).toBe(false));
+        expect(state().deviceStatusBadge).toBe("ok");
+      });
+
+      it("is dropped when the range moved the current device — and the pane stops reading", async () => {
+        const pending = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+        const reading = state().loadCurrentDevice();
+        expect(state().deviceReading).toBe(true);
+
+        // Device 1 is outside the new range, so the selection is clamped onto device 4 and no
+        // read is started for it.
+        state().setDeviceRange(4, 5);
+        expect(state().currentDeviceId).toBe(4);
+        expect(state().deviceReading).toBe(false);
+
+        pending.resolve(STORED);
+        await reading;
+
+        expect(hasNoRows()).toBe(true);
+        expect(state().deviceReadAt).toBeNull();
+        expect(state().deviceReadError).toBeNull();
+        expect(state().deviceStatusBadge).toBe("idle");
+        expect(state().deviceReading).toBe(false);
+      });
+
+      it("is dropped when the selection moved with no one telling the store, and the pane stops reading", async () => {
+        const pending = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+        const reading = state().loadCurrentDevice();
+
+        useOperatingHoursStore.setState({ currentDeviceId: 4 });
+        pending.resolve(STORED);
+        await reading;
+
+        expect(hasNoRows()).toBe(true);
+        expect(state().deviceReadAt).toBeNull();
+        expect(state().deviceReading).toBe(false);
+      });
+
+      it("is dropped when a newer read of the same device took over — in either order", async () => {
+        const older = deferred<OperatingHoursDeviceReadDto>();
+        const newer = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours
+          .mockReturnValueOnce(older.promise)
+          .mockReturnValueOnce(newer.promise);
+        const readingOlder = state().loadCurrentDevice();
+        const readingNewer = state().loadCurrentDevice();
+
+        // The older read answers first: it must not end the newer one's wait.
+        older.resolve(NO_RESPONSE);
+        await readingOlder;
+        expect(state().deviceReading).toBe(true);
+        expect(state().deviceReadError).toBeNull();
+
+        newer.resolve(STORED);
+        await readingNewer;
+        expect(state().deviceReading).toBe(false);
+        expect(state().deviceStatusBadge).toBe("ok");
+
+        // And the other way round: the newer read's answer is not overwritten by a late older one.
+        const late = deferred<OperatingHoursDeviceReadDto>();
+        const quick = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours
+          .mockReturnValueOnce(late.promise)
+          .mockReturnValueOnce(quick.promise);
+        const readingLate = state().loadCurrentDevice();
+        const readingQuick = state().loadCurrentDevice();
+        quick.resolve(NO_RESPONSE);
+        await readingQuick;
+        late.resolve(STORED);
+        await readingLate;
+
+        expect(state().deviceReadError).toBe("noResponse");
+        expect(hasNoRows()).toBe(true);
+      });
+
+      it("is dropped when the page was reset — the next visit starts from nothing read", async () => {
+        const pending = deferred<OperatingHoursDeviceReadDto>();
+        deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+        const reading = state().loadCurrentDevice();
+
+        state().reset();
+        pending.resolve(STORED);
+        await reading;
+
+        expect(hasNoRows()).toBe(true);
+        expect(state().deviceReadAt).toBeNull();
+        expect(state().deviceStatusBadge).toBe("idle");
+        expect(state().deviceReading).toBe(false);
+      });
+    });
+
+    describe("selecting another device", () => {
+      /** What a finished read of the first device leaves on screen. */
+      async function readDeviceOne() {
+        deviceGetOperatingHours.mockResolvedValueOnce(STORED);
+        await state().loadCurrentDevice();
+        expect(state().deviceReadAt).toBe(NOW.getTime());
+        expect(hasNoRows()).toBe(false);
+      }
+
+      it("forgets the previous device's rows, badge, error and time before the new read completes", async () => {
+        await readDeviceOne();
+        deviceGetOperatingHours.mockReturnValueOnce(new Promise(() => {}));
+
+        state().setCurrentDeviceId(2);
+
+        expect(hasNoRows()).toBe(true);
+        expect(state().deviceStatusBadge).toBe("idle");
+        expect(state().deviceStatusMessage).toBe("");
+        expect(state().deviceReadError).toBeNull();
+        expect(state().deviceReadAt).toBeNull();
+        expect(state().deviceReading).toBe(true);
+      });
+
+      it("forgets them when the range clamps the selection onto another device", async () => {
+        await readDeviceOne();
+
+        state().setDeviceRange(3, 5);
+
+        expect(state().currentDeviceId).toBe(3);
+        expect(hasNoRows()).toBe(true);
+        expect(state().deviceStatusBadge).toBe("idle");
+        expect(state().deviceReadAt).toBeNull();
+      });
+
+      it("keeps them when the range changes but the selected device stays put", async () => {
+        await readDeviceOne();
+
+        state().setDeviceRange(1, 8);
+
+        expect(state().currentDeviceId).toBe(1);
+        expect(hasNoRows()).toBe(false);
+        expect(state().deviceReadAt).toBe(NOW.getTime());
+      });
+
+      it("forgets a failure too: no error line or time carries over to the next device", async () => {
+        deviceGetOperatingHours.mockResolvedValueOnce(NO_RESPONSE);
+        await state().loadCurrentDevice();
+        expect(state().deviceReadError).toBe("noResponse");
+        deviceGetOperatingHours.mockReturnValueOnce(new Promise(() => {}));
+
+        state().navigateNextDevice();
+
+        expect(state().currentDeviceId).toBe(2);
+        expect(state().deviceReadError).toBeNull();
+        expect(state().deviceReadAt).toBeNull();
+        expect(state().deviceStatusBadge).toBe("idle");
+      });
+    });
   });
 
   it("navigatePrevDevice/navigateNextDevice stay within the configured range", () => {

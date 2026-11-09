@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { Download, GitCompare, Send, Upload } from "lucide-react";
+import { Download, GitCompare, RefreshCw, Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/cn";
 import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
 import {
   selectBatchProgressValue,
@@ -10,13 +11,25 @@ import {
   useOperatingHoursStore,
 } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
-import { minutesToTimeInputValue } from "./time";
+import {
+  opsDeviceReadErrorDetail,
+  opsDeviceReadErrorKey,
+  type OpsDeviceReadError,
+} from "./opsErrorKey";
+import { clockTimeText, minutesToTimeInputValue } from "./time";
 
 const BADGE_LABEL_KEY: Record<string, string> = {
   idle: "OperatingHours_Device_Status_NotRead",
   ok: "OperatingHours_Device_Status_Match",
   diff: "OperatingHours_Device_Status_Mismatch",
   err: "OperatingHours_Device_Status_NoResponse",
+};
+
+/** The `"err"` badge says which way the read failed; without a recorded kind it keeps its old label. */
+const ERR_BADGE_LABEL_KEY: Record<OpsDeviceReadError, string> = {
+  noResponse: "OperatingHours_Device_Status_NoResponse",
+  deviceError: "OperatingHours_Device_Status_DeviceError",
+  notStored: "OperatingHours_Device_Status_NotStored",
 };
 
 /** Ties the note under the send buttons to the buttons it explains. */
@@ -30,6 +43,10 @@ const SEND_BLOCKED_REASON_ID = "ops-send-blocked-reason";
  * The two send buttons stay off until the server schedule has loaded (`selectCanSendToDevices`),
  * and the note under them says why and offers the load again. The compare buttons only read from
  * devices and are not gated.
+ *
+ * "장치 값 다시 읽기" reads the selected device again on demand — GET_OPERATE_TIME only, nothing is
+ * written. Under the rows it shows when that last happened, and if the read left them empty, why:
+ * no response, an error from the device, or nothing stored yet.
  */
 export function DevicePane() {
   const { t } = useTranslation();
@@ -39,6 +56,9 @@ export function DevicePane() {
   const deviceDays = useOperatingHoursStore((state) => state.deviceDays);
   const deviceReading = useOperatingHoursStore((state) => state.deviceReading);
   const deviceStatusBadge = useOperatingHoursStore((state) => state.deviceStatusBadge);
+  const deviceStatusMessage = useOperatingHoursStore((state) => state.deviceStatusMessage);
+  const deviceReadError = useOperatingHoursStore((state) => state.deviceReadError);
+  const deviceReadAt = useOperatingHoursStore((state) => state.deviceReadAt);
   const deviceSending = useOperatingHoursStore((state) => state.deviceSending);
   const deviceSendMessage = useOperatingHoursStore((state) => state.deviceSendMessage);
   const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
@@ -54,6 +74,7 @@ export function DevicePane() {
   const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
   const navigatePrevDevice = useOperatingHoursStore((state) => state.navigatePrevDevice);
   const navigateNextDevice = useOperatingHoursStore((state) => state.navigateNextDevice);
+  const loadCurrentDevice = useOperatingHoursStore((state) => state.loadCurrentDevice);
   const sendToCurrentDevice = useOperatingHoursStore((state) => state.sendToCurrentDevice);
   const sendToAllDevices = useOperatingHoursStore((state) => state.sendToAllDevices);
   const compareCurrentDevice = useOperatingHoursStore((state) => state.compareCurrentDevice);
@@ -61,6 +82,20 @@ export function DevicePane() {
 
   const busy = deviceReading || deviceSending || isBatchInProgress || compareBusy;
   const sendBlockedReasonId = canSend ? undefined : SEND_BLOCKED_REASON_ID;
+  const badgeLabelKey =
+    deviceStatusBadge === "err" && deviceReadError
+      ? ERR_BADGE_LABEL_KEY[deviceReadError]
+      : BADGE_LABEL_KEY[deviceStatusBadge];
+  const readErrorSummary = deviceReadError ? t(opsDeviceReadErrorKey(deviceReadError)) : "";
+  const readErrorDetail = deviceReadError
+    ? opsDeviceReadErrorDetail(deviceReadError, deviceStatusMessage)
+    : null;
+  const readErrorText = readErrorDetail
+    ? t("OperatingHours_Device_ReadError_Detail", {
+        summary: readErrorSummary,
+        detail: readErrorDetail,
+      })
+    : readErrorSummary;
 
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-device-panel-border)] p-4">
@@ -111,7 +146,7 @@ export function DevicePane() {
             className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
             style={{ backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge) }}
           >
-            {t(BADGE_LABEL_KEY[deviceStatusBadge])}
+            {t(badgeLabelKey)}
           </span>
         </div>
         <Button
@@ -159,6 +194,39 @@ export function DevicePane() {
           );
         })}
       </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          aria-busy={busy}
+          onClick={() => void loadCurrentDevice()}
+        >
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <RefreshCw size={13} className={busy ? "animate-spin" : undefined} aria-hidden="true" />
+            {t("OperatingHours_Device_Reread")}
+          </span>
+        </Button>
+        {deviceReadAt !== null && (
+          <span className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t("OperatingHours_Device_LastRead", { time: clockTimeText(deviceReadAt) })}
+          </span>
+        )}
+      </div>
+      {deviceReadError && (
+        <p
+          role={deviceReadError === "notStored" ? "status" : "alert"}
+          className={cn(
+            "break-keep text-xs",
+            deviceReadError === "notStored"
+              ? "text-[hsl(var(--muted-foreground))]"
+              : "text-[var(--conn-critical)]",
+          )}
+        >
+          {readErrorText}
+        </p>
+      )}
 
       {deviceSendMessage && <p className="text-xs text-[hsl(var(--muted-foreground))]">{deviceSendMessage}</p>}
       {batchError ? (

@@ -15,6 +15,10 @@ import {
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { getAppSettings } from "@/ipc/settings";
 import { OPS_DAY_META, type OpsDayKey } from "@/routes/operating-hours/dayMeta";
+import {
+  classifyDeviceReadFailure,
+  type OpsDeviceReadError,
+} from "@/routes/operating-hours/opsErrorKey";
 
 /** `OpsHoursDayEditVm` — the server pane's editable row. */
 export interface OpsServerDay {
@@ -103,6 +107,32 @@ export type OpsLoadStatus = "idle" | "loading" | "loaded" | "error";
 export type OpsDeviceStatusBadge = "idle" | "ok" | "diff" | "err";
 export type OpsBatchLabel = "send" | "compare" | null;
 
+/**
+ * Numbers every `loadCurrentDevice` call, and moves on whenever the pane lets go of the device it
+ * was reading — a device change, a page reset. An answer whose number is no longer the latest
+ * belongs to a read the pane has already left behind and is dropped, so one device's schedule is
+ * never shown under another's ID. Kept out of the state: nothing renders it, and `reset()` must
+ * not rewind it or an old answer could match a new read's number.
+ */
+let deviceReadSeq = 0;
+
+/**
+ * What the pane holds about a device — rows, badge, read status, timestamp — once another device
+ * is selected: none of it is about the new one, and a read of the previous one still in flight
+ * must not fill it in. Moves `deviceReadSeq` on, which is what drops that read.
+ */
+function forgetDeviceRead() {
+  deviceReadSeq += 1;
+  return {
+    deviceReading: false,
+    deviceDays: emptyDeviceDays(),
+    deviceStatusBadge: "idle" as OpsDeviceStatusBadge,
+    deviceStatusMessage: "",
+    deviceReadError: null as OpsDeviceReadError | null,
+    deviceReadAt: null as number | null,
+  };
+}
+
 export interface OperatingHoursState {
   // server pane
   storeId: string;
@@ -122,6 +152,13 @@ export interface OperatingHoursState {
   deviceReading: boolean;
   deviceStatusBadge: OpsDeviceStatusBadge;
   deviceStatusMessage: string;
+  /**
+   * Why the last read of `currentDeviceId` left no schedule on screen; `null` when it left one, and
+   * before any read. The badge is `"err"` whenever this is set — it says which kind of `"err"`.
+   */
+  deviceReadError: OpsDeviceReadError | null;
+  /** When the last read of `currentDeviceId` finished (`Date.now()`), answered or not; `null` until one has. */
+  deviceReadAt: number | null;
   deviceSending: boolean;
   deviceSendMessage: string;
   isBatchInProgress: boolean;
@@ -188,6 +225,8 @@ const initialState = {
   deviceReading: false,
   deviceStatusBadge: "idle" as OpsDeviceStatusBadge,
   deviceStatusMessage: "",
+  deviceReadError: null as OpsDeviceReadError | null,
+  deviceReadAt: null as number | null,
   deviceSending: false,
   deviceSendMessage: "",
   isBatchInProgress: false,
@@ -314,11 +353,17 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       let currentDeviceId = state.currentDeviceId;
       if (currentDeviceId < from) currentDeviceId = from;
       if (currentDeviceId > to) currentDeviceId = to;
-      return { deviceRangeFrom: from, deviceRangeTo: to, currentDeviceId };
+      return {
+        deviceRangeFrom: from,
+        deviceRangeTo: to,
+        currentDeviceId,
+        // Clamped onto another device, and nothing is read for it: the pane starts clean.
+        ...(currentDeviceId === state.currentDeviceId ? {} : forgetDeviceRead()),
+      };
     }),
 
   setCurrentDeviceId: (deviceId) => {
-    set({ currentDeviceId: deviceId });
+    set({ currentDeviceId: deviceId, ...forgetDeviceRead() });
     void get().loadCurrentDevice();
   },
 
@@ -336,14 +381,37 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     }
   },
 
+  /**
+   * GET_OPERATE_TIME for the selected device — a read, never a write; what the "Re-read device"
+   * button and the read-back after a send both run.
+   */
   loadCurrentDevice: async () => {
     const deviceId = get().currentDeviceId;
+    const readSeq = (deviceReadSeq += 1);
     set({ deviceReading: true });
+    // An answer is old news once the pane has moved on (see `deviceReadSeq`). A selection that
+    // moved with no one noticing — a direct state write — is caught by the ID check instead; no
+    // newer read exists to end `deviceReading` then, so dropping the answer ends it.
+    const isStale = () => {
+      if (readSeq !== deviceReadSeq) {
+        return true;
+      }
+      if (get().currentDeviceId === deviceId) {
+        return false;
+      }
+      set(forgetDeviceRead());
+      return true;
+    };
     try {
       const result = await deviceGetOperatingHours(deviceId);
+      if (isStale()) {
+        return;
+      }
       if (!result.success || !result.schedule) {
         set({
           deviceReading: false,
+          deviceReadAt: Date.now(),
+          deviceReadError: classifyDeviceReadFailure(result.message),
           deviceStatusBadge: "err",
           deviceDays: emptyDeviceDays(),
           deviceStatusMessage: result.message,
@@ -386,13 +454,21 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
       set({
         deviceReading: false,
+        deviceReadAt: Date.now(),
+        deviceReadError: anyData ? null : "notStored",
         deviceDays,
         deviceStatusBadge: anyData ? (anyDiff ? "diff" : "ok") : "err",
         deviceStatusMessage: result.message,
       });
     } catch (error) {
+      if (isStale()) {
+        return;
+      }
+      // The call itself was rejected — no link to ask the device over, so no response either.
       set({
         deviceReading: false,
+        deviceReadAt: Date.now(),
+        deviceReadError: "noResponse",
         deviceStatusBadge: "err",
         deviceDays: emptyDeviceDays(),
         deviceStatusMessage: messageOf(error),
@@ -491,7 +567,10 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   closeCompare: () => set({ compareOpen: false }),
 
-  reset: () => set({ ...initialState, serverDays: defaultServerDays(), deviceDays: emptyDeviceDays() }),
+  reset: () => {
+    deviceReadSeq += 1;
+    set({ ...initialState, serverDays: defaultServerDays(), deviceDays: emptyDeviceDays() });
+  },
 }));
 
 /**

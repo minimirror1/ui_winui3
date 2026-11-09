@@ -4,7 +4,7 @@ title: Operating hours sync
 section: setup
 order: 30
 summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
-keywords: [operating hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, compare#장치와-비교, mismatch#장치와-비교]
+keywords: [operating hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교]
 screens: [setup/hours]
 ---
 
@@ -71,8 +71,10 @@ It is *Operating hours read from the selected device — read-only*, so values c
 
 - **Device ID range** — enter the ID range of the devices to work with in the two fields.
 - **‹** / **›** — step through the devices in the range one at a time. The current ID (`#003`)
-  is in the middle.
-- The badge next to the ID is the comparison result.
+  is in the middle. Stepping to a device reads it right away.
+- **Re-read device** — reads the stored operating hours of the device you are looking at once more.
+  See [Re-reading a device](manual:operating-hours#장치-값-다시-읽기) below.
+- The badge next to the ID is the result of reading the device.
 
 | Badge | Meaning |
 |-------|---------|
@@ -80,9 +82,33 @@ It is *Operating hours read from the selected device — read-only*, so values c
 | **Match** | Same as the server values |
 | **Mismatch** | Different from the server values |
 | **No response** | The device is not answering |
+| **Device error** | The device answered the read request with an error |
+| **Nothing stored** | The read worked, but the device holds no operating hours yet |
 
 Days that differ from the server values have their row highlighted. A day with no value shows
 `--:--`, and a day that is closed shows **Closed**.
+
+### Re-reading a device {#장치-값-다시-읽기}
+
+The **Re-read device** button under the table reads the stored operating hours of the device you
+are looking at one more time. It only reads — nothing is written to the device. Press it to check
+the values against the server again, or to check a device that did not answer before.
+
+- While it reads, the button is off and its icon spins. It is also off while **Send to this device**,
+  **Send to all** or a comparison is running.
+- **Last read 14:03:07** next to the button is when that device was last read, in this PC's local
+  time. A read that failed is stamped too. Stepping to another device clears the time and the
+  values in the table until that device has been read.
+- If the table is still empty after a read, one line under the button says why.
+
+| Message | Meaning |
+|---------|---------|
+| **The device did not respond. Check the connection and the device ID.** A reason such as `Not connected to a serial port` may follow | No answer in time, or no connection to the device |
+| **The device answered the read request with an error.** · text from the device | The device answered, but with an error |
+| **This device has no operating hours stored yet.** | The read worked, but there are no stored days |
+
+These messages only report what the read found. Writing to a device takes the two buttons in the
+**Sending to devices** section below.
 
 ### Sending to devices {#장치에-보내기}
 

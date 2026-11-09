@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import i18n from "@/i18n";
+import enJson from "@/i18n/en.json";
+import koJson from "@/i18n/ko.json";
 import {
   deviceGetOperatingHours,
   opsCompareDeviceRange,
@@ -8,10 +10,12 @@ import {
   opsSendToDevice,
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
+import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceReadDto";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
+import { getTopic } from "@/manual";
 import { deferred } from "@/test/fixtures";
 import { OPS_DAY_META } from "./dayMeta";
 import { DevicePane } from "./DevicePane";
@@ -725,4 +729,393 @@ describe("DevicePane — send buttons wait for a loaded server schedule", () => 
     expect(screen.getByRole("button", { name: "Send to all" })).toBeDisabled();
     expect(within(note.parentElement!).getByRole("button", { name: "Load from Server" })).toBeEnabled();
   });
+});
+
+/**
+ * "장치 값 다시 읽기" — an on-demand GET_OPERATE_TIME of the selected device. It reads and nothing
+ * else: no send command is reachable from it, even while the send buttons are on.
+ */
+describe("DevicePane — re-reading the device's stored schedule", () => {
+  const REREAD = /장치 값 다시 읽기$/;
+  const LAST_READ = /마지막 읽기/;
+
+  /** A device open 09:00–22:00 all week — the store's initial server rows, so it reads as a match. */
+  const STORED: OperatingHoursDeviceReadDto = {
+    success: true,
+    message: "OK",
+    schedule: {
+      timezoneOffsetMinutes: 540,
+      checksum: 1,
+      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+        dayOfWeek,
+        openMinutes: 540,
+        closeMinutes: 1320,
+      })),
+    },
+  };
+  const NO_RESPONSE: OperatingHoursDeviceReadDto = {
+    success: false,
+    schedule: null,
+    message: "No response from device.",
+  };
+  const DEVICE_ERROR: OperatingHoursDeviceReadDto = {
+    success: false,
+    schedule: null,
+    message: "Device did not recognize the command.",
+  };
+  const NOT_STORED: OperatingHoursDeviceReadDto = {
+    success: true,
+    message: "OK",
+    schedule: { timezoneOffsetMinutes: 540, checksum: 0, days: [] },
+  };
+
+  const rereadButton = () => screen.getByRole("button", { name: REREAD });
+  const spinner = () => rereadButton().querySelector("svg.lucide-refresh-cw");
+  const badge = (container: HTMLElement) => container.querySelector(".rounded-full");
+
+  beforeEach(() => {
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    useOperatingHoursStore.getState().reset();
+    // A loaded schedule, so the send buttons are on: re-reading has to stay clear of them anyway.
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      schedule: LOADED_SCHEDULE,
+      deviceRangeFrom: 2,
+      deviceRangeTo: 4,
+      currentDeviceId: 3,
+    });
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("offers a Re-read button with the refresh icon, on and quiet until it is pressed", () => {
+    render(<DevicePane />);
+
+    expect(rereadButton()).toBeEnabled();
+    expect(rereadButton()).toHaveAttribute("aria-busy", "false");
+    expect(spinner()).toBeInTheDocument();
+    expect(spinner()).not.toHaveClass("animate-spin");
+    // Opening the pane reads nothing, and there is no time to show yet.
+    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reads the selected device once, by its ID, and sends nothing — with the send buttons on", async () => {
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+    render(<DevicePane />);
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+
+    fireEvent.click(rereadButton());
+
+    expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
+    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    expect(deviceGetOperatingHours).toHaveBeenCalledWith(3);
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    // What the device returned is on screen.
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
+    expect(screen.getByText("일치")).toBeInTheDocument();
+  });
+
+  it("is not tied to the send gate: it reads even though the server schedule failed to load", async () => {
+    useOperatingHoursStore.setState({ loadStatus: "error", schedule: null });
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+    render(<DevicePane />);
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
+
+    expect(rereadButton()).toBeEnabled();
+    fireEvent.click(rereadButton());
+
+    expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
+    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    // The read did not unlock the send buttons.
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+  });
+
+  it("while the read is under way: disabled, busy and spinning, and a second press starts nothing", async () => {
+    const pending = deferred<OperatingHoursDeviceReadDto>();
+    vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+    render(<DevicePane />);
+
+    fireEvent.click(rereadButton());
+
+    await waitFor(() => expect(rereadButton()).toBeDisabled());
+    expect(rereadButton()).toHaveAttribute("aria-busy", "true");
+    expect(spinner()).toHaveClass("animate-spin");
+    fireEvent.click(rereadButton());
+    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve(STORED);
+    });
+
+    await waitFor(() => expect(rereadButton()).toBeEnabled());
+    expect(rereadButton()).toHaveAttribute("aria-busy", "false");
+    expect(spinner()).not.toHaveClass("animate-spin");
+  });
+
+  it.each([
+    ["a single send", { deviceSending: true }],
+    ["a batch", { isBatchInProgress: true }],
+    ["a compare", { compareBusy: true }],
+  ] as const)(
+    "while %s is running: disabled and busy too, and it frees up afterwards",
+    (_name, busyState) => {
+      render(<DevicePane />);
+
+      act(() => {
+        useOperatingHoursStore.setState(busyState);
+      });
+
+      expect(rereadButton()).toBeDisabled();
+      expect(rereadButton()).toHaveAttribute("aria-busy", "true");
+      expect(spinner()).toHaveClass("animate-spin");
+      fireEvent.click(rereadButton());
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+
+      act(() => {
+        useOperatingHoursStore.setState({
+          deviceSending: false,
+          isBatchInProgress: false,
+          compareBusy: false,
+        });
+      });
+
+      expect(rereadButton()).toBeEnabled();
+      expect(rereadButton()).toHaveAttribute("aria-busy", "false");
+    },
+  );
+
+  describe("when the read leaves the rows empty it says why — and the three reasons differ", () => {
+    const NO_RESPONSE_TEXT = "장치가 응답하지 않습니다. 연결 상태와 장치 ID를 확인하세요.";
+
+    it.each([
+      {
+        reason: "no response (timeout)",
+        answer: NO_RESPONSE,
+        text: NO_RESPONSE_TEXT,
+        badgeText: "응답 없음",
+        role: "alert",
+      },
+      {
+        reason: "no response (not connected: the call itself is rejected)",
+        answer: new Error("Not connected to a serial port"),
+        text: `${NO_RESPONSE_TEXT} · Not connected to a serial port`,
+        badgeText: "응답 없음",
+        role: "alert",
+      },
+      {
+        reason: "an error from the device",
+        answer: DEVICE_ERROR,
+        text: "장치가 읽기 요청에 오류를 돌려주었습니다. · Device did not recognize the command.",
+        badgeText: "장치 오류",
+        role: "alert",
+      },
+      {
+        reason: "nothing stored yet",
+        answer: NOT_STORED,
+        text: "이 장치에는 아직 저장된 운영시간이 없습니다.",
+        badgeText: "저장된 값 없음",
+        role: "status",
+      },
+    ])("$reason", async ({ answer, text, badgeText, role }) => {
+      if (answer instanceof Error) {
+        vi.mocked(deviceGetOperatingHours).mockRejectedValue(answer);
+      } else {
+        vi.mocked(deviceGetOperatingHours).mockResolvedValue(answer);
+      }
+      const { container } = render(<DevicePane />);
+
+      fireEvent.click(rereadButton());
+
+      const line = await screen.findByRole(role);
+      expect(line).toHaveTextContent(text);
+      expect(line.textContent).toBe(text);
+      expect(badge(container)).toHaveTextContent(badgeText);
+      expect((badge(container) as HTMLElement).style.backgroundColor).toBe("var(--ops-error)");
+      // No day came back: every row is blank, whichever way the read failed.
+      expect(screen.getAllByText("--:--")).toHaveLength(14);
+      expect(screen.getByText(LAST_READ)).toBeInTheDocument();
+    });
+
+    it("never calls nothing-stored 'no response', and never calls an answer 'no response'", async () => {
+      vi.mocked(deviceGetOperatingHours)
+        .mockResolvedValueOnce(NOT_STORED)
+        .mockResolvedValueOnce(DEVICE_ERROR);
+      render(<DevicePane />);
+
+      fireEvent.click(rereadButton());
+      await screen.findByText("이 장치에는 아직 저장된 운영시간이 없습니다.");
+      expect(screen.queryByText("응답 없음")).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답하지 않습니다/)).not.toBeInTheDocument();
+
+      fireEvent.click(rereadButton());
+      await screen.findByText(/오류를 돌려주었습니다/);
+      expect(screen.queryByText("응답 없음")).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답하지 않습니다/)).not.toBeInTheDocument();
+    });
+
+    it("says each reason in English too", async () => {
+      await act(async () => {
+        await i18n.changeLanguage("en");
+      });
+      vi.mocked(deviceGetOperatingHours)
+        .mockResolvedValueOnce(NO_RESPONSE)
+        .mockResolvedValueOnce(DEVICE_ERROR)
+        .mockResolvedValueOnce(NOT_STORED);
+      const { container } = render(<DevicePane />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Re-read device" }));
+      expect(
+        await screen.findByText(
+          "The device did not respond. Check the connection and the device ID.",
+        ),
+      ).toBeInTheDocument();
+      expect(badge(container)).toHaveTextContent("No response");
+
+      fireEvent.click(screen.getByRole("button", { name: "Re-read device" }));
+      expect(
+        await screen.findByText(
+          "The device answered the read request with an error. · Device did not recognize the command.",
+        ),
+      ).toBeInTheDocument();
+      expect(badge(container)).toHaveTextContent("Device error");
+
+      fireEvent.click(screen.getByRole("button", { name: "Re-read device" }));
+      expect(
+        await screen.findByText("This device has no operating hours stored yet."),
+      ).toBeInTheDocument();
+      expect(badge(container)).toHaveTextContent("Nothing stored");
+    });
+
+    it("replaces the error with the schedule once a later read finds one", async () => {
+      vi.mocked(deviceGetOperatingHours)
+        .mockResolvedValueOnce(NO_RESPONSE)
+        .mockResolvedValueOnce(STORED);
+      const { container } = render(<DevicePane />);
+
+      fireEvent.click(rereadButton());
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+      fireEvent.click(rereadButton());
+
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(screen.getAllByText("09:00")).toHaveLength(7);
+      expect(badge(container)).toHaveTextContent("일치");
+    });
+  });
+
+  describe("the time of the last read", () => {
+    it("shows when the last read finished, in local time — for a read that failed as well", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 9, 14, 3, 7));
+      vi.mocked(deviceGetOperatingHours)
+        .mockResolvedValueOnce(STORED)
+        .mockResolvedValueOnce(NO_RESPONSE);
+      render(<DevicePane />);
+      expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
+
+      fireEvent.click(rereadButton());
+      expect(await screen.findByText("마지막 읽기 14:03:07")).toBeInTheDocument();
+
+      vi.setSystemTime(new Date(2026, 10, 9, 14, 5, 9));
+      fireEvent.click(rereadButton());
+      expect(await screen.findByText("마지막 읽기 14:05:09")).toBeInTheDocument();
+      expect(screen.queryByText("마지막 읽기 14:03:07")).not.toBeInTheDocument();
+    });
+
+    it("says it in English too", async () => {
+      await act(async () => {
+        await i18n.changeLanguage("en");
+      });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 9, 9, 8, 7));
+      vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+      render(<DevicePane />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Re-read device" }));
+
+      expect(await screen.findByText("Last read 09:08:07")).toBeInTheDocument();
+    });
+
+    it("is forgotten, with the rows and the badge, when another device is selected — before its read lands", async () => {
+      vi.mocked(deviceGetOperatingHours).mockResolvedValueOnce(STORED);
+      render(<DevicePane />);
+      fireEvent.click(rereadButton());
+      expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
+      expect(screen.getAllByText("09:00")).toHaveLength(7);
+      const pending = deferred<OperatingHoursDeviceReadDto>();
+      vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+
+      fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
+
+      expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(4);
+      expect(screen.getByText("#004")).toBeInTheDocument();
+      expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
+      expect(screen.queryByText("09:00")).not.toBeInTheDocument();
+      expect(screen.getByText("읽기 전")).toBeInTheDocument();
+
+      await act(async () => {
+        pending.resolve(NO_RESPONSE);
+      });
+
+      expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+  });
+
+  it("ignores an answer that comes back after the range moved the selection to another device", async () => {
+    const pending = deferred<OperatingHoursDeviceReadDto>();
+    vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+    render(<DevicePane />);
+    fireEvent.click(rereadButton());
+    await waitFor(() => expect(rereadButton()).toBeDisabled());
+
+    // Range 4–4: device #003 is outside it, so the selection moves to #004 and nothing reads it.
+    fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "4" } });
+
+    expect(screen.getByText("#004")).toBeInTheDocument();
+    // The pane is not left waiting for a device that is no longer selected.
+    expect(rereadButton()).toBeEnabled();
+
+    await act(async () => {
+      pending.resolve(STORED);
+    });
+
+    // Device #003's schedule does not show up under #004.
+    expect(screen.queryByText("09:00")).not.toBeInTheDocument();
+    expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
+    expect(screen.getByText("읽기 전")).toBeInTheDocument();
+    expect(rereadButton()).toBeEnabled();
+  });
+
+  it.each(["ko", "en"] as const)(
+    "is described in the operating-hours manual with the labels the pane shows (%s)",
+    (lang) => {
+      const strings = lang === "ko" ? koJson : enJson;
+      const { body } = getTopic(lang, "operating-hours")!;
+
+      const labels = [
+        strings.OperatingHours_Device_Reread,
+        strings.OperatingHours_Device_Status_DeviceError,
+        strings.OperatingHours_Device_Status_NotStored,
+        strings.OperatingHours_Device_ReadError_NoResponse,
+        strings.OperatingHours_Device_ReadError_DeviceError,
+        strings.OperatingHours_Device_ReadError_NotStored,
+        // The stamp carries the time as a placeholder; the manual shows an example time after it.
+        strings.OperatingHours_Device_LastRead.replace(" {{time}}", ""),
+      ];
+      expect(labels.filter((label) => !body.includes(label))).toEqual([]);
+    },
+  );
 });
