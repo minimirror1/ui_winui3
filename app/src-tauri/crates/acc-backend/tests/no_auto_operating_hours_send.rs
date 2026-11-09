@@ -14,6 +14,10 @@
 //! * only the protocol encoder and `commands/ops.rs` build a SET_OPERATE_TIME request, and no other
 //!   file names the `ops` module — `lib.rs` only inside the `generate_handler!` list that registers
 //!   its commands, `commands/mod.rs` only in `pub mod ops;`;
+//! * inside `commands/ops.rs`, the send path — the two send commands, the range helper,
+//!   `send_one_device`, the encoder call and the command byte — is named only by the functions
+//!   listed in [`SEND_SITES`], never by the load, push, compare or read commands, so a send added
+//!   to any other function in the file fails;
 //! * the app crate starts background tasks, timers and event listeners in exactly the places listed
 //!   in [`CENSUS`], none of them in `commands/ops.rs`;
 //! * a device write carries all seven days or nothing: both send commands build their schedule
@@ -23,11 +27,12 @@
 //!   command is;
 //! * the hourly SNTP clock sync is untouched.
 //!
-//! The rules are functions over in-memory [`Source`]s, so the last test can run them on mutants —
-//! the real sources with an unattended send added in each place one could start from — and show
-//! they fail.
+//! The rules are functions over in-memory [`Source`]s, so the last two tests can run them on
+//! mutants — the real sources with an unattended send added in each place one could start from —
+//! and show they fail.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// This file's own path, relative to `src-tauri` — it names the removed identifiers on purpose, so
@@ -340,8 +345,9 @@ fn without_registration(sources: &[Source]) -> Vec<Source> {
         .collect()
 }
 
-/// Every way the production sources let something other than the operator's two send commands
-/// reach a SET_OPERATE_TIME write. Empty means none.
+/// Every way, file by file, the production sources let something other than the operator's two
+/// send commands reach a SET_OPERATE_TIME write. Empty means none. `commands/ops.rs` is allowed to
+/// hold the writers; which of its functions may call them is [`send_site_findings`]'s job.
 fn unattended_send_findings(production: &[Source]) -> Vec<String> {
     let reachable = without_registration(production);
     let mut findings = Vec::new();
@@ -383,6 +389,214 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
     for source in &reachable {
         if source.path != OPS && ops_module_mentions(&source.bare) > 0 {
             findings.push(format!("{} names the `ops` module", source.path));
+        }
+    }
+    findings
+}
+
+/// Where `commands/ops.rs` may name each part of the SET_OPERATE_TIME write path, by function: the
+/// two send commands (Tauri calls those, so no Rust function is listed), the range helper, the
+/// per-device writer, the encoder call and the command byte. The file-level rules let this one
+/// file hold them, so this table is what keeps a send out of its other functions —
+/// `ops_load_from_server` writing the schedule to the whole range after a load, a helper nobody
+/// calls yet. Naming one anywhere else fails [`send_site_findings`], and so does a listed function
+/// that stops naming one. Adding a place is fine; it has to be a conscious change here.
+const SEND_SITES: [(&str, &[&str]); 6] = [
+    ("ops_send_to_device", &[]),
+    ("ops_send_to_device_range", &[]),
+    (
+        "send_schedule_to_device_range_reporting",
+        &["ops_send_to_device_range"],
+    ),
+    (
+        "send_one_device",
+        &[
+            "ops_send_to_device",
+            "send_schedule_to_device_range_reporting",
+        ],
+    ),
+    ("encode_set_operate_time", &["send_one_device"]),
+    ("SetOperateTime", &["send_one_device"]),
+];
+
+/// The commands that load, save to the server, compare or read, and so never write to a device.
+/// None of them may become a [`SEND_SITES`] entry, whatever else changes there.
+const READ_ONLY_COMMANDS: [&str; 5] = [
+    "ops_load_from_server",
+    "ops_push_to_server",
+    "ops_compare_device",
+    "ops_compare_device_range",
+    "device_get_operating_hours",
+];
+
+/// Offset of the `{` that opens the item whose head starts at `from` — a function signature, a
+/// `mod` header — or `None` when a `;` ends the item first. Parentheses and brackets are skipped,
+/// so a pattern like `Point { x, y }: Point` in a parameter list, or the `;` in `[u8; 4]`, is not
+/// taken for the body or the end.
+fn block_start(text: &str, from: usize) -> Option<usize> {
+    let mut nesting = 0;
+    for (offset, c) in text[from..].char_indices() {
+        match c {
+            '(' | '[' => nesting += 1,
+            ')' | ']' => nesting -= 1,
+            '{' if nesting == 0 => return Some(from + offset),
+            ';' if nesting == 0 => return None,
+            _ => {}
+        }
+    }
+    panic!("an item never reaches a `{{` or a `;`")
+}
+
+/// Offset just past the `}` that closes the `{` at `open`.
+fn block_end(text: &str, open: usize) -> usize {
+    let mut depth = 0;
+    for (offset, c) in text[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return open + offset + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("a `{{` never closes")
+}
+
+/// `bare` without its `#[cfg(test)]` blocks — the test module, which calls the writers on purpose
+/// — so what is left is the code the app ships. Only the block the attribute sits on goes; the
+/// code after it is still read.
+fn without_test_blocks(bare: &str) -> String {
+    const ATTRIBUTE: &str = "#[cfg(test)]";
+
+    let mut code = bare.to_owned();
+    while let Some(at) = code.find(ATTRIBUTE) {
+        let after = at + ATTRIBUTE.len();
+        let end = block_start(&code, after).map_or(after, |open| block_end(&code, open));
+        code.replace_range(at..end, " ");
+    }
+    code
+}
+
+/// A function in comment- and literal-free code: its name, where the name stands, and where its
+/// body stands, `{` through the matching `}`.
+struct Function {
+    name: String,
+    name_at: usize,
+    body: Range<usize>,
+}
+
+/// The functions in `code`, in source order. A `fn` inside another function's body belongs to that
+/// function — it can only be called from there — so it has no entry of its own; neither has a
+/// declaration without a body (`fn f();` in a trait) or a `fn(…)` pointer type.
+fn functions_in(code: &str) -> Vec<Function> {
+    let mut found: Vec<Function> = Vec::new();
+
+    for at in identifier_offsets(code, "fn") {
+        if found.last().is_some_and(|last| last.body.contains(&at)) {
+            continue;
+        }
+        let head = code[at + "fn".len()..].trim_start();
+        let name: String = head
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let name_at = code.len() - head.len();
+        if let Some(open) = block_start(code, name_at + name.len()) {
+            let body = open..block_end(code, open);
+            found.push(Function {
+                name,
+                name_at,
+                body,
+            });
+        }
+    }
+    found
+}
+
+/// The function whose body holds `at`.
+fn enclosing(functions: &[Function], at: usize) -> Option<&str> {
+    functions
+        .iter()
+        .find(|function| function.body.contains(&at))
+        .map(|function| function.name.as_str())
+}
+
+/// Every place in `commands/ops.rs`'s production code that names the SET_OPERATE_TIME send path
+/// where [`SEND_SITES`] does not allow it, and every listed place that no longer does. Empty means
+/// the send path is named exactly where the operator's send buttons reach it.
+///
+/// It reads names in the text, so it follows a call only as far as the name is spelled out: a
+/// send reached through a macro expansion or an `include!`d file is not seen. A definition
+/// (`fn send_one_device(`) and a plain import (`use …::encode_set_operate_time;`) call nothing; an
+/// import renamed with `as` is refused, because the new name would hide every later call.
+fn send_site_findings(production: &[Source]) -> Vec<String> {
+    let ops = production
+        .iter()
+        .find(|source| source.path == OPS)
+        .unwrap_or_else(|| panic!("{OPS} was not found"));
+    let code = without_test_blocks(&ops.bare);
+    let functions = functions_in(&code);
+    let imports: Vec<Range<usize>> = identifier_offsets(&code, "use")
+        .into_iter()
+        .map(|at| at..at + code[at..].find(';').expect("a `use` item ends with `;`"))
+        .collect();
+
+    let mut findings = Vec::new();
+    let mut named = Vec::new();
+    for (identifier, allowed) in SEND_SITES {
+        let allowed_in = if allowed.is_empty() {
+            "no function".to_owned()
+        } else {
+            allowed.join(", ")
+        };
+
+        for at in identifier_offsets(&code, identifier) {
+            let imported = imports.iter().any(|import| import.contains(&at));
+            let renamed = imported
+                && code[at + identifier.len()..]
+                    .trim_start()
+                    .starts_with("as ");
+            if functions.iter().any(|function| function.name_at == at) || (imported && !renamed) {
+                continue;
+            }
+            if renamed {
+                findings.push(format!(
+                    "{OPS}: `{identifier}` is renamed with `as`, which hides its calls from this scan"
+                ));
+                continue;
+            }
+            match enclosing(&functions, at) {
+                Some(function) if allowed.contains(&function) => named.push((identifier, function)),
+                place => findings.push(format!(
+                    "{OPS}: {} names `{identifier}` (allowed in: {allowed_in})",
+                    place.map_or("code outside any function".to_owned(), |function| {
+                        format!("`{function}`")
+                    })
+                )),
+            }
+        }
+    }
+
+    for (identifier, allowed) in SEND_SITES {
+        for function in allowed {
+            if !named.contains(&(identifier, *function)) {
+                findings.push(format!(
+                    "{OPS}: `{function}` no longer names `{identifier}` — update SEND_SITES if that is on purpose"
+                ));
+            }
+        }
+    }
+    for command in READ_ONLY_COMMANDS {
+        if !functions.iter().any(|function| function.name == command) {
+            findings.push(format!(
+                "{OPS}: `{command}` is gone — update READ_ONLY_COMMANDS"
+            ));
         }
     }
     findings
@@ -494,6 +708,88 @@ fn only_the_operator_commands_send_set_operate_time() {
         unattended_send_findings(&sources(false)),
         Vec::<String>::new(),
         "something other than the two operator commands can reach a SET_OPERATE_TIME write"
+    );
+}
+
+/// Inside `commands/ops.rs` the send path is named only by the functions in [`SEND_SITES`]. The
+/// file is exempt from the file-level rules above — it has to hold the writers — so without this a
+/// send added to another function in it, `ops_load_from_server` writing the schedule to the whole
+/// device range after a load, would pass every other rule.
+#[test]
+fn the_send_path_in_commands_ops_is_named_only_by_the_send_functions() {
+    let findings = send_site_findings(&sources(false));
+
+    assert!(
+        findings.is_empty(),
+        "commands/ops.rs names the SET_OPERATE_TIME send path outside the functions listed in \
+         SEND_SITES — a device write has to stay behind the operator's send buttons:\n{}",
+        findings.join("\n")
+    );
+
+    // However SEND_SITES changes, none of the commands that only load, save to the server,
+    // compare or read may become one of its entries.
+    for command in READ_ONLY_COMMANDS {
+        for (identifier, allowed) in SEND_SITES {
+            assert!(
+                !allowed.contains(&command),
+                "SEND_SITES lets read-only `{command}` name `{identifier}`"
+            );
+        }
+    }
+}
+
+/// The function table the rule above stands on: braces in a closure or a parameter pattern, and a
+/// `;` in an array type, do not end a signature or a body early; a nested `fn` belongs to the
+/// function around it; a `fn` pointer type and a bodiless declaration are not functions; and a
+/// `#[cfg(test)]` block — only that block — is left out.
+#[test]
+fn the_send_site_rule_attributes_a_mention_to_the_function_it_is_in() {
+    let sample = r#"
+use a::send_one_device;
+fn plain(x: u8) -> u8 { if x > 0 { 1 } else { 2 } }
+async fn closure(on: impl Fn(i32, i32)) -> Result<Vec<u8>, String> {
+    let f = |a, b| { on(a, b); };
+    f(1, 2); Ok(Vec::new())
+}
+fn pattern(Point { x, y }: Point, grid: [u8; 4]) { send_one_device(x, y, grid); }
+fn outer() { fn inner() { send_one_device(); } inner(); }
+fn pointer(callback: fn(i32) -> i32) -> i32 { callback(1) }
+trait Tr { fn declared(&self); fn defaulted(&self) { send_one_device(); } }
+#[cfg(test)]
+mod tests { fn helper() { send_one_device(); } }
+fn after_tests() { send_one_device(); }
+"#;
+
+    let code = without_test_blocks(&strip(sample, false));
+    let functions = functions_in(&code);
+
+    assert_eq!(
+        functions
+            .iter()
+            .map(|function| function.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "plain",
+            "closure",
+            "pattern",
+            "outer",
+            "pointer",
+            "defaulted",
+            "after_tests"
+        ]
+    );
+    assert_eq!(
+        identifier_offsets(&code, "send_one_device")
+            .into_iter()
+            .map(|at| enclosing(&functions, at))
+            .collect::<Vec<_>>(),
+        [
+            None,
+            Some("pattern"),
+            Some("outer"),
+            Some("defaulted"),
+            Some("after_tests")
+        ]
     );
 }
 
@@ -717,6 +1013,22 @@ fn before(code: &str, anchor: &str, addition: &str) -> String {
     code.replacen(anchor, &format!("{addition}{anchor}"), 1)
 }
 
+/// `code` with `statement` as the first thing in `function`'s body.
+fn at_top_of(code: &str, function: &str, statement: &str) -> String {
+    let head = format!("fn {function}(");
+    let at = code
+        .find(&head)
+        .unwrap_or_else(|| panic!("the mutant's function `{function}` is gone"));
+    let open = block_start(code, at + head.len() - 1).expect("a function has a body");
+    format!("{}{statement}{}", &code[..=open], &code[open + 1..])
+}
+
+/// `code` with every `from` replaced by `to`.
+fn replacing(code: &str, from: &str, to: &str) -> String {
+    assert!(code.contains(from), "the mutant's anchor `{from}` is gone");
+    code.replace(from, to)
+}
+
 /// The rules above fail on an unattended send added in each place one could start from: a loop in
 /// `setup`, a use of the command from `lib.rs` outside the handler list, a sibling module or the
 /// background code reaching into `ops`, a second encoder caller, and a task in `ops.rs` itself.
@@ -794,4 +1106,136 @@ fn the_rules_fail_on_an_unattended_send_added_in_a_new_place() {
     assert!(!registered_ops_commands(&strip(&commented_out, true))
         .iter()
         .any(|entry| entry == "ops_send_to_device"));
+}
+
+/// The send-site rule fails on a send added where [`SEND_SITES`] lists none, and its finding names
+/// the function the send was added to: first the shape of the removed auto-sync, a write after a
+/// load, then the other ways one could slip into `commands/ops.rs`.
+#[test]
+fn the_send_site_rule_names_the_function_a_send_was_added_to() {
+    const SEND_ONE: &str = "let _ = send_one_device(&mut service, 1, &schedule, 0).await;";
+    const SEND_RANGE: &str = concat!(
+        "let _ = send_schedule_to_device_range_reporting(",
+        "&state, 1, 255, &schedule, |_, _| {}).await;"
+    );
+
+    let production = sources(false);
+    assert_eq!(
+        send_site_findings(&production),
+        Vec::<String>::new(),
+        "the real sources already break the rule, so mutants of them prove nothing"
+    );
+
+    // Each command that only loads, saves to the server, compares or reads, made to write a device.
+    for command in READ_ONLY_COMMANDS {
+        let mutated = mutant(&production, OPS, |code| at_top_of(code, command, SEND_ONE));
+        let expected = format!("`{command}` names `send_one_device`");
+
+        assert!(
+            send_site_findings(&mutated)
+                .iter()
+                .any(|finding| finding.contains(&expected)),
+            "{command} writes a schedule and no finding says {expected}"
+        );
+    }
+
+    /// An edit of `commands/ops.rs`'s code: the mutant.
+    type Edit = fn(&str) -> String;
+
+    let cases: [(&str, Edit, &str); 11] = [
+        (
+            "a range write after every load, as the removed auto-sync did",
+            |code| at_top_of(code, "ops_load_from_server", SEND_RANGE),
+            "`ops_load_from_server` names `send_schedule_to_device_range_reporting`",
+        ),
+        (
+            "a read command builds a SET_OPERATE_TIME packet",
+            |code| {
+                at_top_of(
+                    code,
+                    "device_get_operating_hours",
+                    "let _ = encode_set_operate_time(HOST_ID, 1, &schedule, 0);",
+                )
+            },
+            "`device_get_operating_hours` names `encode_set_operate_time`",
+        ),
+        (
+            "a compare command names the SET_OPERATE_TIME command byte",
+            |code| {
+                at_top_of(
+                    code,
+                    "ops_compare_device",
+                    "let _ = BinaryCommand::SetOperateTime;",
+                )
+            },
+            "`ops_compare_device` names `SetOperateTime`",
+        ),
+        (
+            "a listed writer called from the wrong listed function",
+            |code| at_top_of(code, "ops_send_to_device", SEND_RANGE),
+            "`ops_send_to_device` names `send_schedule_to_device_range_reporting`",
+        ),
+        (
+            "a send command called from another function",
+            |code| {
+                at_top_of(
+                    code,
+                    "ops_load_from_server",
+                    "let _ = ops_send_to_device(state.clone(), 1, Vec::new()).await;",
+                )
+            },
+            "`ops_load_from_server` names `ops_send_to_device`",
+        ),
+        (
+            "a new function after the test module",
+            |code| format!("{code}\nfn sync_after_load() {{ {SEND_ONE} }}\n"),
+            "`sync_after_load` names `send_one_device`",
+        ),
+        (
+            "a mention outside any function",
+            |code| format!("{code}\nconst SEND: fn() = send_one_device;\n"),
+            "code outside any function names `send_one_device`",
+        ),
+        (
+            "an import renamed with `as`",
+            |code| {
+                let rename = "use acc_protocol::serializer::encode_set_operate_time as encode;";
+                format!("{code}\n{rename}\n")
+            },
+            "`encode_set_operate_time` is renamed with `as`",
+        ),
+        (
+            "the writer renamed, so its encoder call moves with it",
+            |code| replacing(code, "fn send_one_device(", "fn send_device("),
+            "`send_device` names `encode_set_operate_time`",
+        ),
+        (
+            "the writer renamed, so the listed place is gone",
+            |code| replacing(code, "fn send_one_device(", "fn send_device("),
+            "`send_one_device` no longer names `encode_set_operate_time`",
+        ),
+        (
+            "a read-only command renamed",
+            |code| replacing(code, "fn ops_load_from_server(", "fn ops_load("),
+            "`ops_load_from_server` is gone",
+        ),
+    ];
+
+    for (name, edit, expected) in cases {
+        let findings = send_site_findings(&mutant(&production, OPS, edit));
+
+        assert!(
+            findings.iter().any(|finding| finding.contains(expected)),
+            "{name}: no finding says {expected} in {findings:#?}"
+        );
+    }
+
+    // A listed function may use what it names however it likes: a cast of the command byte inside
+    // the writer is not a rename, and nothing in `mod tests` counts (the real file's tests call
+    // the writers, and the precondition above holds).
+    let cast = mutant(&production, OPS, |code| {
+        let cast = "let _ = BinaryCommand::SetOperateTime as u8;";
+        at_top_of(code, "send_one_device", cast)
+    });
+    assert_eq!(send_site_findings(&cast), Vec::<String>::new());
 }

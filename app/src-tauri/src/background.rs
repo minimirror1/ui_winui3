@@ -24,9 +24,12 @@
 //!
 //! **No operating-hours write starts from here.** SET_OPERATE_TIME goes out only when the operator
 //! presses a send button on the Operating Hours page (`commands::ops`) — never at startup and
-//! never on a timer; `acc-backend`'s `tests/no_auto_operating_hours_send.rs` scans the sources for
-//! anything that would change that. The one hourly timer in this module is the SNTP clock sync
-//! ([`run_network_time_loop`]), which never writes to a device.
+//! never on a timer. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that with text
+//! scans, not a call graph: this module may not name the `ops` module, the supervisor may start
+//! only the SSE and dashboard services, and the app's places that start tasks, timers and
+//! listeners are an exact list. The scans do not see every route (a macro, an `include!`d file).
+//! The one hourly timer in this module is the SNTP clock sync ([`run_network_time_loop`]), which
+//! never writes to a device.
 //!
 //! This module holds the *adapters* the `acc-backend` services need and nothing else: the loops
 //! themselves live in `acc_backend::{sse, dashboard_sync}`, where they are tested

@@ -12,8 +12,10 @@
 //!
 //! Nothing in this crate writes operating hours to a device. SET_OPERATE_TIME is sent only by the
 //! operator-triggered `ops_send_to_device*` commands in the app crate, never by a background task;
-//! `tests/no_auto_operating_hours_send.rs` scans the workspace sources for anything that would
-//! change that.
+//! `tests/no_auto_operating_hours_send.rs` guards that with text scans of the workspace sources
+//! (which files may build the packet, which functions in `commands/ops.rs` may call the send
+//! path, where background tasks and timers start) — a tripwire for the likely ways it could
+//! change, not a call graph or a proof.
 //!
 //! [`connection_test`] runs the ten-step server diagnostic of
 //! `docs/server-connection-test-plan.md` §3 — the one-click "where exactly does the connection

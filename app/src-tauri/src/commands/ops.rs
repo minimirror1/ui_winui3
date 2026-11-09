@@ -21,8 +21,11 @@
 //! **Every SET_OPERATE_TIME write is operator-triggered.** [`ops_send_to_device`] and
 //! [`ops_send_to_device_range`] are the only writers, and the frontend calls them only from the
 //! Operating Hours page's send buttons — no background task, startup hook or timer sends a
-//! schedule. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` scans the sources for
-//! anything that would change that.
+//! schedule. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that with text scans
+//! of the sources, not a call graph: which files may build a SET_OPERATE_TIME packet or name this
+//! module, which functions in this file may call the send path, where the app starts tasks,
+//! timers and listeners, and which commands are registered. The scans do not see every route (a
+//! macro, an `include!`d file), so review a change to the send path as well.
 //!
 //! **Diff detection is minute-based**, not a string round trip: both the device panel's per-day
 //! highlight and the compare dialog's diff fields come from [`day_diff_fields`], which compares
