@@ -3,6 +3,7 @@ import { Download, GitCompare, RefreshCw, Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
 import {
@@ -35,10 +36,32 @@ const ERR_BADGE_LABEL_KEY: Record<OpsDeviceReadError, string> = {
 /** Ties the note under the send buttons to the buttons it explains. */
 const SEND_BLOCKED_REASON_ID = "ops-send-blocked-reason";
 
+/** The IDs a device can have: the range inputs' own `min`/`max`, and what the backend clamps to (a `u8`). */
+const DEVICE_ID_MIN = 0;
+const DEVICE_ID_MAX = 255;
+
+/**
+ * What the ID select lists: every ID in `from..=to`, held to the 0–255 a device can have so a
+ * half-typed range ("1–99999999") stays a short list. The selected ID is always one of them — an
+ * inverted range (mid-edit) holds none, and a `<select>` whose value matches no option shows its
+ * first one instead: the wrong device, beside buttons that read and write the selected one.
+ */
+function deviceIdOptions(from: number, to: number, selected: number): number[] {
+  const ids: number[] = [];
+  for (let id = Math.max(from, DEVICE_ID_MIN); id <= Math.min(to, DEVICE_ID_MAX); id += 1) {
+    ids.push(id);
+  }
+  return ids.includes(selected) ? ids : [...ids, selected].sort((a, b) => a - b);
+}
+
 /**
  * Port of the device pane (`OperatingHoursSyncPage.xaml:348-645`,
  * `OperatingHoursSyncViewModel.cs:343-436`) — read-only rows, diff highlight comes straight from
  * [`useOperatingHoursStore`]'s minute-based `isDiff` rather than a display-text comparison.
+ *
+ * The device to read is picked from a select of the ID range shown in this pane — the range
+ * "Send to all" and "Compare all" walk — and ‹ › step through the same list. Picking an ID reads
+ * that device (GET_OPERATE_TIME only); nothing is written.
  *
  * The two send buttons stay off until the server schedule has loaded (`selectCanSendToDevices`),
  * and the note under them says why and offers the load again. The compare buttons only read from
@@ -72,6 +95,7 @@ export function DevicePane() {
   const canSend = useOperatingHoursStore(selectCanSendToDevices);
   const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
   const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
+  const setCurrentDeviceId = useOperatingHoursStore((state) => state.setCurrentDeviceId);
   const navigatePrevDevice = useOperatingHoursStore((state) => state.navigatePrevDevice);
   const navigateNextDevice = useOperatingHoursStore((state) => state.navigateNextDevice);
   const loadCurrentDevice = useOperatingHoursStore((state) => state.loadCurrentDevice);
@@ -81,6 +105,7 @@ export function DevicePane() {
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
 
   const busy = deviceReading || deviceSending || isBatchInProgress || compareBusy;
+  const deviceIds = deviceIdOptions(deviceRangeFrom, deviceRangeTo, currentDeviceId);
   const sendBlockedReasonId = canSend ? undefined : SEND_BLOCKED_REASON_ID;
   const badgeLabelKey =
     deviceStatusBadge === "err" && deviceReadError
@@ -141,7 +166,19 @@ export function DevicePane() {
           ‹
         </Button>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-sm">#{String(currentDeviceId).padStart(3, "0")}</span>
+          <Select
+            aria-label={t("OperatingHours_Device_SelectLabel")}
+            className="w-24 font-mono"
+            value={currentDeviceId}
+            disabled={busy}
+            onChange={(event) => setCurrentDeviceId(Number(event.target.value))}
+          >
+            {deviceIds.map((id) => (
+              <option key={id} value={id}>
+                {`#${String(id).padStart(3, "0")}`}
+              </option>
+            ))}
+          </Select>
           <span
             className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
             style={{ backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge) }}

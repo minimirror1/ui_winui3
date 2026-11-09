@@ -5,6 +5,7 @@ import enJson from "@/i18n/en.json";
 import koJson from "@/i18n/ko.json";
 import {
   deviceGetOperatingHours,
+  opsCompareDevice,
   opsCompareDeviceRange,
   opsLoadFromServer,
   opsSendToDevice,
@@ -1060,7 +1061,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
 
       expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(4);
-      expect(screen.getByText("#004")).toBeInTheDocument();
+      expect(screen.getByLabelText("읽을 장치 ID")).toHaveValue("4");
       expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
       expect(screen.queryByText("09:00")).not.toBeInTheDocument();
       expect(screen.getByText("읽기 전")).toBeInTheDocument();
@@ -1084,7 +1085,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     // Range 4–4: device #003 is outside it, so the selection moves to #004 and nothing reads it.
     fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "4" } });
 
-    expect(screen.getByText("#004")).toBeInTheDocument();
+    expect(screen.getByLabelText("읽을 장치 ID")).toHaveValue("4");
     // The pane is not left waiting for a device that is no longer selected.
     expect(rereadButton()).toBeEnabled();
 
@@ -1116,6 +1117,313 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
         strings.OperatingHours_Device_LastRead.replace(" {{time}}", ""),
       ];
       expect(labels.filter((label) => !body.includes(label))).toEqual([]);
+    },
+  );
+});
+
+/**
+ * The device to read is picked from a native select of the ID range this pane shows — the range
+ * "Send to all" and "Compare all" walk — and ‹ › step through the same list. Picking an ID is a
+ * read (GET_OPERATE_TIME) and nothing else, whatever state the send buttons are in. The select
+ * goes through the shared `<Select>`, so `test/native-controls.test.ts` and
+ * `test/theme-contrast.test.ts` already hold its popup colors in both themes.
+ */
+describe("DevicePane — device ID select", () => {
+  /** A device open 09:00–22:00 all week — the store's initial server rows, so it reads as a match. */
+  const STORED: OperatingHoursDeviceReadDto = {
+    success: true,
+    message: "OK",
+    schedule: {
+      timezoneOffsetMinutes: 540,
+      checksum: 1,
+      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+        dayOfWeek,
+        openMinutes: 540,
+        closeMinutes: 1320,
+      })),
+    },
+  };
+  /** Every IPC that is not the read — none of them may be reached from the select. */
+  const NOT_THE_READ = [opsSendToDevice, opsSendToDeviceRange, opsCompareDevice, opsCompareDeviceRange];
+
+  const idSelect = (name = "읽을 장치 ID") => screen.getByRole("combobox", { name });
+  const options = () => within(idSelect()).getAllByRole("option") as HTMLOptionElement[];
+  const optionLabels = () => options().map((option) => option.textContent);
+  const rangeInput = (end: "from" | "to") => screen.getAllByRole("spinbutton")[end === "from" ? 0 : 1];
+  /** Lets the read a selection starts finish, so no store update lands after the test. */
+  const readSettled = () =>
+    waitFor(() => expect(useOperatingHoursStore.getState().deviceReading).toBe(false));
+
+  beforeEach(() => {
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+    for (const ipc of NOT_THE_READ) {
+      vi.mocked(ipc).mockReset();
+    }
+    useOperatingHoursStore.getState().reset();
+    // A loaded schedule, so the send buttons are on: picking an ID has to stay clear of them anyway.
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      schedule: LOADED_SCHEDULE,
+      deviceRangeFrom: 2,
+      deviceRangeTo: 4,
+      currentDeviceId: 3,
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("is a labelled native select listing every ID of the range as #NNN, the current device selected", () => {
+    render(<DevicePane />);
+
+    expect(idSelect().tagName).toBe("SELECT");
+    expect(optionLabels()).toEqual(["#002", "#003", "#004"]);
+    expect(options().map((option) => option.value)).toEqual(["2", "3", "4"]);
+    expect(idSelect()).toHaveValue("3");
+    expect(idSelect()).toBeEnabled();
+    // Opening the pane reads nothing.
+    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+  });
+
+  it("pads every ID to three digits and lists all 256 a device can have", () => {
+    useOperatingHoursStore.setState({ deviceRangeFrom: 0, deviceRangeTo: 255, currentDeviceId: 0 });
+
+    render(<DevicePane />);
+
+    const labels = optionLabels();
+    expect(labels).toHaveLength(256);
+    expect(labels.slice(0, 3)).toEqual(["#000", "#001", "#002"]);
+    expect(labels[100]).toBe("#100");
+    expect(labels[255]).toBe("#255");
+    expect(idSelect()).toHaveValue("0");
+  });
+
+  it("keeps the status badge beside the select", () => {
+    const { container } = render(<DevicePane />);
+
+    expect(container.querySelector(".rounded-full")).toHaveTextContent("읽기 전");
+    expect(idSelect().parentElement).toContainElement(container.querySelector(".rounded-full") as HTMLElement);
+  });
+
+  it("follows the selected device wherever it moves: ‹ ›, the store, a range that clamps it", async () => {
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: "이전 장치" }));
+    expect(idSelect()).toHaveValue("2");
+    await readSettled();
+
+    act(() => {
+      useOperatingHoursStore.setState({ currentDeviceId: 4 });
+    });
+    expect(idSelect()).toHaveValue("4");
+
+    fireEvent.change(rangeInput("to"), { target: { value: "3" } });
+    expect(useOperatingHoursStore.getState().currentDeviceId).toBe(3);
+    expect(idSelect()).toHaveValue("3");
+  });
+
+  it("reads the picked device by its ID and sends nothing — with the send buttons on", async () => {
+    render(<DevicePane />);
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+
+    fireEvent.change(idSelect(), { target: { value: "4" } });
+
+    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    expect(deviceGetOperatingHours).toHaveBeenCalledWith(4);
+    expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);
+    expect(idSelect()).toHaveValue("4");
+    expect(await screen.findByText(/마지막 읽기/)).toBeInTheDocument();
+    // What the device returned is on screen, under the ID that was picked.
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
+    expect(screen.getByText("일치")).toBeInTheDocument();
+    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    for (const ipc of NOT_THE_READ) {
+      expect(ipc).not.toHaveBeenCalled();
+    }
+  });
+
+  it("reads nothing more, and sends nothing, when the pane only shows the select", () => {
+    render(<DevicePane />);
+
+    expect(idSelect()).toHaveValue("3");
+    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    for (const ipc of NOT_THE_READ) {
+      expect(ipc).not.toHaveBeenCalled();
+    }
+  });
+
+  it("drops the previous device's rows at once, is off while the read runs, then frees up", async () => {
+    vi.mocked(deviceGetOperatingHours).mockResolvedValueOnce(STORED);
+    render(<DevicePane />);
+    fireEvent.click(screen.getByRole("button", { name: /장치 값 다시 읽기$/ }));
+    expect(await screen.findByText(/마지막 읽기/)).toBeInTheDocument();
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
+    const pending = deferred<OperatingHoursDeviceReadDto>();
+    vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+
+    fireEvent.change(idSelect(), { target: { value: "2" } });
+
+    expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(2);
+    expect(idSelect()).toHaveValue("2");
+    expect(idSelect()).toBeDisabled();
+    expect(screen.queryByText("09:00")).not.toBeInTheDocument();
+    expect(screen.queryByText(/마지막 읽기/)).not.toBeInTheDocument();
+    expect(screen.getByText("읽기 전")).toBeInTheDocument();
+
+    await act(async () => {
+      pending.resolve(STORED);
+    });
+
+    await waitFor(() => expect(idSelect()).toBeEnabled());
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
+    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a read", { deviceReading: true }],
+    ["a single send", { deviceSending: true }],
+    ["a batch", { isBatchInProgress: true }],
+    ["a compare", { compareBusy: true }],
+  ] as const)("is disabled while %s is running, like ‹ ›, and free again afterwards", (_name, busyState) => {
+    render(<DevicePane />);
+    expect(idSelect()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeEnabled();
+
+    act(() => {
+      useOperatingHoursStore.setState(busyState);
+    });
+
+    expect(idSelect()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeDisabled();
+
+    act(() => {
+      useOperatingHoursStore.setState({
+        deviceReading: false,
+        deviceSending: false,
+        isBatchInProgress: false,
+        compareBusy: false,
+      });
+    });
+
+    expect(idSelect()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeEnabled();
+  });
+
+  it("keeps ‹ › in step with the select: each is off at its end of the list", async () => {
+    render(<DevicePane />);
+
+    fireEvent.change(idSelect(), { target: { value: "4" } });
+    await readSettled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeEnabled();
+
+    fireEvent.change(idSelect(), { target: { value: "2" } });
+    await readSettled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
+    expect(idSelect()).toHaveValue("3");
+    expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(3);
+    await readSettled();
+  });
+
+  describe("follows the device range of the pane", () => {
+    it("changing either end changes the list, and the selected device stays selected", () => {
+      render(<DevicePane />);
+
+      fireEvent.change(rangeInput("to"), { target: { value: "6" } });
+      expect(optionLabels()).toEqual(["#002", "#003", "#004", "#005", "#006"]);
+      expect(idSelect()).toHaveValue("3");
+
+      fireEvent.change(rangeInput("from"), { target: { value: "3" } });
+      expect(optionLabels()).toEqual(["#003", "#004", "#005", "#006"]);
+      expect(idSelect()).toHaveValue("3");
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    });
+
+    it("a range that leaves the selected device out moves the selection into it — and reads nothing", () => {
+      render(<DevicePane />);
+
+      fireEvent.change(rangeInput("to"), { target: { value: "8" } });
+      fireEvent.change(rangeInput("from"), { target: { value: "5" } });
+
+      expect(optionLabels()).toEqual(["#005", "#006", "#007", "#008"]);
+      expect(useOperatingHoursStore.getState().currentDeviceId).toBe(5);
+      expect(idSelect()).toHaveValue("5");
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    });
+
+    it("never shows another device than the selected one while the range is half-typed", () => {
+      render(<DevicePane />);
+
+      // Clearing the end field reads as 0, so the range 2–0 holds no ID at all.
+      fireEvent.change(rangeInput("to"), { target: { value: "" } });
+
+      const selected = useOperatingHoursStore.getState().currentDeviceId;
+      expect(optionLabels()).toEqual([`#${String(selected).padStart(3, "0")}`]);
+      expect(idSelect()).toHaveValue(String(selected));
+
+      // Typing the new end brings the list back.
+      fireEvent.change(rangeInput("to"), { target: { value: "4" } });
+      expect(optionLabels()).toEqual(["#002", "#003", "#004"]);
+      expect(idSelect()).toHaveValue(String(useOperatingHoursStore.getState().currentDeviceId));
+    });
+
+    it("stays a short list when an end holds a huge number, and still holds the selected ID", () => {
+      render(<DevicePane />);
+
+      fireEvent.change(rangeInput("to"), { target: { value: "99999999" } });
+
+      // A device ID is 0–255 (the range inputs' own max; the backend clamps to it).
+      expect(optionLabels()).toHaveLength(254);
+      expect(optionLabels()[0]).toBe("#002");
+      expect(optionLabels()[253]).toBe("#255");
+      expect(idSelect()).toHaveValue("3");
+    });
+
+    it("lists the selected ID in order even when it is past 255", () => {
+      useOperatingHoursStore.setState({ deviceRangeFrom: 250, deviceRangeTo: 300, currentDeviceId: 256 });
+
+      render(<DevicePane />);
+
+      expect(optionLabels()).toEqual(["#250", "#251", "#252", "#253", "#254", "#255", "#256"]);
+      expect(idSelect()).toHaveValue("256");
+    });
+  });
+
+  it("is labelled in English too, and the IDs read the same", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+
+    render(<DevicePane />);
+
+    expect(screen.queryByRole("combobox", { name: "읽을 장치 ID" })).not.toBeInTheDocument();
+    expect(idSelect("Device ID to read")).toHaveValue("3");
+    expect(
+      within(idSelect("Device ID to read"))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["#002", "#003", "#004"]);
+  });
+
+  it.each(["ko", "en"] as const)(
+    "is described in the operating-hours manual under the label the pane shows (%s)",
+    (lang) => {
+      const strings = lang === "ko" ? koJson : enJson;
+      const { body } = getTopic(lang, "operating-hours")!;
+
+      expect(strings.OperatingHours_Device_SelectLabel).not.toBe("");
+      expect(body).toContain(strings.OperatingHours_Device_SelectLabel);
     },
   );
 });

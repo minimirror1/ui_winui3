@@ -70,8 +70,11 @@ The right panel, with the **DEVICE** badge.
 It is *Operating hours read from the selected device — read-only*, so values cannot be edited here.
 
 - **Device ID range** — enter the ID range of the devices to work with in the two fields.
-- **‹** / **›** — step through the devices in the range one at a time. The current ID (`#003`)
-  is in the middle. Stepping to a device reads it right away.
+- **Device ID to read** — pick the ID of the device to read (`#003`) from the list. The list holds
+  every ID in the **Device ID range** and follows it when the range changes. Picking one reads that
+  device right away. It only reads — nothing is sent to the device.
+- **‹** / **›** — step to the previous or next ID in the list. Stepping to a device reads it right
+  away.
 - **Re-read device** — reads the stored operating hours of the device you are looking at once more.
   See [Re-reading a device](manual:operating-hours#장치-값-다시-읽기) below.
 - The badge next to the ID is the result of reading the device.
@@ -97,7 +100,7 @@ the values against the server again, or to check a device that did not answer be
 - While it reads, the button is off and its icon spins. It is also off while **Send to this device**,
   **Send to all** or a comparison is running.
 - **Last read 14:03:07** next to the button is when that device was last read, in this PC's local
-  time. A read that failed is stamped too. Stepping to another device clears the time and the
+  time. A read that failed is stamped too. Switching to another device clears the time and the
   values in the table until that device has been read.
 - If the table is still empty after a read, one line under the button says why.
 
