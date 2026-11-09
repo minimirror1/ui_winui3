@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { selectBatchProgressValue, useOperatingHoursStore } from "./operatingHoursStore";
+import {
+  selectBatchProgressValue,
+  selectCanSendToDevices,
+  useOperatingHoursStore,
+} from "./operatingHoursStore";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceReadDto";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
@@ -54,6 +58,24 @@ function schedule(overrides: Partial<OperatingHoursScheduleDto> = {}): Operating
     ...overrides,
   };
 }
+
+/** A server load that succeeded — the only state the send actions work from. */
+const LOADED_FROM_SERVER: OperatingHoursLoadResultDto = {
+  success: true,
+  fromCache: false,
+  message: "Loaded operating hours from server.",
+  code: null,
+  schedule: schedule(),
+};
+
+/** A load that failed with nothing to fall back to (no store, no server, no usable cache). */
+const LOAD_FAILED: OperatingHoursLoadResultDto = {
+  success: false,
+  fromCache: false,
+  message: "Backend is unreachable.",
+  code: null,
+  schedule: null,
+};
 
 describe("useOperatingHoursStore", () => {
   beforeEach(() => {
@@ -224,6 +246,8 @@ describe("useOperatingHoursStore", () => {
   });
 
   it("sendToAllDevices reports the success count and reloads the current device", async () => {
+    opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+    await useOperatingHoursStore.getState().loadFromServer();
     useOperatingHoursStore.getState().setDeviceRange(1, 3);
     const results: OperatingHoursWriteResultDto[] = [
       { deviceId: 1, success: true, checksum: 1, message: "OK" },
@@ -241,6 +265,8 @@ describe("useOperatingHoursStore", () => {
   });
 
   it("sendToAllDevices sets batchTotal/batchDone before and after the write", async () => {
+    opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+    await useOperatingHoursStore.getState().loadFromServer();
     useOperatingHoursStore.getState().setDeviceRange(5, 8); // inclusive range of 4 devices
     const pending = deferred<OperatingHoursWriteResultDto[]>();
     opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
@@ -319,6 +345,197 @@ describe("useOperatingHoursStore", () => {
 
     expect(useOperatingHoursStore.getState().compareOpen).toBe(false);
     expect(useOperatingHoursStore.getState().compareResults).toHaveLength(1);
+  });
+
+  describe("sending needs a loaded schedule", () => {
+    /** Mon–Fri 09:00–22:00, Sat 10:00–18:00 (the operator's edit), Sun closed — as sent. */
+    const EDITED_WEEK = [
+      ...["MON", "TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({
+        dayOfWeek,
+        openMinutes: 540,
+        closeMinutes: 1320,
+      })),
+      { dayOfWeek: "SAT", openMinutes: 600, closeMinutes: 1080 },
+      { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+    ];
+
+    /** Both send actions, as the two buttons run them. */
+    async function pressBothSendButtons() {
+      await useOperatingHoursStore.getState().sendToCurrentDevice();
+      await useOperatingHoursStore.getState().sendToAllDevices();
+    }
+
+    function expectNothingSent() {
+      expect(opsSendToDevice).not.toHaveBeenCalled();
+      expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+      // No read-back either: the send actions returned before doing anything.
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      const state = useOperatingHoursStore.getState();
+      expect(state.deviceSending).toBe(false);
+      expect(state.isBatchInProgress).toBe(false);
+    }
+
+    beforeEach(() => {
+      deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    });
+
+    it("selectCanSendToDevices needs a successful status and a schedule", () => {
+      expect(selectCanSendToDevices({ loadStatus: "loaded", schedule: schedule() })).toBe(true);
+      expect(selectCanSendToDevices({ loadStatus: "loaded", schedule: null })).toBe(false);
+      // A schedule from an earlier load does not help once the status says the last load failed.
+      for (const loadStatus of ["idle", "loading", "error"] as const) {
+        expect(selectCanSendToDevices({ loadStatus, schedule: schedule() })).toBe(false);
+      }
+    });
+
+    it("refuses before any load — the initial 09:00–22:00 rows never reach the IPC", async () => {
+      const state = useOperatingHoursStore.getState();
+      expect(state.loadStatus).toBe("idle");
+      expect(state.serverDays.every((day) => day.openMinutes === 540 && day.closeMinutes === 1320)).toBe(true);
+      expect(selectCanSendToDevices(state)).toBe(false);
+
+      await pressBothSendButtons();
+
+      expectNothingSent();
+    });
+
+    it("refuses after a failed load, and editing the default rows does not unlock it", async () => {
+      opsLoadFromServer.mockResolvedValue(LOAD_FAILED);
+      await useOperatingHoursStore.getState().loadFromServer();
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("error");
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+
+      await pressBothSendButtons();
+
+      expectNothingSent();
+    });
+
+    it("refuses when the load call itself throws", async () => {
+      opsLoadFromServer.mockRejectedValue(new Error("no tauri backend"));
+      await useOperatingHoursStore.getState().loadFromServer();
+
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("error");
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+
+      await pressBothSendButtons();
+
+      expectNothingSent();
+    });
+
+    it("refuses while a load is still in flight, and allows it once the load succeeds", async () => {
+      const pending = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValueOnce(pending.promise);
+
+      const load = useOperatingHoursStore.getState().loadFromServer();
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("loading");
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+      await pressBothSendButtons();
+      expectNothingSent();
+
+      pending.resolve(LOADED_FROM_SERVER);
+      await load;
+
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+    });
+
+    it("sends the loaded days plus the operator's edits after a successful server load", async () => {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+      useOperatingHoursStore.getState().setServerDay("SAT", { isClosed: false, openMinutes: 600, closeMinutes: 1080 });
+      opsSendToDevice.mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+
+      expect(useOperatingHoursStore.getState().isFromCache).toBe(false);
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+
+      await useOperatingHoursStore.getState().sendToCurrentDevice();
+
+      expect(opsSendToDevice).toHaveBeenCalledTimes(1);
+      expect(opsSendToDevice).toHaveBeenCalledWith(1, EDITED_WEEK);
+      expect(useOperatingHoursStore.getState().deviceSendMessage).toBe("OK");
+    });
+
+    it("counts a schedule the backend reports as loaded from the cache", async () => {
+      opsLoadFromServer.mockResolvedValue({
+        success: true,
+        fromCache: true,
+        message: "Loaded operating hours from local cache.",
+        code: null,
+        schedule: schedule(),
+      } satisfies OperatingHoursLoadResultDto);
+      opsSendToDeviceRange.mockResolvedValue([
+        { deviceId: 1, success: true, checksum: 1, message: "OK" },
+        { deviceId: 2, success: true, checksum: 1, message: "OK" },
+      ]);
+      await useOperatingHoursStore.getState().loadFromServer();
+      useOperatingHoursStore.getState().setDeviceRange(1, 2);
+
+      expect(useOperatingHoursStore.getState().isFromCache).toBe(true);
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+
+      await useOperatingHoursStore.getState().sendToAllDevices();
+
+      expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
+      expect(opsSendToDeviceRange).toHaveBeenCalledWith(1, 2, [
+        ...EDITED_WEEK.slice(0, 5),
+        { dayOfWeek: "SAT", openMinutes: 0, closeMinutes: 0 },
+        { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+      ]);
+    });
+
+    it("turns sending off after a failed reload but keeps the loaded rows on screen, until a load succeeds", async () => {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 600 });
+      const editedDays = useOperatingHoursStore.getState().serverDays;
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+
+      opsLoadFromServer.mockResolvedValue(LOAD_FAILED);
+      await useOperatingHoursStore.getState().loadFromServer();
+
+      const afterFailure = useOperatingHoursStore.getState();
+      expect(afterFailure.loadStatus).toBe("error");
+      // Not reset to the 09:00–22:00 defaults, and not replaced: the rows are exactly as they were…
+      expect(afterFailure.serverDays).toBe(editedDays);
+      // …but they are no longer sendable: the last contact with the server failed.
+      expect(selectCanSendToDevices(afterFailure)).toBe(false);
+      await pressBothSendButtons();
+      expectNothingSent();
+
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+    });
+
+    it("turns sending off after a failed save to the server as well, until a load or save succeeds", async () => {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+
+      opsPushToServer.mockResolvedValue({ ...LOAD_FAILED, message: "Server rejected the update." });
+      await useOperatingHoursStore.getState().pushToServer();
+
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("error");
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+      await pressBothSendButtons();
+      expectNothingSent();
+
+      opsPushToServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().pushToServer();
+
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+    });
+
+    it("closes again on reset", async () => {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+
+      useOperatingHoursStore.getState().reset();
+
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+    });
   });
 
   it("reset drops every field back to its default", () => {

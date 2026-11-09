@@ -1,7 +1,7 @@
 //! Port of `AnimatronicsControlCenter.Tests/OperatingHoursProtocolTests.cs`.
 
 use acc_protocol::deserializer;
-use acc_protocol::operating_hours::{OperatingHoursDay, OperatingHoursSchedule};
+use acc_protocol::operating_hours::{is_complete_week, OperatingHoursDay, OperatingHoursSchedule};
 use acc_protocol::proto::{BinaryCommand, OPERATING_HOURS_PAYLOAD_SIZE, REQUEST_HEADER_SIZE};
 use acc_protocol::serializer;
 use acc_protocol::ProtocolError;
@@ -255,4 +255,38 @@ fn compute_checksum_treats_a_blank_modified_at_as_absent() {
         OperatingHoursSchedule::compute_checksum(Some(TIMEZONE), None, &days),
         OperatingHoursSchedule::compute_checksum(Some(TIMEZONE), Some("   "), &days)
     );
+}
+
+#[test]
+fn is_complete_week_accepts_the_seven_days_in_any_order() {
+    let mut days = test_schedule().days;
+    assert!(is_complete_week(&days));
+
+    days.reverse();
+    assert!(is_complete_week(&days));
+
+    // Codes match the way the checksum matches them: trimmed and case-insensitive.
+    days[0] = OperatingHoursDay::new(" sun ", 0, 0);
+    assert!(is_complete_week(&days));
+}
+
+#[test]
+fn is_complete_week_rejects_anything_that_is_not_seven_different_days() {
+    let week = test_schedule().days;
+
+    // Nothing, or a short list: the SET_OPERATE_TIME payload would go out zero-filled.
+    assert!(!is_complete_week(&[]));
+    assert!(!is_complete_week(&week[..5]));
+
+    let mut repeated = week.clone();
+    repeated[6] = OperatingHoursDay::new("MON", 0, 0);
+    assert!(!is_complete_week(&repeated));
+
+    let mut unknown = week.clone();
+    unknown[6] = OperatingHoursDay::new("XXX", 0, 0);
+    assert!(!is_complete_week(&unknown));
+
+    let mut long = week;
+    long.push(OperatingHoursDay::new("MON", 0, 0));
+    assert!(!is_complete_week(&long));
 }

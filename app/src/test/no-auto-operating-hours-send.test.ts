@@ -104,6 +104,12 @@ describe("the operating-hours manual", () => {
     en: "only when you press a button",
   };
 
+  /** The sentence that tells the operator the buttons work only on a schedule that loaded. */
+  const NEEDS_A_LOAD: Record<"ko" | "en", string> = {
+    ko: "서버에서 운영시간을 불러온 뒤에만",
+    en: "only after the operating hours have been loaded from the server",
+  };
+
   /** The two buttons that are the explicit send path, as the manual names them. */
   const SEND_BUTTONS: Record<"ko" | "en", string[]> = {
     ko: ["이 장치에 보내기", "전체 전송"],
@@ -132,6 +138,13 @@ describe("the operating-hours manual", () => {
       for (const button of SEND_BUTTONS[lang]) {
         expect(body).toContain(button);
       }
+    },
+  );
+
+  it.each(["ko", "en"] as const)(
+    "says the send buttons work only on a schedule that loaded (%s)",
+    (lang) => {
+      expect(getTopic(lang, "operating-hours")!.body).toContain(NEEDS_A_LOAD[lang]);
     },
   );
 

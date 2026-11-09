@@ -93,6 +93,22 @@ impl OperatingHoursSchedule {
     }
 }
 
+/// Whether `days` names each day of the week exactly once, in any order.
+///
+/// SET_OPERATE_TIME always declares seven days, so a shorter list would go out with zero-filled
+/// slots (day code 0) — a schedule nobody wrote — and a repeated or unknown code does not describe
+/// a week at all. Code about to write a schedule to a device, or to treat a stored one as usable,
+/// checks this first instead of letting the gap be filled in with a guess.
+pub fn is_complete_week(days: &[OperatingHoursDay]) -> bool {
+    days.len() == ORDERED_DAYS.len()
+        && ORDERED_DAYS.iter().all(|code| {
+            days.iter()
+                .filter(|day| normalize_day(&day.day_of_week) == *code)
+                .count()
+                == 1
+        })
+}
+
 /// What a device reports for GET_OPERATE_TIME.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperatingHoursDeviceSchedule {

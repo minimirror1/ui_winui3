@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { listen } from "@tauri-apps/api/event";
-import { opsLoadFromServer, opsSendToDevice, opsSendToDeviceRange } from "@/ipc/operatingHours";
+import {
+  deviceGetOperatingHours,
+  opsLoadFromServer,
+  opsSendToDevice,
+  opsSendToDeviceRange,
+} from "@/ipc/operatingHours";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { HoursTab } from "@/routes/setup/HoursTab";
@@ -47,7 +52,9 @@ describe("Operating Hours — page composition", () => {
 
     expect(screen.getByText("서버 마스터 스케줄")).toBeInTheDocument();
     expect(screen.getByText("장치 저장 스케줄")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ })).toBeInTheDocument();
+    // The server pane's own button, plus the device pane's retry beside the send buttons that are
+    // still off because nothing has loaded yet.
+    expect(screen.getAllByRole("button", { name: /서버에서 불러오기$/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: /서버로 전송$/ })).toBeInTheDocument();
 
     // Every day row renders once in each pane.
@@ -160,6 +167,183 @@ describe("Operating Hours — nothing sends a schedule on its own", () => {
     await act(async () => {
       vi.advanceTimersByTime(TWO_HOURS_MS);
     });
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+});
+
+/** Monday opens at 10:00 — nothing the 09:00–22:00 defaults could produce, so it marks loaded data. */
+const LOADED_MONDAY_AT_TEN: OperatingHoursLoadResultDto = {
+  ...LOADED,
+  schedule: {
+    ...LOADED.schedule!,
+    days: LOADED.schedule!.days.map((day) =>
+      day.dayOfWeek === "MON" ? { ...day, openMinutes: 600, closeMinutes: 1200 } : day,
+    ),
+  },
+};
+
+const LOAD_FAILED: OperatingHoursLoadResultDto = {
+  success: false,
+  fromCache: false,
+  message: "Backend is unreachable.",
+  code: null,
+  schedule: null,
+};
+
+/**
+ * "스케줄 서버 로드가 실패하면 기본값 전송하지마" — the whole page, through the real store: a schedule
+ * reaches a device only from a load that succeeded, never from the 09:00–22:00 rows the editor
+ * starts with.
+ */
+describe("Operating Hours — a failed server load never reaches a device", () => {
+  const SEND_ONE = /이 장치에 보내기$/;
+  const SEND_ALL = /전체 전송$/;
+  const LOAD_AGAIN = /서버에서 불러오기$/;
+  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/;
+
+  /** The device pane's retry — the note and the button share one box under the send buttons. */
+  function deviceRetryButton() {
+    const box = screen.getByText(LOAD_FAILED_NOTE).parentElement!;
+    return within(box).getByRole("button", { name: LOAD_AGAIN });
+  }
+
+  async function pressBothSendButtons() {
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    await flush();
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+  });
+
+  it("a load that fails leaves the default rows on screen but the send buttons off, and nothing is sent", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOAD_FAILED);
+
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    // The editor shows the 09:00–22:00 defaults, and the server pane says the load failed…
+    expect(screen.getAllByDisplayValue("09:00").length).toBeGreaterThan(0);
+    expect(screen.getByText("Backend is unreachable.")).toBeInTheDocument();
+    // …so the buttons that would write them to a device are off, with the reason beside them.
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
+
+    await pressBothSendButtons();
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("a load call that throws is handled the same way", async () => {
+    vi.mocked(opsLoadFromServer).mockRejectedValue(new Error("no tauri backend"));
+
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
+
+    await pressBothSendButtons();
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("editing the default rows after a failed load does not turn the send buttons on", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOAD_FAILED);
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    fireEvent.change(screen.getAllByDisplayValue("09:00")[0], { target: { value: "10:00" } });
+    await flush();
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+  });
+
+  it("retrying from the note beside the send buttons loads again, and success turns them on", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValueOnce(LOAD_FAILED).mockResolvedValueOnce(LOADED_MONDAY_AT_TEN);
+    render(<OperatingHoursRoute />);
+    await flush();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+
+    fireEvent.click(deviceRetryButton());
+    await flush();
+
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(2);
+    expect(screen.getByDisplayValue("10:00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+  });
+
+  it("a successful load turns the send buttons on, and what is sent is what was loaded", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED_MONDAY_AT_TEN);
+    vi.mocked(opsSendToDevice).mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    await flush();
+
+    expect(opsSendToDevice).toHaveBeenCalledTimes(1);
+    expect(opsSendToDevice).toHaveBeenCalledWith(1, [
+      { dayOfWeek: "MON", openMinutes: 600, closeMinutes: 1200 },
+      ...["TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 540, closeMinutes: 1320 })),
+      { dayOfWeek: "SAT", openMinutes: 0, closeMinutes: 0 },
+      { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+    ]);
+  });
+
+  it("a schedule loaded from the cache counts: the buttons are on and the cache banner stays visible", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue({
+      ...LOADED_MONDAY_AT_TEN,
+      fromCache: true,
+      message: "Loaded operating hours from local cache.",
+    });
+
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    expect(screen.getByText(/캐시에서 로드됨/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+  });
+
+  it("a failed reload turns the buttons off again while the loaded rows stay on screen", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValueOnce(LOADED_MONDAY_AT_TEN).mockResolvedValueOnce(LOAD_FAILED);
+    render(<OperatingHoursRoute />);
+    await flush();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+
+    // "서버에서 불러오기" in the server pane — the only load button while the buttons are on.
+    fireEvent.click(screen.getByRole("button", { name: LOAD_AGAIN }));
+    await flush();
+
+    expect(screen.getByDisplayValue("10:00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
+
+    await pressBothSendButtons();
 
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();

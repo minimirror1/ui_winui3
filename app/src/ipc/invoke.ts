@@ -9,6 +9,8 @@ import { useToastStore } from "@/stores/toastStore";
  */
 const RAW_ERROR_I18N_KEYS: Record<string, string> = {
   "Connection test already running.": "BackendTest_AlreadyRunning",
+  // `INCOMPLETE_WEEK_ERROR` in `commands/ops.rs` — the host-side guard on a device write.
+  "Operating hours must cover all seven days.": "OperatingHours_Error_IncompleteWeek",
 };
 
 /** Translates a known raw backend error string; any other message passes through unchanged. */

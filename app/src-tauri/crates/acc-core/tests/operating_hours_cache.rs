@@ -178,3 +178,29 @@ fn saving_creates_the_settings_directory() {
 
     assert!(paths.root().is_dir());
 }
+
+/// A cache that does not hold all seven days is as good as corrupt: the screen would fill the
+/// missing days in as 09:00–22:00 and offer the result for sending to a device.
+#[test]
+fn load_rejects_a_cache_that_is_not_a_full_week() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+
+    let short: Vec<OperatingHoursDay> = test_schedule().days.into_iter().take(5).collect();
+    for days in [Vec::new(), short] {
+        let schedule = OperatingHoursSchedule {
+            days,
+            ..test_schedule()
+        };
+        ops_cache::save(&file, &schedule).expect("a write");
+
+        assert!(
+            ops_cache::load(&file).is_none(),
+            "a cache with {} days loaded",
+            schedule.days.len()
+        );
+    }
+
+    ops_cache::save(&file, &test_schedule()).expect("a write");
+    assert!(ops_cache::load(&file).is_some());
+}

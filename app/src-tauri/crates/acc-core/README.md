@@ -165,6 +165,10 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
   `OperatingHoursSchedule` carries no `serde` derives (that crate has no serialization dependency),
   so `ops_cache` owns the shape. It matches the C# file key for key, `isClosed` included by its
   absence.
+- **A short cache is a corrupt cache.** `ops_cache::load` returns `None` unless the file holds all
+  seven days (`acc_protocol::operating_hours::is_complete_week`), where C#'s `LoadAsync` returns
+  whatever deserializes. The Operating Hours screen offers a cached schedule for sending to devices,
+  and a short list would reach it with the missing days filled in as 09:00–22:00.
 
 ## Wiring it up (Phase 9 / 10)
 

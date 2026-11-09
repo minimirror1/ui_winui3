@@ -386,6 +386,11 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   sendToCurrentDevice: async () => {
+    // The same gate as the disabled buttons: with no loaded schedule there is nothing to send but
+    // the initial 09:00–22:00 rows, so a call that gets past the UI still reaches no device.
+    if (!selectCanSendToDevices(get())) {
+      return;
+    }
     const deviceId = get().currentDeviceId;
     set({ deviceSending: true });
     try {
@@ -398,6 +403,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   sendToAllDevices: async () => {
+    if (!selectCanSendToDevices(get())) {
+      return;
+    }
     const { deviceRangeFrom, deviceRangeTo } = get();
     // `SendToAllDevicesAsync` — `BatchTotal = total; BatchDone = 0;` before the write, so the
     // bar starts empty and the `ops://batch-progress` events fill it.
@@ -469,6 +477,26 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   reset: () => set({ ...initialState, serverDays: defaultServerDays(), deviceDays: emptyDeviceDays() }),
 }));
+
+/**
+ * Whether the schedule in the editor may be written to a device.
+ *
+ * Only while the last server round trip — a load, or the save that re-loads — succeeded and left a
+ * schedule: from the server, or from the cache, which the backend reports as a success only when it
+ * holds all seven days. The initial 09:00–22:00 rows, anything on screen after a failed load, and a
+ * load still in flight never qualify, so a default or half-known schedule cannot reach a device.
+ *
+ * **After a failed reload this is `false`, on purpose.** The previously loaded rows stay on screen
+ * (the operator keeps their edits and can see what was there) but are not sendable: the last
+ * contact with the server failed, so the screen can no longer be vouched for. They become
+ * sendable again once a load succeeds — "서버에서 불러오기" is the retry. A failed save leaves the
+ * same state. Edits made while loaded stay sendable; they change `serverDays`, not `loadStatus`.
+ */
+export function selectCanSendToDevices(
+  state: Pick<OperatingHoursState, "loadStatus" | "schedule">,
+): boolean {
+  return state.loadStatus === "loaded" && state.schedule !== null;
+}
 
 /** `BatchProgressValue` — `BatchTotal > 0 ? BatchDone / BatchTotal * 100 : 0`. */
 export function selectBatchProgressValue(

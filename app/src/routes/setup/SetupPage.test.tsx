@@ -52,16 +52,18 @@ describe("SetupPage", () => {
     expect(screen.getByText("장치 저장 스케줄")).toBeInTheDocument();
   });
 
-  it("puts the explicit schedule send buttons on the Hours tab, with no countdown badge", async () => {
+  it("puts the explicit schedule send buttons on the Hours tab, off until the server schedule loads, with no countdown badge", async () => {
     renderAt("/setup/hours");
     await flushIpc();
 
     // The only way a schedule reaches a device now is these two buttons — see
-    // `test/no-auto-operating-hours-send.test.ts`.
+    // `test/no-auto-operating-hours-send.test.ts`. There is no Tauri backend here, so the server
+    // load fails and the buttons stay off: all the editor has to offer is the default rows.
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled(),
+      expect(screen.getByText(/서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/)).toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeDisabled();
     expect(screen.queryByText(/자동 동기화/)).not.toBeInTheDocument();
   });
 

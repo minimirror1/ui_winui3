@@ -1,10 +1,14 @@
 import { useTranslation } from "react-i18next";
-import { GitCompare, Send, Upload } from "lucide-react";
+import { Download, GitCompare, Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
-import { selectBatchProgressValue, useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import {
+  selectBatchProgressValue,
+  selectCanSendToDevices,
+  useOperatingHoursStore,
+} from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { minutesToTimeInputValue } from "./time";
 
@@ -15,10 +19,17 @@ const BADGE_LABEL_KEY: Record<string, string> = {
   err: "OperatingHours_Device_Status_NoResponse",
 };
 
+/** Ties the note under the send buttons to the buttons it explains. */
+const SEND_BLOCKED_REASON_ID = "ops-send-blocked-reason";
+
 /**
  * Port of the device pane (`OperatingHoursSyncPage.xaml:348-645`,
  * `OperatingHoursSyncViewModel.cs:343-436`) — read-only rows, diff highlight comes straight from
  * [`useOperatingHoursStore`]'s minute-based `isDiff` rather than a display-text comparison.
+ *
+ * The two send buttons stay off until the server schedule has loaded (`selectCanSendToDevices`),
+ * and the note under them says why and offers the load again. The compare buttons only read from
+ * devices and are not gated.
  */
 export function DevicePane() {
   const { t } = useTranslation();
@@ -36,6 +47,9 @@ export function DevicePane() {
   const batchDone = useOperatingHoursStore((state) => state.batchDone);
   const batchTotal = useOperatingHoursStore((state) => state.batchTotal);
   const compareBusy = useOperatingHoursStore((state) => state.compareBusy);
+  const loadStatus = useOperatingHoursStore((state) => state.loadStatus);
+  const canSend = useOperatingHoursStore(selectCanSendToDevices);
+  const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
   const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
   const navigatePrevDevice = useOperatingHoursStore((state) => state.navigatePrevDevice);
   const navigateNextDevice = useOperatingHoursStore((state) => state.navigateNextDevice);
@@ -45,6 +59,7 @@ export function DevicePane() {
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
 
   const busy = deviceReading || deviceSending || isBatchInProgress || compareBusy;
+  const sendBlockedReasonId = canSend ? undefined : SEND_BLOCKED_REASON_ID;
 
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-device-panel-border)] p-4">
@@ -155,7 +170,8 @@ export function DevicePane() {
         <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</span>
         <Button
           variant="outline"
-          disabled={busy}
+          disabled={busy || !canSend}
+          aria-describedby={sendBlockedReasonId}
           onClick={() => void sendToCurrentDevice()}
           className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-white"
         >
@@ -166,7 +182,8 @@ export function DevicePane() {
         </Button>
         <Button
           variant="outline"
-          disabled={busy}
+          disabled={busy || !canSend}
+          aria-describedby={sendBlockedReasonId}
           onClick={() => void sendToAllDevices()}
           className="border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
         >
@@ -194,6 +211,30 @@ export function DevicePane() {
           </span>
         </Button>
       </div>
+
+      {!canSend && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
+          <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
+            {t(
+              loadStatus === "error"
+                ? "OperatingHours_Device_SendBlocked_LoadFailed"
+                : "OperatingHours_Device_SendBlocked_NotLoaded",
+            )}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loadStatus === "loading"}
+            onClick={() => void loadFromServer()}
+            className="bg-[hsl(var(--background))]"
+          >
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Download size={13} aria-hidden="true" />
+              {t("OperatingHours_Server_LoadButton")}
+            </span>
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

@@ -17,7 +17,8 @@ import { ServerPane } from "./ServerPane";
  *
  * Nothing on this page sends a schedule to a device by itself: opening it only *loads* the server
  * schedule, and a device is written only when the operator presses "이 장치에 보내기" or "전체 전송"
- * in `DevicePane`.
+ * in `DevicePane` — which stay off until that load has succeeded (`selectCanSendToDevices`), so the
+ * initial default rows are never what gets sent.
  */
 export function OperatingHoursPage() {
   const hydrate = useOperatingHoursStore((state) => state.hydrate);

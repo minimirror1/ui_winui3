@@ -12,6 +12,8 @@
 //! * the auto-sync module, its countdown event and its wiring are gone, and nothing re-adds them;
 //! * only the protocol encoder and the operator-triggered `ops_send_to_device*` commands build a
 //!   SET_OPERATE_TIME request, and no background code reaches those commands;
+//! * a device write carries all seven days or nothing: both send commands build their schedule
+//!   through the one builder that refuses an incomplete week, before they use the serial link;
 //! * the backend supervisor starts exactly the SSE and dashboard-sync services;
 //! * the explicit send commands are still registered with Tauri;
 //! * the hourly SNTP clock sync is untouched.
@@ -206,6 +208,46 @@ fn only_the_operator_commands_send_set_operate_time() {
         !background.contains("commands::ops"),
         "background.rs reaches into commands::ops"
     );
+}
+
+/// The text of `signature`'s function in `ops` (code compacted by [`compact`]), up to the next
+/// `#[tauri::command]` attribute or the end of the file.
+fn command_body<'a>(ops: &'a str, signature: &str) -> &'a str {
+    let start = ops
+        .find(signature)
+        .unwrap_or_else(|| panic!("{signature} is gone from commands/ops.rs"));
+    let rest = &ops[start..];
+    &rest[..rest.find("#[tauri::command]").unwrap_or(rest.len())]
+}
+
+/// A device write carries all seven days or nothing. The wire schedule is built in one place,
+/// `schedule_for_device_push`, which refuses anything but a full week — so an empty or short list
+/// never goes out with zero-filled slots and no send path pads a gap with a default of its own —
+/// and both commands ask it before they borrow the serial link.
+#[test]
+fn the_explicit_send_commands_refuse_an_incomplete_week_before_using_the_link() {
+    let ops = compact(&code(&read("src/commands/ops.rs")));
+
+    assert!(
+        ops.contains("if!is_complete_week(&days){returnErr(INCOMPLETE_WEEK_ERROR.to_owned());}"),
+        "schedule_for_device_push no longer refuses an incomplete week"
+    );
+
+    for (command, link) in [
+        ("pubasyncfnops_send_to_device(", "live_service("),
+        (
+            "pubasyncfnops_send_to_device_range(",
+            "send_schedule_to_device_range_reporting(",
+        ),
+    ] {
+        let body = command_body(&ops, command);
+        let guard = body.find("schedule_for_device_push(&days)?");
+
+        assert!(
+            guard.is_some() && guard < body.find(link),
+            "{command} must build its schedule through the guard before it uses the link"
+        );
+    }
 }
 
 /// The supervisor is handed exactly the SSE and dashboard-sync tasks. A third service has to be a

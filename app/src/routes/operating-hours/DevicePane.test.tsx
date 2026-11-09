@@ -1,10 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import i18n from "@/i18n";
 import {
   deviceGetOperatingHours,
+  opsLoadFromServer,
   opsSendToDevice,
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
+import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
+import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META } from "./dayMeta";
 import { DevicePane } from "./DevicePane";
@@ -21,6 +25,23 @@ vi.mock("@/ipc/operatingHours", () => ({
 
 vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn() }));
 vi.mock("@/ipc/backend", () => ({ backendGetSettings: vi.fn() }));
+
+/** What a successful load leaves in the store's `schedule` — Mon–Fri 09:00–22:00, weekend closed. */
+const LOADED_SCHEDULE: OperatingHoursScheduleDto = {
+  storeId: "store-1",
+  storeName: "Store One",
+  timezone: "Asia/Seoul",
+  modifiedAt: null,
+  checksum: 123,
+  days: [
+    ...["MON", "TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({
+      dayOfWeek,
+      openMinutes: 540,
+      closeMinutes: 1320,
+    })),
+    ...["SAT", "SUN"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 0, closeMinutes: 0 })),
+  ],
+};
 
 /**
  * `OpsDiffHighlightConverter` parity (Phase 30) — `OperatingHoursSyncPage.xaml` binds `DiffHighlight`
@@ -317,7 +338,10 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       message: "no response",
     });
     useOperatingHoursStore.getState().reset();
+    // What the server pane shows after a successful load and one edit (Saturday).
     useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      schedule: LOADED_SCHEDULE,
       deviceRangeFrom: 2,
       deviceRangeTo: 4,
       currentDeviceId: 3,
@@ -387,5 +411,179 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
     expect(opsSendToDeviceRange).toHaveBeenCalledWith(2, 4, SENT_DAYS);
     await readBackSettled();
+  });
+});
+
+/**
+ * "스케줄 서버 로드가 실패하면 기본값 전송하지마" — the send buttons only work on a schedule a load
+ * succeeded with. Until then (never loaded, loading, or the load failed) they are off, the note
+ * beside them says why, and "서버에서 불러오기" is the way out.
+ */
+describe("DevicePane — send buttons wait for a loaded server schedule", () => {
+  const SEND_ONE = /이 장치에 보내기$/;
+  const SEND_ALL = /전체 전송$/;
+  const LOAD_AGAIN = /서버에서 불러오기$/;
+  const NOT_LOADED_NOTE = "서버에서 운영시간을 불러온 뒤에 장치로 보낼 수 있습니다.";
+  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/;
+
+  const LOADED: OperatingHoursLoadResultDto = {
+    success: true,
+    fromCache: false,
+    message: "Loaded operating hours from server.",
+    code: null,
+    schedule: LOADED_SCHEDULE,
+  };
+
+  beforeEach(() => {
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("never loaded: both send buttons are off, and the note says the schedule is not loaded yet", () => {
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(NOT_LOADED_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: LOAD_AGAIN })).toBeEnabled();
+  });
+
+  it("while loading: the same note, and the load button waits for the load in flight", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loading" });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(NOT_LOADED_NOTE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: LOAD_AGAIN })).toBeDisabled();
+  });
+
+  it("after a failed load: both send buttons are off and the note says nothing is sent", () => {
+    useOperatingHoursStore.setState({ loadStatus: "error", serverStatusMessage: "Backend is unreachable." });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    const note = screen.getByText(LOAD_FAILED_NOTE);
+    // It names the thing the operator is worried about: what is on screen may be a default.
+    expect(note).toHaveTextContent("기본값");
+    expect(screen.queryByText(NOT_LOADED_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: LOAD_AGAIN })).toBeEnabled();
+  });
+
+  it("ties the note to both send buttons for assistive technology", () => {
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+
+    render(<DevicePane />);
+
+    const note = screen.getByText(LOAD_FAILED_NOTE);
+    expect(note.id).not.toBe("");
+    expect(screen.getByRole("button", { name: SEND_ONE })).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.getByRole("button", { name: SEND_ALL })).toHaveAttribute("aria-describedby", note.id);
+  });
+
+  it("clicking a disabled send button sends nothing", () => {
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+  });
+
+  it("leaves the compare buttons alone — they only read from devices", () => {
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: /이 장치와 비교$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /전체 비교$/ })).toBeEnabled();
+  });
+
+  it("the retry runs the server load, and a successful load turns the buttons on and the note off", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED);
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: LOAD_AGAIN }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled());
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: LOAD_AGAIN })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SEND_ONE })).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("the retry keeps the buttons off when the load fails again", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue({
+      success: false,
+      fromCache: false,
+      message: "Backend is unreachable.",
+      code: null,
+      schedule: null,
+    });
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: LOAD_AGAIN }));
+
+    await waitFor(() => expect(opsLoadFromServer).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: LOAD_AGAIN })).toBeEnabled());
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
+  });
+
+  it("loaded from the server: both send buttons are on and there is no note or retry", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loaded", isFromCache: false, schedule: LOADED_SCHEDULE });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(NOT_LOADED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: LOAD_AGAIN })).not.toBeInTheDocument();
+  });
+
+  it("loaded from the cache: the backend reported it a success with a schedule, so the buttons are on", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loaded", isFromCache: true, schedule: LOADED_SCHEDULE });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
+  });
+
+  it("says it in English too, with the same load button label as the server pane", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+
+    render(<DevicePane />);
+
+    const note = screen.getByText(/could not be confirmed, so nothing is sent to devices/);
+    expect(note).toHaveTextContent("defaults");
+    expect(screen.getByRole("button", { name: "Send to this device" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send to all" })).toBeDisabled();
+    expect(within(note.parentElement!).getByRole("button", { name: "Load from Server" })).toBeEnabled();
   });
 });

@@ -36,7 +36,7 @@ use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
 use acc_protocol::firmware;
 use acc_protocol::operating_hours::{
-    OperatingHoursDay, OperatingHoursDeviceSchedule, OperatingHoursSchedule,
+    is_complete_week, OperatingHoursDay, OperatingHoursDeviceSchedule, OperatingHoursSchedule,
 };
 use acc_protocol::serializer::{encode_get_operate_time, encode_set_operate_time};
 use acc_protocol::{BinaryCommand, HOST_ID};
@@ -365,20 +365,34 @@ fn failure_with_code(code: &str, message: String) -> OperatingHoursLoadResultDto
 
 // ── device write ────────────────────────────────────────────────────────
 
+/// What [`ops_send_to_device`]/[`ops_send_to_device_range`] answer when `days` is not a full week.
+/// `src/ipc/invoke.ts` maps this exact text to its i18n key — change the two together.
+const INCOMPLETE_WEEK_ERROR: &str = "Operating hours must cover all seven days.";
+
 /// `OperatingHoursSyncViewModel.BuildScheduleFromServerDays` — **R6**: checksum from `days` alone,
 /// timezone/modified-at always `None`. `store_id` is not part of the wire payload, so an empty one
 /// is harmless here.
-fn schedule_for_device_push(days: &[OperatingHoursDayDto]) -> OperatingHoursSchedule {
+///
+/// **Refuses anything but the seven days.** The payload always declares seven, so an empty or short
+/// list would reach the device with zero-filled slots — a schedule nobody wrote. The Operating
+/// Hours page only ever sends the days of a schedule it loaded (`operatingHoursStore`); this holds
+/// the same line on the host side, and nothing here pads a gap with a default of its own.
+fn schedule_for_device_push(
+    days: &[OperatingHoursDayDto],
+) -> Result<OperatingHoursSchedule, String> {
     let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+    if !is_complete_week(&days) {
+        return Err(INCOMPLETE_WEEK_ERROR.to_owned());
+    }
     let checksum = OperatingHoursSchedule::compute_checksum(None, None, &days);
-    OperatingHoursSchedule {
+    Ok(OperatingHoursSchedule {
         store_id: String::new(),
         store_name: None,
         timezone: None,
         modified_at: None,
         days,
         checksum,
-    }
+    })
 }
 
 /// `SerialService.GetCurrentUtcOffsetMinutes` — the ping timezone catalog resolves
@@ -402,11 +416,11 @@ pub async fn ops_send_to_device(
     device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursWriteResultDto, String> {
+    let schedule = schedule_for_device_push(&days)?;
     let mut service = live_service(&state).await?;
 
     let target = clamp_device_id(device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(&state);
-    let schedule = schedule_for_device_push(&days);
 
     Ok(send_one_device(&mut service, target, &schedule, timezone_offset_minutes).await)
 }
@@ -426,11 +440,12 @@ pub async fn ops_send_to_device_range(
     end_device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    let schedule = schedule_for_device_push(&days)?;
     send_schedule_to_device_range_reporting(
         &state,
         start_device_id,
         end_device_id,
-        &schedule_for_device_push(&days),
+        &schedule,
         |done, total| {
             let _ = app.emit(
                 OPS_BATCH_PROGRESS,
@@ -737,6 +752,8 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Mutex as StdMutex;
 
+    use acc_protocol::operating_hours::ORDERED_DAYS;
+
     use super::*;
 
     /// A fresh, never-written-to settings directory per call, so parallel `#[tokio::test]`s do
@@ -755,12 +772,49 @@ mod tests {
         state
     }
 
+    /// The seven days the Operating Hours page sends: Monday–Sunday, 09:00–22:00.
+    fn full_week() -> Vec<OperatingHoursDayDto> {
+        ORDERED_DAYS
+            .iter()
+            .map(|day| OperatingHoursDayDto {
+                day_of_week: (*day).to_owned(),
+                open_minutes: 540,
+                close_minutes: 1320,
+            })
+            .collect()
+    }
+
+    /// A device write carries the full week or nothing: an empty or short list would go out with
+    /// zero-filled slots, a schedule nobody wrote, so the builder every send command goes through
+    /// refuses it instead of padding the gap.
+    #[test]
+    fn a_device_write_refuses_an_incomplete_week() {
+        let week = full_week();
+
+        assert!(schedule_for_device_push(&week).is_ok());
+        assert_eq!(
+            schedule_for_device_push(&[]).unwrap_err(),
+            INCOMPLETE_WEEK_ERROR
+        );
+        assert_eq!(
+            schedule_for_device_push(&week[..5]).unwrap_err(),
+            INCOMPLETE_WEEK_ERROR
+        );
+
+        let mut repeated = week.clone();
+        repeated[6].day_of_week = "MON".to_owned();
+        assert_eq!(
+            schedule_for_device_push(&repeated).unwrap_err(),
+            INCOMPLETE_WEEK_ERROR
+        );
+    }
+
     /// `BatchDone`/`BatchTotal` (`OperatingHoursSyncViewModel.cs:226-238`) tick up one device at a
     /// time rather than jumping straight to the final count.
     #[tokio::test]
     async fn reporting_variant_reports_running_totals() {
         let state = virtual_state();
-        let schedule = schedule_for_device_push(&[]);
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
         let progress: StdMutex<Vec<(i32, i32)>> = StdMutex::new(Vec::new());
 
         let results = send_schedule_to_device_range_reporting(

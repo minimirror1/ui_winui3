@@ -52,4 +52,16 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
       expect.objectContaining({ message: "연결 테스트가 이미 진행 중입니다" }),
     ]);
   });
+
+  it("localizes the host's refusal to write an incomplete operating-hours week", async () => {
+    tauriInvokeMock.mockRejectedValue(new Error("Operating hours must cover all seven days."));
+
+    await expect(invoke("ops_send_to_device")).rejects.toThrow(
+      "Operating hours must cover all seven days.",
+    );
+
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ message: "운영시간은 월~일 7일이 모두 있어야 장치로 보낼 수 있습니다." }),
+    ]);
+  });
 });

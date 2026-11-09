@@ -12,7 +12,7 @@
 use std::fs;
 use std::path::Path;
 
-use acc_protocol::operating_hours::{OperatingHoursDay, OperatingHoursSchedule};
+use acc_protocol::operating_hours::{is_complete_week, OperatingHoursDay, OperatingHoursSchedule};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{write_json, SettingsError};
@@ -25,11 +25,17 @@ pub fn save(path: &Path, schedule: &OperatingHoursSchedule) -> Result<(), Settin
     write_json(path, &ScheduleFile::from(schedule))
 }
 
-/// `OperatingHoursCache.LoadAsync` — `None` for a missing, unreadable or corrupt file.
+/// `OperatingHoursCache.LoadAsync` — `None` for a missing, unreadable or corrupt file, and for one
+/// that does not hold all seven days.
+///
+/// The Operating Hours screen shows a cached schedule as a usable one when the server cannot be
+/// reached, so a short list is treated as corrupt: it would otherwise reach the editor with its
+/// missing days filled in as 09:00–22:00, ready to be sent to a device.
 pub fn load(path: &Path) -> Option<OperatingHoursSchedule> {
     let json = fs::read_to_string(path).ok()?;
     let file: ScheduleFile = serde_json::from_str(&json).ok()?;
-    Some(file.into())
+    let schedule = OperatingHoursSchedule::from(file);
+    is_complete_week(&schedule.days).then_some(schedule)
 }
 
 /// `OperatingHoursSchedule` as System.Text.Json writes it, with camelCase keys.

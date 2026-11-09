@@ -79,6 +79,14 @@ operating hours to a device, and they send only when pressed.
 What gets sent is the values currently showing in the left **Server Master Schedule** panel.
 Edits you have not saved with **Push to Server** are sent as they are.
 
+Sending works **only after the operating hours have been loaded from the server**. Before the first
+load, while one is running, or when it failed, both buttons are off and a note under them gives the
+reason, with a **Load from Server** button. The default hours (09:00–22:00) or earlier values on
+screen are never sent in that state. A schedule loaded from the server, or shown as
+**Loaded from cache**, counts as loaded, and edits you make after that are sent as they are. If
+loading again or **Push to Server** fails, the buttons go off again — press **Load from Server**
+to retry.
+
 The result shows up like this.
 
 - **Send to this device** — one line under the panel gives the device's answer. `OK` if it went
