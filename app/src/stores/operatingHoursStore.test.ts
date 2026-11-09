@@ -197,6 +197,55 @@ describe("useOperatingHoursStore", () => {
     expect(state.serverDays.find((day) => day.dayKey === "MON")?.isClosed).toBe(false);
   });
 
+  it("setServerDays applies one edit to the listed days and leaves every other day as it was", () => {
+    useOperatingHoursStore.getState().setServerDay("TUE", { isClosed: true });
+
+    useOperatingHoursStore.getState().setServerDays(["MON", "WED", "FRI"], {
+      isClosed: false,
+      openMinutes: 600,
+      closeMinutes: 1200,
+    });
+
+    const days = useOperatingHoursStore.getState().serverDays;
+    const day = (key: string) => days.find((candidate) => candidate.dayKey === key);
+    for (const key of ["MON", "WED", "FRI"]) {
+      expect(day(key)).toEqual({ dayKey: key, openMinutes: 600, closeMinutes: 1200, isClosed: false });
+    }
+    // The day closed above is not listed, so it stays closed — and so do the untouched defaults.
+    expect(day("TUE")).toEqual({ dayKey: "TUE", openMinutes: 540, closeMinutes: 1320, isClosed: true });
+    for (const key of ["THU", "SAT", "SUN"]) {
+      expect(day(key)).toEqual({ dayKey: key, openMinutes: 540, closeMinutes: 1320, isClosed: false });
+    }
+  });
+
+  it("setServerDays can close several days without touching the times they hold", () => {
+    useOperatingHoursStore.getState().setServerDay("SAT", { openMinutes: 600, closeMinutes: 1080 });
+
+    useOperatingHoursStore.getState().setServerDays(["SAT", "SUN"], { isClosed: true });
+
+    const days = useOperatingHoursStore.getState().serverDays;
+    expect(days.find((day) => day.dayKey === "SAT")).toEqual({
+      dayKey: "SAT",
+      openMinutes: 600,
+      closeMinutes: 1080,
+      isClosed: true,
+    });
+    expect(days.find((day) => day.dayKey === "SUN")).toEqual({
+      dayKey: "SUN",
+      openMinutes: 540,
+      closeMinutes: 1320,
+      isClosed: true,
+    });
+  });
+
+  it("setServerDays with no days changes no row", () => {
+    const before = useOperatingHoursStore.getState().serverDays;
+
+    useOperatingHoursStore.getState().setServerDays([], { openMinutes: 600, closeMinutes: 1200 });
+
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(before);
+  });
+
   it("loadCurrentDevice flags a day as diff only when minutes or closed-status differ", async () => {
     // Server: Monday 09:00-22:00 (default), Tuesday 09:00-22:00 (default).
     const read: OperatingHoursDeviceReadDto = {
@@ -467,6 +516,46 @@ describe("useOperatingHoursStore", () => {
       await pressBothSendButtons();
 
       expectNothingSent();
+    });
+
+    it("refuses after a failed load, and applying one time to several default rows does not unlock it", async () => {
+      opsLoadFromServer.mockResolvedValue(LOAD_FAILED);
+      await useOperatingHoursStore.getState().loadFromServer();
+      useOperatingHoursStore.getState().setServerDays(["MON", "TUE", "WED"], { openMinutes: 600, closeMinutes: 1200 });
+
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("error");
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(false);
+
+      await pressBothSendButtons();
+
+      expectNothingSent();
+    });
+
+    it("applying one time to several days sends and saves nothing by itself; a later send carries those days", async () => {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await useOperatingHoursStore.getState().loadFromServer();
+      opsSendToDevice.mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+
+      useOperatingHoursStore.getState().setServerDays(["SAT", "SUN"], {
+        isClosed: false,
+        openMinutes: 600,
+        closeMinutes: 1080,
+      });
+
+      expect(opsSendToDevice).not.toHaveBeenCalled();
+      expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+      expect(opsPushToServer).not.toHaveBeenCalled();
+      expect(useOperatingHoursStore.getState().loadStatus).toBe("loaded");
+      expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+
+      await useOperatingHoursStore.getState().sendToCurrentDevice();
+
+      expect(opsSendToDevice).toHaveBeenCalledTimes(1);
+      expect(opsSendToDevice).toHaveBeenCalledWith(1, [
+        ...["MON", "TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 540, closeMinutes: 1320 })),
+        { dayOfWeek: "SAT", openMinutes: 600, closeMinutes: 1080 },
+        { dayOfWeek: "SUN", openMinutes: 600, closeMinutes: 1080 },
+      ]);
     });
 
     it("refuses when the load call itself throws", async () => {

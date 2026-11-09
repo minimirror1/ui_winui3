@@ -144,6 +144,13 @@ export interface OperatingHoursState {
   loadFromServer: () => Promise<void>;
   pushToServer: () => Promise<void>;
   setServerDay: (dayKey: OpsDayKey, patch: Partial<Omit<OpsServerDay, "dayKey">>) => void;
+  /**
+   * The same edit on several days at once — what "enter a time, then pick the days" applies. Days
+   * not listed are left as they are. Like `setServerDay` it edits the on-screen rows only: nothing
+   * is saved to the server or written to a device, and `loadStatus` (so `selectCanSendToDevices`)
+   * does not move.
+   */
+  setServerDays: (dayKeys: readonly OpsDayKey[], patch: Partial<Omit<OpsServerDay, "dayKey">>) => void;
   /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the server days. */
   refreshDeviceDiffs: () => void;
 
@@ -275,6 +282,11 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   setServerDay: (dayKey, patch) =>
     set((state) => ({
       serverDays: state.serverDays.map((day) => (day.dayKey === dayKey ? { ...day, ...patch } : day)),
+    })),
+
+  setServerDays: (dayKeys, patch) =>
+    set((state) => ({
+      serverDays: state.serverDays.map((day) => (dayKeys.includes(day.dayKey) ? { ...day, ...patch } : day)),
     })),
 
   /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the current server days. */

@@ -4,7 +4,7 @@ title: Operating hours sync
 section: setup
 order: 30
 summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
-keywords: [operating hours, business hours, open, close, closed, schedule, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, compare#장치와-비교, mismatch#장치와-비교]
+keywords: [operating hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, compare#장치와-비교, mismatch#장치와-비교]
 screens: [setup/hours]
 ---
 
@@ -28,9 +28,25 @@ Opening the screen loads the server schedule once automatically.
 The left panel, with the **SERVER · UI** badge. These values are the reference.
 
 1. Press **Load from Server** to fetch the server values.
-2. Edit the **Open** and **Close** time for each day. Turning the **Closed** switch on disables
-   the time fields for that day.
-3. Press **Push to Server** to upload what you changed.
+2. In the box right above the table, **enter the time first**: the **Open** and **Close** time.
+   To make days closed instead, turn on the **Apply as closed** switch, which disables the time
+   fields.
+3. Under **Apply to**, press every day that should get that time. Press a day again to deselect it.
+4. Press **Apply to selected days**. The rows of the days you picked change to the time you entered,
+   and days you did not pick stay as they are.
+5. Press **Push to Server** to upload what you changed.
+
+If the days need different times, repeat steps 2–4 for each time. To change just one day you can
+also edit its **Open** and **Close** time, or its **Closed** switch, in the table directly.
+
+- **Apply to selected days** works once a time (or **Apply as closed**) is set and at least one day
+  is picked.
+- After applying, the picked days are deselected and the time you entered stays. To use the same
+  time on more days, just pick those days again.
+- **Apply as closed** makes the picked days closed. Applying a time to a day that was closed opens
+  it again.
+- Applying changes only the table on screen. Saving to the server takes **Push to Server**, and
+  writing to the devices takes a press on a button in the Sending to devices section below.
 
 Above the table you get the **Store ID** (read-only) and the store name · timezone ·
 **Modified {date}**.

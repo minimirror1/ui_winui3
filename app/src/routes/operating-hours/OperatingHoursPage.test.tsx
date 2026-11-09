@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   deviceGetOperatingHours,
   opsLoadFromServer,
+  opsPushToServer,
   opsSendToDevice,
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
@@ -57,9 +58,12 @@ describe("Operating Hours — page composition", () => {
     expect(screen.getAllByRole("button", { name: /서버에서 불러오기$/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: /서버로 전송$/ })).toBeInTheDocument();
 
-    // Every day row renders once in each pane.
-    expect(screen.getAllByText("월")).toHaveLength(2);
-    expect(screen.getAllByText("일")).toHaveLength(2);
+    // Every day renders once as a row in each pane, and once more as a chip in the server pane's
+    // "enter the time, then pick the days" form.
+    expect(screen.getAllByText("월")).toHaveLength(3);
+    expect(screen.getAllByText("일")).toHaveLength(3);
+    expect(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "월" })).toBeInTheDocument();
 
     // Flushes the rejected hydrate()/loadFromServer() IPC calls (no Tauri backend in tests).
     await act(async () => {
@@ -334,5 +338,86 @@ describe("Operating Hours — a failed server load never reaches a device", () =
 
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * "Enter the time first, then pick the days" — the whole page, through the real store. Applying a
+ * time to days edits the rows the send buttons read; it writes nothing itself, and a schedule still
+ * reaches a device only from a press on a send button after a load that succeeded.
+ */
+describe("Operating Hours — entering a time, then picking the days", () => {
+  const SEND_ONE = /이 장치에 보내기$/;
+  const SEND_ALL = /전체 전송$/;
+
+  function applyTimeToDays(open: string, close: string, days: string[]) {
+    const form = within(
+      screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" }),
+    );
+    fireEvent.change(form.getByLabelText("오픈"), { target: { value: open } });
+    fireEvent.change(form.getByLabelText("마감"), { target: { value: close } });
+    for (const day of days) {
+      fireEvent.click(form.getByRole("button", { name: day }));
+    }
+    fireEvent.click(form.getByRole("button", { name: "선택한 요일에 적용" }));
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsPushToServer).mockReset();
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+  });
+
+  it("applying sends and saves nothing; the send button then carries exactly the applied days", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED);
+    vi.mocked(opsSendToDevice).mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    applyTimeToDays("10:00", "20:00", ["월", "화"]);
+    await flush();
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    expect(opsPushToServer).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    await flush();
+
+    expect(opsSendToDevice).toHaveBeenCalledTimes(1);
+    expect(opsSendToDevice).toHaveBeenCalledWith(1, [
+      { dayOfWeek: "MON", openMinutes: 600, closeMinutes: 1200 },
+      { dayOfWeek: "TUE", openMinutes: 600, closeMinutes: 1200 },
+      ...["WED", "THU", "FRI"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 540, closeMinutes: 1320 })),
+      { dayOfWeek: "SAT", openMinutes: 0, closeMinutes: 0 },
+      { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+    ]);
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("after a failed load, applying a time to days leaves both send buttons off and sends nothing", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOAD_FAILED);
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    applyTimeToDays("10:00", "20:00", ["월", "화", "수"]);
+    await flush();
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    await flush();
+
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    expect(opsPushToServer).not.toHaveBeenCalled();
   });
 });

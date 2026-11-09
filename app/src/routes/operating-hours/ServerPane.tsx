@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { ApplyToDaysForm } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
 import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
@@ -12,7 +13,9 @@ import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
  * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
  * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a plain `<input type="time">`
  * per day, the "휴무" toggle button becomes [`Switch`]. Cache-fallback stays visible as a banner
- * rather than being folded into the status line, so it survives a glance.
+ * rather than being folded into the status line, so it survives a glance. [`ApplyToDaysForm`]
+ * above the table takes one time and writes it to the days the operator picks; the rows below
+ * stay editable one by one.
  */
 export function ServerPane() {
   const { t } = useTranslation();
@@ -95,6 +98,8 @@ export function ServerPane() {
           })()}
         </p>
       )}
+
+      <ApplyToDaysForm />
 
       <div className="grid grid-cols-[56px_1fr_1fr_62px] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
         <span>{t("OperatingHours_Column_Day")}</span>
