@@ -85,6 +85,8 @@ fn supervise_in(dir: &Path, knobs: &[String], args: &[&str]) -> Run {
         safe_mode_env: None,
         keys: None,
         installer: &NsisInstaller,
+        fetchers: None,
+        alert: &|_| {},
     };
     let clock = FakeClock::default();
     let mut log = Vec::new();
@@ -120,7 +122,11 @@ fn two_fast_crashes_before_setup_then_the_third_spawn_is_in_safe_mode() {
     assert_eq!(runs(d), ["-v", "-v", "-v --safe-mode"]);
     assert_eq!(run.clock.backoffs(), [2, 4]);
     assert!(has(&run.log, "crash loop: 2 failed launches of 1.1.20"));
-    assert!(has(&run.log, "failed in safe mode; not restarting"));
+    // Slice 4d would repair the install now, but without trusted keys there is nothing to run.
+    assert!(has(
+        &run.log,
+        "1.1.20 failed in safe mode, and the launcher could not repair it (no trusted update keys"
+    ));
 
     let s = state(d);
     assert_eq!(s.version, VERSION);

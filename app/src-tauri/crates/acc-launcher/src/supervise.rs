@@ -1,7 +1,8 @@
 //! Slice 4b: count failed launches in `launch-state.json`, start the app in safe mode after a crash
 //! loop, and restart it a bounded number of times. Slice 4c: install a staged update
 //! (`install::install_pending`) before the first start and on exit code 75, then start the app
-//! again, all while holding the supervisor lock (`lock`).
+//! again, all while holding the supervisor lock (`lock`). Slice 4d: when safe mode failed too, or
+//! the app will not start at all, repair the install (`recovery::recover`) and start it again.
 //!
 //! The record and its rules are `acc_update::launch_state` and the app writes the same file, so
 //! the launcher only fills the gaps the app cannot fill itself and never counts a failure twice:
@@ -26,11 +27,14 @@ use acc_update::safe_mode::{self, SafeModeReason, SAFE_MODE_FLAG};
 use acc_update::signature::TrustedKeys;
 use acc_update::EXIT_INSTALL_UPDATE;
 
+use crate::cache::Trigger;
 use crate::install::{install_pending, Handoff, InstallContext, Installer};
-use crate::lock;
 use crate::outcome::{ChildOutcome, Exit};
+use crate::paths::PRODUCT_NAME;
+use crate::recovery::{self, needs_recovery, Fetchers, Recovered, Recovery};
 use crate::watchdog::{Clock, HeartbeatWatch};
 use crate::{launch, LaunchError};
+use crate::{lock, log as launcher_log};
 
 /// A non-zero exit sooner than this after the start counts as a failed launch even when the app
 /// left no record of the run (an app that dies before `setup`, or a version that does not write
@@ -135,13 +139,18 @@ pub struct Target<'a> {
     /// Trusted for staged installers (`COMPILED_PUBKEYS` in the launcher); `None`: never install.
     pub keys: Option<&'a TrustedKeys>,
     pub installer: &'a dyn Installer,
+    /// For recovery's update check; `None`: recover from the installer cache only.
+    pub fetchers: Option<Fetchers<'a>>,
+    /// Shows the operator why the launcher gave up (a message box on Windows).
+    pub alert: &'a dyn Fn(&str),
 }
 
 /// Runs the app until it ends without a counted failure or an install handoff, crashes in safe
-/// mode, or has been restarted [`MAX_AUTO_RESTARTS`] times. Returns the last run's exit code.
+/// mode and cannot be recovered, or has been restarted [`MAX_AUTO_RESTARTS`] times. Returns the
+/// last run's exit code.
 ///
-/// Installs only while it holds the supervisor lock: a second launcher (the operator started it
-/// twice) supervises its app as before but leaves `updates/` to the first.
+/// Installs and recovers only while it holds the supervisor lock: a second launcher (the operator
+/// started it twice) supervises its app as before but leaves `updates/` to the first.
 pub fn supervise(
     target: &Target,
     clock: &dyn Clock,
@@ -183,8 +192,44 @@ pub fn supervise(
             Handoff::Refused(_) | Handoff::Failed(_) => true,
         }
     };
+    // Returns why not when nothing was installed.
+    let recover = |trigger, version: &mut String, log: &mut dyn FnMut(&str)| {
+        if lock.is_none() {
+            return Err("another launcher holds the supervisor lock".to_owned());
+        }
+        let r = Recovery {
+            data_dir: target.data_dir,
+            installed: version.as_str(),
+            keys: target.keys,
+            installer: target.installer,
+            fetchers: target.fetchers,
+        };
+        match recovery::recover(&r, trigger, SystemTime::now().into(), log) {
+            Recovered::Installed(new) => {
+                *version = new.to_string();
+                Ok(())
+            }
+            Recovered::Not(why) => Err(why),
+        }
+    };
+    let give_up = |problem: &str, why: &str, log: &mut dyn FnMut(&str)| {
+        let text = format!(
+            "{PRODUCT_NAME}: {problem}, and the launcher could not repair it ({why}). Log: {}",
+            launcher_log::log_path(target.data_dir).display()
+        );
+        log(&format!("error: {text}"));
+        (target.alert)(&text);
+    };
+
     // Staged by `--check-only` while the app was running.
     install(&mut version, log);
+    // The last launcher gave up after safe mode failed: repair first. If that is not possible the
+    // app still gets its safe-mode start, and its failure ends in the error below.
+    if needs_recovery(&LaunchState::load(&state_path), &version) {
+        if let Err(why) = recover(Trigger::CrashLoop, &mut version, log) {
+            log(&format!("not recovered ({why}); starting the app anyway"));
+        }
+    }
 
     loop {
         let before = LaunchState::load(&state_path);
@@ -209,9 +254,32 @@ pub fn supervise(
 
         let spawned_at = SystemTime::now().into();
         let mut heartbeat = HeartbeatWatch::new(heartbeat_path.clone());
-        let end = launch(target.exe, &args, &mut heartbeat, clock, log)?;
+        let end = match launch(target.exe, &args, &mut heartbeat, clock, log) {
+            Ok(end) => end,
+            Err(e @ (LaunchError::AppMissing(_) | LaunchError::Spawn { .. })) => {
+                match recover(Trigger::AppWontStart, &mut version, log) {
+                    Ok(()) => {
+                        log("starting the app again after the repair");
+                        continue;
+                    }
+                    Err(why) => {
+                        give_up(&e.to_string(), &why, log);
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => return Err(e),
+        };
         let code = end.outcome.exit_code();
         let after = LaunchState::load(&state_path);
+        if app_recorded(&before, &after)
+            && matches!(
+                after.last_result,
+                LaunchResult::Healthy | LaunchResult::CleanExit
+            )
+        {
+            recovery::reset_attempts(target.data_dir, log);
+        }
 
         match classify(&end, &before, &after) {
             Verdict::Normal => return Ok(code),
@@ -266,8 +334,21 @@ pub fn supervise(
         }
 
         if safe_mode.is_some() {
-            log("failed in safe mode; not restarting");
-            return Ok(code);
+            if !needs_recovery(&LaunchState::load(&state_path), &version) {
+                log("failed in safe mode; not restarting");
+                return Ok(code);
+            }
+            match recover(Trigger::CrashLoop, &mut version, log) {
+                Ok(()) => {
+                    log("starting the app again after the repair");
+                    restarts = 0;
+                    continue;
+                }
+                Err(why) => {
+                    give_up(&format!("{version} failed in safe mode"), &why, log);
+                    return Ok(code);
+                }
+            }
         }
         if restarts == MAX_AUTO_RESTARTS {
             log(&format!(

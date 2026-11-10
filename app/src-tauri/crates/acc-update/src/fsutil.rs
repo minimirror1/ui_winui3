@@ -1,4 +1,5 @@
-//! The one file-system primitive both persisted records (`launch_state`, `endpoints`) need.
+//! The one file-system primitive the persisted records (`launch_state`, `endpoints`, the launcher's
+//! `launcher-state.json`) need.
 
 use std::ffi::OsString;
 use std::fs;
@@ -8,7 +9,7 @@ use std::path::Path;
 /// Writes `bytes` to a sibling `<name>.tmp`, flushes it to disk, then renames over `path`, so a
 /// reader (or a crash) sees either the old file or the new one, never a half-written one. Creates
 /// the parent directory when it is missing.
-pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }

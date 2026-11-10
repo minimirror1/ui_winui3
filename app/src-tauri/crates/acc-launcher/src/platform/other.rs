@@ -7,3 +7,8 @@ pub struct Containment;
 pub fn contain(_child: &Child) -> io::Result<Containment> {
     Ok(Containment)
 }
+
+pub fn alert(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "acc-launcher: {text}");
+}

@@ -150,6 +150,8 @@ impl Case {
             safe_mode_env: None,
             keys: Some(&keys),
             installer: &installer,
+            fetchers: None,
+            alert: &|_| {},
         };
         let mut log = Vec::new();
         let code = supervise(&target, &FakeClock::default(), &mut |line| {

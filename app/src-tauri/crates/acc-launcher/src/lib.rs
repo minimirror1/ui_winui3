@@ -2,14 +2,17 @@
 //! `docs/remote-update.md` §10). Slice 4a: spawn the app with the launcher's arguments, wait,
 //! log, exit with the app's code. Slice 4b (`supervise`): count failed launches, safe mode after a
 //! crash loop, bounded restarts, hang watchdog. Slice 4c (`install`, `check`): install a staged
-//! update on exit code 75, and `--check-only`. No Tauri, no WebView.
+//! update on exit code 75, and `--check-only`. Slice 4d (`recovery`, `cache`): repair an install
+//! that fails in safe mode too or will not start, from the server or the cached installers. No
+//! Tauri, no WebView.
 //!
-//! Everything but the Win32 job object (`platform`) is plain `std` and tested on Linux with the
-//! TEST-ONLY `acc-launcher-fake-child` binary and a fake `watchdog::Clock`.
+//! Everything but the Win32 job object and message box (`platform`) is plain `std` and tested on
+//! Linux with the TEST-ONLY `acc-launcher-fake-child` binary and a fake `watchdog::Clock`.
 
 pub mod args;
 #[cfg(test)]
 mod build_version;
+pub mod cache;
 pub mod check;
 pub mod install;
 pub mod lock;
@@ -17,23 +20,27 @@ pub mod log;
 pub mod outcome;
 pub mod paths;
 mod platform;
+pub mod recovery;
 pub mod supervise;
 pub mod watchdog;
 
+use std::cell::OnceCell;
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use acc_update::config::COMPILED_PUBKEYS;
+use acc_update::endpoints::{FetchError, Fetcher, Stage};
 use acc_update::handoff::MAX_INSTALLER_BYTES;
 use acc_update::http::HttpFetcher;
 use acc_update::signature::TrustedKeys;
 use check::{CheckEnd, CheckOnly, DOWNLOAD_TIMEOUT, FETCH_TIMEOUT};
 use install::{Handoff, NsisInstaller};
 use outcome::ChildOutcome;
+use recovery::Fetchers;
 use supervise::{RunEnd, Target};
 use watchdog::{Clock, HeartbeatWatch, SystemClock, WATCH_POLL};
 
@@ -193,6 +200,8 @@ pub fn run() -> i32 {
         }
     };
     let clock = SystemClock::default();
+    let fetcher = LazyHttp::new(FETCH_TIMEOUT, None);
+    let downloader = LazyHttp::new(DOWNLOAD_TIMEOUT, Some(MAX_INSTALLER_BYTES as usize));
     let result = match &data_dir {
         Some(data_dir) => {
             let safe_mode_env = std::env::var(acc_update::safe_mode::SAFE_MODE_ENV).ok();
@@ -204,6 +213,11 @@ pub fn run() -> i32 {
                 safe_mode_env: safe_mode_env.as_deref(),
                 keys: keys.as_ref(),
                 installer: &NsisInstaller,
+                fetchers: Some(Fetchers {
+                    fetcher: &fetcher,
+                    downloader: &downloader,
+                }),
+                alert: &platform::alert,
             };
             supervise::supervise(&target, &clock, &mut log)
         }
@@ -222,6 +236,44 @@ pub fn run() -> i32 {
         Err(e) => {
             log(&format!("error: {e}"));
             EXIT_LAUNCHER_FAILURE
+        }
+    }
+}
+
+/// An [`HttpFetcher`] built on first use: only recovery fetches anything during a normal start, so
+/// most starts never create an HTTP client.
+struct LazyHttp {
+    timeout: Duration,
+    max_body: Option<usize>,
+    client: OnceCell<Result<HttpFetcher, String>>,
+}
+
+impl LazyHttp {
+    fn new(timeout: Duration, max_body: Option<usize>) -> Self {
+        Self {
+            timeout,
+            max_body,
+            client: OnceCell::new(),
+        }
+    }
+}
+
+impl Fetcher for LazyHttp {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        let client = self.client.get_or_init(|| {
+            let client = HttpFetcher::new(self.timeout).map_err(|e| e.to_string())?;
+            Ok(match self.max_body {
+                Some(max) => client.with_max_body(max),
+                None => client,
+            })
+        });
+        match client {
+            Ok(client) => client.fetch(url),
+            Err(detail) => Err(FetchError {
+                stage: Stage::Http,
+                status: None,
+                detail: format!("cannot create the HTTP client: {detail}"),
+            }),
         }
     }
 }

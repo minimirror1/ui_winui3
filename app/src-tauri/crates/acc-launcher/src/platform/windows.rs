@@ -3,13 +3,16 @@ use std::io;
 use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
 use std::process::Child;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
     SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
 };
 
 /// An anonymous job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Its only handle is this
@@ -55,4 +58,20 @@ pub fn contain(child: &Child) -> io::Result<Containment> {
         return Err(io::Error::last_os_error());
     }
     Ok(job)
+}
+
+/// A blocking error box: the launcher has no console in release builds, and the operator has to see
+/// why the app did not come up.
+pub fn alert(text: &str) {
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (text, caption) = (wide(text), wide(crate::paths::PRODUCT_NAME));
+    // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
+        )
+    };
 }

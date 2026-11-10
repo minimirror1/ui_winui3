@@ -7,14 +7,14 @@
 //! run the installer and wait, record each step in `update-history.json`. A marker that fails any
 //! check is cleared without running anything. It is cleared *before* the installer runs, so an
 //! installer that dies (or kills the machine) is never retried in a loop; recovering from that is
-//! slice 4d's.
+//! slice 4d's (`recovery`). A successful install prunes the installer cache (`cache`).
 
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::process::Command;
 
-use acc_update::handoff::{self, HandoffError, UPDATES_DIR};
+use acc_update::handoff::{self, HandoffError, VerifiedHandoff, UPDATES_DIR};
 use acc_update::history::{
     HistoryEntry, HistoryEvent, HistoryOutcome, UpdateHistory, UPDATE_HISTORY_FILE,
 };
@@ -25,6 +25,8 @@ use acc_update::snapshot::{
 use acc_update::status::{ErrorStage, UpdateError};
 use acc_update::Version;
 use chrono::{DateTime, TimeDelta, Utc};
+
+use crate::cache;
 
 /// What `tauri-plugin-updater` 2.13.1 passes an NSIS installer for `installMode: "passive"`
 /// (`tauri.conf.json`): `/P` (progress bar only, no questions) and `/UPDATE`. Not its `/R`
@@ -100,32 +102,48 @@ pub fn install_pending(
         (Err(e), _) => Err((ErrorStage::Config, format!("installed version: {e}"))),
         (_, None) => Err((ErrorStage::Config, "no trusted keys".to_owned())),
         (Ok(installed), Some(keys)) => handoff::verify(&updates, &marker, keys, &installed)
-            .map_err(|e| {
-                let stage = match e {
-                    HandoffError::Signature(_) => ErrorStage::Signature,
-                    _ => ErrorStage::Install,
-                };
-                (stage, e.to_string())
-            }),
+            .map_err(|e| (error_stage(&e), e.to_string())),
     };
     let verified = match checked {
         Ok(verified) => verified,
         Err((stage, detail)) => return refuse(ctx, to_version, stage, detail, now, log),
     };
     clear(&updates, log);
+    install_verified(
+        ctx,
+        &verified,
+        Some(marker.written_at),
+        "launcher",
+        now,
+        log,
+    )
+}
+
+/// Snapshots the data directory (unless the app took one no earlier than [`SNAPSHOT_REUSE`]
+/// before `app_snapshot_since`), runs the verified installer, records both steps under `source`,
+/// and prunes the installer cache (`cache::prune`) when the installer exited 0.
+pub(crate) fn install_verified(
+    ctx: &InstallContext,
+    verified: &VerifiedHandoff,
+    app_snapshot_since: Option<DateTime<Utc>>,
+    source: &str,
+    now: DateTime<Utc>,
+    log: &mut dyn FnMut(&str),
+) -> Handoff {
+    let to_version = Some(verified.version.to_string());
     log(&format!(
         "installing {} from {:?} (signed by {})",
         verified.version, verified.installer, verified.key_id
     ));
 
-    if fresh_snapshot(ctx.data_dir, ctx.installed, marker.written_at) {
+    if app_snapshot_since.is_some_and(|since| fresh_snapshot(ctx.data_dir, ctx.installed, since)) {
         log("data snapshot already taken by the app");
     } else {
         let (outcome, note) = match take_snapshot(ctx.data_dir, ctx.installed, now) {
             Ok(report) => (
                 HistoryOutcome::Ok,
                 format!(
-                    "launcher: {} item(s) copied, {} older snapshot(s) pruned",
+                    "{source}: {} item(s) copied, {} older snapshot(s) pruned",
                     report.copied.len(),
                     report.pruned.len()
                 ),
@@ -133,7 +151,7 @@ pub fn install_pending(
             // Like the app: a missing backup is better than a missing fix.
             Err(e) => (
                 HistoryOutcome::Warning,
-                format!("launcher: snapshot failed, installing anyway: {e}"),
+                format!("{source}: snapshot failed, installing anyway: {e}"),
             ),
         };
         log(&note);
@@ -151,7 +169,7 @@ pub fn install_pending(
             },
             HistoryOutcome::Ok,
             None,
-            "launcher: installer exited 0".to_owned(),
+            format!("{source}: installer exited 0"),
         ),
         Ok(code) => {
             let detail = format!("installer exited with code {code}");
@@ -159,7 +177,7 @@ pub fn install_pending(
                 Handoff::Failed(detail.clone()),
                 HistoryOutcome::Error,
                 Some(UpdateError::new(ErrorStage::Install, detail)),
-                "launcher".to_owned(),
+                source.to_owned(),
             )
         }
         Err(e) => {
@@ -168,7 +186,7 @@ pub fn install_pending(
                 Handoff::Failed(detail.clone()),
                 HistoryOutcome::Error,
                 Some(UpdateError::new(ErrorStage::Install, detail)),
-                "launcher".to_owned(),
+                source.to_owned(),
             )
         }
     };
@@ -189,7 +207,18 @@ pub fn install_pending(
         },
         log,
     );
+    if matches!(result, Handoff::Installed { .. }) {
+        cache::prune(ctx.data_dir, &verified.version, log);
+    }
     result
+}
+
+/// Where a failed check of staged or cached files is filed in `update-history.json`.
+pub(crate) fn error_stage(e: &HandoffError) -> ErrorStage {
+    match e {
+        HandoffError::Signature(_) => ErrorStage::Signature,
+        _ => ErrorStage::Install,
+    }
 }
 
 fn refuse(

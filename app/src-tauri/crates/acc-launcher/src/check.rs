@@ -100,6 +100,39 @@ pub fn check_only(
     now: DateTime<Utc>,
     log: &mut dyn FnMut(&str),
 ) -> Result<CheckEnd, UpdateError> {
+    let version = match fetch_and_stage(c, now, log)? {
+        CheckEnd::Staged { version } => version,
+        end => return Ok(end),
+    };
+    let ctx = InstallContext {
+        data_dir: c.data_dir,
+        installed: c.installed,
+        keys: Some(c.keys),
+        installer: c.installer,
+    };
+    match lock::try_acquire(c.data_dir) {
+        Ok(Some(_lock)) => Ok(CheckEnd::Ran(install_pending(&ctx, now, log))),
+        Ok(None) => {
+            log("the app is running under a launcher; it installs the update at its next start");
+            Ok(CheckEnd::Staged { version })
+        }
+        Err(e) => {
+            log(&format!(
+                "cannot take the supervisor lock ({e}); not installing now"
+            ));
+            Ok(CheckEnd::Staged { version })
+        }
+    }
+}
+
+/// The check and the download of [`check_only`] without the install: [`CheckEnd::NothingToInstall`]
+/// or [`CheckEnd::Staged`]. Slice 4d's recovery runs it while holding the supervisor lock and
+/// installs what it staged itself.
+pub fn fetch_and_stage(
+    c: &CheckOnly,
+    now: DateTime<Utc>,
+    log: &mut dyn FnMut(&str),
+) -> Result<CheckEnd, UpdateError> {
     let ctx = InstallContext {
         data_dir: c.data_dir,
         installed: c.installed,
@@ -232,23 +265,9 @@ pub fn check_only(
         );
     }
 
-    match lock::try_acquire(c.data_dir) {
-        Ok(Some(_lock)) => Ok(CheckEnd::Ran(install_pending(&ctx, now, log))),
-        Ok(None) => {
-            log("the app is running under a launcher; it installs the update at its next start");
-            Ok(CheckEnd::Staged {
-                version: plan.target.version,
-            })
-        }
-        Err(e) => {
-            log(&format!(
-                "cannot take the supervisor lock ({e}); not installing now"
-            ));
-            Ok(CheckEnd::Staged {
-                version: plan.target.version,
-            })
-        }
-    }
+    Ok(CheckEnd::Staged {
+        version: plan.target.version,
+    })
 }
 
 /// Logs and records a failed step; returns its error.

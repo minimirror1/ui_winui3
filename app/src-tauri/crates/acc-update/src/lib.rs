@@ -3,7 +3,7 @@
 
 pub mod config;
 pub mod endpoints;
-mod fsutil;
+pub mod fsutil;
 pub mod handoff;
 pub mod history;
 #[cfg(feature = "http")]

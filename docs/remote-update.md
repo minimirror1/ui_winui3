@@ -226,7 +226,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 10. 런처 (`crates/acc-launcher`, Option B)
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
-슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
 externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
 
 4a 가 하는 일:
@@ -308,7 +308,35 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   `cargo clippy -p acc-launcher --target x86_64-pc-windows-msvc` 는 `/tmp` 복사본(`HttpFetcher` 만 같은 시그니처의 빈 구현,
   ring 쓰는 테스트 제외)에서 돌렸다. 실제 컴파일은 Windows CI 가 한다.
 
-이후 슬라이스: 4d 캐시해 둔 설치 파일로 롤백, 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
+4d 가 하는 일(`recovery.rs`, `cache.rs`):
+
+- **설치 파일 캐시**: `updates/` 에 남는 `<version>-setup.exe` + `.sig` 가 캐시다. 설치가 성공(종료 코드 0)할 때마다
+  정리한다 — 설치된 버전, 그보다 낮은 버전 중 최신 2개(첫째가 "직전 버전"), `pending-update.json` 이 가리키는 버전만 남기고
+  (`KEEP_INSTALLERS` = 3) 나머지(설치된 것보다 높은 버전 = 롤백해 온 실패 버전 포함)는 지운다. `.part` 와 다른 파일은 건드리지 않는다.
+  "직전 버전" 은 설치된 버전보다 낮은 캐시 중 최신이다(캐시에는 이 경로로 설치된 버전만 들어오므로).
+- **언제 복구하나**(잠금을 잡은 런처만): ① 현재 버전이 `SAFE_MODE_FAILURES`(2)회 실패한 뒤 safe mode 실행도 실패했을 때
+  (`consecutive_failures > 2`, 같은 실행 안에서 바로, 또는 다음 런처 시작 때), ② 앱 exe 가 없거나 실행이 안 될 때(spawn 오류 —
+  전원이 나가 반쯤 쓰인 설치. 4c 는 설치 전에 마커를 지우므로 다시 시도하지 않는다).
+- **순서**: (1) `--check-only` 와 같은 확인·다운로드(`check::fetch_and_stage`; crash loop 이면 정책이 더 새 수정 버전, 없으면
+  manifest 의 `acc.previous` 를 고른다) 후 설치. (2) 안 되면 캐시: crash loop 는 직전 버전부터 아래로, exe 없음은 **현재 버전**
+  설치 파일 먼저, 그다음 아래로. 실행 전에 서명을 다시 확인하고(`handoff::verify_files`), 실패한 것은 건너뛰고 기록한다.
+  설치 전 데이터 snapshot 은 4c 와 같다. (3) 그래도 안 되면 오류를 보여 준다 — Windows 는 `MessageBoxW`, 그 밖은 stderr.
+  문구에 `launcher.log` 경로가 들어간다. 복구가 설치에 성공하면 그 버전으로 앱을 다시 띄운다.
+- **상한**: 시도할 때마다 **실행 전에** `<data_dir>/launcher-state.json` 의 `recovery_attempts` 를 올린다. 앱이 healthy
+  (또는 clean exit)로 기록될 때까지 최대 3회(`MAX_RECOVERY_ATTEMPTS`). 다 쓰면 시작 때는 복구 없이 safe mode 로 한 번 띄워 보고
+  (손으로 고친 경우를 위해), 그 실행도 실패하면 오류를 보여 준다. 그래서 나쁜 캐시나 PC 를 죽이는 설치 파일이 무한 반복되지 않는다.
+- **NSIS 다운그레이드**: tauri-cli 2.12.0 에 들어 있는 NSIS 템플릿을 확인했다. `/UPDATE` 이면 `PageLeaveReinstall` 이
+  버전 비교와 상관없이 바로 `reinst_done` 으로 가므로(제거 없이 덮어쓰기), 낮은 버전도 `/P /UPDATE` 그대로 조용히 설치된다.
+  `allowDowngrades`(v2 기본 true)는 대화형 페이지의 라디오 버튼만 바꾼다. 추가 인자는 필요 없다. **Windows 에서 확인할 것**:
+  실제 다운그레이드 후 설치된 버전/바로가기, 높은 버전에만 있던 파일이 남는지(덮어쓰기라 남는다), `/UPDATE` 는 WebView2 설치를
+  건너뛰므로 exe 없음 복구가 WebView2 없는 PC 를 고치지는 못한다는 점(4e), 같은 PC 에 MSI 판이 설치돼 있으면 템플릿이 MSI 제거를
+  먼저 시도한다는 점.
+- 서버에 같은 버전 설치 파일이 있어도 exe 없음 복구는 그것을 받지 않는다(정책이 "최신" 이라고 하면 캐시로 넘어간다). 필요하면 이후 작업.
+- 테스트(`tests/recovery.rs`, 가짜 `Fetcher` 로 네트워크 없음): exe 없음 → 현재 버전 캐시로 재설치 후 실행, crash loop + 네트워크 없음 →
+  직전 버전 설치 파일, 캐시 서명 불일치 → 건너뜀, 쓸 것 없음 → 오류(로그 경로), 서버의 `acc.previous` 롤백 우선, 시도 상한(같은 실행 안과
+  다음 시작), healthy 후 초기화. 캐시 선택/정리는 `cache.rs` 표 테스트.
+
+이후 슬라이스: 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
 
 ## 11. 이 호스트에서 검증하지 않은 것
 

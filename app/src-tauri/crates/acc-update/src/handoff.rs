@@ -43,6 +43,14 @@ pub fn signature_file_name(version: &Version) -> String {
     format!("{}.sig", installer_file_name(version))
 }
 
+/// The version an [`installer_file_name`] or [`signature_file_name`] names; `None` for anything
+/// else in `updates/` (the marker, `.part` files).
+pub fn version_of_file_name(name: &str) -> Option<Version> {
+    let stem = name.strip_suffix(".sig").unwrap_or(name);
+    let version = Version::parse(stem.strip_suffix("-setup.exe")?).ok()?;
+    (installer_file_name(&version) == stem).then_some(version)
+}
+
 /// `pending-update.json`. `installer` and `sig` are file names inside [`UPDATES_DIR`], never paths.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingUpdate {
@@ -140,18 +148,14 @@ pub fn stage(
     Ok(marker)
 }
 
-/// Checks a marker before anything is run: both names resolve to files directly inside
-/// `updates_dir` (no separators, no `..`, no symlink out), the installer is within
-/// [`MAX_INSTALLER_BYTES`] and carries a valid signature from `keys` for the marker's version,
-/// and that version is newer than `installed` (older only with `rollback`).
+/// Checks a marker before anything is run: its version is newer than `installed` (older only with
+/// `rollback`), and [`verify_files`] passes for the files it names.
 pub fn verify(
     updates_dir: &Path,
     marker: &PendingUpdate,
     keys: &TrustedKeys,
     installed: &Version,
 ) -> Result<VerifiedHandoff, HandoffError> {
-    let installer = inside(updates_dir, "installer", &marker.installer)?;
-    let sig = inside(updates_dir, "sig", &marker.sig)?;
     let version = Version::parse(&marker.version)
         .map_err(|_| HandoffError::BadVersion(marker.version.clone()))?;
     let allowed = match version.cmp_precedence(installed) {
@@ -165,7 +169,22 @@ pub fn verify(
             installed: installed.clone(),
         });
     }
+    verify_files(updates_dir, &marker.installer, &marker.sig, &version, keys)
+}
 
+/// Checks an installer in `updates_dir` whatever its version (the launcher's cached installers
+/// too): both names resolve to files directly inside `updates_dir` (no separators, no `..`, no
+/// symlink out), and the installer is within [`MAX_INSTALLER_BYTES`] and carries a valid
+/// signature from `keys` for `version`.
+pub fn verify_files(
+    updates_dir: &Path,
+    installer: &str,
+    sig: &str,
+    version: &Version,
+    keys: &TrustedKeys,
+) -> Result<VerifiedHandoff, HandoffError> {
+    let installer = inside(updates_dir, "installer", installer)?;
+    let sig = inside(updates_dir, "sig", sig)?;
     let size = fs::metadata(&installer)
         .map_err(|e| HandoffError::Missing(installer.clone(), e))?
         .len();
@@ -175,10 +194,10 @@ pub fn verify(
     let bytes = fs::read(&installer).map_err(|e| HandoffError::Missing(installer.clone(), e))?;
     let signature = fs::read_to_string(&sig).map_err(|e| HandoffError::Missing(sig.clone(), e))?;
     // Like the plugin: a `version:` in the trusted comment must match, an absent one is accepted.
-    let verified = verify_artifact(&bytes, &signature, keys, &version, false)?;
+    let verified = verify_artifact(&bytes, &signature, keys, version, false)?;
     Ok(VerifiedHandoff {
         installer,
-        version,
+        version: version.clone(),
         key_id: verified.key_id,
     })
 }
@@ -269,6 +288,31 @@ mod tests {
         clear(dir.path()).unwrap();
         clear(dir.path()).unwrap();
         assert_eq!(load(dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn version_of_file_name_reads_back_only_installer_and_sig_names() {
+        for version in ["1.1.21", "1.1.21-rc.1"] {
+            let version = v(version);
+            assert_eq!(
+                version_of_file_name(&installer_file_name(&version)),
+                Some(version.clone())
+            );
+            assert_eq!(
+                version_of_file_name(&signature_file_name(&version)),
+                Some(version)
+            );
+        }
+        for name in [
+            PENDING_UPDATE_FILE,
+            "1.1.21-setup.exe.part",
+            "1.1.21-setup.exe.sig.tmp",
+            "latest-setup.exe",
+            "01.1.21-setup.exe",
+            "1.1.21.exe",
+        ] {
+            assert_eq!(version_of_file_name(name), None, "{name}");
+        }
     }
 
     #[test]
