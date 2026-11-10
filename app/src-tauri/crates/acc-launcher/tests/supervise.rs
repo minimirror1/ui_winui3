@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use acc_launcher::install::NsisInstaller;
 use acc_launcher::supervise::{supervise, Target, MAX_AUTO_RESTARTS};
 use acc_launcher::watchdog::{Clock, HEARTBEAT_STALL, WATCH_POLL};
 use acc_update::launch_state::{LaunchResult, LaunchState, LAUNCH_STATE_FILE};
@@ -82,6 +83,8 @@ fn supervise_in(dir: &Path, knobs: &[String], args: &[&str]) -> Run {
         data_dir: dir,
         version: VERSION,
         safe_mode_env: None,
+        keys: None,
+        installer: &NsisInstaller,
     };
     let clock = FakeClock::default();
     let mut log = Vec::new();
@@ -194,13 +197,15 @@ fn the_restart_cap_holds_when_safe_mode_never_triggers() {
 }
 
 #[test]
-fn exit_zero_and_install_handoff_do_not_restart() {
-    for (plan, code) in [("exit:0", 0), ("exit:75", 75)] {
+fn exit_zero_does_not_restart_and_install_handoff_is_not_a_failure() {
+    // Exit 75 starts the app again after the handoff (slice 4c, `tests/handoff.rs`), without a
+    // backoff and without counting anything.
+    for (plan, spawns) in [("exit:0", 1), ("exit:75,exit:0", 2)] {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let run = supervise_in(d, &knobs(d, plan, Some(VERSION)), &[]);
-        assert_eq!(run.code, code);
-        assert_eq!(runs(d).len(), 1, "{plan}");
+        assert_eq!(run.code, 0);
+        assert_eq!(runs(d).len(), spawns, "{plan}");
         assert!(run.clock.backoffs().is_empty());
         assert_eq!(state(d).consecutive_failures, 0);
     }

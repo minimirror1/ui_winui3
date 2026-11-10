@@ -17,12 +17,15 @@
 //!   - `hang`: sleep 30 s, then exit 0
 //!   - `beat-hang`: touch `<data dir>/heartbeat` once, then `hang`
 //!   - `healthy-` prefix: first record the launch as healthy (frontend ready and 60 s alive)
+//!   - `stage-` prefix: first copy every file in `FAKE_CHILD_STAGE_FROM=<dir>` into
+//!     `<data dir>/updates/`, like the app staging an update before it exits 75
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use acc_update::handoff::UPDATES_DIR;
 use acc_update::launch_state::{HEARTBEAT_FILE, LAUNCH_STATE_FILE};
 use acc_update::session::{LaunchSession, HEALTHY_AFTER};
 
@@ -74,6 +77,19 @@ fn main() {
     let plan = var("FAKE_CHILD_PLAN").unwrap_or_else(|| "exit:0".into());
     let steps: Vec<&str> = plan.split(',').collect();
     let mut step = steps[run.min(steps.len() - 1)];
+    if let Some(rest) = step.strip_prefix("stage-") {
+        let from = var("FAKE_CHILD_STAGE_FROM").expect("stage- needs FAKE_CHILD_STAGE_FROM");
+        let to = data_dir
+            .as_ref()
+            .expect("stage- needs FAKE_CHILD_DATA_DIR")
+            .join(UPDATES_DIR);
+        fs::create_dir_all(&to).expect("create updates dir");
+        for file in fs::read_dir(from).expect("read stage dir") {
+            let file = file.expect("stage dir entry");
+            fs::copy(file.path(), to.join(file.file_name())).expect("stage file");
+        }
+        step = rest;
+    }
     if let Some(rest) = step.strip_prefix("healthy-") {
         let session = session
             .as_mut()

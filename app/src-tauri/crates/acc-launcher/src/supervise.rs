@@ -1,5 +1,7 @@
 //! Slice 4b: count failed launches in `launch-state.json`, start the app in safe mode after a crash
-//! loop, and restart it a bounded number of times.
+//! loop, and restart it a bounded number of times. Slice 4c: install a staged update
+//! (`install::install_pending`) before the first start and on exit code 75, then start the app
+//! again, all while holding the supervisor lock (`lock`).
 //!
 //! The record and its rules are `acc_update::launch_state` and the app writes the same file, so
 //! the launcher only fills the gaps the app cannot fill itself and never counts a failure twice:
@@ -21,8 +23,11 @@ use std::time::{Duration, SystemTime};
 
 use acc_update::launch_state::{LaunchResult, LaunchState, HEARTBEAT_FILE, LAUNCH_STATE_FILE};
 use acc_update::safe_mode::{self, SafeModeReason, SAFE_MODE_FLAG};
+use acc_update::signature::TrustedKeys;
 use acc_update::EXIT_INSTALL_UPDATE;
 
+use crate::install::{install_pending, Handoff, InstallContext, Installer};
+use crate::lock;
 use crate::outcome::{ChildOutcome, Exit};
 use crate::watchdog::{Clock, HeartbeatWatch};
 use crate::{launch, LaunchError};
@@ -38,6 +43,10 @@ pub const MAX_AUTO_RESTARTS: u32 = 3;
 /// Wait before the first automatic restart; doubled for each further one (2 s, 4 s, 8 s).
 pub const RESTART_BACKOFF: Duration = Duration::from_secs(2);
 
+/// Exit-75 handoffs per launcher invocation, so an app that keeps asking (a staged update that is
+/// refused every time) does not loop forever.
+pub const MAX_INSTALL_HANDOFFS: u32 = 3;
+
 /// How a run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunEnd {
@@ -50,7 +59,7 @@ pub struct RunEnd {
 pub enum Verdict {
     /// Exit code 0: closed by the operator or quit on purpose. The launcher exits too.
     Normal,
-    /// [`EXIT_INSTALL_UPDATE`]. Installing is slice 4c; for now the code is passed through.
+    /// [`EXIT_INSTALL_UPDATE`]: install what the app staged, then start it again.
     InstallHandoff,
     /// Non-zero, but not a failed launch: the app had already been declared healthy (or said it
     /// exited on purpose), or it ran past [`FAST_FAILURE`] without leaving a record.
@@ -123,10 +132,16 @@ pub struct Target<'a> {
     pub version: &'a str,
     /// `ACC_SAFE_MODE` as the app will see it (the child inherits the environment).
     pub safe_mode_env: Option<&'a str>,
+    /// Trusted for staged installers (`COMPILED_PUBKEYS` in the launcher); `None`: never install.
+    pub keys: Option<&'a TrustedKeys>,
+    pub installer: &'a dyn Installer,
 }
 
-/// Runs the app until it ends without a counted failure, crashes in safe mode, or has been
-/// restarted [`MAX_AUTO_RESTARTS`] times. Returns the last run's exit code.
+/// Runs the app until it ends without a counted failure or an install handoff, crashes in safe
+/// mode, or has been restarted [`MAX_AUTO_RESTARTS`] times. Returns the last run's exit code.
+///
+/// Installs only while it holds the supervisor lock: a second launcher (the operator started it
+/// twice) supervises its app as before but leaves `updates/` to the first.
 pub fn supervise(
     target: &Target,
     clock: &dyn Clock,
@@ -134,19 +149,54 @@ pub fn supervise(
 ) -> Result<i32, LaunchError> {
     let state_path = target.data_dir.join(LAUNCH_STATE_FILE);
     let heartbeat_path = target.data_dir.join(HEARTBEAT_FILE);
-    let version = target.version;
+    let mut version = target.version.to_owned();
     let mut restarts = 0;
+    let mut handoffs = 0;
+
+    let lock = match lock::try_acquire(target.data_dir) {
+        Ok(lock) => lock,
+        Err(e) => {
+            log(&format!("warning: cannot take the supervisor lock: {e}"));
+            None
+        }
+    };
+    if lock.is_none() {
+        log("another launcher holds the supervisor lock; not installing updates");
+    }
+    // Returns whether an install was attempted, after which the app is (re)started.
+    let install = |version: &mut String, log: &mut dyn FnMut(&str)| {
+        if lock.is_none() {
+            return false;
+        }
+        let ctx = InstallContext {
+            data_dir: target.data_dir,
+            installed: version.as_str(),
+            keys: target.keys,
+            installer: target.installer,
+        };
+        match install_pending(&ctx, SystemTime::now().into(), log) {
+            Handoff::Nothing => false,
+            Handoff::Installed { version: new } => {
+                *version = new.to_string();
+                true
+            }
+            Handoff::Refused(_) | Handoff::Failed(_) => true,
+        }
+    };
+    // Staged by `--check-only` while the app was running.
+    install(&mut version, log);
+
     loop {
         let before = LaunchState::load(&state_path);
         // The app decides safe mode itself after its `record_start`; predict the same call on a
         // copy. Passing the flag also covers an app that dies before it gets to decide.
         let mut predicted = before.clone();
-        predicted.record_start(version, SystemTime::now().into());
+        predicted.record_start(&version, SystemTime::now().into());
         let safe_mode = safe_mode::decide(
             target.args.iter().map(|a| a.to_string_lossy()),
             target.safe_mode_env,
             &predicted,
-            version,
+            &version,
         );
         let mut args = target.args.to_vec();
         if safe_mode == Some(SafeModeReason::CrashLoop) {
@@ -164,7 +214,28 @@ pub fn supervise(
         let after = LaunchState::load(&state_path);
 
         match classify(&end, &before, &after) {
-            Verdict::Normal | Verdict::InstallHandoff => return Ok(code),
+            Verdict::Normal => return Ok(code),
+            Verdict::InstallHandoff => {
+                // Exit 75 is on purpose, but an app leaving through `process::exit` never records
+                // that, and its next start would count this launch as failed.
+                if app_recorded(&before, &after) && after.last_result == LaunchResult::Started {
+                    let mut state = after.clone();
+                    state.record_clean_exit();
+                    if let Err(e) = state.save(&state_path) {
+                        log(&format!("warning: cannot save {state_path:?}: {e}"));
+                    }
+                }
+                if lock.is_none() || handoffs == MAX_INSTALL_HANDOFFS {
+                    log("exit 75: not installing (no supervisor lock, or handoffs used up)");
+                    return Ok(code);
+                }
+                handoffs += 1;
+                if !install(&mut version, log) {
+                    log("exit 75 but nothing is staged");
+                }
+                log("starting the app again after the install handoff");
+                continue;
+            }
             Verdict::Uncounted => {
                 log("not counted as a failed launch (healthy, deliberate, or slow without a record)");
                 return Ok(code);
@@ -181,7 +252,7 @@ pub fn supervise(
                 let detail = failure_detail(&end);
                 let mut state = after.clone();
                 if !app_recorded(&before, &state) {
-                    state.record_start(version, spawned_at);
+                    state.record_start(&version, spawned_at);
                 }
                 state.record_failure_with(&detail);
                 if let Err(e) = state.save(&state_path) {

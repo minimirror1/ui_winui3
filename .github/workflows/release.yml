@@ -72,6 +72,8 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Also read by acc-launcher's build.rs (its compiled-in app version). Phase 5: build the
+          # launcher (externalBin) in this step so it sees the same value.
           ACC_VERSION: ${{ steps.tag.outputs.version }}
         run: |
           # Pass a file, not inline JSON: pnpm.cmd otherwise strips JSON quotes.

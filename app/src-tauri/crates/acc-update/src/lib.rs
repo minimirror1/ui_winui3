@@ -4,6 +4,7 @@
 pub mod config;
 pub mod endpoints;
 mod fsutil;
+pub mod handoff;
 pub mod history;
 #[cfg(feature = "http")]
 pub mod http;
@@ -24,5 +25,6 @@ mod testkit;
 pub use semver::Version;
 
 /// The app's exit code for "an update is downloaded, install it", read by `acc-launcher`
-/// (`EX_TEMPFAIL` in sysexits terms). Defined only; nothing acts on it yet.
+/// (`EX_TEMPFAIL` in sysexits terms). Before exiting with it the app stages the installer with
+/// [`handoff::stage`].
 pub const EXIT_INSTALL_UPDATE: i32 = 75;

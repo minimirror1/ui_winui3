@@ -5,6 +5,11 @@ use std::ffi::OsString;
 /// Arguments starting with this belong to the launcher and are not passed to the app.
 pub const LAUNCHER_FLAG_PREFIX: &str = "--launcher-";
 
+/// Check for an update and stage (or install) it without starting the app (`check.rs`). The
+/// launcher's too, and spelled without the prefix because Phase 5's scheduled task runs
+/// `acc-launcher.exe --check-only`.
+pub const CHECK_ONLY_FLAG: &str = "--check-only";
+
 /// Splits the launcher's arguments (program name already skipped) into launcher flags and the
 /// app's arguments, each in their original order. Non-UTF-8 arguments always go to the app.
 pub fn partition<I>(args: I) -> (Vec<String>, Vec<OsString>)
@@ -15,7 +20,9 @@ where
     let mut app = Vec::new();
     for arg in args {
         match arg.to_str() {
-            Some(flag) if flag.starts_with(LAUNCHER_FLAG_PREFIX) => launcher.push(flag.to_owned()),
+            Some(flag) if flag.starts_with(LAUNCHER_FLAG_PREFIX) || flag == CHECK_ONLY_FLAG => {
+                launcher.push(flag.to_owned())
+            }
             _ => app.push(arg),
         }
     }
@@ -39,11 +46,22 @@ mod tests {
             "--launcher-x=1",
             "--launcher",
             "-launcher-y",
+            "--check-only",
+            "--check-only=1",
         ]));
-        assert_eq!(launcher, ["--launcher-log", "--launcher-x=1"]);
+        assert_eq!(
+            launcher,
+            ["--launcher-log", "--launcher-x=1", "--check-only"]
+        );
         assert_eq!(
             app,
-            os(&["--safe-mode", "two words", "--launcher", "-launcher-y"])
+            os(&[
+                "--safe-mode",
+                "two words",
+                "--launcher",
+                "-launcher-y",
+                "--check-only=1"
+            ])
         );
     }
 

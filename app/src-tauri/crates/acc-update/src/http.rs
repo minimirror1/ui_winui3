@@ -22,8 +22,8 @@ pub struct HttpFetcher {
 }
 
 impl HttpFetcher {
-    /// `timeout` bounds each request end to end. Bodies are capped at [`MAX_MANIFEST_BYTES`]: this
-    /// fetcher is for manifests and signatures, not installers.
+    /// `timeout` bounds each request end to end. Bodies are capped at [`MAX_MANIFEST_BYTES`]; see
+    /// [`Self::with_max_body`] for installers.
     pub fn new(timeout: Duration) -> Result<Self, reqwest::Error> {
         let client = Client::builder()
             .timeout(timeout)
@@ -41,6 +41,12 @@ impl HttpFetcher {
             client,
             max_body: MAX_MANIFEST_BYTES,
         })
+    }
+
+    /// The same fetcher with another body cap, e.g. `handoff::MAX_INSTALLER_BYTES` for installers.
+    pub fn with_max_body(mut self, max_body: usize) -> Self {
+        self.max_body = max_body;
+        self
     }
 }
 

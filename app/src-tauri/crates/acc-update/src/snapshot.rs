@@ -43,6 +43,8 @@ pub const EXCLUDED_FILES: &[&str] = &[
     "launch-state.json",
     "update-history.json",
     "update-endpoints.json",
+    // `acc-launcher`'s supervisor lock: locked (unreadable on Windows) while a launcher runs.
+    "launcher.lock",
 ];
 
 /// How deep a copied directory may nest before the copy gives up on it.

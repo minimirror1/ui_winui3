@@ -20,9 +20,11 @@ test = false
 doc = false
 
 [dependencies]
-acc-update = { path = "../acc-update" }
+# `http`: the blocking reqwest `Fetcher` for `--check-only`.
+acc-update = { path = "../acc-update", features = ["http"] }
 # No `clock` feature, like `acc-update`: wall-clock reads are `SystemTime::now()` converted.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json = "1"
 
 [build-dependencies]
 serde_json = "1"
@@ -36,5 +38,9 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 [dev-dependencies]
-serde_json = "1"
+# What `acc-update`'s TEST-ONLY `testkit.rs` (included by `#[path]`) needs: Ed25519 for its
+# ephemeral minisign keys, and its own self-tests.
+base64 = "0.22"
+minisign-verify = "0.2"
+ring = "0.17"
 tempfile = "3"

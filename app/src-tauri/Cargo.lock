@@ -37,7 +37,10 @@ name = "acc-launcher"
 version = "0.1.0"
 dependencies = [
  "acc-update",
+ "base64 0.22.1",
  "chrono",
+ "minisign-verify",
+ "ring",
  "serde_json",
  "tempfile",
  "windows-sys 0.59.0",

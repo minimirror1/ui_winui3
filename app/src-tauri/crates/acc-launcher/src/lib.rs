@@ -1,12 +1,18 @@
 //! `acc-launcher`: the Start-menu entry point that starts the app and watches it (Option B in
 //! `docs/remote-update.md` §10). Slice 4a: spawn the app with the launcher's arguments, wait,
 //! log, exit with the app's code. Slice 4b (`supervise`): count failed launches, safe mode after a
-//! crash loop, bounded restarts, hang watchdog. No Tauri, no WebView.
+//! crash loop, bounded restarts, hang watchdog. Slice 4c (`install`, `check`): install a staged
+//! update on exit code 75, and `--check-only`. No Tauri, no WebView.
 //!
 //! Everything but the Win32 job object (`platform`) is plain `std` and tested on Linux with the
 //! TEST-ONLY `acc-launcher-fake-child` binary and a fake `watchdog::Clock`.
 
 pub mod args;
+#[cfg(test)]
+mod build_version;
+pub mod check;
+pub mod install;
+pub mod lock;
 pub mod log;
 pub mod outcome;
 pub mod paths;
@@ -21,6 +27,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Instant, SystemTime};
 
+use acc_update::config::COMPILED_PUBKEYS;
+use acc_update::handoff::MAX_INSTALLER_BYTES;
+use acc_update::http::HttpFetcher;
+use acc_update::signature::TrustedKeys;
+use check::{CheckEnd, CheckOnly, DOWNLOAD_TIMEOUT, FETCH_TIMEOUT};
+use install::{Handoff, NsisInstaller};
 use outcome::ChildOutcome;
 use supervise::{RunEnd, Target};
 use watchdog::{Clock, HeartbeatWatch, SystemClock, WATCH_POLL};
@@ -145,8 +157,30 @@ pub fn run() -> i32 {
             paths::DATA_DIR_ENV
         ));
     }
-    if !launcher_flags.is_empty() {
-        log(&format!("ignoring launcher flags {launcher_flags:?}"));
+    let check_only = launcher_flags.iter().any(|f| f == args::CHECK_ONLY_FLAG);
+    let ignored: Vec<_> = launcher_flags
+        .iter()
+        .filter(|f| *f != args::CHECK_ONLY_FLAG)
+        .collect();
+    if !ignored.is_empty() {
+        log(&format!("ignoring launcher flags {ignored:?}"));
+    }
+    let keys = TrustedKeys::parse(COMPILED_PUBKEYS)
+        .map_err(|e| {
+            log(&format!(
+                "error: compiled-in update keys: {e}; not installing updates"
+            ))
+        })
+        .ok();
+
+    if check_only {
+        return match (&data_dir, &keys) {
+            (Some(data_dir), Some(keys)) => run_check_only(data_dir, keys, &mut log),
+            _ => {
+                log("error: --check-only needs a data directory and the update keys");
+                EXIT_LAUNCHER_FAILURE
+            }
+        };
     }
 
     let exe = match std::env::current_exe() {
@@ -168,6 +202,8 @@ pub fn run() -> i32 {
                 data_dir,
                 version: paths::APP_VERSION,
                 safe_mode_env: safe_mode_env.as_deref(),
+                keys: keys.as_ref(),
+                installer: &NsisInstaller,
             };
             supervise::supervise(&target, &clock, &mut log)
         }
@@ -187,5 +223,36 @@ pub fn run() -> i32 {
             log(&format!("error: {e}"));
             EXIT_LAUNCHER_FAILURE
         }
+    }
+}
+
+/// `--check-only`: 0 when the check ran (whatever it found) and anything staged was installed or left
+/// for the supervising launcher; [`EXIT_LAUNCHER_FAILURE`] when the check, the download or the
+/// install failed.
+fn run_check_only(data_dir: &Path, keys: &TrustedKeys, log: &mut dyn FnMut(&str)) -> i32 {
+    let fetchers = HttpFetcher::new(FETCH_TIMEOUT).and_then(|fetcher| {
+        let downloader =
+            HttpFetcher::new(DOWNLOAD_TIMEOUT)?.with_max_body(MAX_INSTALLER_BYTES as usize);
+        Ok((fetcher, downloader))
+    });
+    let (fetcher, downloader) = match fetchers {
+        Ok(fetchers) => fetchers,
+        Err(e) => {
+            log(&format!("error: cannot create the HTTP client: {e}"));
+            return EXIT_LAUNCHER_FAILURE;
+        }
+    };
+    let check = CheckOnly {
+        data_dir,
+        installed: paths::APP_VERSION,
+        keys,
+        fetcher: &fetcher,
+        downloader: &downloader,
+        installer: &NsisInstaller,
+    };
+    match check::check_only(&check, SystemTime::now().into(), log) {
+        Ok(CheckEnd::NothingToInstall(_) | CheckEnd::Staged { .. })
+        | Ok(CheckEnd::Ran(Handoff::Installed { .. })) => 0,
+        Ok(CheckEnd::Ran(_)) | Err(_) => EXIT_LAUNCHER_FAILURE,
     }
 }

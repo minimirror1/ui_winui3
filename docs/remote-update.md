@@ -226,7 +226,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 10. 런처 (`crates/acc-launcher`, Option B)
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
-슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough)와 4b(크래시 카운트·safe mode·재시작·행 감시)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
 externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
 
 4a 가 하는 일:
@@ -239,8 +239,7 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
 - 로그: `<data_dir>/logs/launcher.log`(`data_dir` 는 앱과 같은 `%LOCALAPPDATA%\com.animatronics.controlcenter`).
   시작(pid, exe, 인자)과 종료(코드 또는 signal, 수명)를 한 줄씩 남긴다. 1 MB 를 넘으면 `launcher.log.1` 로 돌린다.
 - 덮어쓰기(테스트·수동 확인용): `ACC_LAUNCHER_APP_EXE`(앱 경로), `ACC_LAUNCHER_DATA_DIR`(데이터 폴더).
-- 종료 코드 `75`(`acc_update::EXIT_INSTALL_UPDATE`, "업데이트를 받아 두었으니 설치해 달라")는 상수로 정의만 해 두었다.
-  처리는 4c 에서 한다. 4b 에서도 75 는 실패로 세지 않고 그대로 넘긴다.
+- 종료 코드 `75`(`acc_update::EXIT_INSTALL_UPDATE`, "업데이트를 받아 두었으니 설치해 달라")는 4c 에서 처리한다(아래).
 
 4b 가 하는 일(`supervise.rs`, `watchdog.rs`):
 
@@ -264,14 +263,52 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   한 번이라도 바뀐 뒤 5 분(`HEARTBEAT_STALL`) 동안 바뀌지 않으면 앱을 죽이고(job object 가 자식 프로세스까지 정리)
   실패 1회로 센 뒤 재시작한다. 이번 실행 중 파일이 한 번도 바뀌지 않으면 감시는 꺼져 있으므로 지금 버전의 앱은 죽지 않는다.
 - 데이터 폴더를 못 찾으면 4a 와 같이 한 번만 실행하고 세지 않는다.
-- 4b 런처는 앱만 띄운다. 런처보다 오래 살아야 할 프로세스(설치 파일 등)를 띄우는 4c 부터는 job object 의
-  `KILL_ON_JOB_CLOSE` 를 피하도록(breakaway, 또는 job 밖에서 실행) 해야 한다.
+- job object 에는 앱만 들어간다. 4c 의 설치 파일은 런처가 직접 띄우고 끝날 때까지 기다리므로 job 밖에 있고
+  `KILL_ON_JOB_CLOSE` 의 영향을 받지 않는다.
 - 테스트: `cargo test -p acc-launcher`. TEST-ONLY 가짜 앱(`tests/support/fake_child.rs`)이 실행마다 정해진 대로
   종료·panic 기록·healthy 기록·heartbeat 후 멈춤을 하고, 시간은 가짜 시계라 백오프와 5 분 감시가 밀리초 안에 끝난다.
   Windows CI(`windows-build.yml`)도 같은 테스트를 돌린다.
 
-이후 슬라이스: 4c 종료 코드 75 를 받아 설치하기와 `--check-only`,
-4d 캐시해 둔 설치 파일로 롤백, 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
+4c 가 하는 일(`install.rs`, `check.rs`, `lock.rs`, 계약은 `acc_update::handoff`):
+
+- **핸드오프 계약**(앱은 아직 쓰지 않는다. 앱 쪽 연결은 이후 작업): 다운로드한 쪽이 `handoff::stage` 로
+  `<data_dir>/updates/<version>-setup.exe`, `<version>-setup.exe.sig`(tauri 서명 = minisign `.sig` 텍스트의 base64),
+  마지막으로 `pending-update.json` `{version, installer, sig, written_at, rollback}` 을 쓴다. 설치 파일은 `.part` 로 쓴 뒤
+  이름을 바꾼다. `rollback` 은 정책이 `acc.previous` 를 고른 경우에만 true 이고, 그때만 더 낮은 버전이 허용된다.
+- **설치**(`install_pending`): 마커를 읽고 다시 검증한다 — 파일 이름이 `updates/` 안의 평범한 이름인지(`/`, `\`, `:`,
+  `..`, 밖으로 나가는 symlink 거부), 서명이 신뢰 키(컴파일된 primary + break-glass, `COMPILED_PUBKEYS`)인지, 버전이 설치된
+  것보다 높은지. 하나라도 실패하면 실행하지 않고 마커를 지우고 `update-history.json` 에 남긴다. 통과하면 마커를 **먼저** 지우고
+  (설치가 죽어도 무한 재시도하지 않게; 복구는 4d), 앱이 1 시간 안에 만든 snapshot 이 없으면 `backups/<현재 버전>/` 을
+  만들고, NSIS 설치 파일을 `/P /UPDATE` 로 실행해 기다린다. tauri-plugin-updater 의 `installMode: "passive"` 와 같은
+  인자이고, `/R`(설치 후 앱 재시작)은 빼서 런처가 직접 다시 띄운다. 결과(종료 코드)는 `update-history.json` 에 남는다.
+- **언제 설치하나**: 앱이 75 로 끝났을 때(설치 후, 성공이든 실패든 앱을 다시 띄운다. 75 는 일부러 끝낸 것이므로 앱이
+  `started` 로 남겨 두었으면 런처가 `clean_exit` 로 바꿔 실패로 세지 않는다. 한 번 실행에 최대 3회
+  `MAX_INSTALL_HANDOFFS`), 그리고 런처가 시작할 때 이미 준비된 업데이트가 있으면 앱을 띄우기 전에.
+- **실행 중 표시**: 앱을 감시하는 동안 런처는 `<data_dir>/launcher.lock` 에 OS 파일 잠금을 잡는다. 런처가 죽으면 OS 가
+  풀어 주므로 오래된 잠금이 남지 않는다. 잠금을 못 잡은 두 번째 런처는 설치하지 않는다(75 는 4b 처럼 그대로 넘김).
+  launch-state 는 정상 종료 후에도 `healthy` 로 남아 실행 여부를 알 수 없어서 쓰지 않았다.
+- **`--check-only`**(Phase 5 예약 작업용): 앱을 띄우지 않는다. 앱과 같은 순서로 확인한다 — 기억한 엔드포인트 → 채널
+  `stable` 기본 엔드포인트(앱도 아직 채널 설정이 없다), 서명된 manifest, `policy::decide`(kill switch, min_version,
+  rollout; `pc_id` 는 `backend-settings.json` 의 `backendPcId` 만 읽는다) → `status::interpret`. 정책이 설치할 것이 있다고
+  하면(사용자 확인을 기다리는 "제안" 업데이트도 포함 — 예약 작업에는 누를 사람이 없다) 설치 파일을 받아(최대 256 MB,
+  `handoff::MAX_INSTALLER_BYTES`) **쓰기 전에** 서명을 확인하고 stage 한다. 같은 버전이 이미 stage 되어 있으면 다시 받지 않는다.
+  잠금이 잡혀 있으면(앱 실행 중) 그대로 두고 그 런처가 다음 시작 때 설치한다. 아니면 바로 설치하고 앱은 띄우지 않는다.
+  종료 코드: 확인·설치 성공(업데이트 없음 포함) 0, 실패 70.
+- 알려진 한계: 바로가기가 아직 앱을 직접 가리키므로(Phase 5 전) 런처 없이 뜬 앱은 잠금을 잡지 않는다. 지금은
+  `--check-only` 를 수동으로만 돌리므로 문제없지만, 예약 작업은 바로가기 교체(Phase 5)와 함께 켜야 한다. 설치 파일이
+  실행 중인 `acc-launcher.exe` 를 덮어쓰려면 Phase 5 의 `NSIS_HOOK_PREINSTALL` 이름 변경이 필요하다.
+- **버전**: `build.rs` 는 `ACC_VERSION` 이 있으면(비어 있지 않으면) 그것을, 없으면 `tauri.conf.json` `version` 을 넣는다
+  (`src/build_version.rs`). `release.yml` 은 태그 버전(예: `1.1.20-rc.1`)을 `--config` override 로만 앱에 주므로 이렇게
+  해야 두 버전이 같다. 그 빌드 단계의 `env` 에 `ACC_VERSION` 이 이미 있다. **Phase 5: 런처를 externalBin 으로 넣을 때
+  같은 단계(같은 env)에서 빌드해야 한다.**
+- 테스트: 가짜 설치 파일(가짜 앱 바이너리)로 75 → 설치 → 재실행, 잘못된 서명·경로 탈출 거부, 실패한 설치 기록, 잠금 없는
+  런처, 75 반복 상한; `--check-only` 는 127.0.0.1 로컬 서버 + 실제 `HttpFetcher` 로 stage(실행 중)·바로 설치(실행 안 함)·
+  업데이트 없음·변조된 다운로드·크기 상한. 키는 테스트 안에서 만든 TEST-ONLY 임시 키만 쓴다.
+- 이 호스트에서의 Windows 확인: `reqwest`→`rustls`→`ring`(C 코드)을 MSVC 대상으로 빌드할 컴파일러가 없어서,
+  `cargo clippy -p acc-launcher --target x86_64-pc-windows-msvc` 는 `/tmp` 복사본(`HttpFetcher` 만 같은 시그니처의 빈 구현,
+  ring 쓰는 테스트 제외)에서 돌렸다. 실제 컴파일은 Windows CI 가 한다.
+
+이후 슬라이스: 4d 캐시해 둔 설치 파일로 롤백, 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
 
 ## 11. 이 호스트에서 검증하지 않은 것
 
