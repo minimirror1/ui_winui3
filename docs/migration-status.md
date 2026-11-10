@@ -986,6 +986,8 @@ Segoe Fluent 코드포인트(`MOTOR_ID_GLYPH`, `components/SegoeFluentIcon.tsx` 
 | 앱 재시작 | `AppInstance.Restart` | `tauri-plugin-process` `relaunch()` | `ipc/updater.ts` `relaunchApp()` | `capabilities/default.json` `process:allow-restart` | 수동 | `TESTING` | Phase 12. 업데이트 적용 경로(`installUpdate()`)가 `downloadAndInstall()` 후 `relaunch()` 를 부른다. **테마용 재시작은 되살리지 않았다**(§5.2 에서 요구 제거). 실제 재시작 확인은 번들 빌드 필요 |
 | 아이콘 / 로고 자산 | `Assets/*.png` 5종 | Tauri 아이콘 세트 | — | `src-tauri/icons/` | `src/test/release-config.test.ts` | `TESTING` | Phase 12. `app/app-icon.png`(1024×1024) 소스 + `pnpm tauri icon` 로 전 세트 생성 — **Phase 4 이후 깨져 있던 `icons/icon.icns` / `128x128@2x.png` 참조가 해소**됐고 `icon.ico` 도 1종→6종 크기 내장으로 교체. `bundle.icon` 5개 경로 존재를 테스트가 검사. 레거시 `Assets/*.png` 는 전부 **단색 평면 자리표시자**(`#0078D7`, 최대 150×150)여서 가져올 원본이 없었다 → 실제 로고 교체는 TODO (`docs/release-process.md` §9) |
 
+- **1.1.20 (2026-11-10)**: 버전 1.1.20 + 릴리즈 노트. `v1.1.20-rc.1` 태그로 서명 파이프라인(canary) 첫 dry run 예정 — 실제 실행 결과는 아직 없음.
+
 ---
 
 ## 10. 전환 / 검증 (Phase 13)

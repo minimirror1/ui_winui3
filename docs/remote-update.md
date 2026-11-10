@@ -26,7 +26,7 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
 
 - **왜 릴레이인가:** acc-desktop 은 private 이고 그 `GITHUB_TOKEN` 은 다른 저장소에 쓸 수 없다.
   deploy key 는 acc-releases 에 git ref 를 push 할 수 있지만 Releases API 는 못 부른다. 그래서
-  acc-desktop 이 `publish/...` 브랜치(커밋 1개)를 push 하고, acc-releases 의 `publish.yml` 이 자기
+  acc-desktop 이 `publish/...` 브랜치(acc-releases 기본 브랜치 위에 커밋 1개)를 push 하고, acc-releases 의 `publish.yml` 이 자기
   토큰으로 릴리즈를 만든 뒤 브랜치를 지운다.
 - **서명:** 설치 파일과 `latest.json` 둘 다 primary minisign 키로 서명한다. 클라이언트는 매니페스트를
   파싱하기 **전에** 서명을 검증하고(primary 또는 break-glass), 내려받은 설치 파일도 다시 검증한다.
@@ -84,7 +84,10 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
      minisign 형식)로 두고, `make-manifest.mjs verify` 로 **컴파일된 키**에 대해 재검증한다. CI
      secret 이 primary 가 아니면 여기서 멈춘다.
    - `relay.sh publish/v1.1.20-rc.1`: `publish.json {tag, channel}` + `release/*` + `channel/*` 를
-     커밋 1개짜리 브랜치로 acc-releases 에 push (deploy key, github.com ed25519 호스트 키 고정).
+     acc-releases 기본 브랜치를 얕게 clone 한 위에 커밋 1개로 얹어 push (deploy key, github.com
+     ed25519 호스트 키 고정). orphan 이 아닌 이유: GitHub 는 push 된 커밋 트리의 워크플로 파일로
+     push 트리거를 돌리므로, 브랜치에 기본 브랜치의 `.github/workflows/publish.yml` 이 있어야 한다.
+     스테이징 디렉터리에 `.github/` 가 있으면 멈춘다.
 4. **acc-releases `publish.yml`**: prerelease 릴리즈 `v1.1.20-rc.1` 생성(설치 파일 + `.sig`) →
    `canary` 릴리즈(없으면 생성)의 `latest.json` / `latest.json.minisig` 교체 → 브랜치 삭제.
 5. **canary PC**: 다음 확인(시작 10초 후, 이후 4시간마다)에서 서명 검증 → 1.1.20-rc.1 이 더 새로우므로
@@ -191,15 +194,16 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 8. 릴레이 설치 (한 번, owner 승인 후)
 
 1. `release-relay/acc-releases/.github/workflows/publish.yml` 을 acc-releases `main` 의
-   `.github/workflows/publish.yml` 로 복사한다.
+   `.github/workflows/publish.yml` 로 복사한다. **기본 브랜치에 계속 둬야 한다** — 릴레이 브랜치는
+   기본 브랜치 위의 커밋이라 그 시점 기본 브랜치의 `publish.yml` 로 실행된다.
 2. acc-releases ▸ Settings ▸ Actions ▸ General ▸ Workflow permissions = **Read and write**.
 3. acc-releases ▸ Settings ▸ Deploy keys 에 acc-desktop `ACC_RELEASES_DEPLOY_KEY` 의 공개 키가
    **Allow write access** 로 있는지 확인.
 4. (권장) acc-desktop 에 GitHub Environment(예: `release`, required reviewer)를 만들고 세 secret 을 그
    환경으로 옮긴 뒤 release / promote job 에 `environment: release` 를 붙인다 — 지금은 repo secret 이다.
 
-설치 전에도 태그 빌드는 `publish/<tag>` 브랜치까지 push 한다. 설치 후 그 브랜치에 빈 커밋을 다시
-push 하거나 태그 워크플로를 re-run 하면 게시된다. 여러 게시가 동시에 몰리면 acc-releases 의
+설치 전에도 태그 빌드는 `publish/<tag>` 브랜치까지 push 한다. 그 브랜치에는 `publish.yml` 이 없으므로
+설치 후 태그 워크플로를 re-run 해야(기본 브랜치를 다시 clone 해 얹는다) 게시된다. 여러 게시가 동시에 몰리면 acc-releases 의
 `concurrency: publish` 가 대기 중인 하나만 남기므로, 남은 `publish/...` 브랜치는 re-run 으로 처리한다.
 
 ## 9. SmartScreen / 백신 (Authenticode 없음)
@@ -225,4 +229,5 @@ push 하거나 태그 워크플로를 re-run 하면 게시된다. 여러 게시�
   `fetch-channel.sh` 는 외부 네트워크가 필요해 로컬에서 돌리지 않았다.
 - 로컬에서 확인한 것: `make-manifest.mjs` 전 명령(vitest), 진짜 `tauri signer sign` 출력 형식을
   acc-update 가 받는지(`tests/tauri_signer_fixture.rs`, TEST-ONLY 키), `sign-manifest.sh` 가 컴파일된
-  키가 아닌 키를 거부하는지, `relay.sh` 의 커밋 구성(push 는 shim).
+  키가 아닌 키를 거부하는지, `relay.sh` 가 로컬 bare 저장소(`ACC_RELEASES_REMOTE`, 테스트 전용)에 기본 브랜치 위 커밋 1개를
+  push 하는지(`release-relay.test.ts`).

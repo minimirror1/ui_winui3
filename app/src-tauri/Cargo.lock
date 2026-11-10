@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "animatronics-control-center"
-version = "1.1.19"
+version = "1.1.20"
 dependencies = [
  "acc-backend",
  "acc-core",
