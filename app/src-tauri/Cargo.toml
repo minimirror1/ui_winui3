@@ -12,6 +12,7 @@ members = [
     "crates/acc-backend",
     "crates/acc-core",
     "crates/acc-update",
+    "crates/acc-launcher",
 ]
 
 [lib]

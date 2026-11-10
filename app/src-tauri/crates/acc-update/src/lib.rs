@@ -22,3 +22,7 @@ mod testkit;
 /// Re-exported so the app's glue does not need its own `semver` dependency (and cannot drift from the
 /// version type this crate's policy compares).
 pub use semver::Version;
+
+/// The app's exit code for "an update is downloaded, install it", read by `acc-launcher`
+/// (`EX_TEMPFAIL` in sysexits terms). Defined only; nothing acts on it yet.
+pub const EXIT_INSTALL_UPDATE: i32 = 75;

@@ -1,0 +1,37 @@
+[package]
+name = "acc-launcher"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "acc_launcher"
+path = "src/lib.rs"
+
+[[bin]]
+name = "acc-launcher"
+path = "src/main.rs"
+
+# TEST-ONLY stand-in for the app: the integration tests point `ACC_LAUNCHER_APP_EXE` at it.
+# Never bundled (Phase 5 ships `acc-launcher` only).
+[[bin]]
+name = "acc-launcher-fake-child"
+path = "tests/support/fake_child.rs"
+test = false
+doc = false
+
+[dependencies]
+acc-update = { path = "../acc-update" }
+# No `clock` feature, like `acc-update`: the one wall-clock read is `SystemTime::now()` in `run`.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

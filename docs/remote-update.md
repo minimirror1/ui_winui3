@@ -223,7 +223,29 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
   발행자 신원 표시와 SmartScreen 평판뿐이다. 나중에 도입하면 `release.yml` 의
   `certificateThumbprint = null` 덮어쓰기만 바꾸면 된다.
 
-## 10. 이 호스트에서 검증하지 않은 것
+## 10. 런처 (`crates/acc-launcher`, Option B)
+
+앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough)만** 있고, 설치 파일에 포함하는 일(Phase 5:
+externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
+
+4a 가 하는 일:
+
+- 런처와 같은 폴더의 `Animatronics Control Center.exe`(`tauri.conf.json` `productName`)를 실행한다.
+  `--launcher-` 로 시작하는 인자만 빼고 나머지 인자는 그대로 넘긴다. 그다음 앱이 끝날 때까지 기다렸다가 **앱의 종료 코드로 그대로 종료**한다.
+  앱을 실행조차 못 하면(파일 없음 등) 런처는 코드 `70` 으로 종료하고 이유를 로그에 남긴다.
+- Windows: 앱을 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job Object 에 넣는다. 그래서 런처가 죽으면 앱도 함께 죽는다.
+  릴리즈 빌드는 콘솔 창이 없다.
+- 로그: `<data_dir>/logs/launcher.log`(`data_dir` 는 앱과 같은 `%LOCALAPPDATA%\com.animatronics.controlcenter`).
+  시작(pid, exe, 인자)과 종료(코드 또는 signal, 수명)를 한 줄씩 남긴다. 1 MB 를 넘으면 `launcher.log.1` 로 돌린다.
+- 덮어쓰기(테스트·수동 확인용): `ACC_LAUNCHER_APP_EXE`(앱 경로), `ACC_LAUNCHER_DATA_DIR`(데이터 폴더).
+- 종료 코드 `75`(`acc_update::EXIT_INSTALL_UPDATE`, "업데이트를 받아 두었으니 설치해 달라")는 상수로 정의만 해 두었다.
+  처리는 4c 에서 한다.
+
+이후 슬라이스: 4b 연속 크래시 카운트와 `--safe-mode`, 4c 종료 코드 75 를 받아 설치하기와 `--check-only`,
+4d 캐시해 둔 설치 파일로 롤백, 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
+
+## 11. 이 호스트에서 검증하지 않은 것
 
 - 실제 태그 실행(Windows 빌드, secret, deploy key push, acc-releases 워크플로) — 첫 rc 태그가 첫 실행이다.
   `fetch-channel.sh` 는 외부 네트워크가 필요해 로컬에서 돌리지 않았다.
