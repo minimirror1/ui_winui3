@@ -30,6 +30,12 @@ use crate::fsutil::atomic_write;
 /// Conventional file name inside the app's local data directory.
 pub const LAUNCH_STATE_FILE: &str = "launch-state.json";
 
+/// File next to [`LAUNCH_STATE_FILE`] whose modification time the app is to refresh about every
+/// 30 s while it is responsive; `acc-launcher` treats a heartbeat that stops changing as a hang.
+/// Only the name exists so far: the app starts touching it in Phase 5/6, and the launcher's
+/// watchdog stays off for any run that has not touched it.
+pub const HEARTBEAT_FILE: &str = "heartbeat";
+
 /// Failures in a row, for one version, that put the app in safe mode.
 pub const SAFE_MODE_FAILURES: u32 = 2;
 

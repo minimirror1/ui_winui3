@@ -63,6 +63,11 @@ jobs:
           src/test/native-controls.test.ts
           src/test/theme-contrast.test.ts
 
+      # Compiles and runs the launcher's Win32 code (job object, kill) on Windows.
+      - name: Test launcher and update core
+        working-directory: app/src-tauri
+        run: cargo test -p acc-update -p acc-launcher
+
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.
       - name: Build NSIS and MSI installers (unsigned)

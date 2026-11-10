@@ -226,7 +226,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 10. 런처 (`crates/acc-launcher`, Option B)
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
-슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough)만** 있고, 설치 파일에 포함하는 일(Phase 5:
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough)와 4b(크래시 카운트·safe mode·재시작·행 감시)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
 externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
 
 4a 가 하는 일:
@@ -240,9 +240,37 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   시작(pid, exe, 인자)과 종료(코드 또는 signal, 수명)를 한 줄씩 남긴다. 1 MB 를 넘으면 `launcher.log.1` 로 돌린다.
 - 덮어쓰기(테스트·수동 확인용): `ACC_LAUNCHER_APP_EXE`(앱 경로), `ACC_LAUNCHER_DATA_DIR`(데이터 폴더).
 - 종료 코드 `75`(`acc_update::EXIT_INSTALL_UPDATE`, "업데이트를 받아 두었으니 설치해 달라")는 상수로 정의만 해 두었다.
-  처리는 4c 에서 한다.
+  처리는 4c 에서 한다. 4b 에서도 75 는 실패로 세지 않고 그대로 넘긴다.
 
-이후 슬라이스: 4b 연속 크래시 카운트와 `--safe-mode`, 4c 종료 코드 75 를 받아 설치하기와 `--check-only`,
+4b 가 하는 일(`supervise.rs`, `watchdog.rs`):
+
+- 앱과 같은 `<data_dir>/launch-state.json`(`acc_update::launch_state`)을 쓴다. 비교하는 버전은 빌드 때
+  `tauri.conf.json` `version` 에서 컴파일해 넣은 값(`paths::APP_VERSION`)이다. 런처와 앱은 같은 설치 파일로
+  배포되고, 앱이 `launch-state.json` 에 쓰는 버전도 같은 값이다. exe 버전 리소스는 읽지 않는다. 버전이 다르면
+  (예: 4f 에서 예전 런처가 남은 경우) 런처는 crash loop 를 예측하지 않고, 앱 스스로의 판단과 재시작 상한에 맡긴다.
+- 실행 전: 앱이 할 `record_start` 를 사본에 똑같이 해 보고 `safe_mode::decide` 가 crash loop
+  (`SAFE_MODE_FAILURES` = 2회 연속)라고 하면 `--safe-mode` 를 붙여 실행한다.
+- 종료 후 판정: 코드 0 → 끝(재시작 없음). 75 → 그대로 넘김. 그 밖의 코드나 signal 은 이번 실행에 대한 앱의 기록으로 판정한다
+  (`last_start` 가 바뀌었으면 앱이 기록한 것). `failed` 는 앱의 panic hook 이 이미 셌으므로 다시 세지 않는다.
+  `started`(보고 없이 죽음)는 런처가 `failed` 로 바꾼다. 앱도 다음 시작 때 어차피 1회로 세므로 합계는 같다.
+  `healthy`·`clean_exit` 는 세지 않는다. 기록이 없으면(앱이 `setup` 전에 죽음) 30 초(`FAST_FAILURE`) 안에
+  끝난 경우만 실패로 보고, 앱이 썼을 내용(`record_start` + 실패)을 런처가 대신 쓴다. 상세 문구는
+  `launcher: exit code N after Xs` 이다.
+- 재시작: 실패로 센 경우에만, 실행 한 번에 최대 3회(`MAX_AUTO_RESTARTS`), 2·4·8 초 간격으로 다시 실행한다. 두 번
+  연속 실패하면 세 번째는 `--safe-mode` 로 뜬다. safe mode 실행이 실패하면(직접 `--safe-mode`/`ACC_SAFE_MODE` 로 띄운
+  경우 포함) 더 재시작하지 않는다. 그 이후의 복구는 4c/4d 에서 한다.
+- 행 감시: 앱이 `<data_dir>/heartbeat`(`acc_update::launch_state::HEARTBEAT_FILE`)를 약 30 초마다 갱신하기로 한다.
+  **앱은 아직 이 파일을 쓰지 않는다**(Phase 5/6 에서 앱 쪽에 추가). 런처는 1 초마다 수정 시각을 보고, 이번 실행 중
+  한 번이라도 바뀐 뒤 5 분(`HEARTBEAT_STALL`) 동안 바뀌지 않으면 앱을 죽이고(job object 가 자식 프로세스까지 정리)
+  실패 1회로 센 뒤 재시작한다. 이번 실행 중 파일이 한 번도 바뀌지 않으면 감시는 꺼져 있으므로 지금 버전의 앱은 죽지 않는다.
+- 데이터 폴더를 못 찾으면 4a 와 같이 한 번만 실행하고 세지 않는다.
+- 4b 런처는 앱만 띄운다. 런처보다 오래 살아야 할 프로세스(설치 파일 등)를 띄우는 4c 부터는 job object 의
+  `KILL_ON_JOB_CLOSE` 를 피하도록(breakaway, 또는 job 밖에서 실행) 해야 한다.
+- 테스트: `cargo test -p acc-launcher`. TEST-ONLY 가짜 앱(`tests/support/fake_child.rs`)이 실행마다 정해진 대로
+  종료·panic 기록·healthy 기록·heartbeat 후 멈춤을 하고, 시간은 가짜 시계라 백오프와 5 분 감시가 밀리초 안에 끝난다.
+  Windows CI(`windows-build.yml`)도 같은 테스트를 돌린다.
+
+이후 슬라이스: 4c 종료 코드 75 를 받아 설치하기와 `--check-only`,
 4d 캐시해 둔 설치 파일로 롤백, 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
 
 ## 11. 이 호스트에서 검증하지 않은 것

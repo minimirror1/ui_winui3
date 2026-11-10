@@ -16,6 +16,10 @@ pub const APP_IDENTIFIER: &str = "com.animatronics.controlcenter";
 /// app as `<productName>.exe`.
 pub const PRODUCT_NAME: &str = "Animatronics Control Center";
 
+/// `tauri.conf.json` `version`, compiled in by `build.rs`: the version of the app installed next to
+/// this launcher (both ship in one installer), as the app writes it into `launch-state.json`.
+pub const APP_VERSION: &str = env!("ACC_LAUNCHER_APP_VERSION");
+
 /// The app's file name next to the launcher in an installed copy.
 #[cfg(windows)]
 pub const APP_EXE_NAME: &str = "Animatronics Control Center.exe";
@@ -137,6 +141,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(conf).unwrap()).unwrap();
         assert_eq!(conf["identifier"], APP_IDENTIFIER);
         assert_eq!(conf["productName"], PRODUCT_NAME);
+        assert_eq!(conf["version"], APP_VERSION);
         assert!(
             conf.get("mainBinaryName").is_none(),
             "mainBinaryName now names the installed exe; update APP_EXE_NAME"

@@ -1,11 +1,13 @@
 //! Runs the real `acc-launcher` binary against the TEST-ONLY fake child (`tests/support`).
+//! Restart and crash-loop behaviour is in `tests/supervise.rs` (fake clock, no real backoff).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use acc_launcher::paths::{APP_EXE_ENV, DATA_DIR_ENV};
+use acc_launcher::paths::{APP_EXE_ENV, APP_VERSION, DATA_DIR_ENV};
 use acc_launcher::EXIT_LAUNCHER_FAILURE;
+use acc_update::launch_state::{LaunchState, LAUNCH_STATE_FILE};
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_acc-launcher");
 const FAKE_CHILD: &str = env!("CARGO_BIN_EXE_acc-launcher-fake-child");
@@ -16,13 +18,24 @@ fn launcher(data_dir: &Path, app_exe: &str) -> Command {
     cmd.env(APP_EXE_ENV, app_exe).env(DATA_DIR_ENV, data_dir);
     for knob in [
         "FAKE_CHILD_ARGS_OUT",
+        "FAKE_CHILD_RUNS",
+        "FAKE_CHILD_DATA_DIR",
+        "FAKE_CHILD_VERSION",
         "FAKE_CHILD_SLEEP_MS",
-        "FAKE_CHILD_ABORT",
-        "FAKE_CHILD_EXIT_CODE",
+        "FAKE_CHILD_PLAN",
+        acc_update::safe_mode::SAFE_MODE_ENV,
     ] {
         cmd.env_remove(knob);
     }
     cmd
+}
+
+/// The fake child records its start like the app does, then follows `plan`. A non-zero exit
+/// after `healthy-` is not a failed launch, so the launcher passes it through without restarting.
+fn as_app<'a>(cmd: &'a mut Command, data_dir: &Path, plan: &str) -> &'a mut Command {
+    cmd.env("FAKE_CHILD_DATA_DIR", data_dir)
+        .env("FAKE_CHILD_VERSION", APP_VERSION)
+        .env("FAKE_CHILD_PLAN", plan)
 }
 
 fn run(cmd: &mut Command) -> Output {
@@ -71,8 +84,11 @@ fn exits_with_the_app_exit_code() {
     // 75 (`EXIT_INSTALL_UPDATE`) is not acted on yet: it passes through like any other code.
     for code in [0, 3, acc_update::EXIT_INSTALL_UPDATE] {
         let dir = tempfile::tempdir().unwrap();
-        let out =
-            run(launcher(dir.path(), FAKE_CHILD).env("FAKE_CHILD_EXIT_CODE", code.to_string()));
+        let out = run(as_app(
+            &mut launcher(dir.path(), FAKE_CHILD),
+            dir.path(),
+            &format!("healthy-exit:{code}"),
+        ));
         assert_eq!(out.status.code(), Some(code), "{out:?}");
     }
 }
@@ -80,16 +96,23 @@ fn exits_with_the_app_exit_code() {
 #[test]
 fn logs_start_and_exit_with_pid_code_and_lifetime() {
     let dir = tempfile::tempdir().unwrap();
-    let out = run(launcher(dir.path(), FAKE_CHILD)
-        .env("FAKE_CHILD_EXIT_CODE", "3")
-        .env("FAKE_CHILD_SLEEP_MS", "300")
-        .arg("--safe-mode"));
+    let out = run(as_app(
+        &mut launcher(dir.path(), FAKE_CHILD),
+        dir.path(),
+        "healthy-exit:3",
+    )
+    .env("FAKE_CHILD_SLEEP_MS", "300")
+    .arg("--safe-mode"));
     assert_eq!(out.status.code(), Some(3));
 
     let log = read_log(dir.path());
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.len(), 2, "{log}");
+    assert_eq!(lines.len(), 3, "{log}");
     let (start, exit) = (lines[0], lines[1]);
+    assert!(
+        lines[2].contains(" not counted as a failed launch"),
+        "{log}"
+    );
     // Each line starts with an RFC 3339 UTC timestamp.
     for line in &lines {
         let stamp = line.split(' ').next().unwrap();
@@ -108,7 +131,7 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
 
     // A second run appends.
     run(&mut launcher(dir.path(), FAKE_CHILD));
-    assert_eq!(read_log(dir.path()).lines().count(), 4);
+    assert_eq!(read_log(dir.path()).lines().count(), 5);
 }
 
 fn chrono_like(stamp: &str) -> bool {
@@ -136,7 +159,39 @@ fn missing_app_exe_is_a_clear_error_not_a_panic() {
 #[test]
 fn a_killed_app_is_logged_as_killed_and_exits_128_plus_signal() {
     let dir = tempfile::tempdir().unwrap();
-    let out = run(launcher(dir.path(), FAKE_CHILD).env("FAKE_CHILD_ABORT", "1"));
+    let out = run(as_app(
+        &mut launcher(dir.path(), FAKE_CHILD),
+        dir.path(),
+        "healthy-abort",
+    ));
     assert_eq!(out.status.code(), Some(128 + 6), "{out:?}"); // SIGABRT
     assert!(read_log(dir.path()).contains("signal=6 killed"));
+}
+
+/// The wiring of 4b in the real binary: `APP_VERSION` is what the launcher compares, and a crash
+/// loop recorded by earlier runs of it adds `--safe-mode`.
+#[test]
+fn a_recorded_crash_loop_of_the_installed_version_adds_safe_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let args_out = dir.path().join("args.txt");
+    let mut crashed = LaunchState::default();
+    for _ in 0..2 {
+        crashed.record_start(APP_VERSION, std::time::SystemTime::now().into());
+        crashed.record_failure_with("earlier crash");
+    }
+    crashed.save(&dir.path().join(LAUNCH_STATE_FILE)).unwrap();
+
+    let out = run(launcher(dir.path(), FAKE_CHILD)
+        .env("FAKE_CHILD_ARGS_OUT", &args_out)
+        .arg("-v"));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(fs::read_to_string(&args_out).unwrap(), "-v\n--safe-mode\n");
+    assert!(read_log(dir.path()).contains("crash loop: 2 failed launches of"));
+
+    // Another version's crash loop says nothing about the installed one.
+    crashed.version = "0.0.1".into();
+    crashed.save(&dir.path().join(LAUNCH_STATE_FILE)).unwrap();
+    let out = run(launcher(dir.path(), FAKE_CHILD).env("FAKE_CHILD_ARGS_OUT", &args_out));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(fs::read_to_string(&args_out).unwrap(), "");
 }
