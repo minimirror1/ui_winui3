@@ -226,7 +226,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 10. 런처 (`crates/acc-launcher`, Option B)
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
-슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백), 4e(WebView2 확인·bootstrapper)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
 externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
 
 4a 가 하는 일:
@@ -336,7 +336,24 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   직전 버전 설치 파일, 캐시 서명 불일치 → 건너뜀, 쓸 것 없음 → 오류(로그 경로), 서버의 `acc.previous` 롤백 우선, 시도 상한(같은 실행 안과
   다음 시작), healthy 후 초기화. 캐시 선택/정리는 `cache.rs` 표 테스트.
 
-이후 슬라이스: 4e WebView2 확인, 4f `--self-test` 와 `.old` 교체.
+4e 가 하는 일(`webview2.rs`):
+
+- 앱을 띄우기 **전에**(staged 설치·복구보다도 먼저) WebView2 Evergreen 런타임을 확인한다. EdgeUpdate 클라이언트
+  `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` 의 `pv` 값을 `HKLM\SOFTWARE\WOW6432Node\…\Clients`, `HKLM\SOFTWARE\…\Clients`,
+  `HKCU\Software\…\Clients` 순서로 읽는다. 값이 없거나 비었거나 `0.0.0.0` 이면 없음.
+  Windows 밖에서는 항상 있음으로 본다.
+- 없으면 런처 옆의 `MicrosoftEdgeWebview2Setup.exe`(Phase 5 에서 함께 넣는다)를 `/silent /install` 로 실행해 기다리고 다시 확인한다.
+  bootstrapper 의 종료 코드는 로그에만 남기고 판단은 두 번째 확인으로 한다. 앱의 job object 밖에서 런처가 직접 띄운다(4c 설치 파일과 같음).
+- 그래도 없거나 bootstrapper 가 없으면 한국어+영어 `MessageBoxW`(다운로드 주소 https://go.microsoft.com/fwlink/p/?LinkId=2124703,
+  이유, `launcher.log` 경로)를 보이고 앱을 띄우지 않고 코드 `69`(`EXIT_WEBVIEW2_MISSING`)로 끝낸다. `launch-state.json` 은
+  건드리지 않으므로 실패로 세지 않고 safe mode·복구도 일어나지 않는다(복구의 `/P /UPDATE` 재설치는 WebView2 를 설치하지 않으므로
+  여기서 막아야 한다). `--check-only` 는 앱을 띄우지 않으므로 확인하지 않는다.
+- `ACC_LAUNCHER_SKIP_WEBVIEW2=1` 이면 건너뛴다(테스트·수동 확인용, 로그에 한 줄 남긴다).
+- 테스트(`tests/webview2.rs`): 가짜 probe·가짜 bootstrapper 실행기 + 실제 `supervise` + 가짜 앱으로 있음 → 실행, 없음 + 설치 성공 → 실행,
+  없음 + 실패(파일 없음·여전히 없음·실행 불가) → 메시지, 실행 안 함, `launch-state.json` 그대로; `pv` 문자열 해석과 레지스트리 순서는 단위 테스트.
+  **Windows 에서 확인할 것**: 실제 레지스트리 읽기, 관리자 아닌 계정에서 bootstrapper 의 per-user 설치(HKCU), 오프라인 PC 에서의 메시지.
+
+이후 슬라이스: 4f `--self-test` 와 `.old` 교체.
 
 ## 11. 이 호스트에서 검증하지 않은 것
 

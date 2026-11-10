@@ -6,16 +6,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use acc_launcher::paths::{APP_EXE_ENV, APP_VERSION, DATA_DIR_ENV};
+use acc_launcher::webview2::SKIP_ENV;
 use acc_launcher::EXIT_LAUNCHER_FAILURE;
 use acc_update::launch_state::{LaunchState, LAUNCH_STATE_FILE};
 
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_acc-launcher");
 const FAKE_CHILD: &str = env!("CARGO_BIN_EXE_acc-launcher-fake-child");
 
-/// The launcher with a fresh data dir, pointed at `app_exe`, fake-child knobs cleared.
+/// The launcher with a fresh data dir, pointed at `app_exe`, fake-child knobs cleared, WebView2
+/// check skipped (a Windows CI runner's registry is not this test's subject).
 fn launcher(data_dir: &Path, app_exe: &str) -> Command {
     let mut cmd = Command::new(LAUNCHER);
-    cmd.env(APP_EXE_ENV, app_exe).env(DATA_DIR_ENV, data_dir);
+    cmd.env(APP_EXE_ENV, app_exe)
+        .env(DATA_DIR_ENV, data_dir)
+        .env(SKIP_ENV, "1");
     for knob in [
         "FAKE_CHILD_ARGS_OUT",
         "FAKE_CHILD_RUNS",
@@ -107,10 +111,14 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
 
     let log = read_log(dir.path());
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.len(), 3, "{log}");
-    let (start, exit) = (lines[0], lines[1]);
+    assert_eq!(lines.len(), 4, "{log}");
     assert!(
-        lines[2].contains(" not counted as a failed launch"),
+        lines[0].ends_with(" ACC_LAUNCHER_SKIP_WEBVIEW2=1: not checking for WebView2"),
+        "{log}"
+    );
+    let (start, exit) = (lines[1], lines[2]);
+    assert!(
+        lines[3].contains(" not counted as a failed launch"),
         "{log}"
     );
     // Each line starts with an RFC 3339 UTC timestamp.
@@ -131,7 +139,23 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
 
     // A second run appends.
     run(&mut launcher(dir.path(), FAKE_CHILD));
-    assert_eq!(read_log(dir.path()).lines().count(), 5);
+    assert_eq!(read_log(dir.path()).lines().count(), 7);
+}
+
+/// The real binary runs the WebView2 check before the app; off Windows the probe always passes.
+#[cfg(not(windows))]
+#[test]
+fn the_webview2_check_runs_before_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = run(launcher(dir.path(), FAKE_CHILD).env_remove(SKIP_ENV));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let log = read_log(dir.path());
+    let lines: Vec<&str> = log.lines().collect();
+    assert!(
+        lines[0].ends_with(" WebView2 runtime not needed off Windows"),
+        "{log}"
+    );
+    assert!(lines[1].contains(" start pid="), "{log}");
 }
 
 fn chrono_like(stamp: &str) -> bool {

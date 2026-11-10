@@ -3,10 +3,11 @@
 //! log, exit with the app's code. Slice 4b (`supervise`): count failed launches, safe mode after a
 //! crash loop, bounded restarts, hang watchdog. Slice 4c (`install`, `check`): install a staged
 //! update on exit code 75, and `--check-only`. Slice 4d (`recovery`, `cache`): repair an install
-//! that fails in safe mode too or will not start, from the server or the cached installers. No
-//! Tauri, no WebView.
+//! that fails in safe mode too or will not start, from the server or the cached installers. Slice
+//! 4e (`webview2`): make sure the WebView2 runtime is installed before the app starts. No Tauri, no
+//! WebView.
 //!
-//! Everything but the Win32 job object and message box (`platform`) is plain `std` and tested on
+//! Everything but the Win32 job object, message box and registry read (`platform`) is plain `std` and tested on
 //! Linux with the TEST-ONLY `acc-launcher-fake-child` binary and a fake `watchdog::Clock`.
 
 pub mod args;
@@ -23,6 +24,7 @@ mod platform;
 pub mod recovery;
 pub mod supervise;
 pub mod watchdog;
+pub mod webview2;
 
 use std::cell::OnceCell;
 use std::ffi::OsString;
@@ -43,10 +45,15 @@ use outcome::ChildOutcome;
 use recovery::Fetchers;
 use supervise::{RunEnd, Target};
 use watchdog::{Clock, HeartbeatWatch, SystemClock, WATCH_POLL};
+use webview2::{Gate, SilentBootstrapper, SystemProbe};
 
 /// The launcher's own exit code when it could not run the app at all (missing exe, spawn
 /// failure). `EX_SOFTWARE` in sysexits terms, away from `acc_update::EXIT_INSTALL_UPDATE` (75).
 pub const EXIT_LAUNCHER_FAILURE: i32 = 70;
+
+/// The launcher's exit code when the WebView2 runtime is missing and could not be installed
+/// (`EX_UNAVAILABLE`). The app was not started, so nothing was counted.
+pub const EXIT_WEBVIEW2_MISSING: i32 = 69;
 
 #[derive(Debug)]
 pub enum LaunchError {
@@ -138,6 +145,20 @@ pub fn launch(
     })
 }
 
+/// The WebView2 check (4e), then `start` (the app run). A missing runtime returns
+/// [`EXIT_WEBVIEW2_MISSING`] before anything is spawned, counted or recovered: the app would only
+/// die in Tauri's runtime check, and a reinstall (`/P /UPDATE`) does not bring WebView2 back.
+pub fn gate_then_start(
+    gate: &Gate,
+    log: &mut dyn FnMut(&str),
+    start: impl FnOnce(&mut dyn FnMut(&str)) -> Result<i32, LaunchError>,
+) -> Result<i32, LaunchError> {
+    match webview2::ensure(gate, log) {
+        Ok(_) => start(log),
+        Err(_) => Ok(EXIT_WEBVIEW2_MISSING),
+    }
+}
+
 /// The whole launcher process: resolve paths from the environment, run (and if need be restart)
 /// the app, return the exit code `main` passes to `std::process::exit`. Never panics on a missing
 /// app or data dir.
@@ -190,8 +211,8 @@ pub fn run() -> i32 {
         };
     }
 
-    let exe = match std::env::current_exe() {
-        Ok(own) => paths::app_exe(&own, std::env::var_os(paths::APP_EXE_ENV)),
+    let own = match std::env::current_exe() {
+        Ok(own) => own,
         Err(e) => {
             log(&format!(
                 "error: cannot locate the launcher executable: {e}"
@@ -199,10 +220,21 @@ pub fn run() -> i32 {
             return EXIT_LAUNCHER_FAILURE;
         }
     };
+    let exe = paths::app_exe(&own, std::env::var_os(paths::APP_EXE_ENV));
+    let skip_webview2 = std::env::var(webview2::SKIP_ENV).ok();
+    let bootstrapper = own.with_file_name(webview2::BOOTSTRAPPER_NAME);
+    let gate = Gate {
+        skip_env: skip_webview2.as_deref(),
+        probe: &SystemProbe,
+        bootstrapper: &bootstrapper,
+        runner: &SilentBootstrapper,
+        alert: &platform::alert,
+        log_file: log_file.as_deref(),
+    };
     let clock = SystemClock::default();
     let fetcher = LazyHttp::new(FETCH_TIMEOUT, None);
     let downloader = LazyHttp::new(DOWNLOAD_TIMEOUT, Some(MAX_INSTALLER_BYTES as usize));
-    let result = match &data_dir {
+    let result = gate_then_start(&gate, &mut log, |log| match &data_dir {
         Some(data_dir) => {
             let safe_mode_env = std::env::var(acc_update::safe_mode::SAFE_MODE_ENV).ok();
             let target = Target {
@@ -219,7 +251,7 @@ pub fn run() -> i32 {
                 }),
                 alert: &platform::alert,
             };
-            supervise::supervise(&target, &clock, &mut log)
+            supervise::supervise(&target, &clock, log)
         }
         // Nowhere to keep counts or look for a heartbeat: a plain passthrough run.
         None => launch(
@@ -227,10 +259,10 @@ pub fn run() -> i32 {
             &app_args,
             &mut HeartbeatWatch::disabled(),
             &clock,
-            &mut log,
+            log,
         )
         .map(|end| end.outcome.exit_code()),
-    };
+    });
     match result {
         Ok(code) => code,
         Err(e) => {
