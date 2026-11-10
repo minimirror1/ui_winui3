@@ -262,4 +262,14 @@ describe("the real ko/en topic set", () => {
 
     expect(() => validateHeadingParity(koHeadings, enHeadings, koHeadings.keys())).not.toThrow();
   });
+
+  it("the app-settings topic documents updates in both languages", () => {
+    for (const lang of ["ko", "en"] as const) {
+      const topic = getTopic(lang, "app-settings")!;
+      const headings = new Set(renderTopic(topic.body, lang).headings.map((h) => h.id));
+      for (const anchor of ["업데이트", "자동-확인", "필수-업데이트", "설정-안-됨", "안전-모드", "설정-백업"]) {
+        expect(headings.has(anchor), `${lang}: #${anchor}`).toBe(true);
+      }
+    }
+  });
 });

@@ -9,7 +9,10 @@
 //!    [`LaunchState::record_healthy`].
 //! 3. When something reports a failure explicitly (panic hook, launcher seeing a fast non-zero
 //!    exit): [`LaunchState::record_failure`].
-//! 4. `save` after each change.
+//! 4. When the process exits on purpose before it was declared healthy but after the UI had come
+//!    up (the operator closed the window early): [`LaunchState::record_clean_exit`], so a short
+//!    but fine session is not mistaken for a crash by the next start.
+//! 5. `save` after each change.
 //!
 //! A launch that dies without anyone calling step 2 or 3 is caught by step 1 on the next start:
 //! the record still says `started`. The counter belongs to one version; a different version
@@ -37,6 +40,9 @@ pub enum LaunchResult {
     Started,
     Healthy,
     Failed,
+    /// Exited on purpose after the UI was up, without having lived long enough to be `Healthy`.
+    /// Counts as neither a failure nor a recovery: the streak stays as it was.
+    CleanExit,
     /// Nothing recorded, or a value written by a newer build this one does not know.
     #[default]
     #[serde(other)]
@@ -52,7 +58,13 @@ pub struct LaunchState {
     pub last_start: Option<DateTime<Utc>>,
     pub last_result: LaunchResult,
     pub healthy: bool,
+    /// What the last explicit failure said (a panic message), for the recovery page. Cleared by a
+    /// healthy launch and by a new version.
+    pub last_failure: Option<String>,
 }
+
+/// Longest `last_failure` kept: enough for a panic message and its location, not a backtrace.
+const MAX_FAILURE_DETAIL_CHARS: usize = 400;
 
 impl LaunchState {
     /// Missing, unreadable or corrupt files give the default record: a damaged state file must
@@ -78,6 +90,7 @@ impl LaunchState {
         if self.version != version {
             self.version = version.to_owned();
             self.consecutive_failures = 0;
+            self.last_failure = None;
         } else if self.last_result == LaunchResult::Started {
             self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         }
@@ -91,6 +104,7 @@ impl LaunchState {
         self.consecutive_failures = 0;
         self.last_result = LaunchResult::Healthy;
         self.healthy = true;
+        self.last_failure = None;
     }
 
     /// The current launch is known to have failed.
@@ -98,6 +112,23 @@ impl LaunchState {
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         self.last_result = LaunchResult::Failed;
         self.healthy = false;
+    }
+
+    /// [`Self::record_failure`], remembering what went wrong (cut to a sane length).
+    pub fn record_failure_with(&mut self, detail: &str) {
+        self.record_failure();
+        let detail = detail.trim();
+        self.last_failure =
+            (!detail.is_empty()).then(|| detail.chars().take(MAX_FAILURE_DETAIL_CHARS).collect());
+    }
+
+    /// The process is exiting on purpose. Only a launch still marked `started` changes: it stops
+    /// being "ended without reporting", so the next start does not count it. An earlier healthy or
+    /// failed record is left alone.
+    pub fn record_clean_exit(&mut self) {
+        if self.last_result == LaunchResult::Started {
+            self.last_result = LaunchResult::CleanExit;
+        }
     }
 
     /// `version` has failed [`SAFE_MODE_FAILURES`] launches in a row. Another version's failures
@@ -287,6 +318,60 @@ mod tests {
         assert_eq!(value["last_result"], "started");
         assert_eq!(value["healthy"], false);
         assert_eq!(value["last_start"], "2023-11-14T22:13:20Z");
+    }
+
+    #[test]
+    fn a_clean_exit_is_not_counted_by_the_next_start_and_keeps_the_streak() {
+        let mut s = LaunchState::default();
+        s.record_start("1.1.20", t(0));
+        s.record_failure();
+
+        s.record_start("1.1.20", t(10));
+        s.record_clean_exit(); // closed on purpose after the UI came up
+        assert_eq!(s.last_result, LaunchResult::CleanExit);
+        s.record_start("1.1.20", t(20));
+        assert_eq!(s.consecutive_failures, 1, "neither counted nor forgiven");
+    }
+
+    #[test]
+    fn a_clean_exit_does_not_overwrite_healthy_or_failed() {
+        let mut healthy = LaunchState::default();
+        healthy.record_start("1.1.20", t(0));
+        healthy.record_healthy();
+        healthy.record_clean_exit();
+        assert_eq!(healthy.last_result, LaunchResult::Healthy);
+
+        let mut failed = LaunchState::default();
+        failed.record_start("1.1.20", t(0));
+        failed.record_failure();
+        failed.record_clean_exit();
+        assert_eq!(failed.last_result, LaunchResult::Failed);
+    }
+
+    #[test]
+    fn failure_detail_is_kept_trimmed_and_cleared_by_healthy_and_new_versions() {
+        let mut s = LaunchState::default();
+        s.record_start("1.1.20", t(0));
+        s.record_failure_with("  panic at lib.rs:1: boom \n");
+        assert_eq!(s.consecutive_failures, 1);
+        assert_eq!(s.last_failure.as_deref(), Some("panic at lib.rs:1: boom"));
+
+        s.record_failure_with("   ");
+        assert_eq!(s.last_failure, None, "a blank detail records no text");
+
+        s.record_failure_with(&"x".repeat(5_000));
+        assert_eq!(
+            s.last_failure.as_deref().map(|d| d.chars().count()),
+            Some(400)
+        );
+
+        s.record_start("1.1.21", t(10));
+        assert_eq!(s.last_failure, None);
+
+        s.record_failure_with("again");
+        s.record_start("1.1.21", t(20));
+        s.record_healthy();
+        assert_eq!(s.last_failure, None);
     }
 
     #[test]

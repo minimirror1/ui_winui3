@@ -253,6 +253,10 @@ pub fn backend_tasks_set_allowed(app: AppHandle, allowed: bool) -> Result<usize,
         stop_backend_services(&app);
         return Ok(0);
     }
+    // Safe mode starts no backend services (the page asking is not the React app anyway).
+    if crate::launch::safe_mode().is_some() {
+        return Ok(0);
+    }
 
     start_backend_services(&app, true)
 }

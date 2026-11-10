@@ -1,6 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent, within } from "@testing-library/react";
+import { appFrontendReady } from "@/ipc/updater";
 import App from "./App";
+
+// Only the ready signal is stubbed; the rest of the updater ipc rejects outside a Tauri webview
+// like every other command here.
+vi.mock("@/ipc/updater", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ipc/updater")>()),
+  appFrontendReady: vi.fn(() => Promise.resolve()),
+}));
 
 // Flushes the rejected IPC promises (`getAppVersion`, `getAppSettings`, ...) that fire when
 // rendering outside a Tauri webview, so later assertions don't trip React's act() warning.
@@ -11,10 +20,25 @@ async function flushIpc() {
 }
 
 describe("App shell routing", () => {
+  beforeEach(() => {
+    vi.mocked(appFrontendReady).mockClear();
+  });
+
   // `HashRouter` reads/writes the real `window.location.hash` — reset it so one test's route
   // never leaks into the next.
   afterEach(() => {
     window.location.hash = "";
+  });
+
+  it("tells the backend the frontend is ready exactly once, even under StrictMode", async () => {
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await flushIpc();
+
+    expect(appFrontendReady).toHaveBeenCalledTimes(1);
   });
 
   it("redirects to the dashboard by default and renders the sidebar nav", async () => {

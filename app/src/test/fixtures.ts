@@ -1,4 +1,5 @@
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import type { UpdaterStatus } from "@/ipc/updater";
 
 /** A promise settled from outside, so a test controls exactly when an awaited call "returns". */
 export function deferred<T>(): {
@@ -36,6 +37,25 @@ export function makeDevice(overrides: Partial<DeviceDto> = {}): DeviceDto {
     addressHex: "—",
     motionDataCount: 0,
     motionCreatedAt: null,
+    ...overrides,
+  };
+}
+
+/** An idle `UpdaterStatus` for a PC that has never checked (nothing on offer, no error), so a test names only what it reads. */
+export function makeUpdaterStatus(overrides: Partial<UpdaterStatus> = {}): UpdaterStatus {
+  return {
+    state: "idle",
+    currentVersion: "1.1.19",
+    channel: "stable",
+    lastCheckAt: null,
+    available: null,
+    progress: null,
+    error: null,
+    required: false,
+    notConfiguredReason: null,
+    safeMode: null,
+    waitingFor: [],
+    launchFailure: null,
     ...overrides,
   };
 }

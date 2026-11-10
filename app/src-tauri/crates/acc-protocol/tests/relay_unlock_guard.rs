@@ -113,3 +113,29 @@ fn seconds_remaining_counts_down_like_the_one_second_ticker() {
         "만료 후에도 음수로 내려가지 않는다"
     );
 }
+
+/// 읽기 전용 질의 `any_unlocked` — 앱 업데이터가 "릴레이 유효창이 살아 있는 동안은 재시작하지
+/// 않는다" 를 판단하는 데만 쓴다. 판정(`authorize`)과는 무관해야 한다.
+#[test]
+fn any_unlocked_tracks_live_windows_across_devices_without_changing_them() {
+    let mut guard = RelayUnlockGuard::new();
+    assert!(!guard.any_unlocked(0), "해제한 장치가 없으면 거짓");
+
+    guard.unlock(1, 0);
+    guard.unlock(2, 10_000);
+    assert!(guard.any_unlocked(0));
+    assert!(guard.any_unlocked(LOCK_MS - 1));
+    assert!(
+        guard.any_unlocked(LOCK_MS),
+        "먼저 만료돼도 다른 장치의 유효창이 남아 있으면 참"
+    );
+    assert!(guard.any_unlocked(10_000 + LOCK_MS - 1));
+    assert!(!guard.any_unlocked(10_000 + LOCK_MS), "모두 만료되면 거짓");
+
+    guard.unlock(3, 50_000);
+    guard.lock(3);
+    assert!(!guard.any_unlocked(50_000), "명시적 잠금은 즉시 반영된다");
+
+    // 질의가 상태를 바꾸지 않는다.
+    assert!(guard.authorize(2, 10_000).is_ok());
+}

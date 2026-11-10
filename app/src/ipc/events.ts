@@ -22,3 +22,7 @@ export const TIME_SYNC_STATUS_EVENT = "time://sync-status";
 export const MOTION_TRANSFER_PROGRESS_EVENT = "motion://transfer-progress";
 /** Emitted once per finished step by `backend_connection_test` — see `useConnectionTestEvents`. */
 export const BACKEND_CONNECTION_TEST_STEP_EVENT = "backend://connection-test-step";
+/** Full `UpdaterStatus`, emitted by the self-updater on every change — see `updaterStore`. */
+export const UPDATER_STATUS_EVENT = "updater://status";
+/** `{ downloaded, total }` while an update downloads — see `updaterStore`. */
+export const UPDATER_PROGRESS_EVENT = "updater://progress";

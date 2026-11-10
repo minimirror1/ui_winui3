@@ -72,6 +72,11 @@ pub struct MotionTransferControl {
 }
 
 impl MotionTransferControl {
+    /// Whether a transfer loop is running right now (the app updater does not restart under one).
+    pub(crate) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+
     /// Whether the transfer in flight has been asked to stop. Checked at chunk boundaries.
     fn is_cancelled(&self) -> bool {
         self.cancel_requested.load(Ordering::Relaxed)

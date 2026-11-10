@@ -1,10 +1,12 @@
 pub mod background;
 pub mod commands;
 pub mod events;
+pub mod launch;
 mod logging;
 mod panic_hook;
 pub mod polling;
 mod state;
+pub mod updater;
 
 use tauri::Manager;
 
@@ -25,6 +27,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Safe mode shows `recovery.html` instead of the React app; see `launch.rs`.
+        .on_page_load(|webview, payload| launch::redirect_to_recovery(webview, payload))
         .setup(|app| {
             let data_dir = app.path().app_local_data_dir()?;
 
@@ -40,13 +44,25 @@ pub fn run() {
                 Box::leak(Box::new(guard));
             }
 
-            let state = AppState::new(data_dir);
+            // Before `AppState::new`: records this start (a launch that never finishes is counted
+            // by the next one) and decides safe mode. See `launch.rs`.
+            let safe_mode = launch::begin(&data_dir, &app.package_info().version.to_string());
+
+            let state = AppState::new(data_dir.clone());
 
             // Cloned before `.manage()` takes ownership: both background tasks outlive any single
             // command invocation, so they hold the `Arc`s directly instead of reaching for
             // `State<AppState>` on every tick.
             let taps = state.traffic.clone();
             app.manage(state);
+
+            // Also in safe mode: the recovery page's "지금 업데이트" needs it.
+            updater::start(app.handle(), data_dir);
+
+            // Safe mode runs none of the background loops below.
+            if safe_mode.is_some() {
+                return Ok(());
+            }
 
             let handle = app.handle().clone();
             let flush_taps = taps.clone();
@@ -84,6 +100,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             background::backend_tasks_set_allowed,
             commands::app_version,
+            launch::app_frontend_ready,
             commands::backend::api_key_get_presence,
             commands::backend::api_key_set,
             commands::backend::backend_compare,
@@ -162,6 +179,9 @@ pub fn run() {
             commands::settings::settings_open_folder,
             commands::settings::settings_patch,
             commands::settings::time_sync_now,
+            updater::updater_check_now,
+            updater::updater_install_now,
+            updater::updater_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Animatronics Control Center")
@@ -172,6 +192,10 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 background::stop_backend_services(app);
                 polling::stop_all_polling(app);
+            }
+            // A normal quit: tells `launch-state.json` this was not a crash.
+            if matches!(event, tauri::RunEvent::Exit) {
+                launch::record_exit();
             }
         });
 }

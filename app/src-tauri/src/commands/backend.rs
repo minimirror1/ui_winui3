@@ -45,12 +45,18 @@ use acc_backend::snapshot::{
 use acc_backend::TrafficTap;
 use acc_core::country;
 use acc_core::secret::{ApiKeyStore, KeyringApiKeyStore};
-use acc_core::settings::{BackendServerObjectMappingSource, BackendSettings};
+use acc_core::settings::{reported_sw_version, BackendServerObjectMappingSource, BackendSettings};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use crate::state::AppState;
+
+/// The `sw_version` sent to (and compared with) the server: this build's version, not the
+/// user-editable `BackendSettings::software_version` — see [`reported_sw_version`].
+fn build_sw_version(app: &AppHandle, configured: &str) -> String {
+    reported_sw_version(&app.package_info().version.to_string(), configured)
+}
 
 // ── DTOs ────────────────────────────────────────────────────────────────
 
@@ -332,7 +338,7 @@ pub async fn backend_save_settings(
             &core_settings.pc_id,
             &BackendPcUpdateRequest {
                 pc_name: core_settings.pc_name.clone(),
-                sw_version: core_settings.software_version.clone(),
+                sw_version: build_sw_version(&app, &core_settings.software_version),
             },
         )
         .await;
@@ -384,6 +390,7 @@ pub async fn backend_get_store_detail(
 /// the frontend.
 #[tauri::command]
 pub fn backend_compare(
+    app: AppHandle,
     local: BackendLocalSnapshotDto,
     server_detail: Option<BackendStoreDetailDto>,
     pc_id: Option<String>,
@@ -425,7 +432,7 @@ pub fn backend_compare(
         store_country_code: local.store_country_code,
         pc_id: local.pc_id,
         pc_name: local.pc_name,
-        sw_version: local.sw_version,
+        sw_version: build_sw_version(&app, &local.sw_version),
         device_object_mappings: local
             .device_object_mappings
             .into_iter()
@@ -774,6 +781,7 @@ pub async fn backend_update_store(
 /// `BackendServerCatalogClient.CreatePcAsync` — the Step 2 "신규 등록" branch.
 #[tauri::command]
 pub async fn backend_create_pc(
+    app: AppHandle,
     state: State<'_, AppState>,
     store_id: String,
     request: BackendPcCreateRequestDto,
@@ -781,7 +789,7 @@ pub async fn backend_create_pc(
     let client = catalog_client(&state)?;
     let payload = BackendPcCreateRequest {
         pc_name: request.pc_name,
-        sw_version: request.sw_version,
+        sw_version: build_sw_version(&app, &request.sw_version),
     };
     let data = client.create_pc(&store_id, &payload).await.into_data()?;
     Ok(BackendPcAddResponseDto {
@@ -795,6 +803,7 @@ pub async fn backend_create_pc(
 /// the wizard calls instead of going through a full settings save.)
 #[tauri::command]
 pub async fn backend_update_pc(
+    app: AppHandle,
     state: State<'_, AppState>,
     store_id: String,
     pc_id: String,
@@ -803,7 +812,7 @@ pub async fn backend_update_pc(
     let client = catalog_client(&state)?;
     let payload = BackendPcUpdateRequest {
         pc_name: request.pc_name,
-        sw_version: request.sw_version,
+        sw_version: build_sw_version(&app, &request.sw_version),
     };
     let result = client.update_pc_metadata(&store_id, &pc_id, &payload).await;
     Ok(BackendMutationResultDto {

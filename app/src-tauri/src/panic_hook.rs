@@ -25,6 +25,9 @@ use std::panic::PanicHookInfo;
 /// failure path, so a broken stderr pipe cannot turn one panic into a double panic (which would
 /// abort the process instead of letting the original unwind/abort proceed normally).
 ///
+/// It also tells `launch::record_panic` so a panic before the launch is healthy counts toward the
+/// crash-loop safe mode; that call never panics (the hook must not).
+///
 /// Does not chain a previous hook: `run()` calls this once, first, before any other code has had
 /// a chance to install one, so there is nothing to chain to. The default hook's own behavior
 /// (print message + location to stderr) is already subsumed by the stderr write below.
@@ -33,6 +36,9 @@ pub fn install() {
         let message = format_panic(info);
         let _ = writeln!(std::io::stderr(), "{message}");
         tracing::error!(target: "panic", "{message}");
+        // First line only (location + message): it is what the recovery page shows, and the
+        // backtrace below it has no business in `launch-state.json`.
+        crate::launch::record_panic(message.lines().next().unwrap_or_default());
     }));
 }
 

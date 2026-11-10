@@ -1,0 +1,25 @@
+{
+  "state": "downloading",
+  "currentVersion": "1.1.19",
+  "channel": "stable",
+  "lastCheckAt": "2026-11-10T01:02:03Z",
+  "available": {
+    "version": "1.1.20",
+    "notes": "Release notes",
+    "force": false,
+    "kind": "update",
+    "pubDate": "2026-11-09T00:00:00Z"
+  },
+  "progress": { "downloaded": 1048576, "total": 4194304 },
+  "error": {
+    "endpoint": "https://updates.example.com/acc/stable/latest.json",
+    "stage": "tls",
+    "detail": "certificate expired",
+    "elapsedMs": 123
+  },
+  "required": true,
+  "notConfiguredReason": "emptyPubkey",
+  "safeMode": "crashLoop",
+  "waitingFor": ["motionTransfer", "relayUnlock"],
+  "launchFailure": "panic at lib.rs:1:1: boom"
+}

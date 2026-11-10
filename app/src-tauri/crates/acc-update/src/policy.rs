@@ -6,9 +6,9 @@
 //! 1. **Stale** — `pub_date` older than the last accepted one (replayed manifest). Nothing in a
 //!    stale manifest is acted on, not even its kill switch.
 //! 2. **Channel** — `acc.channel` set and different from the client's.
-//! 3. **Kill switch** — `acc.kill_switch` and the client is *below* `version`: stop, update required.
-//!    A client already at or above `version` is not stopped, so to retire a bad build N you publish
-//!    the fixed build as `version`, then set the switch.
+//! 3. **Kill switch** — `acc.kill_switch` and the client is in [`KILL_SWITCH_SCOPE`] (today: *below*
+//!    `version`): stop, update required. A client already at or above `version` is not stopped, so to
+//!    retire a bad build N you publish the fixed build as `version`, then set the switch.
 //! 4. **Rollback request** — the client asked (crash loop, or explicitly) to go back.
 //! 5. **Up to date** — `version` is not newer than the client (build metadata is ignored).
 //!    The manifest's own `version` never causes a downgrade.
@@ -22,6 +22,36 @@ use sha2::{Digest, Sha256};
 
 use crate::manifest::{AccBlock, Manifest};
 use crate::signature::check_not_stale;
+
+/// Which clients a set `acc.kill_switch` stops.
+///
+/// The scope is one decision, kept in one place: [`KILL_SWITCH_SCOPE`] is what [`decide`] uses, and
+/// [`decide_with_scope`] takes it as a parameter so both behaviours stay tested. Flipping the
+/// behaviour is a one-line change to that constant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KillSwitchScope {
+    /// Only clients older than the manifest's `version`. A client already on the fixed build is not
+    /// stopped, so a switch published together with the fix never locks out the fleet that has it.
+    BelowManifestVersion,
+    /// Every client, including one already at (or above) the manifest's `version`. For a build that
+    /// must stop everywhere; the target is then the manifest's own release, which an up-to-date
+    /// client cannot install, so it stays stopped until a newer `version` is published.
+    AllClients,
+}
+
+/// The scope [`decide`] applies. See [`KillSwitchScope`].
+pub const KILL_SWITCH_SCOPE: KillSwitchScope = KillSwitchScope::BelowManifestVersion;
+
+impl KillSwitchScope {
+    /// Whether a set kill switch stops a client for which `manifest_is_newer` says whether the
+    /// manifest's `version` is newer than the client's.
+    fn stops(self, manifest_is_newer: bool) -> bool {
+        match self {
+            KillSwitchScope::BelowManifestVersion => manifest_is_newer,
+            KillSwitchScope::AllClients => true,
+        }
+    }
+}
 
 /// Why the client is asking to go backwards, if it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -112,6 +142,16 @@ pub enum Decision {
 }
 
 pub fn decide(current: &Version, manifest: &Manifest, ctx: &ClientContext) -> Decision {
+    decide_with_scope(current, manifest, ctx, KILL_SWITCH_SCOPE)
+}
+
+/// [`decide`] with an explicit [`KillSwitchScope`].
+pub fn decide_with_scope(
+    current: &Version,
+    manifest: &Manifest,
+    ctx: &ClientContext,
+    kill_switch_scope: KillSwitchScope,
+) -> Decision {
     if let Err(stale) = check_not_stale(manifest.pub_date, ctx.last_accepted_pub_date) {
         return Decision::Stale {
             pub_date: stale.pub_date,
@@ -138,7 +178,7 @@ pub fn decide(current: &Version, manifest: &Manifest, ctx: &ClientContext) -> De
         signature: entry.signature.clone(),
     });
 
-    if newer && acc.is_some_and(|a| a.kill_switch) {
+    if acc.is_some_and(|a| a.kill_switch) && kill_switch_scope.stops(newer) {
         return Decision::KillSwitch { target };
     }
 
@@ -414,6 +454,73 @@ mod tests {
             decide(&v("1.1.21-rc.1"), &m, &c),
             Decision::KillSwitch { .. }
         ));
+    }
+
+    #[test]
+    fn the_shipped_kill_switch_scope_is_below_manifest_version() {
+        // Pinned so that flipping KILL_SWITCH_SCOPE is a deliberate, test-visible change.
+        assert_eq!(KILL_SWITCH_SCOPE, KillSwitchScope::BelowManifestVersion);
+    }
+
+    #[test]
+    fn kill_switch_scope_table() {
+        let m = manifest("1.1.21", acc(json!({"kill_switch": true})));
+        let rows = [
+            // (scope, client, stopped)
+            (KillSwitchScope::BelowManifestVersion, "1.1.20", true),
+            (KillSwitchScope::BelowManifestVersion, "1.1.21", false),
+            (KillSwitchScope::BelowManifestVersion, "1.1.22", false),
+            (KillSwitchScope::AllClients, "1.1.20", true),
+            (KillSwitchScope::AllClients, "1.1.21", true),
+            (KillSwitchScope::AllClients, "1.1.22", true),
+        ];
+        for (scope, client, stopped) in rows {
+            let d = decide_with_scope(&v(client), &m, &ctx(), scope);
+            assert_eq!(
+                matches!(d, Decision::KillSwitch { .. }),
+                stopped,
+                "{scope:?} {client}: {d:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn all_clients_scope_still_points_at_the_manifest_release() {
+        let m = manifest("1.1.21", acc(json!({"kill_switch": true})));
+        match decide_with_scope(&v("1.1.22"), &m, &ctx(), KillSwitchScope::AllClients) {
+            Decision::KillSwitch { target: Some(t) } => assert_eq!(t.version, v("1.1.21")),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn scope_does_not_matter_while_the_switch_is_off() {
+        let m = manifest("1.1.21", acc(json!({})));
+        for scope in [
+            KillSwitchScope::BelowManifestVersion,
+            KillSwitchScope::AllClients,
+        ] {
+            assert_eq!(
+                decide_with_scope(&v("1.1.21"), &m, &ctx(), scope),
+                Decision::UpToDate
+            );
+        }
+    }
+
+    #[test]
+    fn a_stale_manifest_never_trips_the_kill_switch_in_either_scope() {
+        let m = manifest("1.1.21", acc(json!({"kill_switch": true})));
+        let mut c = ctx();
+        c.last_accepted_pub_date = Some(m.pub_date + chrono::Duration::days(1));
+        for scope in [
+            KillSwitchScope::BelowManifestVersion,
+            KillSwitchScope::AllClients,
+        ] {
+            assert!(matches!(
+                decide_with_scope(&v("1.1.20"), &m, &c, scope),
+                Decision::Stale { .. }
+            ));
+        }
     }
 
     #[test]

@@ -1,64 +1,64 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { checkForUpdate, installUpdate, type Update } from "@/ipc/updater";
+import type { UpdateState } from "@/ipc/updater";
+import { formatUpdateError, NOT_CONFIGURED_LABEL_KEY } from "@/lib/updateText";
+import { selectUpdateActions, selectUpdateView, useUpdaterStore } from "@/stores/updaterStore";
 
-type State =
-  | { kind: "idle" }
-  | { kind: "checking" }
-  | { kind: "upToDate" }
-  | { kind: "available"; update: Update }
-  | { kind: "installing" }
-  | { kind: "failed" };
-
-const LABEL_KEY: Record<Exclude<State["kind"], "available">, string> = {
-  idle: "Update_Check",
+/** The label while the button can only check; "idle" (and an offer, which installs instead) reads "check". */
+const LABEL_KEY: Partial<Record<UpdateState, string>> = {
   checking: "Update_Checking",
   upToDate: "Update_UpToDate",
+  downloading: "Update_Downloading",
   installing: "Update_Installing",
-  failed: "Update_Failed",
+  error: "Update_Failed",
+  notConfigured: "Update_NotConfigured",
 };
 
 /**
- * Manual update check. WinUI had no updater, so there is no screen to port — this sits in the
- * release-notes header because that is already the version-facing surface (titlebar badge →
- * release notes). Automatic/periodic checks are not wired: the endpoint and minisign key in
- * `tauri.conf.json` are still placeholders (`docs/release-process.md`).
+ * Manual update check in the release-notes header — the version-facing surface (titlebar badge →
+ * release notes). A view of `updaterStore`, which the app keeps current from the Rust updater
+ * (`App.tsx` → `useUpdaterEvents`); the Settings › App card shows the same state in full.
  */
 export function UpdateCheckButton() {
   const { t } = useTranslation();
-  const [state, setState] = useState<State>({ kind: "idle" });
+  const status = useUpdaterStore((state) => state.status);
+  const commandError = useUpdaterStore((state) => state.commandError);
+  const checkBusy = useUpdaterStore((state) => state.checkBusy);
+  const installBusy = useUpdaterStore((state) => state.installBusy);
+  const checkNow = useUpdaterStore((state) => state.checkNow);
+  const installNow = useUpdaterStore((state) => state.installNow);
 
-  function onCheck() {
-    setState({ kind: "checking" });
-    checkForUpdate()
-      .then((update) => setState(update ? { kind: "available", update } : { kind: "upToDate" }))
-      .catch(() => setState({ kind: "failed" }));
-  }
+  const view = selectUpdateView(status, commandError);
+  const { canCheck, canInstall } = selectUpdateActions(status);
+  const busy = checkBusy || installBusy;
+  // Why it is off, or what went wrong, for a hover.
+  const tooltip =
+    status?.state === "notConfigured"
+      ? t(status.notConfiguredReason ? NOT_CONFIGURED_LABEL_KEY[status.notConfiguredReason] : "Update_NotConfigured")
+      : (commandError ?? (status?.error ? formatUpdateError(t, status.error) : undefined));
 
-  function onInstall(update: Update) {
-    setState({ kind: "installing" });
-    // No success branch: `installUpdate` either hands off to the installer (which exits the app)
-    // or relaunches, so only the failure path can still render.
-    installUpdate(update).catch(() => setState({ kind: "failed" }));
-  }
-
-  if (state.kind === "available") {
+  if (canInstall) {
+    const label = status?.available
+      ? t("Update_Install", { version: status.available.version })
+      : t("Update_InstallNow");
     return (
-      <Button className="h-7 text-xs" onClick={() => onInstall(state.update)}>
-        {t("Update_Install", { version: state.update.version })}
+      <Button className="h-7 text-xs" disabled={busy} title={tooltip} onClick={() => void installNow()}>
+        {installBusy ? t("Update_Installing") : label}
       </Button>
     );
   }
 
+  // A kill switch changes the offer, not what a running check or a switched-off updater is doing.
+  const shown = view === "required" ? (status?.state ?? "idle") : view;
   return (
     <Button
       variant="outline"
       className="h-7 text-xs"
-      disabled={state.kind === "checking" || state.kind === "installing"}
-      onClick={onCheck}
+      disabled={busy || !canCheck}
+      title={tooltip}
+      onClick={() => void checkNow()}
     >
-      {t(LABEL_KEY[state.kind])}
+      {t(checkBusy ? "Update_Checking" : (LABEL_KEY[shown] ?? "Update_Check"))}
     </Button>
   );
 }

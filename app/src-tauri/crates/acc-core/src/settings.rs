@@ -316,7 +316,10 @@ pub struct BackendSettings {
     pub pc_id: String,
     /// `BackendPcName`.
     pub pc_name: String,
-    /// `BackendSoftwareVersion`.
+    /// `BackendSoftwareVersion`. Kept in the file and the DTO for compatibility, but **not what
+    /// the PC reports**: the server is told the running build's version
+    /// ([`reported_sw_version`]), because this field is user-editable and defaults to the legacy
+    /// `1.1.1.0`, which made every PC look like the same build.
     pub software_version: String,
     /// `BackendDeviceObjectMappings` — local device id → backend object id.
     pub device_object_mappings: BTreeMap<i32, String>,
@@ -493,6 +496,20 @@ pub fn normalize_theme(theme: Option<&str>) -> &'static str {
     }
 }
 
+/// The `sw_version` this PC reports to the server (heartbeat, registration) and compares against
+/// it: the version of the build that is running, `build_version` (Tauri's `package_info().version`).
+///
+/// `configured` ([`BackendSettings::software_version`]) is only the fallback for a blank build
+/// version, which a real build never has; it is never preferred over a real one.
+pub fn reported_sw_version(build_version: &str, configured: &str) -> String {
+    let build = build_version.trim();
+    if build.is_empty() {
+        configured.to_owned()
+    } else {
+        build.to_owned()
+    }
+}
+
 /// `SettingsService.ClampScanId`.
 fn clamp_scan_id(value: i32, fallback: i32) -> i32 {
     let id = if value == 0 { fallback } else { value };
@@ -502,6 +519,21 @@ fn clamp_scan_id(value: i32, fallback: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reported_sw_version_is_the_build_not_the_editable_setting() {
+        let configured = BackendSettings::default().software_version;
+        assert_eq!(configured, "1.1.1.0", "the legacy default this replaces");
+        assert_eq!(reported_sw_version("1.1.19", &configured), "1.1.19");
+        assert_eq!(reported_sw_version("1.1.19", "9.9.9.9"), "1.1.19");
+        assert_eq!(reported_sw_version(" 1.1.19 \n", ""), "1.1.19");
+    }
+
+    #[test]
+    fn a_blank_build_version_falls_back_to_the_configured_value() {
+        assert_eq!(reported_sw_version("", "1.1.1.0"), "1.1.1.0");
+        assert_eq!(reported_sw_version("  ", "2.0.0.0"), "2.0.0.0");
+    }
 
     #[test]
     fn write_json_atomic_creates_parent_and_file() {

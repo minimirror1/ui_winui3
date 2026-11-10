@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Safe mode</title>
+<!--
+  Safe-mode recovery page. The Rust side opens this instead of the React app when the app failed to
+  start, because the bundle may be exactly what is broken: so it is one self-contained file (inline
+  CSS and script, no requests, no bundle) that talks to the updater commands directly.
+  Colours are the dark tokens of src/app.css, as hex. All text goes in with textContent: error
+  details come from remote hosts.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #09090b;
+  --fg: #fafafa;
+  --muted: #a1a1aa;
+  --surface: #27272a;
+  --line: #3f3f46;
+  --accent: #5090f7;
+  --on-accent: #09090b;
+  --danger: #f87171;
+  --caution: #fce100;
+  --caution-bg: #433519;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 "Segoe UI", system-ui, -apple-system, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+main { max-width: 40rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+h1 { margin: 0 0 .25rem; font-size: 1.5rem; line-height: 1.3; }
+h2 { margin: 0 0 .5rem; font-size: 1rem; }
+h3 { margin: .75rem 0 .25rem; font-size: .875rem; color: var(--muted); }
+p { margin: 0 0 .5rem; }
+section { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+dl { display: flex; gap: .5rem; margin: 1rem 0 0; }
+dt { color: var(--muted); }
+dd { margin: 0; font-weight: 600; }
+.small { font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; }
+.banner { margin: 1rem 0 0; padding: .625rem .875rem; border-radius: .375rem; background: var(--caution-bg); color: var(--caution); font-weight: 600; }
+.error { color: var(--danger); overflow-wrap: anywhere; }
+pre { margin: 0; padding: .625rem .75rem; max-height: 12rem; overflow: auto; border-radius: .375rem; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; }
+.track { height: .625rem; margin: .5rem 0 .25rem; border-radius: .3125rem; background: var(--surface); overflow: hidden; }
+.fill { height: 100%; width: 0; background: var(--accent); }
+.track.unknown .fill { width: 100%; opacity: .45; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+button { min-height: 2.5rem; padding: 0 1.125rem; border: 1px solid var(--muted); border-radius: .375rem; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button:hover:not(:disabled) { filter: brightness(1.12); }
+button:disabled { border-color: var(--surface); background: var(--surface); color: var(--muted); font-weight: 400; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#failure:empty { display: none; }
+#failure { margin-top: 1rem; color: var(--danger); overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title" data-i18n="title"></h1>
+  <p id="reason" hidden></p>
+  <dl>
+    <dt data-i18n="version"></dt>
+    <dd id="version">—</dd>
+  </dl>
+  <div id="required" class="banner" role="alert" hidden></div>
+
+  <section aria-labelledby="update-heading">
+    <h2 id="update-heading" data-i18n="updates"></h2>
+    <p id="state" role="status" aria-live="polite"></p>
+    <p id="detail" class="small" hidden></p>
+    <div id="download" hidden>
+      <div id="bar" class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div id="fill" class="fill"></div></div>
+      <p id="progress-text" class="small"></p>
+    </div>
+    <p id="waiting" hidden></p>
+    <div class="actions">
+      <button type="button" id="install" class="primary" data-i18n="install" disabled></button>
+      <button type="button" id="check" data-i18n="check" disabled></button>
+    </div>
+    <p id="failure" role="alert" aria-live="assertive" aria-atomic="true"></p>
+  </section>
+
+  <section id="errors" aria-labelledby="errors-heading" hidden>
+    <h2 id="errors-heading" data-i18n="lastError"></h2>
+    <div id="update-error" hidden>
+      <p id="error-main" class="error"></p>
+      <p id="error-meta" class="small"></p>
+    </div>
+    <div id="launch" hidden>
+      <h3 id="launch-heading" data-i18n="launchFailure"></h3>
+      <pre id="launch-text" tabindex="0"></pre>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+
+  var POLL_MS = 1500;
+  var STATUS_EVENT = 'updater://status';
+
+  var TEXT = {
+    ko: {
+      title: '안전 모드로 시작했습니다',
+      version: '버전',
+      updates: '업데이트',
+      install: '지금 업데이트',
+      check: '업데이트 확인',
+      lastError: '마지막 오류',
+      launchFailure: '시작 실패 메시지',
+      unavailable: '이 창에서는 앱 기능을 사용할 수 없습니다.',
+      loading: '상태를 불러오는 중…',
+      required: '이 버전은 업데이트가 필요합니다. 최신 버전으로 업데이트해 주세요.',
+      rollback: ' (이전 버전으로 되돌립니다)',
+      waiting: '다음 작업이 끝나면 다시 시작합니다: ',
+      progress: '다운로드 진행률',
+      took: '걸린 시간 {v} ms',
+      failed: '요청을 처리하지 못했습니다: ',
+      states: {
+        notConfigured: '업데이트가 설정되지 않았습니다.',
+        idle: '아직 업데이트를 확인하지 않았습니다.',
+        checking: '업데이트를 확인하는 중…',
+        upToDate: '최신 버전입니다.',
+        available: '새 버전 {v}을(를) 설치할 수 있습니다.',
+        downloading: '새 버전 {v}을(를) 내려받는 중…',
+        installing: '새 버전 {v}을(를) 설치하는 중…',
+        error: '업데이트에 실패했습니다.'
+      },
+      notConfigured: {
+        emptyPubkey: '업데이트 서명 키가 비어 있습니다.',
+        invalidPubkey: '업데이트 서명 키가 올바르지 않습니다.',
+        noEndpoints: '사용할 수 있는 업데이트 서버 주소가 없습니다.'
+      },
+      reasons: {
+        cliFlag: '--safe-mode 옵션으로 시작했습니다.',
+        envVar: '환경 변수 ACC_SAFE_MODE가 설정되어 있습니다.',
+        crashLoop: '앱이 연속으로 두 번 시작에 실패했습니다.'
+      },
+      stages: {
+        dns: 'DNS 조회',
+        tcp: '서버 연결',
+        tls: 'TLS 인증서',
+        http: 'HTTP 응답',
+        manifest: '업데이트 정보',
+        signature: '서명 검증',
+        download: '다운로드',
+        install: '설치',
+        config: '업데이트 설정'
+      },
+      busy: {
+        motionTransfer: '모션 파일 전송',
+        relayUnlock: '릴레이 잠금 해제'
+      }
+    },
+    en: {
+      title: 'Started in safe mode',
+      version: 'Version',
+      updates: 'Updates',
+      install: 'Update now',
+      check: 'Check for updates',
+      lastError: 'Last error',
+      launchFailure: 'Startup failure message',
+      unavailable: 'Tauri is not available in this window, so app features cannot be used.',
+      loading: 'Loading status…',
+      required: 'An update is required for this version. Please update to the latest release.',
+      rollback: ' (going back to the previous release)',
+      waiting: 'The app restarts once this is finished: ',
+      progress: 'Download progress',
+      took: 'took {v} ms',
+      failed: 'The request failed: ',
+      states: {
+        notConfigured: 'Updates are not configured.',
+        idle: 'Updates have not been checked yet.',
+        checking: 'Checking for updates…',
+        upToDate: 'You are up to date.',
+        available: 'Version {v} is available.',
+        downloading: 'Downloading version {v}…',
+        installing: 'Installing version {v}…',
+        error: 'The update failed.'
+      },
+      notConfigured: {
+        emptyPubkey: 'The update signing key is empty.',
+        invalidPubkey: 'The update signing key is not valid.',
+        noEndpoints: 'There is no usable update server address.'
+      },
+      reasons: {
+        cliFlag: 'The app was started with --safe-mode.',
+        envVar: 'The ACC_SAFE_MODE environment variable is set.',
+        crashLoop: 'The app failed to start twice in a row.'
+      },
+      stages: {
+        dns: 'DNS lookup',
+        tcp: 'Server connection',
+        tls: 'TLS certificate',
+        http: 'HTTP response',
+        manifest: 'Update manifest',
+        signature: 'Signature check',
+        download: 'Download',
+        install: 'Install',
+        config: 'Update configuration'
+      },
+      busy: {
+        motionTransfer: 'motion file transfer',
+        relayUnlock: 'relay unlock'
+      }
+    }
+  };
+
+  function pickLanguage() {
+    var stored = null;
+    try { stored = window.localStorage.getItem('acc:language'); } catch (e) { /* storage blocked */ }
+    if (stored === 'ko' || stored === 'en') { return stored; }
+    return /^ko/i.test(window.navigator.language || '') ? 'ko' : 'en';
+  }
+
+  var lang = pickLanguage();
+  var dict = TEXT[lang];
+
+  // `{v}` is filled with a function: a plain string would honour `$&`-style patterns.
+  function fill(text, v) { return text.replace('{v}', function () { return v; }); }
+
+  // A value the dictionary does not know (a newer app) is shown as it is.
+  function label(group, key) {
+    var map = dict[group];
+    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : String(key);
+  }
+
+  function $(id) { return document.getElementById(id); }
+
+  // Only writes on a change: a live region re-announces text that is merely set again.
+  function setText(el, text) { if (el.textContent !== text) { el.textContent = text; } }
+
+  function show(el, visible) { el.hidden = !visible; }
+
+  function bytes(n) {
+    var units = ['B', 'KB', 'MB', 'GB'], i = 0;
+    n = Number(n) || 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i += 1; }
+    return (i ? n.toFixed(1) : String(n)) + ' ' + units[i];
+  }
+
+  function describeFailure(err) {
+    if (typeof err === 'string') { return err; }
+    if (err && typeof err.message === 'string') { return err.message; }
+    try { return JSON.stringify(err); } catch (e) { return String(err); }
+  }
+
+  function findInvoke() {
+    var tauri = window.__TAURI__, internals = window.__TAURI_INTERNALS__;
+    if (tauri && tauri.core && typeof tauri.core.invoke === 'function') {
+      return function (cmd) { return tauri.core.invoke(cmd); };
+    }
+    if (internals && typeof internals.invoke === 'function') {
+      return function (cmd) { return internals.invoke(cmd, {}); };
+    }
+    return null;
+  }
+
+  var invoke = findInvoke();
+  var el = {};
+  ['title', 'reason', 'version', 'required', 'state', 'detail', 'download', 'bar', 'fill',
+   'progress-text', 'waiting', 'install', 'check', 'failure', 'errors', 'update-error',
+   'error-main', 'error-meta', 'launch', 'launch-text'].forEach(function (id) { el[id] = $(id); });
+
+  var status = null;       // the last UpdaterStatus accepted
+  var acting = false;      // an install/check command is in flight
+  var issued = 0;          // numbers every request (and event) in the order it happened
+  var applied = 0;         // the newest one whose answer is on screen
+  var polling = false;
+  var failureFromPoll = false;
+
+  function render() {
+    var s = status, st = s ? s.state : null;
+    var offered = s && s.available ? String(s.available.version) : '';
+
+    setText(el.version, s && s.currentVersion ? String(s.currentVersion) : '—');
+
+    var reason = s && s.safeMode ? label('reasons', s.safeMode) : '';
+    setText(el.reason, reason);
+    show(el.reason, reason !== '');
+
+    show(el.required, !!(s && s.required));
+    setText(el.required, s && s.required ? dict.required : '');
+
+    // State line, and under it the one thing worth saying about it.
+    var line, detail = '';
+    if (!invoke) {
+      line = dict.unavailable;
+    } else if (!s) {
+      line = dict.loading;
+    } else {
+      line = Object.prototype.hasOwnProperty.call(dict.states, st) ? fill(dict.states[st], offered) : String(st);
+      if (s.available && s.available.kind === 'rollback' && (st === 'available' || st === 'downloading' || st === 'installing')) {
+        line += dict.rollback;
+      }
+      if (st === 'notConfigured' && s.notConfiguredReason) {
+        detail = label('notConfigured', s.notConfiguredReason);
+      }
+    }
+    setText(el.state, line);
+    setText(el.detail, detail);
+    show(el.detail, detail !== '');
+
+    // Download progress.
+    var p = st === 'downloading' && s.progress ? s.progress : null;
+    show(el.download, !!p);
+    if (p) {
+      var total = typeof p.total === 'number' && p.total > 0 ? p.total : 0;
+      var pct = total ? Math.max(0, Math.min(100, Math.round((p.downloaded / total) * 100))) : null;
+      var text = total ? bytes(p.downloaded) + ' / ' + bytes(total) + ' (' + pct + '%)' : bytes(p.downloaded);
+      el.bar.setAttribute('aria-label', dict.progress);
+      el.bar.setAttribute('aria-valuetext', text);
+      if (total) { el.bar.setAttribute('aria-valuenow', String(pct)); } else { el.bar.removeAttribute('aria-valuenow'); }
+      el.bar.className = total ? 'track' : 'track unknown';
+      el.fill.style.width = total ? pct + '%' : '';
+      setText(el['progress-text'], text);
+    }
+
+    // An install that is ready but must not restart the app yet.
+    var waitingFor = s && st === 'installing' && Array.isArray(s.waitingFor) ? s.waitingFor : [];
+    var waitText = waitingFor.length
+      ? dict.waiting + waitingFor.map(function (k) { return label('busy', k); }).join(', ')
+      : '';
+    setText(el.waiting, waitText);
+    show(el.waiting, waitText !== '');
+
+    // Last errors: the updater's, then what the failed launch said.
+    var err = s && s.error ? s.error : null;
+    var launch = s && typeof s.launchFailure === 'string' && s.launchFailure !== '' ? s.launchFailure : '';
+    show(el['update-error'], !!err);
+    if (err) {
+      setText(el['error-main'], label('stages', err.stage) + ': ' + String(err.detail));
+      var meta = [];
+      if (err.endpoint) { meta.push(String(err.endpoint)); }
+      if (err.elapsedMs > 0) { meta.push(fill(dict.took, String(err.elapsedMs))); }
+      setText(el['error-meta'], meta.join(' · '));
+      show(el['error-meta'], meta.length > 0);
+    }
+    show(el.launch, launch !== '');
+    setText(el['launch-text'], launch);
+    show(el.errors, !!err || launch !== '');
+
+    // Buttons: nothing to do while busy, unconfigured, unknown or without Tauri.
+    var blocked = !invoke || !s || acting || st === 'notConfigured' || st === 'checking' ||
+      st === 'downloading' || st === 'installing';
+    el.install.disabled = blocked;
+    el.check.disabled = blocked;
+  }
+
+  function isStatus(s) { return !!s && typeof s === 'object' && typeof s.state === 'string'; }
+
+  function accept(s) {
+    status = s;
+    render();
+  }
+
+  function fail(err, fromPoll) {
+    failureFromPoll = fromPoll;
+    setText(el.failure, dict.failed + describeFailure(err));
+  }
+
+  // Runs a command; the answer is the new status, unless a newer one has already been shown.
+  function call(cmd) {
+    var n = ++issued;
+    return new Promise(function (resolve) { resolve(invoke(cmd)); }).then(function (s) {
+      if (!isStatus(s)) { throw new Error('unexpected response from ' + cmd); }
+      if (n > applied) { applied = n; accept(s); }
+    });
+  }
+
+  function poll() {
+    if (polling) { return; }
+    polling = true;
+    call('updater_status').then(function () {
+      if (failureFromPoll) { setText(el.failure, ''); }
+    }, function (err) {
+      fail(err, true);
+    }).then(function () { polling = false; });
+  }
+
+  function act(cmd) {
+    if (!invoke || acting) { return; }
+    acting = true;
+    setText(el.failure, '');
+    render();
+    call(cmd).then(null, function (err) { fail(err, false); }).then(function () {
+      acting = false;
+      render();
+    });
+  }
+
+  document.documentElement.lang = lang;
+  document.title = dict.title;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (node) {
+    node.textContent = dict[node.getAttribute('data-i18n')];
+  });
+  el.install.addEventListener('click', function () { act('updater_install_now'); });
+  el.check.addEventListener('click', function () { act('updater_check_now'); });
+  render();
+
+  if (invoke) {
+    poll();
+    window.setInterval(poll, POLL_MS);
+    // Events are a nicety on top of polling, which works alone.
+    var tauri = window.__TAURI__;
+    if (tauri && tauri.event && typeof tauri.event.listen === 'function') {
+      try {
+        Promise.resolve(tauri.event.listen(STATUS_EVENT, function (e) {
+          if (e && isStatus(e.payload)) { applied = ++issued; accept(e.payload); }
+        })).then(null, function () { /* polling carries on */ });
+      } catch (e) { /* polling carries on */ }
+    }
+  }
+}());
+</script>
+</body>
+</html>

@@ -21,3 +21,7 @@ pub const MOTION_TRANSFER_PROGRESS: &str = "motion://transfer-progress";
 /// Emitted once per finished step by `backend_connection_test`; payload
 /// `BackendConnectionTestStepDto`.
 pub const BACKEND_CONNECTION_TEST_STEP: &str = "backend://connection-test-step";
+/// Emitted on every change of the updater's state; payload `acc_update::status::UpdaterStatus`.
+pub const UPDATER_STATUS: &str = "updater://status";
+/// Emitted (throttled) while an installer downloads; payload `acc_update::status::DownloadProgress`.
+pub const UPDATER_PROGRESS: &str = "updater://progress";

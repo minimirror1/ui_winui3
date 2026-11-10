@@ -619,7 +619,7 @@ const WATCHED: [&str; 8] = [
 /// nobody pressing a button. `commands/ops.rs` is deliberately not in it. Adding a place is fine;
 /// it has to be a conscious change here, after checking the new code cannot reach
 /// `commands::ops` (the rules above already refuse it a way to name the module).
-const CENSUS: [&str; 8] = [
+const CENSUS: [&str; 13] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -632,8 +632,19 @@ const CENSUS: [&str; 8] = [
     "src/commands/motion_files.rs sleep x1",
     // The Server Monitor's traffic emit loop.
     "src/commands/server_monitor.rs interval x1",
+    // The "healthy after 60 s" watcher that `app_frontend_ready` starts: it only writes
+    // `launch-state.json`.
+    "src/launch.rs sleep x1",
+    "src/launch.rs spawn x1",
     // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop.
     "src/lib.rs spawn x4",
+    // The self-updater (`updater.rs`): the check loop (initial delay, interval, and the wait for an
+    // idle moment before an install restarts the app), the two `updater_*` commands that run an
+    // install in the background, and the blocking manifest fetch and data snapshot. It talks to
+    // the update host and to the installer only; it never names `commands::ops` or a serial link.
+    "src/updater.rs sleep x3",
+    "src/updater.rs spawn x3",
+    "src/updater.rs spawn_blocking x2",
 ];
 
 /// `path identifier xN` for each [`WATCHED`] identifier in the app crate's production code (a

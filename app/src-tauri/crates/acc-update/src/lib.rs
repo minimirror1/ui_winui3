@@ -1,13 +1,24 @@
 //! Pure update logic for ACC, shared by the app and the (later) launcher. No Tauri, no async,
 //! no network unless the optional `http` feature is on. See `README.md`.
 
+pub mod config;
 pub mod endpoints;
 mod fsutil;
+pub mod history;
 #[cfg(feature = "http")]
 pub mod http;
 pub mod launch_state;
 pub mod manifest;
 pub mod policy;
+pub mod safe_mode;
+pub mod scheduler;
+pub mod session;
 pub mod signature;
+pub mod snapshot;
+pub mod status;
 #[cfg(test)]
 mod testkit;
+
+/// Re-exported so the app's glue does not need its own `semver` dependency (and cannot drift from the
+/// version type this crate's policy compares).
+pub use semver::Version;

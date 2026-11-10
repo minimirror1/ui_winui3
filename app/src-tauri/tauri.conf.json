@@ -21,6 +21,7 @@
         "decorations": false
       }
     ],
+    "withGlobalTauri": true,
     "security": {
       "csp": null
     }
@@ -50,7 +51,9 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://releases.invalid/acc/latest.json"],
+      "endpoints": [
+        "https://github.com/minimirror1/acc-releases/releases/latest/download/latest.json"
+      ],
       "pubkey": "",
       "windows": {
         "installMode": "passive"

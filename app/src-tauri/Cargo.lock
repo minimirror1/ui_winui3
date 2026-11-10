@@ -127,6 +127,7 @@ dependencies = [
  "acc-backend",
  "acc-core",
  "acc-protocol",
+ "acc-update",
  "acc-xbee",
  "chrono",
  "serde",

@@ -38,4 +38,16 @@ describe("i18n key parity", () => {
 
     expect({ onlyInKo, onlyInEn }).toEqual({ onlyInKo: [], onlyInEn: [] });
   });
+
+  it("gives each Update_* string the same {{placeholders}} in both languages", () => {
+    const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
+    const ko = koJson as Record<string, string>;
+    const en = enJson as Record<string, string>;
+    const keys = Object.keys(ko).filter((key) => key.startsWith("Update_"));
+
+    expect(keys.length).toBeGreaterThan(30);
+    for (const key of keys) {
+      expect(placeholders(ko[key]), key).toEqual(placeholders(en[key]));
+    }
+  });
 });

@@ -1,0 +1,701 @@
+//! The app-side updater: a background check, the install flow, and the commands the UI calls.
+//!
+//! **This file is glue.** What to check and when (`acc_update::scheduler`), whether the updater is
+//! configured at all (`config`), what a manifest means (`policy::decide`, `status::interpret`),
+//! what to copy aside before installing (`snapshot`) and what the UI is told (`status`) are all in
+//! `acc-update`, tested on any machine. This crate cannot be built without the GUI system libraries,
+//! so nothing here decides anything a test could have.
+//!
+//! The flow, for one check:
+//!
+//! 1. `config::evaluate` — no usable public key or endpoint means `notConfigured`, and nothing else
+//!    happens (the shipped `tauri.conf.json` has an empty `pubkey` until the signing key exists).
+//! 2. `fetch_first_ok` over the ordered endpoints with acc-update's blocking `HttpFetcher`: the
+//!    **signed** `latest.json` (+ `.minisig`) is verified before it is parsed.
+//! 3. `policy::decide` → `status::interpret`: up to date, offered (waits for the user), installed
+//!    automatically (forced, kill switch, crash-loop fix, rollback), or required.
+//! 4. An install uses `tauri-plugin-updater` for the download and the installer launch, pointed at
+//!    the one endpoint that served the verified manifest, with the key that signed it, and with the
+//!    artifact URL / signature / version **replaced by the verified manifest's target** (the plugin's
+//!    own copy of the manifest is never trusted for them). That is also how a rollback to
+//!    `acc.previous` works, which the plugin cannot do by itself.
+//! 5. Data snapshot (`backups/<from-version>/`), then wait until nothing is in flight that a restart
+//!    would cut off (a motion file transfer, an unlocked relay), then install. On Windows the
+//!    plugin starts the installer and exits the process.
+//!
+//! There is no launcher yet, so the installer is started directly. When `acc-launcher` exists, the
+//! handoff replaces the last step (write `updates/<version>-setup.exe` + marker, exit with the
+//! launcher's install code); see `crates/acc-update/README.md`.
+
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use acc_update::config::{evaluate, plugin_settings, Configured, BREAK_GLASS_PUBKEYS};
+use acc_update::endpoints::{
+    fetch_first_ok, EndpointCache, DEFAULT_ENDPOINTS, ENDPOINT_CACHE_FILE,
+};
+use acc_update::history::{
+    HistoryEntry, HistoryEvent, HistoryOutcome, UpdateHistory, UPDATE_HISTORY_FILE,
+};
+use acc_update::http::HttpFetcher;
+use acc_update::policy::{decide, ClientContext, RollbackRequest};
+use acc_update::safe_mode::SafeModeReason;
+use acc_update::scheduler::{
+    relaunch_gate, BusyInput, CheckSchedule, ProgressThrottle, RelaunchGate, RELAUNCH_RECHECK,
+};
+use acc_update::snapshot::take_snapshot;
+use acc_update::status::{
+    interpret, DownloadProgress, ErrorStage, InstallPlan, UpdateError, UpdaterStatus,
+    DEFAULT_CHANNEL,
+};
+use acc_update::Version;
+use chrono::Utc;
+use tauri::utils::config::BundleType;
+use tauri::{AppHandle, Emitter, Manager, Url};
+use tauri_plugin_updater::UpdaterExt;
+use tokio::sync::Mutex as AsyncMutex;
+
+use crate::events::{UPDATER_PROGRESS, UPDATER_STATUS};
+use crate::state::AppState;
+
+/// Per request while fetching `latest.json` / its signature (the plugin's own check uses it too).
+const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Upper bound for one installer download: long enough for a slow site link, short enough that a
+/// stalled connection is eventually reported instead of hanging the updater forever.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// What a check found that the install step needs, kept until it is installed or replaced.
+struct Pending {
+    plan: InstallPlan,
+    /// The endpoint that served the verified manifest; the plugin is pointed at it alone.
+    endpoint: String,
+    /// The `pubkey` (primary or break-glass, as `tauri.conf.json` encodes it) that signed it.
+    pubkey: String,
+    /// The manifest's own `version`, which the plugin's comparator must see again.
+    manifest_version: String,
+}
+
+/// Managed state (`app.manage`): what the UI sees, and what the next install will do.
+pub struct UpdaterRuntime {
+    data_dir: PathBuf,
+    current: Version,
+    status: Mutex<UpdaterStatus>,
+    history: Mutex<UpdateHistory>,
+    pending: Mutex<Option<Pending>>,
+    /// One check or install at a time.
+    working: AsyncMutex<()>,
+}
+
+impl UpdaterRuntime {
+    fn new(app: &AppHandle, data_dir: PathBuf) -> Self {
+        let version_text = app.package_info().version.to_string();
+        let current = Version::parse(&version_text).unwrap_or_else(|_| Version::new(0, 0, 0));
+        let history = UpdateHistory::load(&data_dir.join(UPDATE_HISTORY_FILE));
+
+        let mut status = UpdaterStatus::new(version_text, DEFAULT_CHANNEL);
+        status.last_check_at = history.last_check_at;
+        status.required = history.required_for(&current);
+        status.safe_mode = crate::launch::safe_mode();
+        status.launch_failure = crate::launch::last_failure();
+        if let Err(reason) = configuration(app, &data_dir).map(|_| ()) {
+            status.set_not_configured(reason);
+        }
+
+        Self {
+            data_dir,
+            current,
+            status: Mutex::new(status),
+            history: Mutex::new(history),
+            pending: Mutex::new(None),
+            working: AsyncMutex::new(()),
+        }
+    }
+
+    fn history_path(&self) -> PathBuf {
+        self.data_dir.join(UPDATE_HISTORY_FILE)
+    }
+}
+
+/// Registers the updater's state and starts its background task: first check
+/// [`CheckSchedule::initial_delay`] after start, then every `CHECK_INTERVAL` (sooner after failures).
+/// Called from `setup`, after `AppState` is managed.
+pub fn start(app: &AppHandle, data_dir: PathBuf) {
+    app.manage(UpdaterRuntime::new(app, data_dir));
+
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut schedule = CheckSchedule::new();
+        tokio::time::sleep(schedule.initial_delay()).await;
+        loop {
+            if check_and_install(&app).await {
+                schedule.record_success();
+            } else {
+                schedule.record_failure();
+            }
+            tokio::time::sleep(schedule.next_delay()).await;
+        }
+    });
+}
+
+/// The current status, as the UI last saw it.
+#[tauri::command]
+pub fn updater_status(app: AppHandle) -> UpdaterStatus {
+    snapshot(&app)
+}
+
+/// "지금 확인": runs one check and returns the resulting status. A forced update that the check
+/// finds installs in the background; its progress arrives as events.
+#[tauri::command]
+pub async fn updater_check_now(app: AppHandle) -> Result<UpdaterStatus, String> {
+    if let CheckOutcome::Checked {
+        install_automatically: true,
+    } = check(&app).await
+    {
+        let background = app.clone();
+        tauri::async_runtime::spawn(async move { install(&background).await });
+    }
+    Ok(snapshot(&app))
+}
+
+/// "지금 설치": installs what the last check offered, checking first when nothing is pending (the
+/// recovery page calls this without ever having checked). Returns at once; progress and the end
+/// result arrive as events.
+#[tauri::command]
+pub async fn updater_install_now(app: AppHandle) -> Result<UpdaterStatus, String> {
+    let background = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if !has_pending(&background) {
+            check(&background).await;
+        }
+        install(&background).await;
+    });
+    Ok(snapshot(&app))
+}
+
+// --- status plumbing ------------------------------------------------------------------------
+
+fn runtime(app: &AppHandle) -> tauri::State<'_, UpdaterRuntime> {
+    app.state::<UpdaterRuntime>()
+}
+
+fn snapshot(app: &AppHandle) -> UpdaterStatus {
+    runtime(app)
+        .status
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Changes the status and tells the UI.
+fn update_status(app: &AppHandle, change: impl FnOnce(&mut UpdaterStatus)) {
+    let status = {
+        let rt = runtime(app);
+        let mut guard = rt.status.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut guard);
+        guard.clone()
+    };
+    let _ = app.emit(UPDATER_STATUS, &status);
+}
+
+fn has_pending(app: &AppHandle) -> bool {
+    runtime(app)
+        .pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
+}
+
+fn set_pending(app: &AppHandle, pending: Option<Pending>) {
+    *runtime(app)
+        .pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = pending;
+}
+
+fn take_pending(app: &AppHandle) -> Option<Pending> {
+    runtime(app)
+        .pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
+/// Edits `update-history.json` and saves it. A failed save is logged and otherwise ignored: the
+/// history is a convenience and must never stop an update.
+fn edit_history(app: &AppHandle, change: impl FnOnce(&mut UpdateHistory)) {
+    let rt = runtime(app);
+    let mut history = rt.history.lock().unwrap_or_else(PoisonError::into_inner);
+    change(&mut history);
+    if let Err(error) = history.save(&rt.history_path()) {
+        tracing::warn!(%error, "updater: history could not be saved");
+    }
+}
+
+fn record(
+    app: &AppHandle,
+    event: HistoryEvent,
+    outcome: HistoryOutcome,
+    to_version: Option<String>,
+    error: Option<UpdateError>,
+    note: Option<String>,
+) {
+    let from_version = runtime(app).current.to_string();
+    edit_history(app, |history| {
+        history.push(HistoryEntry {
+            at: Utc::now(),
+            event,
+            outcome,
+            from_version,
+            to_version,
+            error,
+            note,
+        });
+    });
+}
+
+fn emit_progress(app: &AppHandle, progress: DownloadProgress) {
+    {
+        let rt = runtime(app);
+        let mut status = rt.status.lock().unwrap_or_else(PoisonError::into_inner);
+        status.progress = Some(progress);
+    }
+    let _ = app.emit(UPDATER_PROGRESS, progress);
+}
+
+/// Shows `error` in the status and records it. Always returns `false`, so callers can end with it.
+fn fail(
+    app: &AppHandle,
+    event: HistoryEvent,
+    to_version: Option<String>,
+    error: UpdateError,
+) -> bool {
+    tracing::warn!(stage = ?error.stage, detail = %error.detail, "updater: {event:?} failed");
+    record(
+        app,
+        event,
+        HistoryOutcome::Error,
+        to_version,
+        Some(error.clone()),
+        None,
+    );
+    update_status(app, |status| status.set_error(error));
+    false
+}
+
+// --- configuration --------------------------------------------------------------------------
+
+/// `plugins.updater` from `tauri.conf.json` + the compiled-in defaults + remembered endpoints.
+fn configuration(
+    app: &AppHandle,
+    data_dir: &std::path::Path,
+) -> Result<Configured, acc_update::config::NotConfiguredReason> {
+    let settings = plugin_settings(app.config().plugins.0.get("updater"));
+    let cache = EndpointCache::load(&data_dir.join(ENDPOINT_CACHE_FILE));
+    evaluate(
+        &settings,
+        &cache.endpoints,
+        DEFAULT_ENDPOINTS,
+        BREAK_GLASS_PUBKEYS,
+    )
+}
+
+/// `{installer}` for the manifest's `{os}-{arch}-{installer}` lookup, as the plugin names it.
+fn installer_name() -> Option<String> {
+    match tauri::utils::platform::bundle_type() {
+        Some(BundleType::Nsis) => Some("nsis".to_owned()),
+        Some(BundleType::Msi) => Some("msi".to_owned()),
+        _ => None,
+    }
+}
+
+// --- the check ------------------------------------------------------------------------------
+
+enum CheckOutcome {
+    /// Another check or install is running; nothing was done.
+    Busy,
+    NotConfigured,
+    Failed,
+    Checked {
+        /// The finding must install without waiting for the user.
+        install_automatically: bool,
+    },
+}
+
+/// One scheduled round: check, and install what must install by itself. `false` means a failure the
+/// schedule should back off from.
+async fn check_and_install(app: &AppHandle) -> bool {
+    match check(app).await {
+        CheckOutcome::Busy | CheckOutcome::NotConfigured => true,
+        CheckOutcome::Failed => false,
+        CheckOutcome::Checked {
+            install_automatically,
+        } => !install_automatically || install(app).await,
+    }
+}
+
+async fn check(app: &AppHandle) -> CheckOutcome {
+    let rt = runtime(app);
+    let Ok(_working) = rt.working.try_lock() else {
+        return CheckOutcome::Busy;
+    };
+
+    let configured = match configuration(app, &rt.data_dir) {
+        Ok(configured) => configured,
+        Err(reason) => {
+            update_status(app, |status| status.set_not_configured(reason));
+            return CheckOutcome::NotConfigured;
+        }
+    };
+
+    update_status(app, UpdaterStatus::set_checking);
+
+    let last_accepted = rt
+        .history
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .last_accepted_pub_date;
+    let endpoints = configured.endpoints.clone();
+    let keys = configured.keys.clone();
+    let started = Instant::now();
+    let fetched = tauri::async_runtime::spawn_blocking(move || {
+        let fetcher = HttpFetcher::new(FETCH_TIMEOUT).map_err(|error| {
+            UpdateError::new(
+                ErrorStage::Config,
+                format!("could not create the HTTP client: {error}"),
+            )
+        })?;
+        fetch_first_ok(&fetcher, &endpoints, &keys, last_accepted)
+            .map_err(|failure| UpdateError::from_failure(&failure))
+    })
+    .await;
+    let fetched = match fetched {
+        Ok(Ok(fetched)) => fetched,
+        Ok(Err(error)) => {
+            fail(app, HistoryEvent::Check, None, error);
+            return CheckOutcome::Failed;
+        }
+        Err(join_error) => {
+            let error = UpdateError::new(ErrorStage::Http, join_error.to_string())
+                .with_elapsed_ms(started.elapsed().as_millis() as u64);
+            fail(app, HistoryEvent::Check, None, error);
+            return CheckOutcome::Failed;
+        }
+    };
+
+    // The manifest is verified and fresh: remember its clock and its mirror list.
+    let manifest = &fetched.signed.manifest;
+    let checked_at = Utc::now();
+    let mut cache = EndpointCache::load(&rt.data_dir.join(ENDPOINT_CACHE_FILE));
+    if let Some(acc) = &manifest.acc {
+        if cache.remember(&acc.endpoints) {
+            if let Err(error) = cache.save(&rt.data_dir.join(ENDPOINT_CACHE_FILE)) {
+                tracing::warn!(%error, "updater: endpoint cache could not be saved");
+            }
+        }
+    }
+    edit_history(app, |history| {
+        history.note_accepted(manifest.pub_date);
+        history.last_check_at = Some(checked_at);
+    });
+
+    let Some(platform_key) = tauri_plugin_updater::target() else {
+        let error = UpdateError::new(
+            ErrorStage::Config,
+            "this platform is not supported by the updater",
+        );
+        fail(app, HistoryEvent::Check, None, error);
+        return CheckOutcome::Failed;
+    };
+    let pc_id = app
+        .state::<AppState>()
+        .backend_settings
+        .lock()
+        .map(|settings| settings.pc_id.clone())
+        .unwrap_or_default();
+    let ctx = ClientContext {
+        channel: DEFAULT_CHANNEL.to_owned(),
+        pc_id,
+        platform_key,
+        installer: installer_name(),
+        // A crash loop wants the fix if there is one, else the previous release.
+        rollback: if crate::launch::safe_mode() == Some(SafeModeReason::CrashLoop) {
+            RollbackRequest::CrashLoop
+        } else {
+            RollbackRequest::None
+        },
+        last_accepted_pub_date: Some(manifest.pub_date).max(last_accepted),
+    };
+
+    let decision = decide(&rt.current, manifest, &ctx);
+    let interpretation = interpret(&decision, manifest, &rt.current);
+    tracing::info!(?decision, "updater: check finished");
+
+    edit_history(app, |history| match interpretation.required {
+        Some(true) => history.set_required_version(Some(&manifest.version)),
+        Some(false) => history.set_required_version(None),
+        None => {}
+    });
+    record(
+        app,
+        HistoryEvent::Check,
+        if interpretation.error.is_some() {
+            HistoryOutcome::Error
+        } else {
+            HistoryOutcome::Ok
+        },
+        interpretation
+            .available
+            .as_ref()
+            .map(|available| available.version.clone()),
+        interpretation.error.clone(),
+        Some(format!("via {}", fetched.endpoint)),
+    );
+
+    let install_automatically = interpretation
+        .install
+        .as_ref()
+        .is_some_and(|plan| plan.automatic);
+    set_pending(
+        app,
+        interpretation.install.clone().map(|plan| Pending {
+            plan,
+            endpoint: fetched.endpoint.clone(),
+            pubkey: configured
+                .pubkey_for(fetched.signed.key_id)
+                .unwrap_or_default()
+                .to_owned(),
+            manifest_version: manifest.version.to_string(),
+        }),
+    );
+    update_status(app, |status| status.apply(&interpretation, checked_at));
+
+    CheckOutcome::Checked {
+        install_automatically,
+    }
+}
+
+// --- the install ----------------------------------------------------------------------------
+
+/// What a restart would interrupt right now.
+fn busy_now(app: &AppHandle) -> BusyInput {
+    let state = app.state::<AppState>();
+    let now_ms = state.monotonic_now_ms();
+    BusyInput {
+        motion_transfer_active: state.motion_transfer.is_active(),
+        relay_unlock_active: state
+            .relay_unlock_guard
+            .lock()
+            .map(|guard| guard.any_unlocked(now_ms))
+            .unwrap_or(false),
+    }
+}
+
+/// Which stage a plugin error belongs to: the signature checks are `Signature`, the rest of a
+/// download is `Download`.
+fn download_stage(error: &tauri_plugin_updater::Error) -> ErrorStage {
+    use tauri_plugin_updater::Error as E;
+    match error {
+        E::Minisign(_)
+        | E::Base64(_)
+        | E::SignatureUtf8(_)
+        | E::SignedVersionMismatch { .. }
+        | E::MissingSignedVersion => ErrorStage::Signature,
+        _ => ErrorStage::Download,
+    }
+}
+
+/// Downloads and installs what the last check left pending. `true` when there was nothing to do or
+/// the installer was started; `false` after an error (shown in the status).
+async fn install(app: &AppHandle) -> bool {
+    let rt = runtime(app);
+    let _working = rt.working.lock().await;
+    let Some(pending) = take_pending(app) else {
+        return true;
+    };
+    let target = pending.plan.target.clone();
+    let to_version = Some(target.version.to_string());
+
+    // The plugin, pointed at the one verified endpoint and its signing key. It only has to hand
+    // back an `Update` to download; the artifact itself is replaced below.
+    let endpoint_url: Url = match pending.endpoint.parse() {
+        Ok(url) => url,
+        Err(error) => {
+            let error = UpdateError::new(ErrorStage::Config, format!("bad endpoint: {error}"));
+            return fail(app, HistoryEvent::Download, to_version, error);
+        }
+    };
+    let expected_version = pending.manifest_version.clone();
+    let built = app
+        .updater_builder()
+        .endpoints(vec![endpoint_url])
+        .map(|builder| {
+            builder
+                .timeout(FETCH_TIMEOUT)
+                .pubkey(pending.pubkey.clone())
+                .version_comparator(move |_current, release| {
+                    release.version.to_string() == expected_version
+                })
+        })
+        .and_then(|builder| builder.build());
+    let updater = match built {
+        Ok(updater) => updater,
+        Err(error) => {
+            let error = UpdateError::new(ErrorStage::Config, error.to_string())
+                .with_endpoint(pending.endpoint.clone());
+            return fail(app, HistoryEvent::Download, to_version, error);
+        }
+    };
+    let mut update = match updater.check().await {
+        Ok(Some(update)) => update,
+        Ok(None) => {
+            let error = UpdateError::new(
+                ErrorStage::Manifest,
+                "the update manifest changed while installing; check again",
+            )
+            .with_endpoint(pending.endpoint.clone());
+            return fail(app, HistoryEvent::Download, to_version, error);
+        }
+        Err(error) => {
+            let error = UpdateError::new(ErrorStage::Manifest, error.to_string())
+                .with_endpoint(pending.endpoint.clone());
+            return fail(app, HistoryEvent::Download, to_version, error);
+        }
+    };
+    let artifact_url: Url = match target.url.parse() {
+        Ok(url) => url,
+        Err(error) => {
+            let error =
+                UpdateError::new(ErrorStage::Manifest, format!("bad download URL: {error}"));
+            return fail(app, HistoryEvent::Download, to_version, error);
+        }
+    };
+    update.version = target.version.to_string();
+    update.download_url = artifact_url;
+    update.signature = target.signature.clone();
+    update.timeout = Some(DOWNLOAD_TIMEOUT);
+
+    // Download, with throttled progress.
+    update_status(app, |status| {
+        status.set_downloading(DownloadProgress {
+            downloaded: 0,
+            total: None,
+        })
+    });
+    let started = Instant::now();
+    let mut downloaded: u64 = 0;
+    let mut throttle = ProgressThrottle::default();
+    let progress_app = app.clone();
+    let bytes = update
+        .download(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                if throttle.should_emit(started.elapsed(), downloaded, total) {
+                    emit_progress(&progress_app, DownloadProgress { downloaded, total });
+                }
+            },
+            || {},
+        )
+        .await;
+    let bytes = match bytes {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let error = UpdateError::new(download_stage(&error), error.to_string())
+                .with_endpoint(target.url.clone())
+                .with_elapsed_ms(started.elapsed().as_millis() as u64);
+            return fail(app, HistoryEvent::Download, to_version, error);
+        }
+    };
+    record(
+        app,
+        HistoryEvent::Download,
+        HistoryOutcome::Ok,
+        to_version.clone(),
+        None,
+        Some(format!("{} bytes", bytes.len())),
+    );
+
+    snapshot_data_dir(app).await;
+
+    // Never restart under a transfer or an unlocked relay.
+    let mut shown: Vec<_> = Vec::new();
+    loop {
+        match relaunch_gate(busy_now(app)) {
+            RelaunchGate::Go => break,
+            RelaunchGate::Wait(reasons) => {
+                if reasons != shown {
+                    update_status(app, |status| status.set_installing(reasons.clone()));
+                    shown = reasons;
+                }
+                tokio::time::sleep(RELAUNCH_RECHECK).await;
+            }
+        }
+    }
+    update_status(app, |status| status.set_installing(Vec::new()));
+    record(
+        app,
+        HistoryEvent::Install,
+        HistoryOutcome::Ok,
+        to_version.clone(),
+        None,
+        Some("starting the installer".to_owned()),
+    );
+
+    // The plugin ends the process after starting the Windows installer, which skips the normal
+    // exit path, so stop what that path would stop.
+    crate::background::stop_backend_services(app);
+    crate::polling::stop_all_polling(app);
+    match update.install(bytes) {
+        Ok(()) => {
+            // Not reached on Windows (the process has exited). Elsewhere the new files are in
+            // place and the app has to restart to run them.
+            app.request_restart();
+            true
+        }
+        Err(error) => {
+            let error = UpdateError::new(ErrorStage::Install, error.to_string());
+            fail(app, HistoryEvent::Install, to_version, error)
+        }
+    }
+}
+
+/// Copies the data directory aside (`backups/<from-version>/`). A failure is recorded and logged
+/// but does not stop the update: a missing backup is better than a missing fix.
+async fn snapshot_data_dir(app: &AppHandle) {
+    let rt = runtime(app);
+    let data_dir = rt.data_dir.clone();
+    let from_version = rt.current.to_string();
+    let taken = tauri::async_runtime::spawn_blocking(move || {
+        take_snapshot(&data_dir, &from_version, Utc::now())
+    })
+    .await;
+    match taken {
+        Ok(Ok(report)) => record(
+            app,
+            HistoryEvent::Snapshot,
+            HistoryOutcome::Ok,
+            None,
+            None,
+            Some(format!(
+                "{} item(s) copied, {} older snapshot(s) pruned",
+                report.copied.len(),
+                report.pruned.len()
+            )),
+        ),
+        Ok(Err(error)) => snapshot_failed(app, error.to_string()),
+        Err(join_error) => snapshot_failed(app, join_error.to_string()),
+    }
+}
+
+fn snapshot_failed(app: &AppHandle, detail: String) {
+    tracing::warn!(%detail, "updater: data snapshot failed, installing anyway");
+    record(
+        app,
+        HistoryEvent::Snapshot,
+        HistoryOutcome::Warning,
+        None,
+        None,
+        Some(detail),
+    );
+}

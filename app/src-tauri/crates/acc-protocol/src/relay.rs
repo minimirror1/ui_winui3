@@ -69,6 +69,13 @@ impl RelayUnlockGuard {
             .is_some_and(|deadline| *deadline > now_ms)
     }
 
+    /// 어느 장치든 유효창이 아직 살아 있는가. 읽기 전용 질의 — 앱 업데이터가 "릴레이를 쥐고 있는
+    /// 중에는 재시작하지 않는다" 를 판단할 때만 쓴다. 해제/잠금 판정(`authorize`)에는 관여하지 않는다.
+    #[must_use]
+    pub fn any_unlocked(&self, now_ms: u64) -> bool {
+        self.deadlines.values().any(|deadline| *deadline > now_ms)
+    }
+
     /// `RelayAutoLockSecondsRemaining` — 잠겨 있거나 만료됐으면 0.
     ///
     /// 올림이다: 해제 직후(남은 15.0초)와 0.5초 뒤(14.5초)가 모두 15 로 보여서, 1초 티커로

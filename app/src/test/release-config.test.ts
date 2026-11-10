@@ -25,6 +25,7 @@ function readJson<T>(...segments: string[]): T {
 
 interface TauriConf {
   version: string;
+  app?: { withGlobalTauri?: boolean };
   bundle: {
     targets: string[];
     createUpdaterArtifacts?: boolean | string;
@@ -36,6 +37,21 @@ interface TauriConf {
 
 const conf = readJson<TauriConf>(TAURI_DIR, "tauri.conf.json");
 const pkg = readJson<{ version: string }>(APP_DIR, "package.json");
+
+/**
+ * The endpoint list compiled into `acc-update` (`endpoints::DEFAULT_ENDPOINTS`), read from the Rust
+ * source so the two lists cannot drift apart: the app asks the compiled-in list first, and
+ * `tauri.conf.json` is what the plugin itself falls back to.
+ */
+function compiledDefaultEndpoints(): string[] {
+  const source = readFileSync(
+    path.join(TAURI_DIR, "crates", "acc-update", "src", "endpoints.rs"),
+    "utf-8",
+  );
+  const block = /pub const DEFAULT_ENDPOINTS: &\[&str\] =\s*&\[([^\]]*)\];/.exec(source);
+  if (!block) throw new Error("DEFAULT_ENDPOINTS not found in acc-update/src/endpoints.rs");
+  return [...block[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+}
 
 /** `AnimatronicsControlCenter.csproj` `PackageCertificateThumbprint` — carried over verbatim. */
 const LEGACY_THUMBPRINT = "B0D36C34862565DF05AF6CE4C71430F702E36ADB";
@@ -92,7 +108,32 @@ describe("updater", () => {
     // Still a placeholder on this branch; the assertion starts biting the moment a key lands.
     if (updater?.pubkey) {
       expect(updater.pubkey).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+      // Tauri's encoding: base64 of the `.pub` file, whose first line is the untrusted comment.
+      expect(Buffer.from(updater.pubkey, "base64").toString("utf-8")).toMatch(
+        /^untrusted comment: .*\n[A-Za-z0-9+/]+={0,2}\s*$/,
+      );
     }
+  });
+
+  it("is a placeholder only while the pubkey is empty — the app then reports 'not configured'", () => {
+    // `acc-update::config::evaluate` turns an empty or unparseable key into `notConfigured`
+    // instead of an error; shipping a half-filled key would silently disable updates the same way.
+    expect(typeof updater?.pubkey).toBe("string");
+    expect(updater?.pubkey?.trim()).toBe(updater?.pubkey);
+  });
+
+  it("lists exactly the endpoints compiled into acc-update (DEFAULT_ENDPOINTS)", () => {
+    const compiled = compiledDefaultEndpoints();
+    expect(compiled.length).toBeGreaterThan(0);
+    expect(updater?.endpoints).toEqual(compiled);
+  });
+
+  it("enables the global Tauri object — recovery.html reaches Rust without the JS bundle", () => {
+    expect(conf.app?.withGlobalTauri).toBe(true);
+  });
+
+  it("ships the static recovery page that safe mode opens", () => {
+    expect(existsSync(path.join(APP_DIR, "public", "recovery.html"))).toBe(true);
   });
 
   it("only uses https endpoints — release builds reject anything else", () => {

@@ -7,8 +7,10 @@ import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
 import { useBackendServices } from "./shell/useBackendServices";
 import { useBootLanguage } from "./shell/useBootLanguage";
 import { useConnectionEvents } from "./shell/useConnectionEvents";
+import { useFrontendReady } from "./shell/useFrontendReady";
 import { useGlobalErrorHooks } from "./shell/useGlobalErrorHooks";
 import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
+import { useUpdaterEvents } from "./shell/useUpdaterEvents";
 import { useThemeStore } from "./stores/themeStore";
 import { getFirstTopicId } from "./manual";
 import { useManualLang } from "./manual/useManualLang";
@@ -43,6 +45,8 @@ export default function App() {
   const { promptOpen, dismiss } = useBackendApiKeyBoot();
   useBackendServices();
   useLastPortAutoConnect();
+  useUpdaterEvents();
+  useFrontendReady();
 
   useEffect(() => {
     void useThemeStore.getState().hydrate();
