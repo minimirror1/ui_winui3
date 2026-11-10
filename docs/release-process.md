@@ -1,7 +1,8 @@
 # 릴리즈 / 배포 절차 (Tauri)
 
 관련 문서: [architecture.md §8](./architecture.md) · [migration-plan.md Phase 12](./migration-plan.md) ·
-[migration-status.md §9](./migration-status.md)
+[migration-status.md §9](./migration-status.md) · **[remote-update.md](./remote-update.md)** (태그 →
+canary/stable 게시, promote, 롤백, kill switch, 키 보관 — 원격 업데이트 운영은 이쪽이 정본)
 
 현행 WinUI 의 배포 절차 문서는 스크린샷 한 장(`배포 게시 하기.png`)이 전부였다. 이 문서가
 그것을 대체한다.
@@ -51,6 +52,11 @@ MSIX 는 4자리(`major.minor.patch.revision`), Tauri/semver 는 3자리다. 네
 
 ### 2.1 코드 서명 인증서
 
+> **현재 결정 (owner):** 사내 전용 앱이라 Authenticode(유료 인증서)는 쓰지 않는다. CI 태그 빌드는
+> `certificateThumbprint` 를 `null` 로 덮어써서 signtool 을 부르지 않는다. SmartScreen / 백신 대응은
+> [remote-update.md §9](./remote-update.md#9-smartscreen--백신-authenticode-없음). 아래는 인증서를 다시
+> 쓰게 될 때를 위한 기록이다.
+
 `tauri.conf.json` `bundle.windows.certificateThumbprint` 에 레거시와 동일한 thumbprint 가
 들어 있다:
 
@@ -98,22 +104,22 @@ pnpm tauri signer generate -w "$HOME/.tauri/acc-updater.key"
 - `acc-updater.key` = **개인 키**. 암호를 걸고, 저장소 밖에 둔다. CI 는 secret 으로 받는다.
 - `acc-updater.key.pub` = **공개 키**. 안전하게 공개 가능 — 이 파일 내용을
   `tauri.conf.json` `plugins.updater.pubkey` 에 넣는다.
-- **TODO:** 아직 키쌍이 없어서 `pubkey` 는 빈 문자열(`""`) 이다. 키가 들어가기 전까지
-  업데이터는 어떤 다운로드도 검증하지 못한다(`check()` 는 돌지만 설치 단계에서 실패).
-  `src/test/release-config.test.ts` 는 값이 채워지는 순간부터 base64 형태를 검사한다.
+- **완료:** primary 키(key id `6B48037F278A2CEF`)가 `pubkey` 에 들어 있고, 같은 공개 키와
+  break-glass 공개 키가 `crates/acc-update/keys/` 에서 앱에 컴파일된다. 개인 키는 CI secret 과 오프라인
+  백업에만 있다 — 보관 / break-glass / 교체 절차는 [remote-update.md §7](./remote-update.md).
+  `pubkey` 를 빈 문자열로 되돌리면 업데이터는 `notConfigured` 로 꺼진다.
 
 ### 2.3 배포 호스트
 
-`plugins.updater.endpoints` 는 현재 자리표시자다:
+`plugins.updater.endpoints` 는 공개 저장소 `minimirror1/acc-releases` 의 **고정 태그 릴리즈
+`stable`** 이다(canary 는 `.../download/canary/latest.json`, 앱에 컴파일됨):
 
 ```
-https://releases.invalid/acc/latest.json
+https://github.com/minimirror1/acc-releases/releases/download/stable/latest.json
 ```
 
-`.invalid` 는 RFC 2606 예약 TLD 라 **절대 resolve 되지 않는다** — 실수로 이 설정 그대로
-빌드가 나가도 남의 호스트를 때리는 일은 없고, 업데이트 확인만 조용히 실패한다.
-
-- **TODO:** 실제 배포 호스트로 교체. 정적 파일 호스팅(HTTPS 필수)만 있으면 된다.
+- 채움은 CI 릴레이가 한다 — [remote-update.md §1–§3](./remote-update.md). 회사 호스트 / 홍콩 미러가
+  생기면 이 목록 앞에 추가한다(`acc-update` `DEFAULT_ENDPOINTS` 와 같이; 테스트가 둘을 묶는다).
 - 릴리즈 빌드에서 `http://` 엔드포인트는 **하드 에러**다(개발 빌드에서는 경고).
 - 엔드포인트 URL 에는 `{{target}}` / `{{arch}}` / `{{current_version}}` 치환자를 쓸 수 있다.
   아키텍처별로 JSON 을 쪼갤 거라면 `/acc/{{arch}}/latest.json` 같은 형태로 바꾼다.
@@ -143,6 +149,10 @@ https://releases.invalid/acc/latest.json
       `pnpm test` 가 ko/en 토픽·앵커 동일성, 화면 키 커버리지, 링크·버전 형식을 검사한다.
 
 ### 3.3 Windows 에서 빌드 + 서명
+
+**정규 경로는 CI 다:** 버전을 올려 커밋한 뒤 `vX.Y.Z`(stable) 또는 `vX.Y.Z-rc.N`(canary) 태그를
+push 하면 `.github/workflows/release.yml` 이 서명된 NSIS 설치 파일과 서명된 `latest.json` 을
+게시한다(§3.4–3.5 는 CI 가 대신한다). 아래 수동 절차는 CI 를 쓸 수 없을 때만.
 
 Windows 머신 / Windows CI 러너에서만 가능하다.
 
@@ -183,6 +193,10 @@ pnpm tauri build --config tauri.unsigned.conf.json
 
 ### 3.5 업데이터 JSON + 아티팩트 발행
 
+> CI(`release.yml` / `promote.yml`)가 `scripts/release-tools/make-manifest.mjs` 로 아래 형식에 `acc`
+> 블록을 더한 매니페스트를 만들고 `latest.json.minisig` 로 서명한다. 손으로 쓸 때도 그 스크립트를
+> 쓴다 — 서명 없는 `latest.json` 은 앱이 거부한다.
+
 - [ ] 설치 파일을 배포 호스트에 업로드 (HTTPS)
 - [ ] `latest.json` 을 아래 형식으로 작성해 `endpoints` 경로에 올린다
 - [ ] `signature` 값은 해당 설치 파일의 **`.sig` 파일 내용 전체**를 그대로 붙여넣는다
@@ -193,7 +207,7 @@ pnpm tauri build --config tauri.unsigned.conf.json
   "notes": "릴리즈 노트 요약 (앱의 업데이트 UI 에 표시)",
   "pub_date": "2026-10-02T00:00:00Z",
   "platforms": {
-    "windows-x86_64": {
+    "windows-x86_64-nsis": {
       "signature": "<nsis -setup.exe.sig 내용>",
       "url": "https://<배포호스트>/acc/1.1.18/Animatronics%20Control%20Center_1.1.18_x64-setup.exe"
     }
@@ -201,8 +215,11 @@ pnpm tauri build --config tauri.unsigned.conf.json
 }
 ```
 
-- `version` 은 `tauri.conf.json` 의 3자리 semver 와 **정확히** 같아야 한다. 플러그인은
-  "현재 버전보다 새로운가"만 비교한다(`allowDowngrades` 기본 `false`).
+- `version` 은 설치 파일을 빌드한 버전과 **정확히** 같아야 한다(서명의 trusted comment 에
+  `version:` 으로 묶여 있다). Tauri v2 에는 v1 의 `allowDowngrades` 가 없다: 무엇을 설치할지는
+  `acc-update` 의 `policy::decide` 가 정하고, 앱은 그 결정을 플러그인의 `version_comparator` 로
+  넘긴다. 매니페스트의 `version` 으로는 절대 다운그레이드하지 않으며, 이전 버전으로 돌아가는 유일한
+  길은 `acc.previous` 다(crash loop 시 자동) — [remote-update.md §5](./remote-update.md).
 - ARM64 도 발행한다면 `"windows-aarch64"` 키를 추가한다(§7).
 - URL 에 공백이 있으면 퍼센트 인코딩한다(제품명에 공백이 있다).
 - [ ] 이전 버전 JSON/아티팩트는 지우지 않는다 — 롤백 경로다.

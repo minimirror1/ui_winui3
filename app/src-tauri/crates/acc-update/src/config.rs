@@ -1,9 +1,9 @@
 //! Is the updater configured, and with what?
 //!
-//! The app reads `plugins.updater` from `tauri.conf.json` (which ships with a **placeholder**: an
-//! empty `pubkey` until the signing key exists) and combines it with the compiled-in endpoint list,
-//! the remembered endpoints and the break-glass keys. [`evaluate`] turns all that into either a
-//! usable [`Configured`] or the reason the updater must stay off. Off is a status the UI shows
+//! The app reads `plugins.updater` from `tauri.conf.json` (whose `pubkey` is the primary key; an
+//! empty one switches the updater off) and combines it with the compiled-in endpoint list, the
+//! remembered endpoints and the compiled-in keys. [`evaluate`] turns all that into either a usable
+//! [`Configured`] or the reason the updater must stay off. Off is a status the UI shows
 //! (`notConfigured`), never an error and never a panic: a build without a key simply does not
 //! update.
 
@@ -14,10 +14,17 @@ use url::{Host, Url};
 use crate::endpoints::ordered_endpoints;
 use crate::signature::{KeyId, TrustedKeys};
 
-/// Offline break-glass public keys, compiled in. **None yet**: the keypair is generated offline by
-/// the owner and its public half added here (see `docs/` for the key ceremony); an empty list means
-/// only the primary key from `tauri.conf.json` is trusted.
-pub const BREAK_GLASS_PUBKEYS: &[&str] = &[];
+/// The operational key CI signs with (Tauri `.key.pub` encoding). `tauri.conf.json`
+/// `plugins.updater.pubkey` holds the same string (`release-config.test.ts`).
+pub const PRIMARY_PUBKEY: &str = include_str!("../keys/primary.key.pub");
+
+/// The offline break-glass key: never in CI, used only if the primary key is lost or compromised
+/// (`docs/remote-update.md`).
+pub const BREAK_GLASS_PUBKEY: &str = include_str!("../keys/breakglass.key.pub");
+
+/// Keys trusted next to the configured `pubkey`. Keeping the primary here too means a later
+/// `tauri.conf.json` carrying a rotated key still accepts manifests signed with this one.
+pub const COMPILED_PUBKEYS: &[&str] = &[PRIMARY_PUBKEY, BREAK_GLASS_PUBKEY];
 
 /// The `plugins.updater` values this crate cares about, with everything optional tolerated.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -55,9 +62,9 @@ pub fn plugin_settings(updater: Option<&Value>) -> PluginSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotConfiguredReason {
-    /// `pubkey` is empty: the placeholder this repository ships until the signing key exists.
+    /// `pubkey` is empty: the updater is switched off for this build.
     EmptyPubkey,
-    /// `pubkey` (or a break-glass key) is not a minisign public key.
+    /// `pubkey` (or a compiled-in key) is not a minisign public key.
     InvalidPubkey,
     /// No endpoint is left after dropping invalid URLs and reserved placeholder hosts.
     NoEndpoints,
@@ -66,7 +73,7 @@ pub enum NotConfiguredReason {
 /// A usable updater configuration.
 #[derive(Debug, Clone)]
 pub struct Configured {
-    /// Primary key first, then break-glass keys.
+    /// The configured key first, then the compiled-in ones it does not duplicate.
     pub keys: TrustedKeys,
     /// Where to look for `latest.json`, in order.
     pub endpoints: Vec<String>,
@@ -86,28 +93,31 @@ impl Configured {
 
 /// Whether the updater can run, and with which keys and endpoints.
 ///
-/// * the primary key must be present and valid (`EmptyPubkey` / `InvalidPubkey`); break-glass keys
-///   are added when present and must be valid too;
+/// * the configured key must be present and valid (`EmptyPubkey` / `InvalidPubkey`): it is the
+///   switch, so compiled-in keys alone never turn the updater on; `compiled` keys are added (once
+///   per key id) and must be valid too;
 /// * the endpoint list is [`ordered_endpoints`] over `cached`, then `defaults`, then the config's
 ///   own list, minus reserved placeholder hosts (the `.invalid` TLD): without one, `NoEndpoints`.
 pub fn evaluate(
     settings: &PluginSettings,
     cached: &[String],
     defaults: &[&str],
-    break_glass: &[&str],
+    compiled: &[&str],
 ) -> Result<Configured, NotConfiguredReason> {
     if settings.pubkey.is_empty() {
         return Err(NotConfiguredReason::EmptyPubkey);
     }
 
-    let mut encoded = Vec::new();
-    for raw in std::iter::once(settings.pubkey.as_str()).chain(break_glass.iter().copied()) {
+    let mut encoded: Vec<(KeyId, String)> = Vec::new();
+    for raw in std::iter::once(settings.pubkey.as_str()).chain(compiled.iter().copied()) {
         let single = TrustedKeys::parse(&[raw]).map_err(|_| NotConfiguredReason::InvalidPubkey)?;
         let id = single
             .key_ids()
             .next()
             .ok_or(NotConfiguredReason::InvalidPubkey)?;
-        encoded.push((id, raw.to_owned()));
+        if !encoded.iter().any(|(known, _)| *known == id) {
+            encoded.push((id, raw.trim().to_owned()));
+        }
     }
     let all: Vec<&str> = encoded.iter().map(|(_, raw)| raw.as_str()).collect();
     let keys = TrustedKeys::parse(&all).map_err(|_| NotConfiguredReason::InvalidPubkey)?;
@@ -192,13 +202,49 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_placeholder_is_not_configured() {
-        // tauri.conf.json today: empty pubkey.
+    fn an_empty_pubkey_is_not_configured_even_with_compiled_keys() {
         let empty = settings("", &["https://releases.invalid/acc/latest.json"]);
         assert_eq!(
             evaluate(&empty, &[], DEFAULTS, &[]).unwrap_err(),
             NotConfiguredReason::EmptyPubkey
         );
+        assert_eq!(
+            evaluate(&empty, &[], DEFAULTS, COMPILED_PUBKEYS).unwrap_err(),
+            NotConfiguredReason::EmptyPubkey
+        );
+    }
+
+    /// `app/src-tauri/tauri.conf.json`, as shipped.
+    fn shipped_plugin_settings() -> PluginSettings {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tauri.conf.json");
+        let conf: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        plugin_settings(conf.pointer("/plugins/updater"))
+    }
+
+    #[test]
+    fn the_shipped_config_is_configured_with_the_primary_and_break_glass_keys() {
+        let configured = evaluate(
+            &shipped_plugin_settings(),
+            &[],
+            crate::endpoints::DEFAULT_ENDPOINTS,
+            COMPILED_PUBKEYS,
+        )
+        .unwrap();
+        let ids: Vec<String> = configured.keys.key_ids().map(|id| id.to_string()).collect();
+        // The configured pubkey is the compiled primary, so it is not counted twice.
+        assert_eq!(ids, ["6B48037F278A2CEF", "65B137035F34AF13"]);
+        assert_eq!(configured.endpoints, crate::endpoints::DEFAULT_ENDPOINTS);
+    }
+
+    #[test]
+    fn the_compiled_keys_are_the_committed_public_key_files() {
+        assert_eq!(shipped_plugin_settings().pubkey, PRIMARY_PUBKEY.trim());
+        let id = |raw: &str| {
+            let keys = TrustedKeys::parse(&[raw]).unwrap();
+            keys.key_ids().map(|id| id.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(id(PRIMARY_PUBKEY), ["6B48037F278A2CEF"]);
+        assert_eq!(id(BREAK_GLASS_PUBKEY), ["65B137035F34AF13"]);
     }
 
     #[test]
@@ -324,15 +370,32 @@ mod tests {
     }
 
     #[test]
-    fn no_break_glass_key_is_compiled_in_yet() {
-        assert!(BREAK_GLASS_PUBKEYS.is_empty());
+    fn a_compiled_key_equal_to_the_configured_one_is_trusted_once() {
+        let key = TestKey::generate();
+        let other = TestKey::generate();
+        let configured = evaluate(
+            &settings(&key.pubkey_tauri(), &[]),
+            &[],
+            DEFAULTS,
+            &[&key.pubkey_file(), &other.pubkey_tauri()],
+        )
+        .unwrap();
+        let ids: Vec<KeyId> = configured.keys.key_ids().collect();
+        assert_eq!(ids.len(), 2);
+        // The configured encoding is the one handed to the plugin.
+        assert_eq!(
+            configured.pubkey_for(ids[0]),
+            Some(key.pubkey_tauri().as_str())
+        );
     }
 
     #[test]
-    fn the_compiled_default_endpoint_is_not_a_placeholder_host() {
-        // The default points at a repository that does not exist yet; what keeps the shipped build
-        // "not configured" is the empty pubkey, not the host.
-        for endpoint in crate::endpoints::DEFAULT_ENDPOINTS {
+    fn the_compiled_default_endpoints_are_not_placeholder_hosts() {
+        let lists = [
+            crate::endpoints::DEFAULT_ENDPOINTS,
+            crate::endpoints::CANARY_ENDPOINTS,
+        ];
+        for endpoint in lists.concat() {
             assert!(!is_placeholder_host(endpoint), "{endpoint}");
         }
     }

@@ -21,13 +21,30 @@ use url::{Host, Url};
 use crate::fsutil::atomic_write;
 use crate::signature::{check_not_stale, open_manifest, OpenError, SignedManifest, TrustedKeys};
 
-/// PLACEHOLDER. The repository does not exist yet: this is where a **public, releases-only** GitHub
-/// repo will serve `latest.json` once it is created. Replace before the first real release.
+/// The `stable` channel (the default): the public, releases-only `minimirror1/acc-releases` repo,
+/// where the release relay replaces the `latest.json` asset of the fixed-tag release `stable`. A
+/// fixed tag rather than `releases/latest`, which skips prereleases and follows whichever release was
+/// published last. `tauri.conf.json` lists the same URLs (`release-config.test.ts`), and
+/// `scripts/release-tools/make-manifest.mjs` writes them into `acc.endpoints`.
 ///
 /// Future entries (not compiled in yet): the company update host (primary) and a Hong Kong
 /// object-storage mirror, ahead of this one — `docs/` / the design note list the intended order.
 pub const DEFAULT_ENDPOINTS: &[&str] =
-    &["https://github.com/minimirror1/acc-releases/releases/latest/download/latest.json"];
+    &["https://github.com/minimirror1/acc-releases/releases/download/stable/latest.json"];
+
+/// The `canary` channel: same repo, fixed-tag release `canary`.
+pub const CANARY_ENDPOINTS: &[&str] =
+    &["https://github.com/minimirror1/acc-releases/releases/download/canary/latest.json"];
+
+/// The compiled-in endpoints for a client channel. Anything but `canary` is served the stable list
+/// (whose manifest then reports a channel mismatch for an unknown channel).
+pub fn default_endpoints_for(channel: &str) -> &'static [&'static str] {
+    if channel.eq_ignore_ascii_case("canary") {
+        CANARY_ENDPOINTS
+    } else {
+        DEFAULT_ENDPOINTS
+    }
+}
 
 /// Conventional file name inside the app's local data directory.
 pub const ENDPOINT_CACHE_FILE: &str = "update-endpoints.json";
@@ -441,15 +458,30 @@ mod tests {
     }
 
     #[test]
-    fn default_endpoints_are_valid_https_and_placeholder_is_marked() {
-        assert!(!DEFAULT_ENDPOINTS.is_empty());
-        for endpoint in DEFAULT_ENDPOINTS {
-            let url = check_url(endpoint).unwrap();
-            assert_eq!(url.scheme(), "https", "{endpoint}");
+    fn default_endpoints_are_valid_https() {
+        for list in [DEFAULT_ENDPOINTS, CANARY_ENDPOINTS] {
+            assert!(!list.is_empty());
+            for endpoint in list {
+                let url = check_url(endpoint).unwrap();
+                assert_eq!(url.scheme(), "https", "{endpoint}");
+            }
+            assert_eq!(ordered_endpoints(&[], list, &[]).len(), list.len());
         }
+    }
+
+    #[test]
+    fn each_channel_reads_its_own_fixed_tag_release() {
+        assert_eq!(default_endpoints_for("stable"), DEFAULT_ENDPOINTS);
+        assert_eq!(default_endpoints_for("canary"), CANARY_ENDPOINTS);
+        assert_eq!(default_endpoints_for("Canary"), CANARY_ENDPOINTS);
+        assert_eq!(default_endpoints_for("nightly"), DEFAULT_ENDPOINTS);
+        let base = "https://github.com/minimirror1/acc-releases/releases/download";
+        assert_eq!(DEFAULT_ENDPOINTS, [format!("{base}/stable/latest.json")]);
+        assert_eq!(CANARY_ENDPOINTS, [format!("{base}/canary/latest.json")]);
+        // The detached signature is the sibling asset of the same release.
         assert_eq!(
-            ordered_endpoints(&[], DEFAULT_ENDPOINTS, &[]).len(),
-            DEFAULT_ENDPOINTS.len()
+            manifest_sig_url(CANARY_ENDPOINTS[0]).unwrap(),
+            format!("{base}/canary/latest.json.minisig")
         );
     }
 

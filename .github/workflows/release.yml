@@ -1,0 +1,175 @@
+name: Release (signed)
+
+# Tag `vX.Y.Z` -> stable channel, `vX.Y.Z-rc…` / `vX.Y.Z-canary…` -> canary channel.
+# Builds the signed NSIS installer, writes and signs the channel's latest.json, and relays both to
+# the public minimirror1/acc-releases repo (see release-relay/README.md, docs/remote-update.md).
+# Branch builds stay in windows-build.yml, unsigned.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Signed NSIS installer
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      channel: ${{ steps.tag.outputs.channel }}
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Version and channel from the tag
+        id: tag
+        working-directory: .
+        shell: bash
+        run: >-
+          node scripts/release-tools/make-manifest.mjs tag-info "$GITHUB_REF_NAME"
+          --conf app/src-tauri/tauri.conf.json --package app/package.json >> "$GITHUB_OUTPUT"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # No Authenticode certificate (internal app; see docs/remote-update.md "SmartScreen"): the
+      # thumbprint is dropped so the bundler does not call signtool. Updater signing stays on
+      # (createUpdaterArtifacts in tauri.conf.json) and uses the primary minisign key.
+      - name: Build signed NSIS installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ACC_VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          # Pass a file, not inline JSON: pnpm.cmd otherwise strips JSON quotes.
+          $config = Join-Path $env:RUNNER_TEMP "tauri-release.json"
+          @{ version = $env:ACC_VERSION; bundle = @{ windows = @{ certificateThumbprint = $null } } } |
+            ConvertTo-Json -Depth 5 | Set-Content -Path $config -Encoding utf8
+          pnpm tauri build --ci --bundles nsis --config $config
+
+      - name: Collect installer and signature
+        shell: bash
+        env:
+          ACC_VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(src-tauri/target/release/bundle/nsis/*_"$ACC_VERSION"_x64-setup.exe)
+          if [ "${#installers[@]}" -ne 1 ]; then
+            echo "::error::expected one NSIS installer for $ACC_VERSION, found ${#installers[@]}"
+            exit 1
+          fi
+          test -s "${installers[0]}.sig" || { echo "::error::no updater signature next to the installer"; exit 1; }
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          # Space-free asset name (GitHub would rewrite the spaces of the product name).
+          cp "${installers[0]}" "$out/ACC_${ACC_VERSION}_x64-setup.exe"
+          cp "${installers[0]}.sig" "$out/ACC_${ACC_VERSION}_x64-setup.exe.sig"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-installer
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  publish:
+    name: Manifest and relay to acc-releases
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ACC_VERSION: ${{ needs.build.outputs.version }}
+      ACC_CHANNEL: ${{ needs.build.outputs.channel }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install the Tauri CLI
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      - name: Download installer
+        uses: actions/download-artifact@v4
+        with:
+          name: release-installer
+          path: ${{ runner.temp }}/stage/release
+
+      - name: Fetch the channel's current manifest
+        run: scripts/release-tools/fetch-channel.sh "$ACC_CHANNEL" "$RUNNER_TEMP/current"
+
+      - name: Write latest.json
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/stage"
+          installer="$stage/release/ACC_${ACC_VERSION}_x64-setup.exe"
+          current=()
+          if [ -f "$RUNNER_TEMP/current/latest.json" ]; then
+            current=(--current "$RUNNER_TEMP/current/latest.json" --current-sig "$RUNNER_TEMP/current/latest.json.minisig")
+          fi
+          node scripts/release-tools/make-manifest.mjs release \
+            --tag "$GITHUB_REF_NAME" --version "$ACC_VERSION" --channel "$ACC_CHANNEL" \
+            --installer "$installer" --signature "$installer.sig" \
+            "${current[@]}" --out "$stage/channel/latest.json"
+          jq -n --arg tag "$GITHUB_REF_NAME" --arg channel "$ACC_CHANNEL" \
+            '{tag: $tag, channel: $channel}' > "$stage/publish.json"
+          cat "$stage/channel/latest.json"
+
+      - name: Sign latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: scripts/release-tools/sign-manifest.sh "$RUNNER_TEMP/stage/channel/latest.json"
+
+      - name: Relay to acc-releases
+        env:
+          ACC_RELEASES_DEPLOY_KEY: ${{ secrets.ACC_RELEASES_DEPLOY_KEY }}
+        run: scripts/release-tools/relay.sh "publish/$GITHUB_REF_NAME" "$RUNNER_TEMP/stage"

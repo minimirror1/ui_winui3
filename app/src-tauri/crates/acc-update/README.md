@@ -19,7 +19,7 @@ Dependencies are deliberately few: `serde`, `serde_json`, `semver`, `minisign-ve
 | `session` | One process's driver for `launch_state`: the **healthy rule** (frontend ready *and* alive >= 60 s), panic / clean-exit handling, no clock of its own. |
 | `safe_mode` | `--safe-mode` argument, `ACC_SAFE_MODE` variable, crash loop: `decide(args, env, state, version) -> Option<SafeModeReason>`. |
 | `scheduler` | First check after 10 s, then every 4 h, exponential backoff after failures (5, 10, 20 ... min, capped at 4 h); the relaunch gate (`BusyInput` -> `Go` / `Wait(reasons)`); download-progress throttle. |
-| `config` | Reads `plugins.updater` from `tauri.conf.json`; `evaluate` -> `Configured` or `NotConfiguredReason` (empty / invalid pubkey, no usable endpoint). `BREAK_GLASS_PUBKEYS` (empty for now). |
+| `config` | Reads `plugins.updater` from `tauri.conf.json`; `evaluate` -> `Configured` or `NotConfiguredReason` (empty / invalid pubkey, no usable endpoint). `COMPILED_PUBKEYS`: primary + break-glass, from `keys/*.key.pub`. |
 | `status` | The UI contract (`UpdaterStatus`, `UpdateError {endpoint, stage, detail, elapsed_ms}`), and `interpret(decision, manifest, current)`: what to show and whether to install automatically. |
 | `history` | `update-history.json`: anti-replay clock, last check, remembered kill-switch demand, bounded log of what was tried. |
 | `snapshot` | `backups/<from-version>/` before an install: top-level plan (`plan`), `std::fs` copy, pruning to the newest 2. |
@@ -89,7 +89,7 @@ reach the parser. Unsigned, wrong-key (`UnknownKey`), and tampered (`Invalid`) a
 ## How the app and the launcher use it
 
 ```text
-endpoints = ordered_endpoints(cache.endpoints, DEFAULT_ENDPOINTS, launcher_last_resort_or_empty)
+endpoints = ordered_endpoints(cache.endpoints, default_endpoints_for(channel), launcher_last_resort_or_empty)
 fetched   = fetch_first_ok(fetcher, endpoints, trusted_keys, last_accepted_pub_date)?
 cache.remember(fetched.signed.manifest.acc.endpoints); cache.save(..)
 decision  = decide(current_version, &fetched.signed.manifest, &client_context)
@@ -160,13 +160,21 @@ The launcher reuses `launch_state`, `session`, `safe_mode` and `endpoints` as th
   is the launcher's job, not this one's.
 * The `backups/` snapshot is made but nothing restores it yet.
 
-## Placeholder endpoint
+## Keys and endpoints
 
-`endpoints::DEFAULT_ENDPOINTS` currently holds
-`https://github.com/minimirror1/acc-releases/releases/latest/download/latest.json`.
-**The `acc-releases` repository does not exist yet**; the constant is a placeholder for a public,
-releases-only repo. The intended order once they exist is company host, Hong Kong mirror, then this
-one as the last resort. Nothing in this crate creates or contacts any of them.
+`keys/primary.key.pub` (CI signs with it; `tauri.conf.json` `plugins.updater.pubkey` is the same
+string) and `keys/breakglass.key.pub` (offline only) are compiled in with `include_str!`
+(`config::COMPILED_PUBKEYS`). Public halves only; custody and the break-glass procedure are in
+`docs/remote-update.md`.
+
+`endpoints::DEFAULT_ENDPOINTS` (stable) and `CANARY_ENDPOINTS` are the fixed-tag releases `stable` /
+`canary` of the public, releases-only repo `minimirror1/acc-releases`
+(`…/releases/download/<channel>/latest.json`, signature at `….minisig`), filled by the release relay
+(`.github/workflows/release.yml`, `promote.yml`, `release-relay/`). The intended order once they
+exist is company host, Hong Kong mirror, then this one as the last resort.
+
+The endpoint cache is not keyed by channel: when a per-PC channel setting arrives, switching it must
+clear `update-endpoints.json`, or the old channel's manifest keeps answering (as a channel mismatch).
 
 ## Tests
 
@@ -179,7 +187,9 @@ cargo test -p acc-update --features http    # + local 127.0.0.1 fault injection 
 `tests/fixtures/updater-status.golden.json`; `app/src/ipc/updater.test.ts` checks the TypeScript
 mirror against the same file.
 
-No key material is committed. Tests generate ephemeral Ed25519 keypairs in memory and write the
+No private key material is committed. Tests generate ephemeral Ed25519 keypairs in memory and write the
 minisign file format themselves (`src/testkit.rs`, `#[cfg(test)]`, TEST-ONLY); the only fixed
 signature is one from `minisign-verify`'s own documentation, which proves a signature made by real
-minisign verifies here.
+minisign verifies here. `tests/tauri_signer_fixture.rs` checks manifests written by
+`scripts/release-tools/make-manifest.mjs` and signed by the real `tauri signer sign` with a TEST-ONLY
+throwaway key whose private half was deleted (`tests/fixtures/tauri-signer/README.md`).

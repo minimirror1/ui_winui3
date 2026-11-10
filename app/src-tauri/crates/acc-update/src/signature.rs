@@ -111,6 +111,9 @@ pub enum SignatureError {
 
 /// Verifies `data` against a detached `.minisig`. `None` (or blank) is [`SignatureError::Unsigned`],
 /// so a caller that failed to download the signature cannot fall through to "verified".
+///
+/// The signature may be the minisign file text or, as `tauri signer sign` writes its `.sig`, the
+/// base64 of that text.
 pub fn verify_manifest(
     data: &[u8],
     minisig: Option<&[u8]>,
@@ -121,7 +124,8 @@ pub fn verify_manifest(
         .ok_or(SignatureError::Unsigned)?;
     let text = std::str::from_utf8(bytes)
         .map_err(|_| SignatureError::Malformed("signature file is not UTF-8".into()))?;
-    verify_text(data, text, keys).map(|(key_id, _)| key_id)
+    let decoded = decode_tauri_text(text);
+    verify_text(data, decoded.as_deref().unwrap_or(text), keys).map(|(key_id, _)| key_id)
 }
 
 /// A manifest whose bytes were verified before they were parsed.
@@ -336,6 +340,20 @@ y/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+b
         assert_eq!(by_primary.unwrap(), id_of(&primary));
         assert_eq!(by_glass.unwrap(), id_of(&break_glass));
         assert_ne!(id_of(&primary), id_of(&break_glass));
+    }
+
+    #[test]
+    fn manifest_signature_may_be_tauris_base64_of_the_sig_file() {
+        let key = TestKey::generate();
+        let data = br#"{"version":"1.0.0"}"#;
+        let field = key.tauri_signature(data, "timestamp:1\tfile:latest.json");
+
+        let id = verify_manifest(data, Some(field.as_bytes()), &keys_of(&[&key])).unwrap();
+        assert_eq!(id, id_of(&key));
+        assert_eq!(
+            verify_manifest(b"other", Some(field.as_bytes()), &keys_of(&[&key])),
+            Err(SignatureError::Invalid { key_id: id })
+        );
     }
 
     #[test]

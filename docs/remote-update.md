@@ -1,0 +1,228 @@
+# 원격 업데이트 운영 런북 (ACC self-update)
+
+관련 문서: [release-process.md](./release-process.md) (버전/빌드 체크리스트) ·
+[`crates/acc-update/README.md`](../app/src-tauri/crates/acc-update/README.md) (클라이언트 로직) ·
+[`release-relay/README.md`](../release-relay/README.md) (acc-releases 쪽 워크플로)
+
+이 문서는 **태그 하나로 서명된 설치 파일과 업데이트 매니페스트가 게시되는 경로**, 그리고
+promote / 일시정지 / 롤백 / kill switch / 키 보관을 다룬다.
+
+---
+
+## 1. 한눈에 보기
+
+```text
+acc-desktop (private)                                  acc-releases (public)
+─────────────────────                                  ──────────────────────────────────────────
+git tag v1.1.20-rc.1 ─► release.yml
+   build   (windows)   NSIS 빌드 + updater 서명(.sig)
+   publish (ubuntu)    latest.json 생성·서명 ──push──► branch publish/v1.1.20-rc.1
+                       (deploy key, ssh)                   │ publish.yml (acc-releases GITHUB_TOKEN)
+                                                           ├─► release  v1.1.20-rc.1   설치 파일 + .sig
+                                                           ├─► release  canary         latest.json(.minisig) 교체
+                                                           └─► branch 삭제
+Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──push──► publish/promote-stable-… ─► release stable
+```
+
+- **왜 릴레이인가:** acc-desktop 은 private 이고 그 `GITHUB_TOKEN` 은 다른 저장소에 쓸 수 없다.
+  deploy key 는 acc-releases 에 git ref 를 push 할 수 있지만 Releases API 는 못 부른다. 그래서
+  acc-desktop 이 `publish/...` 브랜치(커밋 1개)를 push 하고, acc-releases 의 `publish.yml` 이 자기
+  토큰으로 릴리즈를 만든 뒤 브랜치를 지운다.
+- **서명:** 설치 파일과 `latest.json` 둘 다 primary minisign 키로 서명한다. 클라이언트는 매니페스트를
+  파싱하기 **전에** 서명을 검증하고(primary 또는 break-glass), 내려받은 설치 파일도 다시 검증한다.
+  acc-releases 쪽은 아무것도 서명하지 않으며 신뢰할 필요도 없다.
+- **Authenticode 없음:** 사내 전용 앱이라 유료 코드 서명 인증서를 쓰지 않는다(§9).
+
+## 2. 채널과 엔드포인트
+
+| 채널 | 매니페스트 (클라이언트가 읽는 곳) | 무엇이 들어가나 |
+|---|---|---|
+| `stable` (기본) | `https://github.com/minimirror1/acc-releases/releases/download/stable/latest.json` | `vX.Y.Z` 태그, 또는 promote |
+| `canary` | `https://github.com/minimirror1/acc-releases/releases/download/canary/latest.json` | `vX.Y.Z-rc…` / `vX.Y.Z-canary…` 태그 |
+
+서명은 같은 릴리즈의 `latest.json.minisig`. 설치 파일은 버전별 릴리즈
+`releases/download/vX.Y.Z…/ACC_<버전>_x64-setup.exe` 에 한 번 올라가고, 채널 릴리즈 `stable` /
+`canary` 의 매니페스트만 교체된다.
+
+- **고정 태그를 쓰는 이유:** `releases/latest/download/...` 는 prerelease 를 건너뛰고 "가장 최근에
+  게시된" 릴리즈를 따라가서 순서에 민감하다. 채널마다 고정 태그를 두면 promote / 롤백이 그 릴리즈의
+  자산 두 개를 바꾸는 일로 끝난다.
+- 같은 목록이 세 곳에 있고 테스트가 묶는다: `acc-update` `DEFAULT_ENDPOINTS` / `CANARY_ENDPOINTS`,
+  `tauri.conf.json` `plugins.updater.endpoints` (stable), 매니페스트의 `acc.endpoints`
+  (`make-manifest.mjs`). 클라이언트 채널은 지금 `stable` 고정이다(채널 설정 UI 는 Phase 6). 채널
+  설정이 생기면 바꿀 때 `update-endpoints.json` 을 지워야 한다(캐시가 채널별이 아님).
+- 매니페스트의 플랫폼 키는 **`windows-x86_64-nsis` 하나**다. MSI 로 설치된 PC 는 NSIS 설치 파일을
+  받지 않는다(업데이트 없음 = 안전한 쪽).
+- 교체 순간(`--clobber` 는 지우고 올린다) 몇 초 동안 404 나 새 json + 옛 서명 조합이 보일 수 있다.
+  클라이언트는 그 확인을 실패로 기록하고 백오프 후 다시 본다. 설치는 일어나지 않는다.
+
+## 3. 태그 하나가 하는 일 (예: `v1.1.20-rc.1`)
+
+사전 조건: `tauri.conf.json` / `package.json` 의 `version` 이 **`1.1.20`** (prerelease 꼬리는 태그에만
+붙인다; 체크인 버전은 3자리 semver 그대로 — `release-config.test.ts`).
+
+1. `git tag v1.1.20-rc.1 && git push origin v1.1.20-rc.1` → `release.yml` (태그 `v*` 에서만 실행,
+   각 job 에 `if: startsWith(github.ref, 'refs/tags/v')`).
+2. **build (windows-latest)**
+   - `make-manifest.mjs tag-info`: version `1.1.20-rc.1`, channel `canary`. 체크인 버전이 1.1.20 이
+     아니거나, `-rc`/`-canary` 가 아닌 prerelease(`-beta` 등)거나, `+build` 가 붙으면 **실패**.
+   - `pnpm tauri build --ci --bundles nsis --config <임시 파일>`: 임시 설정은
+     `version = 1.1.20-rc.1` 과 `certificateThumbprint = null`(signtool 호출 안 함).
+     `createUpdaterArtifacts: true` 와 `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` 로 설치 파일 옆에
+     `.sig` 가 생긴다(trusted comment 에 `version:1.1.20-rc.1`). Tauri 는 개인 키가
+     `plugins.updater.pubkey` 와 짝인지 확인한다.
+   - `ACC_1.1.20-rc.1_x64-setup.exe` + `.sig` 로 이름을 바꿔 artifact 로 올린다(MSI 는 만들지 않는다).
+3. **publish (ubuntu-latest)**
+   - `fetch-channel.sh canary`: 현재 canary 매니페스트를 받는다. 404 = 처음(previous 없음),
+     200 이 아니면 **실패**(네트워크 오류로 previous 가 조용히 빠지지 않게).
+   - `make-manifest.mjs release`: 설치 파일 `.sig` 를 컴파일된 키로 검증하고 서명된 버전이 1.1.20-rc.1
+     인지 확인한 뒤 `latest.json` 을 쓴다:
+     `acc = {schema 1, channel canary, force false, kill_switch false, rollout_percent 100,
+     previous = 현재 canary 가 더 낮은 버전이면 그것(아니면 그 매니페스트의 previous), endpoints = canary}`.
+     현재 매니페스트는 서명을 검증한 뒤에만 쓴다. `pub_date` 는 지금이며 현재 것보다 새로워야 한다.
+   - `sign-manifest.sh`: `tauri signer sign` → `.sig`(base64) 를 풀어 `latest.json.minisig`(표준
+     minisign 형식)로 두고, `make-manifest.mjs verify` 로 **컴파일된 키**에 대해 재검증한다. CI
+     secret 이 primary 가 아니면 여기서 멈춘다.
+   - `relay.sh publish/v1.1.20-rc.1`: `publish.json {tag, channel}` + `release/*` + `channel/*` 를
+     커밋 1개짜리 브랜치로 acc-releases 에 push (deploy key, github.com ed25519 호스트 키 고정).
+4. **acc-releases `publish.yml`**: prerelease 릴리즈 `v1.1.20-rc.1` 생성(설치 파일 + `.sig`) →
+   `canary` 릴리즈(없으면 생성)의 `latest.json` / `latest.json.minisig` 교체 → 브랜치 삭제.
+5. **canary PC**: 다음 확인(시작 10초 후, 이후 4시간마다)에서 서명 검증 → 1.1.20-rc.1 이 더 새로우므로
+   "업데이트 가능"(강제 아님) → 사용자가 설치. stable PC 는 canary 매니페스트를 읽지 않는다.
+
+`v1.1.20` 같은 일반 태그는 같은 경로로 **stable 에 바로** 게시된다(버전 릴리즈는 "Latest" 로 표시).
+보통은 rc 를 canary 에서 써 본 뒤 promote 하거나 일반 태그를 민다.
+
+## 4. Promote (canary → stable) 와 단계적 롤아웃
+
+Actions ▸ **Promote to stable** ▸ Run workflow (기본 브랜치에서만; 다른 ref 면 job 이 건너뛴다).
+
+| 입력 | 의미 |
+|---|---|
+| `version` | source 매니페스트의 버전과 **정확히** 같아야 한다 (예: `1.1.20-rc.1`) |
+| `rollout_percent` | 0–100. PC 별 고정 버킷(pc_id 해시) 기준. `0` = 일시정지 |
+| `source` | `canary`(promote) 또는 `stable`(stable 의 롤아웃/플래그만 바꿀 때) |
+| `force` | `acc.force` — 묻지 않고 설치 |
+| `min_version` | 이보다 낮은 클라이언트는 강제 설치(롤아웃 무관). 비우면 없음 |
+| `kill_switch` | §6 |
+
+하는 일: source 와 현재 stable 매니페스트를 받아 **둘 다 서명 검증** → 같은 설치 파일 / 서명을
+가리키는 stable 매니페스트를 새로 쓴다(`channel stable`, 새 `pub_date`, `previous` = 현재 stable 이
+더 낮으면 그것, 같은 버전이면 그 매니페스트의 previous 유지) → 재서명 → `publish/promote-stable-…`
+브랜치로 릴레이. 설치 파일은 다시 빌드하지 않는다(canary 에서 검증한 바이트 그대로).
+
+예: 10% → 하루 관찰 → 50% → 100%. 매번 `source = stable` 로 다시 실행하면 된다.
+
+## 5. 롤백 — 실제로 일어나는 일
+
+클라이언트는 **매니페스트의 `version` 때문에 다운그레이드하지 않는다** (`policy::decide`). 그래서
+설계 메모에 있던 "version 과 previous 를 맞바꾸기"는 하지 않는다: `previous` 는 `version` 보다
+낮아야 해서(파서가 거부) 맞바꾸면 version 이 내려가고, 이미 새 버전인 PC 는 "최신"으로 판단해
+아무 일도 일어나지 않는다.
+
+| 상황 | 할 일 |
+|---|---|
+| 나쁜 빌드가 퍼지는 중 | **일시정지**: Promote, `source = stable`, 같은 `version`, `rollout_percent = 0`. 아직 안 받은 PC 는 받지 않는다. previous 는 유지된다. canary 라면 고친 rc 를 새 태그로 민다 |
+| 새 버전이 실행 중 계속 죽는다 | 자동: 연속 실패 2회 → safe mode → 그 PC 가 **`acc.previous` 로 롤백**(더 새로운 수정판이 있으면 그것을 먼저). 매니페스트에 previous 가 있어야 한다 — 파이프라인이 자동으로 채운다 |
+| 전체를 이전 동작으로 되돌려야 한다 | **roll forward**: 이전 코드를 새 버전 번호(예: 1.1.21)로 태그해서 게시. 필요하면 `min_version` / `kill_switch` 로 강제 |
+
+버전 릴리즈(`v…`)는 지우지 않는다 — `previous` 와 오프라인 설치의 근거다.
+
+## 6. Kill switch
+
+범위는 **`BelowManifestVersion`** (`policy::KILL_SWITCH_SCOPE`, owner 결정): `kill_switch: true` 인
+매니페스트는 그 `version` **보다 낮은** 클라이언트만 멈춘다. 그런 PC 는 백그라운드 서비스를 멈추고
+"업데이트 필요" 상태로 그 `version` 을 자동 설치한다(전송 / 릴레이 잠금 해제 중에는 끝날 때까지 기다림).
+이미 그 버전 이상인 PC 는 영향이 없다.
+
+순서: (1) 고친 빌드를 태그로 게시(stable 이면 promote 까지) → (2) Promote, `source = stable`,
+같은 `version`, `kill_switch = true`(필요하면 `rollout_percent = 100`). 나쁜 빌드 자체를 `version` 으로
+둔 채 스위치를 켜면 그 빌드보다 낮은 PC 가 나쁜 빌드로 강제 업데이트되니 하지 않는다.
+
+## 7. 키 보관 (custody) 과 백업
+
+| 무엇 | 어디 | 비고 |
+|---|---|---|
+| primary 공개 키 (key id `6B48037F278A2CEF`) | `app/src-tauri/crates/acc-update/keys/primary.key.pub`, `tauri.conf.json` `plugins.updater.pubkey` | 공개해도 됨. 두 값이 같아야 함(테스트) |
+| break-glass 공개 키 (`65B137035F34AF13`) | `.../keys/breakglass.key.pub` | 앱에 컴파일됨 |
+| primary 개인 키 + 암호 | GitHub secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` + 오프라인 백업 | CI 는 release / promote job 에서만 읽는다 |
+| break-glass 개인 키 + 암호 | **오프라인만**. CI 에 절대 넣지 않는다 | |
+| acc-releases deploy key (ed25519 개인 키) | GitHub secret `ACC_RELEASES_DEPLOY_KEY` | 공개 쪽은 acc-releases 의 write deploy key |
+
+**빌드 박스의 원본:** 키는 `/home/box/secrets/acc-update/` 에서 생성되었다. 파일 이름은
+`tauri signer generate` 관례대로 `primary.key` / `primary.key.pub`, `breakglass.key` /
+`breakglass.key.pub` (+ 암호, deploy key 쌍)이다 — 이 문서를 쓴 작업은 그 디렉터리를 읽지 않았으니
+실제 목록은 owner 가 `ls` 로 확인할 것. **내용을 출력하거나 저장소 / 채팅 / 이슈에 붙이지 않는다.**
+
+**owner 할 일 (한 번):**
+
+1. 위 디렉터리의 개인 키 두 개와 각 암호, deploy key 개인 키를 **오프라인 USB** 에 복사하고 금고에
+   보관한다.
+2. 같은 것을 **회사 비밀번호 관리자**에 첨부 / 기록한다(primary 와 break-glass 는 다른 항목으로).
+3. 두 백업에서 복원이 되는지 확인한 뒤 빌드 박스 사본을 지울지 정한다(남긴다면 접근 권한 0600 유지).
+
+primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지 못한다** — break-glass 가 그 대비다.
+
+### Break-glass 절차 (primary 유실 / 유출 시에만)
+
+앱은 매니페스트를 primary 또는 break-glass 로 검증하고, 그 매니페스트를 서명한 키로 설치 파일을
+검증한다(`Configured::pubkey_for`). 따라서 break-glass 로 서명한 매니페스트 + 설치 파일은 기존 PC 가
+받는다.
+
+1. 오프라인 머신에서 새 primary 키쌍을 만든다(`pnpm tauri signer generate -w new-primary.key`).
+2. 새 공개 키로 `keys/primary.key.pub` 와 `tauri.conf.json` `pubkey` 를 바꾸고(유출이면 옛 primary 를
+   `COMPILED_PUBKEYS` 에서 뺀다), 버전을 올린다.
+3. **오프라인 머신에서** 빌드하고 break-glass 개인 키로 서명한다: `createUpdaterArtifacts: false` 로
+   `pnpm tauri build --bundles nsis` (release.yml 과 같은 version / thumbprint 덮어쓰기), 설치 파일을
+   `ACC_<버전>_x64-setup.exe` 로 바꾼 뒤 `pnpm tauri signer sign -f breakglass.key --app-version <버전>
+   <설치 파일>`, `make-manifest.mjs release …`, `pnpm tauri signer sign -f breakglass.key latest.json`
+   → `base64 -d latest.json.sig > latest.json.minisig`. `make-manifest.mjs verify` 가
+   `key=65B137035F34AF13` 를 출력하는지 확인.
+4. acc-releases 에 직접(웹 UI 또는 owner 의 `gh`) 버전 릴리즈와 채널 매니페스트를 올린다.
+5. GitHub secret 을 새 primary 로 바꾼다. 이후 릴리즈는 평소대로 CI.
+
+### 정기 교체 (rotation)
+
+두 번의 릴리즈가 필요하다: 릴리즈 N 은 **옛 키로 서명**하되 새 공개 키를 `COMPILED_PUBKEYS` 에 추가해
+배포한다. 기기 대부분이 N 이상이 된 뒤(하트비트의 `sw_version`) `tauri.conf.json` / `keys/primary.key.pub`
+를 새 키로 바꾸고 secret 을 교체해 N+1 을 새 키로 서명한다. `release-config.test.ts` 와 `config.rs`
+테스트의 key id golden 값도 그때 함께 바꾼다.
+
+## 8. 릴레이 설치 (한 번, owner 승인 후)
+
+1. `release-relay/acc-releases/.github/workflows/publish.yml` 을 acc-releases `main` 의
+   `.github/workflows/publish.yml` 로 복사한다.
+2. acc-releases ▸ Settings ▸ Actions ▸ General ▸ Workflow permissions = **Read and write**.
+3. acc-releases ▸ Settings ▸ Deploy keys 에 acc-desktop `ACC_RELEASES_DEPLOY_KEY` 의 공개 키가
+   **Allow write access** 로 있는지 확인.
+4. (권장) acc-desktop 에 GitHub Environment(예: `release`, required reviewer)를 만들고 세 secret 을 그
+   환경으로 옮긴 뒤 release / promote job 에 `environment: release` 를 붙인다 — 지금은 repo secret 이다.
+
+설치 전에도 태그 빌드는 `publish/<tag>` 브랜치까지 push 한다. 설치 후 그 브랜치에 빈 커밋을 다시
+push 하거나 태그 워크플로를 re-run 하면 게시된다. 여러 게시가 동시에 몰리면 acc-releases 의
+`concurrency: publish` 가 대기 중인 하나만 남기므로, 남은 `publish/...` 브랜치는 re-run 으로 처리한다.
+
+## 9. SmartScreen / 백신 (Authenticode 없음)
+
+설치 파일은 minisign(업데이터) 으로만 서명되고 **Windows 코드 서명은 없다**(owner 결정: 사내 전용,
+유료 인증서 없음). 그 결과:
+
+- **수동 설치**(브라우저로 받은 `.exe`): SmartScreen 이 "Windows의 PC 보호" 를 띄운다. **추가 정보 ▸
+  실행** 을 누르면 된다. 파일 속성 ▸ 일반 ▸ **차단 해제**(Unblock) 를 먼저 체크해도 된다.
+  PowerShell: `Unblock-File .\ACC_1.1.20_x64-setup.exe`.
+- **자동 업데이트**: 앱이 직접 받은 파일에는 Mark-of-the-Web 이 없어 SmartScreen 은 보통 뜨지 않지만,
+  백신 휴리스틱이 서명 없는 설치 파일을 막을 수 있다. 증상: 업데이트 카드의 설치 단계 오류, 설치
+  프로그램이 뜨지 않음. 조치: 백신 예외에 설치 폴더(사용자 단위 NSIS 설치)와 `%TEMP%` 의 업데이트
+  설치 파일을 추가하거나, 백신 콘솔에서 해당 파일을 허용 / 오탐 신고. 급하면 버전 릴리즈에서
+  `ACC_<버전>_x64-setup.exe` 를 받아 수동 설치한다(위 SmartScreen 절차).
+- 무결성은 minisign 으로 보장된다(바이트가 바뀌면 앱이 설치를 거부). Authenticode 가 더하는 것은
+  발행자 신원 표시와 SmartScreen 평판뿐이다. 나중에 도입하면 `release.yml` 의
+  `certificateThumbprint = null` 덮어쓰기만 바꾸면 된다.
+
+## 10. 이 호스트에서 검증하지 않은 것
+
+- 실제 태그 실행(Windows 빌드, secret, deploy key push, acc-releases 워크플로) — 첫 rc 태그가 첫 실행이다.
+  `fetch-channel.sh` 는 외부 네트워크가 필요해 로컬에서 돌리지 않았다.
+- 로컬에서 확인한 것: `make-manifest.mjs` 전 명령(vitest), 진짜 `tauri signer sign` 출력 형식을
+  acc-update 가 받는지(`tests/tauri_signer_fixture.rs`, TEST-ONLY 키), `sign-manifest.sh` 가 컴파일된
+  키가 아닌 키를 거부하는지, `relay.sh` 의 커밋 구성(push 는 shim).

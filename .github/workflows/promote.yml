@@ -1,0 +1,118 @@
+name: Promote to stable
+
+# Re-signs the published canary manifest as the stable one (or re-publishes stable with a new
+# rollout / force / min_version / kill switch) and relays it to minimirror1/acc-releases.
+# The installer is not rebuilt: stable points at the same signed asset canary tested.
+# See docs/remote-update.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to promote, exactly as in the source manifest (e.g. 1.1.20-rc.1)"
+        required: true
+        type: string
+      rollout_percent:
+        description: "Share of stable PCs offered the update (0-100; 0 pauses the rollout)"
+        required: true
+        default: "100"
+        type: string
+      source:
+        description: "Manifest to start from: canary (promote) or stable (change rollout/flags)"
+        required: true
+        default: canary
+        type: choice
+        options:
+          - canary
+          - stable
+      force:
+        description: "Install without asking (acc.force)"
+        required: false
+        default: false
+        type: boolean
+      min_version:
+        description: "Clients below this version are forced (acc.min_version); empty = none"
+        required: false
+        default: ""
+        type: string
+      kill_switch:
+        description: "Stop clients below this version until they update (acc.kill_switch)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote ${{ inputs.version }} (${{ inputs.source }} -> stable)
+    # Signing secrets only for the workflow as it is on the default branch.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ACC_VERSION: ${{ inputs.version }}
+      ACC_ROLLOUT: ${{ inputs.rollout_percent }}
+      ACC_SOURCE: ${{ inputs.source }}
+      ACC_FORCE: ${{ inputs.force }}
+      ACC_MIN_VERSION: ${{ inputs.min_version }}
+      ACC_KILL_SWITCH: ${{ inputs.kill_switch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install the Tauri CLI
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch the source and current stable manifests
+        run: |
+          set -euo pipefail
+          scripts/release-tools/fetch-channel.sh "$ACC_SOURCE" "$RUNNER_TEMP/source" --required
+          scripts/release-tools/fetch-channel.sh stable "$RUNNER_TEMP/current"
+
+      - name: Write latest.json
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/stage"
+          flags=()
+          if [ "$ACC_FORCE" = "true" ]; then flags+=(--force); fi
+          if [ "$ACC_KILL_SWITCH" = "true" ]; then flags+=(--kill-switch); fi
+          if [ -n "$ACC_MIN_VERSION" ]; then flags+=(--min-version "$ACC_MIN_VERSION"); fi
+          if [ -f "$RUNNER_TEMP/current/latest.json" ]; then
+            flags+=(--current "$RUNNER_TEMP/current/latest.json" --current-sig "$RUNNER_TEMP/current/latest.json.minisig")
+          fi
+          node scripts/release-tools/make-manifest.mjs promote \
+            --source "$RUNNER_TEMP/source/latest.json" --source-sig "$RUNNER_TEMP/source/latest.json.minisig" \
+            --version "$ACC_VERSION" --channel stable --rollout "$ACC_ROLLOUT" \
+            "${flags[@]}" --out "$stage/channel/latest.json"
+          jq -n '{tag: null, channel: "stable"}' > "$stage/publish.json"
+          cat "$stage/channel/latest.json"
+
+      - name: Sign latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: scripts/release-tools/sign-manifest.sh "$RUNNER_TEMP/stage/channel/latest.json"
+
+      - name: Relay to acc-releases
+        env:
+          ACC_RELEASES_DEPLOY_KEY: ${{ secrets.ACC_RELEASES_DEPLOY_KEY }}
+        run: scripts/release-tools/relay.sh "publish/promote-stable-$ACC_VERSION-$GITHUB_RUN_ID" "$RUNNER_TEMP/stage"

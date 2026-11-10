@@ -52,9 +52,9 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/minimirror1/acc-releases/releases/latest/download/latest.json"
+        "https://github.com/minimirror1/acc-releases/releases/download/stable/latest.json"
       ],
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZCNDgwMzdGMjc4QTJDRUYKUldUdkxJb25md05JYXh2ZEVVbkdRbEF6QU1VVVZuWms4ZUZyZmJISDJ3V1BCMmVmd0RlaDA2LzEK",
       "windows": {
         "installMode": "passive"
       }

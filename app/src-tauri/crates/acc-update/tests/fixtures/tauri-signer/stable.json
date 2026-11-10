@@ -1,0 +1,27 @@
+{
+  "version": "1.1.20-rc.1",
+  "notes": "ACC 1.1.20-rc.1",
+  "pub_date": "2026-11-21T02:00:00Z",
+  "platforms": {
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUMHFocWNVZkx0NER6R3pDZUFXeE1FcjhGS0J1c3o0cXR2U0NjSDd1N25LdXArT05YUS9xdGp6Z1FNeDdRZkYvMEJPQXpNMzFHeC9nZlVuN3BOazNFQUFOUzFFejRTRlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MzI0NDk3CWZpbGU6QUNDXzEuMS4yMC1yYy4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjEuMjAtcmMuMQpwS0YzelVqRkxzWXZ0ejFwRkhMN0FMZno1a1BJOVJlVm56SUovV0VtRzc4Mk5NQ1hMT0tQOFFNY2hDbjFzd0tKNUZjaXkrSVNRaFJpcWlRK3dNbmNEZz09Cg==",
+      "url": "https://github.com/minimirror1/acc-releases/releases/download/v1.1.20-rc.1/ACC_1.1.20-rc.1_x64-setup.exe"
+    }
+  },
+  "acc": {
+    "schema": 1,
+    "channel": "stable",
+    "min_version": "1.1.18",
+    "force": false,
+    "kill_switch": false,
+    "rollout_percent": 25,
+    "previous": {
+      "version": "1.1.19",
+      "url": "https://github.com/minimirror1/acc-releases/releases/download/v1.1.19/ACC_1.1.19_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUMHFocWNVZkx0NEtTWitlR2pGZjVkckk1d3phU1czanVucndYSGZQSnRZY3RVT1BzY242WlZBV0hYVWxqK3A4cHZGNHlmOEtHY0ZIbmY5Qkk5RHN6VXRidkczNjNSY1FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MzI0NDk3CWZpbGU6QUNDXzEuMS4xOV94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4xLjE5Cnp0VndrUWhYMTlzVFhOMHFEU2xOYWtGVCtxVmFSVXAxbzgzaHVRbVhWWTNTSFB1aW93c09Id3ZnZ2hwOHRlQ3FWandualFhQ2RPdVBoZFM3UEZaa0JRPT0K"
+    },
+    "endpoints": [
+      "https://github.com/minimirror1/acc-releases/releases/download/stable/latest.json"
+    ]
+  }
+}

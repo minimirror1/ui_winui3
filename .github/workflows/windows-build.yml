@@ -5,8 +5,7 @@ on:
     branches:
       - "backup/**"
       - "feature/**"
-    tags:
-      - "v*"
+    # Tags `v*` build in release.yml (signed, published); this workflow stays unsigned.
   workflow_dispatch:
 
 permissions:

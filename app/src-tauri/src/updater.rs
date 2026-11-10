@@ -9,7 +9,7 @@
 //! The flow, for one check:
 //!
 //! 1. `config::evaluate` — no usable public key or endpoint means `notConfigured`, and nothing else
-//!    happens (the shipped `tauri.conf.json` has an empty `pubkey` until the signing key exists).
+//!    happens (an empty `pubkey` in `tauri.conf.json` switches the updater off).
 //! 2. `fetch_first_ok` over the ordered endpoints with acc-update's blocking `HttpFetcher`: the
 //!    **signed** `latest.json` (+ `.minisig`) is verified before it is parsed.
 //! 3. `policy::decide` → `status::interpret`: up to date, offered (waits for the user), installed
@@ -31,9 +31,9 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use acc_update::config::{evaluate, plugin_settings, Configured, BREAK_GLASS_PUBKEYS};
+use acc_update::config::{evaluate, plugin_settings, Configured, COMPILED_PUBKEYS};
 use acc_update::endpoints::{
-    fetch_first_ok, EndpointCache, DEFAULT_ENDPOINTS, ENDPOINT_CACHE_FILE,
+    default_endpoints_for, fetch_first_ok, EndpointCache, ENDPOINT_CACHE_FILE,
 };
 use acc_update::history::{
     HistoryEntry, HistoryEvent, HistoryOutcome, UpdateHistory, UPDATE_HISTORY_FILE,
@@ -296,8 +296,8 @@ fn configuration(
     evaluate(
         &settings,
         &cache.endpoints,
-        DEFAULT_ENDPOINTS,
-        BREAK_GLASS_PUBKEYS,
+        default_endpoints_for(DEFAULT_CHANNEL),
+        COMPILED_PUBKEYS,
     )
 }
 
