@@ -46,6 +46,9 @@ pub struct LauncherState {
     pub last_recovery_at: Option<DateTime<Utc>>,
     /// The installed version the last recovery started from.
     pub last_recovery_from: Option<String>,
+    /// Since when `acc-launcher.exe.old` is waiting to be deleted (`swap`): it goes once the app
+    /// has started after this and run healthy.
+    pub old_launcher_since: Option<DateTime<Utc>>,
 }
 
 impl LauncherState {
@@ -227,6 +230,7 @@ mod tests {
             recovery_attempts: 2,
             last_recovery_at: DateTime::from_timestamp(1_800_000_000, 0),
             last_recovery_from: Some("1.1.20".into()),
+            ..LauncherState::default()
         };
         state.save(&path).unwrap();
         assert_eq!(LauncherState::load(&path), state);

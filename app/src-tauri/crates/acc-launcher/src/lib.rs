@@ -4,8 +4,9 @@
 //! crash loop, bounded restarts, hang watchdog. Slice 4c (`install`, `check`): install a staged
 //! update on exit code 75, and `--check-only`. Slice 4d (`recovery`, `cache`): repair an install
 //! that fails in safe mode too or will not start, from the server or the cached installers. Slice
-//! 4e (`webview2`): make sure the WebView2 runtime is installed before the app starts. No Tauri, no
-//! WebView.
+//! 4e (`webview2`): make sure the WebView2 runtime is installed before the app starts. Slice 4f
+//! (`selftest`, `swap`): `--self-test`, `--version`, and the guarded swap of the launcher's own
+//! executable after an install. No Tauri, no WebView.
 //!
 //! Everything but the Win32 job object, message box and registry read (`platform`) is plain `std` and tested on
 //! Linux with the TEST-ONLY `acc-launcher-fake-child` binary and a fake `watchdog::Clock`.
@@ -22,7 +23,9 @@ pub mod outcome;
 pub mod paths;
 mod platform;
 pub mod recovery;
+pub mod selftest;
 pub mod supervise;
+pub mod swap;
 pub mod watchdog;
 pub mod webview2;
 
@@ -40,10 +43,12 @@ use acc_update::handoff::MAX_INSTALLER_BYTES;
 use acc_update::http::HttpFetcher;
 use acc_update::signature::TrustedKeys;
 use check::{CheckEnd, CheckOnly, DOWNLOAD_TIMEOUT, FETCH_TIMEOUT};
-use install::{Handoff, NsisInstaller};
+use install::{Handoff, Installer, NsisInstaller};
 use outcome::ChildOutcome;
 use recovery::Fetchers;
+use selftest::{Invariants, EXIT_SELF_TEST_FAILED};
 use supervise::{RunEnd, Target};
+use swap::{GuardedInstaller, ProcessSelfTester, SwapGuard};
 use watchdog::{Clock, HeartbeatWatch, SystemClock, WATCH_POLL};
 use webview2::{Gate, SilentBootstrapper, SystemProbe};
 
@@ -164,7 +169,22 @@ pub fn gate_then_start(
 /// app or data dir.
 pub fn run() -> i32 {
     let (launcher_flags, app_args) = args::partition(std::env::args_os().skip(1));
+    let has_flag = |flag: &str| launcher_flags.iter().any(|f| f == flag);
+    if has_flag(args::VERSION_FLAG) {
+        println!("acc-launcher {}", paths::APP_VERSION);
+        return 0;
+    }
     let data_dir = paths::data_dir(|name| std::env::var_os(name));
+    if has_flag(args::SELF_TEST_FLAG) {
+        // Nothing else: no log file, no app, no network. The caller reads the line from stdout.
+        let result = selftest::check(&Invariants::compiled(data_dir.as_deref()));
+        println!("{}", selftest::result_line(&result));
+        return if result.is_ok() {
+            0
+        } else {
+            EXIT_SELF_TEST_FAILED
+        };
+    }
     let log_file = data_dir.as_deref().map(log::log_path);
 
     let mut log = |line: &str| {
@@ -185,7 +205,7 @@ pub fn run() -> i32 {
             paths::DATA_DIR_ENV
         ));
     }
-    let check_only = launcher_flags.iter().any(|f| f == args::CHECK_ONLY_FLAG);
+    let check_only = has_flag(args::CHECK_ONLY_FLAG);
     let ignored: Vec<_> = launcher_flags
         .iter()
         .filter(|f| *f != args::CHECK_ONLY_FLAG)
@@ -201,16 +221,6 @@ pub fn run() -> i32 {
         })
         .ok();
 
-    if check_only {
-        return match (&data_dir, &keys) {
-            (Some(data_dir), Some(keys)) => run_check_only(data_dir, keys, &mut log),
-            _ => {
-                log("error: --check-only needs a data directory and the update keys");
-                EXIT_LAUNCHER_FAILURE
-            }
-        };
-    }
-
     let own = match std::env::current_exe() {
         Ok(own) => own,
         Err(e) => {
@@ -220,6 +230,42 @@ pub fn run() -> i32 {
             return EXIT_LAUNCHER_FAILURE;
         }
     };
+    let install_dir = own.parent().unwrap_or(Path::new("."));
+    let clock = SystemClock::default();
+    let tester = ProcessSelfTester { clock: &clock };
+    let guarded = |data_dir| GuardedInstaller {
+        inner: &NsisInstaller,
+        guard: SwapGuard {
+            install_dir,
+            data_dir,
+            launcher_version: paths::APP_VERSION,
+            tester: &tester,
+        },
+    };
+    if let Some(data_dir) = &data_dir {
+        let self_test = || selftest::check(&Invariants::compiled(Some(data_dir)));
+        swap::cleanup_old(
+            install_dir,
+            data_dir,
+            &own,
+            &self_test,
+            SystemTime::now().into(),
+            &mut log,
+        );
+    }
+
+    if check_only {
+        return match (&data_dir, &keys) {
+            (Some(data_dir), Some(keys)) => {
+                run_check_only(data_dir, keys, &guarded(data_dir), &mut log)
+            }
+            _ => {
+                log("error: --check-only needs a data directory and the update keys");
+                EXIT_LAUNCHER_FAILURE
+            }
+        };
+    }
+
     let exe = paths::app_exe(&own, std::env::var_os(paths::APP_EXE_ENV));
     let skip_webview2 = std::env::var(webview2::SKIP_ENV).ok();
     let bootstrapper = own.with_file_name(webview2::BOOTSTRAPPER_NAME);
@@ -231,12 +277,12 @@ pub fn run() -> i32 {
         alert: &platform::alert,
         log_file: log_file.as_deref(),
     };
-    let clock = SystemClock::default();
     let fetcher = LazyHttp::new(FETCH_TIMEOUT, None);
     let downloader = LazyHttp::new(DOWNLOAD_TIMEOUT, Some(MAX_INSTALLER_BYTES as usize));
     let result = gate_then_start(&gate, &mut log, |log| match &data_dir {
         Some(data_dir) => {
             let safe_mode_env = std::env::var(acc_update::safe_mode::SAFE_MODE_ENV).ok();
+            let installer = guarded(data_dir);
             let target = Target {
                 exe: &exe,
                 args: &app_args,
@@ -244,7 +290,7 @@ pub fn run() -> i32 {
                 version: paths::APP_VERSION,
                 safe_mode_env: safe_mode_env.as_deref(),
                 keys: keys.as_ref(),
-                installer: &NsisInstaller,
+                installer: &installer,
                 fetchers: Some(Fetchers {
                     fetcher: &fetcher,
                     downloader: &downloader,
@@ -313,7 +359,12 @@ impl Fetcher for LazyHttp {
 /// `--check-only`: 0 when the check ran (whatever it found) and anything staged was installed or left
 /// for the supervising launcher; [`EXIT_LAUNCHER_FAILURE`] when the check, the download or the
 /// install failed.
-fn run_check_only(data_dir: &Path, keys: &TrustedKeys, log: &mut dyn FnMut(&str)) -> i32 {
+fn run_check_only(
+    data_dir: &Path,
+    keys: &TrustedKeys,
+    installer: &dyn Installer,
+    log: &mut dyn FnMut(&str),
+) -> i32 {
     let fetchers = HttpFetcher::new(FETCH_TIMEOUT).and_then(|fetcher| {
         let downloader =
             HttpFetcher::new(DOWNLOAD_TIMEOUT)?.with_max_body(MAX_INSTALLER_BYTES as usize);
@@ -332,7 +383,7 @@ fn run_check_only(data_dir: &Path, keys: &TrustedKeys, log: &mut dyn FnMut(&str)
         keys,
         fetcher: &fetcher,
         downloader: &downloader,
-        installer: &NsisInstaller,
+        installer,
     };
     match check::check_only(&check, SystemTime::now().into(), log) {
         Ok(CheckEnd::NothingToInstall(_) | CheckEnd::Staged { .. })

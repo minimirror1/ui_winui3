@@ -41,6 +41,10 @@ pub const SNAPSHOT_REUSE: TimeDelta = TimeDelta::hours(1);
 pub trait Installer {
     /// The installer's exit code (`-1` when it has none).
     fn run(&self, installer: &Path) -> io::Result<i32>;
+
+    /// Called after an installer exited 0 and the install was recorded: the launcher's guarded
+    /// self-swap (`swap::GuardedInstaller`) hooks in here.
+    fn after_install(&self, _now: DateTime<Utc>, _log: &mut dyn FnMut(&str)) {}
 }
 
 /// The real one: the Tauri NSIS installer with [`NSIS_ARGS`]. It is started outside the app's job
@@ -208,6 +212,7 @@ pub(crate) fn install_verified(
         log,
     );
     if matches!(result, Handoff::Installed { .. }) {
+        ctx.installer.after_install(now, log);
         cache::prune(ctx.data_dir, &verified.version, log);
     }
     result
@@ -295,7 +300,11 @@ pub(crate) fn entry(
 /// Appends to `update-history.json`. A failed save is logged only: the history must never stop an
 /// update.
 pub(crate) fn record(ctx: &InstallContext, entry: HistoryEntry, log: &mut dyn FnMut(&str)) {
-    let path = ctx.data_dir.join(UPDATE_HISTORY_FILE);
+    append_history(ctx.data_dir, entry, log);
+}
+
+pub(crate) fn append_history(data_dir: &Path, entry: HistoryEntry, log: &mut dyn FnMut(&str)) {
+    let path = data_dir.join(UPDATE_HISTORY_FILE);
     let mut history = UpdateHistory::load(&path);
     history.push(entry);
     if let Err(e) = history.save(&path) {

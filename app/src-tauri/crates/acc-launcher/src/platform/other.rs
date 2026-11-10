@@ -12,3 +12,7 @@ pub fn alert(text: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr(), "acc-launcher: {text}");
 }
+
+pub fn check_job_object() -> io::Result<()> {
+    Ok(())
+}

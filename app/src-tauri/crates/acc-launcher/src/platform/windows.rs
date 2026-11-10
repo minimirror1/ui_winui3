@@ -35,6 +35,20 @@ impl Drop for Containment {
 /// Puts `child` (and the processes it starts from now on) in a kill-on-close job. The child is
 /// already running, so anything it started before this call stays outside the job.
 pub fn contain(child: &Child) -> io::Result<Containment> {
+    let job = kill_on_close_job()?;
+    // SAFETY: both handles are open for the duration of the call (`child` is borrowed).
+    if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(job)
+}
+
+/// Whether [`contain`]'s job can be set up at all (`--self-test`); the job is closed again.
+pub fn check_job_object() -> io::Result<()> {
+    kill_on_close_job().map(drop)
+}
+
+fn kill_on_close_job() -> io::Result<Containment> {
     // SAFETY: null attributes and name are allowed: default security, unnamed job.
     let job = unsafe { CreateJobObjectW(null(), null()) };
     if job.is_null() {
@@ -55,11 +69,6 @@ pub fn contain(child: &Child) -> io::Result<Containment> {
         )
     };
     if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    // SAFETY: both handles are open for the duration of the call (`child` is borrowed).
-    if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) } == 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(job)

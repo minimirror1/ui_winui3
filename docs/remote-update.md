@@ -226,7 +226,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 10. 런처 (`crates/acc-launcher`, Option B)
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
-슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백), 4e(WebView2 확인·bootstrapper)** 가 있고, 설치 파일에 포함하는 일(Phase 5:
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백), 4e(WebView2 확인·bootstrapper), 4f(`--self-test`·`--version`·런처 자신의 `.old` 교체)** 가 모두 있고, 설치 파일에 포함하는 일(Phase 5:
 externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
 
 4a 가 하는 일:
@@ -353,7 +353,86 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   없음 + 실패(파일 없음·여전히 없음·실행 불가) → 메시지, 실행 안 함, `launch-state.json` 그대로; `pv` 문자열 해석과 레지스트리 순서는 단위 테스트.
   **Windows 에서 확인할 것**: 실제 레지스트리 읽기, 관리자 아닌 계정에서 bootstrapper 의 per-user 설치(HKCU), 오프라인 PC 에서의 메시지.
 
-이후 슬라이스: 4f `--self-test` 와 `.old` 교체.
+4f 가 하는 일(`selftest.rs`, `swap.rs`):
+
+- **`--self-test`**: 네트워크·앱 실행·로그 파일 없이 런처 자신의 불변 조건만 확인하고 한 줄을 stdout 에 찍는다
+  (`acc-launcher self-test ok: …` / `acc-launcher self-test FAILED: …`). 확인 항목: 빌드 버전(`APP_VERSION`)이 semver 인지,
+  컴파일된 공개키(`COMPILED_PUBKEYS`)가 파싱되는지, 채널 `stable`·`canary` 기본 엔드포인트가 비어 있지 않고 `check_url` 을
+  통과하는지, 데이터 폴더를 찾을 수 있고 쓸 수 있는지(없으면 만들고, `.self-test-<pid>` 를 썼다가 지운다), Windows 에서
+  `KILL_ON_JOB_CLOSE` job object 를 만들 수 있는지. 성공 0, 실패 78.
+- **`--version`**: `acc-launcher <APP_VERSION>` 을 찍고 0. 릴리즈 빌드는 GUI subsystem 이라 콘솔에서는 리디렉션해야 보인다
+  (`acc-launcher.exe --version | more`).
+- **보호된 교체**: Phase 5 의 `NSIS_HOOK_PREINSTALL` 이 실행 중인 `acc-launcher.exe` 를 `acc-launcher.exe.old` 로 바꾸고 새 파일을
+  복사한다. 설치를 실행한 (예전) 런처는 `.old` 경로로 계속 돌고 있다. 설치 파일이 0 으로 끝나면(staged 설치·75 핸드오프·
+  `--check-only`·복구 모두 `install_verified` 하나를 지나므로 전부 해당) 설치 폴더에 `.old` 가 있을 때만
+  `<설치 폴더>/acc-launcher.exe --self-test` 를 30 초(`SELF_TEST_TIMEOUT`) 제한으로 실행한다.
+  - 0 → 새 파일을 둔다. `launcher-state.json` 의 `old_launcher_since` 에 시각을 적고 `update-history.json` 에 `ok` 를 남긴다.
+  - 0 이 아님 / 시간 초과(죽인다) / 파일 없음 / 실행 불가 → 새 파일을 `acc-launcher.exe.bad`(이전 `.bad` 는 덮음)로, `.old` 를
+    `acc-launcher.exe` 로 되돌리고 `update-history.json` 에 `error`(이유 포함)를 남긴다. 앱 설치 자체의 결과는 그대로다.
+  - 설치 폴더는 실행 중인 런처의 폴더(`current_exe()` 의 부모)이고 파일 이름은 고정이다(Windows 는 이름을 바꾼 실행 중
+    이미지의 경로를 믿을 수 없어서 폴더만 쓴다).
+- **`.old` 정리**(런처 시작 때마다, `--check-only` 포함): `.old` 가 있고, 지금 런처가 `.old` 로 돌고 있지 않고, 자기 self-test 가
+  통과하고, `launch-state.json` 이 `old_launcher_since` 이후에 시작한 healthy 실행을 보여 주면 지운다. 기록 없는 `.old`(런처가
+  지켜보지 않은 설치, 예: 앱 자신의 업데이터)는 그때부터 기다린다. 삭제 실패(Windows 의 실행 중 이미지 등)는 로그만 남기고 다음
+  시작 때 다시 한다. `.old` 가 없는데 기록이 남아 있으면 기록을 지운다.
+- 테스트(`tests/self_test.rs`, `tests/swap.rs`): 실제 바이너리의 `--self-test`(정상 → 0, 앱 실행 안 함·남는 파일 없음; 쓸 수 없는
+  데이터 폴더 → 78)와 `--version`; 임시 설치 폴더에서 가짜 앱을 "새 런처" 로 — 0 → 유지, 1·없음·멈춤(300 ms 제한) → `.old` 복구와
+  `.bad`; 실제 `acc-launcher` 를 새 런처로 → 유지; 서명된 TEST-ONLY 설치 + `.old` 로 바꾸는 가짜 NSIS → 설치 후 교체 검사,
+  실패한 설치는 검사 안 함; 정리는 healthy 이후에만, 실패 시 다음 시작에 재시도. 불변 조건별 실패는 `selftest.rs` 단위 테스트.
+- 이 호스트의 Windows 확인: `/tmp` 복사본(`http` feature 를 빼고 `HttpFetcher` 를 빈 구현으로)에서
+  `cargo clippy -p acc-launcher --target x86_64-pc-windows-msvc --lib --bins -- -D warnings`(테스트는 ring 때문에 제외).
+  **Windows 에서 확인할 것**: 실행 중 exe 이름 바꾸기 후 self-test·복구, `.old` 삭제가 실패했다가 다음 시작에 지워지는지.
+
+### 런처 CLI 정리
+
+| 인자 | 하는 일 |
+| --- | --- |
+| (없음) / 앱 인자 | WebView2 확인 → staged 설치 → 앱 실행·감시(4a–4e). `--launcher-*` 외 인자는 앱에 그대로 |
+| `--check-only` | 업데이트 확인·다운로드·stage, 감시 중인 런처가 없으면 바로 설치. 앱 실행 안 함 |
+| `--self-test` | 불변 조건 확인, 한 줄 출력. 앱·네트워크·로그 없음 |
+| `--version` | `acc-launcher <버전>` 출력 |
+| `--launcher-*` | 런처 몫(앱에 넘기지 않음). 지금은 알려진 것이 없어 로그에 "ignoring" 으로 남는다 |
+
+우선순위: `--version` > `--self-test` > `--check-only` > 일반 실행.
+
+| 환경 변수 | 뜻 |
+| --- | --- |
+| `ACC_LAUNCHER_APP_EXE` | 앱 실행 파일 경로 덮어쓰기 |
+| `ACC_LAUNCHER_DATA_DIR` | 데이터 폴더 덮어쓰기(기본 `%LOCALAPPDATA%\com.animatronics.controlcenter`) |
+| `ACC_LAUNCHER_SKIP_WEBVIEW2=1` | WebView2 확인 건너뛰기 |
+| `ACC_SAFE_MODE` | 앱과 같은 safe mode 강제(자식에게 그대로 상속) |
+| `ACC_VERSION`(빌드 때) | 컴파일해 넣을 버전. 없으면 `tauri.conf.json` `version` |
+
+| 종료 코드 | 뜻 |
+| --- | --- |
+| 앱의 코드 | 일반 실행은 마지막 앱 실행의 종료 코드로 끝난다 |
+| `0` | `--check-only` 성공(업데이트 없음 포함), `--self-test` 통과, `--version` |
+| `69` `EXIT_WEBVIEW2_MISSING` | WebView2 없음, 설치 실패. 앱 실행 안 함 |
+| `70` `EXIT_LAUNCHER_FAILURE` | 앱을 실행할 수 없음, 런처 경로를 모름, `--check-only` 실패 |
+| `75` `EXIT_INSTALL_UPDATE` | 앱 → 런처: "stage 해 두었으니 설치해 달라"(두 번째 런처·핸드오프 상한이면 그대로 전달) |
+| `78` `EXIT_SELF_TEST_FAILED` | `--self-test` 실패 |
+
+| 파일 | 위치 / 쓰는 쪽 |
+| --- | --- |
+| `logs/launcher.log`(+`.1`) | 데이터 폴더, 런처 |
+| `launch-state.json`, `heartbeat` | 데이터 폴더, 앱(+런처가 빈칸 채움) |
+| `launcher-state.json` | 데이터 폴더, 런처만: `recovery_attempts`, `old_launcher_since` 등 |
+| `launcher.lock` | 데이터 폴더, 감시 중인 런처의 OS 잠금 |
+| `updates/`(`pending-update.json`, `<버전>-setup.exe(.sig)`) | 데이터 폴더, stage·캐시 |
+| `update-history.json`, `backups/` | 데이터 폴더, 앱·런처 |
+| `acc-launcher.exe(.old/.bad)`, `MicrosoftEdgeWebview2Setup.exe` | 설치 폴더 |
+
+### Phase 5 에서 해야 할 일(런처 쪽)
+
+- 런처를 `externalBin` 으로 넣기 — 앱과 **같은 빌드 단계(같은 `ACC_VERSION` env)** 에서 빌드.
+- `NSIS_HOOK_PREINSTALL`: 남아 있는 `acc-launcher.exe.old` 를 먼저 지우고(실행 중이 아니면 지워진다), 실행 중인
+  `acc-launcher.exe` 를 `.old` 로 이름 바꾸기. 이름 바꾸기가 실패해도 설치는 계속하게.
+- `NSIS_HOOK_PREUNINSTALL`: 런처 종료, 예약 작업 삭제, `.old`·`.bad` 삭제.
+- `MicrosoftEdgeWebview2Setup.exe` 를 런처 옆에 넣기(4e).
+- 바로가기(시작 메뉴·바탕화면·자동 시작)를 `acc-launcher.exe` 로 바꾸기 — 그 전에는 예약 작업을 켜지 않는다(잠금 문제, 4c).
+- 예약 작업 `acc-launcher.exe --check-only`.
+- 앱 쪽: 업데이트를 직접 설치하지 말고 stage 후 75 로 끝내기(그래야 런처가 교체를 검사한다), heartbeat 쓰기.
+- Windows 에서 손으로 확인: 실행 중 런처 교체 → self-test → 유지/복구, `.old` 정리, NSIS `/UPDATE` 다운그레이드(4d).
 
 ## 11. 이 호스트에서 검증하지 않은 것
 

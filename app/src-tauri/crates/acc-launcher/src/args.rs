@@ -10,6 +10,16 @@ pub const LAUNCHER_FLAG_PREFIX: &str = "--launcher-";
 /// `acc-launcher.exe --check-only`.
 pub const CHECK_ONLY_FLAG: &str = "--check-only";
 
+/// Check the launcher's own invariants and exit (`selftest.rs`). Run by the previous launcher on a
+/// freshly installed copy (`swap.rs`), so it keeps this spelling across versions.
+pub const SELF_TEST_FLAG: &str = "--self-test";
+
+/// Print `acc-launcher <version>` and exit.
+pub const VERSION_FLAG: &str = "--version";
+
+/// The unprefixed flags that belong to the launcher.
+const UNPREFIXED_FLAGS: &[&str] = &[CHECK_ONLY_FLAG, SELF_TEST_FLAG, VERSION_FLAG];
+
 /// Splits the launcher's arguments (program name already skipped) into launcher flags and the
 /// app's arguments, each in their original order. Non-UTF-8 arguments always go to the app.
 pub fn partition<I>(args: I) -> (Vec<String>, Vec<OsString>)
@@ -20,7 +30,9 @@ where
     let mut app = Vec::new();
     for arg in args {
         match arg.to_str() {
-            Some(flag) if flag.starts_with(LAUNCHER_FLAG_PREFIX) || flag == CHECK_ONLY_FLAG => {
+            Some(flag)
+                if flag.starts_with(LAUNCHER_FLAG_PREFIX) || UNPREFIXED_FLAGS.contains(&flag) =>
+            {
                 launcher.push(flag.to_owned())
             }
             _ => app.push(arg),
@@ -48,10 +60,19 @@ mod tests {
             "-launcher-y",
             "--check-only",
             "--check-only=1",
+            "--self-test",
+            "--version",
+            "-version",
         ]));
         assert_eq!(
             launcher,
-            ["--launcher-log", "--launcher-x=1", "--check-only"]
+            [
+                "--launcher-log",
+                "--launcher-x=1",
+                "--check-only",
+                "--self-test",
+                "--version"
+            ]
         );
         assert_eq!(
             app,
@@ -60,7 +81,8 @@ mod tests {
                 "two words",
                 "--launcher",
                 "-launcher-y",
-                "--check-only=1"
+                "--check-only=1",
+                "-version"
             ])
         );
     }
