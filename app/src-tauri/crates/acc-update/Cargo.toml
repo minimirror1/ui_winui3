@@ -1,0 +1,32 @@
+[package]
+name = "acc-update"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Off by default: the app and the launcher inject their own `Fetcher`; this one is a small blocking
+# reqwest implementation for the launcher (and for the local fault-injection tests).
+default = []
+http = ["dep:reqwest"]
+
+[dependencies]
+base64 = "0.22"
+# No `clock` feature: every function takes `now` as a parameter, so tests control time.
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+minisign-verify = "0.2"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+url = "2"
+# Same stack as `acc-backend` (rustls, no system OpenSSL), plus `blocking` for the launcher.
+reqwest = { version = "0.12", optional = true, default-features = false, features = [
+    "blocking",
+    "rustls-tls",
+] }
+
+[dev-dependencies]
+# Ed25519 for the ephemeral minisign keypairs the tests generate (see `src/testkit.rs`).
+ring = "0.17"
+tempfile = "3"

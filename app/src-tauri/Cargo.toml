@@ -11,6 +11,7 @@ members = [
     "crates/acc-xbee",
     "crates/acc-backend",
     "crates/acc-core",
+    "crates/acc-update",
 ]
 
 [lib]
