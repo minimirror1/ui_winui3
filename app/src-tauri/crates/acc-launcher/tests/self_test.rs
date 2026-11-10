@@ -1,26 +1,28 @@
 //! Slice 4f: the real `acc-launcher` binary with `--self-test` and `--version`. Environment
 //! overrides are set on the child only.
 
+#[path = "support/headless.rs"]
+mod headless;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use acc_launcher::paths::{APP_EXE_ENV, APP_VERSION, DATA_DIR_ENV};
 use acc_launcher::selftest::EXIT_SELF_TEST_FAILED;
 
-const LAUNCHER: &str = env!("CARGO_BIN_EXE_acc-launcher");
 const FAKE_CHILD: &str = env!("CARGO_BIN_EXE_acc-launcher-fake-child");
 
 /// Runs the launcher with `flag`, `data_dir` as its data directory, and the fake child as the app
 /// (recording any run in `runs`, which must stay absent).
 fn launcher(flag: &str, data_dir: &Path, runs: &Path) -> Output {
-    Command::new(LAUNCHER)
-        .arg(flag)
-        .env(DATA_DIR_ENV, data_dir)
-        .env(APP_EXE_ENV, FAKE_CHILD)
-        .env("FAKE_CHILD_RUNS", runs)
-        .output()
-        .unwrap()
+    headless::output(
+        headless::launcher_command()
+            .arg(flag)
+            .env(DATA_DIR_ENV, data_dir)
+            .env(APP_EXE_ENV, FAKE_CHILD)
+            .env("FAKE_CHILD_RUNS", runs),
+    )
 }
 
 fn stdout(output: &Output) -> String {

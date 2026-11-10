@@ -1,6 +1,9 @@
 //! Runs the real `acc-launcher` binary against the TEST-ONLY fake child (`tests/support`).
 //! Restart and crash-loop behaviour is in `tests/supervise.rs` (fake clock, no real backoff).
 
+#[path = "support/headless.rs"]
+mod headless;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,13 +13,12 @@ use acc_launcher::webview2::SKIP_ENV;
 use acc_launcher::EXIT_LAUNCHER_FAILURE;
 use acc_update::launch_state::{LaunchState, LAUNCH_STATE_FILE};
 
-const LAUNCHER: &str = env!("CARGO_BIN_EXE_acc-launcher");
 const FAKE_CHILD: &str = env!("CARGO_BIN_EXE_acc-launcher-fake-child");
 
-/// The launcher with a fresh data dir, pointed at `app_exe`, fake-child knobs cleared, WebView2
-/// check skipped (a Windows CI runner's registry is not this test's subject).
+/// The headless, offline launcher with a fresh data dir, pointed at `app_exe`, fake-child knobs
+/// cleared, WebView2 check skipped (a Windows CI runner's registry is not this test's subject).
 fn launcher(data_dir: &Path, app_exe: &str) -> Command {
-    let mut cmd = Command::new(LAUNCHER);
+    let mut cmd = headless::launcher_command();
     cmd.env(APP_EXE_ENV, app_exe)
         .env(DATA_DIR_ENV, data_dir)
         .env(SKIP_ENV, "1");
@@ -43,7 +45,7 @@ fn as_app<'a>(cmd: &'a mut Command, data_dir: &Path, plan: &str) -> &'a mut Comm
 }
 
 fn run(cmd: &mut Command) -> Output {
-    cmd.output().expect("run acc-launcher")
+    headless::output(cmd)
 }
 
 fn log_file(data_dir: &Path) -> PathBuf {
@@ -111,14 +113,18 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
 
     let log = read_log(dir.path());
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.len(), 4, "{log}");
+    assert_eq!(lines.len(), 5, "{log}");
     assert!(
-        lines[0].ends_with(" ACC_LAUNCHER_SKIP_WEBVIEW2=1: not checking for WebView2"),
+        lines[0].contains(" ACC_LAUNCHER_OFFLINE=1: not contacting update servers"),
         "{log}"
     );
-    let (start, exit) = (lines[1], lines[2]);
     assert!(
-        lines[3].contains(" not counted as a failed launch"),
+        lines[1].ends_with(" ACC_LAUNCHER_SKIP_WEBVIEW2=1: not checking for WebView2"),
+        "{log}"
+    );
+    let (start, exit) = (lines[2], lines[3]);
+    assert!(
+        lines[4].contains(" not counted as a failed launch"),
         "{log}"
     );
     // Each line starts with an RFC 3339 UTC timestamp.
@@ -139,7 +145,7 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
 
     // A second run appends.
     run(&mut launcher(dir.path(), FAKE_CHILD));
-    assert_eq!(read_log(dir.path()).lines().count(), 7);
+    assert_eq!(read_log(dir.path()).lines().count(), 9);
 }
 
 /// The real binary runs the WebView2 check before the app; off Windows the probe always passes.
@@ -152,10 +158,10 @@ fn the_webview2_check_runs_before_the_app() {
     let log = read_log(dir.path());
     let lines: Vec<&str> = log.lines().collect();
     assert!(
-        lines[0].ends_with(" WebView2 runtime not needed off Windows"),
+        lines[1].ends_with(" WebView2 runtime not needed off Windows"),
         "{log}"
     );
-    assert!(lines[1].contains(" start pid="), "{log}");
+    assert!(lines[2].contains(" start pid="), "{log}");
 }
 
 fn chrono_like(stamp: &str) -> bool {
@@ -176,7 +182,24 @@ fn missing_app_exe_is_a_clear_error_not_a_panic() {
     assert!(stderr.contains("no-such-app.exe"), "{stderr}");
     assert!(stderr.contains(APP_EXE_ENV), "{stderr}");
     assert!(!stderr.contains("panicked"), "{stderr}");
-    assert!(read_log(dir.path()).contains("error: app executable not found"));
+    let log = read_log(dir.path());
+    assert!(log.contains("error: app executable not found"), "{log}");
+
+    // Since 4d a missing exe triggers recovery and ends in an alert: offline, recovery only looks
+    // at the (empty) installer cache; headless, the alert is a line, not a blocking message box.
+    assert!(log.contains("recovery 1/3"), "{log}");
+    assert!(log.contains("no update from the server and no usable cached installer"), "{log}");
+    assert!(!log.contains("update check failed"), "the network was tried: {log}");
+    assert!(log.contains(" alert: Animatronics Control Center: app executable not found"), "{log}");
+    assert!(stderr.contains("acc-launcher: alert: "), "{stderr}");
+}
+
+#[test]
+fn check_only_refuses_to_run_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = run(launcher(dir.path(), FAKE_CHILD).arg("--check-only"));
+    assert_eq!(out.status.code(), Some(EXIT_LAUNCHER_FAILURE), "{out:?}");
+    assert!(read_log(dir.path()).contains("error: --check-only needs the network"));
 }
 
 #[cfg(unix)]

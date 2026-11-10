@@ -60,6 +60,14 @@ pub const EXIT_LAUNCHER_FAILURE: i32 = 70;
 /// (`EX_UNAVAILABLE`). The app was not started, so nothing was counted.
 pub const EXIT_WEBVIEW2_MISSING: i32 = 69;
 
+/// Set to `1` for headless runs (tests, CI): alerts go to stderr and `launcher.log` instead of a
+/// message box, which would block a runner with no one to click it.
+pub const NO_UI_ENV: &str = "ACC_LAUNCHER_NO_UI";
+
+/// Set to `1` to never contact the update servers (tests, CI): recovery uses the cached installers
+/// only, and `--check-only` fails.
+pub const OFFLINE_ENV: &str = "ACC_LAUNCHER_OFFLINE";
+
 #[derive(Debug)]
 pub enum LaunchError {
     /// The app executable does not exist where the launcher looked.
@@ -187,22 +195,26 @@ pub fn run() -> i32 {
     }
     let log_file = data_dir.as_deref().map(log::log_path);
 
-    let mut log = |line: &str| {
-        // Release builds have no console; std drops writes to the missing stderr handle.
-        let _ = writeln!(io::stderr(), "acc-launcher: {line}");
-        if let Some(file) = &log_file {
-            let stamped = log::stamp(SystemTime::now().into(), line);
-            if let Err(e) = log::append(file, &stamped) {
-                let _ = writeln!(io::stderr(), "acc-launcher: cannot write {file:?}: {e}");
-            }
-        }
+    let mut log = |line: &str| write_line(log_file.as_deref(), line);
+    let no_ui = std::env::var(NO_UI_ENV).is_ok_and(|v| v == "1");
+    let headless_alert = |text: &str| write_line(log_file.as_deref(), &format!("alert: {text}"));
+    let alert: &dyn Fn(&str) = if no_ui {
+        &headless_alert
+    } else {
+        &platform::alert
     };
+    let offline = std::env::var(OFFLINE_ENV).is_ok_and(|v| v == "1");
 
     if data_dir.is_none() {
         log(&format!(
             "warning: no data directory (set {}); launcher.log is not written and failed \
              launches are not counted",
             paths::DATA_DIR_ENV
+        ));
+    }
+    if offline {
+        log(&format!(
+            "{OFFLINE_ENV}=1: not contacting update servers (recovery from cached installers only)"
         ));
     }
     let check_only = has_flag(args::CHECK_ONLY_FLAG);
@@ -255,6 +267,10 @@ pub fn run() -> i32 {
     }
 
     if check_only {
+        if offline {
+            log(&format!("error: --check-only needs the network ({OFFLINE_ENV}=1)"));
+            return EXIT_LAUNCHER_FAILURE;
+        }
         return match (&data_dir, &keys) {
             (Some(data_dir), Some(keys)) => {
                 run_check_only(data_dir, keys, &guarded(data_dir), &mut log)
@@ -274,7 +290,7 @@ pub fn run() -> i32 {
         probe: &SystemProbe,
         bootstrapper: &bootstrapper,
         runner: &SilentBootstrapper,
-        alert: &platform::alert,
+        alert,
         log_file: log_file.as_deref(),
     };
     let fetcher = LazyHttp::new(FETCH_TIMEOUT, None);
@@ -291,11 +307,11 @@ pub fn run() -> i32 {
                 safe_mode_env: safe_mode_env.as_deref(),
                 keys: keys.as_ref(),
                 installer: &installer,
-                fetchers: Some(Fetchers {
+                fetchers: (!offline).then_some(Fetchers {
                     fetcher: &fetcher,
                     downloader: &downloader,
                 }),
-                alert: &platform::alert,
+                alert,
             };
             supervise::supervise(&target, &clock, log)
         }
@@ -314,6 +330,18 @@ pub fn run() -> i32 {
         Err(e) => {
             log(&format!("error: {e}"));
             EXIT_LAUNCHER_FAILURE
+        }
+    }
+}
+
+/// One line to stderr and, when there is a data directory, stamped to `launcher.log`.
+fn write_line(log_file: Option<&Path>, line: &str) {
+    // Release builds have no console; std drops writes to the missing stderr handle.
+    let _ = writeln!(io::stderr(), "acc-launcher: {line}");
+    if let Some(file) = log_file {
+        let stamped = log::stamp(SystemTime::now().into(), line);
+        if let Err(e) = log::append(file, &stamped) {
+            let _ = writeln!(io::stderr(), "acc-launcher: cannot write {file:?}: {e}");
         }
     }
 }

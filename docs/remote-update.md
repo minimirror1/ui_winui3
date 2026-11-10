@@ -400,6 +400,8 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
 | `ACC_LAUNCHER_APP_EXE` | 앱 실행 파일 경로 덮어쓰기 |
 | `ACC_LAUNCHER_DATA_DIR` | 데이터 폴더 덮어쓰기(기본 `%LOCALAPPDATA%\com.animatronics.controlcenter`) |
 | `ACC_LAUNCHER_SKIP_WEBVIEW2=1` | WebView2 확인 건너뛰기 |
+| `ACC_LAUNCHER_NO_UI=1` | 헤드리스(테스트·CI): 오류 알림을 메시지 박스 대신 stderr 와 `launcher.log` 에 `alert: …` 한 줄로. 메시지 박스는 누를 사람 없는 러너를 무한정 멈춘다 |
+| `ACC_LAUNCHER_OFFLINE=1` | 업데이트 서버에 접속하지 않음(테스트·CI): 복구는 캐시된 설치 파일만, `--check-only` 는 코드 `70` |
 | `ACC_SAFE_MODE` | 앱과 같은 safe mode 강제(자식에게 그대로 상속) |
 | `ACC_VERSION`(빌드 때) | 컴파일해 넣을 버전. 없으면 `tauri.conf.json` `version` |
 
