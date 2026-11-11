@@ -16,7 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use acc_launcher::check::{check_only, platform_key, CheckEnd, CheckOnly};
-use acc_launcher::install::{Handoff, Installer};
+use acc_launcher::install::{install_pending, Handoff, InstallContext, Installer};
 use acc_launcher::lock;
 use acc_update::endpoints::{EndpointCache, ENDPOINT_CACHE_FILE};
 use acc_update::handoff::{self, MAX_INSTALLER_BYTES, PENDING_UPDATE_FILE, UPDATES_DIR};
@@ -114,41 +114,43 @@ impl Case {
 
     fn with_acc(version: &str, served: &[u8], acc: Option<serde_json::Value>) -> Self {
         let key = TestKey::generate();
-        let manifest_key = &key;
-        let served = served.to_vec();
-        let server = Server::start(|port| {
-            let mut manifest = json!({
-                "version": version,
-                "pub_date": "2026-11-20T02:00:00Z",
-                "platforms": {
-                    platform_key().unwrap(): {
-                        "signature": manifest_key.tauri_signature(INSTALLER_BYTES, "timestamp:1\tfile:setup.exe"),
-                        "url": format!("http://127.0.0.1:{port}/setup.exe"),
-                    }
-                }
-            });
-            if let Some(acc) = acc {
-                manifest["acc"] = acc;
-            }
-            let manifest = manifest.to_string().into_bytes();
-            let minisig = manifest_key.sign(&manifest, "timestamp:1").into_bytes();
-            HashMap::from([
-                ("/latest.json".to_owned(), manifest),
-                ("/latest.json.minisig".to_owned(), minisig),
-                ("/setup.exe".to_owned(), served),
-            ])
-        });
+        let server = serve(
+            &key,
+            version,
+            "2026-11-20T02:00:00Z",
+            INSTALLER_BYTES,
+            served,
+            acc,
+        );
         let dir = tempfile::tempdir().unwrap();
-        let cache = EndpointCache {
-            endpoints: vec![format!("http://127.0.0.1:{}/latest.json", server.port)],
-        };
-        cache.save(&dir.path().join(ENDPOINT_CACHE_FILE)).unwrap();
-        Self {
+        let case = Self {
             dir,
             key,
             server,
             installer: RecordingInstaller::default(),
-        }
+        };
+        case.remember_server();
+        case
+    }
+
+    /// A later manifest from the same channel: `version`, installer `bytes`, `acc`.
+    fn announce(&mut self, version: &str, bytes: &[u8], acc: Option<serde_json::Value>) {
+        self.server = serve(
+            &self.key,
+            version,
+            "2026-11-21T02:00:00Z",
+            bytes,
+            bytes,
+            acc,
+        );
+        self.remember_server();
+    }
+
+    fn remember_server(&self) {
+        let cache = EndpointCache {
+            endpoints: vec![format!("http://127.0.0.1:{}/latest.json", self.server.port)],
+        };
+        cache.save(&self.d().join(ENDPOINT_CACHE_FILE)).unwrap();
     }
 
     fn d(&self) -> &Path {
@@ -180,6 +182,18 @@ impl Case {
         self.check_with(MAX_INSTALLER_BYTES as usize)
     }
 
+    /// What the launcher does with `updates/` at its next start, before it runs the app.
+    fn install_pending(&self) -> Handoff {
+        let keys = TrustedKeys::parse(&[self.key.pubkey_tauri()]).unwrap();
+        let ctx = InstallContext {
+            data_dir: self.d(),
+            installed: INSTALLED,
+            keys: Some(&keys),
+            installer: &self.installer,
+        };
+        install_pending(&ctx, std::time::SystemTime::now().into(), &mut |_| {})
+    }
+
     fn ran(&self) -> Vec<PathBuf> {
         self.installer.0.lock().unwrap().clone()
     }
@@ -189,8 +203,53 @@ impl Case {
     }
 }
 
+/// A server whose manifest (signed by `key`) announces `version` with the signature of `signed`,
+/// and which serves `served` as the installer.
+fn serve(
+    key: &TestKey,
+    version: &str,
+    pub_date: &str,
+    signed: &[u8],
+    served: &[u8],
+    acc: Option<serde_json::Value>,
+) -> Server {
+    let served = served.to_vec();
+    Server::start(|port| {
+        let mut manifest = json!({
+            "version": version,
+            "pub_date": pub_date,
+            "platforms": {
+                platform_key().unwrap(): {
+                    "signature": key.tauri_signature(signed, "timestamp:1\tfile:setup.exe"),
+                    "url": format!("http://127.0.0.1:{port}/setup.exe"),
+                }
+            }
+        });
+        if let Some(acc) = acc {
+            manifest["acc"] = acc;
+        }
+        let manifest = manifest.to_string().into_bytes();
+        let minisig = key.sign(&manifest, "timestamp:1").into_bytes();
+        HashMap::from([
+            ("/latest.json".to_owned(), manifest),
+            ("/latest.json.minisig".to_owned(), minisig),
+            ("/setup.exe".to_owned(), served),
+        ])
+    })
+}
+
 fn v(s: &str) -> Version {
     Version::parse(s).unwrap()
+}
+
+/// The names in `updates/`, sorted.
+fn listing(updates: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(updates)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
 }
 
 #[test]
@@ -259,12 +318,115 @@ fn when_the_app_is_not_running_an_offered_update_is_only_staged() {
             forced: false,
         })
     );
+    assert!(case.ran().is_empty());
+    // A second scheduled check neither downloads it again nor installs it.
+    assert_eq!(
+        case.check(),
+        Ok(CheckEnd::Staged {
+            version: v("1.1.21"),
+            forced: false,
+        })
+    );
+    assert_eq!(case.server.hits("/setup.exe"), 1);
+    assert!(case.ran().is_empty());
+
     // Left for the launcher to install before it starts the app next time.
     assert_eq!(
-        handoff::load(&case.updates()).unwrap().unwrap().version,
-        "1.1.21"
+        case.install_pending(),
+        Handoff::Installed {
+            version: v("1.1.21")
+        }
     );
-    assert!(case.ran().is_empty());
+    assert_eq!(case.ran(), [case.updates().join("1.1.21-setup.exe")]);
+}
+
+#[test]
+fn a_newer_release_supersedes_the_staged_one_and_its_files() {
+    let mut case = Case::new("1.1.21", INSTALLER_BYTES);
+    assert!(matches!(case.check(), Ok(CheckEnd::Staged { .. })));
+
+    case.announce("1.1.22", b"TEST-ONLY installer 1.1.22", None);
+    assert_eq!(
+        case.check(),
+        Ok(CheckEnd::Staged {
+            version: v("1.1.22"),
+            forced: false,
+        })
+    );
+
+    // 1.1.21 was never installed: left behind it would pass for "previous" in the rollback cache
+    // once 1.1.22 is installed.
+    assert_eq!(
+        listing(&case.updates()),
+        [
+            "1.1.22-setup.exe",
+            "1.1.22-setup.exe.sig",
+            PENDING_UPDATE_FILE
+        ]
+    );
+    assert_eq!(
+        case.install_pending(),
+        Handoff::Installed {
+            version: v("1.1.22")
+        }
+    );
+}
+
+#[test]
+fn a_release_the_policy_withdraws_is_unstaged() {
+    let pulled = [
+        // The channel went back to the installed version.
+        (INSTALLED, None),
+        // The rollout narrowed to no one.
+        ("1.1.21", Some(json!({"schema": 1, "rollout_percent": 0}))),
+    ];
+    for (version, acc) in pulled {
+        let mut case = Case::new("1.1.21", INSTALLER_BYTES);
+        assert!(matches!(case.check(), Ok(CheckEnd::Staged { .. })));
+
+        case.announce(version, INSTALLER_BYTES, acc.clone());
+        assert!(
+            matches!(case.check(), Ok(CheckEnd::NothingToInstall(_))),
+            "{version} {acc:?}"
+        );
+
+        assert!(listing(&case.updates()).is_empty(), "{version} {acc:?}");
+        assert_eq!(case.install_pending(), Handoff::Nothing);
+        assert!(case.ran().is_empty());
+    }
+}
+
+#[test]
+fn withdrawing_a_staged_rollback_keeps_the_cached_installer() {
+    let case = Case::new(INSTALLED, INSTALLER_BYTES);
+    let bytes = b"TEST-ONLY installer 1.1.19";
+    let signature = case
+        .key
+        .tauri_signature(bytes, "timestamp:1\tfile:setup.exe");
+    let now = std::time::SystemTime::now().into();
+    handoff::stage(&case.updates(), &v("1.1.19"), bytes, &signature, true, now).unwrap();
+
+    assert!(matches!(case.check(), Ok(CheckEnd::NothingToInstall(_))));
+
+    assert_eq!(
+        listing(&case.updates()),
+        ["1.1.19-setup.exe", "1.1.19-setup.exe.sig"]
+    );
+}
+
+#[test]
+fn a_check_that_fails_leaves_the_staged_update_alone() {
+    let mut case = Case::new("1.1.21", INSTALLER_BYTES);
+    assert!(matches!(case.check(), Ok(CheckEnd::Staged { .. })));
+    let staged = listing(&case.updates());
+
+    // A manifest signed by a key the client does not trust.
+    let trusted = std::mem::replace(&mut case.key, TestKey::generate());
+    case.announce(INSTALLED, INSTALLER_BYTES, None);
+    case.key = trusted;
+    assert_eq!(case.check(), Err(ErrorStage::Signature));
+
+    assert_eq!(listing(&case.updates()), staged);
 }
 
 #[test]

@@ -12,8 +12,13 @@
 //!   rollback) while a launcher holds the supervisor lock (`lock`), so the app is running: leave it
 //!   staged too; that launcher installs it at its next start (or on the app's exit 75);
 //! * a forced one otherwise: install it now (`install::install_pending`). The app is not started.
+//!
+//! A version already staged and still verifying is not downloaded again. Whatever is staged for
+//! another version than the one the policy now installs (a newer release, or none at all) is
+//! withdrawn first (`withdraw_staged`).
 
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -21,7 +26,9 @@ use acc_update::endpoints::{
     check_url, default_endpoints_for, fetch_first_ok, ordered_endpoints, EndpointCache, Fetcher,
     ENDPOINT_CACHE_FILE,
 };
-use acc_update::handoff::{self, MAX_INSTALLER_BYTES, UPDATES_DIR};
+use acc_update::handoff::{
+    self, installer_file_name, signature_file_name, MAX_INSTALLER_BYTES, UPDATES_DIR,
+};
 use acc_update::history::{
     HistoryEntry, HistoryEvent, HistoryOutcome, UpdateHistory, UPDATE_HISTORY_FILE,
 };
@@ -234,11 +241,16 @@ pub fn fetch_and_stage(
         log(&format!("warning: cannot save {history_path:?}: {e}"));
     }
 
+    let updates = c.data_dir.join(UPDATES_DIR);
+    let keep = interpretation
+        .install
+        .as_ref()
+        .map(|plan| &plan.target.version);
+    withdraw_staged(&updates, keep, &installed, log);
     let Some(plan) = interpretation.install else {
         return Ok(CheckEnd::NothingToInstall(format!("{decision:?}")));
     };
     let to_version = Some(plan.target.version.to_string());
-    let updates = c.data_dir.join(UPDATES_DIR);
     if already_staged(&updates, &plan, c.keys, &installed) {
         log(&format!("{} is already staged", plan.target.version));
     } else {
@@ -301,6 +313,53 @@ fn failed(
     );
     record(ctx, failure, log);
     error
+}
+
+/// The latest verified manifest decides what stays staged: a marker for any version but `keep`
+/// (`None`: the policy installs nothing now, e.g. the release was pulled or the rollout narrowed)
+/// is removed, so the next launcher start does not install it. Its files go too when its version
+/// is above `installed`: never installed, so not one of the installers `cache` keeps for a
+/// rollback, where it would otherwise pass for "previous" once a newer version is installed. A
+/// marker that does not parse is left for `install_pending` to refuse and record.
+fn withdraw_staged(
+    updates: &Path,
+    keep: Option<&Version>,
+    installed: &Version,
+    log: &mut dyn FnMut(&str),
+) {
+    let Ok(Some(marker)) = handoff::load(updates) else {
+        return;
+    };
+    let staged = Version::parse(&marker.version).ok();
+    if let (Some(staged), Some(keep)) = (&staged, keep) {
+        if staged.cmp_precedence(keep).is_eq() {
+            return;
+        }
+    }
+    if let Err(e) = handoff::clear(updates) {
+        log(&format!(
+            "warning: cannot remove the pending-update marker: {e}"
+        ));
+        return;
+    }
+    match keep {
+        Some(keep) => log(&format!("staged {} superseded by {keep}", marker.version)),
+        None => log(&format!(
+            "staged {} withdrawn by the policy",
+            marker.version
+        )),
+    }
+    let Some(staged) = staged.filter(|s| s.cmp_precedence(installed).is_gt()) else {
+        return;
+    };
+    for name in [installer_file_name(&staged), signature_file_name(&staged)] {
+        match fs::remove_file(updates.join(&name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                log(&format!("warning: cannot remove {name}: {e}"));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A marker for this very version whose files still verify: the download is not repeated.
