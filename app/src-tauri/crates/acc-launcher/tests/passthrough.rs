@@ -56,6 +56,14 @@ fn read_log(data_dir: &Path) -> String {
     fs::read_to_string(log_file(data_dir)).expect("launcher.log")
 }
 
+/// Log lines minus the Windows-only `warning: no job object for pid ...`, which may or may not
+/// appear depending on whether the runner already put the launcher in a job.
+fn lines_without_job_warning(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| !line.contains("warning: no job object for pid"))
+        .collect()
+}
+
 /// `key=value` from a log line, up to the next space.
 fn field<'a>(line: &'a str, key: &str) -> &'a str {
     let start = line.find(&format!(" {key}=")).expect(key) + key.len() + 2;
@@ -112,7 +120,7 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
     assert_eq!(out.status.code(), Some(3));
 
     let log = read_log(dir.path());
-    let lines: Vec<&str> = log.lines().collect();
+    let lines = lines_without_job_warning(&log);
     assert_eq!(lines.len(), 5, "{log}");
     assert!(
         lines[0].contains(" ACC_LAUNCHER_OFFLINE=1: not contacting update servers"),
@@ -130,22 +138,36 @@ fn logs_start_and_exit_with_pid_code_and_lifetime() {
     // Each line starts with an RFC 3339 UTC timestamp.
     for line in &lines {
         let stamp = line.split(' ').next().unwrap();
-        assert!(chrono_like(stamp), "{line}");
+        assert!(chrono_like(stamp), "{line}\n{log}");
     }
-    assert!(start.contains(" start pid="), "{start}");
-    assert!(start.contains("args=[\"--safe-mode\"]"), "{start}");
-    assert!(exit.contains(" exit pid="), "{exit}");
-    assert_eq!(field(start, "pid"), field(exit, "pid"));
-    assert_eq!(field(exit, "code"), "3");
+    assert!(start.contains(" start pid="), "{start}\n{log}");
+    assert!(start.contains("args=[\"--safe-mode\"]"), "{start}\n{log}");
+    assert!(exit.contains(" exit pid="), "{exit}\n{log}");
+    assert_eq!(field(start, "pid"), field(exit, "pid"), "{log}");
+    assert_eq!(field(exit, "code"), "3", "{log}");
     let lifetime: f64 = field(exit, "lifetime")
         .trim_end_matches('s')
         .parse()
         .unwrap();
-    assert!(lifetime >= 0.3, "{exit}");
+    assert!(lifetime >= 0.3, "{exit}\n{log}");
 
     // A second run appends.
+    let first = lines.join("\n");
     run(&mut launcher(dir.path(), FAKE_CHILD));
-    assert_eq!(read_log(dir.path()).lines().count(), 9);
+    let log = read_log(dir.path());
+    let lines = lines_without_job_warning(&log);
+    assert_eq!(lines.len(), 9, "{log}");
+    assert_eq!(lines[..5].join("\n"), first, "{log}");
+    assert!(
+        lines[5].contains(" ACC_LAUNCHER_OFFLINE=1: not contacting update servers"),
+        "{log}"
+    );
+    assert!(
+        lines[6].ends_with(" ACC_LAUNCHER_SKIP_WEBVIEW2=1: not checking for WebView2"),
+        "{log}"
+    );
+    assert!(lines[7].contains(" start pid="), "{log}");
+    assert!(lines[8].contains(" exit pid="), "{log}");
 }
 
 /// The real binary runs the WebView2 check before the app; off Windows the probe always passes.
