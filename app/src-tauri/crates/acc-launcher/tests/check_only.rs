@@ -98,13 +98,26 @@ struct Case {
 
 impl Case {
     /// A channel announcing `version`, whose installer the server serves as `served` but whose
-    /// manifest signs [`INSTALLER_BYTES`].
+    /// manifest signs [`INSTALLER_BYTES`]. An offered update: the policy does not force it.
     fn new(version: &str, served: &[u8]) -> Self {
+        Self::with_acc(version, served, None)
+    }
+
+    /// The same, with `acc.force` set.
+    fn forced(version: &str) -> Self {
+        Self::with_acc(
+            version,
+            INSTALLER_BYTES,
+            Some(json!({"schema": 1, "force": true})),
+        )
+    }
+
+    fn with_acc(version: &str, served: &[u8], acc: Option<serde_json::Value>) -> Self {
         let key = TestKey::generate();
         let manifest_key = &key;
         let served = served.to_vec();
         let server = Server::start(|port| {
-            let manifest = json!({
+            let mut manifest = json!({
                 "version": version,
                 "pub_date": "2026-11-20T02:00:00Z",
                 "platforms": {
@@ -113,9 +126,11 @@ impl Case {
                         "url": format!("http://127.0.0.1:{port}/setup.exe"),
                     }
                 }
-            })
-            .to_string()
-            .into_bytes();
+            });
+            if let Some(acc) = acc {
+                manifest["acc"] = acc;
+            }
+            let manifest = manifest.to_string().into_bytes();
             let minisig = manifest_key.sign(&manifest, "timestamp:1").into_bytes();
             HashMap::from([
                 ("/latest.json".to_owned(), manifest),
@@ -186,7 +201,8 @@ fn while_the_app_runs_the_update_is_staged_once_and_not_installed() {
     assert_eq!(
         case.check(),
         Ok(CheckEnd::Staged {
-            version: v("1.1.21")
+            version: v("1.1.21"),
+            forced: false,
         })
     );
 
@@ -207,7 +223,8 @@ fn while_the_app_runs_the_update_is_staged_once_and_not_installed() {
     assert_eq!(
         case.check(),
         Ok(CheckEnd::Staged {
-            version: v("1.1.21")
+            version: v("1.1.21"),
+            forced: false,
         })
     );
     assert_eq!(case.server.hits("/setup.exe"), 1);
@@ -232,8 +249,27 @@ fn while_the_app_runs_the_update_is_staged_once_and_not_installed() {
 }
 
 #[test]
-fn when_the_app_is_not_running_it_installs_directly() {
+fn when_the_app_is_not_running_an_offered_update_is_only_staged() {
     let case = Case::new("1.1.21", INSTALLER_BYTES);
+
+    assert_eq!(
+        case.check(),
+        Ok(CheckEnd::Staged {
+            version: v("1.1.21"),
+            forced: false,
+        })
+    );
+    // Left for the launcher to install before it starts the app next time.
+    assert_eq!(
+        handoff::load(&case.updates()).unwrap().unwrap().version,
+        "1.1.21"
+    );
+    assert!(case.ran().is_empty());
+}
+
+#[test]
+fn when_the_app_is_not_running_a_forced_update_installs_directly() {
+    let case = Case::forced("1.1.21");
 
     let end = case.check();
 
@@ -250,6 +286,22 @@ fn when_the_app_is_not_running_it_installs_directly() {
         (last.event, last.outcome),
         (HistoryEvent::Install, HistoryOutcome::Ok)
     );
+}
+
+#[test]
+fn while_the_app_runs_even_a_forced_update_is_only_staged() {
+    let case = Case::forced("1.1.21");
+    let _supervising = lock::try_acquire(case.d()).unwrap().unwrap();
+
+    assert_eq!(
+        case.check(),
+        Ok(CheckEnd::Staged {
+            version: v("1.1.21"),
+            forced: true,
+        })
+    );
+    assert!(handoff::load(&case.updates()).unwrap().is_some());
+    assert!(case.ran().is_empty());
 }
 
 #[test]

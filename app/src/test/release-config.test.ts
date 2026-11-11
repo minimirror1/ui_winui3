@@ -247,6 +247,114 @@ describe("launcher sidecar and WebView2 (Phase 5a)", () => {
   });
 });
 
+/**
+ * Phase 5b: `windows/hooks.nsh`, Tauri's NSIS hook macros. NSIS only compiles on the Windows CI
+ * (`tauri build`), so these pin what the hooks must do; comments are stripped first so a
+ * commented-out command does not count.
+ */
+describe("NSIS installer hooks (Phase 5b)", () => {
+  const windowsConf = readJson<{ bundle?: { windows?: { nsis?: { installerHooks?: string } } } }>(
+    TAURI_DIR,
+    "tauri.windows.conf.json",
+  );
+  const hooksPath = windowsConf.bundle?.windows?.nsis?.installerHooks ?? "";
+  const hooks = () =>
+    readFileSync(path.join(TAURI_DIR, hooksPath), "utf-8")
+      .split(/\r?\n/)
+      .map((line) => line.replace(/(^|\s);.*$/, "").trimEnd())
+      .filter((line) => line.trim() !== "")
+      .join("\n");
+  const macro = (name: string) => {
+    const body = new RegExp(`^!macro ${name}\\n([\\s\\S]*?)^!macroend$`, "m").exec(hooks())?.[1];
+    if (body === undefined) throw new Error(`!macro ${name} not found in ${hooksPath}`);
+    return body;
+  };
+  const launcherSource = (file: string) =>
+    readFileSync(path.join(TAURI_DIR, "crates", "acc-launcher", "src", file), "utf-8");
+  const rustStr = (source: string, name: string) =>
+    new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(source)?.[1];
+
+  const TASK = '/TN "ACC Update Check"';
+  // The three .lnk paths Tauri's installer.nsi creates (and its uninstaller checks).
+  const SHORTCUTS = [
+    "$SMPROGRAMS\\$AppStartMenuFolder\\${PRODUCTNAME}.lnk",
+    "$SMPROGRAMS\\${PRODUCTNAME}.lnk",
+    "$DESKTOP\\${PRODUCTNAME}.lnk",
+  ];
+
+  it("is wired in the Windows-only config and exists", () => {
+    expect(hooksPath).toBe("windows/hooks.nsh");
+    expect(conf.bundle.windows).not.toHaveProperty("nsis.installerHooks");
+    expect(existsSync(path.join(TAURI_DIR, hooksPath))).toBe(true);
+  });
+
+  it("uses the launcher's file names and flag", () => {
+    expect(rustStr(launcherSource("swap.rs"), "LAUNCHER_EXE_NAME")).toBe("acc-launcher.exe");
+    expect(rustStr(launcherSource("args.rs"), "CHECK_ONLY_FLAG")).toBe("--check-only");
+    expect(rustStr(launcherSource("webview2.rs"), "BOOTSTRAPPER_NAME")).toBe(
+      "MicrosoftEdgeWebview2Setup.exe",
+    );
+  });
+
+  it("PREINSTALL moves a running launcher aside instead of stopping it", () => {
+    const body = macro("NSIS_HOOK_PREINSTALL");
+    const del = body.indexOf('Delete "$INSTDIR\\acc-launcher.exe.old"');
+    const rename = body.indexOf(
+      'Rename "$INSTDIR\\acc-launcher.exe" "$INSTDIR\\acc-launcher.exe.old"',
+    );
+    expect(del).toBeGreaterThanOrEqual(0);
+    expect(rename).toBeGreaterThan(del);
+    expect(body).toContain('${If} ${FileExists} "$INSTDIR\\acc-launcher.exe"');
+    expect(body).not.toMatch(/taskkill|nsExec/i);
+  });
+
+  it("POSTINSTALL points Tauri's shortcuts at the launcher and creates the hourly check task", () => {
+    const body = macro("NSIS_HOOK_POSTINSTALL");
+    expect(body).toContain('StrCpy $AccMainExe "$INSTDIR\\${MAINBINARYNAME}.exe"');
+    for (const lnk of SHORTCUTS) expect(body).toContain(`"${lnk}"`);
+    expect(body).toContain("Call AccRetargetShortcuts");
+    expect(body).toContain(
+      `nsExec::Exec '"$SYSDIR\\schtasks.exe" /Create /SC HOURLY /MO 4 ${TASK} /TR "\\"$INSTDIR\\acc-launcher.exe\\" --check-only" /F'`,
+    );
+    // Tauri's WebView2 section only extracts the embedded bootstrapper to $TEMP (not on /UPDATE).
+    expect(body).toMatch(
+      /!if "\$\{INSTALLWEBVIEW2MODE\}" == "embedBootstrapper"\n\s*File "\/oname=\$INSTDIR\\MicrosoftEdgeWebview2Setup\.exe" "\$\{WEBVIEW2BOOTSTRAPPERPATH\}"\n\s*!endif/,
+    );
+  });
+
+  it("retargets only shortcuts that point at the main binary, keeping the app icon", () => {
+    const body = macro("AccRetargetShortcut shortcut mainExe");
+    expect(body).toContain('!insertmacro IsShortcutTarget "${shortcut}" "${mainExe}"');
+    expect(body).toContain(`\${IShellLink::SetPath} $0 '(w "$INSTDIR\\acc-launcher.exe")'`);
+    expect(body).toContain(`\${IShellLink::SetIconLocation} $0 '(w "\${mainExe}", i 0)'`);
+    // Also after the finish page's desktop-shortcut box, which runs after POSTINSTALL.
+    expect(hooks()).toMatch(/^Function \.onGUIEnd\n\s*Call AccRetargetShortcuts\nFunctionEnd$/m);
+  });
+
+  it("PREUNINSTALL stops the launcher, deletes the task and the launcher's extra files", () => {
+    const body = macro("NSIS_HOOK_PREUNINSTALL");
+    expect(body).toContain(`nsExec::Exec '"$SYSDIR\\taskkill.exe" /IM acc-launcher.exe /F'`);
+    expect(body).toContain(`nsExec::Exec '"$SYSDIR\\schtasks.exe" /Delete ${TASK} /F'`);
+    // Not while an installer updates in place (the launcher may be waiting on it).
+    expect(body.indexOf("${If} $UpdateMode <> 1")).toBeLessThan(body.indexOf("taskkill"));
+    for (const file of [
+      "acc-launcher.exe.old",
+      "acc-launcher.exe.bad",
+      "MicrosoftEdgeWebview2Setup.exe",
+    ]) {
+      expect(body).toContain(`Delete "$INSTDIR\\${file}"`);
+    }
+  });
+
+  it("POSTUNINSTALL removes the launcher shortcuts Tauri's uninstaller does not know", () => {
+    const body = macro("NSIS_HOOK_POSTUNINSTALL");
+    for (const lnk of SHORTCUTS) expect(body).toContain(`!insertmacro AccDeleteShortcut "${lnk}"`);
+    expect(macro("AccDeleteShortcut shortcut")).toContain(
+      '!insertmacro IsShortcutTarget "${shortcut}" "$INSTDIR\\acc-launcher.exe"',
+    );
+  });
+});
+
 /** `scripts/build-launcher.mjs` against fake `cargo` / `rustc` (no real build). */
 describe.skipIf(process.platform === "win32")("build-launcher.mjs", () => {
   const SCRIPT = path.resolve(APP_DIR, "..", "scripts", "build-launcher.mjs");

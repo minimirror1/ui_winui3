@@ -6,9 +6,12 @@
 //! would install (offered or automatic alike: nobody is at the app to say yes) is downloaded,
 //! verified and staged with `handoff::stage`. Then:
 //!
-//! * a launcher holds the supervisor lock (`lock`), so the app is running: leave it staged; that
-//!   launcher installs it at its next start (or on the app's exit 75);
-//! * otherwise install it now (`install::install_pending`). The app is not started.
+//! * an update the policy only offers (not forced): leave it staged; the launcher installs it before
+//!   it starts the app next time;
+//! * a forced one (`InstallPlan::automatic`: `min_version`, `force`, kill switch, crash-loop fix,
+//!   rollback) while a launcher holds the supervisor lock (`lock`), so the app is running: leave it
+//!   staged too; that launcher installs it at its next start (or on the app's exit 75);
+//! * a forced one otherwise: install it now (`install::install_pending`). The app is not started.
 
 use std::fs;
 use std::path::Path;
@@ -56,8 +59,9 @@ pub struct CheckOnly<'a> {
 pub enum CheckEnd {
     /// Up to date, not in the rollout, ...: the policy's decision, for the log.
     NothingToInstall(String),
-    /// Staged; the app is running under a launcher, which installs it later.
-    Staged { version: Version },
+    /// Staged, to be installed by the launcher at the app's next start. `forced` is the policy's
+    /// `InstallPlan::automatic`.
+    Staged { version: Version, forced: bool },
     /// Staged and installed (or refused, or failed) right away.
     Ran(Handoff),
 }
@@ -100,10 +104,14 @@ pub fn check_only(
     now: DateTime<Utc>,
     log: &mut dyn FnMut(&str),
 ) -> Result<CheckEnd, UpdateError> {
-    let version = match fetch_and_stage(c, now, log)? {
-        CheckEnd::Staged { version } => version,
+    let (version, forced) = match fetch_and_stage(c, now, log)? {
+        CheckEnd::Staged { version, forced } => (version, forced),
         end => return Ok(end),
     };
+    if !forced {
+        log("not a forced update; staged for the next app start");
+        return Ok(CheckEnd::Staged { version, forced });
+    }
     let ctx = InstallContext {
         data_dir: c.data_dir,
         installed: c.installed,
@@ -114,13 +122,13 @@ pub fn check_only(
         Ok(Some(_lock)) => Ok(CheckEnd::Ran(install_pending(&ctx, now, log))),
         Ok(None) => {
             log("the app is running under a launcher; it installs the update at its next start");
-            Ok(CheckEnd::Staged { version })
+            Ok(CheckEnd::Staged { version, forced })
         }
         Err(e) => {
             log(&format!(
                 "cannot take the supervisor lock ({e}); not installing now"
             ));
-            Ok(CheckEnd::Staged { version })
+            Ok(CheckEnd::Staged { version, forced })
         }
     }
 }
@@ -267,6 +275,7 @@ pub fn fetch_and_stage(
 
     Ok(CheckEnd::Staged {
         version: plan.target.version,
+        forced: plan.automatic,
     })
 }
 

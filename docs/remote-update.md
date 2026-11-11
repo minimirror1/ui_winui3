@@ -227,7 +227,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
 슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백), 4e(WebView2 확인·bootstrapper), 4f(`--self-test`·`--version`·런처 자신의 `.old` 교체)** 가 모두 있다. Phase 5a 부터 설치 파일에
-`acc-launcher.exe` 로 들어가지만(아래 "설치 파일에 넣기"), 바로가기·예약 작업(5b)이 아직 앱을 직접 가리키므로 지금은 손으로 실행할 때만 쓰인다.
+`acc-launcher.exe` 로 들어가고(아래 "설치 파일에 넣기"), 5b 부터 바로가기와 예약 작업이 런처를 실행한다(아래 "NSIS 훅").
 
 4a 가 하는 일:
 
@@ -292,11 +292,13 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
   rollout; `pc_id` 는 `backend-settings.json` 의 `backendPcId` 만 읽는다) → `status::interpret`. 정책이 설치할 것이 있다고
   하면(사용자 확인을 기다리는 "제안" 업데이트도 포함 — 예약 작업에는 누를 사람이 없다) 설치 파일을 받아(최대 256 MB,
   `handoff::MAX_INSTALLER_BYTES`) **쓰기 전에** 서명을 확인하고 stage 한다. 같은 버전이 이미 stage 되어 있으면 다시 받지 않는다.
-  잠금이 잡혀 있으면(앱 실행 중) 그대로 두고 그 런처가 다음 시작 때 설치한다. 아니면 바로 설치하고 앱은 띄우지 않는다.
+  **바로 설치하는 것은 강제 업데이트뿐이다**(5b 정책, `InstallPlan::automatic` — `acc.force`, `min_version`, kill switch,
+  crash-loop fix, `acc.previous` 롤백). 강제가 아니면 stage 만 하고 런처가 다음에 앱을 띄우기 전에 설치한다. 강제라도
+  잠금이 잡혀 있으면(앱 실행 중) 그 밑에서 설치하지 않고 stage 만 한다(그 런처가 다음 시작 때 또는 앱의 75 때 설치).
+  잠금이 없으면 바로 설치하고 앱은 띄우지 않는다. `CheckEnd::Staged { forced }` 로 구분한다.
   종료 코드: 확인·설치 성공(업데이트 없음 포함) 0, 실패 70.
-- 알려진 한계: 바로가기가 아직 앱을 직접 가리키므로(Phase 5 전) 런처 없이 뜬 앱은 잠금을 잡지 않는다. 지금은
-  `--check-only` 를 수동으로만 돌리므로 문제없지만, 예약 작업은 바로가기 교체(Phase 5)와 함께 켜야 한다. 설치 파일이
-  실행 중인 `acc-launcher.exe` 를 덮어쓰려면 Phase 5 의 `NSIS_HOOK_PREINSTALL` 이름 변경이 필요하다.
+- 알려진 한계: 런처 없이 뜬 앱(완료 페이지의 "실행", `/R`, 앱 exe 를 직접 실행 — 아래 "NSIS 훅")은 잠금을 잡지 않으므로
+  그동안 예약 작업이 **강제** 업데이트를 바로 설치할 수 있고, 그때 NSIS 가 앱을 종료한다. 강제가 아닌 업데이트는 stage 만 한다.
 - **버전**: `build.rs` 는 `ACC_VERSION` 이 있으면(비어 있지 않으면) 그것을, 없으면 `tauri.conf.json` `version` 을 넣는다
   (`src/build_version.rs`). `release.yml` 은 태그 버전(예: `1.1.20-rc.1`)을 `--config` override 로만 앱에 주므로 이렇게
   해야 두 버전이 같다. 그 빌드 단계의 `env` 에 `ACC_VERSION` 이 있고, 5a 부터 런처도 그 단계 안(`beforeBuildCommand`)에서 빌드된다.
@@ -404,12 +406,48 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
   이 파일을 모르므로 5b 의 `NSIS_HOOK_PREUNINSTALL` 이 지운다. `bundle.resources` 로 따로 싣는 방법은 빌드 때 bootstrapper 를
   한 번 더 받아야 해서 택하지 않았다. MSI 도 같은 sidecar·WebView2 설정으로 만들어지지만 런처 쪽 작업은 NSIS 기준이다.
 
+NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `bundle.windows.nsis.installerHooks`). 매크로
+이름·바로가기 경로·변수는 tauri-cli 2.12 의 `installer.nsi` 템플릿에서 확인했다. MSI 에는 훅이 없다(바로가기가 앱을 가리킨다):
+
+- **`NSIS_HOOK_PREINSTALL`**(파일 복사 전): 남은 `acc-launcher.exe.old` 를 지우고(실패 무시) `acc-launcher.exe` 가 있으면
+  `.old` 로 이름을 바꾼다. 실행 중인 exe 는 덮어쓸 수 없지만 이름은 바꿀 수 있다. 런처는 **종료하지 않는다** — 설치를 띄우고
+  기다리는 쪽이 런처일 수 있다. Tauri 의 `CheckIfAppIsRunning` 은 Restart Manager 로 `${MAINBINARYNAME}.exe` 를 쓰는
+  프로세스(앱)만 종료하므로 런처는 살아남는다. 사람이 설치 파일을 돌려 앱이 종료되면, healthy 였던 앱은 실패로 세지 않으므로
+  런처는 다시 띄우지 않고 끝난다(4b). 이후 `.old` 는 4f(`swap.rs`)가 self-test 뒤 지우거나 되돌린다. `.old` 를 지울 수 없고
+  (`.old` 에서 런처가 실행 중) `acc-launcher.exe` 도 실행 중이면 덮어쓰기가 실패한다 — 런처 두 개가 서로 다른 파일로 떠 있는
+  드문 경우라 따로 처리하지 않았다.
+- **`NSIS_HOOK_POSTINSTALL`**(파일·레지스트리·Tauri 바로가기 다음, `/UPDATE` 때도 실행):
+  - `MicrosoftEdgeWebview2Setup.exe` 를 설치 폴더에 복사(위 WebView2 항목).
+  - 바로가기: Tauri 가 만드는 세 경로(`$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk`, `$SMPROGRAMS\${PRODUCTNAME}.lnk`,
+    `$DESKTOP\${PRODUCTNAME}.lnk`) 중 **앱 exe 를 가리키는 것만** 대상을 `acc-launcher.exe` 로 바꾸고 아이콘은 앱 exe 로
+    지정한다(런처에는 아이콘이 없다). 새로 만들지 않고 고치므로 AppUserModelID·고정(pin)이 남고, 사용자가 만들지 않기로 한
+    바로가기는 생기지 않으며, 이미 런처를 가리키면 아무것도 하지 않는다(반복해도 같음). `/UPDATE` 에서 Tauri 는 바로가기를
+    건드리지 않으므로, 1.1.19 처럼 앱을 가리키던 바로가기도 첫 업데이트 때 런처로 바뀐다. 대화형 설치의 완료 페이지
+    "바탕화면 바로가기" 상자는 이 훅 **뒤에** 앱을 가리키는 바로가기를 만들므로 `.onGUIEnd`(설치 창이 닫힐 때)에서 한 번 더 고친다.
+  - 예약 작업: `schtasks /Create /SC HOURLY /MO 4 /TN "ACC Update Check" /TR "\"$INSTDIR\acc-launcher.exe\" --check-only" /F`
+    (`nsExec`, 창 없음). `currentUser` 설치라 관리자 권한 없이 사용자 작업으로 만들어지고, `/F` 라 재설치·업데이트 때 덮어쓴다.
+    결과 코드는 설치 로그(DetailPrint)에만 남기고 실패해도 설치는 계속한다.
+- **`NSIS_HOOK_PREUNINSTALL`**: `taskkill /IM acc-launcher.exe /F`(job object 라 앱도 함께 종료, 종료됐으면 파일이 풀리도록 1 초
+  대기), `schtasks /Delete /TN "ACC Update Check" /F`. 둘 다 결과 무시, 그리고 업데이트용 제거(`/UPDATE`)일 때는 하지 않는다
+  (런처가 그 설치를 기다리는 중일 수 있고, 이어지는 설치가 작업을 다시 만든다). 이어서 `.old`·`.bad`·bootstrapper 삭제.
+- **`NSIS_HOOK_POSTUNINSTALL`**: Tauri 의 제거는 앱 exe 를 가리키는 바로가기만 지우므로, 같은 세 경로에서 런처를 가리키는
+  바로가기를 고정 해제 후 지운다(`/UPDATE` 가 아닐 때만, Tauri 와 같은 조건).
+- **설치 후 실행**: 완료 페이지의 "실행"(`RunMainBinary`)과 passive/silent 의 `/R`(`.onInstSuccess`)은 템플릿의 함수가
+  `${MAINBINARYNAME}.exe` 를 직접 실행하고, NSIS 는 같은 이름의 함수를 다시 정의할 수 없어 훅으로는 바꿀 수 없다(바꾸려면
+  `bundle.windows.nsis.template` 로 템플릿 전체를 가져와야 해서 택하지 않았다). 그렇게 뜬 앱은 런처 없이 돌다가 다음에
+  바로가기로 실행할 때부터 감시된다. 런처의 설치(`/P /UPDATE`)는 `/R` 을 쓰지 않는다. 앱 쪽 업데이터(Phase 2, plugin 으로
+  직접 설치)는 아직 `/R` 로 다시 띄우므로 앱 쪽 핸드오프(75)로 바꿀 때 함께 해결된다.
+- 확인: NSIS 는 이 호스트에서 컴파일되지 않는다. `release-config.test.ts` 가 훅 파일의 매크로·명령·경로와 설정 연결을 검사하고,
+  실제 컴파일은 Windows CI 의 `pnpm tauri build --bundles nsis,msi`(windows-build.yml)가 처음이다.
+  **Windows 에서 확인할 것**: 새 설치·`/P /UPDATE`·1.1.19 에서 업데이트 후 바로가기 대상·아이콘, 완료 페이지 바탕화면 상자,
+  `schtasks /Query /TN "ACC Update Check"`, 실행 중 런처가 설치를 띄운 경우 `.old` 이름 바꾸기, 제거 후 작업·바로가기·`.old` 가 없는지.
+
 ### 런처 CLI 정리
 
 | 인자 | 하는 일 |
 | --- | --- |
 | (없음) / 앱 인자 | WebView2 확인 → staged 설치 → 앱 실행·감시(4a–4e). `--launcher-*` 외 인자는 앱에 그대로 |
-| `--check-only` | 업데이트 확인·다운로드·stage, 감시 중인 런처가 없으면 바로 설치. 앱 실행 안 함 |
+| `--check-only` | 업데이트 확인·다운로드·stage. 강제 업데이트이고 감시 중인 런처가 없을 때만 바로 설치. 앱 실행 안 함 |
 | `--self-test` | 불변 조건 확인, 한 줄 출력. 앱·네트워크·로그 없음 |
 | `--version` | `acc-launcher <버전>` 출력 |
 | `--launcher-*` | 런처 몫(앱에 넘기지 않음). 지금은 알려진 것이 없어 로그에 "ignoring" 으로 남는다 |
@@ -448,12 +486,8 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ### Phase 5 에서 해야 할 일(런처 쪽)
 
 - ~~런처를 `externalBin` 으로 넣기 — 앱과 같은 빌드 단계(같은 `ACC_VERSION` env)에서 빌드.~~ 5a 에서 함(위).
-- `NSIS_HOOK_PREINSTALL`: 남아 있는 `acc-launcher.exe.old` 를 먼저 지우고(실행 중이 아니면 지워진다), 실행 중인
-  `acc-launcher.exe` 를 `.old` 로 이름 바꾸기. 이름 바꾸기가 실패해도 설치는 계속하게.
-- `NSIS_HOOK_PREUNINSTALL`: 런처 종료, 예약 작업 삭제, `.old`·`.bad` 삭제.
-- `MicrosoftEdgeWebview2Setup.exe` 를 런처 옆에 넣기(4e) — 5a 는 `embedBootstrapper` 설정까지, 복사·삭제는 5b 훅.
-- 바로가기(시작 메뉴·바탕화면·자동 시작)를 `acc-launcher.exe` 로 바꾸기 — 그 전에는 예약 작업을 켜지 않는다(잠금 문제, 4c).
-- 예약 작업 `acc-launcher.exe --check-only`.
+- ~~`NSIS_HOOK_PREINSTALL` `.old` 이름 바꾸기, `NSIS_HOOK_PREUNINSTALL` 정리, bootstrapper 복사, 바로가기를
+  `acc-launcher.exe` 로, 예약 작업 `--check-only`.~~ 5b 에서 함(위 "NSIS 훅"). 앱에는 자동 시작 항목이 없다.
 - 앱 쪽: 업데이트를 직접 설치하지 말고 stage 후 75 로 끝내기(그래야 런처가 교체를 검사한다), heartbeat 쓰기.
 - Windows 에서 손으로 확인: 실행 중 런처 교체 → self-test → 유지/복구, `.old` 정리, NSIS `/UPDATE` 다운그레이드(4d).
 
