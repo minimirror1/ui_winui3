@@ -147,8 +147,14 @@ impl Case {
     }
 
     fn remember_server(&self) {
+        self.remember_server_with_channel(None);
+    }
+
+    /// `update-endpoints.json` naming the server, with an operator's `channel` override if any.
+    fn remember_server_with_channel(&self, channel: Option<&str>) {
         let cache = EndpointCache {
             endpoints: vec![format!("http://127.0.0.1:{}/latest.json", self.server.port)],
+            channel: channel.map(str::to_owned),
         };
         cache.save(&self.d().join(ENDPOINT_CACHE_FILE)).unwrap();
     }
@@ -497,6 +503,66 @@ fn an_installer_over_the_size_cap_is_refused() {
     assert_eq!(
         case.check_with(INSTALLER_BYTES.len() - 1),
         Err(ErrorStage::Download)
+    );
+    assert!(!case.updates().exists());
+}
+
+const MIRROR: &str = "https://mirror.invalid/latest.json";
+
+/// A canary manifest, as the canary release serves it (`acc.channel = "canary"`), listing
+/// [`MIRROR`] so a check that accepts it rewrites `update-endpoints.json`.
+fn canary_case() -> Case {
+    Case::with_acc(
+        "1.1.21",
+        INSTALLER_BYTES,
+        Some(json!({"schema": 1, "channel": "canary", "endpoints": [MIRROR]})),
+    )
+}
+
+// The env override (`ACC_UPDATE_CHANNEL`) goes through the same `client_channel` and is covered by
+// `acc-update`'s pure `resolve_channel` tests; these tests leave the process env alone.
+
+#[test]
+fn a_canary_manifest_is_a_channel_mismatch_without_an_override() {
+    let case = canary_case();
+
+    match case.check() {
+        Ok(CheckEnd::NothingToInstall(decision)) => assert!(
+            decision.contains("ChannelMismatch") && decision.contains("\"stable\""),
+            "{decision}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert!(!case.updates().exists());
+    assert_eq!(case.server.hits("/setup.exe"), 0);
+}
+
+#[test]
+fn the_endpoints_file_channel_lets_a_canary_client_take_the_canary_release() {
+    let case = canary_case();
+    case.remember_server_with_channel(Some("canary"));
+
+    assert_eq!(
+        case.check(),
+        Ok(CheckEnd::Staged {
+            version: v("1.1.21"),
+            forced: false,
+        })
+    );
+    assert_eq!(case.server.hits("/setup.exe"), 1);
+    // The check saved the manifest's mirror list and kept the operator's override.
+    let cache = EndpointCache::load(&case.d().join(ENDPOINT_CACHE_FILE));
+    assert_eq!(cache.endpoints, [MIRROR]);
+    assert_eq!(cache.channel.as_deref(), Some("canary"));
+}
+
+#[test]
+fn an_invalid_endpoints_file_channel_falls_back_to_stable() {
+    let case = canary_case();
+    case.remember_server_with_channel(Some("nightly"));
+
+    assert!(
+        matches!(&case.check(), Ok(CheckEnd::NothingToInstall(d)) if d.contains("ChannelMismatch")),
     );
     assert!(!case.updates().exists());
 }

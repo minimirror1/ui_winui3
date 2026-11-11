@@ -379,6 +379,7 @@ fn the_server_comes_first_and_its_rollback_is_installed() {
     ]);
     EndpointCache {
         endpoints: vec![ENDPOINT.to_owned()],
+        channel: None,
     }
     .save(&case.d().join(ENDPOINT_CACHE_FILE))
     .unwrap();

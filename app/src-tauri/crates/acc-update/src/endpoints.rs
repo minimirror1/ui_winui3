@@ -20,6 +20,7 @@ use url::{Host, Url};
 
 use crate::fsutil::atomic_write;
 use crate::signature::{check_not_stale, open_manifest, OpenError, SignedManifest, TrustedKeys};
+use crate::status::DEFAULT_CHANNEL;
 
 /// The `stable` channel (the default): the public, releases-only `minimirror1/acc-releases` repo,
 /// where the release relay replaces the `latest.json` asset of the fixed-tag release `stable`. A
@@ -325,10 +326,93 @@ pub fn ordered_endpoints(
 /// Only remember endpoints from a manifest that passed [`crate::signature::open_manifest`]. The file
 /// is still treated as untrusted on read ([`ordered_endpoints`] re-validates), and nothing fetched
 /// from an endpoint is trusted without its signature anyway.
+///
+/// An operator may add `"channel": "canary"` by hand (see [`resolve_channel`]). Clients never write
+/// it, but keep it when they save the cache; it is omitted when absent, so files without it read
+/// and write exactly as before.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EndpointCache {
     pub endpoints: Vec<String>,
+    /// Raw, unvalidated; a non-string value reads as absent rather than spoiling the endpoints.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "string_or_none"
+    )]
+    pub channel: Option<String>,
+}
+
+fn string_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => Some(s),
+        _ => None,
+    })
+}
+
+/// Environment variable that overrides the client channel (`stable` or `canary`).
+pub const CHANNEL_ENV: &str = "ACC_UPDATE_CHANNEL";
+
+/// Where the client channel came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelSource {
+    Env,
+    EndpointsFile,
+    Default,
+}
+
+/// The channel this client follows, and the override values that were ignored on the way (for the
+/// caller to log; this crate has no logger).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientChannel {
+    pub channel: &'static str,
+    pub source: ChannelSource,
+    pub ignored: Vec<String>,
+}
+
+/// `stable` / `canary`, trimmed and ignoring ASCII case; anything else is `None`.
+pub fn parse_channel(raw: &str) -> Option<&'static str> {
+    let raw = raw.trim();
+    ["stable", "canary"]
+        .into_iter()
+        .find(|channel| raw.eq_ignore_ascii_case(channel))
+}
+
+/// The client channel, highest first: `env` ([`CHANNEL_ENV`]), then `file` (the `channel` of
+/// `update-endpoints.json`), then [`DEFAULT_CHANNEL`]. A set but invalid value is noted in
+/// `ignored` and the next source decides. Phase 6's in-app setting becomes another source here.
+pub fn resolve_channel(env: Option<&str>, file: Option<&str>) -> ClientChannel {
+    let mut ignored = Vec::new();
+    let sources = [
+        (ChannelSource::Env, CHANNEL_ENV, env),
+        (ChannelSource::EndpointsFile, ENDPOINT_CACHE_FILE, file),
+    ];
+    for (source, name, raw) in sources {
+        let Some(raw) = raw else { continue };
+        match parse_channel(raw) {
+            Some(channel) => {
+                return ClientChannel {
+                    channel,
+                    source,
+                    ignored,
+                }
+            }
+            None => ignored.push(format!(
+                "{name}: channel {raw:?} is not `stable` or `canary`; ignored"
+            )),
+        }
+    }
+    ClientChannel {
+        channel: DEFAULT_CHANNEL,
+        source: ChannelSource::Default,
+        ignored,
+    }
+}
+
+/// [`resolve_channel`] with the real [`CHANNEL_ENV`] and `cache.channel`. The app and the launcher
+/// both call this, and pass its `channel` to [`default_endpoints_for`] as well.
+pub fn client_channel(cache: &EndpointCache) -> ClientChannel {
+    let env = std::env::var(CHANNEL_ENV).ok();
+    resolve_channel(env.as_deref(), cache.channel.as_deref())
 }
 
 impl EndpointCache {
@@ -572,6 +656,7 @@ mod tests {
 
         let cache = EndpointCache {
             endpoints: vec!["https://a.example.com/l.json".into()],
+            channel: None,
         };
         cache.save(&path).unwrap();
         assert_eq!(EndpointCache::load(&path), cache);
@@ -590,6 +675,118 @@ mod tests {
         )
         .unwrap();
         assert_eq!(EndpointCache::load(&path).endpoints.len(), 1);
+    }
+
+    const TODAYS_FILE: &str = r#"{"endpoints":["https://github.com/minimirror1/acc-releases/releases/download/canary/latest.json"]}"#;
+
+    #[test]
+    fn a_file_without_channel_reads_and_writes_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ENDPOINT_CACHE_FILE);
+        fs::write(&path, TODAYS_FILE).unwrap();
+        let cache = EndpointCache::load(&path);
+        assert_eq!(cache.endpoints, CANARY_ENDPOINTS);
+        assert_eq!(cache.channel, None);
+        assert_eq!(
+            client_channel_of(&cache),
+            ("stable", ChannelSource::Default)
+        );
+
+        cache.save(&path).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::from_str::<serde_json::Value>(TODAYS_FILE).unwrap()
+        );
+    }
+
+    #[test]
+    fn the_channel_field_is_read_kept_on_save_and_never_spoils_the_endpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ENDPOINT_CACHE_FILE);
+        fs::write(
+            &path,
+            br#"{"endpoints":["https://a.example.com/l.json"],"channel":"canary"}"#,
+        )
+        .unwrap();
+        let mut cache = EndpointCache::load(&path);
+        assert_eq!(cache.channel.as_deref(), Some("canary"));
+        assert!(cache.remember(&["https://b.example.com/l.json".to_owned()]));
+        cache.save(&path).unwrap();
+        let reloaded = EndpointCache::load(&path);
+        assert_eq!(reloaded.endpoints, ["https://b.example.com/l.json"]);
+        assert_eq!(reloaded.channel.as_deref(), Some("canary"));
+
+        for channel in [r#""nightly""#, r#""""#, "5", "null", "[\"canary\"]"] {
+            fs::write(
+                &path,
+                format!(r#"{{"endpoints":["https://a.example.com/l.json"],"channel":{channel}}}"#),
+            )
+            .unwrap();
+            let cache = EndpointCache::load(&path);
+            assert_eq!(
+                cache.endpoints,
+                ["https://a.example.com/l.json"],
+                "{channel}"
+            );
+            assert_eq!(
+                client_channel_of(&cache),
+                ("stable", ChannelSource::Default),
+                "{channel}"
+            );
+        }
+    }
+
+    /// `resolve_channel` with no env, so the test never depends on (or mutates) the process env.
+    fn client_channel_of(cache: &EndpointCache) -> (&'static str, ChannelSource) {
+        let resolved = resolve_channel(None, cache.channel.as_deref());
+        (resolved.channel, resolved.source)
+    }
+
+    #[test]
+    fn channel_resolution_is_env_then_file_then_stable() {
+        use ChannelSource::*;
+        let r = |env, file| {
+            let c = resolve_channel(env, file);
+            (c.channel, c.source, c.ignored.len())
+        };
+        // Default.
+        assert_eq!(r(None, None), ("stable", Default, 0));
+        // Each source alone, trimmed and ignoring case.
+        assert_eq!(r(Some("canary"), None), ("canary", Env, 0));
+        assert_eq!(r(Some(" Canary\n"), None), ("canary", Env, 0));
+        assert_eq!(r(None, Some("canary")), ("canary", EndpointsFile, 0));
+        assert_eq!(r(None, Some("STABLE")), ("stable", EndpointsFile, 0));
+        // The env wins over the file, either way round.
+        assert_eq!(r(Some("stable"), Some("canary")), ("stable", Env, 0));
+        assert_eq!(r(Some("canary"), Some("stable")), ("canary", Env, 0));
+        // Invalid or empty values are noted and fall through.
+        assert_eq!(
+            r(Some("nightly"), Some("canary")),
+            ("canary", EndpointsFile, 1)
+        );
+        assert_eq!(r(Some(""), None), ("stable", Default, 1));
+        assert_eq!(r(Some("  "), Some("beta")), ("stable", Default, 2));
+        assert_eq!(r(None, Some("canary-2")), ("stable", Default, 1));
+
+        let noted = resolve_channel(Some("nightly"), Some("beta")).ignored;
+        assert!(
+            noted[0].contains(CHANNEL_ENV) && noted[0].contains("nightly"),
+            "{noted:?}"
+        );
+        assert!(
+            noted[1].contains(ENDPOINT_CACHE_FILE) && noted[1].contains("beta"),
+            "{noted:?}"
+        );
+    }
+
+    #[test]
+    fn the_resolved_channel_picks_its_compiled_in_endpoints() {
+        let canary = resolve_channel(None, Some("canary")).channel;
+        assert_eq!(default_endpoints_for(canary), CANARY_ENDPOINTS);
+        let default = resolve_channel(None, None).channel;
+        assert_eq!(default, DEFAULT_CHANNEL);
+        assert_eq!(default_endpoints_for(default), DEFAULT_ENDPOINTS);
     }
 
     #[test]

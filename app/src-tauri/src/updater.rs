@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use acc_update::config::{evaluate, plugin_settings, Configured, COMPILED_PUBKEYS};
 use acc_update::endpoints::{
-    default_endpoints_for, fetch_first_ok, EndpointCache, ENDPOINT_CACHE_FILE,
+    client_channel, default_endpoints_for, fetch_first_ok, EndpointCache, ENDPOINT_CACHE_FILE,
 };
 use acc_update::handoff::{
     install_route, stage_verified, HandoffError, InstallRoute, LAUNCHED_BY_ENV, UPDATES_DIR,
@@ -54,7 +54,6 @@ use acc_update::signature::TrustedKeys;
 use acc_update::snapshot::take_snapshot;
 use acc_update::status::{
     interpret, DownloadProgress, ErrorStage, InstallPlan, UpdateError, UpdaterStatus,
-    DEFAULT_CHANNEL,
 };
 use acc_update::{Version, EXIT_INSTALL_UPDATE};
 use chrono::Utc;
@@ -101,7 +100,8 @@ impl UpdaterRuntime {
         let current = Version::parse(&version_text).unwrap_or_else(|_| Version::new(0, 0, 0));
         let history = UpdateHistory::load(&data_dir.join(UPDATE_HISTORY_FILE));
 
-        let mut status = UpdaterStatus::new(version_text, DEFAULT_CHANNEL);
+        let cache = EndpointCache::load(&data_dir.join(ENDPOINT_CACHE_FILE));
+        let mut status = UpdaterStatus::new(version_text, client_channel(&cache).channel);
         status.last_check_at = history.last_check_at;
         status.required = history.required_for(&current);
         status.safe_mode = crate::launch::safe_mode();
@@ -303,7 +303,7 @@ fn configuration(
     evaluate(
         &settings,
         &cache.endpoints,
-        default_endpoints_for(DEFAULT_CHANNEL),
+        default_endpoints_for(client_channel(&cache).channel),
         COMPILED_PUBKEYS,
     )
 }
@@ -356,7 +356,16 @@ async fn check(app: &AppHandle) -> CheckOutcome {
         }
     };
 
-    update_status(app, UpdaterStatus::set_checking);
+    // `ACC_UPDATE_CHANNEL`, else `update-endpoints.json` `channel`, else `stable` (as the launcher).
+    let channel = client_channel(&EndpointCache::load(&rt.data_dir.join(ENDPOINT_CACHE_FILE)));
+    for note in &channel.ignored {
+        tracing::warn!("updater: {note}");
+    }
+    let channel = channel.channel;
+    update_status(app, |status| {
+        status.channel = channel.to_owned();
+        status.set_checking();
+    });
 
     let last_accepted = rt
         .history
@@ -422,7 +431,7 @@ async fn check(app: &AppHandle) -> CheckOutcome {
         .map(|settings| settings.pc_id.clone())
         .unwrap_or_default();
     let ctx = ClientContext {
-        channel: DEFAULT_CHANNEL.to_owned(),
+        channel: channel.to_owned(),
         pc_id,
         platform_key,
         installer: installer_name(),

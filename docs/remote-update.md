@@ -49,8 +49,23 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
   자산 두 개를 바꾸는 일로 끝난다.
 - 같은 목록이 세 곳에 있고 테스트가 묶는다: `acc-update` `DEFAULT_ENDPOINTS` / `CANARY_ENDPOINTS`,
   `tauri.conf.json` `plugins.updater.endpoints` (stable), 매니페스트의 `acc.endpoints`
-  (`make-manifest.mjs`). 클라이언트 채널은 지금 `stable` 고정이다(채널 설정 UI 는 Phase 6). 채널
-  설정이 생기면 바꿀 때 `update-endpoints.json` 을 지워야 한다(캐시가 채널별이 아님).
+  (`make-manifest.mjs`).
+- **클라이언트 채널**은 기본 `stable` 이고, 앱과 런처(`--check-only` 포함)가 같은 함수
+  (`acc-update` `endpoints::client_channel`)로 정한다. 위에서부터 먼저 유효한 값이 이긴다:
+  1. 환경 변수 `ACC_UPDATE_CHANNEL`
+  2. `<data_dir>/update-endpoints.json` 의 `"channel"` 필드 (사람이 직접 넣는다. 예:
+     `{"endpoints":["…/canary/latest.json"],"channel":"canary"}`)
+  3. `stable`
+
+  유효한 값은 `stable` / `canary` 뿐이다(앞뒤 공백 무시, 대소문자 무시). 빈 값이나 다른 값은 무시하고
+  (앱은 `tracing` 경고, 런처는 로그에 `warning:`) 다음 단계로 넘어간다. `channel` 이 없는 기존 파일은
+  예전과 똑같이 읽고 쓰며, 문자열이 아닌 `channel` 도 엔드포인트 목록을 망가뜨리지 않는다. 클라이언트가
+  매니페스트의 `acc.endpoints` 로 파일을 다시 쓸 때 `channel` 은 그대로 남는다.
+  정해진 채널은 `policy::decide` 의 채널 비교(`ChannelMismatch`)와 컴파일된 기본 엔드포인트 선택
+  (`default_endpoints_for`: `canary` → `CANARY_ENDPOINTS`) 둘 다에 쓰인다. 기억한 엔드포인트가 여전히
+  먼저 시도되므로, 채널을 바꿀 때는 `update-endpoints.json` 의 `endpoints` 도 그 채널 URL 로 맞춰야 한다
+  (캐시가 채널별이 아님; 다른 채널의 서명된 매니페스트가 먼저 오면 `ChannelMismatch` 로 끝난다). 앱 안의
+  채널 설정은 Phase 6 에서 이 순서에 한 단계로 추가된다.
 - 매니페스트의 플랫폼 키는 **`windows-x86_64-nsis` 하나**다. MSI 로 설치된 PC 는 NSIS 설치 파일을
   받지 않는다(업데이트 없음 = 안전한 쪽).
 - 교체 순간(`--clobber` 는 지우고 올린다) 몇 초 동안 404 나 새 json + 옛 서명 조합이 보일 수 있다.
@@ -287,8 +302,8 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 - **실행 중 표시**: 앱을 감시하는 동안 런처는 `<data_dir>/launcher.lock` 에 OS 파일 잠금을 잡는다. 런처가 죽으면 OS 가
   풀어 주므로 오래된 잠금이 남지 않는다. 잠금을 못 잡은 두 번째 런처는 설치하지 않는다(75 는 4b 처럼 그대로 넘김).
   launch-state 는 정상 종료 후에도 `healthy` 로 남아 실행 여부를 알 수 없어서 쓰지 않았다.
-- **`--check-only`**(Phase 5 예약 작업용): 앱을 띄우지 않는다. 앱과 같은 순서로 확인한다 — 기억한 엔드포인트 → 채널
-  `stable` 기본 엔드포인트(앱도 아직 채널 설정이 없다), 서명된 manifest, `policy::decide`(kill switch, min_version,
+- **`--check-only`**(Phase 5 예약 작업용): 앱을 띄우지 않는다. 앱과 같은 순서로 확인한다 — 기억한 엔드포인트 → 클라이언트
+  채널(§2, 앱과 같은 `client_channel`)의 기본 엔드포인트, 서명된 manifest, `policy::decide`(kill switch, min_version,
   rollout; `pc_id` 는 `backend-settings.json` 의 `backendPcId` 만 읽는다) → `status::interpret`. 정책이 설치할 것이 있다고
   하면(사용자 확인을 기다리는 "제안" 업데이트도 포함 — 예약 작업에는 누를 사람이 없다) 설치 파일을 받아(최대 256 MB,
   `handoff::MAX_INSTALLER_BYTES`) **쓰기 전에** 서명을 확인하고 stage 한다. 같은 버전이 이미 stage 되어 있으면 다시 받지 않는다.

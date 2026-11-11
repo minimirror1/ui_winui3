@@ -1,7 +1,8 @@
 //! `acc-launcher --check-only` (slice 4c; Phase 5's scheduled task runs it): check for an update
 //! without starting the app, the way the app's own check does (`src/updater.rs`), and stage it.
 //!
-//! Remembered endpoints, then the channel's compiled-in ones (channel `stable`, as in the app) ->
+//! Remembered endpoints, then the channel's compiled-in ones (`endpoints::client_channel`, as in
+//! the app: `ACC_UPDATE_CHANNEL`, else `update-endpoints.json` `channel`, else `stable`) ->
 //! signed manifest (`fetch_first_ok`) -> `policy::decide` -> `status::interpret`. Anything the policy
 //! would install (offered or automatic alike: nobody is at the app to say yes) is downloaded,
 //! verified and staged with `handoff::stage`. Then:
@@ -23,8 +24,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use acc_update::endpoints::{
-    check_url, default_endpoints_for, fetch_first_ok, ordered_endpoints, EndpointCache, Fetcher,
-    ENDPOINT_CACHE_FILE,
+    check_url, client_channel, default_endpoints_for, fetch_first_ok, ordered_endpoints,
+    ChannelSource, EndpointCache, Fetcher, ENDPOINT_CACHE_FILE,
 };
 use acc_update::handoff::{
     self, installer_file_name, signature_file_name, MAX_INSTALLER_BYTES, UPDATES_DIR,
@@ -35,7 +36,7 @@ use acc_update::history::{
 use acc_update::launch_state::{LaunchState, LAUNCH_STATE_FILE};
 use acc_update::policy::{decide, ClientContext, RollbackRequest};
 use acc_update::signature::{verify_artifact, TrustedKeys};
-use acc_update::status::{interpret, ErrorStage, InstallPlan, UpdateError, DEFAULT_CHANNEL};
+use acc_update::status::{interpret, ErrorStage, InstallPlan, UpdateError};
 use acc_update::Version;
 use chrono::{DateTime, Utc};
 
@@ -170,9 +171,19 @@ pub fn fetch_and_stage(
     let history_path = c.data_dir.join(UPDATE_HISTORY_FILE);
     let cache_path = c.data_dir.join(ENDPOINT_CACHE_FILE);
     let mut cache = EndpointCache::load(&cache_path);
+    let channel = client_channel(&cache);
+    for note in &channel.ignored {
+        log(&format!("warning: {note}"));
+    }
+    if channel.source != ChannelSource::Default {
+        log(&format!(
+            "channel {} (from {:?})",
+            channel.channel, channel.source
+        ));
+    }
     let endpoints = ordered_endpoints(
         &cache.endpoints,
-        default_endpoints_for(DEFAULT_CHANNEL),
+        default_endpoints_for(channel.channel),
         &[],
     );
     let last_accepted = UpdateHistory::load(&history_path).last_accepted_pub_date;
@@ -198,7 +209,7 @@ pub fn fetch_and_stage(
     let crash_loop =
         LaunchState::load(&c.data_dir.join(LAUNCH_STATE_FILE)).should_enter_safe_mode(c.installed);
     let client = ClientContext {
-        channel: DEFAULT_CHANNEL.to_owned(),
+        channel: channel.channel.to_owned(),
         pc_id: pc_id(c.data_dir),
         platform_key,
         installer: INSTALLER_KIND.map(str::to_owned),
