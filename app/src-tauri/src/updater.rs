@@ -19,13 +19,16 @@
 //!    artifact URL / signature / version **replaced by the verified manifest's target** (the plugin's
 //!    own copy of the manifest is never trusted for them). That is also how a rollback to
 //!    `acc.previous` works, which the plugin cannot do by itself.
-//! 5. Data snapshot (`backups/<from-version>/`), then wait until nothing is in flight that a restart
-//!    would cut off (a motion file transfer, an unlocked relay), then install. On Windows the
-//!    plugin starts the installer and exits the process.
-//!
-//! There is no launcher yet, so the installer is started directly. When `acc-launcher` exists, the
-//! handoff replaces the last step (write `updates/<version>-setup.exe` + marker, exit with the
-//! launcher's install code); see `crates/acc-update/README.md`.
+//! 5. Under `acc-launcher` (`handoff::install_route`: started by it *and* its lock is held), the
+//!    verified bytes are staged with `handoff::stage_verified` (`updates/<version>-setup.exe`,
+//!    the manifest's signature text, `pending-update.json`). Otherwise nothing is staged.
+//! 6. Data snapshot (`backups/<from-version>/`), then wait until nothing is in flight that a restart
+//!    would cut off (a motion file transfer, an unlocked relay), then:
+//!    * under the launcher: exit with `EXIT_INSTALL_UPDATE` (75) through `AppHandle::exit`, so
+//!      `RunEvent::Exit` records a clean exit; the launcher installs (`/P /UPDATE`, no `/R`) and
+//!      starts the new version. The app never runs the installer itself there.
+//!    * without it (old shortcut, dev run): the plugin starts the installer and, on Windows,
+//!      exits the process.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -34,6 +37,9 @@ use std::time::{Duration, Instant};
 use acc_update::config::{evaluate, plugin_settings, Configured, COMPILED_PUBKEYS};
 use acc_update::endpoints::{
     default_endpoints_for, fetch_first_ok, EndpointCache, ENDPOINT_CACHE_FILE,
+};
+use acc_update::handoff::{
+    install_route, stage_verified, HandoffError, InstallRoute, LAUNCHED_BY_ENV, UPDATES_DIR,
 };
 use acc_update::history::{
     HistoryEntry, HistoryEvent, HistoryOutcome, UpdateHistory, UPDATE_HISTORY_FILE,
@@ -44,12 +50,13 @@ use acc_update::safe_mode::SafeModeReason;
 use acc_update::scheduler::{
     relaunch_gate, BusyInput, CheckSchedule, ProgressThrottle, RelaunchGate, RELAUNCH_RECHECK,
 };
+use acc_update::signature::TrustedKeys;
 use acc_update::snapshot::take_snapshot;
 use acc_update::status::{
     interpret, DownloadProgress, ErrorStage, InstallPlan, UpdateError, UpdaterStatus,
     DEFAULT_CHANNEL,
 };
-use acc_update::Version;
+use acc_update::{Version, EXIT_INSTALL_UPDATE};
 use chrono::Utc;
 use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Emitter, Manager, Url};
@@ -506,8 +513,9 @@ fn download_stage(error: &tauri_plugin_updater::Error) -> ErrorStage {
     }
 }
 
-/// Downloads and installs what the last check left pending. `true` when there was nothing to do or
-/// the installer was started; `false` after an error (shown in the status).
+/// Downloads and installs what the last check left pending. `true` when there was nothing to do,
+/// the installer was started or the update was handed to the launcher; `false` after an error
+/// (shown in the status).
 async fn install(app: &AppHandle) -> bool {
     let rt = runtime(app);
     let _working = rt.working.lock().await;
@@ -616,6 +624,18 @@ async fn install(app: &AppHandle) -> bool {
         Some(format!("{} bytes", bytes.len())),
     );
 
+    // `None`: staged for the launcher, which installs it once this process exits 75.
+    let direct_bytes =
+        match install_route(std::env::var(LAUNCHED_BY_ENV).ok().as_deref(), &rt.data_dir) {
+            InstallRoute::Handoff => {
+                if let Err(error) = stage_for_launcher(app, &pending.plan, bytes).await {
+                    return fail(app, HistoryEvent::Download, to_version, error);
+                }
+                None
+            }
+            InstallRoute::Direct => Some(bytes),
+        };
+
     snapshot_data_dir(app).await;
 
     // Never restart under a transfer or an unlocked relay.
@@ -633,6 +653,23 @@ async fn install(app: &AppHandle) -> bool {
         }
     }
     update_status(app, |status| status.set_installing(Vec::new()));
+
+    let Some(bytes) = direct_bytes else {
+        record(
+            app,
+            HistoryEvent::Install,
+            HistoryOutcome::Ok,
+            to_version,
+            None,
+            Some(format!(
+                "staged; exiting {EXIT_INSTALL_UPDATE} for acc-launcher to install"
+            )),
+        );
+        // The normal exit path: `ExitRequested` stops the services, `Exit` records a clean exit,
+        // and the process ends with this code (tao's `run` exits with it on Windows).
+        app.exit(EXIT_INSTALL_UPDATE);
+        return true;
+    };
     record(
         app,
         HistoryEvent::Install,
@@ -657,6 +694,52 @@ async fn install(app: &AppHandle) -> bool {
             let error = UpdateError::new(ErrorStage::Install, error.to_string());
             fail(app, HistoryEvent::Install, to_version, error)
         }
+    }
+}
+
+/// Stages the downloaded installer for `acc-launcher` with the manifest's signature text, after
+/// checking it against the compiled-in keys: those are the ones the launcher trusts, so a file it
+/// would refuse is never staged (the plugin already checked it against the manifest's key).
+async fn stage_for_launcher(
+    app: &AppHandle,
+    plan: &InstallPlan,
+    bytes: Vec<u8>,
+) -> Result<(), UpdateError> {
+    let updates_dir = runtime(app).data_dir.join(UPDATES_DIR);
+    let version = plan.target.version.clone();
+    let signature = plan.target.signature.clone();
+    let rollback = plan.rollback;
+    let staged = tauri::async_runtime::spawn_blocking(move || {
+        let keys = TrustedKeys::parse(COMPILED_PUBKEYS)
+            .map_err(|error| UpdateError::new(ErrorStage::Config, error.to_string()))?;
+        stage_verified(
+            &updates_dir,
+            &version,
+            &bytes,
+            &signature,
+            &keys,
+            rollback,
+            Utc::now(),
+        )
+        .map_err(|error| {
+            let stage = match &error {
+                HandoffError::Signature(_) => ErrorStage::Signature,
+                _ => ErrorStage::Download,
+            };
+            UpdateError::new(stage, format!("staging for acc-launcher: {error}"))
+        })
+    })
+    .await;
+    match staged {
+        Ok(Ok(marker)) => {
+            tracing::info!(version = %marker.version, "updater: staged for acc-launcher");
+            Ok(())
+        }
+        Ok(Err(error)) => Err(error),
+        Err(join_error) => Err(UpdateError::new(
+            ErrorStage::Download,
+            join_error.to_string(),
+        )),
     }
 }
 

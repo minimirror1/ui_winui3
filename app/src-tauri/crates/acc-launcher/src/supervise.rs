@@ -254,7 +254,16 @@ pub fn supervise(
 
         let spawned_at = SystemTime::now().into();
         let mut heartbeat = HeartbeatWatch::new(heartbeat_path.clone());
-        let end = match launch(target.exe, &args, &mut heartbeat, clock, log) {
+        // Only while an exit 75 would be installed (below); otherwise the app installs by itself.
+        let installs_on_handoff = lock.is_some() && handoffs < MAX_INSTALL_HANDOFFS;
+        let end = match launch(
+            target.exe,
+            &args,
+            installs_on_handoff,
+            &mut heartbeat,
+            clock,
+            log,
+        ) {
             Ok(end) => end,
             Err(e @ (LaunchError::AppMissing(_) | LaunchError::Spawn { .. })) => {
                 match recover(Trigger::AppWontStart, &mut version, log) {

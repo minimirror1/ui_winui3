@@ -9,6 +9,9 @@
 //! - `FAKE_CHILD_DATA_DIR=<dir>` and `FAKE_CHILD_VERSION=<v>`: behave like the app and record the
 //!   start in `<dir>/launch-state.json` through `acc_update::session` (unset: like an app that
 //!   dies before `setup`)
+//! - `FAKE_CHILD_ROUTE_OUT=<file>`: append one line per run, `handoff` or `direct`: what the app's
+//!   updater would do with a downloaded update (`acc_update::handoff::install_route` over the
+//!   inherited `ACC_LAUNCHED_BY` and the supervisor lock in the data dir)
 //! - `FAKE_CHILD_SLEEP_MS=<n>`: sleep that long first
 //! - `FAKE_CHILD_PLAN=<step>,<step>,...`: what run N does (the last step repeats; default `exit:0`):
 //!   - `exit:<n>`: exit with that code
@@ -25,7 +28,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use acc_update::handoff::UPDATES_DIR;
+use acc_update::handoff::{install_route, InstallRoute, LAUNCHED_BY_ENV, UPDATES_DIR};
 use acc_update::launch_state::{HEARTBEAT_FILE, LAUNCH_STATE_FILE};
 use acc_update::session::{LaunchSession, HEALTHY_AFTER};
 
@@ -69,6 +72,23 @@ fn main() {
             SystemTime::now().into(),
         )
     });
+
+    if let Some(path) = var("FAKE_CHILD_ROUTE_OUT") {
+        let dir = data_dir
+            .as_ref()
+            .expect("route out needs FAKE_CHILD_DATA_DIR");
+        let launched_by = std::env::var(LAUNCHED_BY_ENV).ok();
+        let route = match install_route(launched_by.as_deref(), dir) {
+            InstallRoute::Handoff => "handoff",
+            InstallRoute::Direct => "direct",
+        };
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .expect("open route out");
+        writeln!(file, "{route}").expect("write route");
+    }
 
     if let Some(ms) = var("FAKE_CHILD_SLEEP_MS") {
         std::thread::sleep(Duration::from_millis(ms.parse().expect("sleep ms")));

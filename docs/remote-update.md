@@ -258,8 +258,8 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 - 재시작: 실패로 센 경우에만, 실행 한 번에 최대 3회(`MAX_AUTO_RESTARTS`), 2·4·8 초 간격으로 다시 실행한다. 두 번
   연속 실패하면 세 번째는 `--safe-mode` 로 뜬다. safe mode 실행이 실패하면(직접 `--safe-mode`/`ACC_SAFE_MODE` 로 띄운
   경우 포함) 더 재시작하지 않는다. 그 이후의 복구는 4c/4d 에서 한다.
-- 행 감시: 앱이 `<data_dir>/heartbeat`(`acc_update::launch_state::HEARTBEAT_FILE`)를 약 30 초마다 갱신하기로 한다.
-  **앱은 아직 이 파일을 쓰지 않는다**(Phase 5/6 에서 앱 쪽에 추가). 런처는 1 초마다 수정 시각을 보고, 이번 실행 중
+- 행 감시: 앱이 `<data_dir>/heartbeat`(`acc_update::launch_state::HEARTBEAT_FILE`)를 30 초(`HEARTBEAT_INTERVAL`)마다 갱신한다
+  (5d 부터, 아래 "앱 쪽 핸드오프·heartbeat"). 런처는 1 초마다 수정 시각을 보고, 이번 실행 중
   한 번이라도 바뀐 뒤 5 분(`HEARTBEAT_STALL`) 동안 바뀌지 않으면 앱을 죽이고(job object 가 자식 프로세스까지 정리)
   실패 1회로 센 뒤 재시작한다. 이번 실행 중 파일이 한 번도 바뀌지 않으면 감시는 꺼져 있으므로 지금 버전의 앱은 죽지 않는다.
 - 데이터 폴더를 못 찾으면 4a 와 같이 한 번만 실행하고 세지 않는다.
@@ -271,7 +271,7 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 
 4c 가 하는 일(`install.rs`, `check.rs`, `lock.rs`, 계약은 `acc_update::handoff`):
 
-- **핸드오프 계약**(앱은 아직 쓰지 않는다. 앱 쪽 연결은 이후 작업): 다운로드한 쪽이 `handoff::stage` 로
+- **핸드오프 계약**(앱은 5d 부터 쓴다, 아래 "앱 쪽 핸드오프·heartbeat"): 다운로드한 쪽이 `handoff::stage` 로
   `<data_dir>/updates/<version>-setup.exe`, `<version>-setup.exe.sig`(tauri 서명 = minisign `.sig` 텍스트의 base64),
   마지막으로 `pending-update.json` `{version, installer, sig, written_at, rollback}` 을 쓴다. 설치 파일은 `.part` 로 쓴 뒤
   이름을 바꾼다. `rollback` 은 정책이 `acc.previous` 를 고른 경우에만 true 이고, 그때만 더 낮은 버전이 허용된다.
@@ -449,12 +449,44 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
 - **설치 후 실행**: 완료 페이지의 "실행"(`RunMainBinary`)과 passive/silent 의 `/R`(`.onInstSuccess`)은 템플릿의 함수가
   `${MAINBINARYNAME}.exe` 를 직접 실행하고, NSIS 는 같은 이름의 함수를 다시 정의할 수 없어 훅으로는 바꿀 수 없다(바꾸려면
   `bundle.windows.nsis.template` 로 템플릿 전체를 가져와야 해서 택하지 않았다). 그렇게 뜬 앱은 런처 없이 돌다가 다음에
-  바로가기로 실행할 때부터 감시된다. 런처의 설치(`/P /UPDATE`)는 `/R` 을 쓰지 않는다. 앱 쪽 업데이터(Phase 2, plugin 으로
-  직접 설치)는 아직 `/R` 로 다시 띄우므로 앱 쪽 핸드오프(75)로 바꿀 때 함께 해결된다.
+  바로가기로 실행할 때부터 감시된다. 런처의 설치(`/P /UPDATE`)는 `/R` 을 쓰지 않는다. 앱 쪽 업데이터는 5d 부터 런처 밑에서는
+  설치 파일을 직접 실행하지 않고 75 로 넘긴다(아래). 런처 없이 뜬 앱의 직접 설치(Phase 2)만 아직 `/R` 로 다시 띄운다.
 - 확인: NSIS 는 이 호스트에서 컴파일되지 않는다. `release-config.test.ts` 가 훅 파일의 매크로·명령·경로와 설정 연결을 검사하고,
   실제 컴파일은 Windows CI 의 `pnpm tauri build --bundles nsis,msi`(windows-build.yml)가 처음이다.
   **Windows 에서 확인할 것**: 새 설치·`/P /UPDATE`·1.1.19 에서 업데이트 후 바로가기 대상·아이콘, 완료 페이지 바탕화면 상자,
   `schtasks /Query /TN "ACC Update Check"`, 실행 중 런처가 설치를 띄운 경우 `.old` 이름 바꾸기, 제거 후 작업·바로가기·`.old` 가 없는지.
+
+앱 쪽 핸드오프·heartbeat(5d, `src/updater.rs`, `src/launch.rs`, 판단은 `acc_update::handoff`):
+
+- **런처 밑인지**: `handoff::install_route` 는 `ACC_LAUNCHED_BY=acc-launcher`(`LAUNCHED_BY_ENV`) **이고** `launcher.lock` 이 잡혀
+  있을 때만 `Handoff` 다(잠금은 열어서 `try_lock` 이 막히는지만 본다. 비어 있으면 잡았다가 바로 놓고, 파일이 없으면 만들지 않는다).
+  런처는 이 변수를 **75 를 설치해 줄 때만** 넣는다 — 잠금을 잡았고 핸드오프 상한(`MAX_INSTALL_HANDOFFS`)이 남았을 때.
+  아니면 상속된 값도 지운다. 그래서 잠금 없는 두 번째 런처나 상한을 다 쓴 실행에서는 앱이 직접 설치한다.
+- **Handoff 일 때 설치**: `Update::download`(plugin 이 manifest 서명을 확인한 바이트) → `handoff::stage_verified`(컴파일된 키
+  `COMPILED_PUBKEYS` 로 다시 확인 — 런처가 믿는 키라서 런처가 거부할 파일은 stage 하지 않는다 — 후 `stage`, `.sig` 에는
+  manifest 의 `signature` 문자열 그대로, `rollback` 은 정책 값) → 데이터 snapshot(지금과 같음, 그래서 런처는 snapshot 을 다시
+  만들지 않는다) → 전송·릴레이가 끝나기를 기다림(지금과 같음) → `AppHandle::exit(75)`. 정상 종료 경로라 `ExitRequested` 가
+  서비스를 멈추고 `RunEvent::Exit` 가 `clean_exit` 를 남긴다. Windows 에서 tao 의 `run` 은 이 코드로 `process::exit` 한다
+  (tauri 2.12.1 / tauri-runtime-wry 2.12.1 / tao 0.37.1 소스로 확인). 앱은 설치 파일을 실행하지 않는다.
+  stage 가 실패하면 오류를 보여 주고 끝내지 않는다.
+- **Direct 일 때**(런처 없이 뜬 앱, dev 실행): Phase 2 그대로 plugin 이 설치 파일을 `/R` 로 실행한다.
+- **heartbeat**: `app_frontend_ready` 첫 호출 때 tokio interval(30 s, 첫 tick 즉시)이 시작되고, 매번 `run_on_main_thread` 로
+  메인(event loop) 스레드에서 파일을 쓴다(`launch_state::touch_heartbeat`, 내용은 시각, 실패 무시). 그래서 메인 스레드가
+  멈추면 heartbeat 도 멈춘다. WebView 의 JS 만 멈춘 경우는 잡지 못한다 — 프런트엔드 타이머로 하면 최소화된 창에서 브라우저가
+  타이머를 늦춰 멀쩡한 앱이 죽을 수 있어서 택하지 않았다. safe mode 의 복구 화면은 `app_frontend_ready` 를 부르지 않으므로
+  heartbeat 가 없고 감시도 꺼진다. 런처의 `HEARTBEAT_STALL`(5 분)은 이제 `acc_update::launch_state` 에 앱의 간격(30 s)과 함께
+  있다(10 번 놓침).
+- **절전 후**: 이 작업으로 감시가 실제로 켜지므로, 런처가 두 번 보는 사이가 60 s(`SUSPEND_GAP`)를 넘으면(PC 절전) 그때를 새
+  beat 로 본다. 깨어난 직후 멀쩡한 앱을 죽이지 않고, 그 뒤 5 분 동안 beat 가 없을 때만 죽인다.
+- UI 문구 "설치 중…"·"다시 시작 보류 중"은 그대로 맞다(앱이 닫히고 런처가 설치한 뒤 다시 띄운다).
+- 남은 경합: 앱이 stage 하는 동안 예약 작업 `--check-only` 도 같은 버전을 stage 할 수 있다(둘 다 잠금이 잡힌 상태에서 stage 만
+  한다). marker·`.sig` 는 원자적으로 쓰고 런처는 실행 전에 다시 검증하므로 최악의 경우 설치를 거부하고 기록할 뿐이다.
+- 테스트: `handoff` 단위 테스트(`install_route` — 변수·잠금 조합, 비어 있는 잠금은 놓아 줌; `stage_verified` — 다른 키·변조·
+  서명 버전 불일치·서명 아님은 아무것도 쓰지 않음, 통과하면 `verify` 가 받아들임), `launch_state`(touch, 10 × 간격), watchdog
+  (절전 간격), 그리고 `tests/handoff.rs` 에서 실제 런처 → 가짜 앱이 `install_route` 를 직접 불러 본 결과(잠금 있음 → `handoff`,
+  상한 다 쓴 실행 → `direct`, 잠금 없는 런처 → `direct`). 앱 crate 는 여기서 컴파일되지 않으므로 Windows CI 가 첫 컴파일이다.
+  **Windows 에서 확인할 것**: 앱의 "지금 설치" → 종료 코드 75 → 런처 설치 → 새 버전 실행, `launcher.log`·`update-history.json`,
+  최소화·절전 후에도 앱이 죽지 않는지.
 
 ### 런처 CLI 정리
 
@@ -476,6 +508,7 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
 | `ACC_LAUNCHER_NO_UI=1` | 헤드리스(테스트·CI): 오류 알림을 메시지 박스 대신 stderr 와 `launcher.log` 에 `alert: …` 한 줄로. 메시지 박스는 누를 사람 없는 러너를 무한정 멈춘다 |
 | `ACC_LAUNCHER_OFFLINE=1` | 업데이트 서버에 접속하지 않음(테스트·CI): 복구는 캐시된 설치 파일만, `--check-only` 는 코드 `70` |
 | `ACC_SAFE_MODE` | 앱과 같은 safe mode 강제(자식에게 그대로 상속) |
+| `ACC_LAUNCHED_BY=acc-launcher` | 런처 → 앱(5d): 75 로 끝내면 설치해 준다는 표시. 런처가 넣거나 지운다. 앱은 `launcher.lock` 도 확인 |
 | `ACC_VERSION`(빌드 때) | 컴파일해 넣을 버전. 없으면 `tauri.conf.json` `version` |
 
 | 종료 코드 | 뜻 |
@@ -502,7 +535,7 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
 - ~~런처를 `externalBin` 으로 넣기 — 앱과 같은 빌드 단계(같은 `ACC_VERSION` env)에서 빌드.~~ 5a 에서 함(위).
 - ~~`NSIS_HOOK_PREINSTALL` `.old` 이름 바꾸기, `NSIS_HOOK_PREUNINSTALL` 정리, bootstrapper 복사, 바로가기를
   `acc-launcher.exe` 로, 예약 작업 `--check-only`.~~ 5b 에서 함(위 "NSIS 훅"). 앱에는 자동 시작 항목이 없다.
-- 앱 쪽: 업데이트를 직접 설치하지 말고 stage 후 75 로 끝내기(그래야 런처가 교체를 검사한다), heartbeat 쓰기.
+- ~~앱 쪽: 업데이트를 직접 설치하지 말고 stage 후 75 로 끝내기(그래야 런처가 교체를 검사한다), heartbeat 쓰기.~~ 5d 에서 함(위).
 - Windows 에서 손으로 확인: 실행 중 런처 교체 → self-test → 유지/복구, `.old` 정리, NSIS `/UPDATE` 다운그레이드(4d).
 
 ## 11. 이 호스트에서 검증하지 않은 것

@@ -132,6 +132,7 @@ impl Case {
             format!("--fake-child-data-dir={}", d.display()),
             format!("--fake-child-version={VERSION}"),
             format!("--fake-child-stage-from={}", self.prepared().display()),
+            format!("--fake-child-route-out={}", self.route_out().display()),
             "app".to_owned(),
         ]
         .into_iter()
@@ -165,6 +166,19 @@ impl Case {
     /// installer.
     fn runs(&self) -> Vec<String> {
         fs::read_to_string(self.d().join("runs.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn route_out(&self) -> PathBuf {
+        self.d().join("routes.txt")
+    }
+
+    /// Per app run, what its updater would do with a download: `handoff` or `direct`.
+    fn routes(&self) -> Vec<String> {
+        fs::read_to_string(self.route_out())
             .unwrap_or_default()
             .lines()
             .map(str::to_owned)
@@ -306,6 +320,25 @@ fn an_app_that_keeps_exiting_75_is_restarted_a_bounded_number_of_times() {
     assert_eq!(case.runs().len(), 1 + MAX_INSTALL_HANDOFFS as usize);
     assert!(has(&run.log, "exit 75 but nothing is staged"));
     assert!(case.installs().is_empty());
+    // The app is told to hand off only while an exit 75 would still be installed; the last run
+    // (handoffs used up) installs by itself instead of exiting 75 into a launcher that gives up.
+    let mut expected = vec!["handoff"; MAX_INSTALL_HANDOFFS as usize];
+    expected.push("direct");
+    assert_eq!(case.routes(), expected);
+}
+
+#[test]
+fn the_app_is_told_to_hand_off_while_this_launcher_holds_the_lock() {
+    let case = Case::new();
+    stage(&case.prepared(), &case.key, "1.1.21");
+
+    case.supervise("stage-exit:75,exit:0");
+
+    assert_eq!(case.routes(), ["handoff", "handoff"]);
+    assert!(
+        lock::try_acquire(case.d()).unwrap().is_some(),
+        "released when supervise returned"
+    );
 }
 
 #[test]
@@ -318,6 +351,11 @@ fn without_the_supervisor_lock_nothing_is_installed() {
 
     assert_eq!(run.code, 75, "exit 75 is passed through as in 4b");
     assert_eq!(case.runs(), [APP]);
+    assert_eq!(
+        case.routes(),
+        ["direct"],
+        "a launcher that would not install does not ask for a handoff"
+    );
     assert!(
         case.marker_left(),
         "left for the launcher that holds the lock"

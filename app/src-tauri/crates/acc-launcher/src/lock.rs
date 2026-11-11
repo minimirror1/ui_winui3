@@ -1,14 +1,14 @@
 //! "A launcher is supervising the app right now": an OS file lock on `<data_dir>/launcher.lock`,
 //! held for as long as `supervise` runs. `--check-only` uses it to decide whether it may install
 //! directly. The OS releases the lock when the holder dies, so a crashed launcher leaves nothing
-//! stale behind. An app started without the launcher holds no lock (until Phase 5 the shortcuts
-//! still start the app directly).
+//! stale behind. An app started without the launcher holds no lock. The app probes it too
+//! (`acc_update::handoff::install_route`) before it hands an update off with exit 75.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
 
-pub const SUPERVISOR_LOCK_FILE: &str = "launcher.lock";
+pub use acc_update::handoff::SUPERVISOR_LOCK_FILE;
 
 /// Held lock; released on drop.
 #[derive(Debug)]

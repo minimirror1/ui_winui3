@@ -39,7 +39,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use acc_update::config::COMPILED_PUBKEYS;
 use acc_update::endpoints::{FetchError, Fetcher, Stage};
-use acc_update::handoff::MAX_INSTALLER_BYTES;
+use acc_update::handoff::{LAUNCHED_BY_ENV, LAUNCHED_BY_LAUNCHER, MAX_INSTALLER_BYTES};
 use acc_update::http::HttpFetcher;
 use acc_update::signature::TrustedKeys;
 use check::{CheckEnd, CheckOnly, DOWNLOAD_TIMEOUT, FETCH_TIMEOUT};
@@ -104,15 +104,27 @@ impl std::error::Error for LaunchError {}
 /// Starts `exe` with `args`, ties it to the launcher's lifetime (Windows job object) and waits
 /// for it, polling `heartbeat` every [`WATCH_POLL`] of `clock` and killing the app when it says
 /// the app hangs. `log` gets one line when the child starts and one when it ends.
+///
+/// `installs_on_handoff`: this launcher will install a staged update when the app exits 75, so
+/// the app is told (`acc_update::handoff::LAUNCHED_BY_ENV`) to hand updates off instead of
+/// running the installer itself. Without it the variable is removed, not inherited.
 pub fn launch(
     exe: &Path,
     args: &[OsString],
+    installs_on_handoff: bool,
     heartbeat: &mut HeartbeatWatch,
     clock: &dyn Clock,
     log: &mut dyn FnMut(&str),
 ) -> Result<RunEnd, LaunchError> {
     let started = Instant::now();
-    let mut child = Command::new(exe).args(args).spawn().map_err(|source| {
+    let mut command = Command::new(exe);
+    command.args(args);
+    if installs_on_handoff {
+        command.env(LAUNCHED_BY_ENV, LAUNCHED_BY_LAUNCHER);
+    } else {
+        command.env_remove(LAUNCHED_BY_ENV);
+    }
+    let mut child = command.spawn().map_err(|source| {
         if source.kind() == io::ErrorKind::NotFound {
             LaunchError::AppMissing(exe.to_owned())
         } else {
@@ -319,6 +331,7 @@ pub fn run() -> i32 {
         None => launch(
             &exe,
             &app_args,
+            false,
             &mut HeartbeatWatch::disabled(),
             &clock,
             log,

@@ -21,6 +21,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -30,11 +31,22 @@ use crate::fsutil::atomic_write;
 /// Conventional file name inside the app's local data directory.
 pub const LAUNCH_STATE_FILE: &str = "launch-state.json";
 
-/// File next to [`LAUNCH_STATE_FILE`] whose modification time the app is to refresh about every
-/// 30 s while it is responsive; `acc-launcher` treats a heartbeat that stops changing as a hang.
-/// Only the name exists so far: the app starts touching it in Phase 5/6, and the launcher's
-/// watchdog stays off for any run that has not touched it.
+/// File next to [`LAUNCH_STATE_FILE`] whose modification time the app refreshes every
+/// [`HEARTBEAT_INTERVAL`] while it is responsive ([`touch_heartbeat`]); `acc-launcher` treats a
+/// heartbeat that stops changing for [`HEARTBEAT_STALL`] as a hang. The launcher's watchdog stays
+/// off for any run that has not touched it (apps before Phase 5d never do).
 pub const HEARTBEAT_FILE: &str = "heartbeat";
+
+/// How often the app touches [`HEARTBEAT_FILE`].
+pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Heartbeat silence after which `acc-launcher` kills the app as hung: ten missed beats.
+pub const HEARTBEAT_STALL: Duration = Duration::from_secs(5 * 60);
+
+/// Refreshes the heartbeat's modification time (the content is the time, for a human looking).
+pub fn touch_heartbeat(path: &Path, now: DateTime<Utc>) -> io::Result<()> {
+    fs::write(path, now.to_rfc3339())
+}
 
 /// Failures in a row, for one version, that put the app in safe mode.
 pub const SAFE_MODE_FAILURES: u32 = 2;
@@ -150,6 +162,26 @@ mod tests {
 
     fn t(secs: i64) -> DateTime<Utc> {
         DateTime::from_timestamp(1_700_000_000 + secs, 0).unwrap()
+    }
+
+    #[test]
+    fn heartbeat_touch_changes_the_modification_time_and_the_stall_allows_ten_missed_beats() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(HEARTBEAT_FILE);
+        touch_heartbeat(&path, t(0)).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        touch_heartbeat(&path, t(30)).unwrap();
+        assert!(fs::metadata(&path).unwrap().modified().unwrap() > old);
+        assert_eq!(fs::read_to_string(&path).unwrap(), t(30).to_rfc3339());
+
+        assert_eq!(HEARTBEAT_STALL, HEARTBEAT_INTERVAL * 10);
+        assert!(touch_heartbeat(&dir.path().join("missing/heartbeat"), t(0)).is_err());
     }
 
     #[test]

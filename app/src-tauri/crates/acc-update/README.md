@@ -22,7 +22,7 @@ Dependencies are deliberately few: `serde`, `serde_json`, `semver`, `minisign-ve
 | `config` | Reads `plugins.updater` from `tauri.conf.json`; `evaluate` -> `Configured` or `NotConfiguredReason` (empty / invalid pubkey, no usable endpoint). `COMPILED_PUBKEYS`: primary + break-glass, from `keys/*.key.pub`. |
 | `status` | The UI contract (`UpdaterStatus`, `UpdateError {endpoint, stage, detail, elapsed_ms}`), and `interpret(decision, manifest, current)`: what to show and whether to install automatically. |
 | `history` | `update-history.json`: anti-replay clock, last check, remembered kill-switch demand, bounded log of what was tried. |
-| `handoff` | The install handoff to `acc-launcher`: `updates/<version>-setup.exe` + `.sig` + `pending-update.json` (`stage`, `load`, `clear`), and `verify` (names stay inside `updates/`, trusted signature, newer version unless a rollback). |
+| `handoff` | The install handoff to `acc-launcher`: `updates/<version>-setup.exe` + `.sig` + `pending-update.json` (`stage`, `stage_verified`, `load`, `clear`), `verify` (names stay inside `updates/`, trusted signature, newer version unless a rollback), and `install_route` (hand off only when `ACC_LAUNCHED_BY=acc-launcher` and `launcher.lock` is held). |
 | `snapshot` | `backups/<from-version>/` before an install: top-level plan (`plan`), `std::fs` copy, pruning to the newest 2. |
 | `endpoints` | URL policy, the ordered fallback list (remembered endpoints, then defaults, then launcher-only last resort), the `Fetcher` trait and `fetch_first_ok`, and the `Stage` classification (`Dns`/`Tcp`/`Tls`/`Http`/`Manifest`/`Signature`). |
 | `http` (feature `http`) | A blocking `HttpFetcher`: https-only redirects, 1 MiB body cap, errors attributed to a stage. |
@@ -141,11 +141,11 @@ sends the main window to `recovery.html`.
 
 ### Where the launcher handoff goes
 
-`updater.rs` still starts the installer itself (the plugin ends the process after launching the
-Windows installer). The launcher (Option B, slice 4c) is ready to replace exactly that last step: the
-app calls `handoff::stage` (verified bytes to `updates/<version>-setup.exe`, the signature, then the
-`pending-update.json` marker) and exits with `EXIT_INSTALL_UPDATE`; the launcher re-verifies with
-`handoff::verify`, runs the installer, relaunches and confirms health.
+Under the launcher (`handoff::install_route` is `Handoff`), `updater.rs` replaces the last step: it
+calls `handoff::stage_verified` (verified bytes to `updates/<version>-setup.exe`, the manifest's
+signature, then the `pending-update.json` marker) and exits with `EXIT_INSTALL_UPDATE`; the launcher
+re-verifies with `handoff::verify`, runs the installer, relaunches and confirms health. Without the
+launcher the plugin still starts the installer itself.
 Everything before that step (check, policy, download, snapshot, the relaunch gate) stays in the app.
 The launcher reuses `launch_state`, `session`, `safe_mode` and `endpoints` as they are.
 

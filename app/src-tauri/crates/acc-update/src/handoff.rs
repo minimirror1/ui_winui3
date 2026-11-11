@@ -12,8 +12,12 @@
 //! The installer [`load`]s the marker and [`verify`]s it again before running anything: the file
 //! names must stay inside `updates/`, the signature must come from a trusted key, and the version
 //! must be newer than the installed one unless the marker says the policy chose a rollback.
+//!
+//! The app hands off only when [`install_route`] says a launcher is waiting to install: started by
+//! `acc-launcher` ([`LAUNCHED_BY_ENV`]) *and* the supervisor lock is held. Otherwise it installs by
+//! itself as before, and never touches the marker.
 
-use std::fs;
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -32,6 +36,49 @@ pub const PENDING_UPDATE_FILE: &str = "pending-update.json";
 
 /// Upper bound for an installer, downloaded or staged. A real NSIS installer is about 10 MB.
 pub const MAX_INSTALLER_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Set in the app's environment by `acc-launcher`, to [`LAUNCHED_BY_LAUNCHER`], only when that
+/// launcher holds the supervisor lock and will install a staged update on exit
+/// [`crate::EXIT_INSTALL_UPDATE`].
+pub const LAUNCHED_BY_ENV: &str = "ACC_LAUNCHED_BY";
+
+/// The value of [`LAUNCHED_BY_ENV`].
+pub const LAUNCHED_BY_LAUNCHER: &str = "acc-launcher";
+
+/// Under the data directory: the OS file lock a supervising launcher holds for as long as it runs.
+pub const SUPERVISOR_LOCK_FILE: &str = "launcher.lock";
+
+/// How the app gets a downloaded update installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallRoute {
+    /// [`stage`] it and exit with [`crate::EXIT_INSTALL_UPDATE`]; the launcher installs it.
+    Handoff,
+    /// Run the installer from the app (no launcher, an old shortcut, a dev run).
+    Direct,
+}
+
+/// [`InstallRoute::Handoff`] only when `launched_by` (the value of [`LAUNCHED_BY_ENV`]) names the
+/// launcher and [`supervisor_lock_held`]: an inherited variable alone (the launcher died, its job
+/// object could not be set up) would hand the update to no one.
+pub fn install_route(launched_by: Option<&str>, data_dir: &Path) -> InstallRoute {
+    if launched_by == Some(LAUNCHED_BY_LAUNCHER) && supervisor_lock_held(data_dir) {
+        InstallRoute::Handoff
+    } else {
+        InstallRoute::Direct
+    }
+}
+
+/// Whether another process holds [`SUPERVISOR_LOCK_FILE`]. A free lock is taken and released
+/// again at once by this probe; a missing file or any error counts as not held.
+pub fn supervisor_lock_held(data_dir: &Path) -> bool {
+    let Ok(file) = OpenOptions::new()
+        .write(true)
+        .open(data_dir.join(SUPERVISOR_LOCK_FILE))
+    else {
+        return false;
+    };
+    matches!(file.try_lock(), Err(TryLockError::WouldBlock))
+}
 
 /// `<version>-setup.exe`.
 pub fn installer_file_name(version: &Version) -> String {
@@ -146,6 +193,32 @@ pub fn stage(
     };
     write().map_err(HandoffError::Write)?;
     Ok(marker)
+}
+
+/// [`stage`], after checking `installer` the way the launcher will check the staged files (size,
+/// signature by one of `keys` for `version`), so a download it would refuse is never staged.
+pub fn stage_verified(
+    updates_dir: &Path,
+    version: &Version,
+    installer: &[u8],
+    tauri_signature: &str,
+    keys: &TrustedKeys,
+    rollback: bool,
+    now: DateTime<Utc>,
+) -> Result<PendingUpdate, HandoffError> {
+    let size = installer.len() as u64;
+    if size > MAX_INSTALLER_BYTES {
+        return Err(HandoffError::TooLarge(size));
+    }
+    verify_artifact(installer, tauri_signature, keys, version, false)?;
+    stage(
+        updates_dir,
+        version,
+        installer,
+        tauri_signature,
+        rollback,
+        now,
+    )
 }
 
 /// Checks a marker before anything is run: its version is newer than `installed` (older only with
@@ -288,6 +361,84 @@ mod tests {
         clear(dir.path()).unwrap();
         clear(dir.path()).unwrap();
         assert_eq!(load(dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn stage_verified_stages_what_verify_accepts_and_writes_nothing_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = TestKey::generate();
+        let keys = keys_of(&key);
+        let bytes = b"installer 1.1.21";
+        let sig = key.tauri_signature(bytes, "timestamp:1\tversion:1.1.21");
+
+        let stranger = TestKey::generate();
+        let foreign = stranger.tauri_signature(bytes, "timestamp:1");
+        let refused = [
+            (&bytes[..], foreign.as_str(), v("1.1.21")),
+            (b"installer 1.1.21 but changed", sig.as_str(), v("1.1.21")),
+            (&bytes[..], sig.as_str(), v("1.1.22")),
+            (&bytes[..], "not a signature", v("1.1.21")),
+        ];
+        for (data, signature, version) in refused {
+            let err = stage_verified(dir.path(), &version, data, signature, &keys, false, now())
+                .unwrap_err();
+            assert!(matches!(err, HandoffError::Signature(_)), "{err:?}");
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let marker =
+            stage_verified(dir.path(), &v("1.1.21"), bytes, &sig, &keys, true, now()).unwrap();
+        assert!(marker.rollback);
+        assert_eq!(load(dir.path()).unwrap(), Some(marker.clone()));
+        assert_eq!(
+            fs::read_to_string(dir.path().join(&marker.sig)).unwrap(),
+            sig,
+            "the manifest's signature text is staged as is"
+        );
+        let verified = verify(dir.path(), &marker, &keys, &v("1.1.22")).unwrap();
+        assert_eq!(verified.version, v("1.1.21"));
+    }
+
+    #[test]
+    fn handoff_only_when_launched_by_the_launcher_and_its_lock_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let launcher = Some(LAUNCHED_BY_LAUNCHER);
+
+        // No lock file at all (no launcher ever ran here).
+        assert_eq!(install_route(launcher, data), InstallRoute::Direct);
+        assert!(
+            !data.join(SUPERVISOR_LOCK_FILE).exists(),
+            "the probe creates nothing"
+        );
+
+        let lock_file = || {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(data.join(SUPERVISOR_LOCK_FILE))
+                .unwrap()
+        };
+        // The file is there but nobody holds it (the launcher died): direct, and the probe leaves
+        // the lock free for the next launcher.
+        let free = lock_file();
+        assert_eq!(install_route(launcher, data), InstallRoute::Direct);
+        free.try_lock().expect("the probe released the lock");
+        drop(free);
+
+        let held = lock_file();
+        held.try_lock().unwrap();
+        assert_eq!(install_route(launcher, data), InstallRoute::Handoff);
+        for other in [None, Some(""), Some("explorer"), Some("ACC-LAUNCHER")] {
+            assert_eq!(
+                install_route(other, data),
+                InstallRoute::Direct,
+                "{other:?}"
+            );
+        }
+        drop(held);
+        assert_eq!(install_route(launcher, data), InstallRoute::Direct);
     }
 
     #[test]
