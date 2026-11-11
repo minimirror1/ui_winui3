@@ -42,6 +42,7 @@
     "windows": {
       "certificateThumbprint": "B0D36C34862565DF05AF6CE4C71430F702E36ADB",
       "digestAlgorithm": "sha256",
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
         "languages": ["Korean", "English"],

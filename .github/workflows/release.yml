@@ -72,8 +72,9 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Also read by acc-launcher's build.rs (its compiled-in app version). Phase 5: build the
-          # launcher (externalBin) in this step so it sees the same value.
+          # Also read by acc-launcher's build.rs (its compiled-in app version): the Windows
+          # `beforeBuildCommand` (tauri.windows.conf.json) builds the launcher sidecar inside
+          # `pnpm tauri build`, so it sees this same value.
           ACC_VERSION: ${{ steps.tag.outputs.version }}
         run: |
           # Pass a file, not inline JSON: pnpm.cmd otherwise strips JSON quotes.
@@ -81,6 +82,20 @@ jobs:
           @{ version = $env:ACC_VERSION; bundle = @{ windows = @{ certificateThumbprint = $null } } } |
             ConvertTo-Json -Depth 5 | Set-Content -Path $config -Encoding utf8
           pnpm tauri build --ci --bundles nsis --config $config
+
+      # The sidecar file the bundler packed as acc-launcher.exe must carry the tag version.
+      - name: Check the bundled launcher version
+        timeout-minutes: 2
+        env:
+          ACC_VERSION: ${{ steps.tag.outputs.version }}
+          ACC_LAUNCHER_NO_UI: "1"
+          ACC_LAUNCHER_OFFLINE: "1"
+        run: |
+          $actual = (& src-tauri/binaries/acc-launcher-x86_64-pc-windows-msvc.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "acc-launcher $env:ACC_VERSION") {
+            Write-Error "bundled launcher reports '$actual' (exit $LASTEXITCODE), expected 'acc-launcher $env:ACC_VERSION'"
+            exit 1
+          }
 
       - name: Collect installer and signature
         shell: bash

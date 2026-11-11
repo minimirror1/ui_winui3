@@ -16,8 +16,10 @@ use crate::paths::PRODUCT_NAME;
 /// Set to `1` to skip the check (tests, manual runs).
 pub const SKIP_ENV: &str = "ACC_LAUNCHER_SKIP_WEBVIEW2";
 
-/// The Evergreen bootstrapper's file name as Microsoft serves it (Tauri's bundler uses the same
-/// name; its source is not on this host to check). Phase 5 bundles it next to `acc-launcher.exe`.
+/// The Evergreen bootstrapper's file name as Microsoft serves it, and the name Tauri's NSIS template
+/// (tauri-cli 2.12) gives it. `embedBootstrapper` only extracts it to `$TEMP` for the WebView2
+/// section, which `/UPDATE` skips; the 5b `NSIS_HOOK_POSTINSTALL` copies the same embedded file
+/// (`${WEBVIEW2BOOTSTRAPPERPATH}`) next to `acc-launcher.exe`, where this lookup expects it.
 pub const BOOTSTRAPPER_NAME: &str = "MicrosoftEdgeWebview2Setup.exe";
 
 /// The bootstrapper's documented silent per-user/per-machine install switches.

@@ -1,4 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -25,12 +27,18 @@ function readJson<T>(...segments: string[]): T {
 
 interface TauriConf {
   version: string;
+  build: { beforeBuildCommand?: string };
   app?: { withGlobalTauri?: boolean };
   bundle: {
     targets: string[];
     createUpdaterArtifacts?: boolean | string;
     icon: string[];
-    windows: { certificateThumbprint?: string; digestAlgorithm?: string };
+    externalBin?: string[];
+    windows: {
+      certificateThumbprint?: string;
+      digestAlgorithm?: string;
+      webviewInstallMode?: { type: string; silent?: boolean };
+    };
   };
   plugins?: { updater?: { endpoints?: string[]; pubkey?: string } };
 }
@@ -170,6 +178,139 @@ describe("updater", () => {
 
   it("emits updater artifacts, without which every client rejects the download", () => {
     expect(conf.bundle.createUpdaterArtifacts).toBeTruthy();
+  });
+});
+
+/**
+ * Phase 5a: the launcher ships in the installer as a Tauri sidecar. tauri-build copies
+ * `bundle.externalBin` at app compile time and fails if the file is missing, so the entry lives in
+ * the Windows-only `tauri.windows.conf.json` (merged by Tauri for Windows targets) together with
+ * the `beforeBuildCommand` that builds it; Linux builds and tests of the app crate never need it.
+ */
+describe("launcher sidecar and WebView2 (Phase 5a)", () => {
+  const REPO_DIR = path.resolve(APP_DIR, "..");
+  const windowsConf = readJson<Partial<TauriConf>>(TAURI_DIR, "tauri.windows.conf.json");
+  const launcherSource = (file: string) =>
+    readFileSync(path.join(TAURI_DIR, "crates", "acc-launcher", "src", file), "utf-8");
+  const rustStr = (source: string, name: string) =>
+    new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(source)?.[1];
+
+  it("bundles binaries/acc-launcher on Windows only", () => {
+    expect(windowsConf.bundle?.externalBin).toEqual(["binaries/acc-launcher"]);
+    expect(conf.bundle.externalBin).toBeUndefined();
+  });
+
+  it("installs it under the name the launcher's .old swap expects", () => {
+    // Tauri strips `-<target-triple>` from the sidecar file name on install.
+    const installed = `${path.basename(windowsConf.bundle?.externalBin?.[0] ?? "")}.exe`;
+    expect(installed).toBe(rustStr(launcherSource("swap.rs"), "LAUNCHER_EXE_NAME"));
+  });
+
+  it("rebuilds the launcher inside every Windows `tauri build` (same env, same ACC_VERSION)", () => {
+    expect(windowsConf.build?.beforeBuildCommand).toBe(
+      `${conf.build.beforeBuildCommand} && pnpm build:launcher`,
+    );
+    const scripts = readJson<{ scripts: Record<string, string> }>(APP_DIR, "package.json").scripts;
+    expect(scripts["build:launcher"]).toBe("node ../scripts/build-launcher.mjs");
+  });
+
+  it("keeps the built sidecar out of git", () => {
+    expect(readFileSync(path.join(REPO_DIR, ".gitignore"), "utf-8")).toMatch(
+      /^app\/src-tauri\/binaries\/$/m,
+    );
+  });
+
+  it("embeds the WebView2 bootstrapper (offline-safe installer, file the launcher can reuse)", () => {
+    expect(conf.bundle.windows.webviewInstallMode).toEqual({
+      type: "embedBootstrapper",
+      silent: true,
+    });
+    // The name Tauri's NSIS template gives the embedded bootstrapper.
+    expect(rustStr(launcherSource("webview2.rs"), "BOOTSTRAPPER_NAME")).toBe(
+      "MicrosoftEdgeWebview2Setup.exe",
+    );
+  });
+
+  it("checks the bundled launcher's version in both Windows workflows", () => {
+    const SIDECAR = "src-tauri/binaries/acc-launcher-x86_64-pc-windows-msvc.exe --version";
+    for (const name of ["release.yml", "windows-build.yml"]) {
+      const text = readFileSync(path.join(REPO_DIR, ".github", "workflows", name), "utf-8");
+      expect(text, name).toContain(SIDECAR);
+      expect(text, name).toContain('ACC_LAUNCHER_NO_UI: "1"');
+    }
+    const release = readFileSync(path.join(REPO_DIR, ".github", "workflows", "release.yml"), "utf-8");
+    expect(release).toContain('$actual -ne "acc-launcher $env:ACC_VERSION"');
+    // The `--config` overrides leave `build` alone: overriding it would drop the launcher step.
+    expect(release).toContain(
+      "@{ version = $env:ACC_VERSION; bundle = @{ windows = @{ certificateThumbprint = $null } } }",
+    );
+  });
+});
+
+/** `scripts/build-launcher.mjs` against fake `cargo` / `rustc` (no real build). */
+describe.skipIf(process.platform === "win32")("build-launcher.mjs", () => {
+  const SCRIPT = path.resolve(APP_DIR, "..", "scripts", "build-launcher.mjs");
+
+  function fakeTool(dir: string, name: string, body: string): string {
+    const file = path.join(dir, name);
+    writeFileSync(file, `#!/usr/bin/env node\n${body}\n`);
+    chmodSync(file, 0o755);
+    return file;
+  }
+
+  function run(env: Record<string, string>, cargoExit = 0) {
+    const dir = mkdtempSync(path.join(tmpdir(), "acc-build-launcher-"));
+    const artifact = path.join(dir, "acc-launcher.exe");
+    const rustc = fakeTool(dir, "rustc", 'console.log("rustc 1.0.0\\nhost: x86_64-pc-windows-msvc");');
+    const cargo = fakeTool(
+      dir,
+      "cargo",
+      `const fs = require("node:fs");
+fs.writeFileSync(${JSON.stringify(path.join(dir, "args.json"))}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(artifact)}, "LAUNCHER");
+console.log("   Compiling noise");
+console.log(JSON.stringify({ reason: "compiler-artifact", target: { name: "acc-update" }, executable: null }));
+console.log(JSON.stringify({ reason: "compiler-artifact", target: { name: "acc-launcher" }, executable: ${JSON.stringify(artifact)} }));
+process.exit(${cargoExit});`,
+    );
+    const out = path.join(dir, "binaries");
+    const base = { ...process.env };
+    delete base.TAURI_ENV_TARGET_TRIPLE;
+    const result = spawnSync(process.execPath, [SCRIPT, "--out-dir", out], {
+      encoding: "utf-8",
+      env: { ...base, CARGO: cargo, RUSTC: rustc, ...env },
+    });
+    const args = existsSync(path.join(dir, "args.json"))
+      ? (JSON.parse(readFileSync(path.join(dir, "args.json"), "utf-8")) as string[])
+      : [];
+    return { result, args, out };
+  }
+
+  it("copies the release build to binaries/acc-launcher-<host triple>.exe", () => {
+    const { result, args, out } = run({});
+    expect(result.status, result.stderr).toBe(0);
+    expect(args).toEqual(expect.arrayContaining(["build", "--release", "-p", "acc-launcher"]));
+    expect(args).not.toContain("--target");
+    const dest = path.join(out, "acc-launcher-x86_64-pc-windows-msvc.exe");
+    expect(readFileSync(dest, "utf-8")).toBe("LAUNCHER");
+  });
+
+  it("follows the Tauri CLI's target triple (cross build, no .exe off Windows)", () => {
+    const { result, args, out } = run({ TAURI_ENV_TARGET_TRIPLE: "aarch64-pc-windows-msvc" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(args.slice(-2)).toEqual(["--target", "aarch64-pc-windows-msvc"]);
+    expect(existsSync(path.join(out, "acc-launcher-aarch64-pc-windows-msvc.exe"))).toBe(true);
+
+    const linux = run({ TAURI_ENV_TARGET_TRIPLE: "x86_64-unknown-linux-gnu" });
+    expect(linux.result.status, linux.result.stderr).toBe(0);
+    expect(existsSync(path.join(linux.out, "acc-launcher-x86_64-unknown-linux-gnu"))).toBe(true);
+  });
+
+  it("fails without copying when cargo fails", () => {
+    const { result, out } = run({}, 101);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/build-launcher: .*failed \(exit 101\)/);
+    expect(existsSync(out)).toBe(false);
   });
 });
 

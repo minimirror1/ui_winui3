@@ -71,12 +71,26 @@ jobs:
 
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.
+      # The launcher sidecar is built by the Windows `beforeBuildCommand` (tauri.windows.conf.json).
       - name: Build NSIS and MSI installers (unsigned)
         run: |
           # Pass a file, not inline JSON: pnpm.cmd otherwise strips JSON quotes.
           $config = Join-Path $env:RUNNER_TEMP "tauri-ci.json"
           '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $config -Encoding utf8
           pnpm tauri build --ci --no-sign --bundles nsis,msi --config $config
+
+      - name: Check the bundled launcher version
+        timeout-minutes: 2
+        env:
+          ACC_LAUNCHER_NO_UI: "1"
+          ACC_LAUNCHER_OFFLINE: "1"
+        run: |
+          $expected = "acc-launcher $((Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version)"
+          $actual = (& src-tauri/binaries/acc-launcher-x86_64-pc-windows-msvc.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {
+            Write-Error "bundled launcher reports '$actual' (exit $LASTEXITCODE), expected '$expected'"
+            exit 1
+          }
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v4

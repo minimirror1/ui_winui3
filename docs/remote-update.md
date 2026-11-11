@@ -226,8 +226,8 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 ## 10. 런처 (`crates/acc-launcher`, Option B)
 
 앱이 아예 뜨지 않아도 업데이트로 고칠 수 있게 하려는 별도 실행 파일(`acc-launcher.exe`). Tauri/WebView 의존성은 없다.
-슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백), 4e(WebView2 확인·bootstrapper), 4f(`--self-test`·`--version`·런처 자신의 `.old` 교체)** 가 모두 있고, 설치 파일에 포함하는 일(Phase 5:
-externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 손으로 실행할 때만 쓰인다.
+슬라이스 단위로 만든다(4a–4f). **현재는 4a(passthrough), 4b(크래시 카운트·safe mode·재시작·행 감시), 4c(종료 코드 75 설치·`--check-only`), 4d(캐시한 설치 파일로 복구·롤백), 4e(WebView2 확인·bootstrapper), 4f(`--self-test`·`--version`·런처 자신의 `.old` 교체)** 가 모두 있다. Phase 5a 부터 설치 파일에
+`acc-launcher.exe` 로 들어가지만(아래 "설치 파일에 넣기"), 바로가기·예약 작업(5b)이 아직 앱을 직접 가리키므로 지금은 손으로 실행할 때만 쓰인다.
 
 4a 가 하는 일:
 
@@ -299,8 +299,7 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   실행 중인 `acc-launcher.exe` 를 덮어쓰려면 Phase 5 의 `NSIS_HOOK_PREINSTALL` 이름 변경이 필요하다.
 - **버전**: `build.rs` 는 `ACC_VERSION` 이 있으면(비어 있지 않으면) 그것을, 없으면 `tauri.conf.json` `version` 을 넣는다
   (`src/build_version.rs`). `release.yml` 은 태그 버전(예: `1.1.20-rc.1`)을 `--config` override 로만 앱에 주므로 이렇게
-  해야 두 버전이 같다. 그 빌드 단계의 `env` 에 `ACC_VERSION` 이 이미 있다. **Phase 5: 런처를 externalBin 으로 넣을 때
-  같은 단계(같은 env)에서 빌드해야 한다.**
+  해야 두 버전이 같다. 그 빌드 단계의 `env` 에 `ACC_VERSION` 이 있고, 5a 부터 런처도 그 단계 안(`beforeBuildCommand`)에서 빌드된다.
 - 테스트: 가짜 설치 파일(가짜 앱 바이너리)로 75 → 설치 → 재실행, 잘못된 서명·경로 탈출 거부, 실패한 설치 기록, 잠금 없는
   런처, 75 반복 상한; `--check-only` 는 127.0.0.1 로컬 서버 + 실제 `HttpFetcher` 로 stage(실행 중)·바로 설치(실행 안 함)·
   업데이트 없음·변조된 다운로드·크기 상한. 키는 테스트 안에서 만든 TEST-ONLY 임시 키만 쓴다.
@@ -342,7 +341,7 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
   `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` 의 `pv` 값을 `HKLM\SOFTWARE\WOW6432Node\…\Clients`, `HKLM\SOFTWARE\…\Clients`,
   `HKCU\Software\…\Clients` 순서로 읽는다. 값이 없거나 비었거나 `0.0.0.0` 이면 없음.
   Windows 밖에서는 항상 있음으로 본다.
-- 없으면 런처 옆의 `MicrosoftEdgeWebview2Setup.exe`(Phase 5 에서 함께 넣는다)를 `/silent /install` 로 실행해 기다리고 다시 확인한다.
+- 없으면 런처 옆의 `MicrosoftEdgeWebview2Setup.exe`(5a `embedBootstrapper` + 5b 훅이 넣는다)를 `/silent /install` 로 실행해 기다리고 다시 확인한다.
   bootstrapper 의 종료 코드는 로그에만 남기고 판단은 두 번째 확인으로 한다. 앱의 job object 밖에서 런처가 직접 띄운다(4c 설치 파일과 같음).
 - 그래도 없거나 bootstrapper 가 없으면 한국어+영어 `MessageBoxW`(다운로드 주소 https://go.microsoft.com/fwlink/p/?LinkId=2124703,
   이유, `launcher.log` 경로)를 보이고 앱을 띄우지 않고 코드 `69`(`EXIT_WEBVIEW2_MISSING`)로 끝낸다. `launch-state.json` 은
@@ -382,6 +381,28 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
 - 이 호스트의 Windows 확인: `/tmp` 복사본(`http` feature 를 빼고 `HttpFetcher` 를 빈 구현으로)에서
   `cargo clippy -p acc-launcher --target x86_64-pc-windows-msvc --lib --bins -- -D warnings`(테스트는 ring 때문에 제외).
   **Windows 에서 확인할 것**: 실행 중 exe 이름 바꾸기 후 self-test·복구, `.old` 삭제가 실패했다가 다음 시작에 지워지는지.
+
+설치 파일에 넣기(5a, `tauri.windows.conf.json`, `scripts/build-launcher.mjs`):
+
+- **sidecar**: `bundle.externalBin = ["binaries/acc-launcher"]`. Tauri 는 `binaries/acc-launcher-<target-triple>.exe` 를 찾아
+  triple 을 뗀 이름(`acc-launcher.exe`)으로 앱 exe 옆에 설치한다(NSIS `File /oname=`, 제거 때 삭제도 Tauri 가 한다).
+  tauri-build 가 **앱 crate 를 컴파일할 때** 이 파일을 `target/<profile>/` 로 복사하고 없으면 빌드가 실패하므로, 이 항목은
+  Windows 대상에서만 Tauri 가 병합하는 `tauri.windows.conf.json` 에만 있다. Linux 에서의 앱 crate 빌드·테스트는 영향이 없다.
+- **빌드**: 같은 파일의 `build.beforeBuildCommand` 가 `pnpm build && pnpm build:launcher` 라서 Windows 의 모든 `pnpm tauri build`
+  (release.yml·windows-build.yml·수동)가 `cargo build --release -p acc-launcher` 를 다시 하고 결과를 `binaries/` 로 복사한다.
+  `pnpm tauri build` 의 자식 프로세스라 **같은 env(`ACC_VERSION`)** 를 본다. 대상은 Tauri CLI 의 `TAURI_ENV_TARGET_TRIPLE`
+  (없으면 호스트)이고 `binaries/` 는 git 에 넣지 않는다. 두 워크플로는 빌드 후 그 파일의 `--version` 이 `tauri.conf.json`
+  버전(release 는 태그의 `ACC_VERSION`)과 같은지 확인한다. `--config` override 에 `build` 를 넣으면 이 단계가 빠지므로 넣지 않는다.
+- **Windows 개발**: `tauri dev`·앱 crate 의 `cargo build/test/clippy` 전에 `app/` 에서 `pnpm build:launcher` 를 한 번 실행한다
+  (`beforeDevCommand` 는 그대로 `pnpm dev`). 런처 소스를 고친 뒤 dev 빌드에 반영하려면 다시 실행한다.
+- **WebView2**: `bundle.windows.webviewInstallMode = { "type": "embedBootstrapper", "silent": true }`(설치 파일 약 +1.8 MB,
+  설치 때 인터넷은 여전히 필요하지만 bootstrapper 를 받으러 가지 않는다). tauri-cli 2.12 NSIS 템플릿은 이 파일을
+  `$TEMP\MicrosoftEdgeWebview2Setup.exe` 로만 풀어 실행하고(그것도 `/UPDATE` 이면 건너뜀) `$INSTDIR` 에 남기지 않는다.
+  그래서 4e 가 찾는 런처 옆 `MicrosoftEdgeWebview2Setup.exe` 는 **5b 의 `NSIS_HOOK_POSTINSTALL`** 이
+  `!if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"` 안에서 `File "/oname=$INSTDIR\MicrosoftEdgeWebview2Setup.exe"
+  "${WEBVIEW2BOOTSTRAPPERPATH}"` 로 복사한다(Tauri 가 받은 같은 파일, `/UPDATE` 때도 실행되는 Install 섹션). Tauri 의 제거는
+  이 파일을 모르므로 5b 의 `NSIS_HOOK_PREUNINSTALL` 이 지운다. `bundle.resources` 로 따로 싣는 방법은 빌드 때 bootstrapper 를
+  한 번 더 받아야 해서 택하지 않았다. MSI 도 같은 sidecar·WebView2 설정으로 만들어지지만 런처 쪽 작업은 NSIS 기준이다.
 
 ### 런처 CLI 정리
 
@@ -426,11 +447,11 @@ externalBin, 바로가기, 예약 작업)은 아직 하지 않았다. 지금은 
 
 ### Phase 5 에서 해야 할 일(런처 쪽)
 
-- 런처를 `externalBin` 으로 넣기 — 앱과 **같은 빌드 단계(같은 `ACC_VERSION` env)** 에서 빌드.
+- ~~런처를 `externalBin` 으로 넣기 — 앱과 같은 빌드 단계(같은 `ACC_VERSION` env)에서 빌드.~~ 5a 에서 함(위).
 - `NSIS_HOOK_PREINSTALL`: 남아 있는 `acc-launcher.exe.old` 를 먼저 지우고(실행 중이 아니면 지워진다), 실행 중인
   `acc-launcher.exe` 를 `.old` 로 이름 바꾸기. 이름 바꾸기가 실패해도 설치는 계속하게.
 - `NSIS_HOOK_PREUNINSTALL`: 런처 종료, 예약 작업 삭제, `.old`·`.bad` 삭제.
-- `MicrosoftEdgeWebview2Setup.exe` 를 런처 옆에 넣기(4e).
+- `MicrosoftEdgeWebview2Setup.exe` 를 런처 옆에 넣기(4e) — 5a 는 `embedBootstrapper` 설정까지, 복사·삭제는 5b 훅.
 - 바로가기(시작 메뉴·바탕화면·자동 시작)를 `acc-launcher.exe` 로 바꾸기 — 그 전에는 예약 작업을 켜지 않는다(잠금 문제, 4c).
 - 예약 작업 `acc-launcher.exe --check-only`.
 - 앱 쪽: 업데이트를 직접 설치하지 말고 stage 후 75 로 끝내기(그래야 런처가 교체를 검사한다), heartbeat 쓰기.

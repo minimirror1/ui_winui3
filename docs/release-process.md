@@ -365,7 +365,10 @@ rm -rf src-tauri/icons/android src-tauri/icons/ios   # 데스크톱 전용 앱
 - **MSI(`wix`) 는 기본 설정 그대로** 둬서 en-US 로 나온다. NSIS 가 권장 경로이고 MSI 는
   기업 배포(GPO)용 보조 산출물이다. 한국어 MSI 가 필요해지면 `bundle.windows.wix.language`
   를 지정한다.
-- **WebView2 런타임** — `webviewInstallMode` 기본값은 `downloadBootstrapper` 로, **설치
-  시점에 인터넷이 필요**하다. 현장 PC 가 오프라인일 수 있다면
-  `embedBootstrapper`(설치 파일 비대) 또는 `offlineInstaller`(더 비대, 완전 오프라인) 로
-  바꿔야 한다. 현장 네트워크 상황이 확인되기 전에는 기본값을 유지한다.
+- **WebView2 런타임** — `webviewInstallMode = embedBootstrapper`(Phase 5a). bootstrapper(약 1.8 MB)를
+  설치 파일에 넣어 두므로 받으러 가지는 않지만, bootstrapper 가 런타임을 받으므로 **설치 시점에 인터넷은 여전히
+  필요**하다. 완전 오프라인이 필요하면 `offlineInstaller`(약 +127 MB). 같은 파일을 런처가 WebView2 복구에 쓴다
+  (`docs/remote-update.md` §10 "설치 파일에 넣기").
+- **런처 sidecar** — Windows 빌드는 `tauri.windows.conf.json` 이 병합되어 `acc-launcher.exe` 를 함께 설치하고,
+  `beforeBuildCommand` 가 `pnpm build:launcher` 로 런처를 먼저 빌드한다. Windows 에서 `tauri dev` 나 앱 crate 의
+  `cargo` 명령만 돌릴 때는 `app/` 에서 `pnpm build:launcher` 를 먼저 한 번 실행한다(없으면 tauri-build 가 실패한다).
