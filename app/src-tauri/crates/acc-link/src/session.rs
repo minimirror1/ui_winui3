@@ -240,8 +240,8 @@ impl SessionManager {
 
         let mut result = vec![0u8; session.total_len as usize];
         let mut offset = 0usize;
-        for idx in 0..usize::from(session.frag_cnt) {
-            let payload = session.fragment_payloads[idx].as_ref()?;
+        for payload in &session.fragment_payloads[..usize::from(session.frag_cnt)] {
+            let payload = payload.as_ref()?;
             let end = offset.checked_add(payload.len())?;
             if end > result.len() {
                 return None;
