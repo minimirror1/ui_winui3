@@ -15,6 +15,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use acc_launcher::check::platform_key;
@@ -150,6 +151,12 @@ impl Case {
     }
 
     fn supervise(&self, plan: &str) -> Run {
+        // One `supervise` at a time in this test binary. Its `launcher.lock` is an flock, owned by
+        // the open file description: a child forked meanwhile by another test thread shares it
+        // until its exec, so a lock dropped in that window stays held and the next `supervise` of
+        // the same case finds "another launcher". Serialized, no other thread forks then.
+        static SUPERVISING: Mutex<()> = Mutex::new(());
+        let _one_at_a_time = SUPERVISING.lock().unwrap_or_else(PoisonError::into_inner);
         let d = self.d();
         let exe = self
             .missing_exe
