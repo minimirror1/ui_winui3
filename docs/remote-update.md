@@ -246,7 +246,9 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
 
 4a 가 하는 일:
 
-- 런처와 같은 폴더의 `Animatronics Control Center.exe`(`tauri.conf.json` `productName`)를 실행한다.
+- 런처와 같은 폴더의 `animatronics-control-center.exe`(`tauri.conf.json` `mainBinaryName`, Cargo 패키지 이름과 같게 고정)를
+  실행한다. 그 파일이 없고 예전 이름 `Animatronics Control Center.exe` 만 있으면 그것을 실행하고 로그에 남긴다.
+  `ACC_LAUNCHER_APP_EXE` 가 있으면 그것이 언제나 우선한다.
   `--launcher-` 로 시작하는 인자만 빼고 나머지 인자는 그대로 넘긴다. 그다음 앱이 끝날 때까지 기다렸다가 **앱의 종료 코드로 그대로 종료**한다.
   앱을 실행조차 못 하면(파일 없음 등) 런처는 코드 `70` 으로 종료하고 이유를 로그에 남긴다.
 - Windows: 앱을 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job Object 에 넣는다. 그래서 런처가 죽으면 앱도 함께 죽는다.

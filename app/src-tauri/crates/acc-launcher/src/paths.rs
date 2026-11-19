@@ -12,8 +12,7 @@ pub const DATA_DIR_ENV: &str = "ACC_LAUNCHER_DATA_DIR";
 /// `tauri.conf.json` `identifier`: Tauri's `app_local_data_dir()` is `<local data root>/<this>`.
 pub const APP_IDENTIFIER: &str = "com.animatronics.controlcenter";
 
-/// `tauri.conf.json` `productName`. With no `mainBinaryName` set, the Windows bundle installs the
-/// app as `<productName>.exe`.
+/// `tauri.conf.json` `productName`: display strings and the install folder, not the exe name.
 pub const PRODUCT_NAME: &str = "Animatronics Control Center";
 
 /// `ACC_VERSION` or else `tauri.conf.json` `version`, compiled in by `build.rs`: the version of the
@@ -21,22 +20,38 @@ pub const PRODUCT_NAME: &str = "Animatronics Control Center";
 /// `launch-state.json`.
 pub const APP_VERSION: &str = env!("ACC_LAUNCHER_APP_VERSION");
 
-/// The app's file name next to the launcher in an installed copy.
+/// The app's file name next to the launcher in an installed copy: `tauri.conf.json`
+/// `mainBinaryName` (pinned to the Cargo package name) plus the platform's exe suffix.
 #[cfg(windows)]
-pub const APP_EXE_NAME: &str = "Animatronics Control Center.exe";
-#[cfg(target_os = "macos")]
-pub const APP_EXE_NAME: &str = PRODUCT_NAME;
-/// Linux bundles keep the Cargo binary name.
-#[cfg(not(any(windows, target_os = "macos")))]
+pub const APP_EXE_NAME: &str = "animatronics-control-center.exe";
+#[cfg(not(windows))]
 pub const APP_EXE_NAME: &str = "animatronics-control-center";
 
-/// The app executable: `override_exe` when set and non-empty, else [`APP_EXE_NAME`] in the
-/// launcher's own directory.
-pub fn app_exe(launcher_exe: &Path, override_exe: Option<OsString>) -> PathBuf {
-    match override_exe.filter(|v| !v.is_empty()) {
-        Some(exe) => PathBuf::from(exe),
-        None => launcher_exe.with_file_name(APP_EXE_NAME),
+/// What the launcher used to look for (`<productName>.exe`). No released installer has used this
+/// name, but a copy that does is started rather than "repaired".
+#[cfg(windows)]
+pub const LEGACY_APP_EXE_NAME: &str = "Animatronics Control Center.exe";
+#[cfg(not(windows))]
+pub const LEGACY_APP_EXE_NAME: &str = PRODUCT_NAME;
+
+/// The app executable: `override_exe` when set and non-empty; else [`APP_EXE_NAME`] in the
+/// launcher's own directory, unless only [`LEGACY_APP_EXE_NAME`] is there (logged). A missing
+/// exe still resolves to [`APP_EXE_NAME`], which is what a repair reinstalls.
+pub fn app_exe(
+    launcher_exe: &Path,
+    override_exe: Option<OsString>,
+    log: &mut dyn FnMut(&str),
+) -> PathBuf {
+    if let Some(exe) = override_exe.filter(|v| !v.is_empty()) {
+        return PathBuf::from(exe);
     }
+    let exe = launcher_exe.with_file_name(APP_EXE_NAME);
+    let legacy = launcher_exe.with_file_name(LEGACY_APP_EXE_NAME);
+    if !exe.exists() && legacy.is_file() {
+        log(&format!("{exe:?} is missing; starting legacy {legacy:?}"));
+        return legacy;
+    }
+    exe
 }
 
 /// The app's data directory (what the app gets from `app_local_data_dir()`): [`DATA_DIR_ENV`]
@@ -80,20 +95,58 @@ mod tests {
         move |name| map.get(name).cloned()
     }
 
+    fn resolve(launcher: &Path, override_exe: Option<OsString>) -> (PathBuf, Vec<String>) {
+        let mut lines = Vec::new();
+        let exe = app_exe(launcher, override_exe, &mut |l: &str| {
+            lines.push(l.to_owned())
+        });
+        (exe, lines)
+    }
+
     #[test]
     fn app_exe_sits_next_to_the_launcher_unless_overridden() {
         let launcher = Path::new("install").join("acc-launcher.exe");
+        let next_to = Path::new("install").join(APP_EXE_NAME);
+        assert_eq!(resolve(&launcher, None), (next_to.clone(), vec![]));
+        assert_eq!(resolve(&launcher, Some(OsString::new())), (next_to, vec![]));
         assert_eq!(
-            app_exe(&launcher, None),
-            Path::new("install").join(APP_EXE_NAME)
+            resolve(&launcher, Some("other/app".into())),
+            (PathBuf::from("other/app"), vec![])
         );
-        assert_eq!(
-            app_exe(&launcher, Some(OsString::new())),
-            Path::new("install").join(APP_EXE_NAME)
+    }
+
+    #[test]
+    fn legacy_exe_is_used_only_when_the_primary_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir.path().join("acc-launcher.exe");
+        let (primary, legacy) = (
+            dir.path().join(APP_EXE_NAME),
+            dir.path().join(LEGACY_APP_EXE_NAME),
         );
+
+        // Neither: the primary name, so the repair path reinstalls the right file.
+        assert_eq!(resolve(&launcher, None), (primary.clone(), vec![]));
+
+        std::fs::write(&legacy, b"legacy").unwrap();
+        let (exe, lines) = resolve(&launcher, None);
+        assert_eq!(exe, legacy);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains(LEGACY_APP_EXE_NAME), "{lines:?}");
+
+        std::fs::write(&primary, b"app").unwrap();
+        assert_eq!(resolve(&launcher, None), (primary, vec![]));
+    }
+
+    #[test]
+    fn override_beats_primary_and_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir.path().join("acc-launcher.exe");
+        std::fs::write(dir.path().join(APP_EXE_NAME), b"app").unwrap();
+        std::fs::write(dir.path().join(LEGACY_APP_EXE_NAME), b"legacy").unwrap();
+        let chosen = dir.path().join("custom-app");
         assert_eq!(
-            app_exe(&launcher, Some("other/app".into())),
-            PathBuf::from("other/app")
+            resolve(&launcher, Some(chosen.clone().into_os_string())),
+            (chosen, vec![])
         );
     }
 
@@ -147,11 +200,25 @@ mod tests {
             crate::build_version::select(option_env!("ACC_VERSION"), conf_version),
             APP_VERSION
         );
-        assert!(
-            conf.get("mainBinaryName").is_none(),
-            "mainBinaryName now names the installed exe; update APP_EXE_NAME"
+        // `mainBinaryName` names the installed exe; pinned to the Cargo package name so the
+        // bundle, the launcher, and earlier installs (which used the package name) agree.
+        let main_binary = conf["mainBinaryName"]
+            .as_str()
+            .expect("mainBinaryName is set");
+        assert_eq!(
+            format!("{main_binary}{}", std::env::consts::EXE_SUFFIX),
+            APP_EXE_NAME
         );
-        #[cfg(windows)]
-        assert_eq!(APP_EXE_NAME, format!("{PRODUCT_NAME}.exe"));
+        let cargo = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
+        let cargo = format!("\n{}", std::fs::read_to_string(cargo).unwrap());
+        let package = cargo
+            .split("\n[")
+            .find(|section| section.starts_with("package]"))
+            .expect("[package] section");
+        let name = package
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("name = "))
+            .expect("package name");
+        assert_eq!(name.trim_matches('"'), main_binary);
     }
 }

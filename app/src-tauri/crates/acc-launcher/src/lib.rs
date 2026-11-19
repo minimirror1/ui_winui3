@@ -294,7 +294,7 @@ pub fn run() -> i32 {
         };
     }
 
-    let exe = paths::app_exe(&own, std::env::var_os(paths::APP_EXE_ENV));
+    let exe = paths::app_exe(&own, std::env::var_os(paths::APP_EXE_ENV), &mut log);
     let skip_webview2 = std::env::var(webview2::SKIP_ENV).ok();
     let bootstrapper = own.with_file_name(webview2::BOOTSTRAPPER_NAME);
     let gate = Gate {
