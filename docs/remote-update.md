@@ -463,15 +463,45 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
   (런처가 그 설치를 기다리는 중일 수 있고, 이어지는 설치가 작업을 다시 만든다). 이어서 `.old`·`.bad`·bootstrapper 삭제.
 - **`NSIS_HOOK_POSTUNINSTALL`**: Tauri 의 제거는 앱 exe 를 가리키는 바로가기만 지우므로, 같은 세 경로에서 런처를 가리키는
   바로가기를 고정 해제 후 지운다(`/UPDATE` 가 아닐 때만, Tauri 와 같은 조건).
-- **설치 후 실행**: 완료 페이지의 "실행"(`RunMainBinary`)과 passive/silent 의 `/R`(`.onInstSuccess`)은 템플릿의 함수가
-  `${MAINBINARYNAME}.exe` 를 직접 실행하고, NSIS 는 같은 이름의 함수를 다시 정의할 수 없어 훅으로는 바꿀 수 없다(바꾸려면
-  `bundle.windows.nsis.template` 로 템플릿 전체를 가져와야 해서 택하지 않았다). 그렇게 뜬 앱은 런처 없이 돌다가 다음에
-  바로가기로 실행할 때부터 감시된다. 런처의 설치(`/P /UPDATE`)는 `/R` 을 쓰지 않는다. 앱 쪽 업데이터는 5d 부터 런처 밑에서는
-  설치 파일을 직접 실행하지 않고 75 로 넘긴다(아래). 런처 없이 뜬 앱의 직접 설치(Phase 2)만 아직 `/R` 로 다시 띄운다.
-- 확인: NSIS 는 이 호스트에서 컴파일되지 않는다. `release-config.test.ts` 가 훅 파일의 매크로·명령·경로와 설정 연결을 검사하고,
-  실제 컴파일은 Windows CI 의 `pnpm tauri build --bundles nsis,msi`(windows-build.yml)가 처음이다.
+- **설치 후 실행 → 런처**(커스텀 템플릿 `app/src-tauri/windows/installer.nsi`, `tauri.windows.conf.json` 의
+  `bundle.windows.nsis.template`): 완료 페이지의 "실행"(`RunMainBinary`)과 passive/silent 의 `/R`(`.onInstSuccess`)은 Tauri
+  템플릿에서 `${MAINBINARYNAME}.exe` 를 직접 실행한다. NSIS 는 같은 이름의 함수를 다시 정의할 수 없어 훅으로는 바꿀 수 없으므로
+  tauri-cli **2.12.0** 의 `installer.nsi` 를 그대로 복사하고 두 줄만 `nsis_tauri_utils::RunAsUser "$INSTDIR\acc-launcher.exe"`
+  로 바꿨다(인자는 그대로: 완료 페이지는 `""`, `/R` 은 `/ARGS` 의 `$R0`). 사용자 권한 실행(`RunAsUser`)도 그대로다. 런처는
+  `--launcher-*`·`--check-only`·`--self-test`·`--version` 이 아닌 인자를 순서대로 앱에 넘기므로(`args::partition`) 앱은 전과
+  같은 인자를 받는다. 바뀐 줄과 맨 위 출처 설명은 모두 `; ACC:` 주석으로 표시했다. `.onGUIEnd`·훅 `!include` 등 나머지는
+  upstream 과 같다. 대상 앱 exe 의 Restart Manager 종료(`CheckIfAppIsRunning`), 파일 연결·URL 프로토콜, 레지스트리의
+  `MainBinaryName` 은 바꾸지 않았다.
+  - 설치 경로별로 확인한 결과 — **두 번 뜨는 경우는 없다**:
+    - 런처가 설치(앱의 75 핸드오프, 시작 시 staged 설치, `--check-only` 직접 설치, 4d 복구 재설치): 모두 `NsisInstaller`
+      (`NSIS_ARGS = ["/P", "/UPDATE"]`, `/R` 없음)이고 런처가 설치를 기다린 뒤 앱을 직접 다시 띄운다. 템플릿의 `/R` 분기는
+      타지 않는다.
+    - 앱이 직접 설치(`install_route` 가 `Direct`: 런처 없이 뜬 앱, 잠금 없는 두 번째 런처·핸드오프 상한을 다 쓴 실행 밑의 앱):
+      tauri-plugin-updater 2.13.1 이 `installMode: "passive"` 에 대해 `/P /UPDATE /R /ARGS <앱 인자>` 로 설치 파일을
+      `ShellExecute` 하고 바로 `process::exit(0)` 한다. 앱을 띄운 런처가 있었다면 그 런처는 종료 코드 0 을 정상 종료로 보고
+      다시 띄우지 않고 끝난다(`classify` → `Normal`). 그래서 설치 뒤에 앱을 띄우는 것은 `/R` 하나뿐이고, 이제는 런처를 띄워
+      앱이 **처음부터 감시**된다(전에는 런처 없이 돌다가 다음 바로가기 실행부터 감시). 그 런처가 시작할 때 `swap::cleanup_old`
+      가 `.old` 정리·self-test 도 한다.
+    - 사람이 설치 파일을 대화형으로 실행: 완료 페이지 "실행" 상자가 런처를 띄운다. 실행 중이던 앱은 `CheckIfAppIsRunning`
+      이 닫고, 그 앱의 런처는 다시 띄우지 않고 끝나므로(위 PREINSTALL 항목) 보통 하나만 뜬다. 다만 옛 런처가 아직 살아 있는
+      동안이면 새 런처는 잠금 없이(`another launcher holds the supervisor lock`) 앱을 띄운다 — 전에 앱이 직접 뜨던 것과 같은
+      개수다(앱에 single-instance 처리는 없다).
+  - **Tauri CLI 를 올릴 때 다시 맞추기**: `crates/acc-launcher/tests/nsis_template.rs` 가 (1) 설정 연결, (2) 두 실행 줄과
+    `/ARGS`, 훅 `!include`·`NSIS_HOOK_*` 삽입, 앱 exe 를 직접 실행하는 줄이 없음, (3) `; ACC:` 줄을 지우고 런처 경로를
+    `${MAINBINARYNAME}.exe` 로 되돌리면 upstream 2.12.0 템플릿의 SHA-256 과 같음, (4) `app/pnpm-lock.yaml` 의
+    `@tauri-apps/cli` 가 2.12.0 인지 검사한다. CLI 를 올리면 (4) 가 실패한다. 그때: 새 버전의 tauri 저장소
+    `crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi` 를 받아(태그 `tauri-cli-v<버전>`) 그대로 덮어쓰고, 맨 위
+    `; ACC:` 출처 설명과 두 `RunAsUser` 줄 교체를 다시 적용한 뒤, 테스트의 `UPSTREAM_CLI` 와 `UPSTREAM_SHA256`
+    (받은 원본 파일, LF 기준 `sha256sum`)을 고친다. upstream 이 `RunMainBinary`·`.onInstSuccess`·훅 매크로 이름을 바꿨으면
+    `hooks.nsh` 와 이 항목도 같이 본다.
+- 확인: NSIS 는 이 호스트에서 컴파일되지 않는다. `release-config.test.ts` 가 훅 파일의 매크로·명령·경로와 설정 연결을,
+  `nsis_template.rs` 가 커스텀 템플릿을 검사하고, 실제 컴파일은 Windows CI 의 `pnpm tauri build --bundles nsis,msi`
+  (windows-build.yml)가 처음이다.
   **Windows 에서 확인할 것**: 새 설치·`/P /UPDATE`·1.1.19 에서 업데이트 후 바로가기 대상·아이콘, 완료 페이지 바탕화면 상자,
   `schtasks /Query /TN "ACC Update Check"`, 실행 중 런처가 설치를 띄운 경우 `.old` 이름 바꾸기, 제거 후 작업·바로가기·`.old` 가 없는지.
+  완료 페이지 "실행" 상자와 `setup.exe /P /R /ARGS --foo` 뒤에 `acc-launcher.exe` 가 사용자(비관리자) 권한으로 뜨고 그 자식으로
+  앱이 뜨는지(작업 관리자 / `launcher.log`, `--foo` 가 앱에 전달), 런처 밑 "지금 설치"(75) 와 런처 없이 뜬 앱의 직접 설치 뒤
+  앱·런처가 각각 하나씩만 떠 있는지.
 
 앱 쪽 핸드오프·heartbeat(5d, `src/updater.rs`, `src/launch.rs`, 판단은 `acc_update::handoff`):
 
@@ -486,7 +516,8 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
   서비스를 멈추고 `RunEvent::Exit` 가 `clean_exit` 를 남긴다. Windows 에서 tao 의 `run` 은 이 코드로 `process::exit` 한다
   (tauri 2.12.1 / tauri-runtime-wry 2.12.1 / tao 0.37.1 소스로 확인). 앱은 설치 파일을 실행하지 않는다.
   stage 가 실패하면 오류를 보여 주고 끝내지 않는다.
-- **Direct 일 때**(런처 없이 뜬 앱, dev 실행): Phase 2 그대로 plugin 이 설치 파일을 `/R` 로 실행한다.
+- **Direct 일 때**(런처 없이 뜬 앱, dev 실행): Phase 2 그대로 plugin 이 설치 파일을 `/R` 로 실행한다. 설치가 끝나면 `/R` 은
+  커스텀 템플릿에 따라 앱이 아니라 런처를 띄운다(위 "설치 후 실행 → 런처").
 - **heartbeat**: `app_frontend_ready` 첫 호출 때 tokio interval(30 s, 첫 tick 즉시)이 시작되고, 매번 `run_on_main_thread` 로
   메인(event loop) 스레드에서 파일을 쓴다(`launch_state::touch_heartbeat`, 내용은 시각, 실패 무시). 그래서 메인 스레드가
   멈추면 heartbeat 도 멈춘다. WebView 의 JS 만 멈춘 경우는 잡지 못한다 — 프런트엔드 타이머로 하면 최소화된 창에서 브라우저가
