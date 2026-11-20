@@ -92,6 +92,20 @@ export interface UpdaterStatus {
   launchFailure: string | null;
 }
 
+/** The client channels (`endpoints::parse_channel`). */
+export type UpdateChannel = "stable" | "canary";
+
+/** Where the effective channel came from (`endpoints::ChannelSource`). */
+export type UpdateChannelSource = "env" | "endpointsFile" | "default";
+
+/** Mirrors `endpoints::ChannelStatus` (`channel_status_serializes_as_the_settings_card_reads_it`). */
+export interface UpdateChannelStatus {
+  channel: UpdateChannel;
+  source: UpdateChannelSource;
+  /** `ACC_UPDATE_CHANNEL` decides; the setting has no effect until it is removed. */
+  envLocked: boolean;
+}
+
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
 export function getUpdaterStatus(): Promise<UpdaterStatus> {
   return tauriInvoke<UpdaterStatus>("updater_status");
@@ -109,6 +123,20 @@ export function updaterCheckNow(): Promise<UpdaterStatus> {
  */
 export function updaterInstallNow(): Promise<UpdaterStatus> {
   return invoke<UpdaterStatus>("updater_install_now");
+}
+
+/** The effective update channel and its source; quiet on failure, like `getUpdaterStatus`. */
+export function getUpdateChannel(): Promise<UpdateChannelStatus> {
+  return tauriInvoke<UpdateChannelStatus>("updater_channel_status");
+}
+
+/**
+ * Writes the channel (and that channel's endpoints) to `update-endpoints.json`, which the launcher
+ * reads too, then Rust re-checks on the new channel in the background (`updater://status`).
+ * Refused while a check or install runs.
+ */
+export function setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelStatus> {
+  return invoke<UpdateChannelStatus>("updater_set_channel", { channel });
 }
 
 /** Tells Rust the React app has mounted — the point at which a launch counts as having started. */

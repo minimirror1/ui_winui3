@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import i18n from "@/i18n";
-import { updaterCheckNow, updaterInstallNow, type UpdaterStatus } from "@/ipc/updater";
+import {
+  getUpdateChannel,
+  setUpdateChannel,
+  updaterCheckNow,
+  updaterInstallNow,
+  type UpdateChannelStatus,
+  type UpdaterStatus,
+} from "@/ipc/updater";
 import { selectUpdateView, updaterInitialState, useUpdaterStore, type UpdateViewKind } from "@/stores/updaterStore";
 import { makeUpdaterStatus } from "@/test/fixtures";
 import { UpdateCard } from "./UpdateCard";
 
 vi.mock("@/ipc/updater", () => ({
   getUpdaterStatus: vi.fn(),
+  getUpdateChannel: vi.fn(),
+  setUpdateChannel: vi.fn(),
   onUpdaterStatus: vi.fn(),
   onUpdaterProgress: vi.fn(),
   updaterCheckNow: vi.fn(),
@@ -16,6 +25,8 @@ vi.mock("@/ipc/updater", () => ({
 
 const checkNowMock = vi.mocked(updaterCheckNow);
 const installNowMock = vi.mocked(updaterInstallNow);
+const getChannelMock = vi.mocked(getUpdateChannel);
+const setChannelMock = vi.mocked(setUpdateChannel);
 
 const OFFER = {
   version: "1.1.20",
@@ -42,6 +53,15 @@ function show(overrides: Partial<UpdaterStatus> = {}) {
 const checkButton = () => screen.getByRole("button", { name: "지금 확인" });
 const installButton = () => screen.getByRole("button", { name: "지금 설치" });
 const headline = () => screen.getByRole("status");
+const channelSelect = () => screen.getByRole("combobox", { name: "채널" });
+
+/** Renders the card with `getUpdateChannel` answering `channel`, and waits for it. */
+async function renderWithChannel(channel: UpdateChannelStatus) {
+  getChannelMock.mockResolvedValue(channel);
+  await act(async () => {
+    render(<UpdateCard />);
+  });
+}
 
 /** One status per view kind, with what the card must say and which buttons it must leave on. */
 const KINDS: {
@@ -102,6 +122,10 @@ describe("Settings — UpdateCard", () => {
   beforeEach(() => {
     checkNowMock.mockReset();
     installNowMock.mockReset();
+    getChannelMock.mockReset();
+    setChannelMock.mockReset();
+    // No backend by default: the selector stays off and falls back to `status.channel`.
+    getChannelMock.mockRejectedValue(new Error("no tauri backend"));
     useUpdaterStore.setState(updaterInitialState);
   });
 
@@ -133,7 +157,7 @@ describe("Settings — UpdateCard", () => {
   it("before the first status arrives: placeholders, and a check is still allowed", () => {
     render(<UpdateCard />);
 
-    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.getAllByText("—")).toHaveLength(1);
     expect(screen.getByText("확인한 적 없음")).toBeInTheDocument();
     expect(headline()).toHaveTextContent("아직 확인하지 않았습니다");
     expect(checkButton()).toBeEnabled();
@@ -146,7 +170,7 @@ describe("Settings — UpdateCard", () => {
     show({ currentVersion: "1.1.19", channel: "stable", lastCheckAt: "2026-11-10T01:02:03Z", state: "upToDate" });
 
     expect(screen.getByText("1.1.19")).toBeInTheDocument();
-    expect(screen.getByText("stable")).toBeInTheDocument();
+    expect(channelSelect()).toHaveValue("stable");
     expect(screen.getByText(new Date("2026-11-10T01:02:03Z").toLocaleString("ko"))).toBeInTheDocument();
 
     show({ lastCheckAt: null });
@@ -339,6 +363,80 @@ describe("Settings — UpdateCard", () => {
     expect(checkButton()).toBeEnabled();
   });
 
+  it("channel: reads it on mount and shows the channel, its source and the canary warning", async () => {
+    await renderWithChannel({ channel: "canary", source: "endpointsFile", envLocked: false });
+    show({ state: "upToDate", channel: "canary" });
+
+    expect(getChannelMock).toHaveBeenCalledTimes(1);
+    expect(channelSelect()).toHaveValue("canary");
+    expect(channelSelect()).toBeEnabled();
+    expect(screen.getByText("적용 기준: 이 PC의 채널 설정")).toBeInTheDocument();
+    expect(screen.getByText(/정식 배포 전\(pre-release\)/)).toBeInTheDocument();
+  });
+
+  it("channel: stable from the default shows no canary warning", async () => {
+    await renderWithChannel({ channel: "stable", source: "default", envLocked: false });
+
+    expect(channelSelect()).toHaveValue("stable");
+    expect(screen.getByText("적용 기준: 기본값")).toBeInTheDocument();
+    expect(screen.queryByText(/pre-release/)).not.toBeInTheDocument();
+  });
+
+  it("channel: pinned by ACC_UPDATE_CHANNEL, the selector is off and says why", async () => {
+    await renderWithChannel({ channel: "stable", source: "env", envLocked: true });
+    show({ state: "upToDate" });
+
+    expect(channelSelect()).toBeDisabled();
+    expect(screen.getByText("적용 기준: 환경 변수 ACC_UPDATE_CHANNEL")).toBeInTheDocument();
+    expect(screen.getByText(/채널을 stable\(으\)로 고정하고 있어 여기서 바꿀 수 없습니다/)).toBeInTheDocument();
+  });
+
+  it("channel: choosing canary calls the set command and shows what Rust answered", async () => {
+    await renderWithChannel({ channel: "stable", source: "default", envLocked: false });
+    setChannelMock.mockResolvedValue({ channel: "canary", source: "endpointsFile", envLocked: false });
+
+    await act(async () => {
+      fireEvent.change(channelSelect(), { target: { value: "canary" } });
+    });
+
+    expect(setChannelMock).toHaveBeenCalledWith("canary");
+    expect(channelSelect()).toHaveValue("canary");
+    expect(screen.getByText("적용 기준: 이 PC의 채널 설정")).toBeInTheDocument();
+    expect(screen.getByText(/정식 배포 전\(pre-release\)/)).toBeInTheDocument();
+  });
+
+  it("channel: a refused change shows the message and keeps the old channel", async () => {
+    await renderWithChannel({ channel: "stable", source: "default", envLocked: false });
+    setChannelMock.mockRejectedValue(new Error("An update check or install is running"));
+
+    await act(async () => {
+      fireEvent.change(channelSelect(), { target: { value: "canary" } });
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("An update check or install is running");
+    expect(channelSelect()).toHaveValue("stable");
+    expect(channelSelect()).toBeEnabled();
+  });
+
+  it.each(["checking", "downloading", "installing"] as const)(
+    "channel: off while %s, so a running check cannot overwrite the new endpoints",
+    async (state) => {
+      await renderWithChannel({ channel: "stable", source: "default", envLocked: false });
+      show({ state });
+
+      expect(channelSelect()).toBeDisabled();
+    },
+  );
+
+  it("channel: off until it has been read, showing the status' channel meanwhile", () => {
+    render(<UpdateCard />);
+    show({ channel: "canary" });
+
+    expect(channelSelect()).toBeDisabled();
+    expect(channelSelect()).toHaveValue("canary");
+    expect(screen.queryByText(/적용 기준/)).not.toBeInTheDocument();
+  });
+
   it("renders in English too", async () => {
     await act(async () => {
       await i18n.changeLanguage("en");
@@ -352,5 +450,6 @@ describe("Settings — UpdateCard", () => {
     expect(screen.getByText("Never checked")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Install now" })).toBeEnabled();
+    expect(screen.getByRole("option", { name: "Canary" })).toBeInTheDocument();
   });
 });

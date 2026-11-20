@@ -1,6 +1,9 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Select } from "@/components/ui/select";
+import type { UpdateChannel, UpdateChannelSource } from "@/ipc/updater";
 import {
   BUSY_LABEL_KEY,
   formatUpdateError,
@@ -10,6 +13,12 @@ import {
 import { selectUpdateActions, selectUpdateView, useUpdaterStore } from "@/stores/updaterStore";
 
 const megabytes = (bytes: number) => (bytes / 1_048_576).toFixed(1);
+
+const CHANNEL_SOURCE_KEY: Record<UpdateChannelSource, string> = {
+  env: "Update_Channel_Source_Env",
+  endpointsFile: "Update_Channel_Source_EndpointsFile",
+  default: "Update_Channel_Source_Default",
+};
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
@@ -25,6 +34,10 @@ function InfoRow({ label, value }: { label: string; value: string }) {
  * `App.tsx` keeps current from the Rust updater (`useUpdaterEvents`): what is installed, when it
  * last checked, what it is doing now, why it failed or is off, and what it waits for before a
  * restart. Check/install themselves are Rust commands — nothing here decides anything.
+ *
+ * The channel selector writes `update-endpoints.json` through Rust (`updater_set_channel`), which
+ * the launcher reads too. It is off until the channel has been read, while anything runs, and
+ * whenever `ACC_UPDATE_CHANNEL` decides (the setting would have no effect).
  */
 export function UpdateCard() {
   const { t, i18n } = useTranslation();
@@ -34,9 +47,20 @@ export function UpdateCard() {
   const busy = useUpdaterStore((state) => state.checkBusy || state.installBusy);
   const checkNow = useUpdaterStore((state) => state.checkNow);
   const installNow = useUpdaterStore((state) => state.installNow);
+  const channel = useUpdaterStore((state) => state.channel);
+  const channelBusy = useUpdaterStore((state) => state.channelBusy);
+  const loadChannel = useUpdaterStore((state) => state.loadChannel);
+  const setChannel = useUpdaterStore((state) => state.setChannel);
+
+  useEffect(() => {
+    void loadChannel();
+  }, [loadChannel]);
 
   const view = selectUpdateView(status, commandError);
   const { canCheck, canInstall } = selectUpdateActions(status);
+  const running = status?.state === "checking" || status?.state === "downloading" || status?.state === "installing";
+  const channelValue: UpdateChannel = channel?.channel ?? (status?.channel === "canary" ? "canary" : "stable");
+  const channelLocked = channel === null || channel.envLocked || busy || channelBusy || running;
 
   // The kill switch is a banner of its own; the line below keeps saying what the updater is doing.
   const shown = view === "required" ? (status?.state ?? "idle") : view;
@@ -71,7 +95,6 @@ export function UpdateCard() {
 
       <dl className="space-y-1">
         <InfoRow label={t("Update_Field_CurrentVersion")} value={status?.currentVersion ?? "—"} />
-        <InfoRow label={t("Update_Field_Channel")} value={status?.channel ?? "—"} />
         <InfoRow
           label={t("Update_Field_LastCheck")}
           value={
@@ -81,6 +104,38 @@ export function UpdateCard() {
           }
         />
       </dl>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="update-channel" className="text-sm">
+            {t("Update_Field_Channel")}
+          </label>
+          <Select
+            id="update-channel"
+            value={channelValue}
+            disabled={channelLocked}
+            onChange={(event) => void setChannel(event.target.value as UpdateChannel)}
+          >
+            <option value="stable">{t("Update_Channel_Stable")}</option>
+            <option value="canary">{t("Update_Channel_Canary")}</option>
+          </Select>
+        </div>
+        {channel && (
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t("Update_Channel_Source", { source: t(CHANNEL_SOURCE_KEY[channel.source]) })}
+          </p>
+        )}
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {channel?.envLocked
+            ? t("Update_Channel_EnvLocked", { channel: channel.channel })
+            : t("Update_Channel_Hint")}
+        </p>
+        {channelValue === "canary" && (
+          <p className="rounded border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] px-3 py-2 text-xs text-[var(--conn-caution-fg)]">
+            {t("Update_Channel_CanaryWarning")}
+          </p>
+        )}
+      </div>
 
       {view === "required" && (
         <p

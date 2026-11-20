@@ -36,7 +36,8 @@ use std::time::{Duration, Instant};
 
 use acc_update::config::{evaluate, plugin_settings, Configured, COMPILED_PUBKEYS};
 use acc_update::endpoints::{
-    client_channel, default_endpoints_for, fetch_first_ok, EndpointCache, ENDPOINT_CACHE_FILE,
+    client_channel, default_endpoints_for, fetch_first_ok, set_client_channel, ChannelStatus,
+    EndpointCache, ENDPOINT_CACHE_FILE,
 };
 use acc_update::handoff::{
     install_route, stage_verified, HandoffError, InstallRoute, LAUNCHED_BY_ENV, UPDATES_DIR,
@@ -179,6 +180,46 @@ pub async fn updater_install_now(app: AppHandle) -> Result<UpdaterStatus, String
         install(&background).await;
     });
     Ok(snapshot(&app))
+}
+
+/// Settings › 앱 › 업데이트 채널: the effective channel, where it came from, and whether
+/// `ACC_UPDATE_CHANNEL` pins it (the same `client_channel` the checks and the launcher use).
+#[tauri::command]
+pub fn updater_channel_status(app: AppHandle) -> ChannelStatus {
+    let rt = runtime(&app);
+    client_channel(&EndpointCache::load(&rt.data_dir.join(ENDPOINT_CACHE_FILE))).status()
+}
+
+/// Changes the channel: rewrites `update-endpoints.json` (`channel` + that channel's endpoints,
+/// `endpoints::set_client_channel`), which the launcher reads too. Refused while a check or install
+/// runs, so a check that fetched from the old channel cannot remember its endpoints over the new
+/// ones. Drops what the last check offered (it came from the old channel) and checks again on the
+/// new one in the background; its result arrives as `updater://status`.
+#[tauri::command]
+pub async fn updater_set_channel(app: AppHandle, channel: String) -> Result<ChannelStatus, String> {
+    let status = {
+        let rt = runtime(&app);
+        let Ok(_working) = rt.working.try_lock() else {
+            return Err(
+                "An update check or install is running; try again when it has finished.".into(),
+            );
+        };
+        let path = rt.data_dir.join(ENDPOINT_CACHE_FILE);
+        set_client_channel(&path, &channel).map_err(|error| error.to_string())?;
+        set_pending(&app, None);
+        let resolved = client_channel(&EndpointCache::load(&path));
+        update_status(&app, |current| {
+            current.channel = resolved.channel.to_owned()
+        });
+        resolved.status()
+    };
+    tracing::info!(channel = %status.channel, env_locked = status.env_locked, "updater: channel set in settings");
+
+    let background = app.clone();
+    tauri::async_runtime::spawn(async move {
+        check_and_install(&background).await;
+    });
+    Ok(status)
 }
 
 // --- status plumbing ------------------------------------------------------------------------

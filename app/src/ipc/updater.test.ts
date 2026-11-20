@@ -7,13 +7,16 @@ import { listen } from "@tauri-apps/api/event";
 import { useToastStore } from "@/stores/toastStore";
 import {
   appFrontendReady,
+  getUpdateChannel,
   getUpdaterStatus,
   onUpdaterProgress,
   onUpdaterStatus,
+  setUpdateChannel,
   updaterCheckNow,
   updaterInstallNow,
   type AvailableUpdate,
   type DownloadProgress,
+  type UpdateChannelStatus,
   type UpdateError,
   type UpdaterStatus,
 } from "./updater";
@@ -71,6 +74,10 @@ const ERROR_KEYS: Record<keyof UpdateError, true> = {
 
 const sortedKeys = (value: object) => Object.keys(value).sort();
 
+/** `endpoints::ChannelStatus` as `channel_status_serializes_as_the_settings_card_reads_it` pins it. */
+const RUST_CHANNEL_STATUS = { channel: "canary", source: "endpointsFile", envLocked: false };
+const CHANNEL_KEYS: Record<keyof UpdateChannelStatus, true> = { channel: true, source: true, envLocked: true };
+
 describe("ipc/updater — TypeScript mirror of the Rust status contract", () => {
   it("has exactly the keys of the golden UpdaterStatus", () => {
     expect(sortedKeys(STATUS_KEYS)).toEqual(sortedKeys(GOLDEN));
@@ -82,6 +89,10 @@ describe("ipc/updater — TypeScript mirror of the Rust status contract", () => 
     ["error", ERROR_KEYS],
   ])("has exactly the keys of the golden %s object", (field, keys) => {
     expect(sortedKeys(keys)).toEqual(sortedKeys(GOLDEN[field] as object));
+  });
+
+  it("has exactly the keys of Rust's ChannelStatus", () => {
+    expect(sortedKeys(CHANNEL_KEYS)).toEqual(sortedKeys(RUST_CHANNEL_STATUS));
   });
 });
 
@@ -118,6 +129,35 @@ describe("ipc/updater — commands", () => {
     await expect(updaterCheckNow()).rejects.toThrow("no updater");
     await expect(updaterInstallNow()).rejects.toThrow("no updater");
     expect(useToastStore.getState().toasts).toHaveLength(2);
+  });
+});
+
+describe("ipc/updater — channel commands", () => {
+  beforeEach(() => {
+    tauriInvokeMock.mockReset();
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("reads with updater_channel_status and writes with updater_set_channel { channel }", async () => {
+    tauriInvokeMock.mockResolvedValue(RUST_CHANNEL_STATUS);
+
+    await expect(getUpdateChannel()).resolves.toEqual(RUST_CHANNEL_STATUS);
+    await expect(setUpdateChannel("canary")).resolves.toEqual(RUST_CHANNEL_STATUS);
+
+    expect(tauriInvokeMock.mock.calls.map(([command, args]) => [command, args])).toEqual([
+      ["updater_channel_status", undefined],
+      ["updater_set_channel", { channel: "canary" }],
+    ]);
+  });
+
+  it("toasts and rethrows a refused change, but not a failed read", async () => {
+    tauriInvokeMock.mockRejectedValue(new Error("busy"));
+
+    await expect(getUpdateChannel()).rejects.toThrow("busy");
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    await expect(setUpdateChannel("stable")).rejects.toThrow("busy");
+    expect(useToastStore.getState().toasts).toHaveLength(1);
   });
 });
 

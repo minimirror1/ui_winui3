@@ -641,11 +641,11 @@ const CENSUS: [&str; 14] = [
     "src/lib.rs spawn x4",
     // The self-updater (`updater.rs`): the check loop (initial delay, interval, and the wait for an
     // idle moment before an install restarts the app), the two `updater_*` commands that run an
-    // install in the background, and the blocking manifest fetch, data snapshot and staging for
-    // `acc-launcher`. It talks to the update host, the installer and `updates/` only; it never
-    // names `commands::ops` or a serial link.
+    // install in the background, the re-check after `updater_set_channel`, and the blocking
+    // manifest fetch, data snapshot and staging for `acc-launcher`. It talks to the update host,
+    // the installer and `updates/` only; it never names `commands::ops` or a serial link.
     "src/updater.rs sleep x3",
-    "src/updater.rs spawn x3",
+    "src/updater.rs spawn x4",
     "src/updater.rs spawn_blocking x3",
 ];
 

@@ -327,9 +327,9 @@ pub fn ordered_endpoints(
 /// is still treated as untrusted on read ([`ordered_endpoints`] re-validates), and nothing fetched
 /// from an endpoint is trusted without its signature anyway.
 ///
-/// An operator may add `"channel": "canary"` by hand (see [`resolve_channel`]). Clients never write
-/// it, but keep it when they save the cache; it is omitted when absent, so files without it read
-/// and write exactly as before.
+/// `"channel": "canary"` (see [`resolve_channel`]) is written by the app's channel setting
+/// ([`set_client_channel`]) or by an operator by hand. Saving the cache after [`Self::remember`]
+/// keeps it; it is omitted when absent, so files without it read and write exactly as before.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EndpointCache {
@@ -352,8 +352,9 @@ fn string_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
 /// Environment variable that overrides the client channel (`stable` or `canary`).
 pub const CHANNEL_ENV: &str = "ACC_UPDATE_CHANNEL";
 
-/// Where the client channel came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where the client channel came from. Serialized camelCase for the app's settings card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ChannelSource {
     Env,
     EndpointsFile,
@@ -379,7 +380,8 @@ pub fn parse_channel(raw: &str) -> Option<&'static str> {
 
 /// The client channel, highest first: `env` ([`CHANNEL_ENV`]), then `file` (the `channel` of
 /// `update-endpoints.json`), then [`DEFAULT_CHANNEL`]. A set but invalid value is noted in
-/// `ignored` and the next source decides. Phase 6's in-app setting becomes another source here.
+/// `ignored` and the next source decides. The app's channel setting is not a source of its own: it
+/// writes the file ([`set_client_channel`]), so the launcher follows it with no setting of its own.
 pub fn resolve_channel(env: Option<&str>, file: Option<&str>) -> ClientChannel {
     let mut ignored = Vec::new();
     let sources = [
@@ -413,6 +415,58 @@ pub fn resolve_channel(env: Option<&str>, file: Option<&str>) -> ClientChannel {
 pub fn client_channel(cache: &EndpointCache) -> ClientChannel {
     let env = std::env::var(CHANNEL_ENV).ok();
     resolve_channel(env.as_deref(), cache.channel.as_deref())
+}
+
+/// What the app's channel setting shows (`updater_channel_status`), as camelCase JSON:
+/// `{"channel":"canary","source":"endpointsFile","envLocked":false}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelStatus {
+    pub channel: &'static str,
+    pub source: ChannelSource,
+    /// A valid [`CHANNEL_ENV`] decides, so the setting has no effect until it is removed.
+    pub env_locked: bool,
+}
+
+impl ClientChannel {
+    pub fn status(&self) -> ChannelStatus {
+        ChannelStatus {
+            channel: self.channel,
+            source: self.source,
+            env_locked: self.source == ChannelSource::Env,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SetChannelError {
+    #[error("channel {0:?} is not `stable` or `canary`")]
+    Unknown(String),
+    #[error("could not write {ENDPOINT_CACHE_FILE}: {0}")]
+    Io(#[from] io::Error),
+}
+
+/// The app's channel setting: rewrites `update-endpoints.json` (atomically) with `channel` and that
+/// channel's compiled-in endpoints. The endpoints must change with it: remembered ones are tried
+/// first and the cache is not per-channel, so the old channel's signed manifest would otherwise
+/// answer first and end in `ChannelMismatch`. The next verified manifest's `acc.endpoints` replace
+/// them again as usual ([`EndpointCache::remember`] keeps the channel).
+///
+/// Both fields are replaced, so nothing in the old file is kept: a missing, corrupt or
+/// unparseable file is simply written fresh (like every save, unknown fields are not preserved).
+/// [`CHANNEL_ENV`] is not consulted; it still wins on read.
+pub fn set_client_channel(path: &Path, channel: &str) -> Result<EndpointCache, SetChannelError> {
+    let channel =
+        parse_channel(channel).ok_or_else(|| SetChannelError::Unknown(channel.to_owned()))?;
+    let cache = EndpointCache {
+        endpoints: default_endpoints_for(channel)
+            .iter()
+            .map(|endpoint| (*endpoint).to_owned())
+            .collect(),
+        channel: Some(channel.to_owned()),
+    };
+    cache.save(path)?;
+    Ok(cache)
 }
 
 impl EndpointCache {
@@ -787,6 +841,155 @@ mod tests {
         let default = resolve_channel(None, None).channel;
         assert_eq!(default, DEFAULT_CHANNEL);
         assert_eq!(default_endpoints_for(default), DEFAULT_ENDPOINTS);
+    }
+
+    #[test]
+    fn channel_status_reports_the_source_and_locks_only_under_a_valid_env() {
+        use ChannelSource::*;
+        let s = |env, file| {
+            let status = resolve_channel(env, file).status();
+            (status.channel, status.source, status.env_locked)
+        };
+        assert_eq!(s(None, None), ("stable", Default, false));
+        assert_eq!(s(None, Some("canary")), ("canary", EndpointsFile, false));
+        assert_eq!(s(Some("canary"), None), ("canary", Env, true));
+        assert_eq!(s(Some("stable"), Some("canary")), ("stable", Env, true));
+        // An invalid env does not lock the setting: the file (or the default) decides.
+        assert_eq!(
+            s(Some("nightly"), Some("canary")),
+            ("canary", EndpointsFile, false)
+        );
+        assert_eq!(s(Some(""), None), ("stable", Default, false));
+    }
+
+    #[test]
+    fn channel_status_serializes_as_the_settings_card_reads_it() {
+        assert_eq!(
+            serde_json::to_value(resolve_channel(None, Some("canary")).status()).unwrap(),
+            serde_json::json!({"channel": "canary", "source": "endpointsFile", "envLocked": false})
+        );
+        assert_eq!(
+            serde_json::to_value(resolve_channel(Some("stable"), None).status()).unwrap(),
+            serde_json::json!({"channel": "stable", "source": "env", "envLocked": true})
+        );
+        assert_eq!(
+            serde_json::to_value(ChannelSource::Default).unwrap(),
+            serde_json::json!("default")
+        );
+    }
+
+    /// The channel and endpoints a client would use from `path`, with no env.
+    fn effective(path: &Path) -> (&'static str, ChannelSource, Vec<String>) {
+        let cache = EndpointCache::load(path);
+        let resolved = resolve_channel(None, cache.channel.as_deref());
+        let endpoints = ordered_endpoints(
+            &cache.endpoints,
+            default_endpoints_for(resolved.channel),
+            &[],
+        );
+        (resolved.channel, resolved.source, endpoints)
+    }
+
+    #[test]
+    fn setting_the_channel_writes_it_with_that_channels_endpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        // Missing file (and missing directory).
+        let path = dir.path().join("data").join(ENDPOINT_CACHE_FILE);
+        let written = set_client_channel(&path, "canary").unwrap();
+        assert_eq!(written.channel.as_deref(), Some("canary"));
+        assert_eq!(written.endpoints, CANARY_ENDPOINTS);
+        assert_eq!(EndpointCache::load(&path), written);
+        assert_eq!(
+            effective(&path),
+            (
+                "canary",
+                ChannelSource::EndpointsFile,
+                eps(CANARY_ENDPOINTS)
+            )
+        );
+
+        // Back to stable: the remembered canary endpoints go too, or they would answer first.
+        set_client_channel(&path, " Stable ").unwrap();
+        assert_eq!(
+            effective(&path),
+            (
+                "stable",
+                ChannelSource::EndpointsFile,
+                eps(DEFAULT_ENDPOINTS)
+            )
+        );
+    }
+
+    #[test]
+    fn setting_the_channel_replaces_a_file_without_channel_or_a_corrupt_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ENDPOINT_CACHE_FILE);
+
+        // Today's file: remembered (here: stable) endpoints, no channel.
+        fs::write(
+            &path,
+            br#"{"endpoints":["https://github.com/minimirror1/acc-releases/releases/download/stable/latest.json","https://mirror.example.com/l.json"]}"#,
+        )
+        .unwrap();
+        set_client_channel(&path, "canary").unwrap();
+        assert_eq!(
+            effective(&path),
+            (
+                "canary",
+                ChannelSource::EndpointsFile,
+                eps(CANARY_ENDPOINTS)
+            )
+        );
+
+        // Corrupt files read as empty, so there is nothing to keep: written fresh.
+        for bytes in [&b"{"[..], b"[]", &[0xff, 0x00]] {
+            fs::write(&path, bytes).unwrap();
+            set_client_channel(&path, "canary").unwrap();
+            assert_eq!(
+                effective(&path),
+                (
+                    "canary",
+                    ChannelSource::EndpointsFile,
+                    eps(CANARY_ENDPOINTS)
+                ),
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_channel_is_refused_and_leaves_the_file_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ENDPOINT_CACHE_FILE);
+        fs::write(&path, TODAYS_FILE).unwrap();
+        for bad in ["nightly", "", "  ", "canary-2"] {
+            let err = set_client_channel(&path, bad).unwrap_err();
+            assert!(matches!(err, SetChannelError::Unknown(_)), "{bad:?}: {err}");
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), TODAYS_FILE);
+        assert!(!dir.path().join("missing.json").exists());
+        assert!(set_client_channel(&dir.path().join("missing.json"), "beta").is_err());
+        assert!(!dir.path().join("missing.json").exists());
+    }
+
+    #[test]
+    fn a_set_channel_survives_remembering_a_manifests_endpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ENDPOINT_CACHE_FILE);
+        set_client_channel(&path, "canary").unwrap();
+
+        // What the app / launcher do after a verified canary manifest with new mirrors.
+        let mirrors = vec![
+            "https://mirror.example.com/canary/latest.json".to_owned(),
+            CANARY_ENDPOINTS[0].to_owned(),
+        ];
+        let mut cache = EndpointCache::load(&path);
+        assert!(cache.remember(&mirrors));
+        cache.save(&path).unwrap();
+
+        let (channel, source, endpoints) = effective(&path);
+        assert_eq!((channel, source), ("canary", ChannelSource::EndpointsFile));
+        assert_eq!(endpoints, mirrors);
     }
 
     #[test]

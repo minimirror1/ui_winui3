@@ -1,11 +1,15 @@
 import { create } from "zustand";
 import {
+  getUpdateChannel,
   getUpdaterStatus,
   onUpdaterProgress,
   onUpdaterStatus,
+  setUpdateChannel,
   updaterCheckNow,
   updaterInstallNow,
   type DownloadProgress,
+  type UpdateChannel,
+  type UpdateChannelStatus,
   type UpdaterStatus,
 } from "@/ipc/updater";
 
@@ -76,10 +80,18 @@ export interface UpdaterState {
   installBusy: boolean;
   /** The message of the last failed command (`ipc/invoke.ts` already toasted a check/install). */
   commandError: string | null;
+  /** The effective update channel and its source; `null` until read (or when it could not be). */
+  channel: UpdateChannelStatus | null;
+  /** `setChannel` is in flight. */
+  channelBusy: boolean;
   /** Reads the status once and follows `updater://status` / `updater://progress`. Returns the unsubscribe. */
   init: () => () => void;
   checkNow: () => Promise<void>;
   installNow: () => Promise<void>;
+  /** Reads the channel once (Settings mounts the card). A failure leaves `channel` as it was. */
+  loadChannel: () => Promise<void>;
+  /** Writes the channel; Rust then re-checks on it and reports through `updater://status`. */
+  setChannel: (channel: UpdateChannel) => Promise<void>;
 }
 
 export const updaterInitialState = {
@@ -88,6 +100,8 @@ export const updaterInitialState = {
   checkBusy: false,
   installBusy: false,
   commandError: null as string | null,
+  channel: null as UpdateChannelStatus | null,
+  channelBusy: false,
 };
 
 function messageOf(err: unknown): string {
@@ -183,5 +197,27 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => {
     checkNow: () => run("checkBusy", updaterCheckNow),
 
     installNow: () => run("installBusy", updaterInstallNow),
+
+    loadChannel: async () => {
+      try {
+        set({ channel: await getUpdateChannel() });
+      } catch {
+        // No Tauri backend (tests / web preview): the card falls back to `status.channel`.
+      }
+    },
+
+    setChannel: async (channel) => {
+      if (get().checkBusy || get().installBusy || get().channelBusy) {
+        return;
+      }
+      set({ channelBusy: true, commandError: null });
+      try {
+        set({ channel: await setUpdateChannel(channel) });
+      } catch (err) {
+        set({ commandError: messageOf(err) });
+      } finally {
+        set({ channelBusy: false });
+      }
+    },
   };
 });

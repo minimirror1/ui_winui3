@@ -53,8 +53,9 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
 - **클라이언트 채널**은 기본 `stable` 이고, 앱과 런처(`--check-only` 포함)가 같은 함수
   (`acc-update` `endpoints::client_channel`)로 정한다. 위에서부터 먼저 유효한 값이 이긴다:
   1. 환경 변수 `ACC_UPDATE_CHANNEL`
-  2. `<data_dir>/update-endpoints.json` 의 `"channel"` 필드 (사람이 직접 넣는다. 예:
-     `{"endpoints":["…/canary/latest.json"],"channel":"canary"}`)
+  2. `<data_dir>/update-endpoints.json` 의 `"channel"` 필드 — **앱의 채널 설정이 바로 이 단계다**
+     (설정 › 앱 › 업데이트 카드의 채널 선택, Phase 6). 사람이 직접 넣어도 된다. 예:
+     `{"endpoints":["…/canary/latest.json"],"channel":"canary"}`
   3. `stable`
 
   유효한 값은 `stable` / `canary` 뿐이다(앞뒤 공백 무시, 대소문자 무시). 빈 값이나 다른 값은 무시하고
@@ -64,8 +65,22 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
   정해진 채널은 `policy::decide` 의 채널 비교(`ChannelMismatch`)와 컴파일된 기본 엔드포인트 선택
   (`default_endpoints_for`: `canary` → `CANARY_ENDPOINTS`) 둘 다에 쓰인다. 기억한 엔드포인트가 여전히
   먼저 시도되므로, 채널을 바꿀 때는 `update-endpoints.json` 의 `endpoints` 도 그 채널 URL 로 맞춰야 한다
-  (캐시가 채널별이 아님; 다른 채널의 서명된 매니페스트가 먼저 오면 `ChannelMismatch` 로 끝난다). 앱 안의
-  채널 설정은 Phase 6 에서 이 순서에 한 단계로 추가된다.
+  (캐시가 채널별이 아님; 다른 채널의 서명된 매니페스트가 먼저 오면 `ChannelMismatch` 로 끝난다).
+- **앱의 채널 설정 (Phase 6)**: 새 단계를 더하지 않고 2단계 파일을 쓴다. 그래서 런처(`--check-only`
+  포함)는 별도 설정 없이 같은 `client_channel` 로 따라온다.
+  - 저장(`updater_set_channel` → `endpoints::set_client_channel`): `update-endpoints.json` 을 원자적으로
+    (임시 파일 + rename) 다시 쓴다 — `"channel"` 은 고른 값, `"endpoints"` 는 그 채널의 컴파일된 목록
+    (`default_endpoints_for`) 으로 **둘 다 교체**한다(위의 `ChannelMismatch` 방지). 파일이 없거나 깨져
+    있어도 새로 쓴다(어차피 두 필드를 모두 바꾸므로 남길 것이 없다; 알 수 없는 필드는 원래 저장 때처럼
+    남기지 않는다). `stable` / `canary` 가 아니면 거부하고 파일을 건드리지 않는다. 다음 검증된 매니페스트의
+    `acc.endpoints` 가 평소처럼 `endpoints` 를 다시 바꾸고, `channel` 은 남는다.
+  - 확인이나 설치가 진행 중이면 거부한다(옛 채널에서 받은 확인이 새 엔드포인트를 덮어쓰지 않게). 저장 후
+    이전 확인이 제안한 업데이트(옛 채널 것)는 버리고, 새 채널로 백그라운드 확인을 한 번 돌린다(결과는
+    `updater://status`).
+  - 화면(`UpdateCard`)은 `updater_channel_status` 의 `{channel, source, envLocked}` 를 보여 준다
+    (`source`: `env` / `endpointsFile` / `default`). 유효한 `ACC_UPDATE_CHANNEL` 이 있으면 1단계가
+    이기므로 선택이 꺼지고 이유를 표시한다(환경 변수를 지우고 앱을 다시 시작해야 바뀜). 무효한 환경 변수는
+    잠그지 않는다. `canary` 에는 사전 배포(pre-release) 경고를 붙인다.
 - 매니페스트의 플랫폼 키는 **`windows-x86_64-nsis` 하나**다. MSI 로 설치된 PC 는 NSIS 설치 파일을
   받지 않는다(업데이트 없음 = 안전한 쪽).
 - 교체 순간(`--clobber` 는 지우고 올린다) 몇 초 동안 404 나 새 json + 옛 서명 조합이 보일 수 있다.

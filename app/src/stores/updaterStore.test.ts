@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getUpdateChannel,
   getUpdaterStatus,
   onUpdaterProgress,
   onUpdaterStatus,
+  setUpdateChannel,
   updaterCheckNow,
   updaterInstallNow,
   type DownloadProgress,
@@ -19,6 +21,8 @@ import {
 
 vi.mock("@/ipc/updater", () => ({
   getUpdaterStatus: vi.fn(),
+  getUpdateChannel: vi.fn(),
+  setUpdateChannel: vi.fn(),
   onUpdaterStatus: vi.fn(),
   onUpdaterProgress: vi.fn(),
   updaterCheckNow: vi.fn(),
@@ -30,6 +34,8 @@ const onStatusMock = vi.mocked(onUpdaterStatus);
 const onProgressMock = vi.mocked(onUpdaterProgress);
 const checkNowMock = vi.mocked(updaterCheckNow);
 const installNowMock = vi.mocked(updaterInstallNow);
+const getChannelMock = vi.mocked(getUpdateChannel);
+const setChannelMock = vi.mocked(setUpdateChannel);
 
 const STATES: UpdateState[] = [
   "notConfigured",
@@ -416,4 +422,66 @@ describe("updaterStore", () => {
       expect(useUpdaterStore.getState().status?.state).toBe("upToDate");
     });
   });
+});
+
+describe("updaterStore — channel", () => {
+  beforeEach(() => {
+    getChannelMock.mockReset();
+    setChannelMock.mockReset();
+    useUpdaterStore.setState(updaterInitialState);
+  });
+
+  it("starts unknown and reads the channel once asked", async () => {
+    expect(useUpdaterStore.getState().channel).toBeNull();
+    getChannelMock.mockResolvedValue({ channel: "canary", source: "env", envLocked: true });
+
+    await useUpdaterStore.getState().loadChannel();
+
+    expect(useUpdaterStore.getState().channel).toEqual({ channel: "canary", source: "env", envLocked: true });
+  });
+
+  it("a failed read leaves the channel unknown and raises no command error", async () => {
+    getChannelMock.mockRejectedValue(new Error("no tauri backend"));
+
+    await useUpdaterStore.getState().loadChannel();
+
+    expect(useUpdaterStore.getState().channel).toBeNull();
+    expect(useUpdaterStore.getState().commandError).toBeNull();
+  });
+
+  it("setChannel stores Rust's answer and is busy only while in flight", async () => {
+    const answer = deferred<{ channel: "canary"; source: "endpointsFile"; envLocked: false }>();
+    setChannelMock.mockReturnValue(answer.promise);
+
+    const pending = useUpdaterStore.getState().setChannel("canary");
+    expect(setChannelMock).toHaveBeenCalledWith("canary");
+    expect(useUpdaterStore.getState().channelBusy).toBe(true);
+    answer.resolve({ channel: "canary", source: "endpointsFile", envLocked: false });
+    await pending;
+
+    expect(useUpdaterStore.getState().channelBusy).toBe(false);
+    expect(useUpdaterStore.getState().channel?.channel).toBe("canary");
+  });
+
+  it("setChannel keeps the old channel and shows the error when Rust refuses", async () => {
+    useUpdaterStore.setState({ channel: { channel: "stable", source: "default", envLocked: false } });
+    setChannelMock.mockRejectedValue(new Error("busy"));
+
+    await useUpdaterStore.getState().setChannel("canary");
+
+    expect(useUpdaterStore.getState().channel?.channel).toBe("stable");
+    expect(useUpdaterStore.getState().commandError).toBe("busy");
+    expect(useUpdaterStore.getState().channelBusy).toBe(false);
+  });
+
+  it.each(["checkBusy", "installBusy", "channelBusy"] as const)(
+    "setChannel does nothing while %s",
+    async (busy) => {
+      useUpdaterStore.setState({ [busy]: true });
+
+      await useUpdaterStore.getState().setChannel("canary");
+
+      expect(setChannelMock).not.toHaveBeenCalled();
+    },
+  );
 });
