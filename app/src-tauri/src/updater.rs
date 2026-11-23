@@ -10,8 +10,10 @@
 //!
 //! 1. `config::evaluate` — no usable public key or endpoint means `notConfigured`, and nothing else
 //!    happens (an empty `pubkey` in `tauri.conf.json` switches the updater off).
-//! 2. `fetch_first_ok` over the ordered endpoints with acc-update's blocking `HttpFetcher`: the
-//!    **signed** `latest.json` (+ `.minisig`) is verified before it is parsed.
+//! 2. `fetch_first_ok_observed` over the ordered endpoints with acc-update's blocking `HttpFetcher`:
+//!    the **signed** `latest.json` (+ `.minisig`) is verified before it is parsed. Each step is
+//!    sent as `updater://check-progress` (`status::CheckProgress`); `updater_cancel_check` stops
+//!    waiting for it at once and puts the status back without an error.
 //! 3. `policy::decide` → `status::interpret`: up to date, offered (waits for the user), installed
 //!    automatically (forced, kill switch, crash-loop fix, rollback), or required.
 //! 4. An install uses `tauri-plugin-updater` for the download and the installer launch, pointed at
@@ -30,14 +32,16 @@
 //!    * without it (old shortcut, dev run): the plugin starts the installer and, on Windows,
 //!      exits the process.
 
+use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use acc_update::config::{evaluate, plugin_settings, Configured, COMPILED_PUBKEYS};
 use acc_update::endpoints::{
-    client_channel, default_endpoints_for, fetch_first_ok, set_client_channel, ChannelStatus,
-    EndpointCache, ENDPOINT_CACHE_FILE,
+    client_channel, default_endpoints_for, fetch_first_ok_observed, set_client_channel,
+    ChannelStatus, EndpointCache, Fetched, ENDPOINT_CACHE_FILE,
 };
 use acc_update::handoff::{
     install_route, stage_verified, HandoffError, InstallRoute, LAUNCHED_BY_ENV, UPDATES_DIR,
@@ -54,16 +58,16 @@ use acc_update::scheduler::{
 use acc_update::signature::TrustedKeys;
 use acc_update::snapshot::take_snapshot;
 use acc_update::status::{
-    interpret, DownloadProgress, ErrorStage, InstallPlan, UpdateError, UpdaterStatus,
+    interpret, CheckProgress, DownloadProgress, ErrorStage, InstallPlan, UpdateError, UpdaterStatus,
 };
 use acc_update::{Version, EXIT_INSTALL_UPDATE};
 use chrono::Utc;
 use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::UpdaterExt;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 
-use crate::events::{UPDATER_PROGRESS, UPDATER_STATUS};
+use crate::events::{UPDATER_CHECK_PROGRESS, UPDATER_PROGRESS, UPDATER_STATUS};
 use crate::state::AppState;
 
 /// Per request while fetching `latest.json` / its signature (the plugin's own check uses it too).
@@ -84,6 +88,44 @@ struct Pending {
     manifest_version: String,
 }
 
+/// A running check's cancel switch: the flag stops the blocking endpoint walk before its next
+/// request, the notification stops the check waiting for that walk at once.
+#[derive(Default)]
+struct CheckCancel {
+    cancelled: AtomicBool,
+    notify: Notify,
+}
+
+impl CheckCancel {
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        // `notify_one` keeps a permit if the check is not waiting yet.
+        self.notify.notify_one();
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
+/// Makes a check's [`CheckCancel`] reachable from `updater_cancel_check` for as long as it lives.
+struct CancelRegistration<'a> {
+    slot: &'a Mutex<Option<Arc<CheckCancel>>>,
+}
+
+impl<'a> CancelRegistration<'a> {
+    fn new(slot: &'a Mutex<Option<Arc<CheckCancel>>>, cancel: Arc<CheckCancel>) -> Self {
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(cancel);
+        Self { slot }
+    }
+}
+
+impl Drop for CancelRegistration<'_> {
+    fn drop(&mut self) {
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
 /// Managed state (`app.manage`): what the UI sees, and what the next install will do.
 pub struct UpdaterRuntime {
     data_dir: PathBuf,
@@ -93,6 +135,8 @@ pub struct UpdaterRuntime {
     pending: Mutex<Option<Pending>>,
     /// One check or install at a time.
     working: AsyncMutex<()>,
+    /// The running check's cancel switch (only its fetch can actually be cut short).
+    check_cancel: Mutex<Option<Arc<CheckCancel>>>,
 }
 
 impl UpdaterRuntime {
@@ -118,6 +162,7 @@ impl UpdaterRuntime {
             history: Mutex::new(history),
             pending: Mutex::new(None),
             working: AsyncMutex::new(()),
+            check_cancel: Mutex::new(None),
         }
     }
 
@@ -165,6 +210,24 @@ pub async fn updater_check_now(app: AppHandle) -> Result<UpdaterStatus, String> 
         tauri::async_runtime::spawn(async move { install(&background).await });
     }
     Ok(snapshot(&app))
+}
+
+/// "취소" while a check runs: stops waiting for the update server at once. The status goes back to
+/// idle (or the offer an earlier check left standing) without an error, and `updater_check_now`
+/// returns it. `false` when no check was running.
+#[tauri::command]
+pub fn updater_cancel_check(app: AppHandle) -> bool {
+    let rt = runtime(&app);
+    let slot = rt
+        .check_cancel
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(cancel) = slot.as_ref() {
+        cancel.cancel();
+        true
+    } else {
+        false
+    }
 }
 
 /// "지금 설치": installs what the last check offered, checking first when nothing is pending (the
@@ -365,6 +428,8 @@ enum CheckOutcome {
     Busy,
     NotConfigured,
     Failed,
+    /// The user cancelled it (`updater_cancel_check`); nothing failed.
+    Cancelled,
     Checked {
         /// The finding must install without waiting for the user.
         install_automatically: bool,
@@ -375,7 +440,7 @@ enum CheckOutcome {
 /// schedule should back off from.
 async fn check_and_install(app: &AppHandle) -> bool {
     match check(app).await {
-        CheckOutcome::Busy | CheckOutcome::NotConfigured => true,
+        CheckOutcome::Busy | CheckOutcome::NotConfigured | CheckOutcome::Cancelled => true,
         CheckOutcome::Failed => false,
         CheckOutcome::Checked {
             install_automatically,
@@ -403,6 +468,8 @@ async fn check(app: &AppHandle) -> CheckOutcome {
         tracing::warn!("updater: {note}");
     }
     let channel = channel.channel;
+    let cancel = Arc::new(CheckCancel::default());
+    let _cancel_registration = CancelRegistration::new(&rt.check_cancel, Arc::clone(&cancel));
     update_status(app, |status| {
         status.channel = channel.to_owned();
         status.set_checking();
@@ -416,19 +483,43 @@ async fn check(app: &AppHandle) -> CheckOutcome {
     let endpoints = configured.endpoints.clone();
     let keys = configured.keys.clone();
     let started = Instant::now();
-    let fetched = tauri::async_runtime::spawn_blocking(move || {
-        let fetcher = HttpFetcher::new(FETCH_TIMEOUT).map_err(|error| {
-            UpdateError::new(
-                ErrorStage::Config,
-                format!("could not create the HTTP client: {error}"),
-            )
-        })?;
-        fetch_first_ok(&fetcher, &endpoints, &keys, last_accepted)
-            .map_err(|failure| UpdateError::from_failure(&failure))
-    })
-    .await;
+    let total = endpoints.len();
+    let progress_app = app.clone();
+    let walk_cancel = Arc::clone(&cancel);
+    // `Ok(None)`: stopped by a cancel.
+    let fetch =
+        tauri::async_runtime::spawn_blocking(move || -> Result<Option<Fetched>, UpdateError> {
+            let fetcher = HttpFetcher::new(FETCH_TIMEOUT).map_err(|error| {
+                UpdateError::new(
+                    ErrorStage::Config,
+                    format!("could not create the HTTP client: {error}"),
+                )
+            })?;
+            let walked =
+                fetch_first_ok_observed(&fetcher, &endpoints, &keys, last_accepted, &mut |step| {
+                    if walk_cancel.is_cancelled() {
+                        return ControlFlow::Break(());
+                    }
+                    let progress =
+                        CheckProgress::from_step(&step, total, FETCH_TIMEOUT, started.elapsed());
+                    let _ = progress_app.emit(UPDATER_CHECK_PROGRESS, &progress);
+                    ControlFlow::Continue(())
+                });
+            match walked {
+                Some(Ok(fetched)) => Ok(Some(fetched)),
+                Some(Err(failure)) => Err(UpdateError::from_failure(&failure)),
+                None => Ok(None),
+            }
+        });
+    // A cancel does not wait for the request under way (up to `FETCH_TIMEOUT`): the walk is left
+    // to finish it in the background and stops before the next one, reporting nothing more.
+    let fetched = tokio::select! {
+        joined = fetch => joined,
+        () = cancel.notify.notified() => return cancelled(app),
+    };
     let fetched = match fetched {
-        Ok(Ok(fetched)) => fetched,
+        Ok(Ok(Some(fetched))) => fetched,
+        Ok(Ok(None)) => return cancelled(app),
         Ok(Err(error)) => {
             fail(app, HistoryEvent::Check, None, error);
             return CheckOutcome::Failed;
@@ -531,6 +622,13 @@ async fn check(app: &AppHandle) -> CheckOutcome {
     CheckOutcome::Checked {
         install_automatically,
     }
+}
+
+/// Ends a check the user cancelled: no error, nothing recorded in the history.
+fn cancelled(app: &AppHandle) -> CheckOutcome {
+    tracing::info!("updater: check cancelled");
+    update_status(app, UpdaterStatus::set_check_cancelled);
+    CheckOutcome::Cancelled
 }
 
 // --- the install ----------------------------------------------------------------------------

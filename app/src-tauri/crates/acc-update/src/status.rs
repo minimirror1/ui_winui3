@@ -8,12 +8,15 @@
 //! [`interpret`] is the pure step between the policy's [`Decision`] and the status: what to show,
 //! and whether (and how automatically) to install.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::config::NotConfiguredReason;
-use crate::endpoints::{Attempt, FetchFailure, Stage};
+use crate::endpoints::{Attempt, FetchFailure, FetchStep, Stage};
 use crate::manifest::Manifest;
 use crate::policy::{Decision, UpdateReason, UpdateTarget};
 use crate::safe_mode::SafeModeReason;
@@ -219,6 +222,19 @@ impl UpdaterStatus {
         self.waiting_for.clear();
     }
 
+    /// The user cancelled a check: nothing failed, so no error. Back to `Available` when an offer
+    /// from an earlier check still stands (`available` is kept through a check), else `Idle`.
+    pub fn set_check_cancelled(&mut self) {
+        self.state = if self.available.is_some() {
+            UpdateState::Available
+        } else {
+            UpdateState::Idle
+        };
+        self.error = None;
+        self.progress = None;
+        self.waiting_for.clear();
+    }
+
     /// A failed step. `available` is kept: a download or install that failed leaves the offer standing.
     pub fn set_error(&mut self, error: UpdateError) {
         self.state = UpdateState::Error;
@@ -255,6 +271,91 @@ impl UpdaterStatus {
         self.progress = None;
         self.waiting_for.clear();
     }
+}
+
+/// What a running check is doing (`updater://check-progress`), from a [`FetchStep`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckPhase {
+    /// Asking the first endpoint.
+    Contacting,
+    /// Asking a later endpoint because the ones before it failed.
+    Fallback,
+    /// The manifest arrived; fetching and checking its signature.
+    Verifying,
+    /// This endpoint failed (`failed_stage` says where).
+    AttemptFailed,
+    /// A verified manifest is in; what remains is local.
+    Done,
+}
+
+/// One `updater://check-progress` event. Only the endpoint's host is sent, never the URL (no query
+/// strings in the UI). The TypeScript mirror is `UpdateCheckProgress` in `app/src/ipc/updater.ts`;
+/// `tests/fixtures/updater-check-progress.golden.json` pins the shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckProgress {
+    pub phase: CheckPhase,
+    /// `host` or `host:port` of the endpoint; `None` if it does not parse as a URL.
+    pub host: Option<String>,
+    /// 1-based position of the endpoint in the list.
+    pub index: usize,
+    pub total: usize,
+    /// Present for `AttemptFailed`.
+    pub failed_stage: Option<ErrorStage>,
+    /// Since the check started.
+    pub elapsed_ms: u64,
+    /// The limit for each request, after which it fails and the next endpoint is tried.
+    pub timeout_ms: u64,
+}
+
+impl CheckProgress {
+    /// `total` is the endpoint count, `timeout` the per-request limit, `elapsed` the time since
+    /// the check started.
+    pub fn from_step(
+        step: &FetchStep<'_>,
+        total: usize,
+        timeout: Duration,
+        elapsed: Duration,
+    ) -> Self {
+        let (phase, index, endpoint, failed_stage) = match *step {
+            FetchStep::Contacting { index, endpoint } if index == 0 => {
+                (CheckPhase::Contacting, index, endpoint, None)
+            }
+            FetchStep::Contacting { index, endpoint } => {
+                (CheckPhase::Fallback, index, endpoint, None)
+            }
+            FetchStep::Verifying { index, endpoint } => {
+                (CheckPhase::Verifying, index, endpoint, None)
+            }
+            FetchStep::Failed { index, attempt } => (
+                CheckPhase::AttemptFailed,
+                index,
+                attempt.endpoint.as_str(),
+                Some(attempt.stage.into()),
+            ),
+            FetchStep::Done { index, endpoint } => (CheckPhase::Done, index, endpoint, None),
+        };
+        Self {
+            phase,
+            host: endpoint_host(endpoint),
+            index: index + 1,
+            total,
+            failed_stage,
+            elapsed_ms: elapsed.as_millis() as u64,
+            timeout_ms: timeout.as_millis() as u64,
+        }
+    }
+}
+
+/// `host` or `host:port` (non-default port only) of a URL.
+pub fn endpoint_host(endpoint: &str) -> Option<String> {
+    let url = Url::parse(endpoint).ok()?;
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    })
 }
 
 /// An update to carry out, as decided by [`interpret`].
@@ -695,5 +796,111 @@ mod tests {
         assert_eq!(json["notConfiguredReason"], "noEndpoints");
         assert_eq!(json["required"], false);
         assert!(json["error"].is_null() && json["safeMode"].is_null());
+    }
+
+    // --- check progress -------------------------------------------------------------------
+
+    #[test]
+    fn check_progress_numbers_endpoints_from_one_and_calls_later_ones_a_fallback() {
+        let timeout = Duration::from_secs(20);
+        let first = CheckProgress::from_step(
+            &FetchStep::Contacting {
+                index: 0,
+                endpoint: "https://a.example.com/acc/latest.json?token=x",
+            },
+            3,
+            timeout,
+            Duration::from_millis(5),
+        );
+        assert_eq!(
+            first,
+            CheckProgress {
+                phase: CheckPhase::Contacting,
+                host: Some("a.example.com".into()),
+                index: 1,
+                total: 3,
+                failed_stage: None,
+                elapsed_ms: 5,
+                timeout_ms: 20_000,
+            }
+        );
+
+        let second = CheckProgress::from_step(
+            &FetchStep::Contacting {
+                index: 1,
+                endpoint: "http://127.0.0.1:8080/latest.json",
+            },
+            3,
+            timeout,
+            Duration::from_millis(20_010),
+        );
+        assert_eq!(second.phase, CheckPhase::Fallback);
+        assert_eq!(second.index, 2);
+        assert_eq!(second.host.as_deref(), Some("127.0.0.1:8080"));
+
+        let verifying = CheckProgress::from_step(
+            &FetchStep::Verifying {
+                index: 1,
+                endpoint: "https://b.example.com/latest.json",
+            },
+            3,
+            timeout,
+            Duration::ZERO,
+        );
+        assert_eq!(verifying.phase, CheckPhase::Verifying);
+        let done = CheckProgress::from_step(
+            &FetchStep::Done {
+                index: 1,
+                endpoint: "https://b.example.com/latest.json",
+            },
+            3,
+            timeout,
+            Duration::ZERO,
+        );
+        assert_eq!(done.phase, CheckPhase::Done);
+    }
+
+    #[test]
+    fn a_failed_attempt_carries_its_stage_and_the_host_only() {
+        let attempt = Attempt {
+            endpoint: "https://a.example.com:8443/latest.json".into(),
+            stage: Stage::Tls,
+            detail: "certificate expired".into(),
+            elapsed_ms: 40,
+        };
+        let failed = CheckProgress::from_step(
+            &FetchStep::Failed {
+                index: 0,
+                attempt: &attempt,
+            },
+            2,
+            Duration::from_secs(20),
+            Duration::from_millis(41),
+        );
+        assert_eq!(failed.phase, CheckPhase::AttemptFailed);
+        assert_eq!(failed.failed_stage, Some(ErrorStage::Tls));
+        assert_eq!(failed.host.as_deref(), Some("a.example.com:8443"));
+        assert_eq!(endpoint_host("not a url"), None);
+    }
+
+    #[test]
+    fn a_cancelled_check_shows_no_error_and_returns_to_idle_or_the_standing_offer() {
+        let mut status = UpdaterStatus::new("1.1.19", "stable");
+        status.set_checking();
+        status.set_check_cancelled();
+        assert_eq!(status.state, UpdateState::Idle);
+        assert!(status.error.is_none());
+
+        status.available = Some(AvailableUpdate {
+            version: "1.1.20".into(),
+            notes: None,
+            force: false,
+            kind: AvailableKind::Update,
+            pub_date: None,
+        });
+        status.set_checking();
+        status.set_check_cancelled();
+        assert_eq!(status.state, UpdateState::Available);
+        assert!(status.error.is_none());
     }
 }

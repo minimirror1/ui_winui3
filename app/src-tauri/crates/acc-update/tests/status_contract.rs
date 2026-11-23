@@ -3,15 +3,19 @@
 //! TypeScript mirror has exactly those keys. Change the fixture and both sides must follow.
 
 use acc_update::config::NotConfiguredReason;
+use acc_update::endpoints::{Attempt, FetchStep, Stage};
 use acc_update::safe_mode::SafeModeReason;
 use acc_update::scheduler::BusyReason;
 use acc_update::status::{
-    AvailableKind, AvailableUpdate, DownloadProgress, ErrorStage, UpdateError, UpdateState,
-    UpdaterStatus,
+    AvailableKind, AvailableUpdate, CheckProgress, DownloadProgress, ErrorStage, UpdateError,
+    UpdateState, UpdaterStatus,
 };
 use chrono::DateTime;
+use std::time::Duration;
 
 const GOLDEN: &str = include_str!("fixtures/updater-status.golden.json");
+/// `updater://check-progress`; `app/src/ipc/updater.test.ts` checks `UpdateCheckProgress` against it.
+const CHECK_PROGRESS_GOLDEN: &str = include_str!("fixtures/updater-check-progress.golden.json");
 
 fn full_status() -> UpdaterStatus {
     UpdaterStatus {
@@ -70,4 +74,29 @@ fn absent_values_serialize_as_null_not_missing_so_the_typescript_keys_are_stable
     assert_eq!(keys, golden_keys);
     assert!(json["available"].is_null() && json["progress"].is_null() && json["error"].is_null());
     assert_eq!(json["waitingFor"], serde_json::json!([]));
+}
+
+#[test]
+fn check_progress_serializes_exactly_the_golden_shape() {
+    let attempt = Attempt {
+        endpoint: "https://updates.example.com/acc/stable/latest.json".into(),
+        stage: Stage::Tcp,
+        detail: "connection timed out".into(),
+        elapsed_ms: 20_011,
+    };
+    let progress = CheckProgress::from_step(
+        &FetchStep::Failed {
+            index: 0,
+            attempt: &attempt,
+        },
+        2,
+        Duration::from_secs(20),
+        Duration::from_millis(20_012),
+    );
+    let golden: serde_json::Value = serde_json::from_str(CHECK_PROGRESS_GOLDEN).unwrap();
+    assert_eq!(serde_json::to_value(&progress).unwrap(), golden);
+    assert_eq!(
+        serde_json::from_str::<CheckProgress>(CHECK_PROGRESS_GOLDEN).unwrap(),
+        progress
+    );
 }

@@ -2,12 +2,15 @@ import { create } from "zustand";
 import {
   getUpdateChannel,
   getUpdaterStatus,
+  onUpdaterCheckProgress,
   onUpdaterProgress,
   onUpdaterStatus,
   setUpdateChannel,
+  updaterCancelCheck,
   updaterCheckNow,
   updaterInstallNow,
   type DownloadProgress,
+  type UpdateCheckProgress,
   type UpdateChannel,
   type UpdateChannelStatus,
   type UpdaterStatus,
@@ -84,9 +87,17 @@ export interface UpdaterState {
   channel: UpdateChannelStatus | null;
   /** `setChannel` is in flight. */
   channelBusy: boolean;
+  /** The latest `updater://check-progress` of the running check; `null` outside a check. */
+  checkProgress: UpdateCheckProgress | null;
+  /** `Date.now()` when the check, or its current endpoint attempt, started; `null` outside a check. */
+  checkWaitSince: number | null;
   /** Reads the status once and follows `updater://status` / `updater://progress`. Returns the unsubscribe. */
   init: () => () => void;
   checkNow: () => Promise<void>;
+  /** Asks Rust to stop the running check; the status then comes back idle, without an error. */
+  cancelCheck: () => Promise<void>;
+  /** Follows `updater://check-progress` (the update card, while mounted). Returns the unsubscribe. */
+  followCheckProgress: () => () => void;
   installNow: () => Promise<void>;
   /** Reads the channel once (Settings mounts the card). A failure leaves `channel` as it was. */
   loadChannel: () => Promise<void>;
@@ -102,6 +113,8 @@ export const updaterInitialState = {
   commandError: null as string | null,
   channel: null as UpdateChannelStatus | null,
   channelBusy: false,
+  checkProgress: null as UpdateCheckProgress | null,
+  checkWaitSince: null as number | null,
 };
 
 function messageOf(err: unknown): string {
@@ -114,9 +127,33 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => {
   let callers = 0;
   let unsubscribe: (() => void) | null = null;
 
-  /** An event is the updater's own word: it clears a stale command failure. */
+  /**
+   * An event is the updater's own word: it clears a stale command failure. Starting or leaving a
+   * check drops the last check's progress, so a new check never shows an old host.
+   */
   function applyStatus(status: UpdaterStatus) {
-    set({ status, progress: status.progress, commandError: null });
+    const checking = status.state === "checking";
+    const wasChecking = get().status?.state === "checking";
+    set({
+      status,
+      progress: status.progress,
+      commandError: null,
+      ...(checking === wasChecking
+        ? {}
+        : { checkProgress: null, checkWaitSince: checking ? Date.now() : null }),
+    });
+  }
+
+  function applyCheckProgress(checkProgress: UpdateCheckProgress) {
+    // Rust sends `checking` before the first step; a step after the check ended is a leftover.
+    if (get().status?.state !== "checking") {
+      return;
+    }
+    const newAttempt = checkProgress.phase === "contacting" || checkProgress.phase === "fallback";
+    set({
+      checkProgress,
+      checkWaitSince: newAttempt ? Date.now() : (get().checkWaitSince ?? Date.now()),
+    });
   }
 
   /**
@@ -197,6 +234,22 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => {
     checkNow: () => run("checkBusy", updaterCheckNow),
 
     installNow: () => run("installBusy", updaterInstallNow),
+
+    cancelCheck: async () => {
+      try {
+        await updaterCancelCheck();
+      } catch (err) {
+        set({ commandError: messageOf(err) });
+      }
+    },
+
+    followCheckProgress: () => {
+      // No Tauri backend (tests / web preview): `listen()` rejects and no progress is shown.
+      const listener = onUpdaterCheckProgress(applyCheckProgress).catch(() => undefined);
+      return () => {
+        void listener.then((unlisten) => unlisten?.());
+      };
+    },
 
     loadChannel: async () => {
       try {

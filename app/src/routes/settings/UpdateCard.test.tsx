@@ -3,14 +3,17 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import i18n from "@/i18n";
 import {
   getUpdateChannel,
+  onUpdaterCheckProgress,
   setUpdateChannel,
+  updaterCancelCheck,
   updaterCheckNow,
   updaterInstallNow,
   type UpdateChannelStatus,
+  type UpdateCheckProgress,
   type UpdaterStatus,
 } from "@/ipc/updater";
 import { selectUpdateView, updaterInitialState, useUpdaterStore, type UpdateViewKind } from "@/stores/updaterStore";
-import { makeUpdaterStatus } from "@/test/fixtures";
+import { deferred, makeUpdaterStatus } from "@/test/fixtures";
 import { UpdateCard } from "./UpdateCard";
 
 vi.mock("@/ipc/updater", () => ({
@@ -19,6 +22,8 @@ vi.mock("@/ipc/updater", () => ({
   setUpdateChannel: vi.fn(),
   onUpdaterStatus: vi.fn(),
   onUpdaterProgress: vi.fn(),
+  onUpdaterCheckProgress: vi.fn(),
+  updaterCancelCheck: vi.fn(),
   updaterCheckNow: vi.fn(),
   updaterInstallNow: vi.fn(),
 }));
@@ -27,6 +32,10 @@ const checkNowMock = vi.mocked(updaterCheckNow);
 const installNowMock = vi.mocked(updaterInstallNow);
 const getChannelMock = vi.mocked(getUpdateChannel);
 const setChannelMock = vi.mocked(setUpdateChannel);
+const onCheckProgressMock = vi.mocked(onUpdaterCheckProgress);
+const cancelCheckMock = vi.mocked(updaterCancelCheck);
+/** The card's `updater://check-progress` handler, captured from the mocked `listen`. */
+let emitCheckProgress: (progress: UpdateCheckProgress) => void;
 
 const OFFER = {
   version: "1.1.20",
@@ -124,6 +133,12 @@ describe("Settings — UpdateCard", () => {
     installNowMock.mockReset();
     getChannelMock.mockReset();
     setChannelMock.mockReset();
+    cancelCheckMock.mockReset();
+    onCheckProgressMock.mockReset();
+    onCheckProgressMock.mockImplementation((handler) => {
+      emitCheckProgress = handler;
+      return Promise.resolve(vi.fn());
+    });
     // No backend by default: the selector stays off and falls back to `status.channel`.
     getChannelMock.mockRejectedValue(new Error("no tauri backend"));
     useUpdaterStore.setState(updaterInitialState);
@@ -451,5 +466,163 @@ describe("Settings — UpdateCard", () => {
     expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Install now" })).toBeEnabled();
     expect(screen.getByRole("option", { name: "Canary" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings — UpdateCard check progress", () => {
+  const step = (overrides: Partial<UpdateCheckProgress> = {}): UpdateCheckProgress => ({
+    phase: "contacting",
+    host: "updates.example.com",
+    index: 1,
+    total: 3,
+    failedStage: null,
+    elapsedMs: 0,
+    timeoutMs: 20_000,
+    ...overrides,
+  });
+  const progressPanel = () => screen.queryByTestId("update-check-progress");
+  const cancelButton = () => screen.queryByRole("button", { name: "취소" });
+  /** A `updater://check-progress` event, through the store as Rust's would arrive. */
+  const emit = (progress: UpdateCheckProgress) => act(() => emitCheckProgress(progress));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    checkNowMock.mockReset();
+    cancelCheckMock.mockReset();
+    getChannelMock.mockReset();
+    getChannelMock.mockRejectedValue(new Error("no tauri backend"));
+    onCheckProgressMock.mockReset();
+    onCheckProgressMock.mockImplementation((handler) => {
+      emitCheckProgress = handler;
+      return Promise.resolve(vi.fn());
+    });
+    useUpdaterStore.setState(updaterInitialState);
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("no progress, spinner or cancel button outside a check", () => {
+    render(<UpdateCard />);
+    show({ state: "upToDate" });
+
+    expect(progressPanel()).not.toBeInTheDocument();
+    expect(cancelButton()).not.toBeInTheDocument();
+  });
+
+  it("while checking: spinner, stage, host and the seconds waited, counting up", () => {
+    const { container } = render(<UpdateCard />);
+    show({ state: "checking" });
+
+    expect(progressPanel()).toHaveTextContent("업데이트 서버에 연결을 준비하는 중…");
+    expect(container.querySelector("svg.animate-spin")).not.toBeNull();
+    expect(cancelButton()).toBeEnabled();
+
+    emit(step());
+    expect(progressPanel()).toHaveTextContent("업데이트 서버에 연결하는 중… (1/3)");
+    expect(screen.getByText("연결 대상: updates.example.com")).toBeInTheDocument();
+    expect(screen.getByText("응답 대기 0초")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(3_000);
+    });
+    expect(screen.getByText("응답 대기 3초")).toBeInTheDocument();
+    expect(screen.queryByText(/서버 응답이 느립니다/)).not.toBeInTheDocument();
+  });
+
+  it("after 5 s on one endpoint: says the server is slow and when a request gives up", () => {
+    render(<UpdateCard />);
+    show({ state: "checking" });
+    emit(step({ timeoutMs: 20_000 }));
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+
+    expect(screen.getByText("응답 대기 5초")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "서버 응답이 느립니다. 요청마다 최대 20초까지 기다린 뒤 다음 서버를 시도하거나 실패로 표시합니다.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("a failed endpoint, then the fallback: names both and restarts the wait", () => {
+    render(<UpdateCard />);
+    show({ state: "checking" });
+    emit(step());
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+
+    emit(step({ phase: "attemptFailed", failedStage: "tcp" }));
+    expect(progressPanel()).toHaveTextContent("서버 1/3 응답 실패: 서버 연결(TCP)");
+
+    emit(step({ phase: "fallback", index: 2, host: "mirror.example.com:8443" }));
+    expect(progressPanel()).toHaveTextContent("대체 서버 시도 중 (2/3)");
+    expect(screen.getByText("연결 대상: mirror.example.com:8443")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByText("응답 대기 1초")).toBeInTheDocument();
+    expect(screen.queryByText(/서버 응답이 느립니다/)).not.toBeInTheDocument();
+
+    emit(step({ phase: "verifying", index: 2 }));
+    expect(progressPanel()).toHaveTextContent("업데이트 정보와 서명을 확인하는 중…");
+    emit(step({ phase: "done", index: 2 }));
+    expect(progressPanel()).toHaveTextContent("확인 완료 — 결과를 정리하는 중…");
+  });
+
+  it("speaks English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    render(<UpdateCard />);
+    show({ state: "checking" });
+    emit(step({ phase: "fallback", index: 2 }));
+    act(() => {
+      vi.advanceTimersByTime(6_000);
+    });
+
+    expect(progressPanel()).toHaveTextContent("Trying fallback endpoint 2 of 3");
+    expect(screen.getByText("Contacting: updates.example.com")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for a reply: 6 s")).toBeInTheDocument();
+    expect(screen.getByText(/Each request gives up after 20 s/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("취소: back to idle with no error, and the channel selector is usable again", async () => {
+    const answer = deferred<UpdaterStatus>();
+    checkNowMock.mockReturnValue(answer.promise);
+    // Rust on a cancel: an idle status event, then the pending check's answer.
+    cancelCheckMock.mockImplementation(() => {
+      show({ state: "idle" });
+      answer.resolve(makeUpdaterStatus({ state: "idle" }));
+      return Promise.resolve(true);
+    });
+    await renderWithChannel({ channel: "stable", source: "default", envLocked: false });
+
+    await act(async () => {
+      fireEvent.click(checkButton());
+    });
+    show({ state: "checking" });
+    emit(step());
+    expect(channelSelect()).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    });
+
+    expect(cancelCheckMock).toHaveBeenCalledTimes(1);
+    expect(headline()).toHaveTextContent("아직 확인하지 않았습니다");
+    expect(progressPanel()).not.toBeInTheDocument();
+    expect(cancelButton()).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(channelSelect()).toBeEnabled();
+    expect(checkButton()).toBeEnabled();
   });
 });

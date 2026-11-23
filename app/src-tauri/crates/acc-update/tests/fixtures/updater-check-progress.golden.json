@@ -1,0 +1,9 @@
+{
+  "phase": "attemptFailed",
+  "host": "updates.example.com",
+  "index": 1,
+  "total": 2,
+  "failedStage": "tcp",
+  "elapsedMs": 20012,
+  "timeoutMs": 20000
+}

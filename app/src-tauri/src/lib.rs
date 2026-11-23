@@ -179,6 +179,7 @@ pub fn run() {
             commands::settings::settings_open_folder,
             commands::settings::settings_patch,
             commands::settings::time_sync_now,
+            updater::updater_cancel_check,
             updater::updater_channel_status,
             updater::updater_check_now,
             updater::updater_install_now,

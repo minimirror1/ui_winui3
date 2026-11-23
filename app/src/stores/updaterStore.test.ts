@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getUpdateChannel,
   getUpdaterStatus,
+  onUpdaterCheckProgress,
   onUpdaterProgress,
   onUpdaterStatus,
   setUpdateChannel,
+  updaterCancelCheck,
   updaterCheckNow,
   updaterInstallNow,
   type DownloadProgress,
+  type UpdateCheckProgress,
   type UpdateState,
   type UpdaterStatus,
 } from "@/ipc/updater";
@@ -25,6 +28,8 @@ vi.mock("@/ipc/updater", () => ({
   setUpdateChannel: vi.fn(),
   onUpdaterStatus: vi.fn(),
   onUpdaterProgress: vi.fn(),
+  onUpdaterCheckProgress: vi.fn(),
+  updaterCancelCheck: vi.fn(),
   updaterCheckNow: vi.fn(),
   updaterInstallNow: vi.fn(),
 }));
@@ -484,4 +489,127 @@ describe("updaterStore — channel", () => {
       expect(setChannelMock).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("updaterStore — check progress and cancel", () => {
+  const onCheckProgressMock = vi.mocked(onUpdaterCheckProgress);
+  const cancelCheckMock = vi.mocked(updaterCancelCheck);
+  const unlistenCheckProgress = vi.fn();
+  let emitCheckProgress: (progress: UpdateCheckProgress) => void;
+  let stop: () => void;
+
+  const step = (overrides: Partial<UpdateCheckProgress> = {}): UpdateCheckProgress => ({
+    phase: "contacting",
+    host: "a.example.com",
+    index: 1,
+    total: 2,
+    failedStage: null,
+    elapsedMs: 0,
+    timeoutMs: 20_000,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    for (const mock of [getStatusMock, onStatusMock, onProgressMock, checkNowMock, onCheckProgressMock, cancelCheckMock]) {
+      mock.mockReset();
+    }
+    unlistenCheckProgress.mockReset();
+    getStatusMock.mockReturnValue(new Promise(() => undefined));
+    onStatusMock.mockImplementation((handler) => {
+      emitStatus = handler;
+      return Promise.resolve(vi.fn());
+    });
+    onProgressMock.mockResolvedValue(vi.fn());
+    onCheckProgressMock.mockImplementation((handler) => {
+      emitCheckProgress = handler;
+      return Promise.resolve(unlistenCheckProgress);
+    });
+    useUpdaterStore.setState(updaterInitialState);
+    handles.push(useUpdaterStore.getState().init());
+    stop = useUpdaterStore.getState().followCheckProgress();
+  });
+
+  afterEach(() => {
+    handles.forEach((release) => release());
+    handles = [];
+    vi.useRealTimers();
+  });
+
+  it("keeps the latest step of a running check and when its endpoint attempt started", () => {
+    emitStatus(status({ state: "checking" }));
+    expect(useUpdaterStore.getState().checkWaitSince).toBe(1_000_000);
+
+    vi.setSystemTime(1_003_000);
+    emitCheckProgress(step());
+    expect(useUpdaterStore.getState()).toMatchObject({ checkProgress: step(), checkWaitSince: 1_003_000 });
+
+    // A failure keeps the attempt's clock; the fallback that follows restarts it.
+    vi.setSystemTime(1_023_000);
+    emitCheckProgress(step({ phase: "attemptFailed", failedStage: "tcp" }));
+    expect(useUpdaterStore.getState().checkWaitSince).toBe(1_003_000);
+    vi.setSystemTime(1_023_001);
+    emitCheckProgress(step({ phase: "fallback", index: 2, host: "b.example.com" }));
+    expect(useUpdaterStore.getState()).toMatchObject({
+      checkProgress: { phase: "fallback", index: 2, host: "b.example.com" },
+      checkWaitSince: 1_023_001,
+    });
+  });
+
+  it("drops the progress when the check ends, and ignores a step that arrives after it", () => {
+    emitStatus(status({ state: "checking" }));
+    emitCheckProgress(step());
+
+    emitStatus(status({ state: "upToDate" }));
+    expect(useUpdaterStore.getState()).toMatchObject({ checkProgress: null, checkWaitSince: null });
+
+    emitCheckProgress(step({ phase: "verifying" }));
+    expect(useUpdaterStore.getState().checkProgress).toBeNull();
+  });
+
+  it("a new check starts without the last check's host", () => {
+    emitStatus(status({ state: "checking" }));
+    emitCheckProgress(step({ host: "old.example.com" }));
+    emitStatus(status({ state: "idle" }));
+    emitStatus(status({ state: "checking" }));
+
+    expect(useUpdaterStore.getState().checkProgress).toBeNull();
+  });
+
+  it("stops following when the card lets go", async () => {
+    stop();
+    await vi.runAllTimersAsync();
+    expect(unlistenCheckProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancelCheck asks Rust to cancel; the check's answer then lands at idle with no error", async () => {
+    const answer = deferred<UpdaterStatus>();
+    checkNowMock.mockReturnValue(answer.promise);
+    // What Rust does on a cancel: an `updater://status` back at idle, then the check's answer.
+    cancelCheckMock.mockImplementation(() => {
+      emitStatus(status({ state: "idle" }));
+      answer.resolve(status({ state: "idle" }));
+      return Promise.resolve(true);
+    });
+
+    const check = useUpdaterStore.getState().checkNow();
+    emitStatus(status({ state: "checking" }));
+    expect(useUpdaterStore.getState().checkBusy).toBe(true);
+
+    await useUpdaterStore.getState().cancelCheck();
+    await check;
+
+    expect(cancelCheckMock).toHaveBeenCalledTimes(1);
+    expect(useUpdaterStore.getState()).toMatchObject({ checkBusy: false, commandError: null, checkProgress: null });
+    expect(useUpdaterStore.getState().status).toMatchObject({ state: "idle", error: null });
+  });
+
+  it("a failed cancel shows as a command error", async () => {
+    cancelCheckMock.mockRejectedValue(new Error("no updater"));
+
+    await useUpdaterStore.getState().cancelCheck();
+
+    expect(useUpdaterStore.getState().commandError).toBe("no updater");
+  });
 });

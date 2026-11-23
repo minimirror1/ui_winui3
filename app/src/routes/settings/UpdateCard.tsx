@@ -1,18 +1,50 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
-import type { UpdateChannel, UpdateChannelSource } from "@/ipc/updater";
+import type { UpdateChannel, UpdateChannelSource, UpdateCheckProgress } from "@/ipc/updater";
 import {
   BUSY_LABEL_KEY,
   formatUpdateError,
   NOT_CONFIGURED_LABEL_KEY,
   SAFE_MODE_LABEL_KEY,
+  STAGE_LABEL_KEY,
 } from "@/lib/updateText";
 import { selectUpdateActions, selectUpdateView, useUpdaterStore } from "@/stores/updaterStore";
 
 const megabytes = (bytes: number) => (bytes / 1_048_576).toFixed(1);
+
+/** After this long on one endpoint, the card says the server is slow and when it gives up. */
+const SLOW_HINT_AFTER_S = 5;
+
+/** The line under the spinner: what the running check is doing right now. */
+function checkStageText(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  progress: UpdateCheckProgress | null,
+) {
+  if (progress === null) {
+    return t("Update_CheckProgress_Starting");
+  }
+  const { index, total } = progress;
+  switch (progress.phase) {
+    case "contacting":
+      return t("Update_CheckProgress_Contacting", { index, total });
+    case "fallback":
+      return t("Update_CheckProgress_Fallback", { index, total });
+    case "verifying":
+      return t("Update_CheckProgress_Verifying");
+    case "attemptFailed":
+      return t("Update_CheckProgress_AttemptFailed", {
+        index,
+        total,
+        stage: t(STAGE_LABEL_KEY[progress.failedStage ?? "http"]),
+      });
+    case "done":
+      return t("Update_CheckProgress_Done");
+  }
+}
 
 const CHANNEL_SOURCE_KEY: Record<UpdateChannelSource, string> = {
   env: "Update_Channel_Source_Env",
@@ -51,10 +83,29 @@ export function UpdateCard() {
   const channelBusy = useUpdaterStore((state) => state.channelBusy);
   const loadChannel = useUpdaterStore((state) => state.loadChannel);
   const setChannel = useUpdaterStore((state) => state.setChannel);
+  const checkProgress = useUpdaterStore((state) => state.checkProgress);
+  const checkWaitSince = useUpdaterStore((state) => state.checkWaitSince);
+  const cancelCheck = useUpdaterStore((state) => state.cancelCheck);
+  const followCheckProgress = useUpdaterStore((state) => state.followCheckProgress);
+  const checking = status?.state === "checking";
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     void loadChannel();
   }, [loadChannel]);
+
+  useEffect(() => followCheckProgress(), [followCheckProgress]);
+
+  // Ticks the elapsed-seconds counter while a check waits on a server.
+  useEffect(() => {
+    if (!checking) {
+      return;
+    }
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [checking]);
+  const waitedSeconds = Math.max(0, Math.floor((now - (checkWaitSince ?? now)) / 1000));
 
   const view = selectUpdateView(status, commandError);
   const { canCheck, canInstall } = selectUpdateActions(status);
@@ -154,6 +205,27 @@ export function UpdateCard() {
       <p role="status" className="text-sm">
         {headline}
       </p>
+      {checking && (
+        <div className="space-y-0.5" data-testid="update-check-progress">
+          <p className="flex items-center gap-1.5 text-sm">
+            <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />
+            {checkStageText(t, checkProgress)}
+          </p>
+          {checkProgress?.host && (
+            <p className="break-all text-xs text-[hsl(var(--muted-foreground))]">
+              {t("Update_CheckProgress_Host", { host: checkProgress.host })}
+            </p>
+          )}
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            {t("Update_CheckProgress_Waited", { seconds: waitedSeconds })}
+          </p>
+          {checkProgress && waitedSeconds >= SLOW_HINT_AFTER_S && (
+            <p className="text-xs text-[var(--conn-caution-fg)]">
+              {t("Update_CheckProgress_Slow", { seconds: Math.round(checkProgress.timeoutMs / 1000) })}
+            </p>
+          )}
+        </div>
+      )}
       {status?.notConfiguredReason && (
         <p className="text-xs text-[hsl(var(--muted-foreground))]">
           {t(NOT_CONFIGURED_LABEL_KEY[status.notConfiguredReason])}
@@ -200,6 +272,11 @@ export function UpdateCard() {
         <Button variant="outline" disabled={busy || !canCheck} onClick={() => void checkNow()}>
           {t("Update_CheckNow")}
         </Button>
+        {checking && (
+          <Button variant="outline" onClick={() => void cancelCheck()}>
+            {t("Update_CancelCheck")}
+          </Button>
+        )}
         <Button disabled={busy || !canInstall} onClick={() => void installNow()}>
           {t("Update_InstallNow")}
         </Button>

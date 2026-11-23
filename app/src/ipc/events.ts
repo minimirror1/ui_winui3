@@ -26,3 +26,5 @@ export const BACKEND_CONNECTION_TEST_STEP_EVENT = "backend://connection-test-ste
 export const UPDATER_STATUS_EVENT = "updater://status";
 /** `{ downloaded, total }` while an update downloads — see `updaterStore`. */
 export const UPDATER_PROGRESS_EVENT = "updater://progress";
+/** `UpdateCheckProgress` at each step of an update check — see `updaterStore`. */
+export const UPDATER_CHECK_PROGRESS_EVENT = "updater://check-progress";

@@ -25,3 +25,6 @@ pub const BACKEND_CONNECTION_TEST_STEP: &str = "backend://connection-test-step";
 pub const UPDATER_STATUS: &str = "updater://status";
 /// Emitted (throttled) while an installer downloads; payload `acc_update::status::DownloadProgress`.
 pub const UPDATER_PROGRESS: &str = "updater://progress";
+/// Emitted at each step of an update check (endpoint attempt, failure, fallback, verifying, done);
+/// payload `acc_update::status::CheckProgress`.
+pub const UPDATER_CHECK_PROGRESS: &str = "updater://check-progress";

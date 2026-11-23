@@ -1,7 +1,7 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "./invoke";
-import { UPDATER_PROGRESS_EVENT, UPDATER_STATUS_EVENT } from "./events";
+import { UPDATER_CHECK_PROGRESS_EVENT, UPDATER_PROGRESS_EVENT, UPDATER_STATUS_EVENT } from "./events";
 
 /**
  * Self-updater surface. WinUI had no updater at all (`GenerateAppInstallerFile=false`,
@@ -92,6 +92,28 @@ export interface UpdaterStatus {
   launchFailure: string | null;
 }
 
+/** What a running check is doing (`status::CheckPhase`). */
+export type UpdateCheckPhase = "contacting" | "fallback" | "verifying" | "attemptFailed" | "done";
+
+/**
+ * One `updater://check-progress` event (`status::CheckProgress`);
+ * `tests/fixtures/updater-check-progress.golden.json` pins the shape.
+ */
+export interface UpdateCheckProgress {
+  phase: UpdateCheckPhase;
+  /** `host` or `host:port` of the endpoint — never the full URL. */
+  host: string | null;
+  /** 1-based position of the endpoint in the list. */
+  index: number;
+  total: number;
+  /** Present for `attemptFailed`. */
+  failedStage: UpdateErrorStage | null;
+  /** Since the check started. */
+  elapsedMs: number;
+  /** The limit for each request, after which it fails and the next endpoint is tried. */
+  timeoutMs: number;
+}
+
 /** The client channels (`endpoints::parse_channel`). */
 export type UpdateChannel = "stable" | "canary";
 
@@ -114,6 +136,14 @@ export function getUpdaterStatus(): Promise<UpdaterStatus> {
 /** Resolves once the check has finished; `updater://status` fires while it runs. */
 export function updaterCheckNow(): Promise<UpdaterStatus> {
   return invoke<UpdaterStatus>("updater_check_now");
+}
+
+/**
+ * Stops a running check at once; `updaterCheckNow` then resolves with the status back at idle (or
+ * the offer still standing), without an error. `false` when no check was running.
+ */
+export function updaterCancelCheck(): Promise<boolean> {
+  return invoke<boolean>("updater_cancel_check");
 }
 
 /**
@@ -150,4 +180,8 @@ export function onUpdaterStatus(handler: (status: UpdaterStatus) => void): Promi
 
 export function onUpdaterProgress(handler: (progress: DownloadProgress) => void): Promise<UnlistenFn> {
   return listen<DownloadProgress>(UPDATER_PROGRESS_EVENT, (event) => handler(event.payload));
+}
+
+export function onUpdaterCheckProgress(handler: (progress: UpdateCheckProgress) => void): Promise<UnlistenFn> {
+  return listen<UpdateCheckProgress>(UPDATER_CHECK_PROGRESS_EVENT, (event) => handler(event.payload));
 }

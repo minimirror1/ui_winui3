@@ -9,14 +9,17 @@ import {
   appFrontendReady,
   getUpdateChannel,
   getUpdaterStatus,
+  onUpdaterCheckProgress,
   onUpdaterProgress,
   onUpdaterStatus,
   setUpdateChannel,
+  updaterCancelCheck,
   updaterCheckNow,
   updaterInstallNow,
   type AvailableUpdate,
   type DownloadProgress,
   type UpdateChannelStatus,
+  type UpdateCheckProgress,
   type UpdateError,
   type UpdaterStatus,
 } from "./updater";
@@ -72,6 +75,26 @@ const ERROR_KEYS: Record<keyof UpdateError, true> = {
   elapsedMs: true,
 };
 
+/** `updater://check-progress`; `check_progress_serializes_exactly_the_golden_shape` proves Rust sends it. */
+const CHECK_PROGRESS_GOLDEN = JSON.parse(
+  readFileSync(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../src-tauri/crates/acc-update/tests/fixtures/updater-check-progress.golden.json",
+    ),
+    "utf-8",
+  ),
+) as UpdateCheckProgress;
+const CHECK_PROGRESS_KEYS: Record<keyof UpdateCheckProgress, true> = {
+  phase: true,
+  host: true,
+  index: true,
+  total: true,
+  failedStage: true,
+  elapsedMs: true,
+  timeoutMs: true,
+};
+
 const sortedKeys = (value: object) => Object.keys(value).sort();
 
 /** `endpoints::ChannelStatus` as `channel_status_serializes_as_the_settings_card_reads_it` pins it. */
@@ -89,6 +112,10 @@ describe("ipc/updater — TypeScript mirror of the Rust status contract", () => 
     ["error", ERROR_KEYS],
   ])("has exactly the keys of the golden %s object", (field, keys) => {
     expect(sortedKeys(keys)).toEqual(sortedKeys(GOLDEN[field] as object));
+  });
+
+  it("has exactly the keys of the golden CheckProgress", () => {
+    expect(sortedKeys(CHECK_PROGRESS_KEYS)).toEqual(sortedKeys(CHECK_PROGRESS_GOLDEN));
   });
 
   it("has exactly the keys of Rust's ChannelStatus", () => {
@@ -129,6 +156,23 @@ describe("ipc/updater — commands", () => {
     await expect(updaterCheckNow()).rejects.toThrow("no updater");
     await expect(updaterInstallNow()).rejects.toThrow("no updater");
     expect(useToastStore.getState().toasts).toHaveLength(2);
+  });
+});
+
+describe("ipc/updater — cancel", () => {
+  beforeEach(() => {
+    tauriInvokeMock.mockReset();
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("invokes updater_cancel_check and hands back whether a check was running", async () => {
+    tauriInvokeMock.mockResolvedValue(true);
+
+    await expect(updaterCancelCheck()).resolves.toBe(true);
+
+    expect(tauriInvokeMock.mock.calls.map(([command, args]) => [command, args])).toEqual([
+      ["updater_cancel_check", undefined],
+    ]);
   });
 });
 
@@ -185,5 +229,18 @@ describe("ipc/updater — events", () => {
 
     expect(onStatus).toHaveBeenCalledWith(GOLDEN);
     expect(onProgress).toHaveBeenCalledWith({ downloaded: 1_048_576, total: 4_194_304 });
+  });
+
+  it("subscribes to updater://check-progress and hands the handler the payload", async () => {
+    const unlisten = vi.fn();
+    listenMock.mockResolvedValue(unlisten);
+    const onCheckProgress = vi.fn();
+
+    await expect(onUpdaterCheckProgress(onCheckProgress)).resolves.toBe(unlisten);
+
+    expect(listenMock.mock.calls.map(([event]) => event)).toEqual(["updater://check-progress"]);
+    const [, callback] = listenMock.mock.calls[0];
+    callback({ event: "updater://check-progress", id: 3, payload: CHECK_PROGRESS_GOLDEN });
+    expect(onCheckProgress).toHaveBeenCalledWith(CHECK_PROGRESS_GOLDEN);
   });
 });

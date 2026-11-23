@@ -11,6 +11,7 @@
 use std::fs;
 use std::io;
 use std::net::IpAddr;
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::time::Instant;
 
@@ -231,26 +232,90 @@ pub fn fetch_first_ok<F: Fetcher + ?Sized>(
     keys: &TrustedKeys,
     last_accepted: Option<DateTime<Utc>>,
 ) -> Result<Fetched, FetchFailure> {
+    match fetch_first_ok_observed(fetcher, endpoints, keys, last_accepted, &mut |_| {
+        ControlFlow::Continue(())
+    }) {
+        Some(result) => result,
+        None => unreachable!("an observer that always continues never stops the walk"),
+    }
+}
+
+/// What [`fetch_first_ok_observed`] is doing, as it happens. `index` is 0-based into the
+/// endpoint list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchStep<'a> {
+    /// About to request this endpoint's manifest.
+    Contacting { index: usize, endpoint: &'a str },
+    /// The manifest arrived; its signature is being fetched and checked.
+    Verifying { index: usize, endpoint: &'a str },
+    /// This endpoint failed; the walk moves on to the next one (if any).
+    Failed { index: usize, attempt: &'a Attempt },
+    /// This endpoint served a verified, fresh manifest; the walk is over.
+    Done { index: usize, endpoint: &'a str },
+}
+
+/// [`fetch_first_ok`], reporting each [`FetchStep`] to `observer` before it happens (or, for
+/// `Failed` / `Done`, right after). The observer returning `Break` stops the walk before the next
+/// request is made, and the result is `None`: a request already under way is not interrupted, so a
+/// caller that must stop at once stops waiting for this call instead.
+pub fn fetch_first_ok_observed<F: Fetcher + ?Sized>(
+    fetcher: &F,
+    endpoints: &[String],
+    keys: &TrustedKeys,
+    last_accepted: Option<DateTime<Utc>>,
+    observer: &mut dyn FnMut(FetchStep<'_>) -> ControlFlow<()>,
+) -> Option<Result<Fetched, FetchFailure>> {
     let mut attempts = Vec::new();
-    for endpoint in endpoints {
+    for (index, endpoint) in endpoints.iter().enumerate() {
+        if observer(FetchStep::Contacting { index, endpoint }).is_break() {
+            return None;
+        }
         let started = Instant::now();
-        match try_endpoint(fetcher, endpoint, keys, last_accepted) {
+        let mut verifying = || observer(FetchStep::Verifying { index, endpoint });
+        match try_endpoint(fetcher, endpoint, keys, last_accepted, &mut verifying) {
             Ok(signed) => {
-                return Ok(Fetched {
+                if observer(FetchStep::Done { index, endpoint }).is_break() {
+                    return None;
+                }
+                return Some(Ok(Fetched {
                     endpoint: endpoint.clone(),
                     signed,
                     failed_before: attempts,
-                })
+                }));
             }
-            Err((stage, detail)) => attempts.push(Attempt {
-                endpoint: endpoint.clone(),
-                stage,
-                detail,
-                elapsed_ms: started.elapsed().as_millis() as u64,
-            }),
+            Err(TryError::Stopped) => return None,
+            Err(TryError::Failed(stage, detail)) => {
+                let attempt = Attempt {
+                    endpoint: endpoint.clone(),
+                    stage,
+                    detail,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                };
+                if observer(FetchStep::Failed {
+                    index,
+                    attempt: &attempt,
+                })
+                .is_break()
+                {
+                    return None;
+                }
+                attempts.push(attempt);
+            }
         }
     }
-    Err(FetchFailure { attempts })
+    Some(Err(FetchFailure { attempts }))
+}
+
+enum TryError {
+    Failed(Stage, String),
+    /// The observer asked to stop.
+    Stopped,
+}
+
+impl From<(Stage, String)> for TryError {
+    fn from((stage, detail): (Stage, String)) -> Self {
+        TryError::Failed(stage, detail)
+    }
 }
 
 fn try_endpoint<F: Fetcher + ?Sized>(
@@ -258,7 +323,8 @@ fn try_endpoint<F: Fetcher + ?Sized>(
     endpoint: &str,
     keys: &TrustedKeys,
     last_accepted: Option<DateTime<Utc>>,
-) -> Result<SignedManifest, (Stage, String)> {
+    verifying: &mut dyn FnMut() -> ControlFlow<()>,
+) -> Result<SignedManifest, TryError> {
     let body = fetcher.fetch(endpoint).map_err(|e| (e.stage, e.detail))?;
     if body.len() > MAX_MANIFEST_BYTES {
         return Err((
@@ -267,7 +333,11 @@ fn try_endpoint<F: Fetcher + ?Sized>(
                 "manifest is {} bytes, limit is {MAX_MANIFEST_BYTES}",
                 body.len()
             ),
-        ));
+        )
+            .into());
+    }
+    if verifying().is_break() {
+        return Err(TryError::Stopped);
     }
 
     let sig_url = manifest_sig_url(endpoint).map_err(|e| (Stage::Manifest, e.to_string()))?;
@@ -1259,5 +1329,128 @@ mod tests {
         assert_eq!(got.endpoint, "https://fresh.example.com/latest.json");
         assert_eq!(got.failed_before.len(), 1);
         assert_eq!(got.failed_before[0].stage, Stage::Manifest);
+    }
+
+    // --- fetch_first_ok_observed: progress steps and stopping ------------------------------
+
+    /// The steps as `(kind, index)`, plus the failed stage for `Failed`.
+    fn describe(step: FetchStep<'_>) -> String {
+        match step {
+            FetchStep::Contacting { index, .. } => format!("contacting {index}"),
+            FetchStep::Verifying { index, .. } => format!("verifying {index}"),
+            FetchStep::Failed { index, attempt } => format!("failed {index} {}", attempt.stage),
+            FetchStep::Done { index, .. } => format!("done {index}"),
+        }
+    }
+
+    #[test]
+    fn observed_walk_reports_each_attempt_its_failure_the_fallback_and_the_verified_end() {
+        let key = TestKey::generate();
+        let mut script = Script::default();
+        let (body, sig) = signed_manifest(&key, "1.1.20", "2026-11-20T02:00:00Z");
+        script.fail("https://a.example.com/latest.json", Stage::Dns, None);
+        script.serve("https://b.example.com/latest.json", &body, &sig);
+        let mut steps = Vec::new();
+
+        let got = fetch_first_ok_observed(
+            &script,
+            &eps(&[
+                "https://a.example.com/latest.json",
+                "https://b.example.com/latest.json",
+            ]),
+            &keys(&key),
+            None,
+            &mut |step| {
+                steps.push(describe(step));
+                ControlFlow::Continue(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(got.endpoint, "https://b.example.com/latest.json");
+        assert_eq!(got.failed_before.len(), 1);
+        assert_eq!(
+            steps,
+            [
+                "contacting 0",
+                "failed 0 dns",
+                "contacting 1",
+                "verifying 1",
+                "done 1"
+            ]
+        );
+    }
+
+    #[test]
+    fn observed_walk_reports_the_last_failure_when_every_endpoint_fails() {
+        let key = TestKey::generate();
+        let mut script = Script::default();
+        script.fail("https://a.example.com/latest.json", Stage::Http, Some(503));
+        let mut steps = Vec::new();
+
+        let failure = fetch_first_ok_observed(
+            &script,
+            &eps(&["https://a.example.com/latest.json"]),
+            &keys(&key),
+            None,
+            &mut |step| {
+                steps.push(describe(step));
+                ControlFlow::Continue(())
+            },
+        )
+        .unwrap()
+        .unwrap_err();
+
+        assert_eq!(failure.attempts.len(), 1);
+        assert_eq!(steps, ["contacting 0", "failed 0 http"]);
+    }
+
+    #[test]
+    fn stopping_at_a_fallback_never_contacts_the_next_endpoint() {
+        let key = TestKey::generate();
+        let mut script = Script::default();
+        let (body, sig) = signed_manifest(&key, "1.1.20", "2026-11-20T02:00:00Z");
+        script.fail("https://a.example.com/latest.json", Stage::Tcp, None);
+        script.serve("https://b.example.com/latest.json", &body, &sig);
+
+        let stopped = fetch_first_ok_observed(
+            &script,
+            &eps(&[
+                "https://a.example.com/latest.json",
+                "https://b.example.com/latest.json",
+            ]),
+            &keys(&key),
+            None,
+            &mut |step| match step {
+                FetchStep::Contacting { index: 1, .. } => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            },
+        );
+
+        assert!(stopped.is_none());
+        assert_eq!(script.calls(), ["https://a.example.com/latest.json"]);
+    }
+
+    #[test]
+    fn stopping_while_verifying_skips_the_signature_request() {
+        let key = TestKey::generate();
+        let mut script = Script::default();
+        let (body, sig) = signed_manifest(&key, "1.1.20", "2026-11-20T02:00:00Z");
+        script.serve("https://a.example.com/latest.json", &body, &sig);
+
+        let stopped = fetch_first_ok_observed(
+            &script,
+            &eps(&["https://a.example.com/latest.json"]),
+            &keys(&key),
+            None,
+            &mut |step| match step {
+                FetchStep::Verifying { .. } => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            },
+        );
+
+        assert!(stopped.is_none());
+        assert_eq!(script.calls(), ["https://a.example.com/latest.json"]);
     }
 }
