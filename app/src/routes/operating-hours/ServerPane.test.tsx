@@ -194,22 +194,29 @@ describe("ServerPane — accent token (OpsServerAccentBrush parity)", () => {
 });
 
 /**
- * GUI review (ACC IA renewal, polish P2) — the load-from-server button previously paired
- * `--ops-server-accent` text on `--ops-server-load-bg`, which reads as green-on-dark-green (WCAG
- * contrast ~3.9:1, below the 4.5:1 AA threshold for normal text). White text on the same dark
- * background clears AA comfortably in both themes.
+ * Button hierarchy (sched-audit S6) — one primary button per card: "서버로 전송" is the default
+ * (filled primary) button and "서버에서 불러오기" a plain outline, no longer the dark WinUI fill
+ * (`--ops-server-load-bg`, a dark block in the light theme too) beside a second filled button.
  */
-describe("ServerPane — load button text contrast (polish P2)", () => {
+describe("ServerPane — button hierarchy (sched-audit S6)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("colors the load-from-server button text white for contrast", () => {
+  it("makes push-to-server the primary button", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByRole("button", { name: /서버로 전송$/ }).className).toContain("bg-[hsl(var(--primary))]");
+  });
+
+  it("leaves load-from-server a plain outline", () => {
     render(<ServerPane />);
 
     const className = screen.getByRole("button", { name: /서버에서 불러오기$/ }).className;
-    expect(className).toContain("text-white");
-    expect(className).not.toContain("text-[var(--ops-server-accent)]");
+    expect(className).toContain("border-[hsl(var(--border))]");
+    expect(className).not.toContain("bg-[hsl(var(--primary))]");
+    expect(className).not.toContain("ops-server-load-bg");
+    expect(className).not.toContain("text-white");
   });
 });
 
@@ -228,32 +235,6 @@ describe("ServerPane — chip background token (OperatingHoursSyncPage.xaml:139 
     const className = screen.getByText("서버 · 화면").className;
     expect(className).toContain("bg-[var(--ops-server-chip-bg)]");
     expect(className).not.toContain("bg-[#223a2b]");
-  });
-});
-
-/**
- * Static XAML Button Background literal parity (Phase 59) — the load-from-server button fill
- * must come from --ops-server-load-bg instead of being left unspecified / a hardcoded hex.
- */
-describe("ServerPane — load button background token (OperatingHoursSyncPage.xaml:166 Background parity)", () => {
-  beforeEach(() => {
-    useOperatingHoursStore.getState().reset();
-  });
-
-  it("fills the load-from-server button with --ops-server-load-bg", () => {
-    render(<ServerPane />);
-
-    const className = screen.getByRole("button", { name: /서버에서 불러오기$/ }).className;
-    expect(className).toContain("bg-[var(--ops-server-load-bg)]");
-    expect(className).not.toContain("bg-[#173922]");
-  });
-
-  it("does not put the load button's background on the push-to-server button", () => {
-    render(<ServerPane />);
-
-    expect(screen.getByRole("button", { name: /서버로 전송$/ }).className).not.toContain(
-      "ops-server-load-bg",
-    );
   });
 });
 

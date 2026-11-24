@@ -113,7 +113,7 @@ export function ServerPane() {
             variant="outline"
             disabled={isLoading}
             onClick={() => void loadFromServer()}
-            className="shrink-0 border-[var(--ops-server-panel-border)] bg-[var(--ops-server-load-bg)] text-white"
+            className="shrink-0"
           >
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <Download size={13} aria-hidden="true" />

@@ -71,6 +71,13 @@
   --ops-diff-muted: #9ca3af; /* OpsDiffDayTextBrushConverter: else (muted) */
   --ops-diff-highlight: rgba(251, 191, 36, 0.1765); /* OpsDiffHighlightConverter: alpha 45/255 */
   --ops-idle: rgba(156, 163, 175, 0.4706); /* OpsDeviceStatusBadge: idle, alpha 120/255 */
+  /*
+   * Label on the solid ok/diff/err badges (`opsDeviceStatusBadgeTextBrush`). White read 1.7:1 on
+   * --ops-match/--ops-diff and 3.8:1 on --ops-error; black is 12.0 / 12.6 / 5.6:1. Same both themes
+   * (the badge fills are). The translucent idle badge uses --foreground instead (13.4:1 light,
+   * 7.6:1 dark, composited over --background).
+   */
+  --ops-status-badge-fg: #000000;
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 42, panel top border accent) — light. */
   --ops-server-panel-border: #22c55e; /* OpsServerPanelBorderBrush */
   --ops-device-panel-border: #60a5fa; /* OpsDevicePanelBorderBrush */
@@ -81,15 +88,6 @@
      Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
   --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
-  /* OperatingHoursSyncPage.xaml static Button Background literal, NOT a ThemeDictionary key (Phase 59).
-     Same hex both themes — WinUI hardcodes this, it is not a ThemeResource. */
-  --ops-server-load-bg: #173922; /* OperatingHoursSyncPage.xaml:166 Load button Background */
-  /* OperatingHoursSyncPage.xaml static Button Background literals, NOT ThemeDictionary keys (Phase 60).
-     Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
-  --ops-device-send-one-bg: #1d4f86; /* OperatingHoursSyncPage.xaml:576 Send-one Button Background */
-  --ops-device-send-all-bg: #3b82f6; /* OperatingHoursSyncPage.xaml:590 Send-all Button Background */
-  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — light. */
-  --ops-warning: #d97706; /* OpsWarningBrush, OperatingHoursSyncPage.xaml:26 */
 
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
   --conn-success-fg: #0f7b0f;
@@ -291,15 +289,6 @@
      Same hex as light — WinUI hardcodes these, they are not ThemeResources. */
   --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
-  /* OperatingHoursSyncPage.xaml static Button Background literal, NOT a ThemeDictionary key (Phase 59).
-     Same hex as light — WinUI hardcodes this, it is not a ThemeResource. */
-  --ops-server-load-bg: #173922; /* OperatingHoursSyncPage.xaml:166 Load button Background */
-  /* OperatingHoursSyncPage.xaml static Button Background literals, NOT ThemeDictionary keys (Phase 60).
-     Same hex as light — WinUI hardcodes these, they are not ThemeResources. */
-  --ops-device-send-one-bg: #1d4f86; /* OperatingHoursSyncPage.xaml:576 Send-one Button Background */
-  --ops-device-send-all-bg: #3b82f6; /* OperatingHoursSyncPage.xaml:590 Send-all Button Background */
-  /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 57, Compare-all BorderBrush/Foreground) — dark. */
-  --ops-warning: #f59e0b; /* OpsWarningBrush, OperatingHoursSyncPage.xaml:40 */
 
   /* Windows caption Close button PointerOver (Phase 51) — dark. Deliberately same hex as light,
      NOT --conn-critical dark #ff99a4 (see :root comment). */

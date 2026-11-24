@@ -120,3 +120,19 @@ export function opsDeviceStatusBadgeBrush(status: string): string {
       return "var(--ops-idle)";
   }
 }
+
+/**
+ * Label color for `opsDeviceStatusBadgeBrush`'s fill. Not a WinUI converter (that badge had white
+ * text, 1.7:1 on green/amber): black on the solid ok/diff/err fills, the theme's foreground on the
+ * translucent idle one, so each clears 4.5:1 in both themes.
+ */
+export function opsDeviceStatusBadgeTextBrush(status: string): string {
+  switch (status) {
+    case "ok":
+    case "diff":
+    case "err":
+      return "var(--ops-status-badge-fg)";
+    default:
+      return "hsl(var(--foreground))";
+  }
+}

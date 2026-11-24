@@ -144,8 +144,9 @@ describe("DevicePane — device times in the UI language's clock format", () => 
 });
 
 /**
- * `OpsDeviceStatusBadgeToBrushConverter` parity (Phase 33) — solid token background + white label,
- * not the alpha-bg/dark-text Tailwind map `BADGE_CLASS` used to render.
+ * `OpsDeviceStatusBadgeToBrushConverter` parity (Phase 33) — solid token background, not the
+ * alpha-bg Tailwind map `BADGE_CLASS` used to render. The label is no longer white (sched-audit
+ * S7: 1.7:1 on green/amber): black on the solid fills, the theme foreground on the idle one.
  */
 describe("DevicePane — status badge (OpsDeviceStatusBadgeToBrushConverter parity)", () => {
   beforeEach(() => {
@@ -153,11 +154,11 @@ describe("DevicePane — status badge (OpsDeviceStatusBadgeToBrushConverter pari
   });
 
   it.each([
-    ["idle", "var(--ops-idle)"],
-    ["ok", "var(--ops-match)"],
-    ["diff", "var(--ops-diff)"],
-    ["err", "var(--ops-error)"],
-  ] as const)("colors the %s badge with %s and white text", (deviceStatusBadge, expectedToken) => {
+    ["idle", "var(--ops-idle)", "hsl(var(--foreground))"],
+    ["ok", "var(--ops-match)", "var(--ops-status-badge-fg)"],
+    ["diff", "var(--ops-diff)", "var(--ops-status-badge-fg)"],
+    ["err", "var(--ops-error)", "var(--ops-status-badge-fg)"],
+  ] as const)("colors the %s badge with %s and %s text", (deviceStatusBadge, expectedToken, expectedText) => {
     useOperatingHoursStore.setState({ deviceStatusBadge });
 
     const { container } = render(<DevicePane />);
@@ -165,7 +166,8 @@ describe("DevicePane — status badge (OpsDeviceStatusBadgeToBrushConverter pari
     const badge = container.querySelector(".rounded-full");
     expect(badge).not.toBeNull();
     expect((badge as HTMLElement).style.backgroundColor).toBe(expectedToken);
-    expect((badge as HTMLElement).className).toContain("text-white");
+    expect((badge as HTMLElement).style.color).toBe(expectedText);
+    expect((badge as HTMLElement).className).not.toContain("text-white");
 
     expect(container.innerHTML).not.toContain("bg-[#4ade80]/20");
     expect(container.innerHTML).not.toContain("bg-[#fbbf24]/20");
@@ -209,22 +211,32 @@ describe("DevicePane — accent token (OpsDeviceAccentBrush parity)", () => {
 });
 
 /**
- * GUI review (ACC IA renewal, polish P2) — the send-to-current-device button previously paired
- * `--ops-device-accent` text on `--ops-device-send-one-bg`, which reads as blue-on-dark-blue (WCAG
- * contrast ~1.6:1, far below the 4.5:1 AA threshold). White text on the same dark background
- * clears AA comfortably in both themes.
+ * Button hierarchy (sched-audit S6) — one primary button per card: "이 장치에 보내기" is the default
+ * (filled primary) button; "전체 전송" and both compare buttons are neutral outlines. The WinUI
+ * send fills (`--ops-device-send-*-bg`, dark blocks in the light theme too, send-all brighter than
+ * send-one) and Compare-all's warning color (on a read-only action) are gone.
  */
-describe("DevicePane — send-one button text contrast (polish P2)", () => {
+describe("DevicePane — button hierarchy (sched-audit S6)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("colors the send-to-current-device button text white for contrast", () => {
+  it("makes send-to-current-device the one primary button", () => {
     render(<DevicePane />);
 
     const className = screen.getByRole("button", { name: /이 장치에 보내기$/ }).className;
-    expect(className).toContain("text-white");
-    expect(className).not.toContain("text-[var(--ops-device-accent)]");
+    expect(className).toContain("bg-[hsl(var(--primary))]");
+    expect(className).not.toContain("ops-device-send");
+  });
+
+  it.each([/전체 전송$/, /이 장치와 비교$/, /전체 비교$/])("leaves %s a neutral outline", (name) => {
+    render(<DevicePane />);
+
+    const className = screen.getByRole("button", { name }).className;
+    expect(className).toContain("border-[hsl(var(--border))]");
+    expect(className).not.toContain("bg-[hsl(var(--primary))]");
+    expect(className).not.toContain("ops-device-send");
+    expect(className).not.toContain("ops-warning");
   });
 });
 
@@ -243,66 +255,6 @@ describe("DevicePane — chip background token (OperatingHoursSyncPage.xaml:373 
     const className = screen.getByText("장치").className;
     expect(className).toContain("bg-[var(--ops-device-chip-bg)]");
     expect(className).not.toContain("bg-[#1d3149]");
-  });
-});
-
-/**
- * `OpsWarningBrush` parity (Phase 57) — Compare-all's BorderBrush/Foreground bindings
- * (`OperatingHoursSyncPage.xaml:623-635`) must come from the theme-aware warning token; the
- * adjacent Compare-one button has no OpsWarningBrush binding and stays the plain outline default.
- */
-describe("DevicePane — Compare-all warning chrome (OpsWarningBrush parity)", () => {
-  beforeEach(() => {
-    useOperatingHoursStore.getState().reset();
-  });
-
-  it("colors the Compare-all button border and text with --ops-warning", () => {
-    render(<DevicePane />);
-
-    const className = screen.getByRole("button", { name: /전체 비교$/ }).className;
-    expect(className).toContain("border-[var(--ops-warning)]");
-    expect(className).toContain("text-[var(--ops-warning)]");
-  });
-
-  it("leaves the Compare-one button without the warning token", () => {
-    render(<DevicePane />);
-
-    expect(screen.getByRole("button", { name: /이 장치와 비교$/ }).className).not.toContain("ops-warning");
-  });
-});
-
-/**
- * Static XAML Button Background literal parity (Phase 60) — Send-one/Send-all's
- * (`OperatingHoursSyncPage.xaml:576`/`:590`) Background bindings must come from the dedicated
- * send-fill tokens instead of a hardcoded Tailwind hex; the adjacent Compare buttons have no
- * send-fill token.
- */
-describe("DevicePane — send button fill tokens (static Background literal parity)", () => {
-  beforeEach(() => {
-    useOperatingHoursStore.getState().reset();
-  });
-
-  it("colors the send-to-current-device button background with --ops-device-send-one-bg", () => {
-    render(<DevicePane />);
-
-    const className = screen.getByRole("button", { name: /이 장치에 보내기$/ }).className;
-    expect(className).toContain("bg-[var(--ops-device-send-one-bg)]");
-    expect(className).not.toContain("bg-[#1d4f86]");
-  });
-
-  it("colors the send-to-all-devices button background with --ops-device-send-all-bg", () => {
-    render(<DevicePane />);
-
-    const className = screen.getByRole("button", { name: /전체 전송$/ }).className;
-    expect(className).toContain("bg-[var(--ops-device-send-all-bg)]");
-    expect(className).not.toContain("bg-[#3b82f6]");
-  });
-
-  it("leaves the Compare buttons without the send-fill tokens", () => {
-    render(<DevicePane />);
-
-    expect(screen.getByRole("button", { name: /전체 비교$/ }).className).not.toContain("ops-device-send");
-    expect(screen.getByRole("button", { name: /이 장치와 비교$/ }).className).not.toContain("ops-device-send");
   });
 });
 

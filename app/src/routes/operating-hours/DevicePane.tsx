@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
-import { opsDeviceStatusBadgeBrush, opsDiffHighlight } from "@/lib/color";
+import { opsDeviceStatusBadgeBrush, opsDeviceStatusBadgeTextBrush, opsDiffHighlight } from "@/lib/color";
 import {
   selectBatchProgressValue,
   selectSendBlockedReason,
@@ -206,8 +206,11 @@ export function DevicePane() {
           ›
         </Button>
         <span
-          className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium text-white"
-          style={{ backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge) }}
+          className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium"
+          style={{
+            backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge),
+            color: opsDeviceStatusBadgeTextBrush(deviceStatusBadge),
+          }}
         >
           {t(badgeLabelKey)}
         </span>
@@ -282,12 +285,11 @@ export function DevicePane() {
             <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</p>
             <div className="flex flex-wrap gap-2">
               <Button
-                variant="outline"
                 size="sm"
                 disabled={busy || !canSend}
                 aria-describedby={sendBlockedReasonId}
                 onClick={() => void sendToCurrentDevice()}
-                className="grow border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-one-bg)] text-white"
+                className="grow"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Upload size={13} aria-hidden="true" />
@@ -300,7 +302,7 @@ export function DevicePane() {
                 disabled={busy || !canSend}
                 aria-describedby={sendBlockedReasonId}
                 onClick={() => void sendToAllDevices()}
-                className="grow border-[var(--ops-device-panel-border)] bg-[var(--ops-device-send-all-bg)]"
+                className="grow"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Send size={13} aria-hidden="true" />
@@ -323,7 +325,7 @@ export function DevicePane() {
                 size="sm"
                 disabled={busy}
                 onClick={() => void compareAllDevices()}
-                className="grow border-[var(--ops-warning)] text-[var(--ops-warning)]"
+                className="grow"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <GitCompare size={13} aria-hidden="true" />
