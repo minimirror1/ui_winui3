@@ -18,7 +18,7 @@ import {
   opsDeviceReadErrorKey,
   type OpsDeviceReadError,
 } from "./opsErrorKey";
-import { clockTimeText, minutesToTimeInputValue } from "./time";
+import { clockTimeText, deviceTimeText } from "./time";
 
 const BADGE_LABEL_KEY: Record<string, string> = {
   idle: "OperatingHours_Device_Status_NotRead",
@@ -89,7 +89,7 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
  * one of them, so the two panes' rows stay at the same heights.
  */
 export function DevicePane() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const deviceRangeFrom = useOperatingHoursStore((state) => state.deviceRangeFrom);
   const deviceRangeTo = useOperatingHoursStore((state) => state.deviceRangeTo);
   const currentDeviceId = useOperatingHoursStore((state) => state.currentDeviceId);
@@ -133,12 +133,13 @@ export function DevicePane() {
   const readErrorDetail = deviceReadError
     ? opsDeviceReadErrorDetail(deviceReadError, deviceStatusMessage)
     : null;
-  const readErrorText = readErrorDetail
+  // The sentence stays in the UI language; the backend's own (English) words are only in the hover text.
+  const readErrorTitle = readErrorDetail
     ? t("OperatingHours_Device_ReadError_Detail", {
         summary: readErrorSummary,
         detail: readErrorDetail,
       })
-    : readErrorSummary;
+    : undefined;
 
   return (
     <section className="row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-device-panel-border)] p-4">
@@ -232,8 +233,8 @@ export function DevicePane() {
                 style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
               >
                 <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
-                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>
-                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}</span>
+                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? deviceTimeText(day.openMinutes, i18n.language) : "--:--"}</span>
+                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? deviceTimeText(day.closeMinutes, i18n.language) : "--:--"}</span>
                 <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
               </div>
             );
@@ -264,6 +265,7 @@ export function DevicePane() {
         {deviceReadError && (
           <p
             role={deviceReadError === "notStored" ? "status" : "alert"}
+            title={readErrorTitle}
             className={cn(
               "break-keep text-xs",
               deviceReadError === "notStored"
@@ -271,7 +273,7 @@ export function DevicePane() {
                 : "text-[var(--conn-critical)]",
             )}
           >
-            {readErrorText}
+            {readErrorSummary}
           </p>
         )}
 

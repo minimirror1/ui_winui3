@@ -22,3 +22,33 @@ export function clockTimeText(timestampMs: number): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 }
+
+/**
+ * A device row's stored time in the viewer's language — 12 or 24 hours, hour padded to two digits —
+ * so it reads like the server row's `<input type="time">` beside it (`오전 09:00`, `09:00 AM`)
+ * rather than the input's raw `"HH:mm"` value.
+ */
+export function deviceTimeText(minutes: number, language: string): string {
+  const [hours, mins] = minutesToTimeInputValue(minutes).split(":").map(Number);
+  return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(
+    new Date(Date.UTC(1970, 0, 1, hours, mins)),
+  );
+}
+
+/**
+ * The schedule's `modifiedAt` (an ISO timestamp) as a short date and time in the store's own time
+ * zone (`2026. 2. 25. 오전 10:49`). A zone the runtime does not know falls back to the viewer's
+ * zone; a timestamp that does not parse is shown as it came.
+ */
+export function modifiedAtText(iso: string, language: string, timeZone: string | null): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return iso;
+  }
+  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  try {
+    return new Intl.DateTimeFormat(language, { ...options, timeZone: timeZone || undefined }).format(at);
+  } catch {
+    return new Intl.DateTimeFormat(language, options).format(at);
+  }
+}

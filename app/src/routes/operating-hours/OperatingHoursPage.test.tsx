@@ -229,7 +229,10 @@ describe("Operating Hours — a failed server load never reaches a device", () =
 
     // The editor shows the 09:00–22:00 defaults, and the server pane says the load failed…
     expect(screen.getAllByDisplayValue("09:00").length).toBeGreaterThan(0);
-    expect(screen.getByText("Backend is unreachable.")).toBeInTheDocument();
+    expect(screen.getByText("서버에서 로드 실패")).toHaveAttribute(
+      "title",
+      "서버에서 로드 실패 · Backend is unreachable.",
+    );
     // …so the buttons that would write them to a device are off, with the reason beside them.
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
     expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();

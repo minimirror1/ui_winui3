@@ -14,13 +14,18 @@ import {
 import { ApplyToDaysForm } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
-import { minutesToTimeInputValue, timeInputValueToMinutes } from "./time";
+import { minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
 
 /** What the one line in the context row says while the rows are held still, by what holds them. */
 const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
   loading: "OperatingHours_Server_EditLocked_Loading",
   pushing: "OperatingHours_Server_EditLocked_Pushing",
 };
+
+/** A status line's hover text: the line, then the backend's own (English) words when there are any. */
+function withBackendDetail(text: string, detail: string): string {
+  return detail.trim() ? `${text} · ${detail.trim()}` : text;
+}
 
 /**
  * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
@@ -44,7 +49,7 @@ const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
  * them, so the two panes' rows stay at the same heights.
  */
 export function ServerPane() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const equalTimesId = useId();
   const editLockId = useId();
   const storeId = useOperatingHoursStore((state) => state.storeId);
@@ -67,16 +72,15 @@ export function ServerPane() {
   const equalTimeDays = serverDays.filter(isEqualTimeDay);
   const firstEqualTimeDay = equalTimeDays[0];
 
-  const cacheText = t("OperatingHours_Server_LoadedFromCache", { message: serverStatusMessage });
-  const loadedText = t("OperatingHours_Server_LoadedFromServer", { message: serverStatusMessage });
+  // The lines themselves stay in the UI language; the backend's raw message is only in the hover text.
+  const cacheText = t("OperatingHours_Server_LoadedFromCache");
+  const loadedText = t("OperatingHours_Server_LoadedFromServer");
   const errorKey = opsErrorKey(serverStatusCode);
-  const errorText = errorKey ? t(errorKey) : serverStatusMessage;
+  const errorText = errorKey ? t(errorKey) : t("OperatingHours_Error_LoadFailed");
+  const errorTitle = errorKey ? errorText : withBackendDetail(errorText, serverStatusMessage);
 
-  const storeInfoParts = [
-    schedule?.storeName,
-    schedule?.timezone,
-    schedule?.modifiedAt ? t("OperatingHours_Server_ModifiedAt", { date: schedule.modifiedAt }) : null,
-  ].filter((part): part is string => Boolean(part));
+  const storeInfoParts = [schedule?.storeName, schedule?.timezone].filter((part): part is string => Boolean(part));
+  const modifiedAt = schedule?.modifiedAt ?? null;
 
   return (
     <section className="row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
@@ -88,8 +92,20 @@ export function ServerPane() {
             </span>
             <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
           </div>
-          {storeInfoParts.length > 0 && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">{storeInfoParts.join(" · ")}</p>
+          {(storeInfoParts.length > 0 || modifiedAt) && (
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              {storeInfoParts.join(" · ")}
+              {modifiedAt && (
+                <>
+                  {storeInfoParts.length > 0 && " · "}
+                  <time dateTime={modifiedAt} title={modifiedAt} className="whitespace-nowrap">
+                    {t("OperatingHours_Server_ModifiedAt", {
+                      date: modifiedAtText(modifiedAt, i18n.language, schedule?.timezone ?? null),
+                    })}
+                  </time>
+                </>
+              )}
+            </p>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -126,7 +142,7 @@ export function ServerPane() {
         {/* One line beside the store ID, as tall as the device pane's toolbar: each status is cut to fit and keeps its whole text in `title`. */}
         <div className="min-w-0 space-y-1 text-right">
           {isLoaded && isFromCache && (
-            <p title={cacheText} className="truncate rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-left text-xs">
+            <p title={withBackendDetail(cacheText, serverStatusMessage)} className="truncate rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-left text-xs">
               {cacheText}
             </p>
           )}
@@ -136,7 +152,7 @@ export function ServerPane() {
             </p>
           )}
           {loadStatus === "error" && (
-            <p title={errorText} className="truncate text-xs text-[hsl(var(--destructive,0_84%_60%))]">
+            <p title={errorTitle} className="truncate text-xs text-[hsl(var(--destructive,0_84%_60%))]">
               {errorText}
             </p>
           )}

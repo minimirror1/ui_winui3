@@ -40,9 +40,12 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
 
     render(<ServerPane />);
 
-    expect(
-      screen.getByText("캐시에서 로드됨 · Loaded operating hours from local cache."),
-    ).toBeInTheDocument();
+    // The line stays Korean; the backend's English words are only in its hover text.
+    expect(screen.getByText("캐시에서 로드됨")).toHaveAttribute(
+      "title",
+      "캐시에서 로드됨 · Loaded operating hours from local cache.",
+    );
+    expect(screen.queryByText(/Loaded operating hours/)).not.toBeInTheDocument();
     expect(screen.queryByText(/서버에서 로드됨/)).not.toBeInTheDocument();
   });
 
@@ -55,9 +58,8 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
 
     render(<ServerPane />);
 
-    expect(
-      screen.getByText("서버에서 로드됨 · Loaded operating hours from server."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("서버에서 로드됨")).toBeInTheDocument();
+    expect(screen.queryByText(/Loaded operating hours/)).not.toBeInTheDocument();
     expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
   });
 
@@ -85,7 +87,7 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
     expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
   });
 
-  it("shows the raw message for an unknown/null code", () => {
+  it("says the load failed in Korean for an unknown/null code, with the raw message only in the hover text", () => {
     useOperatingHoursStore.setState({
       loadStatus: "error",
       isFromCache: false,
@@ -95,7 +97,65 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
 
     render(<ServerPane />);
 
-    expect(screen.getByText("Backend response body is empty.")).toBeInTheDocument();
+    expect(screen.getByText("서버에서 로드 실패")).toHaveAttribute(
+      "title",
+      "서버에서 로드 실패 · Backend response body is empty.",
+    );
+    expect(screen.queryByText(/Backend response body is empty/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ServerPane — the schedule's modified time (S4)", () => {
+  const SCHEDULE = {
+    storeId: "S1",
+    storeName: "하남",
+    timezone: "Asia/Seoul",
+    modifiedAt: "2026-02-25T01:49:43.727Z",
+    days: [],
+    checksum: 0,
+  };
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("shows a date and time in the store's zone, keeping the raw ISO text in the time element", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loaded", schedule: SCHEDULE });
+
+    const { container } = render(<ServerPane />);
+
+    const time = container.querySelector("time");
+    expect(time).toHaveTextContent("수정 2026. 2. 25. 오전 10:49");
+    expect(time).toHaveAttribute("dateTime", SCHEDULE.modifiedAt);
+    expect(time).toHaveAttribute("title", SCHEDULE.modifiedAt);
+    expect(screen.getByText(/하남 · Asia\/Seoul ·/)).toContainElement(time);
+    expect(screen.queryByText(/2026-02-25T01:49/)).not.toBeInTheDocument();
+  });
+
+  it("follows the UI language", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    useOperatingHoursStore.setState({ loadStatus: "loaded", schedule: SCHEDULE });
+
+    const { container } = render(<ServerPane />);
+
+    expect(container.querySelector("time")?.textContent?.replace(/\s/g, " ")).toBe("Modified Feb 25, 2026, 10:49 AM");
+  });
+
+  it("leaves the time out when the schedule has none", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loaded", schedule: { ...SCHEDULE, modifiedAt: null } });
+
+    const { container } = render(<ServerPane />);
+
+    expect(container.querySelector("time")).toBeNull();
+    expect(screen.getByText("하남 · Asia/Seoul")).toBeInTheDocument();
   });
 });
 
