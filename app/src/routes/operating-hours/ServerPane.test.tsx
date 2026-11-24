@@ -476,3 +476,63 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(screen.getByRole("button", { name: "Push to Server" })).toBeDisabled();
   });
 });
+
+/**
+ * sched-audit S13 — a closed day used to show its stored times greyed out, which reads differently from
+ * the device pane's "휴무". It now shows "휴무" where its times would be; the fields stay in the row
+ * (hidden, disabled, same values) so opening the day again brings the times back unchanged.
+ */
+describe("ServerPane — a closed day shows 휴무 in place of its times (sched-audit S13)", () => {
+  function dayRow(day: string): HTMLElement {
+    return screen.getAllByText(day).find((element) => element.closest("button") === null)!.parentElement!;
+  }
+
+  function timeFields(day: string): HTMLInputElement[] {
+    return Array.from(dayRow(day).querySelectorAll<HTMLInputElement>('input[type="time"]'));
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({
+      serverDays: OPS_DAY_META.map(({ key }) => ({
+        dayKey: key,
+        openMinutes: 540,
+        closeMinutes: 1320,
+        isClosed: key === "SUN",
+      })),
+    });
+  });
+
+  it("puts 휴무 over the closed day's hidden fields, which keep their stored times", () => {
+    render(<ServerPane />);
+
+    expect(within(dayRow("일")).getByText("휴무")).toBeInTheDocument();
+    for (const field of timeFields("일")) {
+      expect(field).toHaveClass("invisible");
+      expect(field).toBeDisabled();
+    }
+    expect(timeFields("일").map((field) => field.value)).toEqual(["09:00", "22:00"]);
+  });
+
+  it("leaves an open day's fields visible with no placeholder", () => {
+    render(<ServerPane />);
+
+    expect(within(dayRow("월")).queryByText("휴무")).not.toBeInTheDocument();
+    for (const field of timeFields("월")) {
+      expect(field).not.toHaveClass("invisible");
+    }
+  });
+
+  it("brings the fields back with the same times when the day is opened again", () => {
+    render(<ServerPane />);
+
+    fireEvent.click(within(dayRow("일")).getByRole("switch"));
+
+    expect(within(dayRow("일")).queryByText("휴무")).not.toBeInTheDocument();
+    for (const field of timeFields("일")) {
+      expect(field).not.toHaveClass("invisible");
+      expect(field).toBeEnabled();
+    }
+    expect(timeFields("일").map((field) => field.value)).toEqual(["09:00", "22:00"]);
+  });
+});

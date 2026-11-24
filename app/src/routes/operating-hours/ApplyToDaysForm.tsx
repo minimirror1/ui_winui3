@@ -67,16 +67,18 @@ export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; tex
     <div
       role="group"
       aria-label={t("OperatingHours_Apply_Title")}
-      className="space-y-3 rounded-md border border-[hsl(var(--border))] p-3"
+      className="@container space-y-2 rounded-md border border-[hsl(var(--border))] p-3"
     >
       <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Apply_Title")}</p>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-2 text-sm">
+      {/* Each time field is w-36 so a 12-hour value ("오후 03:50") fits in WebView2's wider fonts. In a narrow form
+          (a container query on this group) the labels sit above the fields so both fields keep one line. */}
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <label className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
           <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Column_Open")}</span>
           <Input
             type="time"
-            className="w-28"
+            className="w-36"
             disabled={closed}
             value={open}
             aria-invalid={equalTimes || undefined}
@@ -84,11 +86,11 @@ export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; tex
             onChange={(event) => setOpen(event.target.value)}
           />
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
           <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Column_Close")}</span>
           <Input
             type="time"
-            className="w-28"
+            className="w-36"
             disabled={closed}
             value={close}
             aria-invalid={equalTimes || undefined}
@@ -96,8 +98,8 @@ export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; tex
             onChange={(event) => setClose(event.target.value)}
           />
         </label>
-        <div className="flex items-center gap-2 text-sm">
-          <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Apply_Closed")}</span>
+        <div className="flex items-center gap-2 text-sm @md:h-9">
+          <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Apply_Closed")}</span>
           <Switch checked={closed} onCheckedChange={setClosed} aria-label={t("OperatingHours_Apply_Closed")} />
         </div>
       </div>

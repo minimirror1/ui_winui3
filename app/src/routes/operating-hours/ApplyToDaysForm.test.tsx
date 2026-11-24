@@ -804,3 +804,25 @@ describe("ApplyToDaysForm — the manual names its labels as the screen does", (
     }
   });
 });
+
+/**
+ * sched-audit S9 — at w-28 (112px) WebView2 cut a 12-hour value to "오후 03:5". The harness fonts are
+ * narrower, so the width itself is what can be pinned here: both fields are w-36, as wide as the
+ * one value the operator types into them needs.
+ */
+describe("ApplyToDaysForm — time fields wide enough for a 12-hour value (sched-audit S9)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({ serverDays: WEEK });
+  });
+
+  it("gives both time fields the w-36 width", () => {
+    render(<ServerPane />);
+
+    for (const label of ["오픈", "마감"]) {
+      const field = form().getByLabelText(label);
+      expect(field).toHaveClass("w-36");
+      expect(field).not.toHaveClass("w-28");
+    }
+  });
+});

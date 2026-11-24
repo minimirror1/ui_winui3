@@ -84,16 +84,18 @@ export function ServerPane() {
 
   return (
     <section className="row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
+      {/* Title and buttons share one line once the card is wide enough (a container query, so the sidebar counts); the meta
+          line runs under both. The container is this wrapper, not the section: containment would turn its subgrid into a plain grid. */}
+      <div className="@container">
+        <div className="grid grid-cols-1 items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 items-center gap-2 @lg:col-start-1 @lg:row-start-1">
             <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
               {t("OperatingHours_Server_Badge")}
             </span>
             <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
           </div>
           {(storeInfoParts.length > 0 || modifiedAt) && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            <p className="text-xs text-[hsl(var(--muted-foreground))] @lg:col-span-2 @lg:row-start-2">
               {storeInfoParts.join(" · ")}
               {modifiedAt && (
                 <>
@@ -107,36 +109,38 @@ export function ServerPane() {
               )}
             </p>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={isLoading}
-            onClick={() => void loadFromServer()}
-            className="shrink-0"
-          >
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Download size={13} aria-hidden="true" />
-              {t("OperatingHours_Server_LoadButton")}
-            </span>
-          </Button>
-          <Button
-            disabled={pushing || firstEqualTimeDay !== undefined}
-            aria-describedby={firstEqualTimeDay ? equalTimeDayMessageId(firstEqualTimeDay.dayKey) : undefined}
-            onClick={() => void pushToServer()}
-            className="shrink-0"
-          >
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Upload size={13} aria-hidden="true" />
-              {t("OperatingHours_Server_PushButton")}
-            </span>
-          </Button>
+          <div className="mt-2 flex flex-wrap gap-2 @lg:col-start-2 @lg:row-start-1 @lg:mt-0">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isLoading}
+              onClick={() => void loadFromServer()}
+              className="shrink-0"
+            >
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Download size={13} aria-hidden="true" />
+                {t("OperatingHours_Server_LoadButton")}
+              </span>
+            </Button>
+            <Button
+              size="sm"
+              disabled={pushing || firstEqualTimeDay !== undefined}
+              aria-describedby={firstEqualTimeDay ? equalTimeDayMessageId(firstEqualTimeDay.dayKey) : undefined}
+              onClick={() => void pushToServer()}
+              className="shrink-0"
+            >
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Upload size={13} aria-hidden="true" />
+                {t("OperatingHours_Server_PushButton")}
+              </span>
+            </Button>
+          </div>
         </div>
       </div>
 
       <div className="flex items-center justify-between gap-x-3 self-end">
         <label className="flex shrink-0 items-center gap-2 text-sm">
-          <span className="whitespace-nowrap text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
+          <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
           <Input value={storeId} readOnly className="w-40" />
         </label>
         {/* One line beside the store ID, as tall as the device pane's toolbar: each status is cut to fit and keeps its whole text in `title`. */}
@@ -184,26 +188,36 @@ export function ServerPane() {
             return (
               <div key={meta.key} className={OPS_DAY_GRID}>
                 <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
-                <Input
-                  type="time"
-                  disabled={day.isClosed || editLock !== null}
-                  value={minutesToTimeInputValue(day.openMinutes)}
-                  aria-invalid={equalTimes || undefined}
-                  aria-describedby={describedBy}
-                  onChange={(event) =>
-                    setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
-                  }
-                />
-                <Input
-                  type="time"
-                  disabled={day.isClosed || editLock !== null}
-                  value={minutesToTimeInputValue(day.closeMinutes)}
-                  aria-invalid={equalTimes || undefined}
-                  aria-describedby={describedBy}
-                  onChange={(event) =>
-                    setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
-                  }
-                />
+                {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
+                <div className="relative col-span-2 grid grid-cols-subgrid">
+                  <Input
+                    type="time"
+                    className={day.isClosed ? "invisible" : undefined}
+                    disabled={day.isClosed || editLock !== null}
+                    value={minutesToTimeInputValue(day.openMinutes)}
+                    aria-invalid={equalTimes || undefined}
+                    aria-describedby={describedBy}
+                    onChange={(event) =>
+                      setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
+                    }
+                  />
+                  <Input
+                    type="time"
+                    className={day.isClosed ? "invisible" : undefined}
+                    disabled={day.isClosed || editLock !== null}
+                    value={minutesToTimeInputValue(day.closeMinutes)}
+                    aria-invalid={equalTimes || undefined}
+                    aria-describedby={describedBy}
+                    onChange={(event) =>
+                      setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
+                    }
+                  />
+                  {day.isClosed && (
+                    <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-[hsl(var(--muted-foreground))]">
+                      {t("OperatingHours_ClosedValue")}
+                    </span>
+                  )}
+                </div>
                 <Switch
                   checked={day.isClosed}
                   disabled={editLock !== null}

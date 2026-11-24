@@ -245,7 +245,7 @@ export function DevicePane() {
         </div>
       </div>
 
-      <div className="space-y-3 rounded-md border border-[hsl(var(--border))] p-3">
+      <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button
             variant="outline"
@@ -280,7 +280,7 @@ export function DevicePane() {
           </p>
         )}
 
-        <div className="grid grid-cols-2 gap-3 border-t border-[hsl(var(--border))] pt-3">
+        <div className="grid grid-cols-2 gap-3 border-t border-[hsl(var(--border))] pt-2">
           <div className="space-y-1">
             <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_SendGroup")}</p>
             <div className="flex flex-wrap gap-2">
