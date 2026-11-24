@@ -637,6 +637,8 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
   const SEND_ALL = /전체 전송$/;
   const PUSH = /서버로 전송$/;
   const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
+  /** The server pane's message, under its table, for any day: matched on an element's own text. */
+  const anyRowMessage = (content: string) => content.endsWith(ROW_MESSAGE);
   const DEVICE_NOTE = /서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않습니다/;
 
   /** Monday's row in the server pane — the one `월` label whose row holds time fields. */
@@ -655,7 +657,7 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
     expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
-    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(screen.queryByText(DEVICE_NOTE)).not.toBeInTheDocument();
   }
 
@@ -682,8 +684,8 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     fireEvent.change(mondayFields()[1], { target: { value: "" } });
     await flush();
 
-    // Flagged under Monday's row, still an open day — and every button that would write it is off.
-    expect(within(mondayRow()).getByText(ROW_MESSAGE)).toBeInTheDocument();
+    // Flagged under the table by name, still an open day — and every button that would write it is off.
+    expect(screen.getByText(`월: ${ROW_MESSAGE}`)).toBeInTheDocument();
     expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();

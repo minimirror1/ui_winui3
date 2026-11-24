@@ -456,7 +456,7 @@
   "OperatingHours_Unsaved_Leave": "이동",
   "OperatingHours_Device_Badge": "장치",
   "OperatingHours_Device_Title": "장치 저장 스케줄",
-  "OperatingHours_Device_Caption": "선택한 장치에서 읽은 운영시간 - 읽기 전용",
+  "OperatingHours_Device_Caption": "선택한 장치에서 읽은 운영시간 · 읽기 전용",
   "OperatingHours_Device_RangeLabel": "장치 ID 범위",
   "OperatingHours_Device_SelectLabel": "읽을 장치 ID",
   "OperatingHours_Device_Prev": "이전 장치",

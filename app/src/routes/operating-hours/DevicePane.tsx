@@ -44,6 +44,9 @@ const SEND_BLOCKED_NOTE_KEY: Record<OpsSendBlockedReason, string> = {
   equalTimes: "OperatingHours_Device_SendBlocked_EqualTimes",
 };
 
+/** A device time cell: the server row's `Input` border and padding, so both panes' values start at the same x. */
+const DEVICE_VALUE_CELL = "border border-transparent px-2 text-sm";
+
 /** The IDs a device can have: the range inputs' own `min`/`max`, and what the backend clamps to (a `u8`). */
 const DEVICE_ID_MIN = 0;
 const DEVICE_ID_MAX = 255;
@@ -81,7 +84,8 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
  * no response, an error from the device, or nothing stored yet.
  *
  * Four direct children, one per row of the grid the section shares with `ServerPane`
- * (`grid-rows-subgrid`): header, context, day table, action box. Anything conditional lives inside
+ * (`grid-rows-subgrid`): header (with the ID range), toolbar (‹ ID › and the read status, held to the
+ * bottom of its row right above the table), day table, action box. Anything conditional lives inside
  * one of them, so the two panes' rows stay at the same heights.
  */
 export function DevicePane() {
@@ -152,7 +156,7 @@ export function DevicePane() {
           <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Device_RangeLabel")}</span>
           <Input
             type="number"
-            className="w-16"
+            className="h-8 w-14 text-center tabular-nums"
             value={deviceRangeFrom}
             min={0}
             max={255}
@@ -161,7 +165,7 @@ export function DevicePane() {
           <span>–</span>
           <Input
             type="number"
-            className="w-16"
+            className="h-8 w-14 text-center tabular-nums"
             value={deviceRangeTo}
             min={0}
             max={255}
@@ -170,7 +174,7 @@ export function DevicePane() {
         </label>
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 self-end">
         <Button
           variant="ghost"
           disabled={busy || currentDeviceId <= deviceRangeFrom}
@@ -228,8 +232,8 @@ export function DevicePane() {
                 style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
               >
                 <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
-                <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>
-                <span className="text-sm">{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}</span>
+                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.openMinutes) : "--:--"}</span>
+                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}</span>
                 <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
               </div>
             );

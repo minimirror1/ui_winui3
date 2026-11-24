@@ -234,6 +234,10 @@ describe("ServerPane — action icons (OperatingHoursSyncPage.xaml:170/:178 Font
 describe("ServerPane — a row that opens and closes at the same minute", () => {
   const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
   const PUSH = /서버로 전송$/;
+  /** The message under the table names its day first. */
+  const rowMessage = (day: string) => `${day}: ${ROW_MESSAGE}`;
+  /** Any day's message: matched on an element's own text, so no container matches it too. */
+  const anyRowMessage = (content: string) => content.endsWith(ROW_MESSAGE);
 
   /** Mon–Sun 09:00–22:00, with the given days replaced. */
   function week(replace: Partial<Record<OpsDayKey, Omit<OpsServerDay, "dayKey">>> = {}): OpsServerDay[] {
@@ -246,7 +250,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     }));
   }
 
-  /** A day's row in the table: its label's parent holds the two time fields, the switch and the message. */
+  /** A day's row in the table: its label's parent holds the two time fields and the switch. */
   function dayRow(day: string): HTMLElement {
     const label = screen.getAllByText(day).find((element) => element.closest("button") === null)!;
     return label.parentElement!;
@@ -274,13 +278,16 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     });
   });
 
-  it("says so under that row alone, ties its two fields and the push button to the message, and keeps the row open", () => {
+  it("names that row alone under the table, ties its two fields and the push button to the message, and keeps the row open", () => {
     useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 0, closeMinutes: 0, isClosed: false } }) });
 
     render(<ServerPane />);
 
-    const message = within(dayRow("월")).getByText(ROW_MESSAGE);
+    const message = screen.getByText(rowMessage("월"));
     expect(message).toHaveAttribute("role", "alert");
+    // Not inside the row: the row stays as tall as the device row beside it.
+    expect(dayRow("월")).not.toContainElement(message);
+    expect(dayRow("일").compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(message.id).not.toBe("");
     for (const field of timeFields("월")) {
       expect(field).toHaveAttribute("aria-invalid", "true");
@@ -290,7 +297,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", message.id);
 
     // Only Monday is flagged, and it is still an open day: nothing closed it for the operator.
-    expect(screen.getAllByText(ROW_MESSAGE)).toHaveLength(1);
+    expect(screen.getAllByText(anyRowMessage)).toHaveLength(1);
     for (const field of timeFields("화")) {
       expect(field).not.toHaveAttribute("aria-invalid");
       expect(field).not.toHaveAttribute("aria-describedby");
@@ -306,9 +313,11 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
 
     render(<ServerPane />);
 
-    expect(screen.getAllByText(ROW_MESSAGE)).toHaveLength(2);
-    const tuesdayMessage = within(dayRow("화")).getByText(ROW_MESSAGE);
-    const thursdayMessage = within(dayRow("목")).getByText(ROW_MESSAGE);
+    expect(screen.getAllByText(anyRowMessage)).toHaveLength(2);
+    const tuesdayMessage = screen.getByText(rowMessage("화"));
+    const thursdayMessage = screen.getByText(rowMessage("목"));
+    // In day order, Tuesday first.
+    expect(tuesdayMessage.compareDocumentPosition(thursdayMessage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tuesdayMessage.id).not.toBe(thursdayMessage.id);
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     // One reason is enough for the button; it is the first flagged row's.
@@ -318,17 +327,17 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
   it("raises the message when a row's own fields are edited into the same time, and takes it away again", () => {
     useOperatingHoursStore.setState({ serverDays: week() });
     render(<ServerPane />);
-    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
 
     fireEvent.change(timeFields("수")[1], { target: { value: "09:00" } });
 
-    expect(within(dayRow("수")).getByText(ROW_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText(rowMessage("수"))).toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
 
     fireEvent.change(timeFields("수")[1], { target: { value: "09:01" } });
 
-    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(timeFields("수")[1]).not.toHaveAttribute("aria-invalid");
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
   });
@@ -341,7 +350,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     fireEvent.change(timeFields("금")[1], { target: { value: "" } });
 
     expect(timeFields("금").map((field) => field.value)).toEqual(["00:00", "00:00"]);
-    expect(within(dayRow("금")).getByText(ROW_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText(rowMessage("금"))).toBeInTheDocument();
     expect(within(dayRow("금")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
   });
@@ -353,7 +362,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
 
     fireEvent.click(within(dayRow("월")).getByRole("switch"));
 
-    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     for (const field of timeFields("월")) {
       expect(field).toBeDisabled();
@@ -378,7 +387,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
 
     render(<ServerPane />);
 
-    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
     expect(screen.getByRole("button", { name: PUSH })).not.toHaveAttribute("aria-describedby");
@@ -389,7 +398,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
 
     render(<ServerPane />);
 
-    expect(screen.queryByText(ROW_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
   });
 
@@ -421,7 +430,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     render(<ServerPane />);
 
     expect(
-      within(dayRow("Mon")).getByText("Open and close times are the same. Use the 'Closed' switch to mark a closed day."),
+      screen.getByText("Mon: Open and close times are the same. Use the 'Closed' switch to mark a closed day."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Push to Server" })).toBeDisabled();
   });

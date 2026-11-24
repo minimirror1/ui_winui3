@@ -456,7 +456,7 @@
   "OperatingHours_Unsaved_Leave": "Leave",
   "OperatingHours_Device_Badge": "DEVICE",
   "OperatingHours_Device_Title": "Device Stored Schedule",
-  "OperatingHours_Device_Caption": "Operating hours read from the selected device — read-only",
+  "OperatingHours_Device_Caption": "Operating hours read from the selected device · read-only",
   "OperatingHours_Device_RangeLabel": "Device ID range",
   "OperatingHours_Device_SelectLabel": "Device ID to read",
   "OperatingHours_Device_Prev": "Previous device",

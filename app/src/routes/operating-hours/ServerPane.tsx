@@ -30,9 +30,10 @@ const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
  * under the table takes one time and writes it to the days the operator picks; the rows above
  * stay editable one by one.
  *
- * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) says so under
- * itself, and while one exists "서버로 전송" stays off — and, through the store, so do the device
- * sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
+ * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) is marked
+ * invalid and named in a message under the table (not inside the row, so every row keeps the height
+ * of the device row beside it), and while one exists "서버로 전송" stays off — and, through the
+ * store, so do the device sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
  *
  * While a load or a save is in flight (`selectServerEditLocked`) the rows and the form's apply
  * button are off, and one line in the context row says why: whatever lands replaces every row, so
@@ -63,7 +64,13 @@ export function ServerPane() {
   const isLoaded = loadStatus === "loaded";
   const editLockedBy = editLock ? editLockId : undefined;
   const equalTimeDayMessageId = (dayKey: string) => `${equalTimesId}-${dayKey}`;
-  const firstEqualTimeDay = serverDays.find(isEqualTimeDay);
+  const equalTimeDays = serverDays.filter(isEqualTimeDay);
+  const firstEqualTimeDay = equalTimeDays[0];
+
+  const cacheText = t("OperatingHours_Server_LoadedFromCache", { message: serverStatusMessage });
+  const loadedText = t("OperatingHours_Server_LoadedFromServer", { message: serverStatusMessage });
+  const errorKey = opsErrorKey(serverStatusCode);
+  const errorText = errorKey ? t(errorKey) : serverStatusMessage;
 
   const storeInfoParts = [
     schedule?.storeName,
@@ -111,32 +118,30 @@ export function ServerPane() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <label className="flex items-center gap-2 text-sm">
+      <div className="flex items-center justify-between gap-x-3 self-end">
+        <label className="flex shrink-0 items-center gap-2 text-sm">
           <span className="whitespace-nowrap text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
           <Input value={storeId} readOnly className="w-40" />
         </label>
-        <div className="min-w-0 space-y-1">
+        {/* One line beside the store ID, as tall as the device pane's toolbar: each status is cut to fit and keeps its whole text in `title`. */}
+        <div className="min-w-0 space-y-1 text-right">
           {isLoaded && isFromCache && (
-            <p className="rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
-              {t("OperatingHours_Server_LoadedFromCache", { message: serverStatusMessage })}
+            <p title={cacheText} className="truncate rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-left text-xs">
+              {cacheText}
             </p>
           )}
           {isLoaded && !isFromCache && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
-              {t("OperatingHours_Server_LoadedFromServer", { message: serverStatusMessage })}
+            <p title={loadedText} className="truncate text-xs text-[hsl(var(--muted-foreground))]">
+              {loadedText}
             </p>
           )}
           {loadStatus === "error" && (
-            <p className="text-xs text-[hsl(var(--destructive,0_84%_60%))]">
-              {(() => {
-                const key = opsErrorKey(serverStatusCode);
-                return key ? t(key) : serverStatusMessage;
-              })()}
+            <p title={errorText} className="truncate text-xs text-[hsl(var(--destructive,0_84%_60%))]">
+              {errorText}
             </p>
           )}
           {editLock && (
-            <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+            <p id={editLockId} title={t(EDIT_LOCK_KEY[editLock])} className="truncate text-xs text-[hsl(var(--muted-foreground))]">
               {t(EDIT_LOCK_KEY[editLock])}
             </p>
           )}
@@ -190,15 +195,24 @@ export function ServerPane() {
                   aria-label={t("OperatingHours_Column_Closed")}
                   aria-describedby={editLockedBy}
                 />
-                {equalTimes && (
-                  <p id={messageId} role="alert" className="col-span-4 break-keep text-xs text-[var(--conn-critical)]">
-                    {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}
-                  </p>
-                )}
               </div>
             );
           })}
         </div>
+        {equalTimeDays.length > 0 && (
+          <div className="space-y-1 px-1">
+            {equalTimeDays.map((day) => (
+              <p
+                key={day.dayKey}
+                id={equalTimeDayMessageId(day.dayKey)}
+                role="alert"
+                className="break-keep text-xs text-[var(--conn-critical)]"
+              >
+                {`${t(dayLabelKey(day.dayKey))}: ${t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}`}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
 
       <ApplyToDaysForm lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined} />
