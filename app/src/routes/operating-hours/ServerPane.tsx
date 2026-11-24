@@ -139,10 +139,11 @@ export function ServerPane() {
       </div>
 
       <div className="flex items-center justify-between gap-x-3 self-end">
-        <label className="flex shrink-0 items-center gap-2 text-sm">
+        {/* Plain text, not a read-only input: nothing here is editable (the store is picked in 매장·서버), so it stays out of the Tab order. */}
+        <p className="flex shrink-0 items-center gap-2 text-sm">
           <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
-          <Input value={storeId} readOnly className="w-40" />
-        </label>
+          <span className="font-mono">{storeId || "—"}</span>
+        </p>
         {/* One line beside the store ID, as tall as the device pane's toolbar: each status is cut to fit and keeps its whole text in `title`. */}
         <div className="min-w-0 space-y-1 text-right">
           {isLoaded && isFromCache && (
@@ -185,13 +186,15 @@ export function ServerPane() {
             const messageId = equalTimeDayMessageId(meta.key);
             // While the rows are held still that is the reason given; the row's own message is back with the editors.
             const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
+            const dayLabel = t(dayLabelKey(meta.key));
             return (
               <div key={meta.key} className={OPS_DAY_GRID}>
-                <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
+                <span className="text-sm">{dayLabel}</span>
                 {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
                 <div className="relative col-span-2 grid grid-cols-subgrid">
                   <Input
                     type="time"
+                    aria-label={`${dayLabel} ${t("OperatingHours_Column_Open")}`}
                     className={day.isClosed ? "invisible" : undefined}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.openMinutes)}
@@ -203,6 +206,7 @@ export function ServerPane() {
                   />
                   <Input
                     type="time"
+                    aria-label={`${dayLabel} ${t("OperatingHours_Column_Close")}`}
                     className={day.isClosed ? "invisible" : undefined}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.closeMinutes)}

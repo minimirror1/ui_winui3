@@ -143,6 +143,70 @@ describe("DevicePane — device times in the UI language's clock format", () => 
   });
 });
 
+describe("DevicePane — empty state before the first read (sched-audit S10)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("says the device is not read yet and names the re-read button, which it describes", () => {
+    render(<DevicePane />);
+
+    const hint = screen.getByText("아직 읽지 않았습니다 · ‘장치 값 다시 읽기’를 누르세요");
+    expect(screen.getByRole("button", { name: "장치 값 다시 읽기" })).toHaveAttribute("aria-describedby", hint.id);
+    // The placeholder rows stay for alignment with the server table, dimmed under the hint.
+    expect(screen.getAllByText("--:--")).toHaveLength(14);
+    expect(screen.getAllByText("--:--")[0].closest(".opacity-40")).not.toBeNull();
+  });
+
+  it("says it in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+
+    render(<DevicePane />);
+
+    expect(screen.getByText("Not read yet · press “Re-read device”")).toBeInTheDocument();
+  });
+
+  it("drops the hint once the device has been read, and while a read is in flight", () => {
+    useOperatingHoursStore.setState({ deviceReading: true });
+    const { rerender } = render(<DevicePane />);
+    expect(screen.queryByText(/아직 읽지 않았습니다/)).not.toBeInTheDocument();
+
+    useOperatingHoursStore.setState({
+      deviceReading: false,
+      deviceStatusBadge: "ok",
+      deviceDays: OPS_DAY_META.map((meta) => ({
+        dayKey: meta.key,
+        openMinutes: 540,
+        closeMinutes: 1320,
+        isClosed: false,
+        hasData: true,
+        isDiff: false,
+      })),
+    });
+    rerender(<DevicePane />);
+
+    expect(screen.queryByText(/아직 읽지 않았습니다/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "장치 값 다시 읽기" })).not.toHaveAttribute("aria-describedby");
+    expect(screen.getAllByText("오전 09:00")[0].closest(".opacity-40")).toBeNull();
+  });
+
+  it("drops the hint after a failed read — the read error says what happened instead", () => {
+    useOperatingHoursStore.setState({ deviceStatusBadge: "err", deviceReadError: "noResponse" });
+
+    render(<DevicePane />);
+
+    expect(screen.queryByText(/아직 읽지 않았습니다/)).not.toBeInTheDocument();
+  });
+});
+
 /**
  * `OpsDeviceStatusBadgeToBrushConverter` parity (Phase 33) — solid token background, not the
  * alpha-bg Tailwind map `BADGE_CLASS` used to render. The label is no longer white (sched-audit

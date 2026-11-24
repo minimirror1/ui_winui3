@@ -36,19 +36,24 @@ export function SetupPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
-        <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
+      {/* Title and tabs stay put while the tab's content scrolls under them inside the shell's `<main>`. A sticky box sticks
+          inside main's `p-4`, so `-top-4` lifts it to the scroll edge and `-mt-4 pt-4` lets its opaque background fill that
+          padding — otherwise scrolled content shows through a 16px strip above the title. */}
+      <div className="sticky -top-4 z-10 -mt-4 space-y-4 bg-[hsl(var(--background))] pt-4">
+        <div className="flex items-center gap-2">
+          <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
+          <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
+        </div>
+        <SectionTabs
+          label={t("Setup_Tabs_Label")}
+          items={[
+            { to: "/setup/connection", label: t("Setup_Tab_Connection") },
+            { to: "/setup/server", label: t("Setup_Tab_Server") },
+            { to: "/setup/hours", label: t("Setup_Tab_Hours") },
+            { to: "/setup/app", label: t("Setup_Tab_App") },
+          ]}
+        />
       </div>
-      <SectionTabs
-        label={t("Setup_Tabs_Label")}
-        items={[
-          { to: "/setup/connection", label: t("Setup_Tab_Connection") },
-          { to: "/setup/server", label: t("Setup_Tab_Server") },
-          { to: "/setup/hours", label: t("Setup_Tab_Hours") },
-          { to: "/setup/app", label: t("Setup_Tab_App") },
-        ]}
-      />
       {section === "connection" && <ConnectionTab />}
       {section === "server" && <ServerTab />}
       {section === "hours" && <HoursTab />}

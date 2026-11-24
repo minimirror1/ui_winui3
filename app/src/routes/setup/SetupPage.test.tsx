@@ -104,6 +104,21 @@ describe("SetupPage", () => {
     expect(screen.getByRole("link", { name: "연결" })).not.toHaveAttribute("aria-current");
   });
 
+  it.each(["connection", "server", "hours", "app"])(
+    "keeps the title and tab bar in one sticky, opaque header above the %s tab's content (sched-audit S3)",
+    async (section) => {
+      renderAt(`/setup/${section}`);
+      await flushIpc();
+
+      const tabs = screen.getByRole("navigation", { name: "설정 구역" });
+      const header = tabs.parentElement!;
+      expect(header).toContainElement(screen.getByRole("heading", { level: 1, name: "설정" }));
+      expect(header).toHaveClass("sticky", "-top-4", "-mt-4", "pt-4", "z-10", "bg-[hsl(var(--background))]");
+      // Only the title and the tabs: the tab's own content scrolls under the header.
+      expect(header.children).toHaveLength(2);
+    },
+  );
+
   it("renders a 도움말 button that opens help for the active section", async () => {
     renderAt("/setup/server");
     await flushIpc();

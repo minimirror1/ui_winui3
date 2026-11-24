@@ -536,3 +536,50 @@ describe("ServerPane — a closed day shows 휴무 in place of its times (sched-
     expect(timeFields("일").map((field) => field.value)).toEqual(["09:00", "22:00"]);
   });
 });
+
+describe("ServerPane — accessible names and the store ID (sched-audit S14)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("names each time input by its day and whether it opens or closes", () => {
+    const { container } = render(<ServerPane />);
+
+    const timeInputs = container.querySelectorAll('input[type="time"]');
+    // 7 days × open/close in the table, then the apply-to-days form's own (already labelled) pair.
+    expect(timeInputs).toHaveLength(16);
+    timeInputs.forEach((input) => expect(input).toHaveAccessibleName(/\S/));
+    expect(timeInputs[0]).toHaveAccessibleName("월 오픈");
+    expect(timeInputs[1]).toHaveAccessibleName("월 마감");
+    expect(timeInputs[13]).toHaveAccessibleName("일 마감");
+    expect(screen.getAllByRole("switch", { name: "휴무" })).toHaveLength(7);
+  });
+
+  it("names them in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+
+    const { container } = render(<ServerPane />);
+
+    const timeInputs = container.querySelectorAll('input[type="time"]');
+    expect(timeInputs[0]).toHaveAccessibleName("Mon Open");
+    expect(timeInputs[1]).toHaveAccessibleName("Mon Close");
+  });
+
+  it("shows the store ID as text, not as a read-only input in the Tab order", () => {
+    useOperatingHoursStore.setState({ storeId: "0PK85FSNX2TFA" });
+
+    const { container } = render(<ServerPane />);
+
+    expect(screen.getByText("0PK85FSNX2TFA").tagName).toBe("SPAN");
+    expect(screen.queryByDisplayValue("0PK85FSNX2TFA")).not.toBeInTheDocument();
+    expect(container.querySelector("input[readonly]")).toBeNull();
+  });
+});

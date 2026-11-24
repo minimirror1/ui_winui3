@@ -474,6 +474,7 @@
   "OperatingHours_Device_BatchSendFailed": "Batch send failed · {{error}}",
   "OperatingHours_Device_BatchCompareFailed": "Batch compare failed · {{error}}",
   "OperatingHours_Device_Reread": "Re-read device",
+  "OperatingHours_Device_NotReadHint": "Not read yet · press “{{button}}”",
   "OperatingHours_Device_LastRead": "Last read {{time}}",
   "OperatingHours_Device_ReadError_NoResponse": "The device did not respond. Check the connection and the device ID.",
   "OperatingHours_Device_ReadError_DeviceError": "The device answered the read request with an error.",

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, GitCompare, RefreshCw, Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -90,6 +91,7 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
  */
 export function DevicePane() {
   const { t, i18n } = useTranslation();
+  const notReadHintId = useId();
   const deviceRangeFrom = useOperatingHoursStore((state) => state.deviceRangeFrom);
   const deviceRangeTo = useOperatingHoursStore((state) => state.deviceRangeTo);
   const currentDeviceId = useOperatingHoursStore((state) => state.currentDeviceId);
@@ -121,6 +123,8 @@ export function DevicePane() {
   const compareCurrentDevice = useOperatingHoursStore((state) => state.compareCurrentDevice);
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
 
+  // Nothing read from this device yet (and no read on its way): the rows are only placeholders, so say what to do.
+  const notRead = deviceStatusBadge === "idle" && !deviceReading;
   const busy = deviceReading || deviceSending || isBatchInProgress || compareBusy;
   const canSend = sendBlockedReason === null;
   const deviceIds = deviceIdOptions(deviceRangeFrom, deviceRangeTo, currentDeviceId);
@@ -223,25 +227,38 @@ export function DevicePane() {
           <span>{t("OperatingHours_Column_Close")}</span>
           <span>{t("OperatingHours_Column_Closed")}</span>
         </div>
-        <div className="space-y-1">
-          {OPS_DAY_META.map((meta) => {
-            const day = deviceDays.find((d) => d.dayKey === meta.key);
-            if (!day) {
-              return null;
-            }
-            return (
-              <div
-                key={meta.key}
-                className={cn(OPS_DAY_GRID, "min-h-9 rounded")}
-                style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
+        {/* The placeholder rows stay (dimmed) so both tables keep the same row heights; the hint sits over them. */}
+        <div className="relative">
+          <div className={cn("space-y-1", notRead && "opacity-40")}>
+            {OPS_DAY_META.map((meta) => {
+              const day = deviceDays.find((d) => d.dayKey === meta.key);
+              if (!day) {
+                return null;
+              }
+              return (
+                <div
+                  key={meta.key}
+                  className={cn(OPS_DAY_GRID, "min-h-9 rounded")}
+                  style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
+                >
+                  <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
+                  <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? deviceTimeText(day.openMinutes, i18n.language) : "--:--"}</span>
+                  <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? deviceTimeText(day.closeMinutes, i18n.language) : "--:--"}</span>
+                  <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
+                </div>
+              );
+            })}
+          </div>
+          {notRead && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
+              <p
+                id={notReadHintId}
+                className="break-keep rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-3 py-2 text-center text-xs text-[hsl(var(--muted-foreground))] shadow-sm"
               >
-                <span className="text-sm">{t(dayLabelKey(meta.key))}</span>
-                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? deviceTimeText(day.openMinutes, i18n.language) : "--:--"}</span>
-                <span className={DEVICE_VALUE_CELL}>{day.hasData && !day.isClosed ? deviceTimeText(day.closeMinutes, i18n.language) : "--:--"}</span>
-                <span className="text-sm">{day.hasData && day.isClosed ? t("OperatingHours_ClosedValue") : ""}</span>
-              </div>
-            );
-          })}
+                {t("OperatingHours_Device_NotReadHint", { button: t("OperatingHours_Device_Reread") })}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -252,6 +269,7 @@ export function DevicePane() {
             size="sm"
             disabled={busy}
             aria-busy={busy}
+            aria-describedby={notRead ? notReadHintId : undefined}
             onClick={() => void loadCurrentDevice()}
           >
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">

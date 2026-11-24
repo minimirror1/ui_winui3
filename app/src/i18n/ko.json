@@ -474,6 +474,7 @@
   "OperatingHours_Device_BatchSendFailed": "일괄 전송 실패 · {{error}}",
   "OperatingHours_Device_BatchCompareFailed": "일괄 비교 실패 · {{error}}",
   "OperatingHours_Device_Reread": "장치 값 다시 읽기",
+  "OperatingHours_Device_NotReadHint": "아직 읽지 않았습니다 · ‘{{button}}’를 누르세요",
   "OperatingHours_Device_LastRead": "마지막 읽기 {{time}}",
   "OperatingHours_Device_ReadError_NoResponse": "장치가 응답하지 않습니다. 연결 상태와 장치 ID를 확인하세요.",
   "OperatingHours_Device_ReadError_DeviceError": "장치가 읽기 요청에 오류를 돌려주었습니다.",
