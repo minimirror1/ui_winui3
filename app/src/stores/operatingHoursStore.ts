@@ -15,6 +15,7 @@ import {
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { getAppSettings } from "@/ipc/settings";
 import { OPS_DAY_META, type OpsDayKey } from "@/routes/operating-hours/dayMeta";
+import { deviceDiffFields } from "@/routes/operating-hours/diff";
 import {
   classifyDeviceReadFailure,
   type OpsDeviceReadError,
@@ -101,19 +102,57 @@ export function isEqualTimeDay(
   return !day.isClosed && day.openMinutes === day.closeMinutes;
 }
 
-/** `ComputeIsDiff` — minute-based, closed-flag mismatch always counts. */
+/** `ComputeIsDiff` — minute-based, closed-flag mismatch always counts (see `deviceDiffFields`). */
 function computeIsDiff(
   server: OpsServerDay,
   device: { openMinutes: number; closeMinutes: number; isClosed: boolean },
 ): boolean {
-  if (server.isClosed !== device.isClosed) {
-    return true;
-  }
-  if (server.isClosed) {
-    return false;
-  }
-  return server.openMinutes !== device.openMinutes || server.closeMinutes !== device.closeMinutes;
+  return deviceDiffFields(server, device).length > 0;
 }
+
+/** The rows "undo" can step back through; older steps fall off past this many. */
+export const OPS_EDIT_HISTORY_LIMIT = 50;
+
+/** The schedule last loaded or saved, as rows — the initial 09:00–22:00 rows before any succeeded. */
+function savedServerDays(state: Pick<OperatingHoursState, "schedule">): OpsServerDay[] {
+  return state.schedule ? applyScheduleToServerDays(state.schedule.days) : defaultServerDays();
+}
+
+function sameServerDays(a: OpsServerDay[], b: OpsServerDay[]): boolean {
+  return a.every(
+    (day, i) =>
+      day.dayKey === b[i].dayKey &&
+      day.openMinutes === b[i].openMinutes &&
+      day.closeMinutes === b[i].closeMinutes &&
+      day.isClosed === b[i].isClosed,
+  );
+}
+
+/**
+ * The state change for an edit that replaces `serverDays` with `next`: the rows before it go on the
+ * undo history unless `group` matches the edit just before (a time input fires once per segment it
+ * changes, and those keystrokes are one edit to the operator). An edit that changes nothing is no step.
+ */
+function recordServerEdit(
+  state: Pick<OperatingHoursState, "serverDays" | "serverEditHistory" | "serverEditGroup">,
+  next: OpsServerDay[],
+  group: string | null,
+): Partial<OperatingHoursState> {
+  if (sameServerDays(state.serverDays, next)) {
+    return {};
+  }
+  const coalesce = group !== null && group === state.serverEditGroup && state.serverEditHistory.length > 0;
+  return {
+    serverDays: next,
+    serverEditGroup: group,
+    serverEditHistory: coalesce
+      ? state.serverEditHistory
+      : [...state.serverEditHistory, state.serverDays].slice(-OPS_EDIT_HISTORY_LIMIT),
+  };
+}
+
+/** What a load or save that replaced the rows does to the undo history: there is nothing to undo into. */
+const clearedEditHistory = { serverEditHistory: [] as OpsServerDay[][], serverEditGroup: null as string | null };
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -122,6 +161,20 @@ function messageOf(error: unknown): string {
 export type OpsLoadStatus = "idle" | "loading" | "loaded" | "error";
 export type OpsDeviceStatusBadge = "idle" | "ok" | "diff" | "err";
 export type OpsBatchLabel = "send" | "compare" | null;
+
+/** One device's outcome in the last batch send — what `ops_send_to_device_range` answered for it. */
+export interface OpsBatchSendResult {
+  deviceId: number;
+  success: boolean;
+}
+
+/** The outcome of the last "send to this device", with the device it went to. */
+export interface OpsDeviceSendResult {
+  deviceId: number;
+  success: boolean;
+  /** The backend's own words — `deviceSendMessage` holds the same text. */
+  message: string;
+}
 
 /**
  * Numbers every `loadCurrentDevice` call, and moves on whenever the pane lets go of the device it
@@ -159,6 +212,12 @@ export interface OperatingHoursState {
   serverStatusMessage: string;
   serverStatusCode: string | null;
   pushing: boolean;
+  /** When the last save to the server succeeded (`Date.now()`); `null` once a load starts or a save fails. */
+  serverSavedAt: number | null;
+  /** The rows before each edit, oldest first — what `undoServerEdit` steps back through. */
+  serverEditHistory: OpsServerDay[][];
+  /** Internal: which single-row time edit made the last history step, so its keystrokes stay one step. */
+  serverEditGroup: string | null;
 
   // device pane
   deviceRangeFrom: number;
@@ -177,6 +236,7 @@ export interface OperatingHoursState {
   deviceReadAt: number | null;
   deviceSending: boolean;
   deviceSendMessage: string;
+  deviceSendResult: OpsDeviceSendResult | null;
   isBatchInProgress: boolean;
   batchLabel: OpsBatchLabel;
   batchResultMessage: string;
@@ -186,12 +246,16 @@ export interface OperatingHoursState {
   batchDone: number;
   /** `BatchTotal` — devices targeted by the current batch send. */
   batchTotal: number;
+  /** Per-device outcome of the last batch send; emptied when another starts or when it is rejected. */
+  batchSendResults: OpsBatchSendResult[];
 
   // compare
   compareOpen: boolean;
   compareBusy: boolean;
   compareIsBatch: boolean;
   compareResults: OperatingHoursCompareResultDto[];
+  /** When the compare-all results in `compareResults` came in; `null` while those are not compare-all results. */
+  compareFinishedAt: number | null;
 
   hydrate: () => Promise<void>;
   loadFromServer: () => Promise<void>;
@@ -206,6 +270,12 @@ export interface OperatingHoursState {
   setServerDays: (dayKeys: readonly OpsDayKey[], patch: Partial<Omit<OpsServerDay, "dayKey">>) => void;
   /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the server days. */
   refreshDeviceDiffs: () => void;
+  /** Steps the rows back one edit. Ignored while the rows are locked or there is nothing to undo. */
+  undoServerEdit: () => void;
+  /** Puts every row back to the schedule last loaded or saved (one undoable step). Ignored while locked. */
+  discardServerEdits: () => void;
+  /** Puts one row back to the schedule last loaded or saved (one undoable step). Ignored while locked. */
+  revertServerDay: (dayKey: OpsDayKey) => void;
 
   setDeviceRange: (from: number, to: number) => void;
   setCurrentDeviceId: (deviceId: number) => void;
@@ -220,6 +290,8 @@ export interface OperatingHoursState {
   compareCurrentDevice: () => Promise<void>;
   compareAllDevices: () => Promise<void>;
   closeCompare: () => void;
+  /** Shows the last compare results again; does nothing when there are none. */
+  reopenCompare: () => void;
 
   reset: () => void;
 }
@@ -233,6 +305,9 @@ const initialState = {
   serverStatusMessage: "",
   serverStatusCode: null as string | null,
   pushing: false,
+  serverSavedAt: null as number | null,
+  serverEditHistory: [] as OpsServerDay[][],
+  serverEditGroup: null as string | null,
 
   deviceRangeFrom: 1,
   deviceRangeTo: 10,
@@ -245,6 +320,7 @@ const initialState = {
   deviceReadAt: null as number | null,
   deviceSending: false,
   deviceSendMessage: "",
+  deviceSendResult: null as OpsDeviceSendResult | null,
   isBatchInProgress: false,
   batchLabel: null as OpsBatchLabel,
   batchResultMessage: "",
@@ -253,11 +329,13 @@ const initialState = {
   // `BatchTotal = 1` — the C# field initialiser; keeps BatchProgressValue at 0 rather than
   // undefined before a batch has set a real total.
   batchTotal: 1,
+  batchSendResults: [] as OpsBatchSendResult[],
 
   compareOpen: false,
   compareBusy: false,
   compareIsBatch: false,
   compareResults: [] as OperatingHoursCompareResultDto[],
+  compareFinishedAt: null as number | null,
 };
 
 export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => ({
@@ -283,7 +361,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   loadFromServer: async () => {
-    set({ loadStatus: "loading" });
+    set({ loadStatus: "loading", serverSavedAt: null });
     try {
       const result = await opsLoadFromServer();
       if (!result.success || !result.schedule) {
@@ -298,6 +376,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         serverDays: applyScheduleToServerDays(result.schedule.days),
         schedule: result.schedule,
         storeId: result.schedule.storeId,
+        ...clearedEditHistory,
       });
       get().refreshDeviceDiffs();
     } catch (error) {
@@ -317,6 +396,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       if (!result.success || !result.schedule) {
         set({
           pushing: false,
+          serverSavedAt: null,
           loadStatus: "error",
           serverStatusMessage: result.message,
           serverStatusCode: result.code ?? null,
@@ -325,6 +405,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       }
       set({
         pushing: false,
+        serverSavedAt: Date.now(),
         loadStatus: "loaded",
         isFromCache: result.fromCache,
         serverStatusMessage: result.message,
@@ -332,22 +413,80 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         serverDays: applyScheduleToServerDays(result.schedule.days),
         schedule: result.schedule,
         storeId: result.schedule.storeId,
+        ...clearedEditHistory,
       });
       get().refreshDeviceDiffs();
     } catch (error) {
-      set({ pushing: false, loadStatus: "error", serverStatusMessage: messageOf(error), serverStatusCode: null });
+      set({ pushing: false, serverSavedAt: null, loadStatus: "error", serverStatusMessage: messageOf(error), serverStatusCode: null });
     }
   },
 
-  setServerDay: (dayKey, patch) =>
-    set((state) => ({
-      serverDays: state.serverDays.map((day) => (day.dayKey === dayKey ? { ...day, ...patch } : day)),
-    })),
+  // Every edit re-judges the device rows: they are compared with what a send would write now, not
+  // with the last load (WinUI only refreshed on load/save — an intended difference).
+  setServerDay: (dayKey, patch) => {
+    // Only time edits group: a switch flip is one deliberate step, and two flips grouped would undo to
+    // where the rows already are.
+    const group = "isClosed" in patch ? null : `${dayKey}:${Object.keys(patch).sort().join(",")}`;
+    set((state) =>
+      recordServerEdit(
+        state,
+        state.serverDays.map((day) => (day.dayKey === dayKey ? { ...day, ...patch } : day)),
+        group,
+      ),
+    );
+    get().refreshDeviceDiffs();
+  },
 
-  setServerDays: (dayKeys, patch) =>
-    set((state) => ({
-      serverDays: state.serverDays.map((day) => (dayKeys.includes(day.dayKey) ? { ...day, ...patch } : day)),
-    })),
+  setServerDays: (dayKeys, patch) => {
+    // Each apply is its own step, even with the same days and fields as the one before.
+    set((state) =>
+      recordServerEdit(
+        state,
+        state.serverDays.map((day) => (dayKeys.includes(day.dayKey) ? { ...day, ...patch } : day)),
+        null,
+      ),
+    );
+    get().refreshDeviceDiffs();
+  },
+
+  undoServerEdit: () => {
+    const state = get();
+    if (selectServerEditLocked(state) !== null || state.serverEditHistory.length === 0) {
+      return;
+    }
+    set({
+      serverDays: state.serverEditHistory[state.serverEditHistory.length - 1],
+      serverEditHistory: state.serverEditHistory.slice(0, -1),
+      serverEditGroup: null,
+    });
+    get().refreshDeviceDiffs();
+  },
+
+  discardServerEdits: () => {
+    if (selectServerEditLocked(get()) !== null) {
+      return;
+    }
+    set((state) => recordServerEdit(state, savedServerDays(state), null));
+    get().refreshDeviceDiffs();
+  },
+
+  revertServerDay: (dayKey) => {
+    if (selectServerEditLocked(get()) !== null) {
+      return;
+    }
+    set((state) => {
+      const saved = savedServerDays(state).find((day) => day.dayKey === dayKey);
+      if (!saved) {
+        return {};
+      }
+      return recordServerEdit(
+        state,
+        state.serverDays.map((day) => (day.dayKey === dayKey ? saved : day)),
+        null,
+      );
+    });
+    get().refreshDeviceDiffs();
+  },
 
   /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the current server days. */
   refreshDeviceDiffs: () =>
@@ -508,9 +647,14 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     set({ deviceSending: true });
     try {
       const result = await opsSendToDevice(deviceId, toDayDtos(get().serverDays));
-      set({ deviceSending: false, deviceSendMessage: result.message });
+      set({
+        deviceSending: false,
+        deviceSendMessage: result.message,
+        deviceSendResult: { deviceId, success: result.success, message: result.message },
+      });
     } catch (error) {
-      set({ deviceSending: false, deviceSendMessage: messageOf(error) });
+      const message = messageOf(error);
+      set({ deviceSending: false, deviceSendMessage: message, deviceSendResult: { deviceId, success: false, message } });
     }
     await get().loadCurrentDevice();
   },
@@ -530,6 +674,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       batchError: "",
       batchDone: 0,
       batchTotal: total,
+      batchSendResults: [],
     });
     try {
       const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
@@ -538,6 +683,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         isBatchInProgress: false,
         batchDone: results.length,
         batchResultMessage: `${okCount}/${results.length}`,
+        batchSendResults: results.map(({ deviceId, success }) => ({ deviceId, success })),
       });
     } catch (error) {
       set({ isBatchInProgress: false, batchError: messageOf(error) });
@@ -553,12 +699,19 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     set({ compareBusy: true });
     try {
       const result = await opsCompareDevice(get().currentDeviceId, toDayDtos(get().serverDays));
-      set({ compareBusy: false, compareOpen: true, compareIsBatch: false, compareResults: [result] });
+      set({
+        compareBusy: false,
+        compareOpen: true,
+        compareIsBatch: false,
+        compareResults: [result],
+        compareFinishedAt: null,
+      });
     } catch (error) {
       set({
         compareBusy: false,
         compareOpen: true,
         compareIsBatch: false,
+        compareFinishedAt: null,
         compareResults: [
           {
             deviceId: get().currentDeviceId,
@@ -581,6 +734,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         compareOpen: true,
         compareIsBatch: true,
         compareResults: results,
+        compareFinishedAt: Date.now(),
       });
     } catch (error) {
       set({ isBatchInProgress: false, batchError: messageOf(error) });
@@ -588,6 +742,12 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   closeCompare: () => set({ compareOpen: false }),
+
+  reopenCompare: () => {
+    if (get().compareResults.length > 0) {
+      set({ compareOpen: true });
+    }
+  },
 
   reset: () => {
     deviceReadSeq += 1;
@@ -671,11 +831,22 @@ export function selectServerEditLocked(
 export function selectHasUnsavedEdits(
   state: Pick<OperatingHoursState, "serverDays" | "schedule">,
 ): boolean {
-  const saved = state.schedule ? applyScheduleToServerDays(state.schedule.days) : defaultServerDays();
-  return state.serverDays.some((day) => {
-    const savedDay = saved.find((candidate) => candidate.dayKey === day.dayKey);
-    return savedDay === undefined || computeIsDiff(day, savedDay);
-  });
+  return selectDirtyDayKeys(state).length > 0;
+}
+
+/**
+ * The days, Monday first, whose row differs from the schedule last loaded or saved — by the rule
+ * [`selectHasUnsavedEdits`] describes. Returns a new array on every call: subscribe with
+ * `useShallow`, or the component re-renders forever.
+ */
+export function selectDirtyDayKeys(state: Pick<OperatingHoursState, "serverDays" | "schedule">): OpsDayKey[] {
+  const saved = savedServerDays(state);
+  return state.serverDays
+    .filter((day) => {
+      const savedDay = saved.find((candidate) => candidate.dayKey === day.dayKey);
+      return savedDay === undefined || computeIsDiff(day, savedDay);
+    })
+    .map((day) => day.dayKey);
 }
 
 /** `BatchProgressValue` — `BatchTotal > 0 ? BatchDone / BatchTotal * 100 : 0`. */

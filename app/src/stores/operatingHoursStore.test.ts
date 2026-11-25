@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isEqualTimeDay,
+  OPS_EDIT_HISTORY_LIMIT,
   selectBatchProgressValue,
   selectCanSendToDevices,
+  selectDirtyDayKeys,
   selectHasEqualTimeDays,
   selectHasUnsavedEdits,
   selectSendBlockedReason,
@@ -1444,6 +1446,303 @@ describe("useOperatingHoursStore", () => {
       useOperatingHoursStore.getState().reset();
 
       expect(hasUnsavedEdits()).toBe(false);
+    });
+  });
+
+  describe("v2 editing foundations", () => {
+    const state = () => useOperatingHoursStore.getState();
+    const day = (key: string) => state().serverDays.find((d) => d.dayKey === key);
+
+    async function load() {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await state().loadFromServer();
+    }
+
+    /** Device rows as the loaded schedule, except Sunday open 11:00–20:00 where the server is closed. */
+    async function readDeviceWithSundayOpen() {
+      deviceGetOperatingHours.mockResolvedValue({
+        success: true,
+        message: "OK",
+        schedule: {
+          timezoneOffsetMinutes: 540,
+          checksum: 1,
+          days: [
+            ...schedule().days.filter((d) => d.dayOfWeek !== "SUN"),
+            { dayOfWeek: "SUN", openMinutes: 660, closeMinutes: 1200 },
+          ],
+        },
+      } satisfies OperatingHoursDeviceReadDto);
+      await state().loadCurrentDevice();
+    }
+    const deviceDiff = (key: string) => state().deviceDays.find((d) => d.dayKey === key)?.isDiff;
+
+    describe("selectDirtyDayKeys", () => {
+      it("lists the edited days Monday first and is empty once they match the saved schedule again", async () => {
+        await load();
+        expect(selectDirtyDayKeys(state())).toEqual([]);
+
+        state().setServerDay("SUN", { isClosed: false });
+        state().setServerDay("TUE", { closeMinutes: 1260 });
+        expect(selectDirtyDayKeys(state())).toEqual(["TUE", "SUN"]);
+        expect(selectHasUnsavedEdits(state())).toBe(true);
+
+        state().setServerDay("TUE", { closeMinutes: 1320 });
+        state().setServerDay("SUN", { isClosed: true });
+        expect(selectDirtyDayKeys(state())).toEqual([]);
+        expect(selectHasUnsavedEdits(state())).toBe(false);
+      });
+
+      it("does not count the times a closed day keeps behind its switch", async () => {
+        await load();
+        state().setServerDay("SAT", { openMinutes: 600 });
+        expect(selectDirtyDayKeys(state())).toEqual([]);
+      });
+    });
+
+    describe("undo history", () => {
+      it("keeps a run of changes to one day's same time field as one step", async () => {
+        await load();
+        // A time input fires per segment: 22:00 → 21:00 → 21:30 is one edit to the operator.
+        state().setServerDay("MON", { closeMinutes: 1260 });
+        state().setServerDay("MON", { closeMinutes: 1290 });
+        expect(state().serverEditHistory).toHaveLength(1);
+
+        state().undoServerEdit();
+        expect(day("MON")?.closeMinutes).toBe(1320);
+        expect(state().serverEditHistory).toHaveLength(0);
+      });
+
+      it("starts a new step for another field, another day, a switch flip, or each weekday apply", async () => {
+        await load();
+        state().setServerDay("MON", { closeMinutes: 1260 });
+        state().setServerDay("MON", { openMinutes: 600 });
+        state().setServerDay("TUE", { openMinutes: 600 });
+        state().setServerDay("TUE", { isClosed: true });
+        state().setServerDay("TUE", { isClosed: false });
+        state().setServerDays(["WED", "THU"], { openMinutes: 660 });
+        state().setServerDays(["WED", "THU"], { openMinutes: 690 });
+        expect(state().serverEditHistory).toHaveLength(7);
+
+        state().undoServerEdit();
+        expect(day("WED")?.openMinutes).toBe(660);
+        state().undoServerEdit();
+        expect(day("WED")?.openMinutes).toBe(540);
+        state().undoServerEdit();
+        expect(day("TUE")?.isClosed).toBe(true);
+      });
+
+      it("takes no step for an edit that changes nothing", async () => {
+        await load();
+        state().setServerDay("MON", { openMinutes: 540 });
+        state().setServerDays([], { isClosed: true });
+        expect(state().serverEditHistory).toHaveLength(0);
+      });
+
+      it(`keeps only the last ${OPS_EDIT_HISTORY_LIMIT} steps`, async () => {
+        await load();
+        for (let i = 1; i <= OPS_EDIT_HISTORY_LIMIT + 5; i += 1) {
+          state().setServerDay("MON", { isClosed: i % 2 === 1 });
+        }
+        expect(state().serverEditHistory).toHaveLength(OPS_EDIT_HISTORY_LIMIT);
+
+        for (let i = 0; i < OPS_EDIT_HISTORY_LIMIT + 5; i += 1) state().undoServerEdit();
+        // The oldest five steps fell off: the earliest reachable rows are after flip 5 (closed).
+        expect(day("MON")?.isClosed).toBe(true);
+        expect(state().serverEditHistory).toHaveLength(0);
+      });
+
+      it("is emptied by a successful load, a successful save and reset — not by a failed load", async () => {
+        await load();
+        state().setServerDay("MON", { openMinutes: 600 });
+        opsLoadFromServer.mockResolvedValueOnce(LOAD_FAILED);
+        await state().loadFromServer();
+        expect(state().serverEditHistory).toHaveLength(1);
+
+        await load();
+        expect(state().serverEditHistory).toHaveLength(0);
+
+        state().setServerDay("MON", { openMinutes: 600 });
+        opsPushToServer.mockResolvedValue({ ...LOADED_FROM_SERVER, schedule: schedule() });
+        await state().pushToServer();
+        expect(state().serverEditHistory).toHaveLength(0);
+
+        state().setServerDay("MON", { openMinutes: 600 });
+        state().reset();
+        expect(state().serverEditHistory).toHaveLength(0);
+        expect(state().serverEditGroup).toBeNull();
+      });
+
+      it("does not undo while a load or a save is under way, or with nothing to undo", async () => {
+        state().undoServerEdit();
+        expect(state().serverEditHistory).toHaveLength(0);
+
+        await load();
+        state().setServerDay("MON", { openMinutes: 600 });
+
+        const pendingLoad = deferred<OperatingHoursLoadResultDto>();
+        opsLoadFromServer.mockReturnValueOnce(pendingLoad.promise);
+        const loading = state().loadFromServer();
+        state().undoServerEdit();
+        state().discardServerEdits();
+        state().revertServerDay("MON");
+        expect(day("MON")?.openMinutes).toBe(600);
+        pendingLoad.resolve(LOAD_FAILED);
+        await loading;
+
+        useOperatingHoursStore.setState({ pushing: true });
+        state().undoServerEdit();
+        expect(day("MON")?.openMinutes).toBe(600);
+        expect(state().serverEditHistory).toHaveLength(1);
+      });
+    });
+
+    describe("discarding and reverting", () => {
+      it("discards every edit back to the saved schedule, as one undoable step", async () => {
+        await load();
+        state().setServerDay("MON", { openMinutes: 600 });
+        state().setServerDay("SUN", { isClosed: false });
+
+        state().discardServerEdits();
+        expect(selectDirtyDayKeys(state())).toEqual([]);
+        expect(day("SUN")?.isClosed).toBe(true);
+
+        state().undoServerEdit();
+        expect(selectDirtyDayKeys(state())).toEqual(["MON", "SUN"]);
+      });
+
+      it("discards back to the initial 09:00–22:00 rows when nothing was loaded", () => {
+        state().setServerDay("MON", { openMinutes: 600, closeMinutes: 1200 });
+        state().discardServerEdits();
+        expect(day("MON")).toEqual({ dayKey: "MON", openMinutes: 540, closeMinutes: 1320, isClosed: false });
+      });
+
+      it("reverts one day only", async () => {
+        await load();
+        state().setServerDay("MON", { openMinutes: 600 });
+        state().setServerDay("TUE", { openMinutes: 600 });
+
+        state().revertServerDay("MON");
+        expect(selectDirtyDayKeys(state())).toEqual(["TUE"]);
+
+        state().undoServerEdit();
+        expect(selectDirtyDayKeys(state())).toEqual(["MON", "TUE"]);
+      });
+    });
+
+    describe("device rows follow the on-screen rows", () => {
+      it("re-judges a device's rows and badge on every edit, undo and discard", async () => {
+        await load();
+        await readDeviceWithSundayOpen();
+        expect(deviceDiff("SUN")).toBe(true);
+        expect(state().deviceStatusBadge).toBe("diff");
+
+        state().setServerDays(["SUN"], { isClosed: false, openMinutes: 660, closeMinutes: 1200 });
+        expect(deviceDiff("SUN")).toBe(false);
+        expect(state().deviceStatusBadge).toBe("ok");
+
+        state().setServerDay("MON", { isClosed: true });
+        expect(deviceDiff("MON")).toBe(true);
+        expect(state().deviceStatusBadge).toBe("diff");
+
+        state().undoServerEdit();
+        expect(deviceDiff("MON")).toBe(false);
+        expect(state().deviceStatusBadge).toBe("ok");
+
+        state().discardServerEdits();
+        expect(deviceDiff("SUN")).toBe(true);
+        expect(state().deviceStatusBadge).toBe("diff");
+      });
+
+      it("leaves an unread device as it was", async () => {
+        await load();
+        state().setServerDay("MON", { openMinutes: 600 });
+        expect(state().deviceStatusBadge).toBe("idle");
+        expect(state().deviceDays.every((d) => !d.hasData && !d.isDiff)).toBe(true);
+      });
+    });
+
+    describe("results kept for the screen", () => {
+      it("keeps each device's outcome of a batch send, and drops it when the next one starts or is rejected", async () => {
+        await load();
+        state().setDeviceRange(1, 2);
+        deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+        opsSendToDeviceRange.mockResolvedValueOnce([
+          { deviceId: 1, success: true, checksum: 1, message: "OK" },
+          { deviceId: 2, success: false, checksum: 0, message: "Checksum mismatch." },
+        ] satisfies OperatingHoursWriteResultDto[]);
+        await state().sendToAllDevices();
+        expect(state().batchSendResults).toEqual([
+          { deviceId: 1, success: true },
+          { deviceId: 2, success: false },
+        ]);
+
+        const pending = deferred<OperatingHoursWriteResultDto[]>();
+        opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+        const next = state().sendToAllDevices();
+        expect(state().batchSendResults).toEqual([]);
+        pending.reject(new Error("Not connected to a serial port"));
+        await next;
+        expect(state().batchSendResults).toEqual([]);
+      });
+
+      it("keeps the outcome of a single send with the device it went to", async () => {
+        await load();
+        state().setCurrentDeviceId(3);
+        deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+        opsSendToDevice.mockResolvedValueOnce({ deviceId: 3, success: true, checksum: 1, message: "OK" });
+        await state().sendToCurrentDevice();
+        expect(state().deviceSendResult).toEqual({ deviceId: 3, success: true, message: "OK" });
+        expect(state().deviceSendMessage).toBe("OK");
+
+        opsSendToDevice.mockRejectedValueOnce(new Error("Not connected to a serial port"));
+        await state().sendToCurrentDevice();
+        expect(state().deviceSendResult).toEqual({
+          deviceId: 3,
+          success: false,
+          message: "Not connected to a serial port",
+        });
+      });
+
+      it("stamps a successful save, and forgets it when a load starts or a save fails", async () => {
+        await load();
+        expect(state().serverSavedAt).toBeNull();
+        opsPushToServer.mockResolvedValue({ ...LOADED_FROM_SERVER, schedule: schedule() });
+        const before = Date.now();
+        await state().pushToServer();
+        expect(state().serverSavedAt).toBeGreaterThanOrEqual(before);
+
+        const pendingLoad = deferred<OperatingHoursLoadResultDto>();
+        opsLoadFromServer.mockReturnValueOnce(pendingLoad.promise);
+        const loading = state().loadFromServer();
+        expect(state().serverSavedAt).toBeNull();
+        pendingLoad.resolve(LOADED_FROM_SERVER);
+        await loading;
+
+        await state().pushToServer();
+        expect(state().serverSavedAt).not.toBeNull();
+        opsPushToServer.mockResolvedValueOnce(LOAD_FAILED);
+        await state().pushToServer();
+        expect(state().serverSavedAt).toBeNull();
+      });
+
+      it("reopens the last compare results, stamped only when they are compare-all results", async () => {
+        state().reopenCompare();
+        expect(state().compareOpen).toBe(false);
+
+        opsCompareDeviceRange.mockResolvedValueOnce([{ deviceId: 1, status: "match", days: [], message: "OK" }]);
+        const before = Date.now();
+        await state().compareAllDevices();
+        expect(state().compareFinishedAt).toBeGreaterThanOrEqual(before);
+
+        state().closeCompare();
+        state().reopenCompare();
+        expect(state().compareOpen).toBe(true);
+        expect(state().compareIsBatch).toBe(true);
+
+        opsCompareDevice.mockResolvedValueOnce({ deviceId: 1, status: "diff", days: [], message: "OK" });
+        await state().compareCurrentDevice();
+        expect(state().compareFinishedAt).toBeNull();
+      });
     });
   });
 
