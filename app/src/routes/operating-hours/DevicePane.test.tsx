@@ -34,6 +34,13 @@ vi.mock("@/ipc/operatingHours", () => ({
 vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn() }));
 vi.mock("@/ipc/backend", () => ({ backendGetSettings: vi.fn() }));
 
+/** "전체 전송" only opens its confirm dialog; this presses the dialog's send button (ko or en). */
+function confirmSendAll() {
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: /^\d+대에 전송$|^Send to \d+ device\(s\)$/ }),
+  );
+}
+
 /** What a successful load leaves in the store's `schedule` — Mon–Fri 09:00–22:00, weekend closed. */
 const LOADED_SCHEDULE: OperatingHoursScheduleDto = {
   storeId: "store-1",
@@ -441,7 +448,9 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    expect(await screen.findByText("OK")).toBeInTheDocument();
+    // Said in the UI language; the device's own word is the hover text.
+    expect(await screen.findByText("#003에 보냈습니다")).toHaveAttribute("title", "OK");
+    expect(screen.queryByText("OK")).not.toBeInTheDocument();
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
     expect(opsSendToDevice).toHaveBeenCalledWith(3, SENT_DAYS);
     // The device is read back so its badge reflects what it now holds.
@@ -459,7 +468,9 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    expect(await screen.findByText("Checksum mismatch.")).toBeInTheDocument();
+    const result = await screen.findByText("#003에 보내지 못했습니다");
+    expect(result).toHaveAttribute("title", "Checksum mismatch.");
+    expect(result.className).toContain("text-[var(--conn-critical)]");
     await readBackSettled();
   });
 
@@ -469,7 +480,10 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    expect(await screen.findByText("Serial port is not connected.")).toBeInTheDocument();
+    expect(await screen.findByText("#003에 보내지 못했습니다")).toHaveAttribute(
+      "title",
+      "Serial port is not connected.",
+    );
     await readBackSettled();
   });
 
@@ -482,6 +496,8 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     render(<DevicePane />);
 
     fireEvent.click(screen.getByRole("button", { name: /전체 전송$/ }));
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    confirmSendAll();
 
     expect(await screen.findByText("일괄 완료 · 2/3 성공")).toBeInTheDocument();
     expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
@@ -494,6 +510,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     render(<DevicePane />);
 
     fireEvent.click(screen.getByRole("button", { name: /전체 전송$/ }));
+    confirmSendAll();
 
     expect(await screen.findByText("일괄 전송 실패 · Not connected to a serial port")).toBeInTheDocument();
     expect(screen.queryByText(/일괄 완료/)).not.toBeInTheDocument();
@@ -509,6 +526,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     render(<DevicePane />);
 
     fireEvent.click(screen.getByRole("button", { name: "Send to all" }));
+    confirmSendAll();
 
     expect(await screen.findByText("Batch send failed · Not connected to a serial port")).toBeInTheDocument();
     expect(screen.queryByText(/Batch complete/)).not.toBeInTheDocument();
@@ -548,6 +566,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /전체 전송$/ }));
+    confirmSendAll();
 
     expect(await screen.findByText("일괄 전송 중...")).toBeInTheDocument();
     // Starts empty; each `ops://batch-progress` event moves it.
@@ -613,7 +632,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       pending.resolve({ deviceId: 3, success: true, checksum: 9, message: "OK" });
     });
 
-    expect(await screen.findByText("OK")).toBeInTheDocument();
+    expect(await screen.findByText("#003에 보냈습니다")).toBeInTheDocument();
     await readBackSettled();
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
   });
@@ -1779,5 +1798,244 @@ describe("DevicePane — the load retry asks before it replaces edits", () => {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "불러오기" }));
     });
     expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * v2 R5 — "전체 전송" asks first (which devices, how many, what goes out), and what the device writes and
+ * compares did stays on screen: the single send's answer in the UI language, the devices a send-all
+ * missed, and the last compare-all with a way back to its dialog.
+ */
+describe("DevicePane — device write safety and results (v2 R5)", () => {
+  const SEND_ALL = /전체 전송$/;
+
+  /** The loaded schedule as the editor shows it: Mon–Fri 09:00–22:00, weekend closed (no edits). */
+  const CLEAN_DAYS: OpsServerDay[] = OPS_DAY_META.map((meta) => ({
+    dayKey: meta.key,
+    openMinutes: 540,
+    closeMinutes: 1320,
+    isClosed: meta.isWeekend,
+  }));
+  /** The same with Saturday edited to an open 10:00–18:00. */
+  const EDITED_DAYS: OpsServerDay[] = CLEAN_DAYS.map((day) =>
+    day.dayKey === "SAT" ? { ...day, openMinutes: 600, closeMinutes: 1080, isClosed: false } : day,
+  );
+
+  async function readBackSettled(deviceId = 3) {
+    await waitFor(() => expect(deviceGetOperatingHours).toHaveBeenCalledWith(deviceId));
+    await waitFor(() => expect(useOperatingHoursStore.getState().deviceReading).toBe(false));
+  }
+
+  beforeEach(() => {
+    vi.mocked(opsSendToDevice).mockReset();
+    vi.mocked(opsSendToDeviceRange).mockReset();
+    vi.mocked(opsCompareDeviceRange).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      schedule: LOADED_SCHEDULE,
+      deviceRangeFrom: 2,
+      deviceRangeTo: 4,
+      currentDeviceId: 3,
+      serverDays: CLEAN_DAYS,
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("marks 전체 전송 as opening a dialog and sends nothing on the first click", () => {
+    render(<DevicePane />);
+    const button = screen.getByRole("button", { name: SEND_ALL });
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+
+    fireEvent.click(button);
+
+    expect(screen.getByRole("dialog", { name: "장치 2–4번에 보낼까요?" })).toBeInTheDocument();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("states the range low to high, the device count and all seven days that go out", () => {
+    useOperatingHoursStore.setState({ deviceRangeFrom: 10, deviceRangeTo: 1, currentDeviceId: 5 });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+
+    const dialog = within(screen.getByRole("dialog", { name: "장치 1–10번에 보낼까요?" }));
+    expect(dialog.getByText("범위 안의 장치 10대에 저장된 운영시간을 아래 값으로 덮어씁니다.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "10대에 전송" })).toBeInTheDocument();
+    const terms = dialog.getAllByRole("term").map((term) => term.textContent);
+    expect(terms).toEqual(["월", "화", "수", "목", "금", "토", "일"]);
+    const values = dialog.getAllByRole("definition").map((value) => value.textContent);
+    expect(values).toEqual([...Array(5).fill("오전 09:00 – 오후 10:00"), "휴무", "휴무"]);
+  });
+
+  it("warns that unsaved edits go out too, only when there are some", () => {
+    const { unmount } = render(<DevicePane />);
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    expect(screen.queryByText("서버에 저장하지 않은 수정 내용도 함께 보냅니다.")).not.toBeInTheDocument();
+    unmount();
+
+    act(() => useOperatingHoursStore.setState({ serverDays: EDITED_DAYS }));
+    render(<DevicePane />);
+    // Under the bar as well as in the dialog.
+    expect(screen.getByText("서버에 저장하지 않은 수정 내용도 함께 보냅니다.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("서버에 저장하지 않은 수정 내용도 함께 보냅니다.")).toBeInTheDocument();
+    expect(dialog.getByText("오전 10:00 – 오후 06:00")).toBeInTheDocument();
+  });
+
+  it("starts on 취소; 취소 sends nothing and puts focus back on 전체 전송", () => {
+    render(<DevicePane />);
+    const button = screen.getByRole("button", { name: SEND_ALL });
+    button.focus();
+    fireEvent.click(button);
+
+    const cancel = within(screen.getByRole("dialog")).getByRole("button", { name: "취소" });
+    expect(cancel).toHaveFocus();
+    fireEvent.click(cancel);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+  });
+
+  it("treats Escape as 취소", () => {
+    render(<DevicePane />);
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("sends once on confirm and closes the dialog", async () => {
+    vi.mocked(opsSendToDeviceRange).mockResolvedValue([]);
+    render(<DevicePane />);
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+
+    confirmSendAll();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
+    expect(opsSendToDeviceRange).toHaveBeenCalledWith(2, 4, expect.any(Array));
+    await readBackSettled();
+  });
+
+  it("asks in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    render(<DevicePane />);
+    fireEvent.click(screen.getByRole("button", { name: "Send to all" }));
+
+    const dialog = within(screen.getByRole("dialog", { name: "Send to devices 2–4?" }));
+    expect(dialog.getByRole("button", { name: "Send to 3 device(s)" })).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("lists the devices a send-all missed; a chip selects and reads that device", async () => {
+    vi.mocked(opsSendToDeviceRange).mockResolvedValue([
+      { deviceId: 2, success: false, checksum: 0, message: "Checksum mismatch." },
+      { deviceId: 3, success: true, checksum: 9, message: "OK" },
+      { deviceId: 4, success: false, checksum: 0, message: "No response." },
+    ]);
+    render(<DevicePane />);
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    confirmSendAll();
+
+    expect(await screen.findByText("일괄 완료 · 1/3 성공")).toBeInTheDocument();
+    expect(screen.getByText("실패:")).toBeInTheDocument();
+    await readBackSettled();
+    expect(screen.queryByRole("button", { name: /^#003/ })).not.toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "#004" })).toHaveAttribute("title", "#004에 보내지 못했습니다");
+    fireEvent.click(screen.getByRole("button", { name: "#004" }));
+
+    expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);
+    await readBackSettled(4);
+  });
+
+  it("clears the missed devices when the next send-all starts", async () => {
+    useOperatingHoursStore.setState({ batchSendResults: [{ deviceId: 2, success: false }], batchResultMessage: "0/1" });
+    const pending = deferred<OperatingHoursWriteResultDto[]>();
+    vi.mocked(opsSendToDeviceRange).mockReturnValueOnce(pending.promise);
+    render(<DevicePane />);
+    expect(screen.getByRole("button", { name: /^#002/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    confirmSendAll();
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^#002/ })).not.toBeInTheDocument());
+    await act(async () => {
+      pending.resolve([]);
+    });
+    await readBackSettled();
+  });
+
+  it("shows a compare-all's bar as running without a value, then keeps its result reachable", async () => {
+    const pending = deferred<Awaited<ReturnType<typeof opsCompareDeviceRange>>>();
+    vi.mocked(opsCompareDeviceRange).mockReturnValueOnce(pending.promise);
+    // A previous send left the bar's numbers at 100%; a compare must not show them.
+    useOperatingHoursStore.setState({ batchDone: 3, batchTotal: 3 });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 비교$/ }));
+
+    expect(await screen.findByText("일괄 비교 중...")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+
+    await act(async () => {
+      pending.resolve([
+        { deviceId: 2, status: "match", days: [], message: "" },
+        { deviceId: 3, status: "diff", days: [], message: "" },
+        { deviceId: 4, status: "error", days: [], message: "No response." },
+      ]);
+    });
+    expect(useOperatingHoursStore.getState().compareOpen).toBe(true);
+    act(() => useOperatingHoursStore.getState().closeCompare());
+
+    expect(screen.getByText(/^최근 전체 비교 · \d\d:\d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#002 일치" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#003 불일치" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#004 응답 없음" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "결과 다시 보기" }));
+    expect(useOperatingHoursStore.getState().compareOpen).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "#004 응답 없음" }));
+    expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);
+    await readBackSettled(4);
+  });
+
+  it("has no compare-all line before one has run, nor after a single compare replaces it", () => {
+    useOperatingHoursStore.setState({
+      compareResults: [{ deviceId: 3, status: "match", days: [], message: "" }],
+      compareFinishedAt: null,
+    });
+    render(<DevicePane />);
+    expect(screen.queryByText(/최근 전체 비교/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "결과 다시 보기" })).not.toBeInTheDocument();
+  });
+
+  it("says a single send's outcome in English, with the device's words as the hover text", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    vi.mocked(opsSendToDevice).mockResolvedValue({ deviceId: 3, success: false, checksum: 7, message: "Checksum mismatch." });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send to this device" }));
+
+    expect(await screen.findByText("Could not send to #003")).toHaveAttribute("title", "Checksum mismatch.");
+    await readBackSettled();
   });
 });

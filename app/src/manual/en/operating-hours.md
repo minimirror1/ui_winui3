@@ -133,7 +133,11 @@ The two buttons in the action bar at the bottom. These two buttons are the only 
 operating hours to a device, and they send only when pressed.
 
 - **Send to this device** — writes the server schedule to the one device you are looking at.
-- **Send to all** — writes it to every device in the **Device ID range**.
+- **Send to all** — writes it to every device in the **Device ID range**. It does not send at once:
+  a confirmation dialog first shows the range (for example **Send to devices 1–10?**), how many
+  devices that is and the seven days that will go out, and says
+  **Edits not yet pushed to the server are sent as well.** when there are unsaved edits. Only the
+  button with the count on it, such as **Send to 10 device(s)**, sends; **Cancel** or Esc sends nothing.
 
 What gets sent is the values currently showing in the left **Server Master Schedule** column.
 Edits you have not saved with **Push to Server** are sent as they are.
@@ -152,17 +156,19 @@ work again.
 
 The result shows up like this.
 
-- **Send to this device** — one line under the action bar gives the device's answer. `OK` if it went
-  in, `Checksum mismatch.` if the confirmation value (checksum) the device returned does not match
-  what was sent, or the error text if communication failed. The device is then read back and the
+- **Send to this device** — one line under the action bar gives the result: **Sent to #003** if it
+  went in, **Could not send to #003** if the confirmation value (checksum) the device returned does
+  not match what was sent or communication failed. Hover over the line to see the device's own
+  words (`OK`, `Checksum mismatch.` and so on). The device is then read back and the
   badge next to the ID changes to **Match**, **Mismatch** or **No response**.
 - **Send to all** — while it runs you get a **Batch send in progress…** hint and a progress bar,
   and when it ends the number of devices that succeeded is shown, as in
   **Batch complete · 3/5 succeeded**. The device you are looking at is read back here too, to
   refresh its badge.
 
-If some devices fail, the rest are still sent. The success count alone does not tell you which
-devices failed, so follow up with **Compare all**.
+If some devices fail, the rest are still sent. The ones that failed are listed after **Failed:** as
+ID chips such as `#003`. Press a chip to select and read that device, then send to it again with
+**Send to this device**. The chips are cleared when the next **Send to all** starts.
 
 > [!WARNING]
 > **Send to all** overwrites every device in the range. Before sending, check that the values in
@@ -185,7 +191,9 @@ The result appears in a dialog.
 - All devices: **Device comparison results (batch)** — with a summary below it such as
   **3 / 5 match · 1 mismatch · 1 no response**.
 
-**Close** closes the dialog.
+**Close** closes the dialog. After **Compare all**, a **Last compare-all · 21:03:15** line with one
+chip per device (✓ match · ≠ mismatch · ✕ no response) stays under the action bar once the dialog is
+closed. Press a chip to select and read that device, or **Show results** to open the dialog again.
 
 > [!TIP]
 > The quickest routine check is **Compare all** → look only at the devices that differ →

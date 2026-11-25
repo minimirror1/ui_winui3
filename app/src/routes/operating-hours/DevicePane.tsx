@@ -1,20 +1,27 @@
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Download, GitCompare, RefreshCw, Send, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
-import { opsDeviceStatusBadgeBrush, opsDeviceStatusBadgeTextBrush, opsDiffHighlight } from "@/lib/color";
+import {
+  opsCompareStatusBrush,
+  opsDeviceStatusBadgeBrush,
+  opsDeviceStatusBadgeTextBrush,
+  opsDiffHighlight,
+} from "@/lib/color";
 import {
   selectBatchProgressValue,
+  selectHasUnsavedEdits,
   selectSendBlockedReason,
   useOperatingHoursStore,
   type OpsSendBlockedReason,
 } from "@/stores/operatingHoursStore";
-import { OPS_ACTION_BAR, OPS_DAY_META, OPS_DEVICE_GRID } from "./dayMeta";
+import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_META, OPS_DEVICE_GRID } from "./dayMeta";
 import { deviceDiffFields, type OpsDiffField } from "./diff";
 import {
   opsDeviceReadErrorDetail,
@@ -67,6 +74,59 @@ function DeviceValue({ diff, className, children }: { diff: boolean; className?:
       )}
       <span>{children}</span>
     </span>
+  );
+}
+
+/** `#003` — how the pane writes a device ID everywhere (select, chips, results). */
+function deviceIdText(id: number): string {
+  return `#${String(id).padStart(3, "0")}`;
+}
+
+/** The compare dialog's status names, for the chips under the bar after a compare-all. */
+const COMPARE_STATUS_KEY: Record<string, string> = {
+  match: "OperatingHours_Compare_Status_Match",
+  diff: "OperatingHours_Compare_Status_Diff",
+  error: "OperatingHours_Compare_Status_Error",
+};
+
+const COMPARE_STATUS_MARK: Record<string, string> = { match: "✓", diff: "≠", error: "✕" };
+
+/**
+ * A device ID chip under the bar — pressing it selects that device, which reads it (GET only). `mark` is
+ * decoration; `statusLabel` is the hover text, and what a screen reader hears after the ID unless `hideStatus`
+ * (when the line around the chips already says it).
+ */
+function DeviceChip({
+  deviceId,
+  mark,
+  color,
+  statusLabel,
+  hideStatus = false,
+  disabled,
+  onSelect,
+}: {
+  deviceId: number;
+  mark: string;
+  color: string;
+  statusLabel: string;
+  hideStatus?: boolean;
+  disabled: boolean;
+  onSelect: (deviceId: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={statusLabel}
+      disabled={disabled}
+      onClick={() => onSelect(deviceId)}
+      className="inline-flex items-center gap-1 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-1.5 py-0.5 font-mono text-[11px] hover:bg-[hsl(var(--muted))] disabled:opacity-50"
+    >
+      {deviceIdText(deviceId)}
+      <span aria-hidden="true" className="font-semibold" style={{ color }}>
+        {mark}
+      </span>
+      {!hideStatus && <span className="sr-only">{statusLabel}</span>}
+    </button>
   );
 }
 
@@ -130,7 +190,12 @@ export function DevicePane() {
   const deviceReadError = useOperatingHoursStore((state) => state.deviceReadError);
   const deviceReadAt = useOperatingHoursStore((state) => state.deviceReadAt);
   const deviceSending = useOperatingHoursStore((state) => state.deviceSending);
-  const deviceSendMessage = useOperatingHoursStore((state) => state.deviceSendMessage);
+  const deviceSendResult = useOperatingHoursStore((state) => state.deviceSendResult);
+  const batchSendResults = useOperatingHoursStore((state) => state.batchSendResults);
+  const compareResults = useOperatingHoursStore((state) => state.compareResults);
+  const compareFinishedAt = useOperatingHoursStore((state) => state.compareFinishedAt);
+  const reopenCompare = useOperatingHoursStore((state) => state.reopenCompare);
+  const hasUnsavedEdits = useOperatingHoursStore(selectHasUnsavedEdits);
   const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
   const batchLabel = useOperatingHoursStore((state) => state.batchLabel);
   const batchResultMessage = useOperatingHoursStore((state) => state.batchResultMessage);
@@ -152,6 +217,14 @@ export function DevicePane() {
   const sendToAllDevices = useOperatingHoursStore((state) => state.sendToAllDevices);
   const compareCurrentDevice = useOperatingHoursStore((state) => state.compareCurrentDevice);
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
+  // "전체 전송" only asks; the dialog's confirm button is what sends.
+  const [confirmingSendAll, setConfirmingSendAll] = useState(false);
+  const sendAllButtonRef = useRef<HTMLButtonElement>(null);
+  const sendAllCancelRef = useRef<HTMLButtonElement>(null);
+  const closeSendAllConfirm = () => {
+    setConfirmingSendAll(false);
+    sendAllButtonRef.current?.focus();
+  };
 
   // Nothing read from this device yet (and no read on its way): the rows are only placeholders, so say what to do.
   const notRead = deviceStatusBadge === "idle" && !deviceReading;
@@ -174,6 +247,15 @@ export function DevicePane() {
         detail: readErrorDetail,
       })
     : undefined;
+  // The range a send-all walks, low to high however it was typed — and how many devices that is (as the store counts).
+  const sendAllFrom = Math.min(deviceRangeFrom, deviceRangeTo);
+  const sendAllTo = Math.max(deviceRangeFrom, deviceRangeTo);
+  const sendAllCount = sendAllTo - sendAllFrom + 1;
+  const failedSendIds = batchSendResults.filter((result) => !result.success).map((result) => result.deviceId);
+  // The failed-IDs sentence with the chips where `{{ids}}` goes, so word order stays the translation's.
+  const [failedIdsBefore, failedIdsAfter = ""] = t("OperatingHours_Device_BatchFailedIds", { ids: "\u0000" }).split(
+    "\u0000",
+  );
 
   return (
     <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t-2 border-[hsl(var(--border))] border-t-[var(--ops-device-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-lg lg:border-l">
@@ -203,7 +285,7 @@ export function DevicePane() {
           >
             {deviceIds.map((id) => (
               <option key={id} value={id}>
-                {`#${String(id).padStart(3, "0")}`}
+                {deviceIdText(id)}
               </option>
             ))}
           </Select>
@@ -384,11 +466,13 @@ export function DevicePane() {
               </span>
             </Button>
             <Button
+              ref={sendAllButtonRef}
               variant="outline"
               size="sm"
               disabled={busy || !canSend}
               aria-describedby={sendBlockedReasonId}
-              onClick={() => void sendToAllDevices()}
+              aria-haspopup="dialog"
+              onClick={() => setConfirmingSendAll(true)}
               className="grow"
             >
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -444,16 +528,39 @@ export function DevicePane() {
           </div>
         )}
 
+        {canSend && hasUnsavedEdits && (
+          <p className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+            {t("OperatingHours_Device_SendIncludesUnsaved")}
+          </p>
+        )}
+
         {isBatchInProgress && (
           <div className="space-y-1">
             <p className="text-xs text-[hsl(var(--muted-foreground))]">
               {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
             </p>
-            <Progress value={selectBatchProgressValue({ batchDone, batchTotal })} />
+            {/* A compare-all reports no progress on the way, so its bar only says that something is running. */}
+            <Progress
+              value={selectBatchProgressValue({ batchDone, batchTotal })}
+              indeterminate={batchLabel === "compare"}
+            />
           </div>
         )}
 
-        {deviceSendMessage && <p className="text-xs text-[hsl(var(--muted-foreground))]">{deviceSendMessage}</p>}
+        {/* The device's answer in the UI language; its own words are the hover text. */}
+        {deviceSendResult && (
+          <p
+            title={deviceSendResult.message}
+            className={cn(
+              "text-xs",
+              deviceSendResult.success ? "text-[hsl(var(--muted-foreground))]" : "text-[var(--conn-critical)]",
+            )}
+          >
+            {t(deviceSendResult.success ? "OperatingHours_Device_SendOk" : "OperatingHours_Device_SendFailed", {
+              deviceId: String(deviceSendResult.deviceId).padStart(3, "0"),
+            })}
+          </p>
+        )}
         {batchError ? (
           <p className="text-xs text-[var(--conn-critical)]">
             {t(
@@ -470,9 +577,100 @@ export function DevicePane() {
             </p>
           )
         )}
+        {failedSendIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 text-xs text-[var(--conn-critical)]">
+            {failedIdsBefore.trim() && <span>{failedIdsBefore.trim()}</span>}
+            {failedSendIds.map((id) => (
+              <DeviceChip
+                key={id}
+                deviceId={id}
+                mark="✕"
+                color="var(--conn-critical)"
+                statusLabel={t("OperatingHours_Device_SendFailed", { deviceId: String(id).padStart(3, "0") })}
+                hideStatus
+                disabled={busy}
+                onSelect={setCurrentDeviceId}
+              />
+            ))}
+            {failedIdsAfter.trim() && <span>{failedIdsAfter.trim()}</span>}
+          </div>
+        )}
 
+        {/* The last compare-all stays reachable after its dialog is closed: each device's verdict, and the dialog again. */}
+        {compareFinishedAt !== null && (
+          <div className="space-y-1 rounded-md border border-[hsl(var(--border))] px-2 py-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                {t("OperatingHours_RangeStatus_Title", { time: clockTimeText(compareFinishedAt) })}
+              </p>
+              <Button variant="ghost" size="sm" onClick={reopenCompare}>
+                {t("OperatingHours_RangeStatus_Reopen")}
+              </Button>
+            </div>
+            <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+              {compareResults.map((result) => (
+                <DeviceChip
+                  key={result.deviceId}
+                  deviceId={result.deviceId}
+                  mark={COMPARE_STATUS_MARK[result.status] ?? "✕"}
+                  color={opsCompareStatusBrush(result.status)}
+                  statusLabel={t(COMPARE_STATUS_KEY[result.status] ?? COMPARE_STATUS_KEY.error)}
+                  disabled={busy}
+                  onSelect={setCurrentDeviceId}
+                />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
       {loadDialog}
+
+      {/* Asked before a send-all overwrites every device in the range: which devices, how many, and what goes out. */}
+      <Dialog
+        open={confirmingSendAll}
+        onOpenChange={(open) => !open && closeSendAllConfirm()}
+        initialFocusRef={sendAllCancelRef}
+      >
+        <DialogHeader>
+          <DialogTitle>{t("OperatingHours_SendAll_Title", { from: sendAllFrom, to: sendAllTo })}</DialogTitle>
+        </DialogHeader>
+        <div className="max-w-md space-y-3 text-sm">
+          <p className="text-[hsl(var(--muted-foreground))]">
+            {t("OperatingHours_SendAll_Body", { count: sendAllCount })}
+          </p>
+          <dl className="grid grid-cols-[2rem_1fr] gap-x-3 gap-y-0.5 rounded-md bg-[hsl(var(--muted))] px-3 py-2">
+            {OPS_DAY_META.map((meta) => {
+              const day = serverDays.find((d) => d.dayKey === meta.key);
+              return (
+                <div key={meta.key} className="contents">
+                  <dt className="font-medium">{t(dayLabelKey(meta.key))}</dt>
+                  <dd className="tabular-nums">
+                    {!day || day.isClosed
+                      ? t("OperatingHours_ClosedValue")
+                      : `${deviceTimeText(day.openMinutes, i18n.language)} – ${deviceTimeText(day.closeMinutes, i18n.language)}`}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          {hasUnsavedEdits && (
+            <p role="status" className="break-keep border-l-2 border-[var(--ops-diff)] pl-2 text-xs font-medium">
+              {t("OperatingHours_Device_SendIncludesUnsaved")}
+            </p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button ref={sendAllCancelRef} variant="outline" onClick={closeSendAllConfirm}>
+            {t("OperatingHours_Unsaved_Cancel")}
+          </Button>
+          {/* The one place a send-all starts. The wrapper closes the dialog once the click has started it. */}
+          <span className="contents" onClick={() => setConfirmingSendAll(false)}>
+            <Button variant="danger" disabled={busy || !canSend} onClick={() => void sendToAllDevices()}>
+              {t("OperatingHours_SendAll_Confirm", { count: sendAllCount })}
+            </Button>
+          </span>
+        </DialogFooter>
+      </Dialog>
     </section>
   );
 }
