@@ -17,7 +17,16 @@ export interface MenuItem {
  * sees the same keystroke, `event.defaultPrevented` is already true and it does not also open the
  * stop-all confirm dialog.
  */
-export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
+export function Menu({
+  label,
+  items,
+  triggerVariant = "outline",
+}: {
+  label: string;
+  items: MenuItem[];
+  /** The "⋯" button's look — `ghost` where a row of them would outweigh the controls beside them. */
+  triggerVariant?: "outline" | "ghost";
+}) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -90,7 +99,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
       <Button
         ref={triggerRef}
         type="button"
-        variant="outline"
+        variant={triggerVariant}
         size="sm"
         aria-haspopup="menu"
         aria-expanded={open}

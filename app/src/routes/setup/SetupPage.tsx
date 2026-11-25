@@ -1,7 +1,9 @@
-import { Navigate, useParams } from "react-router-dom";
+import type { MouseEvent } from "react";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
 import { HelpButton } from "@/components/HelpButton";
+import { useLeaveGuard } from "@/components/useLeaveGuard";
 import type { ScreenKey } from "@/manual";
 import { AppTab } from "./AppTab";
 import { ConnectionTab } from "./ConnectionTab";
@@ -25,10 +27,24 @@ const SECTION_SCREEN_KEY: Record<Section, ScreenKey> = {
 /**
  * `/setup/:section` — 연결 · 매장/서버 · 운영시간 · 앱 under a shared tab bar (§A2). Each tab's own
  * duplicate `<h1>` from §A1 is gone; this page's `<h1>` is the only title.
+ *
+ * Leaving 운영시간 by another tab unmounts it and throws away edits never pushed to the server, so a
+ * tab click asks first (`useLeaveGuard`); with nothing unsaved — any other tab — it just navigates.
  */
 export function SetupPage() {
   const { t } = useTranslation();
   const { section } = useParams<{ section: string }>();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { guardLeave, leaveDialog } = useLeaveGuard();
+
+  const onNavigate = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (to === pathname) {
+      return;
+    }
+    event.preventDefault();
+    guardLeave(() => navigate(to));
+  };
 
   if (!isSection(section)) {
     return <Navigate to="/setup/connection" replace />;
@@ -46,6 +62,7 @@ export function SetupPage() {
         </div>
         <SectionTabs
           label={t("Setup_Tabs_Label")}
+          onNavigate={onNavigate}
           items={[
             { to: "/setup/connection", label: t("Setup_Tab_Connection") },
             { to: "/setup/server", label: t("Setup_Tab_Server") },
@@ -58,6 +75,7 @@ export function SetupPage() {
       {section === "server" && <ServerTab />}
       {section === "hours" && <HoursTab />}
       {section === "app" && <AppTab />}
+      {leaveDialog}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { appFrontendReady } from "@/ipc/updater";
 import App from "./App";
 
@@ -158,5 +158,39 @@ describe("App shell routing", () => {
     expect(screen.getByRole("link", { name: "현황" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "설정" })).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "진단" })).not.toHaveAttribute("aria-current");
+  });
+
+  // Spec R3 (N5): a sidebar link leaves the operating-hours page, which drops edits never pushed.
+  it("asks before a sidebar link drops unsaved operating-hours edits: 취소 stays, 이동 leaves", async () => {
+    window.location.hash = "#/setup/hours";
+    render(<App />);
+    await flushIpc();
+    await waitFor(() => expect(screen.getByLabelText("월 오픈")).toBeEnabled());
+
+    fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
+    fireEvent.click(screen.getByRole("link", { name: "진단" }));
+
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(window.location.hash).toBe("#/setup/hours");
+    expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");
+
+    fireEvent.click(screen.getByRole("link", { name: "진단" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이동" }));
+    await flushIpc();
+
+    expect(window.location.hash).toMatch(/^#\/diagnostics/);
+  });
+
+  it("follows a sidebar link at once with nothing unsaved", async () => {
+    window.location.hash = "#/setup/hours";
+    render(<App />);
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("link", { name: "현황" }));
+    await flushIpc();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "현황" })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Download, GitCompare, RefreshCw, Send, Upload } from "lucide-react";
+import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -140,6 +141,8 @@ export function DevicePane() {
   const loadStatus = useOperatingHoursStore((state) => state.loadStatus);
   const sendBlockedReason = useOperatingHoursStore(selectSendBlockedReason);
   const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
+  // The retry under the bar replaces the rows like the header's load does, so it asks the same question over edits.
+  const { guardLeave: guardLoad, leaveDialog: loadDialog } = useLeaveGuard(LOAD_DISCARD_COPY);
   const setDeviceRange = useOperatingHoursStore((state) => state.setDeviceRange);
   const setCurrentDeviceId = useOperatingHoursStore((state) => state.setCurrentDeviceId);
   const navigatePrevDevice = useOperatingHoursStore((state) => state.navigatePrevDevice);
@@ -428,7 +431,7 @@ export function DevicePane() {
                 variant="outline"
                 size="sm"
                 disabled={loadStatus === "loading"}
-                onClick={() => void loadFromServer()}
+                onClick={() => guardLoad(() => void loadFromServer())}
                 className="bg-[hsl(var(--background))]"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -468,6 +471,7 @@ export function DevicePane() {
         )}
 
       </div>
+      {loadDialog}
     </section>
   );
 }

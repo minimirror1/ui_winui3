@@ -1,9 +1,11 @@
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import type { MouseEvent } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { LayoutDashboard, Settings as SettingsIcon, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HelpSheet } from "@/components/HelpSheet";
+import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
 import { TitleBar } from "./TitleBar";
 import { useHelpHotkey } from "./useHelpHotkey";
@@ -21,6 +23,8 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 export function AppShell() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { guardLeave, leaveDialog } = useLeaveGuard();
   useTimeSyncEvents();
   useSpacePlayPause();
   useHelpHotkey();
@@ -28,6 +32,16 @@ export function AppShell() {
   // `/devices/:id` has no `/dashboard` prefix, so `NavLink`'s own match can't cover it — 현황
   // is still "where you are" when looking at a device's detail, so it highlights for both.
   const isDashboardActive = pathname === "/dashboard" || pathname.startsWith("/devices/");
+
+  // A sidebar link that leaves the operating-hours page drops its unpushed edits, so it asks first (`useLeaveGuard`).
+  // Every other page keeps that store reset — clean — so there the click just navigates.
+  const guardedNavigate = (to: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (to === pathname) {
+      return;
+    }
+    event.preventDefault();
+    guardLeave(() => navigate(to));
+  };
 
   return (
     <div className="flex h-screen flex-col">
@@ -38,6 +52,7 @@ export function AppShell() {
             <li>
               <Link
                 to="/dashboard"
+                onClick={guardedNavigate("/dashboard")}
                 aria-current={isDashboardActive ? "page" : undefined}
                 className={navLinkClass({ isActive: isDashboardActive })}
               >
@@ -46,13 +61,13 @@ export function AppShell() {
               </Link>
             </li>
             <li>
-              <NavLink to="/setup" className={navLinkClass}>
+              <NavLink to="/setup" onClick={guardedNavigate("/setup")} className={navLinkClass}>
                 <SettingsIcon size={16} />
                 {t("Nav_Setup")}
               </NavLink>
             </li>
             <li>
-              <NavLink to="/diagnostics" className={navLinkClass}>
+              <NavLink to="/diagnostics" onClick={guardedNavigate("/diagnostics")} className={navLinkClass}>
                 <Stethoscope size={16} />
                 {t("Nav_Diagnostics")}
               </NavLink>
@@ -66,6 +81,7 @@ export function AppShell() {
         </main>
       </div>
       <HelpSheet />
+      {leaveDialog}
     </div>
   );
 }

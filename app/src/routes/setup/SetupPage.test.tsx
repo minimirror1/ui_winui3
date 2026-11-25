@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { SetupPage } from "./SetupPage";
 import { useHelpStore } from "@/stores/helpStore";
 import { getTopic, getTopicForScreen } from "@/manual";
@@ -13,12 +13,17 @@ async function flushIpc() {
   });
 }
 
+function LocationProbe() {
+  return <output aria-label="path">{useLocation().pathname}</output>;
+}
+
 function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/setup/:section" element={<SetupPage />} />
       </Routes>
+      <LocationProbe />
     </MemoryRouter>,
   );
 }
@@ -126,5 +131,38 @@ describe("SetupPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "도움말" }));
 
     expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "setup/server")?.id);
+  });
+
+  // Spec R3 (N5): another tab unmounts 운영시간 and drops edits never pushed, so the tab asks first.
+  it("asks before another tab drops unsaved operating-hours edits: 취소 stays, 이동 leaves", async () => {
+    renderAt("/setup/hours");
+    await flushIpc();
+    await waitFor(() => expect(screen.getByLabelText("월 오픈")).toBeEnabled());
+
+    fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
+    fireEvent.click(screen.getByRole("link", { name: "연결" }));
+
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(screen.getByLabelText("path")).toHaveTextContent("/setup/hours");
+    expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");
+
+    fireEvent.click(screen.getByRole("link", { name: "연결" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이동" }));
+    await flushIpc();
+
+    expect(screen.getByLabelText("path")).toHaveTextContent("/setup/connection");
+    expect(screen.getByText("연결 설정")).toBeInTheDocument();
+  });
+
+  it("switches tabs at once with nothing unsaved", async () => {
+    renderAt("/setup/hours");
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("link", { name: "앱" }));
+    await flushIpc();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("path")).toHaveTextContent("/setup/app");
   });
 });

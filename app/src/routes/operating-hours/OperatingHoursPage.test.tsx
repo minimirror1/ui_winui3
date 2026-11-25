@@ -814,3 +814,24 @@ describe("Operating Hours — one card, live device marks, write bar (v2 R2)", (
     }
   });
 });
+
+/** Spec R3 (N3) — Ctrl+Z belongs to the edit column: pressed with focus in the device column it does nothing. */
+describe("Operating Hours — Ctrl+Z only inside the edit column", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("undoes from a time field, and leaves the rows alone from the device column", async () => {
+    render(<OperatingHoursRoute />);
+    await flush();
+    fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
+
+    const notPrevented = fireEvent.keyDown(screen.getByRole("combobox", { name: "읽을 장치 ID" }), { key: "z", ctrlKey: true });
+    expect(notPrevented).toBe(true);
+    expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");
+
+    fireEvent.keyDown(screen.getByLabelText("화 마감"), { key: "z", ctrlKey: true });
+    expect(screen.getByLabelText("월 오픈")).not.toHaveValue("10:30");
+  });
+});
+

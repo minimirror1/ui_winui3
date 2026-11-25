@@ -1,17 +1,21 @@
+import type { MouseEvent } from "react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/cn";
 
 /**
  * Sub-navigation for a tabbed section route (`/setup/:section`, `/diagnostics/:section`) — plain
  * `NavLink`s inside a labelled `<nav>`, not `role="tab"`, so Back/Forward and deep links work and
- * `aria-current="page"` marks the active one for free.
+ * `aria-current="page"` marks the active one for free. `onNavigate` sees each click first and may
+ * `preventDefault()` it to navigate later itself (the unsaved-edits guard).
  */
 export function SectionTabs({
   label,
   items,
+  onNavigate,
 }: {
   label: string;
   items: { to: string; label: string }[];
+  onNavigate?: (event: MouseEvent<HTMLAnchorElement>, to: string) => void;
 }) {
   return (
     <nav aria-label={label}>
@@ -21,6 +25,7 @@ export function SectionTabs({
             <NavLink
               to={item.to}
               end
+              onClick={onNavigate && ((event) => onNavigate(event, item.to))}
               className={({ isActive }) =>
                 cn(
                   "block px-3 py-2 text-sm font-medium",

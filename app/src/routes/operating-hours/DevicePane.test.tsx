@@ -1748,3 +1748,36 @@ describe("DevicePane — per-field mismatch marks (v2 R2)", () => {
     expect(screen.getByRole("button", { name: "장치 값 다시 읽기" }).closest(".sticky")).toBeNull();
   });
 });
+
+/** Spec R3 (N6) — the retry under the bar replaces the rows like the header's load, so over edits it asks first. */
+describe("DevicePane — the load retry asks before it replaces edits", () => {
+  const LOAD_AGAIN = /서버에서 불러오기$/;
+
+  beforeEach(() => {
+    vi.mocked(opsLoadFromServer).mockReset();
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("asks over an edited row; 취소 loads nothing, 불러오기 loads once", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue({
+      success: false,
+      fromCache: false,
+      message: "Backend is unreachable.",
+      code: null,
+      schedule: null,
+    });
+    useOperatingHoursStore.setState({ loadStatus: "error" });
+    useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 630 });
+    render(<DevicePane />);
+
+    fireEvent.click(screen.getByRole("button", { name: LOAD_AGAIN }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "서버 값으로 바꿀까요?" })).getByRole("button", { name: "취소" }));
+    expect(opsLoadFromServer).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: LOAD_AGAIN }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "불러오기" }));
+    });
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+  });
+});

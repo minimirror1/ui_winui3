@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import i18n from "@/i18n";
-import { opsPushToServer } from "@/ipc/operatingHours";
+import { opsLoadFromServer, opsPushToServer } from "@/ipc/operatingHours";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META, type OpsDayKey } from "./dayMeta";
 import { ServerPane } from "./ServerPane";
@@ -584,5 +584,218 @@ describe("ServerPane — accessible names and the store ID (sched-audit S14)", (
     expect(screen.getByText("0PK85FSNX2TFA").tagName).toBe("SPAN");
     expect(screen.queryByDisplayValue("0PK85FSNX2TFA")).not.toBeInTheDocument();
     expect(container.querySelector("input[readonly]")).toBeNull();
+  });
+});
+
+/**
+ * Spec R3 (N2/N3/N6/N14) — edits stay safe until pushed: the toolbar counts the edited days and each
+ * edited row is marked; "되돌리기" (and Ctrl+Z inside this column), "모두 되돌리기" and the row menu's
+ * "이 요일 되돌리기" step back; "서버에서 불러오기" over edits asks first; a push says when it saved.
+ * With no schedule loaded the baseline is the initial 09:00–22:00 rows, so a reset store is clean.
+ */
+describe("ServerPane — edit safeguards (spec R3)", () => {
+  const UNDO = /되돌리기$/;
+  const DISCARD = /모두 되돌리기$/;
+  const LOAD = /서버에서 불러오기$/;
+  const PUSH = /서버로 전송$/;
+
+  function openField(day: string): HTMLInputElement {
+    return screen.getByLabelText(`${day} 오픈`);
+  }
+
+  function row(day: string): HTMLElement {
+    return openField(day).parentElement!.parentElement!;
+  }
+
+  function undoButton() {
+    return screen.getAllByRole("button", { name: UNDO }).find((button) => !/모두/.test(button.textContent ?? ""))!;
+  }
+
+  function revertFromMenu(day: string) {
+    fireEvent.click(screen.getByRole("button", { name: `${day} 메뉴` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "이 요일 되돌리기" }));
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsPushToServer).mockReset();
+  });
+
+  it("says there are no edits, with both ways back off, on a clean page", () => {
+    render(<ServerPane />);
+
+    expect(screen.getByText("수정 없음")).toBeInTheDocument();
+    expect(undoButton()).toBeDisabled();
+    expect(screen.getByRole("button", { name: DISCARD })).toBeDisabled();
+    expect(screen.queryByText("수정됨")).not.toBeInTheDocument();
+  });
+
+  it("counts the edited days and marks each edited row, read out as 수정됨", () => {
+    render(<ServerPane />);
+
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+    fireEvent.click(within(row("수")).getByRole("switch"));
+
+    expect(screen.getByText("2개 요일 수정됨")).toBeInTheDocument();
+    expect(screen.getAllByText("수정됨")).toHaveLength(2);
+    // The mark sits beside the day label, which keeps matching "월" on its own.
+    expect(within(row("월")).getByText("월")).toBeInTheDocument();
+    expect(within(row("월")).getByText("수정됨")).toBeInTheDocument();
+    expect(within(row("화")).queryByText("수정됨")).not.toBeInTheDocument();
+  });
+
+  it("되돌리기 steps back one edit, and keystrokes in one time field are one step", () => {
+    render(<ServerPane />);
+
+    fireEvent.change(openField("월"), { target: { value: "10:00" } });
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+    fireEvent.change(openField("화"), { target: { value: "11:00" } });
+
+    fireEvent.click(undoButton());
+    expect(openField("화")).toHaveValue("09:00");
+    expect(openField("월")).toHaveValue("10:30");
+
+    fireEvent.click(undoButton());
+    expect(openField("월")).toHaveValue("09:00");
+    expect(screen.getByText("수정 없음")).toBeInTheDocument();
+    expect(undoButton()).toBeDisabled();
+  });
+
+  it("Ctrl+Z inside the column undoes; the browser's own undo is held back", () => {
+    render(<ServerPane />);
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+
+    const notPrevented = fireEvent.keyDown(openField("월"), { key: "z", ctrlKey: true });
+
+    expect(notPrevented).toBe(false);
+    expect(openField("월")).toHaveValue("09:00");
+  });
+
+  it("모두 되돌리기 puts every row back to the saved schedule, and can itself be undone", () => {
+    render(<ServerPane />);
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+    fireEvent.change(openField("금"), { target: { value: "12:00" } });
+
+    fireEvent.click(screen.getByRole("button", { name: DISCARD }));
+
+    expect(openField("월")).toHaveValue("09:00");
+    expect(openField("금")).toHaveValue("09:00");
+    expect(screen.getByText("수정 없음")).toBeInTheDocument();
+
+    fireEvent.click(undoButton());
+    expect(openField("월")).toHaveValue("10:30");
+    expect(openField("금")).toHaveValue("12:00");
+  });
+
+  it("the row menu reverts that day only, and is off for a day with no edit", () => {
+    render(<ServerPane />);
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+    fireEvent.change(openField("화"), { target: { value: "11:00" } });
+
+    revertFromMenu("월");
+
+    expect(openField("월")).toHaveValue("09:00");
+    expect(openField("화")).toHaveValue("11:00");
+    expect(screen.getByText("1개 요일 수정됨")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "수 메뉴" }));
+    expect(screen.getByRole("menuitem", { name: "이 요일 되돌리기" })).toBeDisabled();
+  });
+
+  it("holds every way back still while a load or a save is in flight", () => {
+    render(<ServerPane />);
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+
+    act(() => useOperatingHoursStore.setState({ pushing: true }));
+
+    expect(undoButton()).toBeDisabled();
+    expect(screen.getByRole("button", { name: DISCARD })).toBeDisabled();
+    fireEvent.keyDown(openField("월"), { key: "z", ctrlKey: true });
+    expect(useOperatingHoursStore.getState().serverDays[0].openMinutes).toBe(630);
+    fireEvent.click(screen.getByRole("button", { name: "월 메뉴" }));
+    expect(screen.getByRole("menuitem", { name: "이 요일 되돌리기" })).toBeDisabled();
+  });
+
+  it("loads at once with nothing edited", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue({ success: false, fromCache: false, message: "x", code: null, schedule: null });
+    render(<ServerPane />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: LOAD }));
+    });
+
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks before a load replaces edits: 취소 loads nothing and gives focus back to the button", () => {
+    render(<ServerPane />);
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+    const load = screen.getByRole("button", { name: LOAD });
+    load.focus();
+
+    fireEvent.click(load);
+
+    const dialog = screen.getByRole("dialog", { name: "서버 값으로 바꿀까요?" });
+    expect(dialog).toHaveTextContent("수정한 1개 요일이 서버에 저장된 값으로 바뀝니다.");
+    expect(within(dialog).getByRole("button", { name: "취소" })).toHaveFocus();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opsLoadFromServer).not.toHaveBeenCalled();
+    expect(openField("월")).toHaveValue("10:30");
+    expect(load).toHaveFocus();
+  });
+
+  it("loads once on the question's 불러오기", async () => {
+    vi.mocked(opsLoadFromServer).mockResolvedValue({ success: false, fromCache: false, message: "x", code: null, schedule: null });
+    render(<ServerPane />);
+    fireEvent.change(openField("월"), { target: { value: "10:30" } });
+    fireEvent.click(screen.getByRole("button", { name: LOAD }));
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "불러오기" }));
+    });
+
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says when the server saved the rows after a push, until the next load", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 25, 14, 7, 30));
+    const schedule = {
+      storeId: "store-1",
+      storeName: "Store One",
+      timezone: "Asia/Seoul",
+      modifiedAt: null,
+      checksum: 1,
+      days: OPS_DAY_META.map((meta) => ({ dayOfWeek: meta.key, openMinutes: 630, closeMinutes: 1320 })),
+    };
+    vi.mocked(opsPushToServer).mockResolvedValue({ success: true, fromCache: false, message: "Saved.", code: null, schedule });
+    vi.mocked(opsLoadFromServer).mockReturnValue(new Promise(() => undefined));
+    try {
+      useOperatingHoursStore.setState({ loadStatus: "loaded", isFromCache: false });
+      render(<ServerPane />);
+      fireEvent.change(openField("월"), { target: { value: "10:30" } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: PUSH }));
+      });
+
+      expect(screen.getByText("서버에 저장됨 · 14:07")).toBeInTheDocument();
+      expect(screen.queryByText("서버에서 로드됨")).not.toBeInTheDocument();
+      expect(screen.getByText("수정 없음")).toBeInTheDocument();
+      expect(undoButton()).toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: LOAD }));
+      });
+      expect(screen.queryByText(/서버에 저장됨/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

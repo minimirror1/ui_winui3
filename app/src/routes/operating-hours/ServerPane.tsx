@@ -1,12 +1,16 @@
-import { useId } from "react";
+import { useId, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, RefreshCw, Upload } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
+import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Menu } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import {
   isEqualTimeDay,
+  selectDirtyDayKeys,
   selectServerEditLocked,
   useOperatingHoursStore,
   type OpsServerEditLock,
@@ -14,7 +18,7 @@ import {
 import { ApplyToDaysForm } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
-import { minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
+import { clockTimeText, minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
 
 /** What the one line in the toolbar says while the rows are held still, by what holds them. */
 const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
@@ -49,6 +53,11 @@ function MetaSeparator() {
  * button are off, and one line in the toolbar says why: whatever lands replaces every row, so
  * an edit made meanwhile would vanish without a word.
  *
+ * Edits are kept safe until they are pushed: the toolbar counts the edited days (each marked by a bar
+ * at its row's start) and holds "되돌리기" (also Ctrl+Z while focus is in this column) and "모두
+ * 되돌리기"; each row's menu reverts that one day. "서버에서 불러오기" over edits asks first
+ * (`LOAD_DISCARD_COPY`), and after a push the status chip says when the server saved the rows.
+ *
  * Five direct children, one per row of the grid the section shares with `DevicePane`
  * (`grid-rows-subgrid`): header, toolbar, day table (and the form under it), the write bar (sticky
  * to the bottom of the view, holding "서버로 전송"), and the row under the bar. Anything conditional
@@ -70,6 +79,13 @@ export function ServerPane() {
   const loadFromServer = useOperatingHoursStore((state) => state.loadFromServer);
   const pushToServer = useOperatingHoursStore((state) => state.pushToServer);
   const setServerDay = useOperatingHoursStore((state) => state.setServerDay);
+  const serverSavedAt = useOperatingHoursStore((state) => state.serverSavedAt);
+  const canUndo = useOperatingHoursStore((state) => state.serverEditHistory.length > 0);
+  const undoServerEdit = useOperatingHoursStore((state) => state.undoServerEdit);
+  const discardServerEdits = useOperatingHoursStore((state) => state.discardServerEdits);
+  const revertServerDay = useOperatingHoursStore((state) => state.revertServerDay);
+  const dirtyDayKeys = useOperatingHoursStore(useShallow(selectDirtyDayKeys));
+  const { guardLeave: guardLoad, leaveDialog: loadDialog } = useLeaveGuard(LOAD_DISCARD_COPY);
 
   const isLoading = loadStatus === "loading";
   const isLoaded = loadStatus === "loaded";
@@ -86,9 +102,30 @@ export function ServerPane() {
   const errorTitle = errorKey ? errorText : withBackendDetail(errorText, serverStatusMessage);
 
   const modifiedAt = schedule?.modifiedAt ?? null;
+  const savedText =
+    serverSavedAt !== null ? t("OperatingHours_Server_SavedAt", { time: clockTimeText(serverSavedAt).slice(0, 5) }) : null;
+  const isDirty = dirtyDayKeys.length > 0;
+
+  // Ctrl+Z steps back one edit while focus is in this column (not in a dialog portalled out of it). The browser's own
+  // undo is always suppressed here: it would rewind an input's text behind the store's back.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "z" &&
+      event.currentTarget.contains(event.target as Node)
+    ) {
+      event.preventDefault();
+      undoServerEdit();
+    }
+  };
 
   return (
-    <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 rounded-t-lg border-t-2 border-t-[var(--ops-server-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-none">
+    <section
+      onKeyDown={onKeyDown}
+      className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 rounded-t-lg border-t-2 border-t-[var(--ops-server-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-none"
+    >
       <div className="space-y-0.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -97,7 +134,12 @@ export function ServerPane() {
             </span>
             <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
           </div>
-          <Button variant="outline" size="sm" disabled={isLoading} onClick={() => void loadFromServer()} className="shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isLoading} onClick={() => guardLoad(() => void loadFromServer())}
+            className="shrink-0"
+          >
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               {/* The arrow gives way to a turning one while the load runs. */}
               {isLoading ? (
@@ -138,7 +180,7 @@ export function ServerPane() {
               </time>
             </>
           )}
-          {isLoaded && isFromCache && (
+          {isLoaded && savedText === null && isFromCache && (
             <>
               <MetaSeparator />
               <span
@@ -149,7 +191,15 @@ export function ServerPane() {
               </span>
             </>
           )}
-          {isLoaded && !isFromCache && (
+          {isLoaded && savedText !== null && (
+            <>
+              <MetaSeparator />
+              <span title={savedText} className="whitespace-nowrap rounded px-1.5 font-medium text-[var(--ops-match)] ring-1 ring-inset ring-[var(--ops-match)]">
+                {savedText}
+              </span>
+            </>
+          )}
+          {isLoaded && savedText === null && !isFromCache && (
             <>
               <MetaSeparator />
               <span title={loadedText} className="whitespace-nowrap rounded px-1.5 ring-1 ring-inset ring-[hsl(var(--border))]">
@@ -168,8 +218,43 @@ export function ServerPane() {
         </p>
       </div>
 
-      {/* The edit toolbar: for now only why the rows are held still, when they are. */}
-      <div className="flex min-h-8 items-center">
+      {/* The edit toolbar: how many days are edited, the two ways back, and why the rows are held still, when they are. */}
+      <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
+        <span
+          role="status"
+          className={cn(
+            "inline-flex items-center gap-1.5 whitespace-nowrap text-xs",
+            isDirty ? "font-medium text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+          )}
+        >
+          {isDirty && <span aria-hidden="true" className="size-2 rounded-full bg-[hsl(var(--primary))]" />}
+          {isDirty ? t("OperatingHours_Dirty_Count", { count: dirtyDayKeys.length }) : t("OperatingHours_Dirty_None")}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!canUndo || editLock !== null}
+          aria-describedby={editLockedBy}
+          aria-keyshortcuts="Control+Z"
+          onClick={undoServerEdit}
+        >
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Undo2 size={13} aria-hidden="true" />
+            {t("OperatingHours_Undo")}
+          </span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!isDirty || editLock !== null}
+          aria-describedby={editLockedBy}
+          onClick={discardServerEdits}
+        >
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <RotateCcw size={13} aria-hidden="true" />
+            {t("OperatingHours_DiscardAll")}
+          </span>
+        </Button>
         {editLock && (
           <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
             {t(EDIT_LOCK_KEY[editLock])}
@@ -195,9 +280,16 @@ export function ServerPane() {
             // While the rows are held still that is the reason given; the row's own message is back with the editors.
             const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
             const dayLabel = t(dayLabelKey(meta.key));
+            const edited = dirtyDayKeys.includes(meta.key);
             return (
-              <div key={meta.key} className={cn(OPS_DAY_GRID, "h-8")}>
+              <div key={meta.key} className={cn(OPS_DAY_GRID, "relative h-8")}>
                 <span className="text-sm">{dayLabel}</span>
+                {/* An edited day: a bar at the row's start, read out as "수정됨" after the day's name. */}
+                {edited && (
+                  <span className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-[hsl(var(--primary))]">
+                    <span className="sr-only">{t("OperatingHours_Row_Edited")}</span>
+                  </span>
+                )}
                 {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
                 <div className="relative col-span-2 grid grid-cols-subgrid">
                   <Input
@@ -237,6 +329,17 @@ export function ServerPane() {
                   aria-label={t("OperatingHours_Column_Closed")}
                   aria-describedby={editLockedBy}
                 />
+                <Menu
+                  label={t("OperatingHours_Row_Menu", { day: dayLabel })}
+                  triggerVariant="ghost"
+                  items={[
+                    {
+                      label: t("OperatingHours_Row_Revert"),
+                      disabled: !edited || editLock !== null,
+                      onSelect: () => revertServerDay(meta.key),
+                    },
+                  ]}
+                />
               </div>
             );
           })}
@@ -262,7 +365,15 @@ export function ServerPane() {
 
       {/* The write bar: held to the bottom of the view while the rows scroll under it, so the save is always in reach. */}
       <div className={OPS_ACTION_BAR}>
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <p
+            className={cn(
+              "break-keep text-xs",
+              isDirty ? "font-medium text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+            )}
+          >
+            {t("OperatingHours_Server_SaveHint")}
+          </p>
           <Button
             size="sm"
             disabled={pushing || firstEqualTimeDay !== undefined}
@@ -280,6 +391,7 @@ export function ServerPane() {
 
       {/* Under the bar: nothing on this side yet; the row is the device column's notes. */}
       <div />
+      {loadDialog}
     </section>
   );
 }

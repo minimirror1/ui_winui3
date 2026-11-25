@@ -21,10 +21,10 @@ export function dayLabelKey(day: string): string {
   return `OperatingHours_Day_${day}`;
 }
 
-/** The edit column's day table: day, open, close, 휴무 — one template for its header and every row (rows add `h-8`, the
- * height of the device column's rows beside them). */
+/** The edit column's day table: day, open, close, 휴무, row menu — one template for its header and every row (rows add
+ * `h-8`, the height of the device column's rows beside them). */
 export const OPS_DAY_GRID =
-  "grid grid-cols-[2.25rem_minmax(7rem,10rem)_minmax(7rem,10rem)_2.75rem] items-center gap-2 px-1";
+  "grid grid-cols-[2.25rem_minmax(7rem,10rem)_minmax(7rem,10rem)_2.75rem_2.5rem] items-center gap-2 px-1";
 
 /** The device column's day table: open, close, status. No day label — each row sits beside its day in the edit column. */
 export const OPS_DEVICE_GRID = "grid grid-cols-[minmax(5.25rem,1fr)_minmax(5.25rem,1fr)_minmax(5rem,1.5fr)] items-center gap-2 px-1";
