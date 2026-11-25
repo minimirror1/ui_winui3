@@ -8,7 +8,7 @@ import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResult
 import { getTopic } from "@/manual";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { deferred } from "@/test/fixtures";
-import { ServerPane } from "./ServerPane";
+import { OPS_BULK_OPEN_KEY, ServerPane } from "./ServerPane";
 
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn(),
@@ -66,6 +66,9 @@ function rowShows(day: string): [string, string, boolean] {
   );
   return [open, close, within(row).getByRole("switch").getAttribute("aria-checked") === "true"];
 }
+
+// The "여러 요일 한 번에" panel remembers being folded; every test starts from the default (open).
+beforeEach(() => localStorage.removeItem(OPS_BULK_OPEN_KEY));
 
 describe("ApplyToDaysForm — enter the time first, then pick the days", () => {
   beforeEach(() => {
@@ -823,6 +826,197 @@ describe("ApplyToDaysForm — time fields wide enough for a 12-hour value (sched
       const field = form().getByLabelText(label);
       expect(field).toHaveClass("w-36");
       expect(field).not.toHaveClass("w-28");
+    }
+  });
+});
+
+/**
+ * Spec R4 (N7/N8) — the form sits above the table under a "여러 요일 한 번에" toggle (open unless
+ * folded, the choice kept in `acc:opsBulkOpen`; folding hides it without dropping a half-entered
+ * time), quick picks replace the picked days, and a row's menu starts the form from that row's time.
+ */
+describe("ApplyToDaysForm — the panel above the table, quick picks, a row's time (spec R4)", () => {
+  const BULK_TOGGLE = "여러 요일 한 번에";
+  const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({ serverDays: WEEK });
+  });
+
+  function toggle() {
+    return screen.getByRole("button", { name: BULK_TOGGLE });
+  }
+
+  function quickPick(name: string) {
+    return within(form().getByRole("group", { name: "빠른 선택" })).getByRole("button", { name });
+  }
+
+  function pickedDays(): string[] {
+    return within(form().getByRole("group", { name: "적용할 요일" }))
+      .getAllByRole("button")
+      .filter((chip) => chip.getAttribute("aria-pressed") === "true")
+      .map((chip) => chip.textContent ?? "");
+  }
+
+  function useRowFor(day: string) {
+    fireEvent.click(screen.getByRole("button", { name: `${day} 메뉴` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "이 시간으로 여러 요일 설정" }));
+  }
+
+  it("is open by default, above the table, and its toggle names the panel it controls", () => {
+    render(<ServerPane />);
+
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    const panel = document.getElementById(toggle().getAttribute("aria-controls")!)!;
+    expect(panel).toContainElement(screen.getByRole("group", { name: FORM_TITLE }));
+    // Above the table: the form's fields come before Monday's in the document.
+    const mondayOpen = screen.getByLabelText("월 오픈");
+    expect(form().getByLabelText("오픈").compareDocumentPosition(mondayOpen) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("folds and opens again, and remembers the choice across visits", () => {
+    const { unmount } = render(<ServerPane />);
+
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("group", { name: FORM_TITLE })).not.toBeInTheDocument();
+    expect(localStorage.getItem(OPS_BULK_OPEN_KEY)).toBe("0");
+
+    unmount();
+    render(<ServerPane />);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: FORM_TITLE })).toBeInTheDocument();
+    expect(localStorage.getItem(OPS_BULK_OPEN_KEY)).toBe("1");
+  });
+
+  it("keeps a half-entered time and the picked days while folded (hidden, not unmounted)", () => {
+    render(<ServerPane />);
+
+    enterTime("11:00", "19:00");
+    pickDays("화");
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+
+    expect(form().getByLabelText("오픈")).toHaveValue("11:00");
+    expect(form().getByLabelText("마감")).toHaveValue("19:00");
+    expect(pickedDays()).toEqual(["화"]);
+  });
+
+  it("replaces the picked days with each quick pick, and marks the pick that matches them", () => {
+    render(<ServerPane />);
+
+    pickDays("일");
+    fireEvent.click(quickPick("평일"));
+    expect(pickedDays()).toEqual(["월", "화", "수", "목", "금"]);
+    expect(quickPick("평일")).toHaveAttribute("aria-pressed", "true");
+    expect(quickPick("주말")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(quickPick("주말"));
+    expect(pickedDays()).toEqual(["토", "일"]);
+    expect(quickPick("주말")).toHaveAttribute("aria-pressed", "true");
+    expect(quickPick("평일")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(quickPick("매일"));
+    expect(pickedDays()).toEqual(DAYS);
+    expect(quickPick("매일")).toHaveAttribute("aria-pressed", "true");
+
+    // A chip changed by hand: the set no longer matches any pick.
+    pickDays("수");
+    expect(quickPick("매일")).toHaveAttribute("aria-pressed", "false");
+    // The day group still holds exactly the seven chips.
+    expect(within(form().getByRole("group", { name: "적용할 요일" })).getAllByRole("button")).toHaveLength(7);
+  });
+
+  it("only picks days: nothing changes until apply, which writes to the picked set", () => {
+    render(<ServerPane />);
+
+    enterTime("11:00", "19:00");
+    fireEvent.click(quickPick("주말"));
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(WEEK);
+
+    fireEvent.click(applyButton());
+    expect(rowShows("토")).toEqual(["11:00", "19:00", false]);
+    expect(rowShows("일")).toEqual(["11:00", "19:00", false]);
+    expect(rowShows("금")).toEqual(["09:00", "22:00", false]);
+  });
+
+  it("lets the quick picks pick while a load holds the rows still; only apply is off", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loading" });
+    render(<ServerPane />);
+
+    enterTime("11:00", "19:00");
+    fireEvent.click(quickPick("평일"));
+
+    expect(pickedDays()).toEqual(["월", "화", "수", "목", "금"]);
+    expect(applyButton()).toBeDisabled();
+  });
+
+  it("starts the form from a row's time: fields filled, days cleared, focus on the first day chip", () => {
+    render(<ServerPane />);
+
+    pickDays("수");
+    useRowFor("토");
+
+    expect(form().getByLabelText("오픈")).toHaveValue("10:00");
+    expect(form().getByLabelText("마감")).toHaveValue("18:00");
+    expect(form().getByRole("switch", { name: CLOSED_SWITCH })).toHaveAttribute("aria-checked", "false");
+    expect(pickedDays()).toEqual([]);
+    expect(form().getByRole("button", { name: "월" })).toHaveFocus();
+    // Filling the form changes no row.
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(WEEK);
+
+    fireEvent.click(quickPick("평일"));
+    fireEvent.click(applyButton());
+    expect(rowShows("월")).toEqual(["10:00", "18:00", false]);
+    expect(rowShows("금")).toEqual(["10:00", "18:00", false]);
+  });
+
+  it("carries a closed day as 휴무로 적용, and opens a folded panel to do it", () => {
+    render(<ServerPane />);
+    fireEvent.click(toggle());
+
+    useRowFor("일");
+
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(form().getByRole("switch", { name: CLOSED_SWITCH })).toHaveAttribute("aria-checked", "true");
+    expect(form().getByRole("button", { name: "월" })).toHaveFocus();
+
+    // A second row fills it again (a new fill each time, even over the same values).
+    fireEvent.change(form().getByLabelText("오픈"), { target: { value: "" } });
+    useRowFor("월");
+    expect(form().getByRole("switch", { name: CLOSED_SWITCH })).toHaveAttribute("aria-checked", "false");
+    expect(form().getByLabelText("오픈")).toHaveValue("09:00");
+    expect(form().getByLabelText("마감")).toHaveValue("22:00");
+  });
+
+  it("offers a row's time even while a save holds the rows still", () => {
+    useOperatingHoursStore.setState({ pushing: true });
+    render(<ServerPane />);
+
+    fireEvent.click(screen.getByRole("button", { name: "토 메뉴" }));
+    expect(screen.getByRole("menuitem", { name: "이 시간으로 여러 요일 설정" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "이 요일 되돌리기" })).toBeDisabled();
+  });
+
+  it("names the toggle, the quick picks and the row item in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    try {
+      render(<ServerPane />);
+      expect(screen.getByRole("button", { name: "Set several days" })).toHaveAttribute("aria-expanded", "true");
+      const quick = within(screen.getByRole("group", { name: "Quick pick" }));
+      expect(quick.getAllByRole("button").map((button) => button.textContent)).toEqual(["Weekdays", "Weekend", "Every day"]);
+      fireEvent.click(screen.getByRole("button", { name: "Mon options" }));
+      expect(screen.getByRole("menuitem", { name: "Use these hours for other days" })).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
     }
   });
 });

@@ -228,7 +228,8 @@ export function DevicePane() {
         </div>
       </div>
 
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+      {/* self-start: beside the edit column's toolbar line, not centred against the bulk panel under it. */}
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 self-start">
         <label className="flex items-center gap-1.5 text-sm">
           {/* "범위" on screen; the inputs' name keeps the whole "장치 ID 범위". */}
           <span aria-hidden="true" className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">

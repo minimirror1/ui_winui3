@@ -16,6 +16,7 @@ import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { deferred } from "@/test/fixtures";
 import { HoursTab } from "@/routes/setup/HoursTab";
 import OperatingHoursRoute from "./index";
+import { OPS_BULK_OPEN_KEY } from "./ServerPane";
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
@@ -45,6 +46,9 @@ async function flush() {
     });
   }
 }
+
+// The "여러 요일 한 번에" panel remembers being folded; every test starts from the default (open).
+beforeEach(() => localStorage.removeItem(OPS_BULK_OPEN_KEY));
 
 describe("Operating Hours — page composition", () => {
   beforeEach(() => {

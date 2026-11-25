@@ -1,15 +1,30 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { isEqualTimeDay, useOperatingHoursStore } from "@/stores/operatingHoursStore";
-import { dayLabelKey, OPS_DAY_META, type OpsDayKey } from "./dayMeta";
+import { dayLabelKey, OPS_DAY_META, OPS_DAY_ORDER, type OpsDayKey } from "./dayMeta";
 import { timeInputValueToMinutes } from "./time";
+
+/** The quick picks beside the day chips: each replaces the picked days with its set. */
+const DAY_PRESETS: { labelKey: string; days: readonly OpsDayKey[] }[] = [
+  { labelKey: "OperatingHours_Apply_Preset_Weekdays", days: ["MON", "TUE", "WED", "THU", "FRI"] },
+  { labelKey: "OperatingHours_Apply_Preset_Weekend", days: ["SAT", "SUN"] },
+  { labelKey: "OperatingHours_Apply_Preset_All", days: OPS_DAY_ORDER },
+];
+
+/** A time to start the form from (a row's "이 시간으로 여러 요일 설정"); a new `nonce` fills it again. */
+export interface ApplyToDaysPrefill {
+  open: string;
+  close: string;
+  closed: boolean;
+  nonce: number;
+}
 
 /**
  * "Enter the time first, then pick the days" — one open/close pair (or "closed") is typed once and
- * written to every weekday the operator picks, instead of once per row of the table above.
+ * written to every weekday the operator picks, instead of once per row of the table below.
  *
  * The time fields start empty, so the time is something the operator enters rather than a default
  * the days inherit, and "apply" stays off until there is both a time and at least one day. Two equal
@@ -24,17 +39,41 @@ import { timeInputValueToMinutes } from "./time";
  * and "apply" is off: it points at the pane's reason line by `id`, and `text` is its tooltip — on a
  * wrapper, since a disabled button takes no pointer events and a `title` on it would never show.
  * Typing a time and picking days stay open meanwhile: that is this form's own state, not rows a
- * landing load would replace.
+ * landing load would replace. So do the quick picks (평일/주말/매일), which only replace the picked days.
+ *
+ * `prefill` puts a row's time in the fields (a new `nonce` each time), clears the picked days — the time is
+ * given, the days are still the operator's pick — and moves focus to the first day chip.
  */
-export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; text: string } }) {
+export function ApplyToDaysForm({
+  lockReason,
+  prefill,
+}: {
+  lockReason?: { id: string; text: string };
+  prefill?: ApplyToDaysPrefill;
+}) {
   const { t } = useTranslation();
   const setServerDays = useOperatingHoursStore((state) => state.setServerDays);
   const daysLabelId = useId();
+  const quickLabelId = useId();
   const equalTimesId = useId();
+  const firstChipRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState("");
   const [close, setClose] = useState("");
   const [closed, setClosed] = useState(false);
   const [days, setDays] = useState<OpsDayKey[]>([]);
+
+  useEffect(() => {
+    if (!prefill) {
+      return;
+    }
+    setOpen(prefill.open);
+    setClose(prefill.close);
+    setClosed(prefill.closed);
+    setDays([]);
+    firstChipRef.current?.focus();
+    // Only a new nonce is a new fill; the rest of the object rides along with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill?.nonce]);
 
   const timesEntered = open !== "" && close !== "";
   const equalTimes =
@@ -69,8 +108,6 @@ export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; tex
       aria-label={t("OperatingHours_Apply_Title")}
       className="@container space-y-2 rounded-md border border-[hsl(var(--border))] p-3"
     >
-      <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Apply_Title")}</p>
-
       {/* Each time field is w-36 so a 12-hour value ("오후 03:50") fits in WebView2's wider fonts. In a narrow form
           (a container query on this group) the labels sit above the fields so both fields keep one line. */}
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
@@ -114,11 +151,12 @@ export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; tex
           {t("OperatingHours_Apply_Days")}
         </span>
         <div role="group" aria-labelledby={daysLabelId} className="flex gap-1">
-          {OPS_DAY_META.map((meta) => {
+          {OPS_DAY_META.map((meta, index) => {
             const picked = days.includes(meta.key);
             return (
               <Button
                 key={meta.key}
+                ref={index === 0 ? firstChipRef : undefined}
                 size="sm"
                 variant={picked ? "default" : "outline"}
                 aria-pressed={picked}
@@ -128,6 +166,29 @@ export function ApplyToDaysForm({ lockReason }: { lockReason?: { id: string; tex
               </Button>
             );
           })}
+        </div>
+        {/* The quick picks wrap as one block with their label, set apart from the chips by a rule. */}
+        <div className="flex items-center gap-x-2 border-l border-[hsl(var(--border))] pl-3">
+          <span id={quickLabelId} className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">
+            {t("OperatingHours_Apply_Quick")}
+          </span>
+          <div role="group" aria-labelledby={quickLabelId} className="flex gap-1">
+            {DAY_PRESETS.map((preset) => {
+              const matches = days.length === preset.days.length && preset.days.every((day) => days.includes(day));
+              return (
+                <Button
+                  key={preset.labelKey}
+                  size="sm"
+                  variant={matches ? "default" : "ghost"}
+                  aria-pressed={matches}
+                  onClick={() => setDays([...preset.days])}
+                  className="whitespace-nowrap"
+                >
+                  {t(preset.labelKey)}
+                </Button>
+              );
+            })}
+          </div>
         </div>
         <span className="ml-auto" title={lockReason?.text}>
           <Button

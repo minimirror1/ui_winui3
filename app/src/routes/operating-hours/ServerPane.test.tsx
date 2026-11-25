@@ -4,7 +4,7 @@ import i18n from "@/i18n";
 import { opsLoadFromServer, opsPushToServer } from "@/ipc/operatingHours";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META, type OpsDayKey } from "./dayMeta";
-import { ServerPane } from "./ServerPane";
+import { OPS_BULK_OPEN_KEY, ServerPane } from "./ServerPane";
 
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn(),
@@ -18,6 +18,9 @@ vi.mock("@/ipc/operatingHours", () => ({
 
 vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn() }));
 vi.mock("@/ipc/backend", () => ({ backendGetSettings: vi.fn() }));
+
+// The "여러 요일 한 번에" panel remembers being folded; every test starts from the default (open).
+beforeEach(() => localStorage.removeItem(OPS_BULK_OPEN_KEY));
 
 /**
  * `architecture.md` §10-9 — the cache fallback is only half a feature if the operator cannot tell
@@ -555,12 +558,12 @@ describe("ServerPane — accessible names and the store ID (sched-audit S14)", (
     const { container } = render(<ServerPane />);
 
     const timeInputs = container.querySelectorAll('input[type="time"]');
-    // 7 days × open/close in the table, then the apply-to-days form's own (already labelled) pair.
+    // The apply-to-days form's own (already labelled) pair above the table, then 7 days × open/close in the table.
     expect(timeInputs).toHaveLength(16);
     timeInputs.forEach((input) => expect(input).toHaveAccessibleName(/\S/));
-    expect(timeInputs[0]).toHaveAccessibleName("월 오픈");
-    expect(timeInputs[1]).toHaveAccessibleName("월 마감");
-    expect(timeInputs[13]).toHaveAccessibleName("일 마감");
+    expect(timeInputs[2]).toHaveAccessibleName("월 오픈");
+    expect(timeInputs[3]).toHaveAccessibleName("월 마감");
+    expect(timeInputs[15]).toHaveAccessibleName("일 마감");
     expect(screen.getAllByRole("switch", { name: "휴무" })).toHaveLength(7);
   });
 
@@ -572,8 +575,8 @@ describe("ServerPane — accessible names and the store ID (sched-audit S14)", (
     const { container } = render(<ServerPane />);
 
     const timeInputs = container.querySelectorAll('input[type="time"]');
-    expect(timeInputs[0]).toHaveAccessibleName("Mon Open");
-    expect(timeInputs[1]).toHaveAccessibleName("Mon Close");
+    expect(timeInputs[2]).toHaveAccessibleName("Mon Open");
+    expect(timeInputs[3]).toHaveAccessibleName("Mon Close");
   });
 
   it("shows the store ID as text, not as a read-only input in the Tab order", () => {

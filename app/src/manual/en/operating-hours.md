@@ -30,10 +30,13 @@ Opening the screen loads the server schedule once automatically.
 The left column, with the **SERVER · UI** badge. These values are the reference.
 
 1. Press **Load from Server** to fetch the server values.
-2. In the box right below the table, **enter the time first**: the **Open** and **Close** time.
-   To make days closed instead, turn on the **Apply as closed** switch, which disables the time
-   fields.
+2. In the **Set several days** box right above the table, **enter the time first**: the **Open**
+   and **Close** time. To make days closed instead, turn on the **Apply as closed** switch, which
+   disables the time fields. If the box is folded, press **Set several days** to open it; folding it
+   keeps what you entered. To reuse a day's hours from the table, open that row's **⋯** menu and
+   press **Use these hours for other days**.
 3. Under **Apply to**, press every day that should get that time. Press a day again to deselect it.
+   Under **Quick pick**, **Weekdays** · **Weekend** · **Every day** replace the picked days with that set.
 4. Press **Apply to selected days**. The rows of the days you picked change to the time you entered,
    and days you did not pick stay as they are.
 5. Press **Push to Server** to upload what you changed.

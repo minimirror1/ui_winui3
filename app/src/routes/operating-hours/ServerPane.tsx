@@ -1,7 +1,7 @@
-import { useId, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
+import { ChevronDown, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import {
   useOperatingHoursStore,
   type OpsServerEditLock,
 } from "@/stores/operatingHoursStore";
-import { ApplyToDaysForm } from "./ApplyToDaysForm";
+import { ApplyToDaysForm, type ApplyToDaysPrefill } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
 import { clockTimeText, minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
@@ -25,6 +25,9 @@ const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
   loading: "OperatingHours_Server_EditLocked_Loading",
   pushing: "OperatingHours_Server_EditLocked_Pushing",
 };
+
+/** `localStorage` key: whether the "여러 요일 한 번에" panel is open ("1", the default) or folded ("0"). */
+export const OPS_BULK_OPEN_KEY = "acc:opsBulkOpen";
 
 /** A status line's hover text: the line, then the backend's own (English) words when there are any. */
 function withBackendDetail(text: string, detail: string): string {
@@ -41,8 +44,10 @@ function MetaSeparator() {
  * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a plain `<input type="time">`
  * per day, the "휴무" toggle button becomes [`Switch`]. The store's name, ID, time zone, last change
  * and load outcome share one meta line under the title; cache-fallback keeps a filled chip there so
- * it survives a glance. [`ApplyToDaysForm`] under the table takes one time and writes it to the days
- * the operator picks; the rows above stay editable one by one.
+ * it survives a glance. [`ApplyToDaysForm`] sits above the table, under the toolbar's "여러 요일 한 번에"
+ * toggle (open unless folded; the choice is kept in `OPS_BULK_OPEN_KEY`, and folding only hides it, so a
+ * half-entered time survives): it takes one time and writes it to the days the operator picks, and a
+ * row's menu can start it from that row's time. The rows stay editable one by one.
  *
  * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) is marked
  * invalid and named in a message under the table (not inside the row, so every row keeps the height
@@ -59,7 +64,7 @@ function MetaSeparator() {
  * (`LOAD_DISCARD_COPY`), and after a push the status chip says when the server saved the rows.
  *
  * Five direct children, one per row of the grid the section shares with `DevicePane`
- * (`grid-rows-subgrid`): header, toolbar, day table (and the form under it), the write bar (sticky
+ * (`grid-rows-subgrid`): header, toolbar (and the form under it), day table, the write bar (sticky
  * to the bottom of the view, holding "서버로 전송"), and the row under the bar. Anything conditional
  * lives inside one of them, so the two columns' rows stay at the same heights.
  */
@@ -86,6 +91,14 @@ export function ServerPane() {
   const revertServerDay = useOperatingHoursStore((state) => state.revertServerDay);
   const dirtyDayKeys = useOperatingHoursStore(useShallow(selectDirtyDayKeys));
   const { guardLeave: guardLoad, leaveDialog: loadDialog } = useLeaveGuard(LOAD_DISCARD_COPY);
+  const bulkPanelId = useId();
+  const [bulkOpen, setBulkOpenState] = useState(() => localStorage.getItem(OPS_BULK_OPEN_KEY) !== "0");
+  const [prefill, setPrefill] = useState<ApplyToDaysPrefill>();
+
+  const setBulkOpen = (next: boolean) => {
+    setBulkOpenState(next);
+    localStorage.setItem(OPS_BULK_OPEN_KEY, next ? "1" : "0");
+  };
 
   const isLoading = loadStatus === "loading";
   const isLoaded = loadStatus === "loaded";
@@ -218,48 +231,71 @@ export function ServerPane() {
         </p>
       </div>
 
-      {/* The edit toolbar: how many days are edited, the two ways back, and why the rows are held still, when they are. */}
-      <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
-        <span
-          role="status"
-          className={cn(
-            "inline-flex items-center gap-1.5 whitespace-nowrap text-xs",
-            isDirty ? "font-medium text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+      {/* The edit toolbar: how many days are edited, the two ways back, why the rows are held still (when they are), and
+          the "여러 요일 한 번에" panel under it, above the table it writes to. */}
+      <div className="space-y-2">
+        <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            role="status"
+            className={cn(
+              "inline-flex items-center gap-1.5 whitespace-nowrap text-xs",
+              isDirty ? "font-medium text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+            )}
+          >
+            {isDirty && <span aria-hidden="true" className="size-2 rounded-full bg-[hsl(var(--primary))]" />}
+            {isDirty ? t("OperatingHours_Dirty_Count", { count: dirtyDayKeys.length }) : t("OperatingHours_Dirty_None")}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!canUndo || editLock !== null}
+            aria-describedby={editLockedBy}
+            aria-keyshortcuts="Control+Z"
+            onClick={undoServerEdit}
+          >
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Undo2 size={13} aria-hidden="true" />
+              {t("OperatingHours_Undo")}
+            </span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!isDirty || editLock !== null}
+            aria-describedby={editLockedBy}
+            onClick={discardServerEdits}
+          >
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <RotateCcw size={13} aria-hidden="true" />
+              {t("OperatingHours_DiscardAll")}
+            </span>
+          </Button>
+          {editLock && (
+            <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+              {t(EDIT_LOCK_KEY[editLock])}
+            </p>
           )}
-        >
-          {isDirty && <span aria-hidden="true" className="size-2 rounded-full bg-[hsl(var(--primary))]" />}
-          {isDirty ? t("OperatingHours_Dirty_Count", { count: dirtyDayKeys.length }) : t("OperatingHours_Dirty_None")}
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!canUndo || editLock !== null}
-          aria-describedby={editLockedBy}
-          aria-keyshortcuts="Control+Z"
-          onClick={undoServerEdit}
-        >
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <Undo2 size={13} aria-hidden="true" />
-            {t("OperatingHours_Undo")}
-          </span>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!isDirty || editLock !== null}
-          aria-describedby={editLockedBy}
-          onClick={discardServerEdits}
-        >
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <RotateCcw size={13} aria-hidden="true" />
-            {t("OperatingHours_DiscardAll")}
-          </span>
-        </Button>
-        {editLock && (
-          <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
-            {t(EDIT_LOCK_KEY[editLock])}
-          </p>
-        )}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={bulkOpen}
+            aria-controls={bulkPanelId}
+            onClick={() => setBulkOpen(!bulkOpen)}
+            className="ml-auto"
+          >
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              {t("OperatingHours_Bulk_Toggle")}
+              <ChevronDown size={13} aria-hidden="true" className={cn("transition-transform", bulkOpen && "rotate-180")} />
+            </span>
+          </Button>
+        </div>
+        {/* Folded is hidden, not unmounted: a half-entered time is still there when the panel opens again. */}
+        <div id={bulkPanelId} hidden={!bulkOpen}>
+          <ApplyToDaysForm
+            lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined}
+            prefill={prefill}
+          />
+        </div>
       </div>
 
       <div className="space-y-1">
@@ -334,6 +370,19 @@ export function ServerPane() {
                   triggerVariant="ghost"
                   items={[
                     {
+                      // Fills the form only; nothing changes until its apply, so it stays open while the rows are held still.
+                      label: t("OperatingHours_Row_UseForDays"),
+                      onSelect: () => {
+                        setBulkOpen(true);
+                        setPrefill((current) => ({
+                          open: minutesToTimeInputValue(day.openMinutes),
+                          close: minutesToTimeInputValue(day.closeMinutes),
+                          closed: day.isClosed,
+                          nonce: (current?.nonce ?? 0) + 1,
+                        }));
+                      },
+                    },
+                    {
                       label: t("OperatingHours_Row_Revert"),
                       disabled: !edited || editLock !== null,
                       onSelect: () => revertServerDay(meta.key),
@@ -358,9 +407,6 @@ export function ServerPane() {
             ))}
           </div>
         )}
-        <div className="pt-2">
-          <ApplyToDaysForm lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined} />
-        </div>
       </div>
 
       {/* The write bar: held to the bottom of the view while the rows scroll under it, so the save is always in reach. */}
