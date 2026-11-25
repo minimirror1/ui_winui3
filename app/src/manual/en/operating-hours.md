@@ -11,7 +11,9 @@ screens: [setup/hours]
 # Operating hours sync
 
 **Setup › Operating hours** is the screen for business hours per day of the week.
-On the left is the **Server Master Schedule**, on the right the **Device Stored Schedule**.
+One table holds the **Server Master Schedule** in its left column and the **Device Stored Schedule**
+in its right column. The buttons that write (**Push to Server**, **Send to this device**, **Send to all**)
+and the compare buttons sit in the action bar at the bottom, which stays in view as you scroll.
 Opening the screen loads the server schedule once automatically.
 
 > [!NOTE]
@@ -25,7 +27,7 @@ Opening the screen loads the server schedule once automatically.
 
 ## Server Master Schedule {#서버-마스터-스케줄}
 
-The left panel, with the **SERVER · UI** badge. These values are the reference.
+The left column, with the **SERVER · UI** badge. These values are the reference.
 
 1. Press **Load from Server** to fetch the server values.
 2. In the box right below the table, **enter the time first**: the **Open** and **Close** time.
@@ -56,10 +58,8 @@ also edit its **Open** and **Close** time, or its **Closed** switch, in the tabl
 - Applying changes only the table on screen. Saving to the server takes **Push to Server**, and
   writing to the devices takes a press on a button in the Sending to devices section below.
 
-Above the table you get the **Store ID** (read-only) and the store name · timezone ·
-**Modified {date}**.
-
-The status line shows where the values came from.
+One line under the title gives the store name · **Store ID** (read-only) · timezone ·
+**Modified {date}**, and ends with where the values came from.
 
 - **Loaded from server · …** — fetched straight from the server.
 - **Loaded from cache · …** — the server could not be reached, so values fetched earlier are
@@ -74,16 +74,17 @@ In that case pick a store in
 
 ## Device Stored Schedule {#장치-저장-스케줄}
 
-The right panel, with the **DEVICE** badge.
-It is *Operating hours read from the selected device — read-only*, so values cannot be edited here.
+The right column, with the **DEVICE** badge.
+It holds the operating hours read from the selected device and is read-only, so values cannot be
+edited here. Each row sits beside the same day in the left column.
 
-- **Device ID range** — enter the ID range of the devices to work with in the two fields.
+- **Range** — enter the ID range of the devices to work with (the device ID range) in the two fields.
 - **Device ID to read** — pick the ID of the device to read (`#003`) from the list. The list holds
   every ID in the **Device ID range** and follows it when the range changes. Picking one reads that
   device right away. It only reads — nothing is sent to the device.
 - **‹** / **›** — step to the previous or next ID in the list. Stepping to a device reads it right
   away.
-- **Re-read device** — reads the stored operating hours of the device you are looking at once more.
+- **Re-read** — reads the stored operating hours of the device you are looking at once more.
   See [Re-reading a device](manual:operating-hours#장치-값-다시-읽기) below.
 - The badge next to the ID is the result of reading the device.
 
@@ -96,21 +97,23 @@ It is *Operating hours read from the selected device — read-only*, so values c
 | **Device error** | The device answered the read request with an error |
 | **Nothing stored** | The read worked, but the device holds no operating hours yet |
 
-Days that differ from the server values have their row highlighted. A day with no value shows
-`--:--`, and a day that is closed shows **Closed**.
+Days that differ from the server values have their row highlighted, and each differing cell is
+marked **≠**. The **Status** cell names what differs, such as **Close time differ**. The values
+compared are the ones in the left column right now (what a send would write), so editing them
+updates the marks at once. A day with no value shows `--:--`, and a day that is closed shows **Closed**.
 
 ### Re-reading a device {#장치-값-다시-읽기}
 
-The **Re-read device** button under the table reads the stored operating hours of the device you
+The **Re-read** button (Re-read device) above the table reads the stored operating hours of the device you
 are looking at one more time. It only reads — nothing is written to the device. Press it to check
 the values against the server again, or to check a device that did not answer before.
 
 - While it reads, the button is off and its icon spins. It is also off while **Send to this device**,
   **Send to all** or a comparison is running.
-- **Last read 14:03:07** next to the button is when that device was last read, in this PC's local
+- **Last read 14:03:07** under the table is when that device was last read, in this PC's local
   time. A read that failed is stamped too. Switching to another device clears the time and the
   values in the table until that device has been read.
-- If the table is still empty after a read, one line under the button says why.
+- If the table is still empty after a read, one line under the table says why.
 
 | Message | Meaning |
 |---------|---------|
@@ -123,13 +126,13 @@ These messages only report what the read found. Writing to a device takes the tw
 
 ### Sending to devices {#장치에-보내기}
 
-The **Send** area at the bottom of the panel. These two buttons are the only way to write
+The two buttons in the action bar at the bottom. These two buttons are the only way to write
 operating hours to a device, and they send only when pressed.
 
 - **Send to this device** — writes the server schedule to the one device you are looking at.
 - **Send to all** — writes it to every device in the **Device ID range**.
 
-What gets sent is the values currently showing in the left **Server Master Schedule** panel.
+What gets sent is the values currently showing in the left **Server Master Schedule** column.
 Edits you have not saved with **Push to Server** are sent as they are.
 
 Sending works **only after the operating hours have been loaded from the server**. Before the first
@@ -146,7 +149,7 @@ work again.
 
 The result shows up like this.
 
-- **Send to this device** — one line under the panel gives the device's answer. `OK` if it went
+- **Send to this device** — one line under the action bar gives the device's answer. `OK` if it went
   in, `Checksum mismatch.` if the confirmation value (checksum) the device returned does not match
   what was sent, or the error text if communication failed. The device is then read back and the
   badge next to the ID changes to **Match**, **Mismatch** or **No response**.
@@ -160,7 +163,7 @@ devices failed, so follow up with **Compare all**.
 
 > [!WARNING]
 > **Send to all** overwrites every device in the range. Before sending, check that the values in
-> the left panel are right and that **Device ID range** is the range you intended.
+> the left column are right and that **Device ID range** is the range you intended.
 
 ### Comparing with devices {#장치와-비교}
 

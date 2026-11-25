@@ -62,10 +62,10 @@ describe("Operating Hours — page composition", () => {
     expect(screen.getAllByRole("button", { name: /서버에서 불러오기$/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: /서버로 전송$/ })).toBeInTheDocument();
 
-    // Every day renders once as a row in each pane, and once more as a chip in the server pane's
-    // "enter the time, then pick the days" form.
-    expect(screen.getAllByText("월")).toHaveLength(3);
-    expect(screen.getAllByText("일")).toHaveLength(3);
+    // Every day renders once as a row label in the edit column (the device column's rows sit beside
+    // them without one), and once more as a chip in the "enter the time, then pick the days" form.
+    expect(screen.getAllByText("월")).toHaveLength(2);
+    expect(screen.getAllByText("일")).toHaveLength(2);
     expect(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "월" })).toBeInTheDocument();
 
@@ -737,5 +737,80 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     expect(mondayFields().map((field) => field.value)).toEqual(["09:00", "22:00"]);
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+  });
+});
+
+/**
+ * v2 R2 — one card, two columns. The device column compares against the values on screen (what a
+ * send would write), so an edit re-marks the device rows at once; every write sits in the sticky bar.
+ */
+describe("Operating Hours — one card, live device marks, write bar (v2 R2)", () => {
+  /** A device open 09:00–22:00 all week; the loaded schedule closes Saturday and Sunday. */
+  const DEVICE_ALL_WEEK = {
+    success: true,
+    message: "OK",
+    schedule: {
+      timezoneOffsetMinutes: 540,
+      checksum: 1,
+      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+        dayOfWeek,
+        openMinutes: 540,
+        closeMinutes: 1320,
+      })),
+    },
+  };
+
+  /** The edit column's row for a day — the one label of that day whose row holds time fields. */
+  function editRow(day: string): HTMLElement {
+    const label = screen
+      .getAllByText(day)
+      .find((element) => element.closest("button") === null && element.parentElement?.querySelector('input[type="time"]'));
+    return label!.parentElement!;
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockReset();
+    vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED);
+    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceGetOperatingHours).mockResolvedValue(DEVICE_ALL_WEEK);
+  });
+
+  it("re-marks the device fields as soon as a row is edited", async () => {
+    render(<OperatingHoursRoute />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "장치 값 다시 읽기" }));
+    await flush();
+
+    // Saturday and Sunday are closed on screen but open on the device.
+    expect(screen.getAllByText("휴무여부 다름")).toHaveLength(2);
+    expect(screen.queryByText("마감 다름")).not.toBeInTheDocument();
+
+    fireEvent.change(within(editRow("월")).getByLabelText("월 마감"), { target: { value: "21:30" } });
+    fireEvent.click(within(editRow("일")).getByRole("switch"));
+
+    expect(screen.getByText("마감 다름")).toBeInTheDocument();
+    expect(screen.getAllByText("휴무여부 다름")).toHaveLength(1);
+  });
+
+  it("puts 서버로 전송 and the two device sends in the sticky write bar, names and gating unchanged", async () => {
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    for (const name of [/서버로 전송$/, /이 장치에 보내기$/, /전체 전송$/]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.closest(".sticky")).not.toBeNull();
+      expect(button).toBeEnabled();
+    }
+    // 서버에서 불러오기 reads, so it stays in the card head, not the bar.
+    expect(screen.getByRole("button", { name: /서버에서 불러오기$/ }).closest(".sticky")).toBeNull();
+
+    // Equal times still hold every write off.
+    fireEvent.change(within(editRow("월")).getByLabelText("월 마감"), { target: { value: "09:00" } });
+    for (const name of [/서버로 전송$/, /이 장치에 보내기$/, /전체 전송$/]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
   });
 });

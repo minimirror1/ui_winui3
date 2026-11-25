@@ -8,8 +8,8 @@ import { DevicePane } from "./DevicePane";
 import { ServerPane } from "./ServerPane";
 
 /**
- * Port of `OperatingHoursSyncPage.xaml` — server pane + device pane side by side, compare dialog
- * mounted alongside. The header back button (`:69-71`) is intentionally omitted: its WinUI handler
+ * Port of `OperatingHoursSyncPage.xaml` — one card with the server pane (the edit column) and the
+ * device pane side by side as its two columns, compare dialog mounted alongside. The header back button (`:69-71`) is intentionally omitted: its WinUI handler
  * was never wired (`docs/migration-status.md` row "운영시간 — 헤더 뒤로 버튼", `BLOCKED`), so there
  * is no behavior to port here, and the footer rail nav already gets users back to the dashboard.
  * The title/subtitle moved out (§A2) — the Setup tab bar already names the section, so this
@@ -43,7 +43,8 @@ export function OperatingHoursPage() {
 
   return (
     <div className="mx-auto w-full max-w-7xl">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* One card, two columns: the edit column takes what is left, the device column a fixed width beside it. */}
+      <div className="grid grid-cols-1 rounded-lg border border-t-0 border-[hsl(var(--border))] lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_25.5rem]">
         <ServerPane />
         <DevicePane />
       </div>

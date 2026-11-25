@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, Upload } from "lucide-react";
+import { Download, RefreshCw, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -12,11 +12,11 @@ import {
   type OpsServerEditLock,
 } from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm } from "./ApplyToDaysForm";
-import { dayLabelKey, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
+import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import { opsErrorKey } from "./opsErrorKey";
 import { minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
 
-/** What the one line in the context row says while the rows are held still, by what holds them. */
+/** What the one line in the toolbar says while the rows are held still, by what holds them. */
 const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
   loading: "OperatingHours_Server_EditLocked_Loading",
   pushing: "OperatingHours_Server_EditLocked_Pushing",
@@ -27,13 +27,18 @@ function withBackendDetail(text: string, detail: string): string {
   return detail.trim() ? `${text} · ${detail.trim()}` : text;
 }
 
+/** The dot between two parts of the meta line. */
+function MetaSeparator() {
+  return <span aria-hidden="true">·</span>;
+}
+
 /**
  * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
  * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a plain `<input type="time">`
- * per day, the "휴무" toggle button becomes [`Switch`]. Cache-fallback stays visible as a banner
- * rather than being folded into the status line, so it survives a glance. [`ApplyToDaysForm`]
- * under the table takes one time and writes it to the days the operator picks; the rows above
- * stay editable one by one.
+ * per day, the "휴무" toggle button becomes [`Switch`]. The store's name, ID, time zone, last change
+ * and load outcome share one meta line under the title; cache-fallback keeps a filled chip there so
+ * it survives a glance. [`ApplyToDaysForm`] under the table takes one time and writes it to the days
+ * the operator picks; the rows above stay editable one by one.
  *
  * A row that is not closed but opens and closes at the same minute (`isEqualTimeDay`) is marked
  * invalid and named in a message under the table (not inside the row, so every row keeps the height
@@ -41,12 +46,13 @@ function withBackendDetail(text: string, detail: string): string {
  * store, so do the device sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
  *
  * While a load or a save is in flight (`selectServerEditLocked`) the rows and the form's apply
- * button are off, and one line in the context row says why: whatever lands replaces every row, so
+ * button are off, and one line in the toolbar says why: whatever lands replaces every row, so
  * an edit made meanwhile would vanish without a word.
  *
- * Four direct children, one per row of the grid the section shares with `DevicePane`
- * (`grid-rows-subgrid`): header, context, day table, form. Anything conditional lives inside one of
- * them, so the two panes' rows stay at the same heights.
+ * Five direct children, one per row of the grid the section shares with `DevicePane`
+ * (`grid-rows-subgrid`): header, toolbar, day table (and the form under it), the write bar (sticky
+ * to the bottom of the view, holding "서버로 전송"), and the row under the bar. Anything conditional
+ * lives inside one of them, so the two columns' rows stay at the same heights.
  */
 export function ServerPane() {
   const { t, i18n } = useTranslation();
@@ -79,97 +85,99 @@ export function ServerPane() {
   const errorText = errorKey ? t(errorKey) : t("OperatingHours_Error_LoadFailed");
   const errorTitle = errorKey ? errorText : withBackendDetail(errorText, serverStatusMessage);
 
-  const storeInfoParts = [schedule?.storeName, schedule?.timezone].filter((part): part is string => Boolean(part));
   const modifiedAt = schedule?.modifiedAt ?? null;
 
   return (
-    <section className="row-span-4 grid grid-cols-1 grid-rows-subgrid gap-y-4 rounded-lg border border-[hsl(var(--border))] border-t-2 border-t-[var(--ops-server-panel-border)] p-4">
-      {/* Title and buttons share one line once the card is wide enough (a container query, so the sidebar counts); the meta
-          line runs under both. The container is this wrapper, not the section: containment would turn its subgrid into a plain grid. */}
-      <div className="@container">
-        <div className="grid grid-cols-1 items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="flex min-w-0 items-center gap-2 @lg:col-start-1 @lg:row-start-1">
+    <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 rounded-t-lg border-t-2 border-t-[var(--ops-server-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-none">
+      <div className="space-y-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
               {t("OperatingHours_Server_Badge")}
             </span>
             <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
           </div>
-          {(storeInfoParts.length > 0 || modifiedAt) && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))] @lg:col-span-2 @lg:row-start-2">
-              {storeInfoParts.join(" · ")}
-              {modifiedAt && (
-                <>
-                  {storeInfoParts.length > 0 && " · "}
-                  <time dateTime={modifiedAt} title={modifiedAt} className="whitespace-nowrap">
-                    {t("OperatingHours_Server_ModifiedAt", {
-                      date: modifiedAtText(modifiedAt, i18n.language, schedule?.timezone ?? null),
-                    })}
-                  </time>
-                </>
-              )}
-            </p>
-          )}
-          <div className="mt-2 flex flex-wrap gap-2 @lg:col-start-2 @lg:row-start-1 @lg:mt-0">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isLoading}
-              onClick={() => void loadFromServer()}
-              className="shrink-0"
-            >
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <Button variant="outline" size="sm" disabled={isLoading} onClick={() => void loadFromServer()} className="shrink-0">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              {/* The arrow gives way to a turning one while the load runs. */}
+              {isLoading ? (
+                <RefreshCw size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
                 <Download size={13} aria-hidden="true" />
-                {t("OperatingHours_Server_LoadButton")}
-              </span>
-            </Button>
-            <Button
-              size="sm"
-              disabled={pushing || firstEqualTimeDay !== undefined}
-              aria-describedby={firstEqualTimeDay ? equalTimeDayMessageId(firstEqualTimeDay.dayKey) : undefined}
-              onClick={() => void pushToServer()}
-              className="shrink-0"
-            >
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Upload size={13} aria-hidden="true" />
-                {t("OperatingHours_Server_PushButton")}
-              </span>
-            </Button>
-          </div>
+              )}
+              {t("OperatingHours_Server_LoadButton")}
+            </span>
+          </Button>
         </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-x-3 self-end">
-        {/* Plain text, not a read-only input: nothing here is editable (the store is picked in 매장·서버), so it stays out of the Tab order. */}
-        <p className="flex shrink-0 items-center gap-2 text-sm">
-          <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Server_StoreId")}</span>
-          <span className="font-mono">{storeId || "—"}</span>
-        </p>
-        {/* One line beside the store ID, as tall as the device pane's toolbar: each status is cut to fit and keeps its whole text in `title`. */}
-        <div className="min-w-0 space-y-1 text-right">
+        {/* One meta line: store name, ID, time zone, last change, and how the rows got here. The ID is plain text, not a
+            read-only input: nothing here is editable (the store is picked in 매장·서버), so it stays out of the Tab order. */}
+        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-[hsl(var(--muted-foreground))]">
+          {schedule?.storeName && (
+            <>
+              <span>{schedule.storeName}</span>
+              <MetaSeparator />
+            </>
+          )}
+          <span className="sr-only">{t("OperatingHours_Server_StoreId")}</span>
+          <span title={t("OperatingHours_Server_StoreId")} className="font-mono">
+            {storeId || "—"}
+          </span>
+          {schedule?.timezone && (
+            <>
+              <MetaSeparator />
+              <span>{schedule.timezone}</span>
+            </>
+          )}
+          {modifiedAt && (
+            <>
+              <MetaSeparator />
+              <time dateTime={modifiedAt} title={modifiedAt} className="whitespace-nowrap">
+                {t("OperatingHours_Server_ModifiedAt", {
+                  date: modifiedAtText(modifiedAt, i18n.language, schedule?.timezone ?? null),
+                })}
+              </time>
+            </>
+          )}
           {isLoaded && isFromCache && (
-            <p title={withBackendDetail(cacheText, serverStatusMessage)} className="truncate rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-left text-xs">
-              {cacheText}
-            </p>
+            <>
+              <MetaSeparator />
+              <span
+                title={withBackendDetail(cacheText, serverStatusMessage)}
+                className="whitespace-nowrap rounded bg-[hsl(var(--muted))] px-1.5 font-medium text-[hsl(var(--foreground))]"
+              >
+                {cacheText}
+              </span>
+            </>
           )}
           {isLoaded && !isFromCache && (
-            <p title={loadedText} className="truncate text-xs text-[hsl(var(--muted-foreground))]">
-              {loadedText}
-            </p>
+            <>
+              <MetaSeparator />
+              <span title={loadedText} className="whitespace-nowrap rounded px-1.5 ring-1 ring-inset ring-[hsl(var(--border))]">
+                {loadedText}
+              </span>
+            </>
           )}
           {loadStatus === "error" && (
-            <p title={errorTitle} className="truncate text-xs text-[hsl(var(--destructive,0_84%_60%))]">
-              {errorText}
-            </p>
+            <>
+              <MetaSeparator />
+              <span title={errorTitle} className="break-keep font-medium text-[hsl(var(--destructive,0_84%_60%))]">
+                {errorText}
+              </span>
+            </>
           )}
-          {editLock && (
-            <p id={editLockId} title={t(EDIT_LOCK_KEY[editLock])} className="truncate text-xs text-[hsl(var(--muted-foreground))]">
-              {t(EDIT_LOCK_KEY[editLock])}
-            </p>
-          )}
-        </div>
+        </p>
       </div>
 
-      <div className="space-y-2">
+      {/* The edit toolbar: for now only why the rows are held still, when they are. */}
+      <div className="flex min-h-8 items-center">
+        {editLock && (
+          <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+            {t(EDIT_LOCK_KEY[editLock])}
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-1">
         <div className={cn(OPS_DAY_GRID, "text-xs font-medium text-[hsl(var(--muted-foreground))]")}>
           <span>{t("OperatingHours_Column_Day")}</span>
           <span>{t("OperatingHours_Column_Open")}</span>
@@ -188,14 +196,14 @@ export function ServerPane() {
             const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
             const dayLabel = t(dayLabelKey(meta.key));
             return (
-              <div key={meta.key} className={OPS_DAY_GRID}>
+              <div key={meta.key} className={cn(OPS_DAY_GRID, "h-8")}>
                 <span className="text-sm">{dayLabel}</span>
                 {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
                 <div className="relative col-span-2 grid grid-cols-subgrid">
                   <Input
                     type="time"
                     aria-label={`${dayLabel} ${t("OperatingHours_Column_Open")}`}
-                    className={day.isClosed ? "invisible" : undefined}
+                    className={cn("h-8!", day.isClosed && "invisible")}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.openMinutes)}
                     aria-invalid={equalTimes || undefined}
@@ -207,7 +215,7 @@ export function ServerPane() {
                   <Input
                     type="time"
                     aria-label={`${dayLabel} ${t("OperatingHours_Column_Close")}`}
-                    className={day.isClosed ? "invisible" : undefined}
+                    className={cn("h-8!", day.isClosed && "invisible")}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.closeMinutes)}
                     aria-invalid={equalTimes || undefined}
@@ -247,9 +255,31 @@ export function ServerPane() {
             ))}
           </div>
         )}
+        <div className="pt-2">
+          <ApplyToDaysForm lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined} />
+        </div>
       </div>
 
-      <ApplyToDaysForm lockReason={editLock ? { id: editLockId, text: t(EDIT_LOCK_KEY[editLock]) } : undefined} />
+      {/* The write bar: held to the bottom of the view while the rows scroll under it, so the save is always in reach. */}
+      <div className={OPS_ACTION_BAR}>
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            disabled={pushing || firstEqualTimeDay !== undefined}
+            aria-describedby={firstEqualTimeDay ? equalTimeDayMessageId(firstEqualTimeDay.dayKey) : undefined}
+            onClick={() => void pushToServer()}
+            className="shrink-0"
+          >
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Upload size={13} aria-hidden="true" />
+              {t("OperatingHours_Server_PushButton")}
+            </span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Under the bar: nothing on this side yet; the row is the device column's notes. */}
+      <div />
     </section>
   );
 }

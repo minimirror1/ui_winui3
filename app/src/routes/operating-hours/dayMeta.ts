@@ -21,5 +21,16 @@ export function dayLabelKey(day: string): string {
   return `OperatingHours_Day_${day}`;
 }
 
-/** The day table's columns: one template for the header and every row of both panes, so they line up. */
-export const OPS_DAY_GRID = "grid grid-cols-[44px_minmax(0,1fr)_minmax(0,1fr)_48px] items-center gap-2 px-1";
+/** The edit column's day table: day, open, close, 휴무 — one template for its header and every row (rows add `h-8`, the
+ * height of the device column's rows beside them). */
+export const OPS_DAY_GRID =
+  "grid grid-cols-[2.25rem_minmax(7rem,10rem)_minmax(7rem,10rem)_2.75rem] items-center gap-2 px-1";
+
+/** The device column's day table: open, close, status. No day label — each row sits beside its day in the edit column. */
+export const OPS_DEVICE_GRID = "grid grid-cols-[minmax(5.25rem,1fr)_minmax(5.25rem,1fr)_minmax(5rem,1.5fr)] items-center gap-2 px-1";
+
+/** Both columns' write bar: the grid's fourth row, held to the bottom of the shell's scrolling `<main>` (whose `p-4` the
+ * `-bottom-4` cancels) and reaching across its column's padding so the two bars read as one strip. Kept tight
+ * (`py-1`) so the bar and all seven rows fit a 1024x640 window together. */
+export const OPS_ACTION_BAR =
+  "sticky -bottom-4 z-10 -mx-4 border-t border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-1";

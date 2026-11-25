@@ -134,7 +134,10 @@ describe("ServerPane — the schedule's modified time (S4)", () => {
     expect(time).toHaveTextContent("수정 2026. 2. 25. 오전 10:49");
     expect(time).toHaveAttribute("dateTime", SCHEDULE.modifiedAt);
     expect(time).toHaveAttribute("title", SCHEDULE.modifiedAt);
-    expect(screen.getByText(/하남 · Asia\/Seoul ·/)).toContainElement(time);
+    // Name, ID, zone and the time share the one meta line under the title.
+    const meta = screen.getByText("하남").parentElement!;
+    expect(meta).toContainElement(screen.getByText("Asia/Seoul"));
+    expect(meta).toContainElement(time);
     expect(screen.queryByText(/2026-02-25T01:49/)).not.toBeInTheDocument();
   });
 
@@ -155,7 +158,7 @@ describe("ServerPane — the schedule's modified time (S4)", () => {
     const { container } = render(<ServerPane />);
 
     expect(container.querySelector("time")).toBeNull();
-    expect(screen.getByText("하남 · Asia/Seoul")).toBeInTheDocument();
+    expect(screen.getByText("하남").parentElement).toContainElement(screen.getByText("Asia/Seoul"));
   });
 });
 

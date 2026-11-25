@@ -428,9 +428,9 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
   it("offers both send buttons under the 전송 group, enabled and untouched until pressed", () => {
     render(<DevicePane />);
 
-    expect(screen.getByText("전송")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
+    const sendGroup = within(screen.getByRole("group", { name: "전송" }));
+    expect(sendGroup.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
+    expect(sendGroup.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
   });
@@ -1649,4 +1649,102 @@ describe("DevicePane — device ID select", () => {
       expect(body).toContain(strings.OperatingHours_Device_SelectLabel);
     },
   );
+});
+
+/**
+ * v2 R2 — the device column marks *which* field differs from the edit column (what a send would
+ * write), not just the row: a `≠` on the differing value and the field names in the status cell.
+ */
+describe("DevicePane — per-field mismatch marks (v2 R2)", () => {
+  /** Edit column: every day 09:00–22:00 except a closed Sunday. */
+  const SERVER_DAYS: OpsServerDay[] = OPS_DAY_META.map((meta) => ({
+    dayKey: meta.key,
+    openMinutes: 540,
+    closeMinutes: 1320,
+    isClosed: meta.key === "SUN",
+  }));
+
+  /** Device: Saturday closes at 21:30, Sunday is open 11:00–20:00; the rest match. */
+  const DEVICE_DAYS = OPS_DAY_META.map((meta) => {
+    const day = { dayKey: meta.key, openMinutes: 540, closeMinutes: 1320, isClosed: false, hasData: true, isDiff: false };
+    if (meta.key === "SAT") return { ...day, closeMinutes: 1290, isDiff: true };
+    if (meta.key === "SUN") return { ...day, openMinutes: 660, closeMinutes: 1200, isDiff: true };
+    return day;
+  });
+
+  /** A device row, found by its open time's cell (rows carry no day label). */
+  const rows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>('div[style*="background-color"]'));
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({ serverDays: SERVER_DAYS, deviceDays: DEVICE_DAYS, deviceStatusBadge: "diff" });
+  });
+
+  it("marks only Saturday's close time, and names the field", () => {
+    const { container } = render(<DevicePane />);
+    const saturday = rows(container)[5];
+
+    expect(saturday.style.backgroundColor).toBe("var(--ops-diff-highlight)");
+    expect(within(saturday).getAllByText("≠")).toHaveLength(1);
+    expect(within(saturday).getByText("오후 09:30").parentElement).toHaveTextContent("≠오후 09:30");
+    expect(within(saturday).getByText("오전 09:00").parentElement).not.toHaveTextContent("≠");
+    expect(within(saturday).getByText("마감 다름")).toHaveAttribute("title", "마감 다름");
+  });
+
+  it("marks both of Sunday's times when the 휴무 flag differs, and says so", () => {
+    const { container } = render(<DevicePane />);
+    const sunday = rows(container)[6];
+
+    expect(within(sunday).getAllByText("≠")).toHaveLength(2);
+    expect(within(sunday).getByText("휴무여부 다름")).toBeInTheDocument();
+  });
+
+  it("shows a closed device day as one 휴무 chip in place of its two times", () => {
+    useOperatingHoursStore.setState({
+      deviceDays: DEVICE_DAYS.map((day) => (day.dayKey === "SUN" ? { ...day, isClosed: true, isDiff: false } : day)),
+    });
+    const { container } = render(<DevicePane />);
+    const sunday = rows(container)[6];
+
+    expect(within(sunday).getByText("휴무")).toBeInTheDocument();
+    expect(within(sunday).queryByText("--:--")).not.toBeInTheDocument();
+    expect(within(sunday).queryByText("≠")).not.toBeInTheDocument();
+  });
+
+  it("leaves matching rows unmarked, with no status text", () => {
+    const { container } = render(<DevicePane />);
+    const monday = rows(container)[0];
+
+    expect(monday.style.backgroundColor).toBe("transparent");
+    expect(within(monday).queryByText("≠")).not.toBeInTheDocument();
+    expect(within(monday).queryByText(/다름$/)).not.toBeInTheDocument();
+  });
+
+  it("names the fields in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    try {
+      render(<DevicePane />);
+      expect(screen.getByText(`${enJson.OperatingHours_Compare_DiffField_Close} differ`)).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
+  });
+
+  it("keeps every write and compare button in the sticky bar, under their old names", () => {
+    useOperatingHoursStore.setState({ loadStatus: "loaded", schedule: LOADED_SCHEDULE });
+    render(<DevicePane />);
+
+    for (const name of [/이 장치에 보내기$/, /전체 전송$/, /이 장치와 비교$/, /전체 비교$/]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.closest(".sticky")).not.toBeNull();
+      expect(button).toBeEnabled();
+    }
+    // The re-read stays out of the bar (it only reads), still named in full.
+    expect(screen.getByRole("button", { name: "장치 값 다시 읽기" }).closest(".sticky")).toBeNull();
+  });
 });
