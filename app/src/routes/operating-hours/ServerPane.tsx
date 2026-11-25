@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { ChevronDown, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
+import { AlertTriangle, ChevronDown, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,8 @@ import {
 } from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm, type ApplyToDaysPrefill } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
+import { DayTimeline, OPS_TIMELINE_TICKS } from "./DayTimeline";
+import { isOvernightDay } from "./diff";
 import { opsErrorKey } from "./opsErrorKey";
 import { clockTimeText, minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
 
@@ -53,6 +55,10 @@ function MetaSeparator() {
  * invalid and named in a message under the table (not inside the row, so every row keeps the height
  * of the device row beside it), and while one exists "서버로 전송" stays off — and, through the
  * store, so do the device sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
+ * A row that closes before it opens (`isOvernightDay`) only gets a note under the table — it blocks nothing.
+ *
+ * When this column is at least 40rem wide each row also draws its day as a [`DayTimeline`] (the on-screen hours
+ * against the device's last read), so the week's shape and any mismatch show without reading the numbers.
  *
  * While a load or a save is in flight (`selectServerEditLocked`) the rows and the form's apply
  * button are off, and one line in the toolbar says why: whatever lands replaces every row, so
@@ -74,6 +80,7 @@ export function ServerPane() {
   const editLockId = useId();
   const storeId = useOperatingHoursStore((state) => state.storeId);
   const serverDays = useOperatingHoursStore((state) => state.serverDays);
+  const deviceDays = useOperatingHoursStore((state) => state.deviceDays);
   const schedule = useOperatingHoursStore((state) => state.schedule);
   const loadStatus = useOperatingHoursStore((state) => state.loadStatus);
   const isFromCache = useOperatingHoursStore((state) => state.isFromCache);
@@ -106,6 +113,7 @@ export function ServerPane() {
   const equalTimeDayMessageId = (dayKey: string) => `${equalTimesId}-${dayKey}`;
   const equalTimeDays = serverDays.filter(isEqualTimeDay);
   const firstEqualTimeDay = equalTimeDays[0];
+  const overnightDays = serverDays.filter(isOvernightDay);
 
   // The lines themselves stay in the UI language; the backend's raw message is only in the hover text.
   const cacheText = t("OperatingHours_Server_LoadedFromCache");
@@ -298,12 +306,28 @@ export function ServerPane() {
         </div>
       </div>
 
-      <div className="space-y-1">
+      {/* A container, so the timeline column comes and goes with this column's width rather than the window's. */}
+      <div className="@container space-y-1">
         <div className={cn(OPS_DAY_GRID, "text-xs font-medium text-[hsl(var(--muted-foreground))]")}>
           <span>{t("OperatingHours_Column_Day")}</span>
           <span>{t("OperatingHours_Column_Open")}</span>
           <span>{t("OperatingHours_Column_Close")}</span>
           <span>{t("OperatingHours_Column_Closed")}</span>
+          {/* The timeline's hour marks — numbers only, like the rows' bars they label. */}
+          <span aria-hidden="true" className="relative hidden h-4 tabular-nums @min-[40rem]:block">
+            {OPS_TIMELINE_TICKS.map((hour, index) => (
+              <span
+                key={hour}
+                className={cn(
+                  "absolute top-0",
+                  index === 0 ? "" : index === OPS_TIMELINE_TICKS.length - 1 ? "-translate-x-full" : "-translate-x-1/2",
+                )}
+                style={{ left: `${(hour / 24) * 100}%` }}
+              >
+                {hour}
+              </span>
+            ))}
+          </span>
         </div>
         <div className="space-y-1">
           {OPS_DAY_META.map((meta) => {
@@ -317,6 +341,7 @@ export function ServerPane() {
             const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
             const dayLabel = t(dayLabelKey(meta.key));
             const edited = dirtyDayKeys.includes(meta.key);
+            const deviceDay = deviceDays.find((d) => d.dayKey === meta.key);
             return (
               <div key={meta.key} className={cn(OPS_DAY_GRID, "relative h-8")}>
                 <span className="text-sm">{dayLabel}</span>
@@ -365,6 +390,9 @@ export function ServerPane() {
                   aria-label={t("OperatingHours_Column_Closed")}
                   aria-describedby={editLockedBy}
                 />
+                <div className="hidden @min-[40rem]:block">
+                  <DayTimeline server={day} device={deviceDay?.hasData ? deviceDay : null} />
+                </div>
                 <Menu
                   label={t("OperatingHours_Row_Menu", { day: dayLabel })}
                   triggerVariant="ghost"
@@ -393,7 +421,7 @@ export function ServerPane() {
             );
           })}
         </div>
-        {equalTimeDays.length > 0 && (
+        {(equalTimeDays.length > 0 || overnightDays.length > 0) && (
           <div className="space-y-1 px-1">
             {equalTimeDays.map((day) => (
               <p
@@ -403,6 +431,13 @@ export function ServerPane() {
                 className="break-keep text-xs text-[var(--conn-critical)]"
               >
                 {`${t(dayLabelKey(day.dayKey))}: ${t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}`}
+              </p>
+            ))}
+            {/* Closing before opening is allowed (it is read as running past midnight) — only pointed out, never blocked. */}
+            {overnightDays.map((day) => (
+              <p key={day.dayKey} role="status" className="flex items-start gap-1.5 break-keep text-xs text-[hsl(var(--muted-foreground))]">
+                <AlertTriangle size={13} aria-hidden="true" className="mt-px shrink-0 text-[var(--ops-diff)]" />
+                {t("OperatingHours_Warn_Overnight", { day: t(dayLabelKey(day.dayKey)) })}
               </p>
             ))}
           </div>

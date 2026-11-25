@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daySpans, deviceDiffFields, isOvernightDay } from "./diff";
+import { daySpans, deviceDiffFields, diffSpans, isOvernightDay } from "./diff";
 
 const open = (openMinutes: number, closeMinutes: number) => ({ openMinutes, closeMinutes, isClosed: false });
 const closed = (openMinutes = 540, closeMinutes = 1320) => ({ openMinutes, closeMinutes, isClosed: true });
@@ -59,5 +59,35 @@ describe("daySpans", () => {
     expect(daySpans(0, 1439, false)).toEqual([[0, 1439]]);
     expect(daySpans(1439, 0, false)).toEqual([[1439, 1440]]);
     expect(daySpans(1, 0, false)).toEqual([[1, 1440]]);
+  });
+});
+
+describe("diffSpans", () => {
+  it("is empty for the same spans, and for none on both sides", () => {
+    expect(diffSpans([[630, 1260]], [[630, 1260]])).toEqual([]);
+    expect(diffSpans([], [])).toEqual([]);
+  });
+
+  it("is the uncovered end when one side closes earlier", () => {
+    expect(diffSpans([[630, 1320]], [[630, 1290]])).toEqual([[1290, 1320]]);
+  });
+
+  it("is each side's own stretch when they shift against each other", () => {
+    expect(diffSpans([[600, 1200]], [[660, 1260]])).toEqual([
+      [600, 660],
+      [1200, 1260],
+    ]);
+  });
+
+  it("is the whole of one side when the other has nothing", () => {
+    expect(diffSpans([], [[660, 1200]])).toEqual([[660, 1200]]);
+  });
+
+  it("sorts an overnight day's two pieces and merges pieces that touch", () => {
+    expect(diffSpans([[1320, 1440], [0, 120]], [])).toEqual([
+      [0, 120],
+      [1320, 1440],
+    ]);
+    expect(diffSpans([[600, 900], [900, 1200]], [])).toEqual([[600, 1200]]);
   });
 });

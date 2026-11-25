@@ -56,3 +56,21 @@ export function daySpans(openMinutes: number, closeMinutes: number, isClosed: bo
   }
   return [[openMinutes, closeMinutes]];
 }
+
+/**
+ * The stretches covered by exactly one of two span lists — where the server's hours and the device's disagree,
+ * as sorted, merged `[start, end)` pairs.
+ */
+export function diffSpans(a: [number, number][], b: [number, number][]): [number, number][] {
+  const covers = (spans: [number, number][], minute: number) => spans.some(([start, end]) => start <= minute && minute < end);
+  const edges = [...new Set([...a, ...b].flat())].sort((x, y) => x - y);
+  const result: [number, number][] = [];
+  for (let i = 0; i + 1 < edges.length; i += 1) {
+    const [start, end] = [edges[i], edges[i + 1]];
+    if (covers(a, start) === covers(b, start)) continue;
+    const last = result[result.length - 1];
+    if (last && last[1] === start) last[1] = end;
+    else result.push([start, end]);
+  }
+  return result;
+}

@@ -441,6 +441,7 @@
   "OperatingHours_Error_StoreNotSelected": "No store is selected. Pick a store in Store & server settings and save.",
   "OperatingHours_Error_IncompleteWeek": "Operating hours must cover all seven days before they can be sent to a device.",
   "OperatingHours_Error_EqualTimes": "Open and close times are the same. Use the '{{closed}}' switch to mark a closed day.",
+  "OperatingHours_Warn_Overnight": "{{day}}: Close is earlier than open. Check that this is intended.",
   "OperatingHours_Error_LoadFailed": "Failed to load from server",
   "OperatingHours_Server_ModifiedAt": "Modified {{date}}",
   "OperatingHours_Server_LoadedFromCache": "Loaded from cache",

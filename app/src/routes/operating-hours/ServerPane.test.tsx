@@ -802,3 +802,93 @@ describe("ServerPane — edit safeguards (spec R3)", () => {
     }
   });
 });
+
+describe("ServerPane — weekly timeline and the overnight note (spec R6)", () => {
+  const PUSH = /서버로 전송$/;
+  const OVERNIGHT = "토: 마감 시간이 오픈 시간보다 이릅니다. 의도한 값인지 확인하세요.";
+
+  function row(day: string): HTMLElement {
+    return screen.getByLabelText(`${day} 오픈`).parentElement!.parentElement!;
+  }
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(opsPushToServer).mockReset();
+    vi.mocked(opsPushToServer).mockResolvedValue({
+      success: false,
+      fromCache: false,
+      message: "Backend is unreachable.",
+      code: null,
+      schedule: null,
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("points out a day that closes before it opens, without holding back the push", async () => {
+    render(<ServerPane />);
+    expect(screen.queryByText(OVERNIGHT)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "02:00" } });
+
+    const note = screen.getByText(OVERNIGHT);
+    expect(note).toHaveAttribute("role", "status");
+    expect(row("일").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A note, not an error: the fields stay valid and the push goes out with the overnight value.
+    expect(screen.getByLabelText("토 마감")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: PUSH }));
+    });
+    expect(opsPushToServer).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(opsPushToServer).mock.calls[0][0]).toContainEqual({ dayOfWeek: "SAT", openMinutes: 540, closeMinutes: 120 });
+  });
+
+  it("drops the note once the day is closed or its hours are fixed", () => {
+    render(<ServerPane />);
+    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "02:00" } });
+    fireEvent.click(within(row("토")).getByRole("switch", { name: "휴무" }));
+    expect(screen.queryByText(OVERNIGHT)).not.toBeInTheDocument();
+
+    fireEvent.click(within(row("토")).getByRole("switch", { name: "휴무" }));
+    expect(screen.getByText(OVERNIGHT)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "23:00" } });
+    expect(screen.queryByText(OVERNIGHT)).not.toBeInTheDocument();
+  });
+
+  it("says it in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    render(<ServerPane />);
+    fireEvent.change(screen.getByLabelText("Sat Close"), { target: { value: "02:00" } });
+    expect(screen.getByText("Sat: Close is earlier than open. Check that this is intended.")).toHaveAttribute("role", "status");
+  });
+
+  it("gives every row a timeline, shown only in a wide column and hidden from assistive tech", () => {
+    render(<ServerPane />);
+    for (const { key } of OPS_DAY_META) {
+      const label = i18n.t(`OperatingHours_Day_${key}`);
+      const timeline = row(label).querySelector('[aria-hidden="true"].relative.h-5')!;
+      expect(timeline).not.toBeNull();
+      expect(timeline.parentElement).toHaveClass("hidden", "@min-[40rem]:block");
+    }
+  });
+
+  it("draws the device's hours in the timeline once the device has been read", () => {
+    const deviceLine = (day: string) => row(day).querySelectorAll('[class*="--ops-device-accent"]');
+    render(<ServerPane />);
+    expect(deviceLine("월")).toHaveLength(0);
+
+    act(() => {
+      useOperatingHoursStore.setState((state) => ({
+        deviceDays: state.deviceDays.map((day) => ({ ...day, openMinutes: 540, closeMinutes: 1320, hasData: true })),
+      }));
+    });
+    expect(deviceLine("월")).toHaveLength(1);
+  });
+});
