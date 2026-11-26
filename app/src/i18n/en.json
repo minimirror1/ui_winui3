@@ -714,6 +714,8 @@
   "BackendTest_AlreadyRunning": "A connection test is already running.",
 
   "RailIndicators_ServerButton_Tooltip": "Server {{status}} — open Diagnostics › Connection status",
+  "SidebarTraffic_Serial_Tooltip": "Serial traffic — open Diagnostics › Serial Monitor",
+  "SidebarTraffic_Server_Tooltip": "Server traffic ({{status}}) — open Diagnostics › Connection status",
 
   "TitleBar_Manual": "Manual",
   "TitleBar_DragLabel": "Move window",

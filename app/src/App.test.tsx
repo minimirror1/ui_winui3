@@ -73,8 +73,26 @@ describe("App shell routing", () => {
     render(<App />);
     await flushIpc();
 
+    // Only the two traffic rows pinned to the sidebar's bottom are buttons there.
     const sidebar = screen.getByRole("navigation");
-    expect(within(sidebar).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(sidebar).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "시리얼 송수신 — 진단 › 시리얼 모니터 열기",
+      "서버 송수신 (오프라인) — 진단 › 연결 상태 열기",
+    ]);
+  });
+
+  it("opens the serial monitor and the connection status from the sidebar traffic rows", async () => {
+    render(<App />);
+    await flushIpc();
+    const sidebar = screen.getByRole("navigation");
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^시리얼/ }));
+    await flushIpc();
+    expect(window.location.hash).toBe("#/diagnostics/serial");
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^서버/ }));
+    await flushIpc();
+    expect(window.location.hash).toBe("#/diagnostics/status");
   });
 
   it("redirects #/settings/backend to #/setup/server", async () => {
@@ -180,6 +198,27 @@ describe("App shell routing", () => {
     await flushIpc();
 
     expect(window.location.hash).toMatch(/^#\/diagnostics/);
+  });
+
+  it("asks before a sidebar traffic row drops unsaved operating-hours edits: 취소 stays, 이동 leaves", async () => {
+    window.location.hash = "#/setup/hours";
+    render(<App />);
+    await flushIpc();
+    await waitFor(() => expect(screen.getByLabelText("월 오픈")).toBeEnabled());
+
+    fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
+    fireEvent.click(screen.getByRole("button", { name: /^시리얼 송수신/ }));
+
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(window.location.hash).toBe("#/setup/hours");
+    expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");
+
+    fireEvent.click(screen.getByRole("button", { name: /^서버 송수신/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이동" }));
+    await flushIpc();
+
+    expect(window.location.hash).toBe("#/diagnostics/status");
   });
 
   it("follows a sidebar link at once with nothing unsaved", async () => {

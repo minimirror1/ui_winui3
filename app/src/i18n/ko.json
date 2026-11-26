@@ -714,6 +714,8 @@
   "BackendTest_AlreadyRunning": "연결 테스트가 이미 진행 중입니다",
 
   "RailIndicators_ServerButton_Tooltip": "서버 {{status}} — 진단 › 연결 상태 열기",
+  "SidebarTraffic_Serial_Tooltip": "시리얼 송수신 — 진단 › 시리얼 모니터 열기",
+  "SidebarTraffic_Server_Tooltip": "서버 송수신 ({{status}}) — 진단 › 연결 상태 열기",
 
   "TitleBar_Manual": "매뉴얼",
   "TitleBar_DragLabel": "창 이동",

@@ -7,6 +7,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HelpSheet } from "@/components/HelpSheet";
 import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
+import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
 import { TitleBar } from "./TitleBar";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
@@ -42,6 +43,12 @@ export function AppShell() {
     event.preventDefault();
     guardLeave(() => navigate(to));
   };
+  // The same guard for the sidebar's traffic buttons, which have no link default to cancel.
+  const guardedGo = (to: string) => {
+    if (to !== pathname) {
+      guardLeave(() => navigate(to));
+    }
+  };
 
   return (
     <div className="flex h-screen flex-col">
@@ -73,6 +80,7 @@ export function AppShell() {
               </NavLink>
             </li>
           </ul>
+          <SidebarTrafficIndicators onNavigate={guardedGo} />
         </nav>
         <main className="flex-1 overflow-auto p-4">
           <ErrorBoundary>
