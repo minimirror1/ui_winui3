@@ -1,9 +1,14 @@
-import { cn } from "@/lib/cn";
+/** Fade-off only: turning on is instant so even a short traffic burst shows at full colour. */
+const IDLE_TRANSITION =
+  "background-color 350ms ease-out, opacity 350ms ease-out, box-shadow 350ms ease-out";
 
 /**
  * Small activity indicator — colour dot + text label. Extracted from `RailIndicators`'s local
  * `Dot` (§A3) so `routes/diagnostics/ConnectionStatusTab.tsx` can reuse the same serial/server
  * dots instead of re-implementing them.
+ *
+ * Active: no transition, full colour, opacity 1 and a soft ring glow (helps on the light theme).
+ * Idle: colour, opacity and glow fade out together, so the dot never snaps off mid-fade.
  */
 export function ActivityDot({
   testId,
@@ -27,8 +32,15 @@ export function ActivityDot({
       <span
         data-testid={testId}
         title={titleOverride ?? `${title}: ${active ? "active" : "idle"}`}
-        className={cn("h-2 w-2 rounded-full transition-colors duration-300")}
-        style={{ backgroundColor: active ? activeColor : "var(--traffic-idle)", opacity: active ? 1 : 0.45 }}
+        className="h-2.5 w-2.5 rounded-full"
+        style={{
+          backgroundColor: active ? activeColor : "var(--traffic-idle)",
+          opacity: active ? 1 : 0.45,
+          boxShadow: active
+            ? `0 0 0 2px color-mix(in srgb, ${activeColor} 30%, transparent)`
+            : "0 0 0 2px transparent",
+          transition: active ? "none" : IDLE_TRANSITION,
+        }}
       />
       <span>{label}</span>
     </span>

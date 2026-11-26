@@ -42,13 +42,14 @@
 
   /*
    * MainWindow.xaml.cs RxActiveTrafficBrush / TxActiveTrafficBrush / ServerOnlineBrush /
-   * LightInactiveTrafficBrush — the rail's traffic-dot colors (RailIndicators.tsx). Fixed ARGB
-   * regardless of theme in the legacy app, except the idle grey, which the `.dark` override below
-   * replaces with DarkInactiveTrafficBrush.
+   * LightInactiveTrafficBrush — the traffic-dot colors (`shell/ActivityDot.tsx`). The legacy app
+   * used one fixed ARGB set for both themes (#33d1c4 / #ffa33a / #4cd964), but those are ~2:1 on
+   * white and ~1.1:1 against the faded idle grey, so a light-theme dot was hard to tell on from
+   * off. Light uses darker variants (≥3:1 on white); `.dark` below keeps the legacy values.
    */
-  --traffic-rx-active: #33d1c4;
-  --traffic-tx-active: #ffa33a;
-  --traffic-online: #4cd964;
+  --traffic-rx-active: #0f9f94;
+  --traffic-tx-active: #e07b00;
+  --traffic-online: #1f9d3a;
   --traffic-idle: #787878;
 
   /*
@@ -220,7 +221,10 @@
   /* DarkTxBrush / DarkRxBrush. */
   --serial-tx: 209 57% 63%;
   --serial-rx: 155 42% 60%;
-  /* MainWindow.xaml.cs DarkInactiveTrafficBrush — the other three traffic tokens are theme-independent. */
+  /* Legacy fixed traffic ARGB (bright, fine on dark) + MainWindow.xaml.cs DarkInactiveTrafficBrush. */
+  --traffic-rx-active: #33d1c4;
+  --traffic-tx-active: #ffa33a;
+  --traffic-online: #4cd964;
   --traffic-idle: #737373;
   /* ThemeAwareBrushes.NeutralBrush — dark, alpha 92/255 white. */
   --conn-neutral: rgba(255, 255, 255, 0.3608);
