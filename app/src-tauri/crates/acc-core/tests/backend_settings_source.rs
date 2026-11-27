@@ -258,7 +258,7 @@ fn app_settings_loads_defaults_when_file_is_missing() {
     assert_eq!(settings.last_baud_rate, 115_200);
     assert_eq!(settings.theme, THEME_DEFAULT);
     assert!(!settings.is_virtual_mode_enabled);
-    assert!(!settings.is_last_port_auto_connect_enabled);
+    assert!(settings.is_last_port_auto_connect_enabled);
     assert_eq!(settings.language, "ko-KR");
     assert_eq!(settings.response_timeout_seconds, 2.0);
     assert!(settings.is_periodic_ping_enabled);
@@ -435,6 +435,54 @@ fn app_settings_zero_valued_numbers_keep_the_defaults() {
     assert_eq!(settings.last_baud_rate, 115_200);
     assert_eq!(settings.response_timeout_seconds, 2.0);
     assert_eq!(settings.ping_interval_seconds, 5.0);
+}
+
+/// Diverges from WinUI on purpose (operator request "기본설정 켜짐"): last-port auto-connect is on
+/// by default, including for a file written before the key existed, while an explicit choice in
+/// the file is always kept.
+#[test]
+fn app_settings_last_port_auto_connect_defaults_on_but_keeps_an_explicit_value() {
+    assert!(AppSettings::default().is_last_port_auto_connect_enabled);
+
+    let (_directory, paths) = temp_paths();
+    write_app_settings(&paths, r#"{ "lastComPort": "COM3" }"#);
+    assert!(AppSettings::load(&paths.app_settings_file()).is_last_port_auto_connect_enabled);
+
+    write_app_settings(
+        &paths,
+        r#"{ "lastComPort": "COM3", "isLastPortAutoConnectEnabled": false }"#,
+    );
+    assert!(!AppSettings::load(&paths.app_settings_file()).is_last_port_auto_connect_enabled);
+
+    write_app_settings(
+        &paths,
+        r#"{ "lastComPort": "COM3", "isLastPortAutoConnectEnabled": true }"#,
+    );
+    assert!(AppSettings::load(&paths.app_settings_file()).is_last_port_auto_connect_enabled);
+
+    write_app_settings(&paths, "{bad json");
+    assert!(AppSettings::load(&paths.app_settings_file()).is_last_port_auto_connect_enabled);
+}
+
+/// Turning the toggle off must survive a save/load round trip, and the key is still written as
+/// a plain bool.
+#[test]
+fn app_settings_last_port_auto_connect_off_round_trips() {
+    let (_directory, paths) = temp_paths();
+    AppSettings {
+        is_last_port_auto_connect_enabled: false,
+        ..AppSettings::default()
+    }
+    .save(&paths.app_settings_file())
+    .expect("a write");
+
+    let json = fs::read_to_string(paths.app_settings_file()).expect("the written file");
+    let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+    assert_eq!(
+        value["isLastPortAutoConnectEnabled"],
+        serde_json::Value::Bool(false)
+    );
+    assert!(!AppSettings::load(&paths.app_settings_file()).is_last_port_auto_connect_enabled);
 }
 
 #[test]

@@ -30,7 +30,8 @@ export function ConnectionSection() {
   const refreshPorts = useConnectionStore((state) => state.refreshPorts);
   const refreshStatus = useConnectionStore((state) => state.refreshStatus);
 
-  const [autoConnect, setAutoConnect] = useState(false);
+  // Mirrors `AppSettings::default()` — on by default (intentional divergence from WinUI's off).
+  const [autoConnect, setAutoConnect] = useState(true);
   const [selectedPort, setSelectedPort] = useState("");
 
   useEffect(() => {

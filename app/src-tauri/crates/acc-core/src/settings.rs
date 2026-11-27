@@ -95,7 +95,8 @@ pub struct AppSettings {
     pub theme: String,
     /// `IsVirtualModeEnabled`.
     pub is_virtual_mode_enabled: bool,
-    /// `IsLastPortAutoConnectEnabled`.
+    /// `IsLastPortAutoConnectEnabled`. Defaults to `true` — a deliberate divergence from
+    /// WinUI's `false`, requested by the operator ("기본설정 켜짐").
     pub is_last_port_auto_connect_enabled: bool,
     /// `Language`.
     pub language: String,
@@ -126,7 +127,7 @@ impl Default for AppSettings {
             last_baud_rate: 115_200,
             theme: THEME_DEFAULT.to_owned(),
             is_virtual_mode_enabled: false,
-            is_last_port_auto_connect_enabled: false,
+            is_last_port_auto_connect_enabled: true,
             language: "ko-KR".to_owned(),
             response_timeout_seconds: 2.0,
             is_periodic_ping_enabled: true,
@@ -235,6 +236,9 @@ struct AppSettingsFile {
     last_baud_rate: i32,
     theme: Option<String>,
     is_virtual_mode_enabled: bool,
+    /// The one key whose absence does not mean `default(T)`: a file without it gets the
+    /// port's `true` default (see [`AppSettings::is_last_port_auto_connect_enabled`]).
+    #[serde(default = "default_true")]
     is_last_port_auto_connect_enabled: bool,
     language: Option<String>,
     response_timeout_seconds: f64,
@@ -245,6 +249,10 @@ struct AppSettingsFile {
     scan_start_id: i32,
     scan_end_id: i32,
     ping_time_zone_id: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl From<&AppSettings> for AppSettingsFile {

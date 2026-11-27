@@ -72,6 +72,34 @@ describe("Settings — Connection section", () => {
     });
   });
 
+  it("shows last-port auto-connect on when there is no backend to read it from", async () => {
+    getAppSettingsMock.mockRejectedValue(new Error("no tauri backend"));
+    render(<ConnectionSection />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("switch", { name: "이전 포트 자동연결" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("shows last-port auto-connect off when the saved setting is off", async () => {
+    getAppSettingsMock.mockResolvedValue({ ...DEFAULT_SETTINGS, isLastPortAutoConnectEnabled: false });
+    render(<ConnectionSection />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("switch", { name: "이전 포트 자동연결" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
   it("writes a changed baud rate to the shared connection store", async () => {
     render(<ConnectionSection />);
 
