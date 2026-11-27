@@ -278,7 +278,7 @@ pub async fn backend_connection_test(
             .lock()
             .expect("backend settings mutex poisoned");
         (
-            apply_overrides(build_config(&settings), overrides),
+            apply_overrides(build_config(&settings, &state.api_key_store), overrides),
             settings.store_country_code.clone(),
             settings.store_id.clone(),
             settings.pc_id.clone(),

@@ -26,7 +26,7 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
 | `settings` | `Infrastructure/SettingsService.cs` + `Core/Interfaces/ISettingsService.cs` — `app-settings.json` (14 keys) and `backend-settings.json` (12 keys) |
 | `paths` | `Infrastructure/BackendSettingsPathProvider.cs` — the settings directory and its three files |
 | `migrate` | new — the one-shot copy out of the WinUI locations |
-| `secret` | `Infrastructure/BackendApiKeyStore.cs` — `PasswordVault` → `keyring` |
+| `secret` | `Infrastructure/BackendApiKeyStore.cs` — `PasswordVault` → `keyring` (Windows); encrypted owner-only file `secret/file.rs` (Linux/Unix) |
 | `timezone` | `Core/Protocol/PingTimeSettings.cs` — the ten IANA zones and the PING time payload factory |
 | `country` | new — the ISO 3166-1 alpha-2 list (`app/src/data/iso3166-1-alpha-2.json`, shared with the frontend) and the strict `parse_country_code` allowlist check |
 | `time_sync` | `Core/Utilities/SntpPacket.cs` + `Infrastructure/NetworkTimeService.cs` |
@@ -186,7 +186,7 @@ for (file, error) in report.failures() { /* and which ones were not */ }
 
 let app_settings = AppSettings::load(&paths.app_settings_file());
 let backend = BackendSettings::load(&paths.backend_settings_file());
-let api_key = KeyringApiKeyStore::new().load()?;   // Windows Credential Manager
+let api_key = KeyringApiKeyStore::with_data_dir(paths.root()).load()?;   // Credential Manager / .secrets file
 let schedule = ops_cache::load(&paths.operating_hours_cache_file());
 ```
 
@@ -199,9 +199,19 @@ Some(&app_settings.ping_time_zone_id), time_service.utc_now())` is exactly the
 - **The `keyring` ↔ `PasswordVault` handshake is unverified on real hardware.** `keyring` with
   `windows-native` and WinRT's `PasswordVault` both write the Windows Credential Manager under
   `AnimatronicsControlCenter.BackendApi` / `X-API-Key`, so an existing key should be readable with
-  no migration — but off Windows `keyring` falls back to an in-process *mock* store, so no test in
-  this crate can prove it. `migration-plan.md` Phase 8 flags this as needing a check on a PC that
+  no migration — but no test off Windows can prove it (Unix builds don't use `keyring` at all, see
+  below). `migration-plan.md` Phase 8 flags this as needing a check on a PC that
   has run the WinUI build. Until then, leave the manual re-entry path available.
+- **Off Windows the key is a file, not an OS keyring.** `FileApiKeyStore` keeps it in
+  `<data_dir>/.secrets/api-key.enc` (dir 0700, files 0600, written via a 0600 temp file + fsync +
+  rename), XChaCha20-Poly1305 under `HKDF-SHA256(install.key, salt = /etc/machine-id)`. The real
+  protection is the file permissions; the encryption only keeps the key out of casual greps,
+  backups and copied data dirs (a `.secrets/` copied to another machine does not decrypt). It does
+  not stop code running as the same OS user. An undecryptable file loads as a `Crypto` error with
+  a fixed message; saving the key again overwrites it. The Secret Service is not used (absent on
+  headless boxes; `keyring`'s pure-Rust backend needs a second `zbus` major; a locked collection
+  can block on an unlock prompt). `acc-update`'s snapshot excludes `.secrets`.
+  Pinned by `tests/file_api_key_store.rs` (temp dirs, explicit machine binding only).
 - **`udp_transport` is untested** — it needs the network.
 - **Pre-JSON WinUI installs are not readable.** A PC whose `app-settings.json` never got written
   (so, one that never saved settings after that file was introduced) still has its values in

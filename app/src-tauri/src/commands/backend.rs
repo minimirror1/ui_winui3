@@ -44,7 +44,7 @@ use acc_backend::snapshot::{
 };
 use acc_backend::TrafficTap;
 use acc_core::country;
-use acc_core::secret::{ApiKeyStore, KeyringApiKeyStore};
+use acc_core::secret::ApiKeyStore;
 use acc_core::settings::{reported_sw_version, BackendServerObjectMappingSource, BackendSettings};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -331,7 +331,7 @@ pub async fn backend_save_settings(
         });
     }
 
-    let client = catalog_client_with(&state, build_config(&core_settings))?;
+    let client = catalog_client_with(&state, build_config(&core_settings, &state.api_key_store))?;
     let result = client
         .update_pc_metadata(
             &core_settings.store_id,
@@ -466,8 +466,8 @@ pub(crate) fn traffic_tap(state: &AppState) -> Option<Arc<dyn TrafficTap>> {
 /// `BackendConfig` for the catalog client — the API key is read fresh from the credential store
 /// on every call and never cached in `AppState`, so it never outlives the single exchange it
 /// authenticates. `commands/ops.rs` reuses this rather than building its own `BackendConfig`.
-pub(crate) fn build_config(settings: &BackendSettings) -> BackendConfig {
-    let api_key = KeyringApiKeyStore::new().load().unwrap_or_default();
+pub(crate) fn build_config(settings: &BackendSettings, api_keys: &impl ApiKeyStore) -> BackendConfig {
+    let api_key = api_keys.load().unwrap_or_default();
     BackendConfig {
         is_backend_sync_enabled: settings.is_sync_enabled,
         base_url: settings.base_url.clone(),
@@ -489,7 +489,7 @@ pub(crate) fn catalog_client(
             .backend_settings
             .lock()
             .expect("backend settings mutex poisoned");
-        build_config(&settings)
+        build_config(&settings, &state.api_key_store)
     };
     catalog_client_with(state, config)
 }
@@ -511,8 +511,9 @@ fn catalog_client_with(
 /// `IBackendApiKeyStore.Load` presence check — `ApiKeyPromptDialog`/`ConnectionSection`'s "key is
 /// set" indicator. Never returns the key itself (see the module doc).
 #[tauri::command]
-pub fn api_key_get_presence() -> Result<bool, String> {
-    KeyringApiKeyStore::new()
+pub fn api_key_get_presence(state: State<AppState>) -> Result<bool, String> {
+    state
+        .api_key_store
         .load()
         .map(|key| !key.trim().is_empty())
         .map_err(|err| err.to_string())
@@ -521,8 +522,8 @@ pub fn api_key_get_presence() -> Result<bool, String> {
 /// `IBackendApiKeyStore.Save` — a blank key deletes the credential, as in WinUI. Returns the
 /// presence after the write so the caller can refresh its indicator without a second round trip.
 #[tauri::command]
-pub fn api_key_set(api_key: String) -> Result<bool, String> {
-    let store = KeyringApiKeyStore::new();
+pub fn api_key_set(state: State<AppState>, api_key: String) -> Result<bool, String> {
+    let store = &state.api_key_store;
     store.save(&api_key).map_err(|err| err.to_string())?;
     store
         .load()

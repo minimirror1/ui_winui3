@@ -131,7 +131,7 @@ pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Resul
             .backend_settings
             .lock()
             .expect("backend settings mutex poisoned");
-        build_config(&settings)
+        build_config(&settings, &state.api_key_store)
     };
 
     // Ask before building: a shut gate must not even construct a client.

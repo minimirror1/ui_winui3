@@ -7,6 +7,7 @@ use acc_backend::dashboard_sync::DeviceRoster;
 use acc_backend::{BackendServiceSupervisor, BackendTrafficTap};
 use acc_core::migrate;
 use acc_core::paths::SettingsPaths;
+use acc_core::secret::KeyringApiKeyStore;
 use acc_core::settings::{AppSettings, BackendSettings};
 use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
@@ -57,6 +58,10 @@ pub struct AppState {
     /// never here; it lives in the platform credential store (`acc_core::secret`).
     pub backend_settings: Mutex<BackendSettings>,
     pub backend_settings_file: PathBuf,
+    /// The X-API-Key store: Credential Manager on Windows, an encrypted owner-only file under
+    /// the data directory elsewhere (`acc_core::secret`). Holds no key itself — every call reads
+    /// or writes the platform store.
+    pub api_key_store: KeyringApiKeyStore,
     /// `operating-hours-cache.json` — the last schedule `ops_load_from_server` fetched, read back
     /// when the server is unreachable (Phase 9k, port of `OperatingHoursCache`).
     pub operating_hours_cache_file: PathBuf,
@@ -167,6 +172,7 @@ impl AppState {
         let settings = AppSettings::load(&settings_file);
         let backend_settings_file = paths.backend_settings_file();
         let backend_settings = BackendSettings::load(&backend_settings_file);
+        let api_key_store = KeyringApiKeyStore::with_data_dir(paths.root());
         let operating_hours_cache_file = paths.operating_hours_cache_file();
         let saved_devices_file = paths.saved_devices_file();
         let serial = SerialConnectionState {
@@ -179,6 +185,7 @@ impl AppState {
             settings_file,
             backend_settings: Mutex::new(backend_settings),
             backend_settings_file,
+            api_key_store,
             operating_hours_cache_file,
             saved_devices_file,
             serial: Mutex::new(serial),

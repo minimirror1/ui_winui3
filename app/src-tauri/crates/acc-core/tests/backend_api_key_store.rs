@@ -2,9 +2,9 @@
 //! directly — `BackendSettingsSourceTests` only greps the C# source for `RetrieveAll()`.
 //!
 //! Everything here runs against [`MemoryApiKeyStore`], never a real credential store: no test in
-//! this crate reads or writes an OS secret. `KeyringApiKeyStore` is covered only by the manual
-//! Windows check listed in README.md, because off Windows `keyring` is a mock and a passing test
-//! would prove nothing about the Credential Manager.
+//! this crate reads or writes an OS secret. `KeyringApiKeyStore`'s Windows path is covered only by
+//! the manual check listed in README.md, because no test off Windows can prove anything about the
+//! Credential Manager. The Unix file store has its own temp-dir tests in `file_api_key_store.rs`.
 
 use acc_core::secret::{ApiKeyStore, MemoryApiKeyStore, API_KEY_ACCOUNT, API_KEY_SERVICE};
 

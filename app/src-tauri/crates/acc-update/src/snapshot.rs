@@ -36,7 +36,10 @@ pub const KEEP_SNAPSHOTS: usize = 2;
 pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Directories never copied (top level of the data directory; compared ignoring ASCII case, like NTFS).
-pub const EXCLUDED_DIRS: &[&str] = &["backups", "updates", "logs", "EBWebView"];
+///
+/// `.secrets` is `acc_core::secret::SECRETS_DIR` — the encrypted API key and its install key
+/// (non-Windows builds). Key material must never be duplicated into a backup.
+pub const EXCLUDED_DIRS: &[&str] = &["backups", "updates", "logs", "EBWebView", ".secrets"];
 
 /// Files never copied: the update machinery's own state, which must not travel back in a restore.
 pub const EXCLUDED_FILES: &[&str] = &[
@@ -399,6 +402,37 @@ mod tests {
         use ListedKind::*;
         let listing = [listed("logs", File), listed("launch-state.json", Dir)];
         assert_eq!(names(plan(&listing)), ["launch-state.json", "logs"]);
+    }
+
+    #[test]
+    fn the_secrets_dir_is_never_planned_in_any_case() {
+        use ListedKind::*;
+        let listing = [
+            listed(".secrets", Dir),
+            listed(".SECRETS", Dir),
+            listed("keep.json", File),
+        ];
+        assert_eq!(names(plan(&listing)), ["keep.json"]);
+    }
+
+    #[test]
+    fn a_snapshot_never_copies_the_api_key_store() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_data_dir(dir.path());
+        let secrets = dir.path().join(".secrets");
+        fs::create_dir_all(&secrets).unwrap();
+        fs::write(secrets.join("api-key.enc"), b"ciphertext").unwrap();
+        fs::write(secrets.join("install.key"), [7u8; 32]).unwrap();
+
+        let report = take_snapshot(dir.path(), "1.1.19", t(0)).unwrap();
+
+        assert!(!report.copied.iter().any(|name| name == ".secrets"));
+        assert!(!report.dir.join(".secrets").exists());
+        assert!(!relative_files(&report.dir)
+            .iter()
+            .any(|f| f.contains("api-key") || f.contains("install.key")));
+        // The live store is left where it is.
+        assert!(secrets.join("api-key.enc").exists());
     }
 
     #[test]
