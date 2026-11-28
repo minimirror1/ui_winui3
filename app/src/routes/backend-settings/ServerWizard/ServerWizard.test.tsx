@@ -821,6 +821,50 @@ describe("ServerWizard", () => {
       expect(screen.queryByText(/0대|0개/)).not.toBeInTheDocument();
     });
 
+    it("review store row for a new store shows country, address, time zone, coordinates and default hours", async () => {
+      const base = readyToRegister();
+      seedProgress({
+        ...base,
+        store: {
+          ...base.store,
+          choice: { kind: "new", name: "Seongsu", address: " 서울 성동구 아차산로 1 ", timezone: "Asia/Seoul", lat: "37.5446", lng: "127.0557" },
+        },
+      });
+      renderWizard();
+      await resume();
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText(/^Seongsu — 새로 만들어요 \(대한민국\)$/)).toBeInTheDocument();
+      expect(screen.getByText("서울 성동구 아차산로 1")).toBeInTheDocument();
+      expect(
+        screen.getByText("시간대 Asia/Seoul · 위도 37.5446, 경도 127.0557 · 기본 운영시간 매일 09:00–18:00"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/기존 매장/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["no time zone, no coordinates", { timezone: "", lat: "", lng: "" }, "기본 운영시간 매일 09:00–18:00"],
+      ["latitude only", { timezone: "", lat: "37.5", lng: " " }, "위도 37.5 · 기본 운영시간 매일 09:00–18:00"],
+      ["time zone only", { timezone: "Asia/Seoul", lat: "", lng: "" }, "시간대 Asia/Seoul · 기본 운영시간 매일 09:00–18:00"],
+    ])("review store row for a new store (%s) leaves out absent parts", async (_label, optional, details) => {
+      const base = readyToRegister();
+      seedProgress({ ...base, store: { ...base.store, choice: { kind: "new", name: "Seongsu", address: "Seoul", ...optional } } });
+      renderWizard();
+      await resume();
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText(details)).toBeInTheDocument();
+      expect(screen.queryByText(/시간대\s*·|위도\s*,|경도\s*·|위도 0|경도 0/)).not.toBeInTheDocument();
+    });
+
+    it("review store row for an existing store stays a single 기존 매장 line", async () => {
+      getStoreDetail.mockResolvedValue(detail("s1", []));
+      seedProgress({ ...readyToRegister(), store: { ...seedBase().store, choice: { kind: "existing", storeId: "s1", storeName: "Dosan" } } });
+      renderWizard();
+      await resume();
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText("Dosan — 기존 매장")).toBeInTheDocument();
+      expect(screen.queryByText(/기본 운영시간|새로 만들어요/)).not.toBeInTheDocument();
+    });
+
     it("while registering no 나중에 하기 button is in the accessibility tree and Esc does not leave", async () => {
       createStore.mockReturnValueOnce(new Promise(() => {}));
       seedProgress(readyToRegister());

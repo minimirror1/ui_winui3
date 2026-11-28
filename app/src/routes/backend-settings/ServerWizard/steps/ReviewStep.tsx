@@ -2,16 +2,17 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
-import { effectivePcName, effectiveStoreName, pcNeedsRename } from "../commitPlan";
+import { DEFAULT_CLOSE, DEFAULT_OPEN, effectivePcName, effectiveStoreName, pcNeedsRename } from "../commitPlan";
 import { DEFAULT_BASE_URL, hostOf, type StepProps } from "../constants";
-import { keptList } from "../format";
+import { countryName, keptList } from "../format";
+import { parseInvariantFloat } from "../invariantFloat";
 import type { StepId } from "../machine";
 import { summarizeRows } from "../suggestMappings";
 import { WizardFrame } from "../WizardFrame";
 
 /** Screen 6a (§B.8): the summary, each line with a 바꾸기 link, the sync switch, and 등록하기. */
 export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: StepProps & { onRegister: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const interval = useBackendSettingsStore((s) => s.syncIntervalSeconds);
   const apiKeyPresent = useBackendSettingsStore((s) => s.apiKeyPresent);
   const summary = summarizeRows(state.devices.rows);
@@ -33,6 +34,41 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
       : pcNeedsRename(state)
         ? t("RegWizard_Review_PcRename")
         : t("RegWizard_Review_PcExisting");
+
+  // A new store shows what POST /stores will write; absent optional parts are left out.
+  const newStore = state.store.choice?.kind === "new" ? state.store.choice : null;
+  const lat = newStore ? parseInvariantFloat(newStore.lat) : null;
+  const lng = newStore ? parseInvariantFloat(newStore.lng) : null;
+  const newStoreDetails = newStore
+    ? [
+        newStore.timezone.trim() && t("RegWizard_Review_StoreTimezone", { timezone: newStore.timezone.trim() }),
+        [
+          lat !== null && t("RegWizard_Review_StoreLat", { value: lat }),
+          lng !== null && t("RegWizard_Review_StoreLng", { value: lng }),
+        ]
+          .filter(Boolean)
+          .join(", "),
+        t("RegWizard_Review_StoreHours", { open: DEFAULT_OPEN, close: DEFAULT_CLOSE }),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const storeValue = newStore ? (
+    <>
+      <span className="block">
+        {effectiveStoreName(state)} —{" "}
+        {t("RegWizard_Review_StoreNewIn", { country: countryName(state.store.country, i18n.language) })}
+      </span>
+      {newStore.address.trim() && (
+        <span className="block text-xs text-[hsl(var(--muted-foreground))]">{newStore.address.trim()}</span>
+      )}
+      <span className="block text-xs text-[hsl(var(--muted-foreground))]">{newStoreDetails}</span>
+    </>
+  ) : (
+    <>
+      {effectiveStoreName(state)} — {t("RegWizard_Review_StoreExisting")}
+    </>
+  );
 
   const row = (label: string, value: ReactNode, step: StepId) => (
     <div className="flex items-start gap-3 border-b border-[hsl(var(--border))] py-2 last:border-0">
@@ -70,10 +106,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
         )}
         {row(
           t("RegWizard_Review_Store"),
-          <>
-            {effectiveStoreName(state)} —{" "}
-            {state.store.choice?.kind === "new" ? t("RegWizard_Review_StoreNew") : t("RegWizard_Review_StoreExisting")}
-          </>,
+          storeValue,
           "store",
         )}
         {row(t("RegWizard_Review_Pc"), <>{effectivePcName(state)} — {pcState}</>, "pc")}
