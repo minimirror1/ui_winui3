@@ -76,6 +76,24 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
   const latRef = useRef<HTMLInputElement>(null);
   const lngRef = useRef<HTMLInputElement>(null);
   const countryRef = useRef<HTMLDivElement>(null);
+  const pointerDown = useRef(false);
+
+  useEffect(() => {
+    const down = () => {
+      pointerDown.current = true;
+    };
+    const up = () => {
+      pointerDown.current = false;
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
 
   const loadList = async (country: string) => {
     const mine = ++listGeneration.current;
@@ -179,20 +197,43 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
     dispatch({ type: "NEXT" });
   };
 
+  const fieldError = (key: keyof FormErrors, value: string): string | undefined => {
+    if (key === "name" || key === "address") {
+      if (value.trim()) {
+        return undefined;
+      }
+      return t(key === "name" ? "RegWizard_Store_NewNameRequired" : "RegWizard_Store_NewAddressRequired");
+    }
+    return value.trim() && parseInvariantFloat(value) === null ? t("RegWizard_Field_Number") : undefined;
+  };
+
+  /** Typing never adds an error, but re-checks one already shown so a fixed field clears at once. */
+  const change = (key: keyof FormErrors, value: string) => {
+    setForm({ ...form, [key]: value });
+    setErrors((e) => (e[key] ? { ...e, [key]: fieldError(key, value) } : e));
+  };
+
+  /**
+   * Blur check. When the blur comes from pressing a control, the error line waits until that
+   * press has clicked: inserting it mid-press shifts the layout and the click lands on nothing.
+   */
+  const blurCheck = (key: "name" | "address") => {
+    const value = form[key];
+    const apply = () => setErrors((e) => ({ ...e, [key]: fieldError(key, value) }));
+    if (pointerDown.current) {
+      window.addEventListener("pointerup", () => setTimeout(apply, 0), { once: true });
+    } else {
+      apply();
+    }
+  };
+
   const continueNew = () => {
-    const next: FormErrors = {};
-    if (!form.name.trim()) {
-      next.name = t("RegWizard_Store_NewNameRequired");
-    }
-    if (!form.address.trim()) {
-      next.address = t("RegWizard_Store_NewAddressRequired");
-    }
-    if (form.lat.trim() && parseInvariantFloat(form.lat) === null) {
-      next.lat = t("RegWizard_Field_Number");
-    }
-    if (form.lng.trim() && parseInvariantFloat(form.lng) === null) {
-      next.lng = t("RegWizard_Field_Number");
-    }
+    const next: FormErrors = {
+      name: fieldError("name", form.name),
+      address: fieldError("address", form.address),
+      lat: fieldError("lat", form.lat),
+      lng: fieldError("lng", form.lng),
+    };
     setErrors(next);
     const first = next.name ? nameRef : next.address ? addressRef : next.lat ? latRef : next.lng ? lngRef : null;
     if (first) {
@@ -444,8 +485,8 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                 className="w-full"
                 placeholder={t("RegWizard_Store_NewNamePlaceholder")}
                 value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
-                onBlur={() => setErrors((e) => ({ ...e, name: form.name.trim() ? undefined : t("RegWizard_Store_NewNameRequired") }))}
+                onChange={(event) => change("name", event.target.value)}
+                onBlur={() => blurCheck("name")}
               />
             )}
           </WizardField>
@@ -467,10 +508,8 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                 className="w-full"
                 placeholder={t("RegWizard_Store_NewAddressPlaceholder")}
                 value={form.address}
-                onChange={(event) => setForm({ ...form, address: event.target.value })}
-                onBlur={() =>
-                  setErrors((e) => ({ ...e, address: form.address.trim() ? undefined : t("RegWizard_Store_NewAddressRequired") }))
-                }
+                onChange={(event) => change("address", event.target.value)}
+                onBlur={() => blurCheck("address")}
               />
             )}
           </WizardField>
@@ -491,7 +530,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                       inputMode="decimal"
                       placeholder={t("RegWizard_Store_LatPlaceholder")}
                       value={form.lat}
-                      onChange={(event) => setForm({ ...form, lat: event.target.value })}
+                      onChange={(event) => change("lat", event.target.value)}
                     />
                   )}
                 </WizardField>
@@ -504,7 +543,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                       inputMode="decimal"
                       placeholder={t("RegWizard_Store_LngPlaceholder")}
                       value={form.lng}
-                      onChange={(event) => setForm({ ...form, lng: event.target.value })}
+                      onChange={(event) => change("lng", event.target.value)}
                     />
                   )}
                 </WizardField>

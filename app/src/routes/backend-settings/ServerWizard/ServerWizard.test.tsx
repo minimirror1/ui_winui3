@@ -444,6 +444,72 @@ describe("ServerWizard", () => {
       expect(createStore).not.toHaveBeenCalled();
     });
 
+    it("a fixed field's error clears as soon as its value is valid; typing adds no new error", async () => {
+      await openStore([]);
+      fireEvent.click(await screen.findByRole("button", { name: "새 매장 만들기" }));
+      fireEvent.click(screen.getByRole("button", { name: "더 입력하기 (선택)" }));
+      fireEvent.change(screen.getByLabelText("위도"), { target: { value: "abc" } });
+      fireEvent.change(screen.getByLabelText("경도"), { target: { value: "x" } });
+      fireEvent.click(screen.getByRole("button", { name: "새 매장으로 계속" }));
+
+      const name = screen.getByLabelText(/매장 이름/);
+      const address = screen.getByLabelText(/주소/);
+      const lat = screen.getByLabelText("위도");
+      const lng = screen.getByLabelText("경도");
+      for (const input of [name, address, lat, lng]) {
+        expect(input).toHaveAttribute("aria-invalid", "true");
+      }
+      expect(screen.getAllByText("숫자로 넣어 주세요 (예: 37.5245).")).toHaveLength(2);
+
+      fireEvent.change(name, { target: { value: "Dosan" } });
+      expect(screen.queryByText("매장 이름을 넣어 주세요.")).not.toBeInTheDocument();
+      expect(name).not.toHaveAttribute("aria-invalid", "true");
+
+      fireEvent.change(address, { target: { value: "Seoul" } });
+      expect(screen.queryByText("주소를 넣어 주세요.")).not.toBeInTheDocument();
+
+      fireEvent.change(lat, { target: { value: "37.5446" } });
+      expect(screen.getAllByText("숫자로 넣어 주세요 (예: 37.5245).")).toHaveLength(1);
+      expect(lat).not.toHaveAttribute("aria-invalid", "true");
+
+      // Still invalid → the existing error stays; then valid → gone.
+      fireEvent.change(lng, { target: { value: "127.0x" } });
+      expect(lng).toHaveAttribute("aria-invalid", "true");
+      fireEvent.change(lng, { target: { value: "127.0595" } });
+      expect(screen.queryByText("숫자로 넣어 주세요 (예: 37.5245).")).not.toBeInTheDocument();
+
+      // Emptying a now-clean field does not raise a new error while typing.
+      fireEvent.change(name, { target: { value: "" } });
+      expect(screen.queryByText("매장 이름을 넣어 주세요.")).not.toBeInTheDocument();
+      expect(createStore).not.toHaveBeenCalled();
+    });
+
+    it("blurring an empty name by pressing 더 입력하기 opens it on the first click; the error follows the click", async () => {
+      await openStore([]);
+      fireEvent.click(await screen.findByRole("button", { name: "새 매장 만들기" }));
+      const name = screen.getByLabelText(/매장 이름/);
+      const more = screen.getByRole("button", { name: "더 입력하기 (선택)" });
+
+      // Browser order for a press: pointerdown → blur/focus → pointerup → click.
+      fireEvent.pointerDown(more);
+      fireEvent.blur(name, { relatedTarget: more });
+      expect(screen.queryByText("매장 이름을 넣어 주세요.")).not.toBeInTheDocument();
+      fireEvent.pointerUp(more);
+      fireEvent.click(more);
+
+      expect(more).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByLabelText("위도")).toBeInTheDocument();
+      expect(await screen.findByText("매장 이름을 넣어 주세요.")).toBeInTheDocument();
+    });
+
+    it("leaving an empty name with the keyboard flags it right away", async () => {
+      await openStore([]);
+      fireEvent.click(await screen.findByRole("button", { name: "새 매장 만들기" }));
+      fireEvent.blur(screen.getByLabelText(/매장 이름/));
+
+      expect(screen.getByText("매장 이름을 넣어 주세요.")).toBeInTheDocument();
+    });
+
     it("a 5xx store list shows the server block; 다시 시도 reloads", async () => {
       getStoreList.mockRejectedValueOnce("<html><body>503 Service Unavailable</body></html>");
       seedProgress({ ...seedBase(), step: "store" });
