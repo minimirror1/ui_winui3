@@ -7,12 +7,15 @@ import { buildMappingRows } from "./mapping";
 /**
  * Port of the "오브제 매핑" list (`BackendSettingsPage.xaml:295-352`) plus the edit entry point —
  * this component stays read-only (displays [`buildMappingRows`]'s projection); editing happens in
- * the setup wizard's devices-only screen, opened from the button here.
+ * the setup wizard's devices-only screen, opened from the button here (shown only once registered;
+ * it is the page's only entry to that screen).
  */
 export function MappingList() {
   const { t } = useTranslation();
   const serverObjects = useBackendSettingsStore((state) => state.serverObjects);
   const deviceObjectMappings = useBackendSettingsStore((state) => state.deviceObjectMappings);
+  // Same "registered" rule as RegistrationStatusCard: nothing to fix before registration.
+  const registered = useBackendSettingsStore((state) => Boolean(state.storeId && state.pcId));
   const navigate = useNavigate();
 
   const rows = buildMappingRows(
@@ -25,9 +28,11 @@ export function MappingList() {
     <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">{t("BackendSettings_Mapping_Header.Text")}</h2>
-        <Button type="button" variant="outline" onClick={() => navigate("/setup/server/connect?step=devices")}>
-          {t("RegStatus_FixDevices")}
-        </Button>
+        {registered && (
+          <Button type="button" variant="outline" onClick={() => navigate("/setup/server/connect?step=devices")}>
+            {t("RegStatus_FixDevices")}
+          </Button>
+        )}
       </div>
 
       {rows.length === 0 ? (

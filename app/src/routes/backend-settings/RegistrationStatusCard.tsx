@@ -11,7 +11,8 @@ import { countryName, formatSavedAt, relativeTime, WIZARD_PATH } from "./ServerW
 
 /**
  * `/setup/server`'s lead card (§D): "not connected yet → one button" or "connected → what, and
- * the two fixes". Every entry into the wizard starts here.
+ * the fix". The devices-only fix lives in MappingList's header, next to the mapping it edits.
+ * Every other entry into the wizard starts here.
  */
 export function RegistrationStatusCard() {
   const { t, i18n } = useTranslation();
@@ -161,9 +162,6 @@ export function RegistrationStatusCard() {
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => navigate(progress ? WIZARD_PATH : `${WIZARD_PATH}?step=edit`)}>
           {progress ? t("RegStatus_Continue") : t("RegStatus_Edit")}
-        </Button>
-        <Button variant="outline" onClick={() => navigate(`${WIZARD_PATH}?step=devices`)}>
-          {t("RegStatus_FixDevices")}
         </Button>
         <Link to="/diagnostics/status" className="px-2 text-sm underline">
           {t("RegStatus_OpenDiagnostics")}

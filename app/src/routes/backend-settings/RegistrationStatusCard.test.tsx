@@ -66,6 +66,7 @@ describe("RegistrationStatusCard", () => {
     expect(screen.getByRole("heading", { name: "아직 매장 서버에 연결되지 않았어요" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "매장 서버 연결 시작" }));
     expect(screen.getByLabelText("path")).toHaveTextContent("/setup/server/connect");
+    expect(screen.queryByRole("button", { name: "장치 연결 고치기" })).not.toBeInTheDocument();
   });
 
   it("with saved progress: 이어서 하기 and 처음부터 (which clears it)", () => {
@@ -124,12 +125,12 @@ describe("RegistrationStatusCard", () => {
     expect(useBackendSettingsStore.getState().isSyncEnabled).toBe(false);
   });
 
-  it("등록 수정 and 장치 연결 고치기 open the wizard in edit / devices-only mode", () => {
+  it("등록 수정 opens the wizard in edit mode; 장치 연결 고치기 is left to the mapping panel", () => {
     useBackendSettingsStore.setState(registered);
     renderCard();
 
-    fireEvent.click(screen.getByRole("button", { name: "장치 연결 고치기" }));
-    expect(screen.getByLabelText("path")).toHaveTextContent("/setup/server/connect?step=devices");
+    expect(screen.queryByRole("button", { name: "장치 연결 고치기" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "연결 진단 열기" })).toHaveAttribute("href", "/diagnostics/status");
     fireEvent.click(screen.getByRole("button", { name: "등록 수정" }));
     expect(screen.getByLabelText("path")).toHaveTextContent("/setup/server/connect?step=edit");
   });

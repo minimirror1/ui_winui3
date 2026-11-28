@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { ServerTab } from "./ServerTab";
 
@@ -15,10 +15,16 @@ vi.mock("@/ipc/backend", () => ({
   backendConnectionTestQuiet: vi.fn().mockReturnValue(new Promise(() => {})),
 }));
 
+function LocationProbe() {
+  const location = useLocation();
+  return <output aria-label="path">{location.pathname + location.search}</output>;
+}
+
 function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <ServerTab />
+      <LocationProbe />
     </MemoryRouter>,
   );
 }
@@ -43,6 +49,8 @@ describe("ServerTab", () => {
     expect(screen.getByText("아직 매장 서버에 연결되지 않았어요")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "매장 서버 연결 시작" })).toBeInTheDocument();
     expect(screen.getByText("오브제 매핑")).toBeInTheDocument();
+    // Nothing registered yet → nothing to fix.
+    expect(screen.queryByRole("button", { name: "장치 연결 고치기" })).not.toBeInTheDocument();
     // Folded by default — the cascade, connection info and the old 저장 are not mounted.
     expect(screen.queryByText("서버 선택")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "저장" })).not.toBeInTheDocument();
@@ -57,6 +65,17 @@ describe("ServerTab", () => {
       screen.getByRole("link", { name: "서버 연결 테스트는 진단 › 연결 상태에서 실행합니다" }),
     ).toHaveAttribute("href", "/diagnostics/status");
     expect(screen.getByText("직접 바꾸면 서버 연결이 끊길 수 있어요. 보통은 위의 '등록 수정'을 쓰세요.")).toBeInTheDocument();
+  });
+
+  it("registered: exactly one 장치 연결 고치기 on the page, opening the devices-only wizard", async () => {
+    useBackendSettingsStore.setState({ storeId: "s1", pcId: "p1", serverObjects: [{ objectId: "o1", objectName: "Arm" }] });
+    renderAt("/setup/server");
+    await flush();
+
+    const buttons = screen.getAllByRole("button", { name: "장치 연결 고치기" });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(screen.getByLabelText("path")).toHaveTextContent("/setup/server/connect?step=devices");
   });
 
   it("shows the friendly PC-sync status message with the raw detail in a title tooltip", async () => {
