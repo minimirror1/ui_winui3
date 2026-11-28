@@ -58,6 +58,8 @@ describe("classifyWizardError", () => {
     ["<html><title>409 Conflict</title></html>", "Conflict"],
     ['{"errorCode":"DUPLICATE"}', "Conflict"],
     ["operation timed out", "Timeout"],
+    // acc-backend `ReqwestTransport` on a stalled server (leak audit M3).
+    ["Backend request timed out: error sending request for url (http://127.0.0.1:8080/v1/service/stores?country_code=KR)", "Timeout"],
     ["connection refused", "Network"],
     ["400 Bad Request", "BadRequest"],
     ['{"errorCode":"VALIDATION_ERROR"}', "BadRequest"],

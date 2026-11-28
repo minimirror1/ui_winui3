@@ -13,7 +13,7 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
@@ -456,6 +456,18 @@ pub const REST_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// here instead of holding the caller (and its socket) forever.
 pub const REST_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long one user-initiated backend command (store list/detail, PC/object CRUD, operating
+/// hours) may take before its IPC call fails instead of staying pending
+/// ([`ReqwestTransport::shared_command`]).
+pub const COMMAND_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long an idle keep-alive connection stays in a timed client's pool.
+pub const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The one client behind [`ReqwestTransport::shared_command`]. It holds no credentials — the base
+/// URL and auth headers travel on each [`HttpRequest`] — so sharing it never serves stale settings.
+static COMMAND_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
 /// The only transport that opens a socket.
 ///
 /// C# gives the SSE client `Timeout = Timeout.InfiniteTimeSpan` because a healthy power stream
@@ -488,9 +500,26 @@ impl ReqwestTransport {
         reqwest::Client::builder()
             .connect_timeout(connect)
             .timeout(total)
+            .pool_idle_timeout(POOL_IDLE_TIMEOUT)
             .build()
             .map(|client| Self { client })
             .map_err(|error| TransportError::new(error.to_string()))
+    }
+
+    /// The process-wide transport for backend commands: built once with [`REST_CONNECT_TIMEOUT`]
+    /// and [`COMMAND_REQUEST_TIMEOUT`], then cloned (a `reqwest::Client` clone shares its
+    /// connection pool), so repeated commands reuse keep-alive connections instead of opening a
+    /// new one per call.
+    pub fn shared_command() -> Result<Self, TransportError> {
+        COMMAND_CLIENT
+            .get_or_init(|| {
+                Self::with_timeouts(REST_CONNECT_TIMEOUT, COMMAND_REQUEST_TIMEOUT)
+                    .map(|transport| transport.client)
+                    .map_err(|error| error.message)
+            })
+            .clone()
+            .map(Self::with_client)
+            .map_err(TransportError::new)
     }
 
     /// A transport over a client the caller already configured.
@@ -518,6 +547,17 @@ impl ReqwestTransport {
     }
 }
 
+/// `reqwest` words a timeout as plain "error sending request for url (…)", which the UI's error
+/// classification (`/timed out|timeout/i` in `serverErrorText.ts`) cannot tell from any other
+/// failure; prefix it so a stalled backend reads as a timeout.
+fn transport_error(error: reqwest::Error) -> TransportError {
+    if error.is_timeout() {
+        TransportError::new(format!("Backend request timed out: {error}"))
+    } else {
+        TransportError::new(error.to_string())
+    }
+}
+
 impl HttpTransport for ReqwestTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
         let builder = self.build(&request);
@@ -525,12 +565,12 @@ impl HttpTransport for ReqwestTransport {
             let response = builder
                 .send()
                 .await
-                .map_err(|error| TransportError::new(error.to_string()))?;
+                .map_err(transport_error)?;
             let status = response.status().as_u16();
             let body = response
                 .text()
                 .await
-                .map_err(|error| TransportError::new(error.to_string()))?;
+                .map_err(transport_error)?;
 
             Ok(HttpResponse { status, body })
         })
@@ -544,7 +584,7 @@ impl SseTransport for ReqwestTransport {
             let response = builder
                 .send()
                 .await
-                .map_err(|error| TransportError::new(error.to_string()))?;
+                .map_err(transport_error)?;
 
             Ok(SseResponse {
                 status: response.status().as_u16(),
@@ -566,7 +606,7 @@ impl SseBody for ReqwestSseBody {
                 .chunk()
                 .await
                 .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
-                .map_err(|error| TransportError::new(error.to_string()))
+                .map_err(transport_error)
         })
     }
 }

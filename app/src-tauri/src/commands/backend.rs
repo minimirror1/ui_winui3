@@ -495,12 +495,13 @@ pub(crate) fn catalog_client(
 }
 
 /// [`catalog_client`] over an explicit config, for `backend_save_settings`, which must use the
-/// settings it just saved rather than re-reading the lock.
+/// settings it just saved rather than re-reading the lock. The transport is the shared, timed,
+/// pooled one; the config (URL + credentials) is still this call's own.
 fn catalog_client_with(
     state: &AppState,
     config: BackendConfig,
 ) -> Result<BackendServerCatalogClient<ReqwestTransport>, String> {
-    let transport = ReqwestTransport::new().map_err(|err| err.to_string())?;
+    let transport = ReqwestTransport::shared_command().map_err(|err| err.to_string())?;
     Ok(BackendServerCatalogClient::new(
         transport,
         config,
