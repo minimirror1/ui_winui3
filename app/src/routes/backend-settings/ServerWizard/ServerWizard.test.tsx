@@ -953,9 +953,9 @@ describe("ServerWizard", () => {
       );
       expect(connTest).toHaveBeenLastCalledWith(null);
       expect(screen.getByText("✓ 서버 연결 정상")).toBeInTheDocument();
-      expect(screen.getByText("이 PC가 Seongsu 매장에 Counter라는 이름으로 등록됐어요.")).toBeInTheDocument();
+      expect(screen.getByText("이 PC를 서버에 등록했어요. 매장: 'Seongsu' · PC 이름: 'Counter'")).toBeInTheDocument();
       // A newly created store says so and names the default hours it got.
-      expect(screen.getByText("Seongsu 매장을 서버에 새로 만들었어요.")).toBeInTheDocument();
+      expect(screen.getByText("서버에 새 매장을 만들었어요: 'Seongsu'")).toBeInTheDocument();
       expect(screen.getByText(/기본 운영시간\(매일 09:00–18:00\)을 넣어 뒀어요/)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "운영시간 맞추기" })).toHaveAttribute("href", "/setup/hours");
       expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -1050,9 +1050,9 @@ describe("ServerWizard", () => {
 
       expect(await heading("연결이 끝났어요")).toBeInTheDocument();
       expect(createStore).not.toHaveBeenCalled();
-      expect(screen.getByText("이 PC가 Dosan 매장에 TEST라는 이름으로 등록됐어요.")).toBeInTheDocument();
+      expect(screen.getByText("이 PC를 서버에 등록했어요. 매장: 'Dosan' · PC 이름: 'TEST'")).toBeInTheDocument();
       expect(screen.queryByText(/\(으\)로|TEST으로/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/새로 만들|기본 운영시간/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/새 매장을 만들|기본 운영시간/)).not.toBeInTheDocument();
     });
 
     it("while registering no 나중에 하기 button is in the accessibility tree and Esc does not leave", async () => {
