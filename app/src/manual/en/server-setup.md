@@ -3,9 +3,9 @@ id: server-setup
 title: Store and server connection settings
 section: setup
 order: 20
-summary: The connection wizard walks you through the server check, API key, store and PC, device links and registration.
+summary: The connection wizard walks you through server → API key → store → this PC → devices → review → register, and can create a new store.
 since: 1.1.7
-keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, connection wizard#등록-마법사, registration status, object#오브제-매핑, mapping#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
+keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, connection wizard#등록-마법사, 등록 마법사#등록-마법사, do it later#이어서-하기, continue#이어서-하기, resume#이어서-하기, registration status#등록-상태-카드, edit registration#등록-상태-카드, open connection diagnostics#등록-상태-카드, new store#새-매장, 새 매장#새-매장, create store#새-매장, country#새-매장, 국가#새-매장, address#새-매장, latitude#새-매장, longitude#새-매장, time zone#새-매장, duplicate name#새-매장, default hours#새-매장, PC matching#pc-매칭, which PC is this#pc-매칭, register as a new PC#pc-매칭, rename PC#pc-매칭, reinstall#pc-매칭, replaced PC#pc-매칭, register only#등록-마무리, 등록만#등록-마무리, connect now#등록-마무리, 바로 연결#등록-마무리, object#오브제-매핑, mapping#오브제-매핑, fix device links#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
 screens: [setup/server]
 ---
 
@@ -14,16 +14,10 @@ screens: [setup/server]
 **Setup › Store & server** is the screen that attaches this PC to the store server.
 *Compare and sync the server catalog with this PC's local backend settings.*
 
-The **registration status card** at the top is where everything starts. The **Object mapping**
-list sits beside it, and the former screen (server selection, connection info, local PC settings
-and their **Save**) is folded under **Advanced settings (for support)** — normally you never
-need to open it.
-
-- Not connected yet: the card says **Not connected to the store server yet** and offers
-  **Connect to the store server**, which opens the [connection wizard](#등록-마법사).
-- Connected: the card lists server, store, this PC, linked devices, server sync, last sync and
-  the [API key](#api-키). The **Server sync** switch saves as soon as you flip it. **Edit registration** opens
-  the wizard filled in with the current values; **Fix device links** opens only the devices screen.
+The [registration status card](#등록-상태-카드) sits at the top left and the
+[Object mapping](#오브제-매핑) card beside it. The former screen (server selection, connection info,
+local PC settings and their **Save**) is folded under **Advanced settings (for support)** — normally
+you never need to open it.
 
 After setup you can re-check any time with **Connection test** in
 [Diagnostics › Connection status](manual:diagnostics-status#서버-연결-테스트).
@@ -31,6 +25,36 @@ After setup you can re-check any time with **Connection test** in
 > [!WARNING]
 > Values inside **Advanced settings** are written only when you press the **Save** inside it.
 > The wizard and the status card save on their own.
+
+## Registration status card {#등록-상태-카드}
+
+Shows at a glance whether this PC is connected to the store server, with buttons for what to do next.
+
+- **Not connected yet** — **Not connected to the store server yet** and a **Connect to the store
+  server** button, which opens the [connection wizard](#등록-마법사). If a registration was left
+  unfinished, a line **On {date} you got as far as {step}.** appears with **Continue** · **Start over**
+  instead.
+- **Connected** — the title is **Connected to the store server** (with sync off,
+  **Registered · sync off**) and the card lists:
+
+| Item | Content |
+|------|---------|
+| **Server** | Server address, followed by **(default)** for the default server |
+| **Store** | Store name · country |
+| **This PC** | The name this PC is registered under |
+| **Linked devices** | Devices linked to server objects; if objects have vanished from the server, **⚠ N not found on the server** |
+| **Server sync** | On/off switch; saved as soon as you flip it |
+| **Last sync** | Last success (e.g. **3 min ago**); after a later failure, **⚠ failed … — Open connection diagnostics** |
+| **API key** | **Saved**, or **⚠ Missing — Add key** → [API key](#api-키) |
+
+Buttons under the card:
+
+- **Edit registration** — opens the wizard filled in with the saved store and PC (starting at the
+  **Server** step, without the intro screen). With an unfinished registration, **Continue** shows here
+  instead.
+- **Open connection diagnostics** — goes to [Diagnostics › Connection status](manual:diagnostics-status).
+
+To fix only the device links, use **Fix device links** on the [Object mapping](#오브제-매핑) card.
 
 ## API key {#api-키}
 
@@ -78,30 +102,107 @@ changes, use the [connection wizard](#등록-마법사).
 
 ## Connection wizard {#등록-마법사}
 
-Walks you through attaching this PC to the store server, one question per screen; about 3–5
-minutes. **Do it later** (or `Esc`) keeps your answers on this PC so you can pick up again with
-**Continue** on the status card. The API key is never kept.
+Walks you through attaching this PC to the store server, one question per card; about 3–5 minutes.
+The top of the card shows the current step and a progress bar (e.g. **3 / 6 · Store**) with the step
+names (**Server → API key → Store → This PC → Devices → Review**); finished steps get a ✓.
+The first time, a **Before you start** screen (what you need and the order) comes first; **Start**
+moves on.
 
-1. **Server** — the default server is right for most stores and is checked as soon as you arrive.
-   For another address open **Use a different server address (advanced)**.
-2. **API key** — as [above](#api-키-변경). With a key already stored, **Keep the saved key** is the default.
-3. **Store** — pick the country (usually pre-filled), search the list and press **Continue with this
-   store**. Missing? **Create a new store** needs only a name and an address; coordinates and time zone
-   are optional, and hours are registered as 09:00–18:00 daily — set the real ones in Operating Hours.
-4. **This PC** — if this PC is already registered in that store it is found for you; otherwise keep
-   or change the name pre-filled from the computer name.
+1. **Server** — the default server is right for most stores and is checked as soon as you arrive
+   (**✓ Connected to the server**). For another address open **Use a different server address (advanced)**.
+2. **API key** — as [above](#api-키-변경). With a key already stored, **Keep the saved key** is the
+   default; **Replace with a new key** changes it only after the new key checks out.
+3. **Store** — pick the **Country** (usually pre-filled) to list its stores. Narrow the list with
+   **Search stores**, pick one and press **Continue with this store**. Each store shows
+   **N PC(s) registered**, and the one this program uses now is marked **Current store**. Missing?
+   Go to **Create a new store** → [Creating a new store](#새-매장)
+4. **This PC** — pick which of the store's PCs this is, or register a new PC → [Picking the PC](#pc-매칭)
 5. **Devices** — pick a server object for each device you found. Same names are paired up front, and
-   a new PC defaults to **Create new**. No devices? **Link later and continue**.
+   a new PC defaults to **Create new: "…"**. No devices? **Link later and continue**.
 6. **Review** — check the summary and press **Register**. Each line's **Change** takes you to that step.
+   The **Turn on server sync** switch is here too. For a new store you also choose
+   [what happens afterwards](#등록-마무리).
 
 **Nothing is created on the server until step 6's Register.** A progress list (create store →
-register PC → create objects → save on this PC → check connection) ticks off one by one; if one
-fails you get the cause, how to fix it, and **Try again** — items already created are not created
-again. When it is done, **All connected** offers **Go to the dashboard** or **Set operating hours**.
+register PC or rename PC → create objects → save on this PC → check connection) ticks off one by one;
+if one fails you get the cause, how to fix it, and **Try again** — items already created are not
+created again. When it is done, **All connected** offers **Go to the dashboard**, **Set operating
+hours** and **Fix device links**.
+
+Once registration connects this program to a store, that store's region (country and time zone)
+is applied once as the default under **Setup › App** › **Country & time zone**
+→ [Store-based default](manual:app-settings#매장-기준)
 
 Errors show **one-line cause + how to fix + action button** (e.g. **The API key doesn't match** →
 **Enter the key again**) instead of the raw server text, which stays under **Details**; **Copy
 details for support** copies what support needs.
+
+### Do it later and Continue {#이어서-하기}
+
+**Do it later** at the top right of the card (or `Esc`) closes the wizard at any point. Your answers
+stay on this PC — only the API key is never kept. When you open it again, **Continue where you left
+off?** asks first: **Continue** or **Start over**. **Continue** on the status card goes to the same
+place. Items already created on the server are not created again.
+
+### Creating a new store {#새-매장}
+
+**Create a new store** on the store step (or **Can't find it? Create a new store** under the list)
+opens **Enter the new store's details**. **Nothing is created yet: the store is added to the server
+only when you press Register on the last step.**
+
+- **Country** — type a code (`SG`) or a country name in Korean, English or a common alias to get
+  suggestions (e.g. **singa** → **Singapore / 싱가포르 / SG**). After you pick one, its name shows under the field. A value not in the list shows
+  **Please pick a country from the list.**
+- **Store name** (required) — the name on the sign is enough.
+- **Address** (required)
+- **More details (optional)** — opens **Time zone** (pre-filled with this PC's time zone, e.g.
+  `Asia/Seoul`) and **Latitude** · **Longitude** (numbers, e.g. `37.5245`). Leave them blank to fix
+  later on the server.
+
+If a field is missing or wrong when you press **Continue with the new store**, a
+**Fields to check: N** box appears at the top of the form; click a field name to jump to it.
+
+If a store with the same name already exists in that country, **A store with this name already
+exists.** and **Show it in the list** appear under the name. Continuing anyway asks once more
+(**A store with this name already exists**): **Use a different name** or **Create anyway**.
+
+A new store is registered with hours **09:00–18:00 every day**. Set the real hours afterwards in
+[Operating Hours](manual:operating-hours#서버-마스터-스케줄).
+
+### Picking the PC {#pc-매칭}
+
+For an existing store, **Which PC is this?** lists every PC registered in that store, with
+**Register as a new PC** at the bottom. Each PC shows **N device(s)**.
+
+- The PC this program uses now has the **Already registered from this computer** badge and is
+  selected from the start.
+- A PC whose name equals this computer's name is marked **Same as this computer's name**.
+- If this PC was reinstalled or replaced, pick its earlier entry. **Picking alone changes nothing on
+  the server.**
+- If you change the **PC name** after picking an existing PC, the server's name is changed when you
+  register (**Rename PC** in the progress list).
+- **Register as a new PC** pre-fills the name from the computer name (or `{store} PC {n}`); keep it or
+  change it. If the store already has a PC with that name, you are told to pick it in the list above.
+  The PC is created when you press Register.
+
+For a new store there is no PC list — just the name.
+
+### After registering a new store {#등록-마무리}
+
+When you create a new store, **What should happen after registering?** appears at the bottom of the
+**Review** step.
+
+| Choice | Server | This program |
+|--------|--------|--------------|
+| **Only register on the server and finish** (default) | Creates the store and the PC | Store/PC settings, device links and country/time zone stay **as they are**; no objects are created |
+| **Connect this program to the new store and PC right away** | Creates the store, PC and any objects needed | **Switches** to the new store and PC; device links and the time-zone default are applied |
+
+- With **register only**, the **Devices** line reads **Device links are not applied this time** and
+  the **Turn on server sync** switch disappears. It ends on **Registered on the server**. To connect
+  this PC to that store later, open the wizard again (**Edit registration**) and pick the store.
+- Use **register only** when this program's connection must not change — for example when you create
+  a store on behalf of another site. If this PC really sits in the new store, choose
+  **connect right away**.
 
 ## Connection info {#서버-접속-정보}
 
@@ -143,11 +244,11 @@ of the card. Items that do not match are in red. For three of them — **Softwar
 ## Object mapping {#오브제-매핑}
 
 A table that links a server object to the device number this PC uses, one to one.
-The columns are **Object name** · **Server object** · **Device number**.
+The columns are **Server object** (the object name, with its ID in small text below) · **Device number**.
 **Device number** shows **—** on rows that are not linked yet; mappings not in the server list
 are marked **Not in current server list**.
 
-To change them press **Fix device links**. The wizard's devices screen opens: pick a server object
+To change them press **Fix device links** at the right of the card header (shown only once registered). The wizard's devices screen opens: pick a server object
 for each device and **Save** — it is written straight away. Picking one object for two devices
 unlinks the first one, with a notice. This screen never creates objects on the server (use
 **Edit registration** for that).

@@ -4,7 +4,7 @@ title: Operating hours sync
 section: setup
 order: 30
 summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
-keywords: [operating hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, weekdays#서버-마스터-스케줄, undo#서버-마스터-스케줄, timeline#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교]
+keywords: [operating hours, 운영시간, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, weekdays#서버-마스터-스케줄, undo#서버-마스터-스케줄, timeline#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교]
 screens: [setup/hours]
 ---
 

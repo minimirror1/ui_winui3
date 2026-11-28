@@ -4,7 +4,7 @@ title: Connection status and the server connection test
 section: troubleshoot
 order: 10
 summary: See the serial, server and time-sync state on one screen, and check the server connection step by step.
-keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, sync now#시간-동기화, offline#서버, online#서버, pass, fail, warning]
+keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, time sync#시간-동기화, 시간 동기화#시간-동기화, sync now#시간-동기화, correction#시간-동기화, internet time#시간-동기화, offline#서버, online#서버, pass, fail, warning]
 screens: [diagnostics/status]
 ---
 
@@ -125,7 +125,11 @@ Two buttons appear once the test finishes.
   **Not synchronized yet** or **Could not reach the time server — using the PC clock**.
   Hover over the latter to see the original error.
 
-The line below that is the time being sent to the devices right now, and it updates every second.
+The line below that is the time being sent to the devices right now, and it updates every second. This
+time and the **Last sync** time are shown in the time zone chosen under
+[Country & time zone](manual:app-settings#국가시간대) in **Setup › App**, with **DST active** added
+during daylight saving time. If the time differs from the store's local time, first check that this
+time zone matches the store ([Store-based default](manual:app-settings#매장-기준)).
 **Sync now** re-aligns it immediately.
 
 > [!NOTE]

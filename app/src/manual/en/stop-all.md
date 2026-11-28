@@ -5,7 +5,7 @@ section: operate
 order: 10
 parent: getting-started
 summary: Stops every scanned device at once. The Esc key opens it too.
-keywords: [stop all, emergency stop, halt, stop, Esc, shortcut, stop everything]
+keywords: [stop all, 전체 정지, emergency stop, halt, stop, Esc, shortcut, stop everything, no response#how-to, stop result#how-to]
 ---
 
 # Stop All

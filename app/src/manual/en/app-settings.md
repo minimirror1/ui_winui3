@@ -4,7 +4,7 @@ title: App settings, updates and release notes
 section: setup
 order: 40
 summary: Change the theme, language, country and time zone, check for and install updates, and read the version history.
-keywords: [app settings, theme#화면-모드, color mode#화면-모드, dark, light, language#언어, country code#국가시간대, time zone#국가시간대, DST#국가시간대, update#업데이트, automatic update#자동-확인, required update#필수-업데이트, updates not set up#설정-안-됨, safe mode#안전-모드, recovery page#안전-모드, settings backup#설정-백업, release notes#릴리즈-노트, version#릴리즈-노트]
+keywords: [app settings, theme#화면-모드, color mode#화면-모드, dark, light, language#언어, country code#국가시간대, country#지역-검색, 국가#지역-검색, time zone#지역-검색, 시간대#지역-검색, time zone search#지역-검색, city#지역-검색, Singapore#지역-검색, UTC#지역-검색, DST#국가시간대, store region#매장-기준, match the store#매장-기준, 매장 기준#매장-기준, time zone mismatch#매장-기준, update#업데이트, 업데이트#업데이트, check now#업데이트, channel#채널, 채널#채널, stable#채널, canary#채널, cancel check#확인-진행, automatic update#자동-확인, required update#필수-업데이트, updates not set up#설정-안-됨, safe mode#안전-모드, recovery page#안전-모드, settings backup#설정-백업, release notes#릴리즈-노트, version#릴리즈-노트]
 screens: [setup/app, release-notes]
 ---
 
@@ -41,17 +41,50 @@ Pick **한국어** or **English**. It changes immediately and is kept for the ne
 
 ## Country & time zone {#국가시간대}
 
-These values are used to build the time sent to the devices.
+These values are used to build the time sent to the devices. Both fields are search boxes: typing
+opens a list of suggestions.
 
-- **Country Code** — *2-letter country code (e.g. KR) — type a code or name and pick from
-  the list*. Type a code (it is upper-cased automatically) or part of a country name and
-  pick from the suggestions; every ISO 3166-1 country is on the list. A code that is not on the
-  list shows an error and is not saved. A listed code is saved when you pick it or when the
-  field loses focus, and the first time zone of that country is selected along with it (when
-  the **Time Zone** list has one).
-- **Time Zone** — pick it from the list. Each entry reads **country code · country name · current
-  offset** (for example `KR 대한민국 +09:00`). The offset is for today's date, so it shifts with
-  daylight saving time. Picking one also changes the country code to match.
+- **Country Code** — *2-letter country code (e.g. KR) — type a code or name and pick from the list*.
+  Every ISO 3166-1 country is listed; each suggestion shows both names and the code, such as
+  **South Korea / 대한민국 / KR**. A code that is not on the list shows **Not an ISO 3166-1 country
+  code. Pick one from the list.** and is not saved. Picking one also selects that country's first
+  time zone under **Time Zone**.
+- **Time Zone** — when closed it shows country · city · current offset, such as
+  **South Korea · Seoul (UTC+9)** (a country with a single zone has no city: **Singapore (UTC+8)**).
+  The offset is for today's date, so it shifts with daylight saving time. Picking one also changes the
+  country code to match.
+
+### How to search {#지역-검색}
+
+Click a field and type; the suggestions narrow as you go. `↑` `↓` move, `Enter` picks, `Esc` closes
+only the list. **Country Code** also saves a listed code you typed when you leave the field;
+**Time Zone** keeps its old value if you leave without picking.
+
+| You type | It finds |
+|----------|----------|
+| **japan**, **대한**, **KR**, **미국** | Countries (Korean name · English name · code · common aliases) |
+| **new york**, **도쿄** | Cities (English or Korean) |
+| **UTC+9**, **+5:30** | Zones at that offset right now |
+
+Typing only a country such as **united states** lists every zone of that country (for example
+**United States · New York (UTC-5)**). With many time-zone matches only the first 50 show, followed by
+**N more. Keep typing to narrow it down.** When no time zone matches you see **No matches**.
+
+### Store-based default {#매장-기준}
+
+When this PC is connected to a store, the store's region (the country and time zone registered on
+the server) becomes the **default** for these fields.
+
+- It is applied automatically **once per store**. A value you change afterwards is never overwritten.
+- Under the fields a line names the store's region, such as
+  **Based on store '{store}': South Korea · UTC+09:00**.
+- When the current values differ from the store in country or offset, a yellow box
+  **The store's region and this time zone differ** shows the store region next to
+  **This PC's setting** (*Operating hours and displayed times may not line up.*).
+  **Match the store** switches to the store's country and time zone. If the difference is
+  intentional you can leave it; the warning never blocks saving.
+- If the store details cannot be read from the server (no key, offline), only the store country
+  saved on this PC is compared.
 
 > [!SINCE 1.1.16]
 > Picking by time zone instead of a fixed per-country offset is how it works from 1.1.16. The
@@ -72,11 +105,32 @@ and install a new version yourself.
 - **Check now** looks for a new version right away. **Install now** starts installing when there
   is a new version to install. While a check, download or install is running, both buttons are
   off.
-- A progress bar shows while the download runs.
+- While downloading, a progress bar and `downloaded MB / total MB (percent)` show.
 - When something fails, the red text says **at which step · and why** (for example
   `Secure connection (TLS) — certificate expired`), and a smaller line under it gives the server
   address that was contacted and how long it took (ms). If it failed after the version to install
   was already found, **Install now** stays on so you can try again.
+
+### Channel {#채널}
+
+**Channel** chooses which releases this PC receives.
+
+- **Stable** — for regular store PCs; the default.
+- **Canary** — gets versions before the general release. Choosing it shows the warning
+  *Canary receives pre-release versions. Use it on test PCs only.*
+
+Changing it applies to both the app and the launcher on this PC, and checks again right away. The
+**Set by:** line below says where the current channel comes from (**the default** · **this PC's
+channel setting** · **the ACC_UPDATE_CHANNEL environment variable**). When the environment variable
+pins the channel it cannot be changed here, and the card says so. It also cannot be changed while a
+check, download or install is running.
+
+### Check progress and Cancel {#확인-진행}
+
+After **Check now** the card shows what is happening (**Contacting the update server… (1/2)**,
+**Trying fallback endpoint 2 of 2**, **Verifying the update manifest and its signature…**), the
+server being contacted (**Contacting:** …) and **Waiting for a reply: N s**. If the reply takes long,
+a note explains how long each request waits. While checking, a **Cancel** button stops that check.
 
 ### Automatic checks {#자동-확인}
 

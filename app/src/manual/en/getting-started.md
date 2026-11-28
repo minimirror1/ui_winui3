@@ -109,13 +109,18 @@ The help dialog has **Open in manual** and **Close** buttons at the bottom.
 After installing on a new store PC, work through the steps below.
 
 1. When the program starts, the **Backend API key** dialog appears. Enter the key and press **Save**.
+   No key yet? Press **Start without API key** and enter it in the wizard in step 4.
    → [Store and server connection settings](manual:server-setup#api-키)
 2. On **Setup › Connection**, set the COM port and baud rate, then connect.
    → [Serial connection settings](manual:serial-connection)
 3. On **Overview**, run **Scan Devices** to find the devices, then save the result as the saved list.
    → [Overview dashboard](manual:dashboard#장치-검색)
-4. On **Setup › Store & server**, register the store, the PC and the objects, and fix up the mapping.
-   → [Store and server connection settings](manual:server-setup)
+4. On **Setup › Store & server**, press **Connect to the store server** and finish the connection wizard
+   (server → API key → store → this PC → devices → review → register). If the store does not exist
+   yet, create it in the wizard.
+   → [Connection wizard](manual:server-setup#등록-마법사)
+   Once registered, **Setup › App**'s country and time zone follow the store.
+   → [Store-based default](manual:app-settings#매장-기준)
 5. On **Setup › Operating hours**, load the server schedule and send it to the devices.
    → [Operating hours sync](manual:operating-hours)
 6. On **Diagnostics › Connection status**, run **Test connection** to confirm everything is healthy.

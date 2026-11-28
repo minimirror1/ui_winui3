@@ -6,7 +6,7 @@ order: 20
 parent: device-detail
 summary: Send motion files to and from the device, and open and edit the settings files stored on it.
 firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
-keywords: [files, motion files#모션-파일, send#장치로-보내기, receive#장치에서-받기, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
+keywords: [files, motion files#모션-파일, motion transfer#전송-진행, 모션 전송#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
 
@@ -67,6 +67,9 @@ Its heading is **Receiving** or **Sending** followed by the file name (for examp
 
 > [!NOTE]
 > Cancelling midway through a send does not leave a half-written file on the device.
+
+If a forced update gets ready during a transfer, the program does not restart until the transfer
+ends → [Automatic checks](manual:app-settings#자동-확인)
 
 ## Device files (advanced) {#장치-파일-고급}
 

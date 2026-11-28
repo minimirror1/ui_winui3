@@ -58,7 +58,8 @@ The vertical strip on the left of the card and the progress bar change color wit
 ### Keyboard shortcut {#단축키}
 
 With a card focused, `Space` toggles play/pause for that card.
-`Tab` moves between cards.
+`Tab` moves between cards. When a button inside the card (**Play** · **Stop** · **Details ›** and so on)
+has focus, `Space` presses only that button — `Space` on **Stop**, for example, only stops.
 
 > [!NOTE]
 > `Space` only works on the **Overview** screen. It does nothing while the cursor is in an

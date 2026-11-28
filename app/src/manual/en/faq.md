@@ -82,13 +82,13 @@ Common causes, step by step.
 | **DNS lookup** | The internet is down or the address is misspelled | Check the network and the address. On a corporate network, check DNS/VPN too |
 | **TCP connect** | A firewall is blocking it, or the server is down | Check the port, whether the server is running, and the firewall |
 | **TLS handshake** | Expired certificate, or a proxy intercepting | Check the server certificate and the proxy settings |
-| **API key authentication** | `HTTP 401` — the key was rejected | **Edit connection info** → set the **X-API-Key** again |
+| **API key authentication** | `HTTP 401` — the key was rejected | **Edit registration** on the status card → **API key** step → **Replace with a new key** |
 | **API key authentication** | `HTTP 403` — no permission | Ask the server administrator for permission for the key |
-| **Store lookup** | `HTTP 404` — the configured store ID is not on the server | Re-pick the store on **Setup › Store & server** and press **Save** |
+| **Store lookup** | `HTTP 404` — the configured store ID is not on the server | Re-pick the store with **Edit registration** on the status card |
 | **Store lookup** | The PC ID is not in the store's PC list | Re-pick the PC with **Edit registration** on the status card |
-| **Sync status** | Server sync is off | Turn **Sync Enabled** on and press **Save** |
-| **Sync status** | The background services are not running | You chose **Start without API key** at startup, or set the key afterwards. Restart the program |
-| **Sync status** | There is no device–object mapping | Link the devices under **Object mapping** |
+| **Sync status** | Server sync is off | Turn on the **Server sync** switch on the status card (saved immediately) |
+| **Sync status** | The background services are not running | You chose **Start without API key** at startup and have not added a key yet. Add it with **Add key** on the status card; if it still shows, restart the program |
+| **Sync status** | There is no device–object mapping | Link the devices with **Fix device links** on the **Object mapping** card |
 
 → For the settings screen, see
 [Store and server connection settings](manual:server-setup).

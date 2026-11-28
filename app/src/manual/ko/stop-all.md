@@ -5,7 +5,7 @@ section: operate
 order: 10
 parent: getting-started
 summary: 검색된 모든 장치의 동작을 한 번에 멈춥니다. Esc 키로도 열립니다.
-keywords: [전체 정지, 비상 정지, 멈춤, 정지, Esc, 단축키, 모두 정지]
+keywords: [전체 정지, stop all, 비상 정지, 멈춤, 정지, Esc, 단축키, 모두 정지, 응답 없음#how-to, 정지 결과#how-to]
 ---
 
 # 전체 정지
