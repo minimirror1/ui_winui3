@@ -449,11 +449,32 @@ describe("ServerWizard", () => {
       expect(screen.getByRole("button", { name: "더 입력하기 (선택)" })).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByText(/매일 09:00–18:00으로 등록돼요/)).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "← 목록으로 돌아가기" }));
+      // 이전 is the only way back to the list: no in-form back link.
+      expect(screen.queryByRole("button", { name: /목록으로 돌아가기/ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "이전" }));
       expect(screen.getByRole("heading", { level: 2, name: "이 PC가 놓인 매장을 골라 주세요" })).toHaveAccessibleDescription(
         /이미 등록된 매장이면 고르기만 하면 돼요/,
       );
+      expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server\/connect/);
+      expect(screen.getByRole("listbox", { name: "매장 목록" })).toBeInTheDocument();
       expect(screen.queryByText(/매일 09:00–18:00으로 등록돼요/)).not.toBeInTheDocument();
+      expect(createStore).not.toHaveBeenCalled();
+    });
+
+    it("the open form shows the country once — in the 나라 editor, with no separate 바꾸기 line", async () => {
+      await openStore();
+      fireEvent.click(await screen.findByRole("button", { name: "찾는 매장이 없나요? 새 매장 만들기" }));
+
+      expect(screen.getByLabelText("나라")).toHaveValue("KR");
+      expect(screen.getByText(/대한민국/)).toHaveAttribute("id", "wizard-store-country-help");
+      expect(screen.queryByRole("button", { name: "바꾸기" })).not.toBeInTheDocument();
+    });
+
+    it("이전 from the store list goes back to the API key step", async () => {
+      await openStore();
+      await screen.findByRole("listbox");
+      fireEvent.click(screen.getByRole("button", { name: "이전" }));
+      expect(await heading("API 키를 붙여 넣어 주세요")).toBeInTheDocument();
     });
 
     it("an empty country offers 새 매장 만들기; missing fields and a bad latitude are flagged, nothing is created", async () => {

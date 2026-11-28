@@ -75,7 +75,6 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
   const addressRef = useRef<HTMLInputElement>(null);
   const latRef = useRef<HTMLInputElement>(null);
   const lngRef = useRef<HTMLInputElement>(null);
-  const countryRef = useRef<HTMLDivElement>(null);
   const pointerDown = useRef(false);
 
   useEffect(() => {
@@ -292,11 +291,12 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             ? { label: t("RegWizard_Store_Create"), onClick: () => openForm(query.trim()) }
             : { label: t("RegWizard_Store_PrimaryExisting"), onClick: () => void continueExisting(), busy: continuing }
       }
-      onBack={onBack}
+      // With the form open, 이전 closes it back to the list instead of leaving the screen.
+      onBack={formOpen ? () => setFormOpen(false) : onBack}
       onLater={onLater}
     >
       <div className="flex flex-wrap items-start gap-4">
-        <div ref={countryRef} className="w-56 space-y-1">
+        <div className="w-56 space-y-1">
           <label htmlFor="wizard-store-country" className="block text-sm font-medium">
             {t("RegWizard_Store_Country")}
           </label>
@@ -447,9 +447,6 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
 
       {formOpen && (
         <div className="space-y-4">
-          <button type="button" className="text-sm underline" onClick={() => setFormOpen(false)}>
-            {t("RegWizard_Store_BackToList")}
-          </button>
           <WizardField
             id="wizard-store-name"
             label={t("RegWizard_Store_NewName")}
@@ -486,16 +483,6 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               />
             )}
           </WizardField>
-          <p className="text-sm">
-            {t("RegWizard_Store_Country")}: {country} ({state.store.country}){" "}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => countryRef.current?.querySelector<HTMLInputElement>("input")?.focus()}
-            >
-              {t("RegWizard_Store_ChangeCountry")}
-            </button>
-          </p>
           <WizardField id="wizard-store-address" label={t("RegWizard_Store_NewAddress")} required error={errors.address}>
             {(field) => (
               <Input
