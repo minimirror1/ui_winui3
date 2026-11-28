@@ -692,6 +692,27 @@ describe("ServerWizard", () => {
       expect(screen.getByLabelText("path")).toHaveTextContent("/dashboard");
     });
 
+    it("while registering no 나중에 하기 button is in the accessibility tree and Esc does not leave", async () => {
+      createStore.mockReturnValueOnce(new Promise(() => {}));
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+      const h2 = await heading("등록하는 중이에요");
+      expect(screen.getByText("6 / 6단계 · 확인")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "나중에 하기" })).toBeNull();
+      // The width placeholder stays out of the accessibility tree and the tab order.
+      const placeholder = screen.getByText("나중에 하기").closest("button");
+      expect(placeholder).toHaveAttribute("aria-hidden", "true");
+      expect(placeholder).toHaveAttribute("tabindex", "-1");
+      expect(placeholder).toBeDisabled();
+
+      fireEvent.keyDown(h2, { key: "Escape" });
+      expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server\/connect$/);
+      expect(h2).toBeInTheDocument();
+    });
+
     it("a 409 on the PC keeps the created store; 다시 시도 does not create it again — even after a restart", async () => {
       createPc.mockRejectedValueOnce('{"errorCode":"CONFLICT","message":"duplicate pc"}');
       seedProgress(readyToRegister());

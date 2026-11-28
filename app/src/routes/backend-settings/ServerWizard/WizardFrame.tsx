@@ -123,7 +123,12 @@ export function WizardFrame({
                 })}
               </ol>
             </div>
-            {laterButton}
+            {laterButton || (
+              // Keeps the progress bar/stepper the same width when `나중에 하기` is absent (commit runner).
+              <Button variant="ghost" size="sm" className="invisible shrink-0" aria-hidden="true" tabIndex={-1} disabled>
+                {t("RegWizard_Later")}
+              </Button>
+            )}
           </div>
         )}
 
