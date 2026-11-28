@@ -101,7 +101,7 @@ describe("App shell routing", () => {
     await flushIpc();
 
     expect(window.location.hash).toBe("#/setup/server");
-    expect(screen.getByText("서버 선택")).toBeInTheDocument();
+    expect(await screen.findByText("아직 매장 서버에 연결되지 않았어요")).toBeInTheDocument();
   });
 
   it("redirects #/serial-monitor to #/diagnostics/serial", async () => {

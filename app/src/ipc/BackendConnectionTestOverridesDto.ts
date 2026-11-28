@@ -2,6 +2,7 @@
 
 /**
  * The Backend Settings form's unsaved draft — `Some("")` is an empty URL (→ `InvalidUrl`),
- * `None` keeps the saved value.
+ * `None` keeps the saved value. `apiKey` (optional) is a pasted key to check before it is saved;
+ * it is never stored, echoed back, or logged.
  */
-export type BackendConnectionTestOverridesDto = { baseUrl: string | null, bearerToken: string | null, };
+export type BackendConnectionTestOverridesDto = { baseUrl: string | null, bearerToken: string | null, apiKey?: string, };

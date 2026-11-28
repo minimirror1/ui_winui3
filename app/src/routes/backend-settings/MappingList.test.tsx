@@ -1,7 +1,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { MappingList } from "./MappingList";
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output aria-label="path">{location.pathname + location.search}</output>;
+}
+
+function renderList() {
+  return render(
+    <MemoryRouter initialEntries={["/setup/server"]}>
+      <Routes>
+        <Route path="*" element={<MappingList />} />
+      </Routes>
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
 
 describe("Backend Settings — MappingList", () => {
   beforeEach(() => {
@@ -9,7 +26,7 @@ describe("Backend Settings — MappingList", () => {
   });
 
   it("shows the empty state when there are no server objects or mappings", () => {
-    render(<MappingList />);
+    renderList();
     expect(screen.getByText("오브제가 없습니다.")).toBeInTheDocument();
   });
 
@@ -22,7 +39,7 @@ describe("Backend Settings — MappingList", () => {
       ],
     });
 
-    render(<MappingList />);
+    renderList();
 
     expect(screen.getByText("Arm")).toBeInTheDocument();
     expect(screen.getByText("obj-1")).toBeInTheDocument();
@@ -31,5 +48,17 @@ describe("Backend Settings — MappingList", () => {
     expect(screen.getByText("obj-stale")).toBeInTheDocument();
     expect(screen.getByText("7")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("labels the columns in plain words and opens the wizard's devices-only screen to edit", () => {
+    useBackendSettingsStore.setState({ serverObjects: [{ objectId: "obj-1", objectName: "Arm" }] });
+    renderList();
+
+    expect(screen.getByText("서버 오브제")).toBeInTheDocument();
+    expect(screen.getByText("장치 번호")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "장치 연결 고치기" }));
+
+    expect(screen.getByLabelText("path")).toHaveTextContent("/setup/server/connect?step=devices");
   });
 });

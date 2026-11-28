@@ -85,7 +85,7 @@ Common causes, step by step.
 | **API key authentication** | `HTTP 401` — the key was rejected | **Edit connection info** → set the **X-API-Key** again |
 | **API key authentication** | `HTTP 403` — no permission | Ask the server administrator for permission for the key |
 | **Store lookup** | `HTTP 404` — the configured store ID is not on the server | Re-pick the store on **Setup › Store & server** and press **Save** |
-| **Store lookup** | The PC ID is not in the store's PC list | Re-pick the PC, or register it with the registration wizard |
+| **Store lookup** | The PC ID is not in the store's PC list | Re-pick the PC with **Edit registration** on the status card |
 | **Sync status** | Server sync is off | Turn **Sync Enabled** on and press **Save** |
 | **Sync status** | The background services are not running | You chose **Start without API key** at startup, or set the key afterwards. Restart the program |
 | **Sync status** | There is no device–object mapping | Link the devices under **Object mapping** |

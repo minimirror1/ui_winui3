@@ -1,0 +1,723 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  apiKeyGetPresence,
+  apiKeySetQuiet,
+  backendConnectionTestQuiet,
+  backendCreateObject,
+  backendCreatePc,
+  backendCreateStore,
+  backendGetSettings,
+  backendGetStoreDetail,
+  backendGetStoreList,
+  backendSaveSettingsQuiet,
+} from "@/ipc/backend";
+import { systemHostname } from "@/ipc/app";
+import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTestReportDto";
+import type { BackendConnectionTestStepDto } from "@/ipc/BackendConnectionTestStepDto";
+import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
+import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
+import { ServerTab } from "@/routes/setup/ServerTab";
+import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
+import { useToastStore } from "@/stores/toastStore";
+import { DEFAULT_BASE_URL } from "./constants";
+import { initialState, type WizardState } from "./machine";
+import { serialize, STORAGE_KEY } from "./persistence";
+
+vi.mock("@/ipc/backend", () => ({
+  backendGetSettings: vi.fn(),
+  backendSaveSettings: vi.fn(),
+  backendSaveSettingsQuiet: vi.fn(),
+  backendGetStoreList: vi.fn(),
+  backendGetStoreDetail: vi.fn(),
+  backendCompare: vi.fn(),
+  apiKeyGetPresence: vi.fn(),
+  apiKeySet: vi.fn(),
+  apiKeySetQuiet: vi.fn(),
+  backendConnectionTestQuiet: vi.fn(),
+  backendCreateStore: vi.fn(),
+  backendCreatePc: vi.fn(),
+  backendUpdatePc: vi.fn(),
+  backendCreateObject: vi.fn(),
+}));
+vi.mock("@/ipc/app", () => ({ systemHostname: vi.fn() }));
+vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn().mockRejectedValue(new Error("no tauri")) }));
+vi.mock("@/ipc/savedDevices", () => ({ savedDevicesLoad: vi.fn().mockResolvedValue(null) }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+  readText: vi.fn().mockRejectedValue(new Error("no clipboard")),
+  writeText: vi.fn().mockResolvedValue(undefined),
+}));
+
+const getSettings = vi.mocked(backendGetSettings);
+const saveQuiet = vi.mocked(backendSaveSettingsQuiet);
+const getStoreList = vi.mocked(backendGetStoreList);
+const getStoreDetail = vi.mocked(backendGetStoreDetail);
+const keyPresence = vi.mocked(apiKeyGetPresence);
+const keySet = vi.mocked(apiKeySetQuiet);
+const connTest = vi.mocked(backendConnectionTestQuiet);
+const createStore = vi.mocked(backendCreateStore);
+const createPc = vi.mocked(backendCreatePc);
+const createObject = vi.mocked(backendCreateObject);
+const hostname = vi.mocked(systemHostname);
+
+const SECRET = "sk-test-0123456789";
+
+function settings(overrides: Partial<BackendSettingsDto> = {}): BackendSettingsDto {
+  return {
+    isSyncEnabled: true,
+    baseUrl: DEFAULT_BASE_URL,
+    bearerToken: "",
+    storeId: "",
+    storeName: "",
+    storeCountryCode: "",
+    pcId: "",
+    pcName: "",
+    softwareVersion: "1.1.20",
+    deviceObjectMappings: [],
+    serverObjects: [],
+    syncIntervalSeconds: 5,
+    ...overrides,
+  };
+}
+
+const STEP_IDS = ["Config", "Dns", "Tcp", "Tls", "Http", "Latency", "Auth", "Endpoint", "Clock", "Sync"] as const;
+
+function report(
+  overrides: Partial<Record<(typeof STEP_IDS)[number], Partial<BackendConnectionTestStepDto>>> = {},
+  overall: BackendConnectionTestReportDto["overall"] = "Pass",
+): BackendConnectionTestReportDto {
+  return {
+    startedAtMs: 0,
+    totalMs: 80,
+    overall,
+    targetUrl: DEFAULT_BASE_URL,
+    scheme: "https",
+    host: "robot-monitor-api.innergm.com",
+    port: 443,
+    probePath: "/",
+    apiKeyPresent: true,
+    bearerPresent: false,
+    steps: STEP_IDS.map((id) => ({
+      id,
+      status: "Pass" as const,
+      elapsedMs: id === "Http" ? 42 : 1,
+      code: null,
+      detail: null,
+      ...overrides[id],
+    })),
+  };
+}
+
+function detail(storeId: string, pcs: BackendStoreDetailDto["pcs"] = []): BackendStoreDetailDto {
+  return { storeId, storeName: storeId.toUpperCase(), countryCode: "KR", pcs, address: null, latitude: null, longitude: null, timezone: null };
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output aria-label="path">{location.pathname + location.search}</output>;
+}
+
+function renderWizard(path = "/setup/server/connect") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/setup/server" element={<ServerTab />} />
+        <Route path="/setup/server/connect" element={<ServerTab />} />
+        <Route path="*" element={null} />
+      </Routes>
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
+function seedProgress(state: WizardState) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(serialize(state)));
+}
+
+const seedBase = () =>
+  initialState({ mode: "full", baseUrl: DEFAULT_BASE_URL, country: "KR", syncEnabled: true, apiKeyPresent: true });
+
+async function resume() {
+  fireEvent.click(await screen.findByRole("button", { name: "이어서 하기" }));
+}
+
+const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
+
+describe("ServerWizard", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    useBackendSettingsStore.setState(backendSettingsInitialState);
+    useToastStore.setState({ toasts: [] });
+    useSavedDevicesStore.setState({ list: null, loaded: true, loadError: null });
+    useDeviceStore.setState({ devices: {}, order: [] });
+    getSettings.mockResolvedValue(settings());
+    keyPresence.mockResolvedValue(false);
+    connTest.mockResolvedValue(report());
+    saveQuiet.mockImplementation(async (dto) => ({ settings: dto, pcSyncOk: null, pcSyncMessage: null }));
+    keySet.mockResolvedValue(true);
+    getStoreList.mockResolvedValue([]);
+    hostname.mockResolvedValue("");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe("0 · intro", () => {
+    it("offers 시작하기 without saved progress, moving focus to the next screen's heading", async () => {
+      renderWizard();
+      fireEvent.click(await screen.findByRole("button", { name: "시작하기" }));
+
+      const h2 = await heading("어느 서버에 연결할까요?");
+      expect(document.activeElement).toBe(h2);
+      expect(within(screen.getByRole("list", { name: "등록 단계" })).getByText("서버")).toHaveAttribute("aria-current", "step");
+      expect(screen.getByText("1 / 6단계 · 서버")).toBeInTheDocument();
+    });
+
+    it("with saved progress asks to resume; 처음부터 다시 clears it", async () => {
+      seedProgress({ ...seedBase(), step: "store" });
+      renderWizard();
+
+      expect(await heading("하던 등록을 이어서 할까요?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "처음부터 다시" }));
+
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+      expect(await screen.findByRole("button", { name: "시작하기" })).toBeInTheDocument();
+    });
+
+    it("나중에 하기 / Esc leave to the status card", async () => {
+      renderWizard();
+      await screen.findByRole("button", { name: "시작하기" });
+      fireEvent.keyDown(screen.getByRole("heading", { level: 2 }), { key: "Escape" });
+
+      expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/);
+    });
+  });
+
+  describe("1 · server", () => {
+    async function openServer() {
+      renderWizard();
+      fireEvent.click(await screen.findByRole("button", { name: "시작하기" }));
+      await heading("어느 서버에 연결할까요?");
+    }
+
+    it("checks the default server once on arrival and shows the result", async () => {
+      await openServer();
+
+      expect(await screen.findByText("✓ 서버에 연결됐어요 (42ms)")).toBeInTheDocument();
+      expect(connTest).toHaveBeenCalledTimes(1);
+      expect(connTest).toHaveBeenCalledWith({ baseUrl: DEFAULT_BASE_URL, bearerToken: null });
+      expect(screen.getByRole("button", { name: "다음" })).toBeEnabled();
+    });
+
+    it("a DNS failure shows the catalog block; 다시 시도 checks again", async () => {
+      connTest.mockResolvedValueOnce(report({ Dns: { status: "Fail", code: "DnsFailed", detail: "no such host" } }, "Fail"));
+      await openServer();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("서버에 연결할 수 없어요");
+      expect(alert).toHaveTextContent("robot-monitor-api.innergm.com");
+      fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
+
+      expect(await screen.findByText("✓ 서버에 연결됐어요 (42ms)")).toBeInTheDocument();
+      expect(connTest).toHaveBeenCalledTimes(2);
+    });
+
+    it("an invalid custom address is flagged inline; 기본 서버로 되돌리기 restores the default", async () => {
+      await openServer();
+      await screen.findByText("✓ 서버에 연결됐어요 (42ms)");
+      fireEvent.click(screen.getByRole("button", { name: "다른 서버 주소 사용 (고급)" }));
+      const input = screen.getByLabelText("서버 주소");
+      fireEvent.change(input, { target: { value: "not a url" } });
+      fireEvent.click(screen.getByRole("button", { name: "연결 확인하고 다음" }));
+
+      expect(await screen.findByText("주소 형식이 맞지 않아요. https://로 시작하는 전체 주소를 넣어 주세요.")).toBeInTheDocument();
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("서버 주소 형식이 맞지 않아요");
+
+      fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "기본 서버로 되돌리기" }));
+      await screen.findByText("✓ 서버에 연결됐어요 (42ms)");
+      expect(input).toHaveValue(DEFAULT_BASE_URL);
+    });
+
+    it("an http:// address warns but still lets you continue, saving the new address", async () => {
+      await openServer();
+      await screen.findByText("✓ 서버에 연결됐어요 (42ms)");
+      connTest.mockResolvedValueOnce(
+        report({ Config: { status: "Warn", code: "InsecureScheme" }, Tls: { status: "Skip", code: "NotApplicable" } }, "Warn"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "다른 서버 주소 사용 (고급)" }));
+      fireEvent.change(screen.getByLabelText("서버 주소"), { target: { value: "http://test.local" } });
+      fireEvent.click(screen.getByRole("button", { name: "연결 확인하고 다음" }));
+
+      expect(await heading("API 키를 붙여 넣어 주세요")).toBeInTheDocument();
+      expect(connTest).toHaveBeenLastCalledWith({ baseUrl: "http://test.local", bearerToken: null });
+      expect(saveQuiet).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: "http://test.local", softwareVersion: "1.1.20" }));
+    });
+
+    it("offline: no call, the offline block instead", async () => {
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      await openServer();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("이 PC가 인터넷에 연결돼 있지 않아요");
+      expect(connTest).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("2 · API key", () => {
+    async function openKey(present = false) {
+      keyPresence.mockResolvedValue(present);
+      renderWizard("/setup/server/connect?step=key");
+      await heading("API 키를 붙여 넣어 주세요");
+    }
+
+    it("a blank submit flags the field and focuses it", async () => {
+      await openKey();
+      fireEvent.click(screen.getByRole("button", { name: "키 확인하고 저장" }));
+
+      expect(await screen.findByText("API 키를 붙여 넣어 주세요.")).toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByLabelText("API 키"));
+      expect(connTest).not.toHaveBeenCalled();
+    });
+
+    it("checks the trimmed key BEFORE saving it, clears the box, and opens the background-service gate", async () => {
+      localStorage.setItem("acc:apiKeyPromptSkipped", "true");
+      await openKey();
+      const input = screen.getByLabelText("API 키") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: `  ${SECRET}  ` } });
+      fireEvent.click(screen.getByRole("button", { name: "키 확인하고 저장" }));
+
+      expect(await screen.findByText("✓ 키가 확인되고 저장됐어요.")).toBeInTheDocument();
+      expect(connTest).toHaveBeenCalledWith({ baseUrl: DEFAULT_BASE_URL, bearerToken: null, apiKey: SECRET });
+      expect(keySet).toHaveBeenCalledWith(SECRET);
+      expect(connTest.mock.invocationCallOrder[0]).toBeLessThan(keySet.mock.invocationCallOrder[0]);
+      expect(input.value).toBe("");
+      expect(screen.getByText("앞뒤 공백을 지웠어요.")).toBeInTheDocument();
+      expect(useBackendSettingsStore.getState().backendTasksAllowed).toBe(true);
+      expect(useBackendSettingsStore.getState().apiKeyPresent).toBe(true);
+      expect(localStorage.getItem("acc:apiKeyPromptSkipped")).toBeNull();
+
+      // The key is nowhere: not in the DOM, storage, the stores, or a toast.
+      expect(document.body.innerHTML).not.toContain(SECRET);
+      expect(JSON.stringify({ ...localStorage })).not.toContain(SECRET);
+      expect(JSON.stringify(useBackendSettingsStore.getState())).not.toContain(SECRET);
+      expect(JSON.stringify(useToastStore.getState())).not.toContain(SECRET);
+
+      // Primary now leads back (the top-right link reads the same).
+      fireEvent.click(screen.getAllByRole("button", { name: "매장/서버 설정으로 돌아가기" })[1]);
+      expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/);
+    });
+
+    it("a rejected key (401) is never saved; 키 다시 입력 focuses the box; the key never shows in the error", async () => {
+      connTest.mockResolvedValueOnce(report({ Auth: { status: "Fail", code: "AuthRejected", detail: `rejected ${SECRET}` } }, "Fail"));
+      await openKey();
+      fireEvent.change(screen.getByLabelText("API 키"), { target: { value: SECRET } });
+      fireEvent.click(screen.getByRole("button", { name: "키 확인하고 저장" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("API 키가 맞지 않아요");
+      expect(keySet).not.toHaveBeenCalled();
+      fireEvent.click(within(alert).getByRole("button", { name: "자세히 보기" }));
+      expect(document.body.innerHTML).not.toContain(SECRET);
+
+      fireEvent.click(within(alert).getByRole("button", { name: "키 다시 입력" }));
+      expect(document.activeElement).toBe(screen.getByLabelText("API 키"));
+    });
+
+    it("a 403 shows the permission block", async () => {
+      connTest.mockResolvedValueOnce(report({ Auth: { status: "Fail", code: "AuthForbidden" } }, "Fail"));
+      await openKey();
+      fireEvent.change(screen.getByLabelText("API 키"), { target: { value: SECRET } });
+      fireEvent.click(screen.getByRole("button", { name: "키 확인하고 저장" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("이 키로는 접근할 수 없어요");
+      expect(keySet).not.toHaveBeenCalled();
+    });
+
+    it("a keyring failure after a good check shows the KeyStore block", async () => {
+      keySet.mockRejectedValueOnce("keyring unavailable");
+      await openKey();
+      fireEvent.change(screen.getByLabelText("API 키"), { target: { value: SECRET } });
+      fireEvent.click(screen.getByRole("button", { name: "키 확인하고 저장" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("이 PC에 키를 저장하지 못했어요");
+      expect(useBackendSettingsStore.getState().apiKeyPresent).toBe(false);
+    });
+
+    it("with a stored key, 저장된 키 그대로 쓰기 is the default and checks without saving anything", async () => {
+      await openKey(true);
+      expect(screen.getByRole("radio", { name: "저장된 키 그대로 쓰기" })).toBeChecked();
+      expect(screen.queryByLabelText("API 키")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "키 확인하고 저장" }));
+
+      expect(await screen.findByText("✓ 키가 확인되고 저장됐어요.")).toBeInTheDocument();
+      expect(connTest).toHaveBeenCalledWith({ baseUrl: DEFAULT_BASE_URL, bearerToken: null });
+      expect(keySet).not.toHaveBeenCalled();
+    });
+
+    it("the 보기 toggle switches the input type", async () => {
+      await openKey();
+      const input = screen.getByLabelText("API 키");
+      expect(input).toHaveAttribute("type", "password");
+      fireEvent.click(screen.getByRole("button", { name: "API 키 보기" }));
+      expect(input).toHaveAttribute("type", "text");
+      expect(screen.getByRole("button", { name: "API 키 숨기기" })).toHaveAttribute("aria-pressed", "true");
+    });
+  });
+
+  describe("3 · store", () => {
+    async function openStore(stores = [
+      { storeId: "s1", storeName: "Dosan", countryCode: "KR" },
+      { storeId: "s2", storeName: "Hongdae", countryCode: "KR" },
+    ]) {
+      getStoreList.mockResolvedValue(stores);
+      seedProgress({ ...seedBase(), step: "store" });
+      renderWizard();
+      await resume();
+      await heading("이 PC가 놓인 매장을 골라 주세요");
+    }
+
+    it("lists the default country's stores, filters by search, pins and preselects the current store", async () => {
+      getSettings.mockResolvedValue(settings({ storeId: "s2", pcId: "p", storeName: "Hongdae", storeCountryCode: "KR" }));
+      await openStore();
+
+      const list = await screen.findByRole("listbox", { name: "매장 목록" });
+      expect(getStoreList).toHaveBeenCalledWith("KR");
+      const options = within(list).getAllByRole("option");
+      expect(options[0]).toHaveTextContent("Hongdae");
+      expect(options[0]).toHaveTextContent("현재 매장");
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+      fireEvent.change(screen.getByLabelText("매장 검색"), { target: { value: " dos " } });
+      expect(within(list).getAllByRole("option")).toHaveLength(1);
+    });
+
+    it("no search match → 새로 만들기 opens the form with the name filled in", async () => {
+      await openStore();
+      await screen.findByRole("listbox");
+      fireEvent.change(screen.getByLabelText("매장 검색"), { target: { value: "Seongsu" } });
+      fireEvent.click(screen.getByRole("button", { name: '"Seongsu" 매장 새로 만들기' }));
+
+      expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Seongsu");
+    });
+
+    it("an empty country offers 새 매장 만들기; missing fields and a bad latitude are flagged, nothing is created", async () => {
+      await openStore([]);
+      expect(await screen.findByText("대한민국에는 아직 등록된 매장이 없어요")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "새 매장 만들기" }));
+      fireEvent.click(screen.getByRole("button", { name: "더 입력하기 (선택)" }));
+      fireEvent.change(screen.getByLabelText("위도"), { target: { value: "abc" } });
+
+      const primary = screen.getByRole("button", { name: "새 매장으로 계속" });
+      expect(primary).toBeEnabled();
+      fireEvent.click(primary);
+
+      expect(screen.getByText("매장 이름을 넣어 주세요.")).toBeInTheDocument();
+      expect(screen.getByText("주소를 넣어 주세요.")).toBeInTheDocument();
+      expect(screen.getByText("숫자로 넣어 주세요 (예: 37.5245).")).toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByLabelText(/매장 이름/));
+
+      fireEvent.change(screen.getByLabelText(/매장 이름/), { target: { value: "Seongsu" } });
+      fireEvent.change(screen.getByLabelText(/주소/), { target: { value: "Seoul" } });
+      fireEvent.change(screen.getByLabelText("위도"), { target: { value: "37.5" } });
+      fireEvent.click(primary);
+
+      expect(await heading("이 PC를 어떤 이름으로 등록할까요?")).toBeInTheDocument();
+      expect(createStore).not.toHaveBeenCalled();
+    });
+
+    it("a 5xx store list shows the server block; 다시 시도 reloads", async () => {
+      getStoreList.mockRejectedValueOnce("<html><body>503 Service Unavailable</body></html>");
+      seedProgress({ ...seedBase(), step: "store" });
+      renderWizard();
+      await resume();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("서버에 일시적인 문제가 있어요");
+      getStoreList.mockResolvedValueOnce([{ storeId: "s1", storeName: "Dosan", countryCode: "KR" }]);
+      fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
+
+      expect(await screen.findByRole("option", { name: /Dosan/ })).toBeInTheDocument();
+    });
+
+    it("picking an existing store loads its detail and continues", async () => {
+      getStoreDetail.mockResolvedValue(detail("s1"));
+      await openStore();
+      fireEvent.click(await screen.findByRole("option", { name: /Dosan/ }));
+      fireEvent.click(screen.getByRole("button", { name: "이 매장으로 계속" }));
+
+      expect(await heading("이 PC를 어떤 이름으로 등록할까요?")).toBeInTheDocument();
+      expect(getStoreDetail).toHaveBeenCalledWith("s1");
+    });
+
+    it("without a pick, 이 매장으로 계속 says what to do", async () => {
+      await openStore();
+      await screen.findByRole("listbox");
+      fireEvent.click(screen.getByRole("button", { name: "이 매장으로 계속" }));
+
+      expect(screen.getByText("목록에서 매장을 골라 주세요.")).toBeInTheDocument();
+    });
+  });
+
+  describe("4 · this PC", () => {
+    function atPc(pcs: BackendStoreDetailDto["pcs"]) {
+      getStoreDetail.mockResolvedValue(detail("s1", pcs));
+      seedProgress({ ...seedBase(), step: "pc", store: { ...seedBase().store, choice: { kind: "existing", storeId: "s1", storeName: "Dosan" } } });
+    }
+
+    it("recognises this PC's existing registration (branch A)", async () => {
+      getSettings.mockResolvedValue(settings({ pcId: "p1" }));
+      atPc([{ pcId: "p1", pcName: "Counter", swVersion: null, objects: [] }]);
+      renderWizard();
+      await resume();
+
+      expect(await screen.findByText("✓ 이 PC는 이 매장에 Counter(으)로 이미 등록돼 있어요.")).toBeInTheDocument();
+      expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Counter");
+      expect(screen.queryByLabelText(/소프트웨어 버전/)).not.toBeInTheDocument();
+    });
+
+    it("proposes `{store} PC {n}`, warns about a duplicate, and offers the earlier registration", async () => {
+      atPc([{ pcId: "p9", pcName: "Dosan PC 2", swVersion: null, objects: [{ objectId: "o", objectName: "A" }] }]);
+      renderWizard();
+      await resume();
+
+      const input = await screen.findByLabelText(/PC 이름/);
+      await waitFor(() => expect(input).toHaveValue("Dosan PC 2"));
+      expect(screen.getByText("매장 이름으로 미리 채웠어요.")).toBeInTheDocument();
+      expect(screen.getByText(/이 매장에 같은 이름의 PC가 있어요/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "이 PC를 예전에 등록한 적이 있나요?" }));
+      fireEvent.click(screen.getByRole("radio", { name: /Dosan PC 2/ }));
+      expect(screen.getByText("✓ 이 PC는 이 매장에 Dosan PC 2(으)로 이미 등록돼 있어요.")).toBeInTheDocument();
+    });
+
+    it("pre-fills the computer name when the host reports one (S2)", async () => {
+      hostname.mockResolvedValue("KIOSK-07");
+      atPc([]);
+      renderWizard();
+      await resume();
+
+      await waitFor(() => expect(screen.getByLabelText(/PC 이름/)).toHaveValue("KIOSK-07"));
+      expect(screen.getByText("컴퓨터 이름으로 미리 채웠어요. 그대로 써도 돼요.")).toBeInTheDocument();
+    });
+
+    it("a blank name is flagged", async () => {
+      atPc([]);
+      renderWizard();
+      await resume();
+      const input = await screen.findByLabelText(/PC 이름/);
+      await waitFor(() => expect(input).toHaveValue("Dosan PC 1"));
+      fireEvent.change(input, { target: { value: " " } });
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+      expect(screen.getByText("PC 이름을 넣어 주세요.")).toBeInTheDocument();
+    });
+  });
+
+  describe("5 · devices", () => {
+    function atDevices(objects: { objectId: string; objectName: string }[], devices: { id: number; name: string }[]) {
+      useSavedDevicesStore.setState({ list: { version: 1, savedAt: "", devices: devices.map((d) => ({ ...d, note: null })) }, loaded: true });
+      getStoreDetail.mockResolvedValue(detail("s1", [{ pcId: "p1", pcName: "PC", swVersion: null, objects }]));
+      seedProgress({
+        ...seedBase(),
+        step: "devices",
+        store: { ...seedBase().store, choice: { kind: "existing", storeId: "s1", storeName: "Dosan" } },
+        pc: { choice: { kind: "existing", pcId: "p1", pcName: "PC", rename: "PC" } },
+      });
+    }
+
+    it("no devices → empty state with a way to find them and 나중에 연결하고 다음", async () => {
+      atDevices([], []);
+      renderWizard();
+      await resume();
+
+      expect(await screen.findByText("아직 찾은 장치가 없어요")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "장치 찾으러 가기" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "나중에 연결하고 다음" }));
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+    });
+
+    it("pre-pairs by name, releases the other device when an object is picked twice, and lists server-only objects", async () => {
+      atDevices(
+        [
+          { objectId: "o-arm", objectName: "arm" },
+          { objectId: "o-spare", objectName: "Spare" },
+        ],
+        [
+          { id: 1, name: "Arm" },
+          { id: 2, name: "Head" },
+        ],
+      );
+      renderWizard();
+      await resume();
+
+      expect(await screen.findByText("1대는 기존 오브제와 미리 짝지었어요. 0대는 새로 만들어요.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Arm의 서버 오브제")).toHaveValue("obj:o-arm");
+      expect(screen.getByLabelText("Head의 서버 오브제")).toHaveValue("none");
+      expect(screen.getByRole("button", { name: "연결할 장치가 없는 서버 오브제 1개" })).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText("Head의 서버 오브제"), { target: { value: "obj:o-arm" } });
+      expect(screen.getByText("장치 1의 연결을 해제했어요.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Arm의 서버 오브제")).toHaveValue("none");
+    });
+  });
+
+  describe("6 · review, register, done", () => {
+    function readyToRegister(): WizardState {
+      return {
+        ...seedBase(),
+        step: "review",
+        store: { ...seedBase().store, choice: { kind: "new", name: "Seongsu", address: "Seoul", timezone: "Asia/Seoul", lat: "", lng: "" } },
+        pc: { choice: { kind: "new", name: "Counter" } },
+        devices: {
+          rows: {
+            "1": { name: "Arm", target: { kind: "create" }, touched: false },
+            "2": { name: "Head", target: { kind: "create" }, touched: false },
+          },
+          suggested: true,
+          released: null,
+        },
+      };
+    }
+
+    beforeEach(() => {
+      createStore.mockResolvedValue({ id: "store-new", storeName: "Seongsu" });
+      createPc.mockResolvedValue({ storeId: "store-new", pcId: "pc-new" });
+      createObject.mockResolvedValueOnce({ objectId: "obj-1" }).mockResolvedValueOnce({ objectId: "obj-2" });
+    });
+
+    it("registers in order: store → PC → objects → save → check, then the done screen", async () => {
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText("2대 연결 · 새 오브제 2개 만들기 · 0대 나중에")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      const order = [createStore, createPc, createObject, saveQuiet, connTest].map((mock) => mock.mock.invocationCallOrder[0]);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      expect(createObject).toHaveBeenCalledTimes(2);
+      expect(createPc).toHaveBeenCalledWith("store-new", { pcName: "Counter", swVersion: "1.1.20" });
+      expect(saveQuiet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          storeId: "store-new",
+          pcId: "pc-new",
+          storeName: "Seongsu",
+          isSyncEnabled: true,
+          deviceObjectMappings: [
+            { deviceId: 1, objectId: "obj-1" },
+            { deviceId: 2, objectId: "obj-2" },
+          ],
+        }),
+      );
+      expect(connTest).toHaveBeenLastCalledWith(null);
+      expect(screen.getByText("✓ 서버 연결 정상")).toBeInTheDocument();
+      expect(screen.getByText("이 PC가 Seongsu 매장의 Counter(으)로 등록됐어요.")).toBeInTheDocument();
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "현황 보러 가기" }));
+      expect(screen.getByLabelText("path")).toHaveTextContent("/dashboard");
+    });
+
+    it("a 409 on the PC keeps the created store; 다시 시도 does not create it again — even after a restart", async () => {
+      createPc.mockRejectedValueOnce('{"errorCode":"CONFLICT","message":"duplicate pc"}');
+      seedProgress(readyToRegister());
+      const first = renderWizard();
+      await resume();
+      fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("같은 이름이 이미 서버에 있어요");
+      expect(alert).toHaveTextContent("예전 등록을 이어 쓰거나 이름을 바꿔 주세요.");
+      expect(screen.getByText("이미 만들어진 항목(매장)은 그대로 두고 이어서 진행해요.")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").created.storeId).toBe("store-new");
+
+      // App restart: the resumed run skips the store.
+      first.unmount();
+      renderWizard();
+      await resume();
+      fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      expect(createStore).toHaveBeenCalledTimes(1);
+      expect(createPc).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['{"errorCode":"UNAUTHORIZED"}', "API 키가 맞지 않아요"],
+      ["operation timed out", "서버 응답이 너무 늦어요"],
+      ["<html>500 Internal Server Error</html>", "서버에 일시적인 문제가 있어요"],
+      ["400 Bad Request", "서버가 입력값을 받아들이지 않았어요"],
+    ])("a store-creation failure %j explains itself (%s)", async (raw, title) => {
+      createStore.mockRejectedValueOnce(raw);
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(title);
+      expect(createPc).not.toHaveBeenCalled();
+    });
+
+    it("a failed final check still finishes, with a caution line", async () => {
+      connTest.mockResolvedValue(report({ Sync: { status: "Warn", code: "SyncDisabled" } }, "Warn"));
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      expect(screen.getByText(/연결은 됐지만 확인이 필요한 항목이 있어요/)).toBeInTheDocument();
+    });
+
+    it("바꾸기 jumps to that screen and 다음 comes back to review", async () => {
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      await heading("이대로 등록할까요?");
+      fireEvent.click(screen.getByRole("button", { name: "이 PC 바꾸기" }));
+
+      expect(await heading("이 PC를 어떤 이름으로 등록할까요?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+    });
+
+    it("이전 keeps everything entered", async () => {
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      await heading("이대로 등록할까요?");
+      fireEvent.click(screen.getByRole("button", { name: "이전" }));
+
+      expect(await heading("매장 장치를 서버에 연결할게요")).toBeInTheDocument();
+      expect(screen.getByLabelText("Arm의 서버 오브제")).toHaveValue("create");
+    });
+  });
+
+  describe("devices-only fix-up", () => {
+    it("saves just the mappings, offers no 새로 만들기, and returns to the status card", async () => {
+      getSettings.mockResolvedValue(
+        settings({ storeId: "s1", pcId: "p1", serverObjects: [{ objectId: "o1", objectName: "Arm" }], deviceObjectMappings: [] }),
+      );
+      useSavedDevicesStore.setState({ list: { version: 1, savedAt: "", devices: [{ id: 3, name: "Arm", note: null }] }, loaded: true });
+      renderWizard("/setup/server/connect?step=devices");
+
+      expect(await heading("매장 장치를 서버에 연결할게요")).toBeInTheDocument();
+      expect(screen.queryByText("1 / 6단계", { exact: false })).not.toBeInTheDocument();
+      const select = screen.getByLabelText("Arm의 서버 오브제");
+      expect(select).toHaveValue("obj:o1");
+      expect(within(select).queryByText(/새로 만들기/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+      await waitFor(() => expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/));
+      expect(saveQuiet).toHaveBeenCalledWith(expect.objectContaining({ storeId: "s1", deviceObjectMappings: [{ deviceId: 3, objectId: "o1" }] }));
+      expect(createObject).not.toHaveBeenCalled();
+    });
+  });
+
+});

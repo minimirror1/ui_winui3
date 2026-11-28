@@ -5,7 +5,8 @@ import { cn } from "@/lib/cn";
 /**
  * Sub-navigation for a tabbed section route (`/setup/:section`, `/diagnostics/:section`) — plain
  * `NavLink`s inside a labelled `<nav>`, not `role="tab"`, so Back/Forward and deep links work and
- * `aria-current="page"` marks the active one for free. `onNavigate` sees each click first and may
+ * `aria-current="page"` marks the active one for free. Not `end`: a sub-page such as
+ * `/setup/server/connect` keeps its section's tab marked. `onNavigate` sees each click first and may
  * `preventDefault()` it to navigate later itself (the unsaved-edits guard).
  */
 export function SectionTabs({
@@ -24,7 +25,6 @@ export function SectionTabs({
           <li key={item.to}>
             <NavLink
               to={item.to}
-              end
               onClick={onNavigate && ((event) => onNavigate(event, item.to))}
               className={({ isActive }) =>
                 cn(

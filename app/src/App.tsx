@@ -62,6 +62,7 @@ export default function App() {
             <Route path="/devices/:deviceId" element={<DeviceDetailRoute />} />
             <Route path="/setup" element={<Navigate to="/setup/connection" replace />} />
             <Route path="/setup/:section" element={<SetupRoute />} />
+            <Route path="/setup/server/connect" element={<SetupRoute />} />
             <Route path="/diagnostics" element={<Navigate to="/diagnostics/status" replace />} />
             <Route path="/diagnostics/:section" element={<DiagnosticsRoute />} />
             <Route path="/release-notes" element={<ReleaseNotesRoute />} />

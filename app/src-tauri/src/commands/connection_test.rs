@@ -1,11 +1,12 @@
 //! Backend Settings page's "서버 연결 테스트" card — the Tauri surface over
 //! `acc_backend::connection_test` (`docs/server-connection-test-plan.md` §4.5).
 //!
-//! The API key always comes from the credential store via [`build_config`]; `overrides` only ever
-//! carries the draft `baseUrl`/`bearerToken` the Backend Settings form has not saved yet. No field
-//! on any DTO here can hold a header value — see the plan's §4.4 no-secret guarantee.
+//! The API key comes from the credential store via [`build_config`] unless `overrides.apiKey`
+//! carries a pasted key the setup wizard wants checked *before* saving it. That field is input-only:
+//! no DTO this module returns or emits can hold a header value — see the plan's §4.4 no-secret
+//! guarantee. The DTO has no `Debug` impl and [`ConfigOverrides`]'s redacts the key.
 
-use acc_backend::config::BackendConfig;
+use acc_backend::config::{BackendConfig, ConfigOverrides};
 use acc_backend::connection_test::{
     run_connection_test, ConnectionTestCode, ConnectionTestInput, ConnectionTestReport,
     ConnectionTestTimeouts, LocalSyncState, Overall, StepId, StepResult, StepStatus,
@@ -23,8 +24,9 @@ use crate::state::AppState;
 // ── DTOs ────────────────────────────────────────────────────────────────
 
 /// The Backend Settings form's unsaved draft — `Some("")` is an empty URL (→ `InvalidUrl`),
-/// `None` keeps the saved value.
-#[derive(Debug, Clone, Deserialize, TS)]
+/// `None` keeps the saved value. `apiKey` (optional) is a pasted key to check before it is saved;
+/// it is never stored, echoed back, or logged.
+#[derive(Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(
     export,
@@ -33,6 +35,18 @@ use crate::state::AppState;
 pub struct BackendConnectionTestOverridesDto {
     pub base_url: Option<String>,
     pub bearer_token: Option<String>,
+    #[ts(optional)]
+    pub api_key: Option<String>,
+}
+
+impl From<BackendConnectionTestOverridesDto> for ConfigOverrides {
+    fn from(dto: BackendConnectionTestOverridesDto) -> Self {
+        Self {
+            base_url: dto.base_url,
+            bearer_token: dto.bearer_token,
+            api_key: dto.api_key,
+        }
+    }
 }
 
 /// Declares a DTO enum mirroring an `acc_backend` enum variant-for-variant, plus its `From` impl.
@@ -218,21 +232,16 @@ impl From<ConnectionTestReport> for BackendConnectionTestReportDto {
 
 // ── commands ────────────────────────────────────────────────────────────
 
-/// `overrides`, applied on top of the saved [`BackendConfig`] — the Backend Settings form's
-/// unsaved draft. The API key is never touched: it always comes from `build_config`.
+/// `overrides`, applied on top of the saved [`BackendConfig`] — the Backend Settings form's or the
+/// setup wizard's unsaved draft ([`BackendConfig::with_overrides`]).
 fn apply_overrides(
-    mut config: BackendConfig,
+    config: BackendConfig,
     overrides: Option<BackendConnectionTestOverridesDto>,
 ) -> BackendConfig {
-    if let Some(overrides) = overrides {
-        if let Some(base_url) = overrides.base_url {
-            config.base_url = base_url;
-        }
-        if let Some(bearer_token) = overrides.bearer_token {
-            config.bearer_token = bearer_token;
-        }
+    match overrides {
+        Some(overrides) => config.with_overrides(overrides.into()),
+        None => config,
     }
-    config
 }
 
 /// Holds the `connection_test_cancel` slot for the lifetime of one run.
@@ -265,7 +274,8 @@ impl Drop for ConnectionTestSlot<'_> {
 
 /// Runs the ten-step server diagnostic of `docs/server-connection-test-plan.md` §3 against the
 /// saved backend settings, with `overrides` (the Backend Settings form's unsaved draft) applied on
-/// top. The API key always comes from the credential store and never from the caller.
+/// top. The API key comes from the credential store unless `overrides.apiKey` supplies one to check
+/// before saving; it is not persisted here.
 #[tauri::command]
 pub async fn backend_connection_test(
     app: AppHandle,
@@ -372,6 +382,7 @@ mod tests {
             Some(BackendConnectionTestOverridesDto {
                 base_url: Some(String::new()),
                 bearer_token: None,
+                api_key: None,
             }),
         );
 
@@ -381,6 +392,22 @@ mod tests {
         let untouched = apply_overrides(base, None);
         assert_eq!(untouched.base_url, "https://original.example");
         assert_eq!(untouched.bearer_token, "original-bearer");
+    }
+
+    #[test]
+    fn overrides_accept_a_missing_or_provided_api_key() {
+        let without: BackendConnectionTestOverridesDto =
+            serde_json::from_str(r#"{"baseUrl":null,"bearerToken":null}"#).expect("deserialises");
+        assert!(without.api_key.is_none());
+
+        let with: BackendConnectionTestOverridesDto =
+            serde_json::from_str(r#"{"baseUrl":null,"bearerToken":null,"apiKey":" k "}"#)
+                .expect("deserialises");
+        let base = BackendConfig {
+            api_key: "saved".to_owned(),
+            ..BackendConfig::default()
+        };
+        assert_eq!(apply_overrides(base, Some(with)).api_key, "k");
     }
 
     #[test]

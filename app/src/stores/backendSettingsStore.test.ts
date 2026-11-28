@@ -189,94 +189,13 @@ describe("backendSettingsStore — save / API key", () => {
     expect(useBackendSettingsStore.getState().backendTasksAllowed).toBe(true);
   });
 
-  it("saveObjectMappings persists the new mappings and refreshes the local status message", async () => {
-    saveSettings.mockResolvedValue({
-      settings: settingsDto({ deviceObjectMappings: [{ deviceId: 3, objectId: "obj-1" }] }),
-      pcSyncOk: null,
-      pcSyncMessage: null,
-    });
+  it("save resolves true on success and false when the save itself fails", async () => {
+    saveSettings.mockResolvedValueOnce({ settings: settingsDto({}), pcSyncOk: null, pcSyncMessage: null });
+    await expect(useBackendSettingsStore.getState().save()).resolves.toBe(true);
 
-    await useBackendSettingsStore.getState().saveObjectMappings([{ deviceId: 3, objectId: "obj-1" }]);
-
-    expect(useBackendSettingsStore.getState().deviceObjectMappings).toEqual([
-      { deviceId: 3, objectId: "obj-1" },
-    ]);
-    expect(useBackendSettingsStore.getState().localStatusMessage).toBe("오브제 매핑을 저장했습니다.");
-  });
-});
-
-describe("backendSettingsStore — applyRegistrationResult", () => {
-  beforeEach(() => {
-    getStoreList.mockReset();
-    getStoreDetail.mockReset();
-    useBackendSettingsStore.setState(backendSettingsInitialState);
-  });
-
-  it("selects the country, store, and PC the wizard just resolved", async () => {
-    getStoreList.mockResolvedValue([{ storeId: "store-1", storeName: "Gentle Store", countryCode: "KR" }]);
-    getStoreDetail.mockResolvedValue({
-      storeId: "store-1",
-      storeName: "Gentle Store",
-      countryCode: "KR",
-      pcs: [{ pcId: "pc-1", pcName: "PC-1", swVersion: "1.0.0", objects: [] }],
-      address: null,
-      latitude: null,
-      longitude: null,
-      timezone: null,
-    });
-
-    await useBackendSettingsStore.getState().applyRegistrationResult({
-      storeId: "store-1",
-      storeName: "Gentle Store",
-      countryCode: "KR",
-      pcId: "pc-1",
-      pcName: "PC-1",
-      objectId: "obj-1",
-      objectName: "Arm",
-    });
-
-    const state = useBackendSettingsStore.getState();
-    expect(state.selectedCountryCode).toBe("KR");
-    expect(state.selectedStoreId).toBe("store-1");
-    expect(state.selectedPcId).toBe("pc-1");
-    expect(state.cascadeStatus).toBe("detailLoaded");
-  });
-
-  it("reports an error when the result has no country code", async () => {
-    await useBackendSettingsStore.getState().applyRegistrationResult({
-      storeId: "store-1",
-      storeName: "Gentle Store",
-      countryCode: null,
-      pcId: "pc-1",
-      pcName: "PC-1",
-      objectId: "obj-1",
-      objectName: "Arm",
-    });
-
-    expect(useBackendSettingsStore.getState().cascadeStatus).toBe("error");
-    expect(useBackendSettingsStore.getState().cascadeMessage).toBe(
-      "등록 결과에 CountryCode가 없어 스토어 목록을 갱신할 수 없습니다.",
-    );
-    expect(getStoreList).not.toHaveBeenCalled();
-  });
-
-  it("reports an error when the resolved store isn't in the freshly-fetched list", async () => {
-    getStoreList.mockResolvedValue([{ storeId: "other-store", storeName: "Other", countryCode: "KR" }]);
-
-    await useBackendSettingsStore.getState().applyRegistrationResult({
-      storeId: "store-1",
-      storeName: "Gentle Store",
-      countryCode: "KR",
-      pcId: "pc-1",
-      pcName: "PC-1",
-      objectId: "obj-1",
-      objectName: "Arm",
-    });
-
-    expect(useBackendSettingsStore.getState().cascadeStatus).toBe("error");
-    expect(useBackendSettingsStore.getState().cascadeMessage).toBe(
-      "등록된 스토어를 목록에서 찾을 수 없습니다.",
-    );
+    saveSettings.mockRejectedValueOnce(new Error("disk full"));
+    await expect(useBackendSettingsStore.getState().save()).resolves.toBe(false);
+    expect(useBackendSettingsStore.getState().localStatusMessage).toBe("disk full");
   });
 });
 
@@ -285,16 +204,6 @@ describe("backendSettingsStore — country allowlist", () => {
     getStoreList.mockReset();
     getStoreDetail.mockReset();
     useBackendSettingsStore.setState(backendSettingsInitialState);
-  });
-
-  const registrationResult = (countryCode: string | null) => ({
-    storeId: "store-1",
-    storeName: "Gentle Store",
-    countryCode,
-    pcId: "pc-1",
-    pcName: "PC-1",
-    objectId: "obj-1",
-    objectName: "Arm",
   });
 
   it.each(["ZZ", "XX", "K1", "KOR", "UK", " "])(
@@ -356,36 +265,5 @@ describe("backendSettingsStore — country allowlist", () => {
     expect(state.selectedCountryCode).toBe("");
     expect(state.cascadeStatus).toBe("idle");
     expect(state.storeList).toEqual([]);
-  });
-
-  it("applyRegistrationResult does not look up a country that is not on the list", async () => {
-    await useBackendSettingsStore.getState().applyRegistrationResult(registrationResult("ZZ"));
-
-    expect(getStoreList).not.toHaveBeenCalled();
-    const state = useBackendSettingsStore.getState();
-    expect(state.selectedCountryCode).toBe("");
-    expect(state.cascadeStatus).toBe("error");
-    expect(state.cascadeMessage).toBe(
-      "등록 결과의 CountryCode가 ISO 3166-1 국가 코드가 아니어서 스토어 목록을 갱신할 수 없습니다.",
-    );
-  });
-
-  it("applyRegistrationResult selects and fetches the canonical form of a listed code", async () => {
-    getStoreList.mockResolvedValue([{ storeId: "store-1", storeName: "Gentle Store", countryCode: "KR" }]);
-    getStoreDetail.mockResolvedValue({
-      storeId: "store-1",
-      storeName: "Gentle Store",
-      countryCode: "KR",
-      pcs: [],
-      address: null,
-      latitude: null,
-      longitude: null,
-      timezone: null,
-    });
-
-    await useBackendSettingsStore.getState().applyRegistrationResult(registrationResult(" kr"));
-
-    expect(getStoreList).toHaveBeenCalledWith("KR");
-    expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("KR");
   });
 });

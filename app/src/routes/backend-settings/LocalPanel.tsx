@@ -68,6 +68,7 @@ export function LocalPanel() {
       )}
 
       <h3 className="pt-2 text-sm font-semibold">{t("BackendSettings_Identifiers_Header.Text")}</h3>
+      <p className="text-xs text-[var(--conn-caution-fg)]">{t("RegStatus_LocalIdWarning")}</p>
 
       <Field label={t("BackendSettings_StoreId_Header.Header")}>
         <Input

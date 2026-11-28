@@ -22,6 +22,7 @@ function renderAt(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/setup/:section" element={<SetupPage />} />
+        <Route path="/setup/server/connect" element={<SetupPage />} />
       </Routes>
       <LocationProbe />
     </MemoryRouter>,
@@ -46,7 +47,14 @@ describe("SetupPage", () => {
     renderAt("/setup/server");
     await flushIpc();
 
-    expect(screen.getByText("서버 선택")).toBeInTheDocument();
+    expect(await screen.findByText("아직 매장 서버에 연결되지 않았어요")).toBeInTheDocument();
+  });
+
+  it("mounts the setup wizard at /setup/server/connect under the 매장/서버 tab", async () => {
+    renderAt("/setup/server/connect");
+
+    expect(await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결해요" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "매장/서버" })).toHaveAttribute("aria-current", "page");
   });
 
   it("mounts the Hours tab at /setup/hours", async () => {

@@ -1,20 +1,19 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { buildMappingRows } from "./mapping";
-import { MappingDialog } from "./MappingDialog";
 
 /**
  * Port of the "오브제 매핑" list (`BackendSettingsPage.xaml:295-352`) plus the edit entry point —
  * this component stays read-only (displays [`buildMappingRows`]'s projection); editing happens in
- * [`MappingDialog`], opened from the button here (`OnEditObjectMappingsClicked`).
+ * the setup wizard's devices-only screen, opened from the button here.
  */
 export function MappingList() {
   const { t } = useTranslation();
   const serverObjects = useBackendSettingsStore((state) => state.serverObjects);
   const deviceObjectMappings = useBackendSettingsStore((state) => state.deviceObjectMappings);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const navigate = useNavigate();
 
   const rows = buildMappingRows(
     serverObjects,
@@ -26,12 +25,10 @@ export function MappingList() {
     <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">{t("BackendSettings_Mapping_Header.Text")}</h2>
-        <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
-          {t("BackendMapping_EditButton")}
+        <Button type="button" variant="outline" onClick={() => navigate("/setup/server/connect?step=devices")}>
+          {t("RegStatus_FixDevices")}
         </Button>
       </div>
-
-      <MappingDialog open={dialogOpen} onOpenChange={setDialogOpen} />
 
       {rows.length === 0 ? (
         <p className="text-sm text-[hsl(var(--muted-foreground))]">

@@ -4,8 +4,11 @@ import { useToastStore } from "@/stores/toastStore";
 import {
   apiKeyGetPresence,
   apiKeySet,
+  apiKeySetQuiet,
+  backendConnectionTestQuiet,
   backendCreateStore,
   backendSaveSettings,
+  backendSaveSettingsQuiet,
   backendTasksSetAllowed,
 } from "./backend";
 import {
@@ -116,7 +119,7 @@ describe("ipc/backend — Phase 18 toast routing", () => {
     },
     {
       name: "backendCreateStore",
-      why: "registration wizard mutation",
+      why: "setup wizard mutation — the wizard shows the failure inline",
       call: () =>
         backendCreateStore({
           storeName: "s",
@@ -128,7 +131,42 @@ describe("ipc/backend — Phase 18 toast routing", () => {
           operateTimes: [],
         }),
       message: "create store failed",
-      policy: "toast",
+      policy: "silent",
+    },
+    {
+      name: "apiKeySetQuiet",
+      why: "setup wizard — inline KeyStore error block",
+      call: () => apiKeySetQuiet("abc"),
+      message: "keyring unavailable",
+      policy: "silent",
+    },
+    {
+      name: "backendSaveSettingsQuiet",
+      why: "setup wizard — inline commit-runner error",
+      call: () =>
+        backendSaveSettingsQuiet({
+          isSyncEnabled: true,
+          baseUrl: "",
+          bearerToken: "",
+          storeId: "",
+          storeName: "",
+          storeCountryCode: "",
+          pcId: "",
+          pcName: "",
+          softwareVersion: "",
+          deviceObjectMappings: [],
+          serverObjects: [],
+          syncIntervalSeconds: 5,
+        }),
+      message: "save failed",
+      policy: "silent",
+    },
+    {
+      name: "backendConnectionTestQuiet",
+      why: "setup wizard — inline check status",
+      call: () => backendConnectionTestQuiet(null),
+      message: "Connection test already running.",
+      policy: "silent",
     },
     {
       name: "apiKeyGetPresence",

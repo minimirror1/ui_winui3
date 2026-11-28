@@ -100,6 +100,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             background::backend_tasks_set_allowed,
             commands::app_version,
+            commands::system_hostname,
             launch::app_frontend_ready,
             commands::backend::api_key_get_presence,
             commands::backend::api_key_set,

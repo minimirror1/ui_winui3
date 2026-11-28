@@ -33,8 +33,10 @@ const SECTION_SCREEN_KEY: Record<Section, ScreenKey> = {
  */
 export function SetupPage() {
   const { t } = useTranslation();
-  const { section } = useParams<{ section: string }>();
+  const params = useParams<{ section: string }>();
   const { pathname } = useLocation();
+  // `/setup/server/connect` (the setup wizard) has no `:section` param but belongs to 매장/서버.
+  const section = params.section ?? pathname.split("/")[2];
   const navigate = useNavigate();
   const { guardLeave, leaveDialog } = useLeaveGuard();
 

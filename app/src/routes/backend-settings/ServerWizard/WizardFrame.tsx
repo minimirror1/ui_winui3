@@ -1,0 +1,236 @@
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Check as CheckIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/cn";
+import { NUMBERED_STEPS, stepNumber, type Mode, type StepId } from "./machine";
+
+export interface PrimaryAction {
+  label: string;
+  onClick: () => void;
+  /** While an async check runs: the button reads `확인 중…` and is disabled (§B.0). */
+  busy?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * Title + one-sentence description + progress + footer around a step's body (§B.0). One primary
+ * button per screen, on the right; `이전` on the left; `나중에 하기` top right. Focus moves to the
+ * `<h2>` on every screen change (§E.6), and the frame owns the keyboard rules of §B.9.
+ */
+export function WizardFrame({
+  mode,
+  step,
+  title,
+  description,
+  children,
+  primary,
+  secondary,
+  onBack,
+  onLater,
+}: {
+  mode: Mode;
+  step: StepId;
+  title: string;
+  description?: ReactNode;
+  children?: ReactNode;
+  primary?: PrimaryAction;
+  /** An outline button left of the primary one (e.g. `처음부터 다시`). */
+  secondary?: { label: string; onClick: () => void };
+  onBack?: () => void;
+  /** `나중에 하기` / back-to-settings; absent while the commit runner is running. */
+  onLater?: () => void;
+}) {
+  const { t } = useTranslation();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const descriptionId = useId();
+  const single = mode === "keyOnly" || mode === "devicesOnly";
+  const number = single ? null : stepNumber(step);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [step]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (event.key === "Escape" && onLater) {
+      if (event.defaultPrevented) {
+        return; // A combobox list consumed it.
+      }
+      event.preventDefault();
+      onLater();
+      return;
+    }
+    if (event.key === "ArrowLeft" && event.altKey && onBack) {
+      event.preventDefault();
+      onBack();
+      return;
+    }
+    if (event.key === "Enter" && primary && !primary.busy && !primary.disabled) {
+      // Only from text inputs: buttons/links/selects already act on Enter, and an open combobox
+      // list (`aria-expanded`) uses Enter to pick a suggestion.
+      if (event.defaultPrevented || target.tagName !== "INPUT" || target.getAttribute("aria-expanded") === "true") {
+        return;
+      }
+      const type = (target as HTMLInputElement).type;
+      if (type === "checkbox" || type === "button") {
+        return;
+      }
+      event.preventDefault();
+      primary.onClick();
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-5" onKeyDown={onKeyDown}>
+      <div className="flex items-start justify-between gap-4">
+        {number !== null ? (
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
+              {t("RegWizard_ProgressText", {
+                n: number,
+                total: NUMBERED_STEPS.length,
+                name: t(`RegWizard_StepName_${step}`),
+              })}
+            </p>
+            <Progress value={(number / NUMBERED_STEPS.length) * 100} />
+            <ol aria-label={t("RegWizard_ProgressLabel")} className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              {NUMBERED_STEPS.map((id, index) => {
+                const current = index + 1 === number;
+                const done = index + 1 < number;
+                return (
+                  <li
+                    key={id}
+                    aria-current={current ? "step" : undefined}
+                    className={cn(
+                      "flex items-center gap-1",
+                      current ? "font-semibold text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+                    )}
+                  >
+                    {done && <CheckIcon size={12} aria-hidden="true" />}
+                    {t(`RegWizard_StepName_${id}`)}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
+        {onLater && (
+          <Button variant="ghost" size="sm" onClick={onLater}>
+            {single ? t("RegWizard_BackToSettings") : t("RegWizard_Later")}
+          </Button>
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold" aria-describedby={description ? descriptionId : undefined}>
+          {title}
+        </h2>
+        {description && (
+          <p id={descriptionId} className="text-sm text-[hsl(var(--muted-foreground))]">
+            {description}
+          </p>
+        )}
+      </div>
+
+      {children && <div className="space-y-4">{children}</div>}
+
+      {(primary || onBack || secondary) && (
+        <div className="flex items-center gap-2 border-t border-[hsl(var(--border))] pt-4">
+          {onBack && (
+            <Button variant="outline" onClick={onBack}>
+              {t("RegWizard_Back")}
+            </Button>
+          )}
+          <div className="flex-1" />
+          {secondary && (
+            <Button variant="outline" onClick={secondary.onClick}>
+              {secondary.label}
+            </Button>
+          )}
+          {primary && (
+            <Button data-wizard-primary="" onClick={primary.onClick} disabled={primary.busy || primary.disabled}>
+              {primary.busy ? t("RegWizard_Checking") : primary.label}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Label above, control, help + error below (§E.4 `WizardField`) — `Field`'s label-left layout
+ * does not fit a form. The control gets `id`, `aria-invalid` and `aria-describedby` from here.
+ */
+export function WizardField({
+  id,
+  label,
+  required,
+  help,
+  error,
+  warning,
+  children,
+}: {
+  id: string;
+  label: string;
+  required?: boolean;
+  help?: ReactNode;
+  error?: string | null;
+  warning?: ReactNode;
+  children: (props: { id: string; "aria-invalid": boolean; "aria-describedby": string | undefined }) => ReactNode;
+}) {
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
+  const describedBy = [help ? helpId : null, error ? errorId : null, warning ? `${id}-warn` : null]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-sm font-medium">
+        {label}
+        {required && (
+          <span aria-hidden="true" className="ml-0.5 text-[var(--conn-critical)]">
+            *
+          </span>
+        )}
+      </label>
+      {children({ id, "aria-invalid": Boolean(error), "aria-describedby": describedBy || undefined })}
+      {help && (
+        <p id={helpId} className="text-xs text-[hsl(var(--muted-foreground))]">
+          {help}
+        </p>
+      )}
+      {warning && (
+        <p id={`${id}-warn`} className="text-xs text-[var(--conn-caution-fg)]">
+          {warning}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} className="text-xs text-[var(--conn-critical)]">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One `aria-live` status line: ✓/⚠ + text, never colour alone (§E.6). */
+export function StatusLine({ tone, children }: { tone: "muted" | "success" | "caution"; children: ReactNode }) {
+  return (
+    <p
+      aria-live="polite"
+      className={cn(
+        "text-sm",
+        tone === "muted" && "text-[hsl(var(--muted-foreground))]",
+        tone === "success" && "text-[var(--conn-success-fg)]",
+        tone === "caution" && "text-[var(--conn-caution-fg)]",
+      )}
+    >
+      {children}
+    </p>
+  );
+}

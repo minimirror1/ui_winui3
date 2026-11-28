@@ -81,6 +81,64 @@ export function classifyServerError(
   return "unknown";
 }
 
+/**
+ * [`classifyServerError`]'s categories plus the three the setup wizard needs to tell apart:
+ * `conflict` (409 / duplicate `errorCode`), `bad_request` (400/422 / validation `errorCode`) and
+ * `timeout` (split out of `network`). A separate function so the existing callers' results stay
+ * exactly as they were.
+ */
+export type DetailedServerErrorCategory = ServerErrorCategory | "conflict" | "bad_request" | "timeout";
+
+const CONFLICT_CODES = new Set(["CONFLICT", "DUPLICATE", "ALREADY_EXISTS"]);
+const BAD_REQUEST_CODES = new Set(["BAD_REQUEST", "VALIDATION_ERROR"]);
+
+function inferredDetailedStatusFromText(raw: string | null | undefined): number | null {
+  if (!raw) {
+    return null;
+  }
+  const match = /\b(400|401|403|404|409|422|50\d)\b/.exec(raw);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+/** Like [`classifyServerError`], with `conflict`, `bad_request` and `timeout` told apart. */
+export function classifyServerErrorDetailed(
+  statusCode: number | null | undefined,
+  rawMessage: string | null | undefined,
+): DetailedServerErrorCategory {
+  const status = typeof statusCode === "number" ? statusCode : inferredDetailedStatusFromText(rawMessage);
+  const errorCode = parsedErrorCode(rawMessage);
+
+  if (status === 401 || errorCode === "UNAUTHORIZED") {
+    return "unauthorized";
+  }
+  if (status === 403 || errorCode === "FORBIDDEN") {
+    return "forbidden";
+  }
+  if (status === 409 || (errorCode !== null && CONFLICT_CODES.has(errorCode))) {
+    return "conflict";
+  }
+  if (
+    status === 400 ||
+    status === 422 ||
+    (errorCode !== null && (BAD_REQUEST_CODES.has(errorCode) || errorCode.startsWith("INVALID_")))
+  ) {
+    return "bad_request";
+  }
+  if (status === 404 || errorCode === "NOT_FOUND") {
+    return "not_found";
+  }
+  if (status !== null && status >= 500) {
+    return "server_error";
+  }
+  if (status === null && rawMessage && /timed out|timeout/i.test(rawMessage)) {
+    return "timeout";
+  }
+  if (status === null && looksLikeNetworkFailure(rawMessage)) {
+    return "network";
+  }
+  return "unknown";
+}
+
 const MESSAGE_KEY: Record<ServerErrorCategory, string> = {
   unauthorized: "ServerError_Unauthorized",
   forbidden: "ServerError_Forbidden",

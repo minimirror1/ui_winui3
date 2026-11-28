@@ -30,3 +30,9 @@ pub struct AppInfo {
 pub fn app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
+
+/// This PC's name (`COMPUTERNAME`, then `HOSTNAME`), or `""` — the setup wizard's PC-name default.
+#[tauri::command]
+pub fn system_hostname() -> String {
+    acc_core::host::computer_name()
+}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -7,13 +8,9 @@ import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { Field } from "./Field";
 
 /**
- * Port of the "서버 접속 정보" expander (`BackendSettingsPage.xaml:127-171`) — base URL, bearer
- * token, and the API-key box. **Policy change vs WinUI** (deliberate,
- * `docs/migration-status.md` row "백엔드 설정 — 접속 정보 / API 키"): the plaintext API key is
- * write-only from here on. `apiKeyInput` is local component state that is cleared the instant
- * `api_key_set` resolves (success or failure) — it is never written into `useBackendSettingsStore`,
- * so the key cannot leak into a store a different component might render, and it never survives
- * a re-render after submission.
+ * Port of the "서버 접속 정보" expander (`BackendSettingsPage.xaml:127-171`) — sync switch, base
+ * URL and bearer token. The API key is no longer typed here: the box links to the setup wizard's
+ * key screen, which checks a key before saving it and never keeps the plaintext anywhere.
  */
 export function ConnectionSection() {
   const { t } = useTranslation();
@@ -22,15 +19,8 @@ export function ConnectionSection() {
   const bearerToken = useBackendSettingsStore((state) => state.bearerToken);
   const apiKeyPresent = useBackendSettingsStore((state) => state.apiKeyPresent);
   const setLocalField = useBackendSettingsStore((state) => state.setLocalField);
-  const setApiKey = useBackendSettingsStore((state) => state.setApiKey);
 
   const [editing, setEditing] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState("");
-
-  const handleApiKeySubmit = async () => {
-    await setApiKey(apiKeyInput);
-    setApiKeyInput("");
-  };
 
   return (
     <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
@@ -87,19 +77,9 @@ export function ConnectionSection() {
                 ? t("BackendSettings_ApiKeyPresent")
                 : t("BackendSettings_ApiKeyAbsent")}
             </p>
-            <div className="flex items-center gap-2">
-              <Input
-                type="password"
-                aria-label={t("BackendSettings_ApiKey_Header.Header")}
-                placeholder={t("BackendSettings_ApiKeyPlaceholder")}
-                value={apiKeyInput}
-                onChange={(event) => setApiKeyInput(event.target.value)}
-                className="flex-1"
-              />
-              <Button type="button" onClick={() => void handleApiKeySubmit()}>
-                {t("BackendSettings_ApiKeySet_Button")}
-              </Button>
-            </div>
+            <Link to="/setup/server/connect?step=key" className="text-xs underline">
+              {t("RegStatus_OpenKeyStep")}
+            </Link>
           </div>
         </div>
       )}

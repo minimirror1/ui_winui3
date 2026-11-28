@@ -7,7 +7,6 @@ import type { BackendLocalSnapshotDto } from "./BackendLocalSnapshotDto";
 import type { BackendMutationResultDto } from "./BackendMutationResultDto";
 import type { BackendObjectCreateRequestDto } from "./BackendObjectCreateRequestDto";
 import type { BackendObjectCreateResponseDto } from "./BackendObjectCreateResponseDto";
-import type { BackendObjectUpdateRequestDto } from "./BackendObjectUpdateRequestDto";
 import type { BackendPcAddResponseDto } from "./BackendPcAddResponseDto";
 import type { BackendPcCreateRequestDto } from "./BackendPcCreateRequestDto";
 import type { BackendPcUpdateRequestDto } from "./BackendPcUpdateRequestDto";
@@ -17,7 +16,6 @@ import type { BackendStoreCreateRequestDto } from "./BackendStoreCreateRequestDt
 import type { BackendStoreCreateResponseDto } from "./BackendStoreCreateResponseDto";
 import type { BackendStoreDetailDto } from "./BackendStoreDetailDto";
 import type { BackendStoreSummaryDto } from "./BackendStoreSummaryDto";
-import type { BackendStoreUpdateRequestDto } from "./BackendStoreUpdateRequestDto";
 
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
 export function backendGetSettings(): Promise<BackendSettingsDto> {
@@ -59,26 +57,31 @@ export function apiKeySet(apiKey: string): Promise<boolean> {
   return invokeWithToast<boolean>("api_key_set", { apiKey });
 }
 
-// ── registration wizard / mapping dialog mutations (Phase 9i) ─────────────
+/**
+ * Quiet variants for the setup wizard (`routes/backend-settings/ServerWizard`), which shows its own
+ * inline error block — the toasting versions above would report the same failure twice.
+ */
+export function apiKeySetQuiet(apiKey: string): Promise<boolean> {
+  return invoke<boolean>("api_key_set", { apiKey });
+}
+
+export function backendSaveSettingsQuiet(settings: BackendSettingsDto): Promise<BackendSaveResultDto> {
+  return invoke<BackendSaveResultDto>("backend_save_settings", { settings });
+}
+
+// ── setup wizard mutations — bare `invoke`: the wizard renders every failure inline ──────
 
 export function backendCreateStore(
   request: BackendStoreCreateRequestDto,
 ): Promise<BackendStoreCreateResponseDto> {
-  return invokeWithToast<BackendStoreCreateResponseDto>("backend_create_store", { request });
-}
-
-export function backendUpdateStore(
-  storeId: string,
-  request: BackendStoreUpdateRequestDto,
-): Promise<BackendMutationResultDto> {
-  return invokeWithToast<BackendMutationResultDto>("backend_update_store", { storeId, request });
+  return invoke<BackendStoreCreateResponseDto>("backend_create_store", { request });
 }
 
 export function backendCreatePc(
   storeId: string,
   request: BackendPcCreateRequestDto,
 ): Promise<BackendPcAddResponseDto> {
-  return invokeWithToast<BackendPcAddResponseDto>("backend_create_pc", { storeId, request });
+  return invoke<BackendPcAddResponseDto>("backend_create_pc", { storeId, request });
 }
 
 export function backendUpdatePc(
@@ -86,7 +89,7 @@ export function backendUpdatePc(
   pcId: string,
   request: BackendPcUpdateRequestDto,
 ): Promise<BackendMutationResultDto> {
-  return invokeWithToast<BackendMutationResultDto>("backend_update_pc", { storeId, pcId, request });
+  return invoke<BackendMutationResultDto>("backend_update_pc", { storeId, pcId, request });
 }
 
 export function backendCreateObject(
@@ -94,18 +97,11 @@ export function backendCreateObject(
   pcId: string,
   request: BackendObjectCreateRequestDto,
 ): Promise<BackendObjectCreateResponseDto> {
-  return invokeWithToast<BackendObjectCreateResponseDto>("backend_create_object", {
+  return invoke<BackendObjectCreateResponseDto>("backend_create_object", {
     storeId,
     pcId,
     request,
   });
-}
-
-export function backendUpdateObject(
-  objectId: string,
-  request: BackendObjectUpdateRequestDto,
-): Promise<BackendMutationResultDto> {
-  return invokeWithToast<BackendMutationResultDto>("backend_update_object", { objectId, request });
 }
 
 /**
@@ -130,6 +126,16 @@ export function backendConnectionTest(
   overrides: BackendConnectionTestOverridesDto | null,
 ): Promise<BackendConnectionTestReportDto> {
   return invokeWithToast<BackendConnectionTestReportDto>("backend_connection_test", { overrides });
+}
+
+/**
+ * [`backendConnectionTest`] without the toast, for the setup wizard. `overrides.apiKey` checks a
+ * pasted key before it is saved (never stored or echoed back by Rust).
+ */
+export function backendConnectionTestQuiet(
+  overrides: BackendConnectionTestOverridesDto | null,
+): Promise<BackendConnectionTestReportDto> {
+  return invoke<BackendConnectionTestReportDto>("backend_connection_test", { overrides });
 }
 
 /** Cancel must never toast — pressing it while nothing is running is not an error. */

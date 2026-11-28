@@ -20,6 +20,7 @@
 
 pub mod country;
 pub mod device;
+pub mod host;
 pub mod migrate;
 pub mod ops_cache;
 pub mod paths;

@@ -4,3 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 export function getAppVersion(): Promise<string> {
   return invoke<string>("app_version");
 }
+
+/** This PC's name (`COMPUTERNAME`, then `HOSTNAME`), or `""` when unknown. */
+export function systemHostname(): Promise<string> {
+  return invoke<string>("system_hostname");
+}

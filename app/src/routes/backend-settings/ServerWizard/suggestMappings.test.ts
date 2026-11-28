@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { mergeDevices, normalizeName, suggestMappings, summarizeRows, uniqueObjects } from "./suggestMappings";
+
+const devices = [
+  { id: 1, name: "Arm-01" },
+  { id: 2, name: "Head" },
+  { id: 3, name: "Tail" },
+];
+
+describe("suggestMappings", () => {
+  it("prefers a saved mapping whose object is on this PC", () => {
+    const rows = suggestMappings({
+      devices,
+      objects: [{ objectId: "o-head", objectName: "Head" }, { objectId: "o-x", objectName: "X" }],
+      savedMappings: [{ deviceId: 2, objectId: "o-x" }],
+      existing: {},
+      allowCreate: true,
+    });
+    expect(rows["2"].target).toEqual({ kind: "object", objectId: "o-x" });
+  });
+
+  it("matches names ignoring case, spaces, - and _", () => {
+    expect(normalizeName(" Arm_01 ")).toBe(normalizeName("arm 01"));
+    const rows = suggestMappings({
+      devices,
+      objects: [{ objectId: "o-arm", objectName: "arm 01" }],
+      savedMappings: [],
+      existing: {},
+      allowCreate: true,
+    });
+    expect(rows["1"].target).toEqual({ kind: "object", objectId: "o-arm" });
+    // The PC has objects, so the rest are left unlinked rather than created.
+    expect(rows["2"].target).toEqual({ kind: "none" });
+  });
+
+  it("creates for every device on a PC without objects, unless creating is not allowed", () => {
+    const base = { devices, objects: [], savedMappings: [], existing: {} };
+    expect(Object.values(suggestMappings({ ...base, allowCreate: true })).map((row) => row.target.kind)).toEqual(["create", "create", "create"]);
+    expect(Object.values(suggestMappings({ ...base, allowCreate: false })).map((row) => row.target.kind)).toEqual(["none", "none", "none"]);
+  });
+
+  it("keeps touched rows and never suggests their object for another device", () => {
+    const rows = suggestMappings({
+      devices,
+      objects: [{ objectId: "o-head", objectName: "Head" }],
+      savedMappings: [],
+      existing: { "3": { name: "Tail", target: { kind: "object", objectId: "o-head" }, touched: true } },
+      allowCreate: true,
+    });
+    expect(rows["3"]).toEqual({ name: "Tail", target: { kind: "object", objectId: "o-head" }, touched: true });
+    expect(rows["2"].target).toEqual({ kind: "none" });
+  });
+
+  it("suggests each object for one device only", () => {
+    const rows = suggestMappings({
+      devices: [{ id: 1, name: "Head" }, { id: 2, name: "head" }],
+      objects: [{ objectId: "o", objectName: "Head" }],
+      savedMappings: [],
+      existing: {},
+      allowCreate: true,
+    });
+    expect(summarizeRows(rows)).toEqual({ matched: 1, create: 0, none: 1 });
+  });
+});
+
+describe("mergeDevices / uniqueObjects", () => {
+  it("unions saved, found and mapping-only devices by id, a found name winning", () => {
+    expect(
+      mergeDevices([{ id: 2, name: "Old" }], [{ id: 2, name: "New" }, { id: 1, name: "One" }], [{ deviceId: 9, objectId: "o" }], (id) => `장치 ${id}`),
+    ).toEqual([
+      { id: 1, name: "One" },
+      { id: 2, name: "New" },
+      { id: 9, name: "장치 9" },
+    ]);
+  });
+
+  it("dedupes objects by id and drops blank ids", () => {
+    expect(uniqueObjects([{ objectId: "a", objectName: "A" }, { objectId: "a", objectName: "dup" }, { objectId: " ", objectName: "blank" }])).toEqual([
+      { objectId: "a", objectName: "A" },
+    ]);
+  });
+});

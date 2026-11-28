@@ -12,12 +12,6 @@ vi.mock("@/ipc/backend", () => ({
   backendCompare: vi.fn(),
   apiKeyGetPresence: vi.fn(),
   apiKeySet: vi.fn(),
-  backendCreateStore: vi.fn(),
-  backendUpdateStore: vi.fn(),
-  backendCreatePc: vi.fn(),
-  backendUpdatePc: vi.fn(),
-  backendCreateObject: vi.fn(),
-  backendUpdateObject: vi.fn(),
 }));
 
 const getStoreList = vi.mocked(backendGetStoreList);
@@ -78,32 +72,11 @@ describe("Backend Settings — ServerPanel", () => {
     expect(screen.getByText("해당 국가에 등록된 스토어가 없습니다.")).toBeInTheDocument();
   });
 
-  it("gates the registration wizard on a country code being selected (IsRegistrationAvailable)", async () => {
+  it("no longer carries the registration wizard or its country-code gate (§D.3)", () => {
     render(<ServerPanel />);
 
-    const openButton = screen.getByRole("button", { name: "등록 마법사 열기" });
-    expect(openButton).toBeDisabled();
-    expect(screen.getByText("등록하려면 먼저 국가 코드를 선택하세요.")).toBeInTheDocument();
-
-    getStoreList.mockResolvedValue([]);
-    await act(async () => {
-      await useBackendSettingsStore.getState().selectCountryCode("KR");
-    });
-
-    expect(openButton).not.toBeDisabled();
+    expect(screen.queryByRole("button", { name: "등록 마법사 열기" })).not.toBeInTheDocument();
     expect(screen.queryByText("등록하려면 먼저 국가 코드를 선택하세요.")).not.toBeInTheDocument();
-  });
-
-  it("opens the registration wizard once a country code is selected", async () => {
-    getStoreList.mockResolvedValue([]);
-    render(<ServerPanel />);
-
-    await act(async () => {
-      await useBackendSettingsStore.getState().selectCountryCode("KR");
-    });
-    fireEvent.click(screen.getByRole("button", { name: "등록 마법사 열기" }));
-
-    expect(screen.getByText("단계 1/3 — 매장")).toBeInTheDocument();
   });
 
   async function typeCountry(text: string, andLeave = true) {
@@ -145,7 +118,7 @@ describe("Backend Settings — ServerPanel", () => {
   });
 
   it.each(["ZZ", "XX", "K1"])(
-    "never queries stores for %s: inline error, nothing selected, registration stays disabled",
+    "never queries stores for %s: inline error, nothing selected",
     async (code) => {
       render(<ServerPanel />);
 
@@ -156,7 +129,6 @@ describe("Backend Settings — ServerPanel", () => {
       expect(getStoreList).not.toHaveBeenCalled();
       expect(useBackendSettingsStore.getState().selectedCountryCode).toBe("");
       expect(useBackendSettingsStore.getState().cascadeStatus).toBe("idle");
-      expect(screen.getByRole("button", { name: "등록 마법사 열기" })).toBeDisabled();
     },
   );
 

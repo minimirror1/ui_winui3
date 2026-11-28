@@ -3,9 +3,9 @@ id: server-setup
 title: Store and server connection settings
 section: setup
 order: 20
-summary: Sets up the server connection from end to end — the API key, registering the store, PC and objects, the mapping, and saving.
+summary: The connection wizard walks you through the server check, API key, store and PC, device links and registration.
 since: 1.1.7
-keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, object#오브제-매핑, mapping#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
+keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, connection wizard#등록-마법사, registration status, object#오브제-매핑, mapping#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
 screens: [setup/server]
 ---
 
@@ -14,136 +14,94 @@ screens: [setup/server]
 **Setup › Store & server** is the screen that attaches this PC to the store server.
 *Compare and sync the server catalog with this PC's local backend settings.*
 
-The screen is split into two columns. **Server selection** (plus **Open registration wizard**)
-and **Connection info** are on the left; **Local PC settings** and **Object mapping** are on
-the right.
+The **registration status card** at the top is where everything starts. The **Object mapping**
+list sits beside it, and the former screen (server selection, connection info, local PC settings
+and their **Save**) is folded under **Advanced settings (for support)** — normally you never
+need to open it.
 
-When installing, work through it in this order.
+- Not connected yet: the card says **Not connected to the store server yet** and offers
+  **Connect to the store server**, which opens the [connection wizard](#등록-마법사).
+- Connected: the card lists server, store, this PC, linked devices, server sync, last sync and
+  the [API key](#api-키). The **Server sync** switch saves as soon as you flip it. **Edit registration** opens
+  the wizard filled in with the current values; **Fix device links** opens only the devices screen.
 
-1. Enter the [API key](#api-키).
-2. Pick country → store → PC under [Server selection](#서버-선택).
-3. If they are not on the server yet, create the store, the PC and the objects with the
-   [registration wizard](#등록-마법사).
-4. Match the server objects to device IDs under [Object mapping](#오브제-매핑).
-5. Press **Save** at the top right. The result message appears to the left of the **Save**
-   button — for example **저장했습니다.** ("Saved.").
-6. Confirm with **Test connection** on
-   [Diagnostics › Connection status](manual:diagnostics-status#서버-연결-테스트).
+After setup you can re-check any time with **Connection test** in
+[Diagnostics › Connection status](manual:diagnostics-status#서버-연결-테스트).
 
 > [!WARNING]
-> Values on this screen are only written to this PC when you press **Save**. Do not leave the
-> screen without pressing it. There are two exceptions: the **API key** is saved separately the
-> moment you press the **Set** button beside its field, and **Save** in the **Edit object
-> mapping** dialog also writes straight away. Neither needs the screen's **Save** afterwards.
-
-> [!NOTE]
-> The status messages this screen shows next to **Save** (saving, applying server values,
-> comparing, the store list being empty) are hard-coded in Korean and stay Korean even with the
-> app set to English. Only the field labels and buttons are translated.
+> Values inside **Advanced settings** are written only when you press the **Save** inside it.
+> The wizard and the status card save on their own.
 
 ## API key {#api-키}
 
-Every request sent to the server carries the API key (`X-API-Key`).
-The key is kept in the Windows credential store, and a key you have saved is never shown again.
+Every request to the server carries the API key (`X-API-Key`). The key is kept in the Windows
+credential store and is never shown on screen again once saved.
 
 > [!SINCE 1.1.15]
-> API key authentication and the prompt at startup exist from 1.1.15.
+> API-key authentication and the startup prompt exist since 1.1.15.
 
 ### The dialog asked at startup {#api-키-시작-창}
 
-If no key is stored, the **Backend API key** dialog appears when you start the program.
-*An API key is required to communicate with the backend.*
+With no key stored, the **Backend API key** dialog opens at launch.
+*An API key is required to talk to the backend. You can also connect step by step in Setup › Store/Server.*
 
-1. Paste the key into the **Enter the server API key** field.
+1. Paste the key into the **Enter the server API key** box.
 2. Press **Save**.
-3. Once saved, the dialog closes and a server connection test runs once right away, with the
-   result as a notification. For example: **Server connection OK (412 ms)**
+3. Once saved the dialog closes and a server connection test runs once, its result shown as a
+   notification — e.g. **Server connection OK (412 ms)**.
 
-- If saving fails, the dialog stays open and the cause is shown in red.
-- **Start without API key** starts the program with no key. Server features do not run, and the
-  dialog will not appear again the next time you start.
-- Closing it with `Esc` or a click outside also starts without a key, but the dialog comes back
-  the next time you run the program.
-
-> [!WARNING]
-> If you chose **Start without API key** and set a key afterwards, the server features only
-> start running after the program is restarted.
+- If saving fails the dialog stays open with the reason in red.
+- **Start without an API key** starts without one: server features stay off, and this dialog is
+  not shown again at the next launch.
+- Closing with `Esc` or a click outside also starts without a key, but the dialog returns next time.
 
 ### Entering or changing the key later {#api-키-변경}
 
-1. On the **Connection info** card, press **Edit connection info**.
-2. Enter the key in the field inside the **X-API-Key** box that unfolds below.
-3. Press **Set** next to it.
-4. Check that the note in the same box changes to **An API key is set.**
-   While there is none it reads **No API key is set.**
-   That note is only visible while **Edit connection info** has the card unfolded.
+Use **Add key** on the status card's **API key** row (when no key is saved), or the wizard's
+**API key** step. The **Open the wizard's API key step** link under **Advanced settings ›
+Edit connection info** opens the same screen.
+
+1. Paste the key and press **Check key and continue** (or **Check key and save** when only the key changes).
+2. The key is saved **only after the server accepts it** — a mistyped key never replaces a working one.
+3. **✓ Key confirmed.** means you are done. Server features start right away, so no restart is
+   needed even if you once chose **Start without an API key**.
 
 ## Server selection {#서버-선택}
 
-You narrow things down in order: country code → store → PC. Picking one step fills the next list
-from the server.
+A support tool inside **Advanced settings**: narrow down country code → store → PC, then
+**Apply server values** fills the **Local PC settings** fields. For normal registration and
+changes, use the [connection wizard](#등록-마법사).
 
-1. Type or pick a **Country Code**. Only codes on the ISO 3166-1 list are accepted; anything else
-   shows an error and no stores are looked up.
-2. Pick a **Store**. It is disabled until a country is picked.
-3. Pick a **PC**. It is disabled until a store is picked.
-4. Press **Apply server values**. The values of the store and PC you picked fill
-   **Local PC settings** and **Store & PC identifiers** below.
+- **Loading…** shows while a list loads.
+- A country with no stores shows **해당 국가에 등록된 스토어가 없습니다.**
+- **Apply server values** works only once a PC is picked and its details are loaded.
 
-- **Loading…** is shown while a list is being fetched.
-- If the chosen country has no stores, **해당 국가에 등록된 스토어가 없습니다.** ("No stores are
-  registered for this country.") appears.
-- If a list could not be fetched, the reason appears in its place.
-- **Apply server values** can only be pressed once the PC is picked and all its details are loaded.
+## Connection wizard {#등록-마법사}
 
-The **Server objects** list below shows the objects registered to the chosen store and PC,
-read-only. When there are none it reads **No objects yet.**
+Walks you through attaching this PC to the store server, one question per screen; about 3–5
+minutes. **Do it later** (or `Esc`) keeps your answers on this PC so you can pick up again with
+**Continue** on the status card. The API key is never kept.
 
-## Registration wizard {#등록-마법사}
+1. **Server** — the default server is right for most stores and is checked as soon as you arrive.
+   For another address open **Use a different server address (advanced)**.
+2. **API key** — as [above](#api-키-변경). With a key already stored, **Keep the saved key** is the default.
+3. **Store** — pick the country (usually pre-filled), search the list and press **Continue with this
+   store**. Missing? **Create a new store** needs only a name and an address; coordinates and time zone
+   are optional, and hours are registered as 09:00–18:00 daily — set the real ones in Operating Hours.
+4. **This PC** — if this PC is already registered in that store it is found for you; otherwise keep
+   or change the name pre-filled from the computer name.
+5. **Devices** — pick a server object for each device you found. Same names are paired up front, and
+   a new PC defaults to **Create new**. No devices? **Link later and continue**.
+6. **Review** — check the summary and press **Register**. Each line's **Change** takes you to that step.
 
-Use this when putting a new store or a new PC on the server for the first time.
-Press **Open registration wizard**, right below **Apply server values** on the
-**Server selection** card. It is disabled until a country code is picked, with the hint
-**Select a country code first to enable registration.**
+**Nothing is created on the server until step 6's Register.** A progress list (create store →
+register PC → create objects → save on this PC → check connection) ticks off one by one; if one
+fails you get the cause, how to fix it, and **Try again** — items already created are not created
+again. When it is done, **All connected** offers **Go to the dashboard** or **Set operating hours**.
 
-There are three steps, and in each one you choose either **Select existing** or **Create new**.
-The **Edit** button on the **Select existing** side is disabled until you pick an item from the
-list first.
-
-> [!WARNING]
-> **If a step fails partway through, any Store/PC/Object already created will not be rolled back
-> automatically.** Even if step 2 fails, the store created in step 1 stays on the server. When
-> you try again, pick that store with **Select existing**.
-
-### Step 1/3 — Store {#등록-단계-1}
-
-- **Select existing** — pick a store from the list. **Edit** reads the current values from the
-  server so you can change **Store Name** · **Country Code** · **Address** · **Latitude** ·
-  **Longitude** · **Timezone**. Anything you changed is pushed to the server when you press **Next**.
-- **Create new** — **Next** is only enabled once **Store Name** · **Country Code** · **Address** ·
-  **Latitude** · **Longitude** · **Timezone** are all filled in. The country code must be on the
-  ISO 3166-1 list, and latitude and longitude must be numbers. The **Operating hours** table below also takes the **Open** and **Close** time for
-  each day.
-
-### Step 2/3 — PC {#등록-단계-2}
-
-- **Select existing** — pick from the PC list of the store you chose in step 1. **Edit** lets you
-  change **PC Name** · **Software Version**.
-- **Create new** — **Next** is only enabled once both **PC Name** and **Software Version** are
-  filled in.
-
-### Step 3/3 — Object {#등록-단계-3}
-
-- **Select existing** — pick from the **Object** list. **Edit** lets you change **Object Name** ·
-  **Start Time** · **End Time** · **Operation Status** · **Board ID** · **Board Type** ·
-  **Firmware Version**.
-- **Create new** — **Finish** is only enabled once **Object Name** · **Start Time** ·
-  **End Time** · **Board ID** · **Board Type** · **Firmware Version** are all filled in.
-
-Pressing **Finish** applies the result to **Server selection** and the identifier fields below,
-and closes the dialog. **Back** appears from step 2 and returns to the previous step. **Cancel**
-closes the dialog at any point. If a step fails, the reason stays in red at the bottom of the
-dialog and it does not advance.
+Errors show **one-line cause + how to fix + action button** (e.g. **The API key doesn't match** →
+**Enter the key again**) instead of the raw server text, which stays under **Details**; **Copy
+details for support** copies what support needs.
 
 ## Connection info {#서버-접속-정보}
 
@@ -159,7 +117,7 @@ The three items below are only visible once **Edit connection info** has unlocke
 - **Base URL** — enter the full address starting with `https://`. Paths such as `/v1/service` are
   appended by the program, so do not type them.
 - **Bearer Token** — only fill this in when the server requires it.
-- **X-API-Key** — see [above](#api-키-변경).
+- **X-API-Key** — not typed here any more; use **Open the wizard's API key step** ([above](#api-키-변경)).
 
 The **Run the server connection test under Diagnostics › Connection status** link under the card
 takes you to the test screen.
@@ -173,8 +131,9 @@ These are the values this PC uses to announce itself to the server.
 - **Software Version**
 
 Below it, **Store & PC identifiers** holds **Store ID** · **Store Name** ·
-**Store Country Code** · **PC ID**. **Apply server values** or the registration wizard usually
-fills these in, so you rarely need to edit them yourself.
+**Store Country Code** · **PC ID**. The connection wizard usually fills these in, so you rarely
+need to edit them yourself.
+*Changing these by hand can break the server connection. Normally use 'Edit registration' above.*
 
 **Compare with server**, at the right of the card heading, checks these values against the server
 values and shows a summary plus per-item results in the **Comparison result** box at the bottom
@@ -183,21 +142,15 @@ of the card. Items that do not match are in red. For three of them — **Softwar
 
 ## Object mapping {#오브제-매핑}
 
-A table that links a server object to the device ID this PC uses, one to one.
-The columns are **Object name** · **Server object ID** · **Local ID**.
-**Local ID** shows **—** on rows that are not linked yet.
+A table that links a server object to the device number this PC uses, one to one.
+The columns are **Object name** · **Server object** · **Device number**.
+**Device number** shows **—** on rows that are not linked yet; mappings not in the server list
+are marked **Not in current server list**.
 
-1. Press **Edit mapping**. The **Edit object mapping** dialog opens.
-2. For each object, type the **device ID** (a number) that belongs to it in the field beside it.
-3. Press **Save**.
-
-- If it is not a number you get **The local object ID must be a number.**
-- If you use the same number twice you get **Duplicate local object IDs are not allowed.**
-- Mappings that are not in the server list are gathered separately in the
-  **Not in current server list** area at the bottom of the dialog. That means the object was
-  deleted on the server or you picked a different store — clear the field if you do not need it.
-- Closing with **Cancel** discards your edits.
-- If there are no server objects at all, the dialog only shows **No objects yet.**
+To change them press **Fix device links**. The wizard's devices screen opens: pick a server object
+for each device and **Save** — it is written straight away. Picking one object for two devices
+unlinks the first one, with a notice. This screen never creates objects on the server (use
+**Edit registration** for that).
 
 > [!TIP]
 > With an empty mapping there is no data to upload to the server. The **Sync status** step of the

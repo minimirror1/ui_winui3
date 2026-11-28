@@ -1,6 +1,6 @@
 /**
  * `double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _)` — a strict,
- * locale-independent decimal parse for the Store step's latitude/longitude fields.
+ * locale-independent decimal parse for the new-store form's latitude/longitude fields.
  *
  * Plain `Number()`/`parseFloat()` already always treat `.` as the decimal point in JS (unlike
  * C#'s culture-aware `double.Parse`, which reads `,` as the decimal point under e.g. `de-DE`),

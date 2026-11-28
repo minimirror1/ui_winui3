@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { apiKeySet } from "@/ipc/backend";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { ConnectionSection } from "./ConnectionSection";
@@ -14,53 +15,37 @@ vi.mock("@/ipc/backend", () => ({
   apiKeySet: vi.fn(),
 }));
 
-const setApiKey = vi.mocked(apiKeySet);
+function renderSection() {
+  render(
+    <MemoryRouter>
+      <ConnectionSection />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "서버 접속 정보 수정" }));
+}
 
 describe("Backend Settings — ConnectionSection", () => {
   beforeEach(() => {
-    setApiKey.mockReset();
+    vi.mocked(apiKeySet).mockReset();
     useBackendSettingsStore.setState(backendSettingsInitialState);
   });
 
-  it("never renders the plaintext API key in the DOM, before or after submitting it", async () => {
-    setApiKey.mockResolvedValue(true);
-    const SECRET = "sk-super-secret-value";
+  it("has no API-key input any more — it links to the wizard's key screen instead (§D.3)", () => {
+    renderSection();
 
-    render(<ConnectionSection />);
-    fireEvent.click(screen.getByRole("button", { name: "서버 접속 정보 수정" }));
-
-    const apiKeyInput = screen.getByLabelText("API 키 (X-API-Key)") as HTMLInputElement;
-    expect(apiKeyInput.type).toBe("password");
-
-    fireEvent.change(apiKeyInput, { target: { value: SECRET } });
-    expect(apiKeyInput.value).toBe(SECRET);
-    expect(document.body.textContent).not.toContain(SECRET);
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "설정" }));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(setApiKey).toHaveBeenCalledWith(SECRET);
-    // The input clears itself immediately after submit, regardless of outcome — the key never
-    // survives a re-render once `api_key_set` has been called.
-    expect(apiKeyInput.value).toBe("");
-    expect(document.body.textContent).not.toContain(SECRET);
-    expect(screen.getByText("API 키가 설정되어 있습니다.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("API 키 (X-API-Key)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "설정" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "마법사의 API 키 단계 열기" })).toHaveAttribute(
+      "href",
+      "/setup/server/connect?step=key",
+    );
+    expect(apiKeySet).not.toHaveBeenCalled();
   });
 
-  it("deletes the stored key when submitted blank", async () => {
-    setApiKey.mockResolvedValue(false);
-    render(<ConnectionSection />);
-    fireEvent.click(screen.getByRole("button", { name: "서버 접속 정보 수정" }));
+  it("still shows whether a key is stored", () => {
+    useBackendSettingsStore.setState({ apiKeyPresent: true });
+    renderSection();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "설정" }));
-      await Promise.resolve();
-    });
-
-    expect(setApiKey).toHaveBeenCalledWith("");
-    expect(screen.getByText("API 키가 설정되어 있지 않습니다.")).toBeInTheDocument();
+    expect(screen.getByText("API 키가 설정되어 있습니다.")).toBeInTheDocument();
   });
 });
