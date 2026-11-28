@@ -89,11 +89,13 @@ export function WizardFrame({
   );
 
   return (
-    // Centered card with fixed top padding, so steps of different heights do not jump.
+    // Centered card with fixed top padding, so steps of different heights do not jump. A short step hugs its content; a
+    // tall one is capped to the shell's free height (14rem ≈ title bar + 설정 title/tabs + main's and this box's padding),
+    // so progress, title and footer stay on screen and only the step body scrolls inside the card.
     <div className="mx-auto w-full max-w-3xl py-6" onKeyDown={onKeyDown}>
-      <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm">
+      <div className="flex max-h-[max(calc(100dvh-14rem),22rem)] flex-col rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm">
         {number !== null && (
-          <div className="flex items-start justify-between gap-4 rounded-t-xl border-b border-[hsl(var(--border))] bg-[hsl(var(--muted)/0.4)] px-6 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 rounded-t-xl border-b border-[hsl(var(--border))] bg-[hsl(var(--muted)/0.4)] px-6 py-4">
             <div className="min-w-0 flex-1 space-y-2">
               <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
                 {t("RegWizard_ProgressText", {
@@ -132,8 +134,8 @@ export function WizardFrame({
           </div>
         )}
 
-        <div className="space-y-5 p-6">
-          <div className="flex items-start justify-between gap-4">
+        <div className="flex min-h-0 flex-col gap-5 p-6">
+          <div className="flex shrink-0 items-start justify-between gap-4">
             <div className="min-w-0 flex-1 space-y-1">
               <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold" aria-describedby={description ? descriptionId : undefined}>
                 {title}
@@ -148,10 +150,15 @@ export function WizardFrame({
             {number === null && laterButton}
           </div>
 
-          {children && <div className="space-y-4">{children}</div>}
+          {/* The negative margins + padding keep focus rings and the scrollbar off the clipping edge. */}
+          {children && (
+            <div data-wizard-body="" className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
+              {children}
+            </div>
+          )}
 
           {(primary || onBack || secondary) && (
-            <div className="flex items-center gap-2 border-t border-[hsl(var(--border))] pt-4">
+            <div className="flex shrink-0 items-center gap-2 border-t border-[hsl(var(--border))] pt-4">
               {onBack && (
                 <Button variant="outline" onClick={onBack}>
                   {t("RegWizard_Back")}
