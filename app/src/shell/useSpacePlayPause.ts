@@ -5,9 +5,38 @@ import { useDeviceStore } from "@/stores/deviceStore";
 import { isFormControl } from "./isFormControl";
 
 /**
+ * Focused elements that already own Space (native activation/toggle/selection). Space on these must
+ * do only their own thing — e.g. Space on a card's 「정지」 button must click Stop, never send Play.
+ */
+const INTERACTIVE_SELECTOR = [
+  "button",
+  "a[href]",
+  "summary",
+  ...[
+    "button",
+    "link",
+    "checkbox",
+    "radio",
+    "switch",
+    "option",
+    "combobox",
+    "listbox",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "tab",
+    "treeitem",
+    "slider",
+    "spinbutton",
+    "searchbox",
+  ].map((role) => `[role="${role}"]`),
+].join(", ");
+
+/**
  * 전역 Space 단축키 — Play/Pauses whichever dashboard card contains focus
  * (`[data-device-card]`, set on `DeviceCard`'s root). Only active on `/dashboard`; ignored while
- * focus is in a form control or a dialog (`[role="dialog"]`) is open. Mounted once from
+ * focus is in a form control or an interactive control (button, link, ARIA widget — those keep
+ * their native Space behaviour), or a dialog (`[role="dialog"]`) is open. Mounted once from
  * `AppShell`, not per card.
  */
 export function useSpacePlayPause() {
@@ -23,7 +52,7 @@ export function useSpacePlayPause() {
       if (event.key !== " ") {
         return;
       }
-      if (isFormControl(document.activeElement)) {
+      if (isFormControl(document.activeElement) || document.activeElement?.closest(INTERACTIVE_SELECTOR)) {
         return;
       }
       if (document.querySelector('[role="dialog"]')) {
