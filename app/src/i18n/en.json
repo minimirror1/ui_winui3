@@ -337,7 +337,6 @@
   "BackendSettings_PcId_Header.Header": "PC ID",
   "BackendSettings_Comparison_Header.Text": "Comparison result",
   "BackendSettings_Mapping_Header.Text": "Object mapping",
-  "BackendSettings_ObjectName_Header": "Object name",
   "BackendSettings_ServerObjectId_Header": "Server object",
   "BackendSettings_LocalId_Header": "Device number",
   "BackendSettings_NotInServerList": "Not in current server list",

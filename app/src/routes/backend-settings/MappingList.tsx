@@ -43,7 +43,6 @@ export function MappingList() {
         <table className="w-full text-xs">
           <thead>
             <tr className="text-left text-[hsl(var(--muted-foreground))]">
-              <th className="pb-1 font-medium">{t("BackendSettings_ObjectName_Header")}</th>
               <th className="pb-1 font-medium">{t("BackendSettings_ServerObjectId_Header")}</th>
               <th className="pb-1 font-medium">{t("BackendSettings_LocalId_Header")}</th>
             </tr>
@@ -51,9 +50,13 @@ export function MappingList() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.objectId}>
-                <td className="py-0.5">{row.objectName ?? row.objectId}</td>
-                <td className="py-0.5">{row.objectId}</td>
-                <td className="py-0.5">{row.localObjectIdText || "—"}</td>
+                <td className="py-1">
+                  <span className="block font-medium">{row.objectName ?? row.objectId}</span>
+                  {row.objectName !== null && (
+                    <span className="block text-[11px] text-[hsl(var(--muted-foreground))]">{row.objectId}</span>
+                  )}
+                </td>
+                <td className="py-1 align-top">{row.localObjectIdText || "—"}</td>
               </tr>
             ))}
           </tbody>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { MappingList } from "./MappingList";
@@ -49,13 +49,24 @@ describe("Backend Settings — MappingList", () => {
 
     renderList();
 
-    expect(screen.getByText("Arm")).toBeInTheDocument();
-    expect(screen.getByText("obj-1")).toBeInTheDocument();
-    expect(screen.getByText("3")).toBeInTheDocument();
-    expect(screen.getByText("현재 서버 목록에 없음")).toBeInTheDocument();
-    expect(screen.getByText("obj-stale")).toBeInTheDocument();
-    expect(screen.getByText("7")).toBeInTheDocument();
+    // Two columns per row: the server object (name first, id underneath) and the device number.
+    const [, armRow, staleRow] = screen.getAllByRole("row");
+    expect(within(armRow).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Armobj-1", "3"]);
+    expect(within(armRow).getByText("Arm")).toBeInTheDocument();
+    expect(within(armRow).getByText("obj-1")).toBeInTheDocument();
+    expect(within(staleRow).getByText("현재 서버 목록에 없음")).toBeInTheDocument();
+    expect(within(staleRow).getByText("obj-stale")).toBeInTheDocument();
+    expect(within(staleRow).getByText("7")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("an object without a name shows its id once and an unmapped object shows a dash", () => {
+    useBackendSettingsStore.setState({ serverObjects: [{ objectId: "obj-9", objectName: null }] });
+
+    renderList();
+
+    const [, row] = screen.getAllByRole("row");
+    expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["obj-9", "—"]);
   });
 
   it("registered: labels the columns in plain words and opens the wizard's devices-only screen to edit", () => {
@@ -66,8 +77,10 @@ describe("Backend Settings — MappingList", () => {
     });
     renderList();
 
-    expect(screen.getByText("서버 오브제")).toBeInTheDocument();
-    expect(screen.getByText("장치 번호")).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "서버 오브제",
+      "장치 번호",
+    ]);
 
     fireEvent.click(screen.getByRole("button", { name: "장치 연결 고치기" }));
 

@@ -337,7 +337,6 @@
   "BackendSettings_PcId_Header.Header": "PC ID",
   "BackendSettings_Comparison_Header.Text": "비교 결과",
   "BackendSettings_Mapping_Header.Text": "오브제 매핑",
-  "BackendSettings_ObjectName_Header": "오브제 이름",
   "BackendSettings_ServerObjectId_Header": "서버 오브제",
   "BackendSettings_LocalId_Header": "장치 번호",
   "BackendSettings_NotInServerList": "현재 서버 목록에 없음",
