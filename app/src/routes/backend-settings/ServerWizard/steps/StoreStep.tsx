@@ -368,7 +368,8 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       description={t(formOpen ? "RegWizard_Store_NewDesc" : "RegWizard_Store_Desc")}
       primary={
         formOpen
-          ? { label: t("RegWizard_Store_PrimaryNew"), onClick: continueNew }
+          ? // While the duplicate-name block asks, its own buttons are the only way forward.
+            { label: t("RegWizard_Store_PrimaryNew"), onClick: continueNew, disabled: duplicateAsk }
           : nothingToPick
             ? { label: t("RegWizard_Store_Create"), onClick: () => openForm(query.trim()) }
             : { label: t("RegWizard_Store_PrimaryExisting"), onClick: () => void continueExisting(), busy: continuing }

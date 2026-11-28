@@ -650,6 +650,23 @@ describe("ServerWizard", () => {
         expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" })).toBeInTheDocument();
       });
 
+      it("while the block asks, the footer 새 매장으로 계속 is disabled (이전 stays) and Enter cannot bypass it", async () => {
+        await openFormWith("Dosan");
+        const primary = screen.getByRole("button", { name: "새 매장으로 계속" });
+        expect(primary).toBeEnabled();
+        pressPrimary();
+
+        expect(primary).toBeDisabled();
+        expect(screen.getByRole("button", { name: "이전" })).toBeEnabled();
+        fireEvent.keyDown(screen.getByLabelText(/주소/), { key: "Enter" });
+        expect(ask()).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" })).toBeInTheDocument();
+        expect(createStore).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: "다른 이름으로 바꾸기" }));
+        expect(primary).toBeEnabled();
+      });
+
       it("그래도 만들기 continues to the PC step with the new store; coming back with the same name does not ask again", async () => {
         await openFormWith("Dosan");
         pressPrimary();
