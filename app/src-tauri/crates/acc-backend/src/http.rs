@@ -447,11 +447,21 @@ pub trait SseBody: Send {
     fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>>;
 }
 
+/// How long a REST request may spend establishing its TCP/TLS connection
+/// ([`ReqwestTransport::rest`]).
+pub const REST_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a whole REST request may take, connect through the last body byte
+/// ([`ReqwestTransport::rest`]). A backend that accepts a request and never answers is cut off
+/// here instead of holding the caller (and its socket) forever.
+pub const REST_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// The only transport that opens a socket.
 ///
 /// C# gives the SSE client `Timeout = Timeout.InfiniteTimeSpan` because a healthy power stream
 /// never completes; `reqwest` has no overall timeout by default, so [`ReqwestTransport::new`]
-/// matches that and the REST callers rely on the backend closing the connection.
+/// matches that. REST loops that must not hang on a silent backend use
+/// [`ReqwestTransport::rest`] instead.
 #[derive(Debug, Clone)]
 pub struct ReqwestTransport {
     client: reqwest::Client,
@@ -461,6 +471,23 @@ impl ReqwestTransport {
     /// A transport over a fresh client.
     pub fn new() -> Result<Self, TransportError> {
         reqwest::Client::builder()
+            .build()
+            .map(|client| Self { client })
+            .map_err(|error| TransportError::new(error.to_string()))
+    }
+
+    /// A REST transport: [`REST_CONNECT_TIMEOUT`] and [`REST_REQUEST_TIMEOUT`].
+    pub fn rest() -> Result<Self, TransportError> {
+        Self::with_timeouts(REST_CONNECT_TIMEOUT, REST_REQUEST_TIMEOUT)
+    }
+
+    /// A transport whose requests fail after `connect` (connection setup) or `total` (the whole
+    /// request, response body included). Never use it for SSE — `total` would cut a healthy
+    /// stream.
+    pub fn with_timeouts(connect: Duration, total: Duration) -> Result<Self, TransportError> {
+        reqwest::Client::builder()
+            .connect_timeout(connect)
+            .timeout(total)
             .build()
             .map(|client| Self { client })
             .map_err(|error| TransportError::new(error.to_string()))

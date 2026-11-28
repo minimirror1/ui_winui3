@@ -168,13 +168,21 @@ impl<T: HttpTransport> BackendDashboardSyncService<T> {
     /// A single device's failure is swallowed (C#'s empty `catch`) so one unmapped or unreachable
     /// device cannot stop the rest; `send_object_log` already reports failures through the traffic
     /// tap.
+    ///
+    /// The upload itself is raced against `cancel`: a backend that accepted the request and
+    /// never answers would otherwise pin this loop — and its socket — past every stop/restart
+    /// (leak audit H1). Dropping the in-flight request closes its connection. The transport's
+    /// own timeout ([`crate::http::ReqwestTransport::rest`]) is what ends a hang when nobody
+    /// cancels; that counts as one failed device, and the loop moves on.
     pub async fn sync_once(&self, cancel: &CancellationToken) {
         for device in self.roster.snapshot() {
-            if cancel.is_cancelled() {
+            if cancel
+                .run_until_cancelled(self.monitoring.send_object_log(&device))
+                .await
+                .is_none()
+            {
                 return;
             }
-
-            let _ = self.monitoring.send_object_log(&device).await;
         }
     }
 }

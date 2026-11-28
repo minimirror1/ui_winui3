@@ -148,7 +148,7 @@ pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Resul
         Some(Arc::new(SerialPowerSink::new(app.clone()))),
     ));
     let dashboard = Arc::new(BackendDashboardSyncService::new(
-        ReqwestTransport::new().map_err(|err| err.to_string())?,
+        ReqwestTransport::rest().map_err(|err| err.to_string())?,
         config.clone(),
         traffic_tap(&state),
         state.device_roster.clone(),
