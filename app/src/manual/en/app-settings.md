@@ -43,8 +43,8 @@ Pick **한국어** or **English**. It changes immediately and is kept for the ne
 
 These values are used to build the time sent to the devices.
 
-- **Country Code** — *2-letter ISO 3166-1 country code (e.g. KR) — type a code or name and pick
-  from the list*. Type a code (it is upper-cased automatically) or part of a country name and
+- **Country Code** — *2-letter country code (e.g. KR) — type a code or name and pick from
+  the list*. Type a code (it is upper-cased automatically) or part of a country name and
   pick from the suggestions; every ISO 3166-1 country is on the list. A code that is not on the
   list shows an error and is not saved. A listed code is saved when you pick it or when the
   field loses focus, and the first time zone of that country is selected along with it (when

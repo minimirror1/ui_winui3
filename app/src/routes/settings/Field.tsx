@@ -30,7 +30,8 @@ export function Field({
 
   return (
     <div className="flex items-center justify-between gap-4">
-      <div>
+      {/* `break-keep`: Korean wraps at spaces, not mid-word; the text column takes the free width. */}
+      <div className="min-w-0 flex-1 break-keep">
         <label htmlFor={id} className="text-sm">
           {label}
         </label>
@@ -38,7 +39,7 @@ export function Field({
           <p className="text-xs text-[hsl(var(--muted-foreground))]">{description}</p>
         )}
       </div>
-      {control}
+      <div className="shrink-0">{control}</div>
     </div>
   );
 }

@@ -148,7 +148,7 @@
   "PingInterval_Header.Header": "PING 주기",
   "PingInterval_Desc.Text": "PING 전송 주기 (초, 1-60)",
   "PingCountryCode_Header.Header": "국가 코드",
-  "PingCountryCode_Desc.Text": "2자리 ISO 3166-1 국가 코드 (예: KR) — 코드나 이름을 입력해 목록에서 고르세요",
+  "PingCountryCode_Desc.Text": "2자리 국가 코드 (예: KR) — 코드나 이름을 입력해 목록에서 고르세요",
   "CountryCodeInput_Placeholder": "코드 또는 국가 이름",
   "CountryCodeInput_Invalid": "ISO 3166-1 국가 코드가 아닙니다. 목록에서 선택하세요.",
   "CountryCodeInput_ListLabel": "국가 후보",

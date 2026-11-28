@@ -148,7 +148,7 @@
   "PingInterval_Header.Header": "PING Interval",
   "PingInterval_Desc.Text": "PING transmission interval in seconds (1-60)",
   "PingCountryCode_Header.Header": "Country Code",
-  "PingCountryCode_Desc.Text": "2-letter ISO 3166-1 country code (e.g. KR) — type a code or name and pick from the list",
+  "PingCountryCode_Desc.Text": "2-letter country code (e.g. KR) — type a code or name and pick from the list",
   "CountryCodeInput_Placeholder": "Code or country name",
   "CountryCodeInput_Invalid": "Not an ISO 3166-1 country code. Pick one from the list.",
   "CountryCodeInput_ListLabel": "Country suggestions",
