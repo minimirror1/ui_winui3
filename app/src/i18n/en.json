@@ -776,6 +776,8 @@
   "RegWizard_Key_PrimarySave": "Check key and save",
   "RegWizard_Store_Title": "Pick the store this PC is in",
   "RegWizard_Store_Desc": "On the server, a store groups devices and operating hours. If it is already registered, just pick it.",
+  "RegWizard_Store_NewTitle": "Enter the new store's details",
+  "RegWizard_Store_NewDesc": "Nothing is created yet: the store is added to the server only when you press Register on the last step.",
   "RegWizard_Store_Country": "Country",
   "RegWizard_Store_CountryHelp": "The server keeps stores by country.",
   "RegWizard_Store_CountryHelpNamed": "{{name}} · The server keeps stores by country.",

@@ -419,6 +419,23 @@ describe("ServerWizard", () => {
       expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Seongsu");
     });
 
+    it("the open form retitles the screen, says the store is only created at 등록하기, and shows the default hours", async () => {
+      await openStore();
+      fireEvent.click(await screen.findByRole("button", { name: "찾는 매장이 없나요? 새 매장 만들기" }));
+
+      const title = screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" });
+      expect(title).toHaveAccessibleDescription(/마지막 단계에서 '등록하기'를 눌러야 서버에 만들어져요/);
+      // Visible without expanding 더 입력하기 (선택).
+      expect(screen.getByRole("button", { name: "더 입력하기 (선택)" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByText(/매일 09:00–18:00으로 등록돼요/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "← 목록으로 돌아가기" }));
+      expect(screen.getByRole("heading", { level: 2, name: "이 PC가 놓인 매장을 골라 주세요" })).toHaveAccessibleDescription(
+        /이미 등록된 매장이면 고르기만 하면 돼요/,
+      );
+      expect(screen.queryByText(/매일 09:00–18:00으로 등록돼요/)).not.toBeInTheDocument();
+    });
+
     it("an empty country offers 새 매장 만들기; missing fields and a bad latitude are flagged, nothing is created", async () => {
       await openStore([]);
       expect(await screen.findByText("대한민국에는 아직 등록된 매장이 없어요")).toBeInTheDocument();

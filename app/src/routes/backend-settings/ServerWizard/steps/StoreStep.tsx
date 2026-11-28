@@ -281,8 +281,8 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
     <WizardFrame
       mode={state.mode}
       step="store"
-      title={t("RegWizard_Store_Title")}
-      description={t("RegWizard_Store_Desc")}
+      title={t(formOpen ? "RegWizard_Store_NewTitle" : "RegWizard_Store_Title")}
+      description={t(formOpen ? "RegWizard_Store_NewDesc" : "RegWizard_Store_Desc")}
       primary={
         formOpen
           ? { label: t("RegWizard_Store_PrimaryNew"), onClick: continueNew }
@@ -549,9 +549,9 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                 </WizardField>
               </div>
               <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_CoordHelp")}</p>
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_HoursNote")}</p>
             </div>
           </Disclosure>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_HoursNote")}</p>
         </div>
       )}
 

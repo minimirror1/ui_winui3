@@ -776,6 +776,8 @@
   "RegWizard_Key_PrimarySave": "키 확인하고 저장",
   "RegWizard_Store_Title": "이 PC가 놓인 매장을 골라 주세요",
   "RegWizard_Store_Desc": "매장은 서버에서 장치와 운영시간을 묶는 단위예요. 이미 등록된 매장이면 고르기만 하면 돼요.",
+  "RegWizard_Store_NewTitle": "새 매장 정보를 입력해 주세요",
+  "RegWizard_Store_NewDesc": "지금은 정보만 적어 두고, 매장은 마지막 단계에서 '등록하기'를 눌러야 서버에 만들어져요.",
   "RegWizard_Store_Country": "나라",
   "RegWizard_Store_CountryHelp": "서버가 나라별로 매장을 나눠 보관해요.",
   "RegWizard_Store_CountryHelpNamed": "{{name}} · 서버가 나라별로 매장을 나눠 보관해요.",
