@@ -304,7 +304,14 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
             .record_request(HttpMethod::Get, path, Utc::now());
         let started = Instant::now();
 
-        let mut response = match self.transport.open(request).await {
+        // A connect still pending when the token fires must not go on to read events.
+        let Some(opened) = cancel
+            .run_until_cancelled(self.transport.open(request))
+            .await
+        else {
+            return;
+        };
+        let mut response = match opened {
             Ok(response) => response,
             Err(error) => {
                 // C#'s catch records this and skips the "SSE disconnected" entry.
@@ -358,12 +365,21 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
     ) -> Result<(), TransportError> {
         let mut parser = SseEventParser::new();
 
-        while !cancel.is_cancelled() {
-            let Some(chunk) = response.body.next_chunk().await? else {
+        loop {
+            // An idle stream can sit in `next_chunk` indefinitely, so the wait itself must end on
+            // cancellation: a restart cancels this token and starts a new subscription, and a
+            // chunk arriving later must not be forwarded by the stale one too.
+            let Some(next) = cancel.run_until_cancelled(response.body.next_chunk()).await else {
+                return Ok(());
+            };
+            let Some(chunk) = next? else {
                 break;
             };
 
             for payload in parser.push_chunk(&String::from_utf8_lossy(&chunk)) {
+                if cancel.is_cancelled() {
+                    return Ok(());
+                }
                 self.handle_payload(path, &payload).await;
             }
         }

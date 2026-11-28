@@ -503,3 +503,137 @@ fn parse_power_command_treats_a_non_string_data_member_as_the_command_itself() {
         Some(("obj-1".to_owned(), BinaryPowerAction::On))
     );
 }
+
+/// A transport whose streams stay open and idle until the test pushes a chunk — a real backend
+/// holding the subscription with no events, which the scripted (always-ending) bodies never model.
+#[derive(Default)]
+struct IdleSseTransport {
+    streams: std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>>,
+}
+
+impl IdleSseTransport {
+    fn streams(&self) -> Vec<tokio::sync::mpsc::UnboundedSender<Vec<u8>>> {
+        self.streams.lock().unwrap().clone()
+    }
+}
+
+struct IdleSseBody(tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
+
+impl acc_backend::http::SseBody for IdleSseBody {
+    fn next_chunk(
+        &mut self,
+    ) -> acc_backend::http::BoxFuture<'_, Result<Option<Vec<u8>>, acc_backend::TransportError>>
+    {
+        Box::pin(async move { Ok(self.0.recv().await) })
+    }
+}
+
+impl acc_backend::http::SseTransport for IdleSseTransport {
+    fn open(
+        &self,
+        _request: acc_backend::http::HttpRequest,
+    ) -> acc_backend::http::BoxFuture<
+        '_,
+        Result<acc_backend::http::SseResponse, acc_backend::TransportError>,
+    > {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.streams.lock().unwrap().push(sender);
+        Box::pin(async move {
+            Ok(acc_backend::http::SseResponse {
+                status: 200,
+                body: Box::new(IdleSseBody(receiver)),
+            })
+        })
+    }
+}
+
+/// The SSE task as `background.rs` hands it to the supervisor.
+fn sse_task(
+    transport: &Arc<IdleSseTransport>,
+    sink: &Arc<RecordingSink>,
+    config: acc_backend::config::BackendConfig,
+) -> acc_backend::services::ServiceTask {
+    let service = Arc::new(
+        BackendPowerSseService::new(
+            Arc::clone(transport),
+            config,
+            tap_handle(&Arc::new(BackendTrafficTap::new())),
+            Some(Arc::clone(sink)),
+        )
+        .with_reconnect_delay(Duration::from_millis(10)),
+    );
+    Box::new(move |cancel| Box::pin(async move { service.run(cancel).await }))
+}
+
+/// Audit B2: a settings save restarts the services (stop + start on the new snapshot). The old
+/// subscription, parked on an idle stream, must end with the stop — not linger until the next
+/// event and then forward it to the device from the *old* mapping as well.
+#[tokio::test]
+async fn restart_closes_the_idle_old_subscription_so_only_the_new_mapping_receives_commands() {
+    use acc_backend::services::{BackendServiceSupervisor, TokioSpawner};
+
+    let transport = Arc::new(IdleSseTransport::default());
+    let sink = Arc::new(RecordingSink::new());
+    let mut supervisor = BackendServiceSupervisor::new(Arc::new(TokioSpawner));
+
+    let old_config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
+    supervisor.start(
+        true,
+        &old_config,
+        vec![sse_task(&transport, &sink, old_config.clone())],
+    );
+    support::wait_until("the first subscription connects", || {
+        transport.streams().len() == 1
+    })
+    .await;
+
+    // Restart, remapping obj-1 from device 2 to device 3.
+    supervisor.stop();
+    let new_config = test_config_with_mapping("https://example.invalid", 3, "obj-1");
+    supervisor.start(
+        true,
+        &new_config,
+        vec![sse_task(&transport, &sink, new_config.clone())],
+    );
+    support::wait_until("the second subscription connects", || {
+        transport.streams().len() == 2
+    })
+    .await;
+
+    let streams = transport.streams();
+    support::wait_until("the old subscription's stream is closed", || {
+        streams[0].is_closed()
+    })
+    .await;
+    assert!(!streams[1].is_closed(), "the new subscription stays open");
+
+    // The backend now pushes one command to every connection it still holds.
+    let event = command_event("power_action", "ON").into_bytes();
+    for stream in &streams {
+        let _ = stream.send(event.clone());
+    }
+    let sink_probe = Arc::clone(&sink);
+    support::wait_until("the new subscription forwards", move || {
+        !sink_probe.sent().is_empty()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let devices: Vec<i32> = sink.sent().iter().map(|(device, _)| *device).collect();
+    assert_eq!(
+        devices,
+        vec![3],
+        "only the new mapping's device gets the command"
+    );
+    assert_eq!(
+        transport.streams().len(),
+        2,
+        "no further subscription was opened"
+    );
+
+    supervisor.stop();
+    support::wait_until("the new subscription's stream is closed", || {
+        streams[1].is_closed()
+    })
+    .await;
+}
