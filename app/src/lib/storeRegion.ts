@@ -1,0 +1,175 @@
+/**
+ * Derives the PC's PING country / time zone (`pingCountryCode` + `pingTimeZoneId`, App tab) from
+ * the assigned store's server-side info (`BackendStoreDetailDto.countryCode` / `.timezone`).
+ *
+ * The server stores `timezone` inconsistently: some stores hold an IANA id ("Asia/Seoul"), others a
+ * bare offset in hours ("9" for LAB_4F). Both forms are accepted and mapped onto the ten-zone
+ * `TIME_ZONE_OPTIONS` catalog the settings picker can actually apply.
+ *
+ * Pure functions only — no IPC, no React. Every offset comparison takes an explicit `now`, because
+ * which catalog zone has a given offset depends on DST (US Eastern is UTC-5 in November but UTC-4
+ * in July).
+ */
+
+import { findByTimeZoneIdOrDefault, getOffsetMinutes, TIME_ZONE_OPTIONS, type TimeZoneOption } from "./time";
+
+export type ParsedStoreTimeZone = { kind: "iana"; id: string } | { kind: "offset"; minutes: number };
+
+export interface StoreRegion {
+  /** The store's own country (upper-cased) when valid, else the chosen catalog option's, else null. */
+  countryCode: string | null;
+  /** A `TIME_ZONE_OPTIONS` id the settings picker can apply, or null when the store's zone isn't in the catalog. */
+  timeZoneId: string | null;
+  /**
+   * The store's UTC offset at the `now` passed to `resolveStoreRegion`, when the store actually
+   * stated a time zone. Null when the store gave only a country (the zone is then a guess — e.g.
+   * the first of four US zones — so its offset must not be treated as the store's).
+   */
+  offsetMinutes: number | null;
+}
+
+/** UTC-12:00 … UTC+14:00, the range of real-world offsets. */
+const MIN_OFFSET_MINUTES = -12 * 60;
+const MAX_OFFSET_MINUTES = 14 * 60;
+
+/**
+ * Optional `UTC`/`GMT` prefix, optional sign, then either `HHMM` (exactly four digits) or `H`/`HH`
+ * followed by an optional `:MM` or decimal fraction (`9.5` = 9h30m). Three-digit forms like `930`
+ * are rejected as ambiguous.
+ */
+const OFFSET_PATTERN = /^(?:(?:UTC|GMT)\s*)?([+-])?(?:(\d{2})(\d{2})|(\d{1,2})(?::(\d{2})|(\.\d+))?)$/i;
+
+/**
+ * Parses the store's raw `timezone` field (whitespace-trimmed).
+ *
+ * - Numeric offsets: `"9"`, `"+9"`, `"-5"`, `"9.5"`, `"+09:00"`, `"-0330"`, `"UTC+9"`, `"GMT-3"`,
+ *   `"UTC+05:30"` → `{ kind: "offset", minutes }`, limited to -12h…+14h.
+ * - Anything else that `Intl.DateTimeFormat` accepts as a named zone → `{ kind: "iana", id }` with
+ *   the runtime's canonical id (so `"asia/seoul"` → `"Asia/Seoul"`).
+ * - Blank, garbage or out-of-range → null.
+ */
+export function parseStoreTimeZone(raw: string | null | undefined): ParsedStoreTimeZone | null {
+  const text = (raw ?? "").trim();
+  if (text === "") {
+    return null;
+  }
+
+  // Offsets first: modern `Intl` also accepts "+09:00" as a zone, which must stay an offset.
+  const match = OFFSET_PATTERN.exec(text);
+  if (match) {
+    return parseOffsetMatch(match);
+  }
+
+  // Named zones always start with a letter; this keeps junk like "+9h" away from `Intl`.
+  if (!/^[A-Za-z]/.test(text)) {
+    return null;
+  }
+  try {
+    const id = new Intl.DateTimeFormat("en-US", { timeZone: text }).resolvedOptions().timeZone;
+    return { kind: "iana", id };
+  } catch {
+    return null;
+  }
+}
+
+function parseOffsetMatch(match: RegExpExecArray): ParsedStoreTimeZone | null {
+  const [, sign, packedHours, packedMinutes, hoursText, minutesText, fraction] = match;
+  const hours = Number(packedHours ?? hoursText);
+  const minutes = Number(packedMinutes ?? minutesText ?? "0");
+  if (minutes >= 60) {
+    return null;
+  }
+
+  const magnitude = Math.round((hours + Number(fraction ?? "0")) * 60) + minutes;
+  const total = sign === "-" ? -magnitude : magnitude;
+  if (total < MIN_OFFSET_MINUTES || total > MAX_OFFSET_MINUTES) {
+    return null;
+  }
+  // `|| 0` folds "-0" into 0.
+  return { kind: "offset", minutes: total || 0 };
+}
+
+/**
+ * Maps a store's country + raw time zone onto the settings catalog.
+ *
+ * - IANA id in the catalog → that option. IANA id outside it → `timeZoneId` null, offset of that
+ *   zone at `now`.
+ * - Numeric offset → catalog options with that offset at `now`; prefer one in the store's country,
+ *   else the first candidate (catalog order, so `"9"` without a country reads as Seoul). This also
+ *   applies when the store's country is valid but not in the catalog (`"9"` + SG → Seoul): the
+ *   offset is what the clock needs, the country is reported as-is. No candidate → `timeZoneId`
+ *   null, parsed offset kept.
+ * - No usable time zone but a valid two-letter country with catalog options → the first option for
+ *   that country, `offsetMinutes` null.
+ * - Nothing usable → null.
+ */
+export function resolveStoreRegion(
+  store: { countryCode?: string | null; timezone?: string | null },
+  now: Date,
+): StoreRegion | null {
+  const storeCountry = validCountryCode(store.countryCode);
+  const parsed = parseStoreTimeZone(store.timezone);
+
+  if (parsed?.kind === "iana") {
+    const option = TIME_ZONE_OPTIONS.find((o) => o.timeZoneId.toLowerCase() === parsed.id.toLowerCase());
+    return {
+      countryCode: storeCountry ?? option?.countryCode ?? null,
+      timeZoneId: option?.timeZoneId ?? null,
+      offsetMinutes: getOffsetMinutes(parsed.id, now),
+    };
+  }
+
+  if (parsed?.kind === "offset") {
+    const candidates = TIME_ZONE_OPTIONS.filter((o) => getOffsetMinutes(o.timeZoneId, now) === parsed.minutes);
+    const option: TimeZoneOption | undefined =
+      candidates.find((o) => o.countryCode === storeCountry) ?? candidates[0];
+    return {
+      countryCode: storeCountry ?? option?.countryCode ?? null,
+      timeZoneId: option?.timeZoneId ?? null,
+      offsetMinutes: parsed.minutes,
+    };
+  }
+
+  if (storeCountry !== null) {
+    const option = TIME_ZONE_OPTIONS.find((o) => o.countryCode === storeCountry);
+    if (option) {
+      return { countryCode: storeCountry, timeZoneId: option.timeZoneId, offsetMinutes: null };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Compares the store's region with the PC's current PING settings. Returns null when nothing
+ * differs (so a truthy result means "warn").
+ *
+ * - `countryDiffers`: the store has a country and it isn't the current one (case-insensitive).
+ * - `offsetDiffers`: the store stated a time zone (`offsetMinutes` non-null) and the current zone's
+ *   offset at `now` is different. Pass the same `now` used for `resolveStoreRegion`. Country-only
+ *   regions never flag an offset — their zone is a guess (a US store with the PC on Pacific is fine).
+ *
+ * An unknown current zone id reads as Seoul, the same fallback the app's clocks use.
+ */
+export function describeRegionMismatch(
+  store: StoreRegion,
+  current: { countryCode: string; timeZoneId: string },
+  now: Date,
+): { countryDiffers: boolean; offsetDiffers: boolean } | null {
+  const countryDiffers =
+    store.countryCode !== null && store.countryCode.toUpperCase() !== current.countryCode.toUpperCase();
+
+  let offsetDiffers = false;
+  if (store.offsetMinutes !== null) {
+    const currentOffset = getOffsetMinutes(findByTimeZoneIdOrDefault(current.timeZoneId).timeZoneId, now);
+    offsetDiffers = store.offsetMinutes !== currentOffset;
+  }
+
+  return countryDiffers || offsetDiffers ? { countryDiffers, offsetDiffers } : null;
+}
+
+/** Two ASCII letters, upper-cased; anything else (blank, "KOR", null) → null. No KR fallback. */
+function validCountryCode(countryCode: string | null | undefined): string | null {
+  const text = (countryCode ?? "").trim();
+  return /^[A-Za-z]{2}$/.test(text) ? text.toUpperCase() : null;
+}
