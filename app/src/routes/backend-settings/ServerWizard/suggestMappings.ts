@@ -142,3 +142,12 @@ export function summarizeRows(rows: Record<string, DeviceRow>): MappingSummary {
   }
   return summary;
 }
+
+/** i18n key for the Devices-step summary line; null when nothing is paired or created. */
+export function summaryKey(summary: MappingSummary): string | null {
+  if (summary.matched > 0 && summary.create > 0) return "RegWizard_Devices_Summary_Both";
+  // "모두" (all) only holds when no device is left unlinked.
+  if (summary.matched > 0) return summary.none === 0 ? "RegWizard_Devices_Summary_AllMatched" : "RegWizard_Devices_Summary_SomeMatched";
+  if (summary.create > 0) return summary.none === 0 ? "RegWizard_Devices_Summary_AllCreate" : "RegWizard_Devices_Summary_SomeCreate";
+  return null;
+}

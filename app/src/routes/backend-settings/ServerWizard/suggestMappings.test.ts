@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeDevices, normalizeName, suggestMappings, summarizeRows, uniqueObjects } from "./suggestMappings";
+import { mergeDevices, normalizeName, suggestMappings, summarizeRows, summaryKey, uniqueObjects } from "./suggestMappings";
 
 const devices = [
   { id: 1, name: "Arm-01" },
@@ -60,6 +60,16 @@ describe("suggestMappings", () => {
       allowCreate: true,
     });
     expect(summarizeRows(rows)).toEqual({ matched: 1, create: 0, none: 1 });
+  });
+
+  it("summaryKey drops zero-count clauses and says 'all' only when nothing is left unlinked", () => {
+    expect(summaryKey({ matched: 1, create: 2, none: 1 })).toBe("RegWizard_Devices_Summary_Both");
+    expect(summaryKey({ matched: 2, create: 0, none: 0 })).toBe("RegWizard_Devices_Summary_AllMatched");
+    expect(summaryKey({ matched: 2, create: 0, none: 1 })).toBe("RegWizard_Devices_Summary_SomeMatched");
+    expect(summaryKey({ matched: 0, create: 2, none: 0 })).toBe("RegWizard_Devices_Summary_AllCreate");
+    expect(summaryKey({ matched: 0, create: 2, none: 1 })).toBe("RegWizard_Devices_Summary_SomeCreate");
+    expect(summaryKey({ matched: 0, create: 0, none: 3 })).toBeNull();
+    expect(summaryKey({ matched: 0, create: 0, none: 0 })).toBeNull();
   });
 });
 

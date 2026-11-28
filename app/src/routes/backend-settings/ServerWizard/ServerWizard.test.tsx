@@ -569,7 +569,8 @@ describe("ServerWizard", () => {
       renderWizard();
       await resume();
 
-      expect(await screen.findByText("1대는 기존 오브제와 미리 짝지었어요. 0대는 새로 만들어요.")).toBeInTheDocument();
+      // Head is left unlinked, so the line names only the paired device and never says 모두.
+      expect(await screen.findByText("1대는 기존 오브제와 미리 짝지었어요.")).toBeInTheDocument();
       expect(screen.getByLabelText("Arm의 서버 오브제")).toHaveValue("obj:o-arm");
       expect(screen.getByLabelText("Head의 서버 오브제")).toHaveValue("none");
       expect(screen.getByRole("button", { name: "연결할 장치가 없는 서버 오브제 1개" })).toBeInTheDocument();
@@ -577,6 +578,59 @@ describe("ServerWizard", () => {
       fireEvent.change(screen.getByLabelText("Head의 서버 오브제"), { target: { value: "obj:o-arm" } });
       expect(screen.getByText("장치 1의 연결을 해제했어요.")).toBeInTheDocument();
       expect(screen.getByLabelText("Arm의 서버 오브제")).toHaveValue("none");
+    });
+
+    it("summary: mixed pairing and creation names both counts", async () => {
+      atDevices([{ objectId: "o-arm", objectName: "arm" }], [
+        { id: 1, name: "Arm" },
+        { id: 2, name: "Head" },
+      ]);
+      renderWizard();
+      await resume();
+      await screen.findByText("1대는 기존 오브제와 미리 짝지었어요.");
+
+      fireEvent.change(screen.getByLabelText("Head의 서버 오브제"), { target: { value: "create" } });
+      expect(screen.getByText("1대는 기존 오브제와 미리 짝지었어요. 1대는 새로 만들어요.")).toBeInTheDocument();
+    });
+
+    it("summary: a PC with no objects creates every device, with no zero-count clause", async () => {
+      atDevices([], [
+        { id: 1, name: "Arm" },
+        { id: 2, name: "Head" },
+      ]);
+      renderWizard();
+      await resume();
+
+      expect(await screen.findByText("장치 2대를 새 오브제로 만들어요.")).toBeInTheDocument();
+      expect(screen.queryByText(/0대/)).not.toBeInTheDocument();
+    });
+
+    it("summary: every device pre-paired says 모두, with no zero-count clause", async () => {
+      atDevices(
+        [
+          { objectId: "o-arm", objectName: "arm" },
+          { objectId: "o-head", objectName: "head" },
+        ],
+        [
+          { id: 1, name: "Arm" },
+          { id: 2, name: "Head" },
+        ],
+      );
+      renderWizard();
+      await resume();
+
+      expect(await screen.findByText("장치 2대를 기존 오브제와 미리 짝지었어요.")).toBeInTheDocument();
+      expect(screen.queryByText(/0대/)).not.toBeInTheDocument();
+    });
+
+    it("summary: no line at all when every device is 연결 안 함", async () => {
+      atDevices([{ objectId: "o-spare", objectName: "Spare" }], [{ id: 1, name: "Arm" }]);
+      renderWizard();
+      await resume();
+
+      expect(await screen.findByLabelText("Arm의 서버 오브제")).toHaveValue("none");
+      expect(screen.queryByText(/미리 짝지었어요|만들어요/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "나중에 연결하고 다음" })).toBeInTheDocument();
     });
   });
 

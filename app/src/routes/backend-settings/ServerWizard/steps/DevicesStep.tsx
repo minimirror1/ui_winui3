@@ -14,7 +14,7 @@ import { buildMappingsOnlyDto, objectsOfChosenPc } from "../commitPlan";
 import { hostOf, type StepProps } from "../constants";
 import { ErrorBlock } from "../ErrorBlock";
 import type { DeviceTarget } from "../machine";
-import { mergeDevices, suggestMappings, summarizeRows, uniqueObjects } from "../suggestMappings";
+import { mergeDevices, suggestMappings, summarizeRows, summaryKey, uniqueObjects } from "../suggestMappings";
 import { applySettingsToStore, currentSettingsDto } from "../useCommitRunner";
 import { StatusLine, WizardFrame } from "../WizardFrame";
 
@@ -100,6 +100,7 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
   }, [deviceKey, state.devices.suggested, waitingForObjects]);
 
   const summary = summarizeRows(state.devices.rows);
+  const summaryLine = summaryKey(summary);
   const usedBy = new Map<string, number>();
   for (const [id, row] of Object.entries(state.devices.rows)) {
     if (row.target.kind === "object") {
@@ -157,9 +158,9 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
         </div>
       ) : (
         <>
-          <StatusLine tone="muted">
-            {t("RegWizard_Devices_Summary", { matched: summary.matched, create: summary.create })}
-          </StatusLine>
+          {summaryLine !== null && (
+            <StatusLine tone="muted">{t(summaryLine, { matched: summary.matched, create: summary.create })}</StatusLine>
+          )}
           {state.devices.released !== null && (
             <p aria-live="polite" className="text-xs text-[var(--conn-caution-fg)]">
               {t("RegWizard_Devices_Released", { id: state.devices.released })}
