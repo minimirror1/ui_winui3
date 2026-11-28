@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check as CheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,7 @@ export function WizardFrame({
 }) {
   const { t } = useTranslation();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const single = mode === "keyOnly" || mode === "devicesOnly";
   const number = single ? null : stepNumber(step);
@@ -51,6 +52,8 @@ export function WizardFrame({
   useEffect(() => {
     headingRef.current?.focus();
   }, [step]);
+
+  useRevealErrors(bodyRef, Boolean(children));
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
@@ -152,7 +155,7 @@ export function WizardFrame({
 
           {/* The negative margins + padding keep focus rings and the scrollbar off the clipping edge. */}
           {children && (
-            <div data-wizard-body="" className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
+            <div ref={bodyRef} data-wizard-body="" className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
               {children}
             </div>
           )}
@@ -184,6 +187,54 @@ export function WizardFrame({
 }
 
 /**
+ * Keeps a newly shown error in sight inside the scrolling step body: a `role="alert"` block that
+ * appears, or the focused field turning `aria-invalid` (or focus landing on an invalid field) —
+ * then its whole `WizardField`, so the error line under the control shows too. `block: "nearest"`
+ * scrolls only as far as needed; the card fits the window, so the page itself does not move.
+ */
+function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boolean) {
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) {
+      return;
+    }
+    // jsdom has no `scrollIntoView`.
+    const reveal = (el: Element) => (el.closest("[data-wizard-field]") ?? el).scrollIntoView?.({ block: "nearest" });
+    const isAlert = (node: Node): node is Element => node instanceof Element && node.getAttribute("role") === "alert";
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "attributes") {
+          const field = record.target as Element;
+          if (field === document.activeElement && field.getAttribute("aria-invalid") === "true") {
+            reveal(field);
+            return;
+          }
+          continue;
+        }
+        for (const node of record.addedNodes) {
+          const alert = isAlert(node) ? node : node instanceof Element ? node.querySelector('[role="alert"]') : null;
+          if (alert) {
+            reveal(alert);
+            return;
+          }
+        }
+      }
+    });
+    observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-invalid"] });
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.getAttribute("aria-invalid") === "true") {
+        reveal(event.target);
+      }
+    };
+    body.addEventListener("focusin", onFocusIn);
+    return () => {
+      observer.disconnect();
+      body.removeEventListener("focusin", onFocusIn);
+    };
+  }, [bodyRef, hasBody]);
+}
+
+/**
  * Label above, control, help + error below (§E.4 `WizardField`) — `Field`'s label-left layout
  * does not fit a form. The control gets `id`, `aria-invalid` and `aria-describedby` from here.
  */
@@ -210,7 +261,7 @@ export function WizardField({
     .filter(Boolean)
     .join(" ");
   return (
-    <div className="space-y-1">
+    <div data-wizard-field="" className="space-y-1">
       <label htmlFor={id} className="block text-sm font-medium">
         {label}
         {required && (

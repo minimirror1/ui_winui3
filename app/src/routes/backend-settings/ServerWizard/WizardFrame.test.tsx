@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { WizardFrame } from "./WizardFrame";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { WizardField, WizardFrame } from "./WizardFrame";
 
 describe("WizardFrame layout", () => {
   it("scrolls only the step body; progress, title and footer stay outside the scroll area", () => {
@@ -23,5 +24,67 @@ describe("WizardFrame layout", () => {
     const card = body!.parentElement!.parentElement!;
     expect(card.contains(heading) && card.contains(primary) && card.contains(progress)).toBe(true);
     expect(heading).toHaveFocus();
+  });
+});
+
+describe("WizardFrame error reveal", () => {
+  const original = Element.prototype.scrollIntoView;
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+  });
+  const scrolled = () => vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+
+  function Step() {
+    const [error, setError] = useState<string | null>(null);
+    const [alert, setAlert] = useState(false);
+    return (
+      <WizardFrame mode="full" step="key" title="Step" primary={{ label: "Next", onClick: () => setAlert(true) }}>
+        <WizardField id="f" label="Key" error={error}>
+          {(field) => <input {...field} />}
+        </WizardField>
+        <button onClick={() => { document.getElementById("f")?.focus(); setError("Required"); }}>Submit empty</button>
+        {alert && <div role="alert">Wrong key</div>}
+      </WizardFrame>
+    );
+  }
+
+  it("scrolls a newly shown alert into view inside the body, nearest edge only", async () => {
+    render(<Step />);
+    expect(scrolled()).toHaveLength(0);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+    expect(scrolled()).toEqual([screen.getByRole("alert")]);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
+  it("reveals the whole field (with its error line) when the focused field turns invalid", async () => {
+    render(<Step />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit empty" })));
+    const input = screen.getByRole("textbox", { name: "Key" });
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    const root = scrolled().at(-1)!;
+    expect(root).toHaveAttribute("data-wizard-field");
+    expect(root).toContainElement(screen.getByText("Required"));
+  });
+
+  it("does not scroll when a field that is not focused turns invalid", async () => {
+    function Blurred() {
+      const [error, setError] = useState<string | null>(null);
+      return (
+        <WizardFrame mode="full" step="key" title="Step">
+          <WizardField id="g" label="Name" error={error}>
+            {(field) => <input {...field} />}
+          </WizardField>
+          <button onClick={() => setError("Required")}>Blur check</button>
+        </WizardFrame>
+      );
+    }
+    render(<Blurred />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Blur check" })));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("aria-invalid", "true");
+    expect(scrolled()).toHaveLength(0);
   });
 });
