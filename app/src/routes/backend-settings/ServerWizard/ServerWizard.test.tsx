@@ -196,6 +196,20 @@ describe("ServerWizard", () => {
 
       expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/);
     });
+
+    it("the 나중에 하기 button leaves both beside the intro title and from the progress header", async () => {
+      const { unmount } = renderWizard();
+      await screen.findByRole("button", { name: "시작하기" });
+      fireEvent.click(screen.getByRole("button", { name: "나중에 하기" }));
+      expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/);
+      unmount();
+
+      renderWizard();
+      fireEvent.click(await screen.findByRole("button", { name: "시작하기" }));
+      await heading("어느 서버에 연결할까요?");
+      fireEvent.click(screen.getByRole("button", { name: "나중에 하기" }));
+      expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/);
+    });
   });
 
   describe("1 · server", () => {

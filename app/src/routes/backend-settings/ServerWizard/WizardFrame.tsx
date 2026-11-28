@@ -82,82 +82,91 @@ export function WizardFrame({
     }
   };
 
+  const laterButton = onLater && (
+    <Button variant="ghost" size="sm" className="shrink-0" onClick={onLater}>
+      {single ? t("RegWizard_BackToSettings") : t("RegWizard_Later")}
+    </Button>
+  );
+
   return (
-    <div className="max-w-3xl space-y-5" onKeyDown={onKeyDown}>
-      <div className="flex items-start justify-between gap-4">
-        {number !== null ? (
-          <div className="min-w-0 flex-1 space-y-2">
-            <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
-              {t("RegWizard_ProgressText", {
-                n: number,
-                total: NUMBERED_STEPS.length,
-                name: t(`RegWizard_StepName_${step}`),
-              })}
-            </p>
-            <Progress value={(number / NUMBERED_STEPS.length) * 100} />
-            <ol aria-label={t("RegWizard_ProgressLabel")} className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-              {NUMBERED_STEPS.map((id, index) => {
-                const current = index + 1 === number;
-                const done = index + 1 < number;
-                return (
-                  <li
-                    key={id}
-                    aria-current={current ? "step" : undefined}
-                    className={cn(
-                      "flex items-center gap-1",
-                      current ? "font-semibold text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
-                    )}
-                  >
-                    {done && <CheckIcon size={12} aria-hidden="true" />}
-                    {t(`RegWizard_StepName_${id}`)}
-                  </li>
-                );
-              })}
-            </ol>
+    // Centered card with fixed top padding, so steps of different heights do not jump.
+    <div className="mx-auto w-full max-w-3xl py-6" onKeyDown={onKeyDown}>
+      <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm">
+        {number !== null && (
+          <div className="flex items-start justify-between gap-4 rounded-t-xl border-b border-[hsl(var(--border))] bg-[hsl(var(--muted)/0.4)] px-6 py-4">
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
+                {t("RegWizard_ProgressText", {
+                  n: number,
+                  total: NUMBERED_STEPS.length,
+                  name: t(`RegWizard_StepName_${step}`),
+                })}
+              </p>
+              <Progress value={(number / NUMBERED_STEPS.length) * 100} />
+              <ol aria-label={t("RegWizard_ProgressLabel")} className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {NUMBERED_STEPS.map((id, index) => {
+                  const current = index + 1 === number;
+                  const done = index + 1 < number;
+                  return (
+                    <li
+                      key={id}
+                      aria-current={current ? "step" : undefined}
+                      className={cn(
+                        "flex items-center gap-1",
+                        current ? "font-semibold text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+                      )}
+                    >
+                      {done && <CheckIcon size={12} aria-hidden="true" />}
+                      {t(`RegWizard_StepName_${id}`)}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+            {laterButton}
           </div>
-        ) : (
-          <div className="flex-1" />
         )}
-        {onLater && (
-          <Button variant="ghost" size="sm" onClick={onLater}>
-            {single ? t("RegWizard_BackToSettings") : t("RegWizard_Later")}
-          </Button>
-        )}
-      </div>
 
-      <div className="space-y-1">
-        <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold" aria-describedby={description ? descriptionId : undefined}>
-          {title}
-        </h2>
-        {description && (
-          <p id={descriptionId} className="text-sm text-[hsl(var(--muted-foreground))]">
-            {description}
-          </p>
-        )}
-      </div>
+        <div className="space-y-5 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold" aria-describedby={description ? descriptionId : undefined}>
+                {title}
+              </h2>
+              {description && (
+                <p id={descriptionId} className="text-sm text-[hsl(var(--muted-foreground))]">
+                  {description}
+                </p>
+              )}
+            </div>
+            {/* Without a progress header (intro, single-screen modes) the button sits beside the title. */}
+            {number === null && laterButton}
+          </div>
 
-      {children && <div className="space-y-4">{children}</div>}
+          {children && <div className="space-y-4">{children}</div>}
 
-      {(primary || onBack || secondary) && (
-        <div className="flex items-center gap-2 border-t border-[hsl(var(--border))] pt-4">
-          {onBack && (
-            <Button variant="outline" onClick={onBack}>
-              {t("RegWizard_Back")}
-            </Button>
-          )}
-          <div className="flex-1" />
-          {secondary && (
-            <Button variant="outline" onClick={secondary.onClick}>
-              {secondary.label}
-            </Button>
-          )}
-          {primary && (
-            <Button data-wizard-primary="" onClick={primary.onClick} disabled={primary.busy || primary.disabled}>
-              {primary.busy ? t("RegWizard_Checking") : primary.label}
-            </Button>
+          {(primary || onBack || secondary) && (
+            <div className="flex items-center gap-2 border-t border-[hsl(var(--border))] pt-4">
+              {onBack && (
+                <Button variant="outline" onClick={onBack}>
+                  {t("RegWizard_Back")}
+                </Button>
+              )}
+              <div className="flex-1" />
+              {secondary && (
+                <Button variant="outline" onClick={secondary.onClick}>
+                  {secondary.label}
+                </Button>
+              )}
+              {primary && (
+                <Button data-wizard-primary="" onClick={primary.onClick} disabled={primary.busy || primary.disabled}>
+                  {primary.busy ? t("RegWizard_Checking") : primary.label}
+                </Button>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
