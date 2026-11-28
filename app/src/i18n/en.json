@@ -153,6 +153,8 @@
   "CountryCodeInput_Invalid": "Not an ISO 3166-1 country code. Pick one from the list.",
   "CountryCodeInput_ListLabel": "Country suggestions",
   "PingTimeZone_Header.Header": "Time Zone",
+  "PingTimeZone_Group_Current": "Current country",
+  "PingTimeZone_Group_Other": "Other time zones",
   "LocaleStore_Info": "Based on store '{{store}}': {{region}}",
   "LocaleStore_Mismatch_Title": "The store's region and this time zone differ",
   "LocaleStore_Mismatch_Store": "Store '{{store}}' region: {{region}}",

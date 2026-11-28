@@ -399,8 +399,9 @@ fn schedule_for_device_push(
     })
 }
 
-/// `SerialService.GetCurrentUtcOffsetMinutes` — the ping timezone catalog resolves
-/// `AppSettings::ping_time_zone_id` and the SNTP-corrected clock supplies "now".
+/// `SerialService.GetCurrentUtcOffsetMinutes` — `AppSettings::ping_time_zone_id` is resolved as
+/// any IANA id (not only the ten catalog zones, so a store region such as `Asia/Singapore` keeps
+/// its own offset) and the SNTP-corrected clock supplies "now".
 ///
 /// Those are the same inputs the PING time payload reads, through the same [`ping_time_inputs`]
 /// snapshot — see `commands::device::ping_time_source`. (Until Phase 25 they were only *meant* to
@@ -408,8 +409,7 @@ fn schedule_for_device_push(
 /// that ever reached a device.)
 fn current_utc_offset_minutes(state: &AppState) -> i32 {
     let time_zone_id = ping_time_inputs(&state.settings).time_zone_id;
-    timezone::find_by_time_zone_id_or_default(Some(&time_zone_id))
-        .utc_offset_minutes_at(state.time.utc_now())
+    timezone::zone_offset_minutes(Some(&time_zone_id), state.time.utc_now())
 }
 
 /// `OperatingHoursDeviceSyncService.SyncRangeAsync`'s single-device call —

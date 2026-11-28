@@ -131,3 +131,19 @@ fn a_file_without_an_offset_reads_as_zero_and_falls_back_to_seoul() {
     assert_eq!(settings.ping_utc_offset_minutes, 0);
     assert_eq!(settings.ping_time_zone_id, "Asia/Seoul");
 }
+
+#[test]
+fn ping_time_zone_id_outside_the_catalog_survives_a_save_and_load() {
+    let (_directory, paths) = temp_paths();
+    let first = AppSettings {
+        ping_country_code: "SG".to_owned(),
+        ping_time_zone_id: "Asia/Singapore".to_owned(),
+        ..AppSettings::default()
+    };
+
+    first.save(&paths.app_settings_file()).expect("a write");
+    let second = AppSettings::load(&paths.app_settings_file());
+
+    assert_eq!(second.ping_country_code, "SG");
+    assert_eq!(second.ping_time_zone_id, "Asia/Singapore");
+}

@@ -3,8 +3,9 @@
  * the assigned store's server-side info (`BackendStoreDetailDto.countryCode` / `.timezone`).
  *
  * The server stores `timezone` inconsistently: some stores hold an IANA id ("Asia/Seoul"), others a
- * bare offset in hours ("9" for LAB_4F). Both forms are accepted and mapped onto the ten-zone
- * `TIME_ZONE_OPTIONS` catalog the settings picker can actually apply.
+ * bare offset in hours ("9" for LAB_4F). Both forms are accepted and mapped onto the
+ * `TIME_ZONE_OPTIONS` catalog (the ten legacy zones, then every tzdata zone.tab zone) the settings
+ * picker can actually apply.
  *
  * Pure functions only — no IPC, no React. Every offset comparison takes an explicit `now`, because
  * which catalog zone has a given offset depends on DST (US Eastern is UTC-5 in November but UTC-4
@@ -89,16 +90,35 @@ function parseOffsetMatch(match: RegExpExecArray): ParsedStoreTimeZone | null {
   return { kind: "offset", minutes: total || 0 };
 }
 
+/** Intl's canonical spelling of a catalog id (ICU keeps old names: Asia/Kolkata → Asia/Calcutta). */
+let canonicalCatalog: Map<string, TimeZoneOption> | null = null;
+
+/** The catalog option whose id is `id` (as `parseStoreTimeZone` returns it, i.e. Intl-canonical). */
+function findCatalogOption(id: string): TimeZoneOption | undefined {
+  if (canonicalCatalog === null) {
+    canonicalCatalog = new Map();
+    for (const option of TIME_ZONE_OPTIONS) {
+      const canonical = new Intl.DateTimeFormat("en-US", { timeZone: option.timeZoneId }).resolvedOptions().timeZone;
+      if (!canonicalCatalog.has(canonical.toLowerCase())) {
+        canonicalCatalog.set(canonical.toLowerCase(), option);
+      }
+    }
+  }
+  return canonicalCatalog.get(id.toLowerCase());
+}
+
 /**
  * Maps a store's country + raw time zone onto the settings catalog.
  *
- * - IANA id in the catalog → that option. IANA id outside it → `timeZoneId` null, offset of that
- *   zone at `now`.
+ * - IANA id in the catalog → that option, compared in Intl's canonical spelling so a zone.tab id
+ *   and the older name ICU reports for it match (Asia/Kolkata ⇄ Asia/Calcutta). IANA id the
+ *   catalog has no zone for (e.g. "UTC", "Etc/GMT-8" — not in zone.tab) → `timeZoneId` null,
+ *   offset of that zone at `now`.
  * - Numeric offset → catalog options with that offset at `now`; prefer one in the store's country,
- *   else the first candidate (catalog order, so `"9"` without a country reads as Seoul). This also
- *   applies when the store's country is valid but not in the catalog (`"9"` + SG → Seoul): the
- *   offset is what the clock needs, the country is reported as-is. No candidate → `timeZoneId`
- *   null, parsed offset kept.
+ *   else the first candidate (catalog order — legacy zones first — so `"9"` without a country
+ *   reads as Seoul and `"8"` as Shanghai). A country with no zone at that offset (`"9"` + SG)
+ *   also falls back to the first candidate: the offset is what the clock needs, the country is
+ *   reported as-is. No candidate → `timeZoneId` null, parsed offset kept.
  * - No usable time zone but a valid two-letter country with catalog options → the first option for
  *   that country, `offsetMinutes` null.
  * - Nothing usable → null.
@@ -111,7 +131,7 @@ export function resolveStoreRegion(
   const parsed = parseStoreTimeZone(store.timezone);
 
   if (parsed?.kind === "iana") {
-    const option = TIME_ZONE_OPTIONS.find((o) => o.timeZoneId.toLowerCase() === parsed.id.toLowerCase());
+    const option = findCatalogOption(parsed.id);
     return {
       countryCode: storeCountry ?? option?.countryCode ?? null,
       timeZoneId: option?.timeZoneId ?? null,

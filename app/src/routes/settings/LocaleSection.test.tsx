@@ -122,18 +122,33 @@ describe("Settings — LocaleSection", () => {
     });
   });
 
-  it("committing a listed country code the catalog has no zone for saves the country code alone", async () => {
+  it("committing a country outside the legacy ten selects its tzdata zone and persists both", async () => {
     render(<LocaleSection />);
     const countryCode = await screen.findByLabelText("국가 코드");
 
     await act(async () => {
-      fireEvent.change(countryCode, { target: { value: "th" } });
+      fireEvent.change(countryCode, { target: { value: "sg" } });
       fireEvent.blur(countryCode);
     });
 
-    expect(countryCode).toHaveValue("TH");
+    expect(countryCode).toHaveValue("SG");
+    expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Singapore");
+    expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "SG", pingTimeZoneId: "Asia/Singapore" });
+  });
+
+  it("committing a listed country code the catalog has no zone for saves the country code alone", async () => {
+    render(<LocaleSection />);
+    const countryCode = await screen.findByLabelText("국가 코드");
+
+    // Bouvet Island: on the ISO list, but no zone.tab zone.
+    await act(async () => {
+      fireEvent.change(countryCode, { target: { value: "bv" } });
+      fireEvent.blur(countryCode);
+    });
+
+    expect(countryCode).toHaveValue("BV");
     expect(settingsPatchMock).toHaveBeenCalledTimes(1);
-    expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "TH" });
+    expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "BV" });
     expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
   });
 
@@ -210,6 +225,43 @@ describe("Settings — LocaleSection", () => {
     render(<LocaleSection />);
 
     expect(await screen.findByRole("option", { name: /^KR 대한민국/ })).toBeInTheDocument();
+  });
+
+  it("groups the zones: the current country's first, then every other zone once, with city names for multi-zone countries", async () => {
+    getAppSettingsMock.mockResolvedValue(settings({ pingCountryCode: "US", pingTimeZoneId: "America/New_York" }));
+    render(<LocaleSection />);
+    const select = await screen.findByLabelText("시간대");
+    await waitFor(() => expect(select).toHaveValue("America/New_York"));
+
+    const [current, others] = within(select).getAllByRole("group");
+    expect(current).toHaveAttribute("label", "현재 국가");
+    expect(others).toHaveAttribute("label", "다른 시간대");
+
+    const currentNames = within(current).getAllByRole("option").map((option) => option.textContent);
+    // Legacy labels are unchanged; the other US zones name their city.
+    expect(currentNames[0]).toMatch(/^US 미국 UTC-0[45]:00$/);
+    expect(currentNames.some((name) => /^US 미국 · Anchorage UTC-0[89]:00$/.test(name ?? ""))).toBe(true);
+    expect(currentNames.every((name) => name?.startsWith("US "))).toBe(true);
+
+    const otherOptions = within(others).getAllByRole("option");
+    expect(otherOptions.some((option) => option.textContent?.startsWith("US "))).toBe(false);
+    expect(within(others).getByRole("option", { name: "SG 싱가포르 UTC+08:00" })).toHaveValue("Asia/Singapore");
+    const allValues = within(select).getAllByRole("option").map((option) => (option as HTMLOptionElement).value);
+    expect(new Set(allValues).size).toBe(allValues.length);
+  });
+
+  it("selecting a zone outside the legacy ten sets its country and persists both", async () => {
+    render(<LocaleSection />);
+    const select = await screen.findByLabelText("시간대");
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "Asia/Singapore" } });
+    });
+
+    expect(select).toHaveValue("Asia/Singapore");
+    expect(screen.getByLabelText("국가 코드")).toHaveValue("SG");
+    expect(settingsPatchMock).toHaveBeenCalledWith({ pingTimeZoneId: "Asia/Singapore", pingCountryCode: "SG" });
+    expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Singapore");
   });
 
   it("reports the hydrated time zone up through onTimeZoneChange", async () => {
@@ -330,8 +382,20 @@ describe("Settings — LocaleSection", () => {
       expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "KR", pingTimeZoneId: "Asia/Seoul" });
     });
 
-    it("a store zone outside the catalog is not applied: store line and warning, but no apply button", async () => {
+    it("a Singapore store's zone is applied by default, without a warning", async () => {
       storeDetailMock.mockResolvedValue(storeDetail({ countryCode: "SG", timezone: "Asia/Singapore" }));
+      render(<LocaleSection />);
+
+      expect(await screen.findByText("매장 'LAB_4F' 기준: 싱가포르 · UTC+08:00")).toBeInTheDocument();
+      expect(screen.getByLabelText("국가 코드")).toHaveValue("SG");
+      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Singapore");
+      expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "SG", pingTimeZoneId: "Asia/Singapore" });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("a store zone outside the catalog is not applied: store line and warning, but no apply button", async () => {
+      // `Etc/GMT-8` is a valid IANA id (UTC+8) with no zone.tab zone, so no picker entry.
+      storeDetailMock.mockResolvedValue(storeDetail({ countryCode: "SG", timezone: "Etc/GMT-8" }));
       render(<LocaleSection />);
 
       expect(await screen.findByText("매장 'LAB_4F' 기준: 싱가포르 · UTC+08:00")).toBeInTheDocument();

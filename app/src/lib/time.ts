@@ -1,13 +1,16 @@
 /**
- * Port of `Core/Protocol/TimeSyncDisplayFormatter.cs` (+ the ten-zone `PingTimeZoneCatalog`
- * subset it reads from `Core/Protocol/PingTimeSettings.cs`). The Rust side
- * (`acc-core::timezone`) stopped short of this formatter — see its module doc — so it is ported
- * straight to TypeScript instead, using `Intl` (already IANA-zone aware) rather than pulling in a
- * timezone library.
+ * Port of `Core/Protocol/TimeSyncDisplayFormatter.cs` (+ the `PingTimeZoneCatalog` it reads from
+ * `Core/Protocol/PingTimeSettings.cs`). The Rust side (`acc-core::timezone`) stopped short of this
+ * formatter — see its module doc — so it is ported straight to TypeScript instead, using `Intl`
+ * (already IANA-zone aware) rather than pulling in a timezone library.
  *
- * The ten zones are the same ten, in the same order, as the C# `Options` array and
- * `acc-core::timezone::OPTIONS`.
+ * The catalog starts with the ten legacy zones — the same ten, in the same order, as the C#
+ * `Options` array and `acc-core::timezone::OPTIONS` — followed by every other tzdata zone
+ * (`timeZoneData.ts`), so a store region such as Asia/Singapore can be applied. The backend
+ * accepts any IANA id chrono-tz knows (`timezone::normalize_time_zone_id`).
  */
+
+import { TIME_ZONE_DATA } from "./timeZoneData";
 
 export interface TimeZoneOption {
   countryCode: string;
@@ -19,7 +22,7 @@ export interface TimeZoneOption {
 export const DEFAULT_TIME_ZONE_ID = "Asia/Seoul";
 
 /** `PingTimeZoneCatalog.Options`, in its original order. */
-export const TIME_ZONE_OPTIONS: readonly TimeZoneOption[] = [
+const LEGACY_TIME_ZONE_OPTIONS: readonly TimeZoneOption[] = [
   { countryCode: "KR", displayName: "Korea", timeZoneId: "Asia/Seoul" },
   { countryCode: "US", displayName: "Eastern", timeZoneId: "America/New_York" },
   { countryCode: "US", displayName: "Central", timeZoneId: "America/Chicago" },
@@ -31,6 +34,36 @@ export const TIME_ZONE_OPTIONS: readonly TimeZoneOption[] = [
   { countryCode: "DE", displayName: "Germany", timeZoneId: "Europe/Berlin" },
   { countryCode: "FR", displayName: "France", timeZoneId: "Europe/Paris" },
 ];
+
+const LEGACY_TIME_ZONE_IDS = new Set(LEGACY_TIME_ZONE_OPTIONS.map((option) => option.timeZoneId));
+
+/**
+ * The full catalog: the ten legacy zones first (so a country's first zone — `getOptionsForCountry`
+ * — is unchanged for them: US → New York, CN → Shanghai), then every other tzdata zone by country
+ * code and zone.tab order, with its city as `displayName`.
+ */
+export const TIME_ZONE_OPTIONS: readonly TimeZoneOption[] = [
+  ...LEGACY_TIME_ZONE_OPTIONS,
+  ...TIME_ZONE_DATA.filter((entry) => !LEGACY_TIME_ZONE_IDS.has(entry.timeZoneId)).map((entry) => ({
+    countryCode: entry.countryCode,
+    displayName: entry.label,
+    timeZoneId: entry.timeZoneId,
+  })),
+];
+
+/** Countries with more than one zone in the catalog — their picker labels name the city too. */
+const MULTI_ZONE_COUNTRIES = (() => {
+  const counts = new Map<string, number>();
+  for (const option of TIME_ZONE_OPTIONS) {
+    counts.set(option.countryCode, (counts.get(option.countryCode) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, count]) => count > 1).map(([code]) => code));
+})();
+
+/** The city part of a zone id — `"America/Argentina/Buenos_Aires"` → `"Argentina / Buenos Aires"`. */
+export function timeZoneCity(timeZoneId: string): string {
+  return timeZoneId.split("/").slice(1).join(" / ").replaceAll("_", " ");
+}
 
 /** `PingTimeZoneCatalog.FindByTimeZoneIdOrDefault` — unknown or blank ids fall back to Seoul. */
 export function findByTimeZoneIdOrDefault(timeZoneId?: string | null): TimeZoneOption {
@@ -57,12 +90,14 @@ export function getOptionsForCountry(countryCode: string): TimeZoneOption[] {
 }
 
 /**
- * `option.displayName` is the catalog's English name (what English output keeps showing
- * verbatim). For any other UI language, prefer `Intl.DisplayNames`'s localized region name (e.g.
- * "대한민국" for `ko`), falling back to the catalog name if the runtime lacks the data.
+ * For the ten legacy zones `option.displayName` is the catalog's English name (what English
+ * output keeps showing verbatim). For any other UI language — and for every non-legacy zone,
+ * whose `displayName` is only its city — prefer `Intl.DisplayNames`'s localized region name (e.g.
+ * "대한민국" for `ko`, "Singapore" for `en`), falling back to `displayName` if the runtime lacks
+ * the data.
  */
 export function localizedCountryName(option: TimeZoneOption, language: string): string {
-  if (language.toLowerCase().startsWith("en")) {
+  if (language.toLowerCase().startsWith("en") && LEGACY_TIME_ZONE_IDS.has(option.timeZoneId)) {
     return option.displayName;
   }
   try {
@@ -70,6 +105,19 @@ export function localizedCountryName(option: TimeZoneOption, language: string): 
   } catch {
     return option.displayName;
   }
+}
+
+/**
+ * The time-zone picker's option text without the offset: `"US 미국"` / `"US Eastern"` for the ten
+ * legacy zones (unchanged), `"SG 싱가포르"` for a country's only zone, and `"US 미국 · Anchorage"`
+ * for the other zones of a multi-zone country.
+ */
+export function timeZoneOptionLabel(option: TimeZoneOption, language: string): string {
+  const country = `${option.countryCode} ${localizedCountryName(option, language)}`;
+  if (LEGACY_TIME_ZONE_IDS.has(option.timeZoneId) || !MULTI_ZONE_COUNTRIES.has(option.countryCode)) {
+    return country;
+  }
+  return `${country} · ${timeZoneCity(option.timeZoneId)}`;
 }
 
 /** `PingTimePayloadFactory.FormatOffset` — `"UTC+09:00"`, `"UTC-04:00"`. */
@@ -144,9 +192,9 @@ export function getOffsetMinutes(timeZoneId: string, date: Date): number {
 }
 
 /**
- * All ten catalog zones observe DST (if at all) in the Northern-Hemisphere summer, so the
- * standard (non-DST) offset is the smaller of a January and a July sample in `date`'s UTC year;
- * DST is active whenever the current offset is larger than that baseline.
+ * The standard (non-DST) offset is the smaller of a January and a July sample in `date`'s UTC
+ * year — whichever half of the year a zone observes DST in — and DST is active whenever the
+ * current offset is larger than that baseline.
  */
 function isDaylightSavingTime(timeZoneId: string, date: Date): boolean {
   const year = date.getUTCFullYear();

@@ -233,9 +233,7 @@ fn apply_settings_patch(settings: &mut AppSettings, patch: SettingsPatch) -> Res
         }
     }
     if let Some(value) = patch.ping_time_zone_id {
-        settings.ping_time_zone_id = timezone::find_by_time_zone_id_or_default(Some(&value))
-            .time_zone_id
-            .to_owned();
+        settings.ping_time_zone_id = timezone::normalize_time_zone_id(&value);
     }
     if let Some(value) = patch.scan_start_id {
         settings.scan_start_id = value;
@@ -503,5 +501,46 @@ mod tests {
 
         assert_eq!(settings.ping_country_code, "ZZ");
         assert_eq!(settings.ping_interval_seconds, 7.0);
+    }
+
+    // `pingTimeZoneId` accepts any IANA zone chrono-tz knows, not only the ten catalog zones.
+
+    fn zone_patch(country: &str, zone: &str) -> SettingsPatch {
+        SettingsPatch {
+            ping_country_code: Some(country.to_owned()),
+            ping_time_zone_id: Some(zone.to_owned()),
+            ..SettingsPatch::default()
+        }
+    }
+
+    #[test]
+    fn a_non_catalog_iana_zone_is_saved_as_is() {
+        let mut settings = AppSettings::default();
+
+        apply_settings_patch(&mut settings, zone_patch("SG", "Asia/Singapore")).unwrap();
+
+        assert_eq!(settings.ping_country_code, "SG");
+        assert_eq!(settings.ping_time_zone_id, "Asia/Singapore");
+    }
+
+    #[test]
+    fn a_zone_id_is_saved_in_its_canonical_spelling() {
+        let mut settings = AppSettings::default();
+
+        apply_settings_patch(&mut settings, zone_patch("SG", "asia/singapore")).unwrap();
+
+        assert_eq!(settings.ping_time_zone_id, "Asia/Singapore");
+    }
+
+    #[test]
+    fn an_unknown_zone_id_still_falls_back_to_seoul() {
+        let mut settings = AppSettings {
+            ping_time_zone_id: "America/Denver".to_owned(),
+            ..AppSettings::default()
+        };
+
+        apply_settings_patch(&mut settings, zone_patch("US", "Not/AZone")).unwrap();
+
+        assert_eq!(settings.ping_time_zone_id, "Asia/Seoul");
     }
 }

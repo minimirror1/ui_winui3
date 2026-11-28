@@ -240,3 +240,59 @@ fn format_payload_hex_preview_is_twelve_space_separated_hex_bytes() {
         );
     }
 }
+
+// Store regions outside the ten-zone catalog (T-11 follow-up): any IANA id chrono-tz knows
+// resolves to itself, so `Asia/Singapore` is not silently read as Seoul.
+
+#[test]
+fn normalize_time_zone_id_accepts_any_iana_zone_in_canonical_spelling() {
+    assert_eq!(
+        timezone::normalize_time_zone_id("Asia/Singapore"),
+        "Asia/Singapore"
+    );
+    assert_eq!(
+        timezone::normalize_time_zone_id("asia/singapore"),
+        "Asia/Singapore"
+    );
+    assert_eq!(
+        timezone::normalize_time_zone_id(" America/Chicago "),
+        "America/Chicago"
+    );
+}
+
+#[test]
+fn normalize_time_zone_id_falls_back_to_seoul_for_unknown_or_blank_ids() {
+    assert_eq!(timezone::normalize_time_zone_id("Not/AZone"), "Asia/Seoul");
+    assert_eq!(timezone::normalize_time_zone_id(""), "Asia/Seoul");
+    assert_eq!(timezone::normalize_time_zone_id("   "), "Asia/Seoul");
+}
+
+#[test]
+fn create_payload_with_non_catalog_time_zone_id_uses_that_zones_offset() {
+    let utc_now = utc(2026, 4, 24, 6, 30, 45);
+
+    let payload = timezone::create_ping_time_payload("SG", Some("Asia/Singapore"), utc_now);
+
+    assert_eq!(payload.country_code, "SG");
+    assert_eq!(
+        payload.timestamp,
+        LocalTimestamp {
+            year: 2026,
+            month: 4,
+            day: 24,
+            hour: 14,
+            minute: 30,
+            second: 45,
+            utc_offset_minutes: 480,
+        }
+    );
+    assert_eq!(
+        timezone::zone_offset_minutes(Some("Asia/Singapore"), utc_now),
+        480
+    );
+    assert_eq!(
+        timezone::zone_offset_minutes(Some("asia/singapore"), utc_now),
+        480
+    );
+    assert_eq!(timezone::zone_offset_minutes(Some("Not/AZone"), utc_now), 540);
+}

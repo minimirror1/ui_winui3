@@ -5,8 +5,10 @@ import {
   formatCurrentTime,
   getOptionsForCountry,
   localizedCountryName,
+  findByTimeZoneIdOrDefault,
   normalizeCountryCodeOrDefault,
   TIME_ZONE_OPTIONS,
+  timeZoneOptionLabel,
 } from "./time";
 
 /** Port of `TimeSyncDisplayFormatterTests.cs`. */
@@ -136,24 +138,96 @@ describe("normalizeCountryCodeOrDefault", () => {
 });
 
 describe("getOptionsForCountry", () => {
-  it("returns the four US zones in catalog order, Eastern first", () => {
-    const options = getOptionsForCountry("us");
+  it("returns the four legacy US zones first, Eastern first, then the other tzdata US zones", () => {
+    const ids = getOptionsForCountry("us").map((option) => option.timeZoneId);
 
-    expect(options.map((option) => option.timeZoneId)).toEqual([
-      "America/New_York",
-      "America/Chicago",
-      "America/Denver",
-      "America/Los_Angeles",
-    ]);
+    expect(ids.slice(0, 4)).toEqual(["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"]);
+    expect(ids).toContain("America/Anchorage");
+    expect(ids).toContain("Pacific/Honolulu");
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("returns a tzdata zone for countries outside the legacy ten", () => {
+    expect(getOptionsForCountry("SG").map((option) => option.timeZoneId)).toEqual(["Asia/Singapore"]);
+    expect(getOptionsForCountry("cn")[0].timeZoneId).toBe("Asia/Shanghai");
   });
 
   it("returns an empty array for a two-letter code the catalog has no zone for", () => {
     expect(getOptionsForCountry("ZZ")).toEqual([]);
+    // Bouvet Island is an ISO country with no zone.tab zone.
+    expect(getOptionsForCountry("BV")).toEqual([]);
   });
 
   it("returns the single KR zone for an empty code", () => {
     const options = getOptionsForCountry("");
 
     expect(options.map((option) => option.timeZoneId)).toEqual(["Asia/Seoul"]);
+  });
+});
+
+describe("TIME_ZONE_OPTIONS", () => {
+  it("starts with the ten legacy zones in their original order", () => {
+    expect(TIME_ZONE_OPTIONS.slice(0, 10).map((option) => option.timeZoneId)).toEqual([
+      "Asia/Seoul",
+      "America/New_York",
+      "America/Chicago",
+      "America/Denver",
+      "America/Los_Angeles",
+      "Asia/Tokyo",
+      "Asia/Shanghai",
+      "Europe/London",
+      "Europe/Berlin",
+      "Europe/Paris",
+    ]);
+  });
+
+  it("lists every zone once, each one a zone Intl accepts", () => {
+    const ids = TIME_ZONE_OPTIONS.map((option) => option.timeZoneId);
+
+    expect(ids.length).toBeGreaterThan(400);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(() => new Intl.DateTimeFormat("en-US", { timeZone: id })).not.toThrow();
+    }
+  });
+
+  it("keeps the legacy names and uses the city as the name of the other zones", () => {
+    expect(findByTimeZoneIdOrDefault("asia/singapore")).toEqual({
+      countryCode: "SG",
+      displayName: "Singapore",
+      timeZoneId: "Asia/Singapore",
+    });
+    expect(findByTimeZoneIdOrDefault("America/Argentina/Buenos_Aires").displayName).toBe("Argentina / Buenos Aires");
+    expect(findByTimeZoneIdOrDefault("Not/AZone").timeZoneId).toBe("Asia/Seoul");
+  });
+});
+
+describe("timeZoneOptionLabel", () => {
+  it("keeps the legacy labels exactly as before", () => {
+    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("America/New_York"), "en")).toBe("US Eastern");
+    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("Asia/Shanghai"), "en")).toBe("CN China");
+    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("America/New_York"), "ko")).toBe(
+      `US ${new Intl.DisplayNames(["ko"], { type: "region" }).of("US")}`,
+    );
+  });
+
+  it("names only the country for a country's single zone", () => {
+    const singapore = findByTimeZoneIdOrDefault("Asia/Singapore");
+
+    expect(timeZoneOptionLabel(singapore, "en")).toBe("SG Singapore");
+    expect(timeZoneOptionLabel(singapore, "ko")).toBe(`SG ${new Intl.DisplayNames(["ko"], { type: "region" }).of("SG")}`);
+  });
+
+  it("adds the English city for the other zones of a multi-zone country", () => {
+    const anchorage = findByTimeZoneIdOrDefault("America/Anchorage");
+    const usKo = new Intl.DisplayNames(["ko"], { type: "region" }).of("US");
+
+    expect(timeZoneOptionLabel(anchorage, "ko")).toBe(`US ${usKo} · Anchorage`);
+    expect(timeZoneOptionLabel(anchorage, "en")).toBe("US United States · Anchorage");
+    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("Asia/Urumqi"), "en")).toBe("CN China · Urumqi");
+  });
+
+  it("localizedCountryName gives the country, not the city, for non-legacy zones in English", () => {
+    expect(localizedCountryName(findByTimeZoneIdOrDefault("America/Anchorage"), "en")).toBe("United States");
   });
 });

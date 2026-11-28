@@ -107,18 +107,34 @@ pub fn all() -> &'static [PingTimeZoneOption] {
     &OPTIONS
 }
 
-/// `PingTimeZoneCatalog.ResolveTimeZone` — unknown or blank ids fall back to Seoul.
+/// `PingTimeZoneCatalog.ResolveTimeZone` — any IANA id chrono-tz knows (not just the ten
+/// catalog zones), matched case-insensitively like Windows' `FindSystemTimeZoneById`; unknown or
+/// blank ids fall back to Seoul.
 pub fn resolve_time_zone(time_zone_id: Option<&str>) -> Tz {
-    let id = time_zone_id.unwrap_or_default();
-    if !id.trim().is_empty() {
+    let id = time_zone_id.unwrap_or_default().trim();
+    if !id.is_empty() {
         if let Ok(tz) = id.parse::<Tz>() {
             return tz;
+        }
+        if let Some(tz) = chrono_tz::TZ_VARIANTS
+            .iter()
+            .find(|tz| tz.name().eq_ignore_ascii_case(id))
+        {
+            return *tz;
         }
     }
 
     DEFAULT_TIME_ZONE_ID
         .parse::<Tz>()
         .expect("Asia/Seoul is a chrono-tz zone")
+}
+
+/// The value `settings_patch` stores for `pingTimeZoneId`: the canonical chrono-tz spelling of
+/// any IANA id it knows (`"asia/singapore"` → `"Asia/Singapore"`), else Seoul. Unlike
+/// [`find_by_time_zone_id_or_default`] this does not limit the choice to the ten catalog zones,
+/// so a store region such as `Asia/Singapore` survives the save.
+pub fn normalize_time_zone_id(time_zone_id: &str) -> String {
+    resolve_time_zone(Some(time_zone_id)).name().to_owned()
 }
 
 /// `PingTimeZoneCatalog.GetOptionsForCountry` — case-insensitive, blank/invalid codes read as KR.
@@ -278,8 +294,9 @@ pub fn format_offset(utc_offset_minutes: i32) -> String {
     format!("UTC{sign}{:02}:{:02}", absolute / 60, absolute % 60)
 }
 
-/// The DST-applied offset of `time_zone_id` at `utc_now`, for the two zone-id overloads.
-fn zone_offset_minutes(time_zone_id: Option<&str>, utc_now: DateTime<Utc>) -> i32 {
+/// The DST-applied offset of `time_zone_id` at `utc_now` — any IANA id [`resolve_time_zone`]
+/// accepts, unknown ids read as Seoul. Shared by the PING payload and the operating-hours send.
+pub fn zone_offset_minutes(time_zone_id: Option<&str>, utc_now: DateTime<Utc>) -> i32 {
     resolve_time_zone(time_zone_id)
         .offset_from_utc_datetime(&utc_now.naive_utc())
         .fix()

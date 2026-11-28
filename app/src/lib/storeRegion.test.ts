@@ -67,7 +67,28 @@ describe("resolveStoreRegion", () => {
     });
   });
 
-  it("numeric offset with a valid country outside the catalog still maps by offset, keeping the country", () => {
+  it("numeric offset prefers the store's own country among the wider catalog's zones", () => {
+    expect(resolveStoreRegion({ countryCode: "SG", timezone: "8" }, NOV)).toEqual({
+      countryCode: "SG",
+      timeZoneId: "Asia/Singapore",
+      offsetMinutes: 480,
+    });
+    expect(resolveStoreRegion({ countryCode: "IN", timezone: "5.5" }, NOV)).toEqual({
+      countryCode: "IN",
+      timeZoneId: "Asia/Kolkata",
+      offsetMinutes: 330,
+    });
+  });
+
+  it("numeric offset without a country prefers the legacy zones (catalog order)", () => {
+    expect(resolveStoreRegion({ timezone: "+8" }, NOV)).toEqual({
+      countryCode: "CN",
+      timeZoneId: "Asia/Shanghai",
+      offsetMinutes: 480,
+    });
+  });
+
+  it("numeric offset with a country that has no zone at that offset still maps by offset, keeping the country", () => {
     expect(resolveStoreRegion({ countryCode: "SG", timezone: "9" }, NOV)).toEqual({
       countryCode: "SG",
       timeZoneId: "Asia/Seoul",
@@ -89,10 +110,11 @@ describe("resolveStoreRegion", () => {
   });
 
   it("offset with no catalog zone keeps the offset but no zone id", () => {
-    expect(resolveStoreRegion({ timezone: "5.5" }, NOV)).toEqual({
+    // No zone.tab zone sits at UTC-12 (only Etc/GMT+12 does).
+    expect(resolveStoreRegion({ timezone: "-12" }, NOV)).toEqual({
       countryCode: null,
       timeZoneId: null,
-      offsetMinutes: 330,
+      offsetMinutes: -720,
     });
   });
 
@@ -104,13 +126,37 @@ describe("resolveStoreRegion", () => {
     });
   });
 
-  it("IANA id outside the catalog yields its offset and no zone id", () => {
+  it("IANA id of a non-legacy zone maps to that option and its country", () => {
     expect(resolveStoreRegion({ countryCode: "SG", timezone: "Asia/Singapore" }, NOV)).toEqual({
       countryCode: "SG",
-      timeZoneId: null,
+      timeZoneId: "Asia/Singapore",
       offsetMinutes: 480,
     });
-    expect(resolveStoreRegion({ timezone: "Asia/Singapore" }, NOV)).toEqual({
+    expect(resolveStoreRegion({ timezone: "asia/singapore" }, NOV)).toEqual({
+      countryCode: "SG",
+      timeZoneId: "Asia/Singapore",
+      offsetMinutes: 480,
+    });
+  });
+
+  it("IANA ids ICU spells differently from zone.tab still match (Kolkata/Calcutta, Kyiv/Kiev)", () => {
+    for (const raw of ["Asia/Kolkata", "Asia/Calcutta"]) {
+      expect(resolveStoreRegion({ timezone: raw }, NOV)).toEqual({
+        countryCode: "IN",
+        timeZoneId: "Asia/Kolkata",
+        offsetMinutes: 330,
+      });
+    }
+    expect(resolveStoreRegion({ timezone: "Europe/Kyiv" }, NOV)?.timeZoneId).toBe("Europe/Kyiv");
+  });
+
+  it("IANA id with no zone.tab zone (e.g. UTC) yields its offset and no zone id", () => {
+    expect(resolveStoreRegion({ countryCode: "SG", timezone: "UTC" }, NOV)).toEqual({
+      countryCode: "SG",
+      timeZoneId: null,
+      offsetMinutes: 0,
+    });
+    expect(resolveStoreRegion({ timezone: "Etc/GMT-8" }, NOV)).toEqual({
       countryCode: null,
       timeZoneId: null,
       offsetMinutes: 480,
@@ -126,6 +172,11 @@ describe("resolveStoreRegion", () => {
     expect(resolveStoreRegion({ countryCode: "us", timezone: "garbage" }, NOV)).toEqual({
       countryCode: "US",
       timeZoneId: "America/New_York",
+      offsetMinutes: null,
+    });
+    expect(resolveStoreRegion({ countryCode: "SG", timezone: null }, NOV)).toEqual({
+      countryCode: "SG",
+      timeZoneId: "Asia/Singapore",
       offsetMinutes: null,
     });
   });
@@ -162,6 +213,12 @@ describe("describeRegionMismatch", () => {
     expect(describeRegionMismatch(store, seoul, NOV)).toEqual({ countryDiffers: true, offsetDiffers: true });
   });
 
+  it("reads a non-legacy current zone at its own offset", () => {
+    const store = resolveStoreRegion({ countryCode: "SG", timezone: "Asia/Singapore" }, NOV)!;
+    const singapore = { countryCode: "SG", timeZoneId: "Asia/Singapore" };
+    expect(describeRegionMismatch(store, singapore, NOV)).toBeNull();
+  });
+
   it("compares the current zone's offset at `now` (DST)", () => {
     const store = resolveStoreRegion({ timezone: "-4" }, JUL)!;
     const eastern = { countryCode: "US", timeZoneId: "America/New_York" };
@@ -170,7 +227,7 @@ describe("describeRegionMismatch", () => {
   });
 
   it("ignores the country when the store has none", () => {
-    const store = resolveStoreRegion({ timezone: "5.5" }, NOV)!;
+    const store = resolveStoreRegion({ timezone: "-12" }, NOV)!;
     expect(store.countryCode).toBeNull();
     expect(describeRegionMismatch(store, seoul, NOV)).toEqual({ countryDiffers: false, offsetDiffers: true });
     expect(describeRegionMismatch({ countryCode: null, timeZoneId: null, offsetMinutes: 540 }, seoul, NOV)).toBeNull();

@@ -104,7 +104,8 @@ describe("storeRegionDefault", () => {
     });
 
     it("leaves the marker unset when the store's zone is outside the catalog", async () => {
-      detailMock.mockResolvedValue(detail({ countryCode: "SG", timezone: "Asia/Singapore" }));
+      // A valid IANA id (UTC+8) with no zone.tab zone, so the picker has no entry for it.
+      detailMock.mockResolvedValue(detail({ countryCode: "SG", timezone: "Etc/GMT-8" }));
 
       expect(await applyStoreRegionDefault({ storeId: "lab-4f", fallbackCountry: "SG" })).toBeNull();
       expect(settingsPatchMock).not.toHaveBeenCalled();
