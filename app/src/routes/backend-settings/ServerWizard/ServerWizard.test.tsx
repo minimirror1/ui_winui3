@@ -14,6 +14,7 @@ import {
   backendSaveSettingsQuiet,
 } from "@/ipc/backend";
 import { systemHostname } from "@/ipc/app";
+import { applyStoreRegionDefault } from "@/lib/storeRegionDefault";
 import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTestReportDto";
 import type { BackendConnectionTestStepDto } from "@/ipc/BackendConnectionTestStepDto";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
@@ -44,6 +45,7 @@ vi.mock("@/ipc/backend", () => ({
   backendCreateObject: vi.fn(),
 }));
 vi.mock("@/ipc/app", () => ({ systemHostname: vi.fn() }));
+vi.mock("@/lib/storeRegionDefault", () => ({ applyStoreRegionDefault: vi.fn(async () => null) }));
 vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn().mockRejectedValue(new Error("no tauri")) }));
 vi.mock("@/ipc/savedDevices", () => ({ savedDevicesLoad: vi.fn().mockResolvedValue(null) }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
@@ -62,6 +64,7 @@ const createStore = vi.mocked(backendCreateStore);
 const createPc = vi.mocked(backendCreatePc);
 const createObject = vi.mocked(backendCreateObject);
 const hostname = vi.mocked(systemHostname);
+const applyRegionDefault = vi.mocked(applyStoreRegionDefault);
 
 const SECRET = "sk-test-0123456789";
 
@@ -952,6 +955,9 @@ describe("ServerWizard", () => {
         }),
       );
       expect(connTest).toHaveBeenLastCalledWith(null);
+      // The new store's region becomes the PING default once, right at assignment.
+      expect(applyRegionDefault).toHaveBeenCalledTimes(1);
+      expect(applyRegionDefault).toHaveBeenCalledWith({ storeId: "store-new", fallbackCountry: "KR" });
       expect(screen.getByText("✓ 서버 연결 정상")).toBeInTheDocument();
       expect(screen.getByText("이 PC를 서버에 등록했어요. 매장: 'Seongsu' · PC 이름: 'Counter'")).toBeInTheDocument();
       // A newly created store says so and names the default hours it got.

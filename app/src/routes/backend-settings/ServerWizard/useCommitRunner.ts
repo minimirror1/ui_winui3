@@ -8,6 +8,7 @@ import {
   backendUpdatePc,
 } from "@/ipc/backend";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
+import { applyStoreRegionDefault } from "@/lib/storeRegionDefault";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { classifyIpcError, isOffline, OFFLINE_ERROR, type WizardError } from "./classifyWizardError";
 import {
@@ -200,6 +201,13 @@ export function useCommitRunner(state: WizardState, dispatch: Dispatch<WizardEve
     update({ running: false });
     clearProgress();
     dispatch({ type: "COMMIT_DONE" });
+
+    // The newly assigned store's region becomes the PING country/time-zone default right away
+    // (local settings only; once per store, so an earlier manual choice for it stays).
+    const { storeId, storeCountryCode } = useBackendSettingsStore.getState();
+    if (storeId) {
+      void applyStoreRegionDefault({ storeId, fallbackCountry: storeCountryCode }).catch(() => {});
+    }
   }, [dispatch]);
 
   return { runner, run };

@@ -1,16 +1,59 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { backendGetSettings, backendGetStoreDetail } from "@/ipc/backend";
 import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
+import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
+import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
+import { STORE_REGION_MARKER_KEY } from "@/lib/storeRegionDefault";
+import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import { LocaleSection } from "./LocaleSection";
 
 vi.mock("@/ipc/settings", () => ({
   getAppSettings: vi.fn(),
   settingsPatch: vi.fn(),
 }));
+vi.mock("@/ipc/backend", () => ({
+  backendGetSettings: vi.fn(),
+  backendGetStoreDetail: vi.fn(),
+}));
 
 const getAppSettingsMock = vi.mocked(getAppSettings);
 const settingsPatchMock = vi.mocked(settingsPatch);
+const backendSettingsMock = vi.mocked(backendGetSettings);
+const storeDetailMock = vi.mocked(backendGetStoreDetail);
+
+function assignedStore(overrides: Partial<BackendSettingsDto> = {}): BackendSettingsDto {
+  return {
+    isSyncEnabled: true,
+    baseUrl: "https://store.invalid",
+    bearerToken: "",
+    storeId: "lab-4f",
+    storeName: "LAB_4F",
+    storeCountryCode: "KR",
+    pcId: "pc-1",
+    pcName: "Counter",
+    softwareVersion: "1.1.20",
+    deviceObjectMappings: [],
+    serverObjects: [],
+    syncIntervalSeconds: 5,
+    ...overrides,
+  };
+}
+
+function storeDetail(overrides: Partial<BackendStoreDetailDto> = {}): BackendStoreDetailDto {
+  return {
+    storeId: "lab-4f",
+    storeName: "LAB_4F",
+    countryCode: "KR",
+    pcs: [],
+    address: null,
+    latitude: null,
+    longitude: null,
+    timezone: "9",
+    ...overrides,
+  };
+}
 
 function settings(overrides: Partial<AppSettingsDto> = {}): AppSettingsDto {
   return {
@@ -33,8 +76,11 @@ function settings(overrides: Partial<AppSettingsDto> = {}): AppSettingsDto {
 
 describe("Settings — LocaleSection", () => {
   beforeEach(() => {
+    localStorage.clear();
     getAppSettingsMock.mockReset().mockResolvedValue(settings());
     settingsPatchMock.mockReset().mockImplementation(async (patch) => settings(patch as never));
+    backendSettingsMock.mockReset().mockResolvedValue(assignedStore({ storeId: "", storeName: "", storeCountryCode: "" }));
+    storeDetailMock.mockReset().mockResolvedValue(storeDetail());
   });
 
   it("hydrates the country code from get_app_settings", async () => {
@@ -173,5 +219,127 @@ describe("Settings — LocaleSection", () => {
 
     expect(await screen.findByLabelText("시간대")).toHaveValue("America/New_York");
     expect(onTimeZoneChange).toHaveBeenCalledWith("America/New_York");
+  });
+
+  describe("assigned store region", () => {
+    const INFO = "매장 'LAB_4F' 기준: 대한민국 · UTC+09:00";
+    const APPLY = "매장 기준으로 맞추기";
+
+    beforeEach(() => {
+      backendSettingsMock.mockResolvedValue(assignedStore());
+      getAppSettingsMock.mockResolvedValue(settings({ pingCountryCode: "US", pingTimeZoneId: "America/New_York" }));
+      useTimeSyncStore.setState({ timeZoneId: "America/New_York" });
+    });
+
+    it("applies the store's country and zone once by default and names the store, without a warning", async () => {
+      render(<LocaleSection />);
+
+      expect(await screen.findByText(INFO)).toBeInTheDocument();
+      expect(screen.getByLabelText("국가 코드")).toHaveValue("KR");
+      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+      expect(settingsPatchMock).toHaveBeenCalledTimes(1);
+      expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "KR", pingTimeZoneId: "Asia/Seoul" });
+      expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Seoul");
+      expect(localStorage.getItem(STORE_REGION_MARKER_KEY)).toBe("lab-4f");
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("once applied for this store, a saved manual choice stays and the warning shows instead", async () => {
+      localStorage.setItem(STORE_REGION_MARKER_KEY, "lab-4f");
+      render(<LocaleSection />);
+
+      const warning = await screen.findByRole("status");
+      expect(warning).toHaveTextContent("매장 지역과 시간대가 달라요");
+      expect(warning).toHaveTextContent("매장 'LAB_4F' 지역: 대한민국 · UTC+09:00");
+      expect(warning).toHaveTextContent(/이 PC 설정: 미국 · UTC-0[45]:00/);
+      expect(screen.getByLabelText("국가 코드")).toHaveValue("US");
+      expect(screen.getByLabelText("시간대")).toHaveValue("America/New_York");
+      expect(settingsPatchMock).not.toHaveBeenCalled();
+    });
+
+    it("a manual change away from the store's region warns live; 매장 기준으로 맞추기 restores it and clears the warning", async () => {
+      render(<LocaleSection />);
+      await screen.findByText(INFO);
+      const countryCode = screen.getByLabelText("국가 코드");
+
+      await act(async () => {
+        fireEvent.change(countryCode, { target: { value: "us" } });
+        fireEvent.blur(countryCode);
+      });
+
+      expect(screen.getByRole("status")).toHaveTextContent("매장 지역과 시간대가 달라요");
+      expect(useTimeSyncStore.getState().timeZoneId).toBe("America/New_York");
+      settingsPatchMock.mockClear();
+      getAppSettingsMock.mockResolvedValue(settings({ pingCountryCode: "US", pingTimeZoneId: "America/New_York" }));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: APPLY }));
+      });
+
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(countryCode).toHaveValue("KR");
+      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+      expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Seoul");
+      expect(settingsPatchMock).toHaveBeenCalledTimes(1);
+      expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "KR", pingTimeZoneId: "Asia/Seoul" });
+    });
+
+    it("picking another zone of the store's country but a different offset warns too", async () => {
+      render(<LocaleSection />);
+      await screen.findByText(INFO);
+
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText("시간대"), { target: { value: "Asia/Tokyo" } });
+      });
+
+      // JP + UTC+9: the offset matches, the country does not.
+      expect(screen.getByRole("status")).toHaveTextContent("이 PC 설정: 일본 · UTC+09:00");
+      expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Tokyo");
+    });
+
+    it("typing in the country box does not warn before the code is committed", async () => {
+      render(<LocaleSection />);
+      await screen.findByText(INFO);
+
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText("국가 코드"), { target: { value: "U" } });
+      });
+
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("without a store there is no store line, no warning, and nothing is saved on mount", async () => {
+      backendSettingsMock.mockResolvedValue(assignedStore({ storeId: "", storeName: "", storeCountryCode: "" }));
+      render(<LocaleSection />);
+
+      expect(await screen.findByLabelText("국가 코드")).toHaveValue("US");
+      await waitFor(() => expect(backendSettingsMock).toHaveBeenCalled());
+      expect(storeDetailMock).not.toHaveBeenCalled();
+      expect(screen.queryByText(/매장 '/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(settingsPatchMock).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the saved store country when the store detail can't be read", async () => {
+      storeDetailMock.mockRejectedValue(new Error("offline"));
+      render(<LocaleSection />);
+
+      expect(await screen.findByText(INFO)).toBeInTheDocument();
+      expect(screen.getByLabelText("국가 코드")).toHaveValue("KR");
+      expect(settingsPatchMock).toHaveBeenCalledTimes(1);
+      expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "KR", pingTimeZoneId: "Asia/Seoul" });
+    });
+
+    it("a store zone outside the catalog is not applied: store line and warning, but no apply button", async () => {
+      storeDetailMock.mockResolvedValue(storeDetail({ countryCode: "SG", timezone: "Asia/Singapore" }));
+      render(<LocaleSection />);
+
+      expect(await screen.findByText("매장 'LAB_4F' 기준: 싱가포르 · UTC+08:00")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: APPLY })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("국가 코드")).toHaveValue("US");
+      expect(settingsPatchMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(STORE_REGION_MARKER_KEY)).toBeNull();
+    });
   });
 });
