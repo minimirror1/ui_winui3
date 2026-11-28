@@ -633,7 +633,7 @@ describe("ServerWizard", () => {
       renderWizard();
       await resume();
 
-      expect(await screen.findByText("✓ 이 PC는 이 매장에 Counter으로 이미 등록돼 있어요.")).toBeInTheDocument();
+      expect(await screen.findByText("✓ 이 PC는 이미 이 매장에 'Counter' 이름으로 등록돼 있어요.")).toBeInTheDocument();
       expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Counter");
       expect(screen.queryByLabelText(/소프트웨어 버전/)).not.toBeInTheDocument();
     });
@@ -650,7 +650,7 @@ describe("ServerWizard", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "이 PC를 예전에 등록한 적이 있나요?" }));
       fireEvent.click(screen.getByRole("radio", { name: /Dosan PC 2/ }));
-      expect(screen.getByText("✓ 이 PC는 이 매장에 Dosan PC 2로 이미 등록돼 있어요.")).toBeInTheDocument();
+      expect(screen.getByText("✓ 이 PC는 이미 이 매장에 'Dosan PC 2' 이름으로 등록돼 있어요.")).toBeInTheDocument();
     });
 
     it("pre-fills the computer name when the host reports one (S2)", async () => {
@@ -830,7 +830,7 @@ describe("ServerWizard", () => {
       );
       expect(connTest).toHaveBeenLastCalledWith(null);
       expect(screen.getByText("✓ 서버 연결 정상")).toBeInTheDocument();
-      expect(screen.getByText("이 PC가 Seongsu 매장의 Counter으로 등록됐어요.")).toBeInTheDocument();
+      expect(screen.getByText("이 PC가 Seongsu 매장에 Counter라는 이름으로 등록됐어요.")).toBeInTheDocument();
       // A newly created store says so and names the default hours it got.
       expect(screen.getByText("Seongsu 매장을 서버에 새로 만들었어요.")).toBeInTheDocument();
       expect(screen.getByText(/기본 운영시간\(매일 09:00–18:00\)을 넣어 뒀어요/)).toBeInTheDocument();
@@ -914,7 +914,7 @@ describe("ServerWizard", () => {
       expect(screen.queryByText(/기본 운영시간|새로 만들어요/)).not.toBeInTheDocument();
     });
 
-    it("done screen for an existing store uses the right particle and does not claim a new store", async () => {
+    it("done screen for an existing store does not glue a particle to the PC name and does not claim a new store", async () => {
       getStoreDetail.mockResolvedValue(detail("s1", []));
       seedProgress({
         ...readyToRegister(),
@@ -927,8 +927,8 @@ describe("ServerWizard", () => {
 
       expect(await heading("연결이 끝났어요")).toBeInTheDocument();
       expect(createStore).not.toHaveBeenCalled();
-      expect(screen.getByText("이 PC가 Dosan 매장의 TEST으로 등록됐어요.")).toBeInTheDocument();
-      expect(screen.queryByText(/\(으\)로/)).not.toBeInTheDocument();
+      expect(screen.getByText("이 PC가 Dosan 매장에 TEST라는 이름으로 등록됐어요.")).toBeInTheDocument();
+      expect(screen.queryByText(/\(으\)로|TEST으로/)).not.toBeInTheDocument();
       expect(screen.queryByText(/새로 만들|기본 운영시간/)).not.toBeInTheDocument();
     });
 

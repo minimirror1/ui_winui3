@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { DEFAULT_CLOSE, DEFAULT_OPEN } from "../commitPlan";
 import type { StepProps } from "../constants";
-import { euroParticle } from "../format";
 import { WizardFrame } from "../WizardFrame";
 
 /** Screen 6c (§B.8): what was registered, what happens now, and where to go next. */
@@ -22,7 +21,7 @@ export function DoneStep({ state, onLater, verify }: StepProps & { verify: "ok" 
       mode={state.mode}
       step="done"
       title={t("RegWizard_Done_Title")}
-      description={t("RegWizard_Done_Desc", { store: storeName, pc: pcName, pcEuro: euroParticle(pcName) })}
+      description={t("RegWizard_Done_Desc", { store: storeName, pc: pcName })}
       primary={{ label: t("RegWizard_Done_Dashboard"), onClick: () => navigate("/dashboard") }}
       secondary={{ label: t("RegWizard_Done_Close"), onClick: onLater }}
     >

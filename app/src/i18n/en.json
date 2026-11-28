@@ -902,7 +902,7 @@
   "RegWizard_Commit_Kept_pc": "PC",
   "RegWizard_Commit_Kept_objects": "{{count}} object(s)",
   "RegWizard_Done_Title": "All connected",
-  "RegWizard_Done_Desc": "This PC is registered as {{pc}} in {{store}}.",
+  "RegWizard_Done_Desc": "This PC was registered in the {{store}} store as {{pc}}.",
   "RegWizard_Done_NowTitle": "What happens now",
   "RegWizard_Done_SyncOn": "Device status goes to the server every {{interval}} s.",
   "RegWizard_Done_SyncOff": "Server sync is off. You can turn it on any time in Store/Server settings.",
