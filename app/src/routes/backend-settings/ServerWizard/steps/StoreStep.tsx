@@ -70,6 +70,13 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       : { kind: "new", name: "", address: "", timezone: defaultTimezone(env), lat: "", lng: "" },
   );
   const [errors, setErrors] = useState<FormErrors>({});
+  // Duplicate-name second confirmation: open while asking; `confirmedDuplicate` is the folded name
+  // already confirmed (a draft carried back from a later step was confirmed or not a duplicate).
+  const [duplicateAsk, setDuplicateAsk] = useState(false);
+  const [confirmedDuplicate, setConfirmedDuplicate] = useState<string | null>(
+    choice?.kind === "new" ? fold(choice.name) : null,
+  );
+  const keepNameRef = useRef<HTMLButtonElement>(null);
   const listGeneration = useRef(0);
   const nameRef = useRef<HTMLInputElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
@@ -161,6 +168,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
     setForm((previous) => ({ ...previous, name: name || previous.name }));
     setFormOpen(true);
     setErrors({});
+    setDuplicateAsk(false);
     setTimeout(() => nameRef.current?.focus(), 0);
   };
 
@@ -209,6 +217,12 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
   /** Typing never adds an error, but re-checks one already shown so a fixed field clears at once. */
   const change = (key: keyof FormErrors, value: string) => {
     setForm({ ...form, [key]: value });
+    if (key === "name") {
+      setDuplicateAsk(false);
+      if (fold(value) !== confirmedDuplicate) {
+        setConfirmedDuplicate(null);
+      }
+    }
     setErrors((e) => (e[key] ? { ...e, [key]: fieldError(key, value) } : e));
   };
 
@@ -239,12 +253,39 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       first.current?.focus();
       return;
     }
+    if (duplicateName && fold(form.name) !== confirmedDuplicate) {
+      setDuplicateAsk(true);
+      return;
+    }
+    proceedNew();
+  };
+
+  const proceedNew = () => {
     const draft = { ...form, name: form.name.trim(), address: form.address.trim() };
     dispatch({ type: "STORE_CHOICE", choice: draft });
     if (!needsConfirm(draft)) {
       dispatch({ type: "NEXT" });
     }
   };
+
+  const cancelDuplicate = () => {
+    setDuplicateAsk(false);
+    nameRef.current?.focus();
+  };
+
+  const confirmDuplicate = () => {
+    setConfirmedDuplicate(fold(form.name));
+    setDuplicateAsk(false);
+    proceedNew();
+  };
+
+  useEffect(() => {
+    if (duplicateAsk) {
+      // Keep the name field (and its warning) in sight above the block it is asking about.
+      keepNameRef.current?.focus({ preventScroll: true });
+      nameRef.current?.closest("[data-wizard-field]")?.scrollIntoView?.({ block: "start" }); // jsdom has none
+    }
+  }, [duplicateAsk]);
 
   const confirmChange = () => {
     const pending = state.store.pendingChange;
@@ -292,7 +333,14 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             : { label: t("RegWizard_Store_PrimaryExisting"), onClick: () => void continueExisting(), busy: continuing }
       }
       // With the form open, 이전 closes it back to the list instead of leaving the screen.
-      onBack={formOpen ? () => setFormOpen(false) : onBack}
+      onBack={
+        formOpen
+          ? () => {
+              setFormOpen(false);
+              setDuplicateAsk(false);
+            }
+          : onBack
+      }
       onLater={onLater}
     >
       <div className="flex flex-wrap items-start gap-4">
@@ -483,6 +531,37 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               />
             )}
           </WizardField>
+          {duplicateAsk && (
+            <div
+              role="alertdialog"
+              aria-labelledby="wizard-store-dup-title"
+              aria-describedby="wizard-store-dup-desc"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  // Cancels only this block; the wizard's Esc (나중에 하기) must not also fire.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelDuplicate();
+                }
+              }}
+              className="space-y-3 rounded-md border border-[var(--conn-caution-fg)] bg-[hsl(var(--muted)/0.4)] p-4"
+            >
+              <p id="wizard-store-dup-title" className="text-sm font-semibold">
+                {t("RegWizard_Store_DupConfirmTitle")}
+              </p>
+              <p id="wizard-store-dup-desc" className="break-keep text-sm">
+                {t("RegWizard_Store_DupConfirmBody", { name: form.name.trim() })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button ref={keepNameRef} onClick={cancelDuplicate}>
+                  {t("RegWizard_Store_DupConfirmRename")}
+                </Button>
+                <Button variant="outline" onClick={confirmDuplicate}>
+                  {t("RegWizard_Store_DupConfirmCreate")}
+                </Button>
+              </div>
+            </div>
+          )}
           <WizardField id="wizard-store-address" label={t("RegWizard_Store_NewAddress")} required error={errors.address}>
             {(field) => (
               <Input

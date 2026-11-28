@@ -572,6 +572,89 @@ describe("ServerWizard", () => {
       expect(screen.getByText("매장 이름을 넣어 주세요.")).toBeInTheDocument();
     });
 
+    describe("duplicate store name", () => {
+      async function openFormWith(name: string) {
+        await openStore();
+        fireEvent.click(await screen.findByRole("button", { name: "찾는 매장이 없나요? 새 매장 만들기" }));
+        fireEvent.change(screen.getByLabelText(/매장 이름/), { target: { value: name } });
+        fireEvent.change(screen.getByLabelText(/주소/), { target: { value: "Seoul" } });
+      }
+      const ask = () => screen.queryByRole("alertdialog", { name: "같은 이름의 매장이 이미 있어요" });
+      const pressPrimary = () => fireEvent.click(screen.getByRole("button", { name: "새 매장으로 계속" }));
+
+      it("keeps the warning, and 새 매장으로 계속 asks first instead of moving on", async () => {
+        await openFormWith(" dosan ");
+        expect(screen.getByText("같은 이름의 매장이 이미 있어요.")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "목록에서 보기" })).toBeInTheDocument();
+        expect(ask()).not.toBeInTheDocument();
+
+        pressPrimary();
+
+        const block = ask()!;
+        expect(block).toHaveAccessibleDescription("'dosan' 매장이 이미 서버에 있어요. 그래도 같은 이름으로 새로 만들까요?");
+        expect(document.activeElement).toBe(within(block).getByRole("button", { name: "다른 이름으로 바꾸기" }));
+        expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" })).toBeInTheDocument();
+        expect(createStore).not.toHaveBeenCalled();
+      });
+
+      it("다른 이름으로 바꾸기 closes the block and puts focus on the name", async () => {
+        await openFormWith("Dosan");
+        pressPrimary();
+        fireEvent.click(screen.getByRole("button", { name: "다른 이름으로 바꾸기" }));
+
+        expect(ask()).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(screen.getByLabelText(/매장 이름/));
+        expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" })).toBeInTheDocument();
+      });
+
+      it("그래도 만들기 continues to the PC step with the new store; coming back with the same name does not ask again", async () => {
+        await openFormWith("Dosan");
+        pressPrimary();
+        fireEvent.click(screen.getByRole("button", { name: "그래도 만들기" }));
+
+        expect(await heading("이 PC를 어떤 이름으로 등록할까요?")).toBeInTheDocument();
+        expect(createStore).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: "이전" }));
+        await heading("새 매장 정보를 입력해 주세요");
+        expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Dosan");
+        pressPrimary();
+        expect(await heading("이 PC를 어떤 이름으로 등록할까요?")).toBeInTheDocument();
+        expect(ask()).not.toBeInTheDocument();
+      });
+
+      it("a confirmation holds only for that name: editing the name closes the block and asks again", async () => {
+        await openFormWith("Dosan");
+        pressPrimary();
+        const name = screen.getByLabelText(/매장 이름/);
+        fireEvent.change(name, { target: { value: "Hongdae" } });
+        expect(ask()).not.toBeInTheDocument();
+        pressPrimary();
+        expect(ask()).toHaveAccessibleDescription(/'Hongdae'/);
+        expect(screen.queryByRole("heading", { name: "이 PC를 어떤 이름으로 등록할까요?" })).not.toBeInTheDocument();
+      });
+
+      it("a unique name continues without asking", async () => {
+        await openFormWith("Seongsu");
+        expect(screen.queryByText("같은 이름의 매장이 이미 있어요.")).not.toBeInTheDocument();
+        pressPrimary();
+
+        expect(await heading("이 PC를 어떤 이름으로 등록할까요?")).toBeInTheDocument();
+        expect(ask()).not.toBeInTheDocument();
+      });
+
+      it("Esc inside the block cancels it and stays in the wizard", async () => {
+        await openFormWith("Dosan");
+        pressPrimary();
+        fireEvent.keyDown(screen.getByRole("button", { name: "다른 이름으로 바꾸기" }), { key: "Escape" });
+
+        expect(ask()).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(screen.getByLabelText(/매장 이름/));
+        expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" })).toBeInTheDocument();
+        expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server\/connect/);
+      });
+    });
+
     it("a 5xx store list shows the server block; 다시 시도 reloads", async () => {
       getStoreList.mockRejectedValueOnce("<html><body>503 Service Unavailable</body></html>");
       seedProgress({ ...seedBase(), step: "store" });
