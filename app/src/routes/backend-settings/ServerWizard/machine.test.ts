@@ -73,6 +73,27 @@ describe("wizard machine", () => {
     expect(state.store.detail).toBeNull();
   });
 
+  it("picking a different PC drops the device rows (no object of the old PC leaks); renaming the same PC keeps them", () => {
+    const rows = { "1": { name: "A", target: { kind: "object" as const, objectId: "o-of-p1" }, touched: true } };
+    let state = run(
+      initialState(seed),
+      { type: "STORE_CHOICE", choice: { kind: "existing", storeId: "s1", storeName: "S1" } },
+      { type: "STORE_DETAIL", detail: detail("s1") },
+      { type: "PC_CHOICE", choice: { kind: "existing", pcId: "p1", pcName: "P1", rename: "P1" } },
+      { type: "DEVICES_SUGGESTED", rows },
+    );
+
+    const renamed = run(state, { type: "PC_CHOICE", choice: { kind: "existing", pcId: "p1", pcName: "P1", rename: "Counter" } });
+    expect(renamed.devices.rows).toEqual(rows);
+    expect(renamed.devices.suggested).toBe(true);
+
+    state = run(state, { type: "PC_CHOICE", choice: { kind: "existing", pcId: "p2", pcName: "P2", rename: "P2" } });
+    expect(state.devices).toEqual({ rows: {}, suggested: false, released: null });
+
+    state = run(state, { type: "DEVICES_SUGGESTED", rows }, { type: "PC_CHOICE", choice: { kind: "new", name: "New" } });
+    expect(state.devices).toEqual({ rows: {}, suggested: false, released: null });
+  });
+
   it("asks before leaving a store already created on the server", () => {
     let state = run(
       initialState(seed),

@@ -12,6 +12,7 @@ import {
   backendGetStoreDetail,
   backendGetStoreList,
   backendSaveSettingsQuiet,
+  backendUpdatePc,
 } from "@/ipc/backend";
 import { systemHostname } from "@/ipc/app";
 import { applyStoreRegionDefault } from "@/lib/storeRegionDefault";
@@ -770,18 +771,138 @@ describe("ServerWizard", () => {
       seedProgress({ ...seedBase(), step: "pc", store: { ...seedBase().store, choice: { kind: "existing", storeId: "s1", storeName: "Dosan" } } });
     }
 
-    it("recognises this PC's existing registration (branch A)", async () => {
+    const COUNTER = { pcId: "p1", pcName: "Counter", swVersion: null, objects: [{ objectId: "o-arm", objectName: "Arm" }] };
+    const KIOSK = {
+      pcId: "p2",
+      pcName: "Kiosk",
+      swVersion: null,
+      objects: [
+        { objectId: "o-head", objectName: "Head" },
+        { objectId: "o-tail", objectName: "Tail" },
+      ],
+    };
+    const group = () => screen.findByRole("radiogroup", { name: "이 PC는 어느 PC인가요?" });
+
+    it("recognises this PC's existing registration (branch A): the saved PC is preselected and badged", async () => {
       getSettings.mockResolvedValue(settings({ pcId: "p1" }));
-      atPc([{ pcId: "p1", pcName: "Counter", swVersion: null, objects: [] }]);
+      atPc([COUNTER, KIOSK]);
       renderWizard();
       await resume();
 
-      expect(await screen.findByText("✓ 이 PC는 이미 이 매장에 'Counter' 이름으로 등록돼 있어요.")).toBeInTheDocument();
+      const radios = within(await group());
+      await waitFor(() => expect(radios.getByRole("radio", { name: /Counter/ })).toBeChecked());
+      expect(radios.getByRole("radio", { name: /Kiosk/ })).not.toBeChecked();
+      expect(radios.getByRole("radio", { name: /새 PC로 등록/ })).not.toBeChecked();
+      expect(radios.getByRole("radio", { name: /Counter/ })).toHaveAccessibleName(/이 컴퓨터로 이미 등록된 PC/);
+      expect(radios.getByRole("radio", { name: /Kiosk/ })).not.toHaveAccessibleName(/이 컴퓨터로 이미 등록된 PC/);
       expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Counter");
+      expect(screen.getByText("이름을 바꾸면 등록할 때 서버에도 반영돼요.")).toBeInTheDocument();
       expect(screen.queryByLabelText(/소프트웨어 버전/)).not.toBeInTheDocument();
     });
 
-    it("proposes `{store} PC {n}`, warns about a duplicate, and offers the earlier registration", async () => {
+    it("lists the store's PCs without any click; 새 PC로 등록 is the default, with a hint and a duplicate warning for the computer name", async () => {
+      hostname.mockResolvedValue("Counter");
+      atPc([COUNTER, KIOSK]);
+      renderWizard();
+      await resume();
+
+      const radios = within(await group());
+      expect(radios.getAllByRole("radio")).toHaveLength(3);
+      expect(radios.getByRole("radio", { name: /새 PC로 등록/ })).toBeChecked();
+      expect(radios.getByRole("radio", { name: /Kiosk/ })).toHaveAccessibleName(/장치 2대/);
+      // Same name as the computer: hinted on the option, but not picked for the user.
+      expect(radios.getByRole("radio", { name: /Counter/ })).toHaveAccessibleName(/컴퓨터 이름과 같아요/);
+      expect(radios.getByRole("radio", { name: /Counter/ })).not.toBeChecked();
+      await waitFor(() => expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Counter"));
+      expect(screen.getByText("이 매장에 같은 이름의 PC가 있어요. 이 PC가 그 PC라면 위 목록에서 고르세요.")).toBeInTheDocument();
+    });
+
+    it("picking an existing PC fills its name and moves on to that PC's objects; registering creates no PC", async () => {
+      useSavedDevicesStore.setState({
+        list: { version: 1, savedAt: "", devices: [{ id: 1, name: "Arm", note: null }, { id: 2, name: "Head", note: null }] },
+        loaded: true,
+      });
+      atPc([COUNTER, KIOSK]);
+      renderWizard();
+      await resume();
+
+      const radios = within(await group());
+      await waitFor(() => expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Dosan PC 3"));
+      fireEvent.click(radios.getByRole("radio", { name: /Kiosk/ }));
+      expect(radios.getByRole("radio", { name: /Kiosk/ })).toBeChecked();
+      expect(radios.getByRole("radio", { name: /새 PC로 등록/ })).not.toBeChecked();
+      expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Kiosk");
+      expect(screen.getByText("이름을 바꾸면 등록할 때 서버에도 반영돼요.")).toBeInTheDocument();
+      expect(screen.queryByText(/같은 이름의 PC가 있어요/)).not.toBeInTheDocument();
+      // Picking alone writes nothing to the server.
+      expect(createPc).not.toHaveBeenCalled();
+      expect(vi.mocked(backendUpdatePc)).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      expect(await heading("매장 장치를 서버에 연결할게요")).toBeInTheDocument();
+      const armSelect = await screen.findByLabelText("Arm의 서버 오브제");
+      const offered = within(armSelect)
+        .getAllByRole("option")
+        .map((option) => (option as HTMLOptionElement).value);
+      // Kiosk's objects only — Counter's object stays with Counter.
+      expect(offered).toEqual(["create", "obj:o-head", "obj:o-tail", "none"]);
+      expect(armSelect).toHaveValue("none");
+      expect(screen.getByLabelText("Head의 서버 오브제")).toHaveValue("obj:o-head");
+
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText(/Kiosk — 기존 등록 사용/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      expect(createPc).not.toHaveBeenCalled();
+      expect(vi.mocked(backendUpdatePc)).not.toHaveBeenCalled();
+      expect(saveQuiet).toHaveBeenLastCalledWith(
+        expect.objectContaining({ storeId: "s1", pcId: "p2", pcName: "Kiosk", deviceObjectMappings: [{ deviceId: 2, objectId: "o-head" }] }),
+      );
+    });
+
+    it("새 PC로 등록 instead of the saved PC proposes a name and registers a new PC", async () => {
+      getSettings.mockResolvedValue(settings({ pcId: "p1" }));
+      createPc.mockResolvedValue({ storeId: "s1", pcId: "pc-new" });
+      atPc([COUNTER, KIOSK]);
+      renderWizard();
+      await resume();
+
+      const radios = within(await group());
+      await waitFor(() => expect(radios.getByRole("radio", { name: /Counter/ })).toBeChecked());
+      fireEvent.click(radios.getByRole("radio", { name: /새 PC로 등록/ }));
+      expect(radios.getByRole("radio", { name: /새 PC로 등록/ })).toBeChecked();
+      expect(radios.getByRole("radio", { name: /Counter/ })).not.toBeChecked();
+      expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Dosan PC 3");
+      expect(screen.getByText("매장 이름으로 미리 채웠어요.")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      fireEvent.click(await screen.findByRole("button", { name: "나중에 연결하고 다음" }));
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText(/Dosan PC 3 — 새로 등록해요/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      expect(createPc).toHaveBeenCalledWith("s1", { pcName: "Dosan PC 3", swVersion: "1.1.20" });
+      expect(saveQuiet).toHaveBeenLastCalledWith(expect.objectContaining({ pcId: "pc-new", pcName: "Dosan PC 3" }));
+    });
+
+    it("a new store has no PCs to choose from — just the name", async () => {
+      seedProgress({
+        ...seedBase(),
+        step: "pc",
+        store: { ...seedBase().store, choice: { kind: "new", name: "Seongsu", address: "Seoul", timezone: "Asia/Seoul", lat: "", lng: "" } },
+      });
+      renderWizard();
+      await resume();
+
+      await waitFor(() => expect(screen.getByLabelText(/PC 이름/)).toHaveValue("Seongsu PC 1"));
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+      expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    });
+
+    it("proposes `{store} PC {n}` and warns about a duplicate name", async () => {
       atPc([{ pcId: "p9", pcName: "Dosan PC 2", swVersion: null, objects: [{ objectId: "o", objectName: "A" }] }]);
       renderWizard();
       await resume();
@@ -791,9 +912,9 @@ describe("ServerWizard", () => {
       expect(screen.getByText("매장 이름으로 미리 채웠어요.")).toBeInTheDocument();
       expect(screen.getByText(/이 매장에 같은 이름의 PC가 있어요/)).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "이 PC를 예전에 등록한 적이 있나요?" }));
       fireEvent.click(screen.getByRole("radio", { name: /Dosan PC 2/ }));
-      expect(screen.getByText("✓ 이 PC는 이미 이 매장에 'Dosan PC 2' 이름으로 등록돼 있어요.")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: /Dosan PC 2/ })).toBeChecked();
+      expect(screen.queryByText(/이 매장에 같은 이름의 PC가 있어요/)).not.toBeInTheDocument();
     });
 
     it("pre-fills the computer name when the host reports one (S2)", async () => {
