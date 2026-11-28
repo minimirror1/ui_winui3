@@ -276,6 +276,8 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
     form.name.trim() !== "" && stores.some((store) => fold(store.storeName ?? "") === fold(form.name));
   const country = countryName(state.store.country, i18n.language);
   const typedCode = parseCountryCode(countryText);
+  // Empty list or no search match: creating a store is the only useful next step.
+  const nothingToPick = list.status === "loaded" && visible.length === 0;
 
   return (
     <WizardFrame
@@ -286,7 +288,9 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       primary={
         formOpen
           ? { label: t("RegWizard_Store_PrimaryNew"), onClick: continueNew }
-          : { label: t("RegWizard_Store_PrimaryExisting"), onClick: () => void continueExisting(), busy: continuing }
+          : nothingToPick
+            ? { label: t("RegWizard_Store_Create"), onClick: () => openForm(query.trim()) }
+            : { label: t("RegWizard_Store_PrimaryExisting"), onClick: () => void continueExisting(), busy: continuing }
       }
       onBack={onBack}
       onLater={onLater}
@@ -357,18 +361,10 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             <div className="space-y-2 rounded-md border border-dashed border-[hsl(var(--border))] p-4">
               <p className="text-sm font-semibold">{t("RegWizard_Store_EmptyTitle", { country })}</p>
               <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_EmptyDesc")}</p>
-              <Button variant="outline" onClick={() => openForm(query.trim())}>
-                {t("RegWizard_Store_Create")}
-              </Button>
             </div>
           )}
           {list.status === "loaded" && stores.length > 0 && visible.length === 0 && (
-            <div className="space-y-2">
-              <p className="text-sm">{t("RegWizard_Store_NoMatch", { query: query.trim() })}</p>
-              <Button variant="outline" onClick={() => openForm(query.trim())}>
-                {t("RegWizard_Store_CreateNamed", { query: query.trim() })}
-              </Button>
-            </div>
+            <p className="text-sm">{t("RegWizard_Store_NoMatch", { query: query.trim() })}</p>
           )}
           {visible.length > 0 && (
             <div
@@ -441,7 +437,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               }}
             />
           )}
-          {list.status === "loaded" && stores.length > 0 && (
+          {list.status === "loaded" && visible.length > 0 && (
             <button type="button" className="text-sm underline" onClick={() => openForm(query.trim())}>
               {t("RegWizard_Store_CreateLink")}
             </button>

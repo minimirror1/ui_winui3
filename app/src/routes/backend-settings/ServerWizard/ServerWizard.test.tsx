@@ -410,13 +410,33 @@ describe("ServerWizard", () => {
       expect(within(list).getAllByRole("option")).toHaveLength(1);
     });
 
-    it("no search match → 새로 만들기 opens the form with the name filled in", async () => {
+    it("no search match → the primary becomes 새 매장 만들기, the only entry, and opens the form with the name filled in", async () => {
+      await openStore();
+      await screen.findByRole("listbox");
+      expect(screen.getByRole("button", { name: "이 매장으로 계속" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "찾는 매장이 없나요? 새 매장 만들기" })).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText("매장 검색"), { target: { value: "Seongsu" } });
+      expect(screen.getByText('"Seongsu" 검색 결과가 없어요.')).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "이 매장으로 계속" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /찾는 매장이 없나요/ })).not.toBeInTheDocument();
+      const create = screen.getAllByRole("button", { name: /만들기/ });
+      expect(create).toHaveLength(1);
+      expect(create[0]).toHaveAttribute("data-wizard-primary");
+      fireEvent.click(create[0]);
+
+      expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Seongsu");
+      expect(createStore).not.toHaveBeenCalled();
+    });
+
+    it("clearing a no-match search brings back the list and 이 매장으로 계속", async () => {
       await openStore();
       await screen.findByRole("listbox");
       fireEvent.change(screen.getByLabelText("매장 검색"), { target: { value: "Seongsu" } });
-      fireEvent.click(screen.getByRole("button", { name: '"Seongsu" 매장 새로 만들기' }));
+      fireEvent.change(screen.getByLabelText("매장 검색"), { target: { value: "" } });
 
-      expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Seongsu");
+      expect(screen.getByRole("button", { name: "이 매장으로 계속" })).toHaveAttribute("data-wizard-primary");
+      expect(screen.queryByRole("button", { name: "새 매장 만들기" })).not.toBeInTheDocument();
     });
 
     it("the open form retitles the screen, says the store is only created at 등록하기, and shows the default hours", async () => {
@@ -439,6 +459,10 @@ describe("ServerWizard", () => {
     it("an empty country offers 새 매장 만들기; missing fields and a bad latitude are flagged, nothing is created", async () => {
       await openStore([]);
       expect(await screen.findByText("대한민국에는 아직 등록된 매장이 없어요")).toBeInTheDocument();
+      // One entry only, and it is the primary — no 이 매장으로 계속 that could only complain.
+      expect(screen.queryByRole("button", { name: "이 매장으로 계속" })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /만들기/ })).toHaveLength(1);
+      expect(screen.getByRole("button", { name: "새 매장 만들기" })).toHaveAttribute("data-wizard-primary");
       fireEvent.click(screen.getByRole("button", { name: "새 매장 만들기" }));
       fireEvent.click(screen.getByRole("button", { name: "더 입력하기 (선택)" }));
       fireEvent.change(screen.getByLabelText("위도"), { target: { value: "abc" } });
