@@ -16,27 +16,41 @@ export const SYNONYM_GROUPS: string[][] = [
   ["설정", "settings", "setup"],
   ["진단", "diagnostics"],
   ["정지", "stop"],
+  ["업데이트", "update", "업뎃"],
+  ["시간대", "time zone", "timezone", "표준시간대"],
+  ["국가", "나라", "country"],
 ];
 
 /**
- * Appends every other member of a matched synonym group to the query. Single-word group entries
+ * Query variants for search: for every synonym-group member found in the (already folded) query,
+ * one variant with that member replaced by each other member of its group. Single-word members
  * must match a whole query word (so e.g. "키" doesn't match inside unrelated "쿠키"); multi-word
- * entries ("연결 안 됨") match as a substring, since the query may not be identically spaced.
+ * members ("연결 안 됨") match as a substring, since the query may not be identically spaced.
  */
-export function expandQuery(query: string): string {
-  const lowerQuery = query.toLowerCase();
-  const queryWords = lowerQuery.split(/\s+/).filter(Boolean);
-  const extra = new Set<string>();
+export function synonymVariants(foldedQuery: string): string[] {
+  const words = foldedQuery.split(/\s+/).filter(Boolean);
+  const variants = new Set<string>();
 
   for (const group of SYNONYM_GROUPS) {
-    const matched = group.some((entry) => {
-      const lowerEntry = entry.toLowerCase();
-      return lowerEntry.includes(" ") ? lowerQuery.includes(lowerEntry) : queryWords.includes(lowerEntry);
-    });
-    if (matched) {
-      group.forEach((entry) => extra.add(entry));
+    const members = group.map((entry) => entry.toLowerCase());
+    for (const member of members) {
+      const replacements = members.filter((other) => other !== member);
+      if (member.includes(" ")) {
+        if (foldedQuery.includes(member)) {
+          replacements.forEach((other) => variants.add(foldedQuery.replace(member, other)));
+        }
+        continue;
+      }
+      words.forEach((word, index) => {
+        if (word === member) {
+          replacements.forEach((other) =>
+            variants.add([...words.slice(0, index), other, ...words.slice(index + 1)].join(" ")),
+          );
+        }
+      });
     }
   }
 
-  return extra.size === 0 ? query : `${query} ${[...extra].join(" ")}`;
+  variants.delete(words.join(" "));
+  return [...variants];
 }

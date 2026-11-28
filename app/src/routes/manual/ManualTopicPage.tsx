@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { getFirstTopicId } from "@/manual";
 import { getAllTopics, getTopic, type Topic } from "@/manual/loader";
 import { buildManifest, flattenManifest } from "@/manual/manifest";
+import { highlightInElement } from "@/manual/domHighlight";
 import { renderTopic } from "@/manual/render";
 import { followSamePageAnchor } from "@/manual/samePageAnchor";
+import { highlightTermsForTopic } from "@/manual/search";
 import { buildToc } from "@/manual/toc";
 import { useManualLang } from "@/manual/useManualLang";
 import type { SupportedLanguage } from "@/i18n";
@@ -27,13 +29,22 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const anchor = searchParams.get("h");
+  const query = searchParams.get("q") ?? "";
+  const location = useLocation();
   const [activeId, setActiveId] = useState<string | null>(null);
+  // The location a "turn off highlighting" click dismissed — any new navigation highlights again (if it carries ?q=).
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const proseRef = useRef<HTMLDivElement>(null);
 
   const rendered = useMemo(() => renderTopic(topic.body, lang, topic.title), [topic.body, lang, topic.title]);
   const toc = useMemo(() => buildToc(rendered.headings), [rendered.headings]);
   const flat = useMemo(() => flattenManifest(buildManifest(getAllTopics(lang))), [lang]);
   const index = flat.findIndex((item) => item.id === topic.id);
+  const highlightTerms = useMemo(
+    () => (query && dismissedKey !== location.key ? highlightTermsForTopic(lang, query, topic.id) : []),
+    [query, dismissedKey, location.key, lang, topic.id],
+  );
   const prev = index > 0 ? flat[index - 1] : undefined;
   const next = index >= 0 && index < flat.length - 1 ? flat[index + 1] : undefined;
 
@@ -63,15 +74,33 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
 
   // Switching topics must land at the top of the new article, not wherever the previous one left
   // the scroll container — unless the link that brought us here points at a specific heading.
+  // A jump to a heading also flashes it briefly, so the eye lands on the right section. Keyed on
+  // `location.key` so picking the same search result twice scrolls again.
   useEffect(() => {
     if (anchor) {
-      document.getElementById(anchor)?.scrollIntoView();
-      return;
+      const heading = document.getElementById(anchor);
+      heading?.scrollIntoView({ block: "start" });
+      if (!heading) {
+        return;
+      }
+      heading.classList.add("manual-heading-flash");
+      const timer = window.setTimeout(() => heading.classList.remove("manual-heading-flash"), 2000);
+      return () => {
+        window.clearTimeout(timer);
+        heading.classList.remove("manual-heading-flash");
+      };
     }
     if (contentRef.current) {
       contentRef.current.scrollTop = 0;
     }
-  }, [anchor, topic.id]);
+  }, [anchor, topic.id, location.key]);
+
+  useEffect(() => {
+    if (!proseRef.current || highlightTerms.length === 0) {
+      return;
+    }
+    return highlightInElement(proseRef.current, highlightTerms);
+  }, [rendered.html, highlightTerms]);
 
   const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-manual-link]");
@@ -104,7 +133,23 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
             <strong>{t("Manual_FirmwareNoteLabel")}:</strong> {topic.firmware}
           </p>
         )}
-        <div className="manual-prose mt-4" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />
+        {/* Sticky, so the switch stays in reach after a jump scrolls the article down to a section. */}
+        {highlightTerms.length > 0 && (
+          <div
+            role="status"
+            className="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-1.5 text-xs shadow-sm"
+          >
+            <span>{t("Manual_HighlightActive", { query })}</span>
+            <button
+              type="button"
+              onClick={() => setDismissedKey(location.key)}
+              className="rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-2 py-0.5 hover:bg-[hsl(var(--muted))]"
+            >
+              {t("Manual_HighlightOff")}
+            </button>
+          </div>
+        )}
+        <div ref={proseRef} className="manual-prose mt-4" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />
         <nav className="mt-6 flex justify-between border-t border-[hsl(var(--border))] pt-3 text-sm">
           {prev ? (
             <Link to={`/manual/${prev.id}`} className="text-[hsl(var(--primary))] hover:underline">
