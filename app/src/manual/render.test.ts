@@ -150,6 +150,33 @@ describe("renderTopic — list items don't start with a literal bullet-like glyp
   });
 });
 
+describe("renderTopic — guide blocks", () => {
+  it("turns a ```guide block for a bundled guide into an empty slot for AnnotatedImage", () => {
+    const { html } = renderTopic("Before.\n\n```guide\nid: server-wizard-store\n```\n\nAfter.", "ko");
+
+    expect(html).toContain('<div class="manual-guide-slot" data-manual-guide="server-wizard-store"></div>');
+    expect(html).not.toContain("<pre>");
+    expect(html).toContain("After.");
+  });
+
+  it("renders a localized note (plus the error in dev) for an unknown guide instead of throwing", () => {
+    const ko = renderTopic("```guide\nid: no-such-guide\n```", "ko").html;
+    const en = renderTopic("```guide\nid: no-such-guide\n```", "en").html;
+
+    expect(ko).toContain('<p class="manual-guide-missing" role="note">이 자리의 그림 안내를 불러오지 못했습니다.');
+    expect(en).toContain("The illustrated guide for this spot could not be loaded.");
+    expect(ko).toContain("no file manual/guides/no-such-guide.json");
+    expect(ko).not.toContain("data-manual-guide");
+  });
+
+  it("leaves other fenced code blocks as code", () => {
+    const { html } = renderTopic("```\nid: server-wizard-store\n```", "ko");
+
+    expect(html).toContain("<pre><code>id: server-wizard-store");
+    expect(html).not.toContain("data-manual-guide");
+  });
+});
+
 describe("renderTopic — real ko/en corpus", () => {
   it("renders every topic in both languages without throwing, and drops its duplicate H1 title", () => {
     for (const lang of ["ko", "en"] as const) {

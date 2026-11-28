@@ -5,11 +5,14 @@ export const SEARCH_MARK_CLASS = "manual-search-mark";
 /**
  * Wraps every occurrence of the folded `terms` in `root`'s text nodes in
  * `<mark class="manual-search-mark">`. Marks are built with `createElement` + text nodes only, so
- * no text is ever parsed as HTML. Returns a function that unwraps them again.
+ * no text is ever parsed as HTML. Returns a function that unwraps them again. Guide figures
+ * (`[data-manual-guide]`) are skipped: React owns their DOM.
  */
 export function highlightInElement(root: HTMLElement, terms: string[]): () => void {
   const textNodes: Text[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
+    node.parentElement?.closest("[data-manual-guide]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  );
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     textNodes.push(node as Text);
   }

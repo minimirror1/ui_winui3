@@ -261,4 +261,14 @@ describe("ManualTopicPage", () => {
     expect(within(nav).getByText(/영어 매뉴얼에서 찾은 결과예요/)).toBeInTheDocument();
     expect(within(nav).getAllByRole("option")[0]).toHaveTextContent(getTopic("ko", "device-power")!.title);
   });
+
+  it("mounts the annotated guide into the topic's ```guide slot", () => {
+    const { container } = renderAt("/manual/server-setup");
+
+    const slot = container.querySelector('[data-manual-guide="server-wizard-store"]')!;
+    expect(slot).not.toBeNull();
+    const figure = within(slot as HTMLElement).getByRole("figure");
+    expect(within(figure).getByRole("img", { name: /연결 마법사 3단계/ })).toBeInTheDocument();
+    expect(within(figure).getAllByRole("listitem")).toHaveLength(4);
+  });
 });

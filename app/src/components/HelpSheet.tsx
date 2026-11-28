@@ -6,6 +6,7 @@ import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui
 import { getTopic, renderTopic, useManualLang } from "@/manual";
 import { followSamePageAnchor } from "@/manual/samePageAnchor";
 import { useHelpStore } from "@/stores/helpStore";
+import { ManualGuideSlots } from "./manual/ManualGuideSlots";
 import { useLeaveGuard } from "./useLeaveGuard";
 
 /**
@@ -85,6 +86,7 @@ export function HelpSheet() {
             onClick={handleBodyClick}
             dangerouslySetInnerHTML={{ __html: rendered.html }}
           />
+          <ManualGuideSlots containerRef={scrollRef} html={rendered.html} lang={lang} />
 
           <p className="mt-3 text-xs text-[hsl(var(--muted-foreground))]">{t("Help_F1Hint")}</p>
           <DialogFooter>

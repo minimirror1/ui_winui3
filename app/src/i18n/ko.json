@@ -710,6 +710,7 @@
   "Manual_CalloutNote": "참고",
   "Manual_CalloutTip": "팁",
   "Manual_CalloutWarning": "주의",
+  "Manual_GuideMissing": "이 자리의 그림 안내를 불러오지 못했습니다.",
   "Manual_TocTitle": "이 문서 목차",
   "Manual_Prev": "이전",
   "Manual_Next": "다음",

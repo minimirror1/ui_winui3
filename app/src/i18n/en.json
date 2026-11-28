@@ -710,6 +710,7 @@
   "Manual_CalloutNote": "Note",
   "Manual_CalloutTip": "Tip",
   "Manual_CalloutWarning": "Warning",
+  "Manual_GuideMissing": "The illustrated guide for this spot could not be loaded.",
   "Manual_TocTitle": "On this page",
   "Manual_Prev": "Previous",
   "Manual_Next": "Next",

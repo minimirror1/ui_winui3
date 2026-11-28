@@ -123,6 +123,10 @@ moves on.
    The **Turn on server sync** switch is here too. For a new store you also choose
    [what happens afterwards](#등록-마무리).
 
+```guide
+id: server-wizard-store
+```
+
 **Nothing is created on the server until step 6's Register.** A progress list (create store →
 register PC or rename PC → create objects → save on this PC → check connection) ticks off one by one;
 if one fails you get the cause, how to fix it, and **Try again** — items already created are not

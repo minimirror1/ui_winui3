@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { ManualGuideSlots } from "@/components/manual/ManualGuideSlots";
 import { getFirstTopicId } from "@/manual";
 import { getAllTopics, getTopic, type Topic } from "@/manual/loader";
 import { buildManifest, flattenManifest } from "@/manual/manifest";
@@ -150,6 +151,7 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
           </div>
         )}
         <div ref={proseRef} className="manual-prose mt-4" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />
+        <ManualGuideSlots containerRef={proseRef} html={rendered.html} lang={lang} />
         <nav className="mt-6 flex justify-between border-t border-[hsl(var(--border))] pt-3 text-sm">
           {prev ? (
             <Link to={`/manual/${prev.id}`} className="text-[hsl(var(--primary))] hover:underline">

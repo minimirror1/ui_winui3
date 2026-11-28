@@ -1,6 +1,7 @@
 import { Marked, Renderer } from "marked";
 import type { Token, Tokens, TokenizerAndRendererExtension } from "marked";
 import i18n, { type SupportedLanguage } from "@/i18n";
+import { getGuide } from "./guides";
 import { dedupeSlug, slugify } from "./slug";
 
 export interface RenderedHeading {
@@ -175,6 +176,21 @@ const marked = new Marked({
         return `<img src="${escapeHtml(href)}"${altAttr}${titleAttr} loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(fallback)}';" />`;
       }
       return `<img src="${escapeHtml(href)}"${altAttr}${titleAttr} loading="lazy" />`;
+    },
+    // ```guide\nid: <guide-id>\n``` — an annotated screenshot. Only an empty slot is emitted here;
+    // the page mounts `AnnotatedImage` into it (`ManualGuideSlots`). A missing or invalid guide
+    // renders a note instead of failing the whole topic.
+    code(token: Tokens.Code) {
+      if (token.lang?.trim() !== "guide") {
+        return Renderer.prototype.code.call(this, token);
+      }
+      const id = /^\s*id:\s*(\S+)\s*$/m.exec(token.text)?.[1] ?? "";
+      const lookup = getGuide(id);
+      if (lookup.guide) {
+        return `<div class="manual-guide-slot" data-manual-guide="${escapeHtml(id)}"></div>`;
+      }
+      const detail = import.meta.env.DEV ? ` <code>${escapeHtml(lookup.error)}</code>` : "";
+      return `<p class="manual-guide-missing" role="note">${escapeHtml(i18n.getFixedT(currentLang)("Manual_GuideMissing"))}${detail}</p>`;
     },
     table(token: Tokens.Table) {
       const html = Renderer.prototype.table.call(this, token);

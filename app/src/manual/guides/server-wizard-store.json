@@ -1,0 +1,23 @@
+{
+  "image": "server-wizard-store.png",
+  "width": 1280,
+  "height": 800,
+  "alt": {
+    "ko": "연결 마법사 3단계(매장) 화면: 나라, 매장 검색, 매장 목록, 이 매장으로 계속 버튼",
+    "en": "Connection wizard step 3 (Store): Country, Search stores, the store list and the Continue with this store button"
+  },
+  "annotations": [
+    { "type": "highlight", "x": 352, "y": 184, "w": 768, "h": 476 },
+    { "type": "box", "x": 377, "y": 392, "w": 224, "h": 36, "n": 1 },
+    { "type": "box", "x": 617, "y": 392, "w": 478, "h": 36, "n": 2, "label": { "ko": "이름 일부만 넣어도 됩니다", "en": "Part of the name is enough" } },
+    { "type": "callout", "x": 1068, "y": 501, "n": 3 },
+    { "type": "underline", "x": 377, "y": 560, "w": 208 },
+    { "type": "arrow", "from": [880, 730], "to": [966, 640], "n": 4 }
+  ],
+  "steps": [
+    { "n": 1, "text": { "ko": "나라를 확인합니다. 보통 미리 채워져 있습니다.", "en": "Check the Country. It is usually pre-filled." } },
+    { "n": 2, "text": { "ko": "매장 검색에 매장 이름을 넣어 목록을 좁힙니다.", "en": "Type the store name in Search stores to narrow the list." } },
+    { "n": 3, "text": { "ko": "목록에서 매장을 고릅니다. 찾는 매장이 없으면 아래 밑줄 친 새 매장 만들기를 누릅니다.", "en": "Pick the store from the list. If it isn't there, use the underlined Create a new store link below." } },
+    { "n": 4, "text": { "ko": "이 매장으로 계속을 누릅니다.", "en": "Press Continue with this store." } }
+  ]
+}

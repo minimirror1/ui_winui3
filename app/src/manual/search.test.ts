@@ -138,4 +138,12 @@ describe("searchManual", () => {
   it("finds nothing for gibberish", () => {
     expect(searchManual("ko", "xyzzyq")).toEqual([]);
   });
+
+  it("indexes a guide block as its step texts, not its id line", () => {
+    const hits = searchManual("ko", "밑줄 친");
+
+    expect(hits.map((hit) => [hit.id, hit.anchor])).toEqual([["server-setup", "등록-마법사"]]);
+    expect(hits[0].snippet).toContain("밑줄 친 새 매장 만들기");
+    expect(hits[0].snippet).not.toContain("server-wizard-store");
+  });
 });
