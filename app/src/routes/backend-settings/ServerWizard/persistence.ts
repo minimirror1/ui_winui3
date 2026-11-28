@@ -2,6 +2,7 @@ import {
   IDLE,
   type Created,
   type DeviceRow,
+  type Finish,
   type Mode,
   type PcChoice,
   type StepId,
@@ -31,6 +32,8 @@ export interface SavedProgress {
   rows: Record<string, DeviceRow>;
   devicesSuggested: boolean;
   syncEnabled: boolean;
+  /** Absent in progress saved before the finish choice existed → the default. */
+  finish?: Finish;
   created: Created;
 }
 
@@ -85,6 +88,7 @@ export function serialize(state: WizardState, now: number = Date.now()): SavedPr
     rows,
     devicesSuggested: state.devices.suggested,
     syncEnabled: state.sync.enabled,
+    finish: state.finish,
     created: {
       ...(state.created.storeId ? { storeId: state.created.storeId } : {}),
       ...(state.created.pcId ? { pcId: state.created.pcId } : {}),
@@ -159,6 +163,7 @@ export function restoreState(saved: SavedProgress): WizardState {
     pc: { choice: saved.pcChoice ?? null },
     devices: { rows: saved.rows ?? {}, suggested: Boolean(saved.devicesSuggested), released: null },
     sync: { enabled: saved.syncEnabled !== false },
+    finish: saved.finish === "connectNow" ? "connectNow" : "registerOnly",
     created: { ...saved.created, objectIds: { ...saved.created.objectIds } },
     returnToReview: false,
   };

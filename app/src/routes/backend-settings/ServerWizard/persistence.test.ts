@@ -31,7 +31,7 @@ describe("wizard persistence", () => {
       expect(text).not.toContain(forbidden);
     }
     expect(Object.keys(JSON.parse(text)).sort()).toEqual(
-      ["baseUrl", "country", "created", "devicesSuggested", "keyChoice", "mode", "pcChoice", "rows", "savedAt", "step", "storeChoice", "syncEnabled", "v"].sort(),
+      ["baseUrl", "country", "created", "devicesSuggested", "finish", "keyChoice", "mode", "pcChoice", "rows", "savedAt", "step", "storeChoice", "syncEnabled", "v"].sort(),
     );
   });
 
@@ -48,6 +48,20 @@ describe("wizard persistence", () => {
     expect(restored.server.check.status).toBe("idle");
     expect(restored.key.check.status).toBe("idle");
     expect(restored.store.detail).toBeNull();
+  });
+
+  it("round-trips the new-store finish choice; older progress without it loads as register only", () => {
+    saveProgress({ ...sample(), finish: "connectNow" }, 1000);
+    expect(restoreState(loadProgress(2000)!).finish).toBe("connectNow");
+    saveProgress(sample(), 1000);
+    expect(restoreState(loadProgress(2000)!).finish).toBe("registerOnly");
+
+    const old: Partial<ReturnType<typeof serialize>> = serialize({ ...sample(), finish: "connectNow" }, 1000);
+    delete old.finish;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(old));
+    const loaded = loadProgress(2000);
+    expect(loaded).not.toBeNull();
+    expect(restoreState(loaded!).finish).toBe("registerOnly");
   });
 
   it("a run cut off mid-commit resumes at review", () => {

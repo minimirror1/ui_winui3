@@ -1057,6 +1057,8 @@ describe("ServerWizard", () => {
           suggested: true,
           released: null,
         },
+        // The pre-existing runs below connect right away; the default (register only) has its own tests.
+        finish: "connectNow",
       };
     }
 
@@ -1106,6 +1108,107 @@ describe("ServerWizard", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "현황 보러 가기" }));
       expect(screen.getByLabelText("path")).toHaveTextContent("/dashboard");
+    });
+
+    describe("new-store finish choice", () => {
+      const registerOnlyDefault = (): WizardState => ({ ...readyToRegister(), finish: seedBase().finish });
+
+      it("asks only for a new store, right above 등록하기, with 서버에 등록만 하고 마치기 preselected", async () => {
+        seedProgress(registerOnlyDefault());
+        renderWizard();
+        await resume();
+        expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+        const group = screen.getByRole("radiogroup", { name: "등록이 끝나면 어떻게 할까요?" });
+        const registerOnly = within(group).getByRole("radio", { name: /서버에 등록만 하고 마치기/ });
+        const connectNow = within(group).getByRole("radio", { name: /방금 만든 매장·PC를 이 프로그램에 바로 연결하기/ });
+        expect(registerOnly).toBeChecked();
+        expect(connectNow).not.toBeChecked();
+        expect(registerOnly).toHaveAccessibleDescription("이 프로그램의 매장·PC 설정과 장치 연결은 그대로 둬요.");
+        expect(connectNow).toHaveAccessibleDescription("이 프로그램이 새 매장·PC로 바뀌고, 장치 연결과 시간대 기본값이 적용돼요.");
+        // The summary says the devices are not applied, plus a note under the question.
+        expect(screen.getByText("이번에는 장치 연결을 적용하지 않아요")).toBeInTheDocument();
+        expect(screen.queryByText("새 오브제 2개 만들기")).not.toBeInTheDocument();
+        expect(screen.getByText(/앞 단계에서 고른 장치 연결은 지금 적용하지 않아요/)).toBeInTheDocument();
+        expect(screen.getByText(/이 프로그램의 설정은 바뀌지 않아요/)).toBeInTheDocument();
+        expect(screen.queryByRole("switch", { name: "서버 동기화 켜기" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "등록하기" })).toBeInTheDocument();
+
+        fireEvent.click(connectNow);
+        expect(connectNow).toBeChecked();
+        expect(screen.getByText("새 오브제 2개 만들기")).toBeInTheDocument();
+        expect(screen.queryByText(/앞 단계에서 고른 장치 연결은/)).not.toBeInTheDocument();
+        expect(screen.getByRole("switch", { name: "서버 동기화 켜기" })).toBeInTheDocument();
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").finish).toBe("connectNow");
+      });
+
+      it("register only: creates the store and PC, but saves nothing locally, makes no objects, no region default, no check", async () => {
+        useBackendSettingsStore.setState({ storeId: "old-store", storeName: "Old", pcId: "old-pc", pcName: "Old PC" });
+        getSettings.mockResolvedValue(settings({ storeId: "old-store", storeName: "Old", pcId: "old-pc", pcName: "Old PC" }));
+        seedProgress(registerOnlyDefault());
+        renderWizard();
+        await resume();
+        fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+        expect(await heading("서버에 등록했어요")).toBeInTheDocument();
+        expect(createStore).toHaveBeenCalledTimes(1);
+        expect(createPc).toHaveBeenCalledWith("store-new", { pcName: "Counter", swVersion: "1.1.20" });
+        expect(saveQuiet).not.toHaveBeenCalled();
+        expect(createObject).not.toHaveBeenCalled();
+        expect(connTest).not.toHaveBeenCalled();
+        expect(applyRegionDefault).not.toHaveBeenCalled();
+        expect(useBackendSettingsStore.getState()).toMatchObject({ storeId: "old-store", pcId: "old-pc" });
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+
+        expect(screen.getByText("매장: 'Seongsu' · PC 이름: 'Counter'")).toBeInTheDocument();
+        expect(screen.getByText(/이 프로그램은 아직 연결하지 않았어요\. 나중에 연결하려면 마법사를 다시 열고 이 매장을 고르세요\./)).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "운영시간 맞추기" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "장치 연결 고치기" })).not.toBeInTheDocument();
+        expect(screen.queryByText(/연결이 끝났어요|서버 연결 정상/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+        expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/);
+      });
+
+      it("the progress list shows only the planned items", async () => {
+        createPc.mockReturnValueOnce(new Promise(() => {}));
+        seedProgress(registerOnlyDefault());
+        renderWizard();
+        await resume();
+        fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+        await heading("등록하는 중이에요");
+        const list = screen.getAllByRole("status").find((el) => el.tagName === "OL")!;
+        const items = within(list).getAllByRole("listitem");
+        expect(items.map((item) => item.textContent?.split("—")[0])).toEqual(["매장 만들기", "PC 등록"]);
+      });
+
+      it("connect now picked on review runs everything as before", async () => {
+        seedProgress(registerOnlyDefault());
+        renderWizard();
+        await resume();
+        fireEvent.click(await screen.findByRole("radio", { name: /바로 연결하기/ }));
+        fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+        expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+        expect(createObject).toHaveBeenCalledTimes(2);
+        expect(saveQuiet).toHaveBeenLastCalledWith(expect.objectContaining({ storeId: "store-new", pcId: "pc-new" }));
+        expect(connTest).toHaveBeenCalled();
+        expect(applyRegionDefault).toHaveBeenCalledWith({ storeId: "store-new", fallbackCountry: "KR" });
+      });
+
+      it("an existing store (even with a new PC) shows no question and connects", async () => {
+        getStoreDetail.mockResolvedValue(detail("s1", []));
+        seedProgress({ ...registerOnlyDefault(), store: { ...seedBase().store, choice: { kind: "existing", storeId: "s1", storeName: "Dosan" } } });
+        renderWizard();
+        await resume();
+        expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+        expect(screen.queryByRole("radiogroup", { name: "등록이 끝나면 어떻게 할까요?" })).not.toBeInTheDocument();
+        expect(screen.getByText("등록하기를 누르면 아래 내용이 서버에 반영되고 이 PC에 저장돼요.")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+        expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+        expect(saveQuiet).toHaveBeenCalled();
+      });
     });
 
     it.each([

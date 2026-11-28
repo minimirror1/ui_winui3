@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
-import { assignTarget, canAdvance, initialState, reducer, stepOrder, type WizardEvent, type WizardState } from "./machine";
+import { assignTarget, canAdvance, initialState, isRegisterOnly, reducer, stepOrder, type WizardEvent, type WizardState } from "./machine";
 
 const seed = { mode: "full" as const, baseUrl: "https://a.example", country: "KR", syncEnabled: true, apiKeyPresent: false };
 
@@ -139,6 +139,20 @@ describe("wizard machine", () => {
   it("CREATED merges object ids", () => {
     const state = run(initialState(seed), { type: "CREATED", patch: { objectIds: { "1": "o1" } } }, { type: "CREATED", patch: { pcId: "p", objectIds: { "2": "o2" } } });
     expect(state.created).toEqual({ pcId: "p", objectIds: { "1": "o1", "2": "o2" } });
+  });
+
+  it("a new store finishes register-only by default; FINISH switches it; an existing store never does", () => {
+    const fresh = initialState(seed);
+    expect(fresh.finish).toBe("registerOnly");
+    const newStore = run(fresh, {
+      type: "STORE_CHOICE",
+      choice: { kind: "new", name: "N", address: "A", timezone: "", lat: "", lng: "" },
+    });
+    expect(isRegisterOnly(newStore)).toBe(true);
+    expect(isRegisterOnly(run(newStore, { type: "FINISH", finish: "connectNow" }))).toBe(false);
+    const existing = run(fresh, { type: "STORE_CHOICE", choice: { kind: "existing", storeId: "s1", storeName: "S1" } });
+    expect(isRegisterOnly(existing)).toBe(false);
+    expect(isRegisterOnly(fresh)).toBe(false);
   });
 
   it("canAdvance(devices) waits for the auto-suggest", () => {

@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
-import { DEFAULT_CLOSE, DEFAULT_OPEN } from "../commitPlan";
+import { DEFAULT_CLOSE, DEFAULT_OPEN, effectivePcName, effectiveStoreName } from "../commitPlan";
 import type { StepProps } from "../constants";
+import { isRegisterOnly } from "../machine";
 import { WizardFrame } from "../WizardFrame";
 
 /** Screen 6c (§B.8): what was registered, what happens now, and where to go next. */
@@ -15,6 +16,27 @@ export function DoneStep({ state, onLater, verify }: StepProps & { verify: "ok" 
   const interval = useBackendSettingsStore((s) => s.syncIntervalSeconds);
   const mapped = useBackendSettingsStore((s) => s.deviceObjectMappings.length);
   const newStore = state.store.choice?.kind === "new";
+
+  if (isRegisterOnly(state)) {
+    // Nothing local changed, so the names come from the wizard, and no next step needs an assignment.
+    return (
+      <WizardFrame
+        mode={state.mode}
+        step="done"
+        title={t("RegWizard_Done_RegisteredTitle")}
+        description={t("RegWizard_Done_RegisteredDesc", { store: effectiveStoreName(state), pc: effectivePcName(state) })}
+        primary={{ label: t("RegWizard_Done_Close"), onClick: onLater }}
+      >
+        <section className="space-y-1">
+          <h3 className="text-sm font-semibold">{t("RegWizard_Done_NowTitle")}</h3>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            <li>{t("RegWizard_Done_RegisteredHours", { open: DEFAULT_OPEN, close: DEFAULT_CLOSE })}</li>
+            <li>{t("RegWizard_Done_RegisteredNotConnected")}</li>
+          </ul>
+        </section>
+      </WizardFrame>
+    );
+  }
 
   return (
     <WizardFrame

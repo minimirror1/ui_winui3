@@ -3,12 +3,12 @@ import type { BackendObjectSummaryDto } from "@/ipc/BackendObjectSummaryDto";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import type { BackendStoreCreateRequestDto } from "@/ipc/BackendStoreCreateRequestDto";
 import { parseInvariantFloat } from "./invariantFloat";
-import type { NewStoreDraft, WizardState } from "./machine";
+import { isRegisterOnly, type NewStoreDraft, type WizardState } from "./machine";
 import { uniqueObjects } from "./suggestMappings";
 
 /**
  * Screen 6's "등록하기" (§B.8): the draft turned into an ordered list of server writes + the local
- * save + a final check. Items already done on an earlier attempt (`created`) are marked `done`, so
+ * save + a final check (a new store's `registerOnly` finish stops after the store and PC). Items already done on an earlier attempt (`created`) are marked `done`, so
  * a retry or a resumed run continues instead of creating duplicates — resume instead of rollback.
  */
 export type CommitAction = "createStore" | "createPc" | "updatePc" | "createObjects" | "save" | "verify";
@@ -47,6 +47,11 @@ export function buildCommitPlan(state: WizardState): CommitItem[] {
     items.push({ action: "createPc", done: Boolean(state.created.pcId) });
   } else if (pcNeedsRename(state)) {
     items.push({ action: "updatePc", done: false });
+  }
+  if (isRegisterOnly(state)) {
+    // Server registration only: no objects (they are the device mapping), no local save, no check
+    // (it would test the unchanged current assignment).
+    return items;
   }
   const creates = devicesToCreate(state);
   if (creates.length > 0) {

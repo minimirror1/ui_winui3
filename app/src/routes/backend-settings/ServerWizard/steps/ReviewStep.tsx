@@ -1,16 +1,20 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/cn";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { DEFAULT_CLOSE, DEFAULT_OPEN, effectivePcName, effectiveStoreName, pcNeedsRename } from "../commitPlan";
 import { DEFAULT_BASE_URL, hostOf, type StepProps } from "../constants";
 import { countryName, keptList } from "../format";
 import { parseInvariantFloat } from "../invariantFloat";
-import type { StepId } from "../machine";
+import { isRegisterOnly, type Finish, type StepId } from "../machine";
 import { summarizeRows } from "../suggestMappings";
 import { WizardFrame } from "../WizardFrame";
 
-/** Screen 6a (§B.8): the summary, each line with a 바꾸기 link, the sync switch, and 등록하기. */
+/**
+ * Screen 6a (§B.8): the summary, each line with a 바꾸기 link, the sync switch, and 등록하기. A new
+ * store also asks what 등록하기 does afterwards (register only — the default — or connect now).
+ */
 export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: StepProps & { onRegister: () => void }) {
   const { t, i18n } = useTranslation();
   const interval = useBackendSettingsStore((s) => s.syncIntervalSeconds);
@@ -25,6 +29,8 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
     .filter(Boolean)
     .join(" · ");
   const kept = keptList(state.created, t);
+  const askFinish = state.store.choice?.kind === "new";
+  const registerOnly = isRegisterOnly(state);
   const host = hostOf(state.server.baseUrl);
   const serverValue = state.server.baseUrl === DEFAULT_BASE_URL ? t("RegWizard_Review_ServerDefault", { host }) : host;
   const serverPassed = state.server.check.status === "ok" || state.server.check.status === "warn";
@@ -92,7 +98,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
       mode={state.mode}
       step="review"
       title={t("RegWizard_Review_Title")}
-      description={t("RegWizard_Review_Desc")}
+      description={registerOnly ? t("RegWizard_Review_DescRegisterOnly") : t("RegWizard_Review_Desc")}
       primary={{ label: t("RegWizard_Review_Primary"), onClick: onRegister }}
       onBack={onBack}
       onLater={onLater}
@@ -112,30 +118,74 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
         {row(t("RegWizard_Review_Pc"), <>{effectivePcName(state)} — {pcState}</>, "pc")}
         {row(
           t("RegWizard_Review_Devices"),
-          devicesValue || t("RegWizard_Review_DevicesNone"),
+          registerOnly ? t("RegWizard_Review_DevicesNotApplied") : devicesValue || t("RegWizard_Review_DevicesNone"),
           "devices",
         )}
       </dl>
 
-      <div className="flex items-start gap-3">
-        <Switch
-          id="wizard-sync"
-          checked={state.sync.enabled}
-          onCheckedChange={(enabled) => dispatch({ type: "SYNC", enabled })}
-          aria-label={t("RegWizard_Review_Sync")}
-          aria-describedby="wizard-sync-help"
-        />
-        <div>
-          <label htmlFor="wizard-sync" className="text-sm font-medium">
-            {t("RegWizard_Review_Sync")}
-          </label>
-          <p id="wizard-sync-help" className="text-xs text-[hsl(var(--muted-foreground))]">
-            {t("RegWizard_Review_SyncHelp", { interval })}
-          </p>
+      {/* The sync switch is part of the local save, which register-only skips. */}
+      {!registerOnly && (
+        <div className="flex items-start gap-3">
+          <Switch
+            id="wizard-sync"
+            checked={state.sync.enabled}
+            onCheckedChange={(enabled) => dispatch({ type: "SYNC", enabled })}
+            aria-label={t("RegWizard_Review_Sync")}
+            aria-describedby="wizard-sync-help"
+          />
+          <div>
+            <label htmlFor="wizard-sync" className="text-sm font-medium">
+              {t("RegWizard_Review_Sync")}
+            </label>
+            <p id="wizard-sync-help" className="text-xs text-[hsl(var(--muted-foreground))]">
+              {t("RegWizard_Review_SyncHelp", { interval })}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {kept && <p className="text-sm">{t("RegWizard_Commit_Kept", { list: kept })}</p>}
+
+      {/* Last in the body, so it sits right above the 등록하기 footer. */}
+      {askFinish && (
+        <fieldset role="radiogroup" aria-labelledby="wizard-finish-legend" className="space-y-1">
+          <legend id="wizard-finish-legend" className="text-sm font-medium">
+            {t("RegWizard_Review_FinishLegend")}
+          </legend>
+          <div className="divide-y divide-[hsl(var(--border))] rounded-md border border-[hsl(var(--border))]">
+            {FINISH_OPTIONS.map(({ value, label, help }) => {
+              const checked = state.finish === value;
+              return (
+                <label key={value} className={cn("flex cursor-pointer items-start gap-3 px-3 py-2 text-sm", checked && "bg-[hsl(var(--muted))]")}>
+                  <input
+                    type="radio"
+                    name="wizard-finish"
+                    value={value}
+                    className="mt-0.5"
+                    checked={checked}
+                    aria-describedby={`wizard-finish-${value}-help`}
+                    onChange={() => dispatch({ type: "FINISH", finish: value })}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{t(label)}</span>
+                    <span id={`wizard-finish-${value}-help`} className="block text-xs text-[hsl(var(--muted-foreground))]">
+                      {t(help)}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {registerOnly && devicesValue && (
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Review_FinishDevicesNote")}</p>
+          )}
+        </fieldset>
+      )}
     </WizardFrame>
   );
 }
+
+const FINISH_OPTIONS: { value: Finish; label: string; help: string }[] = [
+  { value: "registerOnly", label: "RegWizard_Review_FinishRegisterOnly", help: "RegWizard_Review_FinishRegisterOnlyHelp" },
+  { value: "connectNow", label: "RegWizard_Review_FinishConnectNow", help: "RegWizard_Review_FinishConnectNowHelp" },
+];

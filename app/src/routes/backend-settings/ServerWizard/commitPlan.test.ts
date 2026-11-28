@@ -19,6 +19,7 @@ function newEverything(): WizardState {
       suggested: true,
       released: null,
     },
+    finish: "connectNow",
   };
 }
 
@@ -38,7 +39,7 @@ const savedSettings: BackendSettingsDto = {
 };
 
 describe("buildCommitPlan", () => {
-  it("new store + new PC + two new objects → five items in order", () => {
+  it("new store + new PC + two new objects, connect now → five items in order", () => {
     expect(buildCommitPlan(newEverything())).toEqual([
       { action: "createStore", done: false },
       { action: "createPc", done: false },
@@ -46,6 +47,30 @@ describe("buildCommitPlan", () => {
       { action: "save", done: false },
       { action: "verify", done: false },
     ]);
+  });
+
+  it("new store, register only (the default) → just the store and the PC: no objects, save or check", () => {
+    const state: WizardState = { ...newEverything(), finish: base.finish };
+    expect(base.finish).toBe("registerOnly");
+    expect(buildCommitPlan(state)).toEqual([
+      { action: "createStore", done: false },
+      { action: "createPc", done: false },
+    ]);
+    // A resumed run still skips what exists, and a finished one has nothing left to do.
+    expect(buildCommitPlan({ ...state, created: { storeId: "s", objectIds: {} } })).toEqual([
+      { action: "createStore", done: true },
+      { action: "createPc", done: false },
+    ]);
+    expect(buildCommitPlan({ ...state, created: { storeId: "s", pcId: "p", objectIds: {} } }).every((item) => item.done)).toBe(true);
+  });
+
+  it("an existing store ignores the finish choice and always connects", () => {
+    const state: WizardState = {
+      ...newEverything(),
+      store: { ...base.store, choice: { kind: "existing", storeId: "s1", storeName: "S1" } },
+      finish: "registerOnly",
+    };
+    expect(buildCommitPlan(state).map((item) => item.action)).toEqual(["createPc", "createObjects", "save", "verify"]);
   });
 
   it("marks what `created` already holds as done", () => {

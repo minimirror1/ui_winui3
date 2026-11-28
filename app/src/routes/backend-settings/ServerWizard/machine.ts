@@ -52,6 +52,13 @@ export interface Created {
   objectIds: Record<string, string>;
 }
 
+/**
+ * What 등록하기 does after creating a NEW store (+ its PC): only register it on the server, or also
+ * make it this program's assignment (save + objects + time-zone default + check). Existing-store
+ * runs ignore it and always connect.
+ */
+export type Finish = "registerOnly" | "connectNow";
+
 export interface WizardState {
   mode: Mode;
   step: StepId;
@@ -74,6 +81,8 @@ export interface WizardState {
     released: number | null;
   };
   sync: { enabled: boolean };
+  /** Asked on review for a new store only; defaults to `registerOnly` (nothing local changes). */
+  finish: Finish;
   created: Created;
   /** Set by a review "바꾸기" link: NEXT skips ahead to review once everything is complete again. */
   returnToReview: boolean;
@@ -98,6 +107,7 @@ export function initialState(seed: WizardSeed): WizardState {
     pc: { choice: null },
     devices: { rows: {}, suggested: false, released: null },
     sync: { enabled: seed.syncEnabled },
+    finish: "registerOnly",
     created: { objectIds: {} },
     returnToReview: false,
   };
@@ -187,6 +197,7 @@ export type WizardEvent =
   | { type: "DEVICES_SUGGESTED"; rows: Record<string, DeviceRow> }
   | { type: "DEVICE_TARGET"; deviceId: number; target: DeviceTarget }
   | { type: "SYNC"; enabled: boolean }
+  | { type: "FINISH"; finish: Finish }
   | { type: "CREATED"; patch: Partial<Created> }
   | { type: "COMMIT_START" }
   | { type: "COMMIT_ABORT" }
@@ -294,6 +305,8 @@ export function reducer(state: WizardState, event: WizardEvent): WizardState {
     }
     case "SYNC":
       return { ...state, sync: { enabled: event.enabled } };
+    case "FINISH":
+      return { ...state, finish: event.finish };
     case "CREATED":
       return {
         ...state,
@@ -312,6 +325,11 @@ export function reducer(state: WizardState, event: WizardEvent): WizardState {
     case "RESTORE":
       return event.state;
   }
+}
+
+/** A new-store run whose 등록하기 only registers on the server (the default for a new store). */
+export function isRegisterOnly(state: WizardState): boolean {
+  return state.store.choice?.kind === "new" && state.finish === "registerOnly";
 }
 
 /**

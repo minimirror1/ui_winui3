@@ -23,7 +23,7 @@ import {
   type CommitAction,
   type CommitItem,
 } from "./commitPlan";
-import { reducer, type WizardEvent, type WizardState } from "./machine";
+import { isRegisterOnly, reducer, type WizardEvent, type WizardState } from "./machine";
 import { clearProgress, saveProgress } from "./persistence";
 
 export type ItemStatus = "pending" | "running" | "done" | "error";
@@ -201,6 +201,9 @@ export function useCommitRunner(state: WizardState, dispatch: Dispatch<WizardEve
     update({ running: false });
     clearProgress();
     dispatch({ type: "COMMIT_DONE" });
+    if (isRegisterOnly(working)) {
+      return; // Nothing was assigned locally, so no region default either.
+    }
 
     // The newly assigned store's region becomes the PING country/time-zone default right away
     // (local settings only; once per store, so an earlier manual choice for it stays).
