@@ -1,7 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { DEFAULT_CLOSE, DEFAULT_OPEN } from "../commitPlan";
 import type { StepProps } from "../constants";
+import { euroParticle } from "../format";
 import { WizardFrame } from "../WizardFrame";
 
 /** Screen 6c (§B.8): what was registered, what happens now, and where to go next. */
@@ -13,19 +15,26 @@ export function DoneStep({ state, onLater, verify }: StepProps & { verify: "ok" 
   const syncEnabled = useBackendSettingsStore((s) => s.isSyncEnabled);
   const interval = useBackendSettingsStore((s) => s.syncIntervalSeconds);
   const mapped = useBackendSettingsStore((s) => s.deviceObjectMappings.length);
+  const newStore = state.store.choice?.kind === "new";
 
   return (
     <WizardFrame
       mode={state.mode}
       step="done"
       title={t("RegWizard_Done_Title")}
-      description={t("RegWizard_Done_Desc", { store: storeName, pc: pcName })}
+      description={t("RegWizard_Done_Desc", { store: storeName, pc: pcName, pcEuro: euroParticle(pcName) })}
       primary={{ label: t("RegWizard_Done_Dashboard"), onClick: () => navigate("/dashboard") }}
       secondary={{ label: t("RegWizard_Done_Close"), onClick: onLater }}
     >
       <section className="space-y-1">
         <h3 className="text-sm font-semibold">{t("RegWizard_Done_NowTitle")}</h3>
         <ul className="list-disc space-y-1 pl-5 text-sm">
+          {newStore && (
+            <>
+              <li>{t("RegWizard_Done_NewStore", { store: storeName })}</li>
+              <li>{t("RegWizard_Done_NewStoreHours", { open: DEFAULT_OPEN, close: DEFAULT_CLOSE })}</li>
+            </>
+          )}
           <li>{syncEnabled ? t("RegWizard_Done_SyncOn", { interval }) : t("RegWizard_Done_SyncOff")}</li>
           <li>{mapped > 0 ? t("RegWizard_Done_Mapped", { count: mapped }) : t("RegWizard_Done_MappedNone")}</li>
           {verify === "ok" && <li className="text-[var(--conn-success-fg)]">{t("RegWizard_Done_VerifyOk")}</li>}

@@ -17,6 +17,31 @@ export function countryName(code: string, language: string): string {
   return found ? found.name : code;
 }
 
+// How each digit is read (영 일 이 삼 사 오 육 칠 팔 구): `true` = takes 으로.
+const DIGIT_EURO = [true, false, false, true, false, false, true, false, false, false];
+
+/**
+ * The Korean particle `으로` or `로` to put after a user-supplied name
+ * (`{{pc}}{{pcEuro}}` instead of a literal `(으)로`). Hangul with a final consonant
+ * other than ㄹ, a Latin consonant or 영/삼/육 → `으로`; Hangul without one or ㄹ,
+ * a Latin vowel (a e i o u y) or the other digits → `로`; anything else → `으로`.
+ */
+export function euroParticle(name: string): string {
+  const last = name.trimEnd().slice(-1);
+  const code = last.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const final = (code - 0xac00) % 28;
+    return final === 0 || final === 8 ? "로" : "으로";
+  }
+  if (/[0-9]/.test(last)) {
+    return DIGIT_EURO[Number(last)] ? "으로" : "로";
+  }
+  if (/[a-z]/i.test(last)) {
+    return /[aeiouy]/i.test(last) ? "로" : "으로";
+  }
+  return "으로";
+}
+
 /** What 등록하기 already created, for the "이미 만들어진 항목(…)" note. */
 export function keptList(created: Created, t: Translate): string {
   const parts: string[] = [];

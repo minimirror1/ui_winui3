@@ -8,6 +8,7 @@ import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { hostOf, type StepProps } from "../constants";
 import { effectiveStoreName } from "../commitPlan";
 import { ErrorBlock } from "../ErrorBlock";
+import { euroParticle } from "../format";
 import { StatusLine, WizardField, WizardFrame } from "../WizardFrame";
 
 /**
@@ -136,7 +137,12 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
           {existing && (
             <div className="flex items-start gap-2 rounded-md bg-[var(--conn-success-bg)] p-3 text-sm text-[var(--conn-success-fg)]">
               <CheckCircle2 size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <span>{t("RegWizard_Pc_Existing", { name: existing.pcName ?? existing.pcId })}</span>
+              <span>
+                {t("RegWizard_Pc_Existing", {
+                  name: existing.pcName ?? existing.pcId,
+                  nameEuro: euroParticle(existing.pcName ?? existing.pcId),
+                })}
+              </span>
             </div>
           )}
           <WizardField

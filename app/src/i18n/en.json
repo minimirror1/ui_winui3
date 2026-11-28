@@ -909,6 +909,8 @@
   "RegWizard_Done_SyncOff": "Server sync is off. You can turn it on any time in Store/Server settings.",
   "RegWizard_Done_Mapped": "{{count}} device(s) are linked to server objects.",
   "RegWizard_Done_MappedNone": "You can link devices later in Store/Server settings.",
+  "RegWizard_Done_NewStore": "The store {{store}} was newly created on the server.",
+  "RegWizard_Done_NewStoreHours": "Default hours ({{open}}–{{close}} every day) were applied. Set the real hours with “Set operating hours” below.",
   "RegWizard_Done_VerifyOk": "✓ Server connection OK",
   "RegWizard_Done_VerifyWarn": "⚠ Connected, but some items need a look",
   "RegWizard_Done_OpenDiagnostics": "See in Diagnostics",
