@@ -415,6 +415,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
           <CountryCodeInput
             id="wizard-store-country"
             aria-describedby="wizard-store-country-help"
+            listAlign="start"
             value={countryText}
             onChange={setCountryText}
             onCommit={(code) => {

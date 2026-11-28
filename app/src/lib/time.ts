@@ -51,20 +51,6 @@ export const TIME_ZONE_OPTIONS: readonly TimeZoneOption[] = [
   })),
 ];
 
-/** Countries with more than one zone in the catalog — their picker labels name the city too. */
-const MULTI_ZONE_COUNTRIES = (() => {
-  const counts = new Map<string, number>();
-  for (const option of TIME_ZONE_OPTIONS) {
-    counts.set(option.countryCode, (counts.get(option.countryCode) ?? 0) + 1);
-  }
-  return new Set([...counts].filter(([, count]) => count > 1).map(([code]) => code));
-})();
-
-/** The city part of a zone id — `"America/Argentina/Buenos_Aires"` → `"Argentina / Buenos Aires"`. */
-export function timeZoneCity(timeZoneId: string): string {
-  return timeZoneId.split("/").slice(1).join(" / ").replaceAll("_", " ");
-}
-
 /** `PingTimeZoneCatalog.FindByTimeZoneIdOrDefault` — unknown or blank ids fall back to Seoul. */
 export function findByTimeZoneIdOrDefault(timeZoneId?: string | null): TimeZoneOption {
   const id = timeZoneId ?? "";
@@ -105,19 +91,6 @@ export function localizedCountryName(option: TimeZoneOption, language: string): 
   } catch {
     return option.displayName;
   }
-}
-
-/**
- * The time-zone picker's option text without the offset: `"US 미국"` / `"US Eastern"` for the ten
- * legacy zones (unchanged), `"SG 싱가포르"` for a country's only zone, and `"US 미국 · Anchorage"`
- * for the other zones of a multi-zone country.
- */
-export function timeZoneOptionLabel(option: TimeZoneOption, language: string): string {
-  const country = `${option.countryCode} ${localizedCountryName(option, language)}`;
-  if (LEGACY_TIME_ZONE_IDS.has(option.timeZoneId) || !MULTI_ZONE_COUNTRIES.has(option.countryCode)) {
-    return country;
-  }
-  return `${country} · ${timeZoneCity(option.timeZoneId)}`;
 }
 
 /** `PingTimePayloadFactory.FormatOffset` — `"UTC+09:00"`, `"UTC-04:00"`. */

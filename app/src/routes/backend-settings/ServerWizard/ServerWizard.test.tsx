@@ -756,6 +756,22 @@ describe("ServerWizard", () => {
       expect(input).toHaveAccessibleDescription(/서버가 나라별로 매장을 나눠 보관해요\..*국가 코드가 아닙니다/);
     });
 
+    it("the 나라 field finds a country typed in English and picks it with the keyboard", async () => {
+      await openStore();
+      const input = screen.getByRole("combobox", { name: "나라" });
+      getStoreList.mockClear();
+
+      fireEvent.change(input, { target: { value: "japan" } });
+      const first = within(screen.getByRole("listbox", { name: "국가 후보" })).getAllByRole("option")[0];
+      expect(first).toHaveAccessibleName("일본 / Japan / JP");
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(input).toHaveValue("JP");
+      expect(screen.queryByRole("listbox", { name: "국가 후보" })).not.toBeInTheDocument();
+      await waitFor(() => expect(getStoreList).toHaveBeenCalledWith("JP"));
+    });
+
     it("without a pick, 이 매장으로 계속 says what to do", async () => {
       await openStore();
       await screen.findByRole("listbox");

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { CountryCodeInput } from "@/components/CountryCodeInput";
+import { TimeZoneCombobox } from "@/components/TimeZoneCombobox";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
 import { backendGetSettings } from "@/ipc/backend";
 import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import { describeRegionMismatch, type StoreRegion } from "@/lib/storeRegion";
@@ -18,10 +18,6 @@ import {
   formatOffset,
   getOffsetMinutes,
   getOptionsForCountry,
-  TIME_ZONE_OPTIONS,
-  timeZoneCity,
-  timeZoneOptionLabel,
-  type TimeZoneOption,
 } from "@/lib/time";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
@@ -50,12 +46,6 @@ function regionLabel(countryCode: string | null, offsetMinutes: number | null, l
     .filter(Boolean)
     .join(" · ");
 }
-
-/** Every catalog zone by country code, then city — the picker's "other time zones" group. */
-const SORTED_TIME_ZONE_OPTIONS = [...TIME_ZONE_OPTIONS].sort(
-  (a, b) =>
-    a.countryCode.localeCompare(b.countryCode) || timeZoneCity(a.timeZoneId).localeCompare(timeZoneCity(b.timeZoneId)),
-);
 
 /**
  * Country/time-zone picker (`SettingsPage.xaml:213-241`) — extracted from the former
@@ -171,22 +161,6 @@ export function LocaleSection({
     persist({ pingTimeZoneId: option.timeZoneId, pingCountryCode: option.countryCode });
   };
 
-  // ~400 zones: the committed country's zones (catalog order, so its default comes first) in one
-  // group, every other zone in a second one — each zone appears once.
-  const timeZoneGroups = useMemo(() => {
-    const at = new Date();
-    const toItem = (option: TimeZoneOption) => ({
-      value: option.timeZoneId,
-      label: `${timeZoneOptionLabel(option, i18n.language)} ${formatOffset(getOffsetMinutes(option.timeZoneId, at))}`,
-    });
-    const current = getOptionsForCountry(committedCountryCode);
-    const currentIds = new Set(current.map((option) => option.timeZoneId));
-    return {
-      current: current.map(toItem),
-      others: SORTED_TIME_ZONE_OPTIONS.filter((option) => !currentIds.has(option.timeZoneId)).map(toItem),
-    };
-  }, [committedCountryCode, i18n.language]);
-
   const now = new Date();
   const region = store?.region ?? null;
   const storeSettings = region && regionSettings(region);
@@ -229,28 +203,12 @@ export function LocaleSection({
       </Field>
 
       <Field label={t("PingTimeZone_Header.Header")}>
-        <Select
+        <TimeZoneCombobox
           aria-label={t("PingTimeZone_Header.Header")}
           value={pingTimeZoneId}
-          onChange={(event) => handleTimeZoneChange(event.target.value)}
-        >
-          {timeZoneGroups.current.length > 0 && (
-            <optgroup label={t("PingTimeZone_Group_Current")}>
-              {timeZoneGroups.current.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <optgroup label={t("PingTimeZone_Group_Other")}>
-            {timeZoneGroups.others.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </optgroup>
-        </Select>
+          currentCountry={committedCountryCode}
+          onChange={handleTimeZoneChange}
+        />
       </Field>
 
       {store && storeRegionLabel && (

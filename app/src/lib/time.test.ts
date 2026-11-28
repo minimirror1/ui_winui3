@@ -8,7 +8,6 @@ import {
   findByTimeZoneIdOrDefault,
   normalizeCountryCodeOrDefault,
   TIME_ZONE_OPTIONS,
-  timeZoneOptionLabel,
 } from "./time";
 
 /** Port of `TimeSyncDisplayFormatterTests.cs`. */
@@ -202,31 +201,7 @@ describe("TIME_ZONE_OPTIONS", () => {
   });
 });
 
-describe("timeZoneOptionLabel", () => {
-  it("keeps the legacy labels exactly as before", () => {
-    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("America/New_York"), "en")).toBe("US Eastern");
-    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("Asia/Shanghai"), "en")).toBe("CN China");
-    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("America/New_York"), "ko")).toBe(
-      `US ${new Intl.DisplayNames(["ko"], { type: "region" }).of("US")}`,
-    );
-  });
-
-  it("names only the country for a country's single zone", () => {
-    const singapore = findByTimeZoneIdOrDefault("Asia/Singapore");
-
-    expect(timeZoneOptionLabel(singapore, "en")).toBe("SG Singapore");
-    expect(timeZoneOptionLabel(singapore, "ko")).toBe(`SG ${new Intl.DisplayNames(["ko"], { type: "region" }).of("SG")}`);
-  });
-
-  it("adds the English city for the other zones of a multi-zone country", () => {
-    const anchorage = findByTimeZoneIdOrDefault("America/Anchorage");
-    const usKo = new Intl.DisplayNames(["ko"], { type: "region" }).of("US");
-
-    expect(timeZoneOptionLabel(anchorage, "ko")).toBe(`US ${usKo} · Anchorage`);
-    expect(timeZoneOptionLabel(anchorage, "en")).toBe("US United States · Anchorage");
-    expect(timeZoneOptionLabel(findByTimeZoneIdOrDefault("Asia/Urumqi"), "en")).toBe("CN China · Urumqi");
-  });
-
+describe("localizedCountryName", () => {
   it("localizedCountryName gives the country, not the city, for non-legacy zones in English", () => {
     expect(localizedCountryName(findByTimeZoneIdOrDefault("America/Anchorage"), "en")).toBe("United States");
   });

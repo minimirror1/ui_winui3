@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
-import { parseCountryCode, searchCountries, type CountrySuggestion } from "@/lib/countries";
+import { parseCountryCode } from "@/lib/countries";
+import { searchCountries, type CountrySuggestion } from "@/lib/regionSearch";
 
 export interface CountryCodeInputProps {
   /** The text in the box. The host owns it so it can gate its own save/submit on it. */
@@ -22,12 +23,18 @@ export interface CountryCodeInputProps {
   "aria-label"?: string;
   /** The host's help text id; announced alongside the inline error when one shows. */
   "aria-describedby"?: string;
+  /**
+   * Which edge of the box the (wider) suggestion list lines up with: `"end"` for a box at the
+   * right of a settings row, `"start"` for one at the left of a scrolling card, where a list
+   * overhanging to the left would be cut off.
+   */
+  listAlign?: "start" | "end";
 }
 
 /**
- * Type-to-search input over the ISO 3166-1 alpha-2 list (`lib/countries.ts`): type a code or part
- * of a country name, pick from the suggestions (code + name in the UI language), or just type the
- * code. Input is upper-cased as it is typed. Text that is not on the list shows an inline error
+ * Type-to-search input over the ISO 3166-1 alpha-2 list (`lib/countries.ts`): type a code, part
+ * of a Korean or English country name or an alias such as "USA" (`lib/regionSearch.ts`), pick from
+ * the suggestions ("대한민국 / South Korea / KR"), or just type the code. Input is upper-cased as it is typed. Text that is not on the list shows an inline error
  * and is never passed to `onCommit`; blank shows no error — whether blank is acceptable is the
  * host's call (`allowEmpty`, or its own gate on `value`).
  *
@@ -44,6 +51,7 @@ export function CountryCodeInput({
   id,
   "aria-label": ariaLabel,
   "aria-describedby": describedBy,
+  listAlign = "end",
 }: CountryCodeInputProps) {
   const { t, i18n } = useTranslation();
   const listboxId = useId();
@@ -68,6 +76,13 @@ export function CountryCodeInput({
     // jsdom has no `scrollIntoView`.
     listRef.current?.children[activeIndex]?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex]);
+
+  useEffect(() => {
+    // Inside a scrolling container (the wizard body) bring the whole list into view as it opens.
+    if (listVisible) {
+      listRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [listVisible]);
 
   const closeList = () => {
     setOpen(false);
@@ -170,7 +185,11 @@ export function CountryCodeInput({
           aria-label={t("CountryCodeInput_ListLabel")}
           // Keep focus in the input while an option is pressed, so the click lands before any blur.
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute right-0 z-20 mt-1 max-h-52 w-72 overflow-y-auto rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] py-1 text-[hsl(var(--foreground))] shadow-lg"
+          className={cn(
+            "absolute z-20 mt-1 max-h-60 w-80 overflow-y-auto",
+            listAlign === "start" ? "left-0" : "right-0",
+            "rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] py-1 text-[hsl(var(--foreground))] shadow-lg",
+          )}
         >
           {suggestions.map((suggestion, index) => (
             <li
@@ -183,13 +202,12 @@ export function CountryCodeInput({
               // keys. The --muted fill alone is ~1.1–1.3:1 against the list; the outline carries it
               // (and, unlike a box-shadow ring, survives forced-colors mode).
               className={cn(
-                "flex cursor-pointer gap-2 px-2 py-1 text-sm",
+                "cursor-pointer break-keep px-2 py-1 text-sm",
                 index === activeIndex &&
                   "bg-[hsl(var(--muted))] outline-2 -outline-offset-2 outline-[hsl(var(--primary))]",
               )}
             >
-              <span className="w-6 shrink-0 font-mono">{suggestion.code}</span>{" "}
-              <span className="truncate">{suggestion.name}</span>
+              {suggestion.label}
             </li>
           ))}
         </ul>

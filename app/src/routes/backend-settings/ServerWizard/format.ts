@@ -1,4 +1,4 @@
-import { searchCountries } from "@/lib/countries";
+import { searchCountries } from "@/lib/regionSearch";
 import type { Created } from "./machine";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;

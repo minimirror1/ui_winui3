@@ -58,7 +58,7 @@ describe("CountryCodeInput", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("suggests countries by name, each as its code followed by the UI-language name", () => {
+  it("suggests countries by name, each labelled with the Korean name, the English name and the code", () => {
     render(<Harness />);
     const input = screen.getByLabelText("국가 코드");
 
@@ -66,7 +66,7 @@ describe("CountryCodeInput", () => {
 
     expect(input).toHaveAttribute("aria-expanded", "true");
     expect(input).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
-    expect(screen.getByRole("option", { name: `TH ${THAILAND_KO}` })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: `${THAILAND_KO} / Thailand / TH` })).toBeInTheDocument();
   });
 
   it("suggests by code too, the exact code first", () => {
@@ -74,7 +74,33 @@ describe("CountryCodeInput", () => {
 
     type(screen.getByLabelText("국가 코드"), "us");
 
-    expect(screen.getAllByRole("option")[0]).toHaveTextContent(/^US /);
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent(/ \/ US$/);
+  });
+
+  it("finds Korea by 한국 / 대한 and shows both names", () => {
+    render(<Harness />);
+    const input = screen.getByLabelText("국가 코드");
+
+    type(input, "한국");
+    expect(screen.getAllByRole("option")[0]).toHaveAccessibleName("대한민국 / South Korea / KR");
+
+    type(input, "대한");
+    expect(screen.getAllByRole("option")[0]).toHaveAccessibleName("대한민국 / South Korea / KR");
+  });
+
+  it("picks a country typed in English with the keyboard alone", () => {
+    const onCommit = vi.fn();
+    render(<Harness onCommit={onCommit} />);
+    const input = screen.getByLabelText("국가 코드");
+
+    type(input, "japan");
+    expect(input).toHaveValue("JAPAN");
+    expect(screen.getAllByRole("option")[0]).toHaveAccessibleName("일본 / Japan / JP");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onCommit).toHaveBeenCalledWith("JP");
+    expect(input).toHaveValue("JP");
   });
 
   it.each(["ZZ", "XX", "K1"])("shows the inline error for %s and never commits it", (code) => {
@@ -127,7 +153,7 @@ describe("CountryCodeInput", () => {
     type(input, "thai");
 
     expect(screen.getByRole("alert")).toHaveTextContent(INVALID_TEXT);
-    expect(screen.getByRole("option", { name: `TH ${THAILAND_KO}` })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: `${THAILAND_KO} / Thailand / TH` })).toBeInTheDocument();
 
     fireEvent.blur(input);
 
@@ -190,7 +216,7 @@ describe("CountryCodeInput", () => {
     const input = screen.getByLabelText("국가 코드");
     type(input, "thai");
 
-    fireEvent.click(screen.getByRole("option", { name: `TH ${THAILAND_KO}` }));
+    fireEvent.click(screen.getByRole("option", { name: `${THAILAND_KO} / Thailand / TH` }));
 
     expect(input).toHaveValue("TH");
     expect(onCommit).toHaveBeenCalledTimes(1);
@@ -234,8 +260,9 @@ describe("CountryCodeInput", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onCommit).toHaveBeenCalledTimes(1);
-    expect(onCommit).toHaveBeenCalledWith("UA");
-    expect(input).toHaveValue("UA");
+    // "u": US (code + name prefix, a legacy popular country) leads.
+    expect(onCommit).toHaveBeenCalledWith("US");
+    expect(input).toHaveValue("US");
   });
 
   it("closes the list on Escape", () => {
@@ -281,6 +308,17 @@ describe("CountryCodeInput", () => {
     type(input, "");
     fireEvent.blur(input);
     expect(without).not.toHaveBeenCalled();
+  });
+
+  it("lines the list up with the box's right edge by default, its left edge with listAlign=start", () => {
+    const { unmount } = render(<CountryCodeInput aria-label="국가 코드" value="u" onChange={() => {}} />);
+    fireEvent.click(screen.getByLabelText("국가 코드"));
+    expect(screen.getByRole("listbox")).toHaveClass("right-0");
+    unmount();
+
+    render(<CountryCodeInput aria-label="국가 코드" value="u" onChange={() => {}} listAlign="start" />);
+    fireEvent.click(screen.getByLabelText("국가 코드"));
+    expect(screen.getByRole("listbox")).toHaveClass("left-0");
   });
 
   it("forwards id so a <label htmlFor> reaches the input", () => {

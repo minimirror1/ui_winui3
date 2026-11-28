@@ -5,6 +5,7 @@ import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
+import { timeZoneLabel } from "@/lib/regionSearch";
 import { STORE_REGION_MARKER_KEY } from "@/lib/storeRegionDefault";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import { LocaleSection } from "./LocaleSection";
@@ -74,6 +75,20 @@ function settings(overrides: Partial<AppSettingsDto> = {}): AppSettingsDto {
   };
 }
 
+/** The time-zone combobox shows the selected zone as its label ("미국 · 뉴욕 (UTC-5)"). */
+const zoneLabel = (timeZoneId: string) => timeZoneLabel(timeZoneId, "ko", new Date())!;
+
+/** Types `query` into the time-zone combobox and clicks the option for `timeZoneId`. */
+async function pickZone(query: string, timeZoneId: string) {
+  const combobox = screen.getByRole("combobox", { name: "시간대" });
+  await act(async () => {
+    fireEvent.change(combobox, { target: { value: query } });
+  });
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole("listbox", { name: "시간대 후보" })).getByRole("option", { name: zoneLabel(timeZoneId) }));
+  });
+}
+
 describe("Settings — LocaleSection", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -90,14 +105,20 @@ describe("Settings — LocaleSection", () => {
     expect(await screen.findByLabelText("국가 코드")).toHaveValue("US");
   });
 
-  it("selecting a time zone updates the country code and persists both", async () => {
+  it("picking 미국 · 뉴욕 with the keyboard updates the country code and persists both", async () => {
     render(<LocaleSection />);
-    const select = await screen.findByLabelText("시간대");
+    const combobox = await screen.findByRole("combobox", { name: "시간대" });
 
     await act(async () => {
-      fireEvent.change(select, { target: { value: "America/New_York" } });
+      fireEvent.change(combobox, { target: { value: "미국" } });
+    });
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent(/^미국 · 뉴욕 \(UTC-[45]\)$/);
+    await act(async () => {
+      fireEvent.keyDown(combobox, { key: "ArrowDown" });
+      fireEvent.keyDown(combobox, { key: "Enter" });
     });
 
+    expect(combobox).toHaveValue(zoneLabel("America/New_York"));
     expect(screen.getByLabelText("국가 코드")).toHaveValue("US");
     expect(settingsPatchMock).toHaveBeenCalledWith({
       pingTimeZoneId: "America/New_York",
@@ -115,7 +136,7 @@ describe("Settings — LocaleSection", () => {
     });
 
     expect(countryCode).toHaveValue("US");
-    expect(screen.getByLabelText("시간대")).toHaveValue("America/New_York");
+    expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("America/New_York"));
     expect(settingsPatchMock).toHaveBeenCalledWith({
       pingCountryCode: "US",
       pingTimeZoneId: "America/New_York",
@@ -132,7 +153,7 @@ describe("Settings — LocaleSection", () => {
     });
 
     expect(countryCode).toHaveValue("SG");
-    expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Singapore");
+    expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Singapore"));
     expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "SG", pingTimeZoneId: "Asia/Singapore" });
   });
 
@@ -149,7 +170,7 @@ describe("Settings — LocaleSection", () => {
     expect(countryCode).toHaveValue("BV");
     expect(settingsPatchMock).toHaveBeenCalledTimes(1);
     expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "BV" });
-    expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+    expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Seoul"));
   });
 
   it.each(["ZZ", "XX", "K1", "USA"])(
@@ -166,7 +187,7 @@ describe("Settings — LocaleSection", () => {
       expect(settingsPatchMock).not.toHaveBeenCalled();
       expect(screen.getByRole("alert")).toHaveTextContent("ISO 3166-1");
       expect(countryCode).toHaveValue(code);
-      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+      expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Seoul"));
     },
   );
 
@@ -189,7 +210,7 @@ describe("Settings — LocaleSection", () => {
       pingCountryCode: "JP",
       pingTimeZoneId: "Asia/Tokyo",
     });
-    expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Tokyo");
+    expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Tokyo"));
   });
 
   it("persists a country picked from the suggestions by name", async () => {
@@ -200,8 +221,7 @@ describe("Settings — LocaleSection", () => {
       fireEvent.change(countryCode, { target: { value: "japan" } });
     });
     await act(async () => {
-      // Scoped to the popup: the zone <select>'s own options read "JP 일본 …" too.
-      fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: /^JP / }));
+      fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "일본 / Japan / JP" }));
     });
 
     expect(countryCode).toHaveValue("JP");
@@ -221,44 +241,32 @@ describe("Settings — LocaleSection", () => {
     expect(settingsPatchMock).not.toHaveBeenCalled();
   });
 
-  it("shows localized country names in the time-zone options (ko UI)", async () => {
-    render(<LocaleSection />);
-
-    expect(await screen.findByRole("option", { name: /^KR 대한민국/ })).toBeInTheDocument();
-  });
-
-  it("groups the zones: the current country's first, then every other zone once, with city names for multi-zone countries", async () => {
+  it("lists the current country's zones first, with Korean country and city names, each zone once", async () => {
     getAppSettingsMock.mockResolvedValue(settings({ pingCountryCode: "US", pingTimeZoneId: "America/New_York" }));
     render(<LocaleSection />);
-    const select = await screen.findByLabelText("시간대");
-    await waitFor(() => expect(select).toHaveValue("America/New_York"));
+    const combobox = await screen.findByRole("combobox", { name: "시간대" });
+    await waitFor(() => expect(combobox).toHaveValue(zoneLabel("America/New_York")));
 
-    const [current, others] = within(select).getAllByRole("group");
-    expect(current).toHaveAttribute("label", "현재 국가");
-    expect(others).toHaveAttribute("label", "다른 시간대");
+    await act(async () => {
+      fireEvent.keyDown(combobox, { key: "ArrowDown" });
+    });
 
-    const currentNames = within(current).getAllByRole("option").map((option) => option.textContent);
-    // Legacy labels are unchanged; the other US zones name their city.
-    expect(currentNames[0]).toMatch(/^US 미국 UTC-0[45]:00$/);
-    expect(currentNames.some((name) => /^US 미국 · Anchorage UTC-0[89]:00$/.test(name ?? ""))).toBe(true);
-    expect(currentNames.every((name) => name?.startsWith("US "))).toBe(true);
-
-    const otherOptions = within(others).getAllByRole("option");
-    expect(otherOptions.some((option) => option.textContent?.startsWith("US "))).toBe(false);
-    expect(within(others).getByRole("option", { name: "SG 싱가포르 UTC+08:00" })).toHaveValue("Asia/Singapore");
-    const allValues = within(select).getAllByRole("option").map((option) => (option as HTMLOptionElement).value);
-    expect(new Set(allValues).size).toBe(allValues.length);
+    const names = screen.getAllByRole("option").map((option) => option.textContent ?? "");
+    expect(names[0]).toBe(zoneLabel("America/New_York"));
+    expect(names.some((name) => /^미국 · 앵커리지 \(UTC-[89]\)$/.test(name))).toBe(true);
+    const usCount = names.filter((name) => name.startsWith("미국 · ")).length;
+    expect(names.slice(0, usCount).every((name) => name.startsWith("미국 · "))).toBe(true);
+    expect(names[usCount]).toBe(zoneLabel("Asia/Seoul")); // then the legacy zones
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("selecting a zone outside the legacy ten sets its country and persists both", async () => {
     render(<LocaleSection />);
-    const select = await screen.findByLabelText("시간대");
+    const combobox = await screen.findByRole("combobox", { name: "시간대" });
 
-    await act(async () => {
-      fireEvent.change(select, { target: { value: "Asia/Singapore" } });
-    });
+    await pickZone("싱가포르", "Asia/Singapore");
 
-    expect(select).toHaveValue("Asia/Singapore");
+    expect(combobox).toHaveValue("싱가포르 (UTC+8)");
     expect(screen.getByLabelText("국가 코드")).toHaveValue("SG");
     expect(settingsPatchMock).toHaveBeenCalledWith({ pingTimeZoneId: "Asia/Singapore", pingCountryCode: "SG" });
     expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Singapore");
@@ -269,7 +277,7 @@ describe("Settings — LocaleSection", () => {
     const onTimeZoneChange = vi.fn();
     render(<LocaleSection onTimeZoneChange={onTimeZoneChange} />);
 
-    expect(await screen.findByLabelText("시간대")).toHaveValue("America/New_York");
+    expect(await screen.findByLabelText("시간대")).toHaveValue(zoneLabel("America/New_York"));
     expect(onTimeZoneChange).toHaveBeenCalledWith("America/New_York");
   });
 
@@ -288,7 +296,7 @@ describe("Settings — LocaleSection", () => {
 
       expect(await screen.findByText(INFO)).toBeInTheDocument();
       expect(screen.getByLabelText("국가 코드")).toHaveValue("KR");
-      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+      expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Seoul"));
       expect(settingsPatchMock).toHaveBeenCalledTimes(1);
       expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "KR", pingTimeZoneId: "Asia/Seoul" });
       expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Seoul");
@@ -305,7 +313,7 @@ describe("Settings — LocaleSection", () => {
       expect(warning).toHaveTextContent("매장 'LAB_4F' 지역: 대한민국 · UTC+09:00");
       expect(warning).toHaveTextContent(/이 PC 설정: 미국 · UTC-0[45]:00/);
       expect(screen.getByLabelText("국가 코드")).toHaveValue("US");
-      expect(screen.getByLabelText("시간대")).toHaveValue("America/New_York");
+      expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("America/New_York"));
       expect(settingsPatchMock).not.toHaveBeenCalled();
     });
 
@@ -330,7 +338,7 @@ describe("Settings — LocaleSection", () => {
 
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(countryCode).toHaveValue("KR");
-      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Seoul");
+      expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Seoul"));
       expect(useTimeSyncStore.getState().timeZoneId).toBe("Asia/Seoul");
       expect(settingsPatchMock).toHaveBeenCalledTimes(1);
       expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "KR", pingTimeZoneId: "Asia/Seoul" });
@@ -340,9 +348,7 @@ describe("Settings — LocaleSection", () => {
       render(<LocaleSection />);
       await screen.findByText(INFO);
 
-      await act(async () => {
-        fireEvent.change(screen.getByLabelText("시간대"), { target: { value: "Asia/Tokyo" } });
-      });
+      await pickZone("도쿄", "Asia/Tokyo");
 
       // JP + UTC+9: the offset matches, the country does not.
       expect(screen.getByRole("status")).toHaveTextContent("이 PC 설정: 일본 · UTC+09:00");
@@ -388,7 +394,7 @@ describe("Settings — LocaleSection", () => {
 
       expect(await screen.findByText("매장 'LAB_4F' 기준: 싱가포르 · UTC+08:00")).toBeInTheDocument();
       expect(screen.getByLabelText("국가 코드")).toHaveValue("SG");
-      expect(screen.getByLabelText("시간대")).toHaveValue("Asia/Singapore");
+      expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("Asia/Singapore"));
       expect(settingsPatchMock).toHaveBeenCalledWith({ pingCountryCode: "SG", pingTimeZoneId: "Asia/Singapore" });
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });

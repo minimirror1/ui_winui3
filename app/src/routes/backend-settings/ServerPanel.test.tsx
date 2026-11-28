@@ -109,7 +109,7 @@ describe("Backend Settings — ServerPanel", () => {
 
     await typeCountry("thai", false);
     await act(async () => {
-      fireEvent.click(screen.getByRole("option", { name: /^TH / }));
+      fireEvent.click(screen.getByRole("option", { name: "태국 / Thailand / TH" }));
     });
 
     expect(getStoreList).toHaveBeenCalledTimes(1);
