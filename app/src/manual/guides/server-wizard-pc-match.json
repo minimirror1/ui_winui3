@@ -1,0 +1,21 @@
+{
+  "image": "server-wizard-pc-match.png",
+  "width": 766,
+  "height": 378,
+  "alt": {
+    "ko": "연결 마법사 4단계(이 PC): 기존 PC 목록, 이 컴퓨터로 이미 등록된 PC 표시, 새 PC로 등록, PC 이름",
+    "en": "Connection wizard step 4 (This PC): the existing PCs, the Already registered from this computer mark, Register as a new PC, PC name"
+  },
+  "annotations": [
+    {"type": "box", "x": 22, "y": 58, "w": 722, "h": 100, "n": 1},
+    {"type": "box", "x": 234, "y": 130, "w": 162, "h": 26, "n": 2},
+    {"type": "box", "x": 25, "y": 160, "w": 716, "h": 32, "n": 3},
+    {"type": "box", "x": 21, "y": 230, "w": 724, "h": 42, "n": 4}
+  ],
+  "steps": [
+    {"n": 1, "text": {"ko": "「이 PC는 어느 PC인가요?」 목록에 이 매장에 이미 등록된 PC가 나옵니다. 다시 설치했거나 교체한 PC라면 예전 PC를 고릅니다.", "en": "The \"Which PC is this?\" list shows the PCs already registered for this store. After a reinstall or replacement, pick the old PC."}},
+    {"n": 2, "text": {"ko": "이 컴퓨터로 전에 등록한 PC에는 「이 컴퓨터로 이미 등록된 PC」 표시가 붙고 미리 골라져 있습니다.", "en": "The PC registered from this computer before is marked \"Already registered from this computer\" and pre-selected."}},
+    {"n": 3, "text": {"ko": "처음 등록하는 PC라면 「새 PC로 등록」을 고릅니다. 「등록하기」를 누를 때 서버에 새로 만들어집니다.", "en": "For a PC that was never registered, choose \"Register as a new PC\". It is created on the server when you press \"Register\"."}},
+    {"n": 4, "text": {"ko": "PC 이름을 확인합니다. 매장 안 위치를 붙이면(예: 2F 키오스크) 서버 화면에서 찾기 쉽습니다.", "en": "Check the PC name. Adding the spot in the store (e.g. 2F kiosk) makes it easy to find on the server."}}
+  ]
+}

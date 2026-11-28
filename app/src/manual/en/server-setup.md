@@ -108,6 +108,10 @@ names (**Server → API key → Store → This PC → Devices → Review**); fin
 The first time, a **Before you start** screen (what you need and the order) comes first; **Start**
 moves on.
 
+```guide
+id: server-wizard-start
+```
+
 1. **Server** — the default server is right for most stores and is checked as soon as you arrive
    (**✓ Connected to the server**). For another address open **Use a different server address (advanced)**.
 2. **API key** — as [above](#api-키-변경). With a key already stored, **Keep the saved key** is the
@@ -170,6 +174,10 @@ If a store with the same name already exists in that country, **A store with thi
 exists.** and **Show it in the list** appear under the name. Continuing anyway asks once more
 (**A store with this name already exists**): **Use a different name** or **Create anyway**.
 
+```guide
+id: server-wizard-new-store
+```
+
 A new store is registered with hours **09:00–18:00 every day**. Set the real hours afterwards in
 [Operating Hours](manual:operating-hours#서버-마스터-스케줄).
 
@@ -189,6 +197,10 @@ For an existing store, **Which PC is this?** lists every PC registered in that s
   change it. If the store already has a PC with that name, you are told to pick it in the list above.
   The PC is created when you press Register.
 
+```guide
+id: server-wizard-pc-match
+```
+
 For a new store there is no PC list — just the name.
 
 ### After registering a new store {#등록-마무리}
@@ -200,6 +212,10 @@ When you create a new store, **What should happen after registering?** appears a
 |--------|--------|--------------|
 | **Only register on the server and finish** (default) | Creates the store and the PC | Store/PC settings, device links and country/time zone stay **as they are**; no objects are created |
 | **Connect this program to the new store and PC right away** | Creates the store, PC and any objects needed | **Switches** to the new store and PC; device links and the time-zone default are applied |
+
+```guide
+id: server-wizard-finish-choice
+```
 
 - With **register only**, the **Devices** line reads **Device links are not applied this time** and
   the **Turn on server sync** switch disappears. It ends on **Registered on the server**. To connect

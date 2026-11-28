@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { getAllTopics } from "./loader";
 import { getGuide, getGuideIds, GUIDE_FENCE_RE, loadGuides, validateGuide } from "./guides";
@@ -91,5 +94,49 @@ describe("bundled guides", () => {
 
   it("reports an unknown id as an error, not a throw", () => {
     expect(getGuide("no-such-guide").error).toBe('manual guide "no-such-guide": no file manual/guides/no-such-guide.json');
+  });
+});
+
+describe("bundled guide files", () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "guides");
+  const ids = readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => name.replace(/\.json$/, ""));
+  const referencedIds = (lang: "ko" | "en") =>
+    new Map(getAllTopics(lang).map((topic) => [topic.id, [...topic.body.matchAll(GUIDE_FENCE_RE)].map((m) => m[1])]));
+
+  it("each image exists, is at most 200 KB, and has the width/height its JSON declares", () => {
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
+      const raw = JSON.parse(readFileSync(path.join(dir, `${id}.json`), "utf8")) as { image: string; width: number; height: number };
+      const file = path.join(dir, "img", raw.image);
+      expect(statSync(file).size, `${raw.image} size`).toBeLessThanOrEqual(200 * 1024);
+      const bytes = readFileSync(file);
+      if (raw.image.endsWith(".png")) {
+        // PNG signature, then the IHDR chunk: width and height as big-endian u32 at bytes 16 and 20.
+        expect(bytes.subarray(1, 4).toString("latin1"), raw.image).toBe("PNG");
+        expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], raw.image).toEqual([raw.width, raw.height]);
+      }
+    }
+  });
+
+  it("no image in guides/img/ is left without a guide", () => {
+    const used = new Set(
+      ids.map((id) => (JSON.parse(readFileSync(path.join(dir, `${id}.json`), "utf8")) as { image: string }).image),
+    );
+    expect(readdirSync(path.join(dir, "img")).filter((name) => !used.has(name))).toEqual([]);
+  });
+
+  it("every guide is placed in some topic, and each topic places the same guides in ko and en", () => {
+    const ko = referencedIds("ko");
+    const en = referencedIds("en");
+    for (const [topicId, guides] of ko) {
+      expect(en.get(topicId), `en/${topicId} guides`).toEqual(guides);
+    }
+    for (const [topicId, guides] of en) {
+      expect(ko.get(topicId), `ko/${topicId} guides`).toEqual(guides);
+    }
+    const placed = new Set([...ko.values()].flat());
+    expect(ids.filter((id) => !placed.has(id))).toEqual([]);
   });
 });

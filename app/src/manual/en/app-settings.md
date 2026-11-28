@@ -86,6 +86,10 @@ the server) becomes the **default** for these fields.
 - If the store details cannot be read from the server (no key, offline), only the store country
   saved on this PC is compared.
 
+```guide
+id: time-zone-search
+```
+
 > [!SINCE 1.1.16]
 > Picking by time zone instead of a fixed per-country offset is how it works from 1.1.16. The
 > dates on which daylight saving time starts and ends are applied automatically.

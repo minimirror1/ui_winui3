@@ -1,0 +1,20 @@
+{
+  "image": "server-wizard-finish-choice.png",
+  "width": 766,
+  "height": 256,
+  "alt": {
+    "ko": "연결 마법사 6단계(확인)의 등록 후 선택: 서버에 등록만 하고 마치기, 바로 연결하기, 등록하기 버튼",
+    "en": "Wizard step 6 (Review), the after-registering choice: Only register on the server and finish, Connect right away, and the Register button"
+  },
+  "annotations": [
+    {"type": "box", "x": 25, "y": 41, "w": 716, "h": 53, "n": 1},
+    {"type": "box", "x": 25, "y": 94, "w": 716, "h": 52, "n": 2},
+    {"type": "box", "x": 661, "y": 200, "w": 85, "h": 44, "n": 3},
+    {"type": "arrow", "from": [577, 222], "to": [657, 222]}
+  ],
+  "steps": [
+    {"n": 1, "text": {"ko": "「서버에 등록만 하고 마치기」(기본값): 서버에 매장·PC만 만들고, 이 프로그램의 설정과 장치 연결은 그대로 둡니다. 다른 PC를 대신 등록할 때 고릅니다.", "en": "\"Only register on the server and finish\" (default): creates the store and PC on the server and leaves this program's settings and device links alone. Use it when registering on behalf of another PC."}},
+    {"n": 2, "text": {"ko": "「방금 만든 매장·PC를 이 프로그램에 바로 연결하기」: 이 PC가 바로 새 매장·PC로 바뀌고 시간대 기본값도 적용됩니다.", "en": "\"Connect this program to the new store and PC right away\": this PC switches to the new store and PC at once, and the time-zone default is applied."}},
+    {"n": 3, "text": {"ko": "「등록하기」를 누릅니다.", "en": "Press \"Register\"."}}
+  ]
+}

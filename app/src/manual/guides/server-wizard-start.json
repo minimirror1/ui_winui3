@@ -1,0 +1,22 @@
+{
+  "image": "server-wizard-start.png",
+  "width": 800,
+  "height": 702,
+  "alt": {
+    "ko": "설정 › 매장/서버의 미연결 상태 카드(「매장 서버 연결 시작」 버튼)와 연결 마법사 1단계 화면(진행 표시, 나중에 하기)",
+    "en": "The not-connected status card on Settings › Store/Server (Connect to the store server button) and wizard step 1 (progress, Do it later)"
+  },
+  "annotations": [
+    {"type": "highlight", "x": 150, "y": 16, "w": 500, "h": 170},
+    {"type": "highlight", "x": 16, "y": 234, "w": 768, "h": 452},
+    {"type": "box", "x": 167, "y": 121, "w": 172, "h": 48, "n": 1},
+    {"type": "arrow", "from": [433, 145], "to": [343, 145]},
+    {"type": "box", "x": 35, "y": 245, "w": 635, "h": 66, "n": 2, "label": {"ko": "지금 몇 단계인지", "en": "Where you are"}},
+    {"type": "box", "x": 676, "y": 247, "w": 87, "h": 40, "n": 3}
+  ],
+  "steps": [
+    {"n": 1, "text": {"ko": "설정 › 매장/서버의 상태 카드에서 「매장 서버 연결 시작」을 누릅니다.", "en": "On Settings › Store/Server, press \"Connect to the store server\" on the status card."}},
+    {"n": 2, "text": {"ko": "마법사 위쪽에 지금 단계와 전체 6단계(서버 → API 키 → 매장 → 이 PC → 장치 연결 → 확인)가 보입니다.", "en": "The top of the wizard shows the current step out of six (Server → API key → Store → This PC → Device links → Review)."}},
+    {"n": 3, "text": {"ko": "지금 끝내기 어렵다면 「나중에 하기」를 누릅니다. 입력한 내용은 남아서 다음에 「이어서 하기」로 계속할 수 있습니다.", "en": "If you can't finish now, press \"Do it later\". What you entered is kept, and \"Continue\" picks it up next time."}}
+  ]
+}
