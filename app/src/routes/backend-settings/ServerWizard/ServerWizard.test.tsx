@@ -751,6 +751,8 @@ describe("ServerWizard", () => {
 
       fireEvent.change(input, { target: { value: "ZZ" } });
       expect(help.textContent).toBe("서버가 나라별로 매장을 나눠 보관해요.");
+      // "ZZ" matches "Brazzaville", so the error waits until the box is left without a pick.
+      fireEvent.blur(input);
       // The inline error joins the help text rather than replacing it.
       expect(input.getAttribute("aria-describedby")!.split(" ")).toHaveLength(2);
       expect(input).toHaveAccessibleDescription(/서버가 나라별로 매장을 나눠 보관해요\..*국가 코드가 아닙니다/);

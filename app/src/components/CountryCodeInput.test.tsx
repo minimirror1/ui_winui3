@@ -103,22 +103,32 @@ describe("CountryCodeInput", () => {
     expect(input).toHaveValue("JP");
   });
 
-  it.each(["ZZ", "XX", "K1"])("shows the inline error for %s and never commits it", (code) => {
+  it.each(["ZZ", "XX", "K1"])("shows the inline error for %s once the box is left, and never commits it", (code) => {
     const onCommit = vi.fn();
     render(<Harness onCommit={onCommit} />);
     const input = screen.getByLabelText("국가 코드");
 
+    fireEvent.focus(input);
     type(input, code);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.blur(input);
 
     expect(screen.getByRole("alert")).toHaveTextContent(INVALID_TEXT);
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
-
-    fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.blur(input);
-
-    expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("shows the error right away, while focused, when nothing matches the text", () => {
+    render(<Harness />);
+    const input = screen.getByLabelText("국가 코드");
+
+    fireEvent.focus(input);
+    type(input, "K1");
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(INVALID_TEXT);
+    expect(input).toHaveAttribute("aria-invalid", "true");
   });
 
   it("shows no error for blank, and none for a valid code", () => {
@@ -133,32 +143,40 @@ describe("CountryCodeInput", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("flags unknown text while the field is focused, even when it also matches part of a name", () => {
+  it.each(["thai", "japan", "싱가"])(
+    "holds the error back while %s is being searched with suggestions showing, and shows it after blur without a pick",
+    (text) => {
+      const onCommit = vi.fn();
+      render(<Harness onCommit={onCommit} />);
+      const input = screen.getByLabelText("국가 코드");
+
+      fireEvent.focus(input);
+      type(input, text);
+
+      expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(input).toHaveAttribute("aria-invalid", "false");
+      expect(input).not.toHaveAttribute("aria-describedby");
+
+      fireEvent.blur(input);
+
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(INVALID_TEXT);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(onCommit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows the error when the list is closed with Escape without a pick", () => {
     render(<Harness />);
     const input = screen.getByLabelText("국가 코드");
 
-    fireEvent.focus(input);
-    // "ZZ" is inside "Brazzaville", so a suggestion is listed — but it is still no country code.
-    type(input, "ZZ");
-
-    expect(screen.getByRole("alert")).toHaveTextContent(INVALID_TEXT);
-    expect(input).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("shows the error and the suggestions together while a name is being typed", () => {
-    render(<Harness />);
-    const input = screen.getByLabelText("국가 코드");
-
-    fireEvent.focus(input);
     type(input, "thai");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Escape" });
 
     expect(screen.getByRole("alert")).toHaveTextContent(INVALID_TEXT);
-    expect(screen.getByRole("option", { name: `${THAILAND_KO} / Thailand / TH` })).toBeInTheDocument();
-
-    fireEvent.blur(input);
-
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
   it("holds the error back while an IME composition is in progress", () => {
@@ -166,7 +184,7 @@ describe("CountryCodeInput", () => {
     const input = screen.getByLabelText("국가 코드");
 
     fireEvent.compositionStart(input);
-    type(input, "ZZ");
+    type(input, "K1");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     fireEvent.compositionEnd(input);

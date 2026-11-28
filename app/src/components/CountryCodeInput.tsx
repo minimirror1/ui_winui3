@@ -35,7 +35,8 @@ export interface CountryCodeInputProps {
  * Type-to-search input over the ISO 3166-1 alpha-2 list (`lib/countries.ts`): type a code, part
  * of a Korean or English country name or an alias such as "USA" (`lib/regionSearch.ts`), pick from
  * the suggestions ("대한민국 / South Korea / KR"), or just type the code. Input is upper-cased as it is typed. Text that is not on the list shows an inline error
- * and is never passed to `onCommit`; blank shows no error — whether blank is acceptable is the
+ * once no suggestion matches it or the list closes without a pick, and is never passed to
+ * `onCommit`; blank shows no error — whether blank is acceptable is the
  * host's call (`allowEmpty`, or its own gate on `value`).
  *
  * An ARIA 1.2 combobox with a list popup: ↑/↓ move through the suggestions (focus stays in the
@@ -66,10 +67,11 @@ export function CountryCodeInput({
   const suggestions = useMemo(() => searchCountries(value, i18n.language), [value, i18n.language]);
   const code = parseCountryCode(value);
   const listVisible = open && suggestions.length > 0;
-  // Text that is not on the list is flagged right away — also while suggestions are showing (a
-  // name being searched for is not a code yet, and the message says to pick one). Only an IME
-  // that is mid-syllable gets a pass, since its text is not final.
-  const showError = value.trim() !== "" && code === null && !composing;
+  // Text that is not on the list is flagged once the user is no longer searching: while matching
+  // suggestions are showing, a half-typed name is a search, not a mistake. The error appears when
+  // nothing matches, or once the list closes (blur, Escape) without a pick. An IME that is
+  // mid-syllable also gets a pass, since its text is not final.
+  const showError = value.trim() !== "" && code === null && !composing && !listVisible;
   const activeOption = listVisible ? suggestions[activeIndex] : undefined;
 
   useEffect(() => {
@@ -176,7 +178,6 @@ export function CountryCodeInput({
         </p>
       )}
 
-      {/* After the error on purpose: the list has no `top`, so it opens below the message rather than covering it. */}
       {listVisible && (
         <ul
           ref={listRef}
