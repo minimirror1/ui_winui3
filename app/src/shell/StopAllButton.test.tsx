@@ -5,6 +5,13 @@ import { StopAllButton } from "./StopAllButton";
 import { HelpSheet } from "@/components/HelpSheet";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
+import { useToastStore } from "@/stores/toastStore";
+import { deviceMotionCtrl } from "@/ipc/device";
+import { makeDevice } from "@/test/fixtures";
+
+vi.mock("@/ipc/device", () => ({
+  deviceMotionCtrl: vi.fn(),
+}));
 
 const originalStopAll = useDeviceStore.getState().stopAll;
 const stopAll = vi.fn();
@@ -133,5 +140,38 @@ describe("StopAllButton — Escape shortcut", () => {
 
     expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
     expect(stopAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("StopAllButton — result toast", () => {
+  const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
+
+  beforeEach(() => {
+    mockMotionCtrl.mockReset();
+    useToastStore.setState({ toasts: [] });
+    useDeviceStore.setState({
+      stopAll: originalStopAll,
+      devices: { 1: makeDevice({ id: 1 }), 2: makeDevice({ id: 2 }), 3: makeDevice({ id: 3 }) },
+      order: [1, 2, 3],
+    });
+  });
+
+  afterEach(() => {
+    useDeviceStore.setState({ devices: {}, order: [] });
+  });
+
+  it("reports devices whose re-ping got no response as not stopped, listing their ids", async () => {
+    mockMotionCtrl.mockImplementation(async (id) => (id === 2 ? null : makeDevice({ id })));
+    renderButton();
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 정지" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "정지" }));
+    });
+
+    expect(mockMotionCtrl).toHaveBeenCalledTimes(3);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+      "2대 정지, 1대 응답 없음 (장치 02)",
+    ]);
   });
 });

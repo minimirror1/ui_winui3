@@ -141,6 +141,19 @@ describe("deviceStore.stopAll", () => {
     expect(mockMotionCtrl).toHaveBeenNthCalledWith(3, 3, "Stop");
     expect(result).toEqual({ succeeded: 2, failedIds: [2] });
   });
+
+  it("counts a device whose re-ping got no response (null DTO) as failed, not succeeded", async () => {
+    mockMotionCtrl.mockImplementation(async (id) => {
+      if (id === 1) return null;
+      if (id === 3) throw new Error("serial timeout");
+      return device({ id, motionState: "Stopped" });
+    });
+
+    const result = await useDeviceStore.getState().stopAll();
+
+    expect(mockMotionCtrl).toHaveBeenCalledTimes(3);
+    expect(result).toEqual({ succeeded: 1, failedIds: [1, 3] });
+  });
 });
 
 describe("deviceStore.scan", () => {

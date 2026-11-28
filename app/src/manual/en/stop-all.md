@@ -20,10 +20,11 @@ the last **Scan Devices** run found. You can use it from any screen.
 2. The **Confirm Stop All** dialog appears.
    It reads: *This immediately stops motion on every connected device. Continue?*
 3. Press **Stop**. To back out, press **Cancel**.
-4. When it finishes, the result appears as a notification. For example: **Succeeded 3 / Failed 0**
+4. When it finishes, the result appears as a notification. For example: **Stopped 3**
 
-If some devices failed, the notification lists their IDs.
-For example: **Succeeded 2 / Failed 1 (device 003)**
+A device that does not answer after the stop command (out of radio range, powered off, or a
+communication error) is not counted as stopped, and the notification lists its ID.
+For example: **Stopped 2, no response from 1 (device 03)**
 
 ## What it stops and what it does not {#scope}
 

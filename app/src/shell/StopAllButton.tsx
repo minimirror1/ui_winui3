@@ -60,7 +60,7 @@ export function StopAllButton() {
       const { succeeded, failedIds } = await useDeviceStore.getState().stopAll();
       const message =
         failedIds.length === 0
-          ? t("StopAll_ToastSuccess", { succeeded, failed: failedIds.length })
+          ? t("StopAll_ToastSuccess", { succeeded })
           : t("StopAll_ToastFailure", {
               succeeded,
               failed: failedIds.length,

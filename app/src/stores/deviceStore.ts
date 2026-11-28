@@ -84,8 +84,10 @@ interface DeviceState {
    * 전체 정지 — sequentially calls `device_motion_ctrl` Stop for every id in `order`, continuing
    * past a rejected call so one unreachable device does not block the rest. Calls
    * `deviceMotionCtrl` directly rather than `stopMotion`, which swallows IPC errors and so could
-   * not report which ids failed. A successful DTO is merged via `applyDeviceStatus`, same as
-   * `stopMotion`. Guarded against overlap by a closure flag (not store state) — a call while one
+   * not report which ids failed. Stop itself is sent without an ACK, so the only confirmation is
+   * the re-ping: a `null` DTO (the device did not answer) counts as failed just like a rejected
+   * call, and only a returned DTO counts as succeeded (merged via `applyDeviceStatus`, same as
+   * `stopMotion`). Guarded against overlap by a closure flag (not store state) — a call while one
    * is already in flight is a no-op that reports zero.
    */
   stopAll: () => Promise<{ succeeded: number; failedIds: number[] }>;
@@ -152,8 +154,12 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
         for (const id of get().order) {
           try {
             const device = await deviceMotionCtrl(id, "Stop");
-            if (device) get().applyDeviceStatus(device);
-            succeeded += 1;
+            if (device) {
+              get().applyDeviceStatus(device);
+              succeeded += 1;
+            } else {
+              failedIds.push(id);
+            }
           } catch {
             failedIds.push(id);
           }
