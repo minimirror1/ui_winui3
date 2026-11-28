@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CountryCodeInput } from "@/components/CountryCodeInput";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,15 @@ interface FormErrors {
   lat?: string;
   lng?: string;
 }
+
+/** Form order — the error summary lists invalid fields in this order. */
+const FIELD_KEYS = ["name", "address", "lat", "lng"] as const;
+const FIELD_LABELS: Record<keyof FormErrors, string> = {
+  name: "RegWizard_Store_NewName",
+  address: "RegWizard_Store_NewAddress",
+  lat: "RegWizard_Store_Lat",
+  lng: "RegWizard_Store_Lng",
+};
 
 function defaultTimezone(env: WizardEnv): string {
   try {
@@ -70,6 +80,10 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       : { kind: "new", name: "", address: "", timezone: defaultTimezone(env), lat: "", lng: "" },
   );
   const [errors, setErrors] = useState<FormErrors>({});
+  // Counts failed 계속 presses; the error summary shows only after one (0 = not tried yet).
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(Boolean(form.lat || form.lng));
+  const summaryRef = useRef<HTMLDivElement>(null);
   // Duplicate-name second confirmation: open while asking; `confirmedDuplicate` is the folded name
   // already confirmed (a draft carried back from a later step was confirmed or not a duplicate).
   const [duplicateAsk, setDuplicateAsk] = useState(false);
@@ -168,6 +182,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
     setForm((previous) => ({ ...previous, name: name || previous.name }));
     setFormOpen(true);
     setErrors({});
+    setFailedSubmits(0);
     setDuplicateAsk(false);
     setTimeout(() => nameRef.current?.focus(), 0);
   };
@@ -248,9 +263,10 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       lng: fieldError("lng", form.lng),
     };
     setErrors(next);
-    const first = next.name ? nameRef : next.address ? addressRef : next.lat ? latRef : next.lng ? lngRef : null;
+    const first = FIELD_KEYS.find((key) => next[key]);
     if (first) {
-      first.current?.focus();
+      setFailedSubmits((n) => n + 1);
+      focusField(first);
       return;
     }
     if (duplicateName && fold(form.name) !== confirmedDuplicate) {
@@ -259,6 +275,31 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
     }
     proceedNew();
   };
+
+  /** Lat/lng live in the "더 입력하기" disclosure, which must be open (mounted) before focusing. */
+  const focusField = (key: keyof FormErrors) => {
+    if ((key === "lat" || key === "lng") && !moreOpen) {
+      flushSync(() => setMoreOpen(true));
+    }
+    ({ name: nameRef, address: addressRef, lat: latRef, lng: lngRef })[key].current?.focus();
+  };
+
+  const invalidKeys = failedSubmits > 0 ? FIELD_KEYS.filter((key) => errors[key]) : [];
+
+  // After a failed 계속 the summary goes to the top of the body (focus stays on the first invalid
+  // field). The microtask runs after WizardFrame's reveal-on-error observer, which would otherwise
+  // scroll a lower field into view and push the summary out.
+  useEffect(() => {
+    if (failedSubmits === 0) {
+      return;
+    }
+    queueMicrotask(() => {
+      const body = summaryRef.current?.closest("[data-wizard-body]");
+      if (body) {
+        body.scrollTop = 0;
+      }
+    });
+  }, [failedSubmits]);
 
   const proceedNew = () => {
     const draft = { ...form, name: form.name.trim(), address: form.address.trim() };
@@ -343,6 +384,28 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       }
       onLater={onLater}
     >
+      {formOpen && invalidKeys.length > 0 && (
+        <div
+          ref={summaryRef}
+          role="alert"
+          tabIndex={-1}
+          aria-labelledby="wizard-store-error-summary-title"
+          className="space-y-1.5 rounded-md border border-[var(--conn-critical)] p-3 focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]"
+        >
+          <p id="wizard-store-error-summary-title" className="text-sm font-semibold text-[var(--conn-critical)]">
+            {t("RegWizard_Store_ErrorSummary", { count: invalidKeys.length })}
+          </p>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {invalidKeys.map((key) => (
+              <li key={key}>
+                <button type="button" className="underline" onClick={() => focusField(key)}>
+                  {t(FIELD_LABELS[key])}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-wrap items-start gap-4">
         <div className="w-56 space-y-1">
           <label htmlFor="wizard-store-country" className="block text-sm font-medium">
@@ -575,7 +638,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               />
             )}
           </WizardField>
-          <Disclosure summary={t("RegWizard_Store_More")} defaultOpen={Boolean(errors.lat || errors.lng || form.lat || form.lng)}>
+          <Disclosure summary={t("RegWizard_Store_More")} open={moreOpen} onOpenChange={setMoreOpen}>
             <div className="mt-3 space-y-3">
               <WizardField id="wizard-store-timezone" label={t("RegWizard_Store_Timezone")} help={t("RegWizard_Store_TimezoneHelp")}>
                 {(field) => (

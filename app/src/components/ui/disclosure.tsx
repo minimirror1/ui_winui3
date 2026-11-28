@@ -11,14 +11,24 @@ export function Disclosure({
   summary,
   children,
   defaultOpen = false,
+  open: openProp,
+  onOpenChange,
   className,
 }: {
   summary: string;
   children: ReactNode;
   defaultOpen?: boolean;
+  /** Controlled mode: pass `open` + `onOpenChange` when the owner must open it (e.g. to focus a field inside). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   className?: string;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [openState, setOpenState] = useState(defaultOpen);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const contentId = useId();
 
   return (
@@ -27,7 +37,7 @@ export function Disclosure({
         type="button"
         aria-expanded={open}
         aria-controls={contentId}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1.5 text-left text-sm font-semibold"
       >
         <ChevronRight

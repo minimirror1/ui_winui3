@@ -506,6 +506,46 @@ describe("ServerWizard", () => {
       expect(createStore).not.toHaveBeenCalled();
     });
 
+    it("a failed 계속 lists every invalid field in a summary that jumps to each field and shrinks as they are fixed", async () => {
+      await openStore([]);
+      fireEvent.click(await screen.findByRole("button", { name: "새 매장 만들기" }));
+      // Typing and leaving fields shows no summary before a 계속 attempt.
+      fireEvent.blur(screen.getByLabelText(/매장 이름/));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      const more = screen.getByRole("button", { name: "더 입력하기 (선택)" });
+      fireEvent.click(more);
+      fireEvent.change(screen.getByLabelText("위도"), { target: { value: "abc" } });
+      fireEvent.click(more); // Closed again: the summary has to reopen it.
+      expect(screen.queryByLabelText("위도")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "새 매장으로 계속" }));
+
+      const summary = screen.getByRole("alert", { name: "확인이 필요한 항목 3개" });
+      const items = () => within(summary).queryAllByRole("button").map((button) => button.textContent);
+      expect(items()).toEqual(["매장 이름", "주소", "위도"]);
+      expect(summary).toHaveAttribute("tabindex", "-1");
+      // Focus stays on the first invalid field, not the summary; inline errors stay too.
+      expect(document.activeElement).toBe(screen.getByLabelText(/매장 이름/));
+      expect(screen.getByText("매장 이름을 넣어 주세요.")).toBeInTheDocument();
+
+      fireEvent.click(within(summary).getByRole("button", { name: "위도" }));
+      expect(more).toHaveAttribute("aria-expanded", "true");
+      expect(document.activeElement).toBe(screen.getByLabelText("위도"));
+      expect(screen.getByText("숫자로 넣어 주세요 (예: 37.5245).")).toBeInTheDocument();
+
+      fireEvent.click(within(summary).getByRole("button", { name: "주소" }));
+      expect(document.activeElement).toBe(screen.getByLabelText(/주소/));
+
+      fireEvent.change(screen.getByLabelText(/매장 이름/), { target: { value: "Seongsu" } });
+      expect(summary).toHaveAccessibleName("확인이 필요한 항목 2개");
+      expect(items()).toEqual(["주소", "위도"]);
+      fireEvent.change(screen.getByLabelText(/주소/), { target: { value: "Seoul" } });
+      fireEvent.change(screen.getByLabelText("위도"), { target: { value: "37.5" } });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(createStore).not.toHaveBeenCalled();
+    });
+
     it("a fixed field's error clears as soon as its value is valid; typing adds no new error", async () => {
       await openStore([]);
       fireEvent.click(await screen.findByRole("button", { name: "새 매장 만들기" }));

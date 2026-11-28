@@ -809,6 +809,7 @@
   "RegWizard_Store_TimezoneHelp": "이 PC의 시간대로 미리 채웠어요.",
   "RegWizard_Store_Lat": "위도",
   "RegWizard_Store_Lng": "경도",
+  "RegWizard_Store_ErrorSummary": "확인이 필요한 항목 {{count}}개",
   "RegWizard_Store_LatPlaceholder": "예: 37.5245",
   "RegWizard_Store_LngPlaceholder": "예: 127.0383",
   "RegWizard_Store_CoordHelp": "지도 앱에서 매장을 길게 눌러 나오는 숫자예요. 비워 두면 나중에 서버에서 고칠 수 있어요.",

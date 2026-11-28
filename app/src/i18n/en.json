@@ -809,6 +809,7 @@
   "RegWizard_Store_TimezoneHelp": "Pre-filled with this PC's time zone.",
   "RegWizard_Store_Lat": "Latitude",
   "RegWizard_Store_Lng": "Longitude",
+  "RegWizard_Store_ErrorSummary": "Fields to check: {{count}}",
   "RegWizard_Store_LatPlaceholder": "e.g. 37.5245",
   "RegWizard_Store_LngPlaceholder": "e.g. 127.0383",
   "RegWizard_Store_CoordHelp": "The numbers a map app shows when you long-press the store. Leave blank to fix later on the server.",
