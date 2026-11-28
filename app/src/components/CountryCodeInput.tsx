@@ -20,6 +20,8 @@ export interface CountryCodeInputProps {
   allowEmpty?: boolean;
   id?: string;
   "aria-label"?: string;
+  /** The host's help text id; announced alongside the inline error when one shows. */
+  "aria-describedby"?: string;
 }
 
 /**
@@ -41,6 +43,7 @@ export function CountryCodeInput({
   allowEmpty = false,
   id,
   "aria-label": ariaLabel,
+  "aria-describedby": describedBy,
 }: CountryCodeInputProps) {
   const { t, i18n } = useTranslation();
   const listboxId = useId();
@@ -130,7 +133,7 @@ export function CountryCodeInput({
         aria-controls={listVisible ? listboxId : undefined}
         aria-activedescendant={activeOption ? `${listboxId}-${activeOption.code}` : undefined}
         aria-invalid={showError}
-        aria-describedby={showError ? errorId : undefined}
+        aria-describedby={[describedBy, showError ? errorId : undefined].filter(Boolean).join(" ") || undefined}
         autoComplete="off"
         spellCheck={false}
         placeholder={t("CountryCodeInput_Placeholder")}

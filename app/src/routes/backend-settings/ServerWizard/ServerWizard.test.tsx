@@ -468,6 +468,22 @@ describe("ServerWizard", () => {
       expect(getStoreDetail).toHaveBeenCalledWith("s1");
     });
 
+    it("the country help line names the typed code's country, and only for a valid code", async () => {
+      await openStore();
+      const input = screen.getByRole("combobox", { name: "나라" });
+      const help = document.getElementById(input.getAttribute("aria-describedby")!.split(" ")[0])!;
+      expect(help).toHaveTextContent("대한민국 · 서버가 나라별로 매장을 나눠 보관해요.");
+
+      fireEvent.change(input, { target: { value: "jp" } });
+      expect(help).toHaveTextContent("일본 · 서버가 나라별로 매장을 나눠 보관해요.");
+
+      fireEvent.change(input, { target: { value: "ZZ" } });
+      expect(help.textContent).toBe("서버가 나라별로 매장을 나눠 보관해요.");
+      // The inline error joins the help text rather than replacing it.
+      expect(input.getAttribute("aria-describedby")!.split(" ")).toHaveLength(2);
+      expect(input).toHaveAccessibleDescription(/서버가 나라별로 매장을 나눠 보관해요\..*국가 코드가 아닙니다/);
+    });
+
     it("without a pick, 이 매장으로 계속 says what to do", async () => {
       await openStore();
       await screen.findByRole("listbox");

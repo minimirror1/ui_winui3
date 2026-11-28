@@ -9,6 +9,7 @@ import { backendGetStoreDetail, backendGetStoreList } from "@/ipc/backend";
 import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
 import type { BackendStoreSummaryDto } from "@/ipc/BackendStoreSummaryDto";
 import { cn } from "@/lib/cn";
+import { parseCountryCode } from "@/lib/countries";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { classifyIpcError, isOffline, OFFLINE_ERROR, type WizardError } from "../classifyWizardError";
 import { hostOf, type StepProps, type WizardEnv } from "../constants";
@@ -233,6 +234,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
   const duplicateName =
     form.name.trim() !== "" && stores.some((store) => fold(store.storeName ?? "") === fold(form.name));
   const country = countryName(state.store.country, i18n.language);
+  const typedCode = parseCountryCode(countryText);
 
   return (
     <WizardFrame
@@ -255,6 +257,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
           </label>
           <CountryCodeInput
             id="wizard-store-country"
+            aria-describedby="wizard-store-country-help"
             value={countryText}
             onChange={setCountryText}
             onCommit={(code) => {
@@ -264,7 +267,11 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               }
             }}
           />
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_CountryHelp")}</p>
+          <p id="wizard-store-country-help" className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+            {typedCode
+              ? t("RegWizard_Store_CountryHelpNamed", { name: countryName(typedCode, i18n.language) })
+              : t("RegWizard_Store_CountryHelp")}
+          </p>
         </div>
         {!formOpen && (
           <div className="min-w-48 flex-1 space-y-1">

@@ -778,6 +778,7 @@
   "RegWizard_Store_Desc": "On the server, a store groups devices and operating hours. If it is already registered, just pick it.",
   "RegWizard_Store_Country": "Country",
   "RegWizard_Store_CountryHelp": "The server keeps stores by country.",
+  "RegWizard_Store_CountryHelpNamed": "{{name}} · The server keeps stores by country.",
   "RegWizard_Store_Search": "Search stores",
   "RegWizard_Store_SearchPlaceholder": "Find by store name",
   "RegWizard_Store_ListLabel": "Stores",

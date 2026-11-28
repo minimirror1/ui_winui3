@@ -778,6 +778,7 @@
   "RegWizard_Store_Desc": "매장은 서버에서 장치와 운영시간을 묶는 단위예요. 이미 등록된 매장이면 고르기만 하면 돼요.",
   "RegWizard_Store_Country": "나라",
   "RegWizard_Store_CountryHelp": "서버가 나라별로 매장을 나눠 보관해요.",
+  "RegWizard_Store_CountryHelpNamed": "{{name}} · 서버가 나라별로 매장을 나눠 보관해요.",
   "RegWizard_Store_Search": "매장 검색",
   "RegWizard_Store_SearchPlaceholder": "매장 이름으로 찾기",
   "RegWizard_Store_ListLabel": "매장 목록",
