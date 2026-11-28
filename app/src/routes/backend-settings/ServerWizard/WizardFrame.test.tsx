@@ -21,9 +21,52 @@ describe("WizardFrame layout", () => {
       expect(body!.contains(fixed)).toBe(false);
     }
     // Heading and footer share one card, so they can never be scrolled apart.
-    const card = body!.parentElement!.parentElement!;
+    const card = body!.closest(".rounded-xl")!;
     expect(card.contains(heading) && card.contains(primary) && card.contains(progress)).toBe(true);
     expect(heading).toHaveFocus();
+  });
+});
+
+describe("WizardFrame more-below hint", () => {
+  // jsdom has no layout: give the body fixed scroll metrics, then move `scrollTop` and fire `scroll`.
+  function renderWithMetrics(scrollHeight: number, clientHeight: number) {
+    const result = render(
+      <WizardFrame mode="full" step="store" title="Step" primary={{ label: "Next", onClick: vi.fn() }}>
+        <input aria-label="Field" />
+      </WizardFrame>,
+    );
+    const body = result.container.querySelector<HTMLElement>("[data-wizard-body]")!;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: scrollHeight });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: clientHeight });
+    const scrollTo = (top: number) => {
+      body.scrollTop = top;
+      fireEvent.scroll(body);
+    };
+    return { ...result, body, scrollTo };
+  }
+  const hint = (container: HTMLElement) => container.querySelector("[data-wizard-more]");
+
+  it("shows an aria-hidden, non-interactive fade while content continues below, and hides it at the bottom", () => {
+    const { container, body, scrollTo } = renderWithMetrics(900, 400);
+    scrollTo(0);
+    const fade = hint(container);
+    expect(fade).not.toBeNull();
+    expect(fade).toHaveAttribute("aria-hidden", "true");
+    expect(fade).toHaveClass("pointer-events-none");
+    expect(body.contains(fade)).toBe(false); // An overlay, not part of the scrolled content.
+
+    scrollTo(300);
+    expect(hint(container)).not.toBeNull();
+    scrollTo(498); // Within the slack of the bottom.
+    expect(hint(container)).toBeNull();
+    scrollTo(100);
+    expect(hint(container)).not.toBeNull();
+  });
+
+  it("shows no fade when the content fits", () => {
+    const { container, scrollTo } = renderWithMetrics(400, 400);
+    scrollTo(0);
+    expect(hint(container)).toBeNull();
   });
 });
 

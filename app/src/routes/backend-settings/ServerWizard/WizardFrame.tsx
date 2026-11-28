@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check as CheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -54,6 +54,7 @@ export function WizardFrame({
   }, [step]);
 
   useRevealErrors(bodyRef, Boolean(children));
+  const moreBelow = useMoreBelow(bodyRef, Boolean(children));
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
@@ -155,8 +156,18 @@ export function WizardFrame({
 
           {/* The negative margins + padding keep focus rings and the scrollbar off the clipping edge. */}
           {children && (
-            <div ref={bodyRef} data-wizard-body="" className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
-              {children}
+            <div className="relative flex min-h-0 flex-col">
+              <div ref={bodyRef} data-wizard-body="" className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
+                {children}
+              </div>
+              {/* "More below" fade over the body's bottom edge, clear of the scrollbar in the right padding. */}
+              {moreBelow && (
+                <div
+                  data-wizard-more=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 -bottom-1 h-8 bg-linear-to-t from-[hsl(var(--card))] to-[hsl(var(--card)/0)]"
+                />
+              )}
             </div>
           )}
 
@@ -232,6 +243,45 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
       body.removeEventListener("focusin", onFocusIn);
     };
   }, [bodyRef, hasBody]);
+}
+
+/**
+ * Whether the step body has content below its visible area: re-checked on scroll, when the body or
+ * one of its direct children resizes (jsdom has no `ResizeObserver`), and when a child comes or goes.
+ */
+function useMoreBelow(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boolean) {
+  const [moreBelow, setMoreBelow] = useState(false);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) {
+      setMoreBelow(false);
+      return;
+    }
+    // A few pixels of slack: fractional scroll positions rarely reach the exact bottom.
+    const update = () => setMoreBelow(body.scrollHeight - body.clientHeight - body.scrollTop > 4);
+    update();
+    body.addEventListener("scroll", update, { passive: true });
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    const observeAll = () => {
+      resize?.observe(body);
+      for (const child of body.children) {
+        resize?.observe(child);
+      }
+    };
+    observeAll();
+    // A new step's content, or a block shown/hidden at the top level.
+    const added = new MutationObserver(() => {
+      observeAll();
+      update();
+    });
+    added.observe(body, { childList: true });
+    return () => {
+      body.removeEventListener("scroll", update);
+      resize?.disconnect();
+      added.disconnect();
+    };
+  }, [bodyRef, hasBody]);
+  return moreBelow;
 }
 
 /**
