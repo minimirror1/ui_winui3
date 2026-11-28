@@ -663,7 +663,8 @@ describe("ServerWizard", () => {
       renderWizard();
       await resume();
       expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
-      expect(screen.getByText("2대 연결 · 새 오브제 2개 만들기 · 0대 나중에")).toBeInTheDocument();
+      // Only create rows → a single clause, no "0대".
+      expect(screen.getByText("새 오브제 2개 만들기")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
 
       expect(await heading("연결이 끝났어요")).toBeInTheDocument();
@@ -690,6 +691,35 @@ describe("ServerWizard", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "현황 보러 가기" }));
       expect(screen.getByLabelText("path")).toHaveTextContent("/dashboard");
+    });
+
+    it.each([
+      [
+        "matched + skipped",
+        {
+          "1": { name: "Arm", target: { kind: "object", objectId: "o-arm" }, touched: false },
+          "2": { name: "Head", target: { kind: "object", objectId: "o-head" }, touched: false },
+          "3": { name: "Tail", target: { kind: "none" }, touched: false },
+        },
+        "기존 오브제에 2대 연결 · 1대는 나중에",
+      ],
+      [
+        "all three",
+        {
+          "1": { name: "Arm", target: { kind: "object", objectId: "o-arm" }, touched: false },
+          "2": { name: "Head", target: { kind: "create" }, touched: false },
+          "3": { name: "Tail", target: { kind: "none" }, touched: false },
+        },
+        "기존 오브제에 1대 연결 · 새 오브제 1개 만들기 · 1대는 나중에",
+      ],
+      ["no devices", {}, "연결할 장치 없음"],
+    ] as const)("review devices row (%s) lists only non-zero clauses", async (_label, rows, text) => {
+      seedProgress({ ...readyToRegister(), devices: { rows: rows as WizardState["devices"]["rows"], suggested: true, released: null } });
+      renderWizard();
+      await resume();
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/0대|0개/)).not.toBeInTheDocument();
     });
 
     it("while registering no 나중에 하기 button is in the accessibility tree and Esc does not leave", async () => {

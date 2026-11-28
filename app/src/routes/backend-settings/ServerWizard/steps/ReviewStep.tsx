@@ -15,6 +15,14 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
   const interval = useBackendSettingsStore((s) => s.syncIntervalSeconds);
   const apiKeyPresent = useBackendSettingsStore((s) => s.apiKeyPresent);
   const summary = summarizeRows(state.devices.rows);
+  // Only non-zero clauses, so the line never says "0대".
+  const devicesValue = [
+    summary.matched > 0 && t("RegWizard_Review_DevicesMatched", { matched: summary.matched }),
+    summary.create > 0 && t("RegWizard_Review_DevicesCreate", { create: summary.create }),
+    summary.none > 0 && t("RegWizard_Review_DevicesSkipped", { skipped: summary.none }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const kept = keptList(state.created, t);
   const host = hostOf(state.server.baseUrl);
   const serverValue = state.server.baseUrl === DEFAULT_BASE_URL ? t("RegWizard_Review_ServerDefault", { host }) : host;
@@ -71,7 +79,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
         {row(t("RegWizard_Review_Pc"), <>{effectivePcName(state)} — {pcState}</>, "pc")}
         {row(
           t("RegWizard_Review_Devices"),
-          t("RegWizard_Review_DevicesValue", { mapped: summary.matched + summary.create, create: summary.create, skipped: summary.none }),
+          devicesValue || t("RegWizard_Review_DevicesNone"),
           "devices",
         )}
       </dl>
