@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { FileInfoCard } from "./FileInfoCard";
 import { makeDevice } from "@/test/fixtures";
+import { formatDateTime } from "@/lib/format";
 
 const DEVICE = makeDevice({
   id: 3,
@@ -20,11 +21,14 @@ const DEVICE = makeDevice({
 });
 
 describe("FileInfoCard", () => {
-  it("shows the formatted duration and created-at when the device has them", () => {
+  it("shows the formatted duration and a localized 24-hour created-at, not the raw ISO text", () => {
     render(<FileInfoCard device={DEVICE} />);
 
     expect(screen.getByText("00:01:05")).toBeInTheDocument();
-    expect(screen.getByText("2026-05-11 10:00:00")).toBeInTheDocument();
+    const createdAt = formatDateTime(Date.parse("2026-05-11T10:00:00Z"), "ko");
+    expect(createdAt).toMatch(/^2026\. 5\. 1[12]\. \d{2}:\d{2}$/);
+    expect(screen.getByText(createdAt)).toBeInTheDocument();
+    expect(screen.queryByText(/2026-05-11/)).not.toBeInTheDocument();
   });
 
   it("shows the translated 알 수 없음 placeholder, not the English literal, when unavailable", () => {

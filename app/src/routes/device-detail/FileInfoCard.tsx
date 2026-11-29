@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { formatIsoDateTime } from "@/lib/format";
 
 /** `FormatTime` — `hh:mm:ss`. */
 function formatTime(ms: number): string {
@@ -10,25 +11,20 @@ function formatTime(ms: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-/** `MotionCreatedAtDisplay` — `"yyyy-MM-dd HH:mm:ss"`. */
-function formatCreatedAt(iso: string): string {
-  return iso.replace("T", " ").slice(0, 19);
-}
-
 /**
  * Port of the file-info card (`DeviceDetailPage.xaml:297-339`). Data Points comes from the
  * GET_FILES listing; Total Duration and Created At are whatever the device status reported, and
  * read "Unavailable" while that is zero/absent.
  */
 export function FileInfoCard({ device }: { device: DeviceDto | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const unavailable = t("DeviceDetail_Unavailable");
 
   const totalDuration =
     !device || device.motionTotalTimeMs === 0 ? unavailable : formatTime(device.motionTotalTimeMs);
   const dataPoints = String(device?.motionDataCount ?? 0);
   const createdAt =
-    !device || !device.motionCreatedAt ? unavailable : formatCreatedAt(device.motionCreatedAt);
+    !device || !device.motionCreatedAt ? unavailable : formatIsoDateTime(device.motionCreatedAt, i18n.language);
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-5">

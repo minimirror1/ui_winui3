@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completedAtText, formatDateTime, intToPaddedId, timeSpanToShortString } from "./format";
+import { completedAtText, formatDateTime, formatIsoDateTime, intToPaddedId, timeSpanToShortString } from "./format";
 
 describe("timeSpanToShortString", () => {
   it.each([
@@ -78,5 +78,18 @@ describe("formatDateTime", () => {
     expect(formatDateTime(at, "ko", null)).toBe(viewer);
     expect(formatDateTime(at, "ko", "")).toBe(viewer);
     expect(formatDateTime(at, "ko", "Mars/Olympus_Mons")).toBe(viewer);
+  });
+});
+
+describe("formatIsoDateTime", () => {
+  it("formats an RFC 3339 timestamp like formatDateTime, never the raw ISO text", () => {
+    const iso = "2026-11-20T14:12:00+09:00";
+    expect(formatIsoDateTime(iso, "ko")).toBe(formatDateTime(Date.parse(iso), "ko"));
+    expect(formatIsoDateTime(iso, "ko")).not.toMatch(/T|-/);
+    expect(formatIsoDateTime("2026-11-20T05:12:00Z", "en")).toBe(formatDateTime(Date.parse("2026-11-20T05:12:00Z"), "en"));
+  });
+
+  it("shows a timestamp that does not parse as it came", () => {
+    expect(formatIsoDateTime("not a date", "ko")).toBe("not a date");
   });
 });

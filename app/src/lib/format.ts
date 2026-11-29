@@ -60,3 +60,9 @@ export function formatDateTime(date: number | Date, language: string, timeZone?:
     return new Intl.DateTimeFormat(language, options).format(date);
   }
 }
+
+/** An ISO/RFC 3339 timestamp from IPC through `formatDateTime`; one that does not parse is shown as it came. */
+export function formatIsoDateTime(iso: string, language: string): string {
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? iso : formatDateTime(at, language);
+}

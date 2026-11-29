@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { savedDevicesOpenFile } from "@/ipc/savedDevices";
+import { formatIsoDateTime } from "@/lib/format";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { SavedDevicesEditor } from "@/routes/dashboard/SavedDevicesEditor";
 
@@ -11,7 +12,7 @@ import { SavedDevicesEditor } from "@/routes/dashboard/SavedDevicesEditor";
  * this card does the same so the count is correct even when the Connection tab opens first.
  */
 export function SavedListCard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const list = useSavedDevicesStore((state) => state.list);
   const loaded = useSavedDevicesStore((state) => state.loaded);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -28,7 +29,7 @@ export function SavedListCard() {
 
       <p className="text-sm text-muted-foreground">
         {list
-          ? `${t("Setup_SavedList_Count", { count: list.devices.length })} · ${t("SavedDevices_SavedAt", { savedAt: list.savedAt })}`
+          ? `${t("Setup_SavedList_Count", { count: list.devices.length })} · ${t("SavedDevices_SavedAt", { savedAt: formatIsoDateTime(list.savedAt, i18n.language) })}`
           : t("Setup_SavedList_None")}
       </p>
 

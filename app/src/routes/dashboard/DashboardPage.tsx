@@ -153,7 +153,7 @@ export default function DashboardRoute() {
 
       {rows.length > 0 && <SummaryStrip summary={deviceSummary} />}
 
-      {hasSavedList && summary.missingIds.length > 0 && <DeviceSourceSummary summary={summary} />}
+      {hasSavedList && <DeviceSourceSummary summary={summary} />}
       {summary.missingIds.length > 0 && (
         <MissingDevicesBanner summary={summary} retry={retryState} />
       )}

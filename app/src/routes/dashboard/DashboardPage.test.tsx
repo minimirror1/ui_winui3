@@ -240,7 +240,9 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.getByTestId("missing-device-card")).toHaveTextContent("Left Arm");
-    expect(screen.getByText(/저장 1 · 검색 0 · 일치 0 · 누락 1 · 추가 0/)).toBeInTheDocument();
+    const line = screen.getByText("저장된 장치 1대 중 0대가 응답했어요");
+    expect(line).toHaveAttribute("title", "저장 1 · 검색 0 · 일치 0 · 누락 1 · 추가 0");
+    expect(screen.queryByText(/저장 1 · 검색 0/)).not.toBeInTheDocument();
   });
 
   it("hides the source summary when every saved device was found", async () => {
@@ -277,6 +279,7 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.queryByText(/저장 1 · 검색/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/응답했어요/)).not.toBeInTheDocument();
   });
 
   it("shows the missing-devices banner when a saved device is not on the grid", async () => {

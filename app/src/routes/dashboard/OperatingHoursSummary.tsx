@@ -85,18 +85,33 @@ function useMinuteClock(): Date {
   return now;
 }
 
-function Item({ tone, icon, children }: { tone: StatusTone; icon: ReactNode; children: ReactNode }) {
+/**
+ * Shrinks with an ellipsis when the row is tight (the full text stays in the title); `keep` items
+ * (today's short hours line) never shrink.
+ */
+function Item({
+  tone,
+  icon,
+  keep = false,
+  children,
+}: {
+  tone: StatusTone;
+  icon: ReactNode;
+  keep?: boolean;
+  children: string;
+}) {
   const warn = tone === "caution" || tone === "fault";
   return (
     <span
-      className="inline-flex items-center gap-1.5"
+      className={keep ? "inline-flex shrink-0 items-center gap-1.5" : "inline-flex min-w-0 items-center gap-1.5"}
       style={{ color: warn ? TONE[tone].text : undefined }}
       data-tone={tone}
+      title={children}
     >
       <span aria-hidden="true" className="shrink-0" style={{ color: warn ? TONE[tone].fill : undefined }}>
         {warn ? <TriangleAlert className="h-3.5 w-3.5" /> : icon}
       </span>
-      {children}
+      <span className="truncate">{children}</span>
     </span>
   );
 }
@@ -151,7 +166,7 @@ export function OperatingHoursSummary() {
   if (source.kind === "loaded") {
     const today = opsToday(source.schedule.days, source.zone, now);
     items.push(
-      <Item key="today" tone="neutral" icon={<Clock className="h-3.5 w-3.5" />}>
+      <Item key="today" tone="neutral" icon={<Clock className="h-3.5 w-3.5" />} keep>
         {today === null
           ? t("Dashboard_Ops_Today_Unknown")
           : today.phase === "holiday"
@@ -207,9 +222,12 @@ export function OperatingHoursSummary() {
       aria-label={t("Dashboard_Ops_Label")}
       className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border px-3 py-1.5 text-sm"
     >
-      <CalendarClock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-      {items}
-      <span className="ml-auto flex gap-2">
+      {/* Items share one line and ellipsize; the buttons only drop below once this is under 12rem. */}
+      <div className="flex min-w-48 flex-1 items-center gap-x-4">
+        <CalendarClock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+        {items}
+      </div>
+      <span className="ml-auto flex shrink-0 gap-2 whitespace-nowrap">
         {source.kind === "notConfigured" && (
           <Button variant="outline" size="sm" onClick={() => requestNavigation("/setup/server")}>
             {t("Dashboard_Ops_OpenServerSetup")}

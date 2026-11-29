@@ -27,8 +27,10 @@ When there is at least one card, chips above the grid show how many devices are 
 | **Errors N** | Devices reporting an error. Red border when it is 1 or more |
 | **Power OFF N** | Devices whose power is OFF |
 
-If you use a saved list and some devices are missing, one more line appears below it.
-For example: **Saved 10 · Scanned 9 · Both 9 · Missing 1 · Extra 0**
+If you use a saved list and the scan does not match it, one more line appears below it.
+For example: **9 of 10 saved device(s) responded · 1 new device(s) found**
+When every saved device responded and nothing new was found, the line is hidden. Hover over
+the line to see the detailed counts (Saved · Scanned · Both · Missing · Extra).
 
 ## Reading a card {#카드-읽기}
 

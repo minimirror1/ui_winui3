@@ -93,6 +93,24 @@ describe("OperatingHoursSummary", () => {
     expect(await itemWith("장치 적용 완료 · 어제 18:02 (12/12대)")).toHaveAttribute("data-tone", "neutral");
   });
 
+  it("keeps every item on one ellipsizing line with its full text in the title, and the button out of the squeeze", async () => {
+    backend();
+    writeApplyRecord(record());
+    render(<OperatingHoursSummary />);
+
+    const apply = await itemWith("장치 적용 완료 · 어제 18:02 (12/12대)");
+    expect(apply).toHaveAttribute("title", "장치 적용 완료 · 어제 18:02 (12/12대)");
+    expect(apply).toHaveClass("min-w-0");
+    expect(screen.getByText("장치 적용 완료 · 어제 18:02 (12/12대)")).toHaveClass("truncate");
+    const row = apply.parentElement!;
+    expect(row).toHaveClass("flex-1");
+    expect(row).not.toHaveClass("flex-wrap");
+    expect(await itemWith("오늘 09:00–22:00 · 영업 중")).toHaveClass("shrink-0");
+    const buttons = screen.getByRole("button", { name: "운영시간 열기" }).parentElement!;
+    expect(buttons).toHaveClass("shrink-0", "whitespace-nowrap");
+    expect(row.contains(buttons)).toBe(false);
+  });
+
   it("uses a non-Seoul store zone for the day and phase", async () => {
     // Seoul Monday noon is Sunday 22:00 in New York — the store's closed day.
     backend({ load: { ...FROM_SERVER, schedule: { ...SCHEDULE, timezone: "America/New_York" } } });

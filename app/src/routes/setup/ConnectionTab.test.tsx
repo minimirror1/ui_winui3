@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
+import { formatDateTime } from "@/lib/format";
 import { ConnectionTab } from "./ConnectionTab";
 
 vi.mock("@/ipc/settings", () => ({
@@ -32,6 +33,14 @@ describe("ConnectionTab", () => {
     render(<ConnectionTab />);
 
     expect(await screen.findByText(/2대/)).toBeInTheDocument();
+  });
+
+  it("shows the saved-at stamp as a localized 24-hour date-time, not the raw ISO text", async () => {
+    render(<ConnectionTab />);
+
+    const line = await screen.findByText(/2대/);
+    expect(line).toHaveTextContent(`저장 시각 ${formatDateTime(Date.parse("2026-10-09T03:12:45Z"), "ko")}`);
+    expect(line.textContent).not.toMatch(/2026-10-09|T03/);
   });
 
   it("저장 목록 편집 opens the saved devices editor", async () => {
