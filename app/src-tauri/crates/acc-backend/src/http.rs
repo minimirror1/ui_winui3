@@ -430,14 +430,23 @@ impl SseResponse {
         is_success_status(self.status)
     }
 
-    /// `ReadAsStringAsync` — what C# does with a non-success SSE response before retrying.
-    pub async fn read_to_string(&mut self) -> Result<String, TransportError> {
-        let mut body = String::new();
+    /// Reads the body to its end or until `cap` bytes, whichever comes first; `true` means it
+    /// was cut at the cap and the rest was left unread.
+    ///
+    /// Bytes are returned undecoded so the caller decodes once and a multibyte character split
+    /// across two chunks survives.
+    pub async fn read_capped(&mut self, cap: usize) -> Result<(Vec<u8>, bool), TransportError> {
+        let mut bytes = Vec::new();
         while let Some(chunk) = self.body.next_chunk().await? {
-            body.push_str(&String::from_utf8_lossy(&chunk));
+            let room = cap - bytes.len();
+            if chunk.len() > room {
+                bytes.extend_from_slice(&chunk[..room]);
+                return Ok((bytes, true));
+            }
+            bytes.extend_from_slice(&chunk);
         }
 
-        Ok(body)
+        Ok((bytes, false))
     }
 }
 

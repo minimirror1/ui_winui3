@@ -169,6 +169,17 @@ impl ScriptedSseTransport {
         }
     }
 
+    /// A rejection whose body arrives as the given raw byte chunks, so a test can split a
+    /// multibyte character or deliver more than fits in one read.
+    pub fn rejecting_chunks(status: u16, chunks: Vec<Vec<u8>>) -> Self {
+        Self {
+            bodies: VecDeque::from([chunks]).into(),
+            request_count: AtomicUsize::new(0),
+            request: Mutex::new(None),
+            status,
+        }
+    }
+
     /// `RequestCount`.
     pub fn request_count(&self) -> usize {
         self.request_count.load(Ordering::SeqCst)

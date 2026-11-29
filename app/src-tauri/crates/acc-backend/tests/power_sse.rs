@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use acc_backend::sse::{
     parse_power_command, BackendPowerSseService, SseEventParser, DEFAULT_IDLE_TIMEOUT,
-    DEFAULT_RECONNECT_DELAY,
+    DEFAULT_RECONNECT_DELAY, ERROR_BODY_CAP, ERROR_BODY_TRUNCATED_MARKER,
 };
 use acc_backend::traffic::BackendTrafficPhase;
 use acc_backend::{BackendTrafficTap, HttpMethod};
@@ -512,12 +512,22 @@ fn parse_power_command_treats_a_non_string_data_member_as_the_command_itself() {
 
 /// A transport whose streams stay open and idle until the test pushes a chunk — a real backend
 /// holding the subscription with no events, which the scripted (always-ending) bodies never model.
+/// With `rejection` set, every stream answers with that status instead: a rejection whose body
+/// stalls.
 #[derive(Default)]
 struct IdleSseTransport {
     streams: std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>>,
+    rejection: Option<u16>,
 }
 
 impl IdleSseTransport {
+    fn rejecting(status: u16) -> Self {
+        Self {
+            rejection: Some(status),
+            ..Self::default()
+        }
+    }
+
     fn streams(&self) -> Vec<tokio::sync::mpsc::UnboundedSender<Vec<u8>>> {
         self.streams.lock().unwrap().clone()
     }
@@ -544,9 +554,10 @@ impl acc_backend::http::SseTransport for IdleSseTransport {
     > {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         self.streams.lock().unwrap().push(sender);
+        let status = self.rejection.unwrap_or(200);
         Box::pin(async move {
             Ok(acc_backend::http::SseResponse {
-                status: 200,
+                status,
                 body: Box::new(IdleSseBody(receiver)),
             })
         })
@@ -828,4 +839,196 @@ async fn the_connection_after_an_idle_reconnect_delivers_events() {
 
     cancel.cancel();
     task.await.expect("the subscription task finishes");
+}
+
+// --- q10-c3-4: bounded rejection body ----------------------------------------------------------
+
+/// The logged messages of every response entry carrying `status`.
+fn response_messages(tap: &BackendTrafficTap, status: u16) -> Vec<String> {
+    tap.entries()
+        .into_iter()
+        .filter(|entry| {
+            entry.phase == BackendTrafficPhase::Response && entry.status_code == Some(status)
+        })
+        .map(|entry| entry.message)
+        .collect()
+}
+
+/// Runs a rejecting scripted transport until its first rejection is logged.
+async fn first_rejection_body(
+    transport: ScriptedSseTransport,
+    status: u16,
+) -> (String, Vec<String>) {
+    let tap = Arc::new(BackendTrafficTap::new());
+    let service = Arc::new(
+        BackendPowerSseService::new(
+            Arc::new(transport),
+            test_config_with_mapping("https://example.invalid", 2, "obj-1"),
+            tap_handle(&tap),
+            Some(Arc::new(RecordingSink::new())),
+        )
+        .with_reconnect_delay(Duration::from_millis(10)),
+    );
+
+    let probe = Arc::clone(&tap);
+    run_until(service, "the rejection is logged", move || {
+        !response_messages(&probe, status).is_empty()
+    })
+    .await;
+
+    (
+        response_messages(&tap, status).remove(0),
+        error_messages(&tap),
+    )
+}
+
+/// A 503 whose body never finishes, under the default (90 s) idle timeout: cancellation ends the
+/// read at once and logs nothing for the abandoned attempt.
+#[tokio::test]
+async fn cancel_while_a_rejection_body_stalls_ends_promptly_without_logging() {
+    let transport = Arc::new(IdleSseTransport::rejecting(503));
+    let tap = Arc::new(BackendTrafficTap::new());
+    let service = Arc::new(BackendPowerSseService::new(
+        Arc::clone(&transport),
+        test_config_with_mapping("https://example.invalid", 2, "obj-1"),
+        tap_handle(&tap),
+        Some(Arc::new(RecordingSink::new())),
+    ));
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn({
+        let cancel = cancel.clone();
+        async move { service.run(cancel).await }
+    });
+
+    support::wait_until("the subscription is rejected", || {
+        transport.streams().len() == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    cancel.cancel();
+    tokio::time::timeout(Duration::from_millis(100), task)
+        .await
+        .expect("the task ends promptly after cancel")
+        .expect("the subscription task finishes");
+
+    assert!(transport.streams()[0].is_closed(), "the body was dropped");
+    assert_eq!(transport.streams().len(), 1, "no reconnect after cancel");
+    assert!(error_messages(&tap).is_empty(), "{:?}", tap.entries());
+    assert!(
+        response_messages(&tap, 503).is_empty(),
+        "{:?}",
+        tap.entries()
+    );
+}
+
+/// The same stall through the supervisor: `stop()` ends the subscription, which no longer leaks
+/// past a restart.
+#[tokio::test]
+async fn stop_ends_a_subscription_stuck_on_a_rejection_body() {
+    use acc_backend::services::{BackendServiceSupervisor, TokioSpawner};
+
+    let transport = Arc::new(IdleSseTransport::rejecting(503));
+    let sink = Arc::new(RecordingSink::new());
+    let mut supervisor = BackendServiceSupervisor::new(Arc::new(TokioSpawner));
+    let config = test_config_with_mapping("https://example.invalid", 2, "obj-1");
+    supervisor.start(
+        true,
+        &config,
+        vec![sse_task(&transport, &sink, config.clone())],
+    );
+    support::wait_until("the subscription is rejected", || {
+        transport.streams().len() == 1
+    })
+    .await;
+
+    supervisor.stop();
+
+    let stream = transport.streams()[0].clone();
+    support::wait_until("the stalled body is dropped", || stream.is_closed()).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(transport.streams().len(), 1, "nothing reconnected");
+}
+
+/// Without a cancel, a stalled rejection body ends after the idle timeout with an error, and the
+/// loop reconnects as usual.
+#[tokio::test]
+async fn a_stalled_rejection_body_times_out_and_reconnects() {
+    let transport = Arc::new(IdleSseTransport::rejecting(503));
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let (cancel, task) = spawn_idle_watched(&transport, &tap, &sink);
+
+    support::wait_until("a reconnect after the idle timeout", || {
+        transport.streams().len() >= 2
+    })
+    .await;
+    assert!(
+        transport.streams()[0].is_closed(),
+        "the stalled body was dropped"
+    );
+    let errors = error_messages(&tap);
+    assert_eq!(
+        errors[0], "SSE error; reconnecting: SSE error body incomplete after 0.15 s",
+        "{errors:?}"
+    );
+    assert!(
+        !errors
+            .iter()
+            .any(|message| message == "SSE disconnected; reconnecting"),
+        "a timed-out body is reported once, as an error"
+    );
+
+    cancel.cancel();
+    task.await.expect("the subscription task finishes");
+}
+
+/// A 1 MiB rejection body is logged as its first 64 KiB plus the truncation marker.
+#[tokio::test]
+async fn a_huge_rejection_body_is_truncated_at_the_cap() {
+    // 10 000-byte chunks, so the cap falls inside a chunk.
+    let total = 1024 * 1024;
+    let chunks: Vec<Vec<u8>> = (0..total)
+        .step_by(10_000)
+        .map(|start| vec![b'x'; 10_000.min(total - start)])
+        .collect();
+    let transport = ScriptedSseTransport::rejecting_chunks(503, chunks);
+
+    let (body, errors) = first_rejection_body(transport, 503).await;
+
+    assert_eq!(ERROR_BODY_CAP, 64 * 1024);
+    assert_eq!(
+        body.len(),
+        ERROR_BODY_CAP + ERROR_BODY_TRUNCATED_MARKER.len()
+    );
+    assert!(body.ends_with(ERROR_BODY_TRUNCATED_MARKER));
+    assert!(body[..ERROR_BODY_CAP].bytes().all(|byte| byte == b'x'));
+    assert_eq!(errors[0], "SSE disconnected; reconnecting");
+}
+
+/// A Korean body split in the middle of a character decodes intact.
+#[tokio::test]
+async fn a_multibyte_character_split_across_chunks_decodes_intact() {
+    let text = "서버 점검 중입니다";
+    let bytes = text.as_bytes();
+    // Byte 1 is inside the 3-byte "서".
+    let transport =
+        ScriptedSseTransport::rejecting_chunks(503, vec![bytes[..1].to_vec(), bytes[1..].to_vec()]);
+
+    let (body, _) = first_rejection_body(transport, 503).await;
+
+    assert_eq!(body, text);
+}
+
+/// A short 5xx body in several chunks is logged whole, unmarked, then the usual disconnect line.
+#[tokio::test]
+async fn a_short_rejection_body_is_logged_as_before() {
+    let transport = ScriptedSseTransport::rejecting_chunks(
+        503,
+        vec![b"service ".to_vec(), b"unavailable".to_vec()],
+    );
+
+    let (body, errors) = first_rejection_body(transport, 503).await;
+
+    assert_eq!(body, "service unavailable");
+    assert_eq!(errors[0], "SSE disconnected; reconnecting");
 }

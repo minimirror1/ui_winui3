@@ -36,6 +36,13 @@ pub const DEFAULT_RECONNECT_DELAY: Duration = Duration::from_secs(5);
 /// guess; any chunk (data, comment, keepalive) resets it, so a healthy long stream is never cut.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// The most of a non-success response body that is read and logged. A rejection body is only
+/// ever shown in the traffic log, so anything past this is dropped unread.
+pub const ERROR_BODY_CAP: usize = 64 * 1024;
+
+/// Appended to a logged rejection body that was cut at [`ERROR_BODY_CAP`].
+pub const ERROR_BODY_TRUNCATED_MARKER: &str = "\n[truncated at 65536 bytes]";
+
 /// `new Uri("about:blank").AbsolutePath`, which is what C# logs against when it has no real URI
 /// to blame — a bad base URL, or a forwarding failure.
 const ABOUT_BLANK_PATH: &str = "blank";
@@ -349,13 +356,37 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
                 return;
             }
         } else {
-            let body = match response.read_to_string().await {
-                Ok(body) => body,
-                Err(error) => {
+            // C# reads the whole rejection body unbounded. Here a body that stalls or never ends
+            // must not pin the task: cancellation wins (a stop must not wait on it, and nothing
+            // is logged for an attempt the caller abandoned), the whole read gets one
+            // `idle_timeout` (a total cap, so a server trickling bytes cannot stretch it), and
+            // only the first `ERROR_BODY_CAP` bytes are read.
+            let read =
+                tokio::time::timeout(self.idle_timeout, response.read_capped(ERROR_BODY_CAP));
+            let Some(read) = cancel.run_until_cancelled(read).await else {
+                return;
+            };
+            let (bytes, truncated) = match read {
+                Ok(Ok(read)) => read,
+                Ok(Err(error)) => {
                     self.record_error(path, &format!("SSE error; reconnecting: {}", error.message));
                     return;
                 }
+                Err(_) => {
+                    self.record_error(
+                        path,
+                        &format!(
+                            "SSE error; reconnecting: SSE error body incomplete after {} s",
+                            self.idle_timeout.as_secs_f64()
+                        ),
+                    );
+                    return;
+                }
             };
+            let mut body = String::from_utf8_lossy(&bytes).into_owned();
+            if truncated {
+                body.push_str(ERROR_BODY_TRUNCATED_MARKER);
+            }
 
             self.traffic_tap.record_response(
                 HttpMethod::Get,
