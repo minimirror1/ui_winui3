@@ -14,6 +14,7 @@ import {
 } from "@/ipc/operatingHours";
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { getAppSettings } from "@/ipc/settings";
+import { scheduleFingerprint, writeApplyRecord } from "@/lib/operatingHoursStatus";
 import { OPS_DAY_META, type OpsDayKey } from "@/routes/operating-hours/dayMeta";
 import { deviceDiffFields, isInvalidDay } from "@/routes/operating-hours/diff";
 import {
@@ -227,6 +228,23 @@ function forgetDeviceRead() {
     deviceReadError: null as OpsDeviceReadError | null,
     deviceReadAt: null as number | null,
   };
+}
+
+/**
+ * Leaves the dashboard's "last applied to devices" record (`lib/operatingHoursStatus.ts`) once a
+ * device write has answered. Called only after the epoch check, so a write the page has already
+ * left behind records nothing. A batch whose IPC call was rejected has no tally and records nothing.
+ */
+function recordApply(storeId: string, days: OperatingHoursDayDto[], at: number, results: OpsBatchSendResult[]) {
+  const failedIds = results.filter((result) => !result.success).map((result) => result.deviceId);
+  writeApplyRecord({
+    storeId,
+    at,
+    ok: results.length > 0 && failedIds.length === 0,
+    total: results.length,
+    failedIds,
+    scheduleFingerprint: scheduleFingerprint(days),
+  });
 }
 
 export interface OperatingHoursState {
@@ -691,24 +709,30 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       return;
     }
     const deviceId = get().currentDeviceId;
+    const { storeId } = get();
+    const days = toDayDtos(get().serverDays);
     const left = leftSince();
     set({ deviceSending: true });
     try {
-      const result = await opsSendToDevice(deviceId, toDayDtos(get().serverDays));
+      const result = await opsSendToDevice(deviceId, days);
       if (left()) {
         return;
       }
+      const at = Date.now();
       set({
         deviceSending: false,
         deviceSendMessage: result.message,
-        deviceSendResult: { deviceId, success: result.success, message: result.message, at: Date.now() },
+        deviceSendResult: { deviceId, success: result.success, message: result.message, at },
       });
+      recordApply(storeId, days, at, [{ deviceId, success: result.success }]);
     } catch (error) {
       if (left()) {
         return;
       }
       const message = messageOf(error);
-      set({ deviceSending: false, deviceSendMessage: message, deviceSendResult: { deviceId, success: false, message, at: Date.now() } });
+      const at = Date.now();
+      set({ deviceSending: false, deviceSendMessage: message, deviceSendResult: { deviceId, success: false, message, at } });
+      recordApply(storeId, days, at, [{ deviceId, success: false }]);
     }
     await get().loadCurrentDevice();
   },
@@ -717,7 +741,8 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     if (!selectCanSendToDevices(get())) {
       return;
     }
-    const { deviceRangeFrom, deviceRangeTo } = get();
+    const { deviceRangeFrom, deviceRangeTo, storeId } = get();
+    const days = toDayDtos(get().serverDays);
     // `SendToAllDevicesAsync` — `BatchTotal = total; BatchDone = 0;` before the write, so the
     // bar starts empty and the `ops://batch-progress` events fill it.
     const total = Math.abs(deviceRangeTo - deviceRangeFrom) + 1;
@@ -732,18 +757,21 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       batchSendResults: [],
     });
     try {
-      const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
+      const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, days);
       if (left()) {
         return;
       }
       const okCount = results.filter((result) => result.success).length;
+      const at = Date.now();
+      const batchSendResults = results.map(({ deviceId, success }) => ({ deviceId, success }));
       set({
         isBatchInProgress: false,
         batchDone: results.length,
         batchResultMessage: `${okCount}/${results.length}`,
-        batchSendFinishedAt: Date.now(),
-        batchSendResults: results.map(({ deviceId, success }) => ({ deviceId, success })),
+        batchSendFinishedAt: at,
+        batchSendResults,
       });
+      recordApply(storeId, days, at, batchSendResults);
     } catch (error) {
       if (left()) {
         return;

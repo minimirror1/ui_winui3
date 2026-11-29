@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
+import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
+import { scheduleFingerprint, writeApplyRecord, type OpsApplyRecord } from "@/lib/operatingHoursStatus";
+import { useNavigationRequestStore } from "@/shell/navigationRequest";
+import { OperatingHoursSummary } from "./OperatingHoursSummary";
+
+/** Every Tauri command the summary sends goes through here — the raw `invoke`, under every IPC wrapper. */
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+}));
+
+const SCHEDULE: OperatingHoursScheduleDto = {
+  storeId: "store-1",
+  storeName: "Store One",
+  timezone: "Asia/Seoul",
+  modifiedAt: null,
+  checksum: 1,
+  days: [
+    ...["MON", "TUE", "WED", "THU", "FRI"].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 540, closeMinutes: 1320 })),
+    { dayOfWeek: "SAT", openMinutes: 0, closeMinutes: 0 },
+    { dayOfWeek: "SUN", openMinutes: 0, closeMinutes: 0 },
+  ],
+};
+
+const FROM_SERVER: OperatingHoursLoadResultDto = {
+  success: true,
+  fromCache: false,
+  message: "Loaded operating hours from server.",
+  code: null,
+  schedule: SCHEDULE,
+};
+
+function backend({ storeId = "store-1", load = FROM_SERVER as OperatingHoursLoadResultDto | Error } = {}) {
+  invoke.mockImplementation((command: string) => {
+    switch (command) {
+      case "backend_get_settings":
+        return Promise.resolve({ storeId });
+      case "ops_load_from_server":
+        return load instanceof Error ? Promise.reject(load) : Promise.resolve(load);
+      case "get_app_settings":
+        return Promise.resolve({ pingTimeZoneId: "Asia/Seoul" });
+      default:
+        return Promise.reject(new Error(`unexpected command ${command}`));
+    }
+  });
+}
+
+/** Yesterday 18:02 on the PC's clock — the system time below is Monday 2026-11-30. */
+const YESTERDAY_1802 = new Date(2026, 10, 29, 18, 2).getTime();
+
+function record(overrides: Partial<OpsApplyRecord> = {}): OpsApplyRecord {
+  return {
+    storeId: "store-1",
+    at: YESTERDAY_1802,
+    ok: true,
+    total: 12,
+    failedIds: [],
+    scheduleFingerprint: scheduleFingerprint(SCHEDULE.days),
+    ...overrides,
+  };
+}
+
+/** The summary item holding `text`, once it has rendered. */
+async function itemWith(text: string | RegExp): Promise<HTMLElement> {
+  return (await screen.findByText(text)).closest("[data-tone]") as HTMLElement;
+}
+
+describe("OperatingHoursSummary", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    localStorage.clear();
+    useNavigationRequestStore.setState({ request: null });
+    // Monday 2026-11-30, 12:00 in Seoul. Only `Date` is faked so Testing Library's waits still run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T03:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it("shows today's hours in the store's zone, the server source and a complete device apply", async () => {
+    backend();
+    writeApplyRecord(record());
+    render(<OperatingHoursSummary />);
+
+    expect(await screen.findByText("오늘 09:00–22:00 · 영업 중")).toBeInTheDocument();
+    expect(await itemWith(/^서버 기준 · \d\d:\d\d 확인$/)).toHaveAttribute("data-tone", "neutral");
+    expect(await itemWith("장치 적용 완료 · 어제 18:02 (12/12대)")).toHaveAttribute("data-tone", "neutral");
+  });
+
+  it("uses a non-Seoul store zone for the day and phase", async () => {
+    // Seoul Monday noon is Sunday 22:00 in New York — the store's closed day.
+    backend({ load: { ...FROM_SERVER, schedule: { ...SCHEDULE, timezone: "America/New_York" } } });
+    render(<OperatingHoursSummary />);
+
+    expect(await screen.findByText("오늘 휴무")).toBeInTheDocument();
+  });
+
+  it("marks a cached schedule with the caution tone and an icon", async () => {
+    backend({ load: { ...FROM_SERVER, fromCache: true } });
+    render(<OperatingHoursSummary />);
+
+    const item = await itemWith("오프라인 캐시 기준");
+    expect(item).toHaveAttribute("data-tone", "caution");
+    expect(item.querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("오늘 09:00–22:00 · 영업 중")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["an unsuccessful load", { ...FROM_SERVER, success: false, schedule: null, message: "down" }],
+    ["a rejected load", new Error("network")],
+  ])("shows the fault tone after %s", async (_name, load) => {
+    backend({ load });
+    render(<OperatingHoursSummary />);
+
+    expect(await itemWith("운영시간을 불러오지 못했어요")).toHaveAttribute("data-tone", "fault");
+    expect(screen.queryByText(/^오늘 /)).toBeNull();
+  });
+
+  it("does not call the server when no store is configured, and links to server setup", async () => {
+    backend({ storeId: "  " });
+    render(<OperatingHoursSummary />);
+
+    expect(await screen.findByText("서버 설정 전")).toBeInTheDocument();
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(["backend_get_settings"]);
+    fireEvent.click(screen.getByRole("button", { name: "서버 설정하기" }));
+    expect(useNavigationRequestStore.getState().request?.to).toBe("/setup/server");
+  });
+
+  it("flags a partial apply with the failed count", async () => {
+    backend();
+    writeApplyRecord(record({ ok: false, failedIds: [3, 7, 9] }));
+    render(<OperatingHoursSummary />);
+
+    const item = await itemWith(/3대 실패/);
+    expect(item).toHaveAttribute("data-tone", "caution");
+    expect(item).toHaveTextContent("장치 적용 · 어제 18:02 · 3대 실패 (9/12대)");
+  });
+
+  it("asks for a re-apply when the server schedule no longer matches what was written", async () => {
+    backend();
+    writeApplyRecord(record({ scheduleFingerprint: "00000000" }));
+    render(<OperatingHoursSummary />);
+
+    expect(await itemWith("서버 시간이 바뀌었어요 · 장치에 다시 적용이 필요해요")).toHaveAttribute("data-tone", "caution");
+  });
+
+  it.each([
+    ["no record", null],
+    ["another store's record", record({ storeId: "store-2" })],
+  ])("gives a neutral hint with %s", async (_name, saved) => {
+    backend();
+    if (saved) writeApplyRecord(saved);
+    render(<OperatingHoursSummary />);
+
+    expect(await itemWith("아직 장치에 적용한 기록이 없어요")).toHaveAttribute("data-tone", "neutral");
+  });
+
+  it("sends no serial command — only the settings and server-schedule reads", async () => {
+    backend();
+    render(<OperatingHoursSummary />);
+    await screen.findByText("오늘 09:00–22:00 · 영업 중");
+
+    expect(new Set(invoke.mock.calls.map(([command]) => command))).toEqual(
+      new Set(["backend_get_settings", "ops_load_from_server", "get_app_settings"]),
+    );
+  });
+
+  it("opens operating hours through the guarded navigation request", async () => {
+    backend();
+    render(<OperatingHoursSummary />);
+    const region = await screen.findByRole("region", { name: "운영시간 요약" });
+
+    fireEvent.click(within(region).getByRole("button", { name: "운영시간 열기" }));
+
+    expect(useNavigationRequestStore.getState().request?.to).toBe("/setup/hours");
+  });
+});

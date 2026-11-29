@@ -17,6 +17,7 @@ import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceRead
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
+import { readApplyRecord, scheduleFingerprint } from "@/lib/operatingHoursStatus";
 import { deferred } from "@/test/fixtures";
 
 const opsLoadFromServer = vi.fn();
@@ -1979,5 +1980,73 @@ describe("useOperatingHoursStore", () => {
     expect(state.compareOpen).toBe(false);
     expect(state.serverDays).toHaveLength(7);
     expect(state.deviceDays.every((day) => !day.hasData)).toBe(true);
+  });
+});
+
+describe("the dashboard's last-applied record (q10-c5-5)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useOperatingHoursStore.getState().reset();
+    opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+  });
+
+  afterEach(() => {
+    useOperatingHoursStore.getState().reset();
+    localStorage.clear();
+  });
+
+  it("is written when a batch send's tally comes in, fingerprinting the rows that were sent", async () => {
+    await useOperatingHoursStore.getState().loadFromServer();
+    useOperatingHoursStore.getState().setDeviceRange(1, 3);
+    opsSendToDeviceRange.mockResolvedValue([
+      { deviceId: 1, success: true, checksum: 1, message: "OK" },
+      { deviceId: 2, success: false, checksum: 0, message: "Checksum mismatch." },
+      { deviceId: 3, success: true, checksum: 1, message: "OK" },
+    ]);
+
+    await useOperatingHoursStore.getState().sendToAllDevices();
+
+    const record = readApplyRecord();
+    expect(record).toEqual({
+      storeId: "store-1",
+      at: useOperatingHoursStore.getState().batchSendFinishedAt,
+      ok: false,
+      total: 3,
+      failedIds: [2],
+      scheduleFingerprint: scheduleFingerprint(schedule().days),
+    });
+  });
+
+  it("is written ok for a single-device send that succeeded", async () => {
+    await useOperatingHoursStore.getState().loadFromServer();
+    opsSendToDevice.mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+
+    await useOperatingHoursStore.getState().sendToCurrentDevice();
+
+    expect(readApplyRecord()).toMatchObject({ storeId: "store-1", ok: true, total: 1, failedIds: [] });
+  });
+
+  it("is not written by a batch whose answer lands after reset()", async () => {
+    await useOperatingHoursStore.getState().loadFromServer();
+    const pending = deferred<OperatingHoursWriteResultDto[]>();
+    opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+
+    const sendAll = useOperatingHoursStore.getState().sendToAllDevices();
+    useOperatingHoursStore.getState().reset();
+    pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
+    await sendAll;
+
+    expect(readApplyRecord()).toBeNull();
+  });
+
+  it("is not written by a batch whose IPC call was rejected", async () => {
+    await useOperatingHoursStore.getState().loadFromServer();
+    opsSendToDeviceRange.mockRejectedValue(new Error("Not connected to a serial port"));
+
+    await useOperatingHoursStore.getState().sendToAllDevices();
+
+    expect(readApplyRecord()).toBeNull();
   });
 });

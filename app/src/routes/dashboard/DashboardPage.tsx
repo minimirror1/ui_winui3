@@ -23,6 +23,7 @@ import { DeviceCard } from "./DeviceCard";
 import { DeviceSourceSummary } from "./DeviceSourceSummary";
 import { MissingDeviceCard } from "./MissingDeviceCard";
 import { MissingDevicesBanner } from "./MissingDevicesBanner";
+import { OperatingHoursSummary } from "./OperatingHoursSummary";
 import { SavedDevicesEditor } from "./SavedDevicesEditor";
 import { ScanDialog } from "./ScanDialog";
 import { SummaryStrip } from "./SummaryStrip";
@@ -128,6 +129,8 @@ export default function DashboardRoute() {
           ]}
         />
       </div>
+
+      <OperatingHoursSummary />
 
       <ScanDialog open={scanDialogOpen} onOpenChange={setScanDialogOpen} />
       <SavedDevicesEditor open={editorOpen} onOpenChange={setEditorOpen} />
