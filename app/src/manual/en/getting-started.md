@@ -63,8 +63,8 @@ If you press it while **Offline**, the server connection test runs automatically
 
 ### Clock chip {#clock-chip}
 
-Shows the time being sent to the devices. A green dot means **Internet time synced**, a yellow
-dot means **Using PC clock** (that wording appears when you hover over the chip). Press it to go
+Shows the time being sent to the devices. A grey dot means **Internet time synced**, a yellow
+warning icon means **Using PC clock** (that wording appears when you hover over the chip). Press it to go
 to [Diagnostics › Connection status](manual:diagnostics-status#시간-동기화); the
 **Time Synchronization** card at the bottom of that screen spells out the same thing in text.
 

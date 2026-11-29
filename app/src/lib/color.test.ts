@@ -3,77 +3,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  boolToColorBrush,
   boolToRelayLockBrush,
-  deviceCardStatusBrush,
-  motionStateBrush,
   motorErrorBrush,
   opsCompareStatusBrush,
   opsDeviceStatusBadgeBrush,
   opsDeviceStatusBadgeTextBrush,
   opsDiffDayTextBrush,
   opsDiffHighlight,
-  powerStatusBrush,
-  powerStatusDangerBrush,
 } from "./color";
-
-describe("boolToColorBrush", () => {
-  it("connected is var(--conn-connected) #4CC980, disconnected is var(--conn-disconnected)", () => {
-    expect(boolToColorBrush(true)).toBe("var(--conn-connected)");
-    expect(boolToColorBrush(false)).toBe("var(--conn-disconnected)");
-  });
-});
 
 describe("motorErrorBrush", () => {
   it("error is var(--conn-motor-error) #DC3545, else transparent", () => {
     expect(motorErrorBrush(true)).toBe("var(--conn-motor-error)");
     expect(motorErrorBrush(false)).toBe("transparent");
-  });
-});
-
-describe("deviceCardStatusBrush", () => {
-  it.each([
-    ["Playing", "var(--conn-accent)"],
-    ["Ready", "var(--conn-success)"],
-    ["Fault", "var(--conn-fault)"],
-    ["Idle", "var(--conn-neutral)"],
-    ["unknown", "var(--conn-neutral)"],
-  ])("%s -> %s", (status, expected) => {
-    expect(deviceCardStatusBrush(status)).toBe(expected);
-  });
-});
-
-describe("motionStateBrush", () => {
-  it.each([
-    ["Playing", "var(--conn-accent)"],
-    ["Paused", "var(--conn-accent)"],
-    ["Stopped", "var(--conn-neutral)"],
-    ["Idle", "var(--conn-neutral)"],
-  ])("%s -> %s", (state, expected) => {
-    expect(motionStateBrush(state)).toBe(expected);
-  });
-});
-
-describe("powerStatusBrush", () => {
-  it.each([
-    ["ON", "var(--conn-success)"],
-    ["on", "var(--conn-success)"],
-    ["OFF", "var(--conn-neutral)"],
-    [null, "var(--conn-neutral)"],
-    [undefined, "var(--conn-neutral)"],
-  ])("%s -> %s", (status, expected) => {
-    expect(powerStatusBrush(status)).toBe(expected);
-  });
-});
-
-describe("powerStatusDangerBrush", () => {
-  it.each([
-    ["ON", "var(--conn-danger)"],
-    ["on", "var(--conn-danger)"],
-    ["OFF", "var(--conn-neutral)"],
-    [null, "var(--conn-neutral)"],
-  ])("%s -> %s", (status, expected) => {
-    expect(powerStatusDangerBrush(status)).toBe(expected);
   });
 });
 
@@ -154,7 +96,8 @@ describe("opsDeviceStatusBadgeTextBrush", () => {
     return match[1];
   };
 
-  it.each(["ops-match", "ops-diff", "ops-error"])("the label on --%s clears 4.5:1", (fill) => {
+  // --ops-match is now the neutral tone alias (q10-c4-4), checked in both themes by theme-contrast.test.ts.
+  it.each(["ops-diff", "ops-error"])("the label on --%s clears 4.5:1", (fill) => {
     expect(contrast(token("ops-status-badge-fg"), token(fill))).toBeGreaterThanOrEqual(4.5);
   });
 });

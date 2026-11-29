@@ -15,11 +15,10 @@ import { cn } from "@/lib/cn";
 import {
   boolToRelayLockBrush,
   deviceErrorEllipseBrush,
-  powerStatusBrush,
-  powerStatusDangerBrush,
   relayLockIconBrush,
   relayLockTitleBrush,
 } from "@/lib/color";
+import { TONE, powerTone } from "@/lib/statusTone";
 import { canSetPower, useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
 import { Metrics } from "./Metrics";
@@ -103,7 +102,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               <span
                 aria-hidden="true"
                 className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: powerStatusDangerBrush(powerStatus) }}
+                style={{ backgroundColor: TONE[powerTone(powerStatus)].fill }}
               />
               {t("DeviceDetail_RelayCurrentStatus")}
             </span>
@@ -112,7 +111,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
 
           <p
             className="text-5xl font-bold leading-tight"
-            style={{ color: powerStatusDangerBrush(powerStatus) }}
+            style={{ color: TONE[powerTone(powerStatus)].text }}
           >
             {powerStatus}
           </p>
@@ -128,7 +127,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               <p className="mb-0.5 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
                 {t("DeviceDetail_RelayStatus")}
               </p>
-              <p className="text-[13px]" style={{ color: powerStatusBrush(powerStatus) }}>
+              <p className="text-[13px]" style={{ color: TONE[powerTone(powerStatus)].text }}>
                 {powerStatus}
               </p>
             </div>

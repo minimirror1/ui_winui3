@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Hash } from "lucide-react";
+import { AlertTriangle, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -121,17 +121,18 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
             </span>
             <span className="text-sm font-semibold">{motor.displayId}</span>
           </span>
+          {/* ISA-101 calm colours (`lib/statusTone.ts`): a healthy motor is a plain outlined word, only an error is red + icon. */}
           <span
+            data-tone={motor.isError ? "fault" : "neutral"}
             className={cn(
-              "rounded px-1.5 py-0.5 text-xs font-semibold",
-              motor.isError && "text-white",
-            )}
-            style={
+              "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold",
               motor.isError
-                ? { backgroundColor: motorErrorBrush(true) }
-                : { backgroundColor: "var(--conn-success-bg)", color: "var(--conn-success-fg)" }
-            }
+                ? "text-white"
+                : "border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]",
+            )}
+            style={motor.isError ? { backgroundColor: motorErrorBrush(true) } : undefined}
           >
+            {motor.isError && <AlertTriangle size={12} aria-hidden="true" />}
             {motor.isError ? t("DeviceCard_Status_Error") : t("DeviceDetail_ErrorNormal")}
           </span>
         </div>

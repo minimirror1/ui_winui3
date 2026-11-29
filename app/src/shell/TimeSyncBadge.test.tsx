@@ -57,7 +57,7 @@ describe("TimeSyncBadge", () => {
     await flushIpc();
 
     const badge = screen.getByRole("button", { name: /PC 시계 사용 중/ });
-    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("text-[var(--tone-caution)]");
     const title = badge.getAttribute("title") ?? "";
     // The title tooltip now localizes the country name for the active (ko) UI language
     // (`lib/time.ts`'s `localizedCountryName`) instead of always showing the English catalog name.
@@ -74,7 +74,7 @@ describe("TimeSyncBadge", () => {
     await flushIpc();
 
     const badge = screen.getByRole("button", { name: /PC 시계 사용 중/ });
-    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-pending)]");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("text-[var(--tone-caution)]");
   });
 
   it("shows the internet-synced badge using the corrected time once get_time_sync_status reports a sync", async () => {
@@ -91,7 +91,7 @@ describe("TimeSyncBadge", () => {
     await flushIpc();
 
     const badge = screen.getByRole("button", { name: /인터넷 시간 동기화됨/ });
-    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--tone-neutral)]");
     expect(badge).toHaveTextContent("15:30:50");
   });
 
@@ -116,7 +116,7 @@ describe("TimeSyncBadge", () => {
       });
 
       const beforeTick = screen.getByRole("button", { name: /인터넷 시간 동기화됨/ });
-      expect(beforeTick.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--status-ready)]");
+      expect(beforeTick.querySelector('[aria-hidden="true"]')).toHaveClass("bg-[var(--tone-neutral)]");
       const textBeforeTick = beforeTick.textContent;
 
       await act(async () => {

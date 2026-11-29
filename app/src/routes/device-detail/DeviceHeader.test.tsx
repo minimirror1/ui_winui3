@@ -108,8 +108,9 @@ describe("DeviceHeader", () => {
     expect(screen.getAllByText("—")).toHaveLength(1);
   });
 
-  it("renders each badge's label and state text with connected/ON/Playing colors", () => {
-    const { container } = renderHeader({
+  // ISA-101 calm colours (q10-c4-4): connected and relay ON are normal (neutral), only playing gets the accent.
+  it("renders connected/ON as neutral and Playing as the active accent; the accent bar follows the device tone", () => {
+    renderHeader({
       ...DEVICE,
       isConnected: true,
       powerStatus: "ON",
@@ -117,36 +118,39 @@ describe("DeviceHeader", () => {
     });
 
     expect(screen.getByText("통신")).toBeInTheDocument();
-    expect(screen.getByText("통신").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-connected)",
-    });
-    expect(screen.getByText("릴레이").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-danger)",
-    });
-    expect(screen.getByText("재생").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-accent)",
-    });
+    expect((screen.getByText("통신").nextSibling as HTMLElement).style.color).toBe("hsl(var(--foreground))");
+    expect((screen.getByText("릴레이").nextSibling as HTMLElement).style.color).toBe("hsl(var(--foreground))");
+    expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("var(--tone-active)");
 
-    const accentBar = container.querySelector(".block") as HTMLElement;
-    expect(accentBar).toHaveStyle({ backgroundColor: "var(--conn-connected)" });
+    const accentBar = screen.getByTestId("device-header-accent");
+    expect(accentBar.dataset.tone).toBe("active");
+    expect(accentBar.style.backgroundColor).toBe("var(--tone-active)");
     // Phase 41 removed the dead `bg-green-500` fallback; keep guarding it.
     expect(accentBar.className).not.toMatch(/bg-green-500/);
+  });
+
+  it("draws no accent bar for a healthy stopped device, and red for an error", () => {
+    const { unmount } = renderHeader({ ...DEVICE, isConnected: true, motionState: "Stopped" });
+    expect(screen.getByTestId("device-header-accent").style.backgroundColor).toBe("transparent");
+    unmount();
+
+    renderHeader({ ...DEVICE, isConnected: true, hasError: true });
+    expect(screen.getByTestId("device-header-accent").dataset.tone).toBe("fault");
+    expect(screen.getByTestId("device-header-accent").style.backgroundColor).toBe("var(--tone-fault)");
   });
 
   it("gives Paused its own badge word so it cannot contradict the status word", () => {
     renderHeader({ ...DEVICE, motionState: "Paused" });
 
     expect(screen.getByText("재생").nextSibling).toHaveTextContent("일시정지");
-    expect(screen.getByText("재생").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-accent)",
-    });
+    expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("var(--tone-active)");
     expect(
       screen.getByText("일시정지", { selector: ".text-2xl.font-bold" }),
     ).toBeInTheDocument();
   });
 
-  it("renders disconnected/OFF/Stopped badge text and colors", () => {
-    const { container } = renderHeader({
+  it("renders disconnected/OFF as offline grey and Stopped as neutral", () => {
+    renderHeader({
       ...DEVICE,
       isConnected: false,
       powerStatus: "OFF",
@@ -156,18 +160,13 @@ describe("DeviceHeader", () => {
     expect(screen.getByText("통신").nextSibling).toHaveTextContent("연결 끊김");
     expect(screen.getByText("릴레이").nextSibling).toHaveTextContent("OFF");
     expect(screen.getByText("재생").nextSibling).toHaveTextContent("정지");
-    expect(screen.getByText("통신").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-disconnected)",
-    });
-    expect(screen.getByText("릴레이").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-neutral)",
-    });
-    expect(screen.getByText("재생").nextSibling as HTMLElement).toHaveStyle({
-      color: "var(--conn-neutral)",
-    });
+    expect((screen.getByText("통신").nextSibling as HTMLElement).style.color).toBe("var(--tone-offline)");
+    expect((screen.getByText("릴레이").nextSibling as HTMLElement).style.color).toBe("var(--tone-offline)");
+    expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("hsl(var(--foreground))");
 
-    const accentBar = container.querySelector(".block") as HTMLElement;
-    expect(accentBar).toHaveStyle({ backgroundColor: "var(--conn-disconnected)" });
+    const accentBar = screen.getByTestId("device-header-accent");
+    expect(accentBar.dataset.tone).toBe("offline");
+    expect(accentBar.style.backgroundColor).toBe("var(--tone-offline)");
   });
 
   it("navigates to the previous/next device in deviceStore.order", () => {

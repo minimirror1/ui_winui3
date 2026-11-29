@@ -1,12 +1,12 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, Loader2, Pause, Play, WifiOff } from "lucide-react";
+import { AlertTriangle, Loader2, OctagonAlert, Pause, Play, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { deviceCardStatusBrush } from "@/lib/color";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
+import { TONE, deviceTone } from "@/lib/statusTone";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
@@ -55,7 +55,10 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
 
   const isDisconnected = device.isConnected === false;
   const isPlaying = device.motionState === "Playing";
-  const statusColor = deviceCardStatusBrush(device.cardStatus);
+  const isPaused = device.motionState === "Paused";
+  // ISA-101 calm colours (`lib/statusTone.ts`): Ready has no stripe, only abnormal states are saturated.
+  const tone = deviceTone(device);
+  const colors = TONE[tone];
 
   // Re-render once a second so "마지막 응답 n초 전" keeps counting up — only while there is
   // something to count (disconnected, and at least one status event has landed for this id) so a
@@ -115,6 +118,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   return (
     <article
       data-device-card={device.id}
+      data-tone={tone}
       onClick={handleCardClick}
       className={cn(
         "group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
@@ -124,8 +128,14 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       )}
     >
       <span
+        data-testid="device-card-stripe"
         className="absolute inset-y-0 left-0 w-[5px]"
-        style={{ backgroundColor: statusColor }}
+        // Paused keeps the active hue but dashes the stripe, so it does not read as Playing.
+        style={
+          tone === "active" && isPaused
+            ? { backgroundImage: `repeating-linear-gradient(to bottom, ${colors.stripe} 0 6px, transparent 6px 10px)` }
+            : { backgroundColor: colors.stripe }
+        }
         aria-hidden="true"
       />
 
@@ -136,11 +146,19 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           </p>
           <p
             className={cn(
-              "text-lg font-semibold leading-tight",
-              isDisconnected && "flex items-center gap-1.5 text-[hsl(var(--muted-foreground))]",
+              "flex items-center gap-1.5 text-lg font-semibold leading-tight",
+              isDisconnected && "text-[hsl(var(--muted-foreground))]",
             )}
+            style={tone === "fault" ? { color: colors.text } : undefined}
           >
-            {isDisconnected && <WifiOff size={16} aria-hidden="true" className="shrink-0" />}
+            {tone === "offline" && <WifiOff size={16} aria-hidden="true" className="shrink-0" />}
+            {tone === "fault" && <OctagonAlert size={16} aria-hidden="true" className="shrink-0" />}
+            {tone === "active" &&
+              (isPaused ? (
+                <Pause size={16} aria-hidden="true" className="shrink-0" style={{ color: colors.fill }} />
+              ) : (
+                <Play size={16} aria-hidden="true" className="shrink-0" style={{ color: colors.fill }} />
+              ))}
             {t(statusWordKey(device))}
           </p>
         </Link>
@@ -159,7 +177,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             className="h-full"
             style={{
               width: `${Math.round(device.motionProgress * 100)}%`,
-              backgroundColor: statusColor,
+              backgroundColor: colors.fill,
             }}
           />
         </div>
@@ -195,10 +213,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             )}
             {isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
           </Button>
+          {/* Stopping is normal operation, not an alarm: outline. Only the global stop-all stays red. */}
           <Button
             size="sm"
             className="gap-1.5"
-            variant={isPlaying ? "danger" : "outline"}
+            variant="outline"
             disabled={pending}
             onClick={() => void handleStop()}
           >

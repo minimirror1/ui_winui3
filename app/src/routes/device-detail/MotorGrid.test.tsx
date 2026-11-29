@@ -74,7 +74,7 @@ describe("MotorGrid", () => {
     expect(moveMotor).toHaveBeenCalledTimes(1);
   });
 
-  it("colors the error stripe/badge with --conn-motor-error, else transparent (MotorErrorBrush parity)", () => {
+  it("healthy motors are neutral (no fill, no green); errors keep --conn-motor-error + an alert icon (MotorErrorBrush parity, q10-c4-4)", () => {
     const { rerender } = render(<MotorGrid deviceId={3} />);
 
     const stripe = () =>
@@ -84,8 +84,11 @@ describe("MotorGrid", () => {
     expect(stripe().style.backgroundColor).toBe("transparent");
     const okBadge = screen.getByText("정상");
     expect(okBadge.className).not.toMatch(/bg-green-600/);
-    expect(okBadge.style.backgroundColor).toBe("var(--conn-success-bg)");
-    expect(okBadge.style.color).toBe("var(--conn-success-fg)");
+    expect(okBadge.dataset.tone).toBe("neutral");
+    expect(okBadge.style.backgroundColor).toBe("");
+    expect(okBadge.style.color).toBe("");
+    expect(okBadge.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(okBadge.querySelector("svg")).toBeNull();
 
     useDeviceDetailStore.setState({
       motors: [{ ...MOTOR, isError: true, status: "Overload" }],
@@ -96,6 +99,8 @@ describe("MotorGrid", () => {
     expect(stripe().style.backgroundColor).toBe("var(--conn-motor-error)");
     const errorBadge = screen.getByText("오류");
     expect(errorBadge.style.backgroundColor).toBe("var(--conn-motor-error)");
+    expect(errorBadge.dataset.tone).toBe("fault");
+    expect(errorBadge.querySelector(".lucide-triangle-alert")).not.toBeNull();
     expect(errorBadge.className).not.toMatch(/bg-red-500/);
     expect(stripe().className).not.toMatch(/bg-red-500/);
   });

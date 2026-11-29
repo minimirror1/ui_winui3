@@ -381,20 +381,16 @@ const CARD = "hsl(var(--card))";
  * `.dark` keeps the bright hex. Each pair names the call site it stands for.
  */
 const STATUS_TEXT_PAIRS: Pair[] = [
-  { fg: "var(--conn-accent)", bg: CARD, use: "DeviceHeader Play badge word while playing (motionStateBrush)" },
-  { fg: "var(--conn-neutral)", bg: CARD, use: "DeviceHeader Play/Relay badge word when idle/OFF, PowerTab OFF" },
-  { fg: "var(--conn-connected)", bg: CARD, use: "DeviceHeader Com badge word when connected" },
-  { fg: "var(--conn-disconnected)", bg: CARD, use: "DeviceHeader Com badge word when disconnected" },
-  { fg: "var(--conn-danger)", bg: CARD, use: "DeviceHeader Relay badge / PowerTab hero word when ON" },
-  { fg: "var(--conn-success)", bg: CARD, use: "PowerTab relay status word / unlocked badge (powerStatusBrush)" },
+  { fg: "var(--conn-neutral)", bg: CARD, use: "PowerTab locked relay badge word (boolToRelayLockBrush)" },
+  { fg: "var(--conn-success)", bg: CARD, use: "PowerTab unlocked badge (boolToRelayLockBrush)" },
   { fg: "var(--relay-unlocked-text)", bg: CARD, use: "PowerTab unlocked title" },
   { fg: "var(--relay-primary-text)", bg: CARD, use: "PowerTab locked title" },
   { fg: "var(--conn-success-fg)", bg: BACKGROUND, use: "success text (wizard, toasts, serial Live, send results)" },
   { fg: "var(--conn-success-fg)", bg: MUTED, use: "success text on a --muted fill" },
-  { fg: "var(--conn-success-fg)", bg: "var(--conn-success-bg)", use: "MotorGrid 정상 badge, wizard chips" },
+  { fg: "var(--conn-success-fg)", bg: "var(--conn-success-bg)", use: "wizard chips" },
   { fg: "var(--conn-caution-fg)", bg: CARD, use: "DeviceCard no-file / MissingDeviceCard retry line" },
   { fg: "var(--conn-caution-fg)", bg: "var(--conn-caution-bg)", use: "caution banner text" },
-  { fg: "var(--ops-match)", bg: BACKGROUND, use: "CompareDialog match count, DeviceChip mark, ServerPane saved badge" },
+  { fg: "var(--ops-match)", bg: BACKGROUND, use: "CompareDialog match count, DeviceChip mark, ServerPane saved badge (neutral since q10-c4-4)" },
   { fg: "var(--ops-diff)", bg: BACKGROUND, use: "CompareDialog diff count, DeviceChip mark" },
   { fg: "var(--ops-error)", bg: BACKGROUND, use: "CompareDialog error count, DeviceChip mark" },
   {
@@ -421,12 +417,7 @@ const STATUS_TEXT_PAIRS: Pair[] = [
 
 /** The same status colors as non-text indicators: card stripe, progress fill, dots, icons, thumb. */
 const STATUS_INDICATOR_PAIRS: Pair[] = [
-  ...["--conn-accent", "--conn-success", "--conn-fault", "--conn-neutral"].flatMap((token) => [
-    { fg: `var(${token})`, bg: CARD, use: `DeviceCard status stripe (${token})` },
-    { fg: `var(${token})`, bg: MUTED, use: `DeviceCard progress fill on its --muted track (${token})` },
-  ]),
-  { fg: "var(--conn-connected)", bg: BACKGROUND, use: "DeviceHeader accent bar / wizard connected dot" },
-  { fg: "var(--status-ready)", bg: BACKGROUND, use: "TimeSyncBadge synchronized dot" },
+  { fg: "var(--conn-connected)", bg: BACKGROUND, use: "wizard connected dot" },
   { fg: "var(--conn-success)", bg: CARD, use: "PowerTab lock icon border when unlocked" },
   { fg: "var(--ops-match)", bg: BACKGROUND, use: "DevicePane match check icon" },
   { fg: "var(--ops-diff)", bg: BACKGROUND, use: "DevicePane diff callout left border" },
@@ -461,7 +452,6 @@ describe("theme tokens: status / accent colors as text and indicators (q10-c3-1)
       ready: dark.get("--status-ready"),
       fault: dark.get("--status-fault"),
       connected: dark.get("--conn-connected"),
-      match: dark.get("--ops-match"),
       diff: dark.get("--ops-diff"),
       error: dark.get("--ops-error"),
       diffMuted: dark.get("--ops-diff-muted"),
@@ -471,7 +461,6 @@ describe("theme tokens: status / accent colors as text and indicators (q10-c3-1)
       ready: "#6ccb5f",
       fault: "#ff99a4",
       connected: "#4cc980",
-      match: "#4ade80",
       diff: "#fbbf24",
       error: "#ef4444",
       diffMuted: "#9ca3af",
@@ -513,6 +502,61 @@ describe("theme tokens: status / accent colors as text and indicators (q10-c3-1)
     expect(
       contrast(APP_CSS, "light", MUTED_FOREGROUND, CARD, { opacity: 0.6, behind: BACKGROUND }),
     ).toBeLessThan(TEXT_AA);
+  });
+});
+
+/**
+ * Status tones (q10-c4-4, `lib/statusTone.ts`): ISA-101 calm colours. Words in a tone colour must
+ * read at 4.5:1 on the card/page; stripes, progress fills, dots and icons at 3:1 on the card and on
+ * the --muted progress track. Neutral words use --foreground (covered above), neutral fills the grey.
+ */
+const TONE_TOKENS = ["--tone-neutral", "--tone-active", "--tone-caution", "--tone-fault", "--tone-offline"];
+const TONE_TEXT_PAIRS: Pair[] = TONE_TOKENS.filter((token) => token !== "--tone-neutral").flatMap((token) => [
+  { fg: `var(${token})`, bg: CARD, use: `status word / badge word on the card (${token})` },
+]);
+const TONE_INDICATOR_PAIRS: Pair[] = [
+  ...TONE_TOKENS.flatMap((token) => [
+    { fg: `var(${token})`, bg: CARD, use: `DeviceCard / DeviceHeader stripe, status icon (${token})` },
+    { fg: `var(${token})`, bg: MUTED, use: `DeviceCard progress fill on its --muted track (${token})` },
+  ]),
+  { fg: "var(--traffic-tx-active)", bg: BACKGROUND, use: "active traffic dot (TX / uplink)" },
+  { fg: "var(--traffic-rx-active)", bg: BACKGROUND, use: "active traffic dot (RX / downlink)" },
+  { fg: "var(--traffic-online)", bg: BACKGROUND, use: "ServerChip online dot" },
+  { fg: "var(--tone-caution)", bg: BACKGROUND, use: "TimeSyncBadge PC-clock alert icon" },
+];
+
+describe("theme tokens: status tones (q10-c4-4)", () => {
+  const cases = (pairs: Pair[]) =>
+    THEMES.flatMap((theme) => pairs.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })));
+
+  it.each(cases(TONE_TEXT_PAIRS))("$name is at least 4.5:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+  });
+
+  it.each(cases(TONE_INDICATOR_PAIRS))("$name is at least 3:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  it("the label on the neutral match / ok badge (--ops-match is the neutral tone) clears 4.5:1", () => {
+    for (const theme of THEMES) {
+      expect(themeVars(APP_CSS, theme).get("--ops-match")).toBe("var(--tone-neutral)");
+      expect(contrast(APP_CSS, theme, "var(--ops-status-badge-fg)", "var(--ops-match)")).toBeGreaterThanOrEqual(TEXT_AA);
+    }
+  });
+
+  it("keeps the five tones distinct where it matters: active, caution and fault never resolve to the same colour", () => {
+    for (const theme of THEMES) {
+      const vars = themeVars(APP_CSS, theme);
+      const resolve = (token: string) => {
+        let value = vars.get(token) ?? "";
+        for (let i = 0; i < 10 && value.startsWith("var("); i++) {
+          value = vars.get(value.slice(4, -1).trim()) ?? "";
+        }
+        return value;
+      };
+      const values = ["--tone-active", "--tone-caution", "--tone-fault"].map(resolve);
+      expect(new Set(values).size, theme).toBe(3);
+    }
   });
 });
 

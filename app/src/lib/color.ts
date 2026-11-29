@@ -8,49 +8,19 @@
  * properties at different call sites.
  */
 
-const TRANSPARENT = "transparent";
+import { TONE } from "./statusTone";
 
-/** `BoolToColorBrushConverter` — connected `#4CC980` green / disconnected `--status-offline` gray (WinUI `#808080`, darker/lighter per theme in `app.css` for contrast). */
-export function boolToColorBrush(isConnected: boolean): string {
-  return isConnected ? "var(--conn-connected)" : "var(--conn-disconnected)";
-}
+const TRANSPARENT = "transparent";
 
 /** `MotorErrorBrushConverter` — error `#DC3545` red / else transparent. */
 export function motorErrorBrush(isError: boolean): string {
   return isError ? "var(--conn-motor-error)" : TRANSPARENT;
 }
 
-/**
- * `DeviceCardStatusToBrushConverter` — Playing accent blue, Ready success green, Fault critical
- * red, else (including unknown status) `ThemeAwareBrushes.NeutralBrush`.
+/*
+ * Device card / motion / power / connection colours moved to `lib/statusTone.ts` (q10-c4-4): the
+ * WinUI converters painted healthy states green, which ISA-101 calm colours reserve for nothing.
  */
-export function deviceCardStatusBrush(status: string): string {
-  switch (status) {
-    case "Playing":
-      return "var(--conn-accent)";
-    case "Ready":
-      return "var(--conn-success)";
-    case "Fault":
-      return "var(--conn-fault)";
-    default:
-      return "var(--conn-neutral)";
-  }
-}
-
-/** `MotionStateToBrushConverter` — Playing|Paused → accent blue, else neutral. */
-export function motionStateBrush(state: string): string {
-  return state === "Playing" || state === "Paused" ? "var(--conn-accent)" : "var(--conn-neutral)";
-}
-
-/** `PowerStatusToBrushConverter` — `"ON"` (case-insensitive) → success green, else neutral. */
-export function powerStatusBrush(status: string | null | undefined): string {
-  return status?.toUpperCase() === "ON" ? "var(--conn-success)" : "var(--conn-neutral)";
-}
-
-/** `PowerStatusToDangerBrushConverter` — `"ON"` (case-insensitive) → red-400, else neutral. */
-export function powerStatusDangerBrush(status: string | null | undefined): string {
-  return status?.toUpperCase() === "ON" ? "var(--conn-danger)" : "var(--conn-neutral)";
-}
 
 /** `BoolToRelayLockBrushConverter` — unlocked (`true`) → success green, else neutral. */
 export function boolToRelayLockBrush(isUnlocked: boolean): string {
@@ -77,12 +47,11 @@ export function relayLockTitleBrush(isUnlocked: boolean): string {
 }
 
 /**
- * `SystemFillColorSuccessBrush` / `SystemFillColorCriticalBrush` (Fluent, `DeviceDetailPage.xaml:
- * 787-790`) — error-status ellipse fill: no error → success (reuses `--conn-success-fg` from
- * Phase 34's MotorGrid OK badge), error → critical red.
+ * `SystemFillColorCriticalBrush` (Fluent, `DeviceDetailPage.xaml:787-790`) — error-status ellipse
+ * fill: error → critical red; no error → the neutral tone (WinUI used success green, q10-c4-4).
  */
 export function deviceErrorEllipseBrush(hasError: boolean): string {
-  return hasError ? "var(--conn-critical)" : "var(--conn-success-fg)";
+  return hasError ? "var(--conn-critical)" : TONE.neutral.fill;
 }
 
 /** `OpsDiffHighlightConverter` — diff row background: amber (alpha 45/255) / else transparent. */
@@ -90,7 +59,7 @@ export function opsDiffHighlight(isDiff: boolean): string {
   return isDiff ? "var(--ops-diff-highlight)" : TRANSPARENT;
 }
 
-/** `OpsCompareStatusToBrushConverter` — Match green, Diff amber, else (Error, incl. unknown) red. */
+/** `OpsCompareStatusToBrushConverter` — Match neutral (`--ops-match`, was green), Diff amber, else (Error, incl. unknown) red. */
 export function opsCompareStatusBrush(status: string): string {
   switch (status) {
     case "match":
@@ -107,7 +76,7 @@ export function opsDiffDayTextBrush(isDiff: boolean): string {
   return isDiff ? "var(--ops-diff)" : "var(--ops-diff-muted)";
 }
 
-/** `OpsDeviceStatusBadgeToBrushConverter` — ok green, diff amber, err red, else (idle) muted. */
+/** `OpsDeviceStatusBadgeToBrushConverter` — ok neutral (`--ops-match`, was green), diff amber, err red, else (idle) muted. */
 export function opsDeviceStatusBadgeBrush(status: string): string {
   switch (status) {
     case "ok":

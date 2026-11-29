@@ -2,9 +2,9 @@ import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import { boolToColorBrush, motionStateBrush, powerStatusDangerBrush } from "@/lib/color";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
+import { TONE, connectionTone, deviceTone, motionTone, powerTone } from "@/lib/statusTone";
 import { useDeviceStore } from "@/stores/deviceStore";
 
 /** Same priority and keys as the dashboard tile's status word (`DeviceCard.tsx`). */
@@ -25,7 +25,7 @@ function statusWordKey(device: DeviceDto | null): string {
 
 /**
  * The Play badge's state word. `Paused` gets its own word so the badge cannot read "정지" while
- * `motionStateBrush` colours it as active and the status word above says "일시정지".
+ * `motionTone` colours it as active and the status word above says "일시정지".
  */
 function playBadgeKey(motionState: string | undefined): string {
   if (motionState === "Playing") return "DeviceCard_Status_Playing";
@@ -66,12 +66,16 @@ export function DeviceHeader({
   const index = device ? order.indexOf(device.id) : -1;
   const prevId = index > 0 ? order[index - 1] : undefined;
   const nextId = index >= 0 && index < order.length - 1 ? order[index + 1] : undefined;
+  // Same tone as the dashboard card's stripe (`lib/statusTone.ts`): none while healthy.
+  const tone = device ? deviceTone(device) : "offline";
 
   return (
     <div className="grid grid-cols-[4px_1fr] overflow-hidden rounded-lg">
       <span
-        className="block"
-        style={{ backgroundColor: boolToColorBrush(device?.isConnected ?? false) }}
+        data-testid="device-header-accent"
+        data-tone={tone}
+        className="block bg-[hsl(var(--card))]"
+        style={{ backgroundColor: TONE[tone].stripe }}
         aria-hidden="true"
       />
       <div className="flex flex-wrap items-center justify-between gap-4 bg-[hsl(var(--card))] px-4 py-3">
@@ -115,17 +119,17 @@ export function DeviceHeader({
           <StateBadge
             label={t("DeviceDetail_Badge_Com")}
             state={t(device?.isConnected ? "Status_Connected" : "Status_Disconnected")}
-            color={boolToColorBrush(device?.isConnected ?? false)}
+            color={TONE[connectionTone(device?.isConnected ?? false)].text}
           />
           <StateBadge
             label={t("DeviceDetail_Badge_Relay")}
             state={device?.powerStatus?.toUpperCase() === "ON" ? "ON" : "OFF"}
-            color={powerStatusDangerBrush(device?.powerStatus)}
+            color={TONE[powerTone(device?.powerStatus)].text}
           />
           <StateBadge
             label={t("DeviceDetail_Badge_Play")}
             state={t(playBadgeKey(device?.motionState))}
-            color={motionStateBrush(device?.motionState ?? "Idle")}
+            color={TONE[motionTone(device?.motionState ?? "Idle")].text}
           />
         </div>
       </div>

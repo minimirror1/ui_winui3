@@ -53,13 +53,13 @@
   /*
    * MainWindow.xaml.cs RxActiveTrafficBrush / TxActiveTrafficBrush / ServerOnlineBrush /
    * LightInactiveTrafficBrush — the traffic-dot colors (`shell/ActivityDot.tsx`). The legacy app
-   * used one fixed ARGB set for both themes (#33d1c4 / #ffa33a / #4cd964), but those are ~2:1 on
-   * white and ~1.1:1 against the faded idle grey, so a light-theme dot was hard to tell on from
-   * off. Light uses darker variants (≥3:1 on white); `.dark` below keeps the legacy values.
+   * used one fixed ARGB set for both themes (#33d1c4 / #ffa33a / #4cd964). q10-c4-4 (ISA-101 calm
+   * colours): activity is the one subdued active accent in both themes — TX/RX carry text labels —
+   * instead of teal/orange/green. Only the idle grey differs per theme.
    */
-  --traffic-rx-active: #0f9f94;
-  --traffic-tx-active: #e07b00;
-  --traffic-online: #1f9d3a;
+  --traffic-rx-active: var(--tone-active);
+  --traffic-tx-active: var(--tone-active);
+  --traffic-online: var(--tone-active);
   --traffic-idle: #787878;
 
   /*
@@ -71,16 +71,12 @@
   /* Light status colors double as TEXT (header badges, PowerTab, compare counts), so light uses
      darker variants that clear 4.5:1 on --background/--card/--muted; `.dark` restores the legacy hex. */
   --conn-connected: #107c41; /* BoolToColorBrushConverter: connected — legacy #4cc980 (2.1:1 on white) */
-  --conn-disconnected: var(--status-offline); /* BoolToColorBrushConverter: disconnected */
   --conn-motor-error: #dc3545; /* MotorErrorBrushConverter: error */
-  --conn-accent: var(--status-running); /* DeviceCardStatus.Playing / MotionState Playing|Paused */
-  --conn-success: var(--status-ready); /* DeviceCardStatus.Ready / PowerStatus "ON" / relay unlocked */
-  --conn-fault: var(--status-fault); /* DeviceCardStatus.Fault */
-  --conn-danger: var(--danger); /* PowerStatusToDangerBrushConverter: "ON" */
+  --conn-success: var(--status-ready); /* relay unlocked (BoolToRelayLockBrush) */
   --conn-neutral: #6b7280; /* ThemeAwareBrushes.NeutralBrush — light */
   /* Light: darker than the WinUI #4ade80 / #fbbf24 / #ef4444 / #9ca3af (1.7 / 1.7 / 3.8 / 2.5:1 as
      text) — they are text (compare counts, chip marks, saved badge) as well as badge fills. */
-  --ops-match: #107c41; /* OpsCompareStatusToBrushConverter: Match / OpsDeviceStatusBadge "ok" */
+  --ops-match: var(--tone-neutral); /* Match / badge "ok" — q10-c4-4: neutral (was green), ✓ mark + label */
   --ops-diff: #9d5d00; /* OpsCompareStatusToBrushConverter: Diff / OpsDiffDayText / badge "diff" */
   --ops-error: #b91c1c; /* OpsCompareStatusToBrushConverter: else (Error) / badge "err" */
   --ops-diff-muted: #6b7280; /* OpsDiffDayTextBrushConverter: else (muted) */
@@ -193,15 +189,15 @@
   /* Light: the WinUI cyan/green/pink (#60cdff / #6ccb5f / #ff99a4, ~1.8–2.0:1 on white) are text in
      the header badges and PowerTab, so light uses Fluent's darker accent/success/critical; `.dark`
      restores the WinUI hex. */
-  --status-running: #005fb8; /* --conn-accent above — Playing */
+  --status-running: #005fb8; /* --tone-active below — Playing */
   --status-ready: #0f7b0f; /* --conn-success above (= --conn-success-fg light) */
-  --status-fault: #c42b1c; /* --conn-fault above (= --conn-critical light) */
+  --status-fault: #c42b1c; /* --tone-fault below (= --conn-critical light) */
   /* Light is #6b6b6b, not WinUI's #808080 (3.95:1 on the page): it is the status bar's text color
      while disconnected, also on the --muted hover fill of its connection trigger. `.dark` has its own. */
-  --status-offline: #6b6b6b; /* --conn-disconnected above */
+  --status-offline: #6b6b6b; /* --tone-offline below */
   /* Light is #c42b1c (= --conn-critical): red-400 was 2.77:1 as error text and under a white Button
      label. `.dark` keeps #f87171 with a dark label. */
-  --danger: #c42b1c; /* --conn-danger above */
+  --danger: #c42b1c; /* variant="danger" Button (stop-all) */
   --danger-foreground: 0 0% 100%; /* label on a `variant="danger"` Button */
   /* --conn-caution-fg is the only pending/caution color already in the file (#9d5d00 light /
      #fce100 dark via the .dark override below) — alias it one-directionally rather than
@@ -219,6 +215,17 @@
   /* No distinct third text level exists yet; aliases --conn-neutral (ThemeAwareBrushes.NeutralBrush),
      already a de-emphasized neutral gray/white in both themes. */
   --text-3: var(--conn-neutral);
+
+  /*
+   * Status tones (q10-c4-4, `lib/statusTone.ts`): ISA-101 calm colours — healthy states are grey,
+   * saturated colour only for abnormal ones. Aliases only, so `.dark` resolves them through the
+   * overrides it already has. Neutral is the opaque --muted-foreground grey (a fill under a label).
+   */
+  --tone-neutral: hsl(var(--muted-foreground));
+  --tone-active: var(--status-running);
+  --tone-caution: var(--conn-caution-fg);
+  --tone-fault: var(--status-fault);
+  --tone-offline: var(--status-offline);
 }
 
 .dark {
@@ -247,10 +254,7 @@
   /* DarkTxBrush / DarkRxBrush. */
   --serial-tx: 209 57% 63%;
   --serial-rx: 155 42% 60%;
-  /* Legacy fixed traffic ARGB (bright, fine on dark) + MainWindow.xaml.cs DarkInactiveTrafficBrush. */
-  --traffic-rx-active: #33d1c4;
-  --traffic-tx-active: #ffa33a;
-  --traffic-online: #4cd964;
+  /* MainWindow.xaml.cs DarkInactiveTrafficBrush; the active dots follow --tone-active. */
   --traffic-idle: #737373;
   /* ThemeAwareBrushes.NeutralBrush — dark. WinUI alpha 92/255 white was 3.3:1 as badge/PowerTab
      text; 50% is 5.3:1 on --background/--card. */
@@ -343,7 +347,6 @@
   --status-ready: #6ccb5f;
   --status-fault: #ff99a4;
   --conn-connected: #4cc980;
-  --ops-match: #4ade80;
   --ops-diff: #fbbf24;
   --ops-error: #ef4444;
   --ops-diff-muted: #9ca3af;

@@ -217,11 +217,11 @@ describe("PowerTab", () => {
     expect(screen.queryByText("Main Power")).not.toBeInTheDocument();
   });
 
-  it("colors the hero LED/status text with --conn-danger/--conn-neutral (PowerStatusToDangerBrush parity)", () => {
+  it("colors the hero status text neutral when ON and offline grey when OFF, never alarm red (q10-c4-4)", () => {
     const { rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
 
     const statusText = screen.getAllByText("OFF")[0];
-    expect(statusText).toHaveStyle({ color: "var(--conn-neutral)" });
+    expect(statusText.style.color).toBe("var(--tone-offline)");
     expect(statusText.className).not.toMatch(/text-red-500|text-\[hsl\(var\(--muted-foreground\)\)\]/);
 
     act(() => {
@@ -229,17 +229,17 @@ describe("PowerTab", () => {
     });
     rerender(<PowerTab deviceId={DEVICE_ID} />);
     const onText = screen.getAllByText("ON")[0];
-    expect(onText).toHaveStyle({ color: "var(--conn-danger)" });
+    expect(onText.style.color).toBe("hsl(var(--foreground))");
     expect(onText.className).not.toMatch(/text-red-500/);
   });
 
-  it("colors the secondary relay-status text with --conn-success/--conn-neutral (PowerStatusToBrush parity)", () => {
+  it("colors the secondary relay-status text neutral when ON, not success green (q10-c4-4)", () => {
     useDeviceDetailStore.setState({ device: device({ powerStatus: "ON" }) });
     render(<PowerTab deviceId={DEVICE_ID} />);
 
     const statusCells = screen.getAllByText("ON");
     const secondary = statusCells[statusCells.length - 1];
-    expect(secondary).toHaveStyle({ color: "var(--conn-success)" });
+    expect(secondary.style.color).toBe("hsl(var(--foreground))");
     expect(secondary.className).not.toMatch(/text-emerald-600/);
   });
 
@@ -304,13 +304,13 @@ describe("PowerTab", () => {
     expect(errorBox.className).not.toMatch(/relay-icon-bg/);
   });
 
-  it("colors the error ellipse with --conn-success-fg/--conn-critical (SystemFillColorSuccess/Critical parity)", async () => {
+  it("colors the error ellipse neutral when healthy and --conn-critical on error (q10-c4-4)", async () => {
     const { container, rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
 
     const ellipse = container.querySelector(
       'span[aria-hidden="true"].shrink-0.rounded-full',
     ) as HTMLElement;
-    expect(ellipse.style.backgroundColor).toBe("var(--conn-success-fg)");
+    expect(ellipse.style.backgroundColor).toBe("var(--tone-neutral)");
     expect(ellipse.className).not.toMatch(/bg-emerald-500|bg-red-500/);
 
     await act(async () => {

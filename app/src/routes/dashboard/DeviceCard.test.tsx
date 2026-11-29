@@ -275,22 +275,72 @@ describe("DeviceCard", () => {
     expect(screen.getByText("마지막 응답 5초 전")).toBeInTheDocument();
   });
 
-  it("colors the status bar with --conn-success for Ready and --conn-fault for Fault (DeviceCardStatusToBrushConverter parity)", () => {
-    const { container, rerender } = render(
+  // ISA-101 calm colours (q10-c4-4): healthy is grey/no stripe, colour only for active and abnormal states.
+  it.each([
+    ["Ready (stopped)", { motionState: "Stopped" }, "neutral", "transparent", "var(--tone-neutral)"],
+    ["Idle", { motionState: "Idle", cardStatus: "Idle" }, "neutral", "transparent", "var(--tone-neutral)"],
+    ["Playing", { motionState: "Playing", cardStatus: "Playing" }, "active", "var(--tone-active)", "var(--tone-active)"],
+    ["error", { hasError: true, cardStatus: "Fault" }, "fault", "var(--tone-fault)", "var(--tone-fault)"],
+    ["no response", { isConnected: false, cardStatus: "Fault" }, "offline", "var(--tone-offline)", "var(--tone-offline)"],
+  ] as const)("%s: tone %s, stripe %s, progress %s", (_name, patch, tone, stripe, fill) => {
+    const { container } = render(
       <MemoryRouter>
-        <DeviceCard device={{ ...device, cardStatus: "Ready" }} />
+        <DeviceCard device={{ ...device, ...patch }} />
       </MemoryRouter>,
     );
-    const readyBar = container.querySelector('[aria-hidden="true"]') as HTMLElement;
-    expect(readyBar.style.backgroundColor).toBe("var(--conn-success)");
+    const article = container.querySelector("article") as HTMLElement;
+    expect(article.dataset.tone).toBe(tone);
+    expect(screen.getByTestId("device-card-stripe").style.backgroundColor).toBe(stripe);
+    const progress = article.querySelector('[style*="width"]') as HTMLElement;
+    expect(progress.style.backgroundColor).toBe(fill);
+  });
 
-    rerender(
+  it("paused keeps the active hue but dashes the stripe and shows a Pause icon, so it is not read as playing", () => {
+    const { container } = render(
       <MemoryRouter>
-        <DeviceCard device={{ ...device, cardStatus: "Fault" }} />
+        <DeviceCard device={{ ...device, motionState: "Paused", cardStatus: "Playing" }} />
       </MemoryRouter>,
     );
-    const faultBar = container.querySelector('[aria-hidden="true"]') as HTMLElement;
-    expect(faultBar.style.backgroundColor).toBe("var(--conn-fault)");
+    const stripe = screen.getByTestId("device-card-stripe");
+    expect(container.querySelector("article")?.dataset.tone).toBe("active");
+    expect(stripe.style.backgroundColor).toBe("");
+    expect(stripe.style.backgroundImage).toContain("repeating-linear-gradient");
+    expect(stripe.style.backgroundImage).toContain("var(--tone-active)");
+    const word = screen.getByText("일시정지", { selector: "p" });
+    expect(word.querySelector(".lucide-pause")).not.toBeNull();
+  });
+
+  it("a fault is never colour alone: the status word is red and carries an alert icon", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, hasError: true, cardStatus: "Fault" }} />
+      </MemoryRouter>,
+    );
+    const word = screen.getByText("오류", { selector: "p" });
+    expect(word.style.color).toBe("var(--tone-fault)");
+    expect(word.querySelector(".lucide-octagon-alert")).not.toBeNull();
+  });
+
+  it("a healthy card has no status icon and no coloured status word", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+    const word = screen.getByText("정지", { selector: "p" });
+    expect(word.style.color).toBe("");
+    expect(word.querySelector("svg")).toBeNull();
+  });
+
+  it("the per-card Stop button is an outline control, not the alarm red, even while playing", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing", cardStatus: "Playing" }} />
+      </MemoryRouter>,
+    );
+    const stop = screen.getByRole("button", { name: "정지" });
+    expect(stop.className).not.toContain("--danger");
+    expect(stop.className).toContain("border");
   });
 
   it("never renders a source badge", () => {
