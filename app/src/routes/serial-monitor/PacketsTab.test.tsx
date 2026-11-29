@@ -187,7 +187,7 @@ describe("PacketsTab", () => {
     expect(values("송신 ID")).toEqual(["전체", "0", "1", "2"]);
     expect(values("수신 ID")).toEqual(["전체", "0", "1"]);
     // A frame with no command adds no blank entry.
-    expect(values("Command")).toEqual(["All", "PING", "PONG"]);
+    expect(values("명령")).toEqual(["전체", "PING", "PONG"]);
     expect(values("방향")).toEqual(["전체", "↑ 송신", "↓ 수신"]);
   });
 
@@ -204,13 +204,13 @@ describe("PacketsTab", () => {
     expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining("PONG")]);
     pick("송신 ID", "all");
 
-    pick("Command", "PING");
+    pick("명령", "PING");
     expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining("PING")]);
-    pick("Command", "all");
+    pick("명령", "all");
 
-    pick("Status", "ok");
+    pick("상태", "ok");
     expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining("PONG")]);
-    pick("Status", "all");
+    pick("상태", "all");
 
     fireEvent.click(screen.getByRole("switch", { name: "오류만" }));
     expect(rows()).toHaveLength(1);

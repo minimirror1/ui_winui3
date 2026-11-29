@@ -1,27 +1,19 @@
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import { formatIsoDateTime } from "@/lib/format";
-
-/** `FormatTime` — `hh:mm:ss`. */
-function formatTime(ms: number): string {
-  const totalSeconds = Math.max(Math.floor(ms / 1000), 0);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
-}
+import { formatIsoDateTime, timeSpanToShortString } from "@/lib/format";
 
 /**
  * Port of the file-info card (`DeviceDetailPage.xaml:297-339`). Data Points comes from the
  * GET_FILES listing; Total Duration and Created At are whatever the device status reported, and
- * read "Unavailable" while that is zero/absent.
+ * read "Unavailable" while that is zero/absent. The duration uses the same mm:ss form as the
+ * dashboard card and the motion control card.
  */
 export function FileInfoCard({ device }: { device: DeviceDto | null }) {
   const { t, i18n } = useTranslation();
   const unavailable = t("DeviceDetail_Unavailable");
 
   const totalDuration =
-    !device || device.motionTotalTimeMs === 0 ? unavailable : formatTime(device.motionTotalTimeMs);
+    !device || device.motionTotalTimeMs === 0 ? unavailable : timeSpanToShortString(device.motionTotalTimeMs);
   const dataPoints = String(device?.motionDataCount ?? 0);
   const createdAt =
     !device || !device.motionCreatedAt ? unavailable : formatIsoDateTime(device.motionCreatedAt, i18n.language);

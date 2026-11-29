@@ -79,7 +79,7 @@ describe("SerialMonitorPage", () => {
 
     expect(screen.getByRole("tab", { name: "시리얼" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("기록된 트래픽이 없어요.")).toBeInTheDocument();
-    const liveBadge = screen.getByText("LIVE");
+    const liveBadge = screen.getByText("실시간");
     expect(liveBadge.className).toContain("text-[var(--conn-success-fg)]");
     expect(liveBadge.className).not.toContain("142_71");
     expect(screen.getByText("Total")).toHaveTextContent("Total 0");
@@ -149,7 +149,7 @@ describe("SerialMonitorPage", () => {
       fireEvent.click(screen.getByRole("tab", { name: "패킷" }));
 
       expect(screen.getByLabelText("방향")).toBeInTheDocument();
-      expect(screen.getByLabelText("Command")).toBeInTheDocument();
+      expect(screen.getByLabelText("명령")).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: ">[09:15:00.828] cmd=PING src=0 tar=1 status=-" }),
       ).toBeInTheDocument();

@@ -111,9 +111,11 @@ export function StopAllButton() {
         onClick={() => setOpen(true)}
       >
         <span className="truncate">{count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_Button")}</span>
-        <Kbd tone="inherit" aria-hidden="true" className="hidden shrink-0 lg:inline-flex">
-          Esc
-        </Kbd>
+        {/* Wrapper owns the visibility: a `hidden` passed to Kbd would lose to its base
+            `inline-flex` because `cn` does not merge conflicting utilities. */}
+        <span aria-hidden="true" className="hidden shrink-0 lg:inline-flex">
+          <Kbd tone="inherit">Esc</Kbd>
+        </span>
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>

@@ -93,19 +93,20 @@ describe("OperatingHoursSummary", () => {
     expect(await itemWith("장치 적용 완료 · 어제 18:02 (12/12대)")).toHaveAttribute("data-tone", "neutral");
   });
 
-  it("keeps every item on one ellipsizing line with its full text in the title, and the button out of the squeeze", async () => {
+  it("wraps whole items inside the flexible area instead of ellipsizing, with the button out of the flow", async () => {
     backend();
     writeApplyRecord(record());
     render(<OperatingHoursSummary />);
 
     const apply = await itemWith("장치 적용 완료 · 어제 18:02 (12/12대)");
-    expect(apply).toHaveAttribute("title", "장치 적용 완료 · 어제 18:02 (12/12대)");
-    expect(apply).toHaveClass("min-w-0");
-    expect(screen.getByText("장치 적용 완료 · 어제 18:02 (12/12대)")).toHaveClass("truncate");
+    expect(apply).toHaveClass("whitespace-nowrap");
+    expect(screen.getByText("장치 적용 완료 · 어제 18:02 (12/12대)")).not.toHaveClass("truncate");
+    expect(await itemWith(/^서버 기준 · \d\d:\d\d 확인$/)).toHaveClass("whitespace-nowrap");
     const row = apply.parentElement!;
-    expect(row).toHaveClass("flex-1");
-    expect(row).not.toHaveClass("flex-wrap");
-    expect(await itemWith("오늘 09:00–22:00 · 영업 중")).toHaveClass("shrink-0");
+    expect(row).toHaveClass("flex-1", "min-w-0", "flex-wrap");
+    expect(row.parentElement).not.toHaveClass("flex-wrap");
+    expect(row.parentElement).toHaveClass("items-center");
+    expect(row.querySelector(".truncate")).toBeNull();
     const buttons = screen.getByRole("button", { name: "운영시간 열기" }).parentElement!;
     expect(buttons).toHaveClass("shrink-0", "whitespace-nowrap");
     expect(row.contains(buttons)).toBe(false);

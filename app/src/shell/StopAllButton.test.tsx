@@ -360,7 +360,11 @@ describe("StopAllButton — count label and shortcut hint", () => {
     expect(button).toHaveAttribute("aria-keyshortcuts", "Escape");
     const kbd = button.querySelector("kbd");
     expect(kbd).toHaveTextContent("Esc");
-    expect(kbd).toHaveAttribute("aria-hidden", "true");
+    // Visibility lives on a wrapper: `hidden` on the Kbd itself would lose to its base `inline-flex`.
+    const cap = kbd!.parentElement!;
+    expect(cap).toHaveAttribute("aria-hidden", "true");
+    expect(cap.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:inline-flex"]));
+    expect(kbd!.className.split(" ")).not.toContain("hidden");
   });
 
   it.each([

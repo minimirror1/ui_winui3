@@ -24,7 +24,7 @@ describe("FileInfoCard", () => {
   it("shows the formatted duration and a localized 24-hour created-at, not the raw ISO text", () => {
     render(<FileInfoCard device={DEVICE} />);
 
-    expect(screen.getByText("00:01:05")).toBeInTheDocument();
+    expect(screen.getByText("01:05")).toBeInTheDocument(); // same mm:ss as the dashboard card
     const createdAt = formatDateTime(Date.parse("2026-05-11T10:00:00Z"), "ko");
     expect(createdAt).toMatch(/^2026\. 5\. 1[12]\. \d{2}:\d{2}$/);
     expect(screen.getByText(createdAt)).toBeInTheDocument();

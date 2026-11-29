@@ -62,6 +62,19 @@ describe("i18n key parity", () => {
     expect({ onlyInKo, onlyInEn }).toEqual({ onlyInKo: [], onlyInEn: [] });
   });
 
+  it("translates every ko value that is not just proper nouns, units or placeholders", () => {
+    // Terms Korean operators read as-is; anything else identical to en.json is an untranslated label.
+    const KEEP = /\b(?:COM|CRC|ID|PC|MB|ms|HH|MM|XBee|DigiMesh|English|X-API-Key|Bearer)\b/g;
+    const ko = koJson as Record<string, string>;
+    const en = enJson as Record<string, string>;
+    const untranslated = Object.keys(ko).filter(
+      (key) =>
+        ko[key] === en[key] &&
+        /[A-Za-z]/.test(ko[key].replace(/\{\{\w+\}\}|\$t\([^)]*\)/g, "").replace(KEEP, "")),
+    );
+    expect(untranslated).toEqual([]);
+  });
+
   it("gives each Update_* string the same {{placeholders}} in both languages", () => {
     const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
     const ko = koJson as Record<string, string>;
