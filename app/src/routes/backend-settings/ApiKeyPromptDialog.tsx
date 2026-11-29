@@ -6,7 +6,15 @@ import { Input } from "@/components/ui/input";
 import { setApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useConnectionTestStore } from "@/stores/connectionTestStore";
-import { useToastStore } from "@/stores/toastStore";
+import type { BackendConnectionTestOverallDto } from "@/ipc/BackendConnectionTestOverallDto";
+import { useToastStore, type ToastVariant } from "@/stores/toastStore";
+
+const OVERALL_TOAST_VARIANT: Record<BackendConnectionTestOverallDto, ToastVariant> = {
+  Pass: "success",
+  Warn: "warning",
+  Fail: "error",
+  Cancelled: "info",
+};
 
 export interface ApiKeyPromptDialogProps {
   open: boolean;
@@ -64,7 +72,9 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
         .then(() => {
           const r = useConnectionTestStore.getState().report;
           if (r) {
-            useToastStore.getState().show(t(`BackendTest_Overall_${r.overall}`, { totalMs: Math.round(r.totalMs) }));
+            useToastStore.getState().show(t(`BackendTest_Overall_${r.overall}`, { totalMs: Math.round(r.totalMs) }), {
+              variant: OVERALL_TOAST_VARIANT[r.overall],
+            });
           }
         });
     } else {

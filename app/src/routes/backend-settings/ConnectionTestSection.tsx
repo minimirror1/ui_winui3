@@ -143,7 +143,7 @@ export function ConnectionTestSection() {
     }
     try {
       await writeText(formatConnectionTestLog(report, t));
-      useToastStore.getState().show(t("BackendTest_LogCopied"));
+      useToastStore.getState().show(t("BackendTest_LogCopied"), { variant: "success" });
     } catch {
       // No Tauri backend (tests / web preview) — nothing to show beyond the attempt.
     }

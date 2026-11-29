@@ -153,8 +153,11 @@ describe("ipc/updater — commands", () => {
     await expect(appFrontendReady()).rejects.toThrow("no updater");
     expect(useToastStore.getState().toasts).toHaveLength(0);
 
-    await expect(updaterCheckNow()).rejects.toThrow("no updater");
-    await expect(updaterInstallNow()).rejects.toThrow("no updater");
+    // Distinct messages: identical sticky error toasts collapse into one.
+    tauriInvokeMock.mockRejectedValueOnce(new Error("check failed"));
+    tauriInvokeMock.mockRejectedValueOnce(new Error("install failed"));
+    await expect(updaterCheckNow()).rejects.toThrow("check failed");
+    await expect(updaterInstallNow()).rejects.toThrow("install failed");
     expect(useToastStore.getState().toasts).toHaveLength(2);
   });
 });

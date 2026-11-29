@@ -134,7 +134,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const handleCopyLog = async () => {
     try {
       await writeText(formatScanLogText(scanLog, t));
-      useToastStore.getState().show(t("ScanDialog_LogCopied"));
+      useToastStore.getState().show(t("ScanDialog_LogCopied"), { variant: "success" });
     } catch {
       // No Tauri backend (tests / web preview) — nothing to show beyond the attempt.
     }

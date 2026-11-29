@@ -59,7 +59,7 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
       set({ list, loadError: null });
       useToastStore
         .getState()
-        .show(i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length }));
+        .show(i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length }), { variant: "success" });
     } finally {
       set({ saving: false });
     }
@@ -72,7 +72,7 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
       set({ list, loadError: null });
       useToastStore
         .getState()
-        .show(i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length }));
+        .show(i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length }), { variant: "success" });
     } finally {
       set({ saving: false });
     }
@@ -81,6 +81,6 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
   clear: async () => {
     await savedDevicesClear();
     set({ list: null, loadError: null });
-    useToastStore.getState().show(i18n.t("SavedDevices_Toast_Cleared"));
+    useToastStore.getState().show(i18n.t("SavedDevices_Toast_Cleared"), { variant: "success" });
   },
 }));

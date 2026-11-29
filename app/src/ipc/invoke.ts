@@ -44,7 +44,7 @@ export function localizeRawErrorMessage(message: string): string {
 export function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   return tauriInvoke<T>(cmd, args, options).catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
-    useToastStore.getState().show(localizeRawErrorMessage(message));
+    useToastStore.getState().show(localizeRawErrorMessage(message), { variant: "error" });
     throw err;
   });
 }

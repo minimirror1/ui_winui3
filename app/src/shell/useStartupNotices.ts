@@ -29,7 +29,7 @@ export function useStartupNotices() {
     settingsTakeStartupNotices()
       .then((notices) => {
         for (const notice of notices) {
-          useToastStore.getState().show(startupNoticeMessage(notice), { persistent: true });
+          useToastStore.getState().show(startupNoticeMessage(notice), { variant: "warning", persistent: true });
         }
       })
       .catch(() => {

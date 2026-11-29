@@ -64,6 +64,7 @@ describe("shell — useStartupNotices", () => {
     const [toast] = useToastStore.getState().toasts;
     expect(toast.message).toContain("backend-settings.json");
     expect(toast.message).toContain("is still at /data/backend-settings.json");
+    expect(toast).toMatchObject({ variant: "warning", persistent: true });
   });
 
   it("shows nothing when no settings file was reset", async () => {

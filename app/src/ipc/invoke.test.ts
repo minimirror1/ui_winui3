@@ -29,7 +29,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     await expect(invoke("device_ping")).rejects.toThrow("device not found");
 
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "device not found" }),
+      expect.objectContaining({ message: "device not found", variant: "error", persistent: true }),
     ]);
   });
 

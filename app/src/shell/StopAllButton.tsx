@@ -68,7 +68,7 @@ export function StopAllButton() {
               failed: failedIds.length,
               ids: failedIds.map(intToPaddedId).join(", "),
             });
-      useToastStore.getState().show(message);
+      useToastStore.getState().show(message, { variant: failedIds.length === 0 ? "success" : "error" });
     } finally {
       setPending(false);
       setOpen(false);

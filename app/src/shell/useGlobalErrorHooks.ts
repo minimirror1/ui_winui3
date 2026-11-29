@@ -24,7 +24,7 @@ export function useGlobalErrorHooks(): void {
       }
       lastMessage = message;
       lastMessageAt = now;
-      useToastStore.getState().show(i18n.t("GlobalErrorHooks_Toast"));
+      useToastStore.getState().show(i18n.t("GlobalErrorHooks_Toast"), { variant: "error" });
       return true;
     }
 

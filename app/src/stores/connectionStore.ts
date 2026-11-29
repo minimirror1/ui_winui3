@@ -65,7 +65,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     // user-initiated disconnect updates `status` straight from this store's own `disconnect()`
     // return value instead, so this is always the unexpected case the toast is for.
     if (wasConnected && !status.connected) {
-      useToastStore.getState().show(i18n.t("Connection_Lost_Toast"));
+      useToastStore.getState().show(i18n.t("Connection_Lost_Toast"), { variant: "warning" });
     }
   },
 
