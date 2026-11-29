@@ -30,7 +30,7 @@ import {
   opsDeviceReadErrorKey,
   type OpsDeviceReadError,
 } from "./opsErrorKey";
-import { clockTimeText, deviceTimeText } from "./time";
+import { clockTimeText, minutesToTimeInputValue } from "./time";
 
 const BADGE_LABEL_KEY: Record<string, string> = {
   idle: "OperatingHours_Device_Status_NotRead",
@@ -406,12 +406,12 @@ export function DevicePane() {
                     <>
                       <span className="truncate text-sm">
                         <DeviceValue diff={closedDiff || fields.includes("open")}>
-                          {day.hasData ? deviceTimeText(day.openMinutes, i18n.language) : "--:--"}
+                          {day.hasData ? minutesToTimeInputValue(day.openMinutes) : "--:--"}
                         </DeviceValue>
                       </span>
                       <span className="truncate text-sm">
                         <DeviceValue diff={closedDiff || fields.includes("close")}>
-                          {day.hasData ? deviceTimeText(day.closeMinutes, i18n.language) : "--:--"}
+                          {day.hasData ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}
                         </DeviceValue>
                       </span>
                     </>
@@ -681,7 +681,7 @@ export function DevicePane() {
                   <dd className="tabular-nums">
                     {!day || day.isClosed
                       ? t("OperatingHours_ClosedValue")
-                      : `${deviceTimeText(day.openMinutes, i18n.language)} – ${deviceTimeText(day.closeMinutes, i18n.language)}`}
+                      : `${minutesToTimeInputValue(day.openMinutes)} – ${minutesToTimeInputValue(day.closeMinutes)}`}
                   </dd>
                 </div>
               );

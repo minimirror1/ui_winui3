@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { TimeInput24 } from "@/components/ui/time-input";
 import { isEqualTimeDay, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META, OPS_DAY_ORDER, type OpsDayKey } from "./dayMeta";
 import { timeInputValueToMinutes } from "./time";
@@ -56,11 +56,16 @@ export function ApplyToDaysForm({
   const daysLabelId = useId();
   const quickLabelId = useId();
   const equalTimesId = useId();
+  const openId = useId();
+  const closeId = useId();
   const firstChipRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState("");
   const [close, setClose] = useState("");
   const [closed, setClosed] = useState(false);
   const [days, setDays] = useState<OpsDayKey[]>([]);
+  // Text in a time field that is not a time: "apply" stays off rather than writing the last good time.
+  const [openBad, setOpenBad] = useState(false);
+  const [closeBad, setCloseBad] = useState(false);
 
   useEffect(() => {
     if (!prefill) {
@@ -83,7 +88,7 @@ export function ApplyToDaysForm({
       openMinutes: timeInputValueToMinutes(open),
       closeMinutes: timeInputValueToMinutes(close),
     });
-  const hasTime = closed || (timesEntered && !equalTimes);
+  const hasTime = closed || (timesEntered && !equalTimes && !openBad && !closeBad);
   // The reason for being held off is what "apply" points at; the equal-times message stays on the fields.
   const applyDescribedBy = lockReason?.id ?? (equalTimes ? equalTimesId : undefined);
 
@@ -108,33 +113,39 @@ export function ApplyToDaysForm({
       aria-label={t("OperatingHours_Apply_Title")}
       className="@container space-y-2 rounded-md border border-border p-3"
     >
-      {/* Each time field is w-36 so a 12-hour value ("오후 03:50") fits in WebView2's wider fonts. In a narrow form
-          (a container query on this group) the labels sit above the fields so both fields keep one line. */}
+      {/* 24-hour "HH:MM" fields. In a narrow form (a container query on this group) the labels sit above the fields so
+          both fields keep one line. */}
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <label className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
-          <span className="text-xs text-muted-foreground">{t("OperatingHours_Column_Open")}</span>
-          <Input
-            type="time"
-            className="w-36"
+        <div className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
+          <label htmlFor={openId} className="text-xs text-muted-foreground">
+            {t("OperatingHours_Column_Open")}
+          </label>
+          <TimeInput24
+            id={openId}
+            className="w-20 tabular-nums"
             disabled={closed}
             value={open}
             aria-invalid={equalTimes || undefined}
             aria-describedby={equalTimes ? equalTimesId : undefined}
-            onChange={(event) => setOpen(event.target.value)}
+            onChange={setOpen}
+            onInvalidChange={setOpenBad}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
-          <span className="text-xs text-muted-foreground">{t("OperatingHours_Column_Close")}</span>
-          <Input
-            type="time"
-            className="w-36"
+        </div>
+        <div className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
+          <label htmlFor={closeId} className="text-xs text-muted-foreground">
+            {t("OperatingHours_Column_Close")}
+          </label>
+          <TimeInput24
+            id={closeId}
+            className="w-20 tabular-nums"
             disabled={closed}
             value={close}
             aria-invalid={equalTimes || undefined}
             aria-describedby={equalTimes ? equalTimesId : undefined}
-            onChange={(event) => setClose(event.target.value)}
+            onChange={setClose}
+            onInvalidChange={setCloseBad}
           />
-        </label>
+        </div>
         <div className="flex items-center gap-2 text-sm @md:h-9">
           <span className="whitespace-nowrap text-xs text-muted-foreground">{t("OperatingHours_Apply_Closed")}</span>
           <Switch checked={closed} onCheckedChange={setClosed} aria-label={t("OperatingHours_Apply_Closed")} />

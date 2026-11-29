@@ -7,7 +7,7 @@ import { opsLoadFromServer, opsPushToServer, opsSendToDevice, opsSendToDeviceRan
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import { getTopic } from "@/manual";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
-import { deferred } from "@/test/fixtures";
+import { deferred, describedByIds } from "@/test/fixtures";
 import { OPS_BULK_OPEN_KEY, ServerPane } from "./ServerPane";
 
 vi.mock("@/ipc/operatingHours", () => ({
@@ -61,7 +61,7 @@ function applyButton() {
 function rowShows(day: string): [string, string, boolean] {
   const label = screen.getAllByText(day).find((element) => element.closest("button") === null)!;
   const row = label.parentElement!;
-  const [open, close] = Array.from(row.querySelectorAll<HTMLInputElement>('input[type="time"]')).map(
+  const [open, close] = Array.from(row.querySelectorAll<HTMLInputElement>('input[placeholder="HH:MM"]')).map(
     (input) => input.value,
   );
   return [open, close, within(row).getByRole("switch").getAttribute("aria-checked") === "true"];
@@ -234,7 +234,7 @@ describe("ApplyToDaysForm — enter the time first, then pick the days", () => {
     fireEvent.click(applyButton());
 
     const label = screen.getAllByText("월").find((element) => element.closest("button") === null)!;
-    const [mondayOpen] = Array.from(label.parentElement!.querySelectorAll<HTMLInputElement>('input[type="time"]'));
+    const [mondayOpen] = Array.from(label.parentElement!.querySelectorAll<HTMLInputElement>('input[placeholder="HH:MM"]'));
     fireEvent.change(mondayOpen, { target: { value: "07:30" } });
 
     expect(rowShows("월")).toEqual(["07:30", "19:00", false]);
@@ -287,7 +287,7 @@ describe("ApplyToDaysForm — two equal times are not a time", () => {
     expect(message.id).not.toBe("");
     for (const input of [form().getByLabelText("오픈"), form().getByLabelText("마감")]) {
       expect(input).toHaveAttribute("aria-invalid", "true");
-      expect(input).toHaveAttribute("aria-describedby", message.id);
+      expect(describedByIds(input)).toEqual([message.id]);
     }
     expect(applyButton()).toHaveAttribute("aria-describedby", message.id);
 
@@ -309,7 +309,7 @@ describe("ApplyToDaysForm — two equal times are not a time", () => {
     expect(form().queryByRole("alert")).not.toBeInTheDocument();
     for (const input of [form().getByLabelText("오픈"), form().getByLabelText("마감")]) {
       expect(input).not.toHaveAttribute("aria-invalid");
-      expect(input).not.toHaveAttribute("aria-describedby");
+      expect(describedByIds(input)).toEqual([]);
     }
     expect(applyButton()).toBeEnabled();
     expect(applyButton()).not.toHaveAttribute("aria-describedby");
@@ -524,7 +524,7 @@ describe("ApplyToDaysForm — held off while a load or a save is replacing the r
     const label = screen.getAllByText(day).find((element) => element.closest("button") === null)!;
     const row = label.parentElement!;
     return {
-      fields: Array.from(row.querySelectorAll<HTMLInputElement>('input[type="time"]')),
+      fields: Array.from(row.querySelectorAll<HTMLInputElement>('input[placeholder="HH:MM"]')),
       closedSwitch: within(row).getByRole("switch"),
     };
   }
@@ -683,7 +683,7 @@ describe("ApplyToDaysForm — held off while a load or a save is replacing the r
     expect(form().getByText(EQUAL_TIMES_MESSAGE)).toBe(message);
     for (const input of [form().getByLabelText("오픈"), form().getByLabelText("마감")]) {
       expect(input).toHaveAttribute("aria-invalid", "true");
-      expect(input).toHaveAttribute("aria-describedby", message.id);
+      expect(describedByIds(input)).toEqual([message.id]);
     }
 
     act(() => {
@@ -705,7 +705,7 @@ describe("ApplyToDaysForm — held off while a load or a save is replacing the r
       expect(fields).toHaveLength(2);
       for (const control of [...fields, closedSwitch]) {
         expect(control).toBeDisabled();
-        expect(control).toHaveAttribute("aria-describedby", line.id);
+        expect(describedByIds(control)).toEqual([line.id]);
       }
     }
 
@@ -727,7 +727,7 @@ describe("ApplyToDaysForm — held off while a load or a save is replacing the r
       const { fields, closedSwitch } = rowControls(day);
       for (const field of fields) {
         expect(field).toHaveProperty("disabled", day === "일");
-        expect(field).not.toHaveAttribute("aria-describedby");
+        expect(describedByIds(field)).toEqual([]);
       }
       expect(closedSwitch).toBeEnabled();
       expect(closedSwitch).not.toHaveAttribute("aria-describedby");
@@ -809,23 +809,22 @@ describe("ApplyToDaysForm — the manual names its labels as the screen does", (
 });
 
 /**
- * sched-audit S9 — at w-28 (112px) WebView2 cut a 12-hour value to "오후 03:5". The harness fonts are
- * narrower, so the width itself is what can be pinned here: both fields are w-36, as wide as the
- * one value the operator types into them needs.
+ * sched-audit S9 — at w-28 (112px) WebView2 cut a 12-hour value to "오후 03:5". The fields are 24-hour "HH:MM" text
+ * now (q10-c7-1), so the longest value is five tabular digits: w-20 (80px) holds it with the padding to spare.
  */
-describe("ApplyToDaysForm — time fields wide enough for a 12-hour value (sched-audit S9)", () => {
+describe("ApplyToDaysForm — time fields wide enough for an HH:MM value (sched-audit S9)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
     useOperatingHoursStore.setState({ serverDays: WEEK });
   });
 
-  it("gives both time fields the w-36 width", () => {
+  it("gives both time fields the w-20 width", () => {
     render(<ServerPane />);
 
     for (const label of ["오픈", "마감"]) {
       const field = form().getByLabelText(label);
-      expect(field).toHaveClass("w-36");
-      expect(field).not.toHaveClass("w-28");
+      expect(field).toHaveClass("w-20", "tabular-nums");
+      expect(field).toHaveAttribute("maxLength", "5");
     }
   });
 });

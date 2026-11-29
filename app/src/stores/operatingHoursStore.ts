@@ -17,6 +17,7 @@ import type {
   OpsDeviceStatusBadge,
   OpsLoadStatus,
   OpsServerDay,
+  OpsServerTimeField,
 } from "./operatingHours/types";
 
 // The store is built from slices under `./operatingHours/`; this module composes them and is the
@@ -30,12 +31,14 @@ export type {
   OpsDeviceStatusBadge,
   OpsLoadStatus,
   OpsServerDay,
+  OpsServerTimeField,
 } from "./operatingHours/types";
 export { isEqualTimeDay } from "./operatingHours/rows";
 export { OPS_EDIT_HISTORY_LIMIT } from "./operatingHours/serverSlice";
 export {
   selectBatchProgressValue,
   selectCanSendToDevices,
+  hasBadTimeField,
   selectDirtyDayKeys,
   selectHasEqualTimeDays,
   selectHasInvalidDays,
@@ -58,6 +61,7 @@ const initialState = {
   serverSavedAt: null as number | null,
   serverEditHistory: [] as OpsServerDay[][],
   serverEditGroup: null as string | null,
+  serverBadTimeFields: [] as OpsServerTimeField[],
 
   deviceRangeFrom: 1,
   deviceRangeTo: 10,

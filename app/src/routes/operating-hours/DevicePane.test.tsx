@@ -82,7 +82,7 @@ describe("DevicePane — diff day row highlight (OpsDiffHighlightConverter parit
     const { container } = render(<DevicePane />);
 
     // MON is the first day row (Monday-first order), the only one flagged isDiff.
-    const monRow = screen.getAllByText("오전 09:00")[0].closest("div");
+    const monRow = screen.getAllByText("09:00")[0].closest("div");
     expect(monRow?.style.backgroundColor).toBe("var(--ops-diff-highlight)");
     expect(container.innerHTML).not.toContain("bg-[#fbbf24]/20");
   });
@@ -100,7 +100,7 @@ describe("DevicePane — diff day row highlight (OpsDiffHighlightConverter parit
 
     render(<DevicePane />);
 
-    const monRow = screen.getAllByText("오전 09:00")[0].closest("div");
+    const monRow = screen.getAllByText("09:00")[0].closest("div");
     expect(monRow?.style.backgroundColor).toBe("transparent");
   });
 });
@@ -126,18 +126,17 @@ describe("DevicePane — device times in the UI language's clock format", () => 
     });
   });
 
-  it("shows 오전/오후 times in Korean, and none on the closed day", () => {
+  it("shows 24-hour times in Korean — like the 24-hour field beside it — and none on the closed day", () => {
     useOperatingHoursStore.setState({ deviceDays });
 
     render(<DevicePane />);
 
-    expect(screen.getAllByText("오전 09:00")).toHaveLength(6);
-    expect(screen.getAllByText("오후 10:00")).toHaveLength(6);
-    expect(screen.queryByText("09:00")).not.toBeInTheDocument();
-    expect(screen.queryByText("22:00")).not.toBeInTheDocument();
+    expect(screen.getAllByText("09:00")).toHaveLength(6);
+    expect(screen.getAllByText("22:00")).toHaveLength(6);
+    expect(screen.queryByText(/오전|오후/)).not.toBeInTheDocument();
   });
 
-  it("shows AM/PM times in English", async () => {
+  it("shows the same 24-hour times in English, no AM/PM", async () => {
     await act(async () => {
       await i18n.changeLanguage("en");
     });
@@ -145,8 +144,9 @@ describe("DevicePane — device times in the UI language's clock format", () => 
 
     render(<DevicePane />);
 
-    expect(screen.getAllByText(/^09:00\sAM$/)).toHaveLength(6);
-    expect(screen.getAllByText(/^10:00\sPM$/)).toHaveLength(6);
+    expect(screen.getAllByText("09:00")).toHaveLength(6);
+    expect(screen.getAllByText("22:00")).toHaveLength(6);
+    expect(screen.queryByText(/\b[AP]M\b/)).not.toBeInTheDocument();
   });
 });
 
@@ -202,7 +202,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
 
     expect(screen.queryByText(/아직 읽지 않았어요/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "장치 값 다시 읽기" })).not.toHaveAttribute("aria-describedby");
-    expect(screen.getAllByText("오전 09:00")[0].closest(".opacity-40")).toBeNull();
+    expect(screen.getAllByText("09:00")[0].closest(".opacity-40")).toBeNull();
   });
 
   it("drops the hint after a failed read — the read error says what happened instead", () => {
@@ -1090,7 +1090,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
     // What the device returned is on screen.
-    expect(screen.getAllByText("오전 09:00")).toHaveLength(7);
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
     expect(screen.getByText("일치")).toBeInTheDocument();
   });
 
@@ -1287,7 +1287,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       fireEvent.click(rereadButton());
 
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-      expect(screen.getAllByText("오전 09:00")).toHaveLength(7);
+      expect(screen.getAllByText("09:00")).toHaveLength(7);
       expect(badge(container)).toHaveTextContent("일치");
     });
   });
@@ -1330,7 +1330,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       render(<DevicePane />);
       fireEvent.click(rereadButton());
       expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
-      expect(screen.getAllByText("오전 09:00")).toHaveLength(7);
+      expect(screen.getAllByText("09:00")).toHaveLength(7);
       const pending = deferred<OperatingHoursDeviceReadDto>();
       vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
 
@@ -1339,7 +1339,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(4);
       expect(screen.getByLabelText("읽을 장치 ID")).toHaveValue("4");
       expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
-      expect(screen.queryByText("오전 09:00")).not.toBeInTheDocument();
+      expect(screen.queryByText("09:00")).not.toBeInTheDocument();
       expect(screen.getByText("읽기 전")).toBeInTheDocument();
 
       await act(async () => {
@@ -1370,7 +1370,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     });
 
     // Device #003's schedule does not show up under #004.
-    expect(screen.queryByText("오전 09:00")).not.toBeInTheDocument();
+    expect(screen.queryByText("09:00")).not.toBeInTheDocument();
     expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
     expect(screen.getByText("읽기 전")).toBeInTheDocument();
     expect(rereadButton()).toBeEnabled();
@@ -1515,7 +1515,7 @@ describe("DevicePane — device ID select", () => {
     expect(idSelect()).toHaveValue("4");
     expect(await screen.findByText(/마지막 읽기/)).toBeInTheDocument();
     // What the device returned is on screen, under the ID that was picked.
-    expect(screen.getAllByText("오전 09:00")).toHaveLength(7);
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
     expect(screen.getByText("일치")).toBeInTheDocument();
     expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
     for (const ipc of NOT_THE_READ) {
@@ -1538,7 +1538,7 @@ describe("DevicePane — device ID select", () => {
     render(<DevicePane />);
     fireEvent.click(screen.getByRole("button", { name: /장치 값 다시 읽기$/ }));
     expect(await screen.findByText(/마지막 읽기/)).toBeInTheDocument();
-    expect(screen.getAllByText("오전 09:00")).toHaveLength(7);
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
     const pending = deferred<OperatingHoursDeviceReadDto>();
     vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
 
@@ -1547,7 +1547,7 @@ describe("DevicePane — device ID select", () => {
     expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(2);
     expect(idSelect()).toHaveValue("2");
     expect(idSelect()).toBeDisabled();
-    expect(screen.queryByText("오전 09:00")).not.toBeInTheDocument();
+    expect(screen.queryByText("09:00")).not.toBeInTheDocument();
     expect(screen.queryByText(/마지막 읽기/)).not.toBeInTheDocument();
     expect(screen.getByText("읽기 전")).toBeInTheDocument();
 
@@ -1556,7 +1556,7 @@ describe("DevicePane — device ID select", () => {
     });
 
     await waitFor(() => expect(idSelect()).toBeEnabled());
-    expect(screen.getAllByText("오전 09:00")).toHaveLength(7);
+    expect(screen.getAllByText("09:00")).toHaveLength(7);
     expect(deviceGetOperatingHours).toHaveBeenCalledTimes(2);
   });
 
@@ -1773,8 +1773,8 @@ describe("DevicePane — per-field mismatch marks (v2 R2)", () => {
 
     expect(saturday.style.backgroundColor).toBe("var(--ops-diff-highlight)");
     expect(within(saturday).getAllByText("≠")).toHaveLength(1);
-    expect(within(saturday).getByText("오후 09:30").parentElement).toHaveTextContent("≠오후 09:30");
-    expect(within(saturday).getByText("오전 09:00").parentElement).not.toHaveTextContent("≠");
+    expect(within(saturday).getByText("21:30").parentElement).toHaveTextContent("≠21:30");
+    expect(within(saturday).getByText("09:00").parentElement).not.toHaveTextContent("≠");
     expect(within(saturday).getByText("마감 다름")).toHaveAttribute("title", "마감 다름");
   });
 
@@ -1939,7 +1939,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     const terms = dialog.getAllByRole("term").map((term) => term.textContent);
     expect(terms).toEqual(["월", "화", "수", "목", "금", "토", "일"]);
     const values = dialog.getAllByRole("definition").map((value) => value.textContent);
-    expect(values).toEqual([...Array(5).fill("오전 09:00 – 오후 10:00"), "휴무", "휴무"]);
+    expect(values).toEqual([...Array(5).fill("09:00 – 22:00"), "휴무", "휴무"]);
   });
 
   it("warns that unsaved edits go out too, only when there are some", () => {
@@ -1955,7 +1955,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText("서버에 저장하지 않은 수정 내용도 함께 보냅니다.")).toBeInTheDocument();
-    expect(dialog.getByText("오전 10:00 – 오후 06:00")).toBeInTheDocument();
+    expect(dialog.getByText("10:00 – 18:00")).toBeInTheDocument();
   });
 
   it("starts on 취소; 취소 sends nothing and puts focus back on 전체 전송", () => {

@@ -1,18 +1,21 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { Fragment, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { ChevronDown, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
+import { ChevronDown, CircleX, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
+import { TimeInput24 } from "@/components/ui/time-input";
+import { TONE } from "@/lib/statusTone";
 import { cn } from "@/lib/cn";
 import {
+  hasBadTimeField as storeHasBadTimeField,
   isEqualTimeDay,
   selectDirtyDayKeys,
   selectServerEditLocked,
   useOperatingHoursStore,
+  type OpsServerDay,
   type OpsServerEditLock,
 } from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm, type ApplyToDaysPrefill } from "./ApplyToDaysForm";
@@ -36,15 +39,24 @@ function withBackendDetail(text: string, detail: string): string {
   return detail.trim() ? `${text} · ${detail.trim()}` : text;
 }
 
-/** The dot between two parts of the meta line. */
-function MetaSeparator() {
-  return <span aria-hidden="true">·</span>;
+/** The meta line's parts, a dot between each two that are there (never before the first). */
+function MetaLine({ children }: { children: ReactNode[] }) {
+  // Anything falsy (`""` from `storeName && …` included) is no part, and gets no dot.
+  return children
+    .filter(Boolean)
+    .map((part, index) => (
+      <Fragment key={index}>
+        {index > 0 && <span aria-hidden="true">·</span>}
+        {part}
+      </Fragment>
+    ));
 }
 
 /**
  * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
- * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a plain `<input type="time">`
- * per day, the "휴무" toggle button becomes [`Switch`]. The store's name, ID, time zone, last change
+ * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a 24-hour [`TimeInput24`]
+ * per day (text that is not a time stays as typed, joins the invalid-hours note and holds every write
+ * through `serverBadTimeFields`), the "휴무" toggle button becomes [`Switch`]. The store's name, ID, time zone, last change
  * and load outcome share one meta line under the title; cache-fallback keeps a filled chip there so
  * it survives a glance. [`ApplyToDaysForm`] sits above the table, under the toolbar's "여러 요일 한 번에"
  * toggle (open unless folded; the choice is kept in `OPS_BULK_OPEN_KEY`, and folding only hides it, so a
@@ -102,6 +114,10 @@ export function ServerPane() {
   const bulkPanelId = useId();
   const [bulkOpen, setBulkOpenState] = useState(() => localStorage.getItem(OPS_BULK_OPEN_KEY) !== "0");
   const [prefill, setPrefill] = useState<ApplyToDaysPrefill>();
+  // Time fields holding text that is not a time: the row keeps its last good value meanwhile, and every write waits.
+  const serverBadTimeFields = useOperatingHoursStore((state) => state.serverBadTimeFields);
+  const setServerTimeFieldBad = useOperatingHoursStore((state) => state.setServerTimeFieldBad);
+  const hasBadField = (day: OpsServerDay) => storeHasBadTimeField({ serverBadTimeFields }, day);
 
   const setBulkOpen = (next: boolean) => {
     setBulkOpenState(next);
@@ -115,11 +131,14 @@ export function ServerPane() {
   const equalTimeDays = serverDays.filter(isEqualTimeDay);
   const firstEqualTimeDay = equalTimeDays[0];
   const invalidHoursId = `${equalTimesId}-hours`;
-  const invalidHoursDays = serverDays.filter((day) => isInvalidDay(day) && !isEqualTimeDay(day));
-  // What "서버로 전송" points at while it is off for a row's values: the first equal-time message, else the hours note.
-  const pushBlockedBy = firstEqualTimeDay
-    ? equalTimeDayMessageId(firstEqualTimeDay.dayKey)
-    : invalidHoursDays.length > 0
+  const invalidHoursDays = serverDays.filter((day) => hasBadField(day) || (isInvalidDay(day) && !isEqualTimeDay(day)));
+  // What "서버로 전송" points at while it is off for a row's values: the hours note when a field holds text that is not a
+  // time (its row may still read as equal times underneath), else the first equal-time message, else the hours note.
+  const pushBlockedBy = invalidHoursDays.some(hasBadField)
+    ? invalidHoursId
+    : firstEqualTimeDay
+      ? equalTimeDayMessageId(firstEqualTimeDay.dayKey)
+      : invalidHoursDays.length > 0
       ? invalidHoursId
       : undefined;
 
@@ -183,67 +202,62 @@ export function ServerPane() {
         {/* One meta line: store name, ID, time zone, last change, and how the rows got here. The ID is plain text, not a
             read-only input: nothing here is editable (the store is picked in 매장·서버), so it stays out of the Tab order. */}
         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-          {schedule?.storeName && (
-            <>
-              <span>{schedule.storeName}</span>
-              <MetaSeparator />
-            </>
-          )}
-          <span className="sr-only">{t("OperatingHours_Server_StoreId")}</span>
-          <span title={t("OperatingHours_Server_StoreId")} className="font-mono">
-            {storeId || "—"}
-          </span>
-          {schedule?.timezone && (
-            <>
-              <MetaSeparator />
-              <span>{schedule.timezone}</span>
-            </>
-          )}
-          {modifiedAt && (
-            <>
-              <MetaSeparator />
-              <time dateTime={modifiedAt} title={modifiedAt} className="whitespace-nowrap">
-                {t("OperatingHours_Server_ModifiedAt", {
-                  date: modifiedAtText(modifiedAt, i18n.language, schedule?.timezone ?? null),
-                })}
-              </time>
-            </>
-          )}
-          {isLoaded && savedText === null && isFromCache && (
-            <>
-              <MetaSeparator />
-              <span
-                title={withBackendDetail(cacheText, serverStatusMessage)}
-                className="whitespace-nowrap rounded bg-muted px-1.5 font-medium text-foreground"
-              >
-                {cacheText}
-              </span>
-            </>
-          )}
-          {isLoaded && savedText !== null && (
-            <>
-              <MetaSeparator />
-              <span title={savedText} className="whitespace-nowrap rounded px-1.5 font-medium text-[var(--ops-match)] ring-1 ring-inset ring-[var(--ops-match)]">
-                {savedText}
-              </span>
-            </>
-          )}
-          {isLoaded && savedText === null && !isFromCache && (
-            <>
-              <MetaSeparator />
-              <span title={loadedText} className="whitespace-nowrap rounded px-1.5 ring-1 ring-inset ring-border">
-                {loadedText}
-              </span>
-            </>
-          )}
-          {loadStatus === "error" && (
-            <>
-              <MetaSeparator />
-              <span title={errorTitle} className="break-keep font-medium text-[hsl(var(--destructive,0_84%_60%))]">
-                {errorText}
-              </span>
-            </>
-          )}
+          <MetaLine>
+            {[
+              schedule?.storeName && <span key="name">{schedule.storeName}</span>,
+              storeId ? (
+                <span key="id">
+                  <span className="sr-only">{t("OperatingHours_Server_StoreId")}</span>
+                  <span title={t("OperatingHours_Server_StoreId")} className="font-mono">
+                    {storeId}
+                  </span>
+                </span>
+              ) : (
+                // The load failing for want of a store already says so.
+                !(loadStatus === "error" && errorKey === "OperatingHours_Error_StoreNotSelected") && (
+                  <span key="id">{t("OperatingHours_Server_NoStore")}</span>
+                )
+              ),
+              schedule?.timezone && <span key="tz">{schedule.timezone}</span>,
+              modifiedAt && (
+                <time key="modified" dateTime={modifiedAt} title={modifiedAt} className="whitespace-nowrap">
+                  {t("OperatingHours_Server_ModifiedAt", {
+                    date: modifiedAtText(modifiedAt, i18n.language, schedule?.timezone ?? null),
+                  })}
+                </time>
+              ),
+              isLoaded && savedText === null && isFromCache && (
+                <span
+                  key="status"
+                  title={withBackendDetail(cacheText, serverStatusMessage)}
+                  className="whitespace-nowrap rounded bg-muted px-1.5 font-medium text-foreground"
+                >
+                  {cacheText}
+                </span>
+              ),
+              isLoaded && savedText !== null && (
+                <span key="status" title={savedText} className="whitespace-nowrap rounded px-1.5 font-medium text-[var(--ops-match)] ring-1 ring-inset ring-[var(--ops-match)]">
+                  {savedText}
+                </span>
+              ),
+              isLoaded && savedText === null && !isFromCache && (
+                <span key="status" title={loadedText} className="whitespace-nowrap rounded px-1.5 ring-1 ring-inset ring-border">
+                  {loadedText}
+                </span>
+              ),
+              loadStatus === "error" && (
+                <span
+                  key="status"
+                  title={errorTitle}
+                  className="inline-flex items-center gap-1 break-keep font-medium"
+                  style={{ color: TONE.fault.text }}
+                >
+                  <CircleX size={13} aria-hidden="true" className="shrink-0" style={{ color: TONE.fault.fill }} />
+                  {errorText}
+                </span>
+              ),
+            ]}
+          </MetaLine>
         </p>
       </div>
 
@@ -343,8 +357,8 @@ export function ServerPane() {
             if (!day) {
               return null;
             }
-            const invalid = isInvalidDay(day);
-            const messageId = isEqualTimeDay(day) ? equalTimeDayMessageId(meta.key) : invalidHoursId;
+            const invalid = isInvalidDay(day) || hasBadField(day);
+            const messageId = isEqualTimeDay(day) && !hasBadField(day) ? equalTimeDayMessageId(meta.key) : invalidHoursId;
             // While the rows are held still that is the reason given; the row's own message is back with the editors.
             const describedBy = editLockedBy ?? (invalid ? messageId : undefined);
             const dayLabel = t(dayLabelKey(meta.key));
@@ -361,29 +375,27 @@ export function ServerPane() {
                 )}
                 {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
                 <div className="relative col-span-2 grid grid-cols-subgrid">
-                  <Input
-                    type="time"
+                  <TimeInput24
+                    required
                     aria-label={`${dayLabel} ${t("OperatingHours_Column_Open")}`}
-                    className={cn("h-8!", day.isClosed && "invisible")}
+                    className={cn("h-8! min-w-0 tabular-nums", day.isClosed && "invisible")}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.openMinutes)}
                     aria-invalid={invalid || undefined}
                     aria-describedby={describedBy}
-                    onChange={(event) =>
-                      setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
-                    }
+                    onChange={(value) => setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(value) })}
+                    onInvalidChange={(bad) => setServerTimeFieldBad(`${meta.key}-open`, bad)}
                   />
-                  <Input
-                    type="time"
+                  <TimeInput24
+                    required
                     aria-label={`${dayLabel} ${t("OperatingHours_Column_Close")}`}
-                    className={cn("h-8!", day.isClosed && "invisible")}
+                    className={cn("h-8! min-w-0 tabular-nums", day.isClosed && "invisible")}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.closeMinutes)}
                     aria-invalid={invalid || undefined}
                     aria-describedby={describedBy}
-                    onChange={(event) =>
-                      setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
-                    }
+                    onChange={(value) => setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(value) })}
+                    onInvalidChange={(bad) => setServerTimeFieldBad(`${meta.key}-close`, bad)}
                   />
                   {day.isClosed && (
                     <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-muted-foreground">

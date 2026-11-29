@@ -5,6 +5,8 @@ import { opsLoadFromServer, opsPushToServer } from "@/ipc/operatingHours";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { OPS_DAY_META, type OpsDayKey } from "./dayMeta";
 import { OPS_BULK_OPEN_KEY, ServerPane } from "./ServerPane";
+import koJson from "@/i18n/ko.json";
+import { describedByIds } from "@/test/fixtures";
 
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn(),
@@ -285,6 +287,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
   const PUSH = /서버로 전송$/;
   /** The message under the table names its day first. */
   const rowMessage = (day: string) => `${day}: ${ROW_MESSAGE}`;
+  const INVALID_HOURS = koJson.OperatingHours_Error_InvalidHours;
   /** Any day's message: matched on an element's own text, so no container matches it too. */
   const anyRowMessage = (content: string) => content.endsWith(ROW_MESSAGE);
 
@@ -306,7 +309,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
   }
 
   function timeFields(day: string): HTMLInputElement[] {
-    return Array.from(dayRow(day).querySelectorAll<HTMLInputElement>('input[type="time"]'));
+    return Array.from(dayRow(day).querySelectorAll<HTMLInputElement>('input[placeholder="HH:MM"]'));
   }
 
   beforeEach(() => {
@@ -340,7 +343,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(message.id).not.toBe("");
     for (const field of timeFields("월")) {
       expect(field).toHaveAttribute("aria-invalid", "true");
-      expect(field).toHaveAttribute("aria-describedby", message.id);
+      expect(describedByIds(field)).toEqual([message.id]);
     }
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", message.id);
@@ -349,7 +352,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(screen.getAllByText(anyRowMessage)).toHaveLength(1);
     for (const field of timeFields("화")) {
       expect(field).not.toHaveAttribute("aria-invalid");
-      expect(field).not.toHaveAttribute("aria-describedby");
+      expect(describedByIds(field)).toEqual([]);
     }
     expect(within(dayRow("월")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(timeFields("월").map((field) => field.value)).toEqual(["00:00", "00:00"]);
@@ -391,17 +394,28 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
   });
 
-  it("flags 00:00–00:00 when both fields of a row are cleared — what used to go out as a closed day", () => {
+  it("keeps cleared fields empty — never 00:00–00:00, what used to go out as a closed day — and flags them on leaving", () => {
     useOperatingHoursStore.setState({ serverDays: week() });
     render(<ServerPane />);
 
-    fireEvent.change(timeFields("금")[0], { target: { value: "" } });
-    fireEvent.change(timeFields("금")[1], { target: { value: "" } });
+    for (const field of timeFields("금")) {
+      fireEvent.change(field, { target: { value: "" } });
+      fireEvent.blur(field);
+    }
 
-    expect(timeFields("금").map((field) => field.value)).toEqual(["00:00", "00:00"]);
-    expect(screen.getByText(rowMessage("금"))).toBeInTheDocument();
+    expect(timeFields("금").map((field) => field.value)).toEqual(["", ""]);
+    expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
+    const note = screen.getByText(`금: ${INVALID_HOURS}`);
+    for (const field of timeFields("금")) {
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(describedByIds(field)).toEqual([note.id]);
+    }
     expect(within(dayRow("금")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+    expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", note.id);
+    // The row itself still holds its last good hours; nothing on screen claims otherwise.
+    const friday = useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "FRI")!;
+    expect([friday.openMinutes, friday.closeMinutes]).toEqual([540, 1320]);
   });
 
   it("is cleared by the 휴무 switch, the one way to close a day — the row keeps the times it had", () => {
@@ -497,7 +511,7 @@ describe("ServerPane — a closed day shows 휴무 in place of its times (sched-
   }
 
   function timeFields(day: string): HTMLInputElement[] {
-    return Array.from(dayRow(day).querySelectorAll<HTMLInputElement>('input[type="time"]'));
+    return Array.from(dayRow(day).querySelectorAll<HTMLInputElement>('input[placeholder="HH:MM"]'));
   }
 
   beforeEach(() => {
@@ -560,7 +574,7 @@ describe("ServerPane — accessible names and the store ID (sched-audit S14)", (
   it("names each time input by its day and whether it opens or closes", () => {
     const { container } = render(<ServerPane />);
 
-    const timeInputs = container.querySelectorAll('input[type="time"]');
+    const timeInputs = container.querySelectorAll('input[placeholder="HH:MM"]');
     // The apply-to-days form's own (already labelled) pair above the table, then 7 days × open/close in the table.
     expect(timeInputs).toHaveLength(16);
     timeInputs.forEach((input) => expect(input).toHaveAccessibleName(/\S/));
@@ -577,7 +591,7 @@ describe("ServerPane — accessible names and the store ID (sched-audit S14)", (
 
     const { container } = render(<ServerPane />);
 
-    const timeInputs = container.querySelectorAll('input[type="time"]');
+    const timeInputs = container.querySelectorAll('input[placeholder="HH:MM"]');
     expect(timeInputs[2]).toHaveAccessibleName("Mon Open");
     expect(timeInputs[3]).toHaveAccessibleName("Mon Close");
   });
@@ -844,7 +858,7 @@ describe("ServerPane — weekly timeline and the invalid-hours note", () => {
     expect(row("일").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const field of ["토 오픈", "토 마감"]) {
       expect(screen.getByLabelText(field)).toHaveAttribute("aria-invalid", "true");
-      expect(screen.getByLabelText(field)).toHaveAttribute("aria-describedby", note.id);
+      expect(describedByIds(screen.getByLabelText(field))).toEqual([note.id]);
     }
     expect(screen.getByLabelText("금 마감")).not.toHaveAttribute("aria-invalid");
     const push = screen.getByRole("button", { name: PUSH });
@@ -922,5 +936,140 @@ describe("ServerPane — weekly timeline and the invalid-hours note", () => {
       }));
     });
     expect(deviceLine("월")).toHaveLength(1);
+  });
+});
+
+/**
+ * q10-c7-1 — the row fields are 24-hour `TimeInput24` text, not `<input type="time">` (whose display followed the
+ * OS locale: "오전 09:00", "09:00 AM"), and the meta line never starts with a dash or a dangling dot.
+ */
+describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () => {
+  const PUSH = /서버로 전송$/;
+  const INVALID_HOURS = koJson.OperatingHours_Error_InvalidHours;
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  /** The meta line under the title: the paragraph that holds the store item. */
+  function metaLine(): HTMLElement {
+    return screen.getAllByText(/매장 미설정|서버에서 로드|매장 ID가|S-1/)[0].closest("p")!;
+  }
+
+  it.each(["ko", "en"])("shows the rows as 24-hour HH:MM text in %s — never AM/PM", async (language) => {
+    await act(async () => {
+      await i18n.changeLanguage(language);
+    });
+    useOperatingHoursStore.setState({
+      serverDays: OPS_DAY_META.map(({ key }) => ({ dayKey: key, openMinutes: 540, closeMinutes: 1320, isClosed: false })),
+    });
+
+    const { container } = render(<ServerPane />);
+
+    const open = screen.getByLabelText(language === "ko" ? "월 오픈" : "Mon Open");
+    const close = screen.getByLabelText(language === "ko" ? "월 마감" : "Mon Close");
+    expect(open).toHaveAttribute("type", "text");
+    expect(open).toHaveValue("09:00");
+    expect(close).toHaveValue("22:00");
+    expect(container.querySelector('input[type="time"]')).toBeNull();
+    for (const input of container.querySelectorAll("input")) {
+      expect(input.value).not.toMatch(/AM|PM|오전|오후/);
+    }
+  });
+
+  it("writes a typed 24-hour time to the row as minutes, and Arrow keys step it", () => {
+    render(<ServerPane />);
+    const close = screen.getByLabelText("월 마감");
+
+    fireEvent.change(close, { target: { value: "2130" } });
+    expect(close).toHaveValue("21:30");
+    const monday = () => useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "MON")!;
+    expect(monday().closeMinutes).toBe(21 * 60 + 30);
+
+    fireEvent.keyDown(close, { key: "PageUp" });
+    expect(close).toHaveValue("22:30");
+    expect(monday().closeMinutes).toBe(22 * 60 + 30);
+  });
+
+  it("keeps text that is not a time visible, names the day in the invalid-hours note, and holds every write", () => {
+    render(<ServerPane />);
+    const open = screen.getByLabelText("화 오픈");
+
+    fireEvent.change(open, { target: { value: "2500" } });
+    fireEvent.blur(open);
+
+    expect(open).toHaveValue("25:00");
+    expect(open).toHaveAttribute("aria-invalid", "true");
+    const note = screen.getByText(`화: ${INVALID_HOURS}`);
+    expect(describedByIds(open)).toEqual([note.id]);
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+    // The store's own gate (device sends, the push action) sees it too; the row keeps its last good hours.
+    expect(useOperatingHoursStore.getState().serverBadTimeFields).toEqual(["TUE-open"]);
+    expect(useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "TUE")!.openMinutes).toBe(540);
+
+    fireEvent.change(open, { target: { value: "10:00" } });
+
+    expect(open).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByText(`화: ${INVALID_HOURS}`)).not.toBeInTheDocument();
+    expect(useOperatingHoursStore.getState().serverBadTimeFields).toEqual([]);
+  });
+
+  it("does not hold the writes for bad text behind a closed day's switch", () => {
+    render(<ServerPane />);
+    const open = screen.getByLabelText("수 오픈");
+    fireEvent.change(open, { target: { value: "2500" } });
+    fireEvent.blur(open);
+    expect(screen.getByText(`수: ${INVALID_HOURS}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("switch", { name: "휴무" })[2]);
+
+    expect(screen.queryByText(`수: ${INVALID_HOURS}`)).not.toBeInTheDocument();
+  });
+
+  it("says 매장 미설정 with no store ID — no dash, and no dot before the first item", () => {
+    render(<ServerPane />);
+
+    const line = metaLine();
+    expect(line).toHaveTextContent(/^매장 미설정$/);
+    expect(line.textContent).not.toMatch(/[—–-]/);
+    expect(line.firstElementChild).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("on a failed load with no store ID shows the store item and the failure as two items, the failure with an icon", () => {
+    useOperatingHoursStore.setState({ loadStatus: "error", serverStatusMessage: "boom", serverStatusCode: null });
+
+    render(<ServerPane />);
+
+    const line = metaLine();
+    expect(line.textContent).toBe("매장 미설정·서버에서 로드 실패");
+    expect(line.textContent).not.toMatch(/[—–]/);
+    const failure = screen.getByText("서버에서 로드 실패");
+    expect(failure.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(failure).toHaveStyle({ color: "var(--tone-fault)" });
+  });
+
+  it("shows the failure alone when it is the missing store itself — no 매장 미설정 beside it, no separator", () => {
+    useOperatingHoursStore.setState({ loadStatus: "error", serverStatusCode: "store_not_selected" });
+
+    render(<ServerPane />);
+
+    const line = metaLine();
+    expect(line.textContent).toBe(koJson.OperatingHours_Error_StoreNotSelected);
+    expect(line.querySelector('[aria-hidden="true"]:not(svg)')).toBeNull();
+  });
+
+  it("keeps the store ID and the failure as separate items, a dot only between them", () => {
+    useOperatingHoursStore.setState({ storeId: "S-1", loadStatus: "error", serverStatusCode: null });
+
+    render(<ServerPane />);
+
+    expect(metaLine().textContent).toBe("매장 IDS-1·서버에서 로드 실패");
+    expect(screen.queryByText("매장 미설정")).not.toBeInTheDocument();
   });
 });

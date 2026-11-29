@@ -12,6 +12,9 @@ export interface OpsServerDay {
   isClosed: boolean;
 }
 
+/** One time field of an editable row — a key of `serverBadTimeFields`. */
+export type OpsServerTimeField = `${OpsDayKey}-${"open" | "close"}`;
+
 /** `OpsHoursDayDisplayVm` — the device pane's read-only row. */
 export interface OpsDeviceDay {
   dayKey: OpsDayKey;
@@ -58,6 +61,11 @@ export interface OperatingHoursState {
   serverEditHistory: OpsServerDay[][];
   /** Internal: which single-row time edit made the last history step, so its keystrokes stay one step. */
   serverEditGroup: string | null;
+  /**
+   * Row time fields holding text that is not a time (`TimeInput24` reports them). The row keeps its last good
+   * value meanwhile, so while an open day has one, every write is held off (`selectHasInvalidDays`).
+   */
+  serverBadTimeFields: OpsServerTimeField[];
 
   // device pane
   deviceRangeFrom: number;
@@ -110,6 +118,8 @@ export interface OperatingHoursState {
    * does not move.
    */
   setServerDays: (dayKeys: readonly OpsDayKey[], patch: Partial<Omit<OpsServerDay, "dayKey">>) => void;
+  /** Marks a row time field as holding text that is not a time, or no longer — see `serverBadTimeFields`. */
+  setServerTimeFieldBad: (field: OpsServerTimeField, bad: boolean) => void;
   /** `RefreshDeviceDiffs` — re-evaluate already-loaded device rows against the server days. */
   refreshDeviceDiffs: () => void;
   /** Steps the rows back one edit. Ignored while the rows are locked or there is nothing to undo. */

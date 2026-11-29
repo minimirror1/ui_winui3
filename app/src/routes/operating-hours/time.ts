@@ -1,4 +1,7 @@
-/** `FormatMinutes`/`ParseTime` — the `"HH:mm"` round trip an `<input type="time">` needs. */
+/**
+ * `FormatMinutes`/`ParseTime` — the 24-hour `"HH:mm"` round trip `TimeInput24` takes and gives, and the text the
+ * device rows show beside it.
+ */
 export function minutesToTimeInputValue(minutes: number): string {
   const clamped = ((minutes % 1440) + 1440) % 1440;
   const hours = Math.floor(clamped / 60);
@@ -21,18 +24,6 @@ export function clockTimeText(timestampMs: number): string {
   const at = new Date(timestampMs);
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
-}
-
-/**
- * A device row's stored time in the viewer's language — 12 or 24 hours, hour padded to two digits —
- * so it reads like the server row's `<input type="time">` beside it (`오전 09:00`, `09:00 AM`)
- * rather than the input's raw `"HH:mm"` value.
- */
-export function deviceTimeText(minutes: number, language: string): string {
-  const [hours, mins] = minutesToTimeInputValue(minutes).split(":").map(Number);
-  return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(
-    new Date(Date.UTC(1970, 0, 1, hours, mins)),
-  );
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTimeText, deviceTimeText, modifiedAtText } from "./time";
+import { clockTimeText, minutesToTimeInputValue, modifiedAtText } from "./time";
 
 describe("clockTimeText", () => {
   it("is HH:mm:ss in the viewer's local time, zero-padded", () => {
@@ -13,33 +13,23 @@ describe("clockTimeText", () => {
   });
 });
 
-/** ICU may put a narrow no-break space before AM/PM; the tests read any space as one. */
-const spaces = (text: string) => text.replace(/\s/g, " ");
-
-describe("deviceTimeText", () => {
-  it("reads like the time input in Korean: 오전/오후 and a two-digit hour", () => {
-    expect(deviceTimeText(540, "ko")).toBe("오전 09:00");
-    expect(deviceTimeText(1320, "ko")).toBe("오후 10:00");
-    expect(deviceTimeText(630, "ko")).toBe("오전 10:30");
+describe("minutesToTimeInputValue", () => {
+  it("is 24-hour HH:mm in every language — the server field's value and the device row's text alike", () => {
+    expect(minutesToTimeInputValue(540)).toBe("09:00");
+    expect(minutesToTimeInputValue(1320)).toBe("22:00");
+    expect(minutesToTimeInputValue(9 * 60 + 5)).toBe("09:05");
   });
 
-  it("reads like the time input in English: AM/PM after a two-digit hour", () => {
-    expect(spaces(deviceTimeText(540, "en"))).toBe("09:00 AM");
-    expect(spaces(deviceTimeText(1320, "en"))).toBe("10:00 PM");
-  });
-
-  it("covers midnight and noon, and wraps minutes outside one day like the input value does", () => {
-    expect(deviceTimeText(0, "ko")).toBe("오전 12:00");
-    expect(deviceTimeText(720, "ko")).toBe("오후 12:00");
-    expect(deviceTimeText(1440 + 540, "ko")).toBe("오전 09:00");
-    expect(deviceTimeText(-60, "ko")).toBe("오후 11:00");
-  });
-
-  it("does not depend on the viewer's own time zone", () => {
-    // Built from UTC and formatted in UTC: 09:00 stays 09:00 wherever the PC is.
-    expect(deviceTimeText(9 * 60 + 5, "ko")).toBe("오전 09:05");
+  it("covers midnight and noon, and wraps minutes outside one day", () => {
+    expect(minutesToTimeInputValue(0)).toBe("00:00");
+    expect(minutesToTimeInputValue(720)).toBe("12:00");
+    expect(minutesToTimeInputValue(1440 + 540)).toBe("09:00");
+    expect(minutesToTimeInputValue(-60)).toBe("23:00");
   });
 });
+
+/** ICU may put a narrow no-break space before AM/PM; the tests read any space as one. */
+const spaces = (text: string) => text.replace(/\s/g, " ");
 
 describe("modifiedAtText", () => {
   const ISO = "2026-02-25T01:49:43.727Z";

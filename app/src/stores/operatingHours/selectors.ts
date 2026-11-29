@@ -1,7 +1,7 @@
 import type { OpsDayKey } from "@/routes/operating-hours/dayMeta";
 import { isInvalidDay } from "@/routes/operating-hours/diff";
 import { computeIsDiff, isEqualTimeDay, savedServerDays } from "./rows";
-import type { OperatingHoursState } from "./types";
+import type { OperatingHoursState, OpsServerDay } from "./types";
 
 /**
  * Whether the schedule in the editor may be written to a device.
@@ -22,7 +22,7 @@ import type { OperatingHoursState } from "./types";
  * when it came from the server like that.
  */
 export function selectCanSendToDevices(
-  state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays">,
+  state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays"> & Partial<Pick<OperatingHoursState, "serverBadTimeFields">>,
 ): boolean {
   return selectSendBlockedReason(state) === null;
 }
@@ -36,7 +36,7 @@ export type OpsSendBlockedReason = "notLoaded" | "loadFailed" | "equalTimes" | "
  * "서버에서 불러오기" fixes, and a successful load replaces the rows anyway.
  */
 export function selectSendBlockedReason(
-  state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays">,
+  state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays"> & Partial<Pick<OperatingHoursState, "serverBadTimeFields">>,
 ): OpsSendBlockedReason | null {
   if (state.loadStatus !== "loaded" || state.schedule === null) {
     return state.loadStatus === "error" ? "loadFailed" : "notLoaded";
@@ -52,9 +52,22 @@ export function selectHasEqualTimeDays(state: Pick<OperatingHoursState, "serverD
   return state.serverDays.some(isEqualTimeDay);
 }
 
-/** Whether any row in the editor is an [`isInvalidDay`] — it keeps "서버로 전송" off as well as the device sends. */
-export function selectHasInvalidDays(state: Pick<OperatingHoursState, "serverDays">): boolean {
-  return state.serverDays.some(isInvalidDay);
+/** Whether an open row has a time field holding text that is not a time (`serverBadTimeFields`). */
+export function hasBadTimeField(
+  { serverBadTimeFields = [] }: Partial<Pick<OperatingHoursState, "serverBadTimeFields">>,
+  day: Pick<OpsServerDay, "dayKey" | "isClosed">,
+): boolean {
+  return !day.isClosed && (serverBadTimeFields.includes(`${day.dayKey}-open`) || serverBadTimeFields.includes(`${day.dayKey}-close`));
+}
+
+/**
+ * Whether any row in the editor is an [`isInvalidDay`], or has a time field that is not a time ([`hasBadTimeField`])
+ * — it keeps "서버로 전송" off as well as the device sends.
+ */
+export function selectHasInvalidDays(
+  state: Pick<OperatingHoursState, "serverDays"> & Partial<Pick<OperatingHoursState, "serverBadTimeFields">>,
+): boolean {
+  return state.serverDays.some((day) => isInvalidDay(day) || hasBadTimeField(state, day));
 }
 
 /** What holds the server rows still — see [`selectServerEditLocked`]. */

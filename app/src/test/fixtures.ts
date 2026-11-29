@@ -59,3 +59,10 @@ export function makeUpdaterStatus(overrides: Partial<UpdaterStatus> = {}): Updat
     ...overrides,
   };
 }
+
+/** An element's `aria-describedby` ids minus `TimeInput24`'s own format hint (a `hidden` span), in order. */
+export function describedByIds(element: HTMLElement): string[] {
+  return (element.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter((id) => id !== "" && !document.getElementById(id)?.hidden);
+}

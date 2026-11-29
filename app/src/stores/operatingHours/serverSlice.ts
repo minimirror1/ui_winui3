@@ -39,6 +39,7 @@ export const createServerSlice: OpsSlice<
   | "pushToServer"
   | "setServerDay"
   | "setServerDays"
+  | "setServerTimeFieldBad"
   | "undoServerEdit"
   | "discardServerEdits"
   | "revertServerDay"
@@ -148,6 +149,12 @@ export const createServerSlice: OpsSlice<
     );
     get().refreshDeviceDiffs();
   },
+
+  setServerTimeFieldBad: (field, bad) =>
+    set((state) => {
+      const others = state.serverBadTimeFields.filter((f) => f !== field);
+      return { serverBadTimeFields: bad ? [...others, field] : others };
+    }),
 
   undoServerEdit: () => {
     const state = get();

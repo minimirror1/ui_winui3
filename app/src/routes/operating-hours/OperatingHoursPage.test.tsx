@@ -647,17 +647,19 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
   /** The server pane's message, under its table, for any day: matched on an element's own text. */
   const anyRowMessage = (content: string) => content.endsWith(ROW_MESSAGE);
   const DEVICE_NOTE = /서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않아요/;
+  const INVALID_HOURS_MESSAGE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.";
+  const INVALID_DEVICE_NOTE = /서버 마스터 스케줄에 시간이 잘못된 요일/;
 
   /** Monday's row in the server pane — the one `월` label whose row holds time fields. */
   function mondayRow(): HTMLElement {
     const label = screen
       .getAllByText("월")
-      .find((element) => element.closest("button") === null && element.parentElement?.querySelector('input[type="time"]'));
+      .find((element) => element.closest("button") === null && element.parentElement?.querySelector('input[placeholder="HH:MM"]'));
     return label!.parentElement!;
   }
 
   function mondayFields(): HTMLInputElement[] {
-    return Array.from(mondayRow().querySelectorAll<HTMLInputElement>('input[type="time"]'));
+    return Array.from(mondayRow().querySelectorAll<HTMLInputElement>('input[placeholder="HH:MM"]'));
   }
 
   function expectAllWritesOn() {
@@ -682,22 +684,26 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
   });
 
-  it("clearing a row's two fields leaves 00:00–00:00: flagged, every write off, and the 휴무 switch is the way out", async () => {
+  it("clearing a row's two fields leaves them empty: flagged, every write off, and the 휴무 switch is the way out", async () => {
     render(<OperatingHoursRoute />);
     await flush();
     expectAllWritesOn();
 
-    fireEvent.change(mondayFields()[0], { target: { value: "" } });
-    fireEvent.change(mondayFields()[1], { target: { value: "" } });
+    for (const field of mondayFields()) {
+      fireEvent.change(field, { target: { value: "" } });
+      fireEvent.blur(field);
+    }
     await flush();
 
-    // Flagged under the table by name, still an open day — and every button that would write it is off.
-    expect(screen.getByText(`월: ${ROW_MESSAGE}`)).toBeInTheDocument();
+    // Not 00:00–00:00 any more: the fields stay empty, flagged under the table by name, still an open day — and every
+    // button that would write the row's last good hours is off.
+    expect(mondayFields().map((field) => field.value)).toEqual(["", ""]);
+    expect(screen.getByText(`월: ${INVALID_HOURS_MESSAGE}`)).toBeInTheDocument();
     expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
     expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
-    expect(screen.getByText(DEVICE_NOTE)).toBeInTheDocument();
+    expect(screen.getByText(INVALID_DEVICE_NOTE)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: PUSH }));
     fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
@@ -768,7 +774,7 @@ describe("Operating Hours — one card, live device marks, write bar (v2 R2)", (
   function editRow(day: string): HTMLElement {
     const label = screen
       .getAllByText(day)
-      .find((element) => element.closest("button") === null && element.parentElement?.querySelector('input[type="time"]'));
+      .find((element) => element.closest("button") === null && element.parentElement?.querySelector('input[placeholder="HH:MM"]'));
     return label!.parentElement!;
   }
 
