@@ -139,8 +139,12 @@ For example: **1 saved device(s) not found (ID 003)**
 
 ## When there are no devices at all {#빈-화면}
 
-- When not connected, you get **Connect, then scan for devices** and a **Connect** button.
-  **Connect** takes you to **Setup › Connection**.
-- When connected but you have not scanned yet, you get **Set an id range and scan for devices**.
+- When not connected, you get **Not connected to the USB receiver yet** with **Connect** and
+  **View help** buttons. **Connect** takes you to **Setup › Connection**; **View help** opens the
+  serial connection help.
+- When connected but you have not scanned yet, you get **Connected. Ready to find your devices?**
+  with a **Find devices** button and a few short tips. **Find devices** opens the same scan dialog
+  as **Scan Devices**.
+- While a scan is running and nothing has been found yet, you get **Looking for devices… done/total**.
 - If the saved list file cannot be read, you get **Could not read the saved list: …** together
   with an **Edit saved list** button.

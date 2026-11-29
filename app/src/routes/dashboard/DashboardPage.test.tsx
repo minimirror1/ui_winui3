@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import DashboardRoute from "./DashboardPage";
 import { DEVICE_SCAN_LOG_EVENT } from "@/ipc/events";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
@@ -83,20 +83,31 @@ describe("DashboardPage", () => {
     expect(screen.getByLabelText("시작 ID")).toBeInTheDocument();
   });
 
-  it("shows the not-connected empty state with a connect CTA when disconnected and no devices", async () => {
+  it("disconnected with no devices: explains why, 연결하기 goes to setup/connection, 도움말 보기 opens serial-connection help", async () => {
     render(
-      <MemoryRouter>
-        <DashboardRoute />
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardRoute />} />
+          <Route path="/setup/connection" element={<div>connection page</div>} />
+        </Routes>
       </MemoryRouter>,
     );
     await flushIpc();
 
-    expect(screen.getByText("연결 후 장치를 검색하세요")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "연결" })).toBeInTheDocument();
-    expect(screen.queryByText("검색 범위를 지정해 장치를 찾으세요")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "아직 USB 수신기에 연결하지 않았어요" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "장치 찾기" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "도움말 보기" }));
+    expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "setup/connection")?.id);
+    expect(useHelpStore.getState().topicId).toBe("serial-connection");
+
+    fireEvent.click(screen.getByRole("button", { name: "연결하기" }));
+    expect(screen.getByText("connection page")).toBeInTheDocument();
   });
 
-  it("shows the scan CTA copy when connected with zero devices", async () => {
+  it("connected with zero devices: shows 장치 찾기 with tips, and clicking it opens the scan dialog", async () => {
     useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
 
     render(
@@ -106,13 +117,37 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByText("검색 범위를 지정해 장치를 찾으세요")).toBeInTheDocument();
-    expect(screen.queryByText("연결 후 장치를 검색하세요")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "연결됐어요. 이제 장치를 찾아볼까요?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1~254/)).toBeInTheDocument();
+    expect(screen.queryByText("아직 USB 수신기에 연결하지 않았어요")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("시작 ID")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "장치 찾기" }));
+
+    expect(screen.getByLabelText("시작 ID")).toBeInTheDocument();
   });
 
-  it("shows scan-progress skeleton cards and no empty-state copy while scanning", async () => {
+  it("shows no empty state once there are devices", async () => {
     useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
-    useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 0, total: 3, progress: 0 } });
+    useDeviceStore.setState({ devices: { 9: makeDevice({ id: 9, name: "Left Arm" }) }, order: [9] });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "장치 찾기" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "연결하기" })).not.toBeInTheDocument();
+  });
+
+  it("while scanning with nothing found yet: skeletons + calm progress state, no 장치 찾기 / 연결하기", async () => {
+    useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+    useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 1, total: 3, progress: 33 } });
 
     render(
       <MemoryRouter>
@@ -122,8 +157,28 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.getAllByTestId("device-card-skeleton")).toHaveLength(3);
-    expect(screen.queryByText("검색 범위를 지정해 장치를 찾으세요")).not.toBeInTheDocument();
-    expect(screen.queryByText("연결 후 장치를 검색하세요")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중이에요… 1/3" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "장치 찾기" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "연결하기" })).not.toBeInTheDocument();
+  });
+
+  it("does not show the scanning progress state once a device has been found", async () => {
+    useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+    useDeviceStore.setState({
+      isScanning: true,
+      scanProgress: { scanned: 2, total: 3, progress: 66 },
+      devices: { 9: makeDevice({ id: 9, name: "Left Arm" }) },
+      order: [9],
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.queryByText(/장치를 찾는 중이에요/)).not.toBeInTheDocument();
   });
 
   it("opens the dialog and starts a scan from '검색 시작' without throwing when device_scan rejects", async () => {

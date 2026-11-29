@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Search, Usb } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/EmptyState";
 import { HelpButton } from "@/components/HelpButton";
 import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
@@ -14,6 +16,7 @@ import type { ScanLogPayload } from "@/ipc/ScanLogPayload";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { useHelpStore } from "@/stores/helpStore";
 import { useMissingDevicesStore } from "@/stores/missingDevicesStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { DeviceCard } from "./DeviceCard";
@@ -51,6 +54,7 @@ export default function DashboardRoute() {
   const loadError = useSavedDevicesStore((state) => state.loadError);
   const retryState = useMissingDevicesStore((state) => state);
   const hasSavedList = savedList !== null;
+  const openHelp = useHelpStore((state) => state.open);
 
   const rows = useMemo(
     () => mergeDashboardDevices(savedList?.devices ?? null, devices, order),
@@ -147,18 +151,45 @@ export default function DashboardRoute() {
       {isScanning && <Progress value={scanProgress?.progress ?? 0} />}
 
       {!connected && !isScanning && rows.length === 0 && (
-        <div className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-6 text-center">
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">
-            {t("Dashboard_Empty_NotConnected")}
-          </p>
-          <Button onClick={() => navigate("/setup/connection")}>{t("Dashboard_Empty_Connect")}</Button>
-        </div>
+        <EmptyState
+          icon={Usb}
+          title={t("Dashboard_Empty_NotConnected_Title")}
+          description={t("Dashboard_Empty_NotConnected_Body")}
+          primaryAction={{
+            label: t("Dashboard_Empty_Connect"),
+            onClick: () => navigate("/setup/connection"),
+          }}
+          secondaryAction={{
+            label: t("Dashboard_Empty_Help"),
+            onClick: () => openHelp({ screenKey: "setup/connection" }),
+          }}
+        />
       )}
 
       {connected && rows.length === 0 && !isScanning && (
-        <div className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-6 text-center">
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("Dashboard_Empty_Scan")}</p>
-        </div>
+        <EmptyState
+          icon={Search}
+          title={t("Dashboard_Empty_Scan_Title")}
+          primaryAction={{
+            label: t("Dashboard_Empty_Scan_Action"),
+            onClick: () => setScanDialogOpen(true),
+          }}
+          tips={[
+            t("Dashboard_Empty_Scan_TipPower"),
+            t("Dashboard_Empty_Scan_TipRange"),
+            t("Dashboard_Empty_Scan_TipSave"),
+          ]}
+        />
+      )}
+
+      {isScanning && rows.length === 0 && scanProgress && (
+        <EmptyState
+          icon={Search}
+          title={t("Dashboard_Empty_Scanning", {
+            done: scanProgress.scanned,
+            total: scanProgress.total,
+          })}
+        />
       )}
 
       <div
