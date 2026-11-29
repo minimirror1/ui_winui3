@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, CircleX, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { cn } from "@/lib/cn";
 import { useToastStore, type Toast, type ToastVariant } from "@/stores/toastStore";
 
@@ -73,7 +74,7 @@ export function Toaster() {
 
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
   const { t } = useTranslation();
-  const { id, message, variant, persistent, action } = toast;
+  const { id, message, variant, persistent, action, detail } = toast;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const remainingMs = useRef(AUTO_DISMISS_MS[variant]);
@@ -118,6 +119,13 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
           <span className="sr-only">{t(style.label)}: </span>
           {message}
         </span>
+        {detail && (
+          <Disclosure summary={t("Toast_Details")} className="w-full text-xs [&>button]:text-xs [&>button]:font-normal">
+            <p className="mt-1 whitespace-pre-wrap break-words font-mono text-[hsl(var(--muted-foreground))]">
+              {detail}
+            </p>
+          </Disclosure>
+        )}
         {action && (
           <Button
             variant="outline"

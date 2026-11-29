@@ -19,6 +19,8 @@ export interface Toast {
   /** Stays until clicked away instead of auto-dismissing. Defaults to `variant === "error"`. */
   persistent: boolean;
   action?: ToastAction;
+  /** Raw text behind a friendly `message` (e.g. the backend error), shown folded under "자세히". */
+  detail?: string;
 }
 
 export interface ToastOptions {
@@ -26,6 +28,8 @@ export interface ToastOptions {
   variant?: ToastVariant;
   persistent?: boolean;
   action?: ToastAction;
+  /** Dropped when it is empty or equal to `message`. */
+  detail?: string;
 }
 
 interface ToastState {
@@ -41,17 +45,23 @@ let nextId = 0;
  * a silent `catch {}` the way the legacy WinUI code did (`docs/migration-status.md` §5 "에러 처리
  * 중앙화" — an intentional behavior change). Rendered by `components/Toaster.tsx`.
  *
- * A persistent toast identical (message + variant) to one already on screen is not stacked again —
- * the existing id is returned — so a command that keeps failing cannot pile up sticky errors.
+ * A persistent toast identical (message + variant + detail) to one already on screen is not stacked
+ * again — the existing id is returned — so a command that keeps failing cannot pile up sticky errors,
+ * while two different raw failures that share a generic friendly message both stay visible.
  */
 export const useToastStore = create<ToastState>((set, get) => ({
   toasts: [],
   show: (message, options) => {
     const variant = options?.variant ?? "info";
     const persistent = options?.persistent ?? variant === "error";
+    const detail = options?.detail && options.detail !== message ? options.detail : undefined;
     if (persistent) {
       const existing = get().toasts.find(
-        (toast) => toast.persistent && toast.variant === variant && toast.message === message,
+        (toast) =>
+          toast.persistent &&
+          toast.variant === variant &&
+          toast.message === message &&
+          toast.detail === detail,
       );
       if (existing) {
         return existing.id;
@@ -61,6 +71,9 @@ export const useToastStore = create<ToastState>((set, get) => ({
     const toast: Toast = { id, message, variant, persistent };
     if (options?.action) {
       toast.action = options.action;
+    }
+    if (detail) {
+      toast.detail = detail;
     }
     set((state) => ({ toasts: [...state.toasts, toast] }));
     return id;

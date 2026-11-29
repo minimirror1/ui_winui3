@@ -1,0 +1,225 @@
+import i18n from "@/i18n";
+import { classifyServerErrorDetailed } from "@/lib/serverErrorText";
+
+/**
+ * Friendly ko/en text for the plain-English `Err(String)` a Rust command rejects with — every
+ * `err.to_string()` / `#[error(...)]` / `format!` that crosses the IPC edge without a `*Code` DTO.
+ * The raw string is kept as `detail` so diagnostics are never lost, only folded away.
+ *
+ * Rules are read top to bottom; the first match wins. Sources (Rust, read-only) are named per rule
+ * so a wording change there can be traced back here.
+ */
+
+export type BackendErrorKind =
+  | "notConnected"
+  | "portBusy"
+  | "portNotFound"
+  | "accessDenied"
+  | "portOpenFailed"
+  | "linkLost"
+  | "timeout"
+  | "noResponse"
+  | "badResponse"
+  | "busy"
+  | "serverUnreachable"
+  | "auth"
+  | "notFound"
+  | "serverError"
+  | "notConfigured"
+  | "invalidInput"
+  | "storage"
+  | "unknown";
+
+export interface BackendErrorDescription {
+  key: string;
+  params?: Record<string, string | number>;
+  /** The raw backend text, untouched. */
+  detail: string;
+  kind: BackendErrorKind;
+}
+
+type Described = Omit<BackendErrorDescription, "detail">;
+
+interface Rule {
+  match: string | RegExp;
+  /** `exact` (default for strings) or `prefix`; ignored for a RegExp. */
+  mode?: "exact" | "prefix";
+  describe: (match: RegExpExecArray | null, raw: string) => Described | null;
+}
+
+const fixed =
+  (key: string, kind: BackendErrorKind) =>
+  (): Described => ({ key, kind });
+
+/** `serialport::Error` descriptions after `failed to open serial port {port}: ` (acc-xbee `SerialError::Open`). */
+function describeSerialOpen(port: string, reason: string): Described {
+  const params = { port };
+  if (/access is denied|permission denied|os error (5|13)\b/i.test(reason)) {
+    return { key: "BackendError_PortAccessDenied", kind: "accessDenied", params };
+  }
+  if (/busy|in use|being used|os error (16|32)\b/i.test(reason)) {
+    return { key: "BackendError_PortBusy", kind: "portBusy", params };
+  }
+  if (/cannot find|no such file|not found|does not exist|os error 2\b/i.test(reason)) {
+    return { key: "BackendError_PortNotFound", kind: "portNotFound", params };
+  }
+  return { key: "BackendError_PortOpenFailed", kind: "portOpenFailed", params };
+}
+
+/** A response body (JSON `errorCode`, HTML error page) or a bare HTTP status phrase. */
+const HTTP_STATUS_PHRASE =
+  /\b(400|401|403|404|409|422|5\d\d)\b\s*(bad request|unauthorized|forbidden|not found|conflict|unprocessable|internal server error|bad gateway|service unavailable|gateway time-?out)/i;
+
+function describeServerBody(raw: string): Described | null {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("<") && !HTTP_STATUS_PHRASE.test(trimmed)) {
+    return null;
+  }
+  switch (classifyServerErrorDetailed(null, trimmed)) {
+    case "unauthorized":
+      return { key: "BackendError_ServerUnauthorized", kind: "auth" };
+    case "forbidden":
+      return { key: "BackendError_ServerForbidden", kind: "auth" };
+    case "not_found":
+      return { key: "BackendError_ServerNotFound", kind: "notFound" };
+    case "server_error":
+      return { key: "BackendError_ServerError", kind: "serverError" };
+    case "conflict":
+    case "bad_request":
+      return { key: "BackendError_ServerRejected", kind: "invalidInput" };
+    default:
+      return null;
+  }
+}
+
+/** `INVALID_DAYS_ERROR_PREFIX` in `acc-protocol`'s `operating_hours.rs`; day codes (`"MON, SAT"`) follow. */
+const INVALID_DAYS_ERROR_PREFIX =
+  "Operating hours must open before they close, between 00:00 and 23:59, on every open day. Invalid: ";
+
+const RULES: Rule[] = [
+  // Already-localized backend text (saved_devices.rs, serial.rs safe mode, acc-backend compare.rs).
+  { match: /[가-힣]/, describe: (_m, raw) => ({ key: "BackendError_Raw", kind: "unknown", params: { text: raw } }) },
+
+  // --- Formerly `RAW_ERROR_I18N_KEYS` in invoke.ts ---
+  // commands/connection_test.rs
+  { match: "Connection test already running.", describe: fixed("BackendTest_AlreadyRunning", "busy") },
+  // commands/ops.rs `INCOMPLETE_WEEK_ERROR`
+  { match: "Operating hours must cover all seven days.", describe: fixed("OperatingHours_Error_IncompleteWeek", "invalidInput") },
+  {
+    match: INVALID_DAYS_ERROR_PREFIX,
+    mode: "prefix",
+    describe: (_m, raw) => ({
+      key: "BackendError_InvalidHoursDays",
+      kind: "invalidInput",
+      params: { days: raw.slice(INVALID_DAYS_ERROR_PREFIX.length) },
+    }),
+  },
+
+  // --- Serial link ---
+  // commands/device.rs `NOT_CONNECTED`
+  { match: /^not connected to a serial port\.?$/i, describe: fixed("BackendError_NotConnected", "notConnected") },
+  // acc-xbee error.rs `SerialError::Open`
+  { match: /^failed to open serial port (\S+?):\s*(.*)$/is, describe: (m) => describeSerialOpen(m![1], m![2]) },
+  // acc-xbee error.rs `SerialError::Write` / `Read`
+  { match: /^serial (write|read) failed/i, describe: fixed("BackendError_LinkLost", "linkLost") },
+  // acc-xbee error.rs `SerialError::Clear`
+  { match: /^failed to clear serial buffers/i, describe: fixed("BackendError_SerialError", "portOpenFailed") },
+
+  // --- Device answers ---
+  // acc-protocol firmware.rs; commands/motion_files.rs "stopped answering after N attempts"
+  { match: /no response from device|stopped answering/i, describe: fixed("BackendError_NoResponse", "noResponse") },
+  // commands/ops.rs "Checksum mismatch."; commands/motion_files.rs "CRC32 mismatch …"
+  { match: /checksum mismatch|crc32? mismatch/i, describe: fixed("BackendError_Corrupted", "badResponse") },
+  // commands/device.rs "Invalid version payload."; acc-protocol error.rs payload variants;
+  // commands/motion_files.rs "Malformed CMD_… response." / empty chunk
+  {
+    match:
+      /^(invalid (version|pong|operating-hours) payload|unsupported operating-hours payload version|operating-hours payload must contain seven days|invalid operating-hours day value|malformed .* response|device returned an empty chunk)/i,
+    describe: fixed("BackendError_BadDeviceResponse", "badResponse"),
+  },
+
+  // --- Busy ---
+  // updater.rs
+  { match: /^an update check or install is running/i, describe: fixed("BackendError_UpdateBusy", "busy") },
+  { match: /already running|already in progress/i, describe: fixed("BackendError_AlreadyRunning", "busy") },
+
+  // --- Configuration ---
+  // commands/ops.rs
+  { match: "Backend store id is not selected.", describe: fixed("BackendError_StoreNotSelected", "notConfigured") },
+  // acc-backend http.rs `INVALID_BASE_URL` / `INVALID_REQUEST_URL`
+  { match: /^backend (base|request) url is invalid\.?$/i, describe: fixed("BackendError_InvalidServerUrl", "notConfigured") },
+  // acc-backend monitoring.rs
+  { match: "Backend sync disabled.", describe: fixed("BackendError_SyncDisabled", "notConfigured") },
+  {
+    match: /^no backend object mapping for device (\d+)\.?$/i,
+    describe: (m) => ({ key: "BackendError_NoObjectMapping", kind: "notConfigured", params: { deviceId: Number(m![1]) } }),
+  },
+
+  // --- Server ---
+  // acc-backend http.rs `transport_error` — must precede the generic timeout rule.
+  { match: /^backend request timed out/i, describe: fixed("BackendError_ServerTimeout", "timeout") },
+  // reqwest / OS connect failures (acc-backend `TransportError` = `reqwest::Error::to_string()`).
+  {
+    match:
+      /error sending request|dns error|failed to lookup address|could not resolve|connection refused|actively refused|tcp connect error|no route to host|network is unreachable|os error 10061/i,
+    describe: fixed("BackendError_ServerUnreachable", "serverUnreachable"),
+  },
+  // acc-backend http.rs `fetch`
+  { match: /^backend response body is (empty|invalid)\.?$/i, describe: fixed("BackendError_ServerBadResponse", "badResponse") },
+  { match: /.*/s, describe: (_m, raw) => describeServerBody(raw) },
+
+  // --- Generic timeout (after the server-specific one) ---
+  { match: /timed out|timeout/i, describe: fixed("BackendError_Timeout", "timeout") },
+
+  // --- Invalid input ---
+  // Tauri's own argument check: "invalid args `deviceId` for command `device_ping`: …"
+  { match: /^invalid args `deviceId`/i, describe: fixed("BackendError_InvalidDeviceId", "invalidInput") },
+  // commands/device.rs / power.rs "Unknown … action: x"; acc-protocol `ValueOutOfRange`; other Tauri arg errors
+  {
+    match: /^invalid args `|^unknown (motion|power) action:|does not fit its wire field|^country code must be two ascii letters/i,
+    describe: fixed("BackendError_InvalidInput", "invalidInput"),
+  },
+
+  // --- Local storage (acc-core settings.rs / secret.rs) ---
+  {
+    match: /^credential store error|^api key file store|^no persistent api key store/i,
+    describe: fixed("BackendError_ApiKeyStore", "storage"),
+  },
+  { match: /^failed to (write|create settings directory|serialize settings)/i, describe: fixed("BackendError_SaveFailed", "storage") },
+];
+
+function matchRule(rule: Rule, raw: string): RegExpExecArray | null | false {
+  if (typeof rule.match === "string") {
+    const hit = rule.mode === "prefix" ? raw.startsWith(rule.match) : raw === rule.match;
+    return hit ? null : false;
+  }
+  return rule.match.exec(raw) ?? false;
+}
+
+/** Classifies a raw backend error. Unknown text → `BackendError_Unknown` with the raw text as `detail`. */
+export function describeBackendError(raw: string): BackendErrorDescription {
+  const text = raw.trim();
+  for (const rule of RULES) {
+    const match = matchRule(rule, text);
+    if (match === false) {
+      continue;
+    }
+    const described = rule.describe(match, text);
+    if (described) {
+      return { ...described, detail: raw };
+    }
+  }
+  return { key: "BackendError_Unknown", kind: "unknown", detail: raw };
+}
+
+/** The friendly text for a description, in the current UI language. */
+export function backendErrorMessage(description: BackendErrorDescription): string {
+  const params = { ...description.params };
+  if (description.key === "BackendError_InvalidHoursDays" && typeof params.days === "string") {
+    params.days = params.days
+      .split(", ")
+      .map((day) => i18n.t(`OperatingHours_Day_${day}`, { defaultValue: day }))
+      .join(", ");
+  }
+  return i18n.t(description.key, params);
+}

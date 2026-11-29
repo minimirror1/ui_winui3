@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { Toaster } from "@/components/Toaster";
 import { useToastStore } from "@/stores/toastStore";
 import { invoke } from "./invoke";
 
@@ -23,13 +25,18 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     expect(useToastStore.getState().toasts).toHaveLength(0);
   });
 
-  it("pushes a toast with the error message and still rethrows — no silent catch", async () => {
+  it("pushes a toast for an unknown error (generic text, raw text as detail) and still rethrows — no silent catch", async () => {
     tauriInvokeMock.mockRejectedValue(new Error("device not found"));
 
     await expect(invoke("device_ping")).rejects.toThrow("device not found");
 
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "device not found", variant: "error", persistent: true }),
+      expect.objectContaining({
+        message: "작업을 완료하지 못했어요. 잠시 후 다시 시도해 보세요.",
+        detail: "device not found",
+        variant: "error",
+        persistent: true,
+      }),
     ]);
   });
 
@@ -38,7 +45,26 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
 
     await expect(invoke("device_ping")).rejects.toBe("boom");
 
-    expect(useToastStore.getState().toasts[0]).toMatchObject({ message: "boom" });
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ detail: "boom" });
+  });
+
+  it("toasts a raw serial failure in Korean and reveals the raw text only after opening 자세히", async () => {
+    const raw = "failed to open serial port COM3: Access is denied.";
+    tauriInvokeMock.mockRejectedValue(raw);
+    render(<Toaster />);
+
+    await act(async () => {
+      await expect(invoke("serial_connect")).rejects.toBe(raw);
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "COM3 포트를 열 수 없어요. 다른 프로그램이 이 포트를 쓰고 있지 않은지 확인하고 다시 연결해 보세요.",
+    );
+    expect(screen.queryByText(raw)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "자세히" }));
+    expect(screen.getByText(raw)).toBeInTheDocument();
   });
 
   it("localizes a known raw backend error instead of toasting it in raw English", async () => {

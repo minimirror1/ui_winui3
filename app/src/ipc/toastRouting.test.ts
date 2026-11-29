@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { useToastStore } from "@/stores/toastStore";
+import { localizeRawErrorMessage } from "./invoke";
 import {
   apiKeyGetPresence,
   apiKeySet,
@@ -81,7 +82,9 @@ function routingCases(rows: Row[]) {
       await expect(call()).rejects.toThrow(message);
 
       if (policy === "toast") {
-        expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ message })]);
+        expect(useToastStore.getState().toasts).toEqual([
+          expect.objectContaining({ message: localizeRawErrorMessage(message) }),
+        ]);
       } else {
         expect(useToastStore.getState().toasts).toHaveLength(0);
       }

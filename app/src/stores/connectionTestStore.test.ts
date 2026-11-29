@@ -59,7 +59,10 @@ describe("connectionTestStore", () => {
     await useConnectionTestStore.getState().run(null);
 
     expect(useConnectionTestStore.getState().running).toBe(false);
-    expect(useConnectionTestStore.getState().errorMessage).toBe("boom");
+    // Unknown backend text is shown as the generic friendly message (the toast keeps the raw text).
+    expect(useConnectionTestStore.getState().errorMessage).toBe(
+      "작업을 완료하지 못했어요. 잠시 후 다시 시도해 보세요.",
+    );
     expect(useConnectionTestStore.getState().report).toBeNull();
   });
 

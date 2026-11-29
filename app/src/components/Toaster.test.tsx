@@ -133,6 +133,29 @@ describe("components — Toaster", () => {
     expect(screen.queryByText("focus me")).not.toBeInTheDocument();
   });
 
+  it("folds the raw detail under a 자세히 disclosure, shown only once opened", () => {
+    render(<Toaster />);
+    show("COM3 포트를 열 수 없어요.", {
+      variant: "error",
+      detail: "failed to open serial port COM3: Access is denied.",
+    });
+
+    expect(screen.queryByText("failed to open serial port COM3: Access is denied.")).not.toBeInTheDocument();
+    const details = screen.getByRole("button", { name: "자세히" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(details);
+
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("failed to open serial port COM3: Access is denied.")).toBeInTheDocument();
+  });
+
+  it("shows no 자세히 disclosure without a detail", () => {
+    render(<Toaster />);
+    show("it broke", { variant: "error" });
+    expect(screen.queryByRole("button", { name: "자세히" })).not.toBeInTheDocument();
+  });
+
   it("runs the action and dismisses the toast when the action button is clicked", () => {
     render(<Toaster />);
     const onClick = vi.fn();

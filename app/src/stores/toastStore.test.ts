@@ -39,6 +39,34 @@ describe("stores/toastStore", () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
   });
 
+  it("keeps a detail that differs from the message and drops one that repeats it", () => {
+    const { show } = useToastStore.getState();
+    show("포트를 열 수 없어요", { variant: "error", detail: "failed to open serial port COM3: Access is denied." });
+    show("same", { variant: "error", detail: "same" });
+
+    expect(useToastStore.getState().toasts.map((t) => t.detail)).toEqual([
+      "failed to open serial port COM3: Access is denied.",
+      undefined,
+    ]);
+  });
+
+  it("still de-duplicates a sticky toast by message + variant when it carries a detail", () => {
+    const { show } = useToastStore.getState();
+    const first = show("장치가 응답하지 않아요", { variant: "error", detail: "No response from device." });
+    const second = show("장치가 응답하지 않아요", { variant: "error", detail: "No response from device." });
+
+    expect(second).toBe(first);
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+  });
+
+  it("keeps two sticky toasts that share a friendly message but differ in detail", () => {
+    const { show } = useToastStore.getState();
+    show("작업을 완료하지 못했어요", { variant: "error", detail: "check failed" });
+    show("작업을 완료하지 못했어요", { variant: "error", detail: "install failed" });
+
+    expect(useToastStore.getState().toasts.map((t) => t.detail)).toEqual(["check failed", "install failed"]);
+  });
+
   it("still stacks repeated auto-dismissing toasts", () => {
     const { show } = useToastStore.getState();
     show("saved", { variant: "success" });
