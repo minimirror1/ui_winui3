@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BAUD_RATES } from "@/lib/baudRates";
 import { setVirtualMode } from "@/ipc/settings";
+import { ConnectErrorBlock } from "./ConnectErrorBlock";
 import { onOpenConnectionPanel } from "./connectionPanelEvents";
 import { useSerialConnection } from "./useSerialConnection";
 
@@ -54,12 +55,12 @@ export function ConnectionPanel() {
     ports,
     status,
     connecting,
-    error,
     baudRate,
     refreshPorts,
     refreshStatus,
     connect,
     disconnect,
+    clearError,
     setBaudRate,
   } = useSerialConnection();
   const [open, setOpen] = useState(false);
@@ -203,7 +204,10 @@ export function ConnectionPanel() {
               <Select
                 aria-label={t("Port_Header.Header")}
                 value={selectedPort}
-                onChange={(event) => setSelectedPort(event.target.value)}
+                onChange={(event) => {
+                  setSelectedPort(event.target.value);
+                  clearError();
+                }}
                 disabled={virtualMode}
                 className="flex-1"
               >
@@ -229,7 +233,10 @@ export function ConnectionPanel() {
               aria-label={t("ManualPort_Header.Header")}
               placeholder={t("ManualPort_Header.Header")}
               value={manualPort}
-              onChange={(event) => setManualPort(event.target.value)}
+              onChange={(event) => {
+                setManualPort(event.target.value);
+                clearError();
+              }}
               className="w-full"
             />
             {recentPorts.length > 0 && (
@@ -238,7 +245,10 @@ export function ConnectionPanel() {
                   <button
                     key={port}
                     type="button"
-                    onClick={() => setSelectedPort(port)}
+                    onClick={() => {
+                      setSelectedPort(port);
+                      clearError();
+                    }}
                     className="rounded border border-[hsl(var(--border))] px-1.5 py-0.5 text-xs hover:bg-[hsl(var(--muted))]"
                   >
                     {port}
@@ -293,7 +303,11 @@ export function ConnectionPanel() {
             </Button>
           </div>
 
-          {error && <p className="text-xs text-[var(--conn-critical)]">{error}</p>}
+          <ConnectErrorBlock
+            onConnected={({ port }) => {
+              if (port.trim()) setRecentPorts(pushRecentPort(port.trim()));
+            }}
+          />
         </div>
       )}
     </div>

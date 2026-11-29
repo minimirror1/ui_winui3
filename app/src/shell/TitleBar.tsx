@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { ConnectionPanel } from "./ConnectionPanel";
+import { connectErrorHint, connectErrorTitle } from "./connectErrorText";
 import { ServerChip } from "./ServerChip";
 import { StopAllButton } from "./StopAllButton";
 import { TimeSyncBadge } from "./TimeSyncBadge";
@@ -30,6 +31,7 @@ export function TitleBar() {
   const [version, setVersion] = useState<string | null>(null);
   const status = useConnectionStore((state) => state.status);
   const error = useConnectionStore((state) => state.error);
+  const lastConnect = useConnectionStore((state) => state.lastConnect);
   const order = useDeviceStore((state) => state.order);
   const devices = useDeviceStore((state) => state.devices);
 
@@ -83,8 +85,12 @@ export function TitleBar() {
       >
         <ConnectionPanel />
         {error && (
-          <span data-testid="connection-error" className="text-[var(--conn-critical)]">
-            {error}
+          <span
+            data-testid="connection-error"
+            title={connectErrorHint(error, t)}
+            className="text-[var(--conn-critical)]"
+          >
+            {connectErrorTitle(error, lastConnect, t)}
           </span>
         )}
         <span>{t("StatusBar_Devices", { responding, total: order.length })}</span>

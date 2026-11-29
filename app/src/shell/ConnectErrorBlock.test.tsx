@@ -1,0 +1,195 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
+import { useToastStore } from "@/stores/toastStore";
+import { ConnectionSection } from "@/routes/settings/ConnectionSection";
+import { ConnectionPanel } from "./ConnectionPanel";
+
+// Mocked at the Tauri edge (not `@/ipc/serial`) so the real `serialConnect` wrapper runs and the
+// "no duplicate toast" check covers the actual IPC path.
+// `vi.hoisted` instead of importing the module: UI code (tests included) may not import it.
+const invokeMock = vi.hoisted(() => vi.fn<(cmd: string, args?: unknown) => Promise<unknown>>());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
+vi.mock("@/shell/connectionPanelEvents", () => ({
+  openConnectionPanel: vi.fn(),
+  onOpenConnectionPanel: () => () => {},
+}));
+
+const DISCONNECTED = { connected: false, port: null, baudRate: null, virtualMode: false };
+const CONNECTED = { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false };
+
+let connectResults: Array<() => Promise<unknown>>;
+
+function routeIpc() {
+  invokeMock.mockImplementation((cmd: string) => {
+    switch (cmd) {
+      case "list_serial_ports":
+        return Promise.resolve(["COM3", "COM4"]);
+      case "serial_status":
+        return Promise.resolve(DISCONNECTED);
+      case "serial_connect": {
+        const next = connectResults.shift();
+        return next ? next() : Promise.reject(new Error("unexpected serial_connect"));
+      }
+      default:
+        return Promise.reject(new Error(`no backend for ${cmd}`));
+    }
+  });
+}
+
+const failWith = (raw: string) => () => Promise.reject(new Error(raw));
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+const callsOf = (cmd: string) => invokeMock.mock.calls.filter(([name]) => name === cmd);
+
+async function connectFromPanel() {
+  render(<ConnectionPanel />);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
+  await flush();
+  fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM3" } });
+  fireEvent.click(screen.getByRole("button", { name: /^연결$/ }));
+  await flush();
+}
+
+describe("shell — ConnectErrorBlock (first-connect failure)", () => {
+  beforeEach(() => {
+    useConnectionStore.setState(connectionInitialState);
+    useToastStore.setState({ toasts: [] });
+    localStorage.clear();
+    invokeMock.mockReset();
+    connectResults = [];
+    routeIpc();
+  });
+
+  it("explains an access-denied failure in Korean with both recovery buttons and no toast", async () => {
+    connectResults.push(failWith("failed to open serial port COM3: Access is denied."));
+
+    await connectFromPanel();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
+    expect(alert).toHaveTextContent("포트를 열 권한이 없어요.");
+    expect(within(alert).getByRole("button", { name: "포트 다시 찾기" })).toBeEnabled();
+    expect(within(alert).getByRole("button", { name: "다시 연결" })).toBeEnabled();
+    // Raw text only behind 자세히.
+    expect(alert).not.toHaveTextContent("Access is denied");
+    fireEvent.click(within(alert).getByRole("button", { name: "자세히" }));
+    expect(alert).toHaveTextContent("failed to open serial port COM3: Access is denied.");
+
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it.each([
+    "failed to open serial port COM3: Port busy",
+    "failed to open serial port COM3: Device or resource busy",
+  ])("shows the busy copy for %j", async (raw) => {
+    connectResults.push(failWith(raw));
+
+    await connectFromPanel();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "다른 프로그램(시리얼 모니터 등)이 이 포트를 쓰고 있어요. 그 프로그램을 닫고 다시 연결해 보세요.",
+    );
+  });
+
+  it.each([
+    "failed to open serial port COM3: The system cannot find the file specified.",
+    "failed to open serial port COM3: No such file or directory",
+    "failed to open serial port COM3: Port not found",
+  ])("shows the not-found copy for %j", async (raw) => {
+    connectResults.push(failWith(raw));
+
+    await connectFromPanel();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "USB 수신기가 빠졌거나 포트 이름이 바뀌었어요. 다시 꽂은 뒤 포트를 다시 찾아 주세요.",
+    );
+  });
+
+  it("포트 다시 찾기 calls the list-ports IPC", async () => {
+    connectResults.push(failWith("failed to open serial port COM3: No such file or directory"));
+    await connectFromPanel();
+    const before = callsOf("list_serial_ports").length;
+
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "포트 다시 찾기" }));
+    await flush();
+
+    expect(callsOf("list_serial_ports")).toHaveLength(before + 1);
+  });
+
+  it("다시 연결 retries with the same port/baud/virtual settings and a success clears the block", async () => {
+    connectResults.push(failWith("failed to open serial port COM3: Access is denied."));
+    await connectFromPanel();
+
+    let resolveRetry!: (value: unknown) => void;
+    connectResults.push(() => new Promise((resolve) => (resolveRetry = resolve)));
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "다시 연결" }));
+    await flush();
+
+    // The block stays while the retry is in flight, with its buttons busy.
+    const retry = within(screen.getByRole("alert")).getByRole("button", { name: "다시 연결" });
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveAttribute("aria-busy", "true");
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "포트 다시 찾기" })).toBeDisabled();
+
+    await act(async () => {
+      resolveRetry(CONNECTED);
+    });
+    await flush();
+
+    const connects = callsOf("serial_connect");
+    expect(connects).toHaveLength(2);
+    expect(connects[1][1]).toEqual(connects[0][1]);
+    expect(connects[1][1]).toEqual({ request: { port: "COM3", baudRate: 115_200, virtualMode: false } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useConnectionStore.getState().status).toEqual(CONNECTED);
+    expect(JSON.parse(localStorage.getItem("acc:recentPorts") ?? "[]")).toEqual(["COM3"]);
+  });
+
+  it("a failed retry replaces the block with the new cause", async () => {
+    connectResults.push(failWith("failed to open serial port COM3: Access is denied."));
+    connectResults.push(failWith("failed to open serial port COM3: No such file or directory"));
+    await connectFromPanel();
+
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "다시 연결" }));
+    await flush();
+
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("USB 수신기가 빠졌거나");
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("clears the error when the user picks another port", async () => {
+    connectResults.push(failWith("failed to open serial port COM3: Access is denied."));
+    await connectFromPanel();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM4" } });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the same block in Settings → Connection, and a port change there clears it", async () => {
+    connectResults.push(failWith("failed to open serial port COM3: Access is denied."));
+    await useConnectionStore.getState().connect("COM3", 115_200, false);
+
+    render(<ConnectionSection />);
+    await flush();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
+    expect(within(alert).getByRole("button", { name: "다시 연결" })).toBeInTheDocument();
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM4" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

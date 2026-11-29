@@ -1,3 +1,4 @@
+import { describeBackendError } from "@/ipc/backendErrors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -111,6 +112,12 @@ function descendantsOf(root: Element): Element[] {
   return Array.from(root.querySelectorAll("*"));
 }
 
+const CONNECT_ERROR = {
+  ...describeBackendError("failed to open serial port COM3: Device or resource busy"),
+  operation: "connect" as const,
+};
+const LAST_CONNECT = { port: "COM3", baudRate: 115_200, virtualMode: false };
+
 describe("TitleBar drag region", () => {
   beforeEach(() => {
     getAppVersion.mockReset().mockResolvedValue("1.1.17");
@@ -138,7 +145,7 @@ describe("TitleBar drag region", () => {
   });
 
   it("starts a window drag from the bar itself, the grip, the title text and the status bar's empty and text areas", async () => {
-    useConnectionStore.setState({ ...connectionInitialState, error: "연결 실패" });
+    useConnectionStore.setState({ ...connectionInitialState, error: CONNECT_ERROR, lastConnect: LAST_CONNECT });
     const { header } = await renderBar();
 
     const grip = screen.getByTestId("titlebar-grip");
@@ -340,12 +347,13 @@ describe("TitleBar", () => {
   });
 
   it("shows the connection error on the status bar even while the panel is closed", async () => {
-    useConnectionStore.setState({ ...connectionInitialState, error: "연결 실패" });
+    useConnectionStore.setState({ ...connectionInitialState, error: CONNECT_ERROR, lastConnect: LAST_CONNECT });
     renderTitleBar();
     await flushIpc();
 
     const errorText = screen.getByTestId("connection-error");
-    expect(errorText).toHaveTextContent("연결 실패");
+    expect(errorText).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
+    expect(errorText).toHaveAttribute("title", expect.stringContaining("다른 프로그램(시리얼 모니터 등)"));
     expect(errorText.className).toContain("text-[var(--conn-critical)]");
   });
 

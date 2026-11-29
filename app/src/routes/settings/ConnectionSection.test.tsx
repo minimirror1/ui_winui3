@@ -5,6 +5,7 @@ import { getAppSettings } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { openConnectionPanel } from "@/shell/connectionPanelEvents";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
+import { describeBackendError } from "@/ipc/backendErrors";
 import { ConnectionSection } from "./ConnectionSection";
 
 vi.mock("@/ipc/serial", () => ({
@@ -112,7 +113,7 @@ describe("Settings — Connection section", () => {
     expect(useConnectionStore.getState().baudRate).toBe(57_600);
   });
 
-  it("colors the connection error paragraph via --conn-critical", async () => {
+  it("colors the connection error headline via --conn-critical", async () => {
     render(<ConnectionSection />);
 
     await act(async () => {
@@ -120,12 +121,36 @@ describe("Settings — Connection section", () => {
     });
 
     act(() => {
-      useConnectionStore.setState({ error: "연결 실패" });
+      useConnectionStore.setState({
+        error: { ...describeBackendError("connect failed"), operation: "connect" },
+        lastConnect: { port: "COM3", baudRate: 115_200, virtualMode: false },
+      });
     });
 
-    const errorParagraph = screen.getByText("연결 실패");
+    const errorParagraph = screen.getByText("COM3 포트에 연결하지 못했어요.");
     expect(errorParagraph.className).toContain("text-[var(--conn-critical)]");
     expect(errorParagraph.className).not.toContain("text-red-500");
+  });
+
+  it("shows a hint and a refresh button when no port is found, and refresh re-lists ports", async () => {
+    render(<ConnectionSection />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("포트가 없어요. USB 수신기를 꽂았는지 확인하세요.")).toBeInTheDocument();
+    expect(listPortsMock).toHaveBeenCalledTimes(1);
+
+    listPortsMock.mockResolvedValue(["COM5"]);
+    fireEvent.click(screen.getByRole("button", { name: "포트 새로 찾기" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(listPortsMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("option", { name: "COM5" })).toBeInTheDocument();
+    expect(screen.getByLabelText("COM 포트")).toHaveValue("COM5");
+    expect(screen.queryByText("포트가 없어요. USB 수신기를 꽂았는지 확인하세요.")).toBeNull();
   });
 
   it("shows the port selector populated from the shared connection store", async () => {

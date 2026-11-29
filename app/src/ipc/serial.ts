@@ -8,8 +8,12 @@ export function listSerialPorts(): Promise<string[]> {
   return invoke<string[]>("list_serial_ports");
 }
 
+/**
+ * Silent: every caller goes through `connectionStore.connect`, whose failure is shown inline by
+ * `shell/ConnectErrorBlock.tsx` (cause + recovery buttons) — a toast on top would repeat it.
+ */
 export function serialConnect(request: SerialConnectRequest): Promise<SerialConnectionStatus> {
-  return invokeWithToast<SerialConnectionStatus>("serial_connect", { request });
+  return invoke<SerialConnectionStatus>("serial_connect", { request });
 }
 
 export function serialDisconnect(): Promise<SerialConnectionStatus> {

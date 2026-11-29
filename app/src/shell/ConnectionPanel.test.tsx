@@ -292,7 +292,7 @@ describe("shell — ConnectionPanel", () => {
     expect(screen.getByRole("switch", { name: "가상 모드" })).not.toBeChecked();
   });
 
-  it("colors the connection error paragraph via --conn-critical", async () => {
+  it("colors the connection error headline via --conn-critical", async () => {
     connectMock.mockRejectedValue(new Error("connect failed"));
 
     render(<ConnectionPanel />);
@@ -311,7 +311,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    const errorParagraph = screen.getByText("connect failed");
+    const errorParagraph = screen.getByText("COM3 포트에 연결하지 못했어요.");
     expect(errorParagraph.className).toContain("text-[var(--conn-critical)]");
     expect(errorParagraph.className).not.toContain("text-red-500");
   });

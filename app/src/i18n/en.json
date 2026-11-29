@@ -1126,5 +1126,17 @@
   "RegStatus_Advanced": "Advanced settings (for support)",
   "RegStatus_LocalIdWarning": "Changing these by hand can break the server connection. Normally use 'Edit registration' above.",
   "RegStatus_OpenKeyStep": "Open the wizard's API key step",
-  "BackendApiKeyPrompt_DescriptionWizard": "An API key is required to talk to the backend. You can also connect step by step in Setup › Store/Server."
+  "BackendApiKeyPrompt_DescriptionWizard": "An API key is required to talk to the backend. You can also connect step by step in Setup › Store/Server.",
+  "ConnectError_Title": "Couldn't connect to port {{port}}.",
+  "ConnectError_TitleNoPort": "Couldn't connect.",
+  "ConnectError_DisconnectTitle": "Couldn't disconnect.",
+  "ConnectError_Hint_PortBusy": "Another program (a serial monitor, for example) is using this port. Close that program and connect again.",
+  "ConnectError_Hint_PortNotFound": "The USB receiver was unplugged or the port name changed. Plug it back in, then find ports again.",
+  "ConnectError_Hint_AccessDenied": "Access to the port was denied. This usually means another program (a serial monitor, for example) has it open. Close that program; if it still fails, re-plug the USB receiver.",
+  "ConnectError_Hint_Timeout": "The port didn't respond in time. Re-plug the USB receiver and connect again.",
+  "ConnectError_RefreshPorts": "Find ports again",
+  "ConnectError_Retry": "Connect again",
+  "ConnectError_Details": "Details",
+  "ConnectionSection_RefreshPorts": "Find ports",
+  "ConnectionSection_NoPortsHint": "No ports found. Check that the USB receiver is plugged in."
 }

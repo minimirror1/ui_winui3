@@ -1126,5 +1126,17 @@
   "RegStatus_Advanced": "고급 설정 (지원 담당자용)",
   "RegStatus_LocalIdWarning": "직접 바꾸면 서버 연결이 끊길 수 있어요. 보통은 위의 '등록 수정'을 쓰세요.",
   "RegStatus_OpenKeyStep": "마법사의 API 키 단계 열기",
-  "BackendApiKeyPrompt_DescriptionWizard": "백엔드와 통신하려면 API 키가 필요합니다. 설정 › 매장/서버에서 안내에 따라 연결할 수도 있어요."
+  "BackendApiKeyPrompt_DescriptionWizard": "백엔드와 통신하려면 API 키가 필요합니다. 설정 › 매장/서버에서 안내에 따라 연결할 수도 있어요.",
+  "ConnectError_Title": "{{port}} 포트에 연결하지 못했어요.",
+  "ConnectError_TitleNoPort": "연결하지 못했어요.",
+  "ConnectError_DisconnectTitle": "연결을 끊지 못했어요.",
+  "ConnectError_Hint_PortBusy": "다른 프로그램(시리얼 모니터 등)이 이 포트를 쓰고 있어요. 그 프로그램을 닫고 다시 연결해 보세요.",
+  "ConnectError_Hint_PortNotFound": "USB 수신기가 빠졌거나 포트 이름이 바뀌었어요. 다시 꽂은 뒤 포트를 다시 찾아 주세요.",
+  "ConnectError_Hint_AccessDenied": "포트를 열 권한이 없어요. 대개 다른 프로그램(시리얼 모니터 등)이 포트를 잡고 있을 때 생겨요. 그 프로그램을 닫고, 그래도 안 되면 USB 수신기를 다시 꽂아 보세요.",
+  "ConnectError_Hint_Timeout": "포트가 제때 응답하지 않았어요. USB 수신기를 다시 꽂은 뒤 다시 연결해 보세요.",
+  "ConnectError_RefreshPorts": "포트 다시 찾기",
+  "ConnectError_Retry": "다시 연결",
+  "ConnectError_Details": "자세히",
+  "ConnectionSection_RefreshPorts": "포트 새로 찾기",
+  "ConnectionSection_NoPortsHint": "포트가 없어요. USB 수신기를 꽂았는지 확인하세요."
 }

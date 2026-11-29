@@ -296,9 +296,10 @@ describe("ipc/serial — Phase 18 toast routing", () => {
   routingCases([
     {
       name: "serialConnect",
+      why: "inline ConnectErrorBlock owns the error",
       call: () => serialConnect({ port: "COM1", baudRate: 115_200, virtualMode: false }),
       message: "port busy",
-      policy: "toast",
+      policy: "silent",
     },
     {
       name: "serialDisconnect",

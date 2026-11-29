@@ -46,16 +46,55 @@ describe("stores — connectionStore", () => {
     expect(useConnectionStore.getState().status).toEqual(DISCONNECTED);
   });
 
-  it("records a connect failure without touching the last-known status", async () => {
+  it("records a classified connect failure without touching the last-known status", async () => {
     useConnectionStore.setState({ status: DISCONNECTED });
-    connectMock.mockRejectedValue(new Error("port busy"));
+    connectMock.mockRejectedValue(new Error("failed to open serial port COM3: Device or resource busy"));
 
     const result = await useConnectionStore.getState().connect("COM3", 115_200, false);
 
     expect(result).toBeNull();
-    expect(useConnectionStore.getState().error).toBe("port busy");
+    expect(useConnectionStore.getState().error).toEqual({
+      kind: "portBusy",
+      key: "BackendError_PortBusy",
+      params: { port: "COM3" },
+      detail: "failed to open serial port COM3: Device or resource busy",
+      operation: "connect",
+    });
     expect(useConnectionStore.getState().status).toEqual(DISCONNECTED);
     expect(useConnectionStore.getState().connecting).toBe(false);
+  });
+
+  it.each([
+    ["failed to open serial port COM3: Access is denied.", "accessDenied"],
+    ["failed to open serial port COM3: Port busy", "portBusy"],
+    ["failed to open serial port /dev/ttyUSB0: No such file or directory", "portNotFound"],
+    ["failed to open serial port COM3: The system cannot find the file specified.", "portNotFound"],
+    ["serial read timed out", "timeout"],
+    ["something odd", "unknown"],
+  ])("classifies %j as %s", async (raw, kind) => {
+    connectMock.mockRejectedValue(new Error(raw));
+
+    await useConnectionStore.getState().connect("COM3", 115_200, false);
+
+    expect(useConnectionStore.getState().error).toMatchObject({ kind, detail: raw });
+  });
+
+  it("retryConnect reuses the last connect arguments and a success clears the error", async () => {
+    connectMock.mockRejectedValueOnce(new Error("failed to open serial port COM7: Access is denied."));
+    await useConnectionStore.getState().connect("COM7", 57_600, false);
+    expect(useConnectionStore.getState().error).not.toBeNull();
+
+    connectMock.mockResolvedValueOnce(CONNECTED);
+    await useConnectionStore.getState().retryConnect();
+
+    expect(connectMock).toHaveBeenNthCalledWith(2, { port: "COM7", baudRate: 57_600, virtualMode: false });
+    expect(useConnectionStore.getState().error).toBeNull();
+    expect(useConnectionStore.getState().status).toEqual(CONNECTED);
+  });
+
+  it("retryConnect does nothing before any connect attempt", async () => {
+    expect(await useConnectionStore.getState().retryConnect()).toBeNull();
+    expect(connectMock).not.toHaveBeenCalled();
   });
 
   it("refreshPorts replaces the port list on success and clears it on failure", async () => {

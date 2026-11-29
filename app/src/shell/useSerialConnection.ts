@@ -15,6 +15,7 @@ export function useSerialConnection() {
   const refreshStatus = useConnectionStore((state) => state.refreshStatus);
   const connect = useConnectionStore((state) => state.connect);
   const disconnect = useConnectionStore((state) => state.disconnect);
+  const clearError = useConnectionStore((state) => state.clearError);
   const setBaudRate = useConnectionStore((state) => state.setBaudRate);
 
   return {
@@ -27,6 +28,7 @@ export function useSerialConnection() {
     refreshStatus,
     connect,
     disconnect,
+    clearError,
     setBaudRate,
   };
 }

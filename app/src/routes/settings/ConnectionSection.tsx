@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BAUD_RATES } from "@/lib/baudRates";
 import { getAppSettings, setLastPortAutoConnect } from "@/ipc/settings";
+import { ConnectErrorBlock } from "@/shell/ConnectErrorBlock";
 import { openConnectionPanel } from "@/shell/connectionPanelEvents";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
@@ -22,7 +24,7 @@ import { Field } from "./Field";
  */
 export function ConnectionSection() {
   const { t } = useTranslation();
-  const error = useConnectionStore((state) => state.error);
+  const clearError = useConnectionStore((state) => state.clearError);
   const baudRate = useConnectionStore((state) => state.baudRate);
   const setBaudRate = useConnectionStore((state) => state.setBaudRate);
   const ports = useConnectionStore((state) => state.ports);
@@ -33,6 +35,7 @@ export function ConnectionSection() {
   // Mirrors `AppSettings::default()` — on by default (intentional divergence from WinUI's off).
   const [autoConnect, setAutoConnect] = useState(true);
   const [selectedPort, setSelectedPort] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     getAppSettings()
@@ -61,6 +64,16 @@ export function ConnectionSection() {
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleRefreshPorts = async () => {
+    setRefreshing(true);
+    try {
+      const portNames = await refreshPorts();
+      setSelectedPort((current) => current || portNames[0] || "");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handleAutoConnectChange = async (enabled: boolean) => {
     setAutoConnect(enabled);
@@ -95,7 +108,10 @@ export function ConnectionSection() {
             id="connection-section-port"
             aria-label={t("Port_Header.Header")}
             value={selectedPort}
-            onChange={(event) => setSelectedPort(event.target.value)}
+            onChange={(event) => {
+              setSelectedPort(event.target.value);
+              clearError();
+            }}
             className="flex-1"
           >
             {portOptions.length === 0 && <option value="">—</option>}
@@ -107,12 +123,27 @@ export function ConnectionSection() {
           </Select>
           <Button
             type="button"
+            variant="outline"
+            onClick={() => void handleRefreshPorts()}
+            disabled={refreshing}
+            aria-busy={refreshing}
+          >
+            <RefreshCw size={14} aria-hidden="true" className="mr-1" />
+            {t("ConnectionSection_RefreshPorts")}
+          </Button>
+          <Button
+            type="button"
             aria-label={t("Connect_Text")}
             onClick={() => openConnectionPanel(selectedPort)}
           >
             {t("Connect_Text")}
           </Button>
         </div>
+        {portOptions.length === 0 && (
+          <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+            {t("ConnectionSection_NoPortsHint")}
+          </p>
+        )}
       </Field>
 
       <Field label={t("BaudRate_Header.Header")}>
@@ -140,7 +171,7 @@ export function ConnectionSection() {
         />
       </Field>
 
-      {error && <p className="text-sm text-[var(--conn-critical)]">{error}</p>}
+      <ConnectErrorBlock />
     </section>
   );
 }
