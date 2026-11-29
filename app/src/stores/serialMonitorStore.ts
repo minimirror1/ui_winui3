@@ -30,6 +30,24 @@ import { displayLine } from "@/lib/serialTraffic";
  * detail: incoming entries land in a module-level queue (cap 2,000, oldest dropped) and are moved
  * into the store at most every 75ms, 500 at a time. Rust batches again before emitting
  * (`commands/diagnostics.rs`), so a 1,000 frame/s burst costs ~13 renders per second, not 1,000.
+ *
+ * **Snapshot vs live events (q10-c7-3).** Every entry carries a per-tap `seq` that the backend
+ * never reuses — `TrafficTap::clear` empties the buffers but does not rewind `next_seq`
+ * (`acc-core/src/traffic.rs`). That makes `seq` the merge key:
+ *
+ * - `hydrate()` merges its snapshot into what is already shown ({@link mergeBySeq}) instead of
+ *   replacing it, so live batches flushed while the snapshot was in flight survive, and a line
+ *   that is both in the snapshot and still queued is shown once (`flush` only appends entries
+ *   newer than the last shown one; queued entries the snapshot already covers are dropped).
+ * - `clear()` records a per-tap watermark — the highest `seq` shown or queued when it was
+ *   called. Nothing at or below it is accepted again (events, snapshots), so pre-clear lines can
+ *   never come back, while lines recorded after the clear (always above it) are kept. A `seq`
+ *   below everything known is therefore treated as a pre-clear line, not as a backend restart:
+ *   the backend lives as long as the webview, so its counter cannot rewind under us.
+ * - `reset()` and `clear()` bump an epoch; a `hydrate()` that resolves in a later epoch is
+ *   dropped, so a slow snapshot cannot repopulate a page that was left or cleared meanwhile.
+ * - Paused or not, `hydrate()` merges the snapshot into `entries` (as before: a snapshot is
+ *   history, not live traffic). Pause only holds back the live queue.
  */
 
 /** `SerialMonitorViewModel.DefaultMaxLines`. */
@@ -135,9 +153,32 @@ export interface SerialMonitorState {
 let pendingSerial: SerialTrafficEntryDto[] = [];
 let pendingComRaw: SerialTrafficEntryDto[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
+/** Bumped by `reset()` / `clear()`; a `hydrate()` from an older epoch is discarded. */
+let epoch = 0;
+/** Highest `seq` per tap that a `clear()` has disowned; `seq` starts at 1, so 0 means none. */
+let serialWatermark = 0;
+let comRawWatermark = 0;
 
-function enqueue(queue: SerialTrafficEntryDto[], incoming: SerialTrafficEntryDto[]) {
-  queue.push(...incoming);
+function newerThan(entries: SerialTrafficEntryDto[], seq: number): SerialTrafficEntryDto[] {
+  return entries.filter((entry) => entry.seq > seq);
+}
+
+function maxSeq(...lists: SerialTrafficEntryDto[][]): number {
+  let max = 0;
+  for (const list of lists) {
+    for (const entry of list) {
+      max = Math.max(max, entry.seq);
+    }
+  }
+  return max;
+}
+
+function enqueue(
+  queue: SerialTrafficEntryDto[],
+  incoming: SerialTrafficEntryDto[],
+  watermark: number,
+) {
+  queue.push(...newerThan(incoming, watermark));
   if (queue.length > PENDING_LIMIT) {
     queue.splice(0, queue.length - PENDING_LIMIT);
   }
@@ -158,16 +199,42 @@ function scheduleFlush() {
   }, FLUSH_INTERVAL_MS);
 }
 
-/** `TrimIfNeeded` — the ring buffer, as a slice rather than per-item removal. */
+/**
+ * `TrimIfNeeded` — the ring buffer, as a slice rather than per-item removal. Only entries newer
+ * than the last shown one are appended: a hydrate may already have shown them from its snapshot.
+ */
 function appendCapped(
   existing: SerialTrafficEntryDto[],
   incoming: SerialTrafficEntryDto[],
 ): SerialTrafficEntryDto[] {
-  if (incoming.length === 0) {
+  const fresh = newerThan(incoming, existing.at(-1)?.seq ?? 0);
+  if (fresh.length === 0) {
     return existing;
   }
-  const next = existing.concat(incoming);
+  const next = existing.concat(fresh);
   return next.length > MAX_ENTRIES ? next.slice(next.length - MAX_ENTRIES) : next;
+}
+
+/**
+ * Union of two entry lists keyed by `seq` (the first list wins on a duplicate), sorted by `seq`
+ * and capped to the newest `cap` entries.
+ */
+export function mergeBySeq(
+  a: SerialTrafficEntryDto[],
+  b: SerialTrafficEntryDto[],
+  cap: number,
+): SerialTrafficEntryDto[] {
+  const bySeq = new Map<number, SerialTrafficEntryDto>();
+  for (const entry of a) {
+    bySeq.set(entry.seq, entry);
+  }
+  for (const entry of b) {
+    if (!bySeq.has(entry.seq)) {
+      bySeq.set(entry.seq, entry);
+    }
+  }
+  const merged = [...bySeq.values()].sort((left, right) => left.seq - right.seq);
+  return merged.length > cap ? merged.slice(merged.length - cap) : merged;
 }
 
 export const useSerialMonitorStore = create<SerialMonitorState>((set, get) => ({
@@ -185,7 +252,7 @@ export const useSerialMonitorStore = create<SerialMonitorState>((set, get) => ({
   isDemoEnabled: false,
 
   queueSerial: (batch) => {
-    enqueue(pendingSerial, batch.entries);
+    enqueue(pendingSerial, batch.entries, serialWatermark);
     // Counters come straight from the tap and are cheap, so they stay live even while paused —
     // the status bar should keep showing that frames are arriving.
     set({ counts: batch.counts });
@@ -193,7 +260,7 @@ export const useSerialMonitorStore = create<SerialMonitorState>((set, get) => ({
   },
 
   queueComRaw: (batch) => {
-    enqueue(pendingComRaw, batch.entries);
+    enqueue(pendingComRaw, batch.entries, comRawWatermark);
     scheduleFlush();
   },
 
@@ -232,28 +299,47 @@ export const useSerialMonitorStore = create<SerialMonitorState>((set, get) => ({
   selectPacket: (selectedPacketSeq) => set({ selectedPacketSeq }),
 
   hydrate: async () => {
+    const startedIn = epoch;
     const [serial, comRaw] = await Promise.all([
       trafficSerialSnapshot(),
       trafficComRawSnapshot(),
     ]);
-    set({
-      entries: serial.entries.slice(-MAX_ENTRIES),
-      comRawEntries: comRaw.entries.slice(-MAX_ENTRIES),
+    if (startedIn !== epoch) {
+      return;
+    }
+    const serialSnapshot = newerThan(serial.entries, serialWatermark);
+    const comRawSnapshot = newerThan(comRaw.entries, comRawWatermark);
+    // Queued entries the snapshot already holds would only be skipped by `flush` later; drop
+    // them now so the queue reflects what is still to come.
+    pendingSerial = newerThan(pendingSerial, maxSeq(serialSnapshot));
+    pendingComRaw = newerThan(pendingComRaw, maxSeq(comRawSnapshot));
+    set((state) => ({
+      entries: mergeBySeq(state.entries, serialSnapshot, MAX_ENTRIES),
+      comRawEntries: mergeBySeq(state.comRawEntries, comRawSnapshot, MAX_ENTRIES),
       counts: serial.counts,
-    });
+    }));
   },
 
   clear: async () => {
+    epoch += 1;
+    const clearedIn = epoch;
+    const state = get();
+    serialWatermark = Math.max(serialWatermark, maxSeq(state.entries, pendingSerial));
+    comRawWatermark = Math.max(comRawWatermark, maxSeq(state.comRawEntries, pendingComRaw));
     pendingSerial = [];
     pendingComRaw = [];
     await Promise.all([trafficSerialClear(), trafficComRawClear()]);
-    set({
-      entries: [],
-      comRawEntries: [],
+    if (clearedIn !== epoch) {
+      return;
+    }
+    // Anything flushed during the await is above the watermark, i.e. recorded after the clear.
+    set((current) => ({
+      entries: newerThan(current.entries, serialWatermark),
+      comRawEntries: newerThan(current.comRawEntries, comRawWatermark),
       packetFilters: DEFAULT_PACKET_FILTERS,
       selectedSeq: null,
       selectedPacketSeq: null,
-    });
+    }));
   },
 
   clearCounts: async () => {
@@ -275,6 +361,9 @@ export const useSerialMonitorStore = create<SerialMonitorState>((set, get) => ({
   findPrevious: () => set(findFrom(get(), -1)),
 
   reset: () => {
+    epoch += 1;
+    serialWatermark = 0;
+    comRawWatermark = 0;
     pendingSerial = [];
     pendingComRaw = [];
     clearTimeout(flushTimer);
