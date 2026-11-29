@@ -39,7 +39,8 @@ use acc_protocol::crc32::crc32_iso_hdlc;
 use acc_protocol::deserializer;
 use acc_protocol::firmware;
 use acc_protocol::motion::{
-    is_motion_file_path, max_write_chunk_len, MAX_MOTION_FILE_BYTES, MAX_READ_CHUNK_BYTES,
+    is_motion_file_path, max_write_chunk_len, push_give_up_verdict, AbortCommitAnswer,
+    PushGaveUpOn, PushGiveUpVerdict, MAX_MOTION_FILE_BYTES, MAX_READ_CHUNK_BYTES,
 };
 use acc_protocol::serializer::{
     encode_file_crc32, encode_get_files, encode_read_file_chunk, encode_write_file_begin,
@@ -429,8 +430,15 @@ pub async fn device_push_motion_file(
     {
         Ok(echoed_path) => echoed_path,
         Err(QueryFail::GaveUp) => {
-            abort_push(&mut service, target, &path, PushPhase::Begin).await;
-            return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Begin)));
+            let abort = abort_push(&mut service, target, &path, PushPhase::Begin).await;
+            let verdict = push_give_up_verdict(
+                PushGaveUpOn::Begin { total_bytes },
+                &abort,
+                &path,
+                host_crc32,
+            );
+            let dto = push_give_up_result(&path, host_crc32, PushPhase::Begin, verdict);
+            return Ok(dto);
         }
         Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
     };
@@ -481,9 +489,19 @@ pub async fn device_push_motion_file(
         .await?
         {
             Ok(ack) => ack,
+            // If this was the last chunk and only its ACKs were lost, the device holds every
+            // byte and the abort COMMIT *stores* the file — see `push_give_up_verdict`.
             Err(QueryFail::GaveUp) => {
-                abort_push(&mut service, target, &path, PushPhase::Chunk).await;
-                return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Chunk)));
+                let abort = abort_push(&mut service, target, &path, PushPhase::Chunk).await;
+                let is_last_chunk = offset + slice.len() as u32 == total_bytes;
+                let verdict = push_give_up_verdict(
+                    PushGaveUpOn::Chunk { is_last_chunk },
+                    &abort,
+                    &path,
+                    host_crc32,
+                );
+                let dto = push_give_up_result(&path, host_crc32, PushPhase::Chunk, verdict);
+                return Ok(dto);
             }
             Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
         };
@@ -675,19 +693,26 @@ async fn motion_query<T>(
     Ok((reply.parse)(&payload).ok_or_else(|| QueryFail::Detail(reply.malformed.to_owned())))
 }
 
-/// Best-effort cleanup after a push gave up: one abort `CMD_WRITE_FILE_COMMIT` for the same path,
-/// at most `abort_commit_attempts` attempts, answer ignored. Stops early once the device answers
-/// at all. Nothing here can change what the push reports — it has already failed.
-async fn abort_push(service: &mut LiveService<'_>, target: u8, path: &str, phase: PushPhase) {
+/// Cleanup after a push gave up or was cancelled: one abort `CMD_WRITE_FILE_COMMIT` for the same
+/// path, at most `abort_commit_attempts` attempts. Stops early once the device answers at all,
+/// and returns that answer: a give-up feeds it to [`push_give_up_verdict`], because the abort may
+/// have *stored* the file (its CRC matches once every byte is buffered). A cancel ignores it.
+async fn abort_push(
+    service: &mut LiveService<'_>,
+    target: u8,
+    path: &str,
+    phase: PushPhase,
+) -> AbortCommitAnswer {
     let packet = encode_write_file_commit(HOST_ID, target, path);
     for _ in 0..abort_commit_attempts(phase) {
         let response = service
             .send_binary_query(target, BinaryCommand::WriteFileCommit, &packet)
             .await;
-        if let Ok(Some(_)) = response {
-            return;
+        if let Ok(Some(frame)) = response {
+            return AbortCommitAnswer::from_frame(&frame);
         }
     }
+    AbortCommitAnswer::NoAnswer
 }
 
 // ── pure helpers — factored out so the edge cases are unit-testable without a live device ──
@@ -835,8 +860,9 @@ enum PushPhase {
 ///
 /// BEGIN/CHUNK: the device may be holding an open write session, so one abort
 /// `CMD_WRITE_FILE_COMMIT` goes out to make it delete the partial file and free the session — at
-/// most 2 attempts, and its answer is ignored because the push has already failed. COMMIT: zero,
-/// because the device may already have stored the file and nothing more should go out.
+/// most 2 attempts; its answer decides what the push reports ([`push_give_up_verdict`]).
+/// COMMIT: zero, because the device may already have stored the file and nothing more should go
+/// out.
 fn abort_commit_attempts(phase: PushPhase) -> u32 {
     match phase {
         PushPhase::Begin | PushPhase::Chunk => 2,
@@ -865,10 +891,11 @@ fn cancel_abort_discards_the_partial_file(acked_bytes: u32, total_bytes: u32) ->
 
 /// The detail text for a push that gave up in `phase`. Never claims the file was stored.
 ///
-/// BEGIN/CHUNK: the device never confirmed the write even started/continued, so the push failed
-/// and the file was not stored — safe to say so. COMMIT: the device may or may not have stored
-/// the file by the time it stopped answering, so this says only that the commit was not
-/// confirmed and must not claim either outcome.
+/// BEGIN/CHUNK: only reached via [`PushGiveUpVerdict::NotStored`] — the device's buffer was
+/// provably short, so the abort COMMIT deleted it and "not stored" is safe to say. COMMIT (also
+/// used for [`PushGiveUpVerdict::Unconfirmed`]): the device may or may not have stored the file
+/// by the time it stopped answering, so this says only that the commit was not confirmed and
+/// must not claim either outcome.
 fn push_give_up_detail(phase: PushPhase) -> String {
     match phase {
         PushPhase::Begin | PushPhase::Chunk => format!(
@@ -1011,6 +1038,35 @@ fn pull_cancelled(path: &str) -> MotionPullDto {
         cancelled: true,
         status_message: "Motion file transfer cancelled. Nothing was received.".to_owned(),
         error_detail: String::new(),
+    }
+}
+
+/// The [`MotionPushDto`] for a BEGIN/CHUNK give-up, once [`push_give_up_verdict`] has read the
+/// abort COMMIT's answer. `StoredVerified` is a success: the device itself answered `match = 1`
+/// with the host's CRC32 for this path.
+fn push_give_up_result(
+    path: &str,
+    host_crc32: u32,
+    phase: PushPhase,
+    verdict: PushGiveUpVerdict,
+) -> MotionPushDto {
+    match verdict {
+        PushGiveUpVerdict::NotStored => push_failure(path, host_crc32, push_give_up_detail(phase)),
+        PushGiveUpVerdict::Unconfirmed => {
+            push_failure(path, host_crc32, push_give_up_detail(PushPhase::Commit))
+        }
+        PushGiveUpVerdict::StoredVerified { device_crc32 } => MotionPushDto {
+            success: true,
+            path: path.to_owned(),
+            matched: true,
+            host_crc32,
+            device_crc32,
+            cancelled: false,
+            status_message: "Pushed motion file; acknowledgements were lost, but the device \
+                             confirmed its stored CRC32 matches."
+                .to_owned(),
+            error_detail: String::new(),
+        },
     }
 }
 
@@ -1534,8 +1590,83 @@ mod tests {
 
     #[test]
     fn push_give_up_detail_begin_and_chunk_say_the_file_was_not_stored() {
+        // Only reached through `PushGiveUpVerdict::NotStored` (buffer provably short).
         assert!(push_give_up_detail(PushPhase::Begin).contains("not stored"));
         assert!(push_give_up_detail(PushPhase::Chunk).contains("not stored"));
+    }
+
+    fn commit_answer(matched: bool, device_crc32: u32) -> AbortCommitAnswer {
+        AbortCommitAnswer::Answered(deserializer::WriteFileCommit {
+            path: "Motion/a.bin".to_owned(),
+            matched,
+            device_crc32,
+        })
+    }
+
+    /// The chunk loop's give-up arm, minus the wire: verdict, then DTO.
+    fn chunk_give_up(is_last_chunk: bool, abort: &AbortCommitAnswer) -> MotionPushDto {
+        let verdict = push_give_up_verdict(
+            PushGaveUpOn::Chunk { is_last_chunk },
+            abort,
+            "Motion/a.bin",
+            0xCBF4_3926,
+        );
+        push_give_up_result("Motion/a.bin", 0xCBF4_3926, PushPhase::Chunk, verdict)
+    }
+
+    #[test]
+    fn a_mid_file_chunk_give_up_still_reports_not_stored() {
+        let dto = chunk_give_up(false, &AbortCommitAnswer::NoAnswer);
+
+        assert!(!dto.success);
+        assert!(!dto.matched);
+        assert!(dto.error_detail.contains("not stored"));
+    }
+
+    #[test]
+    fn a_last_chunk_give_up_reports_unconfirmed_with_the_commit_wording() {
+        for abort in [
+            AbortCommitAnswer::NoAnswer,
+            AbortCommitAnswer::Unusable,
+            commit_answer(false, 0),
+            commit_answer(true, 0x1234_5678),
+        ] {
+            let dto = chunk_give_up(true, &abort);
+
+            assert!(!dto.success, "{abort:?} must not be a success");
+            assert!(!dto.matched);
+            assert_eq!(push_give_up_detail(PushPhase::Commit), dto.error_detail);
+            assert!(!dto.status_message.contains("not stored"), "{abort:?}");
+            assert!(!dto.status_message.contains("was saved"), "{abort:?}");
+        }
+    }
+
+    #[test]
+    fn a_last_chunk_give_up_whose_abort_commit_matches_is_a_device_confirmed_success() {
+        let dto = chunk_give_up(true, &commit_answer(true, 0xCBF4_3926));
+
+        assert!(dto.success);
+        assert!(dto.matched);
+        assert!(!dto.cancelled);
+        assert_eq!(0xCBF4_3926, dto.device_crc32);
+        assert_eq!(dto.host_crc32, dto.device_crc32);
+        assert!(dto.error_detail.is_empty());
+        assert!(dto.status_message.contains("device confirmed"));
+    }
+
+    #[test]
+    fn a_zero_length_begin_give_up_reports_unconfirmed() {
+        let empty_crc = crc32_iso_hdlc(&[]);
+        let verdict = push_give_up_verdict(
+            PushGaveUpOn::Begin { total_bytes: 0 },
+            &AbortCommitAnswer::NoAnswer,
+            "Motion/a.bin",
+            empty_crc,
+        );
+        let dto = push_give_up_result("Motion/a.bin", empty_crc, PushPhase::Begin, verdict);
+
+        assert!(!dto.success);
+        assert_eq!(push_give_up_detail(PushPhase::Commit), dto.error_detail);
     }
 
     #[test]
