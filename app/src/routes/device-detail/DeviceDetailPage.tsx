@@ -2,9 +2,9 @@ import { useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useDeviceDetailStore, type DetailMessage } from "@/stores/deviceDetailStore";
-import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { HelpButton } from "@/components/HelpButton";
 import type { ScreenKey } from "@/manual";
 import { DeviceHeader } from "./DeviceHeader";
@@ -111,31 +111,19 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
         onRetry={() => void useDeviceDetailStore.getState().fetchFiles(deviceId, true)}
       />
 
-      <div className="flex items-center justify-between gap-2 border-b border-[hsl(var(--border))]">
-        <div role="tablist" className="flex gap-1">
-          {TABS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={cn(
-                "px-3 py-2 text-sm font-medium",
-                tab === key
-                  ? "border-b-2 border-[hsl(var(--primary))] text-[hsl(var(--foreground))]"
-                  : "text-[hsl(var(--muted-foreground))]",
-              )}
-            >
-              {t(TAB_LABEL_KEY[key])}
-            </button>
-          ))}
+      <Tabs value={tab} onValueChange={setTab} idBase="device-detail">
+        <div className="flex items-center gap-2">
+          <TabList label={t("DeviceDetail_Tabs")} className="flex-1">
+            {TABS.map((key) => (
+              <Tab key={key} value={key}>
+                {t(TAB_LABEL_KEY[key])}
+              </Tab>
+            ))}
+          </TabList>
+          <HelpButton screenKey={TAB_SCREEN_KEY[tab]} />
         </div>
-        <HelpButton screenKey={TAB_SCREEN_KEY[tab]} />
-      </div>
 
-      {tab === "overview" && (
-        <>
+        <TabPanel value="overview" className="space-y-4">
           <div className="max-w-md space-y-3">
             <FileInfoCard device={device} />
             <Button variant="outline" onClick={() => setTab("files")}>
@@ -143,23 +131,25 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
             </Button>
           </div>
           <MotionControlCard deviceId={deviceId} device={device} />
-        </>
-      )}
+        </TabPanel>
 
-      {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}
-      {tab === "power" && <PowerTab deviceId={deviceId} />}
+        {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}
+        <TabPanel value="power">
+          <PowerTab deviceId={deviceId} />
+        </TabPanel>
 
-      {tab === "files" && <FileManagementTab deviceId={deviceId} />}
+        <TabPanel value="files">
+          <FileManagementTab deviceId={deviceId} />
+        </TabPanel>
 
-      {tab === "inspect" && (
-        <>
+        <TabPanel value="inspect" className="space-y-4">
           <MotorGrid deviceId={deviceId} />
           <DeviceInfoCard device={device} version={version} />
           <Link to="/diagnostics/serial" className="text-xs underline">
             {t("DeviceDetail_OpenSerialMonitor")}
           </Link>
-        </>
-      )}
+        </TabPanel>
+      </Tabs>
     </div>
   );
 }

@@ -185,6 +185,7 @@
   "TimeSync_SyncNow.Content": "Sync now",
   "TimeSync_Badge_Synced": "Internet time synced",
   "TimeSync_Badge_PcClock": "Using PC clock",
+  "DeviceDetail_Tabs": "Device sections",
   "DeviceDetail_Tab_Overview": "Overview",
   "DeviceDetail_Tab_Power": "Power",
   "DeviceDetail_Tab_Files": "Device files (advanced)",

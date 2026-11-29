@@ -171,6 +171,34 @@ describe("DeviceDetailPage", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/devices/3?tab=power");
   });
 
+  it("ArrowRight moves to the next tab, updates ?tab= and labels the panel with that tab", async () => {
+    render(
+      <MemoryRouter initialEntries={["/devices/3"]}>
+        <LocationProbe />
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByRole("tablist", { name: "장치 화면 구역" })).toBeInTheDocument();
+    const overview = screen.getByRole("tab", { name: "재생" });
+    expect(screen.getByRole("tabpanel", { name: "재생" })).toHaveAttribute(
+      "id",
+      overview.getAttribute("aria-controls"),
+    );
+
+    overview.focus();
+    fireEvent.keyDown(overview, { key: "ArrowRight" });
+    await flushIpc();
+
+    const power = screen.getByRole("tab", { name: "전원" });
+    expect(power).toHaveAttribute("aria-selected", "true");
+    expect(power).toHaveFocus();
+    expect(screen.getByTestId("location")).toHaveTextContent("/devices/3?tab=power");
+    expect(screen.getByRole("tabpanel", { name: "전원" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+  });
+
   it("renders a 도움말 button next to the tab strip that opens help for the active tab", async () => {
     render(
       <MemoryRouter initialEntries={["/devices/3?tab=power"]}>

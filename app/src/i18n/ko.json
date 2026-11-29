@@ -185,6 +185,7 @@
   "TimeSync_SyncNow.Content": "지금 동기화",
   "TimeSync_Badge_Synced": "인터넷 시간 동기화됨",
   "TimeSync_Badge_PcClock": "PC 시계 사용 중",
+  "DeviceDetail_Tabs": "장치 화면 구역",
   "DeviceDetail_Tab_Overview": "재생",
   "DeviceDetail_Tab_Power": "전원",
   "DeviceDetail_Tab_Files": "장치 파일 (고급)",

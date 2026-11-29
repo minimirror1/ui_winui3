@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/cn";
 import { Switch } from "@/components/ui/switch";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import {
   selectVisibleComRawEntries,
   selectVisibleEntries,
@@ -21,6 +21,8 @@ const TABS: { value: MonitorTab; labelKey: string }[] = [
   { value: "packets", labelKey: "SerialMonitor_Tab_Packets" },
   { value: "comraw", labelKey: "SerialMonitor_Tab_ComRaw" },
 ];
+
+const PANEL_CLASS = "flex min-h-0 flex-1 flex-col gap-2";
 
 /**
  * Port of `UI/Views/SerialMonitorPage.xaml` — toolbar, the `Pivot`'s three tabs, status bar.
@@ -70,28 +72,16 @@ export function SerialMonitorPage() {
     <div className="flex h-full min-h-0 flex-col gap-2">
       <Toolbar tab={tab} exportItems={exportItems} selectedItems={selectedItems} />
 
-      <div role="tablist" aria-label={t("SerialMonitor_Title")} className="flex gap-1">
-        {TABS.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.value}
-            onClick={() => setTab(item.value)}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-sm transition-colors",
-              tab === item.value
-                ? "bg-[hsl(var(--muted))] font-medium"
-                : "text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))]",
-            )}
-          >
-            {t(item.labelKey)}
-          </button>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={setTab} idBase="serial-monitor">
+        <TabList label={t("SerialMonitor_Title")}>
+          {TABS.map((item) => (
+            <Tab key={item.value} value={item.value}>
+              {t(item.labelKey)}
+            </Tab>
+          ))}
+        </TabList>
 
-      <div role="tabpanel" className="flex min-h-0 flex-1 flex-col gap-2">
-        {tab === "serial" && (
+        <TabPanel value="serial" className={PANEL_CLASS}>
           <TrafficList
             items={visibleEntries}
             rowHeight={TRAFFIC_ROW_HEIGHT}
@@ -102,44 +92,38 @@ export function SerialMonitorPage() {
               <TrafficRow entry={entry} selected={entry.seq === selectedSeq} onSelect={select} />
             )}
           />
-        )}
+        </TabPanel>
 
-        {tab === "packets" && <PacketsTab packets={visiblePackets} />}
+        <TabPanel value="packets" className={PANEL_CLASS}>
+          <PacketsTab packets={visiblePackets} />
+        </TabPanel>
 
-        {tab === "comraw" && (
-          <>
-            <div className="flex items-center gap-3 text-sm">
-              <Switch
-                checked={isComRawCaptureEnabled}
-                onCheckedChange={(enabled) =>
-                  void setComRawCapture(enabled).catch(() => undefined)
-                }
-                aria-label={t("SerialMonitor_ComRaw_On")}
-              />
-              <span>
-                {t(
-                  isComRawCaptureEnabled
-                    ? "SerialMonitor_ComRaw_On"
-                    : "SerialMonitor_ComRaw_Off",
-                )}
-              </span>
-              <span className="text-[hsl(var(--muted-foreground))]">
-                {t("SerialMonitor_ComRaw_Desc")}
-              </span>
-            </div>
-            <TrafficList
-              items={visibleComRaw}
-              rowHeight={TRAFFIC_ROW_HEIGHT}
-              autoScroll={autoScroll}
-              emptyLabel={t("SerialMonitor_Empty")}
-              label={t("SerialMonitor_Tab_ComRaw")}
-              renderRow={(entry) => (
-                <TrafficRow entry={entry} selected={entry.seq === selectedSeq} onSelect={select} />
-              )}
+        <TabPanel value="comraw" className={PANEL_CLASS}>
+          <div className="flex items-center gap-3 text-sm">
+            <Switch
+              checked={isComRawCaptureEnabled}
+              onCheckedChange={(enabled) => void setComRawCapture(enabled).catch(() => undefined)}
+              aria-label={t("SerialMonitor_ComRaw_On")}
             />
-          </>
-        )}
-      </div>
+            <span>
+              {t(isComRawCaptureEnabled ? "SerialMonitor_ComRaw_On" : "SerialMonitor_ComRaw_Off")}
+            </span>
+            <span className="text-[hsl(var(--muted-foreground))]">
+              {t("SerialMonitor_ComRaw_Desc")}
+            </span>
+          </div>
+          <TrafficList
+            items={visibleComRaw}
+            rowHeight={TRAFFIC_ROW_HEIGHT}
+            autoScroll={autoScroll}
+            emptyLabel={t("SerialMonitor_Empty")}
+            label={t("SerialMonitor_Tab_ComRaw")}
+            renderRow={(entry) => (
+              <TrafficRow entry={entry} selected={entry.seq === selectedSeq} onSelect={select} />
+            )}
+          />
+        </TabPanel>
+      </Tabs>
 
       <StatusBar />
     </div>

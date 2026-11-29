@@ -86,6 +86,19 @@ describe("SerialMonitorPage", () => {
     expect(screen.getByRole("button", { name: "일시정지" })).toBeInTheDocument();
   });
 
+  it("labels the panel with its tab and follows the arrow keys", async () => {
+    render(<SerialMonitorPage />);
+    await flushIpc();
+
+    expect(screen.getByRole("tabpanel", { name: "시리얼" })).toBeInTheDocument();
+    const serial = screen.getByRole("tab", { name: "시리얼" });
+    serial.focus();
+    fireEvent.keyDown(serial, { key: "ArrowRight" });
+
+    expect(screen.getByRole("tab", { name: "패킷" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "패킷" })).toBeInTheDocument();
+  });
+
   it("renders a flushed batch in the Serial tab", async () => {
     vi.useFakeTimers();
     try {
