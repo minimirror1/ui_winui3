@@ -191,8 +191,9 @@ function PacketDetail({ entry }: { entry: SerialTrafficEntryDto | null }) {
   const [decoded, setDecoded] = useState<PacketDecodeDto | null>(null);
 
   useEffect(() => {
+    // Drop the previous row's decode at once, so it never shows under the newly selected row.
+    setDecoded(null);
     if (entry === null) {
-      setDecoded(null);
       return;
     }
 
