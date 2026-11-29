@@ -83,7 +83,7 @@ export function AppShell() {
           <SidebarTrafficIndicators onNavigate={guardedGo} />
         </nav>
         <main className="flex-1 overflow-auto p-4">
-          <ErrorBoundary>
+          <ErrorBoundary resetKey={pathname}>
             <Outlet />
           </ErrorBoundary>
         </main>

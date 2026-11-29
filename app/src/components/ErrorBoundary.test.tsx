@@ -1,9 +1,41 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { Link, MemoryRouter, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 function Bomb(): never {
   throw new Error("kaboom");
+}
+
+/** Mirrors `shell/AppShell.tsx`: nav links outside the boundary, `resetKey` = pathname. */
+function ShellLike() {
+  const { pathname } = useLocation();
+  return (
+    <>
+      <nav>
+        <Link to="/broken">broken</Link>
+        <Link to="/fine">fine</Link>
+      </nav>
+      <main>
+        <ErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </ErrorBoundary>
+      </main>
+    </>
+  );
+}
+
+function renderShell(initialPath: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      <Routes>
+        <Route element={<ShellLike />}>
+          <Route path="/broken" element={<Bomb />} />
+          <Route path="/fine" element={<span>fine page</span>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
 }
 
 describe("components — ErrorBoundary", () => {
@@ -17,7 +49,7 @@ describe("components — ErrorBoundary", () => {
     expect(screen.getByText("fine")).toBeInTheDocument();
   });
 
-  it("catches a thrown render error and shows the fallback instead of crashing the shell", () => {
+  it("catches a thrown render error and shows a friendly fallback, raw message folded away", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     render(
@@ -28,6 +60,12 @@ describe("components — ErrorBoundary", () => {
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("문제가 발생했습니다")).toBeInTheDocument();
+    expect(screen.getByText("다른 메뉴로 이동하거나 다시 시도해 보세요.")).toBeInTheDocument();
+    expect(screen.queryByText("kaboom")).not.toBeInTheDocument();
+
+    const details = screen.getByRole("button", { name: "자세히" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(details);
     expect(screen.getByText("kaboom")).toBeInTheDocument();
 
     consoleError.mockRestore();
@@ -43,7 +81,7 @@ describe("components — ErrorBoundary", () => {
       return <span>recovered</span>;
     }
 
-    const { rerender } = render(
+    render(
       <ErrorBoundary>
         <MaybeBomb />
       </ErrorBoundary>,
@@ -52,13 +90,43 @@ describe("components — ErrorBoundary", () => {
 
     shouldThrow = false;
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("recovered")).toBeInTheDocument();
+    consoleError.mockRestore();
+  });
+
+  it("clears the fallback when the route changes, so other pages still render", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderShell("/broken");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "fine" }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("fine page")).toBeInTheDocument();
+
+    // Going back to the broken route catches again — the reset is per navigation, not a disarm.
+    fireEvent.click(screen.getByRole("link", { name: "broken" }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    consoleError.mockRestore();
+  });
+
+  it("keeps the fallback while the reset key stays the same", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rerender } = render(
+      <ErrorBoundary resetKey="/a">
+        <Bomb />
+      </ErrorBoundary>,
+    );
     rerender(
-      <ErrorBoundary>
-        <MaybeBomb />
+      <ErrorBoundary resetKey="/a">
+        <span>would render</span>
       </ErrorBoundary>,
     );
 
-    expect(screen.getByText("recovered")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("would render")).not.toBeInTheDocument();
     consoleError.mockRestore();
   });
 });
