@@ -13,14 +13,14 @@ function TreeTopic({ topic, currentTopicId }: { topic: ManifestTopic; currentTop
         className={cn(
           "block rounded px-2 py-1 text-sm",
           isCurrent
-            ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-            : "hover:bg-[hsl(var(--muted))]",
+            ? "bg-primary text-primary-foreground"
+            : "hover:bg-muted",
         )}
       >
         {topic.title}
       </Link>
       {topic.children.length > 0 && (
-        <ul className="ml-3 space-y-0.5 border-l border-[hsl(var(--border))] pl-2">
+        <ul className="ml-3 space-y-0.5 border-l border-border pl-2">
           {topic.children.map((child) => (
             <TreeTopic key={child.id} topic={child} currentTopicId={currentTopicId} />
           ))}
@@ -43,7 +43,7 @@ export function ManualTree({
     <div className="space-y-3">
       {manifest.map((section) => (
         <div key={section.section}>
-          <div className="px-2 text-xs font-semibold uppercase text-[hsl(var(--muted-foreground))]">
+          <div className="px-2 text-xs font-semibold uppercase text-muted-foreground">
             {t(SECTION_LABEL_KEYS[section.section])}
           </div>
           <ul className="space-y-0.5">

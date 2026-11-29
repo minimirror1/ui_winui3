@@ -44,14 +44,14 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
   const sortedMotors = [...motors].sort((a, b) => Number(b.isError) - Number(a.isError));
 
   return (
-    <div className="space-y-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+    <div className="space-y-4 rounded-lg border border-border bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">{t("DeviceDetail_Motors")}</h2>
-            <span className="rounded-full bg-[hsl(var(--muted))] px-2 text-xs">{motors.length}</span>
+            <span className="rounded-full bg-muted px-2 text-xs">{motors.length}</span>
           </div>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             <DetailMessageText message={statusMessage} />
           </p>
         </div>
@@ -65,7 +65,7 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
               aria-label={t("DeviceDetail_Polling")}
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-[hsl(var(--muted-foreground))]">
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t("DeviceDetail_IntervalMs")}
             <Select
               aria-label={t("DeviceDetail_IntervalMs")}
@@ -107,7 +107,7 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
   const sliderAngle = dragAngle ?? motor.anglePosition;
 
   return (
-    <div className="flex overflow-hidden rounded-md border border-[hsl(var(--border))]">
+    <div className="flex overflow-hidden rounded-md border border-border">
       <span
         className="w-[3px]"
         style={{ backgroundColor: motorErrorBrush(motor.isError) }}
@@ -116,7 +116,7 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
       <div className="flex-1 space-y-2 p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1">
-            <span aria-hidden="true" className="text-[hsl(var(--muted-foreground))]">
+            <span aria-hidden="true" className="text-muted-foreground">
               <Hash size={12} aria-hidden="true" />
             </span>
             <span className="text-sm font-semibold">{motor.displayId}</span>
@@ -128,7 +128,7 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
               "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold",
               motor.isError
                 ? "text-white"
-                : "border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]",
+                : "border border-border text-muted-foreground",
             )}
             style={motor.isError ? { backgroundColor: motorErrorBrush(true) } : undefined}
           >
@@ -136,9 +136,9 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
             {motor.isError ? t("DeviceCard_Status_Error") : t("DeviceDetail_ErrorNormal")}
           </span>
         </div>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{motor.motorType}</p>
+        <p className="text-xs text-muted-foreground">{motor.motorType}</p>
         <div>
-          <div className="flex justify-between text-xs text-[hsl(var(--muted-foreground))]">
+          <div className="flex justify-between text-xs text-muted-foreground">
             <span>{t("MotorGrid_Position")}</span>
             <span>{motor.positionDisplay}</span>
           </div>

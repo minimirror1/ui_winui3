@@ -20,10 +20,10 @@ export function DeviceInfoCard({
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-wrap items-center gap-6 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 text-xs text-[hsl(var(--muted-foreground))]">
+    <div className="flex flex-wrap items-center gap-6 rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground">
       <div className="flex items-center gap-2">
         <span>{t("DeviceDetail_Addr")}</span>
-        <span className="font-semibold text-[hsl(var(--foreground))]">
+        <span className="font-semibold text-foreground">
           {device?.addressHex ?? "—"}
         </span>
       </div>
@@ -31,14 +31,14 @@ export function DeviceInfoCard({
       <div className="flex items-center gap-2">
         <span>{t("DeviceDetail_FirmwareVersion")}</span>
         <span
-          className="font-semibold text-[hsl(var(--foreground))]"
+          className="font-semibold text-foreground"
           title={version.error ?? undefined}
         >
           {version.firmwareVersion ?? "—"}
         </span>
         <span>{t("DeviceDetail_ProtocolVersion")}</span>
         <span
-          className="font-semibold text-[hsl(var(--foreground))]"
+          className="font-semibold text-foreground"
           title={version.error ?? undefined}
         >
           {version.protocolVersion ?? "—"}

@@ -126,7 +126,7 @@ describe("SetupPage", () => {
       const tabs = screen.getByRole("navigation", { name: "설정 구역" });
       const header = tabs.parentElement!;
       expect(header).toContainElement(screen.getByRole("heading", { level: 1, name: "설정" }));
-      expect(header).toHaveClass("sticky", "-top-4", "-mt-4", "pt-4", "z-10", "bg-[hsl(var(--background))]");
+      expect(header).toHaveClass("sticky", "-top-4", "-mt-4", "pt-4", "z-10", "bg-background");
       // Only the title and the tabs: the tab's own content scrolls under the header.
       expect(header.children).toHaveLength(2);
     },

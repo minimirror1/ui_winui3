@@ -32,7 +32,7 @@ export function PacketRow({
       style={{ height: PACKET_ROW_HEIGHT }}
       className={cn(
         "flex w-full items-center gap-1 rounded px-1 text-left font-mono text-xs",
-        selected ? "bg-[hsl(var(--muted))]" : "hover:bg-[hsl(var(--muted))]",
+        selected ? "bg-muted" : "hover:bg-muted",
       )}
     >
       {parseError !== null && (

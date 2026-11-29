@@ -54,7 +54,7 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
         : t("OperatingHours_Compare_Summary_Error");
 
   return (
-    <div className="rounded-md border border-[hsl(var(--border))]">
+    <div className="rounded-md border border-border">
       <button
         type="button"
         className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left"
@@ -67,7 +67,7 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
         >
           {t(STATUS_LABEL_KEY[result.status])}
         </span>
-        <span className="flex-1 text-xs text-[hsl(var(--muted-foreground))]">{summary}</span>
+        <span className="flex-1 text-xs text-muted-foreground">{summary}</span>
         {result.days.length > 0 &&
           (expanded ? (
             <ChevronDown size={16} aria-hidden="true" />
@@ -77,8 +77,8 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
       </button>
 
       {expanded && result.days.length > 0 && (
-        <div className="space-y-1 border-t border-[hsl(var(--border))] px-3 py-2">
-          <div className="grid grid-cols-[56px_1fr_1fr_1fr] gap-2 text-xs font-medium text-[hsl(var(--muted-foreground))]">
+        <div className="space-y-1 border-t border-border px-3 py-2">
+          <div className="grid grid-cols-[56px_1fr_1fr_1fr] gap-2 text-xs font-medium text-muted-foreground">
             <span>{t("OperatingHours_Column_Day")}</span>
             <span>{t("OperatingHours_Compare_Column_Server")}</span>
             <span>{t("OperatingHours_Compare_Column_Device")}</span>
@@ -97,7 +97,7 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
               <span style={{ color: opsDiffDayTextBrush(day.isDiff) }}>
                 {dayValueText(t, day.hasDeviceData, day.deviceIsClosed, day.deviceOpenMinutes, day.deviceCloseMinutes)}
               </span>
-              <span className="text-xs text-[hsl(var(--muted-foreground))]">
+              <span className="text-xs text-muted-foreground">
                 {day.diffFields.map((field) => t(DIFF_FIELD_LABEL_KEY[field] ?? field)).join(", ")}
               </span>
             </div>
@@ -155,27 +155,27 @@ export function CompareDialog() {
 
       <DialogBody className="space-y-3">
         <div className="grid grid-cols-4 gap-2">
-          <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
+          <div className="rounded-md border border-border p-2 text-center">
             <div className="text-lg font-semibold">{compareResults.length}</div>
-            <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Stat_Checked")}</div>
+            <div className="text-xs text-muted-foreground">{t("OperatingHours_Compare_Stat_Checked")}</div>
           </div>
-          <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
+          <div className="rounded-md border border-border p-2 text-center">
             <div className="text-lg font-semibold" style={{ color: opsCompareStatusBrush("match") }}>
               {matchCount}
             </div>
-            <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Status_Match")}</div>
+            <div className="text-xs text-muted-foreground">{t("OperatingHours_Compare_Status_Match")}</div>
           </div>
-          <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
+          <div className="rounded-md border border-border p-2 text-center">
             <div className="text-lg font-semibold" style={{ color: opsCompareStatusBrush("diff") }}>
               {diffCount}
             </div>
-            <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Status_Diff")}</div>
+            <div className="text-xs text-muted-foreground">{t("OperatingHours_Compare_Status_Diff")}</div>
           </div>
-          <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
+          <div className="rounded-md border border-border p-2 text-center">
             <div className="text-lg font-semibold" style={{ color: opsCompareStatusBrush("error") }}>
               {errorCount}
             </div>
-            <div className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Compare_Status_Error")}</div>
+            <div className="text-xs text-muted-foreground">{t("OperatingHours_Compare_Status_Error")}</div>
           </div>
         </div>
 
@@ -185,7 +185,7 @@ export function CompareDialog() {
           ))}
         </div>
 
-        {footer && <p className="text-sm text-[hsl(var(--muted-foreground))]">{footer}</p>}
+        {footer && <p className="text-sm text-muted-foreground">{footer}</p>}
       </DialogBody>
 
       <DialogFooter>

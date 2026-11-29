@@ -65,11 +65,11 @@ export function CommitStep({
                       ? "text-[var(--conn-critical)]"
                       : status === "running"
                         ? "animate-spin"
-                        : "text-[hsl(var(--muted-foreground))]"
+                        : "text-muted-foreground"
                 }
               />
               <span>{label}</span>
-              <span className="text-xs text-[hsl(var(--muted-foreground))]">— {t(`RegWizard_Commit_Status_${status}`)}</span>
+              <span className="text-xs text-muted-foreground">— {t(`RegWizard_Commit_Status_${status}`)}</span>
             </li>
           );
         })}

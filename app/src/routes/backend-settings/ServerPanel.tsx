@@ -40,7 +40,7 @@ export function ServerPanel() {
   const canApply = cascadeStatus === "detailLoaded" && Boolean(selectedPcId);
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("BackendSettings_ServerSelection_Header.Text")}</h2>
 
       <Field label={t("BackendSettings_CountryCode_Header.Header")}>
@@ -94,10 +94,10 @@ export function ServerPanel() {
       </Button>
 
       {isLoading && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("BackendSettings_Loading")}</p>
+        <p className="text-xs text-muted-foreground">{t("BackendSettings_Loading")}</p>
       )}
       {!isLoading && cascadeMessage && (
-        <p className="text-sm text-[hsl(var(--muted-foreground))]" title={cascadeMessage.detail}>
+        <p className="text-sm text-muted-foreground" title={cascadeMessage.detail}>
           {t(cascadeMessage.key, cascadeMessage.params)}
         </p>
       )}
@@ -106,12 +106,12 @@ export function ServerPanel() {
         <h3 className="text-sm font-semibold">{t("BackendSettings_ServerObjects_Header.Text")}</h3>
         <div className="max-h-64 space-y-1 overflow-y-auto text-xs">
           {serverObjects.length === 0 && (
-            <p className="text-[hsl(var(--muted-foreground))]">{t("BackendSettings_MappingEmpty")}</p>
+            <p className="text-muted-foreground">{t("BackendSettings_MappingEmpty")}</p>
           )}
           {serverObjects.map((object) => (
             <div key={object.objectId} className="flex items-center justify-between gap-2">
               <span>{object.objectName ?? object.objectId}</span>
-              <span className="text-[hsl(var(--muted-foreground))]">{object.objectId}</span>
+              <span className="text-muted-foreground">{object.objectId}</span>
             </div>
           ))}
         </div>

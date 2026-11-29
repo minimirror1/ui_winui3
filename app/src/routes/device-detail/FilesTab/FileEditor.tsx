@@ -44,7 +44,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
           />
           <div>
             <p className="font-medium">{t("DeviceDetail_FileSaveBlocked")}</p>
-            <p className="text-[hsl(var(--muted-foreground))]">{t(saveBlockWarning.key, saveBlockWarning.params)}</p>
+            <p className="text-muted-foreground">{t(saveBlockWarning.key, saveBlockWarning.params)}</p>
           </div>
         </div>
       )}
@@ -55,7 +55,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
         onChange={(event) => setFileContent(event.target.value)}
         disabled={!selectedFile}
         spellCheck={false}
-        className="min-h-[260px] flex-1 resize-none rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 font-mono text-sm"
+        className="min-h-[260px] flex-1 resize-none rounded-md border border-border bg-background p-3 font-mono text-sm"
       />
 
       <div className="flex justify-end gap-2">

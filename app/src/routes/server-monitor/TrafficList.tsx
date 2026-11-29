@@ -53,7 +53,7 @@ export function TrafficList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1">
-      <div className="flex items-center gap-3 px-1 font-mono text-xs font-semibold text-[hsl(var(--muted-foreground))]">
+      <div className="flex items-center gap-3 px-1 font-mono text-xs font-semibold text-muted-foreground">
         {columns.map((column) => (
           <span key={column.labelKey} className={column.className}>
             {t(column.labelKey)}
@@ -63,16 +63,16 @@ export function TrafficList({
 
       {items.length === 0 ? (
         <div
-          className="h-full overflow-auto rounded-md border border-[hsl(var(--border))] p-2"
+          className="h-full overflow-auto rounded-md border border-border p-2"
           role="log"
           aria-label={t("ServerMonitor_Traffic_Title")}
         >
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("ServerMonitor_Empty")}</p>
+          <p className="text-xs text-muted-foreground">{t("ServerMonitor_Empty")}</p>
         </div>
       ) : (
         <div
           ref={scrollRef}
-          className="h-full overflow-auto rounded-md border border-[hsl(var(--border))]"
+          className="h-full overflow-auto rounded-md border border-border"
           role="log"
           aria-label={t("ServerMonitor_Traffic_Title")}
         >

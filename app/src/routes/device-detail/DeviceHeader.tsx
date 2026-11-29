@@ -36,8 +36,8 @@ function playBadgeKey(motionState: string | undefined): string {
 
 function StateBadge({ label, state, color }: { label: string; state: string; color: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs">
-      <span className="text-[hsl(var(--muted-foreground))]">{label}</span>
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs">
+      <span className="text-muted-foreground">{label}</span>
       <span className="font-semibold" style={{ color }}>
         {state}
       </span>
@@ -75,11 +75,11 @@ export function DeviceHeader({
       <span
         data-testid="device-header-accent"
         data-tone={tone}
-        className="block bg-[hsl(var(--card))]"
+        className="block bg-card"
         style={{ backgroundColor: TONE[tone].stripe }}
         aria-hidden="true"
       />
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-[hsl(var(--card))] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-card px-4 py-3">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"

@@ -28,9 +28,9 @@ export function CountCards({
       {cards.map((card) => (
         <div
           key={card.labelKey}
-          className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-2"
+          className="rounded-lg border border-border bg-muted px-3 py-2"
         >
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{t(card.labelKey)}</p>
+          <p className="text-xs text-muted-foreground">{t(card.labelKey)}</p>
           <p className="font-mono text-xl font-semibold">{card.value}</p>
         </div>
       ))}

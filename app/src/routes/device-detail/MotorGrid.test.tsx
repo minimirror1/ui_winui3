@@ -87,7 +87,7 @@ describe("MotorGrid", () => {
     expect(okBadge.dataset.tone).toBe("neutral");
     expect(okBadge.style.backgroundColor).toBe("");
     expect(okBadge.style.color).toBe("");
-    expect(okBadge.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(okBadge.className).toContain("text-muted-foreground");
     expect(okBadge.querySelector("svg")).toBeNull();
 
     useDeviceDetailStore.setState({

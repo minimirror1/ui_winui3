@@ -48,7 +48,7 @@ export function ScanRangeField() {
   };
 
   return (
-    <section className="rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="rounded-lg border border-border p-4">
       <Field label={t("ScanRange_Header.Header")} htmlFor="scan-start-id">
         <div className="flex items-center gap-2">
           <Input

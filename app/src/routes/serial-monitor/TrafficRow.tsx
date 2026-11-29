@@ -31,7 +31,7 @@ export function TrafficRow({
 }) {
   const content = (
     <>
-      <span className="w-[86px] shrink-0 text-[hsl(var(--muted-foreground))]">
+      <span className="w-[86px] shrink-0 text-muted-foreground">
         {timestampText(entry.timestampMs)}
       </span>
       <span
@@ -51,7 +51,7 @@ export function TrafficRow({
         onClick={() => onSelect(entry.seq)}
         className={cn(
           "flex w-full items-center gap-2 font-mono text-xs text-left",
-          selected ? "bg-[hsl(var(--muted))]" : "hover:bg-[hsl(var(--muted))]",
+          selected ? "bg-muted" : "hover:bg-muted",
         )}
         style={{ height: TRAFFIC_ROW_HEIGHT }}
       >

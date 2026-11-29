@@ -57,7 +57,7 @@ export function SetupPage() {
       {/* Title and tabs stay put while the tab's content scrolls under them inside the shell's `<main>`. A sticky box sticks
           inside main's `p-4`, so `-top-4` lifts it to the scroll edge and `-mt-4 pt-4` lets its opaque background fill that
           padding — otherwise scrolled content shows through a 16px strip above the title. */}
-      <div data-sticky-header className="sticky -top-4 z-10 -mt-4 space-y-4 bg-[hsl(var(--background))] pt-4">
+      <div data-sticky-header className="sticky -top-4 z-10 -mt-4 space-y-4 bg-background pt-4">
         <div className="flex items-center gap-2">
           <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
           <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />

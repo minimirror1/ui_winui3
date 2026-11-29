@@ -38,7 +38,7 @@ export function ConnectionStatusTab() {
 
   return (
     <div className="max-w-3xl space-y-6">
-      <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
+      <section className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold">{t("Diagnostics_Serial_Header")}</h2>
         <p className="text-sm">{serialStatusText}</p>
         <div className="flex items-center gap-4">
@@ -62,7 +62,7 @@ export function ConnectionStatusTab() {
         </Button>
       </section>
 
-      <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
+      <section className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold">{t("Diagnostics_Server_Header")}</h2>
         <StatusPanel status={serverStatus} />
         <p className="text-sm">

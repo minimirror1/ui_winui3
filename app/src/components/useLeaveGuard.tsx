@@ -75,7 +75,7 @@ export function useLeaveGuard(copy: LeaveGuardCopy = LEAVE_COPY) {
         <DialogTitle>{t(copy.titleKey)}</DialogTitle>
       </DialogHeader>
       <DialogBody>
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{t(copy.bodyKey, { count: dirtyCount })}</p>
+        <p className="text-sm text-muted-foreground">{t(copy.bodyKey, { count: dirtyCount })}</p>
       </DialogBody>
       <DialogFooter>
         <Button ref={cancelRef} variant="outline" onClick={cancel}>

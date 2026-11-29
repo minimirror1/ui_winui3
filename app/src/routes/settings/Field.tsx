@@ -36,7 +36,7 @@ export function Field({
           {label}
         </label>
         {description && (
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{description}</p>
+          <p className="text-xs text-muted-foreground">{description}</p>
         )}
       </div>
       <div className="shrink-0">{control}</div>

@@ -19,16 +19,16 @@ export function StatusBar() {
   const clearCounts = useSerialMonitorStore((state) => state.clearCounts);
 
   return (
-    <div className="flex items-center gap-4 border-t border-[hsl(var(--border))] px-1 pt-2 text-xs">
-      <div className="flex items-center gap-4 font-mono text-[hsl(var(--muted-foreground))]">
+    <div className="flex items-center gap-4 border-t border-border px-1 pt-2 text-xs">
+      <div className="flex items-center gap-4 font-mono text-muted-foreground">
         <span>
-          TX <span className="font-semibold text-[hsl(var(--foreground))]">{counts.tx}</span>
+          TX <span className="font-semibold text-foreground">{counts.tx}</span>
         </span>
         <span>
-          RX <span className="font-semibold text-[hsl(var(--foreground))]">{counts.rx}</span>
+          RX <span className="font-semibold text-foreground">{counts.rx}</span>
         </span>
         <span>
-          Total <span className="font-semibold text-[hsl(var(--foreground))]">{counts.total}</span>
+          Total <span className="font-semibold text-foreground">{counts.total}</span>
         </span>
       </div>
 
@@ -41,7 +41,7 @@ export function StatusBar() {
       </Button>
 
       {isPaused ? (
-        <span className="font-semibold text-[hsl(var(--primary))]">
+        <span className="font-semibold text-primary">
           ● {t("SerialMonitor_PausedBadge")}
         </span>
       ) : (

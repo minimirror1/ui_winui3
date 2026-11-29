@@ -41,7 +41,7 @@ export function ReleaseNotesPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-[hsl(var(--border))] px-4">
+      <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">{t("ReleaseNotes_Title")}</span>
           <HelpButton screenKey="release-notes" />

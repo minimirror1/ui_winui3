@@ -33,7 +33,7 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[300px_1fr]">
-      <div className="flex flex-col gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3">
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
         <div className="flex items-center justify-between">
           <Button variant="ghost" className="gap-2" onClick={() => void fetchFiles(deviceId, true)}>
             <RefreshCw size={16} aria-hidden="true" />
@@ -44,12 +44,12 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
               role="status"
               aria-label={t("DeviceDetail_FileLoading")}
               size={16}
-              className="animate-spin text-[hsl(var(--muted-foreground))]"
+              className="animate-spin text-muted-foreground"
             />
           )}
         </div>
 
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="text-xs text-muted-foreground">
           <DetailMessageText message={statusMessage} />
         </p>
 
@@ -60,7 +60,7 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
         />
       </div>
 
-      <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
+      <div className="rounded-lg border border-border bg-card p-4">
         <FileEditor deviceId={deviceId} />
       </div>
 

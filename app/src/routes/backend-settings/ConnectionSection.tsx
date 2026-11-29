@@ -23,7 +23,7 @@ export function ConnectionSection() {
   const [editing, setEditing] = useState(false);
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("BackendSettings_Connection_Header.Text")}</h2>
 
       <Field label={t("BackendSettings_SyncEnabled_Header.Header")}>
@@ -46,7 +46,7 @@ export function ConnectionSection() {
       </Button>
 
       {!editing && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="text-xs text-muted-foreground">
           {t("BackendSettings_ConnectionLocked_Message")}
         </p>
       )}
@@ -70,9 +70,9 @@ export function ConnectionSection() {
             />
           </Field>
 
-          <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">
+          <div className="space-y-2 rounded-md border border-border p-3">
             <p className="text-xs font-medium">{t("BackendSettings_ApiKey_Header.Header")}</p>
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            <p className="text-xs text-muted-foreground">
               {apiKeyPresent
                 ? t("BackendSettings_ApiKeyPresent")
                 : t("BackendSettings_ApiKeyAbsent")}

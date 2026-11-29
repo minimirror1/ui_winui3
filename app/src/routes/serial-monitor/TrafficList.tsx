@@ -54,11 +54,11 @@ export function TrafficList({
   if (items.length === 0) {
     return (
       <div
-        className="h-full overflow-auto rounded-md border border-[hsl(var(--border))] p-2"
+        className="h-full overflow-auto rounded-md border border-border p-2"
         aria-label={label}
         role="log"
       >
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{emptyLabel}</p>
+        <p className="text-xs text-muted-foreground">{emptyLabel}</p>
       </div>
     );
   }
@@ -66,7 +66,7 @@ export function TrafficList({
   return (
     <div
       ref={scrollRef}
-      className="h-full overflow-auto rounded-md border border-[hsl(var(--border))] p-1"
+      className="h-full overflow-auto rounded-md border border-border p-1"
       aria-label={label}
       role="log"
     >

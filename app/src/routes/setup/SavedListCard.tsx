@@ -23,10 +23,10 @@ export function SavedListCard() {
   }, [loaded]);
 
   return (
-    <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-3 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("Setup_SavedList_Header")}</h2>
 
-      <p className="text-sm text-[hsl(var(--muted-foreground))]">
+      <p className="text-sm text-muted-foreground">
         {list
           ? `${t("Setup_SavedList_Count", { count: list.devices.length })} · ${t("SavedDevices_SavedAt", { savedAt: list.savedAt })}`
           : t("Setup_SavedList_None")}

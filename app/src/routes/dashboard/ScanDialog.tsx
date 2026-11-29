@@ -185,7 +185,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
         {scanProgress && (
           <div className="space-y-1">
             <Progress value={scanProgress.progress} />
-            <span data-testid="scan-percent" className="text-xs text-[hsl(var(--muted-foreground))]">
+            <span data-testid="scan-percent" className="text-xs text-muted-foreground">
               {t("ScanDialog_ProgressText", {
                 percent: Math.round(scanProgress.progress),
                 scanned: scanProgress.scanned,

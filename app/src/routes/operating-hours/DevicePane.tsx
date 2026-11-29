@@ -123,7 +123,7 @@ function DeviceChip({
       title={statusLabel}
       disabled={disabled}
       onClick={() => onSelect(deviceId)}
-      className="gap-1 bg-[hsl(var(--background))] font-mono"
+      className="gap-1 bg-background font-mono"
     >
       {deviceIdText(deviceId)}
       <span aria-hidden="true" className="font-semibold" style={{ color }}>
@@ -264,7 +264,7 @@ export function DevicePane() {
   );
 
   return (
-    <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t-2 border-[hsl(var(--border))] border-t-[var(--ops-device-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-lg lg:border-l">
+    <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t-2 border-border border-t-[var(--ops-device-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-lg lg:border-l">
       <div className="space-y-1">
         <div className="flex min-w-0 items-center gap-2" title={t("OperatingHours_Device_Caption")}>
           <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-2xs font-semibold text-[var(--ops-device-chip-fg)]">
@@ -320,7 +320,7 @@ export function DevicePane() {
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 self-start">
         <label className="flex items-center gap-1.5 text-sm">
           {/* "범위" on screen; the inputs' name keeps the whole "장치 ID 범위". */}
-          <span aria-hidden="true" className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">
+          <span aria-hidden="true" className="whitespace-nowrap text-xs text-muted-foreground">
             {t("OperatingHours_Device_RangeLabelShort")}
           </span>
           <span className="sr-only">{t("OperatingHours_Device_RangeLabel")}</span>
@@ -368,7 +368,7 @@ export function DevicePane() {
       </div>
 
       <div className="space-y-1">
-        <div className={cn(OPS_DEVICE_GRID, "text-xs font-medium text-[hsl(var(--muted-foreground))]")}>
+        <div className={cn(OPS_DEVICE_GRID, "text-xs font-medium text-muted-foreground")}>
           <span>{t("OperatingHours_Column_Open")}</span>
           <span>{t("OperatingHours_Column_Close")}</span>
           <span>{t("OperatingHours_Device_Column_Status")}</span>
@@ -398,7 +398,7 @@ export function DevicePane() {
                 >
                   {day.hasData && day.isClosed ? (
                     <span className="col-span-2">
-                      <DeviceValue diff={closedDiff} className="rounded bg-[hsl(var(--muted))] px-1.5 py-0.5 text-xs">
+                      <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
                         {t("OperatingHours_ClosedValue")}
                       </DeviceValue>
                     </span>
@@ -436,7 +436,7 @@ export function DevicePane() {
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
               <p
                 id={notReadHintId}
-                className="break-keep rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-3 py-2 text-center text-xs text-[hsl(var(--muted-foreground))] shadow-sm"
+                className="break-keep rounded-md border border-border bg-background px-3 py-2 text-center text-xs text-muted-foreground shadow-sm"
               >
                 {t("OperatingHours_Device_NotReadHint", { button: t("OperatingHours_Device_Reread") })}
               </p>
@@ -444,7 +444,7 @@ export function DevicePane() {
           )}
         </div>
         {deviceReadAt !== null && (
-          <p className="px-1 text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="px-1 text-xs text-muted-foreground">
             {t("OperatingHours_Device_LastRead", { time: clockTimeText(deviceReadAt) })}
           </p>
         )}
@@ -455,7 +455,7 @@ export function DevicePane() {
             className={cn(
               "break-keep px-1 text-xs",
               deviceReadError === "notStored"
-                ? "text-[hsl(var(--muted-foreground))]"
+                ? "text-muted-foreground"
                 : "text-[var(--conn-critical)]",
             )}
           >
@@ -522,7 +522,7 @@ export function DevicePane() {
       {/* Under the bar: why the sends are off, the batch progress, and what the last send or batch did. */}
       <div className="space-y-2">
         {sendBlockedReason !== null && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[hsl(var(--muted))] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs">
             <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
               {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
             </p>
@@ -533,7 +533,7 @@ export function DevicePane() {
                 size="sm"
                 disabled={loadStatus === "loading"}
                 onClick={() => guardLoad(() => void loadFromServer())}
-                className="bg-[hsl(var(--background))]"
+                className="bg-background"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Download size={13} aria-hidden="true" />
@@ -545,14 +545,14 @@ export function DevicePane() {
         )}
 
         {canSend && hasUnsavedEdits && (
-          <p className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="break-keep text-xs text-muted-foreground">
             {t("OperatingHours_Device_SendIncludesUnsaved")}
           </p>
         )}
 
         {isBatchInProgress && (
           <div className="space-y-1">
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            <p className="text-xs text-muted-foreground">
               {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
             </p>
             {/* A compare-all reports no progress on the way, so its bar only says that something is running. */}
@@ -632,9 +632,9 @@ export function DevicePane() {
 
         {/* The last compare-all stays reachable after its dialog is closed: each device's verdict, and the dialog again. */}
         {compareFinishedAt !== null && (
-          <div className="space-y-1 rounded-md border border-[hsl(var(--border))] px-2 py-1.5">
+          <div className="space-y-1 rounded-md border border-border px-2 py-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs text-muted-foreground">
                 {t("OperatingHours_RangeStatus_Title", { time: clockTimeText(compareFinishedAt) })}
               </p>
               <Button variant="ghost" size="sm" onClick={reopenCompare}>
@@ -669,10 +669,10 @@ export function DevicePane() {
           <DialogTitle>{t("OperatingHours_SendAll_Title", { from: sendAllFrom, to: sendAllTo })}</DialogTitle>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          <p className="text-[hsl(var(--muted-foreground))]">
+          <p className="text-muted-foreground">
             {t("OperatingHours_SendAll_Body", { count: sendAllCount })}
           </p>
-          <dl className="grid grid-cols-[2rem_1fr] gap-x-3 gap-y-0.5 rounded-md bg-[hsl(var(--muted))] px-3 py-2">
+          <dl className="grid grid-cols-[2rem_1fr] gap-x-3 gap-y-0.5 rounded-md bg-muted px-3 py-2">
             {OPS_DAY_META.map((meta) => {
               const day = serverDays.find((d) => d.dayKey === meta.key);
               return (

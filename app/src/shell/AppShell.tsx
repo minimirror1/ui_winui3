@@ -19,8 +19,8 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
     "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
     isActive
-      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-      : "text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]",
+      ? "bg-primary text-primary-foreground"
+      : "text-foreground hover:bg-muted",
   );
 
 /** Replaces the WinUI `NavigationView`: sidebar + routed content (`MainWindow.xaml`). */
@@ -67,7 +67,7 @@ export function AppShell() {
     <div className="flex h-screen flex-col">
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
-        <nav aria-label={t("AppShell_MainNav")} className="flex w-48 shrink-0 flex-col border-r border-[hsl(var(--border))] py-2">
+        <nav aria-label={t("AppShell_MainNav")} className="flex w-48 shrink-0 flex-col border-r border-border py-2">
           <ul className="space-y-1 px-2">
             <li>
               <Link

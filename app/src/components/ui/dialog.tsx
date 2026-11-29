@@ -163,7 +163,7 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef, size = "
           aria-modal="true"
           aria-labelledby={titleId}
           className={cn(
-            "relative z-10 flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-y-auto rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 text-[hsl(var(--foreground))] shadow-lg",
+            "relative z-10 flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-y-auto rounded-lg border border-border bg-background p-4 text-foreground shadow-lg",
             SIZE_CLASS[size],
           )}
         >

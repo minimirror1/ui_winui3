@@ -109,7 +109,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
       onFocus={() => setFocused(true)}
       onBlur={handleBlur}
       className={cn(
-        "flex min-w-[240px] max-w-sm items-start gap-2 rounded-md border border-l-4 border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-sm text-[hsl(var(--foreground))] shadow-lg",
+        "flex min-w-[240px] max-w-sm items-start gap-2 rounded-md border border-l-4 border-border bg-background p-3 text-sm text-foreground shadow-lg",
         style.border,
       )}
     >
@@ -121,7 +121,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
         </span>
         {detail && (
           <Disclosure summary={t("Toast_Details")} className="w-full text-xs [&>button]:text-xs [&>button]:font-normal">
-            <p className="mt-1 whitespace-pre-wrap break-words font-mono text-[hsl(var(--muted-foreground))]">
+            <p className="mt-1 whitespace-pre-wrap break-words font-mono text-muted-foreground">
               {detail}
             </p>
           </Disclosure>
@@ -144,7 +144,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
         size="icon-sm"
         onClick={() => onDismiss(id)}
         aria-label={t("Toast_Dismiss")}
-        className="text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+        className="text-muted-foreground hover:text-foreground"
       >
         <X aria-hidden="true" className="h-4 w-4" />
       </Button>

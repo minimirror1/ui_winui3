@@ -50,11 +50,11 @@ export function RegistrationStatusCard() {
 
   if (!storeId || !pcId) {
     return (
-      <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-5">
+      <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-border p-5">
         <h2 id="reg-status-title" className="text-base font-semibold">
           {t("RegStatus_Unregistered_Title")}
         </h2>
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("RegStatus_Unregistered_Desc")}</p>
+        <p className="text-sm text-muted-foreground">{t("RegStatus_Unregistered_Desc")}</p>
         {resumeLine}
         <div className="flex gap-2">
           {progress ? (
@@ -89,17 +89,17 @@ export function RegistrationStatusCard() {
 
   const item = (label: string, value: ReactNode) => (
     <div className="flex gap-3 py-1.5">
-      <dt className="w-28 shrink-0 text-sm text-[hsl(var(--muted-foreground))]">{label}</dt>
+      <dt className="w-28 shrink-0 text-sm text-muted-foreground">{label}</dt>
       <dd className="flex-1 text-sm">{value}</dd>
     </div>
   );
 
   return (
-    <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-5">
+    <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-border p-5">
       <h2 id="reg-status-title" className="text-base font-semibold">
         {isSyncEnabled ? t("RegStatus_Registered_Title") : t("RegStatus_Registered_SyncOff")}
       </h2>
-      <dl className="divide-y divide-[hsl(var(--border))]">
+      <dl className="divide-y divide-border">
         {item(t("RegStatus_Server"), <>{hostOf(baseUrl || DEFAULT_BASE_URL)}{isDefault && ` ${t("RegStatus_Default")}`}</>)}
         {item(
           t("RegStatus_Store"),

@@ -141,7 +141,7 @@ export function TimeZoneCombobox({
         <div
           // Keep focus in the input while an option is pressed, so the click lands before any blur.
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute right-0 z-20 mt-1 w-96 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] shadow-lg"
+          className="absolute right-0 z-20 mt-1 w-96 rounded-md border border-border bg-background text-foreground shadow-lg"
         >
           <ul
             ref={listRef}
@@ -162,7 +162,7 @@ export function TimeZoneCombobox({
                 className={cn(
                   "cursor-pointer break-keep px-2 py-1 text-sm",
                   index === activeIndex &&
-                    "bg-[hsl(var(--muted))] outline-2 -outline-offset-2 outline-[hsl(var(--primary))]",
+                    "bg-muted outline-2 -outline-offset-2 outline-primary",
                   suggestion.timeZoneId === value && "font-semibold",
                 )}
               >
@@ -171,7 +171,7 @@ export function TimeZoneCombobox({
             ))}
           </ul>
           {(hidden > 0 || visible.length === 0) && (
-            <p id={hintId} className="border-t border-[hsl(var(--border))] px-2 py-1.5 text-xs text-[hsl(var(--muted-foreground))]">
+            <p id={hintId} className="border-t border-border px-2 py-1.5 text-xs text-muted-foreground">
               {visible.length === 0 ? t("RegionSearch_NoMatch") : t("RegionSearch_MoreHint", { n: hidden })}
             </p>
           )}

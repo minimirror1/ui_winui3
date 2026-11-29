@@ -24,7 +24,7 @@ function TransferSuccess({ headline, detail }: { headline: string; detail: strin
       <CircleCheck size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
       <div>
         <p className="font-medium">{headline}</p>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{detail}</p>
+        <p className="text-xs text-muted-foreground">{detail}</p>
       </div>
     </div>
   );
@@ -142,7 +142,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       {active && !transfer && (
-        <p className="text-sm text-[hsl(var(--muted-foreground))] lg:col-span-2">
+        <p className="text-sm text-muted-foreground lg:col-span-2">
           {t("DeviceDetail_MotionBusyElsewhere")}
         </p>
       )}
@@ -150,7 +150,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       {transfer && (
         <section
           aria-label={t("DeviceDetail_MotionTransferSection")}
-          className="flex flex-col gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 lg:col-span-2"
+          className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 lg:col-span-2"
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold">
@@ -171,11 +171,11 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
 
           {/* The bar's own caption: the two numbers it is a ratio of, so the progress is
               checkable against real byte counts rather than taken on trust. */}
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             {transferred.toLocaleString()} / {transfer.totalBytes.toLocaleString()}
           </p>
 
-          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-[hsl(var(--muted-foreground))]">
+          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
             <div className="flex gap-1">
               <dt>{t("DeviceDetail_MotionTransferSpeed")}</dt>
               <dd>{formatBytesPerSecond(speed)}</dd>
@@ -192,14 +192,14 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         </section>
       )}
 
-      <section className="flex flex-col gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3">
+      <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
         <h3 className="text-base font-semibold">{t("DeviceDetail_MotionPullSection")}</h3>
 
         <Button variant="ghost" onClick={() => void loadFiles()} disabled={isListLoading}>
           {t("DeviceDetail_Refresh")}
         </Button>
 
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{listStatusMessage}</p>
+        <p className="text-sm text-muted-foreground">{listStatusMessage}</p>
 
         <ul className="overflow-auto text-sm">
           {files.map((file) => (
@@ -211,12 +211,12 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
                 className={cn(
                   "flex w-full items-center justify-between rounded px-2 py-1 text-left",
                   selectedPath === file.path
-                    ? "bg-[hsl(var(--muted))] font-medium"
-                    : "hover:bg-[hsl(var(--muted))]",
+                    ? "bg-muted font-medium"
+                    : "hover:bg-muted",
                 )}
               >
                 <span className="truncate">{file.name}</span>
-                <span className="text-xs text-[hsl(var(--muted-foreground))]">{file.size}</span>
+                <span className="text-xs text-muted-foreground">{file.size}</span>
               </button>
             </li>
           ))}
@@ -235,7 +235,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         {/* Three outcomes, not two: a cancel is neither the success line nor the red CRC alert,
             because the device did nothing wrong and there are no CRCs to compare. */}
         {pullResult?.cancelled ? (
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          <p className="text-sm text-muted-foreground">
             {pullResultText(pullResult, t)}
           </p>
         ) : (
@@ -260,7 +260,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         )}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3">
+      <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
         <h3 className="text-base font-semibold">{t("DeviceDetail_MotionPushSection")}</h3>
 
         <input
@@ -284,7 +284,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
               type="text"
               value={fileName}
               onChange={(event) => setFileName(event.target.value)}
-              className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-2 py-1 text-sm"
+              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
             />
 
             <Button onClick={handleSend} disabled={busy}>
@@ -300,7 +300,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         )}
 
         {pushResult?.cancelled ? (
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          <p className="text-sm text-muted-foreground">
             {pushResultText(pushResult, t)}
           </p>
         ) : (

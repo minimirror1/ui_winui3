@@ -95,7 +95,7 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
       </DialogHeader>
 
       <DialogBody className="space-y-3">
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+        <p className="text-sm text-muted-foreground">
           {t("BackendApiKeyPrompt_DescriptionWizard")}
         </p>
         <Input

@@ -27,8 +27,8 @@ export function directionPrefix(direction: TrafficDirectionDto): string {
 /** `SerialDirectionToBrushConverter.Convert` — TX blue / RX green, theme-aware via the token. */
 export function directionColorClass(direction: TrafficDirectionDto): string {
   return direction === "tx"
-    ? "text-[hsl(var(--serial-tx))]"
-    : "text-[hsl(var(--serial-rx))]";
+    ? "text-serial-tx"
+    : "text-serial-rx";
 }
 
 /** `SerialTrafficEntry.TimestampText` — `HH:mm:ss.fff` in local time. */

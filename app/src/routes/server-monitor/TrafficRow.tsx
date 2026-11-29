@@ -47,11 +47,11 @@ export function TrafficRow({
       aria-pressed={selected}
       className={cn(
         "flex w-full items-center gap-3 px-1 text-left font-mono text-xs",
-        selected && "bg-[hsl(var(--muted))]",
+        selected && "bg-muted",
       )}
       style={{ height: TRAFFIC_ROW_HEIGHT }}
     >
-      <span className="w-[92px] shrink-0 text-[hsl(var(--muted-foreground))]">
+      <span className="w-[92px] shrink-0 text-muted-foreground">
         {timestampText(entry.timestampMs)}
       </span>
       <span className="w-[76px] shrink-0">{t(phaseLabelKey(entry.phase))}</span>
@@ -60,7 +60,7 @@ export function TrafficRow({
       <span className="w-[56px] shrink-0 text-right">{statusCodeText(entry.statusCode)}</span>
       <span className="w-[72px] shrink-0 text-right">{durationText(entry.durationMs)}</span>
       <span
-        className="w-[200px] shrink-0 truncate text-[hsl(var(--muted-foreground))]"
+        className="w-[200px] shrink-0 truncate text-muted-foreground"
         title={rawDetail ?? undefined}
       >
         {messageText}

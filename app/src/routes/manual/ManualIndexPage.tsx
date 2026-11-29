@@ -16,7 +16,7 @@ export default function ManualIndexPage() {
       <div className="mt-4 space-y-4">
         {groups.map((group) => (
           <div key={group.label}>
-            <div className="text-sm font-semibold text-[hsl(var(--muted-foreground))]">
+            <div className="text-sm font-semibold text-muted-foreground">
               {group.label === OTHER_GROUP_LABEL ? t("Manual_KeywordOtherGroup") : group.label}
             </div>
             <ul className="mt-1 space-y-1">
@@ -24,11 +24,11 @@ export default function ManualIndexPage() {
                 <li key={`${entry.topicId}-${entry.keyword}-${entryIndex}`} className="text-sm">
                   <Link
                     to={`/manual/${entry.topicId}${entry.anchor ? `?h=${entry.anchor}` : ""}`}
-                    className="text-[hsl(var(--primary))] hover:underline"
+                    className="text-primary hover:underline"
                   >
                     {entry.keyword}
                   </Link>
-                  <span className="ml-2 text-[hsl(var(--muted-foreground))]">— {entry.topicTitle}</span>
+                  <span className="ml-2 text-muted-foreground">— {entry.topicTitle}</span>
                 </li>
               ))}
             </ul>

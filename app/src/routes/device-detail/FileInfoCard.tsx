@@ -32,7 +32,7 @@ export function FileInfoCard({ device }: { device: DeviceDto | null }) {
     !device || !device.motionCreatedAt ? unavailable : formatCreatedAt(device.motionCreatedAt);
 
   return (
-    <div className="space-y-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+    <div className="space-y-3 rounded-lg border border-border bg-card p-5">
       <h2 className="text-base font-semibold">{t("DeviceDetail_FileInfo")}</h2>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("DeviceDetail_TotalDuration")} value={totalDuration} />
@@ -48,7 +48,7 @@ export function FileInfoCard({ device }: { device: DeviceDto | null }) {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-sm">{value}</p>
     </div>
   );

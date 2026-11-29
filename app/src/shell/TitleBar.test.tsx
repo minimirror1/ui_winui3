@@ -373,7 +373,7 @@ describe("TitleBar", () => {
     const bar = screen.getByTestId("operator-status-bar");
     expect(bar).toHaveStyle({ color: "var(--status-offline)" });
     expect(bar.contains(panel)).toBe(true);
-    expect(panel.className).toContain("text-[hsl(var(--foreground))]");
+    expect(panel.className).toContain("text-foreground");
   });
 
   it("shows the connection error on the status bar even while the panel is closed", async () => {

@@ -65,7 +65,7 @@ export function IntroStep({
         <h3 className="text-sm font-semibold">{t("RegWizard_Intro_FlowTitle")}</h3>
         <p className="text-sm">{t("RegWizard_Intro_Flow")}</p>
       </section>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Intro_Time")}</p>
+      <p className="text-xs text-muted-foreground">{t("RegWizard_Intro_Time")}</p>
     </WizardFrame>
   );
 }

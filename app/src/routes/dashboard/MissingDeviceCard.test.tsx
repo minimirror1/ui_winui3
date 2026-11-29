@@ -57,7 +57,7 @@ describe("MissingDeviceCard", () => {
     const card = screen.getByTestId("missing-device-card");
     const status = screen.getByText("응답 없음");
     expect(card.className).toContain("border-dashed");
-    expect(status.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(status.className).toContain("text-muted-foreground");
     expect(status.querySelector(".lucide-wifi-off")).not.toBeNull();
     for (const el of [card, ...card.querySelectorAll("*")]) {
       expect(el.getAttribute("class") ?? "").not.toMatch(/(^|\s)opacity-/);

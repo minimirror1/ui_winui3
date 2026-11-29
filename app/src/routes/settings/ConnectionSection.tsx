@@ -91,7 +91,7 @@ export function ConnectionSection() {
   const portOptions = selectedPort && !ports.includes(selectedPort) ? [selectedPort, ...ports] : ports;
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("Section_Connection.Text")}</h2>
 
       <Field
@@ -140,7 +140,7 @@ export function ConnectionSection() {
           </Button>
         </div>
         {portOptions.length === 0 && (
-          <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="mt-1 text-xs text-muted-foreground">
             {t("ConnectionSection_NoPortsHint")}
           </p>
         )}

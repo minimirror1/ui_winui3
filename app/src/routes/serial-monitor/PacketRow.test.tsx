@@ -53,12 +53,12 @@ describe("PacketRow", () => {
     const { rerender } = render(
       <PacketRow entry={entry({ direction: "tx" }, {})} selected={false} onSelect={() => {}} />,
     );
-    expect(screen.getByRole("button").innerHTML).toContain("--serial-tx");
+    expect(screen.getByRole("button").innerHTML).toContain("text-serial-tx");
 
     rerender(
       <PacketRow entry={entry({ direction: "rx" }, {})} selected={false} onSelect={() => {}} />,
     );
-    expect(screen.getByRole("button").innerHTML).toContain("--serial-rx");
+    expect(screen.getByRole("button").innerHTML).toContain("text-serial-rx");
   });
 
   it("marks a frame the decoder rejected, keeping the reason reachable", () => {
@@ -86,13 +86,13 @@ describe("TrafficRow", () => {
     render(<TrafficRow entry={entry()} />);
 
     expect(screen.getByText("09:15:00.828")).toBeInTheDocument();
-    expect(screen.getByText("↑")).toHaveClass("text-[hsl(var(--serial-tx))]");
+    expect(screen.getByText("↑")).toHaveClass("text-serial-tx");
     expect(screen.getByText("00 01 01 00 00")).toBeInTheDocument();
   });
 
   it("uses the RX arrow and colour for inbound frames", () => {
     render(<TrafficRow entry={entry({ direction: "rx" })} />);
 
-    expect(screen.getByText("↓")).toHaveClass("text-[hsl(var(--serial-rx))]");
+    expect(screen.getByText("↓")).toHaveClass("text-serial-rx");
   });
 });

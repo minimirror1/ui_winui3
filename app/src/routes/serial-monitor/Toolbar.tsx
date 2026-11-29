@@ -138,7 +138,7 @@ export function Toolbar({
         </label>
       </div>
 
-      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-[hsl(var(--border))]" />
+      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
 
       <div
         role="group"
@@ -184,7 +184,7 @@ export function Toolbar({
         </Button>
       </div>
 
-      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-[hsl(var(--border))]" />
+      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
 
       <div
         role="group"

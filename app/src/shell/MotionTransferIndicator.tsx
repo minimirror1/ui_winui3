@@ -41,11 +41,11 @@ export function MotionTransferIndicator({ onNavigate }: { onNavigate: (to: strin
             type="button"
             title={tooltip}
             onClick={() => onNavigate(`/devices/${active.deviceId}?tab=files`)}
-            className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-[hsl(var(--muted))]"
+            className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-muted"
           >
             <span
               aria-hidden="true"
-              className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[hsl(var(--primary))]"
+              className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary"
             />
             <span>
               {t(

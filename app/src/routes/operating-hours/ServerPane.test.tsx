@@ -214,15 +214,15 @@ describe("ServerPane — button hierarchy (sched-audit S6)", () => {
   it("makes push-to-server the primary button", () => {
     render(<ServerPane />);
 
-    expect(screen.getByRole("button", { name: /서버로 전송$/ }).className).toContain("bg-[hsl(var(--primary))]");
+    expect(screen.getByRole("button", { name: /서버로 전송$/ }).className).toContain("bg-primary");
   });
 
   it("leaves load-from-server a plain outline", () => {
     render(<ServerPane />);
 
     const className = screen.getByRole("button", { name: /서버에서 불러오기$/ }).className;
-    expect(className).toContain("border-[hsl(var(--border))]");
-    expect(className).not.toContain("bg-[hsl(var(--primary))]");
+    expect(className).toContain("border-border");
+    expect(className).not.toContain("bg-primary");
     expect(className).not.toContain("ops-server-load-bg");
     expect(className).not.toContain("text-white");
   });

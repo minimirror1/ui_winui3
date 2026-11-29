@@ -27,7 +27,7 @@ export function Switch({ checked, onCheckedChange, disabled, ...rest }: SwitchPr
       onClick={() => onCheckedChange(!checked)}
       className={cn(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        checked ? "bg-[hsl(var(--primary))]" : "bg-[hsl(var(--switch-off))]",
+        checked ? "bg-primary" : "bg-switch-off",
       )}
       {...rest}
     >

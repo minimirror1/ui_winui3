@@ -67,9 +67,9 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
         {t("RegWizard_Review_StoreNewIn", { country: countryName(state.store.country, i18n.language) })}
       </span>
       {newStore.address.trim() && (
-        <span className="block text-xs text-[hsl(var(--muted-foreground))]">{newStore.address.trim()}</span>
+        <span className="block text-xs text-muted-foreground">{newStore.address.trim()}</span>
       )}
-      <span className="block text-xs text-[hsl(var(--muted-foreground))]">{newStoreDetails}</span>
+      <span className="block text-xs text-muted-foreground">{newStoreDetails}</span>
     </>
   ) : (
     <>
@@ -78,8 +78,8 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
   );
 
   const row = (label: string, value: ReactNode, step: StepId) => (
-    <div className="flex items-start gap-3 border-b border-[hsl(var(--border))] py-2 last:border-0">
-      <dt className="w-24 shrink-0 text-sm text-[hsl(var(--muted-foreground))]">{label}</dt>
+    <div className="flex items-start gap-3 border-b border-border py-2 last:border-0">
+      <dt className="w-24 shrink-0 text-sm text-muted-foreground">{label}</dt>
       <dd className="flex-1 text-sm">{value}</dd>
       <dd>
         <Button
@@ -105,7 +105,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
       onBack={onBack}
       onLater={onLater}
     >
-      <dl className="rounded-md border border-[hsl(var(--border))] px-3">
+      <dl className="rounded-md border border-border px-3">
         {row(t("RegWizard_Review_Server"), <>{serverValue}{serverPassed && <> · {t("RegWizard_Review_Connected")}</>}</>, "server")}
         {row(
           t("RegWizard_Review_Key"),
@@ -139,7 +139,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
             <label htmlFor="wizard-sync" className="text-sm font-medium">
               {t("RegWizard_Review_Sync")}
             </label>
-            <p id="wizard-sync-help" className="text-xs text-[hsl(var(--muted-foreground))]">
+            <p id="wizard-sync-help" className="text-xs text-muted-foreground">
               {t("RegWizard_Review_SyncHelp", { interval })}
             </p>
           </div>
@@ -154,11 +154,11 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
           <legend id="wizard-finish-legend" className="text-sm font-medium">
             {t("RegWizard_Review_FinishLegend")}
           </legend>
-          <div className="divide-y divide-[hsl(var(--border))] rounded-md border border-[hsl(var(--border))]">
+          <div className="divide-y divide-border rounded-md border border-border">
             {FINISH_OPTIONS.map(({ value, label, help }) => {
               const checked = state.finish === value;
               return (
-                <label key={value} className={cn("flex cursor-pointer items-start gap-3 px-3 py-2 text-sm", checked && "bg-[hsl(var(--muted))]")}>
+                <label key={value} className={cn("flex cursor-pointer items-start gap-3 px-3 py-2 text-sm", checked && "bg-muted")}>
                   <input
                     type="radio"
                     name="wizard-finish"
@@ -170,7 +170,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{t(label)}</span>
-                    <span id={`wizard-finish-${value}-help`} className="block text-xs text-[hsl(var(--muted-foreground))]">
+                    <span id={`wizard-finish-${value}-help`} className="block text-xs text-muted-foreground">
                       {t(help)}
                     </span>
                   </span>
@@ -179,7 +179,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
             })}
           </div>
           {registerOnly && devicesValue && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Review_FinishDevicesNote")}</p>
+            <p className="text-xs text-muted-foreground">{t("RegWizard_Review_FinishDevicesNote")}</p>
           )}
         </fieldset>
       )}

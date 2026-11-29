@@ -2,7 +2,7 @@ import { createContext, useContext, useId, type KeyboardEvent, type ReactNode } 
 import { cn } from "@/lib/cn";
 
 /** The tab strip: a row over one bottom border that the selected tab's underline sits on. */
-export const tabListClassName = "flex gap-1 border-b border-[hsl(var(--border))]";
+export const tabListClassName = "flex gap-1 border-b border-border";
 
 const TAB_BASE =
   "-mb-px border-b-2 px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50";
@@ -13,8 +13,8 @@ const TAB_BASE =
  * as well as the foreground colour, so it does not rely on colour alone. `-mb-px` lays the
  * underline over the strip's border. Focus ring: the global `:focus-visible` rule.
  */
-export const tabSelectedClassName = `${TAB_BASE} border-[hsl(var(--primary))] font-semibold text-[hsl(var(--foreground))]`;
-export const tabUnselectedClassName = `${TAB_BASE} border-transparent font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]`;
+export const tabSelectedClassName = `${TAB_BASE} border-primary font-semibold text-foreground`;
+export const tabUnselectedClassName = `${TAB_BASE} border-transparent font-medium text-muted-foreground hover:text-foreground`;
 
 interface TabsContextValue {
   value: string;

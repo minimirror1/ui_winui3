@@ -252,7 +252,7 @@ describe("CountryCodeInput", () => {
 
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(options[0].className).toContain("outline-2");
-    expect(options[0].className).toContain("outline-[hsl(var(--primary))]");
+    expect(options[0].className).toContain("outline-primary");
     expect(options[1].className).not.toContain("outline-2");
   });
 

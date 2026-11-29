@@ -27,7 +27,7 @@ export function LocalPanel() {
     comparison?.fields.find((field) => field.fieldName === fieldName)?.message ?? "";
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-sm font-semibold">{t("BackendSettings_LocalSettings_Header.Text")}</h2>
         <Button type="button" variant="outline" onClick={() => void compare()}>
@@ -107,7 +107,7 @@ export function LocalPanel() {
       {fieldMessage("PcId") && <p className="text-sm text-[var(--conn-critical)]">{fieldMessage("PcId")}</p>}
 
       {comparison && (
-        <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">
+        <div className="space-y-2 rounded-md border border-border p-3">
           <h3 className="text-sm font-semibold">{t("BackendSettings_Comparison_Header.Text")}</h3>
           <p className="text-sm">{comparison.summaryMessage}</p>
           {comparison.fields.length > 0 && (
@@ -117,7 +117,7 @@ export function LocalPanel() {
                   key={field.fieldName}
                   className={
                     field.isMatch
-                      ? "text-[hsl(var(--muted-foreground))]"
+                      ? "text-muted-foreground"
                       : "text-[var(--conn-critical)]"
                   }
                 >

@@ -97,11 +97,11 @@ export function WizardFrame({
     // tall one is capped to the shell's free height (14rem ≈ title bar + 설정 title/tabs + main's and this box's padding),
     // so progress, title and footer stay on screen and only the step body scrolls inside the card.
     <div className="mx-auto w-full max-w-3xl py-6" onKeyDown={onKeyDown}>
-      <div className="flex max-h-[max(calc(100dvh-14rem),22rem)] flex-col rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm">
+      <div className="flex max-h-[max(calc(100dvh-14rem),22rem)] flex-col rounded-xl border border-border bg-card shadow-sm">
         {number !== null && (
-          <div className="flex shrink-0 items-start justify-between gap-4 rounded-t-xl border-b border-[hsl(var(--border))] bg-[hsl(var(--muted)/0.4)] px-6 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 rounded-t-xl border-b border-border bg-[hsl(var(--muted)/0.4)] px-6 py-4">
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs font-medium text-muted-foreground">
                 {t("RegWizard_ProgressText", {
                   n: number,
                   total: NUMBERED_STEPS.length,
@@ -119,7 +119,7 @@ export function WizardFrame({
                       aria-current={current ? "step" : undefined}
                       className={cn(
                         "flex items-center gap-1",
-                        current ? "font-semibold text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+                        current ? "font-semibold text-foreground" : "text-muted-foreground",
                       )}
                     >
                       {done && <CheckIcon size={12} aria-hidden="true" />}
@@ -145,7 +145,7 @@ export function WizardFrame({
                 {title}
               </h2>
               {description && (
-                <p id={descriptionId} className="text-sm text-[hsl(var(--muted-foreground))]">
+                <p id={descriptionId} className="text-sm text-muted-foreground">
                   {description}
                 </p>
               )}
@@ -165,14 +165,14 @@ export function WizardFrame({
                 <div
                   data-wizard-more=""
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 -bottom-1 h-8 bg-linear-to-t from-[hsl(var(--card))] to-[hsl(var(--card)/0)]"
+                  className="pointer-events-none absolute inset-x-0 -bottom-1 h-8 bg-linear-to-t from-card to-[hsl(var(--card)/0)]"
                 />
               )}
             </div>
           )}
 
           {(primary || onBack || secondary) && (
-            <div className="flex shrink-0 items-center gap-2 border-t border-[hsl(var(--border))] pt-4">
+            <div className="flex shrink-0 items-center gap-2 border-t border-border pt-4">
               {onBack && (
                 <Button variant="outline" onClick={onBack}>
                   {t("RegWizard_Back")}
@@ -322,7 +322,7 @@ export function WizardField({
       </label>
       {children({ id, "aria-invalid": Boolean(error), "aria-describedby": describedBy || undefined })}
       {help && (
-        <p id={helpId} className="text-sm text-[hsl(var(--muted-foreground))]">
+        <p id={helpId} className="text-sm text-muted-foreground">
           {help}
         </p>
       )}
@@ -347,7 +347,7 @@ export function StatusLine({ tone, children }: { tone: "muted" | "success" | "ca
       aria-live="polite"
       className={cn(
         "text-sm",
-        tone === "muted" && "text-[hsl(var(--muted-foreground))]",
+        tone === "muted" && "text-muted-foreground",
         tone === "success" && "text-[var(--conn-success-fg)]",
         tone === "caution" && "text-[var(--conn-caution-fg)]",
       )}

@@ -72,7 +72,7 @@ describe("Button", () => {
   it("variant=ghost only paints on hover", () => {
     render(<Button variant="ghost">Back</Button>);
     const classes = classesOf(screen.getByRole("button", { name: "Back" }));
-    expect(classes).toContain("hover:bg-[hsl(var(--muted))]");
+    expect(classes).toContain("hover:bg-muted");
     expect(classes.some((name) => name.startsWith("bg-") || name === "border")).toBe(false);
   });
 

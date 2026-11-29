@@ -10,7 +10,7 @@ function Chip({ critical, children }: { critical?: boolean; children: ReactNode 
         "shrink-0 rounded-full border px-2.5 py-1 text-xs",
         critical
           ? "border-[var(--conn-critical)] text-[var(--conn-critical)]"
-          : "border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]",
+          : "border-border text-muted-foreground",
       )}
     >
       {children}

@@ -108,7 +108,7 @@ export function SerialMonitorPage() {
             <span>
               {t(isComRawCaptureEnabled ? "SerialMonitor_ComRaw_On" : "SerialMonitor_ComRaw_Off")}
             </span>
-            <span className="text-[hsl(var(--muted-foreground))]">
+            <span className="text-muted-foreground">
               {t("SerialMonitor_ComRaw_Desc")}
             </span>
           </div>

@@ -176,7 +176,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       onBlur={() => setRootFocused(false)}
       className={cn(
         "group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
-        "border-[hsl(var(--border))] bg-[hsl(var(--card))]",
+        "border-border bg-card",
         // De-emphasized without `opacity-*`, which would fade the muted text below 4.5:1.
         isDisconnected && "border-dashed",
       )}
@@ -195,13 +195,13 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
 
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${device.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
-          <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
+          <p className="truncate text-xs text-muted-foreground group-hover:underline">
             {displayDeviceName(device.name, device.id, t)}
           </p>
           <p
             className={cn(
               "flex items-center gap-1.5 text-lg font-semibold leading-tight",
-              isDisconnected && "text-[hsl(var(--muted-foreground))]",
+              isDisconnected && "text-muted-foreground",
             )}
             style={tone === "fault" ? { color: colors.text } : undefined}
           >
@@ -216,17 +216,17 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             {t(statusKey)}
           </p>
         </Link>
-        <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-[hsl(var(--muted-foreground))]">
+        <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-muted-foreground">
           {intToPaddedId(device.id)}
         </span>
       </div>
 
       <div className="space-y-1">
-        <div className="flex items-center justify-between text-2xs text-[hsl(var(--muted-foreground))]">
+        <div className="flex items-center justify-between text-2xs text-muted-foreground">
           <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
           <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
         </div>
-        <div className="h-[3px] w-full overflow-hidden rounded-full bg-[hsl(var(--muted))]">
+        <div className="h-[3px] w-full overflow-hidden rounded-full bg-muted">
           <div
             className="h-full"
             style={{
@@ -242,7 +242,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           </div>
         )}
         {isDisconnected && secondsAgo !== undefined && (
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             {t("DeviceCard_LastSeen", { seconds: secondsAgo })}
           </p>
         )}
@@ -280,11 +280,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
         </div>
         <span
           aria-hidden="true"
-          className="ml-auto text-2xs text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
+          className="ml-auto text-2xs text-muted-foreground group-hover:text-foreground"
         >
           {t("DeviceCard_DetailHint")}
         </span>
-        <span className="shrink-0 rounded-full border border-[hsl(var(--border))] px-2 py-0.5 text-2xs text-[hsl(var(--muted-foreground))]">
+        <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground">
           {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
         </span>
       </div>

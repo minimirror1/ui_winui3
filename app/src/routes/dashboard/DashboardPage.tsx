@@ -213,7 +213,7 @@ export default function DashboardRoute() {
             <div
               key={`scan-skeleton-${index}`}
               data-testid="device-card-skeleton"
-              className="h-[160px] animate-pulse rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))]"
+              className="h-[160px] animate-pulse rounded-lg border border-border bg-muted"
             />
           ))}
       </div>

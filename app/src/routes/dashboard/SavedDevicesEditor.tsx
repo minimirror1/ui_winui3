@@ -165,7 +165,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
       <DialogBody className="space-y-3">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-[hsl(var(--muted-foreground))]">
+            <tr className="text-left text-xs text-muted-foreground">
               <th className="w-16 pb-1">{t("SavedDevices_Col_Id")}</th>
               <th className="pb-1">{t("SavedDevices_Col_Name")}</th>
               <th className="pb-1">{t("SavedDevices_Col_Note")}</th>
@@ -225,7 +225,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
         )}
 
         {rows.length === 0 && (
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("SavedDevices_Empty")}</p>
+          <p className="text-sm text-muted-foreground">{t("SavedDevices_Empty")}</p>
         )}
 
         <div className="flex gap-2">

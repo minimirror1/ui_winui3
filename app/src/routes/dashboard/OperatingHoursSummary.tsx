@@ -205,9 +205,9 @@ export function OperatingHoursSummary() {
   return (
     <section
       aria-label={t("Dashboard_Ops_Label")}
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-[hsl(var(--border))] px-3 py-1.5 text-sm"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border px-3 py-1.5 text-sm"
     >
-      <CalendarClock aria-hidden="true" className="h-4 w-4 shrink-0 text-[hsl(var(--muted-foreground))]" />
+      <CalendarClock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
       {items}
       <span className="ml-auto flex gap-2">
         {source.kind === "notConfigured" && (

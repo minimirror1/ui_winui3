@@ -360,7 +360,7 @@ describe("DeviceCard", () => {
     // Dashed border + offline icon + muted status word — not a card-wide opacity, which would fade
     // the already-muted text below 4.5:1 (`test/theme-contrast.test.ts`).
     expect(article.className).toContain("border-dashed");
-    expect(status.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(status.className).toContain("text-muted-foreground");
     expect(status.querySelector(".lucide-wifi-off")).not.toBeNull();
     for (const el of [article, ...article.querySelectorAll("*")]) {
       expect(el.getAttribute("class") ?? "").not.toMatch(/(^|\s)opacity-/);

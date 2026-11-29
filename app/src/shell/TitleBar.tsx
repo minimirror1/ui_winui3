@@ -48,7 +48,7 @@ export function TitleBar() {
   return (
     <header
       data-tauri-drag-region="deep"
-      className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-3 py-1 text-sm"
+      className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-1 text-sm"
     >
       <div className="flex items-center gap-2">
         {/* Plain span, not a control: it inherits the bar's deep drag region, so it drags too. The
@@ -57,7 +57,7 @@ export function TitleBar() {
         <span
           data-testid="titlebar-drag-handle"
           title={t("TitleBar_DragHint")}
-          className="flex cursor-move items-center gap-1 text-xs text-[hsl(var(--muted-foreground))]"
+          className="flex cursor-move items-center gap-1 text-xs text-muted-foreground"
         >
           <GripVertical aria-hidden="true" data-testid="titlebar-grip" size={14} />
           <span className="hidden xl:inline">{t("TitleBar_DragLabel")}</span>

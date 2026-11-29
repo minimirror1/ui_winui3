@@ -56,7 +56,7 @@ describe("Backend Settings — LocalPanel", () => {
     expect(screen.getByText("서버 값과 다른 로컬 설정이 있습니다.")).toBeInTheDocument();
     const matchRow = screen.getByText("StoreId: OK");
     expect(matchRow).toBeInTheDocument();
-    expect(matchRow.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(matchRow.className).toContain("text-muted-foreground");
     expect(matchRow.className).not.toContain("text-red-500");
 
     const mismatchRow = screen.getByText("PcId: PC ID: 서버 값 'p1'와 로컬 값 'p2'이 다릅니다.");

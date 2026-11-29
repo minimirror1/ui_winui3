@@ -117,7 +117,7 @@ describe("Tabs", () => {
     render(<Harness />);
     expect(tab("A").className).toContain("font-semibold");
     expect(tab("A").className).toContain("border-b-2");
-    expect(tab("A").className).toContain("border-[hsl(var(--primary))]");
+    expect(tab("A").className).toContain("border-primary");
     expect(tab("B").className).toContain("border-transparent");
     expect(tab("B").className).not.toContain("font-semibold");
   });

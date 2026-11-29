@@ -14,7 +14,7 @@ export function VersionList({ releases, selectedVersion, onSelect }: VersionList
   return (
     <ul
       aria-label={t("ReleaseNotes_VersionList")}
-      className="w-[228px] shrink-0 space-y-1 overflow-y-auto border-r border-[hsl(var(--border))] bg-[hsl(var(--muted))]/40 p-2"
+      className="w-[228px] shrink-0 space-y-1 overflow-y-auto border-r border-border bg-muted/40 p-2"
     >
       {releases.map((release) => {
         const isSelected = release.version === selectedVersion;
@@ -27,15 +27,15 @@ export function VersionList({ releases, selectedVersion, onSelect }: VersionList
               className={cn(
                 "w-full rounded-md px-3 py-2 text-left text-sm transition-colors",
                 isSelected
-                  ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-                  : "hover:bg-[hsl(var(--muted))]",
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:bg-muted",
               )}
             >
               <div className="font-semibold">{release.displayVersion}</div>
               <div
                 className={cn(
                   "text-xs",
-                  isSelected ? "opacity-90" : "text-[hsl(var(--muted-foreground))]",
+                  isSelected ? "opacity-90" : "text-muted-foreground",
                 )}
               >
                 {release.date}

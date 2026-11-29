@@ -33,14 +33,14 @@ export function EmptyState({
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-col items-center gap-3 rounded-lg border border-[hsl(var(--border))] p-6 text-center"
+      className="flex flex-col items-center gap-3 rounded-lg border border-border p-6 text-center"
     >
-      <Icon size={32} aria-hidden="true" className="text-[hsl(var(--muted-foreground))]" />
+      <Icon size={32} aria-hidden="true" className="text-muted-foreground" />
       <h2 id={titleId} className="text-base font-semibold">
         {title}
       </h2>
       {description && (
-        <p className="max-w-prose text-sm text-[hsl(var(--muted-foreground))]">{description}</p>
+        <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
       )}
       {(primaryAction || secondaryAction) && (
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -53,7 +53,7 @@ export function EmptyState({
         </div>
       )}
       {tips && tips.length > 0 && (
-        <ul className="list-disc space-y-1 pl-5 text-left text-sm text-[hsl(var(--muted-foreground))]">
+        <ul className="list-disc space-y-1 pl-5 text-left text-sm text-muted-foreground">
           {tips.map((tip) => (
             <li key={tip}>{tip}</li>
           ))}

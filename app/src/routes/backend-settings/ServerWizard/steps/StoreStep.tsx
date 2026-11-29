@@ -391,7 +391,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
           role="alert"
           tabIndex={-1}
           aria-labelledby="wizard-store-error-summary-title"
-          className="space-y-1.5 rounded-md border border-[var(--conn-critical)] p-3 focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]"
+          className="space-y-1.5 rounded-md border border-[var(--conn-critical)] p-3 focus-visible:ring-2 focus-visible:ring-primary"
         >
           <p id="wizard-store-error-summary-title" className="text-sm font-semibold text-[var(--conn-critical)]">
             {t("RegWizard_Store_ErrorSummary", { count: invalidKeys.length })}
@@ -425,7 +425,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               }
             }}
           />
-          <p id="wizard-store-country-help" className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+          <p id="wizard-store-country-help" className="break-keep text-xs text-muted-foreground">
             {typedCode
               ? t("RegWizard_Store_CountryHelpNamed", { name: countryName(typedCode, i18n.language) })
               : t("RegWizard_Store_CountryHelp")}
@@ -453,7 +453,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             <div aria-busy="true" className="space-y-2">
               <StatusLine tone="muted">{t("RegWizard_Store_Loading")}</StatusLine>
               {[0, 1, 2].map((row) => (
-                <div key={row} className="h-9 animate-pulse rounded-md bg-[hsl(var(--muted))]" />
+                <div key={row} className="h-9 animate-pulse rounded-md bg-muted" />
               ))}
             </div>
           )}
@@ -471,9 +471,9 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             />
           )}
           {list.status === "loaded" && stores.length === 0 && (
-            <div className="space-y-2 rounded-md border border-dashed border-[hsl(var(--border))] p-4">
+            <div className="space-y-2 rounded-md border border-dashed border-border p-4">
               <p className="text-sm font-semibold">{t("RegWizard_Store_EmptyTitle", { country })}</p>
-              <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_EmptyDesc")}</p>
+              <p className="text-sm text-muted-foreground">{t("RegWizard_Store_EmptyDesc")}</p>
             </div>
           )}
           {list.status === "loaded" && stores.length > 0 && visible.length === 0 && (
@@ -486,7 +486,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               aria-label={t("RegWizard_Store_ListLabel")}
               aria-activedescendant={selectedId ? `wizard-store-${selectedId}` : undefined}
               onKeyDown={onListKeyDown}
-              className="max-h-72 overflow-y-auto rounded-md border border-[hsl(var(--border))]"
+              className="max-h-72 overflow-y-auto rounded-md border border-border"
             >
               {visible.map((store) => {
                 const selected = store.storeId === selectedId;
@@ -499,21 +499,21 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                     aria-selected={selected}
                     onClick={() => select(store.storeId)}
                     className={cn(
-                      "flex cursor-pointer items-center gap-3 border-b border-[hsl(var(--border))] px-3 py-2 last:border-0",
-                      selected && "bg-[hsl(var(--muted))]",
+                      "flex cursor-pointer items-center gap-3 border-b border-border px-3 py-2 last:border-0",
+                      selected && "bg-muted",
                     )}
                   >
                     <span
                       aria-hidden="true"
                       className={cn(
-                        "h-3.5 w-3.5 shrink-0 rounded-full border border-[hsl(var(--border))]",
-                        selected && "border-4 border-[hsl(var(--primary))]",
+                        "h-3.5 w-3.5 shrink-0 rounded-full border border-border",
+                        selected && "border-4 border-primary",
                       )}
                     />
                     <span className="flex-1">
                       <span className="text-sm font-semibold">{store.storeName ?? store.storeId}</span>
                       {detail && (
-                        <span className="ml-2 text-xs text-[hsl(var(--muted-foreground))]">
+                        <span className="ml-2 text-xs text-muted-foreground">
                           {t("RegWizard_Store_PcCount", { count: detail.pcs.length })}
                         </span>
                       )}
@@ -675,10 +675,10 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
                   )}
                 </WizardField>
               </div>
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_CoordHelp")}</p>
+              <p className="text-xs text-muted-foreground">{t("RegWizard_Store_CoordHelp")}</p>
             </div>
           </Disclosure>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Store_HoursNote")}</p>
+          <p className="text-xs text-muted-foreground">{t("RegWizard_Store_HoursNote")}</p>
         </div>
       )}
 

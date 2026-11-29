@@ -28,15 +28,15 @@ const STATUS_COLOR: Record<BackendConnectionTestStepDto["status"] | "Pending", s
   Pass: "text-[var(--conn-success-fg)]",
   Warn: "text-[var(--conn-caution-fg)]",
   Fail: "text-[var(--conn-critical)]",
-  Skip: "text-[hsl(var(--muted-foreground))]",
-  Pending: "text-[hsl(var(--muted-foreground))]",
+  Skip: "text-muted-foreground",
+  Pending: "text-muted-foreground",
 };
 
 const OVERALL_COLOR: Record<BackendConnectionTestOverallDto, string> = {
   Pass: "text-[var(--conn-success-fg)]",
   Warn: "text-[var(--conn-caution-fg)]",
   Fail: "text-[var(--conn-critical)]",
-  Cancelled: "text-[hsl(var(--muted-foreground))]",
+  Cancelled: "text-muted-foreground",
 };
 
 /** One row per `CONNECTION_TEST_STEP_ORDER` id — always ten rows, reused by the §7 extras. */
@@ -60,7 +60,7 @@ export function ConnectionTestSteps({
             key={id}
             data-testid={`connection-test-row-${id}`}
             data-status={row?.status ?? (running ? "Pending" : "")}
-            className="flex flex-col gap-0.5 border-b border-[hsl(var(--border))] pb-2 last:border-0 last:pb-0"
+            className="flex flex-col gap-0.5 border-b border-border pb-2 last:border-0 last:pb-0"
           >
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="flex items-center gap-2">
@@ -70,14 +70,14 @@ export function ConnectionTestSteps({
                 <span>{t(stepLabelKey(id))}</span>
               </span>
               {row?.elapsedMs != null && (
-                <span className="text-xs text-[hsl(var(--muted-foreground))]">
+                <span className="text-xs text-muted-foreground">
                   {t("BackendTest_Elapsed", { ms: Math.round(row.elapsedMs) })}
                 </span>
               )}
             </div>
-            {row?.detail && <div className="font-mono text-xs text-[hsl(var(--muted-foreground))]">{row.detail}</div>}
+            {row?.detail && <div className="font-mono text-xs text-muted-foreground">{row.detail}</div>}
             {row?.code && (
-              <div className="text-xs text-[hsl(var(--muted-foreground))]">
+              <div className="text-xs text-muted-foreground">
                 <div>
                   {t("BackendTest_Cause_Label")}:{" "}
                   {t(codeCauseKey(row.code), {
@@ -169,14 +169,14 @@ export function ConnectionTestSection() {
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <div>
         <h2 className="text-sm font-semibold">{t("BackendTest_Header.Text")}</h2>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("BackendTest_Desc.Text")}</p>
+        <p className="text-xs text-muted-foreground">{t("BackendTest_Desc.Text")}</p>
       </div>
 
       {!apiKeyPresent && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("BackendTest_NoApiKey_Notice")}</p>
+        <p className="text-xs text-muted-foreground">{t("BackendTest_NoApiKey_Notice")}</p>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -213,10 +213,10 @@ export function ConnectionTestSection() {
           <p className={OVERALL_COLOR[report.overall]}>
             {t(`BackendTest_Overall_${report.overall}`, { totalMs: Math.round(report.totalMs) })}
           </p>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             {t("BackendTest_Target", { url: report.targetUrl })}
           </p>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             {t("BackendTest_Credentials", {
               apiKey: t(report.apiKeyPresent ? "BackendTest_Credential_Set" : "BackendTest_Credential_Unset"),
               bearer: t(report.bearerPresent ? "BackendTest_Credential_Set" : "BackendTest_Credential_Unset"),

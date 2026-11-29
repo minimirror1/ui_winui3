@@ -195,13 +195,13 @@ export function ConnectionPanel() {
             "absolute top-full right-0 z-50 mt-2 w-64 space-y-3 rounded-lg",
             // Own foreground too: the status bar around it sets an inline `--status-offline` grey
             // while disconnected, which the labels, port select and its options would inherit.
-            "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-[hsl(var(--foreground))] shadow-lg",
+            "border border-border bg-background p-3 text-foreground shadow-lg",
           )}
         >
           <h2 className="text-sm font-semibold">{t("ConnectionPopover_Title")}</h2>
 
           <div className="space-y-1">
-            <span className="text-xs text-[hsl(var(--muted-foreground))]">
+            <span className="text-xs text-muted-foreground">
               {t("Port_Header.Header")}
             </span>
             <div className="flex items-center gap-2">
@@ -263,7 +263,7 @@ export function ConnectionPanel() {
           </div>
 
           <div className="space-y-1">
-            <span className="text-xs text-[hsl(var(--muted-foreground))]">
+            <span className="text-xs text-muted-foreground">
               {t("BaudRate_Header.Header")}
             </span>
             <Select
@@ -283,7 +283,7 @@ export function ConnectionPanel() {
           <div className="flex items-center justify-between gap-4">
             <div>
               <span className="text-sm">{t("VirtualMode_Header.Header")}</span>
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs text-muted-foreground">
                 {t("VirtualMode_Desc.Text")}
               </p>
             </div>

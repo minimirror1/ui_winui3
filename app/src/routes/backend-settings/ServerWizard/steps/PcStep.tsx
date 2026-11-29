@@ -151,7 +151,7 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
   const optionClass = (checked: boolean) =>
     cn(
       "flex cursor-pointer items-start gap-3 px-3 py-1.5 text-sm",
-      checked && "bg-[hsl(var(--muted))]",
+      checked && "bg-muted",
     );
 
   return (
@@ -182,10 +182,10 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
               <legend id="wizard-pc-choice-legend" className="text-sm font-medium">
                 {t("RegWizard_Pc_ChoiceLegend")}
               </legend>
-              <p id="wizard-pc-choice-help" className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p id="wizard-pc-choice-help" className="text-xs text-muted-foreground">
                 {t("RegWizard_Pc_ChoiceHelp")}
               </p>
-              <div className="divide-y divide-[hsl(var(--border))] rounded-md border border-[hsl(var(--border))]">
+              <div className="divide-y divide-border rounded-md border border-border">
                 {pcs.map((pc) => {
                   const checked = existingId === pc.pcId;
                   return (
@@ -200,7 +200,7 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
                       />
                       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium">{pc.pcName ?? pc.pcId}</span>
-                        <span className="text-xs text-[hsl(var(--muted-foreground))]">
+                        <span className="text-xs text-muted-foreground">
                           {t("RegWizard_Pc_OptionDevices", { count: pc.objects.length })}
                         </span>
                         {pc.pcId === savedPcId && (
@@ -226,7 +226,7 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
                   />
                   <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium">{t("RegWizard_Pc_OptionNew")}</span>
-                    <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Pc_OptionNewHelp")}</span>
+                    <span className="text-xs text-muted-foreground">{t("RegWizard_Pc_OptionNewHelp")}</span>
                   </span>
                 </label>
               </div>

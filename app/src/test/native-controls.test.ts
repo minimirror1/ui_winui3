@@ -27,9 +27,9 @@ const SELECT_PRIMITIVE = "components/ui/select.tsx";
 /** Tags whose popup the OS/webview draws. Only the primitive may render the first. */
 const NATIVE_POPUP_TAGS = new Set(["select", "datalist"]);
 
-const POPUP_BACKGROUND = /\bbg-\[hsl\(var\(--(?:background|card)\)\)\]/;
+const POPUP_BACKGROUND = /\bbg-(?:background|card)(?![\w-])/;
 const POPUP_SHADOW = /\bshadow-(?:md|lg|xl|2xl)\b/;
-const OWN_FOREGROUND = /\btext-\[(?:hsl\(var\(--foreground\)\)|var\(--text-1\))\]/;
+const OWN_FOREGROUND = /\btext-foreground(?![\w-])/;
 const OUTLINE_REMOVED = /(?:^|\s)(?:[\w-]+:)*outline-(?:none|hidden|0)(?=\s|$)/;
 const REPLACEMENT_RING = /\bfocus-visible:(?:ring|outline)-(?!none\b|hidden\b|0\b)/;
 
@@ -79,7 +79,7 @@ function findViolations(relativePath: string, source: string): string[] {
     const text = literalText(node);
     if (text !== undefined) {
       if (POPUP_BACKGROUND.test(text) && POPUP_SHADOW.test(text) && !OWN_FOREGROUND.test(text)) {
-        report(node, "popup surface paints its own background but not its text color — add text-[hsl(var(--foreground))]");
+        report(node, "popup surface paints its own background but not its text color — add text-foreground");
       }
       if (OUTLINE_REMOVED.test(text) && !REPLACEMENT_RING.test(text)) {
         report(node, "removes the focus outline without a focus-visible:ring-*/outline-* replacement");
@@ -163,23 +163,23 @@ describe("findViolations rejects the pre-fix markup and accepts the fixed one", 
 
   it("flags a popup that inherits its text color (the ConnectionPanel under the offline-grey status bar)", () => {
     const preFix = `export const P = () => (
-      <div className={cn("absolute z-50", "border bg-[hsl(var(--background))] p-3 shadow-lg")} />
+      <div className={cn("absolute z-50", "border bg-background p-3 shadow-lg")} />
     );`;
     expect(findViolations("shell/P.tsx", preFix)).toEqual([expect.stringContaining("not its text color")]);
 
-    const fixed = preFix.replace("p-3 shadow-lg", "p-3 text-[hsl(var(--foreground))] shadow-lg");
+    const fixed = preFix.replace("p-3 shadow-lg", "p-3 text-foreground shadow-lg");
     expect(findViolations("shell/P.tsx", fixed)).toEqual([]);
   });
 
   it("leaves ordinary bg-background elements (no shadow) alone", () => {
-    expect(findViolations("a.tsx", `export const I = () => <input className="bg-[hsl(var(--background))] px-2" />;`)).toEqual([]);
+    expect(findViolations("a.tsx", `export const I = () => <input className="bg-background px-2" />;`)).toEqual([]);
   });
 
   it("flags removing the focus outline unless a ring replaces it", () => {
     const bare = `export const B = () => <button className="rounded focus:outline-none" />;`;
     expect(findViolations("b.tsx", bare)).toEqual([expect.stringContaining("removes the focus outline")]);
 
-    const replaced = `export const B = () => <button className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]" />;`;
+    const replaced = `export const B = () => <button className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />;`;
     expect(findViolations("b.tsx", replaced)).toEqual([]);
   });
 });

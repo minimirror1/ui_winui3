@@ -9,7 +9,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     <input
       ref={ref}
       className={cn(
-        "h-9 rounded-md border border-[hsl(var(--border))] bg-transparent px-2 text-sm",
+        "h-9 rounded-md border border-border bg-transparent px-2 text-sm",
         "disabled:pointer-events-none disabled:opacity-50",
         className,
       )}

@@ -35,7 +35,7 @@ describe("Switch", () => {
   it("paints the off track with --switch-off, not the 1.27:1 --border", () => {
     render(<Switch checked={false} onCheckedChange={() => {}} aria-label="auto" />);
     const track = screen.getByRole("switch", { name: "auto" });
-    expect(track.className).toContain("bg-[hsl(var(--switch-off))]");
+    expect(track.className).toContain("bg-switch-off");
     expect(track.className).not.toContain("--border");
   });
 

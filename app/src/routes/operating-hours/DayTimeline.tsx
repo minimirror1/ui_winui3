@@ -26,11 +26,11 @@ export function DayTimeline({ server, device }: { server: OpsDayHours; device: O
 
   return (
     <div aria-hidden="true" className="relative h-5">
-      <div className="absolute inset-x-0 top-0 h-3 rounded-sm bg-[hsl(var(--muted))]" />
+      <div className="absolute inset-x-0 top-0 h-3 rounded-sm bg-muted" />
       {OPS_TIMELINE_TICKS.slice(1, -1).map((hour) => (
         <div
           key={hour}
-          className="absolute inset-y-0 border-l border-dashed border-[hsl(var(--border))]"
+          className="absolute inset-y-0 border-l border-dashed border-border"
           style={{ left: `${(hour / 24) * 100}%` }}
         />
       ))}

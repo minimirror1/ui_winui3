@@ -85,7 +85,7 @@ export function HelpSheet() {
               {topic.title}
             </DialogTitle>
             {topic.since && (
-              <span className="inline-block rounded bg-[hsl(var(--muted))] px-2 py-0.5 text-xs text-[hsl(var(--muted-foreground))]">
+              <span className="inline-block rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                 {t("Manual_SinceBadge", { version: topic.since })}
               </span>
             )}
@@ -94,7 +94,7 @@ export function HelpSheet() {
                 <strong>{t("Manual_FirmwareNoteLabel")}:</strong> {topic.firmware}
               </p>
             )}
-            <p className="text-sm text-[hsl(var(--muted-foreground))]">{topic.summary}</p>
+            <p className="text-sm text-muted-foreground">{topic.summary}</p>
           </DialogHeader>
 
           <DialogBody
@@ -108,7 +108,7 @@ export function HelpSheet() {
           {/* Outside the scrolling body, so it stays reachable; collapsed by default so an open list
               does not eat the body's height on a short window. */}
           <Disclosure summary={t("Help_Shortcuts_Title")} className="mt-3 shrink-0 [&>button]:text-xs">
-            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-[hsl(var(--muted-foreground))]">
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {SHORTCUTS.map(({ keys, labelKey }) => (
                 <div key={labelKey} className="contents">
                   <dt className="flex items-start gap-0.5 whitespace-nowrap">

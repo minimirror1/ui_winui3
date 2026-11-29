@@ -81,7 +81,7 @@ export function AdvancedSection() {
   return (
     <Disclosure summary={t("Settings_Advanced_Header")}>
       <div className="space-y-4 pt-3">
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("Settings_Advanced_Desc")}</p>
+        <p className="text-xs text-muted-foreground">{t("Settings_Advanced_Desc")}</p>
 
         <div className="space-y-2">
           <p className="text-xs font-medium">{t("Settings_Advanced_SettingsFile")}</p>
@@ -160,10 +160,10 @@ export function AdvancedSection() {
           />
         </Field>
 
-        <div className="space-y-1 rounded-md border border-[hsl(var(--border))] p-3">
+        <div className="space-y-1 rounded-md border border-border p-3">
           <p className="text-xs font-medium">{t("PingPreview_Header.Header")}</p>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{preview.text}</p>
-          <p className="font-mono text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">{preview.text}</p>
+          <p className="font-mono text-xs text-muted-foreground">
             payload: {preview.payloadHex}
           </p>
         </div>

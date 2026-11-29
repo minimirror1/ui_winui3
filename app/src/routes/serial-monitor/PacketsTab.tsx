@@ -215,14 +215,14 @@ function PacketDetail({ entry }: { entry: SerialTrafficEntryDto | null }) {
 
   if (entry === null) {
     return (
-      <div className="h-full rounded-md border border-[hsl(var(--border))] p-2 text-xs text-[hsl(var(--muted-foreground))]">
+      <div className="h-full rounded-md border border-border p-2 text-xs text-muted-foreground">
         {t("SerialMonitor_Packet_SelectPrompt")}
       </div>
     );
   }
 
   return (
-    <div className="flex h-full flex-col gap-2 overflow-auto rounded-md border border-[hsl(var(--border))] p-2">
+    <div className="flex h-full flex-col gap-2 overflow-auto rounded-md border border-border p-2">
       {decoded?.packet.parseError != null && (
         <p className="text-xs text-[var(--conn-critical)]">{decoded.packet.parseError}</p>
       )}

@@ -222,7 +222,7 @@ describe("PowerTab", () => {
 
     const statusText = screen.getAllByText("OFF")[0];
     expect(statusText.style.color).toBe("var(--tone-offline)");
-    expect(statusText.className).not.toMatch(/text-red-500|text-\[hsl\(var\(--muted-foreground\)\)\]/);
+    expect(statusText.className).not.toMatch(/text-red-500|text-muted-foreground\b/);
 
     act(() => {
       useDeviceDetailStore.setState({ device: device({ powerStatus: "ON" }) });
@@ -295,12 +295,12 @@ describe("PowerTab", () => {
       .map((el) => el.closest('[aria-hidden="true"]'))
       .find((el): el is HTMLElement => el !== null) as HTMLElement;
     expect(iconBox.className).toMatch(/bg-\[var\(--relay-icon-bg\)\]/);
-    expect(iconBox.className).not.toMatch(/bg-\[hsl\(var\(--muted\)\)\]/);
+    expect(iconBox.className).not.toMatch(/\bbg-muted(?![\w-])/);
 
     // The error-status box is a different muted surface on this tab — it must not pick up
     // the new relay-icon-bg token.
     const errorBox = screen.getByText("에러 상태").closest('[class*="rounded-lg"]') as HTMLElement;
-    expect(errorBox.className).toMatch(/bg-\[hsl\(var\(--muted\)\)\]/);
+    expect(errorBox.className).toMatch(/\bbg-muted(?![\w-])/);
     expect(errorBox.className).not.toMatch(/relay-icon-bg/);
   });
 

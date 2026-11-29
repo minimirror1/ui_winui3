@@ -26,6 +26,28 @@
 }
 
 /*
+ * Colour utilities for the HSL-triplet tokens below (q10-c6-3): `text-muted-foreground`,
+ * `bg-card`, `border-border`, `hover:bg-muted`, `bg-muted/40`, … instead of
+ * `text-[hsl(var(--muted-foreground))]`. `inline` makes each utility emit the same
+ * `hsl(var(--x))` the arbitrary form did, so `.dark` overriding the triplet still switches it.
+ * Only tokens used as utilities are mapped; add one here before using a new `[hsl(var(--x))]`.
+ */
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-danger-foreground: hsl(var(--danger-foreground));
+  --color-switch-off: hsl(var(--switch-off));
+  --color-serial-tx: hsl(var(--serial-tx));
+  --color-serial-rx: hsl(var(--serial-rx));
+}
+
+/*
  * Theme tokens. Placeholder values for Phase 4 scaffold — Phase 5 consolidates the
  * brushes from the 5 legacy ThemeDictionaries (legacy-winui/.../UI/Themes) into these
  * CSS variables.
@@ -39,7 +61,7 @@
    */
   color-scheme: light;
   --background: 0 0% 100%;
-  /* Surface for `bg-[hsl(var(--card))]` panels — equal to --background (shadcn convention). */
+  /* Surface for `bg-card` panels — equal to --background (shadcn convention). */
   --card: 0 0% 100%;
   --foreground: 240 10% 4%;
   --border: 240 6% 90%;
@@ -223,15 +245,8 @@
   /* Aliases --primary, the app's existing interactive accent; --status-running (above) carries
      the WinUI Playing cyan, which is a distinct status color, not the UI accent. */
   --accent: hsl(var(--primary));
-  --surface-1: hsl(var(--background));
-  --surface-2: hsl(var(--muted));
-  /* No distinct third surface level exists yet; aliases --border, the closest existing token. */
-  --surface-3: hsl(var(--border));
-  --text-1: hsl(var(--foreground));
-  --text-2: hsl(var(--muted-foreground));
-  /* No distinct third text level exists yet; aliases --conn-neutral (ThemeAwareBrushes.NeutralBrush),
-     already a de-emphasized neutral gray/white in both themes. */
-  --text-3: var(--conn-neutral);
+  /* --surface-1..3 / --text-1..3 were removed (q10-c6-3): never consumed — the `bg-background`,
+     `bg-muted`, `text-foreground`, `text-muted-foreground` utilities (@theme inline above) cover them. */
 
   /*
    * Status tones (q10-c4-4, `lib/statusTone.ts`): ISA-101 calm colours — healthy states are grey,
@@ -248,10 +263,10 @@
 .dark {
   color-scheme: dark;
   /*
-   * The semantic layer above (--status-*, --accent, --surface-*, --text-*) is declared once in
+   * The semantic layer above (--status-*, --accent, --tone-*) is declared once in
    * :root and is NOT restated here: every theme-aware token is var()/hsl(var()) indirection
-   * through a brush this block already overrides (--background, --muted, --border, --foreground,
-   * --muted-foreground, --conn-neutral, --conn-caution-fg), so it resolves to the correct dark
+   * through a brush this block already overrides (--primary, --muted-foreground, --status-*,
+   * --conn-caution-fg), so it resolves to the correct dark
    * value automatically. The exceptions are the readability overrides at the end of this block
    * (--status-offline, --danger, --danger-foreground, and the status/ops colors), whose light
    * values had to move.
@@ -464,7 +479,7 @@ select optgroup {
 /*
  * DeviceDetailPage.xaml Button.Resources PointerOver/Pressed ThemeDictionaries (Phase 37) for the
  * Power ON/OFF buttons. `!important` is needed to win over the idle Phase 36 inline `style` (bg/fg/
- * border) and the shadcn `outline` variant's `hover:bg-[hsl(var(--muted))]` utility class.
+ * border) and the shadcn `outline` variant's `hover:bg-muted` utility class.
  */
 .relay-power-off-btn:hover {
   background-color: var(--relay-power-off-hover-bg) !important;

@@ -94,11 +94,11 @@ export function ManualSearchBox({
         onKeyDown={handleKeyDown}
         placeholder={t("Manual_SearchPlaceholder")}
         aria-label={t("Manual_SearchPlaceholder")}
-        className="w-full rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-2 py-1 text-sm"
+        className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
       />
       {open && results.length === 0 && (
-        <div role="status" className="mt-2 px-2 text-xs text-[hsl(var(--muted-foreground))]">
-          <p className="text-sm font-medium text-[hsl(var(--foreground))]">{t("Manual_SearchNoResults")}</p>
+        <div role="status" className="mt-2 px-2 text-xs text-muted-foreground">
+          <p className="text-sm font-medium text-foreground">{t("Manual_SearchNoResults")}</p>
           <p className="mt-1">{t("Manual_SearchNoResultsHint")}</p>
           <div className="mt-2 flex flex-wrap gap-1">
             {suggestions.map((suggestion) => (
@@ -107,7 +107,7 @@ export function ManualSearchBox({
                 variant="outline"
                 size="chip"
                 onClick={() => onQueryChange(suggestion)}
-                className="text-[hsl(var(--foreground))]"
+                className="text-foreground"
               >
                 {suggestion}
               </Button>
@@ -117,7 +117,7 @@ export function ManualSearchBox({
       )}
       {open && results.length > 0 && (
         <>
-          <p role="status" className="mt-2 px-2 text-xs text-[hsl(var(--muted-foreground))]">
+          <p role="status" className="mt-2 px-2 text-xs text-muted-foreground">
             {t("Manual_SearchResultCount", { count: results.length })}
             {results.every((hit) => hit.viaOtherLang) && (
               <span className="mt-1 block">{t("Manual_SearchOtherLangHint")}</span>
@@ -134,24 +134,24 @@ export function ManualSearchBox({
                 onMouseMove={() => setActiveIndex(index)}
                 className={cn(
                   "cursor-pointer rounded px-2 py-1 text-sm",
-                  index === activeIndex && "bg-[hsl(var(--muted))] ring-1 ring-[hsl(var(--primary))]",
+                  index === activeIndex && "bg-muted ring-1 ring-primary",
                 )}
               >
                 <div className="font-medium">
                   <Highlighted text={hit.title} terms={hit.terms} />
                 </div>
                 {hit.heading && (
-                  <div className="truncate text-xs text-[hsl(var(--primary))]">
+                  <div className="truncate text-xs text-primary">
                     § <Highlighted text={hit.heading} terms={hit.terms} />
                   </div>
                 )}
-                <div className="line-clamp-2 text-xs text-[hsl(var(--muted-foreground))]">
+                <div className="line-clamp-2 text-xs text-muted-foreground">
                   <Highlighted text={hit.snippet} terms={hit.terms} />
                 </div>
               </li>
             ))}
           </ul>
-          <p className="mt-1 px-2 text-2xs text-[hsl(var(--muted-foreground))]">{t("Manual_SearchKeyHint")}</p>
+          <p className="mt-1 px-2 text-2xs text-muted-foreground">{t("Manual_SearchKeyHint")}</p>
         </>
       )}
     </div>

@@ -102,7 +102,7 @@ export function StopAllButton() {
           <DialogTitle>{t("StopAll_ConfirmTitle")}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          <p className="text-sm text-muted-foreground">
             {count > 0 ? t("StopAll_ConfirmBodyCount", { count }) : t("StopAll_ConfirmBody")}
           </p>
         </DialogBody>

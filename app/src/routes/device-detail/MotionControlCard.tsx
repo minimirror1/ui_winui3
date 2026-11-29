@@ -83,10 +83,10 @@ export function MotionControlCard({
   };
 
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-4 rounded-lg border border-border bg-card p-4">
       <div>
         <h2 className="text-sm font-semibold">{t("DeviceDetail_MotionControl")}</h2>
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+        <p className="text-sm text-muted-foreground">
           {t(motionStateStatusKey(device?.motionState))}
         </p>
       </div>
@@ -123,7 +123,7 @@ export function MotionControlCard({
       </Button>
 
       <div className="flex-1 min-w-[200px] space-y-2">
-        <div className="flex justify-between text-xs text-[hsl(var(--muted-foreground))]">
+        <div className="flex justify-between text-xs text-muted-foreground">
           <span>{formatTime(currentMs)}</span>
           <span>{formatTime(totalMs)}</span>
         </div>

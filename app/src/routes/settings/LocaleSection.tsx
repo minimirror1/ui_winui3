@@ -187,7 +187,7 @@ export function LocaleSection({
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("Section_Locale.Text")}</h2>
 
       <Field
@@ -212,7 +212,7 @@ export function LocaleSection({
       </Field>
 
       {store && storeRegionLabel && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="text-xs text-muted-foreground">
           {t("LocaleStore_Info", { store: store.name, region: storeRegionLabel })}
         </p>
       )}

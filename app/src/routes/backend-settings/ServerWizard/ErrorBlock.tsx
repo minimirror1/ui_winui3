@@ -144,7 +144,7 @@ export function ErrorBlock({
       {ids.length > 0 && <div className="flex flex-wrap items-center gap-2">{ids.map(button)}</div>}
       {raw && (
         <Disclosure summary={t("RegWizard_Action_Details")} className="text-xs">
-          <p className="mt-1 break-all font-mono text-xs text-[hsl(var(--muted-foreground))]">{raw}</p>
+          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{raw}</p>
         </Disclosure>
       )}
     </div>

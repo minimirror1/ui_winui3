@@ -182,7 +182,7 @@ export function ServerPane() {
         </div>
         {/* One meta line: store name, ID, time zone, last change, and how the rows got here. The ID is plain text, not a
             read-only input: nothing here is editable (the store is picked in 매장·서버), so it stays out of the Tab order. */}
-        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
           {schedule?.storeName && (
             <>
               <span>{schedule.storeName}</span>
@@ -214,7 +214,7 @@ export function ServerPane() {
               <MetaSeparator />
               <span
                 title={withBackendDetail(cacheText, serverStatusMessage)}
-                className="whitespace-nowrap rounded bg-[hsl(var(--muted))] px-1.5 font-medium text-[hsl(var(--foreground))]"
+                className="whitespace-nowrap rounded bg-muted px-1.5 font-medium text-foreground"
               >
                 {cacheText}
               </span>
@@ -231,7 +231,7 @@ export function ServerPane() {
           {isLoaded && savedText === null && !isFromCache && (
             <>
               <MetaSeparator />
-              <span title={loadedText} className="whitespace-nowrap rounded px-1.5 ring-1 ring-inset ring-[hsl(var(--border))]">
+              <span title={loadedText} className="whitespace-nowrap rounded px-1.5 ring-1 ring-inset ring-border">
                 {loadedText}
               </span>
             </>
@@ -255,10 +255,10 @@ export function ServerPane() {
             role="status"
             className={cn(
               "inline-flex items-center gap-1.5 whitespace-nowrap text-xs",
-              isDirty ? "font-medium text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+              isDirty ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >
-            {isDirty && <span aria-hidden="true" className="size-2 rounded-full bg-[hsl(var(--primary))]" />}
+            {isDirty && <span aria-hidden="true" className="size-2 rounded-full bg-primary" />}
             {isDirty ? t("OperatingHours_Dirty_Count", { count: dirtyDayKeys.length }) : t("OperatingHours_Dirty_None")}
           </span>
           <Button
@@ -287,7 +287,7 @@ export function ServerPane() {
             </span>
           </Button>
           {editLock && (
-            <p id={editLockId} className="break-keep text-xs text-[hsl(var(--muted-foreground))]">
+            <p id={editLockId} className="break-keep text-xs text-muted-foreground">
               {t(EDIT_LOCK_KEY[editLock])}
             </p>
           )}
@@ -316,7 +316,7 @@ export function ServerPane() {
 
       {/* A container, so the timeline column comes and goes with this column's width rather than the window's. */}
       <div className="@container space-y-1">
-        <div className={cn(OPS_DAY_GRID, "text-xs font-medium text-[hsl(var(--muted-foreground))]")}>
+        <div className={cn(OPS_DAY_GRID, "text-xs font-medium text-muted-foreground")}>
           <span>{t("OperatingHours_Column_Day")}</span>
           <span>{t("OperatingHours_Column_Open")}</span>
           <span>{t("OperatingHours_Column_Close")}</span>
@@ -355,7 +355,7 @@ export function ServerPane() {
                 <span className="text-sm">{dayLabel}</span>
                 {/* An edited day: a bar at the row's start, read out as "수정됨" after the day's name. */}
                 {edited && (
-                  <span className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-[hsl(var(--primary))]">
+                  <span className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-primary">
                     <span className="sr-only">{t("OperatingHours_Row_Edited")}</span>
                   </span>
                 )}
@@ -386,7 +386,7 @@ export function ServerPane() {
                     }
                   />
                   {day.isClosed && (
-                    <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-[hsl(var(--muted-foreground))]">
+                    <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-muted-foreground">
                       {t("OperatingHours_ClosedValue")}
                     </span>
                   )}
@@ -457,7 +457,7 @@ export function ServerPane() {
           <p
             className={cn(
               "break-keep text-xs",
-              isDirty ? "font-medium text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))]",
+              isDirty ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >
             {t("OperatingHours_Server_SaveHint")}

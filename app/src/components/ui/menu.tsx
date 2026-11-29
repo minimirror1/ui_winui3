@@ -116,7 +116,7 @@ export function Menu({
           onKeyDown={handleKeyDown}
           className={cn(
             "absolute right-0 top-full z-50 mt-1 min-w-[200px] space-y-0.5 rounded-lg",
-            "border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-1 text-[hsl(var(--foreground))] shadow-lg",
+            "border border-border bg-background p-1 text-foreground shadow-lg",
           )}
         >
           {items.map((item, index) => (
@@ -135,7 +135,7 @@ export function Menu({
               }}
               className={cn(
                 "block w-full rounded-md px-2 py-1.5 text-left text-sm",
-                "hover:bg-[hsl(var(--muted))] disabled:pointer-events-none disabled:opacity-50",
+                "hover:bg-muted disabled:pointer-events-none disabled:opacity-50",
               )}
             >
               {item.label}

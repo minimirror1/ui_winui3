@@ -32,8 +32,8 @@ describe("serialTraffic", () => {
   });
 
   it("colours TX and RX from distinct theme tokens", () => {
-    expect(directionColorClass("tx")).toContain("--serial-tx");
-    expect(directionColorClass("rx")).toContain("--serial-rx");
+    expect(directionColorClass("tx")).toContain("text-serial-tx");
+    expect(directionColorClass("rx")).toContain("text-serial-rx");
   });
 
   it("formats the timestamp as HH:mm:ss.fff with zero padding", () => {

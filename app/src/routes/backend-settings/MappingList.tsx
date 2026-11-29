@@ -25,7 +25,7 @@ export function MappingList() {
   );
 
   return (
-    <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-3 rounded-lg border border-border p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">{t("BackendSettings_Mapping_Header.Text")}</h2>
         {registered && (
@@ -36,13 +36,13 @@ export function MappingList() {
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+        <p className="text-sm text-muted-foreground">
           {t("BackendSettings_MappingEmpty")}
         </p>
       ) : (
         <table className="w-full text-xs">
           <thead>
-            <tr className="text-left text-[hsl(var(--muted-foreground))]">
+            <tr className="text-left text-muted-foreground">
               <th className="pb-1 font-medium">{t("BackendSettings_ServerObjectId_Header")}</th>
               <th className="pb-1 font-medium">{t("BackendSettings_LocalId_Header")}</th>
             </tr>
@@ -53,7 +53,7 @@ export function MappingList() {
                 <td className="py-1">
                   <span className="block font-medium">{row.objectName ?? row.objectId}</span>
                   {row.objectName !== null && (
-                    <span className="block text-2xs text-[hsl(var(--muted-foreground))]">{row.objectId}</span>
+                    <span className="block text-2xs text-muted-foreground">{row.objectId}</span>
                   )}
                 </td>
                 <td className="py-1 align-top">{row.localObjectIdText || "—"}</td>

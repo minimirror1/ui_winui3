@@ -72,12 +72,12 @@ export function DoneStep({ state, onLater, verify }: StepProps & { verify: "ok" 
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">{t("RegWizard_Done_NextTitle")}</h3>
         <div className="flex flex-wrap gap-3">
-          <Link to="/setup/hours" className="rounded-md border border-[hsl(var(--border))] px-3 py-2 text-sm hover:bg-[hsl(var(--muted))]">
+          <Link to="/setup/hours" className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted">
             {t("RegWizard_Done_NextHours")}
           </Link>
           <Link
             to="/setup/server/connect?step=devices"
-            className="rounded-md border border-[hsl(var(--border))] px-3 py-2 text-sm hover:bg-[hsl(var(--muted))]"
+            className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted"
           >
             {t("RegWizard_Done_NextDevices")}
           </Link>

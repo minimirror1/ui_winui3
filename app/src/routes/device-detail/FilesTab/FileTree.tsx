@@ -46,7 +46,7 @@ function TreeRow({ node, selectedPath, onSelect }: TreeRowProps) {
         onClick={() => (node.isDirectory ? setIsExpanded((open) => !open) : onSelect(node))}
         className={cn(
           "flex w-full items-center gap-2 rounded px-2 py-1 text-left",
-          isSelected ? "bg-[hsl(var(--muted))] font-medium" : "hover:bg-[hsl(var(--muted))]",
+          isSelected ? "bg-muted font-medium" : "hover:bg-muted",
         )}
       >
         {node.isDirectory ? (

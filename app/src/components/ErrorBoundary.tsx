@@ -55,10 +55,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center"
       >
         <p className="text-sm font-semibold">{i18n.t("ErrorBoundary_Title")}</p>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{i18n.t("ErrorBoundary_Hint")}</p>
+        <p className="text-xs text-muted-foreground">{i18n.t("ErrorBoundary_Hint")}</p>
         <Button onClick={this.handleReset}>{i18n.t("ErrorBoundary_RetryButton")}</Button>
         <Disclosure summary={i18n.t("ErrorBoundary_Details")} className="max-w-md text-xs">
-          <p className="mt-1 break-all font-mono text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
             {error.message}
           </p>
         </Disclosure>

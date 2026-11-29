@@ -126,7 +126,7 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
       <article>
         <h1 className="text-lg font-semibold">{topic.title}</h1>
         {topic.since && (
-          <span className="mt-1 inline-block rounded bg-[hsl(var(--muted))] px-2 py-0.5 text-xs text-[hsl(var(--muted-foreground))]">
+          <span className="mt-1 inline-block rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
             {t("Manual_SinceBadge", { version: topic.since })}
           </span>
         )}
@@ -139,14 +139,14 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
         {highlightTerms.length > 0 && (
           <div
             role="status"
-            className="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-1.5 text-xs shadow-sm"
+            className="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-1.5 text-xs shadow-sm"
           >
             <span>{t("Manual_HighlightActive", { query })}</span>
             <Button
               variant="outline"
               size="xs"
               onClick={() => setDismissedKey(location.key)}
-              className="bg-[hsl(var(--background))]"
+              className="bg-background"
             >
               {t("Manual_HighlightOff")}
             </Button>
@@ -154,16 +154,16 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
         )}
         <div ref={proseRef} className="manual-prose mt-4" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />
         <ManualGuideSlots containerRef={proseRef} html={rendered.html} lang={lang} />
-        <nav className="mt-6 flex justify-between border-t border-[hsl(var(--border))] pt-3 text-sm">
+        <nav className="mt-6 flex justify-between border-t border-border pt-3 text-sm">
           {prev ? (
-            <Link to={`/manual/${prev.id}`} className="text-[hsl(var(--primary))] hover:underline">
+            <Link to={`/manual/${prev.id}`} className="text-primary hover:underline">
               ← {t("Manual_Prev")}: {prev.title}
             </Link>
           ) : (
             <span />
           )}
           {next && (
-            <Link to={`/manual/${next.id}`} className="text-[hsl(var(--primary))] hover:underline">
+            <Link to={`/manual/${next.id}`} className="text-primary hover:underline">
               {t("Manual_Next")}: {next.title} →
             </Link>
           )}

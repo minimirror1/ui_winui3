@@ -76,17 +76,17 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
   );
 
   return (
-    <div className="space-y-2 rounded-md border border-[hsl(var(--border))] p-3">
+    <div className="space-y-2 rounded-md border border-border p-3">
       <div className="flex items-center justify-between gap-4">
         <h3 className="text-sm font-medium">{t("TimeSync_Header.Header")}</h3>
       </div>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("TimeSync_Desc.Text")}</p>
+      <p className="text-xs text-muted-foreground">{t("TimeSync_Desc.Text")}</p>
 
       <p className="text-sm">{sourceText}</p>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]" title={detailTitle}>
+      <p className="text-xs text-muted-foreground" title={detailTitle}>
         {detailText}
       </p>
-      <p className="font-mono text-xs text-[hsl(var(--muted-foreground))]">{currentTimeText}</p>
+      <p className="font-mono text-xs text-muted-foreground">{currentTimeText}</p>
 
       <Button type="button" onClick={() => void handleSyncNow()} disabled={syncing}>
         {t("TimeSync_SyncNow.Content")}

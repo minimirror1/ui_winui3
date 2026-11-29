@@ -189,7 +189,7 @@ export function CountryCodeInput({
           className={cn(
             "absolute z-20 mt-1 max-h-60 w-80 overflow-y-auto",
             listAlign === "start" ? "left-0" : "right-0",
-            "rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] py-1 text-[hsl(var(--foreground))] shadow-lg",
+            "rounded-md border border-border bg-background py-1 text-foreground shadow-lg",
           )}
         >
           {suggestions.map((suggestion, index) => (
@@ -205,7 +205,7 @@ export function CountryCodeInput({
               className={cn(
                 "cursor-pointer break-keep px-2 py-1 text-sm",
                 index === activeIndex &&
-                  "bg-[hsl(var(--muted))] outline-2 -outline-offset-2 outline-[hsl(var(--primary))]",
+                  "bg-muted outline-2 -outline-offset-2 outline-primary",
               )}
             >
               {suggestion.label}

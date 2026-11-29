@@ -75,7 +75,7 @@ export function AppSection() {
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-4 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("Section_App.Text")}</h2>
 
       <Field label={t("Theme_Header.Header")} description={t("Theme_Desc.Text")}>
@@ -112,7 +112,7 @@ export function AppSection() {
         </DialogHeader>
 
         <DialogBody>
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          <p className="text-sm text-muted-foreground">
             {t("ThemeRestart_Content")}
           </p>
         </DialogBody>
@@ -133,7 +133,7 @@ export function AppSection() {
         </DialogHeader>
 
         <DialogBody>
-          <p className="whitespace-pre-line text-sm text-[hsl(var(--muted-foreground))]">
+          <p className="whitespace-pre-line text-sm text-muted-foreground">
             {`${t("ThemeRestartFailed_Content")}\n\n${restartError}`}
           </p>
         </DialogBody>

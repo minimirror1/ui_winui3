@@ -34,12 +34,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         size === "chip" && "h-7 rounded-full px-2.5 text-xs",
         size === "inline" && "rounded-sm",
         variant === "default" &&
-          "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))] hover:opacity-90",
+          "bg-primary text-primary-foreground hover:opacity-90",
         variant === "outline" &&
-          "border border-[hsl(var(--border))] hover:bg-[hsl(var(--muted))]",
-        variant === "ghost" && "hover:bg-[hsl(var(--muted))]",
+          "border border-border hover:bg-muted",
+        variant === "ghost" && "hover:bg-muted",
         variant === "danger" &&
-          "bg-[var(--danger)] text-[hsl(var(--danger-foreground))] hover:opacity-90",
+          "bg-[var(--danger)] text-danger-foreground hover:opacity-90",
         variant === "link" && "underline underline-offset-2 hover:opacity-80",
         className,
       )}

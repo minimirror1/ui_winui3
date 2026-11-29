@@ -4,7 +4,7 @@ import { useTrafficStore } from "@/stores/trafficStore";
 import { ActivityDot } from "./ActivityDot";
 
 const rowClass =
-  "flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-[hsl(var(--muted))]";
+  "flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-muted";
 
 /**
  * Serial and server TX/RX dots pinned to the bottom of the sidebar. Same colours and store flags
@@ -26,7 +26,7 @@ export function SidebarTrafficIndicators({ onNavigate }: { onNavigate: (to: stri
   });
 
   return (
-    <div className="mt-auto space-y-0.5 border-t border-[hsl(var(--border))] px-2 pt-2">
+    <div className="mt-auto space-y-0.5 border-t border-border px-2 pt-2">
       <button
         type="button"
         title={serialTooltip}
@@ -61,7 +61,7 @@ export function SidebarTrafficIndicators({ onNavigate }: { onNavigate: (to: stri
       >
         <span
           data-testid="sidebar-server-label"
-          className={cn(!serverOnline && "text-[hsl(var(--muted-foreground))]")}
+          className={cn(!serverOnline && "text-muted-foreground")}
         >
           {t("Diagnostics_Server_Header")}
         </span>

@@ -156,9 +156,9 @@ export function ServerStep({ state, dispatch, onBack, onLater }: StepProps) {
       onBack={onBack}
       onLater={onLater}
     >
-      <div className="rounded-md border border-[hsl(var(--border))] p-3">
+      <div className="rounded-md border border-border p-3">
         <p className="text-sm font-medium">{t("RegWizard_Server_Default")}</p>
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{hostOf(DEFAULT_BASE_URL)}</p>
+        <p className="text-xs text-muted-foreground">{hostOf(DEFAULT_BASE_URL)}</p>
       </div>
 
       <Disclosure summary={t("RegWizard_Server_Custom")} defaultOpen={!isDefault}>

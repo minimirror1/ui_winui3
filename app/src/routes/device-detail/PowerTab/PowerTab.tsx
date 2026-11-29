@@ -78,14 +78,14 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
   );
 
   return (
-    <div className="space-y-4 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+    <div className="space-y-4 rounded-lg border border-border bg-card p-5">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">
           <SegoeFluentIcon glyph={POWER_RELAY_GLYPH} style={{ fontSize: 16 }} />{" "}
           {t("DeviceDetail_RelayControl")}
         </h2>
         <span
-          className={cn("text-xs", !isRelayUnlocked && "text-[hsl(var(--muted-foreground))]")}
+          className={cn("text-xs", !isRelayUnlocked && "text-muted-foreground")}
           style={isRelayUnlocked ? { color: boolToRelayLockBrush(isRelayUnlocked) } : undefined}
         >
           {isRelayUnlocked
@@ -96,9 +96,9 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
 
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.1fr_0.9fr]">
         {/* ── 상태 히어로 ── */}
-        <div className="space-y-3.5 rounded-lg border border-[hsl(var(--border))] p-4">
+        <div className="space-y-3.5 rounded-lg border border-border p-4">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
                 className="h-2 w-2 rounded-full"
@@ -116,15 +116,15 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             {powerStatus}
           </p>
 
-          <div className="grid grid-cols-2 gap-3 border-y border-[hsl(var(--border))] py-3">
+          <div className="grid grid-cols-2 gap-3 border-y border-border py-3">
             <div>
-              <p className="mb-0.5 text-2xs font-medium text-[hsl(var(--muted-foreground))]">
+              <p className="mb-0.5 text-2xs font-medium text-muted-foreground">
                 {t("DeviceDetail_RelayLoad")}
               </p>
               <p className="text-sm">{device?.statusMessage || "—"}</p>
             </div>
             <div>
-              <p className="mb-0.5 text-2xs font-medium text-[hsl(var(--muted-foreground))]">
+              <p className="mb-0.5 text-2xs font-medium text-muted-foreground">
                 {t("DeviceDetail_RelayStatus")}
               </p>
               <p className="text-sm" style={{ color: TONE[powerTone(powerStatus)].text }}>
@@ -158,7 +158,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
                   ? t("DeviceDetail_RelayUnlocked")
                   : t("DeviceDetail_RelaySafeLock")}
               </p>
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs text-muted-foreground">
                 {isRelayUnlocked
                   ? t("DeviceDetail_RelayUnlockedDetail")
                   : t("DeviceDetail_RelayLockedDetail")}
@@ -175,7 +175,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
 
           {isRelayUnlocked && (
             <div className="space-y-1.5">
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs text-muted-foreground">
                 {t("DeviceDetail_AutoLockSec").replace("{0}", String(secondsRemaining))}
               </p>
               <Progress
@@ -221,7 +221,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           )}
 
           {/* ── 에러 상태 박스 ── */}
-          <div className="flex items-center gap-2.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] p-3">
+          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-muted p-3">
             <span
               aria-hidden="true"
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-white"
@@ -230,13 +230,13 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               <SegoeFluentIcon glyph={POWER_ERROR_GLYPH} style={{ fontSize: 13 }} />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs text-muted-foreground">
                 {t("DeviceDetail_ErrorStatus")}
               </p>
               <p className="text-sm font-semibold">
                 {hasError ? t("DeviceDetail_ErrorDetected") : t("DeviceDetail_ErrorNormal")}
               </p>
-              <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              <p className="text-xs text-muted-foreground">
                 {hasError
                   ? t("DeviceDetail_ErrorDetectedDetail")
                   : t("DeviceDetail_ErrorNormalDetail")}

@@ -56,7 +56,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <dt className="text-sm">{label}</dt>
-      <dd className="text-sm text-[hsl(var(--muted-foreground))]">{value}</dd>
+      <dd className="text-sm text-muted-foreground">{value}</dd>
     </div>
   );
 }
@@ -140,9 +140,9 @@ export function UpdateCard() {
     : "";
 
   return (
-    <section className="space-y-3 rounded-lg border border-[hsl(var(--border))] p-4">
+    <section className="space-y-3 rounded-lg border border-border p-4">
       <h2 className="text-sm font-semibold">{t("Update_Card_Title")}</h2>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("Update_Card_Desc")}</p>
+      <p className="text-xs text-muted-foreground">{t("Update_Card_Desc")}</p>
 
       <dl className="space-y-1">
         <InfoRow label={t("Update_Field_CurrentVersion")} value={status?.currentVersion ?? "—"} />
@@ -172,11 +172,11 @@ export function UpdateCard() {
           </Select>
         </div>
         {channel && (
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             {t("Update_Channel_Source", { source: t(CHANNEL_SOURCE_KEY[channel.source]) })}
           </p>
         )}
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="text-xs text-muted-foreground">
           {channel?.envLocked
             ? t("Update_Channel_EnvLocked", { channel: channel.channel })
             : t("Update_Channel_Hint")}
@@ -212,11 +212,11 @@ export function UpdateCard() {
             {checkStageText(t, checkProgress)}
           </p>
           {checkProgress?.host && (
-            <p className="break-all text-xs text-[hsl(var(--muted-foreground))]">
+            <p className="break-all text-xs text-muted-foreground">
               {t("Update_CheckProgress_Host", { host: checkProgress.host })}
             </p>
           )}
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="text-xs text-muted-foreground">
             {t("Update_CheckProgress_Waited", { seconds: waitedSeconds })}
           </p>
           {checkProgress && waitedSeconds >= SLOW_HINT_AFTER_S && (
@@ -227,7 +227,7 @@ export function UpdateCard() {
         </div>
       )}
       {status?.notConfiguredReason && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="text-xs text-muted-foreground">
           {t(NOT_CONFIGURED_LABEL_KEY[status.notConfiguredReason])}
         </p>
       )}
@@ -235,7 +235,7 @@ export function UpdateCard() {
         <div className="space-y-1">
           <Progress value={percent ?? 0} indeterminate={percent === null} />
           {progress && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            <p className="text-xs text-muted-foreground">
               {progress.total
                 ? t("Update_Progress", {
                     downloaded: megabytes(progress.downloaded),
@@ -248,7 +248,7 @@ export function UpdateCard() {
         </div>
       )}
       {view === "installing" && status && status.waitingFor.length > 0 && (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p className="text-xs text-muted-foreground">
           {t("Update_Waiting", {
             reasons: status.waitingFor.map((reason) => t(BUSY_LABEL_KEY[reason])).join(", "),
           })}
@@ -259,7 +259,7 @@ export function UpdateCard() {
           <p role="alert" className="text-sm text-[var(--conn-critical)]">
             {formatUpdateError(t, error)}
           </p>
-          {errorMeta && <p className="break-all text-xs text-[hsl(var(--muted-foreground))]">{errorMeta}</p>}
+          {errorMeta && <p className="break-all text-xs text-muted-foreground">{errorMeta}</p>}
         </div>
       )}
       {commandError !== null && (

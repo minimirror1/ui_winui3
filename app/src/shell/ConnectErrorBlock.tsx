@@ -84,7 +84,7 @@ export function ConnectErrorBlock({
         </div>
       )}
       <Disclosure summary={t("ConnectError_Details")} className="text-xs">
-        <p className="mt-1 break-all font-mono text-[hsl(var(--muted-foreground))]">{error.detail}</p>
+        <p className="mt-1 break-all font-mono text-muted-foreground">{error.detail}</p>
       </Disclosure>
     </div>
   );

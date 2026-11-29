@@ -106,13 +106,13 @@ export function ApplyToDaysForm({
     <div
       role="group"
       aria-label={t("OperatingHours_Apply_Title")}
-      className="@container space-y-2 rounded-md border border-[hsl(var(--border))] p-3"
+      className="@container space-y-2 rounded-md border border-border p-3"
     >
       {/* Each time field is w-36 so a 12-hour value ("오후 03:50") fits in WebView2's wider fonts. In a narrow form
           (a container query on this group) the labels sit above the fields so both fields keep one line. */}
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <label className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
-          <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Column_Open")}</span>
+          <span className="text-xs text-muted-foreground">{t("OperatingHours_Column_Open")}</span>
           <Input
             type="time"
             className="w-36"
@@ -124,7 +124,7 @@ export function ApplyToDaysForm({
           />
         </label>
         <label className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
-          <span className="text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Column_Close")}</span>
+          <span className="text-xs text-muted-foreground">{t("OperatingHours_Column_Close")}</span>
           <Input
             type="time"
             className="w-36"
@@ -136,7 +136,7 @@ export function ApplyToDaysForm({
           />
         </label>
         <div className="flex items-center gap-2 text-sm @md:h-9">
-          <span className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">{t("OperatingHours_Apply_Closed")}</span>
+          <span className="whitespace-nowrap text-xs text-muted-foreground">{t("OperatingHours_Apply_Closed")}</span>
           <Switch checked={closed} onCheckedChange={setClosed} aria-label={t("OperatingHours_Apply_Closed")} />
         </div>
       </div>
@@ -147,7 +147,7 @@ export function ApplyToDaysForm({
       )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span id={daysLabelId} className="text-xs text-[hsl(var(--muted-foreground))]">
+        <span id={daysLabelId} className="text-xs text-muted-foreground">
           {t("OperatingHours_Apply_Days")}
         </span>
         <div role="group" aria-labelledby={daysLabelId} className="flex gap-1">
@@ -168,8 +168,8 @@ export function ApplyToDaysForm({
           })}
         </div>
         {/* The quick picks wrap as one block with their label, set apart from the chips by a rule. */}
-        <div className="flex items-center gap-x-2 border-l border-[hsl(var(--border))] pl-3">
-          <span id={quickLabelId} className="whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">
+        <div className="flex items-center gap-x-2 border-l border-border pl-3">
+          <span id={quickLabelId} className="whitespace-nowrap text-xs text-muted-foreground">
             {t("OperatingHours_Apply_Quick")}
           </span>
           <div role="group" aria-labelledby={quickLabelId} className="flex gap-1">

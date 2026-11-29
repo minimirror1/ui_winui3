@@ -22,7 +22,7 @@ function TocButton({
       className={cn(
         "block w-full truncate rounded px-2 py-1 text-left text-xs",
         indent && "pl-4",
-        isActive ? "font-medium text-[hsl(var(--primary))]" : "text-[hsl(var(--muted-foreground))]",
+        isActive ? "font-medium text-primary" : "text-muted-foreground",
       )}
     >
       {node.text}
@@ -43,7 +43,7 @@ export function ManualHeadingToc({
   const { t } = useTranslation();
   return (
     <div>
-      <div className="px-2 text-xs font-semibold uppercase text-[hsl(var(--muted-foreground))]">
+      <div className="px-2 text-xs font-semibold uppercase text-muted-foreground">
         {t("Manual_TocTitle")}
       </div>
       <ul className="space-y-0.5">

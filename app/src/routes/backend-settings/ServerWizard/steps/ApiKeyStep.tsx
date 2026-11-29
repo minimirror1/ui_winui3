@@ -144,7 +144,7 @@ export function ApiKeyStep({ state, dispatch, onBack, onLater, onDone }: StepPro
       onBack={onBack}
       onLater={onLater}
     >
-      <div className="space-y-1 rounded-md bg-[hsl(var(--muted))] p-3 text-sm">
+      <div className="space-y-1 rounded-md bg-muted p-3 text-sm">
         <p className="font-medium">{t("RegWizard_Key_WhereTitle")}</p>
         <ul className="list-disc space-y-0.5 pl-5 text-xs">
           <li>{t("RegWizard_Key_Where1")}</li>
@@ -209,7 +209,7 @@ export function ApiKeyStep({ state, dispatch, onBack, onLater, onDone }: StepPro
               </div>
             )}
           </WizardField>
-          {apiKeyPresent && <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("RegWizard_Key_ReplaceNote")}</p>}
+          {apiKeyPresent && <p className="text-xs text-muted-foreground">{t("RegWizard_Key_ReplaceNote")}</p>}
         </>
       )}
 

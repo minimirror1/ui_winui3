@@ -174,7 +174,7 @@ function LoadErrorAlert({ error, onRetry }: { error: DetailMessage | null; onRet
       </div>
       {error.detail && (
         <Disclosure summary={t("DeviceDetail_ErrorDetails")} className="text-xs">
-          <p className="mt-1 break-all font-mono text-xs text-[hsl(var(--muted-foreground))]">
+          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
             {error.detail}
           </p>
         </Disclosure>

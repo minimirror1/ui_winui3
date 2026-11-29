@@ -48,7 +48,7 @@ export function MissingDevicesBanner({
   return (
     <div
       role="status"
-      className="space-y-1 rounded-lg border border-[var(--conn-caution-fg)] bg-[hsl(var(--card))] px-3 py-2 text-sm text-[var(--conn-caution-fg)]"
+      className="space-y-1 rounded-lg border border-[var(--conn-caution-fg)] bg-card px-3 py-2 text-sm text-[var(--conn-caution-fg)]"
     >
       <div className="flex items-center justify-between gap-2">
         <p>

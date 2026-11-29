@@ -298,7 +298,7 @@ describe("DevicePane — button hierarchy (sched-audit S6)", () => {
     render(<DevicePane />);
 
     const className = screen.getByRole("button", { name: /이 장치에 보내기$/ }).className;
-    expect(className).toContain("bg-[hsl(var(--primary))]");
+    expect(className).toContain("bg-primary");
     expect(className).not.toContain("ops-device-send");
   });
 
@@ -306,8 +306,8 @@ describe("DevicePane — button hierarchy (sched-audit S6)", () => {
     render(<DevicePane />);
 
     const className = screen.getByRole("button", { name }).className;
-    expect(className).toContain("border-[hsl(var(--border))]");
-    expect(className).not.toContain("bg-[hsl(var(--primary))]");
+    expect(className).toContain("border-border");
+    expect(className).not.toContain("bg-primary");
     expect(className).not.toContain("ops-device-send");
     expect(className).not.toContain("ops-warning");
   });

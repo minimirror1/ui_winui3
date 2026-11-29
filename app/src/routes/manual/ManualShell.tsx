@@ -85,11 +85,11 @@ export function ManualShell({
             className={cn(
               "flex w-60 shrink-0 flex-col gap-3 overflow-y-auto",
               isNarrow &&
-                "absolute z-10 max-h-[80%] w-72 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-[hsl(var(--foreground))] shadow-lg",
+                "absolute z-10 max-h-[80%] w-72 rounded-md border border-border bg-background p-3 text-foreground shadow-lg",
             )}
           >
             <ManualSearchBox lang={lang} query={query} onQueryChange={setQuery} />
-            <Link to="/manual-index" className="px-2 text-sm text-[hsl(var(--primary))] hover:underline">
+            <Link to="/manual-index" className="px-2 text-sm text-primary hover:underline">
               {t("Manual_IndexLink")}
             </Link>
             {!query.trim() && <ManualTree manifest={manifest} currentTopicId={currentTopicId} />}

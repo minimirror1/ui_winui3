@@ -6,7 +6,7 @@ export function DeviceSourceSummary({ summary }: { summary: MergeSummary }) {
   const { t } = useTranslation();
 
   return (
-    <p className="text-sm text-[hsl(var(--muted-foreground))]">
+    <p className="text-sm text-muted-foreground">
       {t("Dashboard_SourceSummary", {
         saved: summary.savedCount,
         scanned: summary.scannedCount,
