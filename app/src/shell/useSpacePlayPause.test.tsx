@@ -2,15 +2,30 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useSpacePlayPause } from "./useSpacePlayPause";
+import { ConnectionPanel } from "./ConnectionPanel";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { deviceMotionCtrl } from "@/ipc/device";
+import { listSerialPorts, serialStatus } from "@/ipc/serial";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { makeDevice } from "@/test/fixtures";
 import { DeviceCard } from "@/routes/dashboard/DeviceCard";
+import { Dialog, DialogTitle } from "@/components/ui/dialog";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
   deviceScan: vi.fn(),
+}));
+
+vi.mock("@/ipc/serial", () => ({
+  listSerialPorts: vi.fn(),
+  serialConnect: vi.fn(),
+  serialDisconnect: vi.fn(),
+  serialStatus: vi.fn(),
+}));
+
+vi.mock("@/ipc/settings", () => ({
+  setVirtualMode: vi.fn(),
 }));
 
 const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
@@ -26,15 +41,33 @@ function device(overrides: Partial<DeviceDto>): DeviceDto {
   });
 }
 
-/** Stands in for the dashboard: one text field plus one focusable `DeviceCard` root. */
-function Harness() {
+/** Stands in for the dashboard: one text field plus the real `DeviceCard` for device 2. */
+function Harness({ children }: { children?: React.ReactNode }) {
   useSpacePlayPause();
+  const device2 = useDeviceStore((state) => state.devices[2]);
   return (
     <>
       <input aria-label="note" />
-      <div data-device-card="2" data-testid="card" tabIndex={-1} />
+      <DeviceCard device={device2} />
+      {children}
     </>
   );
+}
+
+function renderAt(path: string, children?: React.ReactNode) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Harness>{children}</Harness>
+    </MemoryRouter>,
+  );
+}
+
+/** Tab-equivalent: focus the real card root (`role="group"`, `tabIndex=0`). */
+function focusCard() {
+  const card = screen.getByRole("group", { name: /\(02번\)/ });
+  card.focus();
+  expect(document.activeElement).toBe(card);
+  return card;
 }
 
 /** Flushes the `playMotion` promise the keydown handler fires and forgets. */
@@ -47,15 +80,11 @@ async function flushIpc() {
 describe("useSpacePlayPause", () => {
   beforeEach(() => {
     mockMotionCtrl.mockReset().mockResolvedValue(null);
-    useDeviceStore.setState({ devices: { 2: device({}) }, order: [2] });
+    useDeviceStore.setState({ devices: { 2: device({}) }, order: [2], lastSeenAt: {} });
   });
 
   it("ignores Space while focus is in an input, so typing a space does not play a motion", async () => {
-    render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
-        <Harness />
-      </MemoryRouter>,
-    );
+    renderAt("/dashboard");
 
     const input = screen.getByLabelText("note");
     input.focus();
@@ -67,33 +96,79 @@ describe("useSpacePlayPause", () => {
     expect(mockMotionCtrl).not.toHaveBeenCalled();
   });
 
-  it("plays the focused card's motion on Space when focus is not in a form control", async () => {
-    render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
-        <Harness />
-      </MemoryRouter>,
-    );
+  it("Space on a focused real DeviceCard root plays a stopped device and keeps the page from scrolling", async () => {
+    renderAt("/dashboard");
 
-    const card = screen.getByTestId("card");
-    card.focus();
-    expect(document.activeElement).toBe(card);
-
-    fireEvent.keyDown(card, { key: " " });
+    const card = focusCard();
+    const notPrevented = fireEvent.keyDown(card, { key: " " });
     await flushIpc();
 
+    expect(notPrevented).toBe(false);
+    expect(mockMotionCtrl).toHaveBeenCalledTimes(1);
     expect(mockMotionCtrl).toHaveBeenCalledWith(2, "Play");
   });
 
-  it("pauses the focused card's motion on Space when it is already playing", async () => {
-    useDeviceStore.setState({ devices: { 2: device({ motionState: "Playing" }) } });
-    render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
-        <Harness />
-      </MemoryRouter>,
-    );
+  it("a held Space (key auto-repeat) sends nothing more but still blocks scrolling", async () => {
+    renderAt("/dashboard");
 
-    const card = screen.getByTestId("card");
+    const card = focusCard();
+    const notPrevented = fireEvent.keyDown(card, { key: " ", repeat: true });
+    await flushIpc();
+
+    expect(notPrevented).toBe(false);
+    expect(mockMotionCtrl).not.toHaveBeenCalled();
+  });
+
+  it("does nothing outside /dashboard", async () => {
+    renderAt("/devices/2");
+
+    const card = focusCard();
+    expect(fireEvent.keyDown(card, { key: " " })).toBe(true);
+    await flushIpc();
+
+    expect(mockMotionCtrl).not.toHaveBeenCalled();
+  });
+
+  it("still works with the non-modal connection popover open", async () => {
+    useConnectionStore.setState(connectionInitialState);
+    vi.mocked(listSerialPorts).mockResolvedValue(["COM3"]);
+    vi.mocked(serialStatus).mockResolvedValue({ connected: false, port: null, baudRate: null, virtualMode: false });
+    renderAt("/dashboard", <ConnectionPanel />);
+    await flushIpc();
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
+    await flushIpc();
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-modal");
+
+    const card = focusCard();
+    fireEvent.keyDown(card, { key: " " });
+    await flushIpc();
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(mockMotionCtrl).toHaveBeenCalledWith(2, "Play");
+  });
+
+  it("does nothing while a modal Dialog is open", async () => {
+    renderAt(
+      "/dashboard",
+      <Dialog open onOpenChange={() => {}}>
+        <DialogTitle>modal</DialogTitle>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+
+    const card = screen.getByRole("group", { name: /\(02번\)/, hidden: true });
     card.focus();
+    expect(fireEvent.keyDown(card, { key: " " })).toBe(true);
+    await flushIpc();
+
+    expect(mockMotionCtrl).not.toHaveBeenCalled();
+  });
+
+  it("pauses the focused real card's motion on Space when it is already playing", async () => {
+    useDeviceStore.setState({ devices: { 2: device({ motionState: "Playing" }) } });
+    renderAt("/dashboard");
+
+    const card = focusCard();
     fireEvent.keyDown(card, { key: " " });
     await flushIpc();
 

@@ -116,16 +116,18 @@ describe("DeviceCard", () => {
     expect(playMotion).toHaveBeenCalledWith(3);
   });
 
-  it("the 재생 button announces its Space shortcut and hints it in the tooltip", () => {
+  it("the card root announces Space/Enter; the 재생 tooltip says to select the card first", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
 
+    const card = screen.getByRole("group", { name: "Dino (03번) — 정지" });
+    expect(card).toHaveAttribute("aria-keyshortcuts", "Space Enter");
     const play = screen.getByRole("button", { name: "재생" });
-    expect(play).toHaveAttribute("aria-keyshortcuts", "Space");
-    expect(play).toHaveAttribute("title", "Space 키로 재생/일시정지");
+    expect(play).not.toHaveAttribute("aria-keyshortcuts");
+    expect(play).toHaveAttribute("title", "카드를 선택(Tab)한 뒤 Space 키로 재생/일시정지");
   });
 
   it("renders the 상세 › hint", () => {
@@ -138,20 +140,134 @@ describe("DeviceCard", () => {
     expect(screen.getByText("상세 ›")).toBeInTheDocument();
   });
 
-  it("the card root is a plain <article data-device-card> with no role or tabindex, and is not among the button roles", () => {
+  it("the card root is a focusable named group (name, id, status word), not a button", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing" }} />
+      </MemoryRouter>,
+    );
+
+    const card = screen.getByRole("group", { name: "Dino (03번) — 재생 중" });
+    expect(card.tagName).toBe("ARTICLE");
+    expect(card).toHaveAttribute("data-device-card", "3");
+    expect(card).toHaveAttribute("tabindex", "0");
+    card.focus();
+    expect(document.activeElement).toBe(card);
+
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.every((el) => el.tagName !== "ARTICLE")).toBe(true);
+  });
+
+  it("names an offline card with its 응답 없음 status word", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, isConnected: false }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("group", { name: "Dino (03번) — 응답 없음" })).toBeInTheDocument();
+  });
+
+  it("Enter on the focused card root opens the device detail", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
 
-    const article = document.querySelector('article[data-device-card="3"]');
-    expect(article).not.toBeNull();
-    expect(article).not.toHaveAttribute("role");
-    expect(article).not.toHaveAttribute("tabindex");
+    const card = screen.getByRole("group");
+    card.focus();
+    const notPrevented = fireEvent.keyDown(card, { key: "Enter" });
 
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.every((el) => el.tagName !== "ARTICLE")).toBe(true);
+    expect(notPrevented).toBe(false);
+    expect(navigateMock).toHaveBeenCalledWith("/devices/3");
+  });
+
+  it("Enter on an inner button keeps its native behaviour and does not navigate", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    for (const name of ["재생", "정지"]) {
+      const button = screen.getByRole("button", { name });
+      button.focus();
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    }
+
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("arrow keys, Home and End move focus between card roots in DOM order (clamped, no wrap)", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, id: 1, name: "A" }} />
+        <DeviceCard device={{ ...device, id: 2, name: "B" }} />
+        <DeviceCard device={{ ...device, id: 3, name: "C" }} />
+      </MemoryRouter>,
+    );
+    const [a, b, c] = screen.getAllByRole("group");
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+
+    a.focus();
+    press("ArrowRight");
+    expect(document.activeElement).toBe(b);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(c);
+    press("ArrowRight");
+    expect(document.activeElement).toBe(c);
+    press("ArrowLeft");
+    expect(document.activeElement).toBe(b);
+    press("ArrowUp");
+    expect(document.activeElement).toBe(a);
+    press("ArrowUp");
+    expect(document.activeElement).toBe(a);
+    press("End");
+    expect(document.activeElement).toBe(c);
+    press("Home");
+    expect(document.activeElement).toBe(a);
+  });
+
+  it("arrow keys on an inner control do not move focus to another card", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, id: 1, name: "A" }} />
+        <DeviceCard device={{ ...device, id: 2, name: "B" }} />
+      </MemoryRouter>,
+    );
+    const play = screen.getAllByRole("button", { name: "재생" })[0];
+    play.focus();
+
+    expect(fireEvent.keyDown(play, { key: "ArrowRight" })).toBe(true);
+    expect(document.activeElement).toBe(play);
+  });
+
+  it("a status change while the card root is focused is read out once in a polite status line", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("");
+
+    screen.getByRole("group").focus();
+    expect(status).toHaveTextContent("");
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Playing" }} />
+      </MemoryRouter>,
+    );
+    expect(status).toHaveTextContent("재생 중");
+
+    (document.activeElement as HTMLElement).blur();
+    rerender(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Paused" }} />
+      </MemoryRouter>,
+    );
+    expect(status).toHaveTextContent("");
   });
 
   it("calls playMotion with the device id when not playing", () => {

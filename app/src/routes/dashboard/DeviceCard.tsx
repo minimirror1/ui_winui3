@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, Loader2, OctagonAlert, Pause, Play, WifiOff } from "lucide-react";
@@ -31,12 +31,27 @@ function statusWordKey(device: DeviceDto): string {
   }
 }
 
+/** Arrow/Home/End on a focused card root → index of the card to focus (clamped, no wrap-around). */
+const CARD_MOVES: Record<string, (index: number, count: number) => number> = {
+  ArrowRight: (i) => i + 1,
+  ArrowDown: (i) => i + 1,
+  ArrowLeft: (i) => i - 1,
+  ArrowUp: (i) => i - 1,
+  Home: () => 0,
+  End: (_i, count) => count - 1,
+};
+
 /**
- * Dashboard tile: a plain `<article data-device-card>` (the `data-device-card` attribute is
- * load-bearing for `shell/useSpacePlayPause.ts`'s `closest("[data-device-card]")` lookup — the
- * root itself carries no `role`/`tabIndex`). The whole card delegates clicks to the device detail
- * route via `handleCardClick` (guarded so Play/Pause/Stop and text selection don't navigate); the
- * name/status `<Link>` stays the keyboard entry point (first Tab stop, Enter navigates). Play/Pause
+ * Dashboard tile: a focusable `<article role="group" tabIndex={0} data-device-card>` named
+ * "name (id) — status" (the `data-device-card` attribute is load-bearing for
+ * `shell/useSpacePlayPause.ts`'s `closest("[data-device-card]")` lookup). Keyboard on the focused
+ * root only (events from the inner link/buttons keep their native keys): Space = play/pause (the
+ * global hook), Enter = device detail, arrows/Home/End = move focus between `[data-device-card]`
+ * roots in DOM order — plain roving over the flat card list, deliberately not an ARIA grid, so
+ * Up/Down equal Left/Right whatever the column count. A status-word change while the root holds
+ * focus (e.g. after Space) is read out by a polite `role="status"` line — no toast per keypress.
+ * Clicks anywhere on the card delegate to the device detail route via `handleCardClick` (guarded
+ * so Play/Pause/Stop and text selection don't navigate). Play/Pause
  * and Stop are separate buttons sharing one `pending` guard. Pausing fires the same MOTION_CTRL
  * Pause path `useSpacePlayPause` uses, re-merging the returned DTO via `applyDeviceStatus`. Power
  * is a plain ON/OFF text badge — WinUI's Com/Relay/Play indicator dots and the nested Details
@@ -59,6 +74,15 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   // ISA-101 calm colours (`lib/statusTone.ts`): Ready has no stripe, only abnormal states are saturated.
   const tone = deviceTone(device);
   const colors = TONE[tone];
+  const statusKey = statusWordKey(device);
+
+  // Announce a status change only while the card root itself is focused (Space just toggled it, or
+  // the user is resting on it); a change with focus elsewhere clears the line silently.
+  const [rootFocused, setRootFocused] = useState(false);
+  const [announcement, setAnnouncement] = useState({ key: statusKey, text: "" });
+  if (announcement.key !== statusKey) {
+    setAnnouncement({ key: statusKey, text: rootFocused ? t(statusKey) : "" });
+  }
 
   // Re-render once a second so "마지막 응답 n초 전" keeps counting up — only while there is
   // something to count (disconnected, and at least one status event has landed for this id) so a
@@ -115,11 +139,41 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
     navigate(`/devices/${device.id}`);
   };
 
+  const handleCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      navigate(`/devices/${device.id}`);
+      return;
+    }
+    const move = CARD_MOVES[event.key];
+    if (!move) {
+      return;
+    }
+    event.preventDefault();
+    const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-device-card]"));
+    const next = move(cards.indexOf(event.currentTarget), cards.length);
+    cards[Math.min(Math.max(next, 0), cards.length - 1)]?.focus();
+  };
+
   return (
     <article
       data-device-card={device.id}
       data-tone={tone}
+      role="group"
+      tabIndex={0}
+      aria-label={t("DeviceCard_AriaLabel", {
+        name: displayDeviceName(device.name, device.id, t),
+        id: intToPaddedId(device.id),
+        status: t(statusKey),
+      })}
+      aria-keyshortcuts="Space Enter"
       onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
+      onFocus={(event) => setRootFocused(event.target === event.currentTarget)}
+      onBlur={() => setRootFocused(false)}
       className={cn(
         "group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
         "border-[hsl(var(--border))] bg-[hsl(var(--card))]",
@@ -159,7 +213,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
               ) : (
                 <Play size={16} aria-hidden="true" className="shrink-0" style={{ color: colors.fill }} />
               ))}
-            {t(statusWordKey(device))}
+            {t(statusKey)}
           </p>
         </Link>
         <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-[hsl(var(--muted-foreground))]">
@@ -199,7 +253,6 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           <Button
             size="sm"
             className="gap-1.5"
-            aria-keyshortcuts="Space"
             title={t("DeviceCard_PlayPauseShortcutHint")}
             disabled={pending}
             onClick={() => void handlePlayPause()}
@@ -235,6 +288,9 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
         </span>
       </div>
+      <span role="status" className="sr-only">
+        {announcement.text}
+      </span>
     </article>
   );
 }

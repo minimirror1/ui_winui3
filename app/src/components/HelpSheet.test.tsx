@@ -122,7 +122,7 @@ describe("HelpSheet", () => {
     expect(keys).toEqual(["F1", "Esc", "Space", "Ctrl+Z", "Alt+←", "Esc", "Enter"]);
     expect(within(dialog).getByText("현재 화면 도움말 (대화상자가 열려 있으면 동작 안 함)")).toBeInTheDocument();
     expect(within(dialog).getByText(/^전체 정지 확인 창 열기 \(입력 중이거나 대화상자가 열려 있으면 동작 안 함/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/^재생\/일시정지 \(대시보드에서 장치 카드 안에 포커스가 있을 때/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^대시보드: 장치 카드를 선택\(Tab\)한 뒤 Space: 재생\/일시정지, Enter: 상세 화면, 방향키/)).toBeInTheDocument();
   });
 
   it("Esc closes the sheet via the shared Dialog", () => {

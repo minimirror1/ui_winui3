@@ -34,10 +34,12 @@ const INTERACTIVE_SELECTOR = [
 
 /**
  * 전역 Space 단축키 — Play/Pauses whichever dashboard card contains focus
- * (`[data-device-card]`, set on `DeviceCard`'s root). Only active on `/dashboard`; ignored while
- * focus is in a form control or an interactive control (button, link, ARIA widget — those keep
- * their native Space behaviour), or a dialog (`[role="dialog"]`) is open. Mounted once from
- * `AppShell`, not per card.
+ * (`[data-device-card]`, set on `DeviceCard`'s focusable root — Tab to the card, then Space).
+ * Only active on `/dashboard`; ignored while focus is in a form control or an interactive control
+ * (button, link, ARIA widget — those keep their native Space behaviour), or a modal dialog
+ * (`[role="dialog"][aria-modal="true"]`) is open — a non-modal popup such as the connection
+ * popover does not block it, same as `StopAllButton`'s Escape. Key auto-repeat is swallowed so a
+ * held Space does not flood MOTION_CTRL. Mounted once from `AppShell`, not per card.
  */
 export function useSpacePlayPause() {
   const { pathname } = useLocation();
@@ -55,7 +57,7 @@ export function useSpacePlayPause() {
       if (isFormControl(document.activeElement) || document.activeElement?.closest(INTERACTIVE_SELECTOR)) {
         return;
       }
-      if (document.querySelector('[role="dialog"]')) {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return;
       }
       const card = (document.activeElement as Element | null)?.closest("[data-device-card]");
@@ -67,6 +69,9 @@ export function useSpacePlayPause() {
         return;
       }
       event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
 
       const device = useDeviceStore.getState().devices[deviceId];
       if (device?.motionState === "Playing") {

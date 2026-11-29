@@ -28,7 +28,7 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; labelKey: string }> = [
 
 /**
  * F1 / `?`'s contextual help popup — built on the shared `Dialog` (so Esc closes it the same way
- * as every other dialog, and `StopAllButton`/`useSpacePlayPause`'s own `[role="dialog"]` checks
+ * as every other dialog, and `StopAllButton`/`useSpacePlayPause`'s own modal-dialog checks
  * already treat it like any other open dialog). Mounted once in `AppShell`; `useHelpStore` is
  * what both F1 (`useHelpHotkey`) and every page's `?` (`HelpButton`) write to.
  *
