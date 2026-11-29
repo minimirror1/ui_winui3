@@ -162,7 +162,7 @@ export function SlideToUnlock({
 
       <span
         aria-live="polite"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px]"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm"
         style={{ opacity: isUnlocked ? 1 : 1 - progress * HINT_FADE }}
       >
         <span

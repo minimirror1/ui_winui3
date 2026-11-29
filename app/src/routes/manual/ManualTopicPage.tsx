@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { ManualGuideSlots } from "@/components/manual/ManualGuideSlots";
 import { getFirstTopicId } from "@/manual";
 import { getAllTopics, getTopic, type Topic } from "@/manual/loader";
@@ -141,13 +142,14 @@ function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguag
             className="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3 py-1.5 text-xs shadow-sm"
           >
             <span>{t("Manual_HighlightActive", { query })}</span>
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="xs"
               onClick={() => setDismissedKey(location.key)}
-              className="rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-2 py-0.5 hover:bg-[hsl(var(--muted))]"
+              className="bg-[hsl(var(--background))]"
             >
               {t("Manual_HighlightOff")}
-            </button>
+            </Button>
           </div>
         )}
         <div ref={proseRef} className="manual-prose mt-4" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: rendered.html }} />

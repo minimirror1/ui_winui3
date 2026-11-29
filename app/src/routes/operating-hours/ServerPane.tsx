@@ -158,7 +158,7 @@ export function ServerPane() {
       <div className="space-y-0.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-chip-fg)]">
+            <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-2xs font-semibold text-[var(--ops-server-chip-fg)]">
               {t("OperatingHours_Server_Badge")}
             </span>
             <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>
@@ -436,14 +436,14 @@ export function ServerPane() {
                 key={day.dayKey}
                 id={equalTimeDayMessageId(day.dayKey)}
                 role="alert"
-                className="break-keep text-xs text-[var(--conn-critical)]"
+                className="break-keep text-sm text-[var(--conn-critical)]"
               >
                 {`${t(dayLabelKey(day.dayKey))}: ${t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}`}
               </p>
             ))}
             {/* Overnight or past 23:59: one note naming every such day; it blocks the sends like the lines above. */}
             {invalidHoursDays.length > 0 && (
-              <p id={invalidHoursId} role="alert" className="break-keep text-xs text-[var(--conn-critical)]">
+              <p id={invalidHoursId} role="alert" className="break-keep text-sm text-[var(--conn-critical)]">
                 {`${invalidHoursDays.map((day) => t(dayLabelKey(day.dayKey))).join(", ")}: ${t("OperatingHours_Error_InvalidHours")}`}
               </p>
             )}

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { formatBadgeClock, formatBadgeTime } from "@/lib/time";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 
@@ -36,12 +37,13 @@ export function TimeSyncBadge() {
   const title = `${statusLabel} · ${formatBadgeTime(timeZoneId, correctedNow, t("TimeSync_DstActive"), i18n.language)}`;
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
+      size="chip"
       onClick={() => navigate("/diagnostics/status")}
       aria-label={title}
       title={title}
-      className="inline-flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs"
+      className="gap-1.5"
     >
       {status.isSynchronized ? (
         <span aria-hidden="true" className="inline-block size-2 rounded-full bg-[var(--tone-neutral)]" />
@@ -50,6 +52,6 @@ export function TimeSyncBadge() {
       )}
       <span className="sr-only">{statusLabel}</span>
       {clock}
-    </button>
+    </Button>
   );
 }

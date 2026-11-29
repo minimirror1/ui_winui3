@@ -173,7 +173,7 @@ export function CountryCodeInput({
       />
 
       {showError && (
-        <p id={errorId} role="alert" className="mt-1 text-xs text-[var(--conn-critical)]">
+        <p id={errorId} role="alert" className="mt-1 text-sm text-[var(--conn-critical)]">
           {t("CountryCodeInput_Invalid")}
         </p>
       )}

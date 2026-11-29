@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { HelpButton } from "@/components/HelpButton";
 import { getAppVersion } from "@/ipc/app";
 import {
@@ -47,14 +48,9 @@ export function ReleaseNotesPage() {
         </div>
         <div className="flex items-center gap-2">
           <UpdateCheckButton />
-          <button
-            type="button"
-            aria-label={t("ReleaseNotes_Close")}
-            onClick={() => navigate(-1)}
-            className="rounded p-1 hover:bg-[hsl(var(--muted))]"
-          >
+          <Button variant="ghost" size="icon" aria-label={t("ReleaseNotes_Close")} onClick={() => navigate(-1)}>
             <X size={16} />
-          </button>
+          </Button>
         </div>
       </div>
 

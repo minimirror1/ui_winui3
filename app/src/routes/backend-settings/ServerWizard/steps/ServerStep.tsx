@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { backendConnectionTestQuiet, backendSaveSettingsQuiet } from "@/ipc/backend";
@@ -176,9 +177,9 @@ export function ServerStep({ state, dispatch, onBack, onLater }: StepProps) {
             )}
           </WizardField>
           {!isDefault && (
-            <button type="button" className="text-xs underline" onClick={resetToDefault}>
+            <Button variant="link" size="inline" className="text-xs" onClick={resetToDefault}>
               {t("RegWizard_Server_ResetDefault")}
-            </button>
+            </Button>
           )}
         </div>
       </Disclosure>

@@ -118,16 +118,16 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
 
           <div className="grid grid-cols-2 gap-3 border-y border-[hsl(var(--border))] py-3">
             <div>
-              <p className="mb-0.5 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
+              <p className="mb-0.5 text-2xs font-medium text-[hsl(var(--muted-foreground))]">
                 {t("DeviceDetail_RelayLoad")}
               </p>
-              <p className="text-[13px]">{device?.statusMessage || "—"}</p>
+              <p className="text-sm">{device?.statusMessage || "—"}</p>
             </div>
             <div>
-              <p className="mb-0.5 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
+              <p className="mb-0.5 text-2xs font-medium text-[hsl(var(--muted-foreground))]">
                 {t("DeviceDetail_RelayStatus")}
               </p>
-              <p className="text-[13px]" style={{ color: TONE[powerTone(powerStatus)].text }}>
+              <p className="text-sm" style={{ color: TONE[powerTone(powerStatus)].text }}>
                 {powerStatus}
               </p>
             </div>
@@ -215,7 +215,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           </div>
 
           {powerStatusMessage && (
-            <p className="text-xs text-[var(--conn-critical)]" role="alert">
+            <p className="text-sm text-[var(--conn-critical)]" role="alert">
               <DetailMessageText message={powerStatusMessage} />
             </p>
           )}
@@ -224,7 +224,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           <div className="flex items-center gap-2.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] p-3">
             <span
               aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] text-white"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-white"
               style={{ backgroundColor: deviceErrorEllipseBrush(hasError) }}
             >
               <SegoeFluentIcon glyph={POWER_ERROR_GLYPH} style={{ fontSize: 13 }} />
@@ -251,7 +251,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             </Button>
           </div>
 
-          <p className="rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-xs">
+          <p className="rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-sm">
             <SegoeFluentIcon glyph={POWER_WARNING_GLYPH} style={{ fontSize: 14 }} />{" "}
             {t("DeviceDetail_RelayWarning")}
           </p>

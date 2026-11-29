@@ -180,7 +180,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
           )}
         </div>
 
-        {rangeErrorKey && <p className="text-xs text-[var(--danger)]">{t(rangeErrorKey)}</p>}
+        {rangeErrorKey && <p className="text-sm text-[var(--danger)]">{t(rangeErrorKey)}</p>}
 
         {scanProgress && (
           <div className="space-y-1">

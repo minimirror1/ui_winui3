@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { ActivityDot } from "./ActivityDot";
 import { useTrafficEvents } from "./useTrafficEvents";
@@ -22,12 +23,13 @@ export function ServerChip() {
   const tooltip = t("RailIndicators_ServerButton_Tooltip", { status: statusLabel });
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
+      size="chip"
       title={tooltip}
       aria-label={tooltip}
       onClick={() => navigate("/diagnostics/status", { state: { autoRun: !serverOnline } })}
-      className="flex items-center gap-1.5 rounded-full border border-[hsl(var(--border))] px-2.5 py-1 text-xs"
+      className="gap-1.5"
     >
       <ActivityDot
         testId="server-chip-dot"
@@ -37,6 +39,6 @@ export function ServerChip() {
         activeColor="var(--traffic-online)"
         label={statusLabel}
       />
-    </button>
+    </Button>
   );
 }

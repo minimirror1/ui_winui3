@@ -399,9 +399,9 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {invalidKeys.map((key) => (
               <li key={key}>
-                <button type="button" className="underline" onClick={() => focusField(key)}>
+                <Button variant="link" size="inline" onClick={() => focusField(key)}>
                   {t(FIELD_LABELS[key])}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -529,7 +529,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             </div>
           )}
           {pickError && (
-            <p role="alert" className="text-xs text-[var(--conn-critical)]">
+            <p role="alert" className="text-sm text-[var(--conn-critical)]">
               {pickError}
             </p>
           )}
@@ -551,9 +551,9 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
             />
           )}
           {list.status === "loaded" && visible.length > 0 && (
-            <button type="button" className="text-sm underline" onClick={() => openForm(query.trim())}>
+            <Button variant="link" size="inline" className="text-sm" onClick={() => openForm(query.trim())}>
               {t("RegWizard_Store_CreateLink")}
-            </button>
+            </Button>
           )}
         </>
       )}
@@ -570,16 +570,16 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               duplicateName ? (
                 <>
                   {t("RegWizard_Store_NewNameDuplicate")}{" "}
-                  <button
-                    type="button"
-                    className="underline"
+                  <Button
+                    variant="link"
+                    size="inline"
                     onClick={() => {
                       setQuery(form.name.trim());
                       setFormOpen(false);
                     }}
                   >
                     {t("RegWizard_Store_ShowInList")}
-                  </button>
+                  </Button>
                 </>
               ) : null
             }

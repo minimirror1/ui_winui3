@@ -199,7 +199,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
           {t("DeviceDetail_Refresh")}
         </Button>
 
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{listStatusMessage}</p>
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">{listStatusMessage}</p>
 
         <ul className="overflow-auto text-sm">
           {files.map((file) => (

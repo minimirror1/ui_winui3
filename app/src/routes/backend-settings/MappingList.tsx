@@ -53,7 +53,7 @@ export function MappingList() {
                 <td className="py-1">
                   <span className="block font-medium">{row.objectName ?? row.objectId}</span>
                   {row.objectName !== null && (
-                    <span className="block text-[11px] text-[hsl(var(--muted-foreground))]">{row.objectId}</span>
+                    <span className="block text-2xs text-[hsl(var(--muted-foreground))]">{row.objectId}</span>
                   )}
                 </td>
                 <td className="py-1 align-top">{row.localObjectIdText || "—"}</td>

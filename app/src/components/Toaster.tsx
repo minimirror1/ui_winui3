@@ -139,14 +139,15 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
           </Button>
         )}
       </div>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         onClick={() => onDismiss(id)}
         aria-label={t("Toast_Dismiss")}
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+        className="text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
       >
         <X aria-hidden="true" className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   );
 }

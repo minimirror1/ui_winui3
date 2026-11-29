@@ -182,7 +182,7 @@ export function UpdateCard() {
             : t("Update_Channel_Hint")}
         </p>
         {channelValue === "canary" && (
-          <p className="rounded border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] px-3 py-2 text-xs text-[var(--conn-caution-fg)]">
+          <p className="rounded border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] px-3 py-2 text-sm text-[var(--conn-caution-fg)]">
             {t("Update_Channel_CanaryWarning")}
           </p>
         )}
@@ -220,7 +220,7 @@ export function UpdateCard() {
             {t("Update_CheckProgress_Waited", { seconds: waitedSeconds })}
           </p>
           {checkProgress && waitedSeconds >= SLOW_HINT_AFTER_S && (
-            <p className="text-xs text-[var(--conn-caution-fg)]">
+            <p className="text-sm text-[var(--conn-caution-fg)]">
               {t("Update_CheckProgress_Slow", { seconds: Math.round(checkProgress.timeoutMs / 1000) })}
             </p>
           )}

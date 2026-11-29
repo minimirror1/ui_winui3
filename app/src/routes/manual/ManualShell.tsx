@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import type { SupportedLanguage } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { getAllTopics } from "@/manual/loader";
@@ -67,14 +68,15 @@ export function ManualShell({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {isNarrow && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="xs"
           onClick={() => setNavOpen((open) => !open)}
           aria-expanded={navOpen}
-          className="mb-2 inline-flex w-fit items-center gap-1.5 self-start rounded-md border border-[hsl(var(--border))] px-2 py-1 text-xs"
+          className="mb-2 w-fit gap-1.5 self-start"
         >
           {t("Manual_ToggleNav")}
-        </button>
+        </Button>
       )}
       <div className="flex min-h-0 flex-1 gap-4">
         {navOpen && (

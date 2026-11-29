@@ -37,6 +37,7 @@ describe("components — Toaster", () => {
 
     const close = screen.getByRole("button", { name: "알림 닫기" });
     expect(close).toHaveAttribute("type", "button");
+    expect(close).toHaveClass("h-6", "w-6");
     fireEvent.click(close);
     expect(screen.queryByText("settings save failed")).not.toBeInTheDocument();
   });

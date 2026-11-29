@@ -162,7 +162,7 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
             <StatusLine tone="muted">{t(summaryLine, { matched: summary.matched, create: summary.create })}</StatusLine>
           )}
           {state.devices.released !== null && (
-            <p aria-live="polite" className="text-xs text-[var(--conn-caution-fg)]">
+            <p aria-live="polite" className="text-sm text-[var(--conn-caution-fg)]">
               {t("RegWizard_Devices_Released", { id: state.devices.released })}
             </p>
           )}

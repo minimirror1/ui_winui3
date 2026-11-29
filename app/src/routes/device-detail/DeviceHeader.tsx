@@ -1,6 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
@@ -80,32 +81,32 @@ export function DeviceHeader({
       />
       <div className="flex flex-wrap items-center justify-between gap-4 bg-[hsl(var(--card))] px-4 py-3">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onBack}
             aria-label={t("DeviceHeader_Back")}
-            className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >
             <ArrowLeft size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => navigate(`/devices/${prevId}?tab=${tab}`)}
             aria-label={t("DeviceHeader_PrevDevice")}
             disabled={prevId === undefined}
-            className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >
             <ChevronLeft size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => navigate(`/devices/${nextId}?tab=${tab}`)}
             aria-label={t("DeviceHeader_NextDevice")}
             disabled={nextId === undefined}
-            className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >
             <ChevronRight size={14} aria-hidden="true" />
-          </button>
+          </Button>
           <span className="text-2xl font-semibold leading-none">
             {intToPaddedId(device?.id ?? 0)}
           </span>

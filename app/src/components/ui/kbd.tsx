@@ -20,7 +20,7 @@ export function Kbd({ tone = "default", className, ...props }: KbdProps) {
   return (
     <kbd
       className={cn(
-        "inline-flex items-center rounded border px-1 font-mono text-[10px] font-medium leading-4",
+        "inline-flex items-center rounded border px-1 font-mono text-2xs font-medium leading-4",
         tone === "default" &&
           "border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-[hsl(var(--foreground))]",
         tone === "inherit" && "border-current bg-transparent text-current",

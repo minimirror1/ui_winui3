@@ -222,7 +222,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       </div>
 
       <div className="space-y-1">
-        <div className="flex items-center justify-between text-[11px] text-[hsl(var(--muted-foreground))]">
+        <div className="flex items-center justify-between text-2xs text-[hsl(var(--muted-foreground))]">
           <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
           <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
         </div>
@@ -280,11 +280,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
         </div>
         <span
           aria-hidden="true"
-          className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
+          className="ml-auto text-2xs text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
         >
           {t("DeviceCard_DetailHint")}
         </span>
-        <span className="shrink-0 rounded-full border border-[hsl(var(--border))] px-2 py-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+        <span className="shrink-0 rounded-full border border-[hsl(var(--border))] px-2 py-0.5 text-2xs text-[hsl(var(--muted-foreground))]">
           {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
         </span>
       </div>

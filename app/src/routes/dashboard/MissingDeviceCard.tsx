@@ -89,7 +89,7 @@ export function MissingDeviceCard({
 
       <span
         aria-hidden="true"
-        className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
+        className="ml-auto text-2xs text-[hsl(var(--muted-foreground))] group-hover:text-[hsl(var(--foreground))]"
       >
         {t("DeviceCard_DetailHint")}
       </span>

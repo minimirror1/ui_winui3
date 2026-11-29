@@ -238,12 +238,12 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
         </div>
 
         {duplicateIds.length > 0 && (
-          <p className="text-xs text-[var(--danger)]">
+          <p className="text-sm text-[var(--danger)]">
             {t("SavedDevices_Invalid_DuplicateId", { ids: duplicateIds.join(", ") })}
           </p>
         )}
         {outOfRangeIds.length > 0 && (
-          <p className="text-xs text-[var(--danger)]">{t("DeviceId_Invalid_Range")}</p>
+          <p className="text-sm text-[var(--danger)]">{t("DeviceId_Invalid_Range")}</p>
         )}
       </DialogBody>
 

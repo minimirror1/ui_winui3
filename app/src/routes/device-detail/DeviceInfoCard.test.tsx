@@ -66,6 +66,12 @@ describe("DeviceInfoCard", () => {
     }
   });
 
+  it("gives the icon-only refresh button a 24×24 hit target (q10-c6-2, was 20px)", () => {
+    render(<DeviceInfoCard device={DEVICE} version={NO_VERSION} />);
+
+    expect(screen.getByRole("button", { name: "버전 다시 조회" })).toHaveClass("h-6", "w-6");
+  });
+
   it("re-queries when the version refresh button is clicked", () => {
     const refresh = vi.fn();
     render(<DeviceInfoCard device={DEVICE} version={{ ...NO_VERSION, refresh }} />);

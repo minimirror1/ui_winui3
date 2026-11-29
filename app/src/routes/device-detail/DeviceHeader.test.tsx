@@ -74,6 +74,14 @@ describe("DeviceHeader", () => {
     expect(backButton.querySelector("svg.lucide-arrow-left")).toBeInTheDocument();
   });
 
+  it("gives the back / previous / next icon buttons a 32×32 hit target (q10-c6-2)", () => {
+    renderHeader(DEVICE);
+
+    for (const name of ["뒤로", "이전 장치", "다음 장치"]) {
+      expect(screen.getByRole("button", { name })).toHaveClass("h-8", "w-8");
+    }
+  });
+
   it("names the back / previous / next buttons in Korean", () => {
     renderHeader(DEVICE);
 

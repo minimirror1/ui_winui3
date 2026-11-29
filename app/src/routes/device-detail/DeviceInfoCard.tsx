@@ -1,5 +1,6 @@
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { DeviceVersionState } from "./useDeviceVersion";
 
@@ -42,16 +43,16 @@ export function DeviceInfoCard({
         >
           {version.protocolVersion ?? "—"}
         </span>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           onClick={version.refresh}
           disabled={version.isLoading}
           aria-label={t("DeviceDetail_VersionRefresh")}
           title={t("DeviceDetail_VersionRefresh")}
-          className="rounded-md p-1 hover:bg-[hsl(var(--muted))] disabled:opacity-50"
         >
           <RefreshCw size={12} aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </div>
   );

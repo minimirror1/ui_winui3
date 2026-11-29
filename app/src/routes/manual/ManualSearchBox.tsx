@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import type { SupportedLanguage } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { highlightFragments } from "@/manual/highlight";
@@ -101,14 +102,15 @@ export function ManualSearchBox({
           <p className="mt-1">{t("Manual_SearchNoResultsHint")}</p>
           <div className="mt-2 flex flex-wrap gap-1">
             {suggestions.map((suggestion) => (
-              <button
+              <Button
                 key={suggestion}
-                type="button"
+                variant="outline"
+                size="chip"
                 onClick={() => onQueryChange(suggestion)}
-                className="rounded-full border border-[hsl(var(--border))] px-2 py-0.5 text-xs text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]"
+                className="text-[hsl(var(--foreground))]"
               >
                 {suggestion}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -149,7 +151,7 @@ export function ManualSearchBox({
               </li>
             ))}
           </ul>
-          <p className="mt-1 px-2 text-[11px] text-[hsl(var(--muted-foreground))]">{t("Manual_SearchKeyHint")}</p>
+          <p className="mt-1 px-2 text-2xs text-[hsl(var(--muted-foreground))]">{t("Manual_SearchKeyHint")}</p>
         </>
       )}
     </div>

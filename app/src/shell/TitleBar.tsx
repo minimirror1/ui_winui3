@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { GripVertical, Minus, Square, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { getAppVersion } from "@/ipc/app";
 import { cn } from "@/lib/cn";
 import { useConnectionStore } from "@/stores/connectionStore";
@@ -62,20 +63,12 @@ export function TitleBar() {
           <span className="hidden xl:inline">{t("TitleBar_DragLabel")}</span>
         </span>
         <span className="font-medium">{t("App_Title")}</span>
-        <button
-          type="button"
-          onClick={() => navigate("/release-notes")}
-          className="rounded bg-[hsl(var(--primary))] px-2 py-0.5 text-xs text-[hsl(var(--primary-foreground))] hover:opacity-90"
-        >
+        <Button size="xs" onClick={() => navigate("/release-notes")}>
           {version ? `v${version}` : t("TitleBar_DevBuild")}
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate("/manual")}
-          className="rounded border border-[hsl(var(--border))] px-2 py-0.5 text-xs hover:bg-[hsl(var(--muted))]"
-        >
+        </Button>
+        <Button variant="outline" size="xs" onClick={() => navigate("/manual")}>
           {t("TitleBar_Manual")}
-        </button>
+        </Button>
       </div>
 
       <div

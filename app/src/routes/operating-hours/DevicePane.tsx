@@ -117,19 +117,20 @@ function DeviceChip({
   onSelect: (deviceId: number) => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
+      size="xs"
       title={statusLabel}
       disabled={disabled}
       onClick={() => onSelect(deviceId)}
-      className="inline-flex items-center gap-1 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-1.5 py-0.5 font-mono text-[11px] hover:bg-[hsl(var(--muted))] disabled:opacity-50"
+      className="gap-1 bg-[hsl(var(--background))] font-mono"
     >
       {deviceIdText(deviceId)}
       <span aria-hidden="true" className="font-semibold" style={{ color }}>
         {mark}
       </span>
       {!hideStatus && <span className="sr-only">{statusLabel}</span>}
-    </button>
+    </Button>
   );
 }
 
@@ -266,7 +267,7 @@ export function DevicePane() {
     <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t-2 border-[hsl(var(--border))] border-t-[var(--ops-device-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-lg lg:border-l">
       <div className="space-y-1">
         <div className="flex min-w-0 items-center gap-2" title={t("OperatingHours_Device_Caption")}>
-          <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-chip-fg)]">
+          <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-2xs font-semibold text-[var(--ops-device-chip-fg)]">
             {t("OperatingHours_Device_Badge")}
           </span>
           <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>
@@ -360,7 +361,7 @@ export function DevicePane() {
           </span>
         </Button>
         {rangeInvalid && (
-          <p id={rangeErrorId} role="alert" className="basis-full text-xs text-[var(--danger)]">
+          <p id={rangeErrorId} role="alert" className="basis-full text-sm text-[var(--danger)]">
             {t("DeviceId_Invalid_Range")}
           </p>
         )}
@@ -418,7 +419,7 @@ export function DevicePane() {
                   {diffText ? (
                     <span
                       title={diffText}
-                      className="max-w-full justify-self-start truncate rounded px-1.5 py-0.5 text-[11px] font-medium bg-[var(--ops-diff)] text-[var(--ops-status-badge-fg)]"
+                      className="max-w-full justify-self-start truncate rounded px-1.5 py-0.5 text-2xs font-medium bg-[var(--ops-diff)] text-[var(--ops-status-badge-fg)]"
                     >
                       {diffText}
                     </span>
@@ -579,7 +580,7 @@ export function DevicePane() {
           </p>
         )}
         {batchError ? (
-          <p className="text-xs text-[var(--conn-critical)]">
+          <p className="text-sm text-[var(--conn-critical)]">
             {t(
               batchLabel === "compare"
                 ? "OperatingHours_Device_BatchCompareFailed"

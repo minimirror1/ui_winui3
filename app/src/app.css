@@ -9,6 +9,23 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
+ * Type scale (q10-c6-2). Use only these — no arbitrary `text-[Npx]` (guarded by
+ * `test/typography-scale.test.ts`). Line heights pair with each size.
+ *   text-2xs  11/16  dense meta labels only: chips, keycaps, captions above a value, IDs in a chip.
+ *   text-xs   12/16  secondary/meta text in dense layouts: table cells, traffic/serial rows, title bar,
+ *                    sidebar rows, badges, timestamps, small buttons.
+ *   text-sm   14/20  default readable body: status and error messages, form help, field descriptions,
+ *                    values an operator reads, normal buttons.
+ *   text-base 16/24  emphasised body, large buttons.
+ *   text-lg+  18/28  section and page headings.
+ * When in doubt between xs and sm for text an operator has to read and act on, use sm.
+ */
+@theme {
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+/*
  * Theme tokens. Placeholder values for Phase 4 scaffold — Phase 5 consolidates the
  * brushes from the 5 legacy ThemeDictionaries (legacy-winui/.../UI/Themes) into these
  * CSS variables.

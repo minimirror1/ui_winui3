@@ -170,18 +170,18 @@ export function ConnectionPanel() {
 
   return (
     <div className="relative" ref={containerRef}>
-      <button
+      <Button
         ref={triggerRef}
-        type="button"
+        variant="ghost"
+        size="xs"
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
         title={status.connected ? t("Status_Connected") : t("Status_Disconnected")}
-        className="rounded px-1 py-0.5 hover:bg-[hsl(var(--muted))]"
       >
         {status.connected ? `${status.port} · ${status.baudRate}bps` : t("StatusBar_Disconnected")}
-      </button>
+      </Button>
 
       {open && (
         <div
@@ -246,17 +246,17 @@ export function ConnectionPanel() {
             {recentPorts.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {recentPorts.map((port) => (
-                  <button
+                  <Button
                     key={port}
-                    type="button"
+                    variant="outline"
+                    size="xs"
                     onClick={() => {
                       setSelectedPort(port);
                       clearError();
                     }}
-                    className="rounded border border-[hsl(var(--border))] px-1.5 py-0.5 text-xs hover:bg-[hsl(var(--muted))]"
                   >
                     {port}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}

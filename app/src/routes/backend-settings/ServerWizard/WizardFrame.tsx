@@ -322,17 +322,17 @@ export function WizardField({
       </label>
       {children({ id, "aria-invalid": Boolean(error), "aria-describedby": describedBy || undefined })}
       {help && (
-        <p id={helpId} className="text-xs text-[hsl(var(--muted-foreground))]">
+        <p id={helpId} className="text-sm text-[hsl(var(--muted-foreground))]">
           {help}
         </p>
       )}
       {warning && (
-        <p id={`${id}-warn`} className="text-xs text-[var(--conn-caution-fg)]">
+        <p id={`${id}-warn`} className="text-sm text-[var(--conn-caution-fg)]">
           {warning}
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-xs text-[var(--conn-critical)]">
+        <p id={errorId} className="text-sm text-[var(--conn-critical)]">
           {error}
         </p>
       )}

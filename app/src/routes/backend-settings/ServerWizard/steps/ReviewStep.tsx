@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
@@ -81,14 +82,15 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
       <dt className="w-24 shrink-0 text-sm text-[hsl(var(--muted-foreground))]">{label}</dt>
       <dd className="flex-1 text-sm">{value}</dd>
       <dd>
-        <button
-          type="button"
-          className="text-sm underline"
+        <Button
+          variant="link"
+          size="inline"
+          className="text-sm"
           aria-label={t("RegWizard_Review_ChangeLabel", { item: label })}
           onClick={() => dispatch({ type: "GOTO", step, returnToReview: true })}
         >
           {t("RegWizard_Review_Change")}
-        </button>
+        </Button>
       </dd>
     </div>
   );
