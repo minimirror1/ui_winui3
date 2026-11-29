@@ -25,7 +25,9 @@ use crate::dto::{BackendStoreDetailResponse, BackendStoreOperateTime};
 ///
 /// Groups `operate_times` by day code (trimmed, upper-cased); the first row per day wins ties,
 /// matching C#'s `GroupBy(...).First()`. A day absent from the list becomes
-/// [`OperatingHoursDay::closed`]. `Err` only when a present day's `"HH:mm"` string does not parse
+/// [`OperatingHoursDay::closed`]. `Err` (naming the day) only when a present day's `"HH:mm"` string
+/// is not a time of day 00:00–23:59 — an overnight window still parses, and the send paths refuse it
+/// through `acc_protocol::operating_hours::validate_days`.
 /// (C# throws `FormatException` there, which `OperatingHoursSource.LoadAsync`'s `catch` turns
 /// into a cache-fallback load — the command layer should do the same with this `Err`).
 pub fn schedule_from_store_detail(
@@ -41,11 +43,14 @@ pub fn schedule_from_store_detail(
     let mut days = Vec::with_capacity(ORDERED_DAYS.len());
     for day in ORDERED_DAYS {
         let built = match by_day.get(day) {
-            Some(row) => OperatingHoursDay::new(
-                day,
-                parse_minutes(&row.open_time)?,
-                parse_minutes(&row.close_time)?,
-            ),
+            Some(row) => {
+                let in_day = |message: String| format!("{day}: {message}");
+                OperatingHoursDay::new(
+                    day,
+                    parse_minutes(&row.open_time).map_err(in_day)?,
+                    parse_minutes(&row.close_time).map_err(in_day)?,
+                )
+            }
             None => OperatingHoursDay::closed(day),
         };
         days.push(built);
@@ -81,26 +86,24 @@ pub fn operate_times_from_days(days: &[OperatingHoursDay]) -> Vec<BackendStoreOp
 }
 
 /// `OperatingHoursDay.FromBackend`'s `TimeSpan.TryParseExact(value, @"hh\:mm", ...)` — exactly two
-/// digits of hours, a colon, exactly two digits of minutes.
+/// ASCII digits of hours (`00`–`23`), a colon, exactly two ASCII digits of minutes (`00`–`59`).
+/// No sign, no spaces, no `24:00`.
 fn parse_minutes(value: &str) -> Result<u16, String> {
-    let (hours, minutes) = value
-        .split_once(':')
-        .ok_or_else(|| format!("Invalid operating-hours time: {value}"))?;
-    if hours.len() != 2 || minutes.len() != 2 {
-        return Err(format!("Invalid operating-hours time: {value}"));
+    let invalid =
+        || format!("Invalid operating-hours time \"{value}\" (expected HH:mm, 00:00-23:59)");
+    let bytes = value.as_bytes();
+    let [h1, h0, b':', m1, m0] = *bytes else {
+        return Err(invalid());
+    };
+    if ![h1, h0, m1, m0].iter().all(u8::is_ascii_digit) {
+        return Err(invalid());
     }
-    let hours: u32 = hours
-        .parse()
-        .map_err(|_| format!("Invalid operating-hours time: {value}"))?;
-    let minutes: u32 = minutes
-        .parse()
-        .map_err(|_| format!("Invalid operating-hours time: {value}"))?;
-    if minutes >= 60 {
-        return Err(format!("Invalid operating-hours time: {value}"));
+    let hours = u16::from(h1 - b'0') * 10 + u16::from(h0 - b'0');
+    let minutes = u16::from(m1 - b'0') * 10 + u16::from(m0 - b'0');
+    if hours >= 24 || minutes >= 60 {
+        return Err(invalid());
     }
-
-    u16::try_from(hours * 60 + minutes)
-        .map_err(|_| format!("Invalid operating-hours time: {value}"))
+    Ok(hours * 60 + minutes)
 }
 
 /// `FormatMinutes` — `TimeSpan.FromMinutes(minutes).ToString(@"hh\:mm")`.
@@ -202,6 +205,50 @@ mod tests {
     fn malformed_time_is_rejected() {
         let detail = detail_with(Some(vec![row("MON", "9:00", "22:00")]), None, None);
         assert!(schedule_from_store_detail(&detail).is_err());
+    }
+
+    #[test]
+    fn parse_minutes_accepts_only_00_00_through_23_59() {
+        for (value, minutes) in [("00:00", 0), ("23:59", 1439), ("09:30", 570)] {
+            assert_eq!(parse_minutes(value), Ok(minutes), "{value}");
+        }
+        for value in [
+            "24:00",
+            "99:59",
+            "+9:00",
+            "9:00",
+            "09:60",
+            "0a:00",
+            " 9:00",
+            "09:00 ",
+            "٠٩:٠٠",
+            "09-00",
+            "",
+            "0900",
+            "-1:00",
+        ] {
+            let error = parse_minutes(value).expect_err(value);
+            assert!(error.contains("00:00-23:59"), "{value}: {error}");
+        }
+    }
+
+    /// A server value of 24:00 or later goes down the load's parse-error path, naming the day.
+    #[test]
+    fn an_hour_of_24_or_more_from_the_server_is_rejected_with_the_day() {
+        let detail = detail_with(Some(vec![row("TUE", "09:00", "24:00")]), None, None);
+        let error = schedule_from_store_detail(&detail).unwrap_err();
+        assert!(error.starts_with("TUE: "), "{error}");
+        assert!(error.contains("\"24:00\""), "{error}");
+    }
+
+    /// Overnight data already stored on the server still loads (the screen marks it invalid and
+    /// blocks sending); only values that are not a time of day at all fail the parse.
+    #[test]
+    fn stored_overnight_hours_still_load() {
+        let detail = detail_with(Some(vec![row("MON", "22:00", "02:00")]), None, None);
+        let schedule = schedule_from_store_detail(&detail).expect("overnight parses");
+        assert_eq!(schedule.days[0].open_minutes, 1320);
+        assert_eq!(schedule.days[0].close_minutes, 120);
     }
 
     #[test]

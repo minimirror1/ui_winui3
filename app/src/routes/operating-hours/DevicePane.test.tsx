@@ -946,6 +946,36 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
     expect(screen.getByRole("button", { name: LOAD_AGAIN })).toBeEnabled();
   });
 
+  it.each([
+    ["closes before it opens (overnight)", { openMinutes: 1320, closeMinutes: 120 }],
+    ["closes at 24:00", { openMinutes: 540, closeMinutes: 1440 }],
+  ] as const)("loaded, but a day %s: both send buttons are off and the note says so, with no load button", (_what, monday) => {
+    useOperatingHoursStore.setState({ loadStatus: "loaded", schedule: LOADED_SCHEDULE, serverDays: week(monday) });
+
+    render(<DevicePane />);
+
+    const note = screen.getByText(/서버 마스터 스케줄에 시간이 잘못된 요일\(자정을 넘기거나 00:00~23:59 밖\)이 있어/);
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: LOAD_AGAIN })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+  });
+
+  it("does not hold the sends off for a closed day", () => {
+    useOperatingHoursStore.setState({
+      loadStatus: "loaded",
+      schedule: LOADED_SCHEDULE,
+      serverDays: week({ openMinutes: 1320, closeMinutes: 120, isClosed: true }),
+    });
+
+    render(<DevicePane />);
+
+    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+  });
+
   it("says it in English too", async () => {
     await act(async () => {
       await i18n.changeLanguage("en");

@@ -40,7 +40,8 @@ use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
 use acc_protocol::firmware;
 use acc_protocol::operating_hours::{
-    is_complete_week, OperatingHoursDay, OperatingHoursDeviceSchedule, OperatingHoursSchedule,
+    is_complete_week, validate_days, OperatingHoursDay, OperatingHoursDeviceSchedule,
+    OperatingHoursSchedule,
 };
 use acc_protocol::serializer::{encode_get_operate_time, encode_set_operate_time};
 use acc_protocol::{BinaryCommand, HOST_ID};
@@ -237,11 +238,19 @@ pub async fn ops_load_from_server(
 /// `OperatingHoursSource.SaveAsync` — read-modify-write: re-fetch the store detail for every field
 /// except `operate_times`, PUT the edited days back, then re-load so the UI shows the canonical
 /// server state (real checksum/timezone/modified-at) rather than the locally-built one.
+///
+/// Days that fail [`validate_days`] (overnight, equal open/close, past 23:59) are refused before
+/// any request goes out, with the `"invalid_days"` code and the days named in `message`.
 #[tauri::command]
 pub async fn ops_push_to_server(
     state: State<'_, AppState>,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursLoadResultDto, String> {
+    let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+    if let Err(message) = validate_days(&days) {
+        return Ok(failure_with_code("invalid_days", message));
+    }
+
     let store_id = {
         let settings = state
             .backend_settings
@@ -263,7 +272,6 @@ pub async fn ops_push_to_server(
         Err(message) => return Ok(failure_result(message)),
     };
 
-    let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
     let request = BackendStoreUpdateRequest {
         store_name: detail.store_name,
         country_code: detail.country_code,
@@ -392,6 +400,9 @@ const INCOMPLETE_WEEK_ERROR: &str = "Operating hours must cover all seven days."
 /// list would reach the device with zero-filled slots — a schedule nobody wrote. The Operating
 /// Hours page only ever sends the days of a schedule it loaded (`operatingHoursStore`); this holds
 /// the same line on the host side, and nothing here pads a gap with a default of its own.
+///
+/// **Refuses a day that is not a valid window** ([`validate_days`]: overnight, equal open/close on
+/// an open day, or past 23:59), naming the days; a closed day (00:00–00:00) is fine.
 fn schedule_for_device_push(
     days: &[OperatingHoursDayDto],
 ) -> Result<OperatingHoursSchedule, String> {
@@ -399,6 +410,7 @@ fn schedule_for_device_push(
     if !is_complete_week(&days) {
         return Err(INCOMPLETE_WEEK_ERROR.to_owned());
     }
+    validate_days(&days)?;
     let checksum = OperatingHoursSchedule::compute_checksum(None, None, &days);
     Ok(OperatingHoursSchedule {
         store_id: String::new(),
@@ -822,6 +834,22 @@ mod tests {
             schedule_for_device_push(&repeated).unwrap_err(),
             INCOMPLETE_WEEK_ERROR
         );
+    }
+
+    /// A full week with an overnight or out-of-range day is refused, the day named; a closed day
+    /// (00:00–00:00) is not.
+    #[test]
+    fn a_device_write_refuses_an_invalid_day() {
+        let mut week = full_week();
+        week[6].open_minutes = 0;
+        week[6].close_minutes = 0;
+        assert!(schedule_for_device_push(&week).is_ok());
+
+        week[1].open_minutes = 1320;
+        week[1].close_minutes = 120;
+        week[3].close_minutes = 1440;
+        let error = schedule_for_device_push(&week).unwrap_err();
+        assert!(error.ends_with("Invalid: TUE, THU"), "{error}");
     }
 
     /// `BatchDone`/`BatchTotal` (`OperatingHoursSyncViewModel.cs:226-238`) tick up one device at a

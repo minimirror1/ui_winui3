@@ -13,8 +13,23 @@ const RAW_ERROR_I18N_KEYS: Record<string, string> = {
   "Operating hours must cover all seven days.": "OperatingHours_Error_IncompleteWeek",
 };
 
+/**
+ * `INVALID_DAYS_ERROR_PREFIX` in `acc-protocol`'s `operating_hours.rs` — a device write refused for
+ * invalid hours; the day codes (`"MON, SAT"`) follow it.
+ */
+const INVALID_DAYS_ERROR_PREFIX =
+  "Operating hours must open before they close, between 00:00 and 23:59, on every open day. Invalid: ";
+
 /** Translates a known raw backend error string; any other message passes through unchanged. */
 export function localizeRawErrorMessage(message: string): string {
+  if (message.startsWith(INVALID_DAYS_ERROR_PREFIX)) {
+    const days = message
+      .slice(INVALID_DAYS_ERROR_PREFIX.length)
+      .split(", ")
+      .map((day) => i18n.t(`OperatingHours_Day_${day}`, { defaultValue: day }))
+      .join(", ");
+    return `${days}: ${i18n.t("OperatingHours_Error_InvalidHours")}`;
+  }
   const key = RAW_ERROR_I18N_KEYS[message];
   return key ? i18n.t(key) : message;
 }

@@ -440,13 +440,14 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(screen.getByRole("button", { name: PUSH })).not.toHaveAttribute("aria-describedby");
   });
 
-  it("leaves a row that opens after it closes alone", () => {
+  it("does not give a row that opens after it closes this message — the invalid-hours note covers it, and the push stays off", () => {
     useOperatingHoursStore.setState({ serverDays: week({ MON: { openMinutes: 1320, closeMinutes: 120, isClosed: false } }) });
 
     render(<ServerPane />);
 
     expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+    expect(screen.getByText(/^월: 여는 시간이 닫는 시간보다 빨라야/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
   });
 
   it("keeps the push button off for such a row — a click saves nothing — and lets it save once the row is fixed", async () => {
@@ -803,9 +804,9 @@ describe("ServerPane — edit safeguards (spec R3)", () => {
   });
 });
 
-describe("ServerPane — weekly timeline and the overnight note (spec R6)", () => {
+describe("ServerPane — weekly timeline and the invalid-hours note", () => {
   const PUSH = /서버로 전송$/;
-  const OVERNIGHT = "토: 마감 시간이 오픈 시간보다 이릅니다. 의도한 값인지 확인하세요.";
+  const RULE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.";
 
   function row(day: string): HTMLElement {
     return screen.getByLabelText(`${day} 오픈`).parentElement!.parentElement!;
@@ -829,35 +830,59 @@ describe("ServerPane — weekly timeline and the overnight note (spec R6)", () =
     });
   });
 
-  it("points out a day that closes before it opens, without holding back the push", async () => {
+  it("blocks the push for a day that closes before it opens, naming the day and the rule", async () => {
     render(<ServerPane />);
-    expect(screen.queryByText(OVERNIGHT)).not.toBeInTheDocument();
+    expect(screen.queryByText(`토: ${RULE}`)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
 
     fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "02:00" } });
 
-    const note = screen.getByText(OVERNIGHT);
-    expect(note).toHaveAttribute("role", "status");
+    const note = screen.getByText(`토: ${RULE}`);
+    expect(note).toHaveAttribute("role", "alert");
     expect(row("일").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // A note, not an error: the fields stay valid and the push goes out with the overnight value.
-    expect(screen.getByLabelText("토 마감")).not.toHaveAttribute("aria-invalid");
+    for (const field of ["토 오픈", "토 마감"]) {
+      expect(screen.getByLabelText(field)).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByLabelText(field)).toHaveAttribute("aria-describedby", note.id);
+    }
+    expect(screen.getByLabelText("금 마감")).not.toHaveAttribute("aria-invalid");
+    const push = screen.getByRole("button", { name: PUSH });
+    expect(push).toBeDisabled();
+    expect(push).toHaveAttribute("aria-describedby", note.id);
+    await act(async () => {
+      fireEvent.click(push);
+    });
+    expect(opsPushToServer).not.toHaveBeenCalled();
+  });
+
+  it("lists every invalid day in one note — a 24:00-equivalent close included", () => {
+    render(<ServerPane />);
+    fireEvent.change(screen.getByLabelText("월 마감"), { target: { value: "01:00" } });
+    act(() => {
+      useOperatingHoursStore.getState().setServerDay("THU", { openMinutes: 540, closeMinutes: 1440 });
+    });
+
+    expect(screen.getByText(`월, 목: ${RULE}`)).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText("목 마감")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+  });
+
+  it("drops the note and sends again once the day is closed or its hours are fixed", async () => {
+    render(<ServerPane />);
+    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "02:00" } });
+    fireEvent.click(within(row("토")).getByRole("switch", { name: "휴무" }));
+    expect(screen.queryByText(`토: ${RULE}`)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
+
+    fireEvent.click(within(row("토")).getByRole("switch", { name: "휴무" }));
+    expect(screen.getByText(`토: ${RULE}`)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "23:00" } });
+    expect(screen.queryByText(`토: ${RULE}`)).not.toBeInTheDocument();
+
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: PUSH }));
     });
     expect(opsPushToServer).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(opsPushToServer).mock.calls[0][0]).toContainEqual({ dayOfWeek: "SAT", openMinutes: 540, closeMinutes: 120 });
-  });
-
-  it("drops the note once the day is closed or its hours are fixed", () => {
-    render(<ServerPane />);
-    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "02:00" } });
-    fireEvent.click(within(row("토")).getByRole("switch", { name: "휴무" }));
-    expect(screen.queryByText(OVERNIGHT)).not.toBeInTheDocument();
-
-    fireEvent.click(within(row("토")).getByRole("switch", { name: "휴무" }));
-    expect(screen.getByText(OVERNIGHT)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("토 마감"), { target: { value: "23:00" } });
-    expect(screen.queryByText(OVERNIGHT)).not.toBeInTheDocument();
+    expect(vi.mocked(opsPushToServer).mock.calls[0][0]).toContainEqual({ dayOfWeek: "SAT", openMinutes: 540, closeMinutes: 1380 });
   });
 
   it("says it in English too", async () => {
@@ -866,7 +891,12 @@ describe("ServerPane — weekly timeline and the overnight note (spec R6)", () =
     });
     render(<ServerPane />);
     fireEvent.change(screen.getByLabelText("Sat Close"), { target: { value: "02:00" } });
-    expect(screen.getByText("Sat: Close is earlier than open. Check that this is intended.")).toHaveAttribute("role", "status");
+    expect(
+      screen.getByText(
+        "Sat: Open must be earlier than close, and both within 00:00–23:59. Hours that run past midnight cannot be sent.",
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(screen.getByRole("button", { name: /Push to Server$/ })).toBeDisabled();
   });
 
   it("gives every row a timeline, shown only in a wide column and hidden from assistive tech", () => {

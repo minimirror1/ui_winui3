@@ -6,6 +6,7 @@ import {
   selectCanSendToDevices,
   selectDirtyDayKeys,
   selectHasEqualTimeDays,
+  selectHasInvalidDays,
   selectHasUnsavedEdits,
   selectSendBlockedReason,
   selectServerEditLocked,
@@ -1133,15 +1134,68 @@ describe("useOperatingHoursStore", () => {
         expect(opsSendToDeviceRange).toHaveBeenCalledWith(1, 10, loadedWeek(sentMonday));
       });
 
-      it("does not judge a day that opens after it closes — only equal times are refused", async () => {
+      it.each([
+        ["closes before it opens (overnight)", { openMinutes: 1320, closeMinutes: 120 }],
+        ["closes at midnight after opening (overnight)", { openMinutes: 1320, closeMinutes: 0 }],
+        ["closes at 24:00", { openMinutes: 540, closeMinutes: 1440 }],
+        ["opens at 24:00 or later", { openMinutes: 1440, closeMinutes: 1500 }],
+      ] as const)("refuses to send or save a day that %s", async (_what, hours) => {
         await loadFromServerOk();
 
-        useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 1320, closeMinutes: 120 });
+        useOperatingHoursStore.getState().setServerDay("MON", hours);
 
         expect(selectHasEqualTimeDays(useOperatingHoursStore.getState())).toBe(false);
-        expect(selectCanSendToDevices(useOperatingHoursStore.getState())).toBe(true);
+        expect(selectHasInvalidDays(useOperatingHoursStore.getState())).toBe(true);
+        expect(selectSendBlockedReason(useOperatingHoursStore.getState())).toBe("invalidTimes");
+        await pressBothSendButtons();
+        expectNothingSent();
+        await useOperatingHoursStore.getState().pushToServer();
+        expect(opsPushToServer).not.toHaveBeenCalled();
+      });
+
+      it("names equal times before other invalid hours, and the load before either", () => {
+        const days = useOperatingHoursStore.getState().serverDays.map((day) =>
+          day.dayKey === "MON"
+            ? { ...day, openMinutes: 600, closeMinutes: 600 }
+            : day.dayKey === "TUE"
+              ? { ...day, openMinutes: 1320, closeMinutes: 120 }
+              : day,
+        );
+        expect(selectSendBlockedReason({ loadStatus: "loaded", schedule: schedule(), serverDays: days })).toBe("equalTimes");
+        expect(selectSendBlockedReason({ loadStatus: "loaded", schedule: schedule(), serverDays: days.slice(1) })).toBe(
+          "invalidTimes",
+        );
+        expect(selectSendBlockedReason({ loadStatus: "error", schedule: schedule(), serverDays: days.slice(1) })).toBe(
+          "loadFailed",
+        );
+      });
+
+      it("loads overnight hours already stored on the server, shows them, and holds sending off", async () => {
+        const stored = schedule({
+          days: schedule().days.map((day) => (day.dayOfWeek === "FRI" ? { ...day, openMinutes: 1320, closeMinutes: 120 } : day)),
+        });
+        opsLoadFromServer.mockResolvedValue({ ...LOADED_FROM_SERVER, schedule: stored });
+
+        await useOperatingHoursStore.getState().loadFromServer();
+
+        const state = useOperatingHoursStore.getState();
+        expect(state.loadStatus).toBe("loaded");
+        expect(state.serverDays.find((day) => day.dayKey === "FRI")).toEqual({
+          dayKey: "FRI",
+          openMinutes: 1320,
+          closeMinutes: 120,
+          isClosed: false,
+        });
+        expect(selectSendBlockedReason(state)).toBe("invalidTimes");
+        await pressBothSendButtons();
+        expectNothingSent();
+      });
+
+      it("still sends a valid week whose weekend is closed", async () => {
+        await loadFromServerOk();
+        expect(selectHasInvalidDays(useOperatingHoursStore.getState())).toBe(false);
         await useOperatingHoursStore.getState().sendToCurrentDevice();
-        expect(opsSendToDevice).toHaveBeenCalledWith(1, loadedWeek({ openMinutes: 1320, closeMinutes: 120 }));
+        expect(opsSendToDevice).toHaveBeenCalledWith(1, loadedWeek({ openMinutes: 540, closeMinutes: 1320 }));
       });
     });
   });

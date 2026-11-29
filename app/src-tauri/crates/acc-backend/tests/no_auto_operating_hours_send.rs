@@ -863,6 +863,32 @@ fn the_explicit_send_commands_refuse_an_incomplete_week_before_using_the_link() 
     }
 }
 
+/// No write — to a device or to the server — carries a day outside 00:00–23:59 or one that does not
+/// open before it closes. `schedule_for_device_push` (both device sends) asks
+/// `acc_protocol::operating_hours::validate_days`, and `ops_push_to_server` asks it before it
+/// touches the network.
+#[test]
+fn every_operating_hours_write_validates_the_days_first() {
+    let ops = compact(&read_code(OPS));
+
+    let builder_start = ops
+        .find("fnschedule_for_device_push(")
+        .expect("schedule_for_device_push is gone");
+    let builder = &ops[builder_start..];
+    let check = builder.find("validate_days(&days)?;");
+    assert!(
+        check.is_some() && check < builder.find("compute_checksum("),
+        "schedule_for_device_push must refuse invalid days before it builds the schedule"
+    );
+
+    let push = command_body(&ops, "pubasyncfnops_push_to_server(");
+    let check = push.find("ifletErr(message)=validate_days(&days){returnOk(failure_with_code(\"invalid_days\",message));}");
+    assert!(
+        check.is_some() && check < push.find("catalog_client("),
+        "ops_push_to_server must refuse invalid days before any network call"
+    );
+}
+
 /// The supervisor is handed exactly the SSE and dashboard-sync tasks. A third service has to be a
 /// conscious change to this test, not a side effect.
 #[test]

@@ -1,6 +1,6 @@
 /**
  * Pure comparisons over one day's hours — shared by the store (device diffs, unsaved edits) and the
- * v2 screen (per-field mismatch marks, the weekly timeline, the overnight note).
+ * v2 screen (per-field mismatch marks, the weekly timeline, the invalid-hours note).
  */
 
 /** One day's hours as both panes hold them: minutes since midnight, and the "휴무" flag. */
@@ -32,12 +32,19 @@ export function deviceDiffFields(server: OpsDayHours, device: OpsDayHours): OpsD
   return fields;
 }
 
+/** 23:59 — the latest minute a schedule may name; there is no 24:00. */
+export const OPS_LAST_MINUTE = 23 * 60 + 59;
+
 /**
- * A day that closes earlier than it opens — read as running past midnight. Never blocked: what the
- * firmware makes of it is not known, so the screen only points it out.
+ * An open day whose hours cannot be sent: it must open before it closes, both within 00:00–23:59
+ * (`0 <= open < close <= 1439`). That rules out equal times, 24:00 or later, and a day that closes
+ * earlier than it opens — hours never run past midnight (`docs/plans/2026-05-19-operating-hours-device-sync.md`).
+ * A closed day is never invalid. Blocks "서버로 전송" and the device sends, like the Rust
+ * `validate_days` every write path checks; overnight data already on the server still loads and shows.
  */
-export function isOvernightDay(day: OpsDayHours): boolean {
-  return !day.isClosed && day.closeMinutes < day.openMinutes;
+export function isInvalidDay(day: OpsDayHours): boolean {
+  if (day.isClosed) return false;
+  return !(day.openMinutes >= 0 && day.openMinutes < day.closeMinutes && day.closeMinutes <= OPS_LAST_MINUTE);
 }
 
 /**

@@ -64,4 +64,19 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
       expect.objectContaining({ message: "운영시간은 월~일 7일이 모두 있어야 장치로 보낼 수 있습니다." }),
     ]);
   });
+
+  it("localizes the host's refusal to write invalid hours, naming the days", async () => {
+    const raw =
+      "Operating hours must open before they close, between 00:00 and 23:59, on every open day. Invalid: TUE, SAT";
+    tauriInvokeMock.mockRejectedValue(new Error(raw));
+
+    await expect(invoke("ops_send_to_device")).rejects.toThrow(raw);
+
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({
+        message:
+          "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.",
+      }),
+    ]);
+  });
 });

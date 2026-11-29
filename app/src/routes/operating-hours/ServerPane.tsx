@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { AlertTriangle, ChevronDown, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
+import { ChevronDown, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import {
 import { ApplyToDaysForm, type ApplyToDaysPrefill } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
 import { DayTimeline, OPS_TIMELINE_TICKS } from "./DayTimeline";
-import { isOvernightDay } from "./diff";
+import { isInvalidDay } from "./diff";
 import { opsErrorKey } from "./opsErrorKey";
 import { clockTimeText, minutesToTimeInputValue, modifiedAtText, timeInputValueToMinutes } from "./time";
 
@@ -55,7 +55,8 @@ function MetaSeparator() {
  * invalid and named in a message under the table (not inside the row, so every row keeps the height
  * of the device row beside it), and while one exists "서버로 전송" stays off — and, through the
  * store, so do the device sends. The row keeps what was typed: the "휴무" switch is the only way to close a day.
- * A row that closes before it opens (`isOvernightDay`) only gets a note under the table — it blocks nothing.
+ * Any other invalid row (`isInvalidDay`: closes before it opens, or past 23:59 — hours never run past midnight) is
+ * marked the same way and named in one error note under the table, and blocks the same sends.
  *
  * When this column is at least 40rem wide each row also draws its day as a [`DayTimeline`] (the on-screen hours
  * against the device's last read), so the week's shape and any mismatch show without reading the numbers.
@@ -113,7 +114,14 @@ export function ServerPane() {
   const equalTimeDayMessageId = (dayKey: string) => `${equalTimesId}-${dayKey}`;
   const equalTimeDays = serverDays.filter(isEqualTimeDay);
   const firstEqualTimeDay = equalTimeDays[0];
-  const overnightDays = serverDays.filter(isOvernightDay);
+  const invalidHoursId = `${equalTimesId}-hours`;
+  const invalidHoursDays = serverDays.filter((day) => isInvalidDay(day) && !isEqualTimeDay(day));
+  // What "서버로 전송" points at while it is off for a row's values: the first equal-time message, else the hours note.
+  const pushBlockedBy = firstEqualTimeDay
+    ? equalTimeDayMessageId(firstEqualTimeDay.dayKey)
+    : invalidHoursDays.length > 0
+      ? invalidHoursId
+      : undefined;
 
   // The lines themselves stay in the UI language; the backend's raw message is only in the hover text.
   const cacheText = t("OperatingHours_Server_LoadedFromCache");
@@ -335,10 +343,10 @@ export function ServerPane() {
             if (!day) {
               return null;
             }
-            const equalTimes = isEqualTimeDay(day);
-            const messageId = equalTimeDayMessageId(meta.key);
+            const invalid = isInvalidDay(day);
+            const messageId = isEqualTimeDay(day) ? equalTimeDayMessageId(meta.key) : invalidHoursId;
             // While the rows are held still that is the reason given; the row's own message is back with the editors.
-            const describedBy = editLockedBy ?? (equalTimes ? messageId : undefined);
+            const describedBy = editLockedBy ?? (invalid ? messageId : undefined);
             const dayLabel = t(dayLabelKey(meta.key));
             const edited = dirtyDayKeys.includes(meta.key);
             const deviceDay = deviceDays.find((d) => d.dayKey === meta.key);
@@ -359,7 +367,7 @@ export function ServerPane() {
                     className={cn("h-8!", day.isClosed && "invisible")}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.openMinutes)}
-                    aria-invalid={equalTimes || undefined}
+                    aria-invalid={invalid || undefined}
                     aria-describedby={describedBy}
                     onChange={(event) =>
                       setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(event.target.value) })
@@ -371,7 +379,7 @@ export function ServerPane() {
                     className={cn("h-8!", day.isClosed && "invisible")}
                     disabled={day.isClosed || editLock !== null}
                     value={minutesToTimeInputValue(day.closeMinutes)}
-                    aria-invalid={equalTimes || undefined}
+                    aria-invalid={invalid || undefined}
                     aria-describedby={describedBy}
                     onChange={(event) =>
                       setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(event.target.value) })
@@ -421,7 +429,7 @@ export function ServerPane() {
             );
           })}
         </div>
-        {(equalTimeDays.length > 0 || overnightDays.length > 0) && (
+        {(equalTimeDays.length > 0 || invalidHoursDays.length > 0) && (
           <div className="space-y-1 px-1">
             {equalTimeDays.map((day) => (
               <p
@@ -433,13 +441,12 @@ export function ServerPane() {
                 {`${t(dayLabelKey(day.dayKey))}: ${t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}`}
               </p>
             ))}
-            {/* Closing before opening is allowed (it is read as running past midnight) — only pointed out, never blocked. */}
-            {overnightDays.map((day) => (
-              <p key={day.dayKey} role="status" className="flex items-start gap-1.5 break-keep text-xs text-[hsl(var(--muted-foreground))]">
-                <AlertTriangle size={13} aria-hidden="true" className="mt-px shrink-0 text-[var(--ops-diff)]" />
-                {t("OperatingHours_Warn_Overnight", { day: t(dayLabelKey(day.dayKey)) })}
+            {/* Overnight or past 23:59: one note naming every such day; it blocks the sends like the lines above. */}
+            {invalidHoursDays.length > 0 && (
+              <p id={invalidHoursId} role="alert" className="break-keep text-xs text-[var(--conn-critical)]">
+                {`${invalidHoursDays.map((day) => t(dayLabelKey(day.dayKey))).join(", ")}: ${t("OperatingHours_Error_InvalidHours")}`}
               </p>
-            ))}
+            )}
           </div>
         )}
       </div>
@@ -457,8 +464,8 @@ export function ServerPane() {
           </p>
           <Button
             size="sm"
-            disabled={pushing || firstEqualTimeDay !== undefined}
-            aria-describedby={firstEqualTimeDay ? equalTimeDayMessageId(firstEqualTimeDay.dayKey) : undefined}
+            disabled={pushing || pushBlockedBy !== undefined}
+            aria-describedby={pushBlockedBy}
             onClick={() => void pushToServer()}
             className="shrink-0"
           >

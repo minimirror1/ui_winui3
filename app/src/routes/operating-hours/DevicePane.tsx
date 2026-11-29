@@ -52,6 +52,7 @@ const SEND_BLOCKED_NOTE_KEY: Record<OpsSendBlockedReason, string> = {
   notLoaded: "OperatingHours_Device_SendBlocked_NotLoaded",
   loadFailed: "OperatingHours_Device_SendBlocked_LoadFailed",
   equalTimes: "OperatingHours_Device_SendBlocked_EqualTimes",
+  invalidTimes: "OperatingHours_Device_SendBlocked_InvalidTimes",
 };
 
 /** The compare dialog's names for the fields a device day can differ in. */
@@ -511,7 +512,8 @@ export function DevicePane() {
             <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
               {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
             </p>
-            {sendBlockedReason !== "equalTimes" && (
+            {/* A reload only helps a load that has not succeeded; invalid rows are fixed in the edit column. */}
+            {sendBlockedReason !== "equalTimes" && sendBlockedReason !== "invalidTimes" && (
               <Button
                 variant="outline"
                 size="sm"

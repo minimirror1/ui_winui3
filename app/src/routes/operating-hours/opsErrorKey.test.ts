@@ -12,6 +12,10 @@ describe("opsErrorKey", () => {
     expect(opsErrorKey("store_not_selected")).toBe("OperatingHours_Error_StoreNotSelected");
   });
 
+  it("maps the invalid_days code (a push refused before it went out) to the hours rule", () => {
+    expect(opsErrorKey("invalid_days")).toBe("OperatingHours_Error_InvalidHours");
+  });
+
   it("returns null for an unknown or missing code", () => {
     expect(opsErrorKey(null)).toBeNull();
     expect(opsErrorKey("something_else")).toBeNull();

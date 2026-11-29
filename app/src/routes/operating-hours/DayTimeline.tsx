@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { daySpans, diffSpans, isOvernightDay, type OpsDayHours } from "./diff";
+import { daySpans, diffSpans, isInvalidDay, type OpsDayHours } from "./diff";
 
 const DAY_MINUTES = 1440;
 
@@ -13,7 +13,7 @@ function spanStyle([start, end]: [number, number]) {
 
 /**
  * One day of the weekly timeline (edit column, wide enough only): a 0–24h track with the on-screen hours as a bar
- * (two warning-coloured pieces for an overnight day, none for a closed one), the device's stored hours as a thin line
+ * (warning-coloured when the hours are invalid — two pieces for an overnight day — none for a closed one), the device's stored hours as a thin line
  * under it, and the stretches where the two disagree drawn over that line in the diff colour. `device` is `null`
  * until the device has been read. Hidden from assistive tech: the same values are in the row's inputs and the device
  * column beside it.
@@ -22,7 +22,7 @@ export function DayTimeline({ server, device }: { server: OpsDayHours; device: O
   const serverSpans = daySpans(server.openMinutes, server.closeMinutes, server.isClosed);
   const deviceSpans = device ? daySpans(device.openMinutes, device.closeMinutes, device.isClosed) : [];
   const differing = device ? diffSpans(serverSpans, deviceSpans) : [];
-  const overnight = isOvernightDay(server);
+  const invalid = isInvalidDay(server);
 
   return (
     <div aria-hidden="true" className="relative h-5">
@@ -39,7 +39,7 @@ export function DayTimeline({ server, device }: { server: OpsDayHours; device: O
           key={`server-${span[0]}`}
           className={cn(
             "absolute top-0 h-3 rounded-sm",
-            overnight ? "bg-[var(--ops-diff)]" : "bg-[var(--ops-server-accent)] opacity-70",
+            invalid ? "bg-[var(--ops-diff)]" : "bg-[var(--ops-server-accent)] opacity-70",
           )}
           style={spanStyle(span)}
         />

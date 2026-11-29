@@ -15,7 +15,7 @@ import {
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { getAppSettings } from "@/ipc/settings";
 import { OPS_DAY_META, type OpsDayKey } from "@/routes/operating-hours/dayMeta";
-import { deviceDiffFields } from "@/routes/operating-hours/diff";
+import { deviceDiffFields, isInvalidDay } from "@/routes/operating-hours/diff";
 import {
   classifyDeviceReadFailure,
   type OpsDeviceReadError,
@@ -93,8 +93,8 @@ function toDayDtos(days: OpsServerDay[]): OperatingHoursDayDto[] {
  * written, to a device and to the server, as a closed day while the screen shows an open one, and
  * an equal non-zero pair (09:00–09:00) has no meaning the protocol defines. The "휴무" switch is the
  * only way to close a day, so such a row is invalid until a time changes or that switch goes on; it
- * is never turned into a closed day behind the operator's back. Open later than close (overnight)
- * is not judged here: what the firmware makes of it is not known.
+ * is never turned into a closed day behind the operator's back. It is one kind of [`isInvalidDay`],
+ * named apart because its fix (the "휴무" switch) is its own message.
  */
 export function isEqualTimeDay(
   day: Pick<OpsServerDay, "isClosed" | "openMinutes" | "closeMinutes">,
@@ -386,8 +386,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   pushToServer: async () => {
     // The same line as the disabled "서버로 전송" button: a row that opens and closes at the same
-    // minute would be saved as a closed day, not the one the screen shows.
-    if (selectHasEqualTimeDays(get())) {
+    // minute would be saved as a closed day, not the one the screen shows, and overnight or
+    // out-of-range hours are refused (`isInvalidDay`).
+    if (selectHasInvalidDays(get())) {
       return;
     }
     set({ pushing: true });
@@ -770,6 +771,8 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
  * same state. Edits made while loaded stay sendable — they change `serverDays`, not `loadStatus` —
  * unless one leaves a day opening and closing at the same minute ([`isEqualTimeDay`]): that row
  * would reach the device as a closed day, so nothing is sent until it is fixed or marked closed.
+ * Any other [`isInvalidDay`] (overnight, 24:00 or later) holds the sends off the same way — also
+ * when it came from the server like that.
  */
 export function selectCanSendToDevices(
   state: Pick<OperatingHoursState, "loadStatus" | "schedule" | "serverDays">,
@@ -778,7 +781,7 @@ export function selectCanSendToDevices(
 }
 
 /** What holds the device send buttons off — see [`selectSendBlockedReason`]. */
-export type OpsSendBlockedReason = "notLoaded" | "loadFailed" | "equalTimes";
+export type OpsSendBlockedReason = "notLoaded" | "loadFailed" | "equalTimes" | "invalidTimes";
 
 /**
  * Why [`selectCanSendToDevices`] is `false` — the one reason the note under the send buttons gives —
@@ -791,12 +794,20 @@ export function selectSendBlockedReason(
   if (state.loadStatus !== "loaded" || state.schedule === null) {
     return state.loadStatus === "error" ? "loadFailed" : "notLoaded";
   }
-  return selectHasEqualTimeDays(state) ? "equalTimes" : null;
+  if (selectHasEqualTimeDays(state)) {
+    return "equalTimes";
+  }
+  return selectHasInvalidDays(state) ? "invalidTimes" : null;
 }
 
-/** Whether any row in the editor is an [`isEqualTimeDay`] — it keeps "서버로 전송" off as well as the device sends. */
+/** Whether any row in the editor is an [`isEqualTimeDay`] — the most specific reason [`selectSendBlockedReason`] gives. */
 export function selectHasEqualTimeDays(state: Pick<OperatingHoursState, "serverDays">): boolean {
   return state.serverDays.some(isEqualTimeDay);
+}
+
+/** Whether any row in the editor is an [`isInvalidDay`] — it keeps "서버로 전송" off as well as the device sends. */
+export function selectHasInvalidDays(state: Pick<OperatingHoursState, "serverDays">): boolean {
+  return state.serverDays.some(isInvalidDay);
 }
 
 /** What holds the server rows still — see [`selectServerEditLocked`]. */

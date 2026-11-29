@@ -3,6 +3,8 @@ export function opsErrorKey(code: string | null): string | null {
   switch (code) {
     case "store_not_selected":
       return "OperatingHours_Error_StoreNotSelected";
+    case "invalid_days":
+      return "OperatingHours_Error_InvalidHours";
     default:
       return null;
   }

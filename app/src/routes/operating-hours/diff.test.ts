@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daySpans, deviceDiffFields, diffSpans, isOvernightDay } from "./diff";
+import { daySpans, deviceDiffFields, diffSpans, isInvalidDay } from "./diff";
 
 const open = (openMinutes: number, closeMinutes: number) => ({ openMinutes, closeMinutes, isClosed: false });
 const closed = (openMinutes = 540, closeMinutes = 1320) => ({ openMinutes, closeMinutes, isClosed: true });
@@ -25,16 +25,23 @@ describe("deviceDiffFields", () => {
   });
 });
 
-describe("isOvernightDay", () => {
-  it("is a day that closes earlier than it opens", () => {
-    expect(isOvernightDay(open(1320, 120))).toBe(true);
-    expect(isOvernightDay(open(1320, 0))).toBe(true);
+describe("isInvalidDay", () => {
+  it("is an open day that does not open before it closes within 00:00–23:59", () => {
+    expect(isInvalidDay(open(1320, 120))).toBe(true); // overnight
+    expect(isInvalidDay(open(1320, 0))).toBe(true); // closes at midnight
+    expect(isInvalidDay(open(600, 600))).toBe(true); // equal times
+    expect(isInvalidDay(open(0, 0))).toBe(true); // equal times on an open day
+    expect(isInvalidDay(open(540, 1440))).toBe(true); // 24:00
+    expect(isInvalidDay(open(1440, 1500))).toBe(true); // opens at 24:00
+    expect(isInvalidDay(open(-1, 600))).toBe(true);
   });
 
-  it("is not an ordinary day, an equal-time day, or a closed one", () => {
-    expect(isOvernightDay(open(630, 1260))).toBe(false);
-    expect(isOvernightDay(open(600, 600))).toBe(false);
-    expect(isOvernightDay(closed(1320, 120))).toBe(false);
+  it("is not an ordinary day, one running to 23:59, or a closed one whatever its times", () => {
+    expect(isInvalidDay(open(630, 1260))).toBe(false);
+    expect(isInvalidDay(open(0, 1439))).toBe(false);
+    expect(isInvalidDay(open(0, 1))).toBe(false);
+    expect(isInvalidDay(closed(1320, 120))).toBe(false);
+    expect(isInvalidDay(closed(0, 0))).toBe(false);
   });
 });
 
