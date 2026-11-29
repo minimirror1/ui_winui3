@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { settingsPatch } from "@/ipc/settings";
 import { useThemeStore, type ThemeSetting } from "@/stores/themeStore";
@@ -111,9 +111,11 @@ export function AppSection() {
           <DialogTitle>{t("ThemeRestart_Title")}</DialogTitle>
         </DialogHeader>
 
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">
-          {t("ThemeRestart_Content")}
-        </p>
+        <DialogBody>
+          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+            {t("ThemeRestart_Content")}
+          </p>
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setRestartPromptOpen(false)}>
@@ -130,9 +132,11 @@ export function AppSection() {
           <DialogTitle>{t("ThemeRestartFailed_Title")}</DialogTitle>
         </DialogHeader>
 
-        <p className="whitespace-pre-line text-sm text-[hsl(var(--muted-foreground))]">
-          {`${t("ThemeRestartFailed_Content")}\n\n${restartError}`}
-        </p>
+        <DialogBody>
+          <p className="whitespace-pre-line text-sm text-[hsl(var(--muted-foreground))]">
+            {`${t("ThemeRestartFailed_Content")}\n\n${restartError}`}
+          </p>
+        </DialogBody>
 
         <DialogFooter>
           <Button onClick={() => setRestartError(null)}>{t("ThemeRestartFailed_OK")}</Button>

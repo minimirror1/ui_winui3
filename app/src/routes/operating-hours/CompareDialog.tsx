@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { opsCompareStatusBrush, opsDiffDayTextBrush, opsDiffHighlight } from "@/lib/color";
 import type { OperatingHoursCompareDayDto } from "@/ipc/OperatingHoursCompareDayDto";
@@ -148,12 +148,12 @@ export function CompareDialog() {
             : t("OperatingHours_Compare_Footer_ErrorSingle");
 
   return (
-    <Dialog open={compareOpen} onOpenChange={closeCompare}>
+    <Dialog open={compareOpen} onOpenChange={closeCompare} size="lg">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
 
-      <div className="max-h-[560px] min-w-[680px] space-y-3 overflow-y-auto">
+      <DialogBody className="space-y-3">
         <div className="grid grid-cols-4 gap-2">
           <div className="rounded-md border border-[hsl(var(--border))] p-2 text-center">
             <div className="text-lg font-semibold">{compareResults.length}</div>
@@ -186,7 +186,7 @@ export function CompareDialog() {
         </div>
 
         {footer && <p className="text-sm text-[hsl(var(--muted-foreground))]">{footer}</p>}
-      </div>
+      </DialogBody>
 
       <DialogFooter>
         <Button onClick={closeCompare}>{t("OperatingHours_Compare_CloseButton")}</Button>

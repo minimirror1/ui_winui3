@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CountryCodeInput } from "@/components/CountryCodeInput";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { backendGetStoreDetail, backendGetStoreList } from "@/ipc/backend";
@@ -686,11 +686,13 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
         <DialogHeader>
           <DialogTitle>{t("RegWizard_Store_ChangeConfirmTitle")}</DialogTitle>
         </DialogHeader>
-        <p className="max-w-sm text-sm">
-          {t("RegWizard_Store_ChangeConfirm", {
-            name: choice?.kind === "new" ? choice.name : choice?.kind === "existing" ? choice.storeName : "",
-          })}
-        </p>
+        <DialogBody>
+          <p className="text-sm">
+            {t("RegWizard_Store_ChangeConfirm", {
+              name: choice?.kind === "new" ? choice.name : choice?.kind === "existing" ? choice.storeName : "",
+            })}
+          </p>
+        </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => dispatch({ type: "STORE_CHANGE_CANCEL" })}>
             {t("RegWizard_Store_ChangeConfirmNo")}

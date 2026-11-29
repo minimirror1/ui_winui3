@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { setApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
@@ -94,7 +94,7 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
         <DialogTitle>{t("BackendApiKeyPrompt_Title")}</DialogTitle>
       </DialogHeader>
 
-      <div className="min-w-[320px] space-y-3">
+      <DialogBody className="space-y-3">
         <p className="text-sm text-[hsl(var(--muted-foreground))]">
           {t("BackendApiKeyPrompt_DescriptionWizard")}
         </p>
@@ -107,7 +107,7 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
           onChange={(event) => setApiKeyInput(event.target.value)}
         />
         {error && <p className="text-sm text-[var(--conn-critical)]">{error}</p>}
-      </div>
+      </DialogBody>
 
       <DialogFooter>
         <Button variant="outline" onClick={handleStartWithoutKey}>

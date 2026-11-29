@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Kbd } from "@/components/ui/kbd";
 import { getTopic, renderTopic, useManualLang } from "@/manual";
@@ -77,7 +77,7 @@ export function HelpSheet() {
   };
 
   return (
-    <Dialog open={topic !== undefined} onOpenChange={(open) => !open && close()} initialFocusRef={headingRef}>
+    <Dialog open={topic !== undefined} onOpenChange={(open) => !open && close()} initialFocusRef={headingRef} size="lg">
       {topic && rendered && (
         <>
           <DialogHeader>
@@ -97,17 +97,17 @@ export function HelpSheet() {
             <p className="text-sm text-[hsl(var(--muted-foreground))]">{topic.summary}</p>
           </DialogHeader>
 
-          <div
+          <DialogBody
             ref={scrollRef}
-            className="manual-prose max-h-[70vh] overflow-y-auto"
+            className="manual-prose"
             onClick={handleBodyClick}
             dangerouslySetInnerHTML={{ __html: rendered.html }}
           />
           <ManualGuideSlots containerRef={scrollRef} html={rendered.html} lang={lang} />
 
-          {/* Collapsed by default: the sheet has no max height of its own, so an always-open list
-              under the 70vh body could push the footer off a short window. */}
-          <Disclosure summary={t("Help_Shortcuts_Title")} className="mt-3 [&>button]:text-xs">
+          {/* Outside the scrolling body, so it stays reachable; collapsed by default so an open list
+              does not eat the body's height on a short window. */}
+          <Disclosure summary={t("Help_Shortcuts_Title")} className="mt-3 shrink-0 [&>button]:text-xs">
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-[hsl(var(--muted-foreground))]">
               {SHORTCUTS.map(({ keys, labelKey }) => (
                 <div key={labelKey} className="contents">

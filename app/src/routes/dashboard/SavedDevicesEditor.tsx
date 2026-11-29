@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { savedDevicesOpenFile } from "@/ipc/savedDevices";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
@@ -157,12 +157,12 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
   }
 
   return (
-    <Dialog open={open} onOpenChange={requestClose}>
+    <Dialog open={open} onOpenChange={requestClose} size="md">
       <DialogHeader>
         <DialogTitle>{t("SavedDevices_EditorTitle")}</DialogTitle>
       </DialogHeader>
 
-      <div className="min-w-[480px] space-y-3">
+      <DialogBody className="space-y-3">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-[hsl(var(--muted-foreground))]">
@@ -245,7 +245,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
         {outOfRangeIds.length > 0 && (
           <p className="text-xs text-[var(--danger)]">{t("DeviceId_Invalid_Range")}</p>
         )}
-      </div>
+      </DialogBody>
 
       <DialogFooter>
         <Button variant="danger" className="mr-auto" onClick={() => void handleClear()}>

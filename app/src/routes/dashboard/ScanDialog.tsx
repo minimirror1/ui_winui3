@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { getAppSettings } from "@/ipc/settings";
@@ -141,12 +141,12 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} size="md">
       <DialogHeader>
         <DialogTitle>{t("ScanDialog_Title")}</DialogTitle>
       </DialogHeader>
 
-      <div className="min-w-[360px] space-y-3">
+      <DialogBody className="space-y-3">
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs">
             {t("ScanDialog_StartId")}
@@ -200,7 +200,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
             <div key={index}>{formatScanLogLine(entry, t)}</div>
           ))}
         </div>
-      </div>
+      </DialogBody>
 
       <DialogFooter>
         <label className="mr-auto flex items-center gap-2 text-sm">

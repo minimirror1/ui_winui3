@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { intToPaddedId } from "@/lib/format";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -101,9 +101,11 @@ export function StopAllButton() {
         <DialogHeader>
           <DialogTitle>{t("StopAll_ConfirmTitle")}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">
-          {count > 0 ? t("StopAll_ConfirmBodyCount", { count }) : t("StopAll_ConfirmBody")}
-        </p>
+        <DialogBody>
+          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+            {count > 0 ? t("StopAll_ConfirmBodyCount", { count }) : t("StopAll_ConfirmBody")}
+          </p>
+        </DialogBody>
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={() => setOpen(false)}>
             {t("StopAll_CancelButton")}

@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -22,7 +23,21 @@ export interface DialogProps {
    * heading, so a screen reader announces the dialog's subject before any content inside it.
    */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** Panel width cap: `sm` confirms/prompts (default), `md` small forms/logs, `lg` reports/the help sheet. */
+  size?: DialogSize;
 }
+
+export type DialogSize = "sm" | "md" | "lg";
+
+/**
+ * Every size is also capped at the viewport minus 1rem a side, so no dialog is wider than the window
+ * (the app's minimum is 960×600, `tauri.conf.json`).
+ */
+const SIZE_CLASS: Record<DialogSize, string> = {
+  sm: "max-w-[min(calc(100vw-2rem),28rem)]",
+  md: "max-w-[min(calc(100vw-2rem),36rem)]",
+  lg: "max-w-[min(calc(100vw-2rem),48rem)]",
+};
 
 /** Threads the `DialogTitle` id to `Dialog` so the panel can set `aria-labelledby`. */
 const DialogTitleIdContext = createContext<string | undefined>(undefined);
@@ -55,7 +70,7 @@ function answersKey(panel: HTMLElement | null, event: KeyboardEvent): boolean {
  * Port of WinUI `ContentDialog` — a minimal shadcn-style modal, no Radix dep (matches
  * `components/ui/switch.tsx` / `select.tsx`). Controlled: the caller owns `open`.
  */
-export function Dialog({ open, onOpenChange, children, initialFocusRef }: DialogProps) {
+export function Dialog({ open, onOpenChange, children, initialFocusRef, size = "sm" }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -140,12 +155,17 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef }: Dialog
           onClick={() => onOpenChange(false)}
           aria-hidden="true"
         />
+        {/* Never taller than the window: a `DialogBody` takes the overflow so the header and footer
+            stay put; without one, the panel itself scrolls as the fallback. */}
         <div
           ref={panelRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="relative z-10 min-w-[320px] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 text-[hsl(var(--foreground))] shadow-lg"
+          className={cn(
+            "relative z-10 flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-y-auto rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4 text-[hsl(var(--foreground))] shadow-lg",
+            SIZE_CLASS[size],
+          )}
         >
           {children}
         </div>
@@ -156,8 +176,66 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef }: Dialog
 }
 
 export function DialogHeader({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("mb-3 space-y-1", className)}>{children}</div>;
+  return <div className={cn("mb-3 shrink-0 space-y-1", className)}>{children}</div>;
 }
+
+/**
+ * The part of a dialog that scrolls when the content is taller than the window, between a fixed
+ * `DialogHeader` and an always-visible `DialogFooter`. `-m-1 p-1` keeps the focus ring (2px outline
+ * + 2px offset) of a control at the edge from being clipped by the scroll box. When it overflows and
+ * holds nothing focusable (a long message), it becomes a tab stop itself so the keyboard can scroll it.
+ */
+export const DialogBody = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div">>(function DialogBody(
+  { className, ...props },
+  forwardedRef,
+) {
+  const titleId = useContext(DialogTitleIdContext);
+  const ownRef = useRef<HTMLDivElement | null>(null);
+
+  // Written to the node, not state: content can change on any render (hence no deps) and the box
+  // resizes with the window. The attributes are never passed as props, so React leaves them alone.
+  useLayoutEffect(() => {
+    const body = ownRef.current;
+    if (!body) {
+      return;
+    }
+    const update = () => {
+      if (body.scrollHeight > body.clientHeight && body.querySelector(FOCUSABLE_SELECTOR) === null) {
+        body.tabIndex = 0;
+        body.setAttribute("role", "region");
+        if (titleId) {
+          body.setAttribute("aria-labelledby", titleId);
+        }
+      } else {
+        body.removeAttribute("tabindex");
+        body.removeAttribute("role");
+        body.removeAttribute("aria-labelledby");
+      }
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(body);
+    return () => observer?.disconnect();
+  });
+
+  const setRef = (node: HTMLDivElement | null) => {
+    ownRef.current = node;
+    if (typeof forwardedRef === "function") {
+      forwardedRef(node);
+    } else if (forwardedRef) {
+      forwardedRef.current = node;
+    }
+  };
+
+  return (
+    <div
+      ref={setRef}
+      data-dialog-body=""
+      className={cn("-m-1 min-h-0 overflow-y-auto p-1", className)}
+      {...props}
+    />
+  );
+});
 
 export const DialogTitle = forwardRef<HTMLHeadingElement, ComponentPropsWithoutRef<"h2">>(
   function DialogTitle({ className, ...props }, ref) {
@@ -167,5 +245,5 @@ export const DialogTitle = forwardRef<HTMLHeadingElement, ComponentPropsWithoutR
 );
 
 export function DialogFooter({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("mt-4 flex justify-end gap-2", className)}>{children}</div>;
+  return <div className={cn("mt-4 flex shrink-0 flex-wrap justify-end gap-2", className)}>{children}</div>;
 }

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, CircleCheck, Download, GitCompare, RefreshCw, Send, TriangleAlert, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
@@ -667,7 +667,7 @@ export function DevicePane() {
         <DialogHeader>
           <DialogTitle>{t("OperatingHours_SendAll_Title", { from: sendAllFrom, to: sendAllTo })}</DialogTitle>
         </DialogHeader>
-        <div className="max-w-md space-y-3 text-sm">
+        <DialogBody className="space-y-3 text-sm">
           <p className="text-[hsl(var(--muted-foreground))]">
             {t("OperatingHours_SendAll_Body", { count: sendAllCount })}
           </p>
@@ -691,7 +691,7 @@ export function DevicePane() {
               {t("OperatingHours_Device_SendIncludesUnsaved")}
             </p>
           )}
-        </div>
+        </DialogBody>
         <DialogFooter>
           <Button ref={sendAllCancelRef} variant="outline" onClick={closeSendAllConfirm}>
             {t("OperatingHours_Unsaved_Cancel")}

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { selectDirtyDayKeys, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 
 /** The question's words, as i18n keys; the body gets `count`, the number of edited days. */
@@ -74,7 +74,9 @@ export function useLeaveGuard(copy: LeaveGuardCopy = LEAVE_COPY) {
       <DialogHeader>
         <DialogTitle>{t(copy.titleKey)}</DialogTitle>
       </DialogHeader>
-      <p className="text-sm text-[hsl(var(--muted-foreground))]">{t(copy.bodyKey, { count: dirtyCount })}</p>
+      <DialogBody>
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">{t(copy.bodyKey, { count: dirtyCount })}</p>
+      </DialogBody>
       <DialogFooter>
         <Button ref={cancelRef} variant="outline" onClick={cancel}>
           {t("OperatingHours_Unsaved_Cancel")}

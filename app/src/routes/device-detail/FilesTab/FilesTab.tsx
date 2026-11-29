@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
 import { buildFileTree } from "./fileTreeModel";
@@ -68,9 +68,11 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
         <DialogHeader>
           <DialogTitle>{t("DeviceDetail_VerifyDialogTitle")}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm">
-          <DetailMessageText message={verificationResult} />
-        </p>
+        <DialogBody>
+          <p className="text-sm">
+            <DetailMessageText message={verificationResult} />
+          </p>
+        </DialogBody>
         <DialogFooter>
           <Button onClick={closeVerificationDialog}>{t("DeviceDetail_VerifyDialogOK")}</Button>
         </DialogFooter>
