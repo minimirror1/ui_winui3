@@ -579,6 +579,8 @@
   "ErrorBoundary_Title": "문제가 발생했습니다",
   "ErrorBoundary_RetryButton": "다시 시도",
   "GlobalErrorHooks_Toast": "예기치 않은 오류가 발생했습니다",
+  "StartupNotice_SettingsReset": "설정 파일({{name}})이 손상되었거나 읽을 수 없어 기본값으로 시작했습니다. 원래 파일은 {{backupPath}}에 백업했습니다.",
+  "StartupNotice_SettingsResetNoBackup": "설정 파일({{name}})이 손상되었거나 읽을 수 없어 기본값으로 시작했습니다. 백업하지 못해 원래 파일이 {{file}}에 그대로 있습니다.",
   "Connection_Lost_Toast": "연결 끊김",
 
   "BackendTest_Header.Text": "서버 연결 테스트",

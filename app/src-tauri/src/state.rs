@@ -8,7 +8,7 @@ use acc_backend::{BackendServiceSupervisor, BackendTrafficTap};
 use acc_core::migrate;
 use acc_core::paths::SettingsPaths;
 use acc_core::secret::KeyringApiKeyStore;
-use acc_core::settings::{AppSettings, BackendSettings};
+use acc_core::settings::{AppSettings, BackendSettings, SettingsRecovery};
 use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
@@ -58,6 +58,10 @@ pub struct AppState {
     /// never here; it lives in the platform credential store (`acc_core::secret`).
     pub backend_settings: Mutex<BackendSettings>,
     pub backend_settings_file: PathBuf,
+    /// Settings files that existed at launch but could not be used (moved to `<file>.corrupt`,
+    /// defaults loaded). Recorded before any webview exists, so the shell pulls and clears them
+    /// once on mount (`commands::settings::settings_take_startup_notices`).
+    pub startup_notices: Mutex<Vec<SettingsRecovery>>,
     /// The X-API-Key store: Credential Manager on Windows, an encrypted owner-only file under
     /// the data directory elsewhere (`acc_core::secret`). Holds no key itself — every call reads
     /// or writes the platform store.
@@ -169,9 +173,12 @@ impl AppState {
         }
 
         let settings_file = paths.app_settings_file();
-        let settings = AppSettings::load(&settings_file);
+        let (settings, settings_recovery) = AppSettings::load_reporting(&settings_file);
         let backend_settings_file = paths.backend_settings_file();
-        let backend_settings = BackendSettings::load(&backend_settings_file);
+        let (backend_settings, backend_recovery) =
+            BackendSettings::load_reporting(&backend_settings_file);
+        let startup_notices: Vec<SettingsRecovery> =
+            settings_recovery.into_iter().chain(backend_recovery).collect();
         let api_key_store = KeyringApiKeyStore::with_data_dir(paths.root());
         let operating_hours_cache_file = paths.operating_hours_cache_file();
         let saved_devices_file = paths.saved_devices_file();
@@ -185,6 +192,7 @@ impl AppState {
             settings_file,
             backend_settings: Mutex::new(backend_settings),
             backend_settings_file,
+            startup_notices: Mutex::new(startup_notices),
             api_key_store,
             operating_hours_cache_file,
             saved_devices_file,

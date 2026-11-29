@@ -3,11 +3,13 @@ import { create } from "zustand";
 export interface Toast {
   id: number;
   message: string;
+  /** Stays until clicked away instead of auto-dismissing — for a warning the user must read. */
+  persistent?: boolean;
 }
 
 interface ToastState {
   toasts: Toast[];
-  show: (message: string) => number;
+  show: (message: string, options?: { persistent?: boolean }) => number;
   dismiss: (id: number) => void;
 }
 
@@ -20,9 +22,10 @@ let nextId = 0;
  */
 export const useToastStore = create<ToastState>((set) => ({
   toasts: [],
-  show: (message) => {
+  show: (message, options) => {
     const id = nextId++;
-    set((state) => ({ toasts: [...state.toasts, { id, message }] }));
+    const toast: Toast = options?.persistent ? { id, message, persistent: true } : { id, message };
+    set((state) => ({ toasts: [...state.toasts, toast] }));
     return id;
   },
   dismiss: (id) => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),

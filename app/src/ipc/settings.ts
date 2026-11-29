@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { invoke as invokeWithToast } from "./invoke";
 import type { AppSettingsDto } from "./AppSettingsDto";
 import type { PingPreviewDto } from "./PingPreviewDto";
+import type { SettingsRecoveryDto } from "./SettingsRecoveryDto";
 import type { SettingsPatch } from "./SettingsPatch";
 import type { TimeSyncStatusDto } from "./TimeSyncStatusDto";
 
@@ -53,4 +54,12 @@ export function settingsOpenFile(): Promise<void> {
 
 export function settingsOpenFolder(): Promise<void> {
   return invokeWithToast<void>("settings_open_folder");
+}
+
+/**
+ * The settings files that could not be used at launch and were reset to defaults (each moved to
+ * `<file>.corrupt`). Take-once: Rust empties the list, so a second call returns `[]`.
+ */
+export function settingsTakeStartupNotices(): Promise<SettingsRecoveryDto[]> {
+  return invoke<SettingsRecoveryDto[]>("settings_take_startup_notices");
 }

@@ -19,15 +19,22 @@
 //!
 //! ```ignore
 //! let paths = SettingsPaths::new(app.path().app_local_data_dir()?);
-//! let app_settings = AppSettings::load(&paths.app_settings_file());
-//! let backend = BackendSettings::load(&paths.backend_settings_file());
+//! let (app_settings, app_recovery) = AppSettings::load_reporting(&paths.app_settings_file());
+//! let (backend, backend_recovery) = BackendSettings::load_reporting(&paths.backend_settings_file());
 //! let api_key = key_store.load()?;
 //! ```
+//!
+//! Both files are written atomically (`<file>.tmp` + rename), so a power cut mid-save leaves the
+//! previous file in place. A file that exists but cannot be read or parsed is moved aside to
+//! `<file>.corrupt` by `load_reporting`, which reports it as a [`SettingsRecovery`] so the shell
+//! can tell the operator their settings were reset instead of failing silently.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::timezone;
@@ -75,6 +82,28 @@ pub enum SettingsError {
     /// The settings could not be turned into JSON.
     #[error("failed to serialize settings: {0}")]
     Serialize(#[from] serde_json::Error),
+}
+
+/// Why [`AppSettings::load_reporting`] / [`BackendSettings::load_reporting`] fell back to the
+/// defaults for a file that exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsRecoveryReason {
+    /// The file was read but is not valid JSON for its shape (e.g. truncated by a power cut).
+    Corrupt,
+    /// The file exists but could not be read (permissions, a sharing lock, ...).
+    Unreadable,
+}
+
+/// A settings file that existed but could not be used, so the app started from the defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsRecovery {
+    /// The settings file that was reset.
+    pub file: PathBuf,
+    /// Where the original was moved to (`<file>.corrupt`), or `None` if it could not be moved —
+    /// in which case it is still at [`SettingsRecovery::file`].
+    pub backup_path: Option<PathBuf>,
+    /// Why the file could not be used.
+    pub reason: SettingsRecoveryReason,
 }
 
 // ── app-settings.json ──────────────────────────────────────────────────
@@ -157,9 +186,25 @@ impl AppSettings {
         settings
     }
 
-    /// `SettingsService.SaveAppSettings`, creating the directory first.
+    /// [`AppSettings::load`], but a file that exists and cannot be read or parsed is moved to
+    /// `<file>.corrupt` and reported, rather than silently replaced by the defaults on the next
+    /// save. A missing file is a first run: defaults and no report.
+    pub fn load_reporting(path: &Path) -> (Self, Option<SettingsRecovery>) {
+        let mut settings = Self::default();
+        match read_json_file::<AppSettingsFile>(path) {
+            Ok(Some(file)) => {
+                settings.apply(file);
+                (settings, None)
+            }
+            Ok(None) => (settings, None),
+            Err(failure) => (settings, Some(recover(path, failure))),
+        }
+    }
+
+    /// `SettingsService.SaveAppSettings`, creating the directory first. Atomic: a crash
+    /// mid-write leaves the previous file intact.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        write_json(path, &AppSettingsFile::from(self))
+        write_json_atomic(path, &AppSettingsFile::from(self))
     }
 
     /// `(NormalizeScanStartId, NormalizeScanEndId)` — both ids clamped into
@@ -373,9 +418,23 @@ impl BackendSettings {
         settings
     }
 
-    /// `SettingsService.SaveBackendSettings`, creating the directory first.
+    /// [`BackendSettings::load`] with the corrupt-file handling of [`AppSettings::load_reporting`].
+    pub fn load_reporting(path: &Path) -> (Self, Option<SettingsRecovery>) {
+        let mut settings = Self::default();
+        match read_json_file::<BackendSettingsFile>(path) {
+            Ok(Some(file)) => {
+                settings.apply(file);
+                (settings, None)
+            }
+            Ok(None) => (settings, None),
+            Err(failure) => (settings, Some(recover(path, failure))),
+        }
+    }
+
+    /// `SettingsService.SaveBackendSettings`, creating the directory first. Atomic, as
+    /// [`AppSettings::save`].
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        write_json(path, &BackendSettingsFile::from(self))
+        write_json_atomic(path, &BackendSettingsFile::from(self))
     }
 
     /// Writes a loaded file over the defaults, in the C# assignment order.
@@ -440,28 +499,11 @@ impl From<&BackendSettings> for BackendSettingsFile {
 // ── shared helpers ─────────────────────────────────────────────────────
 
 /// `JsonSerializer.Serialize(…, new(JsonSerializerDefaults.Web) { WriteIndented = true })`
-/// followed by `Directory.CreateDirectory` + `File.WriteAllText`: camelCase keys, two-space
-/// indent, no trailing newline.
-pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
-    if let Some(directory) = path.parent() {
-        fs::create_dir_all(directory).map_err(|source| SettingsError::CreateDirectory {
-            path: directory.to_path_buf(),
-            source,
-        })?;
-    }
-
-    let json = serde_json::to_string_pretty(value)?;
-    fs::write(path, json).map_err(|source| SettingsError::Write {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
-/// `write_json`, but via `<path>.tmp` + `fs::rename` so a crash mid-write never leaves a
-/// half-written file where a valid one was. `rename` replaces an existing target on both Windows
-/// (`MOVEFILE_REPLACE_EXISTING`) and POSIX. Used by [`crate::saved_devices`], whose corrupt-file
-/// handling (unlike `app-settings.json`'s silent-defaults load) depends on a write never being
-/// observed half-finished.
+/// followed by `Directory.CreateDirectory` + `File.WriteAllText` (camelCase keys, two-space
+/// indent, no trailing newline), but via `<path>.tmp` + `fs::rename` so a crash mid-write never
+/// leaves a half-written file where a valid one was. `rename` replaces an existing target on both
+/// Windows (`MOVEFILE_REPLACE_EXISTING`) and POSIX. Every JSON file this crate writes goes
+/// through here.
 pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
     if let Some(directory) = path.parent() {
         fs::create_dir_all(directory).map_err(|source| SettingsError::CreateDirectory {
@@ -486,6 +528,70 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<
             source,
         }
     })
+}
+
+/// Why a settings file that exists could not be turned into its DTO.
+enum ReadFailure {
+    Unreadable(io::Error),
+    Corrupt(serde_json::Error),
+}
+
+/// `Ok(None)` for a missing file, `Ok(Some)` for a parsed one.
+fn read_json_file<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, ReadFailure> {
+    let json = match fs::read_to_string(path) {
+        Ok(json) => json,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(ReadFailure::Unreadable(error)),
+    };
+    serde_json::from_str(&json)
+        .map(Some)
+        .map_err(ReadFailure::Corrupt)
+}
+
+/// `<file name>.corrupt` next to `path`.
+pub fn corrupt_backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".corrupt");
+    path.with_file_name(name)
+}
+
+/// Moves an unusable settings file to [`corrupt_backup_path`] (replacing an older backup) and
+/// logs it. A rename, not a copy: it needs no read access, so it also works for an unreadable
+/// file, and the defaults the app now runs on can never be saved over the original.
+///
+/// The log carries the path and the error *kind* only — a serde message can quote file content,
+/// and backend-settings.json holds the bearer token.
+fn recover(path: &Path, failure: ReadFailure) -> SettingsRecovery {
+    let (reason, error_kind) = match &failure {
+        ReadFailure::Corrupt(error) => (SettingsRecoveryReason::Corrupt, format!("{:?}", error.classify())),
+        ReadFailure::Unreadable(error) => (SettingsRecoveryReason::Unreadable, format!("{:?}", error.kind())),
+    };
+    let backup = corrupt_backup_path(path);
+    let backup_path = match fs::rename(path, &backup) {
+        Ok(()) => {
+            tracing::warn!(
+                path = %path.display(),
+                backup = %backup.display(),
+                error_kind,
+                "settings: unusable file moved aside, starting from defaults"
+            );
+            Some(backup)
+        }
+        Err(rename_error) => {
+            tracing::warn!(
+                path = %path.display(),
+                error_kind,
+                backup_error_kind = ?rename_error.kind(),
+                "settings: unusable file could not be moved aside, starting from defaults"
+            );
+            None
+        }
+    };
+    SettingsRecovery {
+        file: path.to_path_buf(),
+        backup_path,
+        reason,
+    }
 }
 
 /// C# `target = loaded ?? target` — a key the file does not carry leaves the default in place.

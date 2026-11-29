@@ -10,6 +10,7 @@ import { useConnectionEvents } from "./shell/useConnectionEvents";
 import { useFrontendReady } from "./shell/useFrontendReady";
 import { useGlobalErrorHooks } from "./shell/useGlobalErrorHooks";
 import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
+import { useStartupNotices } from "./shell/useStartupNotices";
 import { useUpdaterEvents } from "./shell/useUpdaterEvents";
 import { useThemeStore } from "./stores/themeStore";
 import { getFirstTopicId } from "./manual";
@@ -47,6 +48,7 @@ export default function App() {
   useLastPortAutoConnect();
   useUpdaterEvents();
   useFrontendReady();
+  useStartupNotices();
 
   useEffect(() => {
     void useThemeStore.getState().hydrate();

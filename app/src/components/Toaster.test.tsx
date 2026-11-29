@@ -43,4 +43,20 @@ describe("components — Toaster", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("keeps a persistent toast past the auto-dismiss delay until the user dismisses it", () => {
+    vi.useFakeTimers();
+    render(<Toaster />);
+
+    act(() => {
+      useToastStore.getState().show("settings were reset", { persistent: true });
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText("settings were reset")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

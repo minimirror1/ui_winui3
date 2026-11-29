@@ -15,14 +15,14 @@ use std::path::Path;
 use acc_protocol::operating_hours::{is_complete_week, OperatingHoursDay, OperatingHoursSchedule};
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{write_json, SettingsError};
+use crate::settings::{write_json_atomic, SettingsError};
 
-/// `OperatingHoursCache.SaveAsync`, creating the directory first.
+/// `OperatingHoursCache.SaveAsync`, creating the directory first. Atomic (`<file>.tmp` + rename).
 ///
 /// C# lets write failures propagate to the caller and this does the same, where the two
 /// settings files only started reporting theirs in the port.
 pub fn save(path: &Path, schedule: &OperatingHoursSchedule) -> Result<(), SettingsError> {
-    write_json(path, &ScheduleFile::from(schedule))
+    write_json_atomic(path, &ScheduleFile::from(schedule))
 }
 
 /// [`save`], also recording the store id from the backend settings that the schedule was
@@ -40,7 +40,7 @@ pub fn save_for_store(
         configured_store_id: Some(configured_store_id.to_owned()),
         ..ScheduleFile::from(schedule)
     };
-    write_json(path, &file)
+    write_json_atomic(path, &file)
 }
 
 /// `OperatingHoursCache.LoadAsync` — `None` for a missing, unreadable or corrupt file, and for one

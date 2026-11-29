@@ -286,3 +286,29 @@ fn a_marked_cache_still_loads_through_the_plain_loader() {
     );
     assert_eq!(ops_cache::load(&file), Some(test_schedule()));
 }
+
+/// Audit I1 — both writers replace the cache via tmp + rename. A hard link to the old file keeps
+/// the old bytes only if the write never truncated that inode in place.
+#[test]
+fn save_and_save_for_store_replace_the_file_atomically() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+    fs::create_dir_all(paths.root()).expect("the settings directory");
+
+    type Writer = fn(&std::path::Path) -> Result<(), acc_core::SettingsError>;
+    let writers: [Writer; 2] = [
+        |file| ops_cache::save(file, &test_schedule()),
+        |file| ops_cache::save_for_store(file, "store-1", &test_schedule()),
+    ];
+    for (index, write) in writers.iter().enumerate() {
+        fs::write(&file, "OLD").expect("the old cache");
+        let link = paths.root().join(format!("hard-link-{index}"));
+        fs::hard_link(&file, &link).expect("a hard link");
+
+        write(&file).expect("a write");
+
+        assert_eq!(fs::read_to_string(&link).expect("the link"), "OLD", "writer {index}");
+        assert_eq!(ops_cache::load(&file), Some(test_schedule()), "writer {index}");
+        assert!(!file.with_extension("json.tmp").exists(), "writer {index}: no stray .tmp");
+    }
+}

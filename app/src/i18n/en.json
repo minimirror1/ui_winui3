@@ -579,6 +579,8 @@
   "ErrorBoundary_Title": "Something went wrong",
   "ErrorBoundary_RetryButton": "Try again",
   "GlobalErrorHooks_Toast": "An unexpected error occurred",
+  "StartupNotice_SettingsReset": "The settings file ({{name}}) was damaged or unreadable, so the app started with default settings. The original was backed up to {{backupPath}}.",
+  "StartupNotice_SettingsResetNoBackup": "The settings file ({{name}}) was damaged or unreadable, so the app started with default settings. It could not be backed up and is still at {{file}}.",
   "Connection_Lost_Toast": "Connection lost",
 
   "BackendTest_Header.Text": "Server connection test",

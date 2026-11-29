@@ -7,7 +7,7 @@ const AUTO_DISMISS_MS = 5000;
 /**
  * Minimal shadcn/sonner-style toast stack — no new dependency, matching `components/ui/dialog.tsx`
  * and friends' no-Radix convention. Mounted once in `App.tsx`; renders whatever
- * `useToastStore` holds, each toast auto-dismissing after 5s or on click.
+ * `useToastStore` holds, each toast auto-dismissing after 5s (unless `persistent`) or on click.
  */
 export function Toaster() {
   const toasts = useToastStore((state) => state.toasts);
@@ -20,7 +20,13 @@ export function Toaster() {
   return createPortal(
     <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2">
       {toasts.map((toast) => (
-        <ToastItem key={toast.id} id={toast.id} message={toast.message} onDismiss={dismiss} />
+        <ToastItem
+          key={toast.id}
+          id={toast.id}
+          message={toast.message}
+          persistent={toast.persistent ?? false}
+          onDismiss={dismiss}
+        />
       ))}
     </div>,
     document.body,
@@ -30,16 +36,21 @@ export function Toaster() {
 function ToastItem({
   id,
   message,
+  persistent,
   onDismiss,
 }: {
   id: number;
   message: string;
+  persistent: boolean;
   onDismiss: (id: number) => void;
 }) {
   useEffect(() => {
+    if (persistent) {
+      return;
+    }
     const timer = setTimeout(() => onDismiss(id), AUTO_DISMISS_MS);
     return () => clearTimeout(timer);
-  }, [id, onDismiss]);
+  }, [id, persistent, onDismiss]);
 
   return (
     <div

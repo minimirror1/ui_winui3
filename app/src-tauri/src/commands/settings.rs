@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_core::country;
-use acc_core::settings::{normalize_theme, AppSettings};
+use acc_core::settings::{normalize_theme, AppSettings, SettingsRecovery, SettingsRecoveryReason};
 use acc_core::timezone;
 
 use crate::commands::device::new_service;
@@ -86,6 +86,55 @@ pub struct SettingsPatch {
     pub scan_end_id: Option<i32>,
     #[ts(optional)]
     pub language: Option<String>,
+}
+
+/// A settings file that existed at launch but could not be used, so the app started from the
+/// defaults (`acc_core::settings::SettingsRecovery`). `backupPath` is where the original was moved
+/// (`<file>.corrupt`), or `null` if it could not be moved and is still at `file`.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/SettingsRecoveryDto.ts")]
+pub struct SettingsRecoveryDto {
+    pub file: String,
+    pub backup_path: Option<String>,
+    pub reason: SettingsRecoveryReasonDto,
+}
+
+/// `acc_core::settings::SettingsRecoveryReason`.
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/SettingsRecoveryReasonDto.ts")]
+pub enum SettingsRecoveryReasonDto {
+    Corrupt,
+    Unreadable,
+}
+
+impl From<&SettingsRecovery> for SettingsRecoveryDto {
+    fn from(recovery: &SettingsRecovery) -> Self {
+        Self {
+            file: recovery.file.display().to_string(),
+            backup_path: recovery
+                .backup_path
+                .as_ref()
+                .map(|path| path.display().to_string()),
+            reason: match recovery.reason {
+                SettingsRecoveryReason::Corrupt => SettingsRecoveryReasonDto::Corrupt,
+                SettingsRecoveryReason::Unreadable => SettingsRecoveryReasonDto::Unreadable,
+            },
+        }
+    }
+}
+
+/// The settings resets `AppState::new` recorded before any webview existed (pull, not an event,
+/// so the shell cannot miss them). Take-once: the list is emptied, so a page reload does not
+/// show the warning again.
+#[tauri::command]
+pub fn settings_take_startup_notices(state: State<AppState>) -> Vec<SettingsRecoveryDto> {
+    let mut notices = state
+        .startup_notices
+        .lock()
+        .expect("startup notices mutex poisoned");
+    notices.drain(..).map(|recovery| SettingsRecoveryDto::from(&recovery)).collect()
 }
 
 #[tauri::command]
