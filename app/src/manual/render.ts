@@ -139,6 +139,8 @@ let collectedHeadings: RenderedHeading[] = [];
 const marked = new Marked({
   gfm: true,
   extensions: [calloutExtension],
+  // emStrongMask hook is added via .use() below — the constructor's `hooks` field requires
+  // a Hooks instance, while use() accepts a plain HooksObject.
   renderer: {
     heading(token: Tokens.Heading) {
       const { tokens, depth } = token;
@@ -195,6 +197,29 @@ const marked = new Marked({
     table(token: Tokens.Table) {
       const html = Renderer.prototype.table.call(this, token);
       return `<div class="manual-table-scroll">${html}</div>`;
+    },
+  },
+});
+
+// CommonMark flanking-rule gap: a closing ** preceded by a Unicode punctuation or symbol
+// character ([\p{P}\p{S}]) and followed directly by a Hangul/CJK syllable is not
+// right-flanking, so marked's emStrongRDelimAst regex never closes the bold run.
+//
+// emStrongMask is called by marked once per inline context on the "masked source" string (n)
+// used only for right-delimiter scanning — the actual token text is always extracted from the
+// original source (e), so the rendered text is not affected by changes to n.
+//
+// Fix: when ** is preceded by a punct/symbol char AND followed by a Hangul/CJK syllable,
+// replace that syllable with '.' in n so the scanner sees  punct**.  and matches via
+// right-delimiter alternative 5 (punct ** punct).  Opening ** before Hangul text is NOT
+// preceded by punct/symbol in normal prose, so they are unaffected.
+marked.use({
+  hooks: {
+    emStrongMask(src: string): string {
+      return src.replace(
+        /([\p{P}\p{S}])(\*\*)([가-힯ㄱ-㆏ᄀ-ᇿ一-鿿])/gu,
+        "$1$2.",
+      );
     },
   },
 });

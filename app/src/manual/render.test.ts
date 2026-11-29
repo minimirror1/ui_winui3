@@ -177,6 +177,93 @@ describe("renderTopic — guide blocks", () => {
   });
 });
 
+describe("renderTopic — bold before Korean particle (emStrongMask flanking fix)", () => {
+  // CommonMark: closing ** preceded by Unicode punct/symbol and followed directly by a
+  // Hangul syllable is not right-flanking, so without the fix these all render as literal **.
+
+  it("renders **foo)**이 — closing ** after ) before Hangul particle", () => {
+    const { html } = renderTopic("**목록)**이 나옵니다.", "ko");
+    expect(html).toContain("<strong>목록)</strong>이");
+    expect(html).not.toContain("**");
+  });
+
+  it("renders **foo…**가 — closing ** after … (ellipsis) before Hangul particle", () => {
+    const { html } = renderTopic("**중복: …**가 나옵니다.", "ko");
+    expect(html).toContain("<strong>중복: …</strong>가");
+    expect(html).not.toContain("**");
+  });
+
+  it("renders **—**로 — closing ** after — (em dash) before Hangul particle", () => {
+    const { html } = renderTopic("값이 **—**로 표시됩니다.", "ko");
+    expect(html).toContain("<strong>—</strong>로");
+    expect(html).not.toContain("**");
+  });
+
+  it("renders **{주소}**와 — closing ** after } before Hangul particle", () => {
+    const { html } = renderTopic("**{주소}**와 함께.", "ko");
+    expect(html).toContain("<strong>{주소}</strong>와");
+    expect(html).not.toContain("**");
+  });
+
+  it("renders **foo›bar)**에서 — closing ** after ) before Hangul particle", () => {
+    const { html } = renderTopic("**파일 › 고급)**에서 선택.", "ko");
+    expect(html).toContain("<strong>파일 › 고급)</strong>에서");
+    expect(html).not.toContain("**");
+  });
+
+  it("does not affect **foo** followed by space — already works, must keep working", () => {
+    const { html } = renderTopic("**설정** 화면", "ko");
+    expect(html).toContain("<strong>설정</strong>");
+    expect(html).not.toContain("**");
+  });
+
+  it("does not affect **foo**을 — closing ** after Hangul before Hangul particle", () => {
+    const { html } = renderTopic("**설정**을 화면", "ko");
+    expect(html).toContain("<strong>설정</strong>을");
+    expect(html).not.toContain("**");
+  });
+
+  it("does not affect **Hangul text**을 — opening ** before Hangul", () => {
+    const { html } = renderTopic("**이 PC 설정**을 보여줍니다.", "ko");
+    expect(html).toContain("<strong>이 PC 설정</strong>을");
+    expect(html).not.toContain("**");
+  });
+
+  it("renders adjacent bold+particle runs: **가**와 **나**를", () => {
+    const { html } = renderTopic("**가**와 **나**를 선택.", "ko");
+    expect(html).toContain("<strong>가</strong>와");
+    expect(html).toContain("<strong>나</strong>를");
+    expect(html).not.toContain("**");
+  });
+
+  it("renders bold with inline code inside: **`cmd`**를", () => {
+    const { html } = renderTopic("**`cmd`**를 실행합니다.", "ko");
+    expect(html).toContain("<strong><code>cmd</code></strong>를");
+    expect(html).not.toContain("**");
+  });
+
+  it("leaves ** inside a code span literal: `2 ** 3`", () => {
+    const { html } = renderTopic("`2 ** 3`", "ko");
+    expect(html).toContain("<code>2 ** 3</code>");
+    // The ** inside <code> is intentional; only check outside code
+    const noCode = html.replace(/<code[^>]*>[\s\S]*?<\/code>/g, "");
+    expect(noCode.replace(/<[^>]+>/g, "")).not.toContain("**");
+  });
+
+  it("leaves ** inside a fenced code block literal", () => {
+    const { html } = renderTopic("```\npattern: a ** b\n```", "ko");
+    expect(html).toContain("a ** b");
+    const noCode = html.replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, "");
+    expect(noCode.replace(/<[^>]+>/g, "")).not.toContain("**");
+  });
+
+  it("does not break English bold — no Hangul involved, unchanged", () => {
+    const { html } = renderTopic("**important** setting", "en");
+    expect(html).toContain("<strong>important</strong>");
+    expect(html).not.toContain("**");
+  });
+});
+
 describe("renderTopic — real ko/en corpus", () => {
   it("renders every topic in both languages without throwing, and drops its duplicate H1 title", () => {
     for (const lang of ["ko", "en"] as const) {
@@ -187,14 +274,21 @@ describe("renderTopic — real ko/en corpus", () => {
     }
   });
 
-  it("renders the operating-hours topic with no literal ** left over from a bold run that never closed", () => {
-    // `**수정 {날짜}**가` stayed literal: a closing `**` after punctuation and before a Korean
-    // particle is not a closing delimiter, so the bold item needs a space after it.
+  it("renders every ko and en topic with no literal ** outside code blocks", () => {
+    // CommonMark flanking-rule gap: a closing ** preceded by Unicode punct/symbol and
+    // followed directly by a Hangul particle would stay literal before the emStrongMask fix.
+    // This corpus test covers all topics, not just operating-hours.
     for (const lang of ["ko", "en"] as const) {
-      const topic = getAllTopics(lang).find((t) => t.id === "operating-hours")!;
-      const text = renderTopic(topic.body, lang, topic.title).html.replace(/<[^>]+>/g, "");
-
-      expect(text).not.toContain("**");
+      for (const topic of getAllTopics(lang)) {
+        const html = renderTopic(topic.body, lang, topic.title).html;
+        // Strip <pre> and <code> blocks where ** is intentional (e.g. regex patterns,
+        // code examples), then strip remaining tags and check the visible text.
+        const noCode = html
+          .replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, "")
+          .replace(/<code[^>]*>[\s\S]*?<\/code>/g, "");
+        const text = noCode.replace(/<[^>]+>/g, "");
+        expect(text, `topic ${topic.id} (${lang})`).not.toContain("**");
+      }
     }
   });
 
