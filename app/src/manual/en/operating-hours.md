@@ -98,6 +98,8 @@ One line under the title gives the store name · **Store ID** (read-only) · tim
 - **Loaded from server** — fetched straight from the server.
 - **Loaded from cache** — the server could not be reached, so values fetched earlier are
   shown. They are marked with a grey box, so do check them.
+  The cache is kept per configured store (the store selected in server settings). If you switch
+  stores while the server is unreachable, you will see a load failure instead of another store's hours.
 - **Saved to server · 14:05** — when **Push to Server** last succeeded. It stays until the next load.
 - **Failed to load from server** — no values came from the server or the cache. The table keeps the
   values it had, and hovering over the text shows the detailed reason.

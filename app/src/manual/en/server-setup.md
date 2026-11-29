@@ -145,6 +145,9 @@ Errors show **one-line cause + how to fix + action button** (e.g. **The API key 
 **Enter the key again**) instead of the raw server text, which stays under **Details**; **Copy
 details for support** copies what support needs.
 
+If the server accepts the connection but then goes silent, the request is cut off after about
+30 seconds and **The server is taking too long** appears. Check the server and network, then try again.
+
 ### Do it later and Continue {#이어서-하기}
 
 **Do it later** at the top right of the card (or `Esc`) closes the wizard at any point. Your answers
