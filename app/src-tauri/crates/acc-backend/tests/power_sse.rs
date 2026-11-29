@@ -184,6 +184,84 @@ async fn start_forwards_power_status_on_to_mapped_device_as_power_ctrl() {
     assert_eq!(sink.sent()[0].1, POWER_CTRL_ON);
 }
 
+/// q10-c3-5: a hand-edited mapping can hold any integer. Only 1..=254 addresses one device —
+/// 0 is the host, 255 broadcasts to every device, and 300 used to wrap onto device 44. Those
+/// are skipped with a traffic-log entry instead of being sent.
+#[tokio::test]
+async fn a_mapping_outside_the_unicast_range_is_logged_and_never_sent() {
+    for device_id in [300, 255, 0, -1] {
+        let transport = Arc::new(ScriptedSseTransport::new(&[&command_event(
+            "power_status",
+            "OFF",
+        )]));
+        let sink = Arc::new(RecordingSink::new());
+        let tap = Arc::new(BackendTrafficTap::new());
+        let service = Arc::new(
+            BackendPowerSseService::new(
+                transport,
+                test_config_with_mapping("https://example.invalid", device_id, "obj-1"),
+                tap_handle(&tap),
+                Some(Arc::clone(&sink)),
+            )
+            .with_reconnect_delay(Duration::from_millis(10)),
+        );
+
+        let expected = format!(
+            "POWER_CTRL not forwarded for object obj-1: device id must be 1–254 (got {device_id})"
+        );
+        let tap_probe = Arc::clone(&tap);
+        let probe_message = expected.clone();
+        run_until(service, "the skipped mapping", move || {
+            tap_probe
+                .entries()
+                .iter()
+                .any(|entry| entry.message == probe_message)
+        })
+        .await;
+
+        assert!(
+            sink.sent().is_empty(),
+            "device {device_id}: {:?}",
+            sink.sent()
+        );
+        let entry = tap
+            .entries()
+            .into_iter()
+            .find(|entry| entry.message == expected)
+            .expect("the skip is recorded");
+        assert_eq!(entry.phase, BackendTrafficPhase::Error);
+    }
+}
+
+#[tokio::test]
+async fn a_mapping_inside_the_unicast_range_is_sent_to_that_device() {
+    let transport = Arc::new(ScriptedSseTransport::new(&[&command_event(
+        "power_status",
+        "ON",
+    )]));
+    let sink = Arc::new(RecordingSink::new());
+    let service = Arc::new(
+        BackendPowerSseService::new(
+            transport,
+            test_config_with_mapping("https://example.invalid", 5, "obj-1"),
+            tap_handle(&Arc::new(BackendTrafficTap::new())),
+            Some(Arc::clone(&sink)),
+        )
+        .with_reconnect_delay(Duration::from_millis(10)),
+    );
+
+    let sink_probe = Arc::clone(&sink);
+    run_until(service, "one forwarded packet", move || {
+        !sink_probe.sent().is_empty()
+    })
+    .await;
+
+    assert_eq!(
+        sink.sent()[0],
+        (5, vec![0x00, 0x05, 0x05, 0x01, 0x00, 0x01])
+    );
+}
+
 #[tokio::test]
 async fn start_forwards_power_action_reboot_to_mapped_device_as_power_ctrl() {
     let transport = Arc::new(ScriptedSseTransport::new(&[&command_event(

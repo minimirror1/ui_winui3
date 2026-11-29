@@ -88,14 +88,13 @@ The device list is built by sweeping a range of IDs.
 
 If a value is wrong, **Start Scan** is disabled and the reason is shown.
 
-- **Ids must be between 1 and 255** — when either field is empty or outside 1–255
+- **Enter a device number from 1 to 254.** — when either field is empty or outside 1–254
 - **Start ID cannot be greater than End ID**
 
 > [!NOTE]
-> The upper limit differs by place. The **Scan Devices** dialog and the
-> [saved list](#저장-목록) accept **1–255**, but **Scan Range** on **Setup › Connection** is
-> clamped to **1–254**. A device with ID 255 is therefore out of reach of **Scan Range** and has
-> to be found by typing 255 into **End ID** in the scan dialog.
+> Device IDs are **1–254** in the **Scan Devices** dialog, the [saved list](#저장-목록) and
+> **Scan Range** on **Setup › Connection** alike. 0 is this PC's own ID and 255 reaches every
+> device at once, so neither can be a device's ID.
 > → [Serial connection settings](manual:serial-connection#스캔-범위)
 
 ## Saved list {#저장-목록}
@@ -115,7 +114,7 @@ In the editor you can edit the **ID** · **Name** · **Note** columns directly.
 3. Press **Save**. A **Saved device list (N)** notification appears.
 
 - If IDs collide, **Duplicate ids: …** appears and you cannot save.
-- If an ID falls outside 1–255, **Ids must be between 1 and 255** appears and you cannot save.
+- If an ID falls outside 1–254, **Enter a device number from 1 to 254.** appears and you cannot save.
 - To clear the whole list, press **Delete saved list**, then press it once more while the label
   reads **Really delete (click again)**. It reverts if you do not press it again within 3 seconds.
 - If you try to close with unsaved changes, the **You have unsaved changes** dialog appears.

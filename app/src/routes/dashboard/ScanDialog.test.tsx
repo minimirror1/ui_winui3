@@ -192,8 +192,26 @@ describe("ScanDialog", () => {
 
     fireEvent.change(screen.getByLabelText("시작 ID"), { target: { value: "0" } });
 
-    expect(screen.getByText("ID는 1–255 사이여야 합니다")).toBeInTheDocument();
+    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주세요.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();
+  });
+
+  // q10-c3-5: 255 is the broadcast address — a scan ending there would ping every device at once.
+  it("rejects 255 as an end id but accepts 254", async () => {
+    render(<ScanDialog open onOpenChange={() => {}} />);
+    await flush();
+
+    const endInput = screen.getByLabelText("종료 ID");
+    expect(endInput).toHaveAttribute("min", "1");
+    expect(endInput).toHaveAttribute("max", "254");
+
+    fireEvent.change(endInput, { target: { value: "255" } });
+    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주세요.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();
+
+    fireEvent.change(endInput, { target: { value: "254" } });
+    expect(screen.queryByText("장치 번호는 1~254 사이로 입력해 주세요.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "검색 시작" })).toBeEnabled();
   });
 
   it("shows the range-order message and disables 검색 시작 when start > end", async () => {

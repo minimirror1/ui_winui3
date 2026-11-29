@@ -115,6 +115,9 @@ const RULES: Rule[] = [
     }),
   },
 
+  // acc-protocol proto.rs `InvalidDeviceId` — every unicast device command refuses 0 (host) and 255 (broadcast).
+  { match: /^device id must be 1–254 \(got -?\d+\)$/, describe: fixed("BackendError_InvalidDeviceId", "invalidInput") },
+
   // --- Serial link ---
   // commands/device.rs `NOT_CONNECTED`
   { match: /^not connected to a serial port\.?$/i, describe: fixed("BackendError_NotConnected", "notConnected") },

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { savedDevicesOpenFile } from "@/ipc/savedDevices";
+import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
@@ -30,7 +31,7 @@ function validateDraft(rows: SavedDeviceDto[]): DraftValidation {
   const duplicateIds = [...counts.entries()]
     .filter(([, count]) => count > 1)
     .map(([id]) => id);
-  const outOfRangeIds = rows.map((row) => row.id).filter((id) => id < 1 || id > 255);
+  const outOfRangeIds = rows.map((row) => row.id).filter((id) => !isUnicastDeviceId(id));
   return { duplicateIds, outOfRangeIds };
 }
 
@@ -176,6 +177,8 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
                 <td className="pb-2 pr-2">
                   <Input
                     type="number"
+                    min={DEVICE_ID_MIN}
+                    max={DEVICE_ID_MAX}
                     aria-label={t("SavedDevices_RowField", { row: index + 1, field: t("SavedDevices_Col_Id") })}
                     value={row.id}
                     onChange={(event) => updateRow(index, { id: Number(event.target.value) })}
@@ -230,7 +233,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
           </p>
         )}
         {outOfRangeIds.length > 0 && (
-          <p className="text-xs text-[var(--danger)]">{t("SavedDevices_Invalid_IdRange")}</p>
+          <p className="text-xs text-[var(--danger)]">{t("DeviceId_Invalid_Range")}</p>
         )}
       </div>
 

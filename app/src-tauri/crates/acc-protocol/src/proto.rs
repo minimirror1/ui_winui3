@@ -207,6 +207,25 @@ pub const DEVICE_FRAME_MAX_BYTES: usize = 4096;
 pub const HOST_ID: u8 = 0;
 /// `tar_id` that addresses every device.
 pub const BROADCAST_ID: u8 = 0xFF;
+/// Lowest `tar_id` that addresses a single device (`HOST_ID` + 1).
+pub const UNICAST_MIN: u8 = 1;
+/// Highest `tar_id` that addresses a single device (`BROADCAST_ID` - 1).
+pub const UNICAST_MAX: u8 = 254;
+
+/// A device id outside `UNICAST_MIN..=UNICAST_MAX`; carries the rejected value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("device id must be 1–254 (got {0})")]
+pub struct InvalidDeviceId(pub i64);
+
+/// Checks that `id` addresses exactly one device: never the host (0), never broadcast (255),
+/// never something that would wrap or clamp into either.
+pub fn parse_unicast_device_id(id: impl Into<i64>) -> Result<u8, InvalidDeviceId> {
+    let id = id.into();
+    match u8::try_from(id) {
+        Ok(value) if (UNICAST_MIN..=UNICAST_MAX).contains(&value) => Ok(value),
+        _ => Err(InvalidDeviceId(id)),
+    }
+}
 
 // ── 파싱된 헤더 ──────────────────────────────────────────────────────
 
@@ -367,5 +386,49 @@ impl PingTimePayload {
             country_code: country_code.into(),
             timestamp,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unicast_device_id_accepts_only_1_to_254() {
+        assert_eq!(parse_unicast_device_id(1), Ok(1));
+        assert_eq!(parse_unicast_device_id(254), Ok(254));
+        assert_eq!(parse_unicast_device_id(42_i64), Ok(42));
+        for bad in [
+            0_i64,
+            255,
+            300,
+            -1,
+            i64::from(i32::MAX),
+            i64::from(i32::MIN),
+        ] {
+            assert_eq!(
+                parse_unicast_device_id(bad),
+                Err(InvalidDeviceId(bad)),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            parse_unicast_device_id(i32::MAX),
+            Err(InvalidDeviceId(i64::from(i32::MAX)))
+        );
+    }
+
+    #[test]
+    fn invalid_device_id_message_names_the_value() {
+        assert_eq!(
+            parse_unicast_device_id(255).unwrap_err().to_string(),
+            "device id must be 1–254 (got 255)"
+        );
+        assert_eq!(
+            parse_unicast_device_id(-1).unwrap_err().to_string(),
+            "device id must be 1–254 (got -1)"
+        );
+        assert_eq!(UNICAST_MIN, HOST_ID + 1);
+        assert_eq!(UNICAST_MAX, BROADCAST_ID - 1);
     }
 }

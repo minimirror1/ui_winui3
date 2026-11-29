@@ -67,9 +67,9 @@ fields, **Start ID** and **End ID**. Values are clamped to 1–254, and if the s
 than the end the two are swapped automatically. The values are saved when the field loses focus.
 
 > [!NOTE]
-> The limit here is **254**, but the **Scan Devices** dialog and the saved list accept up to
-> **255**. A device with ID 255 is out of reach of this field, so find it once by typing 255
-> into **End ID** in the scan dialog. → [Overview dashboard](manual:dashboard#장치-검색)
+> Device IDs are **1–254** everywhere — here, in the **Scan Devices** dialog and in the saved
+> list. 0 is this PC's own ID and 255 reaches every device at once, so neither can be a device's
+> ID. → [Overview dashboard](manual:dashboard#장치-검색)
 
 > [!TIP]
 > If a device in the saved list is reported as "missing" even though it is running fine, its ID

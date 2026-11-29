@@ -25,6 +25,12 @@ pub struct AppInfo {
     pub version: String,
 }
 
+/// The `tar_id` for a command aimed at one device, or the command's `Err(String)` when the id
+/// is the host (0), broadcast (255) or out of byte range — never clamped onto either.
+pub(crate) fn unicast_target(device_id: i32) -> Result<u8, String> {
+    acc_protocol::parse_unicast_device_id(device_id).map_err(|err| err.to_string())
+}
+
 /// Health-check command: confirms the frontend -> Rust -> frontend IPC round trip works.
 #[tauri::command]
 pub fn app_version(app: tauri::AppHandle) -> String {

@@ -70,7 +70,18 @@ describe("SavedDevicesEditor", () => {
     const idInput = within(rows()[0]).getByRole("spinbutton");
     fireEvent.change(idInput, { target: { value: "256" } });
 
-    expect(screen.getByText("ID는 1–255 사이여야 합니다")).toBeInTheDocument();
+    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주세요.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+  });
+
+  it("rejects the broadcast id 255", () => {
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
+    const idInput = within(rows()[0]).getByRole("spinbutton");
+    fireEvent.change(idInput, { target: { value: "255" } });
+
+    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주세요.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
   });
 

@@ -79,6 +79,10 @@ const CASES: Case[] = [
     "BackendError_InvalidDeviceId",
     "invalidInput",
   ],
+  // acc-protocol `InvalidDeviceId` (q10-c3-5): 255 is broadcast, 0 the host, 300 used to clamp onto 255.
+  ["device id must be 1–254 (got 255)", "BackendError_InvalidDeviceId", "invalidInput"],
+  ["device id must be 1–254 (got 0)", "BackendError_InvalidDeviceId", "invalidInput"],
+  ["device id must be 1–254 (got -1)", "BackendError_InvalidDeviceId", "invalidInput"],
   ["invalid args `request` for command `serial_connect`: missing field `port`", "BackendError_InvalidInput", "invalidInput"],
   ["Unknown motion action: dance", "BackendError_InvalidInput", "invalidInput"],
   ["year value 70000 does not fit its wire field.", "BackendError_InvalidInput", "invalidInput"],
@@ -139,6 +143,9 @@ describe("describeBackendError — Korean / English text", () => {
     );
     expect(localizeRawErrorMessage("Backend store id is not selected.")).toBe(
       "매장이 선택되지 않았어요. 매장·서버 설정에서 매장을 고르고 저장해 주세요.",
+    );
+    expect(localizeRawErrorMessage("device id must be 1–254 (got 255)")).toBe(
+      "장치 번호가 올바르지 않아요. 1~254 사이의 번호인지 확인해 주세요.",
     );
   });
 

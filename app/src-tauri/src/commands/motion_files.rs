@@ -49,7 +49,7 @@ use acc_protocol::serializer::{
 use acc_protocol::{BinaryCommand, HOST_ID};
 
 use crate::commands::device::{live_service, LiveService};
-use crate::commands::files::clamp_device_id;
+use crate::commands::unicast_target;
 use crate::events::MOTION_TRANSFER_PROGRESS;
 use crate::state::AppState;
 
@@ -244,9 +244,9 @@ pub async fn device_list_motion_files(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<MotionFileListingDto, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let packet = encode_get_files(HOST_ID, target);
     let response = service
         .send_binary_query(target, BinaryCommand::GetFiles, &packet)
@@ -300,8 +300,8 @@ pub async fn device_pull_motion_file(
     device_id: i32,
     path: String,
 ) -> Result<MotionPullDto, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
-    let target = clamp_device_id(device_id);
     let _slot = TransferSlot::claim(&state.motion_transfer);
 
     // `total_bytes` starts unknown: 0x24 never states a file length (contract §3.1), so the
@@ -413,8 +413,8 @@ pub async fn device_push_motion_file(
         return Ok(push_failure(&path, 0, detail, "pushValidationFailed"));
     }
 
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
-    let target = clamp_device_id(device_id);
     let _slot = TransferSlot::claim(&state.motion_transfer);
 
     let total_bytes = bytes.len() as u32;

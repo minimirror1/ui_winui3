@@ -31,6 +31,7 @@ use acc_protocol::serializer::{
 use acc_protocol::{BinaryCommand, HOST_ID};
 
 use crate::commands::device::live_service;
+use crate::commands::unicast_target;
 use crate::state::AppState;
 
 /// `BinaryDeserializer.FileEntry` — the flat listing, `parent_index` included so the frontend
@@ -125,9 +126,9 @@ pub async fn device_get_files(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<FileListingDto, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let packet = encode_get_files(HOST_ID, target);
     let response = service
         .send_binary_query(target, BinaryCommand::GetFiles, &packet)
@@ -183,9 +184,9 @@ pub async fn device_get_file(
     path: String,
     device_file_size: i32,
 ) -> Result<GetFileDto, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let packet = encode_get_file(HOST_ID, target, &path);
     let response = service
         .send_binary_query(target, BinaryCommand::GetFile, &packet)
@@ -250,9 +251,9 @@ pub async fn device_save_file(
         return Ok(save_failure(&validation.error_message));
     }
 
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let packet = encode_save_file(HOST_ID, target, &path, &content_for_device);
     let response = service
         .send_binary_query(target, BinaryCommand::SaveFile, &packet)
@@ -291,9 +292,9 @@ pub async fn device_verify_file(
         });
     }
 
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let packet = encode_verify_file(HOST_ID, target, &path, &content_for_device);
     let response = service
         .send_binary_query(target, BinaryCommand::VerifyFile, &packet)
@@ -337,10 +338,6 @@ fn save_failure(detail: &str) -> SaveFileDto {
         error_detail: detail.to_owned(),
         confirmed_path: String::new(),
     }
-}
-
-pub(crate) fn clamp_device_id(device_id: i32) -> u8 {
-    device_id.clamp(0, i32::from(u8::MAX)) as u8
 }
 
 fn clamp_size(bytes: i64) -> i32 {

@@ -52,6 +52,7 @@ use ts_rs::TS;
 
 use crate::commands::backend::catalog_client;
 use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
+use crate::commands::unicast_target;
 use crate::events::OPS_BATCH_PROGRESS;
 use crate::state::AppState;
 
@@ -444,9 +445,9 @@ pub async fn ops_send_to_device(
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursWriteResultDto, String> {
     let schedule = schedule_for_device_push(&days)?;
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(&state);
 
     Ok(send_one_device(&mut service, target, &schedule, timezone_offset_minutes).await)
@@ -502,9 +503,9 @@ async fn send_schedule_to_device_range_reporting(
     schedule: &OperatingHoursSchedule,
     on_progress: impl Fn(i32, i32),
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    let (start, end) = unicast_range(start_device_id, end_device_id)?;
     let mut service = live_service(state).await?;
 
-    let (start, end) = clamp_range(start_device_id, end_device_id);
     let timezone_offset_minutes = current_utc_offset_minutes(state);
     let total = i32::from(end) - i32::from(start) + 1;
 
@@ -575,9 +576,9 @@ pub async fn device_get_operating_hours(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<OperatingHoursDeviceReadDto, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     Ok(read_one_device(&mut service, target).await)
 }
 
@@ -616,9 +617,9 @@ pub async fn ops_compare_device(
     device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursCompareResultDto, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
     Ok(compare_one_device(&mut service, target, &server_days).await)
 }
@@ -632,9 +633,9 @@ pub async fn ops_compare_device_range(
     end_device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
+    let (start, end) = unicast_range(start_device_id, end_device_id)?;
     let mut service = live_service(&state).await?;
 
-    let (start, end) = clamp_range(start_device_id, end_device_id);
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
 
     let mut results = Vec::new();
@@ -763,14 +764,13 @@ fn day_diff_fields(server: &OperatingHoursDay, device: &OperatingHoursDay) -> Ve
 
 // ── shared ──────────────────────────────────────────────────────────────
 
-fn clamp_device_id(device_id: i32) -> u8 {
-    device_id.clamp(0, i32::from(u8::MAX)) as u8
-}
-
-fn clamp_range(start_device_id: i32, end_device_id: i32) -> (u8, u8) {
-    let lo = clamp_device_id(start_device_id.min(end_device_id));
-    let hi = clamp_device_id(start_device_id.max(end_device_id));
-    (lo, hi)
+/// Both ends validated as unicast ids (rejected, not clipped — a range reaching 255 would
+/// otherwise end on the broadcast address, and clipping to 254 would silently send to a range
+/// the operator did not type), then swapped into `lo..=hi` as `SyncRangeAsync` does.
+fn unicast_range(start_device_id: i32, end_device_id: i32) -> Result<(u8, u8), String> {
+    let start = unicast_target(start_device_id)?;
+    let end = unicast_target(end_device_id)?;
+    Ok((start.min(end), start.max(end)))
 }
 
 #[cfg(test)]
@@ -880,6 +880,42 @@ mod tests {
             *progress.lock().expect("progress mutex poisoned"),
             vec![(1, 3), (2, 3), (3, 3)],
         );
+    }
+
+    /// q10-c3-5: a range end of 255 (broadcast) or 0 (host) is refused before anything is sent,
+    /// instead of being clamped into a SET_OPERATE_TIME frame every device would act on.
+    #[tokio::test]
+    async fn a_range_reaching_broadcast_or_host_is_refused_before_sending() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
+
+        for (start, end, bad) in [(250, 255, 255), (0, 3, 0), (1, 300, 300), (-1, 2, -1)] {
+            let progress: StdMutex<Vec<(i32, i32)>> = StdMutex::new(Vec::new());
+            let error = send_schedule_to_device_range_reporting(
+                &state,
+                start,
+                end,
+                &schedule,
+                |done, total| {
+                    progress
+                        .lock()
+                        .expect("progress mutex poisoned")
+                        .push((done, total));
+                },
+            )
+            .await
+            .expect_err("an out-of-range end is refused");
+
+            assert_eq!(error, format!("device id must be 1–254 (got {bad})"));
+            assert!(progress.lock().expect("progress mutex poisoned").is_empty());
+        }
+    }
+
+    #[test]
+    fn unicast_range_swaps_a_reversed_range_and_keeps_254() {
+        assert_eq!(unicast_range(254, 250), Ok((250, 254)));
+        assert_eq!(unicast_range(1, 1), Ok((1, 1)));
+        assert!(unicast_range(1, 255).is_err());
     }
 
     /// `BatchProgressValue => BatchTotal > 0 ? (double)BatchDone / BatchTotal * 100.0 : 0` —

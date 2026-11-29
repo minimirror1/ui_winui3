@@ -31,6 +31,7 @@ use ts_rs::TS;
 
 use acc_core::Device;
 use acc_protocol::motors::{apply_patches, MotorState as CoreMotorState, MotorStatePatch};
+use acc_protocol::parse_unicast_device_id;
 use acc_xbee::motor_poll::{self, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
 use acc_xbee::polling::BoxFuture;
 use acc_xbee::status_poll::{self, DeviceStatusPingSink, DeviceStatusSink, StatusPollingSettings};
@@ -87,7 +88,9 @@ impl DeviceStatusSink for AppDeviceStatusSink {
             .device_roster
             .snapshot()
             .iter()
-            .map(|device| device.id.clamp(0, i32::from(u8::MAX)) as u8)
+            // Only ids that address one device — a stray 0/255 in the roster must not turn the
+            // status poll into a host or broadcast PING.
+            .filter_map(|device| parse_unicast_device_id(device.id).ok())
             .collect()
     }
 
@@ -267,7 +270,17 @@ pub fn device_motor_polling_ensure(
     interval_ms: u32,
     restart: bool,
 ) {
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
+    let mut supervisor = state
+        .motor_polling
+        .lock()
+        .expect("motor polling mutex poisoned");
+
+    // Not a unicast id (0 = host, 255 = broadcast, or out of byte range): poll nothing rather
+    // than clamp onto the broadcast address.
+    let Ok(device_id) = parse_unicast_device_id(device_id) else {
+        supervisor.stop();
+        return;
+    };
     let seed: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
 
     let sink: Arc<dyn MotorStatusSink> = Arc::new(AppMotorStatusSink { app: app.clone() });
@@ -280,11 +293,6 @@ pub fn device_motor_polling_ensure(
         enabled,
         interval_ms,
     });
-
-    let mut supervisor = state
-        .motor_polling
-        .lock()
-        .expect("motor polling mutex poisoned");
 
     if !allowed || !settings.is_motor_polling_enabled() {
         supervisor.stop();

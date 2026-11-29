@@ -1465,17 +1465,17 @@ describe("DevicePane — device ID select", () => {
     expect(deviceGetOperatingHours).not.toHaveBeenCalled();
   });
 
-  it("pads every ID to three digits and lists all 256 a device can have", () => {
-    useOperatingHoursStore.setState({ deviceRangeFrom: 0, deviceRangeTo: 255, currentDeviceId: 0 });
+  it("pads every ID to three digits and lists all 254 a device can have", () => {
+    useOperatingHoursStore.setState({ deviceRangeFrom: 1, deviceRangeTo: 254, currentDeviceId: 1 });
 
     render(<DevicePane />);
 
     const labels = optionLabels();
-    expect(labels).toHaveLength(256);
-    expect(labels.slice(0, 3)).toEqual(["#000", "#001", "#002"]);
-    expect(labels[100]).toBe("#100");
-    expect(labels[255]).toBe("#255");
-    expect(idSelect()).toHaveValue("0");
+    expect(labels).toHaveLength(254);
+    expect(labels.slice(0, 3)).toEqual(["#001", "#002", "#003"]);
+    expect(labels[99]).toBe("#100");
+    expect(labels[253]).toBe("#254");
+    expect(idSelect()).toHaveValue("1");
   });
 
   it("keeps the status badge beside the select", () => {
@@ -1659,21 +1659,54 @@ describe("DevicePane — device ID select", () => {
 
       fireEvent.change(rangeInput("to"), { target: { value: "99999999" } });
 
-      // A device ID is 0–255 (the range inputs' own max; the backend clamps to it).
-      expect(optionLabels()).toHaveLength(254);
+      // A device ID is 1–254 (the range inputs' own max; the backend refuses 0 and 255).
+      expect(optionLabels()).toHaveLength(253);
       expect(optionLabels()[0]).toBe("#002");
-      expect(optionLabels()[253]).toBe("#255");
+      expect(optionLabels()[252]).toBe("#254");
       expect(idSelect()).toHaveValue("3");
     });
 
-    it("lists the selected ID in order even when it is past 255", () => {
+    it("lists the selected ID in order even when it is past 254", () => {
       useOperatingHoursStore.setState({ deviceRangeFrom: 250, deviceRangeTo: 300, currentDeviceId: 256 });
 
       render(<DevicePane />);
 
-      expect(optionLabels()).toEqual(["#250", "#251", "#252", "#253", "#254", "#255", "#256"]);
+      expect(optionLabels()).toEqual(["#250", "#251", "#252", "#253", "#254", "#256"]);
       expect(idSelect()).toHaveValue("256");
     });
+  });
+
+  // q10-c3-5: 255 addresses every device at once and 0 is the host — neither is a device, so a
+  // range reaching either says so and keeps the range-wide buttons off; nothing is sent.
+  it("rejects 255 (and 0) as a range end: says why and turns off the range-wide buttons", () => {
+    render(<DevicePane />);
+
+    expect(rangeInput("from")).toHaveAttribute("min", "1");
+    expect(rangeInput("to")).toHaveAttribute("max", "254");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "전체 전송" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "전체 비교" })).toBeEnabled();
+
+    fireEvent.change(rangeInput("to"), { target: { value: "255" } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("장치 번호는 1~254 사이로 입력해 주세요.");
+    expect(rangeInput("to")).toHaveAttribute("aria-invalid", "true");
+    expect(rangeInput("from")).not.toHaveAttribute("aria-invalid");
+    expect(rangeInput("to")).toHaveAccessibleDescription("장치 번호는 1~254 사이로 입력해 주세요.");
+    expect(screen.getByRole("button", { name: "전체 전송" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "전체 비교" })).toBeDisabled();
+
+    fireEvent.change(rangeInput("to"), { target: { value: "254" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "전체 비교" })).toBeEnabled();
+
+    fireEvent.change(rangeInput("from"), { target: { value: "0" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("장치 번호는 1~254 사이로 입력해 주세요.");
+    expect(screen.getByRole("button", { name: "전체 비교" })).toBeDisabled();
+
+    for (const ipc of NOT_THE_READ) {
+      expect(ipc).not.toHaveBeenCalled();
+    }
   });
 
   it("is labelled in English too, and the IDs read the same", async () => {

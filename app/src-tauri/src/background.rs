@@ -106,11 +106,13 @@ impl PowerCommandSink for SerialPowerSink {
             // The one live connection `serial_connect` holds, same as every other device
             // command in this app (Phase 27) — a remote POWER_CTRL waits its turn on the port
             // rather than opening a second handle to it.
+            let target = acc_protocol::parse_unicast_device_id(device_id)
+                .map_err(|err| TransportError::new(err.to_string()))?;
             let state = app.state::<AppState>();
             let mut service = live_service(&state).await.map_err(TransportError::new)?;
 
             service
-                .send_binary_command(clamp_device_id(device_id), &packet)
+                .send_binary_command(target, &packet)
                 .await
                 .map_err(|err| TransportError::new(err.to_string()))
         })
@@ -259,9 +261,4 @@ pub fn backend_tasks_set_allowed(app: AppHandle, allowed: bool) -> Result<usize,
     }
 
     start_backend_services(&app, true)
-}
-
-/// `checked((byte)deviceId)` with a clamp instead of a throw — same as `commands/ops.rs`.
-fn clamp_device_id(device_id: i32) -> u8 {
-    device_id.clamp(0, i32::from(u8::MAX)) as u8
 }

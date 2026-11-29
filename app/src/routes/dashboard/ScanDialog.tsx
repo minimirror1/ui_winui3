@@ -6,6 +6,7 @@ import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { getAppSettings } from "@/ipc/settings";
+import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -30,13 +31,12 @@ function sanitizeIdInput(raw: string): string {
   return raw === "" ? raw : raw.replace(/^0+(?=\d)/, "");
 }
 
-/** A range endpoint is valid once it parses as a plain integer within the device id space. */
+/** A range endpoint is valid once it parses as a plain integer naming one device (1–254, not broadcast 255). */
 function isValidId(text: string): boolean {
   if (text.trim() === "") {
     return false;
   }
-  const n = Number(text);
-  return Number.isInteger(n) && n >= 1 && n <= 255;
+  return isUnicastDeviceId(Number(text));
 }
 
 /**
@@ -61,7 +61,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const closeOnCompleteRef = useRef(closeOnComplete);
 
   const rangeErrorKey = !isValidId(startText) || !isValidId(endText)
-    ? "SavedDevices_Invalid_IdRange"
+    ? "DeviceId_Invalid_Range"
     : Number(startText) > Number(endText)
       ? "ScanDialog_Invalid_RangeOrder"
       : null;
@@ -152,6 +152,8 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
             {t("ScanDialog_StartId")}
             <Input
               type="number"
+              min={DEVICE_ID_MIN}
+              max={DEVICE_ID_MAX}
               value={startText}
               disabled={isScanning}
               onChange={(event) => setStartText(sanitizeIdInput(event.target.value))}
@@ -161,6 +163,8 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
             {t("ScanDialog_EndId")}
             <Input
               type="number"
+              min={DEVICE_ID_MIN}
+              max={DEVICE_ID_MAX}
               value={endText}
               disabled={isScanning}
               onChange={(event) => setEndText(sanitizeIdInput(event.target.value))}

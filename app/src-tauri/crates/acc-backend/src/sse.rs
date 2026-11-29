@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use acc_protocol::serializer::encode_power_ctrl;
-use acc_protocol::{BinaryPowerAction, HOST_ID};
+use acc_protocol::{parse_unicast_device_id, BinaryPowerAction, HOST_ID};
 use chrono::Utc;
 use serde_json::Value;
 use tokio::task::JoinSet;
@@ -476,7 +476,20 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
             return;
         };
 
-        let packet = encode_power_ctrl(HOST_ID, device_id as u8, action);
+        // A hand-edited mapping can hold any integer; a cast would wrap 300 onto device 44 and
+        // 255 is the broadcast address. Skip it, but leave a trace in the traffic log.
+        let target = match parse_unicast_device_id(device_id) {
+            Ok(target) => target,
+            Err(error) => {
+                self.record_error(
+                    ABOUT_BLANK_PATH,
+                    &format!("POWER_CTRL not forwarded for object {object_id}: {error}"),
+                );
+                return;
+            }
+        };
+
+        let packet = encode_power_ctrl(HOST_ID, target, action);
         if let Err(error) = sink.send_power_ctrl(device_id, packet).await {
             self.record_error(
                 ABOUT_BLANK_PATH,

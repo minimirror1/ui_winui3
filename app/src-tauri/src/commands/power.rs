@@ -29,6 +29,7 @@ use acc_protocol::relay::RelayUnlockGuard;
 use acc_protocol::BinaryPowerAction;
 
 use crate::commands::device::{live_service, DeviceDto};
+use crate::commands::unicast_target;
 use crate::state::AppState;
 
 /// `IsRelayUnlocked` + `RelayAutoLockSecondsRemaining` — 백엔드가 들고 있는 해제 유효창을
@@ -84,6 +85,7 @@ pub async fn device_power_ctrl(
     action: String,
 ) -> Result<PowerCtrlDto, String> {
     let action = parse_power_action(&action)?;
+    let target = unicast_target(device_id)?;
 
     // 해제 판정은 장치에 아무것도 보내기 전에. `MutexGuard` 는 `Send` 가 아니므로 `.await`
     // 앞에서 반드시 풀려야 한다 — 그래서 결과만 꺼내고 가드는 이 블록에서 버린다.
@@ -106,7 +108,6 @@ pub async fn device_power_ctrl(
 
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     service
         .power_ctrl(target, action)
         .await
@@ -136,9 +137,9 @@ pub async fn device_error_clear(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
+    let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let target = clamp_device_id(device_id);
     service
         .error_clear(target)
         .await
@@ -174,8 +175,4 @@ fn parse_power_action(action: &str) -> Result<BinaryPowerAction, String> {
         "Off" => Ok(BinaryPowerAction::Off),
         other => Err(format!("Unknown power action: {other}")),
     }
-}
-
-fn clamp_device_id(device_id: i32) -> u8 {
-    device_id.clamp(0, i32::from(u8::MAX)) as u8
 }

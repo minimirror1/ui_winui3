@@ -38,6 +38,7 @@ use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
 
+use crate::commands::unicast_target;
 use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS};
 use crate::state::AppState;
 
@@ -479,9 +480,9 @@ pub async fn device_ping(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let device = service
         .ping_device(device_id)
         .await
@@ -500,9 +501,9 @@ pub async fn device_roster_adopt(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let device = service
         .ping_device(device_id)
         .await
@@ -529,22 +530,24 @@ pub async fn device_scan(
     start_id: i32,
     end_id: i32,
 ) -> Result<Vec<DeviceDto>, String> {
+    // Both ends must address one device (1..=254) — rejected, not clamped, so a range that
+    // reaches 255 never pings the broadcast address and the caller sees why. Validated
+    // independently of each other: `StartScanAsync`'s `total = EndId - StartId + 1;
+    // if (total <= 0) return;` scans nothing for a reversed range, and `end < start` makes
+    // `(start..=end)` empty below, so the loop body — including the `total` division — never
+    // runs.
+    let start = unicast_target(start_id)?;
+    let end = unicast_target(end_id)?;
+    let total = i32::from(end) - i32::from(start) + 1;
+
     let mut service = live_service(&state).await?;
 
-    let start = start_id.clamp(1, i32::from(u8::MAX));
-    // Clamped independently of `start`, not up to it: `StartScanAsync`'s `total = EndId - StartId
-    // + 1; if (total <= 0) return;` scans nothing for a reversed range, and clamping `end` up to
-    // `start` would instead turn e.g. `1..=0` into `1..=1` and scan one id. With this bound,
-    // `end < start` makes `(start..=end)` empty below, so the loop body — including the `total`
-    // division — never runs.
-    let end = end_id.clamp(1, i32::from(u8::MAX));
-    let total = end - start + 1;
-
     let mut found = Vec::new();
-    for (step, id) in (start..=end).enumerate() {
+    for (step, target) in (start..=end).enumerate() {
+        let id = i32::from(target);
         scan_log(&app, id, ScanLogPhase::Probing, "", 0);
         let started = Instant::now();
-        let pinged = service.ping_device(id as u8).await;
+        let pinged = service.ping_device(target).await;
         let elapsed_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let device = match pinged {
             Ok(device) => device,
@@ -608,9 +611,9 @@ pub async fn device_get_motors(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Vec<MotorDto>, String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motors = service
         .get_motors(device_id)
         .await
@@ -628,9 +631,9 @@ pub async fn device_get_motor_state(
     device_id: i32,
     motors: Vec<MotorDto>,
 ) -> Result<Vec<MotorDto>, String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let mut current: Vec<CoreMotorState> = motors.iter().map(CoreMotorState::from).collect();
     let patches = service
         .get_motor_state(device_id)
@@ -655,9 +658,9 @@ pub async fn device_get_version(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<DeviceVersionDto, String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let packet = encode_get_version(HOST_ID, device_id);
     let outcome = service
         .send_binary_query(device_id, BinaryCommand::GetVersion, &packet)
@@ -693,9 +696,9 @@ pub async fn device_motion_ctrl(
     action: String,
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let action = parse_motion_action(&action)?;
 
     service
@@ -720,9 +723,9 @@ pub async fn device_move_motor(
     motor_id: i32,
     position: f64,
 ) -> Result<(), String> {
+    let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    let device_id = device_id.clamp(0, i32::from(u8::MAX)) as u8;
     let motor_id = motor_id.clamp(0, i32::from(u8::MAX)) as u8;
     let packet = encode_move(HOST_ID, device_id, motor_id, position);
 

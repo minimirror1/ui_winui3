@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
 import { completedAtText } from "@/lib/format";
 import {
   opsCompareStatusBrush,
@@ -132,12 +133,8 @@ function DeviceChip({
   );
 }
 
-/** The IDs a device can have: the range inputs' own `min`/`max`, and what the backend clamps to (a `u8`). */
-const DEVICE_ID_MIN = 0;
-const DEVICE_ID_MAX = 255;
-
 /**
- * What the ID select lists: every ID in `from..=to`, held to the 0–255 a device can have so a
+ * What the ID select lists: every ID in `from..=to`, held to the 1–254 a device can have so a
  * half-typed range ("1–99999999") stays a short list. The selected ID is always one of them — an
  * inverted range (mid-edit) holds none, and a `<select>` whose value matches no option shows its
  * first one instead: the wrong device, beside buttons that read and write the selected one.
@@ -181,6 +178,7 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
 export function DevicePane() {
   const { t, i18n } = useTranslation();
   const notReadHintId = useId();
+  const rangeErrorId = useId();
   const deviceRangeFrom = useOperatingHoursStore((state) => state.deviceRangeFrom);
   const deviceRangeTo = useOperatingHoursStore((state) => state.deviceRangeTo);
   const currentDeviceId = useOperatingHoursStore((state) => state.currentDeviceId);
@@ -254,6 +252,9 @@ export function DevicePane() {
   const sendAllFrom = Math.min(deviceRangeFrom, deviceRangeTo);
   const sendAllTo = Math.max(deviceRangeFrom, deviceRangeTo);
   const sendAllCount = sendAllTo - sendAllFrom + 1;
+  // A range end of 0 (the host) or 255 (every device) is not a device: the backend refuses it, so
+  // the range-wide buttons stay off and the note under the inputs says why.
+  const rangeInvalid = !isUnicastDeviceId(deviceRangeFrom) || !isUnicastDeviceId(deviceRangeTo);
   const failedSendIds = batchSendResults.filter((result) => !result.success).map((result) => result.deviceId);
   const batchPartial = failedSendIds.length > 0;
   // The failed-IDs sentence with the chips where `{{ids}}` goes, so word order stays the translation's.
@@ -326,8 +327,10 @@ export function DevicePane() {
             type="number"
             className="h-8! w-12 px-1 text-center tabular-nums"
             value={deviceRangeFrom}
-            min={0}
-            max={255}
+            min={DEVICE_ID_MIN}
+            max={DEVICE_ID_MAX}
+            aria-invalid={!isUnicastDeviceId(deviceRangeFrom) || undefined}
+            aria-describedby={rangeInvalid ? rangeErrorId : undefined}
             onChange={(event) => setDeviceRange(Number(event.target.value), deviceRangeTo)}
           />
           <span aria-hidden="true">–</span>
@@ -335,8 +338,10 @@ export function DevicePane() {
             type="number"
             className="h-8! w-12 px-1 text-center tabular-nums"
             value={deviceRangeTo}
-            min={0}
-            max={255}
+            min={DEVICE_ID_MIN}
+            max={DEVICE_ID_MAX}
+            aria-invalid={!isUnicastDeviceId(deviceRangeTo) || undefined}
+            aria-describedby={rangeInvalid ? rangeErrorId : undefined}
             onChange={(event) => setDeviceRange(deviceRangeFrom, Number(event.target.value))}
           />
         </label>
@@ -354,6 +359,11 @@ export function DevicePane() {
             {t("OperatingHours_Device_RereadShort")}
           </span>
         </Button>
+        {rangeInvalid && (
+          <p id={rangeErrorId} role="alert" className="basis-full text-xs text-[var(--danger)]">
+            {t("DeviceId_Invalid_Range")}
+          </p>
+        )}
       </div>
 
       <div className="space-y-1">
@@ -473,7 +483,7 @@ export function DevicePane() {
               ref={sendAllButtonRef}
               variant="outline"
               size="sm"
-              disabled={busy || !canSend}
+              disabled={busy || !canSend || rangeInvalid}
               aria-describedby={sendBlockedReasonId}
               aria-haspopup="dialog"
               onClick={() => setConfirmingSendAll(true)}
@@ -495,7 +505,7 @@ export function DevicePane() {
             <Button
               variant="outline"
               size="sm"
-              disabled={busy}
+              disabled={busy || rangeInvalid}
               onClick={() => void compareAllDevices()}
               className="grow"
             >
@@ -688,7 +698,7 @@ export function DevicePane() {
           </Button>
           {/* The one place a send-all starts. The wrapper closes the dialog once the click has started it. */}
           <span className="contents" onClick={() => setConfirmingSendAll(false)}>
-            <Button variant="danger" disabled={busy || !canSend} onClick={() => void sendToAllDevices()}>
+            <Button variant="danger" disabled={busy || !canSend || rangeInvalid} onClick={() => void sendToAllDevices()}>
               {t("OperatingHours_SendAll_Confirm", { count: sendAllCount })}
             </Button>
           </span>

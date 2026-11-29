@@ -15,10 +15,10 @@ use crate::settings::{write_json_atomic, SettingsError};
 
 /// The only format version this app writes or accepts without error.
 pub const SAVED_DEVICES_FORMAT_VERSION: u32 = 1;
-/// Same bound as `device_scan`'s clamp (`1..=u8::MAX`).
-pub const MIN_DEVICE_ID: i32 = 1;
-/// Same bound as `device_scan`'s clamp (`1..=u8::MAX`).
-pub const MAX_DEVICE_ID: i32 = 255;
+/// Same bound as `device_scan` accepts — the unicast ids, `acc_protocol::UNICAST_MIN`.
+pub const MIN_DEVICE_ID: i32 = acc_protocol::UNICAST_MIN as i32;
+/// Same bound as `device_scan` accepts — `acc_protocol::UNICAST_MAX`; 255 is broadcast.
+pub const MAX_DEVICE_ID: i32 = acc_protocol::UNICAST_MAX as i32;
 
 /// One entry of the saved list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +90,21 @@ pub fn load(path: &Path) -> Result<Option<SavedDeviceList>, SavedDevicesError> {
         });
     }
 
-    let devices = validate(list.devices).map_err(|err| match err {
+    // Older versions accepted id 255 (broadcast); drop such entries so the rest of the list
+    // still loads after upgrading. `validate` (and so `save`) stays strict.
+    let (devices, dropped): (Vec<SavedDevice>, Vec<SavedDevice>) = list
+        .devices
+        .into_iter()
+        .partition(|device| (MIN_DEVICE_ID..=MAX_DEVICE_ID).contains(&device.id));
+    if !dropped.is_empty() {
+        tracing::warn!(
+            path = %path.display(),
+            ids = ?dropped.iter().map(|device| device.id).collect::<Vec<_>>(),
+            "dropping saved devices with out-of-range ids"
+        );
+    }
+
+    let devices = validate(devices).map_err(|err| match err {
         SavedDevicesError::Invalid(reason) => SavedDevicesError::Corrupt {
             path: path.to_owned(),
             reason,
@@ -297,6 +311,66 @@ mod tests {
                 assert!(message.contains("256"));
             }
             other => panic!("expected Invalid, got {other:?}"),
+        }
+    }
+
+    /// q10-c3-5: 255 is the broadcast address, not a device — a saved entry for it could never
+    /// be scanned or adopted, so it is refused like 0.
+    #[test]
+    fn validate_rejects_broadcast_id_255_and_keeps_254() {
+        match validate(vec![device(255, "A")]) {
+            Err(SavedDevicesError::Invalid(message)) => {
+                assert!(message.contains("1-254"), "{message}")
+            }
+            other => panic!("expected Invalid, got {other:?}"),
+        }
+        assert!(validate(vec![device(254, "B")]).is_ok());
+    }
+
+    fn write_ids(path: &Path, ids: &[i32]) {
+        let devices: Vec<String> = ids
+            .iter()
+            .map(|id| format!(r#"{{"id": {id}, "name": "D{id}"}}"#))
+            .collect();
+        fs::write(
+            path,
+            format!(
+                r#"{{"version": 1, "savedAt": "2026-10-09T03:12:45Z", "devices": [{}]}}"#,
+                devices.join(", ")
+            ),
+        )
+        .expect("the saved-devices file");
+    }
+
+    /// q10-c3-5b: a list saved by an older version may hold id 255 — load drops it, keeps the rest.
+    #[test]
+    fn load_drops_legacy_out_of_range_ids_and_keeps_the_rest() {
+        let (_dir, path) = temp_file();
+        write_ids(&path, &[3, 255, 7]);
+
+        let loaded = load(&path).expect("a read").expect("the file exists");
+        assert_eq!(loaded.devices.iter().map(|d| d.id).collect::<Vec<_>>(), vec![3, 7]);
+    }
+
+    #[test]
+    fn load_with_only_id_255_is_an_empty_list_not_corrupt() {
+        let (_dir, path) = temp_file();
+        write_ids(&path, &[255]);
+
+        let loaded = load(&path).expect("not corrupt").expect("the file exists");
+        assert!(loaded.devices.is_empty());
+    }
+
+    #[test]
+    fn load_duplicate_ids_is_still_corrupt() {
+        let (_dir, path) = temp_file();
+        write_ids(&path, &[4, 255, 4]);
+
+        match load(&path) {
+            Err(SavedDevicesError::Corrupt { reason, .. }) => {
+                assert!(reason.contains("duplicate"), "{reason}")
+            }
+            other => panic!("expected Corrupt, got {other:?}"),
         }
     }
 
