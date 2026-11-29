@@ -99,7 +99,7 @@ export function ConnectionSection() {
         htmlFor="connection-section-port"
         description={
           status.connected
-            ? `${status.port} · ${status.baudRate}bps`
+            ? `${t("StatusBar_ConnectedPort", { port: status.port })} · ${status.baudRate}bps`
             : t("Status_Disconnected")
         }
       >

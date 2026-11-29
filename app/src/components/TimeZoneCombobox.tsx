@@ -160,7 +160,7 @@ export function TimeZoneCombobox({
                 onClick={() => pick(suggestion)}
                 // Same highlight as CountryCodeInput: the outline carries the arrow-key cue.
                 className={cn(
-                  "cursor-pointer break-keep px-2 py-1 text-sm",
+                  "cursor-pointer px-2 py-1 text-sm",
                   index === activeIndex &&
                     "bg-muted outline-2 -outline-offset-2 outline-primary",
                   suggestion.timeZoneId === value && "font-semibold",

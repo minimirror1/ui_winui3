@@ -60,11 +60,11 @@ describe("Settings — TimeSyncCard", () => {
     }
   });
 
-  it("sync now shows the synced server and signed correction", async () => {
+  it("sync now shows the synced server, the 24-hour last-sync time in the zone and signed correction", async () => {
     timeSyncNowMock.mockResolvedValue({
       isSynchronized: true,
       syncedServer: "time.windows.com",
-      lastSyncUtc: "2026-01-01T00:00:10.000Z",
+      lastSyncUtc: "2026-01-01T01:15:10.000Z",
       correctionSeconds: 10,
       lastError: null,
     });
@@ -77,7 +77,10 @@ describe("Settings — TimeSyncCard", () => {
 
     expect(timeSyncNowMock).toHaveBeenCalled();
     expect(screen.getByText(/인터넷 시간 서버.*time\.windows\.com/)).toBeInTheDocument();
-    expect(screen.getByText(/\+10\.00s/)).toBeInTheDocument();
+    const detail = screen.getByText(/\+10\.00s/);
+    // Same date-time style as the rest of the app (`formatDateTime`), not the old ISO `2026-01-01 10:15:10`.
+    expect(detail).toHaveTextContent("마지막 동기화: 2026. 1. 1. 10:15 ·");
+    expect(detail.textContent).not.toMatch(/오전|오후|2026-01-01/);
   });
 
   it("disables the button and shows a busy label while a sync is pending, then re-enables it", async () => {

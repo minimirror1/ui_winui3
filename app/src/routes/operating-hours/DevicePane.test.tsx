@@ -15,6 +15,7 @@ import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceRead
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
+import { intToPaddedId } from "@/lib/format";
 import { useOperatingHoursStore, type OpsServerDay } from "@/stores/operatingHoursStore";
 import { getTopic } from "@/manual";
 import { deferred } from "@/test/fixtures";
@@ -451,7 +452,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
     // Said in the UI language; the device's own word is the hover text.
-    expect(await screen.findByText(/^장치 003에 적용했어요 · \d{2}:\d{2}$/)).toHaveAttribute("title", "OK");
+    expect(await screen.findByText(/^장치 03에 적용했어요 · \d{2}:\d{2}$/)).toHaveAttribute("title", "OK");
     expect(screen.queryByText("OK")).not.toBeInTheDocument();
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
     expect(opsSendToDevice).toHaveBeenCalledWith(3, SENT_DAYS);
@@ -470,7 +471,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    const result = await screen.findByText("#003에 보내지 못했어요");
+    const result = await screen.findByText("#03에 보내지 못했어요");
     expect(result).toHaveAttribute("title", "Checksum mismatch.");
     expect(result.className).toContain("text-[var(--conn-critical)]");
     await readBackSettled();
@@ -482,7 +483,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    expect(await screen.findByText("#003에 보내지 못했어요")).toHaveAttribute(
+    expect(await screen.findByText("#03에 보내지 못했어요")).toHaveAttribute(
       "title",
       "Serial port is not connected.",
     );
@@ -636,7 +637,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       pending.resolve({ deviceId: 3, success: true, checksum: 9, message: "OK" });
     });
 
-    expect(await screen.findByText(/^장치 003에 적용했어요 · \d{2}:\d{2}$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^장치 03에 적용했어요 · \d{2}:\d{2}$/)).toBeInTheDocument();
     await readBackSettled();
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
   });
@@ -1358,7 +1359,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     fireEvent.click(rereadButton());
     await waitFor(() => expect(rereadButton()).toBeDisabled());
 
-    // Range 4–4: device #003 is outside it, so the selection moves to #004 and nothing reads it.
+    // Range 4–4: device #03 is outside it, so the selection moves to #04 and nothing reads it.
     fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "4" } });
 
     expect(screen.getByLabelText("읽을 장치 ID")).toHaveValue("4");
@@ -1369,7 +1370,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       pending.resolve(STORED);
     });
 
-    // Device #003's schedule does not show up under #004.
+    // Device #03's schedule does not show up under #04.
     expect(screen.queryByText("09:00")).not.toBeInTheDocument();
     expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
     expect(screen.getByText("읽기 전")).toBeInTheDocument();
@@ -1457,7 +1458,7 @@ describe("DevicePane — device ID select", () => {
     render(<DevicePane />);
 
     expect(idSelect().tagName).toBe("SELECT");
-    expect(optionLabels()).toEqual(["#002", "#003", "#004"]);
+    expect(optionLabels()).toEqual(["#02", "#03", "#04"]);
     expect(options().map((option) => option.value)).toEqual(["2", "3", "4"]);
     expect(idSelect()).toHaveValue("3");
     expect(idSelect()).toBeEnabled();
@@ -1472,7 +1473,7 @@ describe("DevicePane — device ID select", () => {
 
     const labels = optionLabels();
     expect(labels).toHaveLength(254);
-    expect(labels.slice(0, 3)).toEqual(["#001", "#002", "#003"]);
+    expect(labels.slice(0, 3)).toEqual(["#01", "#02", "#03"]);
     expect(labels[99]).toBe("#100");
     expect(labels[253]).toBe("#254");
     expect(idSelect()).toHaveValue("1");
@@ -1617,11 +1618,11 @@ describe("DevicePane — device ID select", () => {
       render(<DevicePane />);
 
       fireEvent.change(rangeInput("to"), { target: { value: "6" } });
-      expect(optionLabels()).toEqual(["#002", "#003", "#004", "#005", "#006"]);
+      expect(optionLabels()).toEqual(["#02", "#03", "#04", "#05", "#06"]);
       expect(idSelect()).toHaveValue("3");
 
       fireEvent.change(rangeInput("from"), { target: { value: "3" } });
-      expect(optionLabels()).toEqual(["#003", "#004", "#005", "#006"]);
+      expect(optionLabels()).toEqual(["#03", "#04", "#05", "#06"]);
       expect(idSelect()).toHaveValue("3");
       expect(deviceGetOperatingHours).not.toHaveBeenCalled();
     });
@@ -1632,7 +1633,7 @@ describe("DevicePane — device ID select", () => {
       fireEvent.change(rangeInput("to"), { target: { value: "8" } });
       fireEvent.change(rangeInput("from"), { target: { value: "5" } });
 
-      expect(optionLabels()).toEqual(["#005", "#006", "#007", "#008"]);
+      expect(optionLabels()).toEqual(["#05", "#06", "#07", "#08"]);
       expect(useOperatingHoursStore.getState().currentDeviceId).toBe(5);
       expect(idSelect()).toHaveValue("5");
       expect(deviceGetOperatingHours).not.toHaveBeenCalled();
@@ -1645,12 +1646,12 @@ describe("DevicePane — device ID select", () => {
       fireEvent.change(rangeInput("to"), { target: { value: "" } });
 
       const selected = useOperatingHoursStore.getState().currentDeviceId;
-      expect(optionLabels()).toEqual([`#${String(selected).padStart(3, "0")}`]);
+      expect(optionLabels()).toEqual([`#${intToPaddedId(selected)}`]);
       expect(idSelect()).toHaveValue(String(selected));
 
       // Typing the new end brings the list back.
       fireEvent.change(rangeInput("to"), { target: { value: "4" } });
-      expect(optionLabels()).toEqual(["#002", "#003", "#004"]);
+      expect(optionLabels()).toEqual(["#02", "#03", "#04"]);
       expect(idSelect()).toHaveValue(String(useOperatingHoursStore.getState().currentDeviceId));
     });
 
@@ -1661,7 +1662,7 @@ describe("DevicePane — device ID select", () => {
 
       // A device ID is 1–254 (the range inputs' own max; the backend refuses 0 and 255).
       expect(optionLabels()).toHaveLength(253);
-      expect(optionLabels()[0]).toBe("#002");
+      expect(optionLabels()[0]).toBe("#02");
       expect(optionLabels()[252]).toBe("#254");
       expect(idSelect()).toHaveValue("3");
     });
@@ -1722,7 +1723,7 @@ describe("DevicePane — device ID select", () => {
       within(idSelect("Device ID to read"))
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["#002", "#003", "#004"]);
+    ).toEqual(["#02", "#03", "#04"]);
   });
 
   it.each(["ko", "en"] as const)(
@@ -2022,12 +2023,12 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     // Partial: warning tone (not success), and the devices that missed it listed as chips.
     expect(await screen.findByText(/^1\/3대 적용 완료 · \d{2}:\d{2}$/)).toHaveAttribute("data-tone", "warning");
     expect(screen.getByText("실패:")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "#002" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#02" })).toBeInTheDocument();
     await readBackSettled();
-    expect(screen.queryByRole("button", { name: /^#003/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^#03/ })).not.toBeInTheDocument();
 
-    expect(screen.getByRole("button", { name: "#004" })).toHaveAttribute("title", "#004에 보내지 못했어요");
-    fireEvent.click(screen.getByRole("button", { name: "#004" }));
+    expect(screen.getByRole("button", { name: "#04" })).toHaveAttribute("title", "#04에 보내지 못했어요");
+    fireEvent.click(screen.getByRole("button", { name: "#04" }));
 
     expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);
     await readBackSettled(4);
@@ -2038,12 +2039,12 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     const pending = deferred<OperatingHoursWriteResultDto[]>();
     vi.mocked(opsSendToDeviceRange).mockReturnValueOnce(pending.promise);
     render(<DevicePane />);
-    expect(screen.getByRole("button", { name: /^#002/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^#02/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
     confirmSendAll();
 
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^#002/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^#02/ })).not.toBeInTheDocument());
     await act(async () => {
       pending.resolve([]);
     });
@@ -2073,14 +2074,14 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     act(() => useOperatingHoursStore.getState().closeCompare());
 
     expect(screen.getByText(/^최근 전체 비교 · \d\d:\d\d:\d\d$/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "#002 일치" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "#003 불일치" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "#004 응답 없음" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#02 일치" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#03 불일치" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#04 응답 없음" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "결과 다시 보기" }));
     expect(useOperatingHoursStore.getState().compareOpen).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "#004 응답 없음" }));
+    fireEvent.click(screen.getByRole("button", { name: "#04 응답 없음" }));
     expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);
     await readBackSettled(4);
   });
@@ -2104,7 +2105,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send to this device" }));
 
-    expect(await screen.findByText("Could not send to #003")).toHaveAttribute("title", "Checksum mismatch.");
+    expect(await screen.findByText("Could not send to #03")).toHaveAttribute("title", "Checksum mismatch.");
     await readBackSettled();
   });
 });

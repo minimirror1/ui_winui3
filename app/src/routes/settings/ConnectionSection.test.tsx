@@ -170,7 +170,7 @@ describe("Settings — Connection section", () => {
     });
     render(<ConnectionSection />);
 
-    expect(await screen.findByText("/tmp/ttyVD-gui · 115200bps")).toBeInTheDocument();
+    expect(await screen.findByText("/tmp/ttyVD-gui 연결됨 · 115200bps")).toBeInTheDocument();
   });
 
   it("shows disconnected text when there is no active connection", async () => {

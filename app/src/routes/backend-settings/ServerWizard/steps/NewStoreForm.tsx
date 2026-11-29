@@ -95,7 +95,7 @@ export function NewStoreFields({ form, onShowInList }: { form: NewStoreFormApi; 
           <p id="wizard-store-dup-title" className="text-sm font-semibold">
             {t("RegWizard_Store_DupConfirmTitle")}
           </p>
-          <p id="wizard-store-dup-desc" className="break-keep text-sm">
+          <p id="wizard-store-dup-desc" className="text-sm">
             {t("RegWizard_Store_DupConfirmBody", { name: draft.name.trim() })}
           </p>
           <div className="flex flex-wrap gap-2">

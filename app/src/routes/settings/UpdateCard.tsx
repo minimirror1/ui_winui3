@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import type { UpdateChannel, UpdateChannelSource, UpdateCheckProgress } from "@/ipc/updater";
+import { formatDateTime } from "@/lib/format";
 import {
   BUSY_LABEL_KEY,
   formatUpdateError,
@@ -150,7 +151,7 @@ export function UpdateCard() {
           label={t("Update_Field_LastCheck")}
           value={
             status?.lastCheckAt
-              ? new Date(status.lastCheckAt).toLocaleString(i18n.language)
+              ? formatDateTime(new Date(status.lastCheckAt), i18n.language)
               : t("Update_Never")
           }
         />

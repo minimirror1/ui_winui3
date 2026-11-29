@@ -393,6 +393,8 @@
   "MissingDevices_RetryNow": "Retry now",
   "TitleBar_DevBuild": "dev build",
   "StatusBar_Disconnected": "Disconnected",
+  "StatusBar_ConnectedPort": "{{port}} connected",
+  "StatusBar_ConnectedTitle": "Connected to {{port}} at {{baud}} bps",
   "StatusBar_Devices": "Devices {{responding}}/{{total}}",
   "StatusBar_Errors": "Errors {{count}}",
   "StopAll_Button": "Stop All",

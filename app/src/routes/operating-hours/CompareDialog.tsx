@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { opsCompareStatusBrush, opsDiffDayTextBrush, opsDiffHighlight } from "@/lib/color";
+import { intToPaddedId } from "@/lib/format";
 import type { OperatingHoursCompareDayDto } from "@/ipc/OperatingHoursCompareDayDto";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
@@ -60,7 +61,7 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
         className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left"
         onClick={() => setExpanded((value) => !value)}
       >
-        <span className="font-mono text-sm">#{String(result.deviceId).padStart(3, "0")}</span>
+        <span className="font-mono text-sm">#{intToPaddedId(result.deviceId)}</span>
         <span
           className="rounded-full px-2 py-0.5 text-xs font-medium"
           style={{ backgroundColor: opsCompareStatusBrush(result.status), color: "var(--ops-status-badge-fg)" }}
@@ -127,7 +128,7 @@ export function CompareDialog() {
   const title =
     compareIsBatch || compareResults.length !== 1
       ? t("OperatingHours_Compare_TitleBatch")
-      : t("OperatingHours_Compare_TitleSingle", { deviceId: String(compareResults[0]?.deviceId ?? 0).padStart(3, "0") });
+      : t("OperatingHours_Compare_TitleSingle", { deviceId: intToPaddedId(compareResults[0]?.deviceId ?? 0) });
 
   const footer =
     compareResults.length === 0

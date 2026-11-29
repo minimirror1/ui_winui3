@@ -181,7 +181,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               }
             }}
           />
-          <p id="wizard-store-country-help" className="break-keep text-xs text-muted-foreground">
+          <p id="wizard-store-country-help" className="text-xs text-muted-foreground">
             {typedCode
               ? t("RegWizard_Store_CountryHelpNamed", { name: countryName(typedCode, i18n.language) })
               : t("RegWizard_Store_CountryHelp")}

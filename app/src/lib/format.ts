@@ -38,3 +38,25 @@ export function intToPaddedId(value: number): string {
 export function completedAtText(at: number | Date, language: string): string {
   return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
 }
+
+/**
+ * A date and time, 24-hour, in the language's own order and separators — the one date-time style
+ * across the app (`2026. 11. 30. 10:15`, `11/30/2026, 10:15`), never 오전/오후 or AM/PM. `timeZone`
+ * shows it in that zone (a store's), else the viewer's; a zone the runtime does not know falls back
+ * to the viewer's.
+ */
+export function formatDateTime(date: number | Date, language: string, timeZone?: string | null): string {
+  const options: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  };
+  try {
+    return new Intl.DateTimeFormat(language, { ...options, timeZone: timeZone || undefined }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(language, options).format(date);
+  }
+}

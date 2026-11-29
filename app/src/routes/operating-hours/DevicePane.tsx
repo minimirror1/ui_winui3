@@ -9,7 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
-import { completedAtText } from "@/lib/format";
+import { completedAtText, intToPaddedId } from "@/lib/format";
 import {
   opsCompareStatusBrush,
   opsDeviceStatusBadgeBrush,
@@ -80,9 +80,9 @@ function DeviceValue({ diff, className, children }: { diff: boolean; className?:
   );
 }
 
-/** `#003` — how the pane writes a device ID everywhere (select, chips, results). */
+/** `#03` — how the pane writes a device ID everywhere (select, chips, results); same digits as the dashboard. */
 function deviceIdText(id: number): string {
-  return `#${String(id).padStart(3, "0")}`;
+  return `#${intToPaddedId(id)}`;
 }
 
 /** The compare dialog's status names, for the chips under the bar after a compare-all. */
@@ -436,7 +436,7 @@ export function DevicePane() {
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
               <p
                 id={notReadHintId}
-                className="break-keep rounded-md border border-border bg-background px-3 py-2 text-center text-xs text-muted-foreground shadow-sm"
+                className="rounded-md border border-border bg-background px-3 py-2 text-center text-xs text-muted-foreground shadow-sm"
               >
                 {t("OperatingHours_Device_NotReadHint", { button: t("OperatingHours_Device_Reread") })}
               </p>
@@ -453,7 +453,7 @@ export function DevicePane() {
             role={deviceReadError === "notStored" ? "status" : "alert"}
             title={readErrorTitle}
             className={cn(
-              "break-keep px-1 text-xs",
+              "px-1 text-xs",
               deviceReadError === "notStored"
                 ? "text-muted-foreground"
                 : "text-[var(--conn-critical)]",
@@ -523,7 +523,7 @@ export function DevicePane() {
       <div className="space-y-2">
         {sendBlockedReason !== null && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs">
-            <p id={SEND_BLOCKED_REASON_ID} className="break-keep">
+            <p id={SEND_BLOCKED_REASON_ID}>
               {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
             </p>
             {/* A reload only helps a load that has not succeeded; invalid rows are fixed in the edit column. */}
@@ -545,7 +545,7 @@ export function DevicePane() {
         )}
 
         {canSend && hasUnsavedEdits && (
-          <p className="break-keep text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t("OperatingHours_Device_SendIncludesUnsaved")}
           </p>
         )}
@@ -574,7 +574,7 @@ export function DevicePane() {
           >
             {deviceSendResult.success && <CircleCheck size={14} aria-hidden="true" className="shrink-0" />}
             {t(deviceSendResult.success ? "OperatingHours_Device_SendOk" : "OperatingHours_Device_SendFailed", {
-              deviceId: String(deviceSendResult.deviceId).padStart(3, "0"),
+              deviceId: intToPaddedId(deviceSendResult.deviceId),
               time: completedAtText(deviceSendResult.at, i18n.language),
             })}
           </p>
@@ -620,7 +620,7 @@ export function DevicePane() {
                 deviceId={id}
                 mark="✕"
                 color="var(--conn-critical)"
-                statusLabel={t("OperatingHours_Device_SendFailed", { deviceId: String(id).padStart(3, "0") })}
+                statusLabel={t("OperatingHours_Device_SendFailed", { deviceId: intToPaddedId(id) })}
                 hideStatus
                 disabled={busy}
                 onSelect={setCurrentDeviceId}
@@ -688,7 +688,7 @@ export function DevicePane() {
             })}
           </dl>
           {hasUnsavedEdits && (
-            <p role="status" className="break-keep border-l-2 border-[var(--ops-diff)] pl-2 text-xs font-medium">
+            <p role="status" className="border-l-2 border-[var(--ops-diff)] pl-2 text-xs font-medium">
               {t("OperatingHours_Device_SendIncludesUnsaved")}
             </p>
           )}

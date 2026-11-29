@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/format";
 import { searchCountries } from "@/lib/regionSearch";
 import type { Created } from "./machine";
 
@@ -8,7 +9,7 @@ export const WIZARD_PATH = "/setup/server/connect";
 
 /** A saved-progress timestamp for "{{date}}에 … 단계까지". */
 export function formatSavedAt(savedAt: number, language: string): string {
-  return new Date(savedAt).toLocaleString(language, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return formatDateTime(savedAt, language);
 }
 
 /** The UI-language name of a country code (`KR` → `대한민국`), or the code itself. */

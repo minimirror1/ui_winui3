@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatDateTime } from "@/lib/format";
 import { clockTimeText, minutesToTimeInputValue, modifiedAtText } from "./time";
 
 describe("clockTimeText", () => {
@@ -28,29 +29,26 @@ describe("minutesToTimeInputValue", () => {
   });
 });
 
-/** ICU may put a narrow no-break space before AM/PM; the tests read any space as one. */
-const spaces = (text: string) => text.replace(/\s/g, " ");
-
 describe("modifiedAtText", () => {
   const ISO = "2026-02-25T01:49:43.727Z";
 
   it("shows the instant in the store's zone, not as the raw ISO text", () => {
-    expect(modifiedAtText(ISO, "ko", "Asia/Seoul")).toBe("2026. 2. 25. 오전 10:49");
-    expect(spaces(modifiedAtText(ISO, "en", "Asia/Seoul"))).toBe("Feb 25, 2026, 10:49 AM");
+    expect(modifiedAtText(ISO, "ko", "Asia/Seoul")).toBe("2026. 2. 25. 10:49");
+    expect(modifiedAtText(ISO, "en", "Asia/Seoul")).toBe("2/25/2026, 10:49");
   });
 
   it("follows the zone: the same instant is still the 24th in New York", () => {
-    expect(spaces(modifiedAtText(ISO, "en", "America/New_York"))).toBe("Feb 24, 2026, 8:49 PM");
+    expect(modifiedAtText(ISO, "en", "America/New_York")).toBe("2/24/2026, 20:49");
   });
 
   it("uses the viewer's zone when the store has none", () => {
-    const viewer = new Intl.DateTimeFormat("ko", { dateStyle: "medium", timeStyle: "short" }).format(new Date(ISO));
+    const viewer = formatDateTime(new Date(ISO), "ko");
     expect(modifiedAtText(ISO, "ko", null)).toBe(viewer);
     expect(modifiedAtText(ISO, "ko", "")).toBe(viewer);
   });
 
   it("uses the viewer's zone when the store's zone is not one the runtime knows", () => {
-    const viewer = new Intl.DateTimeFormat("ko", { dateStyle: "medium", timeStyle: "short" }).format(new Date(ISO));
+    const viewer = formatDateTime(new Date(ISO), "ko");
     expect(modifiedAtText(ISO, "ko", "Mars/Olympus_Mons")).toBe(viewer);
   });
 

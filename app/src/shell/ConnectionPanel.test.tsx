@@ -208,7 +208,10 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "COM3 · 115200bps" }));
+    // The chip reads 「COM3 연결됨」; the baud rate moves to its tooltip (N-3).
+    const chip = screen.getByRole("button", { name: "COM3 연결됨" });
+    expect(chip).toHaveAttribute("title", "COM3에 115200bps로 연결돼 있어요");
+    fireEvent.click(chip);
     await act(async () => {
       await Promise.resolve();
     });

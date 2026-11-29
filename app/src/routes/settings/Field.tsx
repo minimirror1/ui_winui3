@@ -30,8 +30,8 @@ export function Field({
 
   return (
     <div className="flex items-center justify-between gap-4">
-      {/* `break-keep`: Korean wraps at spaces, not mid-word; the text column takes the free width. */}
-      <div className="min-w-0 flex-1 break-keep">
+      {/* The text column takes the free width (Korean keep-all wrapping is global, `app.css`). */}
+      <div className="min-w-0 flex-1">
         <label htmlFor={id} className="text-sm">
           {label}
         </label>

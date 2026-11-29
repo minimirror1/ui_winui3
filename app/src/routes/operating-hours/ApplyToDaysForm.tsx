@@ -152,7 +152,7 @@ export function ApplyToDaysForm({
         </div>
       </div>
       {equalTimes && (
-        <p id={equalTimesId} role="alert" className="break-keep text-sm text-[var(--conn-critical)]">
+        <p id={equalTimesId} role="alert" className="text-sm text-[var(--conn-critical)]">
           {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Apply_Closed") })}
         </p>
       )}

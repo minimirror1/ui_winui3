@@ -136,7 +136,9 @@ describe("ServerPane — the schedule's modified time (S4)", () => {
     const { container } = render(<ServerPane />);
 
     const time = container.querySelector("time");
-    expect(time).toHaveTextContent("수정 2026. 2. 25. 오전 10:49");
+    // 24-hour like every other date in the app (q10-c8-3): 10:49, not 「오전 10:49」.
+    expect(time).toHaveTextContent("수정 2026. 2. 25. 10:49");
+    expect(time?.textContent).not.toMatch(/오전|오후/);
     expect(time).toHaveAttribute("dateTime", SCHEDULE.modifiedAt);
     expect(time).toHaveAttribute("title", SCHEDULE.modifiedAt);
     // Name, ID, zone and the time share the one meta line under the title.
@@ -154,7 +156,7 @@ describe("ServerPane — the schedule's modified time (S4)", () => {
 
     const { container } = render(<ServerPane />);
 
-    expect(container.querySelector("time")?.textContent?.replace(/\s/g, " ")).toBe("Modified Feb 25, 2026, 10:49 AM");
+    expect(container.querySelector("time")?.textContent?.replace(/\s/g, " ")).toBe("Modified 2/25/2026, 10:49");
   });
 
   it("leaves the time out when the schedule has none", () => {

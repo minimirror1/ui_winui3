@@ -20,7 +20,7 @@ devices. It has three areas.
 ## Connection settings {#연결-설정}
 
 - **COM Port** — pick a port from the list. Under the label the current state shows as
-  `COM3 · 115200bps` or **Disconnected**.
+  `COM3 connected · 115200bps` or **Disconnected**.
 - **Connect** button — opens the **Connection status** panel with the chosen port filled in.
   The connection itself is made in that panel.
 - **Baud Rate** — the communication speed. It has to match the device setting. Usually `115200`.

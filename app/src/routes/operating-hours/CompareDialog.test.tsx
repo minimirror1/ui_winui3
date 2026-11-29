@@ -161,7 +161,7 @@ describe("CompareDialog", () => {
     // Match rows start collapsed.
     expect(screen.queryByText("09:00 – 22:00")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /#001/ }));
+    fireEvent.click(screen.getByRole("button", { name: /#01/ }));
     // Server and device columns both show the matching value.
     const matchCells = screen.getAllByText("09:00 – 22:00");
     expect(matchCells).toHaveLength(2);

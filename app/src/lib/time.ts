@@ -10,6 +10,7 @@
  * accepts any IANA id chrono-tz knows (`timezone::normalize_time_zone_id`).
  */
 
+import { formatDateTime } from "./format";
 import { TIME_ZONE_DATA } from "./timeZoneData";
 
 export interface TimeZoneOption {
@@ -132,11 +133,12 @@ export function formatBadgeClock(timeZoneId: string | null | undefined, utcNow: 
   return localDateTimeParts(option.timeZoneId, utcNow).time;
 }
 
-/** `"2026-07-15 02:30:45"` in `timeZoneId` — no zone label, no offset. `TimeSyncCard`'s last-sync line. */
-export function formatLocalDateTime(timeZoneId: string | null | undefined, date: Date): string {
-  const option = findByTimeZoneIdOrDefault(timeZoneId);
-  const { date: datePart, time } = localDateTimeParts(option.timeZoneId, date);
-  return `${datePart} ${time}`;
+/**
+ * `formatDateTime` (`2026. 7. 15. 02:30`) in `timeZoneId` — no zone label, no offset. `TimeSyncCard`'s
+ * last-sync line.
+ */
+export function formatLocalDateTime(timeZoneId: string | null | undefined, date: Date, language: string): string {
+  return formatDateTime(date, language, findByTimeZoneIdOrDefault(timeZoneId).timeZoneId);
 }
 
 function format(

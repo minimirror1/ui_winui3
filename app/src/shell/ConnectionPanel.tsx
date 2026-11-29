@@ -41,8 +41,9 @@ function pushRecentPort(port: string): string[] {
 /**
  * Port of `MainWindow.xaml:76-164`'s connection Flyout — now opened from the operator status bar
  * (`shell/TitleBar.tsx`) instead of the nav rail. The trigger *is* the status bar's connection
- * line (`port · baudbps`, or disconnected), and the dropdown anchors below it (`top-full`, since
- * the title bar sits at the window's top edge, unlike the old bottom-anchored rail popover).
+ * line (`COM3 연결됨`, baud rate in its tooltip; or disconnected), and the dropdown anchors below it
+ * (`top-full`, since the title bar sits at the window's top edge, unlike the old bottom-anchored rail
+ * popover).
  * `openConnectionPanel()` (`shell/connectionPanelEvents.ts`) lets other spots (an auto-connect failure,
  * etc.) open this same panel, so there is only one connect surface in the app. Baud rate
  * (`lib/baudRates.ts`, previously Settings-only) and recent ports (frontend-only, `localStorage`)
@@ -178,9 +179,13 @@ export function ConnectionPanel() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
-        title={status.connected ? t("Status_Connected") : t("Status_Disconnected")}
+        title={
+          status.connected
+            ? t("StatusBar_ConnectedTitle", { port: status.port, baud: status.baudRate })
+            : t("Status_Disconnected")
+        }
       >
-        {status.connected ? `${status.port} · ${status.baudRate}bps` : t("StatusBar_Disconnected")}
+        {status.connected ? t("StatusBar_ConnectedPort", { port: status.port }) : t("StatusBar_Disconnected")}
       </Button>
 
       {open && (

@@ -249,7 +249,7 @@ export function ServerPane() {
                 <span
                   key="status"
                   title={errorTitle}
-                  className="inline-flex items-center gap-1 break-keep font-medium"
+                  className="inline-flex items-center gap-1 font-medium"
                   style={{ color: TONE.fault.text }}
                 >
                   <CircleX size={13} aria-hidden="true" className="shrink-0" style={{ color: TONE.fault.fill }} />
@@ -301,7 +301,7 @@ export function ServerPane() {
             </span>
           </Button>
           {editLock && (
-            <p id={editLockId} className="break-keep text-xs text-muted-foreground">
+            <p id={editLockId} className="text-xs text-muted-foreground">
               {t(EDIT_LOCK_KEY[editLock])}
             </p>
           )}
@@ -448,14 +448,14 @@ export function ServerPane() {
                 key={day.dayKey}
                 id={equalTimeDayMessageId(day.dayKey)}
                 role="alert"
-                className="break-keep text-sm text-[var(--conn-critical)]"
+                className="text-sm text-[var(--conn-critical)]"
               >
                 {`${t(dayLabelKey(day.dayKey))}: ${t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Column_Closed") })}`}
               </p>
             ))}
             {/* Overnight or past 23:59: one note naming every such day; it blocks the sends like the lines above. */}
             {invalidHoursDays.length > 0 && (
-              <p id={invalidHoursId} role="alert" className="break-keep text-sm text-[var(--conn-critical)]">
+              <p id={invalidHoursId} role="alert" className="text-sm text-[var(--conn-critical)]">
                 {`${invalidHoursDays.map((day) => t(dayLabelKey(day.dayKey))).join(", ")}: ${t("OperatingHours_Error_InvalidHours")}`}
               </p>
             )}
@@ -468,7 +468,7 @@ export function ServerPane() {
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <p
             className={cn(
-              "break-keep text-xs",
+              "text-xs",
               isDirty ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >

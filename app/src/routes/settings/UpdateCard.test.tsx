@@ -179,14 +179,17 @@ describe("Settings — UpdateCard", () => {
     expect(installButton()).toBeDisabled();
   });
 
-  it("shows the current version, channel and the last check in the viewer's locale — or 'never'", () => {
+  it("shows the current version, channel and the last check as a 24-hour local date-time — or 'never'", () => {
     render(<UpdateCard />);
 
-    show({ currentVersion: "1.1.19", channel: "stable", lastCheckAt: "2026-11-10T01:02:03Z", state: "upToDate" });
+    // 10:15 in the viewer's own zone, whatever zone the test runs in.
+    const lastCheckAt = new Date(2026, 10, 10, 10, 15, 3).toISOString();
+    show({ currentVersion: "1.1.19", channel: "stable", lastCheckAt, state: "upToDate" });
 
     expect(screen.getByText("1.1.19")).toBeInTheDocument();
     expect(channelSelect()).toHaveValue("stable");
-    expect(screen.getByText(new Date("2026-11-10T01:02:03Z").toLocaleString("ko"))).toBeInTheDocument();
+    const lastCheck = screen.getByText("2026. 11. 10. 10:15");
+    expect(lastCheck.textContent).not.toMatch(/오전|오후/);
 
     show({ lastCheckAt: null });
     expect(screen.getByText("확인한 적 없음")).toBeInTheDocument();

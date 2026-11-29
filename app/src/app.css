@@ -418,6 +418,17 @@ body {
     outline-offset: 2px;
     box-shadow: 0 0 0 2px hsl(var(--ring-halo));
   }
+
+  /*
+   * Korean wraps at spaces, never mid-word (q10-c8-3) — app-wide, so toasts, alerts, dialogs and
+   * empty states need no per-element `break-keep`. `overflow-wrap: anywhere` still breaks a long
+   * unspaced run (hex dump, file path, URL) instead of overflowing its box. `<html lang>` follows
+   * the UI language (`i18n/index.ts`).
+   */
+  :lang(ko) body {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
 }
 
 /*

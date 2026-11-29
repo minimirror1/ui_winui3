@@ -64,7 +64,7 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
     ? status.lastError
       ? t("TimeSync_ConnectFailed")
       : t("TimeSync_NeverSynced")
-    : formatSyncedDetail(t, status, timeZoneId);
+    : formatSyncedDetail(t, status, timeZoneId, i18n.language);
   const detailTitle = !status.isSynchronized && status.lastError ? status.lastError : undefined;
 
   const correctedNow = new Date(now.getTime() + status.correctionSeconds * 1000);
@@ -101,9 +101,10 @@ function formatSyncedDetail(
   t: (key: string) => string,
   status: TimeSyncStatusDto,
   timeZoneId: string,
+  language: string,
 ): string {
   const lastSyncLocal = status.lastSyncUtc
-    ? formatLocalDateTime(timeZoneId, new Date(status.lastSyncUtc))
+    ? formatLocalDateTime(timeZoneId, new Date(status.lastSyncUtc), language)
     : "-";
   const sign = status.correctionSeconds >= 0 ? "+" : "-";
   const correction = `${sign}${Math.abs(status.correctionSeconds).toFixed(2)}s`;

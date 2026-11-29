@@ -203,7 +203,7 @@ export function CountryCodeInput({
               // keys. The --muted fill alone is ~1.1–1.3:1 against the list; the outline carries it
               // (and, unlike a box-shadow ring, survives forced-colors mode).
               className={cn(
-                "cursor-pointer break-keep px-2 py-1 text-sm",
+                "cursor-pointer px-2 py-1 text-sm",
                 index === activeIndex &&
                   "bg-muted outline-2 -outline-offset-2 outline-primary",
               )}

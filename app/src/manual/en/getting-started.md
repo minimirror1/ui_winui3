@@ -43,8 +43,8 @@ manual. All the ways in are collected [below](#manual).
 
 ### Connection chip {#connection-chip}
 
-This is the serial connection state. When connected it shows the port and baud rate, like
-`COM3 · 115200bps`; when not connected it shows **Disconnected**. Press it to unfold the
+This is the serial connection state. When connected it shows the port, like `COM3 connected`;
+when not connected it shows **Disconnected**. Hover over the chip to see the baud rate. Press it to unfold the
 **Connection status** panel, where you can connect or disconnect right away. For details, see
 [Serial connection settings](manual:serial-connection#연결-패널).
 
