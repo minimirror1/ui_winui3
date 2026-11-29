@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { StopAllButton } from "./StopAllButton";
 import { HelpSheet } from "@/components/HelpSheet";
+import i18n from "@/i18n";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
@@ -198,14 +199,74 @@ describe("StopAllButton — result toast", () => {
     mockMotionCtrl.mockImplementation(async (id) => (id === 2 ? null : makeDevice({ id })));
     renderButton();
 
-    fireEvent.click(screen.getByRole("button", { name: "전체 정지" }));
+    fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "정지" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "3대 장치 정지" }));
     });
 
     expect(mockMotionCtrl).toHaveBeenCalledTimes(3);
     expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
       "2대 정지, 1대 응답 없음 (장치 02)",
     ]);
+  });
+});
+
+describe("StopAllButton — count label and shortcut hint", () => {
+  function setDevices(ids: number[]) {
+    useDeviceStore.setState({
+      devices: Object.fromEntries(ids.map((id) => [id, makeDevice({ id })])),
+      order: ids,
+    });
+  }
+
+  afterEach(async () => {
+    useDeviceStore.setState({ devices: {}, order: [] });
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("names the number of devices stopAll() will stop, on the button and in the confirm dialog", () => {
+    setDevices([1, 2, 3]);
+    renderButton();
+
+    fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
+
+    const dialog = screen.getByRole("dialog", { name: "전체 정지 확인" });
+    expect(within(dialog).getByRole("button", { name: "3대 장치 정지" })).toBeInTheDocument();
+    expect(within(dialog).getByText("연결된 장치 3대의 동작을 바로 멈춰요. 계속할까요?")).toBeInTheDocument();
+  });
+
+  it("falls back to 전체 정지 with no devices", () => {
+    renderButton();
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 정지" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "정지" })).toBeInTheDocument();
+    expect(within(dialog).getByText("연결된 모든 장치의 동작을 바로 멈춰요. 계속할까요?")).toBeInTheDocument();
+  });
+
+  it("announces Escape via aria-keyshortcuts and shows a decorative Esc key cap", () => {
+    renderButton();
+
+    const button = screen.getByRole("button", { name: "전체 정지" });
+    expect(button).toHaveAttribute("aria-keyshortcuts", "Escape");
+    const kbd = button.querySelector("kbd");
+    expect(kbd).toHaveTextContent("Esc");
+    expect(kbd).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each([
+    [[1], "Stop 1 device"],
+    [[1, 2, 3], "Stop 3 devices"],
+  ])("uses the English plural for %j", async (ids, label) => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    setDevices(ids);
+    renderButton();
+
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
   });
 });

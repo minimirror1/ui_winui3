@@ -116,6 +116,18 @@ describe("DeviceCard", () => {
     expect(playMotion).toHaveBeenCalledWith(3);
   });
 
+  it("the 재생 button announces its Space shortcut and hints it in the tooltip", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    const play = screen.getByRole("button", { name: "재생" });
+    expect(play).toHaveAttribute("aria-keyshortcuts", "Space");
+    expect(play).toHaveAttribute("title", "Space 키로 재생/일시정지");
+  });
+
   it("renders the 상세 › hint", () => {
     render(
       <MemoryRouter>

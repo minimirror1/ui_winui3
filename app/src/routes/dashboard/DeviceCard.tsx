@@ -178,7 +178,14 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
 
       <div className="mt-auto flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Button size="sm" className="gap-1.5" disabled={pending} onClick={() => void handlePlayPause()}>
+          <Button
+            size="sm"
+            className="gap-1.5"
+            aria-keyshortcuts="Space"
+            title={t("DeviceCard_PlayPauseShortcutHint")}
+            disabled={pending}
+            onClick={() => void handlePlayPause()}
+          >
             {pending ? (
               <Loader2 size={14} className="animate-spin" aria-hidden="true" />
             ) : isPlaying ? (

@@ -101,6 +101,30 @@ describe("HelpSheet", () => {
     expect(screen.getByText(topic.firmware!)).toBeInTheDocument();
   });
 
+  it("lists the real keyboard shortcuts (F1, Esc, Space and the screen-local ones) behind a 키보드 단축키 toggle", () => {
+    render(
+      <MemoryRouter>
+        <HelpSheet />
+      </MemoryRouter>,
+    );
+
+    act(() => {
+      useHelpStore.getState().open({ topicId: "getting-started" });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "키보드 단축키" }));
+
+    const dialog = screen.getByRole("dialog");
+    const keys = Array.from(dialog.querySelectorAll("dt")).map((dt) =>
+      Array.from(dt.querySelectorAll("kbd"))
+        .map((kbd) => kbd.textContent)
+        .join("+"),
+    );
+    expect(keys).toEqual(["F1", "Esc", "Space", "Ctrl+Z", "Alt+←", "Esc", "Enter"]);
+    expect(within(dialog).getByText("현재 화면 도움말 (대화상자가 열려 있으면 동작 안 함)")).toBeInTheDocument();
+    expect(within(dialog).getByText(/^전체 정지 확인 창 열기 \(입력 중이거나 대화상자가 열려 있으면 동작 안 함/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^재생\/일시정지 \(대시보드에서 장치 카드 안에 포커스가 있을 때/)).toBeInTheDocument();
+  });
+
   it("Esc closes the sheet via the shared Dialog", () => {
     render(
       <MemoryRouter>

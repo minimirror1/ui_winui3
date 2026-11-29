@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
 import { intToPaddedId } from "@/lib/format";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -10,7 +11,9 @@ import { isFormControl } from "./isFormControl";
 /**
  * 전체 정지 — the status bar's danger "stop all" button: a confirm dialog (openable by click or
  * the global Escape shortcut) that calls `deviceStore.stopAll()` once and reports the result as a
- * single summary toast. Mounted once from `TitleBar`'s operator status bar.
+ * single summary toast. Mounted once from `TitleBar`'s operator status bar. The labels name the scope
+ * — the count of `deviceStore.order`, the exact list `stopAll()` iterates — and fall back to the
+ * generic 「전체 정지」 when that list is empty.
  *
  * The Escape shortcut is deliberately narrow: it stays out of the way while the user is typing
  * (focus or the event target is a form control — Escape there means "cancel this edit", not
@@ -30,6 +33,7 @@ export function StopAllButton() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const count = useDeviceStore((state) => state.order.length);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -77,21 +81,35 @@ export function StopAllButton() {
 
   return (
     <>
-      <Button variant="danger" size="sm" disabled={pending} onClick={() => setOpen(true)}>
-        {t("StopAll_Button")}
+      {/* `min-w-0` + a truncating label so a long count label shrinks inside the crowded title bar
+          instead of pushing it wider; the key cap only shows from `lg` up, where there is room. */}
+      <Button
+        variant="danger"
+        size="sm"
+        className="min-w-0 max-w-48 shrink gap-1.5"
+        aria-keyshortcuts="Escape"
+        disabled={pending}
+        onClick={() => setOpen(true)}
+      >
+        <span className="truncate">{count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_Button")}</span>
+        <Kbd tone="inherit" aria-hidden="true" className="hidden shrink-0 lg:inline-flex">
+          Esc
+        </Kbd>
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogHeader>
           <DialogTitle>{t("StopAll_ConfirmTitle")}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("StopAll_ConfirmBody")}</p>
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">
+          {count > 0 ? t("StopAll_ConfirmBodyCount", { count }) : t("StopAll_ConfirmBody")}
+        </p>
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={() => setOpen(false)}>
             {t("StopAll_CancelButton")}
           </Button>
           <Button variant="danger" disabled={pending} onClick={() => void handleConfirm()}>
-            {t("StopAll_ConfirmButton")}
+            {count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_ConfirmButton")}
           </Button>
         </DialogFooter>
       </Dialog>
