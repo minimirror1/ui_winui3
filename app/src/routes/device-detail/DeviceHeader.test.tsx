@@ -128,7 +128,8 @@ describe("DeviceHeader", () => {
     expect(screen.getByText("통신")).toBeInTheDocument();
     expect((screen.getByText("통신").nextSibling as HTMLElement).style.color).toBe("hsl(var(--foreground))");
     expect((screen.getByText("릴레이").nextSibling as HTMLElement).style.color).toBe("hsl(var(--foreground))");
-    expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("var(--tone-active)");
+    // The Play badge would repeat the big "재생 중" word, so it is not rendered (V4).
+    expect(screen.queryByText("재생")).toBeNull();
 
     const accentBar = screen.getByTestId("device-header-accent");
     expect(accentBar.dataset.tone).toBe("active");
@@ -147,14 +148,46 @@ describe("DeviceHeader", () => {
     expect(screen.getByTestId("device-header-accent").style.backgroundColor).toBe("var(--tone-fault)");
   });
 
-  it("gives Paused its own badge word so it cannot contradict the status word", () => {
+  it("shows Paused once, as the status word, with no duplicate Play badge", () => {
     renderHeader({ ...DEVICE, motionState: "Paused" });
 
-    expect(screen.getByText("재생").nextSibling).toHaveTextContent("일시정지");
-    expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("var(--tone-active)");
+    expect(screen.queryByText("재생")).toBeNull();
+    expect(screen.getAllByText("일시정지")).toHaveLength(1);
     expect(
       screen.getByText("일시정지", { selector: ".text-2xl.font-bold" }),
     ).toBeInTheDocument();
+  });
+
+  // V4 (reaudit-c8): the status word must not appear twice; Com/Relay stay.
+  it.each([
+    ["Playing", "재생 중"],
+    ["Paused", "일시정지"],
+    ["Stopped", "정지"],
+  ])("drops the Play badge for a healthy %s device but keeps Com and Relay", (motionState, word) => {
+    renderHeader({ ...DEVICE, isConnected: true, hasError: false, motionState });
+
+    expect(screen.getAllByText(word)).toHaveLength(1);
+    expect(screen.queryByText("재생")).toBeNull();
+    expect(screen.getByText("통신")).toBeInTheDocument();
+    expect(screen.getByText("릴레이")).toBeInTheDocument();
+  });
+
+  it("keeps the Play badge when an error outranks the motion word", () => {
+    renderHeader({ ...DEVICE, isConnected: true, hasError: true, motionState: "Playing" });
+
+    expect(screen.getByText("재생").nextSibling).toHaveTextContent("재생 중");
+    expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("var(--tone-active)");
+  });
+
+  it("draws the header as a bordered, clipped card with the stripe on its inner left edge", () => {
+    const { container } = renderHeader({ ...DEVICE, isConnected: true, hasError: true });
+
+    const accent = screen.getByTestId("device-header-accent");
+    const card = accent.parentElement as HTMLElement;
+    expect(card).toBe(container.querySelector(".rounded-lg"));
+    expect(card).toHaveClass("relative", "overflow-hidden", "rounded-lg", "border", "border-border", "bg-card");
+    expect(accent).toHaveClass("absolute", "inset-y-0", "left-0");
+    expect(accent).toHaveAttribute("aria-hidden", "true");
   });
 
   it("renders disconnected/OFF as offline grey and Stopped as neutral", () => {

@@ -29,3 +29,48 @@ describe("serial-monitor Toolbar — auto-scroll label spacing", () => {
     expect(group.className).toContain("flex-wrap");
   });
 });
+
+/**
+ * V7 (reaudit-c8): static `w-px` dividers sat inside one wrapping flex row, so at 960px they
+ * dangled at a line end and the export buttons fell to a third row. The toolbar is now two rows of
+ * self-contained groups: playback + export, then view. No divider elements.
+ */
+describe("serial-monitor Toolbar — grouped rows, no dividers (V7)", () => {
+  beforeEach(() => {
+    useSerialMonitorStore.getState().reset();
+  });
+
+  it("renders no divider elements", () => {
+    const { container } = render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
+    expect(container.querySelectorAll('[aria-hidden="true"].w-px')).toHaveLength(0);
+    expect(container.querySelector(".w-px")).toBeNull();
+  });
+
+  it("puts playback and export on the first row and view on the second", () => {
+    const { container } = render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
+    const playback = screen.getByRole("group", { name: "재생 제어" });
+    const exportGroup = screen.getByRole("group", { name: "내보내기" });
+    const view = screen.getByRole("group", { name: "보기" });
+
+    const root = container.firstElementChild as HTMLElement;
+    const [row1, row2] = Array.from(root.children);
+    expect(root.children).toHaveLength(2);
+    expect(playback.parentElement).toBe(row1);
+    expect(exportGroup.parentElement).toBe(row1);
+    expect(view).toBe(row2);
+    expect(exportGroup.className).toContain("ml-auto");
+  });
+
+  it("keeps each group's controls inside that group", () => {
+    render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
+    const exportGroup = screen.getByRole("group", { name: "내보내기" });
+    const view = screen.getByRole("group", { name: "보기" });
+    for (const name of ["선택 복사", "전체 복사", "저장", "새 창으로 열기"]) {
+      expect(exportGroup).toContainElement(screen.getByRole("button", { name }));
+    }
+    for (const name of ["이전", "다음"]) {
+      expect(view).toContainElement(screen.getByRole("button", { name }));
+    }
+    expect(view).toContainElement(screen.getByRole("textbox", { name: "검색" }));
+  });
+});

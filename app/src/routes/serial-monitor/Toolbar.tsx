@@ -59,8 +59,10 @@ async function packetDetails(
  * `traffic_export_log` rather than the `fs` plugin so no filesystem scope has to be widened to
  * cover wherever the user points the picker.
  *
- * The controls are grouped into three `role="group"` clusters — playback, view, export — each
- * with its own `aria-label` for keyboard and screen-reader navigation.
+ * The controls are grouped into three `role="group"` clusters — playback, export, view — each
+ * with its own `aria-label` and its own flex container. Gaps separate them; there are no divider
+ * elements, which used to dangle at a line end once the row wrapped. Playback and export share the
+ * first row (export pushed right), view (filter + search) takes the second.
  */
 export function Toolbar({
   tab,
@@ -119,26 +121,52 @@ export function Toolbar({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div
-        role="group"
-        aria-label={t("SerialMonitor_Group_Playback")}
-        className="flex flex-wrap items-center gap-2"
-      >
-        <Button variant="outline" onClick={togglePause}>
-          {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
-        </Button>
-        <Button variant="outline" onClick={() => void clear().catch(() => undefined)}>
-          {t("SerialMonitor_Clear")}
-        </Button>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div
+          role="group"
+          aria-label={t("SerialMonitor_Group_Playback")}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <Button variant="outline" onClick={togglePause}>
+            {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
+          </Button>
+          <Button variant="outline" onClick={() => void clear().catch(() => undefined)}>
+            {t("SerialMonitor_Clear")}
+          </Button>
 
-        <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
-          <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
-          {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
-        </label>
+          <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
+            <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
+            {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
+          </label>
+        </div>
+
+        <div
+          role="group"
+          aria-label={t("SerialMonitor_Group_Export")}
+          className="ml-auto flex flex-wrap items-center gap-2"
+        >
+          <Button
+            variant="outline"
+            disabled={selectedItems.length === 0}
+            onClick={() => void copySelected().catch(() => undefined)}
+          >
+            {t("SerialMonitor_CopySelected")}
+          </Button>
+          <Button variant="outline" onClick={() => void copyAll().catch(() => undefined)}>
+            {t("SerialMonitor_CopyAll")}
+          </Button>
+          <Button variant="outline" onClick={() => void saveToFile().catch(() => undefined)}>
+            {t("SerialMonitor_Save")}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void openDetachedMonitor(t("SerialMonitor_Title")).catch(() => undefined)}
+          >
+            {t("SerialMonitor_OpenWindow")}
+          </Button>
+        </div>
       </div>
-
-      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
 
       <div
         role="group"
@@ -181,34 +209,6 @@ export function Toolbar({
         </Button>
         <Button variant="outline" onClick={findNext}>
           {t("SerialMonitor_Next")}
-        </Button>
-      </div>
-
-      <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
-
-      <div
-        role="group"
-        aria-label={t("SerialMonitor_Group_Export")}
-        className="ml-auto flex flex-wrap items-center gap-2"
-      >
-        <Button
-          variant="outline"
-          disabled={selectedItems.length === 0}
-          onClick={() => void copySelected().catch(() => undefined)}
-        >
-          {t("SerialMonitor_CopySelected")}
-        </Button>
-        <Button variant="outline" onClick={() => void copyAll().catch(() => undefined)}>
-          {t("SerialMonitor_CopyAll")}
-        </Button>
-        <Button variant="outline" onClick={() => void saveToFile().catch(() => undefined)}>
-          {t("SerialMonitor_Save")}
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => void openDetachedMonitor(t("SerialMonitor_Title")).catch(() => undefined)}
-        >
-          {t("SerialMonitor_OpenWindow")}
         </Button>
       </div>
     </div>
