@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
-/** `FormatTime` — `hh:mm:ss`, shared with `MotionControlCard`'s timeline labels. */
+/** `FormatTime` — `hh:mm:ss`. */
 function formatTime(ms: number): string {
   const totalSeconds = Math.max(Math.floor(ms / 1000), 0);
   const hours = Math.floor(totalSeconds / 3600);
@@ -16,10 +16,9 @@ function formatCreatedAt(iso: string): string {
 }
 
 /**
- * Port of the file-info card (`DeviceDetailPage.xaml:297-339`). Total Duration and Created At
- * read "Unavailable" until the Files tab's GET_FILES listing populates them (Phase 9e) — in the
- * legacy app these are reset to zero/default on every file load and only Data Points is ever a
- * real (possibly 0) number, so this is the correct state for this phase, not a placeholder.
+ * Port of the file-info card (`DeviceDetailPage.xaml:297-339`). Data Points comes from the
+ * GET_FILES listing; Total Duration and Created At are whatever the device status reported, and
+ * read "Unavailable" while that is zero/absent.
  */
 export function FileInfoCard({ device }: { device: DeviceDto | null }) {
   const { t } = useTranslation();

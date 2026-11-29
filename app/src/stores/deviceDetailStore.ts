@@ -388,16 +388,10 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           filesStatusMessage: listingStatus(listing),
           filesLoadError: null,
           ...CLEARED_FILE_SELECTION,
-          // `ApplyMotionFileSummary` — the listing is where Data Points comes from, and it
-          // resets total duration / created-at to "Unavailable" on the way through.
-          device: device
-            ? {
-                ...device,
-                motionDataCount: listing.motionDataCount,
-                motionTotalTimeMs: 0,
-                motionCreatedAt: null,
-              }
-            : device,
+          // `ApplyMotionFileSummary` — the listing is where Data Points comes from. Unlike the
+          // legacy port it no longer zeroes total duration / created-at: those belong to the
+          // device status, and a zero total pinned the seek slider at `max=0`.
+          device: device ? { ...device, motionDataCount: listing.motionDataCount } : device,
         });
       } catch (err) {
         if (!isCurrent()) return;

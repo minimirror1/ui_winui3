@@ -124,13 +124,13 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
         </div>
 
         <TabPanel value="overview" className="space-y-4">
+          <MotionControlCard deviceId={deviceId} device={device} />
           <div className="max-w-md space-y-3">
             <FileInfoCard device={device} />
             <Button variant="outline" onClick={() => setTab("files")}>
               {t("DeviceDetail_ChangeFile")}
             </Button>
           </div>
-          <MotionControlCard deviceId={deviceId} device={device} />
         </TabPanel>
 
         {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}

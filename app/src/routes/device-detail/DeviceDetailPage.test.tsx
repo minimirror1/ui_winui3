@@ -49,6 +49,19 @@ describe("DeviceDetailPage", () => {
     expect(screen.queryByText("모터")).not.toBeInTheDocument();
   });
 
+  it("puts 모션 제어 above 파일 정보 on the 재생 tab", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceDetailPage deviceId={3} />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    const motion = screen.getByRole("heading", { name: "모션 제어" });
+    const fileInfo = screen.getByRole("heading", { name: "파일 정보" });
+    expect(motion.compareDocumentPosition(fileInfo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("switches to the 파일 관리 tab and stops showing the Overview cards", async () => {
     render(
       <MemoryRouter>

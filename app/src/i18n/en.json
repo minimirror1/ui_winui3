@@ -1249,6 +1249,7 @@
   "ActivityDot_Active": "active",
   "ActivityDot_Idle": "idle",
   "MotionControl_PositionLabel": "Motion position",
+  "MotionControl_SeekUnavailable": "Seeking is unavailable until the device reports the motion length.",
   "MotorGrid_Position": "Position",
   "MotorGrid_PositionLabel": "{{motor}} position",
   "ReleaseNotes_VersionList": "Release versions",

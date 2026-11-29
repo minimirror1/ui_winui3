@@ -1,18 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pause, Play, Repeat, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { timeSpanToShortString } from "@/lib/format";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
-
-/** `DeviceDetailViewModel.FormatTime` — `time.ToString(@"hh\:mm\:ss")`. */
-function formatTime(ms: number): string {
-  const totalSeconds = Math.max(Math.floor(ms / 1000), 0);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
-}
+import { useDeviceStore } from "@/stores/deviceStore";
 
 /** Status word for the transport bar — same priority as `DeviceCard_Status_*`, but keyed only off `motionState` (no connectivity/error check here, unlike `DeviceHeader`'s big status word). */
 function motionStateStatusKey(state: string | undefined): string {
@@ -45,6 +38,10 @@ const COMMIT_KEYS = new Set([
  * `fixed`, so the rail and title bar above it stay clickable): Stop, Play/Pause, Repeat, timeline.
  * The slider mirrors the legacy `Slider`'s `PointerCaptureLost` commit — dragging only moves the
  * thumb locally, and the committed `SeekMotionAsync` call fires on pointer-up or key-up.
+ *
+ * Time, total and motion state come from the live dashboard copy (`deviceStore`, kept current by
+ * `device://status-changed`, the same source as `DeviceCard`), falling back to the detail page's
+ * own snapshot when the grid has no entry for this id.
  */
 export function MotionControlCard({
   deviceId,
@@ -62,15 +59,24 @@ export function MotionControlCard({
 
   const [isRepeat, setIsRepeat] = useState(false);
 
-  const currentMs = device?.motionCurrentTimeMs ?? 0;
-  const totalMs = device?.motionTotalTimeMs ?? 0;
+  const live = useDeviceStore((state) => state.devices[deviceId]);
+  const source = live ?? device;
+  const currentMs = source?.motionCurrentTimeMs ?? 0;
+  const totalMs = source?.motionTotalTimeMs ?? 0;
+  const motionState = source?.motionState;
   const totalSeconds = totalMs / 1000;
+  // No known length means nothing to seek within: the slider is shown but refuses input.
+  const canSeek = totalMs > 0;
 
   const [dragSeconds, setDragSeconds] = useState<number | null>(null);
-  useEffect(() => setDragSeconds(null), [currentMs]);
-  const sliderSeconds = Math.min(dragSeconds ?? currentMs / 1000, totalSeconds);
+  // Status events now arrive every poll; one landing mid-drag must not snap the thumb back.
+  const isPointerDown = useRef(false);
+  useEffect(() => {
+    if (!isPointerDown.current) setDragSeconds(null);
+  }, [currentMs]);
+  const sliderSeconds = canSeek ? Math.min(dragSeconds ?? currentMs / 1000, totalSeconds) : 0;
 
-  const isPlaying = device?.motionState === "Playing";
+  const isPlaying = motionState === "Playing";
 
   const handleRepeatToggle = () => {
     if (!isRepeat) {
@@ -87,7 +93,7 @@ export function MotionControlCard({
       <div>
         <h2 className="text-sm font-semibold">{t("DeviceDetail_MotionControl")}</h2>
         <p className="text-sm text-muted-foreground">
-          {t(motionStateStatusKey(device?.motionState))}
+          {t(motionStateStatusKey(motionState))}
         </p>
       </div>
 
@@ -124,26 +130,46 @@ export function MotionControlCard({
 
       <div className="flex-1 min-w-[200px] space-y-2">
         <div className="flex justify-between text-xs text-muted-foreground">
-          <span>{formatTime(currentMs)}</span>
-          <span>{formatTime(totalMs)}</span>
+          <span>{timeSpanToShortString(currentMs)}</span>
+          <span>{timeSpanToShortString(totalMs)}</span>
         </div>
         <input
           type="range"
           aria-label={t("MotionControl_PositionLabel")}
+          aria-disabled={!canSeek || undefined}
+          title={canSeek ? undefined : t("MotionControl_SeekUnavailable")}
           min={0}
-          max={totalSeconds}
+          max={canSeek ? totalSeconds : undefined}
           step={0.1}
           value={sliderSeconds}
-          onChange={(event) => setDragSeconds(Number(event.target.value))}
-          onPointerUp={(event) =>
-            void seekMotion(deviceId, Number((event.target as HTMLInputElement).value))
-          }
+          // An `aria-disabled` range still drags natively; refusing the press keeps the thumb put
+          // (plain `disabled` would also swallow the hover title that explains why).
+          onPointerDown={(event) => {
+            if (!canSeek) event.preventDefault();
+            isPointerDown.current = canSeek;
+          }}
+          onMouseDown={(event) => {
+            if (!canSeek) event.preventDefault();
+          }}
+          onChange={(event) => {
+            if (canSeek) setDragSeconds(Number(event.target.value));
+          }}
+          onPointerUp={(event) => {
+            isPointerDown.current = false;
+            if (canSeek) void seekMotion(deviceId, Number((event.target as HTMLInputElement).value));
+          }}
+          onPointerCancel={() => {
+            isPointerDown.current = false;
+          }}
+          onKeyDown={(event) => {
+            if (!canSeek && COMMIT_KEYS.has(event.key)) event.preventDefault();
+          }}
           onKeyUp={(event) => {
-            if (COMMIT_KEYS.has(event.key)) {
+            if (canSeek && COMMIT_KEYS.has(event.key)) {
               void seekMotion(deviceId, Number(event.currentTarget.value));
             }
           }}
-          className="w-full"
+          className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         />
       </div>
     </div>

@@ -1249,6 +1249,7 @@
   "ActivityDot_Active": "활동 중",
   "ActivityDot_Idle": "대기",
   "MotionControl_PositionLabel": "모션 위치",
+  "MotionControl_SeekUnavailable": "재생 길이를 아직 받지 못해서 위치를 옮길 수 없어요.",
   "MotorGrid_Position": "위치",
   "MotorGrid_PositionLabel": "{{motor}} 위치",
   "ReleaseNotes_VersionList": "릴리스 버전 목록",

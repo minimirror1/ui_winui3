@@ -435,9 +435,9 @@ describe("deviceDetailStore — files", () => {
   // ── 목록 ──────────────────────────────────────────────────────────
 
   describe("the listing", () => {
-    it("feeds Data Points from the listing and resets the fields it recomputes", async () => {
-      // `ApplyMotionFileSummary` — 데이터 포인트만 실제 값이고, 총 재생시간·생성일은 이
-      // 경로에서 초기화된다 (현행 동작: 그래서 둘은 항상 "Unavailable").
+    it("feeds Data Points from the listing and keeps the status-owned total time / created-at", async () => {
+      // 목록은 데이터 포인트만 바꾼다. 총 재생시간·생성일은 장치 상태가 주는 값이라 그대로
+      // 둔다 — 0 으로 지우면 상세 화면의 탐색 슬라이더가 max=0 에 묶였다 (V3).
       useDeviceDetailStore.setState({
         device: makeDevice({
           id: DEVICE_ID,
@@ -455,8 +455,8 @@ describe("deviceDetailStore — files", () => {
       await store().fetchFiles(DEVICE_ID);
 
       expect(store().device?.motionDataCount).toBe(6);
-      expect(store().device?.motionTotalTimeMs).toBe(0);
-      expect(store().device?.motionCreatedAt).toBeNull();
+      expect(store().device?.motionTotalTimeMs).toBe(120_000);
+      expect(store().device?.motionCreatedAt).toBe("2026-09-23T10:00:00+09:00");
     });
 
     it("reports a listing the device refused without throwing away the open file", async () => {
