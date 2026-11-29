@@ -204,3 +204,85 @@ fn load_rejects_a_cache_that_is_not_a_full_week() {
     ops_cache::save(&file, &test_schedule()).expect("a write");
     assert!(ops_cache::load(&file).is_some());
 }
+
+/// Audit B3: the cache is one file for every store, so after the settings switch from store A to
+/// store B a failed load must not offer A's hours as B's.
+#[test]
+fn load_for_store_ignores_a_cache_saved_for_another_store() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+
+    ops_cache::save_for_store(&file, "store-A", &test_schedule()).expect("a write");
+
+    assert!(ops_cache::load_for_store(&file, "store-B").is_none());
+    assert_eq!(
+        ops_cache::load_for_store(&file, "store-A"),
+        Some(test_schedule())
+    );
+}
+
+/// The marker is the configured id, so a server that answers with its own canonical id (here
+/// `store-1`) still matches the store the settings asked for — and only that one.
+#[test]
+fn load_for_store_matches_the_configured_id_not_the_server_id() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+
+    ops_cache::save_for_store(&file, "configured-7", &test_schedule()).expect("a write");
+
+    assert!(ops_cache::load_for_store(&file, "configured-7").is_some());
+    assert!(ops_cache::load_for_store(&file, "store-1").is_none());
+}
+
+/// A file from before the marker (or from the WinUI app) is used only when its own `storeId`
+/// proves it belongs to the configured store.
+#[test]
+fn load_for_store_accepts_a_legacy_file_only_for_its_own_store_id() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+
+    ops_cache::save(&file, &test_schedule()).expect("a write");
+    let json = fs::read_to_string(&file).expect("the written file");
+    assert!(!json.contains("configuredStoreId"), "{json}");
+
+    assert_eq!(
+        ops_cache::load_for_store(&file, "store-1"),
+        Some(test_schedule())
+    );
+    assert!(ops_cache::load_for_store(&file, "store-2").is_none());
+}
+
+#[test]
+fn load_for_store_still_rejects_missing_corrupt_and_short_caches() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+
+    assert!(ops_cache::load_for_store(&file, "store-A").is_none());
+
+    fs::create_dir_all(paths.root()).expect("the settings directory");
+    fs::write(&file, "{bad json").expect("the corrupt file");
+    assert!(ops_cache::load_for_store(&file, "store-A").is_none());
+
+    let short = OperatingHoursSchedule {
+        days: test_schedule().days.into_iter().take(5).collect(),
+        ..test_schedule()
+    };
+    ops_cache::save_for_store(&file, "store-A", &short).expect("a write");
+    assert!(ops_cache::load_for_store(&file, "store-A").is_none());
+}
+
+/// The marker is an extra key; the C#-shaped keys and the plain `load` keep working.
+#[test]
+fn a_marked_cache_still_loads_through_the_plain_loader() {
+    let (_directory, paths) = temp_paths();
+    let file = paths.operating_hours_cache_file();
+
+    ops_cache::save_for_store(&file, "store-A", &test_schedule()).expect("a write");
+
+    let json = fs::read_to_string(&file).expect("the written file");
+    assert!(
+        json.contains("\"configuredStoreId\": \"store-A\""),
+        "{json}"
+    );
+    assert_eq!(ops_cache::load(&file), Some(test_schedule()));
+}

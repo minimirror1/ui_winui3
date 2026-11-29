@@ -299,12 +299,12 @@ async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResult
 
     let client = match catalog_client(state) {
         Ok(client) => client,
-        Err(message) => return load_cache_or_failure(state, message),
+        Err(message) => return load_cache_or_failure(state, &store_id, message),
     };
 
     let detail = match client.get_store_detail(&store_id).await.into_data() {
         Ok(detail) => detail,
-        Err(message) => return load_cache_or_failure(state, message),
+        Err(message) => return load_cache_or_failure(state, &store_id, message),
     };
     let has_operate_times = detail
         .operate_times
@@ -313,6 +313,7 @@ async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResult
     if !has_operate_times {
         return load_cache_or_failure(
             state,
+            &store_id,
             "Backend store detail does not contain operate_times.".to_owned(),
         );
     }
@@ -321,7 +322,11 @@ async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResult
         Ok(schedule) => {
             // Best-effort: a cache write failure should not turn a good server read into a
             // reported failure, matching `_cache.SaveAsync` being fire-and-forget here.
-            let _ = ops_cache::save(&state.operating_hours_cache_file, &schedule);
+            let _ = ops_cache::save_for_store(
+                &state.operating_hours_cache_file,
+                &store_id,
+                &schedule,
+            );
             OperatingHoursLoadResultDto {
                 success: true,
                 from_cache: false,
@@ -330,12 +335,18 @@ async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResult
                 schedule: Some(OperatingHoursScheduleDto::from(&schedule)),
             }
         }
-        Err(message) => load_cache_or_failure(state, message),
+        Err(message) => load_cache_or_failure(state, &store_id, message),
     }
 }
 
-fn load_cache_or_failure(state: &AppState, message: String) -> OperatingHoursLoadResultDto {
-    match ops_cache::load(&state.operating_hours_cache_file) {
+/// Falls back to the cached schedule only when it belongs to `store_id`, the configured store the
+/// request was made for; another store's cache is reported as the original failure.
+fn load_cache_or_failure(
+    state: &AppState,
+    store_id: &str,
+    message: String,
+) -> OperatingHoursLoadResultDto {
+    match ops_cache::load_for_store(&state.operating_hours_cache_file, store_id) {
         Some(schedule) => OperatingHoursLoadResultDto {
             success: true,
             from_cache: true,

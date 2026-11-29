@@ -169,6 +169,11 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
   seven days (`acc_protocol::operating_hours::is_complete_week`), where C#'s `LoadAsync` returns
   whatever deserializes. The Operating Hours screen offers a cached schedule for sending to devices,
   and a short list would reach it with the missing days filled in as 09:00–22:00.
+- **The cache is scoped to the configured store.** It is still one file, but
+  `ops_cache::save_for_store` adds a `configuredStoreId` key (the backend-settings id the schedule
+  was requested with) and `ops_cache::load_for_store` returns `None` unless it matches — or, for a
+  file without the key (older ACC, WinUI), unless `storeId` does. Otherwise switching stores and
+  then failing a load would offer the previous store's hours for sending. WinUI ignores the key.
 
 ## Wiring it up (Phase 9 / 10)
 
@@ -187,7 +192,7 @@ for (file, error) in report.failures() { /* and which ones were not */ }
 let app_settings = AppSettings::load(&paths.app_settings_file());
 let backend = BackendSettings::load(&paths.backend_settings_file());
 let api_key = KeyringApiKeyStore::with_data_dir(paths.root()).load()?;   // Credential Manager / .secrets file
-let schedule = ops_cache::load(&paths.operating_hours_cache_file());
+let schedule = ops_cache::load_for_store(&paths.operating_hours_cache_file(), &backend.store_id);
 ```
 
 `timezone::create_ping_time_payload(&app_settings.ping_country_code,
