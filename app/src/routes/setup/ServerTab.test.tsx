@@ -62,7 +62,7 @@ describe("ServerTab", () => {
     expect(screen.getByText("로컬 PC 설정")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "저장" })).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "서버 연결 테스트는 진단 › 연결 상태에서 실행합니다" }),
+      screen.getByRole("link", { name: "서버 연결 테스트는 진단 › 연결 상태에서 실행해요" }),
     ).toHaveAttribute("href", "/diagnostics/status");
     expect(screen.getByText("직접 바꾸면 서버 연결이 끊길 수 있어요. 보통은 위의 '등록 수정'을 쓰세요.")).toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe("ServerTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "고급 설정 (지원 담당자용)" }));
 
     const status = screen.getByText(
-      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
+      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.",
     );
     expect(status).toHaveAttribute("title", '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
   });

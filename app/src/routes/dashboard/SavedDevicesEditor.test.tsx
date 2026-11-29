@@ -59,7 +59,7 @@ describe("SavedDevicesEditor", () => {
     fireEvent.change(idInputs[0], { target: { value: "5" } });
     fireEvent.change(idInputs[1], { target: { value: "5" } });
 
-    expect(screen.getByText(/중복된 ID가 있습니다/)).toBeInTheDocument();
+    expect(screen.getByText(/중복된 ID가 있어요/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
   });
 
@@ -160,7 +160,7 @@ describe("SavedDevicesEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "닫기" }));
 
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByText("저장하지 않은 변경 사항이 있습니다")).toBeInTheDocument();
+    expect(screen.getByText("저장하지 않은 변경 사항이 있어요")).toBeInTheDocument();
   });
 
   it("pressing Esc with unsaved edits shows the discard confirm instead of closing", () => {
@@ -172,7 +172,7 @@ describe("SavedDevicesEditor", () => {
     fireEvent.keyDown(document, { key: "Escape" });
 
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByText("저장하지 않은 변경 사항이 있습니다")).toBeInTheDocument();
+    expect(screen.getByText("저장하지 않은 변경 사항이 있어요")).toBeInTheDocument();
   });
 
   it("계속 편집 returns to the editor without closing or discarding the draft", () => {

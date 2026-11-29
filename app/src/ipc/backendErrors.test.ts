@@ -153,7 +153,7 @@ describe("describeBackendError — Korean / English text", () => {
     const raw =
       "Operating hours must open before they close, between 00:00 and 23:59, on every open day. Invalid: TUE, SAT";
     expect(localizeRawErrorMessage(raw)).toBe(
-      "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.",
+      "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.",
     );
     await i18n.changeLanguage("en");
     expect(localizeRawErrorMessage(raw)).toMatch(/^Tue, Sat: /);

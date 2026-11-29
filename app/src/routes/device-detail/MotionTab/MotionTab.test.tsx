@@ -194,7 +194,7 @@ describe("MotionTab", () => {
 
     // Catch-block uses t("DeviceDetail_Motion_listingError", { message }) → Korean default.
     expect(
-      screen.getByText("파일 목록을 불러오는 중 오류가 발생했습니다: not connected"),
+      screen.getByText("파일 목록을 불러오는 중 오류가 발생했어요: not connected"),
     ).toBeInTheDocument();
   });
 
@@ -711,8 +711,8 @@ describe("MotionTab outcome localization", () => {
 
     await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("확인하지 못했습니다");
-    expect(alert).not.toHaveTextContent("저장되지 않았습니다");
+    expect(alert).toHaveTextContent("확인하지 못했어요");
+    expect(alert).not.toHaveTextContent("저장되지 않았어요");
   });
 
   it("push not-stored outcome renders Korean not-stored (device gave up mid-file)", async () => {
@@ -731,7 +731,7 @@ describe("MotionTab outcome localization", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
 
     await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
-    expect(screen.getByRole("alert")).toHaveTextContent("저장되지 않았습니다");
+    expect(screen.getByRole("alert")).toHaveTextContent("저장되지 않았어요");
   });
 
   it("push cancelled outcome renders Korean cancelled not-stored (muted, not alert)", async () => {
@@ -746,7 +746,7 @@ describe("MotionTab outcome localization", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
     // Muted paragraph, not an alert
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByText(/취소/)).toHaveTextContent("저장되지 않았습니다");
+    expect(screen.getByText(/취소/)).toHaveTextContent("저장되지 않았어요");
   });
 
   it("push CRC mismatch outcome renders Korean failure (shown as alert)", async () => {

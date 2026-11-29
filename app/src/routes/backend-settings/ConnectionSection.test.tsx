@@ -46,6 +46,6 @@ describe("Backend Settings — ConnectionSection", () => {
     useBackendSettingsStore.setState({ apiKeyPresent: true });
     renderSection();
 
-    expect(screen.getByText("API 키가 설정되어 있습니다.")).toBeInTheDocument();
+    expect(screen.getByText("API 키가 설정되어 있어요.")).toBeInTheDocument();
   });
 });

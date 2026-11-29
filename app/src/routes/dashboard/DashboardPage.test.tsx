@@ -296,7 +296,7 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았습니다");
+    expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았어요");
   });
 
   it("⋯ menu opens the saved list editor", async () => {
@@ -377,7 +377,7 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByText(/저장 목록을 읽을 수 없습니다/)).toBeInTheDocument();
+    expect(screen.getByText(/저장 목록을 읽을 수 없어요/)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "저장 목록 편집" }).length).toBeGreaterThan(0);
   });
 

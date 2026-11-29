@@ -27,7 +27,7 @@ describe("StatusPanel — latest error (GUI review, polish P2)", () => {
       />,
     );
 
-    const value = screen.getByText("인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.");
+    const value = screen.getByText("인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.");
     expect(value).toBeInTheDocument();
     expect(value).toHaveAttribute("title", '{"errorCode":"UNAUTHORIZED","message":"no token"}');
     expect(screen.queryByText(/errorCode/)).not.toBeInTheDocument();
@@ -43,6 +43,6 @@ describe("StatusPanel — latest error (GUI review, polish P2)", () => {
       />,
     );
 
-    expect(screen.getByText("서버가 접근을 거부했습니다.")).toHaveAttribute("title", "403 Forbidden");
+    expect(screen.getByText("서버가 접근을 거부했어요.")).toHaveAttribute("title", "403 Forbidden");
   });
 });

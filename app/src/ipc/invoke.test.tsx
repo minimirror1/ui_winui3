@@ -75,7 +75,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     );
 
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "연결 테스트가 이미 진행 중입니다" }),
+      expect.objectContaining({ message: "연결 테스트가 이미 진행 중이에요" }),
     ]);
   });
 
@@ -87,7 +87,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     );
 
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "운영시간은 월~일 7일이 모두 있어야 장치로 보낼 수 있습니다." }),
+      expect.objectContaining({ message: "운영시간은 월~일 7일이 모두 있어야 장치로 보낼 수 있어요." }),
     ]);
   });
 
@@ -101,7 +101,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     expect(useToastStore.getState().toasts).toEqual([
       expect.objectContaining({
         message:
-          "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.",
+          "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.",
       }),
     ]);
   });

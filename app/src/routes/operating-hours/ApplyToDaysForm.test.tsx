@@ -261,7 +261,7 @@ describe("ApplyToDaysForm — enter the time first, then pick the days", () => {
  * a message points at the "휴무로 적용" switch, and nothing closes the days on the operator's behalf.
  */
 describe("ApplyToDaysForm — two equal times are not a time", () => {
-  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
 
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
@@ -490,9 +490,9 @@ describe("the equal-times strings", () => {
  * chips are its own state, not rows a landing load would replace, so they stay open.
  */
 describe("ApplyToDaysForm — held off while a load or a save is replacing the rows", () => {
-  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없습니다.";
-  const PUSHING_REASON = "서버로 전송하는 중에는 적용할 수 없습니다.";
-  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없어요.";
+  const PUSHING_REASON = "서버로 전송하는 중에는 적용할 수 없어요.";
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
   const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
   const IN_FLIGHT = [
     ["a load", { loadStatus: "loading" }, LOADING_REASON],

@@ -227,7 +227,7 @@ describe("Motion transfer survives leaving the tab", () => {
       push.resolve(pushDto({ success: false, matched: false, cancelled: true, outcome: "pushCancelled" }));
     });
     expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
-    expect(screen.getByText("전송이 취소되었습니다. 파일은 저장되지 않았습니다.")).toBeInTheDocument();
+    expect(screen.getByText("전송이 취소됐어요. 파일은 저장되지 않았어요.")).toBeInTheDocument();
   });
 
   it("keeps advancing from progress events while the tab is unmounted", async () => {
@@ -281,7 +281,7 @@ describe("Motion transfer survives leaving the tab", () => {
     await setTab(true, 4);
     expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
     expect(
-      screen.getByText("다른 장치에서 모션 파일을 주고받는 중입니다. 끝난 뒤에 보내거나 받을 수 있어요."),
+      screen.getByText("다른 장치에서 모션 파일을 주고받는 중이에요. 끝난 뒤에 보내거나 받을 수 있어요."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByText("big.bin"));
     expect(screen.getByRole("button", { name: "수신" })).toBeDisabled();
@@ -304,13 +304,13 @@ describe("MotionTransferIndicator", () => {
 
     const push = await startPush();
     expect(screen.getByRole("button", { name: "모션 전송 중 0%" })).toBeInTheDocument();
-    expect(status).toHaveTextContent("모션 파일 'clip.bin' 전송을 시작했습니다.");
+    expect(status).toHaveTextContent("모션 파일 'clip.bin' 전송을 시작했어요.");
 
     await setTab(false);
     await emitProgress({ transferredBytes: 3_440, totalBytes: 8_192 });
     expect(screen.getByRole("button", { name: "모션 전송 중 42%" })).toBeInTheDocument();
     // No announcement per tick: the live region text is unchanged by progress.
-    expect(status).toHaveTextContent("모션 파일 'clip.bin' 전송을 시작했습니다.");
+    expect(status).toHaveTextContent("모션 파일 'clip.bin' 전송을 시작했어요.");
 
     fireEvent.click(screen.getByRole("button", { name: "모션 전송 중 42%" }));
     expect(onNavigate).toHaveBeenCalledWith("/devices/3?tab=files");
@@ -319,7 +319,7 @@ describe("MotionTransferIndicator", () => {
       push.resolve(pushDto());
     });
     expect(screen.queryByRole("button", { name: /모션 전송 중/ })).not.toBeInTheDocument();
-    expect(status).toHaveTextContent("모션 파일 'clip.bin' 작업이 끝났습니다.");
+    expect(status).toHaveTextContent("모션 파일 'clip.bin' 작업이 끝났어요.");
   });
 });
 

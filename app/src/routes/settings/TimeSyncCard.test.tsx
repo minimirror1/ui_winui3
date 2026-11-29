@@ -95,7 +95,7 @@ describe("Settings — TimeSyncCard", () => {
       fireEvent.click(screen.getByRole("button", { name: "지금 동기화" }));
     });
 
-    const detail = screen.getByText("시간 서버에 연결할 수 없어 PC 시계를 사용합니다");
+    const detail = screen.getByText("시간 서버에 연결할 수 없어 PC 시계를 사용해요");
     expect(detail).toBeInTheDocument();
     expect(detail).toHaveAttribute("title", "Resource temporarily unavailable (os error 11)");
     expect(screen.queryByText(/os error 11/)).not.toBeInTheDocument();

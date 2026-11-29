@@ -22,7 +22,7 @@ describe("shell — useGlobalErrorHooks", () => {
 
     expect(consoleError).toHaveBeenCalledWith("Unhandled window error", expect.any(Error));
     expect(useToastStore.getState().toasts).toHaveLength(1);
-    expect(useToastStore.getState().toasts[0].message).toBe("예기치 않은 오류가 발생했습니다");
+    expect(useToastStore.getState().toasts[0].message).toBe("예기치 않은 오류가 발생했어요");
 
     consoleError.mockRestore();
   });

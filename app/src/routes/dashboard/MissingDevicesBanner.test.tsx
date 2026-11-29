@@ -26,7 +26,7 @@ describe("MissingDevicesBanner", () => {
   it("renders the missing count and padded ids", () => {
     render(<MissingDevicesBanner summary={summary({ missingIds: [1, 7] })} retry={retry({})} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("2대가 검색되지 않았습니다");
+    expect(screen.getByRole("status")).toHaveTextContent("2대가 검색되지 않았어요");
     expect(screen.getByRole("status")).toHaveTextContent("01, 07");
   });
 

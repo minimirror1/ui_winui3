@@ -154,7 +154,7 @@ describe("ScanDialog", () => {
     expect(mockWriteText).toHaveBeenCalledTimes(1);
     expect(mockWriteText.mock.calls[0][0]).toContain("ID 3 조회 중…");
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "로그를 복사했습니다" }),
+      expect.objectContaining({ message: "로그를 복사했어요" }),
     ]);
   });
 
@@ -221,7 +221,7 @@ describe("ScanDialog", () => {
     fireEvent.change(screen.getByLabelText("시작 ID"), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText("종료 ID"), { target: { value: "1" } });
 
-    expect(screen.getByText("시작 ID는 끝 ID보다 클 수 없습니다")).toBeInTheDocument();
+    expect(screen.getByText("시작 ID는 끝 ID보다 클 수 없어요")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();
   });
 

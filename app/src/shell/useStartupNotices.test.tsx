@@ -59,7 +59,7 @@ describe("shell — useStartupNotices", () => {
     expect(toasts[0].persistent).toBe(true);
     expect(toasts[0].message).toContain("app-settings.json");
     expect(toasts[0].message).toContain(CORRUPT_APP_SETTINGS.backupPath);
-    expect(toasts[0].message).toContain("기본값으로 시작했습니다");
+    expect(toasts[0].message).toContain("기본값으로 시작했어요");
   });
 
   it("says the original is still in place when it could not be backed up", async () => {

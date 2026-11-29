@@ -208,7 +208,7 @@ describe("backendSettingsStore — save / API key", () => {
 
     const state = useBackendSettingsStore.getState();
     expect(rendered(state.localStatusMessage)).toBe(
-      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
+      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.",
     );
     expect(state.localStatusMessage?.detail).toBe('{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
     expect(state.saving).toBe(false);

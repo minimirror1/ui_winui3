@@ -366,7 +366,7 @@ describe("PowerTab", () => {
   it("colors the RelayWarning banner with --conn-caution tokens (SystemFillColorCaution parity)", () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
-    const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급합니다/).closest("p") as HTMLElement;
+    const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급해요/).closest("p") as HTMLElement;
     expect(warning.className).toMatch(/conn-caution/);
     expect(warning.className).not.toMatch(/amber-/);
     expect(warning).toHaveTextContent(POWER_WARNING_GLYPH);

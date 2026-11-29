@@ -73,7 +73,7 @@ describe("SetupPage", () => {
     // `test/no-auto-operating-hours-send.test.ts`. There is no Tauri backend here, so the server
     // load fails and the buttons stay off: all the editor has to offer is the default rows.
     await waitFor(() =>
-      expect(screen.getByText(/서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/)).toBeInTheDocument(),
+      expect(screen.getByText(/서버 운영시간을 확인하지 못해 장치로 보내지 않아요/)).toBeInTheDocument(),
     );
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeDisabled();
@@ -150,7 +150,7 @@ describe("SetupPage", () => {
     fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
     fireEvent.click(screen.getByRole("link", { name: "연결" }));
 
-    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있어요" });
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(screen.getByLabelText("path")).toHaveTextContent("/setup/hours");
     expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");

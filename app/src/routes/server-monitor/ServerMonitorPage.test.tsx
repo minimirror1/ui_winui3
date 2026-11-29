@@ -125,7 +125,7 @@ describe("ServerMonitorPage", () => {
     await flushIpc();
 
     expect(trafficBackendSnapshot).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("기록된 백엔드 트래픽이 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("기록된 백엔드 트래픽이 없어요.")).toBeInTheDocument();
   });
 
   it("renders a hydrated snapshot's counts and traffic row", async () => {
@@ -159,7 +159,7 @@ describe("ServerMonitorPage", () => {
     renderPage();
     await flushIpc();
 
-    const friendly = screen.getByText("인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.");
+    const friendly = screen.getByText("인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.");
     expect(friendly).toBeInTheDocument();
     expect(friendly).toHaveAttribute(
       "title",

@@ -84,7 +84,7 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
     render(<ServerPane />);
 
     expect(
-      screen.getByText("매장 ID가 선택되지 않았습니다. 매장·서버 설정에서 매장을 선택하고 저장하세요."),
+      screen.getByText("매장 ID가 선택되지 않았어요. 매장·서버 설정에서 매장을 선택하고 저장하세요."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Backend store id is not selected.")).not.toBeInTheDocument();
     expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
@@ -281,7 +281,7 @@ describe("ServerPane — action icons (OperatingHoursSyncPage.xaml:170/:178 Font
  * same rows (`DevicePane.test.tsx`, `operatingHoursStore.test.ts`).
  */
 describe("ServerPane — a row that opens and closes at the same minute", () => {
-  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
+  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
   const PUSH = /서버로 전송$/;
   /** The message under the table names its day first. */
   const rowMessage = (day: string) => `${day}: ${ROW_MESSAGE}`;
@@ -808,7 +808,7 @@ describe("ServerPane — edit safeguards (spec R3)", () => {
 
 describe("ServerPane — weekly timeline and the invalid-hours note", () => {
   const PUSH = /서버로 전송$/;
-  const RULE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.";
+  const RULE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.";
 
   function row(day: string): HTMLElement {
     return screen.getByLabelText(`${day} 오픈`).parentElement!.parentElement!;

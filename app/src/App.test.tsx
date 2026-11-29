@@ -188,7 +188,7 @@ describe("App shell routing", () => {
     fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
     fireEvent.click(screen.getByRole("link", { name: "진단" }));
 
-    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있어요" });
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(window.location.hash).toBe("#/setup/hours");
     expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");
@@ -209,7 +209,7 @@ describe("App shell routing", () => {
     fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
     fireEvent.click(screen.getByRole("button", { name: /^시리얼 송수신/ }));
 
-    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있어요" });
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(window.location.hash).toBe("#/setup/hours");
     expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");

@@ -194,7 +194,7 @@ describe("TitleBar drag region", () => {
     expect(handle.className).toContain("cursor-move");
     expect(handle).toHaveAttribute(
       "title",
-      "상단 바를 끌어 창을 이동하고, 더블클릭하면 최대화/복원합니다",
+      "상단 바를 끌어 창을 이동하고, 더블클릭하면 최대화/복원해요",
     );
     expect(handle).toContainElement(screen.getByTestId("titlebar-grip"));
     expect(handle).toHaveTextContent("창 이동");

@@ -27,7 +27,7 @@ describe("Backend Settings — MappingList", () => {
 
   it("unregistered: shows the empty state and no 장치 연결 고치기 button", () => {
     renderList();
-    expect(screen.getByText("오브제가 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("오브제가 없어요.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "장치 연결 고치기" })).not.toBeInTheDocument();
   });
 

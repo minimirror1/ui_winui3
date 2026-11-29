@@ -164,7 +164,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
   it("says the device is not read yet and names the re-read button, which it describes", () => {
     render(<DevicePane />);
 
-    const hint = screen.getByText("아직 읽지 않았습니다 · ‘장치 값 다시 읽기’를 누르세요");
+    const hint = screen.getByText("아직 읽지 않았어요 · ‘장치 값 다시 읽기’를 누르세요");
     expect(screen.getByRole("button", { name: "장치 값 다시 읽기" })).toHaveAttribute("aria-describedby", hint.id);
     // The placeholder rows stay for alignment with the server table, dimmed under the hint.
     expect(screen.getAllByText("--:--")).toHaveLength(14);
@@ -184,7 +184,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
   it("drops the hint once the device has been read, and while a read is in flight", () => {
     useOperatingHoursStore.setState({ deviceReading: true });
     const { rerender } = render(<DevicePane />);
-    expect(screen.queryByText(/아직 읽지 않았습니다/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/아직 읽지 않았어요/)).not.toBeInTheDocument();
 
     useOperatingHoursStore.setState({
       deviceReading: false,
@@ -200,7 +200,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
     });
     rerender(<DevicePane />);
 
-    expect(screen.queryByText(/아직 읽지 않았습니다/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/아직 읽지 않았어요/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "장치 값 다시 읽기" })).not.toHaveAttribute("aria-describedby");
     expect(screen.getAllByText("오전 09:00")[0].closest(".opacity-40")).toBeNull();
   });
@@ -210,7 +210,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
 
     render(<DevicePane />);
 
-    expect(screen.queryByText(/아직 읽지 않았습니다/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/아직 읽지 않았어요/)).not.toBeInTheDocument();
   });
 });
 
@@ -470,7 +470,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    const result = await screen.findByText("#003에 보내지 못했습니다");
+    const result = await screen.findByText("#003에 보내지 못했어요");
     expect(result).toHaveAttribute("title", "Checksum mismatch.");
     expect(result.className).toContain("text-[var(--conn-critical)]");
     await readBackSettled();
@@ -482,7 +482,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
-    expect(await screen.findByText("#003에 보내지 못했습니다")).toHaveAttribute(
+    expect(await screen.findByText("#003에 보내지 못했어요")).toHaveAttribute(
       "title",
       "Serial port is not connected.",
     );
@@ -651,8 +651,8 @@ describe("DevicePane — send buttons wait for a loaded server schedule", () => 
   const SEND_ONE = /이 장치에 보내기$/;
   const SEND_ALL = /전체 전송$/;
   const LOAD_AGAIN = /서버에서 불러오기$/;
-  const NOT_LOADED_NOTE = "서버에서 운영시간을 불러온 뒤에 장치로 보낼 수 있습니다.";
-  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/;
+  const NOT_LOADED_NOTE = "서버에서 운영시간을 불러온 뒤에 장치로 보낼 수 있어요.";
+  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않아요/;
 
   const LOADED: OperatingHoursLoadResultDto = {
     success: true,
@@ -826,9 +826,9 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
   const SEND_ALL = /전체 전송$/;
   const LOAD_AGAIN = /서버에서 불러오기$/;
   const EQUAL_TIMES_NOTE =
-    "서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않습니다. 해당 요일의 시간을 고치거나 휴무로 지정하세요.";
-  const NOT_LOADED_NOTE = "서버에서 운영시간을 불러온 뒤에 장치로 보낼 수 있습니다.";
-  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/;
+    "서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않아요. 해당 요일의 시간을 고치거나 휴무로 지정하세요.";
+  const NOT_LOADED_NOTE = "서버에서 운영시간을 불러온 뒤에 장치로 보낼 수 있어요.";
+  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않아요/;
 
   /** Mon–Sun 09:00–22:00, with Monday replaced. */
   const week = (monday: Partial<OpsServerDay>): OpsServerDay[] =>
@@ -1165,7 +1165,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
   );
 
   describe("when the read leaves the rows empty it says why — and the three reasons differ", () => {
-    const NO_RESPONSE_TEXT = "장치가 응답하지 않습니다. 연결 상태와 장치 ID를 확인하세요.";
+    const NO_RESPONSE_TEXT = "장치가 응답하지 않아요. 연결 상태와 장치 ID를 확인하세요.";
 
     it.each([
       {
@@ -1186,15 +1186,15 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       {
         reason: "an error from the device",
         answer: DEVICE_ERROR,
-        text: "장치가 읽기 요청에 오류를 돌려주었습니다.",
-        title: "장치가 읽기 요청에 오류를 돌려주었습니다. · Device did not recognize the command.",
+        text: "장치가 읽기 요청에 오류를 돌려줬어요.",
+        title: "장치가 읽기 요청에 오류를 돌려줬어요. · Device did not recognize the command.",
         badgeText: "장치 오류",
         role: "alert",
       },
       {
         reason: "nothing stored yet",
         answer: NOT_STORED,
-        text: "이 장치에는 아직 저장된 운영시간이 없습니다.",
+        text: "이 장치에는 아직 저장된 운영시간이 없어요.",
         badgeText: "저장된 값 없음",
         role: "status",
       },
@@ -1231,14 +1231,14 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       render(<DevicePane />);
 
       fireEvent.click(rereadButton());
-      await screen.findByText("이 장치에는 아직 저장된 운영시간이 없습니다.");
+      await screen.findByText("이 장치에는 아직 저장된 운영시간이 없어요.");
       expect(screen.queryByText("응답 없음")).not.toBeInTheDocument();
-      expect(screen.queryByText(/응답하지 않습니다/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답하지 않아요/)).not.toBeInTheDocument();
 
       fireEvent.click(rereadButton());
-      await screen.findByText(/오류를 돌려주었습니다/);
+      await screen.findByText(/오류를 돌려줬어요/);
       expect(screen.queryByText("응답 없음")).not.toBeInTheDocument();
-      expect(screen.queryByText(/응답하지 않습니다/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답하지 않아요/)).not.toBeInTheDocument();
     });
 
     it("says each reason in English too", async () => {
@@ -2026,7 +2026,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     await readBackSettled();
     expect(screen.queryByRole("button", { name: /^#003/ })).not.toBeInTheDocument();
 
-    expect(screen.getByRole("button", { name: "#004" })).toHaveAttribute("title", "#004에 보내지 못했습니다");
+    expect(screen.getByRole("button", { name: "#004" })).toHaveAttribute("title", "#004에 보내지 못했어요");
     fireEvent.click(screen.getByRole("button", { name: "#004" }));
 
     expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);

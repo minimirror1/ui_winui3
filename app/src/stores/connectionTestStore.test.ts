@@ -71,7 +71,7 @@ describe("connectionTestStore", () => {
 
     await useConnectionTestStore.getState().run(null);
 
-    expect(useConnectionTestStore.getState().errorMessage).toBe("연결 테스트가 이미 진행 중입니다");
+    expect(useConnectionTestStore.getState().errorMessage).toBe("연결 테스트가 이미 진행 중이에요");
   });
 
   it("run() is a synchronous no-op while a run is already in progress, so a duplicate trigger never reaches the backend", async () => {
