@@ -7,8 +7,10 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HelpSheet } from "@/components/HelpSheet";
 import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
+import { MotionTransferIndicator } from "./MotionTransferIndicator";
 import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
 import { TitleBar } from "./TitleBar";
+import { useMotionTransferEvents } from "./useMotionTransferEvents";
 import { useNavigationRequestStore } from "./navigationRequest";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
@@ -28,6 +30,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const { guardLeave, leaveDialog } = useLeaveGuard();
   useTimeSyncEvents();
+  useMotionTransferEvents();
   useSpacePlayPause();
   useHelpHotkey();
 
@@ -90,6 +93,7 @@ export function AppShell() {
               </NavLink>
             </li>
           </ul>
+          <MotionTransferIndicator onNavigate={guardedGo} />
           <SidebarTrafficIndicators onNavigate={guardedGo} />
         </nav>
         <main className="flex-1 overflow-auto p-4">

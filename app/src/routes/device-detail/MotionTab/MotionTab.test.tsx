@@ -13,6 +13,8 @@ import type { MotionFileDto } from "@/ipc/MotionFileDto";
 import type { MotionPullDto } from "@/ipc/MotionPullDto";
 import type { MotionPushDto } from "@/ipc/MotionPushDto";
 import type { MotionTransferProgressPayload } from "@/ipc/MotionTransferProgressPayload";
+import { useMotionTransferStore } from "@/stores/motionTransferStore";
+import { useMotionTransferEvents } from "@/shell/useMotionTransferEvents";
 import { MotionTab } from "./MotionTab";
 
 vi.mock("@/ipc/motionFiles", () => ({
@@ -120,12 +122,27 @@ function pushDto(overrides: Partial<MotionPushDto> = {}): MotionPushDto {
  */
 async function renderTab(deviceId = 3) {
   await act(async () => {
-    render(<MotionTab deviceId={deviceId} />);
+    render(
+      <>
+        <ShellEvents />
+        <MotionTab deviceId={deviceId} />
+      </>,
+    );
   });
+}
+
+/** The app-lifetime progress subscription `AppShell` mounts, without the rest of the shell. */
+function ShellEvents() {
+  useMotionTransferEvents();
+  return null;
 }
 
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
+
+beforeEach(() => {
+  useMotionTransferStore.getState().reset();
+});
 
 describe("MotionTab", () => {
   beforeEach(() => {
