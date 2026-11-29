@@ -19,12 +19,22 @@ export function readStoredLanguage(): SupportedLanguage {
   return stored === "en" ? "en" : "ko";
 }
 
+/** WCAG 3.1.1: screen readers (Narrator) pick the voice from `<html lang>`. */
+function setDocumentLanguage(lng: string) {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = lng;
+  }
+}
+
+const initialLanguage = readStoredLanguage();
+setDocumentLanguage(initialLanguage);
+
 void i18n.use(initReactI18next).init({
   resources: {
     ko: { translation: ko },
     en: { translation: en },
   },
-  lng: readStoredLanguage(),
+  lng: initialLanguage,
   fallbackLng: "ko",
   keySeparator: false,
   nsSeparator: false,
@@ -34,6 +44,7 @@ void i18n.use(initReactI18next).init({
 i18n.on("languageChanged", (lng) => {
   if (lng === "ko" || lng === "en") {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
+    setDocumentLanguage(lng);
   }
 });
 

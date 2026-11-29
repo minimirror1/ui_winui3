@@ -28,6 +28,29 @@ describe("i18n language switch", () => {
   });
 });
 
+describe("i18n <html lang> (WCAG 3.1.1)", () => {
+  it("matches the active language at init and follows changeLanguage", async () => {
+    const original = i18n.language;
+    try {
+      expect(document.documentElement.lang).toBe(original);
+
+      await act(async () => {
+        await i18n.changeLanguage("en");
+      });
+      expect(document.documentElement.lang).toBe("en");
+
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+      expect(document.documentElement.lang).toBe("ko");
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage(original);
+      });
+    }
+  });
+});
+
 describe("i18n key parity", () => {
   it("keeps ko.json and en.json key sets identical", () => {
     const koKeys = Object.keys(koJson).sort();
