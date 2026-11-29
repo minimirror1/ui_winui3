@@ -12,6 +12,7 @@ import { describeBackendError } from "@/ipc/backendErrors";
 import { parseCountryCode } from "@/lib/countries";
 import { detailMessage, type DetailMessage } from "@/lib/detailMessage";
 import { classifyServerError, serverErrorMessageKey, serverErrorRawDetail } from "@/lib/serverErrorText";
+import { comparisonSummary } from "@/routes/backend-settings/comparisonText";
 import type { BackendComparisonDto } from "@/ipc/BackendComparisonDto";
 import type { BackendMappingEntryDto } from "@/ipc/BackendMappingEntryDto";
 import type { BackendObjectSummaryDto } from "@/ipc/BackendObjectSummaryDto";
@@ -305,7 +306,7 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
       );
       set({
         comparison: result,
-        localStatusMessage: detailMessage("BackendSettings_Status_CompareSummary", { text: result.summaryMessage }),
+        localStatusMessage: comparisonSummary(result),
       });
     } catch (err) {
       set({ localStatusMessage: errorMessage(err) });

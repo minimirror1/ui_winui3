@@ -1,24 +1,28 @@
 //! Port of `legacy-winui/.../Core/Backend/BackendSettingsComparison.cs`.
 //!
 //! Pure string comparison, which is why `migration-status.md` left it open whether this lands in
-//! Rust or TypeScript: Rust wins because `BackendSettingsComparisonTests` ports directly. The
-//! Korean messages are copied verbatim — the backend-settings page shows them unchanged, and the
-//! WinUI tests assert on substrings of them.
+//! Rust or TypeScript: Rust wins because `BackendSettingsComparisonTests` ports directly.
+//!
+//! C# wrote Korean sentences here. Each result now carries a [`MessageCode`] (+ params) that the
+//! backend-settings page translates to ko/en; the `message` / `summary_message` strings are the
+//! same sentences in English, kept for logs and older frontends.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+
+use acc_protocol::message_code::MessageCode;
 
 use crate::snapshot::{
     BackendFieldComparison, BackendLocalSettingsSnapshot, BackendServerObjectSnapshot,
     BackendSettingsComparisonResult,
 };
 
-const NO_SERVER_VALUES: &str = "서버 값을 먼저 조회해야 비교할 수 있습니다.";
-const ALL_MATCH: &str = "서버 값과 로컬 설정이 일치합니다.";
-const SOME_DIFFER: &str = "서버 값과 다른 로컬 설정이 있습니다.";
+const NO_SERVER_VALUES: &str = "Query the server values before comparing.";
+const ALL_MATCH: &str = "The server values match the local settings.";
+const SOME_DIFFER: &str = "Some local settings differ from the server values.";
 const SERVER_MISSING_VALUE: &str =
-    "서버 조회 결과에 이 값이 없습니다. Store/PC/Object ID를 확인하세요.";
-const NO_LOCAL_MAPPINGS: &str = "로컬 장치에 대응하는 서버 Object ID가 없습니다.";
+    "The server result has no value for this field. Check the Store/PC/Object ID.";
+const NO_LOCAL_MAPPINGS: &str = "No local device is mapped to a server Object ID.";
 
 /// `BackendSettingsComparison.Compare`.
 pub fn compare(
@@ -29,6 +33,7 @@ pub fn compare(
         return BackendSettingsComparisonResult {
             can_compare: false,
             summary_message: NO_SERVER_VALUES.to_owned(),
+            summary_code: MessageCode::CompareNoServerValues,
             fields: Vec::new(),
         };
     };
@@ -68,14 +73,16 @@ pub fn compare(
         compare_object_mappings(&server.objects, &local.device_object_mappings),
     ];
 
+    let (summary_code, summary_message) = if fields.iter().all(|field| field.is_match) {
+        (MessageCode::CompareAllMatch, ALL_MATCH)
+    } else {
+        (MessageCode::CompareSomeDiffer, SOME_DIFFER)
+    };
+
     BackendSettingsComparisonResult {
         can_compare: true,
-        summary_message: if fields.iter().all(|field| field.is_match) {
-            ALL_MATCH
-        } else {
-            SOME_DIFFER
-        }
-        .to_owned(),
+        summary_message: summary_message.to_owned(),
+        summary_code,
         fields,
     }
 }
@@ -92,25 +99,62 @@ fn compare_text(
     let local = local_value.unwrap_or_default();
 
     if server == local {
-        return BackendFieldComparison {
-            field_name: field_name.to_owned(),
-            is_match: true,
-            message: String::new(),
-        };
+        return matched(field_name);
     }
 
-    let message = if local.trim().is_empty() {
-        format!("로컬 설정값이 비어 있습니다. 서버 값은 '{server}'입니다.")
+    if local.trim().is_empty() {
+        mismatch(
+            field_name,
+            MessageCode::CompareLocalEmpty,
+            format!("The local value is empty. The server value is '{server}'."),
+            &[("server", server)],
+        )
     } else if server.trim().is_empty() {
-        SERVER_MISSING_VALUE.to_owned()
+        mismatch(
+            field_name,
+            MessageCode::CompareServerMissing,
+            SERVER_MISSING_VALUE.to_owned(),
+            &[],
+        )
     } else {
-        format!("{display_name}: 서버 값 '{server}'와 로컬 값 '{local}'이 다릅니다.")
-    };
+        mismatch(
+            field_name,
+            MessageCode::CompareValueDiffers,
+            format!("{display_name}: server value '{server}' differs from local value '{local}'."),
+            &[
+                ("displayName", display_name),
+                ("server", server),
+                ("local", local),
+            ],
+        )
+    }
+}
 
+fn matched(field_name: &str) -> BackendFieldComparison {
+    BackendFieldComparison {
+        field_name: field_name.to_owned(),
+        is_match: true,
+        message: String::new(),
+        code: None,
+        params: BTreeMap::new(),
+    }
+}
+
+fn mismatch(
+    field_name: &str,
+    code: MessageCode,
+    message: String,
+    params: &[(&str, &str)],
+) -> BackendFieldComparison {
     BackendFieldComparison {
         field_name: field_name.to_owned(),
         is_match: false,
         message,
+        code: Some(code),
+        params: params
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
     }
 }
 
@@ -120,14 +164,15 @@ fn compare_object_mappings(
     server_objects: &[BackendServerObjectSnapshot],
     local_mappings: &BTreeMap<i32, String>,
 ) -> BackendFieldComparison {
-    let field_name = "DeviceObjectMappings".to_owned();
+    let field_name = "DeviceObjectMappings";
 
     if local_mappings.is_empty() {
-        return BackendFieldComparison {
+        return mismatch(
             field_name,
-            is_match: false,
-            message: NO_LOCAL_MAPPINGS.to_owned(),
-        };
+            MessageCode::CompareNoLocalMappings,
+            NO_LOCAL_MAPPINGS.to_owned(),
+            &[],
+        );
     }
 
     let server_ids: BTreeSet<&str> = server_objects
@@ -137,25 +182,23 @@ fn compare_object_mappings(
 
     for (device_id, object_id) in local_mappings {
         if object_id.trim().is_empty() {
-            return BackendFieldComparison {
+            return mismatch(
                 field_name,
-                is_match: false,
-                message: format!("로컬 장치 {device_id}에 대응하는 서버 Object ID가 없습니다."),
-            };
+                MessageCode::CompareDeviceUnmapped,
+                format!("Local device {device_id} has no server Object ID."),
+                &[("deviceId", &device_id.to_string())],
+            );
         }
 
         if !server_ids.contains(object_id.as_str()) {
-            return BackendFieldComparison {
+            return mismatch(
                 field_name,
-                is_match: false,
-                message: format!("서버의 선택 PC 아래에 Object ID '{object_id}'가 없습니다."),
-            };
+                MessageCode::CompareObjectNotOnServer,
+                format!("Object ID '{object_id}' is not under the selected PC on the server."),
+                &[("objectId", object_id)],
+            );
         }
     }
 
-    BackendFieldComparison {
-        field_name,
-        is_match: true,
-        message: String::new(),
-    }
+    matched(field_name)
 }

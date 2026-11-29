@@ -93,6 +93,41 @@ const CASES: Case[] = [
   ],
   ["no persistent API key store is configured on this platform", "BackendError_ApiKeyStore", "storage"],
   ["failed to write C:\\data\\app-settings.json: Access is denied. (os error 5)", "BackendError_SaveFailed", "storage"],
+  // `MessageCode::error` bodies — exact strings pinned by acc-core `ui_message_prefixes_each_error_with_its_message_code`
+  // and the app crate's serial.rs / settings.rs.
+  [
+    "[savedDevices.readFailed] The saved device list file could not be read: denied",
+    "MessageCode_savedDevices.readFailed",
+    "storage",
+  ],
+  [
+    "[savedDevices.corrupt] The saved device list file is corrupt: expected value at line 1 column 1",
+    "MessageCode_savedDevices.corrupt",
+    "storage",
+  ],
+  [
+    "[savedDevices.newerVersion] The saved device list file version 3 is newer than this app.",
+    "MessageCode_savedDevices.newerVersion",
+    "storage",
+    { found: 3 },
+  ],
+  [
+    "[savedDevices.invalid] The saved device list is invalid: duplicate device id(s): [4]",
+    "MessageCode_savedDevices.invalid",
+    "invalidInput",
+  ],
+  ["[serial.safeMode] Safe mode does not open serial ports.", "MessageCode_serial.safeMode", "notConfigured"],
+  [
+    "[settings.folderUnknown] The settings file's parent folder could not be determined.",
+    "MessageCode_settings.folderUnknown",
+    "storage",
+  ],
+  // The code wins over text rules, even when the quoted OS error would match one (timeout / Korean).
+  [
+    "[savedDevices.readFailed] The saved device list file could not be read: 작업 시간이 초과되었습니다. timed out (os error 1460)",
+    "MessageCode_savedDevices.readFailed",
+    "storage",
+  ],
 ];
 
 describe("describeBackendError — table", () => {
@@ -114,10 +149,25 @@ describe("describeBackendError — table", () => {
     );
   });
 
-  it("passes backend text that is already Korean through unchanged", () => {
-    const raw = "안전 모드에서는 시리얼 포트에 연결하지 않습니다.";
+  it("passes OS-localized Korean text no rule knows through unchanged", () => {
+    const raw = "지정된 파일을 찾을 수 없습니다. (os error 2)";
     expect(describeBackendError(raw).kind).toBe("unknown");
     expect(localizeRawErrorMessage(raw)).toBe(raw);
+  });
+
+  it("lets a text rule classify Korean OS text it recognises", () => {
+    // Formerly the Korean catch-all ran first and hid this.
+    expect(describeBackendError("failed to write C:\\a.json: 액세스가 거부되었습니다. (os error 5)").key).toBe(
+      "BackendError_SaveFailed",
+    );
+  });
+
+  it("does not trust an unknown bracketed code — falls through to the text rules", () => {
+    expect(describeBackendError("[future.thing] Something new.")).toEqual({
+      key: "BackendError_Unknown",
+      kind: "unknown",
+      detail: "[future.thing] Something new.",
+    });
   });
 
   it("does not read a stray status-like number in plain text as an HTTP error", () => {
@@ -157,6 +207,23 @@ describe("describeBackendError — Korean / English text", () => {
     );
     await i18n.changeLanguage("en");
     expect(localizeRawErrorMessage(raw)).toMatch(/^Tue, Sat: /);
+  });
+
+  it("renders MessageCode errors with their params in both languages", async () => {
+    const raw = "[savedDevices.newerVersion] The saved device list file version 3 is newer than this app.";
+    expect(localizeRawErrorMessage(raw)).toBe(
+      "저장 장치 목록 파일(버전 3)이 이 앱보다 새 버전에서 만들어졌어요. 앱을 업데이트해 주세요.",
+    );
+    expect(localizeRawErrorMessage("[serial.safeMode] Safe mode does not open serial ports.")).toBe(
+      "안전 모드에서는 시리얼 포트에 연결하지 않아요.",
+    );
+    await i18n.changeLanguage("en");
+    expect(localizeRawErrorMessage(raw)).toBe(
+      "The saved device list file (version 3) was made by a newer version of the app. Update the app.",
+    );
+    expect(localizeRawErrorMessage("[serial.safeMode] Safe mode does not open serial ports.")).toBe(
+      "Safe mode doesn't connect to serial ports.",
+    );
   });
 
   it("renders English when the UI language is English", async () => {

@@ -59,14 +59,14 @@ describe("savedDevicesStore", () => {
     });
 
     it("sets loadError and nulls the list when the IPC call rejects", async () => {
-      mockLoad.mockRejectedValue(new Error("저장 장치 목록 파일이 손상되었습니다: bad json"));
+      mockLoad.mockRejectedValue(new Error("[savedDevices.corrupt] The saved device list file is corrupt: bad json"));
 
       await useSavedDevicesStore.getState().load();
 
       expect(useSavedDevicesStore.getState()).toMatchObject({
         list: null,
         loaded: true,
-        loadError: "저장 장치 목록 파일이 손상되었습니다: bad json",
+        loadError: "[savedDevices.corrupt] The saved device list file is corrupt: bad json",
       });
     });
   });

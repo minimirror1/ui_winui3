@@ -162,16 +162,21 @@ pub fn inspect_truncation(device_file_size: i64, received_bytes: i64) -> Truncat
         is_truncated: true,
         device_file_size,
         received_bytes,
-        warning_message: format!("장치가 파일을 잘라서 보냈습니다. {device_file_size}바이트 중 {received_bytes}바이트만 수신했습니다. 저장하면 수신하지 못한 뒷부분이 장치에서 사라지므로 저장을 막았습니다."),
+        // UI 문구는 `outcome`(truncated) + 두 숫자로 프런트엔드가 만든다. 이 영어 문장은 로그·호환용.
+        warning_message: format!(
+            "The device sent a truncated file: received {received_bytes} of {device_file_size} bytes. \
+             Saving is blocked because it would erase the missing end of the file on the device."
+        ),
     }
 }
 
-/// 내용을 읽어내지 못했을 때 저장을 막으며 보여줄 경고.
+/// 내용을 읽어내지 못했을 때 저장을 막으며 남기는 경고 (영어, 로그·호환용 — UI 는 `outcome`
+/// `failed` 로 ko/en 문구를 만든다).
 ///
 /// **안전 로직 — 회귀 금지.** 읽기가 실패하면 장치의 원본이 무엇인지 알 수 없다. 이 상태에서
 /// 저장을 허용하면 편집기에 남아 있던(혹은 비어 있는) 내용이 원본을 덮어쓴다.
 pub const READ_FAILURE_SAVE_BLOCK_WARNING: &str =
-    "파일 내용을 읽지 못해 온전한지 확인할 수 없습니다. 저장이 차단됩니다.";
+    "The file content could not be read, so its integrity cannot be confirmed. Saving is blocked.";
 
 /// `LoadFileContentAsync` 의 응답 처리 결과 — 편집기에 그대로 적용할 수 있는 형태.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -540,9 +545,10 @@ pub struct FileSaveGuard {
     issued: u64,
 }
 
-/// [`FileSaveGuard::authorize`] 가 거부할 때의 사유.
+/// [`FileSaveGuard::authorize`] 가 거부할 때의 사유 (영어, 로그·호환용 — UI 는 `outcome`
+/// `refusedTruncated` 로 ko/en 문구를 만든다).
 pub const SAVE_NOT_AUTHORIZED: &str =
-    "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하세요.";
+    "Save refused: this file has no intact read on record. Reload the file, then save.";
 
 impl FileSaveGuard {
     #[must_use]

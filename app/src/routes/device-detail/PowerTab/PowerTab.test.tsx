@@ -184,7 +184,7 @@ describe("PowerTab", () => {
     });
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("거부");
+    expect(alert).toHaveTextContent("릴레이 잠금이 풀려 있지 않아");
     expect(alert.className).toMatch(/text-\[var\(--conn-critical\)\]/);
     expect(alert.className).not.toMatch(/text-red-500/);
     expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();
@@ -206,8 +206,11 @@ describe("PowerTab", () => {
     });
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("장치가 전원 켜기/끄기를 거부했어요. (relay window closed)");
-    expect(alert.textContent).not.toMatch(/Power control|refused/);
+    expect(alert).toHaveTextContent(
+      "릴레이 잠금이 풀려 있지 않아 전원을 바꾸지 않았어요. 슬라이드로 잠금을 푼 뒤 15초 안에 눌러 주세요.",
+    );
+    // The backend's fixed English refusal sentence is not repeated next to the Korean one.
+    expect(alert.textContent).not.toMatch(/relay window closed|Power control|refused/);
   });
 
   it("labels the relay hero 주전원 in Korean", () => {

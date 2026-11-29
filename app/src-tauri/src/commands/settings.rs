@@ -400,7 +400,10 @@ pub fn settings_open_folder(app: AppHandle, state: State<AppState>) -> Result<()
     let directory = state
         .settings_file
         .parent()
-        .ok_or_else(|| "설정 파일의 상위 폴더를 확인할 수 없습니다.".to_owned())?;
+        .ok_or_else(|| {
+            acc_protocol::message_code::MessageCode::SettingsFolderUnknown
+                .error("The settings file's parent folder could not be determined.")
+        })?;
     std::fs::create_dir_all(directory).map_err(|err| err.to_string())?;
 
     open_path(&app, directory)

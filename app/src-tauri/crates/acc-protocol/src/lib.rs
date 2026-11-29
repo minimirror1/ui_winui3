@@ -20,6 +20,7 @@ pub mod device_version;
 pub mod error;
 pub mod error_text;
 pub mod firmware;
+pub mod message_code;
 pub mod motion;
 pub mod motors;
 pub mod operating_hours;

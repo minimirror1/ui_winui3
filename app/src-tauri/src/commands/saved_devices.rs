@@ -64,23 +64,10 @@ impl From<SavedDeviceList> for SavedDeviceListDto {
     }
 }
 
-/// `SavedDevicesError` as the Korean sentence the UI shows (§3.3).
+/// `SavedDevicesError` as `[<code>] <English text>` — `SavedDevicesError::ui_message`; the UI
+/// translates the code (`app/src/ipc/backendErrors.ts`).
 fn map_error(error: SavedDevicesError) -> String {
-    match error {
-        SavedDevicesError::Read { source, .. } => {
-            format!("저장 장치 목록 파일을 읽을 수 없습니다: {source}")
-        }
-        SavedDevicesError::Corrupt { reason, .. } => {
-            format!("저장 장치 목록 파일이 손상되었습니다: {reason}")
-        }
-        SavedDevicesError::UnsupportedVersion { found, .. } => {
-            format!("저장 장치 목록 파일 버전({found})이 이 앱보다 새롭습니다")
-        }
-        SavedDevicesError::Invalid(reason) => {
-            format!("저장 장치 목록이 올바르지 않습니다: {reason}")
-        }
-        SavedDevicesError::Write(source) => source.to_string(),
-    }
+    error.ui_message()
 }
 
 /// `Ok(None)` = no file yet. `Err(msg)` = file exists but is unusable (§2.5).

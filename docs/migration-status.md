@@ -837,7 +837,7 @@
 | Device → 로그 DTO 매핑 | `Core/Backend/BackendDeviceMapper.cs` | `acc-backend` | — | `mapper.rs` | `tests/device_mapper.rs` | `DONE` | Phase 7. `PowerConsumption` 항상 `null`(현행 유지). 오류 상태는 `Error`/`Overload`/`Disconnected` 3종만 — `MotorState.IsError` 보다 좁다. `Device.PowerStatus` 가 enum 이라 MSTest 의 `""`/`"UNKNOWN"` 행은 타입으로 대체 |
 | 전원 명령 SSE 수신 | `Infrastructure/BackendPowerSseService.cs` (343줄) | `acc-backend` | 이벤트 표시 | `sse.rs` | `tests/power_sse.rs` | `DONE` | Phase 7. **이중 인코딩 JSON** 파싱, 5초 재연결(`with_reconnect_delay` 로 주입), `power_action`/`power_status` → `POWER_CTRL` 포워딩. `data:` 라인 파서와 페이로드 리더를 순수 함수로 분리해 청크 경계·`\r\n`·멀티라인까지 단위 테스트. `ISerialService` 대신 `PowerCommandSink` 트레이트(→ `acc-xbee` 의존 없음) |
 | object ID 해석 | `Infrastructure/BackendObjectIdResolver.cs` | `acc-backend` | — | `resolver.rs` | `tests/object_id_resolver.rs` | `DONE` | Phase 7. 매핑 없거나 공백이면 `None` → 동기화 스킵. C# 인터페이스는 설정 목킹용이라 함수로 축소 |
-| 서버/로컬 설정 비교 | `Core/Backend/{BackendSettingsComparison,BackendServerSnapshot}.cs` | `acc-backend` | `lib/compare.ts` 후보 | `compare.rs`, `snapshot.rs` | `tests/settings_comparison.rs`, `tests/server_snapshot.rs` | `DONE` | Phase 7. Rust 로 결정. 한국어 메시지 7종 원문 그대로. 매핑은 `BTreeMap` 이라 C# `OrderBy(Key)` 의 "첫 위반 장치" 순서가 자동으로 유지된다 |
+| 서버/로컬 설정 비교 | `Core/Backend/{BackendSettingsComparison,BackendServerSnapshot}.cs` | `acc-backend` | `lib/compare.ts` 후보 | `compare.rs`, `snapshot.rs` | `tests/settings_comparison.rs`, `tests/server_snapshot.rs` | `DONE` | Phase 7. Rust 로 결정. 한국어 메시지 7종 원문 그대로 → **q10-c7-4**: 각 행·요약이 `MessageCode`(+params) 를 싣고 UI 가 ko/en 으로 번역, `message` 문자열은 영어(로그·호환용); 한글 문자열 리터럴 가드 `acc-protocol/tests/hangul_literal_guard.rs`. 매핑은 `BTreeMap` 이라 C# `OrderBy(Key)` 의 "첫 위반 장치" 순서가 자동으로 유지된다 |
 
 ---
 

@@ -2,13 +2,14 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { comparisonFieldText, comparisonSummary } from "./comparisonText";
 import { Field } from "./Field";
 
 /**
  * Port of "로컬 PC 설정" + "스토어 및 PC 식별자" + the comparison table
  * (`BackendSettingsPage.xaml:210-293`, `BackendSettingsViewModel.cs:94-141`). Field-level
- * mismatch messages (Store Country Code / PC ID / sw_version) read straight off the last
- * `backend_compare` result, same placement as the WinUI `TextBlock`s under each row.
+ * mismatch messages (Store Country Code / PC ID / sw_version) come from the last `backend_compare`
+ * result's codes (`comparisonText.ts`), same placement as the WinUI `TextBlock`s under each row.
  */
 export function LocalPanel() {
   const { t } = useTranslation();
@@ -23,8 +24,11 @@ export function LocalPanel() {
   const comparison = useBackendSettingsStore((state) => state.comparison);
   const compare = useBackendSettingsStore((state) => state.compare);
 
-  const fieldMessage = (fieldName: string) =>
-    comparison?.fields.find((field) => field.fieldName === fieldName)?.message ?? "";
+  const fieldMessage = (fieldName: string) => {
+    const field = comparison?.fields.find((candidate) => candidate.fieldName === fieldName);
+    return field ? comparisonFieldText(t, field) : "";
+  };
+  const summary = comparison ? comparisonSummary(comparison) : null;
 
   return (
     <section className="space-y-4 rounded-lg border border-border p-4">
@@ -109,7 +113,7 @@ export function LocalPanel() {
       {comparison && (
         <div className="space-y-2 rounded-md border border-border p-3">
           <h3 className="text-sm font-semibold">{t("BackendSettings_Comparison_Header.Text")}</h3>
-          <p className="text-sm">{comparison.summaryMessage}</p>
+          {summary && <p className="text-sm">{t(summary.key, summary.params)}</p>}
           {comparison.fields.length > 0 && (
             <ul className="space-y-1 text-xs">
               {comparison.fields.map((field) => (
@@ -121,7 +125,7 @@ export function LocalPanel() {
                       : "text-[var(--conn-critical)]"
                   }
                 >
-                  {field.fieldName}: {field.isMatch ? "OK" : field.message}
+                  {field.fieldName}: {field.isMatch ? "OK" : comparisonFieldText(t, field)}
                 </li>
               ))}
             </ul>

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Search, Usb } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/EmptyState";
 import { HelpButton } from "@/components/HelpButton";
 import { Menu } from "@/components/ui/menu";
@@ -12,6 +13,7 @@ import { useTauriEvent } from "@/lib/useTauriEvent";
 import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
 import { summarizeDevices } from "@/lib/deviceSummary";
 import { DEVICE_SCAN_LOG_EVENT, DEVICE_SCAN_PROGRESS_EVENT } from "@/ipc/events";
+import { localizeRawErrorMessage } from "@/ipc/invoke";
 import type { ScanLogPayload } from "@/ipc/ScanLogPayload";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
 import { useConnectionStore } from "@/stores/connectionStore";
@@ -137,7 +139,12 @@ export default function DashboardRoute() {
 
       {loadError && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--conn-caution-fg)] px-3 py-2 text-sm text-[var(--conn-caution-fg)]">
-          <span>{t("SavedDevices_LoadError", { message: loadError })}</span>
+          <div className="min-w-0 space-y-1">
+            <p>{t("SavedDevices_LoadError", { message: localizeRawErrorMessage(loadError) })}</p>
+            <Disclosure summary={t("SavedDevices_LoadErrorDetails")} className="text-xs [&>button]:text-xs">
+              <p className="break-all">{loadError}</p>
+            </Disclosure>
+          </div>
           <Button variant="outline" size="sm" onClick={() => setEditorOpen(true)}>
             {t("SavedDevices_Edit")}
           </Button>

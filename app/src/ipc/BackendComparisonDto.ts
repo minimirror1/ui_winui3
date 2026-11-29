@@ -4,4 +4,12 @@ import type { BackendFieldComparisonDto } from "./BackendFieldComparisonDto";
 /**
  * `BackendSettingsComparisonResult`, camelCase.
  */
-export type BackendComparisonDto = { canCompare: boolean, summaryMessage: string, fields: Array<BackendFieldComparisonDto>, };
+export type BackendComparisonDto = { canCompare: boolean, 
+/**
+ * English, for logs / older frontends — the UI translates `summary_code` instead.
+ */
+summaryMessage: string, 
+/**
+ * `acc_protocol::message_code::MessageCode` wire code for the summary line.
+ */
+summaryCode?: string | null, fields: Array<BackendFieldComparisonDto>, };

@@ -583,9 +583,9 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           ...(result.device ? { device: result.device } : {}),
           // 거부됐으면 유효창이 닫혀 있다는 뜻이므로 UI 도 따라 잠긴다.
           ...relayStateFrom(result.relay),
-          powerStatusMessage: result.success
-            ? null
-            : message("DeviceDetail_Power_Refused", undefined, result.errorDetail),
+          // The only refusal is the relay guard; its detail (`RELAY_NOT_UNLOCKED`) is a fixed
+          // English sentence saying what the key says — not diagnostic, so it is not shown.
+          powerStatusMessage: result.success ? null : message("DeviceDetail_Power_Refused"),
         });
       } catch (err) {
         if (!isCurrent()) return;

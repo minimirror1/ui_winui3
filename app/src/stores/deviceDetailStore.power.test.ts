@@ -153,7 +153,8 @@ describe("deviceDetailStore — power relay", () => {
     powerCtrl.mockResolvedValue(
       powerResult({
         success: false,
-        errorDetail: "릴레이 잠금이 해제되어 있지 않아 전원 제어를 거부했습니다.",
+        errorDetail:
+          "Power control refused: the relay is not unlocked. Unlock it with the slider and act within 15 seconds.",
         device: null,
         relay: { isUnlocked: false, secondsRemaining: 0 },
       }),
@@ -163,10 +164,7 @@ describe("deviceDetailStore — power relay", () => {
 
     const state = useDeviceDetailStore.getState();
     expect(state.isRelayUnlocked).toBe(false);
-    expect(state.powerStatusMessage).toEqual({
-      key: "DeviceDetail_Power_Refused",
-      detail: "릴레이 잠금이 해제되어 있지 않아 전원 제어를 거부했습니다.",
-    });
+    expect(state.powerStatusMessage).toEqual({ key: "DeviceDetail_Power_Refused" });
   });
 
   it("re-locks on the first tick after 15 seconds", async () => {

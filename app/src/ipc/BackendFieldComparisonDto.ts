@@ -3,4 +3,16 @@
 /**
  * One row of the comparison table — `BackendFieldComparison`, camelCase.
  */
-export type BackendFieldComparisonDto = { fieldName: string, isMatch: boolean, message: string, };
+export type BackendFieldComparisonDto = { fieldName: string, isMatch: boolean, 
+/**
+ * English, for logs / older frontends — the UI translates `code` + `params` instead.
+ */
+message: string, 
+/**
+ * `acc_protocol::message_code::MessageCode` wire code; `null` when the row matches.
+ */
+code?: string | null, 
+/**
+ * Values the translated sentence quotes; `null` when there are none.
+ */
+params?: { [key: string]: string } | null, };

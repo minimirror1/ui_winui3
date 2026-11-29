@@ -21,8 +21,11 @@ const RELAY_AUTO_LOCK_MS: u64 = RELAY_AUTO_LOCK_SECONDS as u64 * 1_000;
 
 /// [`RelayUnlockGuard::authorize`] 가 거부할 때의 사유. 잠겨 있을 때와 유효시간이 지났을 때를
 /// 구분하지 않는다 — 어느 쪽이든 사용자가 해야 할 일은 같다(다시 밀어서 해제).
+///
+/// 영어, 로그·호환용이다. UI 는 `PowerCtrlDto.success == false`(거부 경로는 이것 하나뿐)로
+/// `DeviceDetail_Power_Refused` 를 ko/en 으로 보여 주고, 이 문장은 "자세히" 에만 접어 둔다.
 pub const RELAY_NOT_UNLOCKED: &str =
-    "릴레이 잠금이 해제되어 있지 않아 전원 제어를 거부했습니다. 슬라이드로 해제한 뒤 15초 안에 조작하세요.";
+    "Power control refused: the relay is not unlocked. Unlock it with the slider and act within 15 seconds.";
 
 /// 장치별 "해제 유효창". 비어 있으면 잠긴 상태다.
 #[derive(Debug, Default)]

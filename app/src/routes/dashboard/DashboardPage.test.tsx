@@ -367,7 +367,7 @@ describe("DashboardPage", () => {
   it("shows the loadError notice with an edit button when the saved list failed to load", async () => {
     useSavedDevicesStore.setState({
       loaded: true,
-      loadError: "저장 장치 목록 파일이 손상되었습니다: bad json",
+      loadError: "[savedDevices.corrupt] The saved device list file is corrupt: bad json",
     });
 
     render(
@@ -377,7 +377,17 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByText(/저장 목록을 읽을 수 없어요/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "저장 목록을 읽을 수 없어요: 저장 장치 목록 파일이 손상됐어요. 목록을 다시 편집해 저장해 주세요.",
+      ),
+    ).toBeInTheDocument();
+    // The raw backend text stays one click away, not in the sentence.
+    expect(screen.queryByText(/bad json/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "자세히" }));
+    expect(
+      screen.getByText("[savedDevices.corrupt] The saved device list file is corrupt: bad json"),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "저장 목록 편집" }).length).toBeGreaterThan(0);
   });
 

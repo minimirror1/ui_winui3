@@ -79,7 +79,8 @@ pub async fn serial_connect(
 ) -> Result<SerialConnectionStatus, String> {
     // Safe mode opens no ports, auto-connect included.
     if crate::launch::safe_mode().is_some() {
-        return Err("안전 모드에서는 시리얼 포트에 연결하지 않습니다.".to_owned());
+        return Err(acc_protocol::message_code::MessageCode::SerialSafeMode
+            .error("Safe mode does not open serial ports."));
     }
     {
         let mut session = state.live_serial.lock().await;

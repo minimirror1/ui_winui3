@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
+use acc_protocol::message_code::MessageCode;
+
 use crate::settings::{write_json_atomic, SettingsError};
 
 /// The only format version this app writes or accepts without error.
@@ -61,6 +63,29 @@ pub enum SavedDevicesError {
     Invalid(String),
     #[error(transparent)]
     Write(#[from] SettingsError),
+}
+
+impl SavedDevicesError {
+    /// The `Err(String)` the `saved_devices_*` commands reject with: `[<code>] <English text>`
+    /// ([`MessageCode::error`]), which `app/src/ipc/backendErrors.ts` turns into a ko/en sentence
+    /// while keeping this text as the folded-away detail. `Write` stays the settings layer's own
+    /// English text (`failed to write …`), which that file already classifies.
+    #[must_use]
+    pub fn ui_message(&self) -> String {
+        match self {
+            Self::Read { source, .. } => MessageCode::SavedDevicesReadFailed
+                .error(format_args!("The saved device list file could not be read: {source}")),
+            Self::Corrupt { reason, .. } => MessageCode::SavedDevicesCorrupt
+                .error(format_args!("The saved device list file is corrupt: {reason}")),
+            Self::UnsupportedVersion { found, .. } => MessageCode::SavedDevicesNewerVersion
+                .error(format_args!(
+                    "The saved device list file version {found} is newer than this app."
+                )),
+            Self::Invalid(reason) => MessageCode::SavedDevicesInvalid
+                .error(format_args!("The saved device list is invalid: {reason}")),
+            Self::Write(source) => source.to_string(),
+        }
+    }
 }
 
 /// `Ok(None)` when the file does not exist; `Err(Corrupt | UnsupportedVersion)` when it exists but
@@ -390,5 +415,42 @@ mod tests {
         assert!(!path.exists());
 
         clear(&path).expect("clearing an already-missing file is Ok");
+    }
+
+    #[test]
+    fn ui_message_prefixes_each_error_with_its_message_code() {
+        let read = SavedDevicesError::Read {
+            path: PathBuf::from("saved-devices.json"),
+            source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
+        };
+        assert_eq!(
+            read.ui_message(),
+            "[savedDevices.readFailed] The saved device list file could not be read: denied"
+        );
+
+        let corrupt = SavedDevicesError::Corrupt {
+            path: PathBuf::from("saved-devices.json"),
+            reason: "expected value at line 1 column 1".to_owned(),
+        };
+        assert_eq!(
+            corrupt.ui_message(),
+            "[savedDevices.corrupt] The saved device list file is corrupt: expected value at line 1 column 1"
+        );
+
+        // `backendErrors.test.ts` parses `found` out of exactly this sentence.
+        let newer = SavedDevicesError::UnsupportedVersion {
+            found: 3,
+            supported: SAVED_DEVICES_FORMAT_VERSION,
+        };
+        assert_eq!(
+            newer.ui_message(),
+            "[savedDevices.newerVersion] The saved device list file version 3 is newer than this app."
+        );
+
+        let invalid = validate(vec![device(4, "a"), device(4, "b")]).expect_err("duplicate ids");
+        assert_eq!(
+            invalid.ui_message(),
+            "[savedDevices.invalid] The saved device list is invalid: duplicate device id(s): [4]"
+        );
     }
 }

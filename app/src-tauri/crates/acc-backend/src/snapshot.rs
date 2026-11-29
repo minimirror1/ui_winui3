@@ -6,6 +6,8 @@
 
 use std::collections::BTreeMap;
 
+use acc_protocol::message_code::MessageCode;
+
 use crate::dto::BackendStoreDetailResponse;
 
 /// `BackendServerSnapshot` — the selected store/PC as the backend reports it.
@@ -112,8 +114,12 @@ pub struct BackendFieldComparison {
     pub field_name: String,
     /// Whether server and local agree.
     pub is_match: bool,
-    /// Why they differ; empty when they agree.
+    /// Why they differ, in English (logs / older frontends); empty when they agree.
     pub message: String,
+    /// What the UI translates instead of `message`; `None` when they agree.
+    pub code: Option<MessageCode>,
+    /// Values the translated sentence quotes (camelCase names, see [`MessageCode`]).
+    pub params: BTreeMap<String, String>,
 }
 
 /// `BackendSettingsComparisonResult`.
@@ -121,8 +127,10 @@ pub struct BackendFieldComparison {
 pub struct BackendSettingsComparisonResult {
     /// `false` when the server has not been queried yet.
     pub can_compare: bool,
-    /// The one-line summary shown above the table.
+    /// The one-line summary above the table, in English (logs / older frontends).
     pub summary_message: String,
+    /// What the UI translates instead of `summary_message`.
+    pub summary_code: MessageCode,
     /// One row per compared field.
     pub fields: Vec<BackendFieldComparison>,
 }

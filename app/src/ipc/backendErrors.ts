@@ -1,5 +1,6 @@
 import i18n from "@/i18n";
 import { classifyServerErrorDetailed } from "@/lib/serverErrorText";
+import { isMessageCode, messageCodeKey, type MessageCode } from "@/ipc/MessageCode";
 
 /**
  * Friendly ko/en text for the plain-English `Err(String)` a Rust command rejects with — every
@@ -96,9 +97,40 @@ function describeServerBody(raw: string): Described | null {
 const INVALID_DAYS_ERROR_PREFIX =
   "Operating hours must open before they close, between 00:00 and 23:59, on every open day. Invalid: ";
 
+/** Kinds for the `MessageCode`s that arrive as `Err(String)`; the rest only travel in DTO fields. */
+const MESSAGE_CODE_KINDS: Partial<Record<MessageCode, BackendErrorKind>> = {
+  "savedDevices.readFailed": "storage",
+  "savedDevices.corrupt": "storage",
+  "savedDevices.newerVersion": "storage",
+  "savedDevices.invalid": "invalidInput",
+  "serial.safeMode": "notConfigured",
+  "settings.folderUnknown": "storage",
+};
+
+/** Params a code's sentence needs, read back out of its English text (pinned by acc-core tests). */
+function messageCodeParams(code: MessageCode, text: string): Record<string, string | number> | undefined {
+  if (code === "savedDevices.newerVersion") {
+    const found = /\bversion (\d+)\b/.exec(text);
+    return found ? { found: Number(found[1]) } : undefined;
+  }
+  return undefined;
+}
+
+/** `[<code>] <English text>` — `acc_protocol::message_code::MessageCode::error`. */
+const MESSAGE_CODE_ERROR = /^\[([a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*)\] ([\s\S]*)$/;
+
 const RULES: Rule[] = [
-  // Already-localized backend text (saved_devices.rs, serial.rs safe mode, acc-backend compare.rs).
-  { match: /[가-힣]/, describe: (_m, raw) => ({ key: "BackendError_Raw", kind: "unknown", params: { text: raw } }) },
+  // `MessageCode::error` bodies (saved_devices, serial safe mode, settings folder) — before every
+  // text rule, so an OS error quoted in the English text cannot steer the classification.
+  {
+    match: MESSAGE_CODE_ERROR,
+    describe: (m) => {
+      const code = m![1];
+      if (!isMessageCode(code)) return null;
+      const params = messageCodeParams(code, m![2]);
+      return { key: messageCodeKey(code), kind: MESSAGE_CODE_KINDS[code] ?? "unknown", ...(params ? { params } : {}) };
+    },
+  },
 
   // --- Formerly `RAW_ERROR_I18N_KEYS` in invoke.ts ---
   // commands/connection_test.rs
@@ -189,6 +221,10 @@ const RULES: Rule[] = [
     describe: fixed("BackendError_ApiKeyStore", "storage"),
   },
   { match: /^failed to (write|create settings directory|serialize settings)/i, describe: fixed("BackendError_SaveFailed", "storage") },
+
+  // Rust sends no Korean text any more (`hangul_literal_guard.rs`), but OS / library messages on a
+  // Korean Windows can still be Korean (e.g. an io::Error inside an unclassified error) — shown as is.
+  { match: /[가-힣]/, describe: (_m, raw) => ({ key: "BackendError_Raw", kind: "unknown", params: { text: raw } }) },
 ];
 
 function matchRule(rule: Rule, raw: string): RegExpExecArray | null | false {

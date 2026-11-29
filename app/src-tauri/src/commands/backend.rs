@@ -272,7 +272,14 @@ pub struct BackendLocalSnapshotDto {
 pub struct BackendFieldComparisonDto {
     pub field_name: String,
     pub is_match: bool,
+    /// English, for logs / older frontends — the UI translates `code` + `params` instead.
     pub message: String,
+    /// `acc_protocol::message_code::MessageCode` wire code; `null` when the row matches.
+    #[ts(optional = nullable)]
+    pub code: Option<String>,
+    /// Values the translated sentence quotes; `null` when there are none.
+    #[ts(optional = nullable)]
+    pub params: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// `BackendSettingsComparisonResult`, camelCase.
@@ -281,7 +288,11 @@ pub struct BackendFieldComparisonDto {
 #[ts(export, export_to = "../../src/ipc/BackendComparisonDto.ts")]
 pub struct BackendComparisonDto {
     pub can_compare: bool,
+    /// English, for logs / older frontends — the UI translates `summary_code` instead.
     pub summary_message: String,
+    /// `acc_protocol::message_code::MessageCode` wire code for the summary line.
+    #[ts(optional = nullable)]
+    pub summary_code: Option<String>,
     pub fields: Vec<BackendFieldComparisonDto>,
 }
 
@@ -444,6 +455,7 @@ pub fn backend_compare(
     BackendComparisonDto {
         can_compare: result.can_compare,
         summary_message: result.summary_message,
+        summary_code: Some(result.summary_code.code().to_owned()),
         fields: result
             .fields
             .into_iter()
@@ -451,6 +463,8 @@ pub fn backend_compare(
                 field_name: field.field_name,
                 is_match: field.is_match,
                 message: field.message,
+                code: field.code.map(|code| code.code().to_owned()),
+                params: (!field.params.is_empty()).then_some(field.params),
             })
             .collect(),
     }
