@@ -50,7 +50,7 @@ describe("shell — SidebarTrafficIndicators", () => {
     render(<SidebarTrafficIndicators onNavigate={vi.fn()} />);
 
     expect(screen.getByTestId(testId).style.backgroundColor).toBe(color);
-    expect(screen.getByTestId(testId)).toHaveAttribute("title", expect.stringMatching(/: active$/));
+    expect(screen.getByTestId(testId)).toHaveAttribute("title", expect.stringMatching(/: 활동 중$/));
     for (const other of DOTS.filter((dot) => dot.testId !== testId)) {
       expect(screen.getByTestId(other.testId).style.backgroundColor).toBe("var(--traffic-idle)");
     }

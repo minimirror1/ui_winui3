@@ -176,12 +176,14 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
                 <td className="pb-2 pr-2">
                   <Input
                     type="number"
+                    aria-label={t("SavedDevices_RowField", { row: index + 1, field: t("SavedDevices_Col_Id") })}
                     value={row.id}
                     onChange={(event) => updateRow(index, { id: Number(event.target.value) })}
                   />
                 </td>
                 <td className="pb-2 pr-2">
                   <Input
+                    aria-label={t("SavedDevices_RowField", { row: index + 1, field: t("SavedDevices_Col_Name") })}
                     value={row.name}
                     placeholder={t("Device_DefaultName", { id: row.id })}
                     onChange={(event) => updateRow(index, { name: event.target.value })}
@@ -189,6 +191,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
                 </td>
                 <td className="pb-2 pr-2">
                   <Input
+                    aria-label={t("SavedDevices_RowField", { row: index + 1, field: t("SavedDevices_Col_Note") })}
                     value={row.note ?? ""}
                     onChange={(event) => updateRow(index, { note: event.target.value || null })}
                   />

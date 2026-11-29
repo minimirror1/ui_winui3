@@ -104,23 +104,26 @@ export function TitleBar() {
 
       <div className="flex items-center gap-1">
         <button
-          aria-label="Minimize"
+          type="button"
+          aria-label={t("TitleBar_Minimize")}
           onClick={() => getCurrentWindow().minimize()}
-          className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
+          className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--titlebar-caption-hover)]"
         >
           <Minus size={14} />
         </button>
         <button
-          aria-label="Maximize"
+          type="button"
+          aria-label={t("TitleBar_Maximize")}
           onClick={() => getCurrentWindow().toggleMaximize()}
-          className="rounded p-1 hover:bg-[var(--titlebar-caption-hover)]"
+          className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--titlebar-caption-hover)]"
         >
           <Square size={12} />
         </button>
         <button
-          aria-label="Close"
+          type="button"
+          aria-label={t("TitleBar_Close")}
           onClick={() => getCurrentWindow().close()}
-          className="rounded p-1 hover:bg-[var(--titlebar-close-hover)] hover:text-white"
+          className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--titlebar-close-hover)] hover:text-white"
         >
           <X size={14} />
         </button>

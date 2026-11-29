@@ -135,7 +135,7 @@ export function AppSection() {
         </p>
 
         <DialogFooter>
-          <Button onClick={() => setRestartError(null)}>OK</Button>
+          <Button onClick={() => setRestartError(null)}>{t("ThemeRestartFailed_OK")}</Button>
         </DialogFooter>
       </Dialog>
     </section>

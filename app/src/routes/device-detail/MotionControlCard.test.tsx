@@ -106,7 +106,7 @@ describe("MotionControlCard", () => {
 
   it("commits a seek only once the slider is released, not on every drag tick", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
-    const slider = screen.getByLabelText("Motion position");
+    const slider = screen.getByLabelText("모션 위치");
 
     fireEvent.change(slider, { target: { value: "45" } });
     expect(seekMotion).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe("MotionControlCard", () => {
 
   it("commits a seek on a key that moves the thumb (onKeyUp, not onChange)", () => {
     render(<MotionControlCard deviceId={3} device={DEVICE} />);
-    const slider = screen.getByLabelText("Motion position");
+    const slider = screen.getByLabelText("모션 위치");
 
     fireEvent.keyUp(slider, { key: "ArrowRight" });
     expect(seekMotion).toHaveBeenCalledWith(3, 30);

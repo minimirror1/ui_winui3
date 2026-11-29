@@ -129,7 +129,7 @@ export function MotionControlCard({
         </div>
         <input
           type="range"
-          aria-label="Motion position"
+          aria-label={t("MotionControl_PositionLabel")}
           min={0}
           max={totalSeconds}
           step={0.1}

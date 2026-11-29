@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import type { ReleaseNote } from "@/data/release-notes";
 
@@ -9,9 +10,10 @@ interface VersionListProps {
 
 /** Port of the `ListView` in `ReleaseNotesWindow.xaml` — newest-first version list. */
 export function VersionList({ releases, selectedVersion, onSelect }: VersionListProps) {
+  const { t } = useTranslation();
   return (
     <ul
-      aria-label="release-versions"
+      aria-label={t("ReleaseNotes_VersionList")}
       className="w-[228px] shrink-0 space-y-1 overflow-y-auto border-r border-[hsl(var(--border))] bg-[hsl(var(--muted))]/40 p-2"
     >
       {releases.map((release) => {

@@ -40,7 +40,7 @@ describe("ReleaseNotesPage", () => {
     renderPage();
     await flushIpc();
 
-    const list = screen.getByRole("list", { name: "release-versions" });
+    const list = screen.getByRole("list", { name: "릴리스 버전 목록" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(releaseNotes.length);
     items.forEach((item, index) => {

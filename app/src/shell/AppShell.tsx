@@ -64,7 +64,7 @@ export function AppShell() {
     <div className="flex h-screen flex-col">
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
-        <nav className="flex w-48 shrink-0 flex-col border-r border-[hsl(var(--border))] py-2">
+        <nav aria-label={t("AppShell_MainNav")} className="flex w-48 shrink-0 flex-col border-r border-[hsl(var(--border))] py-2">
           <ul className="space-y-1 px-2">
             <li>
               <Link

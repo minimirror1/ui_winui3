@@ -31,7 +31,7 @@ export function ServerChip() {
     >
       <ActivityDot
         testId="server-chip-dot"
-        title="Server online"
+        title={t("Traffic_ServerOnline")}
         titleOverride={tooltip}
         active={serverOnline}
         activeColor="var(--traffic-online)"

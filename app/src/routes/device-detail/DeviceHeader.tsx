@@ -79,7 +79,7 @@ export function DeviceHeader({
           <button
             type="button"
             onClick={onBack}
-            aria-label="Back"
+            aria-label={t("DeviceHeader_Back")}
             className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >
             <ArrowLeft size={14} aria-hidden="true" />
@@ -87,7 +87,7 @@ export function DeviceHeader({
           <button
             type="button"
             onClick={() => navigate(`/devices/${prevId}?tab=${tab}`)}
-            aria-label="Previous device"
+            aria-label={t("DeviceHeader_PrevDevice")}
             disabled={prevId === undefined}
             className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >
@@ -96,7 +96,7 @@ export function DeviceHeader({
           <button
             type="button"
             onClick={() => navigate(`/devices/${nextId}?tab=${tab}`)}
-            aria-label="Next device"
+            aria-label={t("DeviceHeader_NextDevice")}
             disabled={nextId === undefined}
             className="rounded-md p-2 hover:bg-[hsl(var(--muted))]"
           >

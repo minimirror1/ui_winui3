@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { DeviceHeader } from "./DeviceHeader";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { makeDevice } from "@/test/fixtures";
+import i18n from "@/i18n";
 
 const DEVICE = makeDevice({
   id: 3,
@@ -61,7 +62,7 @@ describe("DeviceHeader", () => {
     const onBack = vi.fn();
     renderHeader(DEVICE, onBack);
 
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
 
     expect(onBack).toHaveBeenCalledOnce();
   });
@@ -69,8 +70,33 @@ describe("DeviceHeader", () => {
   it("renders the Back button with the lucide ArrowLeft icon", () => {
     renderHeader(DEVICE);
 
-    const backButton = screen.getByRole("button", { name: "Back" });
+    const backButton = screen.getByRole("button", { name: "뒤로" });
     expect(backButton.querySelector("svg.lucide-arrow-left")).toBeInTheDocument();
+  });
+
+  it("names the back / previous / next buttons in Korean", () => {
+    renderHeader(DEVICE);
+
+    for (const name of ["뒤로", "이전 장치", "다음 장치"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("names the back / previous / next buttons in English when the language is en", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    try {
+      renderHeader(DEVICE);
+
+      for (const name of ["Back", "Previous device", "Next device"]) {
+        expect(screen.getByRole("button", { name })).toBeInTheDocument();
+      }
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
   });
 
   it("falls back to placeholders before the device has loaded", () => {
@@ -147,37 +173,37 @@ describe("DeviceHeader", () => {
   it("navigates to the previous/next device in deviceStore.order", () => {
     renderHeader(DEVICE);
 
-    fireEvent.click(screen.getByRole("button", { name: "Previous device" }));
+    fireEvent.click(screen.getByRole("button", { name: "이전 장치" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/devices/1");
 
-    fireEvent.click(screen.getByRole("button", { name: "Next device" }));
+    fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/devices/7");
   });
 
   it("disables Previous device at the start of order, Next device at the end", () => {
     useDeviceStore.setState({ order: [3, 7] });
     renderHeader(DEVICE);
-    expect(screen.getByRole("button", { name: "Previous device" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Next device" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeEnabled();
   });
 
   it("disables Next device at the start of order, Previous device at the end", () => {
     useDeviceStore.setState({ order: [1, 3] });
     renderHeader(DEVICE);
-    expect(screen.getByRole("button", { name: "Previous device" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Next device" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeDisabled();
   });
 
   it("disables both prev/next buttons when device is null", () => {
     renderHeader(null);
-    expect(screen.getByRole("button", { name: "Previous device" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Next device" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "이전 장치" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "다음 장치" })).toBeDisabled();
   });
 
   it("keeps the current tab in the query string when navigating to the previous/next device", () => {
     renderHeader(DEVICE, () => {}, "power");
 
-    fireEvent.click(screen.getByRole("button", { name: "Next device" }));
+    fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/devices/7?tab=power");
   });
 });

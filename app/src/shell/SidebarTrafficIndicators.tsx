@@ -38,14 +38,14 @@ export function SidebarTrafficIndicators({ onNavigate }: { onNavigate: (to: stri
         <span className="flex items-center gap-2">
           <ActivityDot
             testId="sidebar-serial-tx"
-            title="Serial TX"
+            title={t("Traffic_SerialTx")}
             active={serialTxActive}
             activeColor="var(--traffic-tx-active)"
             label={t("SerialMonitor_Filter_Tx")}
           />
           <ActivityDot
             testId="sidebar-serial-rx"
-            title="Serial RX"
+            title={t("Traffic_SerialRx")}
             active={serialRxActive}
             activeColor="var(--traffic-rx-active)"
             label={t("SerialMonitor_Filter_Rx")}
@@ -68,14 +68,14 @@ export function SidebarTrafficIndicators({ onNavigate }: { onNavigate: (to: stri
         <span className="flex items-center gap-2">
           <ActivityDot
             testId="sidebar-server-uplink"
-            title="Server uplink"
+            title={t("Traffic_ServerUplink")}
             active={serverUplinkActive}
             activeColor="var(--traffic-tx-active)"
             label={t("SerialMonitor_Filter_Tx")}
           />
           <ActivityDot
             testId="sidebar-server-downlink"
-            title="Server downlink"
+            title={t("Traffic_ServerDownlink")}
             active={serverDownlinkActive}
             activeColor="var(--traffic-rx-active)"
             label={t("SerialMonitor_Filter_Rx")}

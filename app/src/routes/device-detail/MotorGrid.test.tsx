@@ -38,7 +38,7 @@ describe("MotorGrid", () => {
 
   it("does not call moveMotor while dragging, only on pointer-up", () => {
     render(<MotorGrid deviceId={3} />);
-    const slider = screen.getByLabelText("1-1 position");
+    const slider = screen.getByLabelText("1-1 위치");
 
     fireEvent.change(slider, { target: { value: "90" } });
     expect(moveMotor).not.toHaveBeenCalled();
@@ -49,7 +49,7 @@ describe("MotorGrid", () => {
 
   it("commits the raw position mapped from the released angle", () => {
     render(<MotorGrid deviceId={3} />);
-    const slider = screen.getByLabelText("1-1 position");
+    const slider = screen.getByLabelText("1-1 위치");
 
     fireEvent.change(slider, { target: { value: "90" } });
     fireEvent.pointerUp(slider, { target: { value: "90" } });
@@ -66,7 +66,7 @@ describe("MotorGrid", () => {
       moveMotor,
     });
     render(<MotorGrid deviceId={3} />);
-    const slider = screen.getByLabelText("1-1 position");
+    const slider = screen.getByLabelText("1-1 위치");
 
     expect(slider).not.toBeDisabled();
 
@@ -82,7 +82,7 @@ describe("MotorGrid", () => {
     // jsdom's toHaveStyle does not reliably match the keyword `transparent`; assert the
     // inline style string the same way CompareDialog/DevicePane Phase 30 tests do.
     expect(stripe().style.backgroundColor).toBe("transparent");
-    const okBadge = screen.getByText("OK");
+    const okBadge = screen.getByText("정상");
     expect(okBadge.className).not.toMatch(/bg-green-600/);
     expect(okBadge.style.backgroundColor).toBe("var(--conn-success-bg)");
     expect(okBadge.style.color).toBe("var(--conn-success-fg)");
@@ -94,7 +94,7 @@ describe("MotorGrid", () => {
     rerender(<MotorGrid deviceId={3} />);
 
     expect(stripe().style.backgroundColor).toBe("var(--conn-motor-error)");
-    const errorBadge = screen.getByText("Error");
+    const errorBadge = screen.getByText("오류");
     expect(errorBadge.style.backgroundColor).toBe("var(--conn-motor-error)");
     expect(errorBadge.className).not.toMatch(/bg-red-500/);
     expect(stripe().className).not.toMatch(/bg-red-500/);
@@ -110,7 +110,7 @@ describe("MotorGrid", () => {
 
   it("commits a position on a key that moves the thumb (onKeyUp)", () => {
     render(<MotorGrid deviceId={3} />);
-    const slider = screen.getByLabelText("1-1 position");
+    const slider = screen.getByLabelText("1-1 위치");
 
     fireEvent.keyUp(slider, { key: "ArrowRight" });
 

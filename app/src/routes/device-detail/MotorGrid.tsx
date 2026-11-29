@@ -96,6 +96,7 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
 }
 
 function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
+  const { t } = useTranslation();
   const moveMotor = useDeviceDetailStore((state) => state.moveMotor);
 
   // `Slider_PointerCaptureLost`'s commit pattern (`MotionControlCard`'s seek slider mirrors the
@@ -131,18 +132,18 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
                 : { backgroundColor: "var(--conn-success-bg)", color: "var(--conn-success-fg)" }
             }
           >
-            {motor.isError ? "Error" : "OK"}
+            {motor.isError ? t("DeviceCard_Status_Error") : t("DeviceDetail_ErrorNormal")}
           </span>
         </div>
         <p className="text-xs text-[hsl(var(--muted-foreground))]">{motor.motorType}</p>
         <div>
           <div className="flex justify-between text-xs text-[hsl(var(--muted-foreground))]">
-            <span>Position</span>
+            <span>{t("MotorGrid_Position")}</span>
             <span>{motor.positionDisplay}</span>
           </div>
           <input
             type="range"
-            aria-label={`${motor.displayId} position`}
+            aria-label={t("MotorGrid_PositionLabel", { motor: motor.displayId })}
             min={motor.minAngle}
             max={motor.maxAngle}
             value={sliderAngle}

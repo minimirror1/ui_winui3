@@ -44,14 +44,14 @@ export function ConnectionStatusTab() {
         <div className="flex items-center gap-4">
           <ActivityDot
             testId="connection-status-serial-rx"
-            title="Serial RX"
+            title={t("Traffic_SerialRx")}
             active={serialRxActive}
             activeColor="var(--traffic-rx-active)"
             label={t("SerialMonitor_Filter_Rx")}
           />
           <ActivityDot
             testId="connection-status-serial-tx"
-            title="Serial TX"
+            title={t("Traffic_SerialTx")}
             active={serialTxActive}
             activeColor="var(--traffic-tx-active)"
             label={t("SerialMonitor_Filter_Tx")}
@@ -71,14 +71,14 @@ export function ConnectionStatusTab() {
         <div className="flex items-center gap-4">
           <ActivityDot
             testId="connection-status-server-uplink"
-            title="Server uplink"
+            title={t("Traffic_ServerUplink")}
             active={serverUplinkActive}
             activeColor="var(--traffic-tx-active)"
             label={t("SerialMonitor_Filter_Tx")}
           />
           <ActivityDot
             testId="connection-status-server-downlink"
-            title="Server downlink"
+            title={t("Traffic_ServerDownlink")}
             active={serverDownlinkActive}
             activeColor="var(--traffic-rx-active)"
             label={t("SerialMonitor_Filter_Rx")}

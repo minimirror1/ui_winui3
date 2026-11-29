@@ -266,7 +266,7 @@ describe("TitleBar", () => {
     renderTitleBar();
     await flushIpc();
 
-    const closeButton = screen.getByRole("button", { name: "Close" });
+    const closeButton = screen.getByRole("button", { name: "닫기" });
     expect(closeButton.className).toContain("titlebar-close-hover");
     expect(closeButton.className).not.toContain("bg-red-500");
   });
@@ -275,7 +275,7 @@ describe("TitleBar", () => {
     renderTitleBar();
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
 
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -284,7 +284,7 @@ describe("TitleBar", () => {
     renderTitleBar();
     await flushIpc();
 
-    const minimizeButton = screen.getByRole("button", { name: "Minimize" });
+    const minimizeButton = screen.getByRole("button", { name: "최소화" });
     expect(minimizeButton.className).toContain("titlebar-caption-hover");
     expect(minimizeButton.className).not.toContain("bg-black/10");
   });
@@ -293,7 +293,7 @@ describe("TitleBar", () => {
     renderTitleBar();
     await flushIpc();
 
-    const maximizeButton = screen.getByRole("button", { name: "Maximize" });
+    const maximizeButton = screen.getByRole("button", { name: "최대화" });
     expect(maximizeButton.className).toContain("titlebar-caption-hover");
     expect(maximizeButton.className).not.toContain("bg-black/10");
   });
@@ -302,11 +302,41 @@ describe("TitleBar", () => {
     renderTitleBar();
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
-    fireEvent.click(screen.getByRole("button", { name: "Maximize" }));
+    fireEvent.click(screen.getByRole("button", { name: "최소화" }));
+    fireEvent.click(screen.getByRole("button", { name: "최대화" }));
 
     expect(minimize).toHaveBeenCalledTimes(1);
     expect(toggleMaximize).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the caption buttons in Korean, as type=button with a 24×24 px hit target", async () => {
+    renderTitleBar();
+    await flushIpc();
+
+    for (const name of ["최소화", "최대화", "닫기"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveAttribute("type", "button");
+      expect(button.className).toMatch(/(^|\s)h-6(\s|$)/);
+      expect(button.className).toMatch(/(^|\s)w-6(\s|$)/);
+    }
+  });
+
+  it("names the caption buttons in English when the language is en", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    try {
+      renderTitleBar();
+      await flushIpc();
+
+      for (const name of ["Minimize", "Maximize", "Close"]) {
+        expect(screen.getByRole("button", { name })).toBeInTheDocument();
+      }
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
   });
 
   it("marks the operator status bar offline when the connection is disconnected", async () => {
