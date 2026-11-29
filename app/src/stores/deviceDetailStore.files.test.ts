@@ -176,10 +176,12 @@ describe("deviceDetailStore — files", () => {
       expect(store().isFileSaveBlocked).toBe(true);
       expect(store().fileSaveToken).toBeNull();
       expect(store().fileContent).toBe("");
-      expect(store().filesStatusMessage).toBe(
-        "Failed to load file content: No response from device.",
-      );
-      expect(store().loadError).toBe("Files: No response from device.");
+      expect(store().filesStatusMessage).toEqual({
+        key: "DeviceDetail_Files_FileLoadFailed",
+        detail: "No response from device.",
+      });
+      // A file-content failure is reported in the Files tab, not as the listing's section alert.
+      expect(store().filesLoadError).toBeNull();
     });
 
     it("blocks the save when the IPC call itself throws", async () => {
@@ -270,7 +272,10 @@ describe("deviceDetailStore — files", () => {
 
       expect(store().isFileSaveBlocked).toBe(false);
       expect(store().fileContent).toBe("B's content");
-      expect(store().filesStatusMessage).toBe(`Loaded file: ${FILE_B.path}`);
+      expect(store().filesStatusMessage).toEqual({
+        key: "DeviceDetail_Files_FileLoaded",
+        params: { path: FILE_B.path },
+      });
     });
 
     it("never writes the selected file with another file's content", async () => {
@@ -360,8 +365,11 @@ describe("deviceDetailStore — files", () => {
 
       await store().saveFile(DEVICE_ID);
 
-      expect(store().filesStatusMessage).toBe("Failed to save file: invalid device response.");
-      expect(store().loadError).toBe("Files: invalid device response.");
+      expect(store().filesStatusMessage).toEqual({
+        key: "DeviceDetail_Files_SaveFailed",
+        detail: "invalid device response.",
+      });
+      expect(store().filesLoadError).toBeNull();
     });
   });
 
@@ -380,7 +388,7 @@ describe("deviceDetailStore — files", () => {
       await store().verifyFile(DEVICE_ID);
 
       expect(store().isVerificationDialogOpen).toBe(true);
-      expect(store().verificationResult).toBe("Content Matches Device");
+      expect(store().verificationResult).toEqual({ key: "DeviceDetail_Files_VerifyMatch" });
       store().closeVerificationDialog();
       expect(store().isVerificationDialogOpen).toBe(false);
     });
@@ -398,7 +406,7 @@ describe("deviceDetailStore — files", () => {
       await store().verifyFile(DEVICE_ID);
 
       expect(verifyFile).toHaveBeenCalled();
-      expect(store().verificationResult).toBe("Content Mismatch");
+      expect(store().verificationResult).toEqual({ key: "DeviceDetail_Files_VerifyMismatch" });
       expect(store().isFileSaveBlocked).toBe(true);
     });
 
@@ -413,8 +421,12 @@ describe("deviceDetailStore — files", () => {
 
       await store().verifyFile(DEVICE_ID);
 
-      expect(store().verificationResult).toBe("Verification failed: No response from device.");
-      expect(store().loadError).toBe("Files: No response from device.");
+      const failure = {
+        key: "DeviceDetail_Files_VerifyFailed",
+        detail: "No response from device.",
+      };
+      expect(store().verificationResult).toEqual(failure);
+      expect(store().filesStatusMessage).toEqual(failure);
     });
   });
 
@@ -461,27 +473,45 @@ describe("deviceDetailStore — files", () => {
       });
       await store().fetchFiles(DEVICE_ID, true);
 
-      expect(store().filesStatusMessage).toBe("Failed to load files: No response from device.");
-      expect(store().loadError).toBe("Files: No response from device.");
+      const failure = {
+        key: "DeviceDetail_Files_LoadFailed",
+        detail: "No response from device.",
+      };
+      expect(store().filesStatusMessage).toEqual(failure);
+      expect(store().filesLoadError).toEqual(failure);
+      expect(store().motorsLoadError).toBeNull();
       expect(store().files).toHaveLength(1);
       expect(store().selectedFile?.path).toBe(FILE_A.path);
       expect(store().fileSaveToken).toBe(`token:${FILE_A.path}`);
     });
 
     it("announces a manual refresh and clears the previous errors", async () => {
-      useDeviceDetailStore.setState({ loadError: "Files: stale" });
+      useDeviceDetailStore.setState({
+        filesLoadError: { key: "DeviceDetail_Files_LoadFailed", detail: "stale" },
+      });
       const pending = deferred<FileListingDto>();
       getFiles.mockReturnValueOnce(pending.promise);
 
       const refreshing = store().fetchFiles(DEVICE_ID, true);
-      expect(store().filesStatusMessage).toBe("Refreshing file list...");
-      expect(store().loadError).toBe("");
+      expect(store().filesStatusMessage).toEqual({ key: "DeviceDetail_Files_Refreshing" });
+      expect(store().filesLoadError).toBeNull();
       expect(store().isFileLoading).toBe(true);
 
       pending.resolve(listing([]));
       await refreshing;
       expect(store().isFileLoading).toBe(false);
-      expect(store().filesStatusMessage).toBe("Loaded 0 file entries.");
+      expect(store().filesStatusMessage).toEqual({ key: "DeviceDetail_Files_Empty" });
+    });
+
+    it("reports the entry count of a non-empty listing", async () => {
+      getFiles.mockResolvedValueOnce(listing([FILE_ENTRY]));
+
+      await store().fetchFiles(DEVICE_ID);
+
+      expect(store().filesStatusMessage).toEqual({
+        key: "DeviceDetail_Files_Loaded",
+        params: { count: 1 },
+      });
     });
   });
 });

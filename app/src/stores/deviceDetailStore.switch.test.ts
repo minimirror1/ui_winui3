@@ -75,7 +75,8 @@ describe("deviceDetailStore — device switch", () => {
 
     expect(store().device?.id).toBe(2);
     expect(store().device?.name).toBe("Two");
-    expect(store().loadError).toBe("");
+    expect(store().deviceLoadError).toBeNull();
+    expect(store().filesLoadError).toBeNull();
     expect(store().files.map((f) => f.path)).toEqual(["/two.txt"]);
     expect(store().device?.motionDataCount).toBe(1);
   });
@@ -101,8 +102,12 @@ describe("deviceDetailStore — device switch", () => {
     await load1;
     await fetch1;
 
-    expect(store().loadError).toBe("");
-    expect(store().filesStatusMessage).toBe("Loaded 1 file entries.");
+    expect(store().deviceLoadError).toBeNull();
+    expect(store().filesLoadError).toBeNull();
+    expect(store().filesStatusMessage).toEqual({
+      key: "DeviceDetail_Files_Loaded",
+      params: { count: 1 },
+    });
     expect(store().isLoading).toBe(false);
     expect(store().isFileLoading).toBe(false);
   });
@@ -119,7 +124,7 @@ describe("deviceDetailStore — device switch", () => {
     await fetch1;
 
     expect(store().motors).toEqual([]);
-    expect(store().motorsStatusMessage).toBe("No motors found.");
+    expect(store().motorsStatusMessage).toEqual({ key: "DeviceDetail_Motors_Empty" });
   });
 
   it("does not show device 2's relay as unlocked because device 1's unlock answered late", async () => {
@@ -148,6 +153,7 @@ describe("deviceDetailStore — device switch", () => {
     expect(store().device?.name).toBe("Three");
     expect(store().device?.motionDataCount).toBe(2);
     expect(store().files).toHaveLength(2);
-    expect(store().loadError).toBe("");
+    expect(store().deviceLoadError).toBeNull();
+    expect(store().filesLoadError).toBeNull();
   });
 });

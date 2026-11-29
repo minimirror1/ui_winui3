@@ -21,6 +21,7 @@ import {
   relayLockTitleBrush,
 } from "@/lib/color";
 import { canSetPower, useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { DetailMessageText } from "../DetailMessageText";
 import { Metrics } from "./Metrics";
 
 /**
@@ -216,7 +217,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
 
           {powerStatusMessage && (
             <p className="text-xs text-[var(--conn-critical)]" role="alert">
-              {powerStatusMessage}
+              <DetailMessageText message={powerStatusMessage} />
             </p>
           )}
 

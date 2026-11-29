@@ -9,6 +9,7 @@ import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { angleToRaw } from "@/lib/motor";
 import { cn } from "@/lib/cn";
 import { motorErrorBrush } from "@/lib/color";
+import { DetailMessageText } from "./DetailMessageText";
 
 /** `MotorPollingIntervals` — the WinUI `ComboBox`'s fixed item list, 250–5000ms. */
 const POLLING_INTERVALS_MS = [250, 500, 1000, 2000, 5000];
@@ -50,7 +51,9 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
             <h2 className="text-base font-semibold">{t("DeviceDetail_Motors")}</h2>
             <span className="rounded-full bg-[hsl(var(--muted))] px-2 text-xs">{motors.length}</span>
           </div>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">{statusMessage}</p>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            <DetailMessageText message={statusMessage} />
+          </p>
         </div>
 
         <div className="flex items-end gap-3">

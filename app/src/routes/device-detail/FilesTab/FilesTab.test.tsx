@@ -57,7 +57,7 @@ describe("FilesTab", () => {
     });
     useDeviceDetailStore.setState({
       files: ENTRIES,
-      filesStatusMessage: "Loaded 2 file entries.",
+      filesStatusMessage: { key: "DeviceDetail_Files_Loaded", params: { count: 2 } },
     });
   });
 
@@ -70,7 +70,7 @@ describe("FilesTab", () => {
   it("shows the restored tree and the listing's status line, directories collapsed", () => {
     render(<FilesTab deviceId={3} />);
 
-    expect(screen.getByText("Loaded 2 file entries.")).toBeInTheDocument();
+    expect(screen.getByText("파일 2개를 불러왔어요.")).toBeInTheDocument();
     expect(screen.getByRole("treeitem", { name: /Setting/ })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -192,7 +192,7 @@ describe("FilesTab", () => {
     });
 
     expect(saveFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", "Value=1200", "token");
-    expect(screen.getByText("Saved file: Setting/MT_ST.TXT")).toBeInTheDocument();
+    expect(screen.getByText("Setting/MT_ST.TXT 파일을 저장했어요.")).toBeInTheDocument();
   });
 
   it("opens the verification dialog with the device's verdict and closes it again", async () => {
@@ -212,7 +212,7 @@ describe("FilesTab", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("검증 결과");
-    expect(dialog).toHaveTextContent("Content Matches Device");
+    expect(dialog).toHaveTextContent("장치에 있는 파일과 내용이 같아요.");
 
     fireEvent.click(screen.getByRole("button", { name: "확인" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

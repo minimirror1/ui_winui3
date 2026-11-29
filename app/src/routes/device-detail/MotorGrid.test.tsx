@@ -29,7 +29,7 @@ describe("MotorGrid", () => {
     moveMotor.mockClear();
     useDeviceDetailStore.setState({
       motors: [MOTOR],
-      motorsStatusMessage: "Loaded 1 motors.",
+      motorsStatusMessage: { key: "DeviceDetail_Motors_Loaded", params: { count: 1 } },
       isMotorPollingEnabled: false,
       motorPollingIntervalMs: 1000,
       moveMotor,

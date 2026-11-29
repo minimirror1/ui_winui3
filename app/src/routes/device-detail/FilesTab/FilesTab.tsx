@@ -4,6 +4,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { DetailMessageText } from "../DetailMessageText";
 import { buildFileTree } from "./fileTreeModel";
 import { FileTree } from "./FileTree";
 import { FileEditor } from "./FileEditor";
@@ -48,7 +49,9 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
           )}
         </div>
 
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{statusMessage}</p>
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          <DetailMessageText message={statusMessage} />
+        </p>
 
         <FileTree
           nodes={tree}
@@ -65,7 +68,9 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
         <DialogHeader>
           <DialogTitle>{t("DeviceDetail_VerifyDialogTitle")}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm">{verificationResult}</p>
+        <p className="text-sm">
+          <DetailMessageText message={verificationResult} />
+        </p>
         <DialogFooter>
           <Button onClick={closeVerificationDialog}>{t("DeviceDetail_VerifyDialogOK")}</Button>
         </DialogFooter>

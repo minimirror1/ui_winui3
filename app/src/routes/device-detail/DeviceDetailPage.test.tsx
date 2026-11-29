@@ -127,10 +127,12 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    const alert = screen.getByRole("alert");
-    expect(alert).toBeInTheDocument();
-    expect(alert.className).toMatch(/text-\[var\(--conn-critical\)\]/);
-    expect(alert.className).not.toMatch(/text-red-500/);
+    const alert = screen
+      .getAllByRole("alert")
+      .find((el) => el.textContent?.includes("장치 상태를 불러오지 못했어요."));
+    expect(alert).toBeDefined();
+    expect(alert!.className).toMatch(/border-\[var\(--conn-critical\)\]/);
+    expect(alert!.className).not.toMatch(/text-red-500/);
   });
 
   it("deep link ?tab=power opens the 전원 tab", async () => {

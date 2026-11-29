@@ -191,6 +191,32 @@ describe("PowerTab", () => {
     expect(powerOn()).toBeDisabled();
   });
 
+  it("words the refusal in Korean and keeps the raw backend detail beside it", async () => {
+    powerCtrl.mockResolvedValue({
+      success: false,
+      errorDetail: "relay window closed",
+      device: null,
+      relay: { isUnlocked: false, secondsRemaining: 0 },
+    });
+    render(<PowerTab deviceId={DEVICE_ID} />);
+    await slideToUnlock();
+
+    await act(async () => {
+      fireEvent.click(powerOn());
+    });
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("장치가 전원 켜기/끄기를 거부했어요. (relay window closed)");
+    expect(alert.textContent).not.toMatch(/Power control|refused/);
+  });
+
+  it("labels the relay hero 주전원 in Korean", () => {
+    render(<PowerTab deviceId={DEVICE_ID} />);
+
+    expect(screen.getByText("주전원")).toBeInTheDocument();
+    expect(screen.queryByText("Main Power")).not.toBeInTheDocument();
+  });
+
   it("colors the hero LED/status text with --conn-danger/--conn-neutral (PowerStatusToDangerBrush parity)", () => {
     const { rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
 

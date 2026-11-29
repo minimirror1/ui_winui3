@@ -104,7 +104,10 @@ describe("deviceDetailStore — power relay", () => {
 
     const state = useDeviceDetailStore.getState();
     expect(state.isRelayUnlocked).toBe(false);
-    expect(state.powerStatusMessage).toContain("not connected");
+    expect(state.powerStatusMessage).toEqual({
+      key: "DeviceDetail_Power_UnlockFailed",
+      detail: "not connected",
+    });
   });
 
   it("sends POWER_CTRL once unlocked and refreshes the window", async () => {
@@ -160,7 +163,10 @@ describe("deviceDetailStore — power relay", () => {
 
     const state = useDeviceDetailStore.getState();
     expect(state.isRelayUnlocked).toBe(false);
-    expect(state.powerStatusMessage).toContain("거부");
+    expect(state.powerStatusMessage).toEqual({
+      key: "DeviceDetail_Power_Refused",
+      detail: "릴레이 잠금이 해제되어 있지 않아 전원 제어를 거부했습니다.",
+    });
   });
 
   it("re-locks on the first tick after 15 seconds", async () => {

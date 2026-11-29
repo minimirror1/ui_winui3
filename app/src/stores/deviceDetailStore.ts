@@ -54,20 +54,41 @@ export function canSetPower(
 }
 
 /**
- * `RegisterLoadError(section, message)` — one line per failure, newline separated. `section` is
- * C#'s own parameter; the two call sites here are `"Files"` and `"Motors"`.
+ * A status or error line, kept untranslated so the components can render it in the UI language:
+ * `t(key, params)`. `detail` is the raw backend/IPC text, shown as-is next to (or folded under)
+ * the translated sentence — it is diagnostic, never the sentence itself.
  */
-function appendLoadError(current: string, section: string, message: string): string {
-  const formatted = `${section}: ${message}`;
-  return current.trim() === "" ? formatted : `${current}\n${formatted}`;
+export interface DetailMessage {
+  key: string;
+  params?: Record<string, string | number>;
+  detail?: string;
+}
+
+function message(
+  key: string,
+  params?: Record<string, string | number>,
+  detail?: string,
+): DetailMessage {
+  return {
+    key,
+    ...(params ? { params } : {}),
+    ...(detail !== undefined && detail !== "" ? { detail } : {}),
+  };
 }
 
 interface DeviceDetailState {
   device: DeviceDto | null;
   motors: MotorDto[];
   isLoading: boolean;
-  loadError: string;
-  motorsStatusMessage: string;
+  /**
+   * `RegisterLoadError`, split per section so each alert can offer its own retry. Each holds the
+   * latest failure of that section's loader (`loadDevice`/`fetchMotors`/`fetchFiles`) and is
+   * cleared when that loader runs again and succeeds.
+   */
+  deviceLoadError: DetailMessage | null;
+  motorsLoadError: DetailMessage | null;
+  filesLoadError: DetailMessage | null;
+  motorsStatusMessage: DetailMessage | null;
   /** `IsMotorPollingEnabled` — the grid's polling toggle. */
   isMotorPollingEnabled: boolean;
   /** `MotorPollingIntervalMs`, default `1000` as in the view model. */
@@ -116,7 +137,7 @@ interface DeviceDetailState {
   /** `FileSaveBlockWarning`. */
   fileSaveBlockWarning: string;
   /** `FilesStatusMessage`. */
-  filesStatusMessage: string;
+  filesStatusMessage: DetailMessage | null;
   /**
    * The token `device_save_file` demands, as issued by the load that read this file intact;
    * `null` whenever there is no such read. The backend refuses a save without it, so this is a
@@ -124,7 +145,7 @@ interface DeviceDetailState {
    */
   fileSaveToken: string | null;
   /** `VerificationResult`. */
-  verificationResult: string;
+  verificationResult: DetailMessage | null;
   /** `IsVerificationDialogOpen`. */
   isVerificationDialogOpen: boolean;
 
@@ -159,7 +180,7 @@ interface DeviceDetailState {
    */
   relayAutoLockDeadlineMs: number | null;
   /** The one line the Power tab shows for a refused or failed relay/error command. */
-  powerStatusMessage: string;
+  powerStatusMessage: DetailMessage | null;
 
   /** `OnRelayUnlocked` — a completed slide. Registers the unlock with the backend first. */
   unlockRelay: (deviceId: number) => Promise<void>;
@@ -211,16 +232,18 @@ const INITIAL_STATE = {
   device: null as DeviceDto | null,
   motors: [] as MotorDto[],
   isLoading: false,
-  loadError: "",
-  motorsStatusMessage: "",
+  deviceLoadError: null as DetailMessage | null,
+  motorsLoadError: null as DetailMessage | null,
+  filesLoadError: null as DetailMessage | null,
+  motorsStatusMessage: null as DetailMessage | null,
   isMotorPollingEnabled: false,
   motorPollingIntervalMs: 1000,
   files: [] as FileEntryDto[],
   isFileLoading: false,
-  filesStatusMessage: "",
-  verificationResult: "",
+  filesStatusMessage: null as DetailMessage | null,
+  verificationResult: null as DetailMessage | null,
   isVerificationDialogOpen: false,
-  powerStatusMessage: "",
+  powerStatusMessage: null as DetailMessage | null,
   ...CLEARED_FILE_SELECTION,
   ...LOCKED_RELAY,
 };
@@ -261,20 +284,20 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
 
     loadDevice: async (deviceId) => {
       const isCurrent = capture();
-      set({ isLoading: true, loadError: "" });
+      set({ isLoading: true, deviceLoadError: null });
       try {
         const device = await devicePing(deviceId);
         if (!isCurrent()) return;
         set({
           device,
           isLoading: false,
-          loadError: device ? "" : "Device not found",
+          deviceLoadError: device ? null : message("DeviceDetail_Device_NotFound"),
         });
       } catch (err) {
         if (!isCurrent()) return;
         set({
           isLoading: false,
-          loadError: err instanceof Error ? err.message : String(err),
+          deviceLoadError: message("DeviceDetail_Device_LoadFailed", undefined, toMessage(err)),
         });
       }
     },
@@ -293,15 +316,15 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         set({
           motors,
           motorsStatusMessage:
-            motors.length === 0 ? "No motors found." : `Loaded ${motors.length} motors.`,
+            motors.length === 0
+              ? message("DeviceDetail_Motors_Empty")
+              : message("DeviceDetail_Motors_Loaded", { count: motors.length }),
+          motorsLoadError: null,
         });
       } catch (err) {
         if (!isCurrent()) return;
-        const message = toMessage(err);
-        set({
-          motorsStatusMessage: `Failed to load motors: ${message}`,
-          loadError: appendLoadError(get().loadError, "Motors", message),
-        });
+        const failure = message("DeviceDetail_Motors_LoadFailed", undefined, toMessage(err));
+        set({ motorsStatusMessage: failure, motorsLoadError: failure });
       }
     },
 
@@ -318,7 +341,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     refreshMotors: async (deviceId) => {
       // `RefreshMotorsAsync` clears `LastLoadError` before loading.
       const isCurrent = capture();
-      set({ loadError: "" });
+      set({ motorsLoadError: null });
       await get().fetchMotors(deviceId);
       if (!isCurrent()) return;
       await get().pollMotorState(deviceId);
@@ -362,7 +385,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       set({
         isFileLoading: true,
         ...(announceRefresh
-          ? { filesStatusMessage: "Refreshing file list...", loadError: "" }
+          ? { filesStatusMessage: message("DeviceDetail_Files_Refreshing"), filesLoadError: null }
           : {}),
       });
 
@@ -372,11 +395,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         // `SetFilesFailure` only reports: a listing that did not arrive says nothing about any
         // file, so the tree, the open file and its save authorization all stay as they were.
         if (!listing.success) {
-          set({
-            isFileLoading: false,
-            filesStatusMessage: listing.statusMessage,
-            loadError: appendLoadError(get().loadError, "Files", listing.errorDetail),
-          });
+          const failure = message("DeviceDetail_Files_LoadFailed", undefined, listing.errorDetail);
+          set({ isFileLoading: false, filesStatusMessage: failure, filesLoadError: failure });
           return;
         }
 
@@ -384,7 +404,11 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         set({
           isFileLoading: false,
           files: listing.entries,
-          filesStatusMessage: listing.statusMessage,
+          filesStatusMessage:
+            listing.entries.length === 0
+              ? message("DeviceDetail_Files_Empty")
+              : message("DeviceDetail_Files_Loaded", { count: listing.entries.length }),
+          filesLoadError: null,
           ...CLEARED_FILE_SELECTION,
           // `ApplyMotionFileSummary` — the listing is where Data Points comes from, and it
           // resets total duration / created-at to "Unavailable" on the way through.
@@ -399,12 +423,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         });
       } catch (err) {
         if (!isCurrent()) return;
-        const message = err instanceof Error ? err.message : String(err);
-        set({
-          isFileLoading: false,
-          filesStatusMessage: `Failed to load files: ${message}`,
-          loadError: appendLoadError(get().loadError, "Files", message),
-        });
+        const failure = message("DeviceDetail_Files_LoadFailed", undefined, toMessage(err));
+        set({ isFileLoading: false, filesStatusMessage: failure, filesLoadError: failure });
       }
     },
 
@@ -418,7 +438,6 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         selectedFile: node,
         isFileSaveBlocked: true,
         isFileLoading: true,
-        loadError: "",
       });
 
       try {
@@ -435,14 +454,12 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           isFileSaveBlocked: result.isSaveBlocked,
           fileSaveBlockWarning: result.saveBlockWarning,
           fileSaveToken: result.saveToken,
-          filesStatusMessage: result.statusMessage,
-          loadError:
-            result.errorDetail === ""
-              ? get().loadError
-              : appendLoadError(get().loadError, "Files", result.errorDetail),
+          filesStatusMessage: result.success
+            ? message("DeviceDetail_Files_FileLoaded", { path: node.path })
+            : message("DeviceDetail_Files_FileLoadFailed", undefined, result.errorDetail),
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const detail = toMessage(err);
         if (!isCurrent() || get().selectedFile?.path !== node.path) {
           return;
         }
@@ -453,8 +470,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           isFileSaveBlocked: true,
           fileSaveBlockWarning: READ_FAILURE_SAVE_BLOCK_WARNING,
           fileSaveToken: null,
-          filesStatusMessage: `Failed to load file content: ${message}`,
-          loadError: appendLoadError(get().loadError, "Files", message),
+          filesStatusMessage: message("DeviceDetail_Files_FileLoadFailed", undefined, detail),
         });
       }
     },
@@ -470,7 +486,6 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
-      set({ loadError: "" });
       try {
         const result = await deviceSaveFile(
           deviceId,
@@ -483,17 +498,14 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         // 내용·저장 허가를 건드리지 않는다 — 문구에는 경로가 들어 있어 어느 파일의 결과인지
         // 읽을 수 있다.
         set({
-          filesStatusMessage: result.statusMessage,
-          loadError: result.success
-            ? get().loadError
-            : appendLoadError(get().loadError, "Files", result.errorDetail),
+          filesStatusMessage: result.success
+            ? message("DeviceDetail_Files_Saved", { path: result.confirmedPath })
+            : message("DeviceDetail_Files_SaveFailed", undefined, result.errorDetail),
         });
       } catch (err) {
         if (!isCurrent()) return;
-        const message = err instanceof Error ? err.message : String(err);
         set({
-          filesStatusMessage: `Failed to save file: ${message}`,
-          loadError: appendLoadError(get().loadError, "Files", message),
+          filesStatusMessage: message("DeviceDetail_Files_SaveFailed", undefined, toMessage(err)),
         });
       }
     },
@@ -507,28 +519,31 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
-      set({ loadError: "" });
       try {
         const result = await deviceVerifyFile(deviceId, selectedFile.path, fileContent);
         if (!isCurrent()) return;
+        if (result.success) {
+          set({
+            verificationResult: message(
+              result.matched ? "DeviceDetail_Files_VerifyMatch" : "DeviceDetail_Files_VerifyMismatch",
+            ),
+            isVerificationDialogOpen: true,
+          });
+          return;
+        }
+        const failure = message("DeviceDetail_Files_VerifyFailed", undefined, result.errorDetail);
         set({
-          verificationResult: result.resultMessage,
+          verificationResult: failure,
           isVerificationDialogOpen: true,
-          filesStatusMessage: result.success
-            ? get().filesStatusMessage
-            : `Verification failed: ${result.errorDetail}`,
-          loadError: result.success
-            ? get().loadError
-            : appendLoadError(get().loadError, "Files", result.errorDetail),
+          filesStatusMessage: failure,
         });
       } catch (err) {
         if (!isCurrent()) return;
-        const message = err instanceof Error ? err.message : String(err);
+        const failure = message("DeviceDetail_Files_VerifyFailed", undefined, toMessage(err));
         set({
-          verificationResult: `Verification failed: ${message}`,
+          verificationResult: failure,
           isVerificationDialogOpen: true,
-          filesStatusMessage: `Verification failed: ${message}`,
-          loadError: appendLoadError(get().loadError, "Files", message),
+          filesStatusMessage: failure,
         });
       }
     },
@@ -539,7 +554,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
 
     unlockRelay: async (deviceId) => {
       const isCurrent = capture();
-      set({ powerStatusMessage: "" });
+      set({ powerStatusMessage: null });
       try {
         const relay = await deviceRelayUnlock(deviceId);
         if (!isCurrent()) return;
@@ -550,7 +565,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         if (!isCurrent()) return;
         set({
           ...LOCKED_RELAY,
-          powerStatusMessage: `Failed to unlock relay: ${toMessage(err)}`,
+          powerStatusMessage: message("DeviceDetail_Power_UnlockFailed", undefined, toMessage(err)),
         });
       }
     },
@@ -589,7 +604,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
-      set({ powerStatusMessage: "" });
+      set({ powerStatusMessage: null });
       try {
         const result = await devicePowerCtrl(deviceId, action);
         if (!isCurrent()) return;
@@ -597,11 +612,15 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           ...(result.device ? { device: result.device } : {}),
           // 거부됐으면 유효창이 닫혀 있다는 뜻이므로 UI 도 따라 잠긴다.
           ...relayStateFrom(result.relay),
-          powerStatusMessage: result.success ? "" : `Power control refused: ${result.errorDetail}`,
+          powerStatusMessage: result.success
+            ? null
+            : message("DeviceDetail_Power_Refused", undefined, result.errorDetail),
         });
       } catch (err) {
         if (!isCurrent()) return;
-        set({ powerStatusMessage: `Failed to control power: ${toMessage(err)}` });
+        set({
+          powerStatusMessage: message("DeviceDetail_Power_Failed", undefined, toMessage(err)),
+        });
       }
     },
 
@@ -612,13 +631,15 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
-      set({ powerStatusMessage: "" });
+      set({ powerStatusMessage: null });
       try {
         const device = await deviceErrorClear(deviceId);
         if (device && isCurrent()) set({ device });
       } catch (err) {
         if (!isCurrent()) return;
-        set({ powerStatusMessage: `Failed to clear error: ${toMessage(err)}` });
+        set({
+          powerStatusMessage: message("DeviceDetail_Power_ClearErrorFailed", undefined, toMessage(err)),
+        });
       }
     },
   };

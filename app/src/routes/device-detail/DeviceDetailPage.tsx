@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { useDeviceDetailStore, type DetailMessage } from "@/stores/deviceDetailStore";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { HelpButton } from "@/components/HelpButton";
 import type { ScreenKey } from "@/manual";
 import { DeviceHeader } from "./DeviceHeader";
@@ -62,7 +63,9 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   };
 
   const device = useDeviceDetailStore((state) => state.device);
-  const loadError = useDeviceDetailStore((state) => state.loadError);
+  const deviceLoadError = useDeviceDetailStore((state) => state.deviceLoadError);
+  const motorsLoadError = useDeviceDetailStore((state) => state.motorsLoadError);
+  const filesLoadError = useDeviceDetailStore((state) => state.filesLoadError);
 
   // `LoadDeviceSnapshotAsync` — status, then the file listing. The listing is not the Files
   // tab's own business: the Overview tab's Data Points field is `ApplyMotionFileSummary`'s only
@@ -95,11 +98,18 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
     <div className="space-y-4">
       <DeviceHeader device={device} onBack={() => navigate("/dashboard")} tab={tab} />
 
-      {loadError && (
-        <p className="text-sm text-[var(--conn-critical)]" role="alert">
-          {loadError}
-        </p>
-      )}
+      <LoadErrorAlert
+        error={deviceLoadError}
+        onRetry={() => void useDeviceDetailStore.getState().loadDevice(deviceId)}
+      />
+      <LoadErrorAlert
+        error={motorsLoadError}
+        onRetry={() => void useDeviceDetailStore.getState().fetchMotors(deviceId)}
+      />
+      <LoadErrorAlert
+        error={filesLoadError}
+        onRetry={() => void useDeviceDetailStore.getState().fetchFiles(deviceId, true)}
+      />
 
       <div className="flex items-center justify-between gap-2 border-b border-[hsl(var(--border))]">
         <div role="tablist" className="flex gap-1">
@@ -149,6 +159,35 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
             {t("DeviceDetail_OpenSerialMonitor")}
           </Link>
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One section's load failure (`RegisterLoadError`): the translated sentence, a retry that runs
+ * that section's loader again, and the raw backend text folded under "자세히".
+ */
+function LoadErrorAlert({ error, onRetry }: { error: DetailMessage | null; onRetry: () => void }) {
+  const { t } = useTranslation();
+  if (!error) return null;
+  return (
+    <div
+      role="alert"
+      className="space-y-2 rounded-md border border-[var(--conn-critical)] p-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[var(--conn-critical)]">{t(error.key, error.params)}</p>
+        <Button type="button" variant="outline" onClick={onRetry}>
+          {t("DeviceDetail_Retry")}
+        </Button>
+      </div>
+      {error.detail && (
+        <Disclosure summary={t("DeviceDetail_ErrorDetails")} className="text-xs">
+          <p className="mt-1 break-all font-mono text-xs text-[hsl(var(--muted-foreground))]">
+            {error.detail}
+          </p>
+        </Disclosure>
       )}
     </div>
   );
