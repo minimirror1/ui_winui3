@@ -115,13 +115,14 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
     >
       <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", style.iconColor)} />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-        <span>
+        {/* An error text may carry a path or URL: let it wrap inside the toast rather than widen it. */}
+        <span className="wrap-anywhere">
           <span className="sr-only">{t(style.label)}: </span>
           {message}
         </span>
         {detail && (
           <Disclosure summary={t("Toast_Details")} className="w-full text-xs [&>button]:text-xs [&>button]:font-normal">
-            <p className="mt-1 whitespace-pre-wrap break-words font-mono text-muted-foreground">
+            <p className="mt-1 whitespace-pre-wrap wrap-anywhere font-mono text-muted-foreground">
               {detail}
             </p>
           </Disclosure>

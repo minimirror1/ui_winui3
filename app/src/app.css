@@ -421,13 +421,15 @@ body {
 
   /*
    * Korean wraps at spaces, never mid-word (q10-c8-3) — app-wide, so toasts, alerts, dialogs and
-   * empty states need no per-element `break-keep`. `overflow-wrap: anywhere` still breaks a long
-   * unspaced run (hex dump, file path, URL) instead of overflowing its box. `<html lang>` follows
-   * the UI language (`i18n/index.ts`).
+   * empty states need no per-element `break-keep`. `overflow-wrap: break-word` still breaks a long
+   * unspaced run that would overflow, but unlike `anywhere` (q10-c8-6) it leaves min-content widths
+   * alone, so a narrow grid/flex item never splits a short token ("24" → "2"/"4"). Boxes that hold
+   * long unspaced runs (hex, paths, logs, error details) opt in with `wrap-anywhere`/`break-all`.
+   * `<html lang>` follows the UI language (`i18n/index.ts`).
    */
   :lang(ko) body {
     word-break: keep-all;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 }
 

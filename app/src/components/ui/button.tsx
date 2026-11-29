@@ -25,6 +25,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       className={cn(
         "inline-flex items-center justify-center transition-colors disabled:pointer-events-none disabled:opacity-50",
         variant !== "link" && "font-medium",
+        // Fixed-height boxes: a wrapped label would spill out. An inline text action flows with its sentence.
+        size !== "inline" && "whitespace-nowrap",
         size === "xs" && "h-6 rounded-md px-2 text-xs",
         size === "sm" && "h-8 rounded-md px-2.5 text-xs",
         size === "md" && "h-9 rounded-md px-3 text-sm",

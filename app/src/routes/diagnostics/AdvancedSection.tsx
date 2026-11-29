@@ -163,7 +163,7 @@ export function AdvancedSection() {
         <div className="space-y-1 rounded-md border border-border p-3">
           <p className="text-xs font-medium">{t("PingPreview_Header.Header")}</p>
           <p className="text-xs text-muted-foreground">{preview.text}</p>
-          <p className="font-mono text-xs text-muted-foreground">
+          <p className="wrap-anywhere font-mono text-xs text-muted-foreground">
             payload: {preview.payloadHex}
           </p>
         </div>

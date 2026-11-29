@@ -31,6 +31,9 @@ beforeEach(() => localStorage.removeItem(OPS_BULK_OPEN_KEY));
  * `acc-core/tests/operating_hours_cache.rs`; the store flag by `operatingHoursStore.test.ts`.
  * This is the last link: the flag has to reach the screen.
  */
+/** A row's line for fields holding text that is not a time (its own text: the columns, then the message). */
+const anyBadFieldMessage = (content: string) => content.endsWith(koJson.TimeInput_Invalid);
+
 describe("ServerPane — cache fallback is visible (architecture.md §10-9)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
@@ -407,13 +410,14 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
 
     expect(timeFields("금").map((field) => field.value)).toEqual(["", ""]);
     expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
-    // Empty is not a time: each field has its own message under it, not the time-order note.
+    // Empty is not a time: one line under the row names both fields, not the time-order note.
     expect(screen.queryByText(`금: ${INVALID_HOURS}`)).not.toBeInTheDocument();
-    const messages = screen.getAllByText(koJson.TimeInput_Invalid);
-    expect(messages).toHaveLength(2);
-    timeFields("금").forEach((field, index) => {
+    const messages = screen.getAllByText(anyBadFieldMessage);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toHaveTextContent(`금 오픈·마감: ${koJson.TimeInput_Invalid}`);
+    timeFields("금").forEach((field) => {
       expect(field).toHaveAttribute("aria-invalid", "true");
-      expect(describedByIds(field)).toEqual([messages[index].id]);
+      expect(describedByIds(field)).toEqual([messages[0].id]);
     });
     expect(within(dayRow("금")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
@@ -1002,7 +1006,7 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     expect(monday().closeMinutes).toBe(22 * 60 + 30);
   });
 
-  it("keeps text that is not a time visible, says so right under the field, counts it, and holds every write", () => {
+  it("keeps text that is not a time visible, says so right under the row, counts it, and holds every write", () => {
     render(<ServerPane />);
     const open = screen.getByLabelText("화 오픈");
     fireEvent.change(screen.getByLabelText("월 마감"), { target: { value: "21:00" } });
@@ -1013,10 +1017,14 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
 
     expect(open).toHaveValue("25:00");
     expect(open).toHaveAttribute("aria-invalid", "true");
-    // The field's own message (not the time-order note), linked to the field and to "서버로 전송".
-    const message = screen.getByText("HH:MM 형식(00:00–23:59)으로 입력해 주세요");
-    expect(open.parentElement).toContainElement(message);
+    // The field's message (not the time-order note), linked to the field and to "서버로 전송". It is a line of its own
+    // in the flow right after the row — never floated over the next row's inputs.
+    const message = screen.getByText("오픈: HH:MM 형식(00:00–23:59)으로 입력해 주세요");
+    expect(message.previousElementSibling).toContainElement(open);
+    expect(message).not.toHaveClass("absolute");
+    expect(message).toHaveTextContent("화 오픈: HH:MM 형식(00:00–23:59)으로 입력해 주세요");
     expect(describedByIds(open)).toEqual([message.id]);
+    expect(describedByIds(screen.getByLabelText("화 마감"))).toEqual([]);
     expect(screen.queryByText(`화: ${INVALID_HOURS}`)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", message.id);
@@ -1029,7 +1037,7 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     fireEvent.change(open, { target: { value: "10:00" } });
 
     expect(open).not.toHaveAttribute("aria-invalid");
-    expect(screen.queryByText(koJson.TimeInput_Invalid)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyBadFieldMessage)).not.toBeInTheDocument();
     expect(screen.getByText("2개 요일 수정됨")).toBeInTheDocument();
     expect(useOperatingHoursStore.getState().serverBadTimeFields).toEqual([]);
   });
@@ -1049,7 +1057,7 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
       await i18n.changeLanguage("en");
     });
     expect(screen.getByText("1 invalid value(s)")).toBeInTheDocument();
-    expect(screen.getByText("Enter the time as HH:MM (00:00–23:59)")).toBeInTheDocument();
+    expect(screen.getByText("Open: Enter the time as HH:MM (00:00–23:59)")).toBeInTheDocument();
   });
 
   it("does not hold the writes for bad text behind a closed day's switch", () => {
@@ -1057,11 +1065,11 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     const open = screen.getByLabelText("수 오픈");
     fireEvent.change(open, { target: { value: "2500" } });
     fireEvent.blur(open);
-    expect(screen.getByText(koJson.TimeInput_Invalid)).toBeInTheDocument();
+    expect(screen.getByText(anyBadFieldMessage)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("switch", { name: "휴무" })[2]);
 
-    expect(screen.queryByText(koJson.TimeInput_Invalid)).not.toBeInTheDocument();
+    expect(screen.queryByText(anyBadFieldMessage)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
   });
 

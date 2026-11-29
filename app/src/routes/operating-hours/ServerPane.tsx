@@ -139,7 +139,7 @@ export function ServerPane() {
   const firstEqualTimeDay = equalTimeDays[0];
   const invalidHoursId = `${equalTimesId}-hours`;
   const invalidHoursDays = serverDays.filter((day) => isInvalidDay(day) && !isEqualTimeDay(day));
-  // Fields of open rows holding text that is not a time, Monday first — each has its message right under it.
+  // Fields of open rows holding text that is not a time, Monday first — their day's message line sits under the row.
   const badFieldKeys = OPS_DAY_META.flatMap((meta) => {
     const day = serverDays.find((d) => d.dayKey === meta.key);
     return day && !day.isClosed
@@ -148,11 +148,11 @@ export function ServerPane() {
         )
       : [];
   });
-  const badFieldErrorId = (fieldKey: OpsServerTimeField) => `${equalTimesId}-${fieldKey}-bad`;
+  const badFieldErrorId = (dayKey: string) => `${equalTimesId}-${dayKey}-bad`;
   // What "서버로 전송" points at while it is off for a row's values: the first field holding text that is not a time
   // (its row may still read as equal times underneath), else the first equal-time message, else the hours note.
   const pushBlockedBy = badFieldKeys.length > 0
-    ? badFieldErrorId(badFieldKeys[0])
+    ? badFieldErrorId(badFieldKeys[0].split("-")[0])
     : firstEqualTimeDay
       ? equalTimeDayMessageId(firstEqualTimeDay.dayKey)
       : invalidHoursDays.length > 0
@@ -363,7 +363,7 @@ export function ServerPane() {
               <span
                 key={hour}
                 className={cn(
-                  "absolute top-0",
+                  "absolute top-0 whitespace-nowrap",
                   index === 0 ? "" : index === OPS_TIMELINE_TICKS.length - 1 ? "-translate-x-full" : "-translate-x-1/2",
                 )}
                 style={{ left: `${(hour / 24) * 100}%` }}
@@ -389,92 +389,96 @@ export function ServerPane() {
             const dayLabel = t(dayLabelKey(meta.key));
             const edited = dirtyDayKeys.includes(meta.key);
             const deviceDay = deviceDays.find((d) => d.dayKey === meta.key);
+            const badFields = TIME_FIELDS.filter(({ field }) => badFieldKeys.includes(`${meta.key}-${field}`));
             return (
-              <div key={meta.key} className={cn(OPS_DAY_GRID, "relative h-8")}>
-                <span className="text-sm">{dayLabel}</span>
-                {/* An edited day: a bar at the row's start, read out as "수정됨" after the day's name. */}
-                {edited && (
-                  <span className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-primary">
-                    <span className="sr-only">{t("OperatingHours_Row_Edited")}</span>
-                  </span>
-                )}
-                {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
-                <div className="relative col-span-2 grid grid-cols-subgrid">
-                  {TIME_FIELDS.map(({ field, columnKey, minutesKey }) => {
-                    const fieldKey: OpsServerTimeField = `${meta.key}-${field}`;
-                    const fieldBad = badFieldKeys.includes(fieldKey);
-                    // The field's own message first, then the row's; while the rows are held still, only that reason.
-                    const fieldDescribedBy =
-                      editLockedBy ??
-                      ([fieldBad && badFieldErrorId(fieldKey), rowDescribedBy].filter(Boolean).join(" ") || undefined);
-                    return (
-                      <div key={field} className="relative min-w-0">
-                        <TimeInput24
-                          required
-                          aria-label={`${dayLabel} ${t(columnKey)}`}
-                          className={cn("h-8! w-full min-w-0 tabular-nums", day.isClosed && "invisible")}
-                          disabled={day.isClosed || editLock !== null}
-                          value={minutesToTimeInputValue(day[minutesKey])}
-                          aria-invalid={invalid || undefined}
-                          aria-describedby={fieldDescribedBy}
-                          onChange={(value) => setServerDay(meta.key, { [minutesKey]: timeInputValueToMinutes(value) })}
-                          onInvalidChange={(bad) => setServerTimeFieldBad(fieldKey, bad)}
-                        />
-                        {/* Right under the field, over the next row rather than in the flow: every row keeps the
-                            height of the device row beside it. Clicks pass through to the field under it. */}
-                        {fieldBad && (
-                          <p
-                            id={badFieldErrorId(fieldKey)}
-                            role="alert"
-                            className="pointer-events-none absolute left-0 top-full z-20 mt-0.5 whitespace-nowrap rounded border border-[var(--conn-critical)] bg-background px-1.5 py-0.5 text-xs text-[var(--conn-critical)] shadow-sm"
-                          >
-                            {t("TimeInput_Invalid")}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {day.isClosed && (
-                    <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-muted-foreground">
-                      {t("OperatingHours_ClosedValue")}
+              <Fragment key={meta.key}>
+                <div className={cn(OPS_DAY_GRID, "relative h-8")}>
+                  <span className="text-sm">{dayLabel}</span>
+                  {/* An edited day: a bar at the row's start, read out as "수정됨" after the day's name. */}
+                  {edited && (
+                    <span className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-primary">
+                      <span className="sr-only">{t("OperatingHours_Row_Edited")}</span>
                     </span>
                   )}
-                </div>
-                <Switch
-                  checked={day.isClosed}
-                  disabled={editLock !== null}
-                  onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
-                  aria-label={t("OperatingHours_Column_Closed")}
-                  aria-describedby={editLockedBy}
-                />
-                <div className="hidden @min-[40rem]:block">
-                  <DayTimeline server={day} device={deviceDay?.hasData ? deviceDay : null} />
-                </div>
-                <Menu
-                  label={t("OperatingHours_Row_Menu", { day: dayLabel })}
-                  triggerVariant="ghost"
-                  items={[
-                    {
-                      // Fills the form only; nothing changes until its apply, so it stays open while the rows are held still.
-                      label: t("OperatingHours_Row_UseForDays"),
-                      onSelect: () => {
-                        setBulkOpen(true);
-                        setPrefill((current) => ({
-                          open: minutesToTimeInputValue(day.openMinutes),
-                          close: minutesToTimeInputValue(day.closeMinutes),
-                          closed: day.isClosed,
-                          nonce: (current?.nonce ?? 0) + 1,
-                        }));
+                  {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
+                  <div className="relative col-span-2 grid grid-cols-subgrid">
+                    {TIME_FIELDS.map(({ field, columnKey, minutesKey }) => {
+                      const fieldKey: OpsServerTimeField = `${meta.key}-${field}`;
+                      const fieldBad = badFieldKeys.includes(fieldKey);
+                      // The field's own message first, then the row's; while the rows are held still, only that reason.
+                      const fieldDescribedBy =
+                        editLockedBy ??
+                        ([fieldBad && badFieldErrorId(meta.key), rowDescribedBy].filter(Boolean).join(" ") || undefined);
+                      return (
+                        <div key={field} className="min-w-0">
+                          <TimeInput24
+                            required
+                            aria-label={`${dayLabel} ${t(columnKey)}`}
+                            className={cn("h-8! w-full min-w-0 tabular-nums", day.isClosed && "invisible")}
+                            disabled={day.isClosed || editLock !== null}
+                            value={minutesToTimeInputValue(day[minutesKey])}
+                            aria-invalid={invalid || undefined}
+                            aria-describedby={fieldDescribedBy}
+                            onChange={(value) => setServerDay(meta.key, { [minutesKey]: timeInputValueToMinutes(value) })}
+                            onInvalidChange={(bad) => setServerTimeFieldBad(fieldKey, bad)}
+                          />
+                        </div>
+                      );
+                    })}
+                    {day.isClosed && (
+                      <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-muted-foreground">
+                        {t("OperatingHours_ClosedValue")}
+                      </span>
+                    )}
+                  </div>
+                  <Switch
+                    checked={day.isClosed}
+                    disabled={editLock !== null}
+                    onCheckedChange={(checked) => setServerDay(meta.key, { isClosed: checked })}
+                    aria-label={t("OperatingHours_Column_Closed")}
+                    aria-describedby={editLockedBy}
+                  />
+                  <div className="hidden @min-[40rem]:block">
+                    <DayTimeline server={day} device={deviceDay?.hasData ? deviceDay : null} />
+                  </div>
+                  <Menu
+                    label={t("OperatingHours_Row_Menu", { day: dayLabel })}
+                    triggerVariant="ghost"
+                    items={[
+                      {
+                        // Fills the form only; nothing changes until its apply, so it stays open while the rows are held still.
+                        label: t("OperatingHours_Row_UseForDays"),
+                        onSelect: () => {
+                          setBulkOpen(true);
+                          setPrefill((current) => ({
+                            open: minutesToTimeInputValue(day.openMinutes),
+                            close: minutesToTimeInputValue(day.closeMinutes),
+                            closed: day.isClosed,
+                            nonce: (current?.nonce ?? 0) + 1,
+                          }));
+                        },
                       },
-                    },
-                    {
-                      label: t("OperatingHours_Row_Revert"),
-                      disabled: !edited || editLock !== null,
-                      onSelect: () => revertServerDay(meta.key),
-                    },
-                  ]}
-                />
-              </div>
+                      {
+                        label: t("OperatingHours_Row_Revert"),
+                        disabled: !edited || editLock !== null,
+                        onSelect: () => revertServerDay(meta.key),
+                      },
+                    ]}
+                  />
+                </div>
+                {/* Text that is not a time: one line right under its row, in the flow — never over the next row's inputs.
+                    `DevicePane` puts a spacer of the same height under its row for the day, so the panes stay aligned. */}
+                {badFields.length > 0 && (
+                  <p
+                    id={badFieldErrorId(meta.key)}
+                    role="alert"
+                    className="h-5 truncate pl-12 text-xs leading-5 text-[var(--conn-critical)]"
+                  >
+                    <span className="sr-only">{`${dayLabel} `}</span>
+                    {`${badFields.map(({ columnKey }) => t(columnKey)).join("·")}: ${t("TimeInput_Invalid")}`}
+                  </p>
+                )}
+              </Fragment>
             );
           })}
         </div>

@@ -222,7 +222,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
           </div>
         )}
 
-        <div ref={logRef} role="log" aria-live="polite" className="h-48 overflow-y-auto font-mono text-xs">
+        <div ref={logRef} role="log" aria-live="polite" className="h-48 overflow-y-auto wrap-anywhere font-mono text-xs">
           {scanLog.map((entry, index) => (
             <div key={index}>{formatScanLogLine(entry, t)}</div>
           ))}

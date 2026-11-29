@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, CircleCheck, Download, GitCompare, RefreshCw, Send, TriangleAlert, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
@@ -17,6 +17,7 @@ import {
   opsDiffHighlight,
 } from "@/lib/color";
 import {
+  hasBadTimeField,
   selectBatchProgressValue,
   selectHasUnsavedEdits,
   selectSendBlockedReason,
@@ -186,6 +187,7 @@ export function DevicePane() {
   const currentDeviceId = useOperatingHoursStore((state) => state.currentDeviceId);
   const deviceDays = useOperatingHoursStore((state) => state.deviceDays);
   const serverDays = useOperatingHoursStore((state) => state.serverDays);
+  const serverBadTimeFields = useOperatingHoursStore((state) => state.serverBadTimeFields);
   const deviceReading = useOperatingHoursStore((state) => state.deviceReading);
   const deviceStatusBadge = useOperatingHoursStore((state) => state.deviceStatusBadge);
   const deviceStatusMessage = useOperatingHoursStore((state) => state.deviceStatusMessage);
@@ -394,50 +396,56 @@ export function DevicePane() {
                 : "";
               const dayLabelId = `${dayLabelIdPrefix}-${meta.key}`;
               return (
-                <div
-                  key={meta.key}
-                  role="group"
-                  aria-labelledby={dayLabelId}
-                  className={cn(OPS_DEVICE_GRID, "h-8 rounded")}
-                  style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
-                >
-                  {/* Seen while the panes stack (below `lg`); beside the edit column only a screen reader needs it. */}
-                  <span id={dayLabelId} className="text-sm lg:sr-only">
-                    {t(dayLabelKey(meta.key))}
-                  </span>
-                  {day.hasData && day.isClosed ? (
-                    <span className="col-span-2">
-                      <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {t("OperatingHours_ClosedValue")}
-                      </DeviceValue>
+                <Fragment key={meta.key}>
+                  <div
+                    role="group"
+                    aria-labelledby={dayLabelId}
+                    className={cn(OPS_DEVICE_GRID, "h-8 rounded")}
+                    style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
+                  >
+                    {/* Seen while the panes stack (below `lg`); beside the edit column only a screen reader needs it. */}
+                    <span id={dayLabelId} className="text-sm lg:sr-only">
+                      {t(dayLabelKey(meta.key))}
                     </span>
-                  ) : (
-                    <>
-                      <span className="truncate text-sm">
-                        <DeviceValue diff={closedDiff || fields.includes("open")}>
-                          {day.hasData ? minutesToTimeInputValue(day.openMinutes) : "--:--"}
+                    {day.hasData && day.isClosed ? (
+                      <span className="col-span-2">
+                        <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                          {t("OperatingHours_ClosedValue")}
                         </DeviceValue>
                       </span>
-                      <span className="truncate text-sm">
-                        <DeviceValue diff={closedDiff || fields.includes("close")}>
-                          {day.hasData ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}
-                        </DeviceValue>
+                    ) : (
+                      <>
+                        <span className="truncate text-sm">
+                          <DeviceValue diff={closedDiff || fields.includes("open")}>
+                            {day.hasData ? minutesToTimeInputValue(day.openMinutes) : "--:--"}
+                          </DeviceValue>
+                        </span>
+                        <span className="truncate text-sm">
+                          <DeviceValue diff={closedDiff || fields.includes("close")}>
+                            {day.hasData ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}
+                          </DeviceValue>
+                        </span>
+                      </>
+                    )}
+                    {diffText ? (
+                      <span
+                        title={diffText}
+                        className="max-w-full justify-self-start truncate rounded px-1.5 py-0.5 text-2xs font-medium bg-[var(--ops-diff)] text-[var(--ops-status-badge-fg)]"
+                      >
+                        {diffText}
                       </span>
-                    </>
+                    ) : day.hasData && !day.isDiff ? (
+                      <Check size={14} aria-hidden="true" className="text-[var(--ops-match)]" />
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                  {/* Beside the edit column's line for a field that is not a time (`ServerPane`): same height, so the
+                      rows stay level. Stacked below `lg` there is nothing to stay level with. */}
+                  {serverDay && hasBadTimeField({ serverBadTimeFields }, serverDay) && (
+                    <div aria-hidden="true" data-testid="ops-device-bad-field-spacer" className="hidden h-5 lg:block" />
                   )}
-                  {diffText ? (
-                    <span
-                      title={diffText}
-                      className="max-w-full justify-self-start truncate rounded px-1.5 py-0.5 text-2xs font-medium bg-[var(--ops-diff)] text-[var(--ops-status-badge-fg)]"
-                    >
-                      {diffText}
-                    </span>
-                  ) : day.hasData && !day.isDiff ? (
-                    <Check size={14} aria-hidden="true" className="text-[var(--ops-match)]" />
-                  ) : (
-                    <span />
-                  )}
-                </div>
+                </Fragment>
               );
             })}
           </div>

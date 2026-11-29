@@ -40,7 +40,7 @@ export function StatusPanel({ status }: { status: BackendTrafficStatusDto }) {
       {rows.map((row) => (
         <div key={row.label} className="contents">
           <dt className="font-semibold">{row.label}</dt>
-          <dd className="break-words" title={row.title}>
+          <dd className="wrap-anywhere" title={row.title}>
             {row.value}
           </dd>
         </div>

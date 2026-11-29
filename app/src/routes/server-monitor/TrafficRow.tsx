@@ -51,7 +51,7 @@ export function TrafficRow({
       )}
       style={{ height: TRAFFIC_ROW_HEIGHT }}
     >
-      <span className="w-[92px] shrink-0 text-muted-foreground">
+      <span className="w-[92px] shrink-0 whitespace-nowrap text-muted-foreground">
         {timestampText(entry.timestampMs)}
       </span>
       <span className="w-[76px] shrink-0">{t(phaseLabelKey(entry.phase))}</span>

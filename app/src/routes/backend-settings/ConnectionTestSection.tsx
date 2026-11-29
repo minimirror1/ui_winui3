@@ -75,7 +75,7 @@ export function ConnectionTestSteps({
                 </span>
               )}
             </div>
-            {row?.detail && <div className="font-mono text-xs text-muted-foreground">{row.detail}</div>}
+            {row?.detail && <div className="wrap-anywhere font-mono text-xs text-muted-foreground">{row.detail}</div>}
             {row?.code && (
               <div className="text-xs text-muted-foreground">
                 <div>

@@ -31,7 +31,7 @@ export function TrafficRow({
 }) {
   const content = (
     <>
-      <span className="w-[86px] shrink-0 text-muted-foreground">
+      <span className="w-[86px] shrink-0 whitespace-nowrap text-muted-foreground">
         {timestampText(entry.timestampMs)}
       </span>
       <span

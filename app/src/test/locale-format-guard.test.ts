@@ -11,8 +11,9 @@ import { describe, expect, it } from "vitest";
  * - Dates go through `formatDateTime` (or another `hourCycle: "h23"` formatter): no `timeStyle`, which
  *   gives 「오전 10:15」 in Korean, and no `toLocale*String(…)` date call without `h23` on the line. A bare
  *   `.toLocaleString()` (number grouping, `12,345`) is allowed.
- * - `app.css` carries `:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere }`, so no component
- *   adds its own `break-keep`.
+ * - `app.css` carries `:lang(ko) body { word-break: keep-all; overflow-wrap: break-word }`, so no component
+ *   adds its own `break-keep`. Never `anywhere` on body (q10-c8-6): it shrinks every min-content width, so narrow
+ *   grid/flex items split short tokens (the hours axis "24" became "2"/"4"); long-token boxes opt in themselves.
  */
 
 const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,8 +77,9 @@ describe("locale format guard", () => {
     const rule = /:lang\(ko\)\s+body\s*\{([^}]*)\}/.exec(css);
     expect(rule).not.toBeNull();
     expect(rule?.[1]).toMatch(/word-break:\s*keep-all;/);
-    // Long unspaced runs (hex, paths, URLs) still wrap instead of overflowing.
-    expect(rule?.[1]).toMatch(/overflow-wrap:\s*anywhere;/);
+    // Long unspaced runs still wrap when they would overflow, without lowering min-content widths app-wide.
+    expect(rule?.[1]).toMatch(/overflow-wrap:\s*break-word;/);
+    expect(rule?.[1]).not.toMatch(/anywhere|break-all/);
     // Inside `@layer base`, so a utility can still override it.
     const layerStart = css.lastIndexOf("@layer base", rule?.index);
     expect(layerStart).toBeGreaterThanOrEqual(0);

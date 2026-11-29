@@ -696,10 +696,12 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     }
     await flush();
 
-    // Not 00:00–00:00 any more: the fields stay empty, each flagged right under it, still an open day — and every
-    // button that would write the row's last good hours is off.
+    // Not 00:00–00:00 any more: the fields stay empty, flagged on one line right under the row, still an open day —
+    // and every button that would write the row's last good hours is off.
     expect(mondayFields().map((field) => field.value)).toEqual(["", ""]);
-    expect(screen.getAllByText("HH:MM 형식(00:00–23:59)으로 입력해 주세요")).toHaveLength(2);
+    expect(screen.getByText("오픈·마감: HH:MM 형식(00:00–23:59)으로 입력해 주세요")).toBeInTheDocument();
+    // The device column keeps level with it: one spacer under its Monday row, none elsewhere.
+    expect(screen.getAllByTestId("ops-device-bad-field-spacer")).toHaveLength(1);
     expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
