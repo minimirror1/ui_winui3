@@ -96,7 +96,7 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
         allowCreate: !devicesOnly,
       }),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-suggest only on these keys; devices/objects/mappings are captured as of then
   }, [deviceKey, state.devices.suggested, waitingForObjects]);
 
   const summary = summarizeRows(state.devices.rows);

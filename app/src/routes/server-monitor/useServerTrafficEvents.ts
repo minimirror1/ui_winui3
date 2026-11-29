@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { BACKEND_TRAFFIC_CHANGED_EVENT } from "@/ipc/events";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import type { BackendTrafficBatchDto } from "@/ipc/BackendTrafficBatchDto";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
 
@@ -13,20 +13,16 @@ import { useServerMonitorStore } from "@/stores/serverMonitorStore";
  * no backend shows an empty log, which is the truth.
  */
 export function useServerTrafficEvents() {
+  // Declared before the subscription so `hydrate()` still starts before `listen()`.
   useEffect(() => {
-    const store = () => useServerMonitorStore.getState();
-
-    void store()
+    void useServerMonitorStore
+      .getState()
       .hydrate()
       .catch(() => undefined);
-
-    const unlisten = listen<BackendTrafficBatchDto>(BACKEND_TRAFFIC_CHANGED_EVENT, (event) =>
-      store().applyBatch(event.payload),
-    ).catch(() => undefined);
-
-    return () => {
-      void unlisten.then((fn) => fn?.());
-      store().reset();
-    };
+    return () => useServerMonitorStore.getState().reset();
   }, []);
+
+  useTauriEvent<BackendTrafficBatchDto>(BACKEND_TRAFFIC_CHANGED_EVENT, (payload) =>
+    useServerMonitorStore.getState().applyBatch(payload),
+  );
 }

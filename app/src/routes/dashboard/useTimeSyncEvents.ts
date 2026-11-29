@@ -1,5 +1,4 @@
-import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import { TIME_SYNC_STATUS_EVENT } from "@/ipc/events";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import type { TimeSyncStatusDto } from "@/ipc/TimeSyncStatusDto";
@@ -11,13 +10,7 @@ import type { TimeSyncStatusDto } from "@/ipc/TimeSyncStatusDto";
  * badge polling `get_time_sync_status` on its own.
  */
 export function useTimeSyncEvents() {
-  useEffect(() => {
-    const unlisten = listen<TimeSyncStatusDto>(TIME_SYNC_STATUS_EVENT, (event) => {
-      useTimeSyncStore.getState().setStatus(event.payload);
-    }).catch(() => undefined);
-
-    return () => {
-      void unlisten.then((fn) => fn?.());
-    };
-  }, []);
+  useTauriEvent<TimeSyncStatusDto>(TIME_SYNC_STATUS_EVENT, (payload) => {
+    useTimeSyncStore.getState().setStatus(payload);
+  });
 }

@@ -89,7 +89,7 @@ export function PcStep({ state, dispatch, onBack, onLater, onRetryDetail }: Step
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once when loading finishes; later prop changes must not reset the user's choice
   }, [loading]);
 
   const existing = pcs.find((pc) => pc.pcId === existingId) ?? null;

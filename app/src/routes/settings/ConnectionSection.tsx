@@ -46,7 +46,7 @@ export function ConnectionSection() {
       .catch(() => {
         // No Tauri backend (tests / web preview) — form keeps its component-local defaults.
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-time settings load on mount; the setters are stable
   }, []);
 
   // Default the port selection to the connected port, else `lastComPort`, else the first
@@ -62,7 +62,7 @@ export function ConnectionSection() {
         setSelectedPort((current) => current || defaultPort);
       },
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- default port resolved once on mount; store actions are stable
   }, []);
 
   const handleRefreshPorts = async () => {

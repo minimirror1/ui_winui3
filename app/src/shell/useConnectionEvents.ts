@@ -1,5 +1,4 @@
-import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import { SERIAL_CONNECTION_CHANGED_EVENT } from "@/ipc/events";
 import { useConnectionStore } from "@/stores/connectionStore";
 import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
@@ -11,13 +10,7 @@ import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
  * same as `useTrafficEvents`/`useGlobalErrorHooks`.
  */
 export function useConnectionEvents() {
-  useEffect(() => {
-    const unlisten = listen<SerialConnectionStatus>(SERIAL_CONNECTION_CHANGED_EVENT, (event) => {
-      useConnectionStore.getState().applyConnectionChanged(event.payload);
-    }).catch(() => undefined);
-
-    return () => {
-      void unlisten.then((fn) => fn?.());
-    };
-  }, []);
+  useTauriEvent<SerialConnectionStatus>(SERIAL_CONNECTION_CHANGED_EVENT, (payload) => {
+    useConnectionStore.getState().applyConnectionChanged(payload);
+  });
 }

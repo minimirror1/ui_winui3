@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { trafficComRawSetCapture, trafficDemoSetEnabled } from "@/ipc/diagnostics";
 import { SERIAL_COMRAW_EVENT, SERIAL_TRAFFIC_EVENT } from "@/ipc/events";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import type { SerialTrafficBatch } from "@/ipc/SerialTrafficBatch";
 import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
 
@@ -15,23 +15,15 @@ import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
  * is swallowed: a monitor with no backend shows an empty log, which is the truth.
  */
 export function useSerialTrafficEvents() {
-  useEffect(() => {
-    const store = () => useSerialMonitorStore.getState();
+  const store = () => useSerialMonitorStore.getState();
 
+  // Declared before the subscriptions so `hydrate()` still starts before either `listen()`.
+  useEffect(() => {
     void store()
       .hydrate()
       .catch(() => undefined);
 
-    const unlistenSerial = listen<SerialTrafficBatch>(SERIAL_TRAFFIC_EVENT, (event) =>
-      store().queueSerial(event.payload),
-    ).catch(() => undefined);
-    const unlistenComRaw = listen<SerialTrafficBatch>(SERIAL_COMRAW_EVENT, (event) =>
-      store().queueComRaw(event.payload),
-    ).catch(() => undefined);
-
     return () => {
-      void unlistenSerial.then((unlisten) => unlisten?.());
-      void unlistenComRaw.then((unlisten) => unlisten?.());
       // Straight to the commands rather than through the store actions: `reset()` already clears
       // both flags, and a store write landing after the page is gone would be a stray render.
       void trafficComRawSetCapture(false).catch(() => undefined);
@@ -39,4 +31,7 @@ export function useSerialTrafficEvents() {
       store().reset();
     };
   }, []);
+
+  useTauriEvent<SerialTrafficBatch>(SERIAL_TRAFFIC_EVENT, (payload) => store().queueSerial(payload));
+  useTauriEvent<SerialTrafficBatch>(SERIAL_COMRAW_EVENT, (payload) => store().queueComRaw(payload));
 }

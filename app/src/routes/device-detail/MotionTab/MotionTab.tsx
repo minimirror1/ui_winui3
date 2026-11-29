@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { CircleCheck } from "lucide-react";
@@ -147,9 +147,14 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
   // Direction 1 loads on its own, the same way the Files tab always arrives populated — this
   // tab is mounted only while open (`DeviceDetailPage.tsx`), so a mount effect is the
   // equivalent of the page-level `fetchFiles` that tab relies on. The refresh button stays as
-  // the manual re-trigger.
+  // the manual re-trigger. Reached through a ref so only a device change re-runs it — a language
+  // change (new `t`) must not re-list the device.
+  const loadFilesRef = useRef(loadFiles);
+  useLayoutEffect(() => {
+    loadFilesRef.current = loadFiles;
+  });
   useEffect(() => {
-    void loadFiles();
+    void loadFilesRef.current();
   }, [deviceId]);
 
   // The progress stream. Each event carries this transfer's real transferred byte count, so the

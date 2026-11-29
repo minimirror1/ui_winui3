@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { OPS_BATCH_PROGRESS_EVENT } from "@/ipc/events";
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { CompareDialog } from "./CompareDialog";
 import { DevicePane } from "./DevicePane";
@@ -28,18 +28,12 @@ export function OperatingHoursPage() {
   useEffect(() => {
     void hydrate().then(() => loadFromServer());
     return () => reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount/unmount only; store actions are stable
   }, []);
 
-  useEffect(() => {
-    const unlisten = listen<OpsBatchProgressPayload>(OPS_BATCH_PROGRESS_EVENT, (event) => {
-      useOperatingHoursStore.getState().applyBatchProgress(event.payload);
-    }).catch(() => undefined);
-
-    return () => {
-      void unlisten.then((fn) => fn?.());
-    };
-  }, []);
+  useTauriEvent<OpsBatchProgressPayload>(OPS_BATCH_PROGRESS_EVENT, (payload) => {
+    useOperatingHoursStore.getState().applyBatchProgress(payload);
+  });
 
   return (
     <div className="mx-auto w-full max-w-7xl">

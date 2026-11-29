@@ -89,7 +89,7 @@ export function ServerStep({ state, dispatch, onBack, onLater }: StepProps) {
         clearTimeout(debounce.current);
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one check on arrival; later checks are debounced by the input handler
   }, []);
 
   const onBlur = () => {

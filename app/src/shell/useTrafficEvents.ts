@@ -1,5 +1,4 @@
-import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import { BACKEND_TRAFFIC_CHANGED_EVENT, SERIAL_TRAFFIC_EVENT } from "@/ipc/events";
 import { useTrafficStore } from "@/stores/trafficStore";
 import type { BackendTrafficBatchDto } from "@/ipc/BackendTrafficBatchDto";
@@ -13,22 +12,15 @@ import type { SerialTrafficBatch } from "@/ipc/SerialTrafficBatch";
  * swallowed, since a missing live-traffic subscription isn't an actionable error for the user.
  */
 export function useTrafficEvents() {
-  useEffect(() => {
-    const unlistenSerial = listen<SerialTrafficBatch>(SERIAL_TRAFFIC_EVENT, (event) => {
-      const entries = event.payload?.entries ?? [];
-      for (const entry of entries) {
-        useTrafficStore.getState().pulseSerial(entry.direction);
-      }
-    }).catch(() => undefined);
+  useTauriEvent<SerialTrafficBatch>(SERIAL_TRAFFIC_EVENT, (payload) => {
+    const entries = payload?.entries ?? [];
+    for (const entry of entries) {
+      useTrafficStore.getState().pulseSerial(entry.direction);
+    }
+  });
 
-    const unlistenServer = listen<BackendTrafficBatchDto>(BACKEND_TRAFFIC_CHANGED_EVENT, (event) => {
-      if (!event.payload?.status) return;
-      useTrafficStore.getState().applyServerStatus(event.payload.status);
-    }).catch(() => undefined);
-
-    return () => {
-      void unlistenSerial.then((unlisten) => unlisten?.());
-      void unlistenServer.then((unlisten) => unlisten?.());
-    };
-  }, []);
+  useTauriEvent<BackendTrafficBatchDto>(BACKEND_TRAFFIC_CHANGED_EVENT, (payload) => {
+    if (!payload?.status) return;
+    useTrafficStore.getState().applyServerStatus(payload.status);
+  });
 }

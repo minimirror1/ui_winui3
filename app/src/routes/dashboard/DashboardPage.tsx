@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -7,6 +6,7 @@ import { HelpButton } from "@/components/HelpButton";
 import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
+import { useTauriEvent } from "@/lib/useTauriEvent";
 import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
 import { summarizeDevices } from "@/lib/deviceSummary";
 import { DEVICE_SCAN_LOG_EVENT, DEVICE_SCAN_PROGRESS_EVENT } from "@/ipc/events";
@@ -85,30 +85,18 @@ export default function DashboardRoute() {
     }
   }, [openScanRequested, location.pathname, navigate]);
 
-  useEffect(() => {
-    const unlisten = listen<ScanProgressPayload>(DEVICE_SCAN_PROGRESS_EVENT, (event) => {
-      useDeviceStore.getState().applyScanProgress(event.payload);
-    }).catch(() => undefined);
+  useTauriEvent<ScanProgressPayload>(DEVICE_SCAN_PROGRESS_EVENT, (payload) => {
+    useDeviceStore.getState().applyScanProgress(payload);
+  });
 
-    return () => {
-      void unlisten.then((fn) => fn?.());
-    };
-  }, []);
-
-  useEffect(() => {
-    const unlisten = listen<ScanLogPayload>(DEVICE_SCAN_LOG_EVENT, (event) => {
-      useDeviceStore.getState().appendScanLog({
-        id: event.payload.id,
-        phase: event.payload.phase,
-        message: event.payload.message,
-        elapsedMs: event.payload.elapsedMs,
-      });
-    }).catch(() => undefined);
-
-    return () => {
-      void unlisten.then((fn) => fn?.());
-    };
-  }, []);
+  useTauriEvent<ScanLogPayload>(DEVICE_SCAN_LOG_EVENT, (payload) => {
+    useDeviceStore.getState().appendScanLog({
+      id: payload.id,
+      phase: payload.phase,
+      message: payload.message,
+      elapsedMs: payload.elapsedMs,
+    });
+  });
 
   const skeletonCount = scanProgress?.total ?? 0;
 

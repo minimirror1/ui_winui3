@@ -83,13 +83,13 @@ export function ConnectionPanel() {
         setBaudRate(next.baudRate);
       }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-time status read on mount; store actions are stable
   }, []);
 
   useEffect(() => {
     if (!open) return;
     void refreshPorts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh only when the panel opens
   }, [open]);
 
   useEffect(
