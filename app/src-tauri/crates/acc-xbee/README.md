@@ -173,6 +173,10 @@ crate.
 - **Frame ids run 1..=255 and wrap to 1**, never 0.
 - **Frame data length is capped at 256**, rejecting 0 and anything above; the parser resynchronises
   on the next delimiter.
+- **Deliberate deviation: a raw `0x7E` mid-frame restarts framing.** C# kept filling the
+  truncated frame, swallowing the next good one. The parser now reports
+  `ParseError::TruncatedFrame` and treats the delimiter as the next frame's start; an escaped
+  `7D 5E` is still a data byte.
 - **`ReadAddress64Async` returns 0 rather than failing.** A missing or short `SH`/`SL` leaves
   `address64()` at 0, which is the "check `AP=2`" case; `SL` is not sent when `SH` fails.
 - **`LongTimeoutCommands` is dead.** `SerialService` declares the set but `GetSessionTimeoutMs`

@@ -27,6 +27,10 @@ pub enum ParseEvent {
 pub enum ParseError {
     /// Declared frame data length was 0 or above [`MAX_FRAME_LENGTH`]; the parser resynchronises.
     InvalidFrameLength(usize),
+    /// An unescaped start delimiter arrived before the frame in progress was complete. Under
+    /// `AP=2` a data `0x7E` is always escaped, so the partial frame is dropped and the delimiter
+    /// starts the next one. Not raised by C#, which swallowed the next frame instead.
+    TruncatedFrame,
     /// Frame data plus checksum did not sum to `0xFF`.
     Checksum {
         /// The sum that was computed instead.
@@ -98,6 +102,13 @@ impl FrameParser {
         self.frame_length = 0;
     }
 
+    fn start_frame(&mut self) {
+        self.state = State::LengthMsb;
+        self.checksum = 0;
+        self.buffer.clear();
+        self.frame_length = 0;
+    }
+
     fn process_byte(&mut self, byte: u8, events: &mut Vec<ParseEvent>) {
         let mut b = byte;
 
@@ -109,14 +120,17 @@ impl FrameParser {
         } else if b == ESCAPE_CHAR && self.state != State::WaitingForStart {
             self.escaped = true;
             return;
+        } else if b == START_DELIMITER && self.state != State::WaitingForStart {
+            // Raw 0x7E mid-frame: bytes were lost, and this is the start of the next frame.
+            events.push(ParseEvent::Error(ParseError::TruncatedFrame));
+            self.start_frame();
+            return;
         }
 
         match self.state {
             State::WaitingForStart => {
                 if b == START_DELIMITER {
-                    self.state = State::LengthMsb;
-                    self.checksum = 0;
-                    self.buffer.clear();
+                    self.start_frame();
                 }
             }
 

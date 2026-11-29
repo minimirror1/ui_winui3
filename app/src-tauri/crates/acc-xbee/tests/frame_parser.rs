@@ -257,6 +257,147 @@ fn short_bodies_of_every_decoded_type_are_reported() {
     }
 }
 
+/// Asserts `events` is exactly one `TruncatedFrame` error followed by the RX packet and the AT
+/// response.
+fn assert_truncated_then_two_frames(events: &[ParseEvent]) {
+    assert_eq!(events.len(), 3, "got {events:?}");
+    assert_eq!(events[0], ParseEvent::Error(ParseError::TruncatedFrame));
+    assert!(matches!(
+        events[1],
+        ParseEvent::Frame(ref f) if matches!(f.payload, FramePayload::RxPacket(_))
+    ));
+    assert!(matches!(
+        events[2],
+        ParseEvent::Frame(ref f) if matches!(f.payload, FramePayload::AtResponse(_))
+    ));
+}
+
+fn truncated_then_two_frames(truncated: &[u8]) -> Vec<u8> {
+    let mut stream = truncated.to_vec();
+    stream.extend_from_slice(RX_PACKET);
+    stream.extend_from_slice(AT_RESPONSE);
+    stream
+}
+
+#[test]
+fn raw_delimiter_mid_frame_data_abandons_the_truncated_frame() {
+    // Header promises 5 bytes of frame data; only one arrives before the next frame.
+    let stream = truncated_then_two_frames(&[0x7E, 0x00, 0x05, 0x8A]);
+    let mut parser = FrameParser::new();
+    assert_truncated_then_two_frames(&parser.process_bytes(&stream));
+}
+
+#[test]
+fn raw_delimiter_in_length_and_checksum_states_abandons_the_truncated_frame() {
+    let cases: [(&str, &[u8]); 4] = [
+        ("length msb", &[0x7E]),
+        ("length lsb", &[0x7E, 0x00]),
+        ("checksum", &[0x7E, 0x00, 0x02, 0x8A, 0x00]),
+        // Checksum state reached through an escaped 0x7E data byte.
+        (
+            "checksum after escaped data",
+            &[0x7E, 0x00, 0x01, 0x7D, 0x5E],
+        ),
+    ];
+    for (state, truncated) in cases {
+        let mut parser = FrameParser::new();
+        let events = parser.process_bytes(&truncated_then_two_frames(truncated));
+        assert_eq!(events.len(), 3, "{state}: got {events:?}");
+        assert_truncated_then_two_frames(&events);
+    }
+}
+
+#[test]
+fn escaped_delimiter_is_still_literal_frame_data() {
+    // RX_PACKET carries 0x7E in its payload as 7D 5E.
+    assert!(RX_PACKET.windows(2).any(|w| w == [0x7D, 0x5E]));
+    let FramePayload::RxPacket(rx) = parse_one(RX_PACKET) else {
+        panic!("expected an RX packet");
+    };
+    assert_eq!(rx.rf_data, [0x01, 0x02, 0x7E]);
+
+    // Escaped 0x7E in the length LSB and in every data byte, via the escaping builder.
+    let frame = acc_xbee::builder::build_frame(&[0x7E; 0x7E]);
+    assert_eq!(frame[1..4], [0x00, 0x7D, 0x5E]);
+    let mut parser = FrameParser::new();
+    let events = parser.process_bytes(&frame);
+    let [ParseEvent::Frame(parsed)] = events.as_slice() else {
+        panic!("expected exactly one frame, got {events:?}");
+    };
+    assert_eq!(parsed.frame_type, 0x7E);
+    assert_eq!(parsed.data, [0x7E; 0x7D]);
+}
+
+#[test]
+fn byte_by_byte_and_chunked_feeding_give_identical_events() {
+    let mut stream = vec![0x00, 0x7D, 0x13];
+    stream.extend(truncated_then_two_frames(&[0x7E, 0x00, 0x05, 0x8A]));
+    stream.extend_from_slice(&[0x7E, 0x00]);
+    stream.extend_from_slice(EXPLICIT_RX);
+    let mut corrupted = TX_STATUS.to_vec();
+    *corrupted.last_mut().unwrap() ^= 0x01;
+    stream.extend(corrupted);
+    stream.extend_from_slice(&[0x7E, 0x01, 0x01]);
+    stream.extend_from_slice(TX_STATUS);
+
+    let whole = FrameParser::new().process_bytes(&stream);
+    assert_eq!(
+        whole
+            .iter()
+            .filter(|e| matches!(e, ParseEvent::Frame(_)))
+            .count(),
+        4,
+        "got {whole:?}"
+    );
+
+    for chunk in 1..=stream.len() {
+        let mut parser = FrameParser::new();
+        let events: Vec<_> = stream
+            .chunks(chunk)
+            .flat_map(|c| parser.process_bytes(c))
+            .collect();
+        assert_eq!(events, whole, "chunk size {chunk}");
+    }
+}
+
+#[test]
+fn random_bytes_never_panic_and_a_good_frame_still_parses_afterwards() {
+    // Deterministic xorshift, biased toward the framing bytes so every state is exercised.
+    let mut state: u32 = 0x2545_F491;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    let mut parser = FrameParser::new();
+    for _ in 0..200 {
+        let len = (next() % 600) as usize;
+        let bytes: Vec<u8> = (0..len)
+            .map(|_| match next() % 8 {
+                0 => 0x7E,
+                1 => 0x7D,
+                2 => 0x00,
+                _ => next() as u8,
+            })
+            .collect();
+        let _ = parser.process_bytes(&bytes);
+
+        // Whatever state the noise left behind, a whole frame resynchronises the parser. The
+        // leading 0x00 absorbs a dangling escape prefix, which would otherwise turn the
+        // delimiter into data.
+        let mut events = parser.process_bytes(&[0x00]);
+        events.extend(parser.process_bytes(AT_RESPONSE));
+        assert!(
+            matches!(
+                events.last(),
+                Some(ParseEvent::Frame(f)) if matches!(f.payload, FramePayload::AtResponse(_))
+            ),
+            "got {events:?}"
+        );
+    }
+}
+
 #[test]
 fn reset_drops_a_partial_frame() {
     let mut parser = FrameParser::new();
