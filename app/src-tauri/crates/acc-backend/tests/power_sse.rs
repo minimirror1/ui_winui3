@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acc_backend::sse::{
-    parse_power_command, BackendPowerSseService, SseEventParser, DEFAULT_RECONNECT_DELAY,
+    parse_power_command, BackendPowerSseService, SseEventParser, DEFAULT_IDLE_TIMEOUT,
+    DEFAULT_RECONNECT_DELAY,
 };
 use acc_backend::traffic::BackendTrafficPhase;
 use acc_backend::{BackendTrafficTap, HttpMethod};
@@ -338,6 +339,11 @@ fn default_reconnect_delay_is_five_seconds() {
 }
 
 #[test]
+fn default_idle_timeout_is_ninety_seconds() {
+    assert_eq!(DEFAULT_IDLE_TIMEOUT, Duration::from_secs(90));
+}
+
+#[test]
 fn event_parser_emits_one_payload_per_blank_line() {
     let mut parser = SseEventParser::new();
 
@@ -636,4 +642,190 @@ async fn restart_closes_the_idle_old_subscription_so_only_the_new_mapping_receiv
         streams[1].is_closed()
     })
     .await;
+}
+
+// --- Audit M2: idle watchdog -------------------------------------------------------------------
+
+const IDLE_TIMEOUT: Duration = Duration::from_millis(150);
+const IDLE_ERROR: &str = "SSE error; reconnecting: SSE idle for 0.15 s";
+
+/// One subscription on an [`IdleSseTransport`] with a short idle timeout, already running.
+fn spawn_idle_watched(
+    transport: &Arc<IdleSseTransport>,
+    tap: &Arc<BackendTrafficTap>,
+    sink: &Arc<RecordingSink>,
+) -> (CancellationToken, tokio::task::JoinHandle<()>) {
+    let service = Arc::new(
+        BackendPowerSseService::new(
+            Arc::clone(transport),
+            test_config_with_mapping("https://example.invalid", 2, "obj-1"),
+            tap_handle(tap),
+            Some(Arc::clone(sink)),
+        )
+        .with_reconnect_delay(Duration::from_millis(10))
+        .with_idle_timeout(IDLE_TIMEOUT),
+    );
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn({
+        let cancel = cancel.clone();
+        async move { service.run(cancel).await }
+    });
+    (cancel, task)
+}
+
+fn error_messages(tap: &BackendTrafficTap) -> Vec<String> {
+    tap.entries()
+        .into_iter()
+        .filter(|entry| entry.phase == BackendTrafficPhase::Error)
+        .map(|entry| entry.message)
+        .collect()
+}
+
+/// A server that accepts and then says nothing (half-open socket, silent proxy) is dropped
+/// after the idle timeout and goes through the normal reconnect path.
+#[tokio::test]
+async fn a_silent_stream_is_dropped_after_the_idle_timeout_and_reconnected() {
+    let transport = Arc::new(IdleSseTransport::default());
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let (cancel, task) = spawn_idle_watched(&transport, &tap, &sink);
+
+    support::wait_until("a second connection after the idle timeout", || {
+        transport.streams().len() >= 2
+    })
+    .await;
+    let streams = transport.streams();
+    assert!(streams[0].is_closed(), "the silent connection was dropped");
+    assert!(
+        error_messages(&tap).iter().any(|message| message == IDLE_ERROR),
+        "{:?}",
+        tap.entries()
+    );
+    assert!(
+        !error_messages(&tap)
+            .iter()
+            .any(|message| message == "SSE disconnected; reconnecting"),
+        "an idle drop is reported once, as an error"
+    );
+    assert!(sink.sent().is_empty(), "nothing was forwarded");
+
+    cancel.cancel();
+    task.await.expect("the subscription task finishes");
+}
+
+/// Keepalive comments arriving faster than the timeout keep the stream alive for many multiples
+/// of it: the timer measures silence between chunks, not the stream's age.
+#[tokio::test]
+async fn keepalive_comments_keep_a_long_stream_open() {
+    let transport = Arc::new(IdleSseTransport::default());
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let (cancel, task) = spawn_idle_watched(&transport, &tap, &sink);
+
+    support::wait_until("the subscription connects", || {
+        transport.streams().len() == 1
+    })
+    .await;
+    let stream = transport.streams()[0].clone();
+    // 12 × 50 ms = 4× the idle timeout.
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stream.send(b": ping\n\n".to_vec()).expect("the stream is still open");
+    }
+    stream
+        .send(command_event("power_action", "ON").into_bytes())
+        .expect("the stream is still open");
+    support::wait_until("the command is forwarded", || !sink.sent().is_empty()).await;
+
+    assert_eq!(sink.sent(), vec![(2, POWER_CTRL_ON.to_vec())]);
+    assert_eq!(transport.streams().len(), 1, "never reconnected");
+    assert!(error_messages(&tap).is_empty(), "{:?}", tap.entries());
+
+    cancel.cancel();
+    task.await.expect("the subscription task finishes");
+}
+
+/// A data event after a gap shorter than the timeout is delivered on the same connection.
+#[tokio::test]
+async fn a_data_event_after_a_gap_shorter_than_the_idle_timeout_is_delivered() {
+    let transport = Arc::new(IdleSseTransport::default());
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let (cancel, task) = spawn_idle_watched(&transport, &tap, &sink);
+
+    support::wait_until("the subscription connects", || {
+        transport.streams().len() == 1
+    })
+    .await;
+    let stream = transport.streams()[0].clone();
+    stream
+        .send(command_event("power_action", "ON").into_bytes())
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    stream
+        .send(command_event("power_action", "OFF").into_bytes())
+        .expect("still open after a 100 ms gap");
+    support::wait_until("both commands are forwarded", || sink.sent().len() == 2).await;
+
+    assert_eq!(sink.sent()[1].1, POWER_CTRL_OFF);
+    assert_eq!(transport.streams().len(), 1);
+    assert!(error_messages(&tap).is_empty(), "{:?}", tap.entries());
+
+    cancel.cancel();
+    task.await.expect("the subscription task finishes");
+}
+
+/// Cancellation during the idle wait wins at once: the idle timeout never fires afterwards and
+/// nothing reconnects.
+#[tokio::test]
+async fn cancel_during_the_idle_wait_ends_promptly_without_an_error() {
+    let transport = Arc::new(IdleSseTransport::default());
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let (cancel, task) = spawn_idle_watched(&transport, &tap, &sink);
+
+    support::wait_until("the subscription connects", || {
+        transport.streams().len() == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    cancel.cancel();
+    tokio::time::timeout(Duration::from_millis(100), task)
+        .await
+        .expect("the task ends promptly after cancel")
+        .expect("the subscription task finishes");
+
+    // Past where the idle timeout would have fired.
+    tokio::time::sleep(IDLE_TIMEOUT * 2).await;
+    assert!(transport.streams()[0].is_closed());
+    assert_eq!(transport.streams().len(), 1, "no reconnect after cancel");
+    // The pre-existing end-of-stream line is the only one; the idle timeout never fired.
+    assert_eq!(
+        error_messages(&tap),
+        vec!["SSE disconnected; reconnecting".to_owned()]
+    );
+}
+
+/// The connection opened after an idle drop works normally, and the dropped one cannot deliver.
+#[tokio::test]
+async fn the_connection_after_an_idle_reconnect_delivers_events() {
+    let transport = Arc::new(IdleSseTransport::default());
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let (cancel, task) = spawn_idle_watched(&transport, &tap, &sink);
+
+    support::wait_until("a reconnect after the idle timeout", || {
+        transport.streams().len() == 2
+    })
+    .await;
+    let streams = transport.streams();
+    let event = command_event("power_action", "ON").into_bytes();
+    assert!(streams[0].send(event.clone()).is_err(), "the old stream is gone");
+    streams[1].send(event).expect("the new stream is open");
+    support::wait_until("the new connection forwards", || !sink.sent().is_empty()).await;
+
+    assert_eq!(sink.sent(), vec![(2, POWER_CTRL_ON.to_vec())]);
+
+    cancel.cancel();
+    task.await.expect("the subscription task finishes");
 }

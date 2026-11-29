@@ -31,6 +31,11 @@ use crate::traffic::TrafficTap;
 /// `BackendPowerSseService.DefaultReconnectDelay`.
 pub const DEFAULT_RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
+/// How long an open stream may go without a single byte before it is treated as dead and
+/// reconnected. The server's keepalive interval is not documented, so this is a conservative
+/// guess; any chunk (data, comment, keepalive) resets it, so a healthy long stream is never cut.
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
 /// `new Uri("about:blank").AbsolutePath`, which is what C# logs against when it has no real URI
 /// to blame — a bad base URL, or a forwarding failure.
 const ABOUT_BLANK_PATH: &str = "blank";
@@ -197,6 +202,7 @@ pub struct BackendPowerSseService<T, S> {
     traffic_tap: Arc<dyn TrafficTap>,
     sink: Option<S>,
     reconnect_delay: Duration,
+    idle_timeout: Duration,
 }
 
 impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
@@ -213,6 +219,7 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
             traffic_tap,
             sink,
             reconnect_delay: DEFAULT_RECONNECT_DELAY,
+            idle_timeout: DEFAULT_IDLE_TIMEOUT,
         }
     }
 
@@ -220,6 +227,13 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
     /// observed without waiting five seconds.
     pub fn with_reconnect_delay(mut self, reconnect_delay: Duration) -> Self {
         self.reconnect_delay = reconnect_delay;
+        self
+    }
+
+    /// The longest silence between chunks before the stream is dropped and reconnected, so a
+    /// half-open socket or a proxy that keeps the connection but stops relaying is noticed.
+    pub fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
+        self.idle_timeout = idle_timeout;
         self
     }
 
@@ -368,10 +382,18 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
         loop {
             // An idle stream can sit in `next_chunk` indefinitely, so the wait itself must end on
             // cancellation: a restart cancels this token and starts a new subscription, and a
-            // chunk arriving later must not be forwarded by the stale one too.
-            let Some(next) = cancel.run_until_cancelled(response.body.next_chunk()).await else {
+            // chunk arriving later must not be forwarded by the stale one too. The idle timeout
+            // sits inside, so cancellation still wins and a silent stream ends in a reconnect.
+            let idle = tokio::time::timeout(self.idle_timeout, response.body.next_chunk());
+            let Some(next) = cancel.run_until_cancelled(idle).await else {
                 return Ok(());
             };
+            let next = next.map_err(|_| {
+                TransportError::new(format!(
+                    "SSE idle for {} s",
+                    self.idle_timeout.as_secs_f64()
+                ))
+            })?;
             let Some(chunk) = next? else {
                 break;
             };
