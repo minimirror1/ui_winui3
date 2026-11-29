@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { StopAllButton } from "./StopAllButton";
 import { HelpSheet } from "@/components/HelpSheet";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -121,6 +122,39 @@ describe("StopAllButton — Escape shortcut", () => {
       expect(stopAll).not.toHaveBeenCalled();
     },
   );
+
+  it("Escape while another modal Dialog is open does not open the confirm dialog", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <MemoryRouter>
+        <StopAllButton />
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogHeader>
+            <DialogTitle>Other</DialogTitle>
+          </DialogHeader>
+          <button>Inside</button>
+        </Dialog>
+      </MemoryRouter>,
+    );
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "정지" })).not.toBeInTheDocument();
+    expect(stopAll).not.toHaveBeenCalled();
+  });
+
+  it("a non-modal role=dialog popup does not block the Escape shortcut", () => {
+    renderButton();
+    const popup = mount(document.createElement("div"));
+    popup.setAttribute("role", "dialog");
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+    expect(stopAll).not.toHaveBeenCalled();
+  });
 
   it("Escape with the help sheet open only closes the sheet, and the next Escape opens the confirm", () => {
     renderButton();

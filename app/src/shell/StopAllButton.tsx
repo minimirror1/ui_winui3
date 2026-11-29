@@ -19,10 +19,12 @@ import { isFormControl } from "./isFormControl";
  *
  * The Escape listener below is registered at mount (before any dialog exists), while `Dialog`
  * registers its own `document` keydown listener only once it opens — so for the same Escape
- * keydown, this listener always runs first. That ordering is what makes the dialog-presence check
- * load-bearing: while a dialog (this one or another, e.g. `ScanDialog`) is already in the DOM,
+ * keydown, this listener always runs first. That ordering is what makes the modal-dialog check
+ * load-bearing: while a modal dialog (this one or another, e.g. `ScanDialog`) is already in the DOM,
  * Escape here is a no-op and the open dialog's own listener closes it, instead of this listener
- * reopening a second one on the very keystroke that closed it.
+ * reopening a second one on the very keystroke that closed it. Non-modal popups (the connection
+ * popover) don't block it: they answer Escape first and `preventDefault` it, so the next Escape
+ * still reaches stop-all.
  */
 export function StopAllButton() {
   const { t } = useTranslation();
@@ -41,7 +43,7 @@ export function StopAllButton() {
       if (isFormControl(document.activeElement) || isFormControl(target)) {
         return;
       }
-      if (document.querySelector('[role="dialog"]')) {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return;
       }
       setOpen(true);

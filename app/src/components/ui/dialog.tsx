@@ -64,12 +64,21 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef }: Dialog
     if (!open) {
       return;
     }
+    // Put focus back on whatever opened the dialog once it closes, unless that element went away
+    // with it. A caller that restores focus itself (`useLeaveGuard`) aims at the same element.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const restoreFocus = () => {
+      if (opener?.isConnected) {
+        opener.focus();
+      }
+    };
     if (initialFocusRef?.current) {
       initialFocusRef.current.focus();
-      return;
+      return restoreFocus;
     }
     const focusable = panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
     focusable?.[0]?.focus();
+    return restoreFocus;
   }, [open, initialFocusRef]);
 
   useEffect(() => {

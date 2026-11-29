@@ -227,7 +227,7 @@ describe("TitleBar drag region", () => {
   it("keeps the connection dropdown from dragging the window, while the bar around it still drags", async () => {
     const { header } = await renderBar();
 
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await flushIpc();
     const panel = screen.getByRole("dialog", { name: "연결 상태" });
 
@@ -329,7 +329,7 @@ describe("TitleBar", () => {
     renderTitleBar();
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await flushIpc();
     const panel = screen.getByRole("dialog", { name: "연결 상태" });
 

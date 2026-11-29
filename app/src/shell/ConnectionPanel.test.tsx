@@ -4,6 +4,7 @@ import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "
 import { setVirtualMode } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { ConnectionPanel } from "./ConnectionPanel";
+import { StopAllButton } from "./StopAllButton";
 
 vi.mock("@/ipc/serial", () => ({
   listSerialPorts: vi.fn(),
@@ -35,14 +36,14 @@ describe("shell — ConnectionPanel", () => {
     setVirtualModeMock.mockReset().mockResolvedValue(undefined as never);
   });
 
-  it("starts closed and shows the disconnected status via the trigger's title", async () => {
+  it("starts closed, names the trigger by its visible text and keeps the status in its title", async () => {
     render(<ConnectionPanel />);
     await act(async () => {
       await Promise.resolve();
     });
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "연결 상태" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "연결 끊김" })).toHaveAttribute(
       "title",
       "연결 끊김",
     );
@@ -54,7 +55,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -76,7 +77,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -107,7 +108,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -138,7 +139,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -155,7 +156,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -171,7 +172,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -184,7 +185,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -205,7 +206,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "COM3 · 115200bps" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -216,7 +217,7 @@ describe("shell — ConnectionPanel", () => {
     });
 
     expect(disconnectMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "연결 상태" })).toHaveTextContent("연결 끊김");
+    expect(screen.getByRole("button", { name: "연결 끊김" })).toBeInTheDocument();
   });
 
   it("enables connecting in virtual mode without a port and persists the toggle", async () => {
@@ -231,7 +232,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -267,7 +268,7 @@ describe("shell — ConnectionPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -299,7 +300,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -321,7 +322,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "연결 상태" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -330,5 +331,83 @@ describe("shell — ConnectionPanel", () => {
     fireEvent.mouseDown(document.body);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("tells assistive tech the trigger opens a dialog and whether it is open", async () => {
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const trigger = screen.getByRole("button", { name: "연결 끊김" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(trigger);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveAttribute("aria-controls", screen.getByRole("dialog").id);
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("moves focus into the popover when it opens", async () => {
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("COM 포트")).toHaveFocus();
+  });
+});
+
+/** The popover is not modal, so the global Escape stop-all must not be blocked by its mere presence. */
+describe("shell — ConnectionPanel × StopAllButton Escape", () => {
+  beforeEach(() => {
+    useConnectionStore.setState(connectionInitialState);
+    localStorage.clear();
+    listPortsMock.mockReset().mockResolvedValue(["COM3", "COM4"]);
+    statusMock.mockReset().mockResolvedValue(DISCONNECTED);
+  });
+
+  it("first Escape closes the popover and returns focus to the trigger; the second opens the stop-all confirm", async () => {
+    render(
+      <>
+        <ConnectionPanel />
+        <StopAllButton />
+      </>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const trigger = screen.getByRole("button", { name: "연결 끊김" });
+    fireEvent.click(trigger);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Not a form control, so the stop-all form-field exception does not mask the result.
+    const refresh = screen.getByRole("button", { name: "포트 새로고침" });
+    refresh.focus();
+
+    expect(fireEvent.keyDown(refresh, { key: "Escape" })).toBe(false);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "정지" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(trigger, { key: "Escape" });
+
+    expect(screen.getByRole("dialog", { name: "전체 정지 확인" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
   });
 });

@@ -77,6 +77,60 @@ describe("Dialog", () => {
 
     expect(document.activeElement).toBe(screen.getByText("First"));
   });
+
+  it("returns focus to the element that opened it when it closes", () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open</button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogHeader>
+              <DialogTitle>Test</DialogTitle>
+            </DialogHeader>
+            <button>Inside</button>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Opener />);
+    const opener = screen.getByText("Open");
+    opener.focus();
+
+    fireEvent.click(opener);
+    expect(screen.getByText("Inside")).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it("leaves focus alone on close when the opener is no longer in the document", () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          {!open && <button onClick={() => setOpen(true)}>Open</button>}
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogHeader>
+              <DialogTitle>Test</DialogTitle>
+            </DialogHeader>
+            <button>Inside</button>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Opener />);
+    const opener = screen.getByText("Open");
+    opener.focus();
+    fireEvent.click(opener);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(opener).not.toBeInTheDocument();
+    expect(screen.getByText("Open")).not.toHaveFocus();
+  });
 });
 
 /**

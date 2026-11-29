@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -68,6 +68,9 @@ export function ConnectionPanel() {
   const [virtualMode, setVirtualModeState] = useState(false);
   const [recentPorts, setRecentPorts] = useState<string[]>(() => readRecentPorts());
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const popoverId = useId();
 
   useEffect(() => {
     void refreshStatus().then((next) => {
@@ -109,6 +112,31 @@ export function ConnectionPanel() {
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    popoverRef.current
+      ?.querySelector<HTMLElement>(
+        "button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])",
+      )
+      ?.focus();
+  }, [open]);
+
+  // Capture phase, so this runs before `StopAllButton`'s bubble-phase `document` listener: Escape
+  // with the popover open only closes the popover (`preventDefault` tells stop-all to stand down),
+  // and the next Escape opens the stop-all confirm. A modal dialog above keeps its own Escape.
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [open]);
+
   const handleConnectToggle = async () => {
     if (status.connected) {
       await disconnect();
@@ -138,9 +166,12 @@ export function ConnectionPanel() {
   return (
     <div className="relative" ref={containerRef}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((current) => !current)}
-        aria-label={t("ConnectionPopover_Title")}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
         title={status.connected ? t("Status_Connected") : t("Status_Disconnected")}
         className="rounded px-1 py-0.5 hover:bg-[hsl(var(--muted))]"
       >
@@ -149,6 +180,8 @@ export function ConnectionPanel() {
 
       {open && (
         <div
+          ref={popoverRef}
+          id={popoverId}
           role="dialog"
           aria-label={t("ConnectionPopover_Title")}
           // Sits inside the title bar's drag region; its labels and padding must not drag the window.
