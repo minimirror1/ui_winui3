@@ -85,12 +85,13 @@ function serialMessage(from: string, to: string, state: ConnectionState): string
     return null;
   }
   if (to.startsWith("connected:")) {
-    return t("Connection_Connected_Toast", { port: state.status.port ?? "" });
+    // Same text as `announceConnected`'s toast (`status.port || requestedPort`), so dedupe catches it.
+    return t("Connection_Connected_Toast", { port: state.status.port || state.lastConnect?.port || "" });
   }
   if (to.startsWith("failed:") && state.error) {
     return `${connectErrorTitle(state.error, state.lastConnect, t)} ${connectErrorHint(state.error, t)}`;
   }
-  return t("Connection_Lost_Toast");
+  return t(state.userDisconnect ? "Connection_Disconnected_Announce" : "Connection_Lost_Toast");
 }
 
 /**

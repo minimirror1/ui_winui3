@@ -80,7 +80,7 @@ async function flushIpc() {
 describe("useSpacePlayPause", () => {
   beforeEach(() => {
     mockMotionCtrl.mockReset().mockResolvedValue(null);
-    useDeviceStore.setState({ devices: { 2: device({}) }, order: [2], lastSeenAt: {} });
+    useDeviceStore.setState({ devices: { 2: device({}) }, order: [2], lastSeenAt: {}, motionPending: {} });
   });
 
   it("ignores Space while focus is in an input, so typing a space does not play a motion", async () => {
@@ -116,6 +116,77 @@ describe("useSpacePlayPause", () => {
     await flushIpc();
 
     expect(notPrevented).toBe(false);
+    expect(mockMotionCtrl).not.toHaveBeenCalled();
+  });
+
+  it.each([["ctrlKey"], ["altKey"], ["metaKey"], ["shiftKey"]])(
+    "Space with %s held does nothing and leaves the key alone",
+    async (modifier) => {
+      renderAt("/dashboard");
+
+      const card = focusCard();
+      expect(fireEvent.keyDown(card, { key: " ", [modifier]: true })).toBe(true);
+      await flushIpc();
+
+      expect(mockMotionCtrl).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ignores a Space keydown someone already handled (defaultPrevented)", async () => {
+    renderAt("/dashboard");
+    const card = focusCard();
+    const claim = (event: KeyboardEvent) => event.preventDefault();
+    card.addEventListener("keydown", claim);
+
+    fireEvent.keyDown(card, { key: " " });
+    await flushIpc();
+
+    card.removeEventListener("keydown", claim);
+    expect(mockMotionCtrl).not.toHaveBeenCalled();
+  });
+
+  it("a second Space while the first command is in flight sends nothing, and the card buttons show busy", async () => {
+    let answer: (dto: DeviceDto | null) => void = () => {};
+    mockMotionCtrl.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    renderAt("/dashboard");
+
+    const card = focusCard();
+    fireEvent.keyDown(card, { key: " " });
+    await flushIpc();
+    fireEvent.keyDown(card, { key: " " });
+    await flushIpc();
+
+    expect(mockMotionCtrl).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "정지" })).toBeDisabled();
+
+    await act(async () => {
+      answer(null);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "정지" })).toBeEnabled();
+  });
+
+  it("Space while the card's own Play click is still in flight sends nothing more", async () => {
+    mockMotionCtrl.mockImplementation(() => new Promise(() => {}));
+    renderAt("/dashboard");
+
+    fireEvent.click(screen.getByRole("button", { name: "재생" }));
+    await flushIpc();
+    const card = focusCard();
+    fireEvent.keyDown(card, { key: " " });
+    await flushIpc();
+
+    expect(mockMotionCtrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing to a device that stopped answering, but still keeps the page from scrolling", async () => {
+    useDeviceStore.setState({ devices: { 2: device({ isConnected: false }) } });
+    renderAt("/dashboard");
+
+    const card = focusCard();
+    expect(fireEvent.keyDown(card, { key: " " })).toBe(false);
+    await flushIpc();
+
     expect(mockMotionCtrl).not.toHaveBeenCalled();
   });
 

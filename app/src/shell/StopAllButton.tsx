@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { intToPaddedId } from "@/lib/format";
+import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useToastStore } from "@/stores/toastStore";
 import { isFormControl } from "./isFormControl";
@@ -14,6 +15,10 @@ import { isFormControl } from "./isFormControl";
  * single summary toast. Mounted once from `TitleBar`'s operator status bar. The labels name the scope
  * — the count of `deviceStore.order`, the exact list `stopAll()` iterates — and fall back to the
  * generic 「전체 정지」 when that list is empty.
+ *
+ * With no serial connection or no device on the grid there is nothing to stop: the button is
+ * disabled with a 「연결된 장치가 없어요」 title and the Escape shortcut does nothing. A press while a
+ * stop-all is already running toasts nothing, and a run that stopped no device never toasts success.
  *
  * The Escape shortcut is deliberately narrow: it stays out of the way while the user is typing
  * (focus or the event target is a form control — Escape there means "cancel this edit", not
@@ -34,6 +39,8 @@ export function StopAllButton() {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const count = useDeviceStore((state) => state.order.length);
+  const connected = useConnectionStore((state) => state.status.connected);
+  const available = connected && count > 0;
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -50,6 +57,9 @@ export function StopAllButton() {
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return;
       }
+      if (!useConnectionStore.getState().status.connected || useDeviceStore.getState().order.length === 0) {
+        return;
+      }
       setOpen(true);
     }
 
@@ -63,16 +73,24 @@ export function StopAllButton() {
     }
     setPending(true);
     try {
-      const { succeeded, failedIds } = await useDeviceStore.getState().stopAll();
-      const message =
-        failedIds.length === 0
-          ? t("StopAll_ToastSuccess", { succeeded })
-          : t("StopAll_ToastFailure", {
-              succeeded,
-              failed: failedIds.length,
-              ids: failedIds.map(intToPaddedId).join(", "),
-            });
-      useToastStore.getState().show(message, { variant: failedIds.length === 0 ? "success" : "error" });
+      const result = await useDeviceStore.getState().stopAll();
+      if (!result) {
+        return;
+      }
+      const { succeeded, failedIds } = result;
+      const show = useToastStore.getState().show;
+      if (failedIds.length > 0) {
+        show(
+          t("StopAll_ToastFailure", {
+            succeeded,
+            failed: failedIds.length,
+            ids: failedIds.map(intToPaddedId).join(", "),
+          }),
+          { variant: "error" },
+        );
+      } else if (succeeded > 0) {
+        show(t("StopAll_ToastSuccess", { succeeded }), { variant: "success" });
+      }
     } finally {
       setPending(false);
       setOpen(false);
@@ -88,7 +106,8 @@ export function StopAllButton() {
         size="sm"
         className="min-w-0 max-w-48 shrink gap-1.5"
         aria-keyshortcuts="Escape"
-        disabled={pending}
+        disabled={pending || !available}
+        title={available ? undefined : t("StopAll_Unavailable")}
         onClick={() => setOpen(true)}
       >
         <span className="truncate">{count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_Button")}</span>
@@ -110,7 +129,7 @@ export function StopAllButton() {
           <Button variant="outline" disabled={pending} onClick={() => setOpen(false)}>
             {t("StopAll_CancelButton")}
           </Button>
-          <Button variant="danger" disabled={pending} onClick={() => void handleConfirm()}>
+          <Button variant="danger" disabled={pending || !available} onClick={() => void handleConfirm()}>
             {count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_ConfirmButton")}
           </Button>
         </DialogFooter>

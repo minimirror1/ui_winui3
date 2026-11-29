@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { describeBackendError } from "@/ipc/backendErrors";
+import { serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
 import type { TimeSyncStatusDto } from "@/ipc/TimeSyncStatusDto";
 import { Toaster } from "@/components/Toaster";
 import { connectionInitialState, useConnectionStore, type ConnectError } from "@/stores/connectionStore";
@@ -11,6 +12,13 @@ import { useTrafficStore } from "@/stores/trafficStore";
 import { ANNOUNCE_CLEAR_MS, announce, resetAnnouncer, useAnnouncerStore } from "./announcer";
 import { StatusAnnouncer } from "./StatusAnnouncer";
 import { ANNOUNCE_COALESCE_MS, useStatusAnnouncements } from "./useStatusAnnouncements";
+
+vi.mock("@/ipc/serial", () => ({
+  listSerialPorts: vi.fn(),
+  serialConnect: vi.fn(),
+  serialDisconnect: vi.fn(),
+  serialStatus: vi.fn(),
+}));
 
 function Harness() {
   useStatusAnnouncements();
@@ -151,6 +159,53 @@ describe("useStatusAnnouncements — serial link", () => {
     set(useConnectionStore, { status: connected("COM7") });
     settle();
     expect(spoken).toEqual(["COM7에 연결됐어요"]);
+  });
+
+  it("names the requested port, like the connect toast, when the status carries no port name", () => {
+    render(<Harness />);
+    set(useConnectionStore, {
+      status: { ...connected(), port: "" },
+      lastConnect: { port: "COM5", baudRate: 115_200, virtualMode: false },
+    });
+    settle();
+    expect(spoken).toEqual(["COM5에 연결됐어요"]);
+  });
+
+  it("says the user disconnected, not that the link was lost, after 연결 해제", async () => {
+    vi.mocked(serialDisconnect).mockResolvedValue(disconnected());
+    useConnectionStore.setState({ status: connected() });
+    render(<Harness />);
+
+    await act(async () => {
+      await useConnectionStore.getState().disconnect();
+    });
+    settle();
+
+    expect(spoken).toEqual(["연결을 해제했어요"]);
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it("after a manual disconnect and reconnect, a later drop found by a status refresh is announced as lost", async () => {
+    vi.mocked(serialDisconnect).mockResolvedValue(disconnected());
+    vi.mocked(serialConnect).mockResolvedValue(connected());
+    vi.mocked(serialStatus).mockResolvedValue(disconnected());
+    useConnectionStore.setState({ status: connected() });
+    render(<Harness />);
+    await act(async () => {
+      await useConnectionStore.getState().disconnect();
+    });
+    settle();
+    await act(async () => {
+      await useConnectionStore.getState().connect("COM3", 115_200, false);
+    });
+    settle();
+
+    await act(async () => {
+      await useConnectionStore.getState().refreshStatus();
+    });
+    settle();
+
+    expect(spoken).toEqual(["연결을 해제했어요", "COM3에 연결됐어요", "장치 연결이 끊겼어요"]);
   });
 
   it("does not repeat a connect or an unexpected drop that already raised a toast", () => {

@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { TitleBar } from "./TitleBar";
 import i18n from "@/i18n";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { makeDevice } from "@/test/fixtures";
 
 const getAppVersion = vi.fn();
 const minimize = vi.fn();
@@ -418,25 +420,38 @@ describe("TitleBar", () => {
     expect(navigateMock).toHaveBeenCalledWith("/diagnostics/status");
   });
 
-  it("always renders 전체 정지, even while disconnected", async () => {
+  it("always renders 전체 정지, even while disconnected (disabled, saying why)", async () => {
     useConnectionStore.setState(connectionInitialState);
     renderTitleBar();
     await flushIpc();
 
-    expect(screen.getByRole("button", { name: "전체 정지" })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "전체 정지" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "연결된 장치가 없어요");
   });
 
+  /** Stop-all is armed only with a serial link and at least one device on the grid. */
+  function armStopAll() {
+    useConnectionStore.setState({
+      ...connectionInitialState,
+      status: { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false },
+    });
+    useDeviceStore.setState({ devices: { 1: makeDevice({ id: 1 }) }, order: [1] });
+  }
+
   it("Escape opens the stop-all confirm dialog when none is open", async () => {
+    armStopAll();
     renderTitleBar();
     await flushIpc();
 
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "전체 정지 확인" })).toBeInTheDocument();
+    act(() => useDeviceStore.setState({ devices: {}, order: [] }));
   });
 
   it("Escape does not stack a second dialog, and closes the confirm without reopening it on the same keystroke", async () => {
+    armStopAll();
     renderTitleBar();
     await flushIpc();
 
@@ -445,5 +460,6 @@ describe("TitleBar", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    act(() => useDeviceStore.setState({ devices: {}, order: [] }));
   });
 });

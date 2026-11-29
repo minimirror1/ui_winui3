@@ -99,6 +99,13 @@ interface DeviceState {
   playMotion: (deviceId: number) => Promise<void>;
   stopMotion: (deviceId: number) => Promise<void>;
   /**
+   * Ids with a dashboard-card motion command (Play/Pause/Stop) in flight — the one guard the card's
+   * buttons and the Space shortcut (`shell/useSpacePlayPause.ts`) share, so a double press sends once.
+   */
+  motionPending: Record<number, true>;
+  /** Runs `command` unless one is already pending for `deviceId` (then a no-op); rejections pass through. */
+  withMotionPending: (deviceId: number, command: () => Promise<unknown>) => Promise<void>;
+  /**
    * 전체 정지 — sequentially calls `device_motion_ctrl` Stop for every id in `order`, continuing
    * past a rejected call so one unreachable device does not block the rest. Calls
    * `deviceMotionCtrl` directly rather than `stopMotion`, which swallows IPC errors and so could
@@ -106,9 +113,9 @@ interface DeviceState {
    * the re-ping: a `null` DTO (the device did not answer) counts as failed just like a rejected
    * call, and only a returned DTO counts as succeeded (merged via `applyDeviceStatus`, same as
    * `stopMotion`). Guarded against overlap by a closure flag (not store state) — a call while one
-   * is already in flight is a no-op that reports zero.
+   * is already in flight is a no-op that resolves `null`.
    */
-  stopAll: () => Promise<{ succeeded: number; failedIds: number[] }>;
+  stopAll: () => Promise<{ succeeded: number; failedIds: number[] } | null>;
 }
 
 export const useDeviceStore = create<DeviceState>((set, get) => {
@@ -132,6 +139,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     scanLog: [],
     lastScan: null,
     scanCancelRequested: false,
+    motionPending: {},
 
     applyScanProgress: (payload) => set({ scanProgress: payload }),
 
@@ -162,9 +170,25 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),
 
+    withMotionPending: async (deviceId, command) => {
+      if (get().motionPending[deviceId]) {
+        return;
+      }
+      set((state) => ({ motionPending: { ...state.motionPending, [deviceId]: true } }));
+      try {
+        await command();
+      } finally {
+        set((state) => {
+          const motionPending = { ...state.motionPending };
+          delete motionPending[deviceId];
+          return { motionPending };
+        });
+      }
+    },
+
     stopAll: async () => {
       if (stopAllInFlight) {
-        return { succeeded: 0, failedIds: [] };
+        return null;
       }
       stopAllInFlight = true;
       try {

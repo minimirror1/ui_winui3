@@ -38,8 +38,12 @@ const INTERACTIVE_SELECTOR = [
  * Only active on `/dashboard`; ignored while focus is in a form control or an interactive control
  * (button, link, ARIA widget — those keep their native Space behaviour), or a modal dialog
  * (`[role="dialog"][aria-modal="true"]`) is open — a non-modal popup such as the connection
- * popover does not block it, same as `StopAllButton`'s Escape. Key auto-repeat is swallowed so a
- * held Space does not flood MOTION_CTRL. Mounted once from `AppShell`, not per card.
+ * popover does not block it, same as `StopAllButton`'s Escape. Ctrl/Alt/Meta/Shift+Space and a
+ * keydown someone already `preventDefault`ed are left alone. Key auto-repeat is swallowed so a
+ * held Space does not flood MOTION_CTRL, a press while the card's Play/Pause/Stop is still in
+ * flight is dropped (`deviceStore.withMotionPending`, the guard the card's buttons use), and a
+ * device that stopped answering (`isConnected === false`) gets nothing. Mounted once from
+ * `AppShell`, not per card.
  */
 export function useSpacePlayPause() {
   const { pathname } = useLocation();
@@ -51,7 +55,10 @@ export function useSpacePlayPause() {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== " ") {
+      if (event.key !== " " || event.defaultPrevented) {
+        return;
+      }
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
         return;
       }
       if (isFormControl(document.activeElement) || document.activeElement?.closest(INTERACTIVE_SELECTOR)) {
@@ -73,18 +80,23 @@ export function useSpacePlayPause() {
         return;
       }
 
-      const device = useDeviceStore.getState().devices[deviceId];
-      if (device?.motionState === "Playing") {
-        deviceMotionCtrl(deviceId, "Pause")
-          .then((dto) => {
-            if (dto) useDeviceStore.getState().applyDeviceStatus(dto);
-          })
-          .catch(() => {
-            // `ipc/invoke.ts` already toasted this — the next status poll reconciles reality.
-          });
-      } else {
-        void useDeviceStore.getState().playMotion(deviceId);
+      const store = useDeviceStore.getState();
+      const device = store.devices[deviceId];
+      if (device?.isConnected === false) {
+        return;
       }
+      void store
+        .withMotionPending(deviceId, async () => {
+          if (device?.motionState === "Playing") {
+            const dto = await deviceMotionCtrl(deviceId, "Pause");
+            if (dto) useDeviceStore.getState().applyDeviceStatus(dto);
+          } else {
+            await store.playMotion(deviceId);
+          }
+        })
+        .catch(() => {
+          // `ipc/invoke.ts` already toasted this — the next status poll reconciles reality.
+        });
     }
 
     document.addEventListener("keydown", handleKeyDown);

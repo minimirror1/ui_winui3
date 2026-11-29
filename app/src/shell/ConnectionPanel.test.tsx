@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
 import { setVirtualMode } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
+import { useDeviceStore } from "@/stores/deviceStore";
+import { makeDevice } from "@/test/fixtures";
 import { ConnectionPanel } from "./ConnectionPanel";
 import { StopAllButton } from "./StopAllButton";
 
@@ -380,6 +382,10 @@ describe("shell — ConnectionPanel × StopAllButton Escape", () => {
   });
 
   it("first Escape closes the popover and returns focus to the trigger; the second opens the stop-all confirm", async () => {
+    const linked = { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false };
+    statusMock.mockResolvedValue(linked);
+    useConnectionStore.setState({ status: linked });
+    useDeviceStore.setState({ devices: { 1: makeDevice({ id: 1 }) }, order: [1] });
     render(
       <>
         <ConnectionPanel />
@@ -389,7 +395,7 @@ describe("shell — ConnectionPanel × StopAllButton Escape", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const trigger = screen.getByRole("button", { name: "연결 끊김" });
+    const trigger = screen.getByRole("button", { name: /COM3/ });
     fireEvent.click(trigger);
     await act(async () => {
       await Promise.resolve();
@@ -403,11 +409,11 @@ describe("shell — ConnectionPanel × StopAllButton Escape", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "정지" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "전체 정지 확인" })).not.toBeInTheDocument();
 
     fireEvent.keyDown(trigger, { key: "Escape" });
 
     expect(screen.getByRole("dialog", { name: "전체 정지 확인" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+    act(() => useDeviceStore.setState({ devices: {}, order: [] }));
   });
 });

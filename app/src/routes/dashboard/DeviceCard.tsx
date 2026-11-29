@@ -52,7 +52,8 @@ const CARD_MOVES: Record<string, (index: number, count: number) => number> = {
  * focus (e.g. after Space) is read out by a polite `role="status"` line — no toast per keypress.
  * Clicks anywhere on the card delegate to the device detail route via `handleCardClick` (guarded
  * so Play/Pause/Stop and text selection don't navigate). Play/Pause
- * and Stop are separate buttons sharing one `pending` guard. Pausing fires the same MOTION_CTRL
+ * and Stop are separate buttons sharing one `pending` guard (`deviceStore.withMotionPending`, also
+ * used by the Space shortcut). Pausing fires the same MOTION_CTRL
  * Pause path `useSpacePlayPause` uses, re-merging the returned DTO via `applyDeviceStatus`. Power
  * is a plain ON/OFF text badge — WinUI's Com/Relay/Play indicator dots and the nested Details
  * button are gone.
@@ -65,7 +66,8 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   // Annotated: `lastSeenAt` is a `Record<number, number>` and the project does not enable
   // `noUncheckedIndexedAccess`, so the index access alone would type as a non-optional `number`.
   const lastSeenAt: number | undefined = useDeviceStore((state) => state.lastSeenAt[device.id]);
-  const [pending, setPending] = useState(false);
+  const pending = useDeviceStore((state) => state.motionPending[device.id] === true);
+  const withMotionPending = useDeviceStore((state) => state.withMotionPending);
   const [, setTick] = useState(0);
 
   const isDisconnected = device.isConnected === false;
@@ -95,36 +97,19 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
     return () => clearInterval(interval);
   }, [isDisconnected, lastSeenAt]);
 
-  const handlePlayPause = async () => {
-    if (pending) {
-      return;
-    }
-    setPending(true);
-    try {
+  const handlePlayPause = () =>
+    withMotionPending(device.id, async () => {
       if (isPlaying) {
         const dto = await deviceMotionCtrl(device.id, "Pause");
         if (dto) useDeviceStore.getState().applyDeviceStatus(dto);
       } else {
         await playMotion(device.id);
       }
-    } catch {
+    }).catch(() => {
       // `ipc/invoke.ts` already toasted this — the next status poll reconciles reality.
-    } finally {
-      setPending(false);
-    }
-  };
+    });
 
-  const handleStop = async () => {
-    if (pending) {
-      return;
-    }
-    setPending(true);
-    try {
-      await stopMotion(device.id);
-    } finally {
-      setPending(false);
-    }
-  };
+  const handleStop = () => withMotionPending(device.id, () => stopMotion(device.id));
 
   const secondsAgo =
     lastSeenAt === undefined ? undefined : Math.max(0, Math.round((Date.now() - lastSeenAt) / 1000));

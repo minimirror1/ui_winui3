@@ -5,6 +5,7 @@ import { StopAllButton } from "./StopAllButton";
 import { HelpSheet } from "@/components/HelpSheet";
 import i18n from "@/i18n";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -42,6 +43,26 @@ function mount(el: HTMLElement): HTMLElement {
   return el;
 }
 
+const LINKED = { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false };
+
+/** Stop-all is armed only with a serial link and at least one device on the grid. */
+function arm(ids: number[] = [1]) {
+  useConnectionStore.setState({ ...connectionInitialState, status: LINKED });
+  useDeviceStore.setState({
+    devices: Object.fromEntries(ids.map((id) => [id, makeDevice({ id })])),
+    order: ids,
+  });
+}
+
+function disarm() {
+  act(() => {
+    useConnectionStore.setState(connectionInitialState);
+    useDeviceStore.setState({ devices: {}, order: [] });
+  });
+}
+
+const CONFIRM = { name: "전체 정지 확인" };
+
 function renderButton() {
   return render(
     <MemoryRouter>
@@ -53,8 +74,9 @@ function renderButton() {
 
 describe("StopAllButton — Escape shortcut", () => {
   beforeEach(() => {
-    stopAll.mockReset().mockResolvedValue({ succeeded: 0, failedIds: [] });
+    stopAll.mockReset().mockResolvedValue({ succeeded: 1, failedIds: [] });
     useDeviceStore.setState({ stopAll });
+    arm();
   });
 
   afterEach(() => {
@@ -62,6 +84,7 @@ describe("StopAllButton — Escape shortcut", () => {
       useHelpStore.getState().close();
     });
     useDeviceStore.setState({ stopAll: originalStopAll });
+    disarm();
     mounted.splice(0).forEach((el) => el.remove());
   });
 
@@ -142,7 +165,7 @@ describe("StopAllButton — Escape shortcut", () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "정지" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", CONFIRM)).not.toBeInTheDocument();
     expect(stopAll).not.toHaveBeenCalled();
   });
 
@@ -153,7 +176,7 @@ describe("StopAllButton — Escape shortcut", () => {
 
     fireEvent.keyDown(document.body, { key: "Escape" });
 
-    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", CONFIRM)).toBeInTheDocument();
     expect(stopAll).not.toHaveBeenCalled();
   });
 
@@ -168,13 +191,55 @@ describe("StopAllButton — Escape shortcut", () => {
 
     expect(screen.queryAllByRole("dialog")).toHaveLength(0);
     expect(useHelpStore.getState().topicId).toBeNull();
-    expect(screen.queryByRole("button", { name: "정지" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", CONFIRM)).not.toBeInTheDocument();
     expect(stopAll).not.toHaveBeenCalled();
 
     fireEvent.keyDown(document.body, { key: "Escape" });
 
-    expect(screen.getByRole("button", { name: "정지" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", CONFIRM)).toBeInTheDocument();
     expect(stopAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("StopAllButton — nothing to stop", () => {
+  beforeEach(() => {
+    stopAll.mockReset();
+    useDeviceStore.setState({ stopAll });
+  });
+
+  afterEach(() => {
+    useDeviceStore.setState({ stopAll: originalStopAll });
+    disarm();
+  });
+
+  it.each([
+    ["no serial link (devices still on the grid)", () => useDeviceStore.setState({ devices: { 1: makeDevice({ id: 1 }) }, order: [1] })],
+    ["a serial link but no device on the grid", () => useConnectionStore.setState({ status: LINKED })],
+  ])("with %s the button is disabled with a reason and Escape opens nothing", (_name, setup) => {
+    setup();
+    renderButton();
+
+    const button = screen.getByRole("button", { name: /정지/ });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "연결된 장치가 없어요");
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.click(button);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(stopAll).not.toHaveBeenCalled();
+  });
+
+  it("losing the link closes off the shortcut and the button without a remount", () => {
+    arm();
+    renderButton();
+    expect(screen.getByRole("button", { name: "1대 장치 정지" })).toBeEnabled();
+
+    act(() => useConnectionStore.setState(connectionInitialState));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(screen.getByRole("button", { name: "1대 장치 정지" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 
@@ -184,15 +249,12 @@ describe("StopAllButton — result toast", () => {
   beforeEach(() => {
     mockMotionCtrl.mockReset();
     useToastStore.setState({ toasts: [] });
-    useDeviceStore.setState({
-      stopAll: originalStopAll,
-      devices: { 1: makeDevice({ id: 1 }), 2: makeDevice({ id: 2 }), 3: makeDevice({ id: 3 }) },
-      order: [1, 2, 3],
-    });
+    useDeviceStore.setState({ stopAll: originalStopAll });
+    arm([1, 2, 3]);
   });
 
   afterEach(() => {
-    useDeviceStore.setState({ devices: {}, order: [] });
+    disarm();
   });
 
   it("reports devices whose re-ping got no response as not stopped, listing their ids", async () => {
@@ -209,25 +271,72 @@ describe("StopAllButton — result toast", () => {
       "2대 정지, 1대 응답 없음 (장치 02)",
     ]);
   });
-});
 
-describe("StopAllButton — count label and shortcut hint", () => {
-  function setDevices(ids: number[]) {
-    useDeviceStore.setState({
-      devices: Object.fromEntries(ids.map((id) => [id, makeDevice({ id })])),
-      order: ids,
+  async function confirm() {
+    renderButton();
+    fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "3대 장치 정지" }));
     });
   }
 
+  it("shows no toast when a stop-all is already running (stopAll() resolves null)", async () => {
+    useDeviceStore.setState({ stopAll: vi.fn().mockResolvedValue(null) });
+
+    await confirm();
+
+    expect(useToastStore.getState().toasts).toEqual([]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("the real stopAll() called while one is in flight resolves null and sends nothing more", async () => {
+    let release = () => {};
+    mockMotionCtrl.mockImplementation(
+      (id) => new Promise((resolve) => (release = () => resolve(makeDevice({ id })))),
+    );
+    const first = useDeviceStore.getState().stopAll();
+
+    await expect(useDeviceStore.getState().stopAll()).resolves.toBeNull();
+    expect(mockMotionCtrl).toHaveBeenCalledTimes(1);
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        release();
+        await Promise.resolve();
+      });
+    }
+    await expect(first).resolves.toEqual({ succeeded: 3, failedIds: [] });
+  });
+
+  it("never reports 0 stopped as success", async () => {
+    useDeviceStore.setState({ stopAll: vi.fn().mockResolvedValue({ succeeded: 0, failedIds: [] }) });
+
+    await confirm();
+
+    expect(useToastStore.getState().toasts.filter((toast) => toast.variant === "success")).toEqual([]);
+  });
+
+  it("all devices silent: an error toast, not success", async () => {
+    mockMotionCtrl.mockResolvedValue(null);
+
+    await confirm();
+
+    expect(useToastStore.getState().toasts.map(({ message, variant }) => ({ message, variant }))).toEqual([
+      { message: "0대 정지, 3대 응답 없음 (장치 01, 02, 03)", variant: "error" },
+    ]);
+  });
+});
+
+describe("StopAllButton — count label and shortcut hint", () => {
   afterEach(async () => {
-    useDeviceStore.setState({ devices: {}, order: [] });
+    disarm();
     await act(async () => {
       await i18n.changeLanguage("ko");
     });
   });
 
   it("names the number of devices stopAll() will stop, on the button and in the confirm dialog", () => {
-    setDevices([1, 2, 3]);
+    arm([1, 2, 3]);
     renderButton();
 
     fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
@@ -238,13 +347,10 @@ describe("StopAllButton — count label and shortcut hint", () => {
   });
 
   it("falls back to 전체 정지 with no devices", () => {
+    useConnectionStore.setState({ ...connectionInitialState, status: LINKED });
     renderButton();
 
-    fireEvent.click(screen.getByRole("button", { name: "전체 정지" }));
-
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "정지" })).toBeInTheDocument();
-    expect(within(dialog).getByText("연결된 모든 장치의 동작을 바로 멈춰요. 계속할까요?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "전체 정지" })).toBeInTheDocument();
   });
 
   it("announces Escape via aria-keyshortcuts and shows a decorative Esc key cap", () => {
@@ -264,7 +370,7 @@ describe("StopAllButton — count label and shortcut hint", () => {
     await act(async () => {
       await i18n.changeLanguage("en");
     });
-    setDevices(ids);
+    arm(ids);
     renderButton();
 
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();

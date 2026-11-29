@@ -29,6 +29,12 @@ interface ConnectionData {
   /** The last `connect()` call's arguments — what `retryConnect()` reuses. */
   lastConnect: ConnectArgs | null;
   baudRate: number;
+  /**
+   * The link went down because the user pressed 연결 해제 (`disconnect()`), not because the device
+   * dropped — `useStatusAnnouncements` reads it to say 「연결을 해제했어요」 instead of "lost".
+   * Cleared by any other connected→disconnected change and by the next successful connect.
+   */
+  userDisconnect: boolean;
 }
 
 function toConnectError(err: unknown, operation: ConnectError["operation"]): ConnectError {
@@ -62,6 +68,7 @@ export const connectionInitialState: ConnectionData = {
   error: null,
   lastConnect: null,
   baudRate: 115_200,
+  userDisconnect: false,
 };
 
 /**
@@ -82,7 +89,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 
   applyConnectionChanged: (status) => {
     const wasConnected = get().status.connected;
-    set({ status });
+    set(wasConnected && !status.connected ? { status, userDisconnect: false } : { status });
     // The event only fires when the status-poll sweep finds the peer gone (Issue #7) — a
     // user-initiated disconnect updates `status` straight from this store's own `disconnect()`
     // return value instead, so this is always the unexpected case the toast is for.
@@ -105,7 +112,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
   refreshStatus: async () => {
     try {
       const next = await serialStatus();
-      set({ status: next });
+      set(get().status.connected && !next.connected ? { status: next, userDisconnect: false } : { status: next });
       return next;
     } catch {
       return null;
@@ -118,7 +125,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     set({ connecting: true, lastConnect: { port, baudRate, virtualMode } });
     try {
       const next = await serialConnect({ port, baudRate, virtualMode });
-      set({ status: next, error: null });
+      set({ status: next, error: null, userDisconnect: false });
       return next;
     } catch (err) {
       set({ error: toConnectError(err, "connect") });
@@ -139,7 +146,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     set({ error: null, connecting: true });
     try {
       const next = await serialDisconnect();
-      set({ status: next });
+      set({ status: next, userDisconnect: !next.connected });
       return next;
     } catch (err) {
       set({ error: toConnectError(err, "disconnect") });
