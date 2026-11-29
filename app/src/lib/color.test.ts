@@ -146,7 +146,7 @@ describe("opsDeviceStatusBadgeTextBrush", () => {
     return (light + 0.05) / (dark + 0.05);
   }
 
-  // The badge fills and label are the same hex in both themes, so the `:root` values are the ones shown.
+  // The light (`:root`) fills and label; the dark pairs are covered in `test/theme-contrast.test.ts`.
   const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app.css"), "utf-8");
   const token = (name: string): string => {
     const match = new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6});`).exec(css);

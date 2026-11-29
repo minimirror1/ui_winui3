@@ -134,12 +134,20 @@ function contrast(
   theme: Theme,
   fg: string,
   bg: string,
-  { opacity = 1, behind = BACKGROUND }: { opacity?: number; behind?: string } = {},
+  {
+    opacity = 1,
+    behind = BACKGROUND,
+    under,
+  }: { opacity?: number; behind?: string; under?: string } = {},
 ): number {
   const vars = themeVars(css, theme);
   let back = parseColor(bg, vars);
   if (back.a < 1) {
-    throw new Error(`${bg} is translucent, so its contrast depends on what is behind it`);
+    if (under === undefined) {
+      throw new Error(`${bg} is translucent, so its contrast depends on what is behind it`);
+    }
+    // A translucent fill (diff-row highlight, dark unlock track) over the opaque surface `under`.
+    back = over(back, parseColor(under, vars));
   }
   let front = over(parseColor(fg, vars), back);
   if (opacity < 1) {
@@ -200,6 +208,8 @@ interface Pair {
   use: string;
   /** `hover:opacity-90` and the like: composite the element over the page at this opacity. */
   opacity?: number;
+  /** The opaque surface beneath a translucent `bg`. */
+  under?: string;
 }
 
 const FOREGROUND = "hsl(var(--foreground))";
@@ -300,7 +310,7 @@ describe("theme tokens: text pairs on popups, buttons, links, status bar and hov
   const cases = (pairs: Pair[]) =>
     THEMES.flatMap((theme) => pairs.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })));
   const ratio = (theme: Theme, pair: Pair) =>
-    contrast(APP_CSS, theme, pair.fg, pair.bg, { opacity: pair.opacity });
+    contrast(APP_CSS, theme, pair.fg, pair.bg, { opacity: pair.opacity, under: pair.under });
 
   it.each(cases(TEXT_PAIRS))("$name is at least 4.5:1", ({ theme, pair }) => {
     expect(ratio(theme, pair), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
@@ -338,5 +348,148 @@ describe("theme tokens: text pairs on popups, buttons, links, status bar and hov
     expect(contrast(css, "light", PRIMARY_FOREGROUND, PRIMARY, { opacity: HOVER_OPACITY })).toBeLessThan(
       TEXT_AA,
     );
+  });
+});
+
+const CARD = "hsl(var(--card))";
+
+/**
+ * Status / accent colors used as TEXT (or as the label on a status fill), q10-c3-1. The light
+ * values used to be the WinUI brights (1.7–2.1:1 on white); light now has darker variants and
+ * `.dark` keeps the bright hex. Each pair names the call site it stands for.
+ */
+const STATUS_TEXT_PAIRS: Pair[] = [
+  { fg: "var(--conn-accent)", bg: CARD, use: "DeviceHeader Play badge word while playing (motionStateBrush)" },
+  { fg: "var(--conn-neutral)", bg: CARD, use: "DeviceHeader Play/Relay badge word when idle/OFF, PowerTab OFF" },
+  { fg: "var(--conn-connected)", bg: CARD, use: "DeviceHeader Com badge word when connected" },
+  { fg: "var(--conn-disconnected)", bg: CARD, use: "DeviceHeader Com badge word when disconnected" },
+  { fg: "var(--conn-danger)", bg: CARD, use: "DeviceHeader Relay badge / PowerTab hero word when ON" },
+  { fg: "var(--conn-success)", bg: CARD, use: "PowerTab relay status word / unlocked badge (powerStatusBrush)" },
+  { fg: "var(--relay-unlocked-text)", bg: CARD, use: "PowerTab unlocked title" },
+  { fg: "var(--relay-primary-text)", bg: CARD, use: "PowerTab locked title" },
+  { fg: "var(--conn-success-fg)", bg: BACKGROUND, use: "success text (wizard, toasts, serial Live, send results)" },
+  { fg: "var(--conn-success-fg)", bg: MUTED, use: "success text on a --muted fill" },
+  { fg: "var(--conn-success-fg)", bg: "var(--conn-success-bg)", use: "MotorGrid 정상 badge, wizard chips" },
+  { fg: "var(--conn-caution-fg)", bg: CARD, use: "DeviceCard no-file / MissingDeviceCard retry line" },
+  { fg: "var(--conn-caution-fg)", bg: "var(--conn-caution-bg)", use: "caution banner text" },
+  { fg: "var(--ops-match)", bg: BACKGROUND, use: "CompareDialog match count, DeviceChip mark, ServerPane saved badge" },
+  { fg: "var(--ops-diff)", bg: BACKGROUND, use: "CompareDialog diff count, DeviceChip mark" },
+  { fg: "var(--ops-error)", bg: BACKGROUND, use: "CompareDialog error count, DeviceChip mark" },
+  {
+    fg: "var(--ops-diff)",
+    bg: "var(--ops-diff-highlight)",
+    under: BACKGROUND,
+    use: "CompareDialog differing day values on the highlighted row",
+  },
+  { fg: "var(--ops-diff-muted)", bg: BACKGROUND, use: "CompareDialog matching day values" },
+  { fg: "var(--ops-status-badge-fg)", bg: "var(--ops-match)", use: "CompareDialog / DevicePane match badge label" },
+  { fg: "var(--ops-status-badge-fg)", bg: "var(--ops-diff)", use: "CompareDialog / DevicePane diff badge label" },
+  { fg: "var(--ops-status-badge-fg)", bg: "var(--ops-error)", use: "CompareDialog / DevicePane error badge label" },
+  { fg: "var(--ops-server-chip-fg)", bg: "var(--ops-server-chip-bg)", use: "ServerPane SERVER caption chip" },
+  { fg: "var(--ops-device-chip-fg)", bg: "var(--ops-device-chip-bg)", use: "DevicePane DEVICE caption chip" },
+  { fg: "var(--slide-lock-hint)", bg: "var(--slide-lock-track-bg)", use: "SlideToUnlock locked hint" },
+  {
+    fg: "var(--slide-unlock-hint)",
+    bg: "var(--slide-unlock-track-bg)",
+    under: CARD,
+    use: "SlideToUnlock unlocked hint",
+  },
+  { fg: MUTED_FOREGROUND, bg: CARD, use: "offline DeviceCard / MissingDeviceCard status word (no opacity)" },
+];
+
+/** The same status colors as non-text indicators: card stripe, progress fill, dots, icons, thumb. */
+const STATUS_INDICATOR_PAIRS: Pair[] = [
+  ...["--conn-accent", "--conn-success", "--conn-fault", "--conn-neutral"].flatMap((token) => [
+    { fg: `var(${token})`, bg: CARD, use: `DeviceCard status stripe (${token})` },
+    { fg: `var(${token})`, bg: MUTED, use: `DeviceCard progress fill on its --muted track (${token})` },
+  ]),
+  { fg: "var(--conn-connected)", bg: BACKGROUND, use: "DeviceHeader accent bar / wizard connected dot" },
+  { fg: "var(--status-ready)", bg: BACKGROUND, use: "TimeSyncBadge synchronized dot" },
+  { fg: "var(--conn-success)", bg: CARD, use: "PowerTab lock icon border when unlocked" },
+  { fg: "var(--ops-match)", bg: BACKGROUND, use: "DevicePane match check icon" },
+  { fg: "var(--ops-diff)", bg: BACKGROUND, use: "DevicePane diff callout left border" },
+  { fg: "var(--slide-lock-thumb-bg)", bg: "var(--slide-lock-track-bg)", use: "SlideToUnlock thumb on the locked track" },
+  {
+    fg: "var(--slide-lock-thumb-bg)",
+    bg: "var(--slide-unlock-track-bg)",
+    under: CARD,
+    use: "SlideToUnlock thumb on the unlocked track",
+  },
+  { fg: "var(--slide-lock-thumb-fg)", bg: "var(--slide-lock-thumb-bg)", use: "SlideToUnlock thumb glyph" },
+];
+
+describe("theme tokens: status / accent colors as text and indicators (q10-c3-1)", () => {
+  const cases = (pairs: Pair[]) =>
+    THEMES.flatMap((theme) => pairs.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })));
+  const ratio = (theme: Theme, pair: Pair) =>
+    contrast(APP_CSS, theme, pair.fg, pair.bg, { opacity: pair.opacity, under: pair.under });
+
+  it.each(cases(STATUS_TEXT_PAIRS))("$name is at least 4.5:1", ({ theme, pair }) => {
+    expect(ratio(theme, pair), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+  });
+
+  it.each(cases(STATUS_INDICATOR_PAIRS))("$name is at least 3:1", ({ theme, pair }) => {
+    expect(ratio(theme, pair), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  it("keeps the dark theme on the WinUI status hex (only the light values moved)", () => {
+    const dark = themeVars(APP_CSS, "dark");
+    expect({
+      running: dark.get("--status-running"),
+      ready: dark.get("--status-ready"),
+      fault: dark.get("--status-fault"),
+      connected: dark.get("--conn-connected"),
+      match: dark.get("--ops-match"),
+      diff: dark.get("--ops-diff"),
+      error: dark.get("--ops-error"),
+      diffMuted: dark.get("--ops-diff-muted"),
+      badgeFg: dark.get("--ops-status-badge-fg"),
+    }).toEqual({
+      running: "#60cdff",
+      ready: "#6ccb5f",
+      fault: "#ff99a4",
+      connected: "#4cc980",
+      match: "#4ade80",
+      diff: "#fbbf24",
+      error: "#ef4444",
+      diffMuted: "#9ca3af",
+      badgeFg: "#000000",
+    });
+  });
+
+  it("catches the pre-fix light values (WinUI brights as text, white on the match badge, light chip accents)", () => {
+    const preFix = `:root {
+      --background: 0 0% 100%; --card: 0 0% 100%;
+      --status-running: #60cdff; --status-ready: #6ccb5f; --conn-connected: #4cc980;
+      --ops-match: #4ade80; --ops-diff: #fbbf24; --ops-error: #ef4444; --ops-diff-muted: #9ca3af;
+      --ops-server-accent: #16a34a; --ops-server-chip-bg: #223a2b;
+      --ops-device-accent: #2563eb; --ops-device-chip-bg: #1d3149;
+    }`;
+    const ratios = {
+      running: contrast(preFix, "light", "var(--status-running)", CARD),
+      ready: contrast(preFix, "light", "var(--status-ready)", CARD),
+      connected: contrast(preFix, "light", "var(--conn-connected)", CARD),
+      match: contrast(preFix, "light", "var(--ops-match)", BACKGROUND),
+      diff: contrast(preFix, "light", "var(--ops-diff)", BACKGROUND),
+      error: contrast(preFix, "light", "var(--ops-error)", BACKGROUND),
+      diffMuted: contrast(preFix, "light", "var(--ops-diff-muted)", BACKGROUND),
+      whiteOnMatch: contrast(preFix, "light", "#ffffff", "var(--ops-match)"),
+      serverChip: contrast(preFix, "light", "var(--ops-server-accent)", "var(--ops-server-chip-bg)"),
+      deviceChip: contrast(preFix, "light", "var(--ops-device-accent)", "var(--ops-device-chip-bg)"),
+    };
+    for (const [name, value] of Object.entries(ratios)) {
+      expect(value, name).toBeLessThan(TEXT_AA);
+    }
+  });
+
+  it("catches the pre-fix dark --conn-neutral text (alpha 92/255 white, 3.3:1)", () => {
+    const preFix = `:root { --card: 0 0% 100%; } .dark { --card: 240 10% 4%; --conn-neutral: rgba(255, 255, 255, 0.3608); }`;
+    expect(contrast(preFix, "dark", "var(--conn-neutral)", CARD)).toBeLessThan(TEXT_AA);
+  });
+
+  it("catches muted text under the pre-fix offline-card opacity-60", () => {
+    expect(
+      contrast(APP_CSS, "light", MUTED_FOREGROUND, CARD, { opacity: 0.6, behind: BACKGROUND }),
+    ).toBeLessThan(TEXT_AA);
   });
 });

@@ -158,7 +158,7 @@ export function ServerPane() {
       <div className="space-y-0.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-accent)]">
+            <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-server-chip-fg)]">
               {t("OperatingHours_Server_Badge")}
             </span>
             <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Server_Title")}</h2>

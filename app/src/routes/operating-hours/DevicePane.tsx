@@ -265,7 +265,7 @@ export function DevicePane() {
     <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t-2 border-[hsl(var(--border))] border-t-[var(--ops-device-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-lg lg:border-l">
       <div className="space-y-1">
         <div className="flex min-w-0 items-center gap-2" title={t("OperatingHours_Device_Caption")}>
-          <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-accent)]">
+          <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-[11px] font-semibold text-[var(--ops-device-chip-fg)]">
             {t("OperatingHours_Device_Badge")}
           </span>
           <h2 className="whitespace-nowrap text-sm font-semibold">{t("OperatingHours_Device_Title")}</h2>

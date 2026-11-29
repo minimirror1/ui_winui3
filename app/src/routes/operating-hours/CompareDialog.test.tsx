@@ -28,7 +28,7 @@ describe("CompareDialog", () => {
     expect(screen.getByText("1 / 3 일치 · 1 불일치 · 1 응답없음")).toBeInTheDocument();
   });
 
-  it("colors the status chip with OpsCompareStatusToBrushConverter's solid tokens and white text, not the alpha-bg/dark-text Tailwind map", () => {
+  it("colors the status chip with OpsCompareStatusToBrushConverter's solid tokens and the badge label token, not the alpha-bg/dark-text Tailwind map", () => {
     const results: OperatingHoursCompareResultDto[] = [
       { deviceId: 1, status: "match", days: [], message: "OK" },
       { deviceId: 2, status: "diff", days: [], message: "OK" },
@@ -49,9 +49,11 @@ describe("CompareDialog", () => {
     expect(diffChip.style.backgroundColor).toBe("var(--ops-diff)");
     expect(errorChip.style.backgroundColor).toBe("var(--ops-error)");
 
-    expect(matchChip.className).toContain("text-white");
-    expect(diffChip.className).toContain("text-white");
-    expect(errorChip.className).toContain("text-white");
+    // White on the bright dark-theme fills was 1.7:1; --ops-status-badge-fg is paired per theme.
+    for (const chip of [matchChip, diffChip, errorChip]) {
+      expect(chip.style.color).toBe("var(--ops-status-badge-fg)");
+      expect(chip.className).not.toContain("text-white");
+    }
 
     expect(container.innerHTML).not.toContain("bg-[#4ade80]/20");
     expect(container.innerHTML).not.toContain("bg-[#fbbf24]/20");

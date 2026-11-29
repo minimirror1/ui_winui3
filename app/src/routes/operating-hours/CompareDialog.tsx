@@ -62,8 +62,8 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
       >
         <span className="font-mono text-sm">#{String(result.deviceId).padStart(3, "0")}</span>
         <span
-          className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
-          style={{ backgroundColor: opsCompareStatusBrush(result.status) }}
+          className="rounded-full px-2 py-0.5 text-xs font-medium"
+          style={{ backgroundColor: opsCompareStatusBrush(result.status), color: "var(--ops-status-badge-fg)" }}
         >
           {t(STATUS_LABEL_KEY[result.status])}
         </span>

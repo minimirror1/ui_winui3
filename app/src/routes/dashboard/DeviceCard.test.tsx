@@ -219,17 +219,36 @@ describe("DeviceCard", () => {
     expect(screen.getByText("재생할 파일 없음")).toBeInTheDocument();
   });
 
-  it("dims the card and shows 응답 없음 when isConnected is false, with no seconds text absent a lastSeenAt entry", () => {
+  it("de-emphasizes the card and shows 응답 없음 when isConnected is false, with no seconds text absent a lastSeenAt entry", () => {
     render(
       <MemoryRouter>
         <DeviceCard device={{ ...device, isConnected: false }} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("응답 없음")).toBeInTheDocument();
+    const status = screen.getByText("응답 없음");
     expect(screen.queryByText(/마지막 응답/)).not.toBeInTheDocument();
     const article = document.querySelector('article[data-device-card="3"]') as HTMLElement;
-    expect(article.className).toMatch(/opacity-/);
+    // Dashed border + offline icon + muted status word — not a card-wide opacity, which would fade
+    // the already-muted text below 4.5:1 (`test/theme-contrast.test.ts`).
+    expect(article.className).toContain("border-dashed");
+    expect(status.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(status.querySelector(".lucide-wifi-off")).not.toBeNull();
+    for (const el of [article, ...article.querySelectorAll("*")]) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(/(^|\s)opacity-/);
+    }
+  });
+
+  it("keeps a connected card solid-bordered with no offline icon", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, isConnected: true }} />
+      </MemoryRouter>,
+    );
+
+    const article = document.querySelector('article[data-device-card="3"]') as HTMLElement;
+    expect(article.className).not.toContain("border-dashed");
+    expect(article.querySelector(".lucide-wifi-off")).toBeNull();
   });
 
   it("renders the last-seen seconds once the store has a lastSeenAt entry for this device", () => {

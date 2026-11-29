@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, Loader2, Pause, Play } from "lucide-react";
+import { AlertTriangle, Loader2, Pause, Play, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { deviceCardStatusBrush } from "@/lib/color";
@@ -119,7 +119,8 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       className={cn(
         "group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
         "border-[hsl(var(--border))] bg-[hsl(var(--card))]",
-        isDisconnected && "opacity-60",
+        // De-emphasized without `opacity-*`, which would fade the muted text below 4.5:1.
+        isDisconnected && "border-dashed",
       )}
     >
       <span
@@ -133,7 +134,15 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
             {displayDeviceName(device.name, device.id, t)}
           </p>
-          <p className="text-lg font-semibold leading-tight">{t(statusWordKey(device))}</p>
+          <p
+            className={cn(
+              "text-lg font-semibold leading-tight",
+              isDisconnected && "flex items-center gap-1.5 text-[hsl(var(--muted-foreground))]",
+            )}
+          >
+            {isDisconnected && <WifiOff size={16} aria-hidden="true" className="shrink-0" />}
+            {t(statusWordKey(device))}
+          </p>
         </Link>
         <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-[hsl(var(--muted-foreground))]">
           {intToPaddedId(device.id)}

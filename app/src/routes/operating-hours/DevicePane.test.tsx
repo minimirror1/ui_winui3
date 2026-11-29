@@ -274,10 +274,12 @@ describe("DevicePane — accent token (OpsDeviceAccentBrush parity)", () => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("colors the DEVICE caption chip with --ops-device-accent", () => {
+  // The chip background is always dark (--ops-device-chip-bg), so its caption uses
+  // --ops-device-chip-fg: the light accent read 2.6:1 there (test/theme-contrast.test.ts).
+  it("colors the DEVICE caption chip with --ops-device-chip-fg", () => {
     render(<DevicePane />);
 
-    expect(screen.getByText("장치").className).toContain("text-[var(--ops-device-accent)]");
+    expect(screen.getByText("장치").className).toContain("text-[var(--ops-device-chip-fg)]");
   });
 });
 

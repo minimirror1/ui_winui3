@@ -58,7 +58,9 @@
    * (`ThemeAwareBrushes.NeutralBrush` → `AppThemeHelper.CreateBrushForCurrentTheme`), which the
    * `.dark` override below replaces.
    */
-  --conn-connected: #4cc980; /* BoolToColorBrushConverter: connected */
+  /* Light status colors double as TEXT (header badges, PowerTab, compare counts), so light uses
+     darker variants that clear 4.5:1 on --background/--card/--muted; `.dark` restores the legacy hex. */
+  --conn-connected: #107c41; /* BoolToColorBrushConverter: connected — legacy #4cc980 (2.1:1 on white) */
   --conn-disconnected: var(--status-offline); /* BoolToColorBrushConverter: disconnected */
   --conn-motor-error: #dc3545; /* MotorErrorBrushConverter: error */
   --conn-accent: var(--status-running); /* DeviceCardStatus.Playing / MotionState Playing|Paused */
@@ -66,19 +68,20 @@
   --conn-fault: var(--status-fault); /* DeviceCardStatus.Fault */
   --conn-danger: var(--danger); /* PowerStatusToDangerBrushConverter: "ON" */
   --conn-neutral: #6b7280; /* ThemeAwareBrushes.NeutralBrush — light */
-  --ops-match: #4ade80; /* OpsCompareStatusToBrushConverter: Match / OpsDeviceStatusBadge "ok" */
-  --ops-diff: #fbbf24; /* OpsCompareStatusToBrushConverter: Diff / OpsDiffDayText / badge "diff" */
-  --ops-error: #ef4444; /* OpsCompareStatusToBrushConverter: else (Error) / badge "err" */
-  --ops-diff-muted: #9ca3af; /* OpsDiffDayTextBrushConverter: else (muted) */
+  /* Light: darker than the WinUI #4ade80 / #fbbf24 / #ef4444 / #9ca3af (1.7 / 1.7 / 3.8 / 2.5:1 as
+     text) — they are text (compare counts, chip marks, saved badge) as well as badge fills. */
+  --ops-match: #107c41; /* OpsCompareStatusToBrushConverter: Match / OpsDeviceStatusBadge "ok" */
+  --ops-diff: #9d5d00; /* OpsCompareStatusToBrushConverter: Diff / OpsDiffDayText / badge "diff" */
+  --ops-error: #b91c1c; /* OpsCompareStatusToBrushConverter: else (Error) / badge "err" */
+  --ops-diff-muted: #6b7280; /* OpsDiffDayTextBrushConverter: else (muted) */
   --ops-diff-highlight: rgba(251, 191, 36, 0.1765); /* OpsDiffHighlightConverter: alpha 45/255 */
   --ops-idle: rgba(156, 163, 175, 0.4706); /* OpsDeviceStatusBadge: idle, alpha 120/255 */
   /*
-   * Label on the solid ok/diff/err badges (`opsDeviceStatusBadgeTextBrush`). White read 1.7:1 on
-   * --ops-match/--ops-diff and 3.8:1 on --ops-error; black is 12.0 / 12.6 / 5.6:1. Same both themes
-   * (the badge fills are). The translucent idle badge uses --foreground instead (13.4:1 light,
-   * 7.6:1 dark, composited over --background).
+   * Label on the solid ok/diff/err badges (`opsDeviceStatusBadgeTextBrush`, CompareDialog). Light:
+   * white on the darker light fills (5.3 / 5.3 / 6.5:1); `.dark` keeps the bright fills with black
+   * (12.0 / 12.6 / 5.6:1). The translucent idle badge uses --foreground instead.
    */
-  --ops-status-badge-fg: #000000;
+  --ops-status-badge-fg: #ffffff;
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 42, panel top border accent) — light. */
   --ops-server-panel-border: #22c55e; /* OpsServerPanelBorderBrush */
   --ops-device-panel-border: #60a5fa; /* OpsDevicePanelBorderBrush */
@@ -89,6 +92,10 @@
      Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
   --ops-server-chip-bg: #223a2b; /* OperatingHoursSyncPage.xaml:139 SERVER · UI caption Border Background */
   --ops-device-chip-bg: #1d3149; /* OperatingHoursSyncPage.xaml:373 DEVICE caption Border Background */
+  /* Caption text on those always-dark chips: the light accents (#16a34a / #2563eb) read 3.7 / 2.6:1
+     there, so both themes use the dark accents (7.1 / 5.2:1). */
+  --ops-server-chip-fg: #4ade80;
+  --ops-device-chip-fg: #60a5fa;
 
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — light. */
   --conn-success-fg: #0f7b0f;
@@ -143,8 +150,8 @@
   --slide-lock-track-bg: #f3f4f6; /* SlideLockTrackBackgroundBrush */
   --slide-lock-track-border: #cbd5e1; /* SlideLockTrackBorderBrush */
   --slide-lock-shimmer: rgba(0, 0, 0, 0.149); /* SlideLockShimmerColor #26000000 */
-  --slide-lock-hint: #64748b; /* SlideLockHintBrush */
-  --slide-lock-thumb-bg: #16a34a; /* SlideLockThumbBackgroundBrush — used locked AND unlocked */
+  --slide-lock-hint: #566072; /* SlideLockHintBrush — WinUI #64748b was 4.3:1 on the track */
+  --slide-lock-thumb-bg: #15803d; /* SlideLockThumbBackgroundBrush — used locked AND unlocked; WinUI #16a34a was 2.99:1 on the track */
   --slide-lock-thumb-fg: #ffffff; /* SlideLockThumbForegroundBrush — used locked AND unlocked */
   --slide-unlock-track-bg: #dcfce7; /* SlideUnlockTrackBackgroundBrush */
   --slide-unlock-track-border: #86efac; /* SlideUnlockTrackBorderBrush */
@@ -173,9 +180,12 @@
    * names and trailing comments so regression-forbidden files (PowerTab, SlideToUnlock) that
    * still consume the old names compile unchanged.
    */
-  --status-running: #60cdff; /* same ARGB as --conn-accent above — WinUI Playing cyan */
-  --status-ready: #6ccb5f; /* same ARGB as --conn-success above */
-  --status-fault: #ff99a4; /* same ARGB as --conn-fault above */
+  /* Light: the WinUI cyan/green/pink (#60cdff / #6ccb5f / #ff99a4, ~1.8–2.0:1 on white) are text in
+     the header badges and PowerTab, so light uses Fluent's darker accent/success/critical; `.dark`
+     restores the WinUI hex. */
+  --status-running: #005fb8; /* --conn-accent above — Playing */
+  --status-ready: #0f7b0f; /* --conn-success above (= --conn-success-fg light) */
+  --status-fault: #c42b1c; /* --conn-fault above (= --conn-critical light) */
   /* Light is #6b6b6b, not WinUI's #808080 (3.95:1 on the page): it is the status bar's text color
      while disconnected, also on the --muted hover fill of its connection trigger. `.dark` has its own. */
   --status-offline: #6b6b6b; /* --conn-disconnected above */
@@ -209,7 +219,8 @@
    * through a brush this block already overrides (--background, --muted, --border, --foreground,
    * --muted-foreground, --conn-neutral, --conn-caution-fg), so it resolves to the correct dark
    * value automatically. The exceptions are the readability overrides at the end of this block
-   * (--status-offline, --danger, --danger-foreground), whose light values had to move.
+   * (--status-offline, --danger, --danger-foreground, and the status/ops colors), whose light
+   * values had to move.
    */
   --background: 240 10% 4%;
   --card: 240 10% 4%;
@@ -229,8 +240,9 @@
   --traffic-tx-active: #ffa33a;
   --traffic-online: #4cd964;
   --traffic-idle: #737373;
-  /* ThemeAwareBrushes.NeutralBrush — dark, alpha 92/255 white. */
-  --conn-neutral: rgba(255, 255, 255, 0.3608);
+  /* ThemeAwareBrushes.NeutralBrush — dark. WinUI alpha 92/255 white was 3.3:1 as badge/PowerTab
+     text; 50% is 5.3:1 on --background/--card. */
+  --conn-neutral: rgba(255, 255, 255, 0.5);
   /* SystemFillColorSuccessBrush / SystemFillColorSuccessBackgroundBrush (Fluent WinUI) — dark. */
   --conn-success-fg: #6ccb5f;
   --conn-success-bg: #393d1b;
@@ -281,7 +293,7 @@
   --slide-lock-track-bg: #2a2a2a; /* SlideLockTrackBackgroundBrush */
   --slide-lock-track-border: #1a1a1a; /* SlideLockTrackBorderBrush */
   --slide-lock-shimmer: rgba(255, 255, 255, 0.0941); /* SlideLockShimmerColor #18FFFFFF */
-  --slide-lock-hint: #8a8a8a; /* SlideLockHintBrush */
+  --slide-lock-hint: #a0a0a0; /* SlideLockHintBrush — WinUI #8a8a8a was 4.2:1 on the track */
   --slide-lock-thumb-bg: #4ade80; /* SlideLockThumbBackgroundBrush — used locked AND unlocked */
   --slide-lock-thumb-fg: #06210f; /* SlideLockThumbForegroundBrush — used locked AND unlocked */
   --slide-unlock-track-bg: rgba(74, 222, 128, 0.1569); /* SlideUnlockTrackBackgroundBrush #284ADE80 */
@@ -312,6 +324,18 @@
   --status-offline: #999999;
   --danger: #f87171;
   --danger-foreground: 240 10% 4%;
+
+  /* The WinUI status hex, bright enough on the dark surfaces; :root has darker light-theme text
+     variants. Badge fills keep the black --ops-status-badge-fg label here. */
+  --status-running: #60cdff;
+  --status-ready: #6ccb5f;
+  --status-fault: #ff99a4;
+  --conn-connected: #4cc980;
+  --ops-match: #4ade80;
+  --ops-diff: #fbbf24;
+  --ops-error: #ef4444;
+  --ops-diff-muted: #9ca3af;
+  --ops-status-badge-fg: #000000;
 }
 
 body {

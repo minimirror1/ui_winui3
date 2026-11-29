@@ -192,10 +192,12 @@ describe("ServerPane — accent token (OpsServerAccentBrush parity)", () => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("colors the SERVER caption chip with --ops-server-accent", () => {
+  // The chip background is always dark (--ops-server-chip-bg), so its caption uses
+  // --ops-server-chip-fg: the light accent read 3.7:1 there (test/theme-contrast.test.ts).
+  it("colors the SERVER caption chip with --ops-server-chip-fg", () => {
     render(<ServerPane />);
 
-    expect(screen.getByText("서버 · 화면").className).toContain("text-[var(--ops-server-accent)]");
+    expect(screen.getByText("서버 · 화면").className).toContain("text-[var(--ops-server-chip-fg)]");
   });
 });
 

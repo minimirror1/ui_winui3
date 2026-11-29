@@ -51,6 +51,19 @@ describe("MissingDeviceCard", () => {
     expect(card).not.toHaveAttribute("data-device-card");
   });
 
+  it("is de-emphasized by a dashed border, offline icon and muted status word, not by opacity", () => {
+    renderCard(retry({}));
+
+    const card = screen.getByTestId("missing-device-card");
+    const status = screen.getByText("응답 없음");
+    expect(card.className).toContain("border-dashed");
+    expect(status.className).toContain("text-[hsl(var(--muted-foreground))]");
+    expect(status.querySelector(".lucide-wifi-off")).not.toBeNull();
+    for (const el of [card, ...card.querySelectorAll("*")]) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(/(^|\s)opacity-/);
+    }
+  });
+
   it("shows the waiting retry line with attempt/max/seconds when this id is still being retried", () => {
     const now = Date.now();
     renderCard(

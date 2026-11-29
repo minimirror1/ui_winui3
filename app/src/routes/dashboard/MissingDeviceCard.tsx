@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
+import { WifiOff } from "lucide-react";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
 import type { RetryState } from "@/lib/missingDevicesRetry";
@@ -56,14 +57,15 @@ export function MissingDeviceCard({
     <article
       data-testid="missing-device-card"
       onClick={handleCardClick}
-      className="group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] py-3 pl-4 pr-3 opacity-80"
+      className="group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] py-3 pl-4 pr-3"
     >
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${saved.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
           <p className="truncate text-xs text-[hsl(var(--muted-foreground))] group-hover:underline">
             {displayDeviceName(saved.name, saved.id, t)}
           </p>
-          <p className="text-lg font-semibold leading-tight">
+          <p className="flex items-center gap-1.5 text-lg font-semibold leading-tight text-[hsl(var(--muted-foreground))]">
+            <WifiOff size={16} aria-hidden="true" className="shrink-0" />
             {t("DeviceCard_Status_NoResponse")}
           </p>
         </Link>
