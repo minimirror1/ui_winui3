@@ -317,7 +317,10 @@ pub fn get_time_sync_status(state: State<AppState>) -> TimeSyncStatusDto {
 /// `SyncTimeNowAsync` — one blocking SNTP round trip (see `acc_core::time_sync`). The PC clock
 /// is never written; a failure (e.g. no network in this sandbox) degrades to
 /// `isSynchronized: false` with `lastError` set rather than fabricating a successful sync.
-#[tauri::command]
+///
+/// `async` runs it on the async runtime instead of the main thread: offline, the round trip can
+/// take 9 s or more (3 servers × 3 s plus DNS), and on the main thread that freezes the window.
+#[tauri::command(async)]
 pub fn time_sync_now(app: AppHandle, state: State<AppState>) -> TimeSyncStatusDto {
     state.time.synchronize();
     let dto = TimeSyncStatusDto::from(&state.time.status());
