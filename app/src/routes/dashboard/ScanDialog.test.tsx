@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ScanDialog } from "./ScanDialog";
 import { SCAN_DIALOG_CLOSE_ON_COMPLETE_KEY } from "./scanDialogPrefs";
-import { deviceScan } from "@/ipc/device";
+import { deviceScan, deviceScanCancel } from "@/ipc/device";
+import type { DeviceScanResultDto } from "@/ipc/DeviceScanResultDto";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -11,12 +12,14 @@ import { useToastStore } from "@/stores/toastStore";
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
   deviceScan: vi.fn(),
+  deviceScanCancel: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: vi.fn(),
 }));
 
 const mockDeviceScan = vi.mocked(deviceScan);
+const mockDeviceScanCancel = vi.mocked(deviceScanCancel);
 const mockWriteText = vi.mocked(writeText);
 
 /** Flushes the rejected `getAppSettings` call and the whole `handleStart` -> `scan()` await chain. */
@@ -30,6 +33,7 @@ describe("ScanDialog", () => {
   beforeEach(() => {
     localStorage.clear();
     mockDeviceScan.mockReset();
+    mockDeviceScanCancel.mockReset().mockResolvedValue(true);
     mockWriteText.mockReset().mockResolvedValue(undefined);
     useDeviceStore.setState({
       devices: {},
@@ -39,6 +43,7 @@ describe("ScanDialog", () => {
       scanProgress: null,
       scanLog: [],
       lastScan: null,
+      scanCancelRequested: false,
     });
     useSavedDevicesStore.setState(savedDevicesInitialState);
     useToastStore.setState({ toasts: [] });
@@ -74,7 +79,7 @@ describe("ScanDialog", () => {
   });
 
   it("auto-closes once a successful scan started from this dialog completes, when checked", async () => {
-    mockDeviceScan.mockResolvedValue([]);
+    mockDeviceScan.mockResolvedValue({ devices: [], cancelled: false });
     const onOpenChange = vi.fn();
 
     render(<ScanDialog open onOpenChange={onOpenChange} />);
@@ -87,7 +92,7 @@ describe("ScanDialog", () => {
   });
 
   it("does not close again when reopened after an auto-close", async () => {
-    mockDeviceScan.mockResolvedValue([]);
+    mockDeviceScan.mockResolvedValue({ devices: [], cancelled: false });
     const onOpenChange = vi.fn();
 
     const { rerender } = render(<ScanDialog open onOpenChange={onOpenChange} />);
@@ -104,7 +109,7 @@ describe("ScanDialog", () => {
   });
 
   it("stays open on a successful completion when unchecked", async () => {
-    mockDeviceScan.mockResolvedValue([]);
+    mockDeviceScan.mockResolvedValue({ devices: [], cancelled: false });
     const onOpenChange = vi.fn();
 
     render(<ScanDialog open onOpenChange={onOpenChange} />);
@@ -245,7 +250,7 @@ describe("ScanDialog", () => {
   });
 
   it("does not auto-close when 완료 시 닫기 is checked after the scan already finished", async () => {
-    mockDeviceScan.mockResolvedValue([]);
+    mockDeviceScan.mockResolvedValue({ devices: [], cancelled: false });
     const onOpenChange = vi.fn();
 
     render(<ScanDialog open onOpenChange={onOpenChange} />);
@@ -262,5 +267,108 @@ describe("ScanDialog", () => {
     await flush();
 
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  describe("cancel", () => {
+    /** A `device_scan` that stays pending until `finish` is called. */
+    function pendingScan() {
+      let finish: (result: DeviceScanResultDto) => void = () => {};
+      mockDeviceScan.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      return (result: DeviceScanResultDto) => finish(result);
+    }
+
+    it("shows 검색 취소 only while scanning; clicking it cancels once and shows 취소하는 중…", async () => {
+      const finish = pendingScan();
+      render(<ScanDialog open onOpenChange={() => {}} />);
+      await flush();
+      expect(screen.queryByRole("button", { name: "검색 취소" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "검색 시작" }));
+      await flush();
+      fireEvent.click(screen.getByRole("button", { name: "검색 취소" }));
+      await flush();
+
+      expect(mockDeviceScanCancel).toHaveBeenCalledTimes(1);
+      const cancelling = screen.getByRole("button", { name: "취소하는 중…" });
+      expect(cancelling).toBeDisabled();
+
+      finish({ devices: [], cancelled: true });
+      await flush();
+
+      expect(screen.queryByRole("button", { name: /검색 취소|취소하는 중/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("log")).toHaveTextContent("검색 취소: 지금까지 0대 발견");
+    });
+
+    it("a cancelled scan does not auto-close the dialog, even with 완료 시 닫기 checked", async () => {
+      const finish = pendingScan();
+      const onOpenChange = vi.fn();
+      render(<ScanDialog open onOpenChange={onOpenChange} />);
+      await flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "검색 시작" }));
+      await flush();
+      fireEvent.click(screen.getByRole("button", { name: "검색 취소" }));
+      finish({ devices: [], cancelled: true });
+      await flush();
+
+      expect(screen.getByRole("checkbox")).toBeChecked();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+
+    it("closing the dialog mid-scan cancels a scan it started", async () => {
+      const finish = pendingScan();
+      const onOpenChange = vi.fn();
+      render(<ScanDialog open onOpenChange={onOpenChange} />);
+      await flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "검색 시작" }));
+      await flush();
+      fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+      await flush();
+
+      expect(mockDeviceScanCancel).toHaveBeenCalledTimes(1);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+
+      finish({ devices: [], cancelled: true });
+      await flush();
+    });
+
+    it("closing the dialog while a boot scan runs does not cancel it", async () => {
+      const finish = pendingScan();
+      const onOpenChange = vi.fn();
+      const boot = useDeviceStore.getState().scan(1, 10, "boot");
+      render(<ScanDialog open onOpenChange={onOpenChange} />);
+      await flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+      await flush();
+
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(mockDeviceScanCancel).not.toHaveBeenCalled();
+
+      finish({ devices: [], cancelled: false });
+      await act(async () => {
+        await boot;
+      });
+    });
+
+    it("closing after the scan finished does not call cancel", async () => {
+      mockDeviceScan.mockResolvedValue({ devices: [], cancelled: false });
+      const onOpenChange = vi.fn();
+      render(<ScanDialog open onOpenChange={onOpenChange} />);
+      await flush();
+
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "검색 시작" }));
+      await flush();
+      fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+
+      expect(mockDeviceScanCancel).not.toHaveBeenCalled();
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
   });
 });

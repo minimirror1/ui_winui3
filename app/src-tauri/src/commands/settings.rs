@@ -10,12 +10,16 @@
 //! one partial-update command instead of a one-off setter per field, since none of them need the
 //! extra side effects `set_virtual_mode`/`set_theme` have.
 
+use std::convert::Infallible;
+
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
 use acc_core::country;
-use acc_core::settings::{normalize_theme, AppSettings, SettingsRecovery, SettingsRecoveryReason};
+use acc_core::settings::{
+    normalize_theme, update_and_save, AppSettings, SettingsRecovery, SettingsRecoveryReason,
+};
 use acc_core::timezone;
 
 use crate::commands::device::new_service;
@@ -146,10 +150,11 @@ pub fn get_app_settings(state: State<AppState>) -> AppSettingsDto {
 #[tauri::command]
 pub fn set_theme(state: State<AppState>, theme: String) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
-    settings.theme = normalize_theme(Some(&theme)).to_owned();
-    settings
-        .save(&state.settings_file)
-        .map_err(|err| err.to_string())?;
+    update_and_save(&mut *settings, &state.settings_file, |s| {
+        s.theme = normalize_theme(Some(&theme)).to_owned();
+        Ok::<_, Infallible>(())
+    })
+    .map_err(|err| err.to_string())?;
     Ok(AppSettingsDto::from(&*settings))
 }
 
@@ -160,6 +165,14 @@ pub fn set_theme(state: State<AppState>, theme: String) -> Result<AppSettingsDto
 /// 아니었으면 가상 세션을 새로 연결 (하드웨어를 건드리지 않으므로 실패할 수 없다); 끄면
 /// 어느 쪽이든 연결 안 됨. 잠금 순서는 `live_serial` → `settings` → `serial` — 그래서
 /// 토글 직전 상태를 읽는 것도 `live_serial` 을 쥔 다음이다.
+///
+/// **저장이 세션 전환보다 먼저다** (q10-c7-5). 예전에는 세션을 끊고(필요하면 가상 세션을
+/// 연결한) 다음에 저장했기 때문에, 저장이 실패하면 세션은 이미 바뀌었는데 `serial` 플래그와
+/// 메모리 설정은 옛 값으로 남아 UI 와 실제 연결이 어긋났다. 이제는 후보 사본을 먼저 저장하고
+/// (`update_and_save` — 실패하면 메모리 설정도 그대로) 저장이 실패하면 세션을 건드리지 않고
+/// 오류를 돌려준다: 아무것도 바뀌지 않았다는 것이 사실이다. 저장 뒤 가상 세션 연결이 실패하면
+/// (가상 분기는 실패하지 않지만 시그니처는 `Result` 다) 모드는 이미 저장됐으므로 `serial` 은
+/// 새 모드 + 연결 안 됨으로 맞추고 그 오류를 돌려준다.
 #[tauri::command]
 pub async fn set_virtual_mode(
     state: State<'_, AppState>,
@@ -171,6 +184,18 @@ pub async fn set_virtual_mode(
         serial.connected
     };
 
+    // 먼저 저장한다 — 실패하면 세션·`serial`·메모리 설정 모두 그대로 두고 돌아간다.
+    // `settings` 는 여기서 놓는다: 아래 `new_service` 가 응답 시간 설정을 읽으려고 다시 잡는다.
+    let dto = {
+        let mut settings = state.settings.lock().expect("settings mutex poisoned");
+        update_and_save(&mut *settings, &state.settings_file, |s| {
+            s.is_virtual_mode_enabled = enabled;
+            Ok::<_, Infallible>(())
+        })
+        .map_err(|err| err.to_string())?;
+        AppSettingsDto::from(&*settings)
+    };
+
     // 모드가 바뀌면 지금 쥐고 있는 연결은 더 이상 유효하지 않다 (Phase 27).
     session.disconnect();
 
@@ -180,26 +205,23 @@ pub async fn set_virtual_mode(
     let connected = if virtual_mode_connects(enabled, was_connected) {
         session
             .connect_with(|| new_service(&state, true, "", acc_xbee::port::DEFAULT_BAUD_RATE))
-            .map_err(|err| err.to_string())?;
-        true
+            .map(|()| true)
+            .map_err(|err| err.to_string())
     } else {
-        false
+        Ok(false)
     };
-    drop(session);
-
-    let mut settings = state.settings.lock().expect("settings mutex poisoned");
-    settings.is_virtual_mode_enabled = enabled;
-    settings
-        .save(&state.settings_file)
-        .map_err(|err| err.to_string())?;
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
     // 셋 중 하나다: 켜는데 원래 연결 중이었으면 토글(연결 해제), 켜는데 원래 연결 중이
-    // 아니었으면 방금 연결한 가상 세션, 끄면 항상 연결 안 됨.
+    // 아니었으면 방금 연결한 가상 세션, 끄면 항상 연결 안 됨. 연결이 실패했으면 세션은
+    // 비어 있으므로 연결 안 됨.
     serial.virtual_mode = enabled;
-    serial.connected = connected;
+    serial.connected = matches!(connected, Ok(true));
+    drop(serial);
+    drop(session);
 
-    Ok(AppSettingsDto::from(&*settings))
+    connected?;
+    Ok(dto)
 }
 
 /// The net effect of `OnIsVirtualModeEnabledChanged` / `ConnectCoreAsync`'s toggle-or-connect
@@ -218,10 +240,11 @@ pub fn set_last_port_auto_connect(
     enabled: bool,
 ) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
-    settings.is_last_port_auto_connect_enabled = enabled;
-    settings
-        .save(&state.settings_file)
-        .map_err(|err| err.to_string())?;
+    update_and_save(&mut *settings, &state.settings_file, |s| {
+        s.is_last_port_auto_connect_enabled = enabled;
+        Ok::<_, Infallible>(())
+    })
+    .map_err(|err| err.to_string())?;
     Ok(AppSettingsDto::from(&*settings))
 }
 
@@ -239,11 +262,11 @@ pub fn settings_patch(
 ) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
 
-    apply_settings_patch(&mut settings, patch)?;
-
-    settings
-        .save(&state.settings_file)
-        .map_err(|err| err.to_string())?;
+    // Patched and saved as a copy: a refused patch or a failed save leaves memory as it was.
+    update_and_save(&mut *settings, &state.settings_file, |s| {
+        apply_settings_patch(s, patch)
+    })
+    .map_err(|err| err.to_string())?;
     Ok(AppSettingsDto::from(&*settings))
 }
 
@@ -367,12 +390,20 @@ pub fn get_time_sync_status(state: State<AppState>) -> TimeSyncStatusDto {
 /// is never written; a failure (e.g. no network in this sandbox) degrades to
 /// `isSynchronized: false` with `lastError` set rather than fabricating a successful sync.
 ///
-/// `async` runs it on the async runtime instead of the main thread: offline, the round trip can
-/// take 9 s or more (3 servers × 3 s plus DNS), and on the main thread that freezes the window.
-#[tauri::command(async)]
-pub fn time_sync_now(app: AppHandle, state: State<AppState>) -> TimeSyncStatusDto {
-    state.time.synchronize();
-    let dto = TimeSyncStatusDto::from(&state.time.status());
+/// Offline, the round trip can take 9 s or more (3 servers × 3 s plus DNS). The blocking part runs
+/// on the blocking pool (`spawn_blocking`, the same shape as `background::run_network_time_loop`)
+/// so it neither freezes the window nor parks an async-runtime worker that other commands need.
+/// No extra in-flight guard: `NetworkTimeService` serialises its own state, an overlapping call
+/// (or the hourly loop) only repeats the round trip, and the settings card disables the button
+/// while a call is pending.
+#[tauri::command]
+pub async fn time_sync_now(app: AppHandle) -> TimeSyncStatusDto {
+    let handle = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        handle.state::<AppState>().time.synchronize();
+    })
+    .await;
+    let dto = TimeSyncStatusDto::from(&app.state::<AppState>().time.status());
     let _ = app.emit(TIME_SYNC_STATUS, &dto);
     dto
 }

@@ -7,6 +7,7 @@ use acc_backend::dashboard_sync::DeviceRoster;
 use acc_backend::{BackendServiceSupervisor, BackendTrafficTap};
 use acc_core::migrate;
 use acc_core::paths::SettingsPaths;
+use acc_core::scan_cancel::ScanCancel;
 use acc_core::secret::KeyringApiKeyStore;
 use acc_core::settings::{AppSettings, BackendSettings, SettingsRecovery};
 use acc_core::time_sync::NetworkTimeService;
@@ -142,6 +143,10 @@ pub struct AppState {
     /// 때까지 그 잠금을 쥐고 있으므로, 같은 잠금을 잡아야 하는 취소는 전송이 도는 동안
     /// 영원히 도달하지 못한다. 원자 플래그라 잠금이 아예 필요 없다.
     pub motion_transfer: MotionTransferControl,
+    /// The running `device_scan`'s cancel flag (`commands::device::device_scan_cancel`). Outside
+    /// [`AppState::live_serial`] for the same reason as [`AppState::motion_transfer`]: the scan
+    /// holds that lock until it finishes.
+    pub scan_cancel: ScanCancel,
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
     started_at: Instant,
@@ -216,6 +221,7 @@ impl AppState {
             time: Arc::new(NetworkTimeService::with_default_servers()),
             command_gate: Arc::new(DeviceCommandGate::new()),
             motion_transfer: MotionTransferControl::default(),
+            scan_cancel: ScanCancel::default(),
             started_at: Instant::now(),
         }
     }

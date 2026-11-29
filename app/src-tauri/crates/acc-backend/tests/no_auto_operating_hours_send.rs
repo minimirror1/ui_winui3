@@ -619,7 +619,7 @@ const WATCHED: [&str; 8] = [
 /// nobody pressing a button. `commands/ops.rs` is deliberately not in it. Adding a place is fine;
 /// it has to be a conscious change here, after checking the new code cannot reach
 /// `commands::ops` (the rules above already refuse it a way to name the module).
-const CENSUS: [&str; 14] = [
+const CENSUS: [&str; 15] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -632,6 +632,9 @@ const CENSUS: [&str; 14] = [
     "src/commands/motion_files.rs sleep x1",
     // The Server Monitor's traffic emit loop.
     "src/commands/server_monitor.rs interval x1",
+    // `time_sync_now`: the one SNTP round trip the "지금 동기화" button asks for, on the blocking
+    // pool. It touches `AppState::time` only.
+    "src/commands/settings.rs spawn_blocking x1",
     // What `app_frontend_ready` starts: the "healthy after 60 s" watcher, which only writes
     // `launch-state.json`, and the 30 s heartbeat, which only touches `<data_dir>/heartbeat`.
     "src/launch.rs interval x1",

@@ -27,6 +27,7 @@
 //! is left in place — the frontend only surfaces a warning (`BackendRegistration_PartialCreateWarning`),
 //! it does not attempt to undo the earlier step.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use acc_backend::catalog::BackendServerCatalogClient;
@@ -45,7 +46,9 @@ use acc_backend::snapshot::{
 use acc_backend::TrafficTap;
 use acc_core::country;
 use acc_core::secret::ApiKeyStore;
-use acc_core::settings::{reported_sw_version, BackendServerObjectMappingSource, BackendSettings};
+use acc_core::settings::{
+    reported_sw_version, update_and_save, BackendServerObjectMappingSource, BackendSettings,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use ts_rs::TS;
@@ -323,10 +326,12 @@ pub async fn backend_save_settings(
             .backend_settings
             .lock()
             .expect("backend settings mutex poisoned");
-        *guard = core_settings.clone();
-        guard
-            .save(&state.backend_settings_file)
-            .map_err(|err| err.to_string())?;
+        // Saved as a copy first: a failed write leaves the previous settings in memory too.
+        update_and_save(&mut *guard, &state.backend_settings_file, |s| {
+            *s = core_settings.clone();
+            Ok::<_, Infallible>(())
+        })
+        .map_err(|err| err.to_string())?;
     }
 
     // Right after the local save: the two background loops hold a start-time snapshot of

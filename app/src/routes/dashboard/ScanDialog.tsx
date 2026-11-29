@@ -42,9 +42,13 @@ function isValidId(text: string): boolean {
 /**
  * Port of the legacy WinUI `ScanDialog` (docs/scan-saved-devices-plan.md §4.4). Owns the range
  * inputs (seeded from `getAppSettings()` once) and the "완료 시 닫기" preference
- * (`scanDialogPrefs.ts`); the scan itself lives in `deviceStore.scan`, so closing this dialog
- * mid-scan never stops it — nothing can, `device_scan` holds the port — and the dashboard's own
- * inline `Progress` keeps showing it regardless of whether this dialog is open.
+ * (`scanDialogPrefs.ts`); the scan itself lives in `deviceStore.scan`, and the dashboard's own
+ * inline `Progress` shows it regardless of whether this dialog is open.
+ *
+ * While a scan runs, "검색 취소" stops it before its next ping (`deviceStore.cancelScan` →
+ * `device_scan_cancel`), which frees the serial port. Closing the dialog mid-scan cancels too, but
+ * only a scan started from this dialog — a boot scan (`useLastPortAutoConnect`) the operator merely
+ * opened the dialog to watch keeps running. A cancelled scan keeps the dashboard list as it was.
  */
 export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const { t } = useTranslation();
@@ -55,6 +59,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const scanProgress = useDeviceStore((state) => state.scanProgress);
   const scanLog = useDeviceStore((state) => state.scanLog);
   const lastScan = useDeviceStore((state) => state.lastScan);
+  const scanCancelRequested = useDeviceStore((state) => state.scanCancelRequested);
   const savedDevices = useSavedDevicesStore((state) => state.list?.devices ?? NO_SAVED_DEVICES);
   const logRef = useRef<HTMLDivElement>(null);
   const seqAtStartRef = useRef<number | null>(null);
@@ -109,12 +114,25 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   }, [isScanning, lastScan, open, onOpenChange]);
 
   const handleStart = async () => {
-    seqAtStartRef.current = useDeviceStore.getState().lastScan?.seq ?? 0;
+    const seqAtStart = useDeviceStore.getState().lastScan?.seq ?? 0;
+    seqAtStartRef.current = seqAtStart;
     try {
       await useDeviceStore.getState().scan(Number(startText), Number(endText));
     } catch {
       // `ipc/invoke.ts` already toasted this — the log's `failed` line is the dialog's own error UI.
     }
+    // A cancelled scan does not bump `lastScan.seq`; forget it so a later scan (e.g. a boot scan)
+    // cannot be mistaken for this one and auto-close the dialog.
+    if ((useDeviceStore.getState().lastScan?.seq ?? 0) === seqAtStart) {
+      seqAtStartRef.current = null;
+    }
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && useDeviceStore.getState().isScanning && seqAtStartRef.current !== null) {
+      void useDeviceStore.getState().cancelScan();
+    }
+    onOpenChange(next);
   };
 
   const handleCloseOnCompleteChange = (checked: boolean) => {
@@ -141,7 +159,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="md">
+    <Dialog open={open} onOpenChange={handleOpenChange} size="md">
       <DialogHeader>
         <DialogTitle>{t("ScanDialog_Title")}</DialogTitle>
       </DialogHeader>
@@ -173,6 +191,15 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
           <Button disabled={isScanning || !isRangeValid} onClick={() => void handleStart()}>
             {t("ScanDialog_StartScan")}
           </Button>
+          {isScanning && (
+            <Button
+              variant="outline"
+              disabled={scanCancelRequested}
+              onClick={() => void useDeviceStore.getState().cancelScan()}
+            >
+              {t(scanCancelRequested ? "ScanDialog_Cancelling" : "ScanDialog_Cancel")}
+            </Button>
+          )}
           {savedDevices.length > 0 && (
             <Button variant="ghost" disabled={isScanning} onClick={handleRangeFromSaved}>
               {t("ScanDialog_RangeFromSaved")}
@@ -214,7 +241,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
         <Button variant="outline" onClick={() => void handleCopyLog()}>
           {t("ScanDialog_CopyLog")}
         </Button>
-        <Button variant="outline" onClick={() => onOpenChange(false)}>
+        <Button variant="outline" onClick={() => handleOpenChange(false)}>
           {t("ScanDialog_Close")}
         </Button>
       </DialogFooter>

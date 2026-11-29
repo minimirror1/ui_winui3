@@ -125,6 +125,7 @@ pub fn run() {
             commands::device::device_ping,
             commands::device::device_roster_adopt,
             commands::device::device_scan,
+            commands::device::device_scan_cancel,
             commands::diagnostics::decode_packet_hex,
             commands::diagnostics::decode_packets_hex,
             commands::files::device_get_file,

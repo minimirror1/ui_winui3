@@ -498,6 +498,55 @@ impl From<&BackendSettings> for BackendSettingsFile {
 
 // ── shared helpers ─────────────────────────────────────────────────────
 
+/// A settings model that persists to one JSON file — what [`update_and_save`] needs to save a
+/// candidate copy.
+pub trait PersistedSettings: Clone {
+    /// Writes `self` to `path` ([`AppSettings::save`] / [`BackendSettings::save`]).
+    fn save_to(&self, path: &Path) -> Result<(), SettingsError>;
+}
+
+impl PersistedSettings for AppSettings {
+    fn save_to(&self, path: &Path) -> Result<(), SettingsError> {
+        self.save(path)
+    }
+}
+
+impl PersistedSettings for BackendSettings {
+    fn save_to(&self, path: &Path) -> Result<(), SettingsError> {
+        self.save(path)
+    }
+}
+
+/// Why [`update_and_save`] left the settings untouched.
+#[derive(Debug, thiserror::Error)]
+pub enum UpdateError<E> {
+    /// The change itself was refused (e.g. an invalid patch field).
+    #[error("{0}")]
+    Apply(E),
+    /// The changed copy could not be written.
+    #[error("{0}")]
+    Save(SettingsError),
+}
+
+/// Applies `apply` to a **copy** of `settings`, saves the copy to `path`, and only then commits it
+/// to `settings`. Either step failing leaves `settings` exactly as it was, so the in-memory model
+/// never drifts from disk — otherwise a change whose save failed would be written silently by the
+/// next unrelated successful save.
+pub fn update_and_save<S, E>(
+    settings: &mut S,
+    path: &Path,
+    apply: impl FnOnce(&mut S) -> Result<(), E>,
+) -> Result<(), UpdateError<E>>
+where
+    S: PersistedSettings,
+{
+    let mut candidate = settings.clone();
+    apply(&mut candidate).map_err(UpdateError::Apply)?;
+    candidate.save_to(path).map_err(UpdateError::Save)?;
+    *settings = candidate;
+    Ok(())
+}
+
 /// `JsonSerializer.Serialize(…, new(JsonSerializerDefaults.Web) { WriteIndented = true })`
 /// followed by `Directory.CreateDirectory` + `File.WriteAllText` (camelCase keys, two-space
 /// indent, no trailing newline), but via `<path>.tmp` + `fs::rename` so a crash mid-write never
@@ -647,6 +696,116 @@ mod tests {
     fn a_blank_build_version_falls_back_to_the_configured_value() {
         assert_eq!(reported_sw_version("", "1.1.1.0"), "1.1.1.0");
         assert_eq!(reported_sw_version("  ", "2.0.0.0"), "2.0.0.0");
+    }
+
+    /// A path whose parent is a regular file, so `create_dir_all` (and so every save) fails.
+    fn unwritable_path(directory: &tempfile::TempDir) -> PathBuf {
+        let blocker = directory.path().join("blocker");
+        fs::write(&blocker, b"not a directory").expect("a blocker file");
+        blocker.join("app-settings.json")
+    }
+
+    #[test]
+    fn update_and_save_commits_and_persists_on_success() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = directory.path().join("app-settings.json");
+        let mut settings = AppSettings::default();
+
+        update_and_save(&mut settings, &path, |s| {
+            s.theme = "Dark".to_owned();
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .expect("a save");
+
+        assert_eq!(settings.theme, "Dark");
+        assert_eq!(AppSettings::load(&path).theme, "Dark");
+    }
+
+    #[test]
+    fn update_and_save_leaves_the_original_untouched_when_the_save_fails() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = unwritable_path(&directory);
+        let mut settings = AppSettings::default();
+        let before = settings.clone();
+
+        let err = update_and_save(&mut settings, &path, |s| {
+            s.theme = "Dark".to_owned();
+            s.is_virtual_mode_enabled = !s.is_virtual_mode_enabled;
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .unwrap_err();
+
+        assert!(matches!(err, UpdateError::Save(_)), "{err:?}");
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn update_and_save_leaves_the_original_untouched_and_skips_the_save_when_apply_fails() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = directory.path().join("app-settings.json");
+        let mut settings = AppSettings::default();
+        let before = settings.clone();
+
+        let err = update_and_save(&mut settings, &path, |s| {
+            // Half-applied before refusing, the way a field-by-field patch can be.
+            s.language = "en".to_owned();
+            Err("refused")
+        })
+        .unwrap_err();
+
+        assert_eq!(err.to_string(), "refused");
+        assert_eq!(settings, before);
+        assert!(!path.exists(), "a refused change must not be written");
+    }
+
+    #[test]
+    fn a_failed_update_is_not_persisted_by_the_next_successful_one() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let good = directory.path().join("app-settings.json");
+        let bad = unwritable_path(&directory);
+        let mut settings = AppSettings::default();
+
+        let _ = update_and_save(&mut settings, &bad, |s| {
+            s.theme = "Dark".to_owned();
+            Ok::<_, std::convert::Infallible>(())
+        });
+        update_and_save(&mut settings, &good, |s| {
+            s.language = "en".to_owned();
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .expect("a save");
+
+        let on_disk = AppSettings::load(&good);
+        assert_eq!(on_disk.language, "en");
+        assert_eq!(on_disk.theme, AppSettings::default().theme);
+    }
+
+    #[test]
+    fn update_and_save_works_for_backend_settings_too() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let bad = unwritable_path(&directory);
+        let mut settings = BackendSettings::default();
+        let before = settings.clone();
+
+        let replacement = BackendSettings {
+            store_id: "S1".to_owned(),
+            ..BackendSettings::default()
+        };
+        assert!(update_and_save(&mut settings, &bad, |s| {
+            *s = replacement.clone();
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .is_err());
+        assert_eq!(settings, before);
+
+        let good = directory.path().join("backend-settings.json");
+        update_and_save(&mut settings, &good, |s| {
+            *s = replacement;
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .expect("a save");
+        assert_eq!(settings.store_id, "S1");
+        assert_eq!(BackendSettings::load(&good).store_id, "S1");
     }
 
     #[test]

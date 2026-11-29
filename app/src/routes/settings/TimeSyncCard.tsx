@@ -88,8 +88,10 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
       </p>
       <p className="font-mono text-xs text-muted-foreground">{currentTimeText}</p>
 
-      <Button type="button" onClick={() => void handleSyncNow()} disabled={syncing}>
-        {t("TimeSync_SyncNow.Content")}
+      {/* Disabled while pending: an offline round trip can take 9 s+, and a second click would
+          only queue another one behind it. */}
+      <Button type="button" onClick={() => void handleSyncNow()} disabled={syncing} aria-busy={syncing}>
+        {t(syncing ? "TimeSync_Syncing" : "TimeSync_SyncNow.Content")}
       </Button>
     </div>
   );

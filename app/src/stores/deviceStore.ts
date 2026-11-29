@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { deviceMotionCtrl, deviceScan } from "@/ipc/device";
+import { deviceMotionCtrl, deviceScan, deviceScanCancel } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { ScanLogPhase } from "@/ipc/ScanLogPhase";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
@@ -11,12 +11,19 @@ const SCAN_LOG_MAX = 1000;
 export interface ScanLogEntry {
   /** `Date.now()` when the line was appended. */
   at: number;
-  /** `null` for scan-level lines (`started`/`completed`/`failed`). */
+  /** `null` for scan-level lines (`started`/`completed`/`cancelled`/`failed`). */
   id: number | null;
-  phase: ScanLogPhase | "started" | "completed" | "failed" | "retryFound" | "retryMissed";
+  phase:
+    | ScanLogPhase
+    | "started"
+    | "completed"
+    | "cancelled"
+    | "failed"
+    | "retryFound"
+    | "retryMissed";
   /**
    * Device name / error text / the `"{startId}-{endId}"` range for `started` / found count for
-   * `completed`; the retry attempt number (as a string) for `retryFound`/`retryMissed`; `""`
+   * `completed` and `cancelled`; the retry attempt number (as a string) for `retryFound`/`retryMissed`; `""`
    * otherwise.
    */
   message: string;
@@ -52,10 +59,21 @@ interface DeviceState {
   scanProgress: ScanProgressPayload | null;
   /** Cleared at the start of every `scan()`; `ScanDialog`'s log reads this. */
   scanLog: ScanLogEntry[];
-  /** `null` until the first `scan()` completes (success or failure) in this session. */
+  /**
+   * `null` until the first `scan()` completes (success or failure) in this session. A cancelled
+   * scan is not a completion: it leaves this (and so the missing-device compare) untouched.
+   */
   lastScan: LastScan | null;
-  /** `ScanDialogViewModel.StartScanAsync` — sequential ping over the id range, replacing the grid on completion. */
+  /** `cancelScan` was called for the scan in flight; reset when the next scan starts or this one ends. */
+  scanCancelRequested: boolean;
+  /**
+   * `ScanDialogViewModel.StartScanAsync` — sequential ping over the id range, replacing the grid on
+   * completion. A cancelled scan (`cancelScan`) keeps the grid as it was — Rust likewise keeps
+   * the roster — and only logs how many it had found so far.
+   */
   scan: (startId: number, endId: number, trigger?: ScanTrigger) => Promise<void>;
+  /** Asks the scan in flight to stop before its next ping (`device_scan_cancel`). No-op when idle. */
+  cancelScan: () => Promise<void>;
   /** Applied by a `device://scan-progress` listener while `scan` is in flight. */
   applyScanProgress: (payload: ScanProgressPayload) => void;
   /** Appended by `device://scan-log` listener and by `scan()` itself for the scan-level lines. */
@@ -113,6 +131,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     scanProgress: null,
     scanLog: [],
     lastScan: null,
+    scanCancelRequested: false,
 
     applyScanProgress: (payload) => set({ scanProgress: payload }),
 
@@ -177,7 +196,12 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
 
       const total = Math.max(endId - startId + 1, 0);
       const startedAt = Date.now();
-      set({ isScanning: true, scanProgress: { scanned: 0, total, progress: 0 }, scanLog: [] });
+      set({
+        isScanning: true,
+        scanCancelRequested: false,
+        scanProgress: { scanned: 0, total, progress: 0 },
+        scanLog: [],
+      });
       get().appendScanLog({
         id: null,
         phase: "started",
@@ -186,8 +210,20 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       });
 
       let failed = false;
+      let cancelled = false;
       try {
-        const found = await deviceScan(startId, endId);
+        const result = await deviceScan(startId, endId);
+        if (result.cancelled) {
+          cancelled = true;
+          get().appendScanLog({
+            id: null,
+            phase: "cancelled",
+            message: String(result.devices.length),
+            elapsedMs: Date.now() - startedAt,
+          });
+          return;
+        }
+        const found = result.devices;
         const devices: Record<number, DeviceDto> = {};
         const order: number[] = [];
         for (const device of found) {
@@ -222,15 +258,31 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       } finally {
         set((state) => ({
           isScanning: false,
-          lastScan: {
-            seq: (state.lastScan?.seq ?? 0) + 1,
-            startId,
-            endId,
-            trigger,
-            completedAt: Date.now(),
-            failed,
-          },
+          scanCancelRequested: false,
+          lastScan: cancelled
+            ? state.lastScan
+            : {
+                seq: (state.lastScan?.seq ?? 0) + 1,
+                startId,
+                endId,
+                trigger,
+                completedAt: Date.now(),
+                failed,
+              },
         }));
+      }
+    },
+
+    cancelScan: async () => {
+      if (!get().isScanning || get().scanCancelRequested) {
+        return;
+      }
+      set({ scanCancelRequested: true });
+      try {
+        // `false` means the scan already ended; its own result settles the store either way.
+        await deviceScanCancel();
+      } catch {
+        // No Tauri backend (tests / web preview) — the scan's own result still settles the store.
       }
     },
   };

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { invoke as invokeWithToast } from "./invoke";
 import type { DeviceDto } from "./DeviceDto";
+import type { DeviceScanResultDto } from "./DeviceScanResultDto";
 import type { DeviceVersionDto } from "./DeviceVersionDto";
 import type { FileListingDto } from "./FileListingDto";
 import type { GetFileDto } from "./GetFileDto";
@@ -21,8 +22,17 @@ export function devicePing(deviceId: number): Promise<DeviceDto | null> {
   return invokeWithToast<DeviceDto | null>("device_ping", { deviceId });
 }
 
-export function deviceScan(startId: number, endId: number): Promise<DeviceDto[]> {
-  return invokeWithToast<DeviceDto[]>("device_scan", { startId, endId });
+/** `cancelled: true` when `deviceScanCancel` stopped it early — `devices` are then the ones found so far. */
+export function deviceScan(startId: number, endId: number): Promise<DeviceScanResultDto> {
+  return invokeWithToast<DeviceScanResultDto>("device_scan", { startId, endId });
+}
+
+/**
+ * Asks the running `device_scan` to stop before its next ping. Resolves `false` when no scan was
+ * running (it may have just finished) — a normal answer, not an error, so no toast wrapper.
+ */
+export function deviceScanCancel(): Promise<boolean> {
+  return invoke<boolean>("device_scan_cancel");
 }
 
 /**

@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDeviceStore } from "./deviceStore";
-import { deviceMotionCtrl, deviceScan } from "@/ipc/device";
+import { deviceMotionCtrl, deviceScan, deviceScanCancel } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
   deviceScan: vi.fn(),
+  deviceScanCancel: vi.fn(),
 }));
 
 function device(overrides: Partial<DeviceDto>): DeviceDto {
@@ -173,7 +174,7 @@ describe("deviceStore.scan", () => {
   });
 
   it("clears the log and appends a started line then a completed line on success", async () => {
-    mockScan.mockResolvedValue([device({ id: 5 })]);
+    mockScan.mockResolvedValue({ devices: [device({ id: 5 })], cancelled: false });
 
     await useDeviceStore.getState().scan(1, 10);
 
@@ -198,7 +199,7 @@ describe("deviceStore.scan", () => {
   });
 
   it("increments lastScan.seq on every completion, success or failure", async () => {
-    mockScan.mockResolvedValueOnce([]);
+    mockScan.mockResolvedValueOnce({ devices: [], cancelled: false });
     await useDeviceStore.getState().scan(1, 10);
     expect(useDeviceStore.getState().lastScan?.seq).toBe(1);
 
@@ -208,7 +209,7 @@ describe("deviceStore.scan", () => {
   });
 
   it("defaults trigger to manual when not given", async () => {
-    mockScan.mockResolvedValue([]);
+    mockScan.mockResolvedValue({ devices: [], cancelled: false });
 
     await useDeviceStore.getState().scan(1, 10);
 
@@ -216,11 +217,110 @@ describe("deviceStore.scan", () => {
   });
 
   it("records the trigger passed in (e.g. boot)", async () => {
-    mockScan.mockResolvedValue([]);
+    mockScan.mockResolvedValue({ devices: [], cancelled: false });
 
     await useDeviceStore.getState().scan(1, 10, "boot");
 
     expect(useDeviceStore.getState().lastScan).toMatchObject({ trigger: "boot" });
+  });
+
+  it("a cancelled scan keeps the grid and lastScan, and logs how many it had found", async () => {
+    const previousLastScan = {
+      seq: 3,
+      startId: 1,
+      endId: 5,
+      trigger: "manual" as const,
+      completedAt: 1,
+      failed: false,
+    };
+    useDeviceStore.setState({
+      devices: { 2: device({ id: 2 }) },
+      order: [2],
+      lastSeenAt: { 2: 100 },
+      lastScan: previousLastScan,
+    });
+    mockScan.mockResolvedValue({ devices: [device({ id: 7 })], cancelled: true });
+
+    await useDeviceStore.getState().scan(1, 254);
+
+    const state = useDeviceStore.getState();
+    expect(state.order).toEqual([2]);
+    expect(Object.keys(state.devices)).toEqual(["2"]);
+    expect(state.lastSeenAt).toEqual({ 2: 100 });
+    expect(state.lastScan).toBe(previousLastScan);
+    expect(state.isScanning).toBe(false);
+    expect(state.scanLog[state.scanLog.length - 1]).toMatchObject({
+      id: null,
+      phase: "cancelled",
+      message: "1",
+    });
+  });
+});
+
+describe("deviceStore.cancelScan", () => {
+  const mockScan = vi.mocked(deviceScan);
+  const mockCancel = vi.mocked(deviceScanCancel);
+
+  beforeEach(() => {
+    mockScan.mockReset();
+    mockCancel.mockReset().mockResolvedValue(true);
+    useDeviceStore.setState({
+      devices: {},
+      order: [],
+      lastSeenAt: {},
+      isScanning: false,
+      scanCancelRequested: false,
+      scanProgress: null,
+      scanLog: [],
+      lastScan: null,
+    });
+  });
+
+  it("is a no-op while no scan is running", async () => {
+    await useDeviceStore.getState().cancelScan();
+
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect(useDeviceStore.getState().scanCancelRequested).toBe(false);
+  });
+
+  it("asks Rust once per scan, and the flag resets when the scan ends", async () => {
+    let finish: (value: { devices: DeviceDto[]; cancelled: boolean }) => void = () => {};
+    mockScan.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const scanning = useDeviceStore.getState().scan(1, 10);
+
+    await useDeviceStore.getState().cancelScan();
+    await useDeviceStore.getState().cancelScan();
+
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+    expect(useDeviceStore.getState().scanCancelRequested).toBe(true);
+
+    finish({ devices: [], cancelled: true });
+    await scanning;
+
+    expect(useDeviceStore.getState().scanCancelRequested).toBe(false);
+    expect(useDeviceStore.getState().isScanning).toBe(false);
+  });
+
+  it("a cancel that lost the race to completion still applies the full result", async () => {
+    let finish: (value: { devices: DeviceDto[]; cancelled: boolean }) => void = () => {};
+    mockScan.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mockCancel.mockResolvedValue(false);
+    const scanning = useDeviceStore.getState().scan(1, 10);
+
+    await useDeviceStore.getState().cancelScan();
+    finish({ devices: [device({ id: 4 })], cancelled: false });
+    await scanning;
+
+    expect(useDeviceStore.getState().order).toEqual([4]);
+    expect(useDeviceStore.getState().lastScan?.seq).toBe(1);
   });
 });
 

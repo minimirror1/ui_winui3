@@ -80,6 +80,47 @@ describe("Settings — TimeSyncCard", () => {
     expect(screen.getByText(/\+10\.00s/)).toBeInTheDocument();
   });
 
+  it("disables the button and shows a busy label while a sync is pending, then re-enables it", async () => {
+    let resolveSync: (status: typeof NEVER_SYNCED) => void = () => {};
+    timeSyncNowMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSync = resolve;
+      }),
+    );
+    render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+    await screen.findByText("PC 시계 (동기화 안 됨)");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "지금 동기화" }));
+    });
+
+    const busy = screen.getByRole("button", { name: "동기화하는 중…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(busy);
+    expect(timeSyncNowMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSync(NEVER_SYNCED);
+    });
+
+    const idle = screen.getByRole("button", { name: "지금 동기화" });
+    expect(idle).toBeEnabled();
+    expect(idle).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("re-enables the button after a failed sync call", async () => {
+    timeSyncNowMock.mockRejectedValue(new Error("boom"));
+    render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+    await screen.findByText("PC 시계 (동기화 안 됨)");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "지금 동기화" }));
+    });
+
+    expect(screen.getByRole("button", { name: "지금 동기화" })).toBeEnabled();
+  });
+
   it("shows a friendly message when a sync attempt fails, with the raw error in a title tooltip", async () => {
     timeSyncNowMock.mockResolvedValue({
       isSynchronized: false,

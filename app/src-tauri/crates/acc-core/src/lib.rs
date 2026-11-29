@@ -25,6 +25,7 @@ pub mod migrate;
 pub mod ops_cache;
 pub mod paths;
 pub mod saved_devices;
+pub mod scan_cancel;
 pub mod secret;
 pub mod settings;
 pub mod status;

@@ -43,6 +43,8 @@ function formatScanLogSentence(entry: ScanLogEntry, t: Translate): string {
       return t("ScanDialog_Log_Error", { id: entry.id, message: entry.message });
     case "completed":
       return t("ScanDialog_Log_Completed", { found: entry.message, elapsedMs: entry.elapsedMs });
+    case "cancelled":
+      return t("ScanDialog_Log_Cancelled", { found: entry.message, elapsedMs: entry.elapsedMs });
     case "failed":
       return t("ScanDialog_Log_Failed", { message: entry.message });
     case "retryFound":

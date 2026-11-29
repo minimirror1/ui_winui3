@@ -1,0 +1,158 @@
+//! Source guards for q10-c7-5's app-crate stability fixes. The app crate cannot be built on a host
+//! without the GUI system libraries, so — like `time_sync_off_main_thread.rs` — this reads its
+//! sources as text and pins the shapes the fixes depend on:
+//!
+//! - every settings command that mutates `AppSettings`/`BackendSettings` goes through
+//!   `acc_core::settings::update_and_save` (copy → save → commit), never `mutate; save()?`;
+//! - `set_virtual_mode` persists before it touches the live session;
+//! - `device_scan` is cancellable and a cancelled scan does not replace the roster;
+//! - `time_sync_now` is an `async fn` that runs the SNTP round trip via `spawn_blocking`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// `app/src-tauri`, the Cargo workspace root.
+fn tauri_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("acc-core sits at src-tauri/crates/acc-core")
+        .to_path_buf()
+}
+
+/// The file's text with `//` comment lines removed and its inline `#[cfg(test)]` module cut off.
+fn code(relative: &str) -> String {
+    let text = fs::read_to_string(tauri_dir().join(relative))
+        .unwrap_or_else(|err| panic!("{relative}: {err}"));
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    code.split("\n#[cfg(test)]").next().unwrap_or("").to_owned()
+}
+
+/// From the `#[tauri::command…]` attribute above `fn name(` to the function's closing `}` at
+/// column 0.
+fn command(code: &str, name: &str) -> String {
+    let signature = format!("fn {name}(");
+    let at = code
+        .find(&signature)
+        .unwrap_or_else(|| panic!("`{signature}` not found"));
+    let start = code[..at]
+        .rfind("#[tauri::command")
+        .unwrap_or_else(|| panic!("`{name}` has no #[tauri::command] attribute"));
+    let end = at + code[at..].find("\n}\n").expect("a closing brace at column 0");
+    code[start..end + 2].to_owned()
+}
+
+fn index_of(haystack: &str, needle: &str, context: &str) -> usize {
+    haystack
+        .find(needle)
+        .unwrap_or_else(|| panic!("{context}: `{needle}` not found"))
+}
+
+#[test]
+fn settings_commands_save_through_the_rollback_helper() {
+    let settings = code("src/commands/settings.rs");
+    let serial = code("src/commands/serial.rs");
+    let backend = code("src/commands/backend.rs");
+
+    for (source, name, path) in [
+        (&settings, "set_theme", "&state.settings_file"),
+        (&settings, "set_virtual_mode", "&state.settings_file"),
+        (&settings, "set_last_port_auto_connect", "&state.settings_file"),
+        (&settings, "settings_patch", "&state.settings_file"),
+        (&serial, "serial_connect", "&state.settings_file"),
+        (&backend, "backend_save_settings", "&state.backend_settings_file"),
+    ] {
+        let body = command(source, name);
+        assert!(
+            body.contains("update_and_save(&mut *") && body.contains(path),
+            "{name} must save via update_and_save(…, {path}, …)"
+        );
+        assert!(
+            !body.contains(".save("),
+            "{name} must not mutate the shared settings and then call .save() directly"
+        );
+    }
+}
+
+#[test]
+fn set_virtual_mode_persists_before_touching_the_session() {
+    let body = command(&code("src/commands/settings.rs"), "set_virtual_mode");
+
+    let saved = index_of(&body, "update_and_save(", "set_virtual_mode");
+    let disconnected = index_of(&body, "session.disconnect()", "set_virtual_mode");
+    let connected = index_of(&body, "session\n            .connect_with(", "set_virtual_mode");
+    assert!(saved < disconnected, "save must come before session.disconnect()");
+    assert!(saved < connected, "save must come before connect_with");
+
+    // A failed (virtual) connect still leaves the flags matching the empty session.
+    assert!(body.contains("serial.connected = matches!(connected, Ok(true));"));
+    assert!(body.contains("serial.virtual_mode = enabled;"));
+}
+
+#[test]
+fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
+    let device = code("src/commands/device.rs");
+    let body = command(&device, "device_scan");
+
+    let begun = index_of(&body, "state.scan_cancel.begin()", "device_scan");
+    let locked = index_of(&body, "live_service(&state).await", "device_scan");
+    assert!(begun < locked, "the cancel flag is installed before waiting for the port");
+
+    let looped = index_of(&body, "for (step, target) in", "device_scan");
+    let checked = index_of(&body, "scan_run.is_cancelled()", "device_scan");
+    let pinged = index_of(&body, "service.ping_device(target)", "device_scan");
+    assert!(looped < checked && checked < pinged, "checked before every ping");
+
+    let early = index_of(&body, "if cancelled {", "device_scan");
+    let replaced = index_of(&body, "state.device_roster.replace(", "device_scan");
+    let polling = index_of(&body, "ensure_status_polling(&app)", "device_scan");
+    assert!(
+        early < replaced && early < polling,
+        "a cancelled scan returns before replacing the roster / restarting polling"
+    );
+
+    let cancel = command(&device, "device_scan_cancel");
+    assert!(cancel.contains("state.scan_cancel.request_cancel()"));
+    assert!(
+        !cancel.contains("live_serial") && !cancel.contains("live_service"),
+        "device_scan_cancel must not wait on the port the scan holds"
+    );
+}
+
+#[test]
+fn device_scan_cancel_is_registered() {
+    let lib = code("src/lib.rs");
+    assert!(lib.contains("commands::device::device_scan_cancel,"));
+}
+
+#[test]
+fn time_sync_now_runs_the_sntp_round_trip_on_the_blocking_pool() {
+    let body = command(&code("src/commands/settings.rs"), "time_sync_now");
+
+    assert!(body.contains("pub async fn time_sync_now("), "{body}");
+    let spawned = index_of(&body, "tauri::async_runtime::spawn_blocking(move ||", "time_sync_now");
+    let synced = index_of(&body, ".time.synchronize()", "time_sync_now");
+    let awaited = index_of(&body, ".await;", "time_sync_now");
+    assert!(spawned < synced && synced < awaited, "synchronize() runs inside spawn_blocking");
+}
+
+/// The extractor itself: it finds the command, stops at its closing brace, and skips comments.
+#[test]
+fn the_command_extractor_scopes_to_one_function() {
+    let text = "#[tauri::command]\npub fn a() {\n    x.save(p);\n}\n\n#[tauri::command]\npub fn b() {\n    // y.save(p);\n    update_and_save(&mut *s);\n}\n";
+    let stripped: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+
+    assert!(command(&stripped, "a").contains(".save("));
+    let b = command(&stripped, "b");
+    assert!(b.starts_with("#[tauri::command]\npub fn b()"));
+    assert!(!b.contains(".save("));
+    assert!(b.ends_with("\n}"));
+}

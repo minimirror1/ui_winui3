@@ -240,6 +240,17 @@ pub struct ScanProgressPayload {
     pub progress: f64,
 }
 
+/// `device_scan`'s answer: the devices found, and whether the scan was cancelled
+/// (`device_scan_cancel`) before the end of its range. A cancelled scan's `devices` are the ones
+/// found so far; the dashboard roster is left as it was (see `device_scan`).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/DeviceScanResultDto.ts")]
+pub struct DeviceScanResultDto {
+    pub devices: Vec<DeviceDto>,
+    pub cancelled: bool,
+}
+
 /// One line of the scan dialog's log. `probing` goes out before the PING, one of the other three
 /// after it. `message` is the device name for `found`, the error text for `error`, empty
 /// otherwise; the frontend localizes the sentence itself from `phase`.
@@ -523,13 +534,19 @@ pub async fn device_roster_adopt(
 /// `ScanDialogViewModel.StartScanAsync` — sequential ping over `start_id..=end_id`, emitting
 /// [`DEVICE_SCAN_PROGRESS`] after every id so the dialog's progress bar tracks it live. Unlike
 /// `SerialService::scan_devices`, the loop lives here so progress can be reported per step.
+///
+/// Cancellable (`device_scan_cancel`, q10-c7-5): the flag is checked before every ping, so a
+/// cancel takes effect within one response timeout and releases the port. A cancelled scan only
+/// saw part of its range, so it does **not** replace the dashboard roster or restart status
+/// polling — the previous roster (and its polling) stays — and it answers the devices found so far
+/// with `cancelled: true`.
 #[tauri::command]
 pub async fn device_scan(
     app: AppHandle,
     state: State<'_, AppState>,
     start_id: i32,
     end_id: i32,
-) -> Result<Vec<DeviceDto>, String> {
+) -> Result<DeviceScanResultDto, String> {
     // Both ends must address one device (1..=254) — rejected, not clamped, so a range that
     // reaches 255 never pings the broadcast address and the caller sees why. Validated
     // independently of each other: `StartScanAsync`'s `total = EndId - StartId + 1;
@@ -540,10 +557,18 @@ pub async fn device_scan(
     let end = unicast_target(end_id)?;
     let total = i32::from(end) - i32::from(start) + 1;
 
+    // Installed before waiting for the port, so a cancel pressed while this scan is still queued
+    // behind another command is not lost (`acc_core::scan_cancel`).
+    let scan_run = state.scan_cancel.begin();
     let mut service = live_service(&state).await?;
 
     let mut found = Vec::new();
+    let mut cancelled = false;
     for (step, target) in (start..=end).enumerate() {
+        if scan_run.is_cancelled() {
+            cancelled = true;
+            break;
+        }
         let id = i32::from(target);
         scan_log(&app, id, ScanLogPhase::Probing, "", 0);
         let started = Instant::now();
@@ -580,6 +605,7 @@ pub async fn device_scan(
     // 스캔이 끝났으면 포트를 바로 놓아 준다 — 바로 아래 `ensure_status_polling` 이 띄우는
     // 상태 폴링 루프의 첫 틱이 이 커맨드가 반환될 때까지 기다리지 않도록.
     drop(service);
+    drop(scan_run);
 
     // `ApplyDeviceNames`, run on the found list before `ReplaceDashboardDevices` passes it on —
     // a backend object mapping overrides whatever name the scan itself produced.
@@ -595,13 +621,34 @@ pub async fn device_scan(
         );
     }
 
+    let devices: Vec<DeviceDto> = found.iter().map(DeviceDto::from).collect();
+    if cancelled {
+        // Part of the range only: keep the previous roster and its polling as they are.
+        return Ok(DeviceScanResultDto {
+            devices,
+            cancelled: true,
+        });
+    }
+
     // `ReplaceDashboardDevices` -> `_backendDashboardSyncService.ReplaceDevices(Devices)` +
     // `EnsureStatusPolling` (Phase 15): the Phase 10 dashboard sync loop uploads this list, and
     // the device-status polling loop (re)starts against it.
-    state.device_roster.replace(found.clone());
+    state.device_roster.replace(found);
     crate::polling::ensure_status_polling(&app);
 
-    Ok(found.iter().map(DeviceDto::from).collect())
+    Ok(DeviceScanResultDto {
+        devices,
+        cancelled: false,
+    })
+}
+
+/// Asks the running `device_scan` to stop before its next ping, and reports whether one was
+/// running. Touches only `AppState::scan_cancel` — never `live_serial`, which the scan holds for
+/// its whole run — and cannot fail: `false` (nothing running) is a normal answer, since the scan
+/// may have finished between the last progress event and the click.
+#[tauri::command]
+pub fn device_scan_cancel(state: State<AppState>) -> bool {
+    state.scan_cancel.request_cancel()
 }
 
 /// `LoadMotorsForDeviceAsync` — GET_MOTORS as a full motor-state snapshot for the Overview tab's

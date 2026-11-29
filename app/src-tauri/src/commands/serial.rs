@@ -13,10 +13,13 @@
 //! Lock order here is `live_serial` → `settings` → `serial`, and no two of them are ever held
 //! at once; see `AppState::live_serial`.
 
+use std::convert::Infallible;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
+use acc_core::settings::update_and_save;
 use acc_xbee::port::list_ports;
 
 use crate::commands::device::{new_service, LiveService};
@@ -106,13 +109,15 @@ pub async fn serial_connect(
 
         // 포트는 이미 열려 있다. `session` 을 쥔 채로 저장해서, 실패하면 방금 연 세션을 그대로
         // 내리고 오류를 돌려준다 — 포트는 쥐고 있는데 상태는 "연결 끊김" 인 상황을 만들지 않는다.
+        // 사본에 적어 저장하므로(`update_and_save`) 실패하면 메모리 설정도 옛 포트 그대로다.
         let saved = {
             let mut settings = state.settings.lock().expect("settings mutex poisoned");
-            settings.last_com_port = request.port.clone();
-            settings.last_baud_rate = request.baud_rate as i32;
-            settings
-                .save(&state.settings_file)
-                .map_err(|err| err.to_string())
+            update_and_save(&mut *settings, &state.settings_file, |s| {
+                s.last_com_port = request.port.clone();
+                s.last_baud_rate = request.baud_rate as i32;
+                Ok::<_, Infallible>(())
+            })
+            .map_err(|err| err.to_string())
         };
         if let Err(err) = saved {
             session.disconnect();

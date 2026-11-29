@@ -80,7 +80,7 @@ describe("useLastPortAutoConnect", () => {
       baudRate: 115_200,
       virtualMode: false,
     });
-    deviceScanMock.mockResolvedValue([]);
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
 
     renderHook(() => useLastPortAutoConnect());
     await act(async () => {
@@ -102,7 +102,7 @@ describe("useLastPortAutoConnect", () => {
     getAppSettingsMock.mockResolvedValue(settings({}));
     listSerialPortsMock.mockResolvedValue(["COM3"]);
     serialConnectMock.mockResolvedValue({ connected: true, port: "COM3", baudRate: 115_200, virtualMode: false });
-    deviceScanMock.mockResolvedValue([]);
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
 
     renderHook(() => useLastPortAutoConnect());
     await act(async () => {
@@ -177,7 +177,7 @@ describe("useLastPortAutoConnect", () => {
       baudRate: 115_200,
       virtualMode: false,
     });
-    deviceScanMock.mockResolvedValue([]);
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
 
     renderHook(() => useLastPortAutoConnect());
     await act(async () => {
@@ -229,7 +229,7 @@ describe("useLastPortAutoConnect", () => {
       baudRate: 115_200,
       virtualMode: false,
     });
-    deviceScanMock.mockResolvedValue([]);
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
 
     renderHook(() => useLastPortAutoConnect(), { wrapper: StrictMode });
     await act(async () => {
