@@ -117,6 +117,21 @@ describe("useOperatingHoursStore", () => {
     expect(state.storeId).toBe("store-42");
   });
 
+  it("hydrate drops settings that land after the page was left (reset)", async () => {
+    const settings = deferred<{ scanStartId: number; scanEndId: number }>();
+    getAppSettings.mockReturnValue(settings.promise);
+    backendGetSettings.mockResolvedValue({ storeId: "store-42" });
+
+    const hydrating = useOperatingHoursStore.getState().hydrate();
+    useOperatingHoursStore.getState().reset();
+    settings.resolve({ scanStartId: 5, scanEndId: 20 });
+    await hydrating;
+
+    const state = useOperatingHoursStore.getState();
+    expect(state.deviceRangeFrom).toBe(1);
+    expect(state.storeId).toBe("");
+  });
+
   it("hydrate tolerates a missing Tauri runtime", async () => {
     getAppSettings.mockRejectedValue(new Error("no tauri backend"));
     backendGetSettings.mockRejectedValue(new Error("no tauri backend"));

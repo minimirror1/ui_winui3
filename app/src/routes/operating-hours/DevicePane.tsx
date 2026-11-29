@@ -166,8 +166,8 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
  * written. Under the rows it shows when that last happened, and if the read left them empty, why:
  * no response, an error from the device, or nothing stored yet.
  *
- * Each row shows open, close and a status cell, with no day label: it sits beside its day in the
- * edit column. A field that differs from the edit column's value — what a send would write — is
+ * Each row shows its day, open, close and a status cell, and is a group named by its day. The day is
+ * seen only while the panes stack (below `lg`); beside the edit column it is `sr-only`. A field that differs from the edit column's value — what a send would write — is
  * marked `≠` in the diff color, and the status cell names the fields.
  *
  * Five direct children, one per row of the grid the section shares with `ServerPane`
@@ -179,6 +179,7 @@ function deviceIdOptions(from: number, to: number, selected: number): number[] {
 export function DevicePane() {
   const { t, i18n } = useTranslation();
   const notReadHintId = useId();
+  const dayLabelIdPrefix = useId();
   const rangeErrorId = useId();
   const deviceRangeFrom = useOperatingHoursStore((state) => state.deviceRangeFrom);
   const deviceRangeTo = useOperatingHoursStore((state) => state.deviceRangeTo);
@@ -369,6 +370,7 @@ export function DevicePane() {
 
       <div className="space-y-1">
         <div className={cn(OPS_DEVICE_GRID, "text-xs font-medium text-muted-foreground")}>
+          <span className="lg:hidden">{t("OperatingHours_Column_Day")}</span>
           <span>{t("OperatingHours_Column_Open")}</span>
           <span>{t("OperatingHours_Column_Close")}</span>
           <span>{t("OperatingHours_Device_Column_Status")}</span>
@@ -390,12 +392,19 @@ export function DevicePane() {
                     fields: fields.map((field) => t(DIFF_FIELD_KEY[field])).join("·"),
                   })
                 : "";
+              const dayLabelId = `${dayLabelIdPrefix}-${meta.key}`;
               return (
                 <div
                   key={meta.key}
+                  role="group"
+                  aria-labelledby={dayLabelId}
                   className={cn(OPS_DEVICE_GRID, "h-8 rounded")}
                   style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
                 >
+                  {/* Seen while the panes stack (below `lg`); beside the edit column only a screen reader needs it. */}
+                  <span id={dayLabelId} className="text-sm lg:sr-only">
+                    {t(dayLabelKey(meta.key))}
+                  </span>
                   {day.hasData && day.isClosed ? (
                     <span className="col-span-2">
                       <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
@@ -438,7 +447,7 @@ export function DevicePane() {
                 id={notReadHintId}
                 className="rounded-md border border-border bg-background px-3 py-2 text-center text-xs text-muted-foreground shadow-sm"
               >
-                {t("OperatingHours_Device_NotReadHint", { button: t("OperatingHours_Device_Reread") })}
+                {t("OperatingHours_Device_NotReadHint", { button: t("OperatingHours_Device_RereadShort") })}
               </p>
             </div>
           )}

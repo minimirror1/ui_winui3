@@ -25,8 +25,13 @@ import { TimeSyncBadge } from "./TimeSyncBadge";
  * flex-1 status area and the title text undraggable; and a bare attribute on an *intermediate*
  * wrapper would block the deep walk for its children, so none is set below the header. Anything
  * non-clickable that must not drag (a popover panel) opts out with `data-tauri-drag-region="false"`.
+ *
+ * The release-notes and manual buttons and the close button leave the current page (or the app), so they go through
+ * the shell's `guardLeave`: over unpushed operating-hours edits they ask first. Alt+F4 and the taskbar's close are
+ * not asked about: `lib.rs`'s `CloseRequested` handler stops the backend services as soon as a close is requested,
+ * so an `onCloseRequested` that cancelled would leave the window open with them stopped.
  */
-export function TitleBar() {
+export function TitleBar({ guardLeave }: { guardLeave: (leave: () => void) => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [version, setVersion] = useState<string | null>(null);
@@ -63,10 +68,10 @@ export function TitleBar() {
           <span className="hidden xl:inline">{t("TitleBar_DragLabel")}</span>
         </span>
         <span className="font-medium">{t("App_Title")}</span>
-        <Button size="xs" onClick={() => navigate("/release-notes")}>
+        <Button size="xs" onClick={() => guardLeave(() => navigate("/release-notes"))}>
           {version ? `v${version}` : t("TitleBar_DevBuild")}
         </Button>
-        <Button variant="outline" size="xs" onClick={() => navigate("/manual")}>
+        <Button variant="outline" size="xs" onClick={() => guardLeave(() => navigate("/manual"))}>
           {t("TitleBar_Manual")}
         </Button>
       </div>
@@ -115,7 +120,7 @@ export function TitleBar() {
         <button
           type="button"
           aria-label={t("TitleBar_Close")}
-          onClick={() => getCurrentWindow().close()}
+          onClick={() => guardLeave(() => void getCurrentWindow().close())}
           className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--titlebar-close-hover)] hover:text-white"
         >
           <X size={14} />

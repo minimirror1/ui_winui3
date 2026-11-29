@@ -58,7 +58,7 @@ async function flushIpc() {
 function renderTitleBar() {
   return render(
     <MemoryRouter>
-      <TitleBar />
+      <TitleBar guardLeave={(leave) => leave()} />
     </MemoryRouter>,
   );
 }

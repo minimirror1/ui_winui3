@@ -58,6 +58,8 @@ export function ApplyToDaysForm({
   const equalTimesId = useId();
   const openId = useId();
   const closeId = useId();
+  const openErrorId = useId();
+  const closeErrorId = useId();
   const firstChipRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState("");
   const [close, setClose] = useState("");
@@ -89,6 +91,11 @@ export function ApplyToDaysForm({
       closeMinutes: timeInputValueToMinutes(close),
     });
   const hasTime = closed || (timesEntered && !equalTimes && !openBad && !closeBad);
+  // A field's own message, under it; a closed form greys the fields out and needs no time from them.
+  const openBadShown = openBad && !closed;
+  const closeBadShown = closeBad && !closed;
+  const describedBy = (bad: boolean, errorId: string) =>
+    [bad && errorId, equalTimes && equalTimesId].filter(Boolean).join(" ") || undefined;
   // The reason for being held off is what "apply" points at; the equal-times message stays on the fields.
   const applyDescribedBy = lockReason?.id ?? (equalTimes ? equalTimesId : undefined);
 
@@ -116,35 +123,49 @@ export function ApplyToDaysForm({
       {/* 24-hour "HH:MM" fields. In a narrow form (a container query on this group) the labels sit above the fields so
           both fields keep one line. */}
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <div className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
-          <label htmlFor={openId} className="text-xs text-muted-foreground">
-            {t("OperatingHours_Column_Open")}
-          </label>
-          <TimeInput24
-            id={openId}
-            className="w-20 tabular-nums"
-            disabled={closed}
-            value={open}
-            aria-invalid={equalTimes || undefined}
-            aria-describedby={equalTimes ? equalTimesId : undefined}
-            onChange={setOpen}
-            onInvalidChange={setOpenBad}
-          />
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
+            <label htmlFor={openId} className="text-xs text-muted-foreground">
+              {t("OperatingHours_Column_Open")}
+            </label>
+            <TimeInput24
+              id={openId}
+              className="w-20 tabular-nums"
+              disabled={closed}
+              value={open}
+              aria-invalid={equalTimes || undefined}
+              aria-describedby={describedBy(openBadShown, openErrorId)}
+              onChange={setOpen}
+              onInvalidChange={setOpenBad}
+            />
+          </div>
+          {openBadShown && (
+            <p id={openErrorId} role="alert" className="text-xs text-[var(--conn-critical)]">
+              {t("TimeInput_Invalid")}
+            </p>
+          )}
         </div>
-        <div className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
-          <label htmlFor={closeId} className="text-xs text-muted-foreground">
-            {t("OperatingHours_Column_Close")}
-          </label>
-          <TimeInput24
-            id={closeId}
-            className="w-20 tabular-nums"
-            disabled={closed}
-            value={close}
-            aria-invalid={equalTimes || undefined}
-            aria-describedby={equalTimes ? equalTimesId : undefined}
-            onChange={setClose}
-            onInvalidChange={setCloseBad}
-          />
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 text-sm @md:flex-row @md:items-center @md:gap-2">
+            <label htmlFor={closeId} className="text-xs text-muted-foreground">
+              {t("OperatingHours_Column_Close")}
+            </label>
+            <TimeInput24
+              id={closeId}
+              className="w-20 tabular-nums"
+              disabled={closed}
+              value={close}
+              aria-invalid={equalTimes || undefined}
+              aria-describedby={describedBy(closeBadShown, closeErrorId)}
+              onChange={setClose}
+              onInvalidChange={setCloseBad}
+            />
+          </div>
+          {closeBadShown && (
+            <p id={closeErrorId} role="alert" className="text-xs text-[var(--conn-critical)]">
+              {t("TimeInput_Invalid")}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2 text-sm @md:h-9">
           <span className="whitespace-nowrap text-xs text-muted-foreground">{t("OperatingHours_Apply_Closed")}</span>

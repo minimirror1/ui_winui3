@@ -1019,3 +1019,45 @@ describe("ApplyToDaysForm — the panel above the table, quick picks, a row's ti
     }
   });
 });
+
+/** q10-c8-4 — text that is not a time gets its own message right under the form's field, not only a disabled button. */
+describe("ApplyToDaysForm — per-field message for text that is not a time (q10-c8-4)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({ serverDays: WEEK.map((day) => ({ ...day })) });
+  });
+
+  it("shows the HH:MM message under the field, linked by aria-describedby, and clears it once the text is a time", () => {
+    render(<ServerPane />);
+    pickDays("월");
+    const open = form().getByLabelText("오픈");
+    fireEvent.change(form().getByLabelText("마감"), { target: { value: "18:00" } });
+
+    fireEvent.change(open, { target: { value: "2500" } });
+    fireEvent.blur(open);
+
+    const message = form().getByText("HH:MM 형식(00:00–23:59)으로 입력해 주세요");
+    expect(describedByIds(open)).toEqual([message.id]);
+    expect(open.closest("div")!.parentElement).toContainElement(message);
+    expect(describedByIds(form().getByLabelText("마감"))).toEqual([]);
+    expect(applyButton()).toBeDisabled();
+
+    fireEvent.change(open, { target: { value: "10:00" } });
+
+    expect(form().queryByText(koJson.TimeInput_Invalid)).not.toBeInTheDocument();
+    expect(describedByIds(open)).toEqual([]);
+    expect(applyButton()).toBeEnabled();
+  });
+
+  it("drops the message while the form applies 휴무, which needs no time", () => {
+    render(<ServerPane />);
+    const open = form().getByLabelText("오픈");
+    fireEvent.change(open, { target: { value: "2500" } });
+    fireEvent.blur(open);
+    expect(form().getByText(koJson.TimeInput_Invalid)).toBeInTheDocument();
+
+    fireEvent.click(form().getByRole("switch", { name: CLOSED_SWITCH }));
+
+    expect(form().queryByText(koJson.TimeInput_Invalid)).not.toBeInTheDocument();
+  });
+});

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { OPS_BATCH_PROGRESS_EVENT } from "@/ipc/events";
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import { useTauriEvent } from "@/lib/useTauriEvent";
-import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
+import { leftSince, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { CompareDialog } from "./CompareDialog";
 import { DevicePane } from "./DevicePane";
 import { ServerPane } from "./ServerPane";
@@ -26,7 +26,11 @@ export function OperatingHoursPage() {
   const reset = useOperatingHoursStore((state) => state.reset);
 
   useEffect(() => {
-    void hydrate().then(() => loadFromServer());
+    // Left before hydrate resolved: `reset()` has run, so no load starts for a page that is gone.
+    const left = leftSince();
+    void hydrate().then(() => {
+      if (!left()) void loadFromServer();
+    });
     return () => reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount/unmount only; store actions are stable
   }, []);

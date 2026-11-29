@@ -17,6 +17,7 @@ import {
   useOperatingHoursStore,
   type OpsServerDay,
   type OpsServerEditLock,
+  type OpsServerTimeField,
 } from "@/stores/operatingHoursStore";
 import { ApplyToDaysForm, type ApplyToDaysPrefill } from "./ApplyToDaysForm";
 import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_GRID, OPS_DAY_META } from "./dayMeta";
@@ -30,6 +31,12 @@ const EDIT_LOCK_KEY: Record<OpsServerEditLock, string> = {
   loading: "OperatingHours_Server_EditLocked_Loading",
   pushing: "OperatingHours_Server_EditLocked_Pushing",
 };
+
+/** A row's two time fields: which half of the day each is, its column name, and the row value it edits. */
+const TIME_FIELDS = [
+  { field: "open", columnKey: "OperatingHours_Column_Open", minutesKey: "openMinutes" },
+  { field: "close", columnKey: "OperatingHours_Column_Close", minutesKey: "closeMinutes" },
+] as const;
 
 /** `localStorage` key: whether the "여러 요일 한 번에" panel is open ("1", the default) or folded ("0"). */
 export const OPS_BULK_OPEN_KEY = "acc:opsBulkOpen";
@@ -55,7 +62,7 @@ function MetaLine({ children }: { children: ReactNode[] }) {
 /**
  * Port of the server pane (`OperatingHoursSyncPage.xaml:117-346`,
  * `OperatingHoursSyncViewModel.cs:305-341`) — `TimePicker` becomes a 24-hour [`TimeInput24`]
- * per day (text that is not a time stays as typed, joins the invalid-hours note and holds every write
+ * per day (text that is not a time stays as typed, gets its own message right under the field, is counted beside the edits, and holds every write
  * through `serverBadTimeFields`), the "휴무" toggle button becomes [`Switch`]. The store's name, ID, time zone, last change
  * and load outcome share one meta line under the title; cache-fallback keeps a filled chip there so
  * it survives a glance. [`ApplyToDaysForm`] sits above the table, under the toolbar's "여러 요일 한 번에"
@@ -131,11 +138,21 @@ export function ServerPane() {
   const equalTimeDays = serverDays.filter(isEqualTimeDay);
   const firstEqualTimeDay = equalTimeDays[0];
   const invalidHoursId = `${equalTimesId}-hours`;
-  const invalidHoursDays = serverDays.filter((day) => hasBadField(day) || (isInvalidDay(day) && !isEqualTimeDay(day)));
-  // What "서버로 전송" points at while it is off for a row's values: the hours note when a field holds text that is not a
-  // time (its row may still read as equal times underneath), else the first equal-time message, else the hours note.
-  const pushBlockedBy = invalidHoursDays.some(hasBadField)
-    ? invalidHoursId
+  const invalidHoursDays = serverDays.filter((day) => isInvalidDay(day) && !isEqualTimeDay(day));
+  // Fields of open rows holding text that is not a time, Monday first — each has its message right under it.
+  const badFieldKeys = OPS_DAY_META.flatMap((meta) => {
+    const day = serverDays.find((d) => d.dayKey === meta.key);
+    return day && !day.isClosed
+      ? TIME_FIELDS.map(({ field }): OpsServerTimeField => `${meta.key}-${field}`).filter((key) =>
+          serverBadTimeFields.includes(key),
+        )
+      : [];
+  });
+  const badFieldErrorId = (fieldKey: OpsServerTimeField) => `${equalTimesId}-${fieldKey}-bad`;
+  // What "서버로 전송" points at while it is off for a row's values: the first field holding text that is not a time
+  // (its row may still read as equal times underneath), else the first equal-time message, else the hours note.
+  const pushBlockedBy = badFieldKeys.length > 0
+    ? badFieldErrorId(badFieldKeys[0])
     : firstEqualTimeDay
       ? equalTimeDayMessageId(firstEqualTimeDay.dayKey)
       : invalidHoursDays.length > 0
@@ -153,6 +170,11 @@ export function ServerPane() {
   const savedText =
     serverSavedAt !== null ? t("OperatingHours_Server_SavedAt", { time: clockTimeText(serverSavedAt).slice(0, 5) }) : null;
   const isDirty = dirtyDayKeys.length > 0;
+  // The edit count holds only valid values, so text that is not a time is counted beside it, never as "수정 없음".
+  const statusParts = [
+    isDirty && t("OperatingHours_Dirty_Count", { count: dirtyDayKeys.length }),
+    badFieldKeys.length > 0 && t("OperatingHours_Dirty_Invalid", { count: badFieldKeys.length }),
+  ].filter(Boolean);
 
   // Ctrl+Z steps back one edit while focus is in this column (not in a dialog portalled out of it). The browser's own
   // undo is always suppressed here: it would rewind an input's text behind the store's back.
@@ -269,11 +291,11 @@ export function ServerPane() {
             role="status"
             className={cn(
               "inline-flex items-center gap-1.5 whitespace-nowrap text-xs",
-              isDirty ? "font-medium text-foreground" : "text-muted-foreground",
+              statusParts.length > 0 ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >
             {isDirty && <span aria-hidden="true" className="size-2 rounded-full bg-primary" />}
-            {isDirty ? t("OperatingHours_Dirty_Count", { count: dirtyDayKeys.length }) : t("OperatingHours_Dirty_None")}
+            {statusParts.length > 0 ? statusParts.join(" · ") : t("OperatingHours_Dirty_None")}
           </span>
           <Button
             variant="ghost"
@@ -358,9 +380,12 @@ export function ServerPane() {
               return null;
             }
             const invalid = isInvalidDay(day) || hasBadField(day);
-            const messageId = isEqualTimeDay(day) && !hasBadField(day) ? equalTimeDayMessageId(meta.key) : invalidHoursId;
-            // While the rows are held still that is the reason given; the row's own message is back with the editors.
-            const describedBy = editLockedBy ?? (invalid ? messageId : undefined);
+            // The row's note (equal times, or the hours note) — about the row's values, not text that is not a time.
+            const rowDescribedBy = isEqualTimeDay(day)
+              ? equalTimeDayMessageId(meta.key)
+              : isInvalidDay(day)
+                ? invalidHoursId
+                : undefined;
             const dayLabel = t(dayLabelKey(meta.key));
             const edited = dirtyDayKeys.includes(meta.key);
             const deviceDay = deviceDays.find((d) => d.dayKey === meta.key);
@@ -375,28 +400,40 @@ export function ServerPane() {
                 )}
                 {/* A closed day shows "휴무" where its times would be; the inputs stay (hidden) so their values and wiring do not change. */}
                 <div className="relative col-span-2 grid grid-cols-subgrid">
-                  <TimeInput24
-                    required
-                    aria-label={`${dayLabel} ${t("OperatingHours_Column_Open")}`}
-                    className={cn("h-8! min-w-0 tabular-nums", day.isClosed && "invisible")}
-                    disabled={day.isClosed || editLock !== null}
-                    value={minutesToTimeInputValue(day.openMinutes)}
-                    aria-invalid={invalid || undefined}
-                    aria-describedby={describedBy}
-                    onChange={(value) => setServerDay(meta.key, { openMinutes: timeInputValueToMinutes(value) })}
-                    onInvalidChange={(bad) => setServerTimeFieldBad(`${meta.key}-open`, bad)}
-                  />
-                  <TimeInput24
-                    required
-                    aria-label={`${dayLabel} ${t("OperatingHours_Column_Close")}`}
-                    className={cn("h-8! min-w-0 tabular-nums", day.isClosed && "invisible")}
-                    disabled={day.isClosed || editLock !== null}
-                    value={minutesToTimeInputValue(day.closeMinutes)}
-                    aria-invalid={invalid || undefined}
-                    aria-describedby={describedBy}
-                    onChange={(value) => setServerDay(meta.key, { closeMinutes: timeInputValueToMinutes(value) })}
-                    onInvalidChange={(bad) => setServerTimeFieldBad(`${meta.key}-close`, bad)}
-                  />
+                  {TIME_FIELDS.map(({ field, columnKey, minutesKey }) => {
+                    const fieldKey: OpsServerTimeField = `${meta.key}-${field}`;
+                    const fieldBad = badFieldKeys.includes(fieldKey);
+                    // The field's own message first, then the row's; while the rows are held still, only that reason.
+                    const fieldDescribedBy =
+                      editLockedBy ??
+                      ([fieldBad && badFieldErrorId(fieldKey), rowDescribedBy].filter(Boolean).join(" ") || undefined);
+                    return (
+                      <div key={field} className="relative min-w-0">
+                        <TimeInput24
+                          required
+                          aria-label={`${dayLabel} ${t(columnKey)}`}
+                          className={cn("h-8! w-full min-w-0 tabular-nums", day.isClosed && "invisible")}
+                          disabled={day.isClosed || editLock !== null}
+                          value={minutesToTimeInputValue(day[minutesKey])}
+                          aria-invalid={invalid || undefined}
+                          aria-describedby={fieldDescribedBy}
+                          onChange={(value) => setServerDay(meta.key, { [minutesKey]: timeInputValueToMinutes(value) })}
+                          onInvalidChange={(bad) => setServerTimeFieldBad(fieldKey, bad)}
+                        />
+                        {/* Right under the field, over the next row rather than in the flow: every row keeps the
+                            height of the device row beside it. Clicks pass through to the field under it. */}
+                        {fieldBad && (
+                          <p
+                            id={badFieldErrorId(fieldKey)}
+                            role="alert"
+                            className="pointer-events-none absolute left-0 top-full z-20 mt-0.5 whitespace-nowrap rounded border border-[var(--conn-critical)] bg-background px-1.5 py-0.5 text-xs text-[var(--conn-critical)] shadow-sm"
+                          >
+                            {t("TimeInput_Invalid")}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                   {day.isClosed && (
                     <span className="absolute inset-0 flex items-center border border-transparent px-2 text-sm text-muted-foreground">
                       {t("OperatingHours_ClosedValue")}

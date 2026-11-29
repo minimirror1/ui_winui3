@@ -6,7 +6,7 @@ import { getAppSettings } from "@/ipc/settings";
 import type { OpsDeviceReadError } from "@/routes/operating-hours/opsErrorKey";
 import { createBatchSlice } from "./operatingHours/batchSlice";
 import { createDeviceSlice } from "./operatingHours/deviceSlice";
-import { leaveStore } from "./operatingHours/guards";
+import { leaveStore, leftSince } from "./operatingHours/guards";
 import { defaultServerDays, emptyDeviceDays } from "./operatingHours/rows";
 import { createServerSlice } from "./operatingHours/serverSlice";
 import type {
@@ -35,6 +35,7 @@ export type {
 } from "./operatingHours/types";
 export { isEqualTimeDay } from "./operatingHours/rows";
 export { OPS_EDIT_HISTORY_LIMIT } from "./operatingHours/serverSlice";
+export { leftSince } from "./operatingHours/guards";
 export {
   selectBatchProgressValue,
   selectCanSendToDevices,
@@ -100,8 +101,11 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   ...createBatchSlice(set, get),
 
   hydrate: async () => {
+    const left = leftSince();
     try {
       const [appSettings, backendSettings] = await Promise.all([getAppSettings(), backendGetSettings()]);
+      // The page was left meanwhile: its fresh state is not this hydrate's to fill.
+      if (left()) return;
       set((state) => {
         let currentDeviceId = state.currentDeviceId;
         if (currentDeviceId < appSettings.scanStartId) currentDeviceId = appSettings.scanStartId;

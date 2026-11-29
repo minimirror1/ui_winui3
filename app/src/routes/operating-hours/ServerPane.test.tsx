@@ -407,14 +407,17 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
 
     expect(timeFields("금").map((field) => field.value)).toEqual(["", ""]);
     expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
-    const note = screen.getByText(`금: ${INVALID_HOURS}`);
-    for (const field of timeFields("금")) {
+    // Empty is not a time: each field has its own message under it, not the time-order note.
+    expect(screen.queryByText(`금: ${INVALID_HOURS}`)).not.toBeInTheDocument();
+    const messages = screen.getAllByText(koJson.TimeInput_Invalid);
+    expect(messages).toHaveLength(2);
+    timeFields("금").forEach((field, index) => {
       expect(field).toHaveAttribute("aria-invalid", "true");
-      expect(describedByIds(field)).toEqual([note.id]);
-    }
+      expect(describedByIds(field)).toEqual([messages[index].id]);
+    });
     expect(within(dayRow("금")).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
-    expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", messages[0].id);
     // The row itself still holds its last good hours; nothing on screen claims otherwise.
     const friday = useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "FRI")!;
     expect([friday.openMinutes, friday.closeMinutes]).toEqual([540, 1320]);
@@ -626,7 +629,7 @@ describe("ServerPane — edit safeguards (spec R3)", () => {
   }
 
   function row(day: string): HTMLElement {
-    return openField(day).parentElement!.parentElement!;
+    return openField(day).parentElement!.parentElement!.parentElement!;
   }
 
   function undoButton() {
@@ -827,7 +830,7 @@ describe("ServerPane — weekly timeline and the invalid-hours note", () => {
   const RULE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.";
 
   function row(day: string): HTMLElement {
-    return screen.getByLabelText(`${day} 오픈`).parentElement!.parentElement!;
+    return screen.getByLabelText(`${day} 오픈`).parentElement!.parentElement!.parentElement!;
   }
 
   beforeEach(() => {
@@ -999,18 +1002,26 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     expect(monday().closeMinutes).toBe(22 * 60 + 30);
   });
 
-  it("keeps text that is not a time visible, names the day in the invalid-hours note, and holds every write", () => {
+  it("keeps text that is not a time visible, says so right under the field, counts it, and holds every write", () => {
     render(<ServerPane />);
     const open = screen.getByLabelText("화 오픈");
+    fireEvent.change(screen.getByLabelText("월 마감"), { target: { value: "21:00" } });
+    expect(screen.getByText("1개 요일 수정됨")).toBeInTheDocument();
 
     fireEvent.change(open, { target: { value: "2500" } });
     fireEvent.blur(open);
 
     expect(open).toHaveValue("25:00");
     expect(open).toHaveAttribute("aria-invalid", "true");
-    const note = screen.getByText(`화: ${INVALID_HOURS}`);
-    expect(describedByIds(open)).toEqual([note.id]);
+    // The field's own message (not the time-order note), linked to the field and to "서버로 전송".
+    const message = screen.getByText("HH:MM 형식(00:00–23:59)으로 입력해 주세요");
+    expect(open.parentElement).toContainElement(message);
+    expect(describedByIds(open)).toEqual([message.id]);
+    expect(screen.queryByText(`화: ${INVALID_HOURS}`)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
+    expect(screen.getByRole("button", { name: PUSH })).toHaveAttribute("aria-describedby", message.id);
+    // The dirty indicator counts the bad field beside the edits rather than hiding it.
+    expect(screen.getByText("1개 요일 수정됨 · 잘못된 값 1개")).toBeInTheDocument();
     // The store's own gate (device sends, the push action) sees it too; the row keeps its last good hours.
     expect(useOperatingHoursStore.getState().serverBadTimeFields).toEqual(["TUE-open"]);
     expect(useOperatingHoursStore.getState().serverDays.find((day) => day.dayKey === "TUE")!.openMinutes).toBe(540);
@@ -1018,8 +1029,27 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     fireEvent.change(open, { target: { value: "10:00" } });
 
     expect(open).not.toHaveAttribute("aria-invalid");
-    expect(screen.queryByText(`화: ${INVALID_HOURS}`)).not.toBeInTheDocument();
+    expect(screen.queryByText(koJson.TimeInput_Invalid)).not.toBeInTheDocument();
+    expect(screen.getByText("2개 요일 수정됨")).toBeInTheDocument();
     expect(useOperatingHoursStore.getState().serverBadTimeFields).toEqual([]);
+  });
+
+  it("counts bad text alone, without claiming 수정 없음, and in English too", async () => {
+    render(<ServerPane />);
+    const open = screen.getByLabelText("화 오픈");
+    expect(screen.getByText("수정 없음")).toBeInTheDocument();
+
+    fireEvent.change(open, { target: { value: "2500" } });
+    fireEvent.blur(open);
+
+    expect(screen.getByText("잘못된 값 1개")).toBeInTheDocument();
+    expect(screen.queryByText(/수정 없음/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("1 invalid value(s)")).toBeInTheDocument();
+    expect(screen.getByText("Enter the time as HH:MM (00:00–23:59)")).toBeInTheDocument();
   });
 
   it("does not hold the writes for bad text behind a closed day's switch", () => {
@@ -1027,11 +1057,12 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     const open = screen.getByLabelText("수 오픈");
     fireEvent.change(open, { target: { value: "2500" } });
     fireEvent.blur(open);
-    expect(screen.getByText(`수: ${INVALID_HOURS}`)).toBeInTheDocument();
+    expect(screen.getByText(koJson.TimeInput_Invalid)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("switch", { name: "휴무" })[2]);
 
-    expect(screen.queryByText(`수: ${INVALID_HOURS}`)).not.toBeInTheDocument();
+    expect(screen.queryByText(koJson.TimeInput_Invalid)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
   });
 
   it("says 매장 미설정 with no store ID — no dash, and no dot before the first item", () => {

@@ -165,7 +165,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
   it("says the device is not read yet and names the re-read button, which it describes", () => {
     render(<DevicePane />);
 
-    const hint = screen.getByText("아직 읽지 않았어요 · ‘장치 값 다시 읽기’를 누르세요");
+    const hint = screen.getByText("아직 읽지 않았어요 · ‘다시 읽기’를 누르세요");
     expect(screen.getByRole("button", { name: "장치 값 다시 읽기" })).toHaveAttribute("aria-describedby", hint.id);
     // The placeholder rows stay for alignment with the server table, dimmed under the hint.
     expect(screen.getAllByText("--:--")).toHaveLength(14);
@@ -179,7 +179,7 @@ describe("DevicePane — empty state before the first read (sched-audit S10)", (
 
     render(<DevicePane />);
 
-    expect(screen.getByText("Not read yet · press “Re-read device”")).toBeInTheDocument();
+    expect(screen.getByText("Not read yet · press “Re-read”")).toBeInTheDocument();
   });
 
   it("drops the hint once the device has been read, and while a read is in flight", () => {
@@ -2107,5 +2107,49 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
 
     expect(await screen.findByText("Could not send to #03")).toHaveAttribute("title", "Checksum mismatch.");
     await readBackSettled();
+  });
+});
+
+/**
+ * q10-c8-4 (N-1) — every device row carries its day. At 960 px (below `lg`) the panes stack and the label is seen;
+ * from `lg` it is `sr-only`. jsdom applies no media queries, so the width rule is pinned through the classes, and
+ * the accessible name — the same at every width — is checked for real.
+ */
+describe("DevicePane — day label on every row (q10-c8-4)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("names each device row by its day, 월..일, seen below lg and sr-only from lg", () => {
+    render(<DevicePane />);
+
+    const days = ["월", "화", "수", "목", "금", "토", "일"];
+    for (const day of days) {
+      const row = screen.getByRole("group", { name: day });
+      expect(row).toHaveTextContent("--:--");
+      const label = within(row).getByText(day);
+      expect(label).toHaveClass("lg:sr-only");
+      expect(label).not.toHaveClass("sr-only");
+      expect(label).toBeVisible();
+    }
+    // The header names the column only while it is a column (below lg).
+    expect(screen.getByText("요일")).toHaveClass("lg:hidden");
+  });
+
+  it("names the rows in English too", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    render(<DevicePane />);
+
+    for (const day of ["Mon", "Sun"]) {
+      expect(screen.getByRole("group", { name: day })).toBeInTheDocument();
+    }
   });
 });

@@ -11,6 +11,8 @@ import {
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
+import { backendGetSettings } from "@/ipc/backend";
+import { getAppSettings } from "@/ipc/settings";
 import { useHelpStore } from "@/stores/helpStore";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { deferred } from "@/test/fixtures";
@@ -66,10 +68,10 @@ describe("Operating Hours — page composition", () => {
     expect(screen.getAllByRole("button", { name: /서버에서 불러오기$/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: /서버로 전송$/ })).toBeInTheDocument();
 
-    // Every day renders once as a row label in the edit column (the device column's rows sit beside
-    // them without one), and once more as a chip in the "enter the time, then pick the days" form.
-    expect(screen.getAllByText("월")).toHaveLength(2);
-    expect(screen.getAllByText("일")).toHaveLength(2);
+    // Every day renders as a row label in the edit column, as the device row's label (sr-only from `lg`, where it
+    // sits beside the edit row), and once more as a chip in the "enter the time, then pick the days" form.
+    expect(screen.getAllByText("월")).toHaveLength(3);
+    expect(screen.getAllByText("일")).toHaveLength(3);
     expect(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "월" })).toBeInTheDocument();
 
@@ -647,7 +649,6 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
   /** The server pane's message, under its table, for any day: matched on an element's own text. */
   const anyRowMessage = (content: string) => content.endsWith(ROW_MESSAGE);
   const DEVICE_NOTE = /서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않아요/;
-  const INVALID_HOURS_MESSAGE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.";
   const INVALID_DEVICE_NOTE = /서버 마스터 스케줄에 시간이 잘못된 요일/;
 
   /** Monday's row in the server pane — the one `월` label whose row holds time fields. */
@@ -695,10 +696,10 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     }
     await flush();
 
-    // Not 00:00–00:00 any more: the fields stay empty, flagged under the table by name, still an open day — and every
+    // Not 00:00–00:00 any more: the fields stay empty, each flagged right under it, still an open day — and every
     // button that would write the row's last good hours is off.
     expect(mondayFields().map((field) => field.value)).toEqual(["", ""]);
-    expect(screen.getByText(`월: ${INVALID_HOURS_MESSAGE}`)).toBeInTheDocument();
+    expect(screen.getAllByText("HH:MM 형식(00:00–23:59)으로 입력해 주세요")).toHaveLength(2);
     expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
     expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
@@ -845,3 +846,39 @@ describe("Operating Hours — Ctrl+Z only inside the edit column", () => {
   });
 });
 
+
+/** q10-c8-4 — leaving before `hydrate()` resolves starts no server load for the page that is gone. */
+describe("Operating Hours — hydrate then load, only while the page is there (q10-c8-4)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(opsLoadFromServer).mockClear();
+  });
+
+  afterEach(() => {
+    vi.mocked(getAppSettings).mockRejectedValue(new Error("no tauri backend"));
+  });
+
+  it("does not call loadFromServer when the page unmounts before hydrate resolves", async () => {
+    const settings = deferred<Awaited<ReturnType<typeof getAppSettings>>>();
+    vi.mocked(getAppSettings).mockReturnValue(settings.promise);
+    // Resolved, so `Promise.all` waits on the settings above rather than failing fast.
+    vi.mocked(backendGetSettings).mockResolvedValueOnce({ storeId: "S-1" } as Awaited<ReturnType<typeof backendGetSettings>>);
+    const { unmount } = render(<OperatingHoursRoute />);
+    await flush();
+    expect(opsLoadFromServer).not.toHaveBeenCalled();
+
+    unmount();
+    settings.reject(new Error("late"));
+    await flush();
+
+    expect(opsLoadFromServer).not.toHaveBeenCalled();
+  });
+
+  it("still loads once hydrate resolves while the page is open", async () => {
+    render(<OperatingHoursRoute />);
+    await flush();
+
+    expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
+  });
+});
