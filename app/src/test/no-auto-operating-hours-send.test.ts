@@ -243,7 +243,8 @@ describe("the device-write IPC has one way in", () => {
   it("is called only by the operating-hours store", () => {
     expect(pathsMatching(APP_SOURCES, /\bopsSendToDevice(Range)?\b/)).toEqual([
       OPERATING_HOURS_IPC,
-      "stores/operatingHoursStore.ts",
+      "stores/operatingHours/batchSlice.ts",
+      "stores/operatingHours/deviceSlice.ts",
     ]);
   });
 
@@ -276,7 +277,9 @@ describe("the device-write IPC has one way in", () => {
   it("is reached from the store only through DevicePane's two send buttons", () => {
     expect(pathsMatching(APP_SOURCES, /\b(sendToCurrentDevice|sendToAllDevices)\b/)).toEqual([
       "routes/operating-hours/DevicePane.tsx",
-      "stores/operatingHoursStore.ts",
+      "stores/operatingHours/batchSlice.ts",
+      "stores/operatingHours/deviceSlice.ts",
+      "stores/operatingHours/types.ts",
     ]);
 
     const pane = FILES.find((file) => file.path === "routes/operating-hours/DevicePane.tsx")!.text;
