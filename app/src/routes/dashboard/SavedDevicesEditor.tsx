@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,9 +13,6 @@ export interface SavedDevicesEditorProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
-
-/** How long a first click on 저장 목록 삭제 keeps the confirm label up before reverting. */
-const DELETE_CONFIRM_MS = 3000;
 
 interface DraftValidation {
   duplicateIds: number[];
@@ -50,9 +47,9 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
 
   const [rows, setRows] = useState<SavedDeviceDto[]>([]);
   const [savedSnapshot, setSavedSnapshot] = useState<SavedDeviceDto[]>([]);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Last row removed from the draft, for the inline 되돌리기 — dropped on the next edit or save. */
+  const [removedRow, setRemovedRow] = useState<{ row: SavedDeviceDto; index: number } | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -61,18 +58,9 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
     const seeded = (list?.devices ?? []).map((device) => ({ ...device }));
     setRows(seeded);
     setSavedSnapshot(seeded);
-    setConfirmingDelete(false);
     setConfirmDiscardOpen(false);
+    setRemovedRow(null);
   }, [open, list]);
-
-  useEffect(
-    () => () => {
-      if (confirmTimerRef.current) {
-        clearTimeout(confirmTimerRef.current);
-      }
-    },
-    [],
-  );
 
   const { duplicateIds, outOfRangeIds } = validateDraft(rows);
   const isValid = duplicateIds.length === 0 && outOfRangeIds.length === 0;
@@ -97,18 +85,31 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
   }
 
   function updateRow(index: number, patch: Partial<SavedDeviceDto>) {
+    setRemovedRow(null);
     setRows((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
   function addRow() {
+    setRemovedRow(null);
     setRows((current) => [...current, { id: 1, name: "", note: null }]);
   }
 
   function removeRow(index: number) {
+    setRemovedRow({ row: rows[index], index });
     setRows((current) => current.filter((_, i) => i !== index));
   }
 
+  function undoRemoveRow() {
+    if (!removedRow) {
+      return;
+    }
+    const { row, index } = removedRow;
+    setRemovedRow(null);
+    setRows((current) => [...current.slice(0, index), row, ...current.slice(index)]);
+  }
+
   function fillFromScan() {
+    setRemovedRow(null);
     const existingNotes = new Map(rows.map((row) => [row.id, row.note]));
     setRows(
       order.map((id) => ({
@@ -120,21 +121,21 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
   }
 
   async function handleSave() {
+    setRemovedRow(null);
     await saveEdited(rows);
     onOpenChange(false);
   }
 
-  function handleDeleteClick() {
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      confirmTimerRef.current = setTimeout(() => setConfirmingDelete(false), DELETE_CONFIRM_MS);
-      return;
+  /**
+   * One click, no confirm: the store's success toast carries 되돌리기 (recoverable action → Undo,
+   * ux-research-2026-11-30 §3/§5). The dialog closes on success so that toast is reachable by
+   * keyboard — the dialog's focus trap would otherwise keep Tab away from it.
+   */
+  async function handleClear() {
+    const { ok } = await clear();
+    if (ok) {
+      onOpenChange(false);
     }
-    if (confirmTimerRef.current) {
-      clearTimeout(confirmTimerRef.current);
-    }
-    setConfirmingDelete(false);
-    void clear();
   }
 
   if (confirmDiscardOpen) {
@@ -214,6 +215,15 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
           </tbody>
         </table>
 
+        {removedRow && (
+          <div role="status" className="flex items-center gap-2 text-sm">
+            <span>{t("SavedDevices_RowRemoved", { row: removedRow.index + 1 })}</span>
+            <Button variant="outline" size="sm" onClick={undoRemoveRow}>
+              {t("SavedDevices_Undo")}
+            </Button>
+          </div>
+        )}
+
         {rows.length === 0 && (
           <p className="text-sm text-[hsl(var(--muted-foreground))]">{t("SavedDevices_Empty")}</p>
         )}
@@ -238,8 +248,8 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
       </div>
 
       <DialogFooter>
-        <Button variant="danger" className="mr-auto" onClick={handleDeleteClick}>
-          {t(confirmingDelete ? "SavedDevices_DeleteConfirm" : "SavedDevices_Delete")}
+        <Button variant="danger" className="mr-auto" onClick={() => void handleClear()}>
+          {t("SavedDevices_Delete")}
         </Button>
         <Button
           variant="outline"

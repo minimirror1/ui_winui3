@@ -562,8 +562,8 @@ button per row; below: `SavedDevices_AddRow`, `SavedDevices_FillFromScan` (repla
 the grid's ids/names, keeping notes for matching ids). Client-side validation mirrors §2.2
 (duplicate / out-of-range ids disable `저장` and show `SavedDevices_Invalid_DuplicateId` /
 `SavedDevices_Invalid_IdRange` under the table). Footer: `SavedDevices_Delete` (`danger`, calls
-`clear()` after a second click — the button text flips to `SavedDevices_DeleteConfirm` for 3 s,
-no extra dialog), `ScanDialog_Close`, `SavedDevices_Save` (`saveEdited(rows)` then close).
+`clear()` on one click and closes the editor; the success toast carries `SavedDevices_Undo` for 10 s,
+which re-saves the cleared list — q10-c5-4 replaced the earlier two-click confirm), `ScanDialog_Close`, `SavedDevices_Save` (`saveEdited(rows)` then close).
 
 ### 4.5 Boot hook
 
@@ -595,8 +595,7 @@ other change — the compare/retry is driven by `lastScan.seq`, not by this hook
 | `SavedDevices_RemoveRow` | 삭제 | Remove |
 | `SavedDevices_FillFromScan` | 검색 결과로 채우기 | Fill from scan |
 | `SavedDevices_Save` | 저장 | Save |
-| `SavedDevices_Delete` | 저장 목록 삭제 | Delete saved list |
-| `SavedDevices_DeleteConfirm` | 정말 삭제 (다시 클릭) | Really delete (click again) |
+| `SavedDevices_Delete` | 저장 목록 모두 지우기 | Clear saved list |
 | `SavedDevices_Empty` | 저장된 장치가 없습니다 | No saved devices |
 | `SavedDevices_Invalid_DuplicateId` | 중복된 ID가 있습니다: {{ids}} | Duplicate ids: {{ids}} |
 | `SavedDevices_Invalid_IdRange` | ID는 1–255 사이여야 합니다 | Ids must be between 1 and 255 |
@@ -801,7 +800,7 @@ mock it with `vi.mock("@/lib/missingDevicesReport")` and assert the payload.
 | Saved list exists but scan finds extra devices | Those cards carry `검색` badge; `extra` count in the summary; never auto-saved. |
 | Corrupt / newer-version file | `loadError` notice with an `저장 목록 편집` button; editor opens empty; saving overwrites. |
 | Editor: duplicate ids / id 0 / id 256 | `저장` disabled with the specific message; Rust re-validates and rejects anyway. |
-| Editor `저장 목록 삭제` | Two-click confirm on the same button; file removed; store `list = null`; banner/badges vanish. |
+| Editor `저장 목록 모두 지우기` | One click, then 되돌리기 on the toast restores it; file removed; store `list = null`; banner/badges vanish. |
 | `saveFromScan` while a list exists | Overwrites ids/names from the grid; notes preserved for ids present in both. |
 | Scan-log volume | ≤ 2 × 255 lines per scan; store capped at 1000 (oldest dropped). |
 | Escape key with the scan dialog open | `Dialog` closes it; `StopAllButton`'s global Escape handler already defers to any `[role="dialog"]`. |

@@ -21,6 +21,8 @@ export interface Toast {
   action?: ToastAction;
   /** Raw text behind a friendly `message` (e.g. the backend error), shown folded under "자세히". */
   detail?: string;
+  /** Auto-dismiss delay overriding the per-variant default (ignored when `persistent`). */
+  durationMs?: number;
 }
 
 export interface ToastOptions {
@@ -30,6 +32,8 @@ export interface ToastOptions {
   action?: ToastAction;
   /** Dropped when it is empty or equal to `message`. */
   detail?: string;
+  /** E.g. a longer window for an Undo action; defaults to the per-variant delay in `Toaster.tsx`. */
+  durationMs?: number;
 }
 
 interface ToastState {
@@ -74,6 +78,9 @@ export const useToastStore = create<ToastState>((set, get) => ({
     }
     if (detail) {
       toast.detail = detail;
+    }
+    if (options?.durationMs !== undefined) {
+      toast.durationMs = options.durationMs;
     }
     set((state) => ({ toasts: [...state.toasts, toast] }));
     return id;

@@ -115,8 +115,11 @@ In the editor you can edit the **ID** · **Name** · **Note** columns directly.
 
 - If IDs collide, **Duplicate ids: …** appears and you cannot save.
 - If an ID falls outside 1–254, **Enter a device number from 1 to 254.** appears and you cannot save.
-- To clear the whole list, press **Delete saved list**, then press it once more while the label
-  reads **Really delete (click again)**. It reverts if you do not press it again within 3 seconds.
+- Pressing a row's **Remove** shows **Removed row N** with **Undo** under the table. Press **Undo**
+  before any other edit to put the row back in the same place.
+- To clear the whole list, press **Clear saved list**. The list is cleared at once and the editor
+  closes; a **Saved device list cleared** notice with **Undo** stays for 10 seconds. **Undo** saves
+  the cleared list again.
 - If you try to close with unsaved changes, the **You have unsaved changes** dialog appears.
   Choose **Keep Editing** or **Discard**.
 

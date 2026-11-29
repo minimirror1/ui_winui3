@@ -74,10 +74,10 @@ export function Toaster() {
 
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
   const { t } = useTranslation();
-  const { id, message, variant, persistent, action, detail } = toast;
+  const { id, message, variant, persistent, action, detail, durationMs } = toast;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const remainingMs = useRef(AUTO_DISMISS_MS[variant]);
+  const remainingMs = useRef(durationMs ?? AUTO_DISMISS_MS[variant]);
   const paused = hovered || focused;
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SavedDevicesEditor } from "./SavedDevicesEditor";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
@@ -24,7 +24,7 @@ describe("SavedDevicesEditor", () => {
     useSavedDevicesStore.setState({
       ...savedDevicesInitialState,
       saveEdited: vi.fn().mockResolvedValue(undefined),
-      clear: vi.fn().mockResolvedValue(undefined),
+      clear: vi.fn().mockResolvedValue({ ok: true }),
     });
     useDeviceStore.setState({ devices: {}, order: [] });
   });
@@ -200,17 +200,62 @@ describe("SavedDevicesEditor", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("저장 목록 삭제 requires a second click before calling clear()", () => {
+  it("저장 목록 모두 지우기 clears on a single click and closes the editor", async () => {
+    useSavedDevicesStore.setState({ list: list() });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "저장 목록 모두 지우기" }));
+
+    expect(useSavedDevicesStore.getState().clear).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it("stays open with the draft intact when clear() fails", async () => {
+    useSavedDevicesStore.setState({ list: list(), clear: vi.fn().mockResolvedValue({ ok: false }) });
+    const onOpenChange = vi.fn();
+
+    render(<SavedDevicesEditor open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "저장 목록 모두 지우기" }));
+
+    await waitFor(() => expect(useSavedDevicesStore.getState().clear).toHaveBeenCalledTimes(1));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("삭제 on a row offers 되돌리기, which puts the row back at the same index", () => {
+    useSavedDevicesStore.setState({
+      list: list({
+        devices: [
+          { id: 1, name: "A", note: null },
+          { id: 2, name: "B", note: "middle" },
+          { id: 3, name: "C", note: null },
+        ],
+      }),
+    });
+
+    render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+    fireEvent.click(within(rows()[1]).getByRole("button", { name: "삭제" }));
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByRole("status")).toHaveTextContent("2행을 삭제했어요");
+
+    fireEvent.click(screen.getByRole("button", { name: "되돌리기" }));
+
+    const names = rows().map((row) => (within(row).getAllByRole("textbox")[0] as HTMLInputElement).value);
+    expect(names).toEqual(["A", "B", "C"]);
+    expect(within(rows()[1]).getAllByRole("textbox")[1]).toHaveValue("middle");
+    expect(screen.queryByRole("button", { name: "되돌리기" })).not.toBeInTheDocument();
+  });
+
+  it("the row 되돌리기 goes away after the next edit", () => {
     useSavedDevicesStore.setState({ list: list() });
 
     render(<SavedDevicesEditor open onOpenChange={() => {}} />);
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: "삭제" }));
+    expect(screen.getByRole("button", { name: "되돌리기" })).toBeInTheDocument();
 
-    const deleteButton = screen.getByRole("button", { name: "저장 목록 삭제" });
-    fireEvent.click(deleteButton);
-    expect(screen.getByRole("button", { name: "정말 삭제 (다시 클릭)" })).toBeInTheDocument();
-    expect(useSavedDevicesStore.getState().clear).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "행 추가" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "정말 삭제 (다시 클릭)" }));
-    expect(useSavedDevicesStore.getState().clear).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "되돌리기" })).not.toBeInTheDocument();
   });
 });

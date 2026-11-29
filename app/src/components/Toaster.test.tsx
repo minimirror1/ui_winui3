@@ -91,6 +91,17 @@ describe("components — Toaster", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("honours a per-toast durationMs instead of the variant default", () => {
+    vi.useFakeTimers();
+    render(<Toaster />);
+    show("cleared — undo?", { variant: "success", durationMs: 10_000 });
+
+    advance(9999);
+    expect(screen.getByText("cleared — undo?")).toBeInTheDocument();
+    advance(1);
+    expect(screen.queryByText("cleared — undo?")).not.toBeInTheDocument();
+  });
+
   it("keeps an explicitly persistent toast past the auto-dismiss delay", () => {
     vi.useFakeTimers();
     render(<Toaster />);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { savedDevicesClear, savedDevicesLoad, savedDevicesSave } from "@/ipc/savedDevices";
 import { useToastStore } from "@/stores/toastStore";
-import { savedDevicesInitialState, useSavedDevicesStore } from "./savedDevicesStore";
+import { CLEAR_UNDO_TOAST_MS, savedDevicesInitialState, useSavedDevicesStore } from "./savedDevicesStore";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
 import { makeDevice as device } from "@/test/fixtures";
 
@@ -98,14 +98,116 @@ describe("savedDevicesStore", () => {
   });
 
   describe("clear", () => {
-    it("nulls the list and toasts", async () => {
+    function undoAction() {
+      const toast = useToastStore.getState().toasts.find((t) => t.action);
+      return toast?.action;
+    }
+
+    it("nulls the list and shows one long success toast with 되돌리기", async () => {
       mockClear.mockResolvedValue(undefined);
       useSavedDevicesStore.setState({ list: list() });
 
+      const result = await useSavedDevicesStore.getState().clear();
+
+      expect(result).toEqual({ ok: true });
+      expect(useSavedDevicesStore.getState().list).toBeNull();
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatchObject({
+        message: "저장 목록을 지웠어요",
+        variant: "success",
+        persistent: false,
+        durationMs: CLEAR_UNDO_TOAST_MS,
+      });
+      expect(toasts[0].action?.label).toBe("되돌리기");
+      expect(CLEAR_UNDO_TOAST_MS).toBeGreaterThanOrEqual(10_000);
+    });
+
+    it("되돌리기 re-saves the previous devices, restores the list and toasts 되돌렸어요", async () => {
+      const previous = list({ devices: [{ id: 3, name: "Lobby", note: "1F" }, { id: 7, name: "Door", note: null }] });
+      mockClear.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(previous);
+      useSavedDevicesStore.setState({ list: previous });
       await useSavedDevicesStore.getState().clear();
 
+      undoAction()!.onClick();
+      await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toEqual(previous));
+
+      expect(mockSave).toHaveBeenCalledWith(previous.devices);
+      expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸어요");
+      expect(useSavedDevicesStore.getState().lastCleared).toBeNull();
+    });
+
+    it("keeps the list cleared without an unhandled rejection when the undo save fails", async () => {
+      mockClear.mockResolvedValue(undefined);
+      mockSave.mockRejectedValue(new Error("disk full"));
+      useSavedDevicesStore.setState({ list: list() });
+      await useSavedDevicesStore.getState().clear();
+
+      undoAction()!.onClick();
+      await vi.waitFor(() => expect(useSavedDevicesStore.getState().saving).toBe(false));
+
+      expect(mockSave).toHaveBeenCalledTimes(1);
       expect(useSavedDevicesStore.getState().list).toBeNull();
-      expect(useToastStore.getState().toasts).toHaveLength(1);
+    });
+
+    it("on failure keeps the list, resolves { ok: false } and adds no toast of its own", async () => {
+      // The real `ipc/invoke.ts` wrapper toasts and rethrows — mimic both halves.
+      mockClear.mockImplementation(async () => {
+        useToastStore.getState().show("저장 목록을 지우지 못했어요", { variant: "error" });
+        throw new Error("permission denied");
+      });
+      useSavedDevicesStore.setState({ list: list() });
+
+      const result = await useSavedDevicesStore.getState().clear();
+
+      expect(result).toEqual({ ok: false });
+      expect(useSavedDevicesStore.getState().list).toEqual(list());
+      expect(useSavedDevicesStore.getState().lastCleared).toBeNull();
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0].variant).toBe("error");
+    });
+
+    it("a newer save invalidates the pending undo: its toast goes and a stale click does nothing", async () => {
+      mockClear.mockResolvedValue(undefined);
+      mockSave.mockResolvedValue(list({ devices: [{ id: 9, name: "New", note: null }] }));
+      useSavedDevicesStore.setState({ list: list() });
+      await useSavedDevicesStore.getState().clear();
+      const staleUndo = undoAction()!;
+
+      await useSavedDevicesStore.getState().saveEdited([{ id: 9, name: "New", note: null }]);
+      expect(useToastStore.getState().toasts.some((t) => t.action)).toBe(false);
+      mockSave.mockClear();
+
+      staleUndo.onClick();
+      await Promise.resolve();
+
+      expect(mockSave).not.toHaveBeenCalled();
+      expect(useSavedDevicesStore.getState().list?.devices[0].id).toBe(9);
+    });
+
+    it("a newer clear invalidates the older undo", async () => {
+      mockClear.mockResolvedValue(undefined);
+      useSavedDevicesStore.setState({ list: list() });
+      await useSavedDevicesStore.getState().clear();
+      const staleUndo = undoAction()!;
+
+      await useSavedDevicesStore.getState().clear();
+      staleUndo.onClick();
+      await Promise.resolve();
+
+      expect(mockSave).not.toHaveBeenCalled();
+    });
+
+    it("offers no 되돌리기 when there was no list to clear", async () => {
+      mockClear.mockResolvedValue(undefined);
+
+      await useSavedDevicesStore.getState().clear();
+
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0].action).toBeUndefined();
     });
   });
 });
