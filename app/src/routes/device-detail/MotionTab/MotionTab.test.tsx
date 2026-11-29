@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { listen } from "@tauri-apps/api/event";
 import { MOTION_TRANSFER_PROGRESS_EVENT } from "@/ipc/events";
+import i18n from "@/i18n";
 import {
   deviceCancelMotionTransfer,
   deviceListMotionFiles,
@@ -174,8 +175,9 @@ describe("MotionTab", () => {
 
     await renderTab();
 
+    // Catch-block uses t("DeviceDetail_Motion_listingError", { message }) → Korean default.
     expect(
-      screen.getByText("Failed to load motion files: not connected"),
+      screen.getByText("파일 목록을 불러오는 중 오류가 발생했습니다: not connected"),
     ).toBeInTheDocument();
   });
 
@@ -597,5 +599,254 @@ describe("MotionTab transfer panel", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "수신" })).toBeEnabled());
     expect(screen.getByRole("button", { name: "전송" })).toBeEnabled();
     expect(pullMotionFile).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Outcome-based localization: the MotionTab renders the right language for each outcome code,
+ * and falls back to `statusMessage` when `outcome` is absent.
+ */
+describe("MotionTab outcome localization", () => {
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+
+  beforeEach(() => {
+    listMotionFiles.mockReset();
+    pullMotionFile.mockReset();
+    pushMotionFile.mockReset();
+    cancelMotionTransfer.mockReset();
+    listMotionFiles.mockResolvedValue({
+      success: true,
+      files: FILES,
+      statusMessage: "Loaded 2 motion files.",
+      errorDetail: "",
+      outcome: "listingOk",
+    });
+
+    listenMock.mockReset();
+    listenMock.mockImplementation((event, handler) => {
+      if (event === MOTION_TRANSFER_PROGRESS_EVENT) {
+        progressHandlers.add(handler as never);
+      }
+      return Promise.resolve(() => progressHandlers.delete(handler as never));
+    });
+
+    URL.createObjectURL = vi.fn(() => "blob:mock");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.restoreAllMocks();
+    // restore Korean after any English switch
+    await act(async () => { await i18n.changeLanguage("ko"); });
+  });
+
+  // ── push results ────────────────────────────────────────────────────────
+
+  it("push stored-matched outcome renders Korean success text", async () => {
+    pushMotionFile.mockResolvedValue(
+      pushDto({ outcome: "pushStoredMatched", matched: true, success: true }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByText(/전송 성공/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("push stored-verified outcome renders Korean confirmed-with-lost-ack", async () => {
+    pushMotionFile.mockResolvedValue(
+      pushDto({ outcome: "pushStoredVerified", matched: true, success: true }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByText(/전송 확인됨/)).toBeInTheDocument();
+  });
+
+  it("push unconfirmed outcome renders Korean warning (never 'not stored')", async () => {
+    pushMotionFile.mockResolvedValue(
+      pushDto({
+        outcome: "pushUnconfirmed",
+        success: false,
+        matched: false,
+        statusMessage: "Failed to push motion file: ...did not confirm the commit.",
+        errorDetail: "...did not confirm the commit.",
+      }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("확인하지 못했습니다");
+    expect(alert).not.toHaveTextContent("저장되지 않았습니다");
+  });
+
+  it("push not-stored outcome renders Korean not-stored (device gave up mid-file)", async () => {
+    pushMotionFile.mockResolvedValue(
+      pushDto({
+        outcome: "pushNotStored",
+        success: false,
+        matched: false,
+        statusMessage: "Failed to push motion file: ...not stored.",
+        errorDetail: "...not stored.",
+      }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("저장되지 않았습니다");
+  });
+
+  it("push cancelled outcome renders Korean cancelled not-stored (muted, not alert)", async () => {
+    pushMotionFile.mockResolvedValue(
+      pushDto({ outcome: "pushCancelled", cancelled: true, success: false, matched: false }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    // Muted paragraph, not an alert
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/취소/)).toHaveTextContent("저장되지 않았습니다");
+  });
+
+  it("push CRC mismatch outcome renders Korean failure (shown as alert)", async () => {
+    pushMotionFile.mockResolvedValue(
+      pushDto({ outcome: "pushCrcMismatch", success: false, matched: false }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("파일 선택", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("CRC32");
+  });
+
+  // ── pull results ────────────────────────────────────────────────────────
+
+  it("pull ok outcome renders Korean success", async () => {
+    pullMotionFile.mockResolvedValue(
+      pullDto({ outcome: "pullOk", crcMatches: true, success: true, size: 3 }),
+    );
+    await renderTab();
+    fireEvent.click(screen.getByText("a.bin"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "수신" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByText(/수신 성공/)).toBeInTheDocument();
+  });
+
+  it("pull CRC mismatch outcome renders Korean failure", async () => {
+    pullMotionFile.mockResolvedValue(
+      pullDto({
+        outcome: "pullCrcMismatch",
+        crcMatches: false,
+        success: false,
+        hostCrc32: 0x1111,
+        deviceCrc32: 0x2222,
+      }),
+    );
+    await renderTab();
+    fireEvent.click(screen.getByText("a.bin"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "수신" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("CRC32");
+    // CRC values still shown directly
+    expect(alert).toHaveTextContent("1111");
+    expect(alert).toHaveTextContent("2222");
+  });
+
+  it("pull cancelled outcome renders Korean cancelled (muted, not alert)", async () => {
+    pullMotionFile.mockResolvedValue(
+      pullDto({ outcome: "pullCancelled", cancelled: true, crcMatches: false, success: false }),
+    );
+    await renderTab();
+    fireEvent.click(screen.getByText("a.bin"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "수신" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/취소/)).toBeInTheDocument();
+    expect(screen.getByText(/아무것도 수신/)).toBeInTheDocument();
+  });
+
+  // ── listing failure ─────────────────────────────────────────────────────
+
+  it("listing failure outcome renders Korean failure text", async () => {
+    listMotionFiles.mockResolvedValue({
+      success: false,
+      files: [],
+      statusMessage: "Failed to load motion files: Device busy",
+      errorDetail: "Device busy",
+      outcome: "listingFailed",
+    });
+    await renderTab();
+    expect(screen.getByText(/목록 불러오기 실패/)).toBeInTheDocument();
+    expect(screen.getByText(/Device busy/)).toBeInTheDocument();
+  });
+
+  // ── raw fallback when outcome absent ────────────────────────────────────
+
+  it("renders statusMessage (English) when outcome is not set", async () => {
+    pullMotionFile.mockResolvedValue(
+      pullDto({ outcome: undefined, crcMatches: true, success: true,
+                statusMessage: "Pulled motion file (3 bytes); CRC32 matches the device." }),
+    );
+    await renderTab();
+    fireEvent.click(screen.getByText("a.bin"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "수신" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByText("Pulled motion file (3 bytes); CRC32 matches the device.")).toBeInTheDocument();
+  });
+
+  // ── English language ────────────────────────────────────────────────────
+
+  it("push stored-matched outcome renders English success when language is en", async () => {
+    await act(async () => { await i18n.changeLanguage("en"); });
+    pushMotionFile.mockResolvedValue(
+      pushDto({ outcome: "pushStoredMatched", matched: true, success: true }),
+    );
+    await renderTab();
+    const input = screen.getByLabelText("Choose File", { selector: "input" });
+    fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Transfer" })).not.toBeInTheDocument());
+    expect(screen.getByText(/Transfer successful/)).toBeInTheDocument();
+  });
+
+  it("pull cancelled outcome renders English when language is en", async () => {
+    await act(async () => { await i18n.changeLanguage("en"); });
+    pullMotionFile.mockResolvedValue(
+      pullDto({ outcome: "pullCancelled", cancelled: true, crcMatches: false, success: false }),
+    );
+    await renderTab();
+    fireEvent.click(screen.getByText("a.bin"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Receive" })); });
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Transfer" })).not.toBeInTheDocument());
+    expect(screen.getByText(/Nothing was received/)).toBeInTheDocument();
   });
 });

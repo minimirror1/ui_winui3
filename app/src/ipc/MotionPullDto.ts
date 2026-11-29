@@ -5,10 +5,10 @@
  * a CRC mismatch (`success: false`) — they are the only diagnosis available at that point, so
  * dropping them would throw away the one thing that tells a human what happened.
  */
-export type MotionPullDto = { success: boolean, path: string, bytes: Array<number>, size: number, hostCrc32: number, deviceCrc32: number, crcMatches: boolean, 
+export type MotionPullDto = { success: boolean, path: string, bytes: Array<number>, size: number, hostCrc32: number, deviceCrc32: number, crcMatches: boolean,
 /**
  * The user cancelled this transfer. Always paired with `success: false` — a cancel is
  * neither a success nor a device fault, and the UI needs to tell the two apart so it can
  * say "cancelled" instead of blaming the device.
  */
-cancelled: boolean, statusMessage: string, errorDetail: string, };
+cancelled: boolean, statusMessage: string, errorDetail: string, outcome?: string | null, };

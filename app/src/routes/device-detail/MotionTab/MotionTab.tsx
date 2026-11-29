@@ -23,6 +23,7 @@ import {
   transferPercent,
   type TransferSample,
 } from "./transferProgress";
+import { listingStatusText, pullResultText, pushResultText } from "./motionResultText";
 
 /** `docs/motion-file-transfer.md` §2: `MAX_MOTION_FILE_BYTES`. Checked here too so an oversized
  * pick never reaches `devicePushMotionFile`. */
@@ -111,10 +112,10 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
     try {
       const listing = await deviceListMotionFiles(deviceId);
       setFiles(listing.files);
-      setListStatusMessage(listing.statusMessage);
+      setListStatusMessage(listingStatusText(listing, t));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setListStatusMessage(`Failed to load motion files: ${message}`);
+      setListStatusMessage(t("DeviceDetail_Motion_listingError", { message }));
     } finally {
       setIsListLoading(false);
     }
@@ -215,7 +216,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setPullError(`Failed to pull motion file: ${message}`);
+      setPullError(t("DeviceDetail_Motion_pullError", { message }));
     } finally {
       setTransfer(null);
     }
@@ -262,7 +263,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setPushError(`Failed to push motion file: ${message}`);
+      setPushError(t("DeviceDetail_Motion_pushError", { message }));
     } finally {
       setTransfer(null);
     }
@@ -368,14 +369,16 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         {/* Three outcomes, not two: a cancel is neither the success line nor the red CRC alert,
             because the device did nothing wrong and there are no CRCs to compare. */}
         {pullResult?.cancelled ? (
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">{pullResult.statusMessage}</p>
+          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+            {pullResultText(pullResult, t)}
+          </p>
         ) : (
           pullResult &&
           (pullResult.crcMatches ? (
-            <p className="text-sm">{pullResult.statusMessage}</p>
+            <p className="text-sm">{pullResultText(pullResult, t)}</p>
           ) : (
             <div role="alert" className="text-sm text-[var(--conn-critical)]">
-              <p>{pullResult.statusMessage}</p>
+              <p>{pullResultText(pullResult, t)}</p>
               <p>
                 host: 0x{pullResult.hostCrc32.toString(16)} / device: 0x
                 {pullResult.deviceCrc32.toString(16)}
@@ -425,14 +428,16 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         )}
 
         {pushResult?.cancelled ? (
-          <p className="text-sm text-[hsl(var(--muted-foreground))]">{pushResult.statusMessage}</p>
+          <p className="text-sm text-[hsl(var(--muted-foreground))]">
+            {pushResultText(pushResult, t)}
+          </p>
         ) : (
           pushResult &&
           (pushResult.matched ? (
-            <p className="text-sm">{pushResult.statusMessage}</p>
+            <p className="text-sm">{pushResultText(pushResult, t)}</p>
           ) : (
             <p role="alert" className="text-sm text-[var(--conn-critical)]">
-              {pushResult.statusMessage}
+              {pushResultText(pushResult, t)}
             </p>
           ))
         )}

@@ -184,6 +184,8 @@ pub struct MotionFileListingDto {
     pub files: Vec<MotionFileDto>,
     pub status_message: String,
     pub error_detail: String,
+    /// Structured outcome code for UI localization. See `app/src/routes/device-detail/MotionTab/motionResultText.ts`.
+    pub outcome: Option<String>,
 }
 
 /// `device_pull_motion_file`'s result. `bytes`/`host_crc32`/`device_crc32` are populated even on
@@ -206,6 +208,8 @@ pub struct MotionPullDto {
     pub cancelled: bool,
     pub status_message: String,
     pub error_detail: String,
+    /// Structured outcome code for UI localization. See `app/src/routes/device-detail/MotionTab/motionResultText.ts`.
+    pub outcome: Option<String>,
 }
 
 /// `device_push_motion_file`'s result. `success` is `matched`, never merely "the loop finished".
@@ -223,6 +227,8 @@ pub struct MotionPushDto {
     pub cancelled: bool,
     pub status_message: String,
     pub error_detail: String,
+    /// Structured outcome code for UI localization. See `app/src/routes/device-detail/MotionTab/motionResultText.ts`.
+    pub outcome: Option<String>,
 }
 
 /// `GET_FILES (0x20)` filtered to files directly under `Motion/`.
@@ -255,6 +261,7 @@ pub async fn device_list_motion_files(
                 files: Vec::new(),
                 status_message: format!("Failed to load motion files: {detail}"),
                 error_detail: detail,
+                outcome: Some("listingFailed".to_owned()),
             })
         }
     };
@@ -262,12 +269,14 @@ pub async fn device_list_motion_files(
     let entries = deserializer::parse_get_files_response(&payload);
     let files = motion_files_from_entries(&entries);
 
+    let empty = files.is_empty();
     Ok(MotionFileListingDto {
-        status_message: if files.is_empty() {
+        status_message: if empty {
             "No motion files found.".to_owned()
         } else {
             format!("Loaded {} motion files.", files.len())
         },
+        outcome: Some(if empty { "listingEmpty" } else { "listingOk" }.to_owned()),
         success: true,
         files,
         error_detail: String::new(),
@@ -328,8 +337,12 @@ pub async fn device_pull_motion_file(
         .await?
         {
             Ok(chunk) => chunk,
-            Err(QueryFail::GaveUp) => return Ok(pull_failure(&path, pull_give_up_detail())),
-            Err(QueryFail::Detail(detail)) => return Ok(pull_failure(&path, detail)),
+            Err(QueryFail::GaveUp) => {
+                return Ok(pull_failure(&path, pull_give_up_detail(), "pullGaveUp"))
+            }
+            Err(QueryFail::Detail(detail)) => {
+                return Ok(pull_failure(&path, detail, "pullDeviceError"))
+            }
         };
 
         match fold_read_chunk(&mut bytes, offset, &chunk) {
@@ -346,7 +359,7 @@ pub async fn device_pull_motion_file(
                 progress.transferred_bytes = offset;
                 progress.emit(&app);
             }
-            Err(detail) => return Ok(pull_failure(&path, detail)),
+            Err(detail) => return Ok(pull_failure(&path, detail, "pullDeviceError")),
         }
     }
 
@@ -366,8 +379,12 @@ pub async fn device_pull_motion_file(
     .await?
     {
         Ok(crc) => crc,
-        Err(QueryFail::GaveUp) => return Ok(pull_failure(&path, pull_give_up_detail())),
-        Err(QueryFail::Detail(detail)) => return Ok(pull_failure(&path, detail)),
+        Err(QueryFail::GaveUp) => {
+            return Ok(pull_failure(&path, pull_give_up_detail(), "pullGaveUp"))
+        }
+        Err(QueryFail::Detail(detail)) => {
+            return Ok(pull_failure(&path, detail, "pullDeviceError"))
+        }
     };
 
     Ok(build_pull_result(path, bytes, crc.crc32))
@@ -393,7 +410,7 @@ pub async fn device_push_motion_file(
     // CMD_WRITE_FILE_BEGIN would reject on the device anyway (§3.3) — catching it here just
     // saves the round trip and avoids opening a session that will be refused.
     if let Err(detail) = validate_push_request(&path, &bytes) {
-        return Ok(push_failure(&path, 0, detail));
+        return Ok(push_failure(&path, 0, detail, "pushValidationFailed"));
     }
 
     let mut service = live_service(&state).await?;
@@ -440,13 +457,16 @@ pub async fn device_push_motion_file(
             let dto = push_give_up_result(&path, host_crc32, PushPhase::Begin, verdict);
             return Ok(dto);
         }
-        Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
+        Err(QueryFail::Detail(detail)) => {
+            return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
+        }
     };
     if echoed_path != path {
         return Ok(push_failure(
             &path,
             host_crc32,
             format!("Device began a different path (\"{echoed_path}\") than requested."),
+            "pushDeviceError",
         ));
     }
 
@@ -456,6 +476,7 @@ pub async fn device_push_motion_file(
             &path,
             host_crc32,
             "Path leaves no room for chunk data within the frame limit.".to_owned(),
+            "pushDeviceError",
         ));
     }
 
@@ -503,11 +524,13 @@ pub async fn device_push_motion_file(
                 let dto = push_give_up_result(&path, host_crc32, PushPhase::Chunk, verdict);
                 return Ok(dto);
             }
-            Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
+            Err(QueryFail::Detail(detail)) => {
+                return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
+            }
         };
 
         if let Err(detail) = check_chunk_ack(&path, offset, &ack) {
-            return Ok(push_failure(&path, host_crc32, detail));
+            return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"));
         }
 
         offset += slice.len() as u32;
@@ -537,9 +560,16 @@ pub async fn device_push_motion_file(
         Ok(commit) => commit,
         // No abort: the device may already have stored the file, so nothing more goes out.
         Err(QueryFail::GaveUp) => {
-            return Ok(push_failure(&path, host_crc32, push_give_up_detail(PushPhase::Commit)));
+            return Ok(push_failure(
+                &path,
+                host_crc32,
+                push_give_up_detail(PushPhase::Commit),
+                "pushUnconfirmed",
+            ));
         }
-        Err(QueryFail::Detail(detail)) => return Ok(push_failure(&path, host_crc32, detail)),
+        Err(QueryFail::Detail(detail)) => {
+            return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
+        }
     };
 
     Ok(build_push_result(path, host_crc32, commit))
@@ -937,6 +967,7 @@ fn build_pull_result(path: String, bytes: Vec<u8>, device_crc32: u32) -> MotionP
         } else {
             "CRC32 mismatch between the assembled bytes and the device's stored copy.".to_owned()
         },
+        outcome: Some(if crc_matches { "pullOk" } else { "pullCrcMismatch" }.to_owned()),
         path,
         bytes,
         size,
@@ -1001,6 +1032,7 @@ fn build_push_result(
         } else {
             "CRC32 mismatch on commit; device discarded the partial file.".to_owned()
         },
+        outcome: Some(if commit.matched { "pushStoredMatched" } else { "pushCrcMismatch" }.to_owned()),
         path,
         host_crc32,
         device_crc32: commit.device_crc32,
@@ -1008,7 +1040,7 @@ fn build_push_result(
     }
 }
 
-fn pull_failure(path: &str, detail: String) -> MotionPullDto {
+fn pull_failure(path: &str, detail: String, outcome: &str) -> MotionPullDto {
     MotionPullDto {
         success: false,
         path: path.to_owned(),
@@ -1020,6 +1052,7 @@ fn pull_failure(path: &str, detail: String) -> MotionPullDto {
         cancelled: false,
         status_message: format!("Failed to pull motion file: {detail}"),
         error_detail: detail,
+        outcome: Some(outcome.to_owned()),
     }
 }
 
@@ -1038,6 +1071,7 @@ fn pull_cancelled(path: &str) -> MotionPullDto {
         cancelled: true,
         status_message: "Motion file transfer cancelled. Nothing was received.".to_owned(),
         error_detail: String::new(),
+        outcome: Some("pullCancelled".to_owned()),
     }
 }
 
@@ -1051,10 +1085,15 @@ fn push_give_up_result(
     verdict: PushGiveUpVerdict,
 ) -> MotionPushDto {
     match verdict {
-        PushGiveUpVerdict::NotStored => push_failure(path, host_crc32, push_give_up_detail(phase)),
-        PushGiveUpVerdict::Unconfirmed => {
-            push_failure(path, host_crc32, push_give_up_detail(PushPhase::Commit))
+        PushGiveUpVerdict::NotStored => {
+            push_failure(path, host_crc32, push_give_up_detail(phase), "pushNotStored")
         }
+        PushGiveUpVerdict::Unconfirmed => push_failure(
+            path,
+            host_crc32,
+            push_give_up_detail(PushPhase::Commit),
+            "pushUnconfirmed",
+        ),
         PushGiveUpVerdict::StoredVerified { device_crc32 } => MotionPushDto {
             success: true,
             path: path.to_owned(),
@@ -1066,11 +1105,12 @@ fn push_give_up_result(
                              confirmed its stored CRC32 matches."
                 .to_owned(),
             error_detail: String::new(),
+            outcome: Some("pushStoredVerified".to_owned()),
         },
     }
 }
 
-fn push_failure(path: &str, host_crc32: u32, detail: String) -> MotionPushDto {
+fn push_failure(path: &str, host_crc32: u32, detail: String, outcome: &str) -> MotionPushDto {
     MotionPushDto {
         success: false,
         path: path.to_owned(),
@@ -1080,6 +1120,7 @@ fn push_failure(path: &str, host_crc32: u32, detail: String) -> MotionPushDto {
         cancelled: false,
         status_message: format!("Failed to push motion file: {detail}"),
         error_detail: detail,
+        outcome: Some(outcome.to_owned()),
     }
 }
 
@@ -1097,6 +1138,7 @@ fn push_cancelled(path: &str, host_crc32: u32) -> MotionPushDto {
         cancelled: true,
         status_message: "Motion file transfer cancelled. The file was not stored.".to_owned(),
         error_detail: String::new(),
+        outcome: Some("pushCancelled".to_owned()),
     }
 }
 

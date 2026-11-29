@@ -4,4 +4,4 @@ import type { MotionFileDto } from "./MotionFileDto";
 /**
  * `device_list_motion_files`'s result.
  */
-export type MotionFileListingDto = { success: boolean, files: Array<MotionFileDto>, statusMessage: string, errorDetail: string, };
+export type MotionFileListingDto = { success: boolean, files: Array<MotionFileDto>, statusMessage: string, errorDetail: string, outcome?: string | null, };
