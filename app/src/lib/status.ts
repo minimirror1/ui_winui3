@@ -26,8 +26,7 @@ export function motionStateButtonLabel(state: string): string {
 
 /**
  * `MotionStateToButtonIconConverter` — Segoe MDL2 Assets code points (`` stop / ``
- * play). Exported for parity; `DeviceCard` now wires the same codepoints via
- * `MOTION_PAUSE_GLYPH`/`MOTION_PLAY_GLYPH` in `components/SegoeFluentIcon` instead of calling this.
+ * play). Exported for parity only; the app draws lucide icons instead of calling this.
  */
 export function motionStateButtonIcon(state: string): string {
   return state === "Playing" ? "" : "";

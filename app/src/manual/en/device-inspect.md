@@ -23,14 +23,18 @@ One motor tile is one motor.
 
 - The color of the strip on the left and the badge on the right are the status: `OK` or `Error`.
 - The motor number, the motor type and the `Position` value are shown.
+- A tile with an error also shows the cause, e.g. **Cause: Overload**.
 - **Motors with an error move to the front of the list.**
 
 ### Moving a motor {#모터-이동}
 
-Drag the slider on a tile to move that motor.
+The sliders are locked until you turn on the **Manual motor control** switch above the tiles.
+The switch turns itself off again whenever you leave the Inspect tab or open another device.
+
+Once it is on, drag the slider on a tile to move that motor.
 While you drag, only the handle moves; the value is sent to the device the moment you let go.
-From the keyboard use the arrow keys, `Home`, `End`, `PageUp` and `PageDown` — the value is sent
-the moment you release the key.
+From the keyboard, the arrow keys, `Home`, `End`, `PageUp` and `PageDown` only move the handle;
+press `Enter` to send the value. Moving focus away without `Enter` discards the change.
 
 > [!WARNING]
 > Moving a motor directly moves the real structure. Check first that there are no people or

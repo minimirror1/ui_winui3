@@ -1,13 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  LOCK_GLYPH,
-  POWER_ERROR_GLYPH,
-  POWER_RELAY_GLYPH,
-  POWER_WARNING_GLYPH,
-  SegoeFluentIcon,
-  UNLOCK_GLYPH,
-} from "@/components/SegoeFluentIcon";
+import { AlertCircle, AlertTriangle, Lock, LockOpen, Zap } from "lucide-react";
 import { SlideToUnlock } from "@/components/SlideToUnlock";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -56,6 +49,9 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
 
   const hasError = device?.hasError === true;
   const powerStatus = device?.powerStatus ?? "OFF";
+  // Same words as the dashboard card (`DeviceCard.tsx`), never the raw backend "ON"/"OFF".
+  const powerWordKey =
+    powerStatus.toUpperCase() === "ON" ? "DeviceCard_PowerOn" : "DeviceCard_PowerOff";
 
   // `StartRelayAutoLockTimer`'s 1s ticker (`docs/architecture.md` §9 timer 11). It only has to
   // run while unlocked: the store derives the remaining seconds from the unlock deadline, so a
@@ -80,8 +76,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
   return (
     <div className="space-y-4 rounded-lg border border-border bg-card p-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">
-          <SegoeFluentIcon glyph={POWER_RELAY_GLYPH} style={{ fontSize: 16 }} />{" "}
+        <h2 className="flex items-center gap-1.5 text-base font-semibold">
+          <Zap size={16} aria-hidden="true" />
           {t("DeviceDetail_RelayControl")}
         </h2>
         <span
@@ -113,25 +109,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             className="text-5xl font-bold leading-tight"
             style={{ color: TONE[powerTone(powerStatus)].text }}
           >
-            {powerStatus}
+            {t(powerWordKey)}
           </p>
-
-          <div className="grid grid-cols-2 gap-3 border-y border-border py-3">
-            <div>
-              <p className="mb-0.5 text-2xs font-medium text-muted-foreground">
-                {t("DeviceDetail_RelayLoad")}
-              </p>
-              <p className="text-sm">{device?.statusMessage || "—"}</p>
-            </div>
-            <div>
-              <p className="mb-0.5 text-2xs font-medium text-muted-foreground">
-                {t("DeviceDetail_RelayStatus")}
-              </p>
-              <p className="text-sm" style={{ color: TONE[powerTone(powerStatus)].text }}>
-                {powerStatus}
-              </p>
-            </div>
-          </div>
 
           <Metrics />
         </div>
@@ -147,7 +126,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
                 color: relayLockIconBrush(isRelayUnlocked),
               }}
             >
-              <SegoeFluentIcon glyph={isRelayUnlocked ? UNLOCK_GLYPH : LOCK_GLYPH} />
+              {isRelayUnlocked ? <LockOpen size={18} /> : <Lock size={18} />}
             </div>
             <div>
               <p
@@ -227,7 +206,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-white"
               style={{ backgroundColor: deviceErrorEllipseBrush(hasError) }}
             >
-              <SegoeFluentIcon glyph={POWER_ERROR_GLYPH} style={{ fontSize: 13 }} />
+              <AlertCircle size={14} />
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-xs text-muted-foreground">
@@ -251,8 +230,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             </Button>
           </div>
 
-          <p className="rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-sm">
-            <SegoeFluentIcon glyph={POWER_WARNING_GLYPH} style={{ fontSize: 14 }} />{" "}
+          <p className="flex items-start gap-2 rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-sm">
+            <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
             {t("DeviceDetail_RelayWarning")}
           </p>
         </div>

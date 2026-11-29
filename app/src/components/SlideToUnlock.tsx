@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LOCK_GLYPH, SegoeFluentIcon, UNLOCK_GLYPH } from "@/components/SegoeFluentIcon";
+import { Lock, LockOpen } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 /** `Canvas.Left="4"` — the thumb's resting offset, and the track's inset on both ends. */
@@ -192,8 +192,8 @@ export function SlideToUnlock({
           left: isUnlocked ? `calc(100% - ${THUMB_SIZE + THUMB_START_X}px)` : `${thumbX}px`,
         }}
       >
-        {/* `ThumbIcon` — Segoe Fluent's lock (E72E) / unlock (E73E) glyphs. */}
-        <SegoeFluentIcon glyph={isUnlocked ? UNLOCK_GLYPH : LOCK_GLYPH} />
+        {/* `ThumbIcon` — lock / unlock. */}
+        {isUnlocked ? <LockOpen size={18} aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
       </div>
     </div>
   );

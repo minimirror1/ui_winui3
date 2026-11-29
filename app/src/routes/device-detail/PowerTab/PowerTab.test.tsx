@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
-  LOCK_GLYPH,
-  POWER_ERROR_GLYPH,
-  POWER_RELAY_GLYPH,
-  POWER_WARNING_GLYPH,
-  UNLOCK_GLYPH,
-} from "@/components/SegoeFluentIcon";
-import {
   deviceErrorClear,
   devicePowerCtrl,
   deviceRelayLock,
@@ -48,6 +41,10 @@ function device(overrides: Partial<DeviceDto> = {}): DeviceDto {
 
 const powerOn = () => screen.getByRole("button", { name: "전원 인가 (ON)" });
 const powerOff = () => screen.getByRole("button", { name: "전원 차단 (OFF)" });
+
+/** The safety-control icon box beside the lock title (not the SlideToUnlock thumb). */
+const lockIconBox = () =>
+  document.querySelector('[class*="relay-icon-bg"]') as HTMLElement;
 
 /** A completed slide gesture on the unlock control. */
 async function slideToUnlock() {
@@ -223,7 +220,7 @@ describe("PowerTab", () => {
   it("colors the hero status text neutral when ON and offline grey when OFF, never alarm red (q10-c4-4)", () => {
     const { rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
 
-    const statusText = screen.getAllByText("OFF")[0];
+    const statusText = screen.getByText("전원 OFF");
     expect(statusText.style.color).toBe("var(--tone-offline)");
     expect(statusText.className).not.toMatch(/text-red-500|text-muted-foreground\b/);
 
@@ -231,19 +228,26 @@ describe("PowerTab", () => {
       useDeviceDetailStore.setState({ device: device({ powerStatus: "ON" }) });
     });
     rerender(<PowerTab deviceId={DEVICE_ID} />);
-    const onText = screen.getAllByText("ON")[0];
+    const onText = screen.getByText("전원 ON");
     expect(onText.style.color).toBe("hsl(var(--foreground))");
     expect(onText.className).not.toMatch(/text-red-500/);
   });
 
-  it("colors the secondary relay-status text neutral when ON, not success green (q10-c4-4)", () => {
-    useDeviceDetailStore.setState({ device: device({ powerStatus: "ON" }) });
-    render(<PowerTab deviceId={DEVICE_ID} />);
+  it("ko render shows no raw backend Ready/ON/OFF: hero uses the DeviceCard power word, no 부하/상태 row (V2)", () => {
+    useDeviceDetailStore.setState({
+      device: device({ powerStatus: "ON", statusMessage: "Ready (Virtual)", cardStatus: "Ready" }),
+    });
+    const { container } = render(<PowerTab deviceId={DEVICE_ID} />);
 
-    const statusCells = screen.getAllByText("ON");
-    const secondary = statusCells[statusCells.length - 1];
-    expect(secondary.style.color).toBe("hsl(var(--foreground))");
-    expect(secondary.className).not.toMatch(/text-emerald-600/);
+    const hero = screen.getByText("전원 ON");
+    expect(hero.tagName).toBe("P");
+    expect(container.textContent).not.toMatch(/Ready/);
+    expect(screen.queryByText("ON")).toBeNull();
+    expect(screen.queryByText("OFF")).toBeNull();
+    expect(screen.queryByText("부하")).toBeNull();
+    expect(screen.queryByText("상태")).toBeNull();
+    // The hero is the only element carrying the power state word.
+    expect(screen.getAllByText(/^전원 (ON|OFF)$/)).toEqual([hero]);
   });
 
   it("colors the unlocked badge text and icon border with --conn-success/--conn-neutral (BoolToRelayLockBrush parity)", async () => {
@@ -264,10 +268,8 @@ describe("PowerTab", () => {
 
     // SlideToUnlock's thumb also renders the glyph — pick the PowerTab icon box (aria-hidden),
     // walking up from the glyph's own span since the color lives on that box, not the span.
-    const lockedIcon = screen
-      .getAllByText(LOCK_GLYPH)
-      .map((el) => el.closest('[aria-hidden="true"]'))
-      .find((el): el is HTMLElement => el !== null) as HTMLElement;
+    const lockedIcon = lockIconBox();
+    expect(lockedIcon.querySelector("svg.lucide-lock")).not.toBeNull();
     const lockedTitle = screen.getByText("안전 잠금 (기본값)");
     expect(lockedIcon.style.color).toBe("var(--relay-secondary-text)");
     expect(lockedTitle.style.color).toBe("var(--relay-primary-text)");
@@ -276,10 +278,8 @@ describe("PowerTab", () => {
 
     await slideToUnlock();
 
-    const unlockedIcon = screen
-      .getAllByText(UNLOCK_GLYPH)
-      .map((el) => el.closest('[aria-hidden="true"]'))
-      .find((el): el is HTMLElement => el !== null) as HTMLElement;
+    const unlockedIcon = lockIconBox();
+    expect(unlockedIcon.querySelector("svg.lucide-lock-open")).not.toBeNull();
     // SlideToUnlock status span also shows this string — pick the PowerTab title <p>.
     const unlockedTitle = screen
       .getAllByText("릴레이 제어 가능")
@@ -293,10 +293,8 @@ describe("PowerTab", () => {
   it("gives the safety icon box the relay-icon-bg token, leaving other muted surfaces alone (RelayControlIconBackgroundBrush parity)", () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
-    const iconBox = screen
-      .getAllByText(LOCK_GLYPH)
-      .map((el) => el.closest('[aria-hidden="true"]'))
-      .find((el): el is HTMLElement => el !== null) as HTMLElement;
+    const iconBox = lockIconBox();
+    expect(iconBox).toHaveAttribute("aria-hidden", "true");
     expect(iconBox.className).toMatch(/bg-\[var\(--relay-icon-bg\)\]/);
     expect(iconBox.className).not.toMatch(/\bbg-muted(?![\w-])/);
 
@@ -372,18 +370,20 @@ describe("PowerTab", () => {
     const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급해요/).closest("p") as HTMLElement;
     expect(warning.className).toMatch(/conn-caution/);
     expect(warning.className).not.toMatch(/amber-/);
-    expect(warning).toHaveTextContent(POWER_WARNING_GLYPH);
+    expect(warning.querySelector("svg.lucide-triangle-alert")).not.toBeNull();
   });
 
-  it("shows the Segoe Fluent relay header and error-status glyphs (FontIcon E945/E783 parity)", () => {
+  it("draws the relay header and error-status icons with lucide, no Segoe private-use glyphs", () => {
     const { container, rerender } = render(<PowerTab deviceId={DEVICE_ID} />);
 
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(POWER_RELAY_GLYPH);
+    expect(screen.getByRole("heading", { level: 2 }).querySelector("svg.lucide-zap")).not.toBeNull();
+    // No codepoint from the Unicode private-use area (Segoe Fluent/MDL2) anywhere in the tab.
+    expect(container.textContent).not.toMatch(/[\uE000-\uF8FF]/);
 
     const ellipse = container.querySelector(
       'span[aria-hidden="true"].shrink-0.rounded-full',
     ) as HTMLElement;
-    expect(ellipse).toHaveTextContent(POWER_ERROR_GLYPH);
+    expect(ellipse.querySelector("svg.lucide-circle-alert")).not.toBeNull();
 
     act(() => {
       useDeviceDetailStore.setState({ device: device({ hasError: true }) });
@@ -393,7 +393,7 @@ describe("PowerTab", () => {
     const errorEllipse = container.querySelector(
       'span[aria-hidden="true"].shrink-0.rounded-full',
     ) as HTMLElement;
-    expect(errorEllipse).toHaveTextContent(POWER_ERROR_GLYPH);
+    expect(errorEllipse.querySelector("svg.lucide-circle-alert")).not.toBeNull();
   });
 
   it("offers error clear only while the device reports an error", async () => {

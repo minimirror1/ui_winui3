@@ -22,6 +22,11 @@ const MOTOR: MotorDto = {
   positionDisplay: "120.0°(2048)",
 };
 
+/** Flip 「모터 수동 조작」 on — the sliders are disabled until then. */
+function unlock() {
+  fireEvent.click(screen.getByRole("switch", { name: "모터 수동 조작" }));
+}
+
 describe("MotorGrid", () => {
   const moveMotor = vi.fn();
 
@@ -38,6 +43,7 @@ describe("MotorGrid", () => {
 
   it("does not call moveMotor while dragging, only on pointer-up", () => {
     render(<MotorGrid deviceId={3} />);
+    unlock();
     const slider = screen.getByLabelText("1-1 위치");
 
     fireEvent.change(slider, { target: { value: "90" } });
@@ -49,6 +55,7 @@ describe("MotorGrid", () => {
 
   it("commits the raw position mapped from the released angle", () => {
     render(<MotorGrid deviceId={3} />);
+    unlock();
     const slider = screen.getByLabelText("1-1 위치");
 
     fireEvent.change(slider, { target: { value: "90" } });
@@ -66,6 +73,7 @@ describe("MotorGrid", () => {
       moveMotor,
     });
     render(<MotorGrid deviceId={3} />);
+    unlock();
     const slider = screen.getByLabelText("1-1 위치");
 
     expect(slider).not.toBeDisabled();
@@ -113,16 +121,98 @@ describe("MotorGrid", () => {
     expect(displayId).toHaveTextContent("1-1");
   });
 
-  it("commits a position on a key that moves the thumb (onKeyUp)", () => {
+  it("ArrowRight ×3 only previews; Enter sends one move with the previewed angle (N-4)", () => {
     render(<MotorGrid deviceId={3} />);
-    const slider = screen.getByLabelText("1-1 위치");
+    unlock();
+    const slider = screen.getByLabelText("1-1 위치") as HTMLInputElement;
 
-    fireEvent.keyUp(slider, { key: "ArrowRight" });
+    // jsdom does not step a range input on keys, so each press is keydown → change → keyup.
+    for (const value of ["121", "122", "123"]) {
+      fireEvent.keyDown(slider, { key: "ArrowRight" });
+      fireEvent.change(slider, { target: { value } });
+      fireEvent.keyUp(slider, { key: "ArrowRight" });
+    }
+    expect(moveMotor).not.toHaveBeenCalled();
+    expect(slider.value).toBe("123");
 
+    fireEvent.keyDown(slider, { key: "Enter" });
     expect(moveMotor).toHaveBeenCalledTimes(1);
-    const [deviceId, motorId] = moveMotor.mock.calls[0];
+    const [deviceId, motorId, position] = moveMotor.mock.calls[0];
     expect(deviceId).toBe(3);
     expect(motorId).toBe(1);
+    expect(position).toBeCloseTo((123 / 180) * 3072, 1);
+  });
+
+  it("ignores Enter auto-repeat and drops an unsent preview on blur", () => {
+    render(<MotorGrid deviceId={3} />);
+    unlock();
+    const slider = screen.getByLabelText("1-1 위치") as HTMLInputElement;
+
+    fireEvent.keyDown(slider, { key: "Enter", repeat: true });
+    expect(moveMotor).not.toHaveBeenCalled();
+
+    fireEvent.change(slider, { target: { value: "90" } });
+    fireEvent.blur(slider);
+    expect(slider.value).toBe("120");
+    expect(moveMotor).not.toHaveBeenCalled();
+  });
+
+  it("a locked grid sends no move: sliders disabled, pointer-up and Enter ignored (N-4)", () => {
+    render(<MotorGrid deviceId={3} />);
+    const toggle = screen.getByRole("switch", { name: "모터 수동 조작" });
+    const slider = screen.getByLabelText("1-1 위치");
+
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(slider).toBeDisabled();
+    expect(screen.getByText("켜면 슬라이더로 모터를 움직일 수 있어요.")).toBeInTheDocument();
+
+    fireEvent.change(slider, { target: { value: "90" } });
+    fireEvent.pointerUp(slider, { target: { value: "90" } });
+    fireEvent.keyDown(slider, { key: "Enter" });
+    expect(moveMotor).not.toHaveBeenCalled();
+
+    // Locking again after an unlock disables the sliders once more.
+    unlock();
+    expect(slider).not.toBeDisabled();
+    unlock();
+    expect(slider).toBeDisabled();
+  });
+
+  it("starts locked again on a fresh mount and for another device id", () => {
+    const { unmount } = render(<MotorGrid deviceId={3} />);
+    unlock();
+    expect(screen.getByLabelText("1-1 위치")).not.toBeDisabled();
+    unmount();
+
+    const { rerender } = render(<MotorGrid deviceId={3} />);
+    expect(screen.getByLabelText("1-1 위치")).toBeDisabled();
+
+    unlock();
+    rerender(<MotorGrid deviceId={4} />);
+    expect(screen.getByLabelText("1-1 위치")).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "모터 수동 조작" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
+  it("shows the localized cause on an error tile, not on a healthy one (N-5)", () => {
+    useDeviceDetailStore.setState({
+      motors: [
+        { ...MOTOR, id: 1, displayId: "1-1", isError: true, status: "Overload" },
+        { ...MOTOR, id: 2, displayId: "1-2", isError: true, status: "Disconnected" },
+        { ...MOTOR, id: 3, displayId: "1-3", isError: true, status: "Weird" },
+        { ...MOTOR, id: 4, displayId: "1-4" },
+      ],
+      moveMotor,
+    });
+    render(<MotorGrid deviceId={3} />);
+
+    expect(screen.getByText("원인: 과부하")).toBeInTheDocument();
+    expect(screen.getByText("원인: 연결 끊김")).toBeInTheDocument();
+    expect(screen.getByText("원인: 알 수 없음")).toBeInTheDocument();
+    expect(screen.getAllByText(/^원인:/)).toHaveLength(3);
+    expect(screen.queryByText(/Overload|Disconnected|Weird/)).toBeNull();
   });
 
   it("renders error tiles first, ahead of healthy ones", () => {

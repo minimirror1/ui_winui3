@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,21 +14,20 @@ import { DetailMessageText } from "./DetailMessageText";
 /** `MotorPollingIntervals` — the WinUI `ComboBox`'s fixed item list, 250–5000ms. */
 const POLLING_INTERVALS_MS = [250, 500, 1000, 2000, 5000];
 
-/** Keys that move a range input's thumb — same set `MotionControlCard`'s seek slider commits on. */
-const COMMIT_KEYS = new Set([
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown",
-]);
+/** Firmware motor status names (`decode_motor_status`) → the localized cause on an error tile. */
+const MOTOR_STATUS_KEY: Record<string, string> = {
+  Error: "MotorStatus_Error",
+  Overload: "MotorStatus_Overload",
+  Disconnected: "MotorStatus_Disconnected",
+};
 
 /**
  * Port of the motor card (`DeviceDetailPage.xaml:347-476`): count + status caption, the
  * polling toggle/interval/refresh controls, and the motor grid itself.
+ *
+ * Moving a motor is physical, so the sliders stay disabled until 「모터 수동 조작」 is switched
+ * on. The switch is per visit: the Inspect panel unmounts when another tab opens, and a
+ * different device id counts as locked.
  */
 export function MotorGrid({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
@@ -39,6 +38,9 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
   const setMotorPollingEnabled = useDeviceDetailStore((state) => state.setMotorPollingEnabled);
   const setMotorPollingIntervalMs = useDeviceDetailStore((state) => state.setMotorPollingIntervalMs);
   const refreshMotors = useDeviceDetailStore((state) => state.refreshMotors);
+  const [unlockedDeviceId, setUnlockedDeviceId] = useState<number | null>(null);
+  const isManualUnlocked = unlockedDeviceId === deviceId;
+  const manualHintId = useId();
 
   // Error tiles surface first; Array#sort is stable, so the non-error order is preserved.
   const sortedMotors = [...motors].sort((a, b) => Number(b.isError) - Number(a.isError));
@@ -86,25 +88,57 @@ export function MotorGrid({ deviceId }: { deviceId: number }) {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border p-3">
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          {t("MotorGrid_ManualControl")}
+          <Switch
+            checked={isManualUnlocked}
+            onCheckedChange={(checked) => setUnlockedDeviceId(checked ? deviceId : null)}
+            aria-label={t("MotorGrid_ManualControl")}
+            aria-describedby={manualHintId}
+          />
+        </label>
+        <p id={manualHintId} className="text-xs text-muted-foreground">
+          {isManualUnlocked
+            ? t("MotorGrid_ManualControlUnlockedHint")
+            : t("MotorGrid_ManualControlLockedHint")}
+        </p>
+      </div>
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {sortedMotors.map((motor) => (
-          <MotorTile key={motor.id} motor={motor} deviceId={deviceId} />
+          <MotorTile
+            key={motor.id}
+            motor={motor}
+            deviceId={deviceId}
+            isUnlocked={isManualUnlocked}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
+function MotorTile({
+  motor,
+  deviceId,
+  isUnlocked,
+}: {
+  motor: MotorDto;
+  deviceId: number;
+  isUnlocked: boolean;
+}) {
   const { t } = useTranslation();
   const moveMotor = useDeviceDetailStore((state) => state.moveMotor);
 
-  // `Slider_PointerCaptureLost`'s commit pattern (`MotionControlCard`'s seek slider mirrors the
-  // same thing): dragging only previews the angle locally, and the committed value resets once
-  // the store's `anglePosition` moves — from this tile's own commit or from a poll tick.
+  // `Slider_PointerCaptureLost`'s commit pattern: dragging or arrow keys only preview the angle
+  // locally; a pointer release or Enter sends it. The preview resets once the store's
+  // `anglePosition` moves (this tile's own optimistic commit or a poll tick), and on blur so an
+  // unsent angle never lingers on screen as if it were the motor's position.
   const [dragAngle, setDragAngle] = useState<number | null>(null);
   useEffect(() => setDragAngle(null), [motor.anglePosition]);
   const sliderAngle = dragAngle ?? motor.anglePosition;
+  const commit = (angle: number) => void moveMotor(deviceId, motor.id, angleToRaw(motor, angle));
 
   return (
     <div className="flex overflow-hidden rounded-md border border-border">
@@ -137,6 +171,13 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
           </span>
         </div>
         <p className="text-xs text-muted-foreground">{motor.motorType}</p>
+        {motor.isError && (
+          <p className="text-xs font-medium">
+            {t("MotorGrid_Cause", {
+              cause: t(MOTOR_STATUS_KEY[motor.status] ?? "MotorStatus_Unknown"),
+            })}
+          </p>
+        )}
         <div>
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>{t("MotorGrid_Position")}</span>
@@ -148,23 +189,18 @@ function MotorTile({ motor, deviceId }: { motor: MotorDto; deviceId: number }) {
             min={motor.minAngle}
             max={motor.maxAngle}
             value={sliderAngle}
+            disabled={!isUnlocked}
             onChange={(event) => setDragAngle(Number(event.target.value))}
-            onPointerUp={(event) =>
-              void moveMotor(
-                deviceId,
-                motor.id,
-                angleToRaw(motor, Number((event.target as HTMLInputElement).value)),
-              )
-            }
-            onKeyUp={(event) => {
-              if (COMMIT_KEYS.has(event.key)) {
-                void moveMotor(
-                  deviceId,
-                  motor.id,
-                  angleToRaw(motor, Number(event.currentTarget.value)),
-                );
+            onPointerUp={(event) => {
+              if (isUnlocked) commit(Number((event.target as HTMLInputElement).value));
+            }}
+            onKeyDown={(event) => {
+              if (isUnlocked && event.key === "Enter" && !event.repeat) {
+                event.preventDefault();
+                commit(Number(event.currentTarget.value));
               }
             }}
+            onBlur={() => setDragAngle(null)}
             className="w-full"
           />
         </div>

@@ -40,8 +40,8 @@ with an explanation.
 The text inside the slider bar below it also changes: **▶ Slide to unlock relay** while locked,
 **Relay Control Active** once it is open.
 
-The status area on the left shows **Current status** and, under the **Main Power** label, `ON`
-or `OFF` in large text, with **Load** and **Status** below it.
+The status area on the left shows **Current status** and, under the **Main Power** label,
+**Power ON** or **Power OFF** in large text.
 
 > [!NOTE]
 > Measured values such as voltage, current, power and cycles are not shown. The current
