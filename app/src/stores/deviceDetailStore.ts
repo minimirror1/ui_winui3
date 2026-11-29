@@ -226,12 +226,25 @@ const INITIAL_STATE = {
 };
 
 export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
+  /**
+   * Bumped by `reset()`, which the page runs whenever it leaves a device (◀/▶ or navigating
+   * away). Every async action captures it before its IPC call and drops the result if it moved:
+   * a late answer from the previous device must not land in the next device's state.
+   */
+  let generation = 0;
+  /** `true` while the generation captured at the call is still the current one. */
+  const capture = () => {
+    const captured = generation;
+    return () => captured === generation;
+  };
+
   /** `PlayMotionAsync`/`StopMotionAsync`/`PauseMotionAsync`/`RepeatPlayMotionAsync`/
    *  `SeekMotionAsync` — all fire-and-mostly-forget, matching the view model's blanket catch. */
   const applyMotion = async (deviceId: number, action: MotionAction, timeSeconds?: number) => {
+    const isCurrent = capture();
     try {
       const device = await deviceMotionCtrl(deviceId, action, timeSeconds);
-      if (device) set({ device });
+      if (device && isCurrent()) set({ device });
     } catch {
       // `ipc/invoke.ts` already toasted this (Phase 18) — just keep the fire-and-forget command
       // from becoming an unhandled rejection; the next status refresh will reflect reality.
@@ -241,18 +254,24 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
   return {
     ...INITIAL_STATE,
 
-    reset: () => set({ ...INITIAL_STATE }),
+    reset: () => {
+      generation += 1;
+      set({ ...INITIAL_STATE });
+    },
 
     loadDevice: async (deviceId) => {
+      const isCurrent = capture();
       set({ isLoading: true, loadError: "" });
       try {
         const device = await devicePing(deviceId);
+        if (!isCurrent()) return;
         set({
           device,
           isLoading: false,
           loadError: device ? "" : "Device not found",
         });
       } catch (err) {
+        if (!isCurrent()) return;
         set({
           isLoading: false,
           loadError: err instanceof Error ? err.message : String(err),
@@ -267,14 +286,17 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     setMotorPollingIntervalMs: (ms) => set({ motorPollingIntervalMs: Math.max(ms, 100) }),
 
     fetchMotors: async (deviceId) => {
+      const isCurrent = capture();
       try {
         const motors = await deviceGetMotors(deviceId);
+        if (!isCurrent()) return;
         set({
           motors,
           motorsStatusMessage:
             motors.length === 0 ? "No motors found." : `Loaded ${motors.length} motors.`,
         });
       } catch (err) {
+        if (!isCurrent()) return;
         const message = toMessage(err);
         set({
           motorsStatusMessage: `Failed to load motors: ${message}`,
@@ -284,9 +306,10 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     },
 
     pollMotorState: async (deviceId) => {
+      const isCurrent = capture();
       try {
         const motors = await deviceGetMotorState(deviceId, get().motors);
-        set({ motors });
+        if (isCurrent()) set({ motors });
       } catch {
         // Polling ticks stay silent on failure, matching `updateStatusMessage: false`.
       }
@@ -294,8 +317,10 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
 
     refreshMotors: async (deviceId) => {
       // `RefreshMotorsAsync` clears `LastLoadError` before loading.
+      const isCurrent = capture();
       set({ loadError: "" });
       await get().fetchMotors(deviceId);
+      if (!isCurrent()) return;
       await get().pollMotorState(deviceId);
     },
 
@@ -333,6 +358,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     },
 
     fetchFiles: async (deviceId, announceRefresh = false) => {
+      const isCurrent = capture();
       set({
         isFileLoading: true,
         ...(announceRefresh
@@ -342,6 +368,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
 
       try {
         const listing = await deviceGetFiles(deviceId);
+        if (!isCurrent()) return;
         // `SetFilesFailure` only reports: a listing that did not arrive says nothing about any
         // file, so the tree, the open file and its save authorization all stay as they were.
         if (!listing.success) {
@@ -371,6 +398,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
             : device,
         });
       } catch (err) {
+        if (!isCurrent()) return;
         const message = err instanceof Error ? err.message : String(err);
         set({
           isFileLoading: false,
@@ -384,6 +412,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       // **안전 로직 — 회귀 금지.** 선택이 바뀌는 순간 이전 파일의 내용과 저장 허가를 버리고,
       // 이 파일의 로드가 돌아올 때까지 저장을 막는다. C# 은 이전 내용을 남겨둬서, 응답을
       // 기다리는 사이에 저장하면 새로 고른 파일이 이전 파일의 내용으로 덮어써졌다.
+      const isCurrent = capture();
       set({
         ...CLEARED_FILE_SELECTION,
         selectedFile: node,
@@ -396,7 +425,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         const result = await deviceGetFile(deviceId, node.path, node.size);
         // 응답을 기다리는 동안 선택이 바뀌었으면 다른 파일의 상태를 덮어쓰지 않는다
         // (`if (!ReferenceEquals(SelectedFile, file)) return;`).
-        if (get().selectedFile?.path !== node.path) {
+        if (!isCurrent() || get().selectedFile?.path !== node.path) {
           return;
         }
 
@@ -414,7 +443,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (get().selectedFile?.path !== node.path) {
+        if (!isCurrent() || get().selectedFile?.path !== node.path) {
           return;
         }
 
@@ -440,6 +469,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         return;
       }
 
+      const isCurrent = capture();
       set({ loadError: "" });
       try {
         const result = await deviceSaveFile(
@@ -448,6 +478,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           fileContent,
           fileSaveToken,
         );
+        if (!isCurrent()) return;
         // 이 응답은 상태 문구만 바꾼다. 선택이 바뀐 뒤에 늦게 도착해도 새로 고른 파일의
         // 내용·저장 허가를 건드리지 않는다 — 문구에는 경로가 들어 있어 어느 파일의 결과인지
         // 읽을 수 있다.
@@ -458,6 +489,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
             : appendLoadError(get().loadError, "Files", result.errorDetail),
         });
       } catch (err) {
+        if (!isCurrent()) return;
         const message = err instanceof Error ? err.message : String(err);
         set({
           filesStatusMessage: `Failed to save file: ${message}`,
@@ -474,9 +506,11 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         return;
       }
 
+      const isCurrent = capture();
       set({ loadError: "" });
       try {
         const result = await deviceVerifyFile(deviceId, selectedFile.path, fileContent);
+        if (!isCurrent()) return;
         set({
           verificationResult: result.resultMessage,
           isVerificationDialogOpen: true,
@@ -488,6 +522,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
             : appendLoadError(get().loadError, "Files", result.errorDetail),
         });
       } catch (err) {
+        if (!isCurrent()) return;
         const message = err instanceof Error ? err.message : String(err);
         set({
           verificationResult: `Verification failed: ${message}`,
@@ -503,13 +538,16 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     // ── Power tab ────────────────────────────────────────────────────
 
     unlockRelay: async (deviceId) => {
+      const isCurrent = capture();
       set({ powerStatusMessage: "" });
       try {
         const relay = await deviceRelayUnlock(deviceId);
+        if (!isCurrent()) return;
         // 백엔드가 유효창을 열어 줬을 때만 UI 도 해제된다 — 열지 못했다면(연결 없음, IPC
         // 실패) 잠긴 상태가 맞다. 해제는 실패하는 쪽이 안전하다.
         set(relayStateFrom(relay));
       } catch (err) {
+        if (!isCurrent()) return;
         set({
           ...LOCKED_RELAY,
           powerStatusMessage: `Failed to unlock relay: ${toMessage(err)}`,
@@ -550,9 +588,11 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         return;
       }
 
+      const isCurrent = capture();
       set({ powerStatusMessage: "" });
       try {
         const result = await devicePowerCtrl(deviceId, action);
+        if (!isCurrent()) return;
         set({
           ...(result.device ? { device: result.device } : {}),
           // 거부됐으면 유효창이 닫혀 있다는 뜻이므로 UI 도 따라 잠긴다.
@@ -560,6 +600,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           powerStatusMessage: result.success ? "" : `Power control refused: ${result.errorDetail}`,
         });
       } catch (err) {
+        if (!isCurrent()) return;
         set({ powerStatusMessage: `Failed to control power: ${toMessage(err)}` });
       }
     },
@@ -570,11 +611,13 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         return;
       }
 
+      const isCurrent = capture();
       set({ powerStatusMessage: "" });
       try {
         const device = await deviceErrorClear(deviceId);
-        if (device) set({ device });
+        if (device && isCurrent()) set({ device });
       } catch (err) {
+        if (!isCurrent()) return;
         set({ powerStatusMessage: `Failed to clear error: ${toMessage(err)}` });
       }
     },

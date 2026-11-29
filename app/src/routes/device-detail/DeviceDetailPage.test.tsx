@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { DeviceDetailPage } from "./DeviceDetailPage";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { getTopicForScreen } from "@/manual";
+import { deferred } from "@/test/fixtures";
 
 /** Flushes the rejected `devicePing`/`deviceGetMotors` IPC calls (no Tauri backend in tests). */
 async function flushIpc() {
@@ -179,5 +180,36 @@ describe("DeviceDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "도움말" }));
 
     expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "device/power")?.id);
+  });
+
+  it("does not start device 1's file listing when the device changes while its ping is pending", async () => {
+    const original = useDeviceDetailStore.getState();
+    const ping1 = deferred<void>();
+    const loadDevice = vi.fn((id: number) => (id === 1 ? ping1.promise : Promise.resolve()));
+    const fetchFiles = vi.fn(() => Promise.resolve());
+    useDeviceDetailStore.setState({ loadDevice, fetchFiles });
+    try {
+      const { rerender } = render(
+        <MemoryRouter>
+          <DeviceDetailPage deviceId={1} />
+        </MemoryRouter>,
+      );
+      rerender(
+        <MemoryRouter>
+          <DeviceDetailPage deviceId={2} />
+        </MemoryRouter>,
+      );
+      await act(async () => {
+        ping1.resolve();
+      });
+      await flushIpc();
+
+      expect(fetchFiles.mock.calls).toEqual([[2]]);
+    } finally {
+      useDeviceDetailStore.setState({
+        loadDevice: original.loadDevice,
+        fetchFiles: original.fetchFiles,
+      });
+    }
   });
 });

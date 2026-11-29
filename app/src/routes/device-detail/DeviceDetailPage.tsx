@@ -68,13 +68,20 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   // tab's own business: the Overview tab's Data Points field is `ApplyMotionFileSummary`'s only
   // real output, so it has to be loaded with the device rather than when the tab is opened.
   // Motors are the third step, loaded by `useMotorPolling`.
+  // `active` stops the chain between the two steps once this device is left: `reset()` already
+  // drops answers to requests made before it, but `fetchFiles` would be a new request.
   useEffect(() => {
+    let active = true;
     void (async () => {
       const store = useDeviceDetailStore.getState();
       await store.loadDevice(deviceId);
+      if (!active) return;
       await store.fetchFiles(deviceId);
     })();
-    return () => useDeviceDetailStore.getState().reset();
+    return () => {
+      active = false;
+      useDeviceDetailStore.getState().reset();
+    };
   }, [deviceId]);
 
   // `SetMotorsPollingAllowed` — only polls while this component has the Inspect tab mounted.
