@@ -2,12 +2,17 @@ import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import i18n from "@/i18n";
+import { getAppVersion } from "@/ipc/app";
 import { settingsTakeStartupNotices } from "@/ipc/settings";
 import type { SettingsRecoveryDto } from "@/ipc/SettingsRecoveryDto";
 import { useToastStore } from "@/stores/toastStore";
-import { useStartupNotices } from "./useStartupNotices";
+import { useNavigationRequestStore } from "./navigationRequest";
+import { LAST_SEEN_VERSION_KEY, useStartupNotices } from "./useStartupNotices";
 
 vi.mock("@/ipc/settings", () => ({ settingsTakeStartupNotices: vi.fn() }));
+vi.mock("@/ipc/app", () => ({ getAppVersion: vi.fn() }));
+
+const versionMock = vi.mocked(getAppVersion);
 
 const takeMock = vi.mocked(settingsTakeStartupNotices);
 
@@ -36,7 +41,10 @@ async function flush() {
 describe("shell — useStartupNotices", () => {
   beforeEach(async () => {
     takeMock.mockReset();
+    versionMock.mockReset().mockRejectedValue(new Error("no backend"));
+    localStorage.clear();
     useToastStore.setState({ toasts: [] });
+    useNavigationRequestStore.setState({ request: null });
     await i18n.changeLanguage("ko");
   });
 
@@ -109,5 +117,61 @@ describe("shell — useStartupNotices", () => {
     await flush();
 
     expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  describe("after an update", () => {
+    beforeEach(() => {
+      takeMock.mockResolvedValue([]);
+    });
+
+    it("shows one success toast for the new version whose 새 기능 보기 opens the release notes", async () => {
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, "1.1.19");
+      versionMock.mockResolvedValue("1.1.20");
+
+      renderHook(() => useStartupNotices());
+      await flush();
+
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatchObject({ message: "v1.1.20로 업데이트했어요", variant: "success" });
+      expect(toasts[0].action?.label).toBe("새 기능 보기");
+      toasts[0].action?.onClick();
+      expect(useNavigationRequestStore.getState().request).toEqual({ to: "/release-notes", state: undefined });
+      expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe("1.1.20");
+    });
+
+    it("stays silent on a first install and only remembers the version", async () => {
+      versionMock.mockResolvedValue("1.1.20");
+
+      renderHook(() => useStartupNotices());
+      await flush();
+
+      expect(useToastStore.getState().toasts).toEqual([]);
+      expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe("1.1.20");
+    });
+
+    it("shows the toast once per version — the next launch of the same version says nothing", async () => {
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, "1.1.19");
+      versionMock.mockResolvedValue("1.1.20");
+
+      const first = renderHook(() => useStartupNotices());
+      await flush();
+      first.unmount();
+      renderHook(() => useStartupNotices());
+      await flush();
+
+      expect(useToastStore.getState().toasts).toHaveLength(1);
+    });
+
+    it("says nothing after a downgrade", async () => {
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, "1.2.0");
+      versionMock.mockResolvedValue("1.1.20");
+
+      renderHook(() => useStartupNotices());
+      await flush();
+
+      expect(useToastStore.getState().toasts).toEqual([]);
+      expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe("1.1.20");
+    });
   });
 });

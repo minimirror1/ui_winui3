@@ -6,6 +6,7 @@ import { listSerialPorts, serialConnect, serialPortPathExists } from "@/ipc/seri
 import { deviceScan } from "@/ipc/device";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { useToastStore } from "@/stores/toastStore";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
 import { useLastPortAutoConnect } from "./useLastPortAutoConnect";
 
@@ -94,6 +95,23 @@ describe("useLastPortAutoConnect", () => {
     });
     expect(deviceScanMock).toHaveBeenCalledTimes(1);
     expect(deviceScanMock).toHaveBeenCalledWith(1, 10);
+  });
+
+  it("connects silently — the startup auto-connect shows no 연결됐어요 toast", async () => {
+    useToastStore.setState({ toasts: [] });
+    getAppSettingsMock.mockResolvedValue(settings({}));
+    listSerialPortsMock.mockResolvedValue(["COM3"]);
+    serialConnectMock.mockResolvedValue({ connected: true, port: "COM3", baudRate: 115_200, virtualMode: false });
+    deviceScanMock.mockResolvedValue([]);
+
+    renderHook(() => useLastPortAutoConnect());
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(serialConnectMock).toHaveBeenCalledTimes(1);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).not.toContain("COM3에 연결됐어요");
+    expect(useToastStore.getState().toasts.filter((toast) => toast.variant === "success")).toEqual([]);
   });
 
   it("does not connect when the auto-connect toggle is disabled", async () => {

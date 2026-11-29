@@ -1745,7 +1745,7 @@ describe("useOperatingHoursStore", () => {
         deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
         opsSendToDevice.mockResolvedValueOnce({ deviceId: 3, success: true, checksum: 1, message: "OK" });
         await state().sendToCurrentDevice();
-        expect(state().deviceSendResult).toEqual({ deviceId: 3, success: true, message: "OK" });
+        expect(state().deviceSendResult).toEqual({ deviceId: 3, success: true, message: "OK", at: expect.any(Number) });
         expect(state().deviceSendMessage).toBe("OK");
 
         opsSendToDevice.mockRejectedValueOnce(new Error("Not connected to a serial port"));
@@ -1754,6 +1754,7 @@ describe("useOperatingHoursStore", () => {
           deviceId: 3,
           success: false,
           message: "Not connected to a serial port",
+          at: expect.any(Number),
         });
       });
 

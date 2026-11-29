@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Download, GitCompare, RefreshCw, Send, Upload } from "lucide-react";
+import { Check, CircleCheck, Download, GitCompare, RefreshCw, Send, TriangleAlert, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { completedAtText } from "@/lib/format";
 import {
   opsCompareStatusBrush,
   opsDeviceStatusBadgeBrush,
@@ -200,6 +201,7 @@ export function DevicePane() {
   const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
   const batchLabel = useOperatingHoursStore((state) => state.batchLabel);
   const batchResultMessage = useOperatingHoursStore((state) => state.batchResultMessage);
+  const batchSendFinishedAt = useOperatingHoursStore((state) => state.batchSendFinishedAt);
   const batchError = useOperatingHoursStore((state) => state.batchError);
   const batchDone = useOperatingHoursStore((state) => state.batchDone);
   const batchTotal = useOperatingHoursStore((state) => state.batchTotal);
@@ -253,6 +255,7 @@ export function DevicePane() {
   const sendAllTo = Math.max(deviceRangeFrom, deviceRangeTo);
   const sendAllCount = sendAllTo - sendAllFrom + 1;
   const failedSendIds = batchSendResults.filter((result) => !result.success).map((result) => result.deviceId);
+  const batchPartial = failedSendIds.length > 0;
   // The failed-IDs sentence with the chips where `{{ids}}` goes, so word order stays the translation's.
   const [failedIdsBefore, failedIdsAfter = ""] = t("OperatingHours_Device_BatchFailedIds", { ids: "\u0000" }).split(
     "\u0000",
@@ -554,12 +557,14 @@ export function DevicePane() {
           <p
             title={deviceSendResult.message}
             className={cn(
-              "text-xs",
-              deviceSendResult.success ? "text-[hsl(var(--muted-foreground))]" : "text-[var(--conn-critical)]",
+              "flex items-center gap-1.5 text-xs",
+              deviceSendResult.success ? "text-[var(--conn-success-fg)]" : "text-[var(--conn-critical)]",
             )}
           >
+            {deviceSendResult.success && <CircleCheck size={14} aria-hidden="true" className="shrink-0" />}
             {t(deviceSendResult.success ? "OperatingHours_Device_SendOk" : "OperatingHours_Device_SendFailed", {
               deviceId: String(deviceSendResult.deviceId).padStart(3, "0"),
+              time: completedAtText(deviceSendResult.at, i18n.language),
             })}
           </p>
         )}
@@ -574,8 +579,24 @@ export function DevicePane() {
           </p>
         ) : (
           batchResultMessage && (
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
-              {t("OperatingHours_Device_BatchResult", { result: batchResultMessage })}
+            // All applied → success; some failed → warning, with the failed devices listed below.
+            <p
+              data-tone={batchPartial ? "warning" : "success"}
+              className={cn(
+                "flex items-center gap-1.5 text-xs",
+                batchPartial ? "text-[var(--conn-caution-fg)]" : "text-[var(--conn-success-fg)]",
+              )}
+            >
+              {batchPartial ? (
+                <TriangleAlert size={14} aria-hidden="true" className="shrink-0" />
+              ) : (
+                <CircleCheck size={14} aria-hidden="true" className="shrink-0" />
+              )}
+              {t("OperatingHours_Device_BatchResult", {
+                ok: batchSendResults.length - failedSendIds.length,
+                total: batchSendResults.length,
+                time: batchSendFinishedAt === null ? "" : completedAtText(batchSendFinishedAt, i18n.language),
+              })}
             </p>
           )
         )}

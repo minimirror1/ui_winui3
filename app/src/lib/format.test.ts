@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { intToPaddedId, timeSpanToShortString } from "./format";
+import { completedAtText, intToPaddedId, timeSpanToShortString } from "./format";
 
 describe("timeSpanToShortString", () => {
   it.each([
@@ -43,5 +43,14 @@ describe("intToPaddedId", () => {
     [Number.POSITIVE_INFINITY, "00"],
   ])("falls back to 00 for non-integer input %s", (value, expected) => {
     expect(intToPaddedId(value)).toBe(expected);
+  });
+});
+
+describe("completedAtText", () => {
+  it("is the local time as 24-hour HH:mm in either UI language", () => {
+    const at = new Date(2026, 10, 30, 14, 5, 59);
+    expect(completedAtText(at, "ko")).toBe("14:05");
+    expect(completedAtText(at.getTime(), "en")).toBe("14:05");
+    expect(completedAtText(new Date(2026, 10, 30, 9, 7), "ko")).toBe("09:07");
   });
 });

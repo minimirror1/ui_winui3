@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  isNewerVersion,
   findReleaseNote,
   findReleaseNoteForAppVersion,
   latestReleaseNote,
@@ -116,5 +117,16 @@ describe("release-notes catalog", () => {
   it("finds the release note matching the running app version", () => {
     const appVersion = readTauriVersion();
     expect(findReleaseNoteForAppVersion(appVersion)).toBe(latestReleaseNote);
+  });
+});
+
+describe("isNewerVersion", () => {
+  it("compares numeric parts, not strings", () => {
+    expect(isNewerVersion("1.1.20", "1.1.19")).toBe(true);
+    expect(isNewerVersion("1.1.10", "1.1.9")).toBe(true);
+    expect(isNewerVersion("1.2.0", "1.1.99")).toBe(true);
+    expect(isNewerVersion("1.1.20", "1.1.20")).toBe(false);
+    expect(isNewerVersion("1.1.19", "1.1.20")).toBe(false);
+    expect(isNewerVersion("1.1.20", "1.1")).toBe(true);
   });
 });

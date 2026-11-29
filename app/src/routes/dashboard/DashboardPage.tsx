@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { HelpButton } from "@/components/HelpButton";
 import { Menu } from "@/components/ui/menu";
@@ -37,6 +37,7 @@ import { useMissingDevicesRetry } from "./useMissingDevicesRetry";
 export default function DashboardRoute() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const [scanDialogOpen, setScanDialogOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const order = useDeviceStore((state) => state.order);
@@ -73,6 +74,16 @@ export default function DashboardRoute() {
       void useSavedDevicesStore.getState().load();
     }
   }, [savedDevicesLoaded]);
+
+  // `{ openScan: true }` — e.g. the "장치 찾기" action on the connect-success toast. The state is
+  // dropped right away so Back/refresh does not reopen the dialog.
+  const openScanRequested = (location.state as { openScan?: boolean } | null)?.openScan === true;
+  useEffect(() => {
+    if (openScanRequested) {
+      setScanDialogOpen(true);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [openScanRequested, location.pathname, navigate]);
 
   useEffect(() => {
     const unlisten = listen<ScanProgressPayload>(DEVICE_SCAN_PROGRESS_EVENT, (event) => {

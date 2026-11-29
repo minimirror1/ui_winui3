@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { BAUD_RATES } from "@/lib/baudRates";
 import { setVirtualMode } from "@/ipc/settings";
 import { ConnectErrorBlock } from "./ConnectErrorBlock";
+import { announceConnected } from "./connectFeedback";
 import { onOpenConnectionPanel } from "./connectionPanelEvents";
 import { useSerialConnection } from "./useSerialConnection";
 
@@ -146,6 +147,9 @@ export function ConnectionPanel() {
     const trimmedManualPort = manualPort.trim();
     const port = trimmedManualPort || selectedPort;
     const next = await connect(port, baudRate, virtualMode);
+    if (next) {
+      announceConnected(next, port.trim());
+    }
     if (next && port.trim()) {
       setRecentPorts(pushRecentPort(port.trim()));
     }

@@ -174,6 +174,8 @@ export interface OpsDeviceSendResult {
   success: boolean;
   /** The backend's own words — `deviceSendMessage` holds the same text. */
   message: string;
+  /** When the answer came in (`Date.now()`) — the result line's time stamp. */
+  at: number;
 }
 
 /**
@@ -265,6 +267,8 @@ export interface OperatingHoursState {
   isBatchInProgress: boolean;
   batchLabel: OpsBatchLabel;
   batchResultMessage: string;
+  /** When the last batch send's tally came in (`Date.now()`); `null` until one has. */
+  batchSendFinishedAt: number | null;
   /** Why the last batch (`batchLabel`) failed outright — its IPC call rejected, so there is no tally. */
   batchError: string;
   /** `BatchDone` — devices written so far in the current batch send. */
@@ -349,6 +353,7 @@ const initialState = {
   isBatchInProgress: false,
   batchLabel: null as OpsBatchLabel,
   batchResultMessage: "",
+  batchSendFinishedAt: null as number | null,
   batchError: "",
   batchDone: 0,
   // `BatchTotal = 1` — the C# field initialiser; keeps BatchProgressValue at 0 rather than
@@ -696,14 +701,14 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       set({
         deviceSending: false,
         deviceSendMessage: result.message,
-        deviceSendResult: { deviceId, success: result.success, message: result.message },
+        deviceSendResult: { deviceId, success: result.success, message: result.message, at: Date.now() },
       });
     } catch (error) {
       if (left()) {
         return;
       }
       const message = messageOf(error);
-      set({ deviceSending: false, deviceSendMessage: message, deviceSendResult: { deviceId, success: false, message } });
+      set({ deviceSending: false, deviceSendMessage: message, deviceSendResult: { deviceId, success: false, message, at: Date.now() } });
     }
     await get().loadCurrentDevice();
   },
@@ -736,6 +741,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         isBatchInProgress: false,
         batchDone: results.length,
         batchResultMessage: `${okCount}/${results.length}`,
+        batchSendFinishedAt: Date.now(),
         batchSendResults: results.map(({ deviceId, success }) => ({ deviceId, success })),
       });
     } catch (error) {

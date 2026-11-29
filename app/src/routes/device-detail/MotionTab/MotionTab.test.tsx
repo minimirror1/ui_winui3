@@ -656,7 +656,10 @@ describe("MotionTab outcome localization", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
 
     await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
-    expect(screen.getByText(/전송 성공/)).toBeInTheDocument();
+    // Headline: the file name and the local HH:MM it finished; the CRC wording stays as the muted detail.
+    const success = screen.getByRole("status");
+    expect(within(success).getByText(/^'clip\.bin' 전송 완료 · 장치 저장 확인됨 · \d{2}:\d{2}$/)).toBeInTheDocument();
+    expect(within(success).getByText(/전송 성공/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -670,6 +673,7 @@ describe("MotionTab outcome localization", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "전송" })); });
 
     await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByText(/^'clip\.bin' 전송 완료 · 장치 저장 확인됨 · \d{2}:\d{2}$/)).toBeInTheDocument();
     expect(screen.getByText(/전송 확인됨/)).toBeInTheDocument();
   });
 
@@ -752,6 +756,7 @@ describe("MotionTab outcome localization", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "수신" })); });
 
     await waitFor(() => expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument());
+    expect(screen.getByText(/^'a\.bin' 수신 완료 · PC에 저장했어요 · \d{2}:\d{2}$/)).toBeInTheDocument();
     expect(screen.getByText(/수신 성공/)).toBeInTheDocument();
   });
 

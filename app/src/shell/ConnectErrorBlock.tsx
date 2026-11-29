@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { cn } from "@/lib/cn";
 import { useConnectionStore, type ConnectArgs } from "@/stores/connectionStore";
+import { announceConnected } from "./connectFeedback";
 import { connectErrorHint, connectErrorTitle } from "./connectErrorText";
 
 /**
@@ -45,6 +46,7 @@ export function ConnectErrorBlock({
     const args = lastConnect;
     const next = await retryConnect();
     if (next && args) {
+      announceConnected(next, args.port);
       onConnected?.(args);
     }
   };

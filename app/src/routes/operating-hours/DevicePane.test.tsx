@@ -449,7 +449,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
     // Said in the UI language; the device's own word is the hover text.
-    expect(await screen.findByText("#003에 보냈습니다")).toHaveAttribute("title", "OK");
+    expect(await screen.findByText(/^장치 003에 적용했어요 · \d{2}:\d{2}$/)).toHaveAttribute("title", "OK");
     expect(screen.queryByText("OK")).not.toBeInTheDocument();
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
     expect(opsSendToDevice).toHaveBeenCalledWith(3, SENT_DAYS);
@@ -499,7 +499,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
     confirmSendAll();
 
-    expect(await screen.findByText("일괄 완료 · 2/3 성공")).toBeInTheDocument();
+    expect(await screen.findByText(/^2\/3대 적용 완료 · \d{2}:\d{2}$/)).toBeInTheDocument();
     expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
     expect(opsSendToDeviceRange).toHaveBeenCalledWith(2, 4, SENT_DAYS);
     await readBackSettled();
@@ -513,7 +513,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     confirmSendAll();
 
     expect(await screen.findByText("일괄 전송 실패 · Not connected to a serial port")).toBeInTheDocument();
-    expect(screen.queryByText(/일괄 완료/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/대 적용 완료/)).not.toBeInTheDocument();
     expect(screen.queryByText(/성공/)).not.toBeInTheDocument();
     await readBackSettled();
   });
@@ -540,7 +540,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     fireEvent.click(screen.getByRole("button", { name: /전체 비교$/ }));
 
     expect(await screen.findByText("일괄 비교 실패 · Not connected to a serial port")).toBeInTheDocument();
-    expect(screen.queryByText(/일괄 완료/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/대 적용 완료/)).not.toBeInTheDocument();
 
     await act(async () => {
       await i18n.changeLanguage("en");
@@ -587,7 +587,9 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       ]);
     });
 
-    expect(await screen.findByText("일괄 완료 · 3/3 성공")).toBeInTheDocument();
+    // All applied: success tone, and no failed-device list.
+    expect(await screen.findByText(/^3\/3대 적용 완료 · \d{2}:\d{2}$/)).toHaveAttribute("data-tone", "success");
+    expect(screen.queryByText("실패:")).not.toBeInTheDocument();
     expect(screen.queryByText("일괄 전송 중...")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     await readBackSettled();
@@ -632,7 +634,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       pending.resolve({ deviceId: 3, success: true, checksum: 9, message: "OK" });
     });
 
-    expect(await screen.findByText("#003에 보냈습니다")).toBeInTheDocument();
+    expect(await screen.findByText(/^장치 003에 적용했어요 · \d{2}:\d{2}$/)).toBeInTheDocument();
     await readBackSettled();
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
   });
@@ -1982,8 +1984,10 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
     confirmSendAll();
 
-    expect(await screen.findByText("일괄 완료 · 1/3 성공")).toBeInTheDocument();
+    // Partial: warning tone (not success), and the devices that missed it listed as chips.
+    expect(await screen.findByText(/^1\/3대 적용 완료 · \d{2}:\d{2}$/)).toHaveAttribute("data-tone", "warning");
     expect(screen.getByText("실패:")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#002" })).toBeInTheDocument();
     await readBackSettled();
     expect(screen.queryByRole("button", { name: /^#003/ })).not.toBeInTheDocument();
 

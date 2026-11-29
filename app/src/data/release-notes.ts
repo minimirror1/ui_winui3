@@ -439,6 +439,23 @@ export function versionsMatch(appVersion: string, catalogVersion: string): boole
   return prefix(appVersion) === prefix(catalogVersion);
 }
 
+/**
+ * Whether `current` is a later version than `previous`, comparing dot-separated numeric parts
+ * (a missing part counts as 0, a pre-release suffix such as `-beta` is ignored).
+ */
+export function isNewerVersion(current: string, previous: string): boolean {
+  const parts = (version: string) => version.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const a = parts(current);
+  const b = parts(previous);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) {
+      return diff > 0;
+    }
+  }
+  return false;
+}
+
 /** Release note whose version tracks the given running app version, if any. */
 export function findReleaseNoteForAppVersion(
   appVersion: string | null | undefined,

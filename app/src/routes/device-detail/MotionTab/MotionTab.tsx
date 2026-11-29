@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
+import { CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
+import { completedAtText } from "@/lib/format";
 import { MOTION_TRANSFER_PROGRESS_EVENT } from "@/ipc/events";
 import {
   deviceCancelMotionTransfer,
@@ -56,6 +58,25 @@ function downloadMotionFile(name: string, bytes: number[]) {
   URL.revokeObjectURL(url);
 }
 
+/** A finished transfer the user can act on: the file and when, in words; the CRC wording muted beneath. */
+function TransferSuccess({ headline, detail }: { headline: string; detail: string }) {
+  return (
+    <div role="status" className="flex items-start gap-1.5 text-sm text-[var(--conn-success-fg)]">
+      <CircleCheck size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+      <div>
+        <p className="font-medium">{headline}</p>
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">{detail}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Which file a successful result was for and when it came back (`Date.now()`). */
+interface TransferDone {
+  name: string;
+  at: number;
+}
+
 /**
  * What the tab knows about the transfer in flight. Built when a transfer starts and advanced by
  * each `motion://transfer-progress` event; `null` whenever nothing is running.
@@ -89,7 +110,7 @@ interface TransferState {
  * local to this component, not `deviceDetailStore`.
  */
 export function MotionTab({ deviceId }: { deviceId: number }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [files, setFiles] = useState<MotionFileDto[]>([]);
@@ -98,11 +119,13 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [pullResult, setPullResult] = useState<MotionPullDto | null>(null);
+  const [pullDone, setPullDone] = useState<TransferDone | null>(null);
   const [pullError, setPullError] = useState("");
 
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState("");
   const [pushResult, setPushResult] = useState<MotionPushDto | null>(null);
+  const [pushDone, setPushDone] = useState<TransferDone | null>(null);
   const [pushError, setPushError] = useState("");
 
   const [transfer, setTransfer] = useState<TransferState | null>(null);
@@ -209,6 +232,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
     try {
       const result = await devicePullMotionFile(deviceId, selectedPath);
       setPullResult(result);
+      setPullDone({ name: file.name, at: Date.now() });
       // `crcMatches` is false on a cancel as well as on a mismatch, so a cancelled pull never
       // writes a half-assembled file to disk.
       if (result.crcMatches) {
@@ -258,6 +282,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       const bytes = Array.from(new Uint8Array(buffer));
       const result = await devicePushMotionFile(deviceId, `Motion/${trimmedName}`, bytes);
       setPushResult(result);
+      setPushDone({ name: trimmedName, at: Date.now() });
       if (result.matched) {
         await loadFiles();
       }
@@ -375,7 +400,13 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         ) : (
           pullResult &&
           (pullResult.crcMatches ? (
-            <p className="text-sm">{pullResultText(pullResult, t)}</p>
+            <TransferSuccess
+              headline={t("DeviceDetail_Motion_pullDone", {
+                name: pullDone?.name ?? "",
+                time: pullDone ? completedAtText(pullDone.at, i18n.language) : "",
+              })}
+              detail={pullResultText(pullResult, t)}
+            />
           ) : (
             <div role="alert" className="text-sm text-[var(--conn-critical)]">
               <p>{pullResultText(pullResult, t)}</p>
@@ -434,7 +465,15 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         ) : (
           pushResult &&
           (pushResult.matched ? (
-            <p className="text-sm">{pushResultText(pushResult, t)}</p>
+            // Both "stored, CRC matched" and "reply lost, device confirmed it" land here — the
+            // detail line keeps which one it was.
+            <TransferSuccess
+              headline={t("DeviceDetail_Motion_pushDone", {
+                name: pushDone?.name ?? "",
+                time: pushDone ? completedAtText(pushDone.at, i18n.language) : "",
+              })}
+              detail={pushResultText(pushResult, t)}
+            />
           ) : (
             <p role="alert" className="text-sm text-[var(--conn-critical)]">
               {pushResultText(pushResult, t)}

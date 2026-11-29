@@ -72,6 +72,17 @@ describe("DashboardPage", () => {
     expect(screen.getByLabelText("종료 ID")).toHaveValue(10);
   });
 
+  it("opens the scan dialog straight away when sent here with { openScan: true } (the connect toast's 장치 찾기)", async () => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/dashboard", state: { openScan: true } }]}>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    expect(screen.getByLabelText("시작 ID")).toBeInTheDocument();
+  });
+
   it("shows the not-connected empty state with a connect CTA when disconnected and no devices", async () => {
     render(
       <MemoryRouter>

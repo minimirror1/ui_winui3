@@ -30,3 +30,11 @@ export function intToPaddedId(value: number): string {
   const sign = value < 0 ? "-" : "";
   return `${sign}${String(Math.abs(value)).padStart(2, "0")}`;
 }
+
+/**
+ * When something just finished, as `HH:mm` (24-hour) in the viewer's local time with the
+ * language's own separators — the stamp on completion messages ("… · 14:05").
+ */
+export function completedAtText(at: number | Date, language: string): string {
+  return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+}

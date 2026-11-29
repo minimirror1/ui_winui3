@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useEffect, type MouseEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { LayoutDashboard, Settings as SettingsIcon, Stethoscope } from "lucide-react";
@@ -9,6 +9,7 @@ import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
 import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
 import { TitleBar } from "./TitleBar";
+import { useNavigationRequestStore } from "./navigationRequest";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 
@@ -33,6 +34,15 @@ export function AppShell() {
   // `/devices/:id` has no `/dashboard` prefix, so `NavLink`'s own match can't cover it — 현황
   // is still "where you are" when looking at a device's detail, so it highlights for both.
   const isDashboardActive = pathname === "/dashboard" || pathname.startsWith("/devices/");
+
+  // A route asked for from outside the router (a toast action) — through the same leave guard.
+  const navigationRequest = useNavigationRequestStore((state) => state.request);
+  useEffect(() => {
+    const request = navigationRequest && useNavigationRequestStore.getState().take();
+    if (request) {
+      guardLeave(() => navigate(request.to, { state: request.state }));
+    }
+  }, [navigationRequest, guardLeave, navigate]);
 
   // A sidebar link that leaves the operating-hours page drops its unpushed edits, so it asks first (`useLeaveGuard`).
   // Every other page keeps that store reset — clean — so there the click just navigates.
