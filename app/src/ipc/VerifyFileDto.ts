@@ -7,4 +7,9 @@ export type VerifyFileDto = { success: boolean, matched: boolean,
 /**
  * `VerificationResult` — the one line the verification dialog shows.
  */
-resultMessage: string, errorDetail: string, };
+resultMessage: string, errorDetail: string, 
+/**
+ * Structured outcome code for UI localization (`matched | mismatched | failed`); the message fields above stay
+ * for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+ */
+outcome?: string | null, };

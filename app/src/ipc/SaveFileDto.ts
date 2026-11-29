@@ -3,4 +3,9 @@
 /**
  * `SaveFileResponseProjection.SaveFileResponseResult`.
  */
-export type SaveFileDto = { success: boolean, statusMessage: string, errorDetail: string, confirmedPath: string, };
+export type SaveFileDto = { success: boolean, statusMessage: string, errorDetail: string, confirmedPath: string, 
+/**
+ * Structured outcome code for UI localization (`saved | failed | refusedTruncated`); the message fields above stay
+ * for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+ */
+outcome?: string | null, };

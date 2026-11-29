@@ -10,6 +10,115 @@ use crate::proto::{
 };
 use crate::{deserializer, error_text};
 
+// ── 파일 탭 결과 코드 ─────────────────────────────────────────────────
+//
+// 상태 문구(`status_message` 등)는 영어/한국어 원문 그대로 호환·로그용으로 남기고, UI 는 이
+// 코드와 숫자·경로 필드로 ko/en 문장을 만든다. 와이어 형태는 `code()` 의 camelCase 문자열이며
+// `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts` 가 같은 목록을 읽는다.
+
+/// GET_FILES — `device_get_files`' outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileListOutcome {
+    /// The listing arrived with at least one entry.
+    Ok,
+    /// The listing arrived and is empty.
+    Empty,
+    /// No usable listing (no response / bad header / device error).
+    Failed,
+}
+
+impl FileListOutcome {
+    /// The listing outcome for a listing that arrived with `entry_count` entries.
+    #[must_use]
+    pub const fn for_entries(entry_count: usize) -> Self {
+        if entry_count == 0 {
+            Self::Empty
+        } else {
+            Self::Ok
+        }
+    }
+
+    /// camelCase wire code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Empty => "empty",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// GET_FILE — [`evaluate_get_file_response`]'s outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileLoadOutcome {
+    /// Read intact; saving is allowed.
+    Loaded,
+    /// The device cut the content short; saving is blocked.
+    Truncated,
+    /// Nothing usable arrived; saving is blocked.
+    Failed,
+}
+
+impl FileLoadOutcome {
+    /// camelCase wire code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Loaded => "loaded",
+            Self::Truncated => "truncated",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// SAVE_FILE — [`evaluate_save_file_response`] / [`save_refused`]'s outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileSaveOutcome {
+    /// The device confirmed the exact path that was sent.
+    Saved,
+    /// Validation, transport or device failure.
+    Failed,
+    /// Refused before anything was sent: no intact read of this file backs the save
+    /// ([`FileSaveGuard::authorize`]) — the file was truncated, unreadable or never read.
+    RefusedTruncated,
+}
+
+impl FileSaveOutcome {
+    /// camelCase wire code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Saved => "saved",
+            Self::Failed => "failed",
+            Self::RefusedTruncated => "refusedTruncated",
+        }
+    }
+}
+
+/// VERIFY_FILE — [`evaluate_verify_file_response`]'s outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileVerifyOutcome {
+    /// Well-formed answer, content matches.
+    Matched,
+    /// Well-formed answer, content differs.
+    Mismatched,
+    /// No well-formed answer for this path (or the request was invalid).
+    Failed,
+}
+
+impl FileVerifyOutcome {
+    /// camelCase wire code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Matched => "matched",
+            Self::Mismatched => "mismatched",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 /// `FirmwareFileTruncationCheck.TruncationResult`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TruncationResult {
@@ -88,6 +197,8 @@ pub struct GetFileResult {
     pub status_message: String,
     /// Failure detail for `RegisterLoadError("Files", …)`; empty on success.
     pub error_detail: String,
+    /// Structured verdict for the UI.
+    pub outcome: FileLoadOutcome,
 }
 
 /// `LoadFileContentAsync` 의 응답 처리 — 저장 차단 여부까지 정해서 돌려준다.
@@ -121,6 +232,7 @@ pub fn evaluate_get_file_response(
                 save_block_warning: READ_FAILURE_SAVE_BLOCK_WARNING.to_owned(),
                 status_message: format!("Failed to load file content: {detail}"),
                 error_detail: detail,
+                outcome: FileLoadOutcome::Failed,
             };
         }
     };
@@ -139,6 +251,11 @@ pub fn evaluate_get_file_response(
         save_block_warning: truncation.warning_message,
         status_message: format!("Loaded file: {requested_path}"),
         error_detail: String::new(),
+        outcome: if truncation.is_truncated {
+            FileLoadOutcome::Truncated
+        } else {
+            FileLoadOutcome::Loaded
+        },
     }
 }
 
@@ -199,6 +316,8 @@ pub struct SaveFileResponseResult {
     pub error_detail: String,
     /// Path the device confirmed; empty on failure.
     pub confirmed_path: String,
+    /// Structured verdict for the UI.
+    pub outcome: FileSaveOutcome,
 }
 
 /// `DeviceDetailViewModel.TryGetOkPayload` — the payload of a successful response, or the
@@ -255,12 +374,12 @@ pub fn evaluate_save_file_response(
 ) -> SaveFileResponseResult {
     let payload = match try_ok_payload(response_bytes) {
         Ok(payload) => payload,
-        Err(detail) => return failure(&detail),
+        Err(detail) => return save_failure(&detail),
     };
 
     let confirmed_path = deserializer::parse_save_file_response(&payload);
     if confirmed_path != expected_path {
-        return failure("invalid device response.");
+        return save_failure("invalid device response.");
     }
 
     SaveFileResponseResult {
@@ -268,15 +387,29 @@ pub fn evaluate_save_file_response(
         status_message: format!("Saved file: {confirmed_path}"),
         error_detail: String::new(),
         confirmed_path,
+        outcome: FileSaveOutcome::Saved,
     }
 }
 
-fn failure(detail: &str) -> SaveFileResponseResult {
+/// A save that failed (validation, transport or device) — `FilesStatusMessage = $"Failed to
+/// save file: {…}"`.
+#[must_use]
+pub fn save_failure(detail: &str) -> SaveFileResponseResult {
     SaveFileResponseResult {
         success: false,
         status_message: format!("Failed to save file: {detail}"),
         error_detail: detail.to_owned(),
         confirmed_path: String::new(),
+        outcome: FileSaveOutcome::Failed,
+    }
+}
+
+/// A save [`FileSaveGuard::authorize`] refused — nothing was sent to the device.
+#[must_use]
+pub fn save_refused(detail: &str) -> SaveFileResponseResult {
+    SaveFileResponseResult {
+        outcome: FileSaveOutcome::RefusedTruncated,
+        ..save_failure(detail)
     }
 }
 
@@ -292,6 +425,8 @@ pub struct VerifyFileResponseResult {
     pub result_message: String,
     /// Failure detail; empty when [`Self::success`] is true.
     pub error_detail: String,
+    /// Structured verdict for the UI.
+    pub outcome: FileVerifyOutcome,
 }
 
 /// `VerifyFileAsync`'s response handling — the match flag, but only once the response is
@@ -334,15 +469,23 @@ pub fn evaluate_verify_file_response(
             "Content Mismatch".to_owned()
         },
         error_detail: String::new(),
+        outcome: if matched {
+            FileVerifyOutcome::Matched
+        } else {
+            FileVerifyOutcome::Mismatched
+        },
     }
 }
 
-fn verify_failure(detail: &str) -> VerifyFileResponseResult {
+/// A verification that produced no verdict (invalid request, transport or device failure).
+#[must_use]
+pub fn verify_failure(detail: &str) -> VerifyFileResponseResult {
     VerifyFileResponseResult {
         success: false,
         matched: false,
         result_message: format!("Verification failed: {detail}"),
         error_detail: detail.to_owned(),
+        outcome: FileVerifyOutcome::Failed,
     }
 }
 

@@ -18,4 +18,9 @@ errorDetail: string,
  * `MotionFileSummary.CountMotionDataFiles` — `ApplyMotionFileSummary`'s only real value;
  * the same method also resets total duration / created-at, which the caller mirrors.
  */
-motionDataCount: number, };
+motionDataCount: number, 
+/**
+ * Structured outcome code for UI localization (`ok | empty | failed`); the message fields above stay
+ * for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+ */
+outcome?: string | null, };

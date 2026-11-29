@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "@/i18n";
 import {
   apiKeyGetPresence,
   apiKeySet,
@@ -9,8 +10,18 @@ import {
   backendSaveSettings,
 } from "@/ipc/backend";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
+import type { DetailMessage } from "@/lib/detailMessage";
 import { deferred } from "@/test/fixtures";
 import { backendSettingsInitialState, useBackendSettingsStore } from "./backendSettingsStore";
+
+/** A store message as the UI renders it, in the current language. */
+function rendered(message: DetailMessage | null): string | null {
+  return message ? i18n.t(message.key, message.params) : null;
+}
+
+afterEach(async () => {
+  await i18n.changeLanguage("ko");
+});
 
 function settingsDto(overrides: Partial<BackendSettingsDto> = {}): BackendSettingsDto {
   return {
@@ -94,18 +105,38 @@ describe("backendSettingsStore — server-selection cascade", () => {
     await useBackendSettingsStore.getState().selectCountryCode("KR");
 
     expect(useBackendSettingsStore.getState().cascadeStatus).toBe("storesLoaded");
-    expect(useBackendSettingsStore.getState().cascadeMessage).toBe(
-      "해당 국가에 등록된 스토어가 없습니다.",
-    );
+    const message = useBackendSettingsStore.getState().cascadeMessage;
+    expect(message).toEqual({ key: "BackendSettings_Status_NoStoresInCountry" });
+    expect(rendered(message)).toBe("이 나라에 등록된 스토어가 없어요.");
+    await i18n.changeLanguage("en");
+    expect(rendered(message)).toBe("No stores are registered for this country.");
   });
 
-  it("surfaces a transport failure as an explicit error state", async () => {
-    getStoreList.mockRejectedValue(new Error("network unreachable"));
+  it("surfaces a transport failure as an explicit error state, in friendly words with the raw text kept", async () => {
+    const raw = "error sending request for url (https://server.invalid/api/stores?country=KR)";
+    getStoreList.mockRejectedValue(new Error(raw));
 
     await useBackendSettingsStore.getState().selectCountryCode("KR");
 
-    expect(useBackendSettingsStore.getState().cascadeStatus).toBe("error");
-    expect(useBackendSettingsStore.getState().cascadeMessage).toBe("network unreachable");
+    const state = useBackendSettingsStore.getState();
+    expect(state.cascadeStatus).toBe("error");
+    expect(state.cascadeMessage).toEqual({ key: "BackendError_ServerUnreachable", detail: raw });
+    expect(rendered(state.cascadeMessage)).toBe("서버에 연결할 수 없어요. 인터넷 연결과 서버 주소를 확인해 주세요.");
+    await i18n.changeLanguage("en");
+    expect(rendered(state.cascadeMessage)).toBe(
+      "Can't reach the server. Check the internet connection and the server address.",
+    );
+  });
+
+  it("puts a store-detail failure through the same friendly mapping", async () => {
+    getStoreDetail.mockRejectedValue(new Error("backend request timed out"));
+
+    await useBackendSettingsStore.getState().selectStore("store-a");
+
+    const state = useBackendSettingsStore.getState();
+    expect(state.cascadeStatus).toBe("error");
+    expect(state.cascadeMessage?.key).toBe("BackendError_ServerTimeout");
+    expect(state.cascadeMessage?.detail).toBe("backend request timed out");
   });
 
   it("ignores a stale store-detail response superseded by a newer store selection", async () => {
@@ -176,11 +207,52 @@ describe("backendSettingsStore — save / API key", () => {
     await useBackendSettingsStore.getState().save();
 
     const state = useBackendSettingsStore.getState();
-    expect(state.localStatusMessage).toBe(
-      "저장했지만 PC metadata 보고에 실패했습니다. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
+    expect(rendered(state.localStatusMessage)).toBe(
+      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하세요.",
     );
-    expect(state.localStatusDetail).toBe('{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
+    expect(state.localStatusMessage?.detail).toBe('{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
     expect(state.saving).toBe(false);
+    await i18n.changeLanguage("en");
+    expect(rendered(state.localStatusMessage)).toBe(
+      "Saved, but couldn't report the PC information to the server. Authentication failed. Check the API key or Bearer token.",
+    );
+  });
+
+  it("localizes the plain status lines (saved / apply / load-first) in ko and en", async () => {
+    saveSettings.mockResolvedValueOnce({ settings: settingsDto({}), pcSyncOk: true, pcSyncMessage: null });
+    await useBackendSettingsStore.getState().save();
+    const saved = useBackendSettingsStore.getState().localStatusMessage;
+    expect(rendered(saved)).toBe("저장했어요.");
+
+    useBackendSettingsStore.getState().applyServerValues();
+    const loadFirst = useBackendSettingsStore.getState().localStatusMessage;
+    expect(rendered(loadFirst)).toBe("서버에서 스토어와 PC를 먼저 불러와야 적용할 수 있어요.");
+
+    useBackendSettingsStore.setState({
+      storeDetail: {
+        storeId: "s1",
+        storeName: "Seoul",
+        countryCode: "KR",
+        pcs: [],
+        address: null,
+        latitude: null,
+        longitude: null,
+        timezone: null,
+      },
+      pcList: [{ pcId: "p1", pcName: "PC-1", swVersion: null, objects: [] }],
+      selectedPcId: "p1",
+    });
+    useBackendSettingsStore.getState().applyServerValues();
+    const applied = useBackendSettingsStore.getState().localStatusMessage;
+    expect(rendered(applied)).toBe("서버 값을 로컬 설정에 적용했어요.");
+
+    await i18n.changeLanguage("en");
+    expect([rendered(saved), rendered(loadFirst), rendered(applied)]).toEqual([
+      "Saved.",
+      "Load a store and PC from the server first, then apply.",
+      "Applied the server values to the local settings.",
+    ]);
+    expect(JSON.stringify([saved, loadFirst, applied])).not.toMatch(/[가-힣]/);
   });
 
   it("setBackendTasksAllowed just flips the Phase 10 gate flag", () => {
@@ -193,9 +265,23 @@ describe("backendSettingsStore — save / API key", () => {
     saveSettings.mockResolvedValueOnce({ settings: settingsDto({}), pcSyncOk: null, pcSyncMessage: null });
     await expect(useBackendSettingsStore.getState().save()).resolves.toBe(true);
 
-    saveSettings.mockRejectedValueOnce(new Error("disk full"));
+    saveSettings.mockRejectedValueOnce(new Error("failed to write settings file: disk full"));
     await expect(useBackendSettingsStore.getState().save()).resolves.toBe(false);
-    expect(useBackendSettingsStore.getState().localStatusMessage).toBe("disk full");
+    expect(useBackendSettingsStore.getState().localStatusMessage).toEqual({
+      key: "BackendError_SaveFailed",
+      detail: "failed to write settings file: disk full",
+    });
+  });
+
+  it("a failed API-key save shows friendly text, not the raw credential-store error", async () => {
+    apiKeySetMock.mockRejectedValueOnce(new Error("credential store error: no secret service"));
+
+    await useBackendSettingsStore.getState().setApiKey("k");
+
+    const message = useBackendSettingsStore.getState().localStatusMessage;
+    expect(message?.key).toBe("BackendError_ApiKeyStore");
+    expect(message?.detail).toBe("credential store error: no secret service");
+    expect(rendered(message)).not.toContain("credential store");
   });
 });
 
@@ -215,7 +301,7 @@ describe("backendSettingsStore — country allowlist", () => {
       const state = useBackendSettingsStore.getState();
       expect(state.selectedCountryCode).toBe("");
       expect(state.cascadeStatus).toBe("idle");
-      expect(state.cascadeMessage).toBe("");
+      expect(state.cascadeMessage).toBeNull();
     },
   );
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import i18n from "@/i18n";
 import { deviceGetFile, deviceGetFiles, deviceSaveFile, deviceVerifyFile } from "@/ipc/device";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
@@ -128,7 +129,7 @@ describe("FilesTab", () => {
     await openTheFile();
 
     expect(screen.getByRole("alert")).toHaveTextContent("저장 차단됨");
-    expect(screen.getByRole("alert")).toHaveTextContent("11바이트 중 3바이트만 수신했습니다");
+    expect(screen.getByRole("alert")).toHaveTextContent("11바이트 중 3바이트만 받았어요");
     expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
     // 내용은 보여준다 — 막는 것은 쓰기뿐이다.
     expect(screen.getByLabelText("파일 내용")).toHaveValue("Val");
@@ -158,6 +159,61 @@ describe("FilesTab", () => {
     expect(icon?.getAttribute("class")).not.toContain("amber-");
   });
 
+  it("renders the truncated-file warning in English with both byte counts in the en UI", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      getFile.mockResolvedValue(
+        read({
+          outcome: "truncated",
+          content: "Val",
+          receivedBytes: 3,
+          deviceFileSize: 11,
+          isTruncated: true,
+          isSaveBlocked: true,
+          saveBlockWarning: "장치가 파일을 잘라서 보냈습니다. 11바이트 중 3바이트만 수신했습니다.",
+          saveToken: null,
+        }),
+      );
+      render(<FilesTab deviceId={3} />);
+
+      await openTheFile();
+
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Save blocked");
+      expect(alert).toHaveTextContent("only 3 of 11 bytes arrived");
+      expect(alert.textContent).not.toMatch(/[가-힣]/);
+      expect(screen.getByText("Only part of Setting/MT_ST.TXT arrived. Saving is blocked.")).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
+  });
+
+  it("shows a refused save (no intact read) as its own localized line, not the backend's sentence", async () => {
+    getFile.mockResolvedValue(read());
+    saveFile.mockResolvedValue({
+      success: false,
+      statusMessage: "Failed to save file: 이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다.",
+      errorDetail: "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하세요.",
+      confirmedPath: "",
+      outcome: "refusedTruncated",
+    });
+    render(<FilesTab deviceId={3} />);
+    await openTheFile();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+    });
+
+    expect(
+      screen.getByText(
+        "Setting/MT_ST.TXT 파일을 온전히 읽은 기록이 없어 저장하지 않았어요. 파일을 다시 불러온 뒤 저장해 주세요.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/저장을 거부했습니다/)).not.toBeInTheDocument();
+  });
+
   it("warns and disables Save when the content could not be read at all", async () => {
     getFile.mockResolvedValue(
       read({
@@ -176,7 +232,7 @@ describe("FilesTab", () => {
 
     await openTheFile();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("저장이 차단됩니다");
+    expect(screen.getByRole("alert")).toHaveTextContent("온전한지 확인할 수 없어요. 저장을 막았어요.");
     expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "검증" })).toBeEnabled();
   });

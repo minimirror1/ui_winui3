@@ -303,6 +303,10 @@
   "DeviceDetail_Files_VerifyMatch": "The content matches the file on the device.",
   "DeviceDetail_Files_VerifyMismatch": "The content differs from the file on the device.",
   "DeviceDetail_Files_VerifyFailed": "Couldn't compare with the file on the device.",
+  "DeviceDetail_Files_FileLoadedTruncated": "Only part of {{path}} arrived. Saving is blocked.",
+  "DeviceDetail_Files_TruncatedWarning": "The device sent the file cut short: only {{receivedBytes}} of {{deviceFileSize}} bytes arrived. Saving is blocked, because saving now would erase the missing end of the file on the device.",
+  "DeviceDetail_Files_ReadFailureWarning": "The file content couldn't be read, so there's no way to tell whether it's intact. Saving is blocked.",
+  "DeviceDetail_Files_SaveRefusedNotIntact": "Didn't save {{path}}: it hasn't been read intact. Reload the file, then save.",
   "DeviceDetail_Power_UnlockFailed": "Couldn't unlock the relay.",
   "DeviceDetail_Power_Refused": "The device refused to switch the power.",
   "DeviceDetail_Power_Failed": "Couldn't switch the power.",
@@ -409,6 +413,12 @@
   "BackendSettings_LocalId_Header": "Device number",
   "BackendSettings_NotInServerList": "Not in current server list",
   "BackendSettings_MappingEmpty": "No objects yet.",
+  "BackendSettings_Status_NoStoresInCountry": "No stores are registered for this country.",
+  "BackendSettings_Status_LoadServerFirst": "Load a store and PC from the server first, then apply.",
+  "BackendSettings_Status_ServerValuesApplied": "Applied the server values to the local settings.",
+  "BackendSettings_Status_Saved": "Saved.",
+  "BackendSettings_Status_SavedPcSyncFailed": "Saved, but couldn't report the PC information to the server. $t({{reasonKey}})",
+  "BackendSettings_Status_CompareSummary": "{{text}}",
 
 
 

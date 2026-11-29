@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import i18n from "@/i18n";
 import {
   apiKeyGetPresence,
   apiKeySet,
@@ -9,7 +8,9 @@ import {
   backendGetStoreList,
   backendSaveSettings,
 } from "@/ipc/backend";
+import { describeBackendError } from "@/ipc/backendErrors";
 import { parseCountryCode } from "@/lib/countries";
+import { detailMessage, type DetailMessage } from "@/lib/detailMessage";
 import { classifyServerError, serverErrorMessageKey, serverErrorRawDetail } from "@/lib/serverErrorText";
 import type { BackendComparisonDto } from "@/ipc/BackendComparisonDto";
 import type { BackendMappingEntryDto } from "@/ipc/BackendMappingEntryDto";
@@ -51,7 +52,8 @@ interface BackendSettingsState {
   // ── server-selection cascade ──
   selectedCountryCode: string;
   cascadeStatus: CascadeStatus;
-  cascadeMessage: string;
+  /** The cascade's empty/error line, untranslated; `null` when there is nothing to say. */
+  cascadeMessage: DetailMessage | null;
   storeList: BackendStoreSummaryDto[];
   selectedStoreId: string;
   pcList: BackendPcSummaryDto[];
@@ -73,9 +75,11 @@ interface BackendSettingsState {
 
   // ── compare / save ──
   comparison: BackendComparisonDto | null;
-  localStatusMessage: string;
-  /** Raw detail behind `localStatusMessage` for a tooltip — set only for a translated server error. */
-  localStatusDetail: string | null;
+  /**
+   * The local panel's status line, untranslated; `null` when there is nothing to say. Its
+   * `detail` is the raw backend text behind a translated error, for a tooltip.
+   */
+  localStatusMessage: DetailMessage | null;
   saving: boolean;
 
   hydrate: () => Promise<void>;
@@ -103,6 +107,12 @@ type LocalFieldKey =
   | "softwareVersion"
   | "syncIntervalSeconds";
 
+/** A rejected IPC call as friendly text, the raw backend string kept as `detail`. */
+function errorMessage(err: unknown): DetailMessage {
+  const { key, params, detail } = describeBackendError(err instanceof Error ? err.message : String(err));
+  return detailMessage(key, params, detail);
+}
+
 // Re-entrancy guards: a stale cascade response (country/store changed again before the previous
 // fetch returned) is dropped by comparing against the generation that was current when the
 // request started, instead of relying on a boolean "is one in flight" flag.
@@ -126,7 +136,7 @@ export const backendSettingsInitialState = {
 
   selectedCountryCode: "",
   cascadeStatus: "idle" as CascadeStatus,
-  cascadeMessage: "",
+  cascadeMessage: null as DetailMessage | null,
   storeList: [] as BackendStoreSummaryDto[],
   selectedStoreId: "",
   pcList: [] as BackendPcSummaryDto[],
@@ -137,8 +147,7 @@ export const backendSettingsInitialState = {
   backendTasksAllowed: false,
 
   comparison: null as BackendComparisonDto | null,
-  localStatusMessage: "",
-  localStatusDetail: null as string | null,
+  localStatusMessage: null as DetailMessage | null,
   saving: false,
 };
 
@@ -185,7 +194,7 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
     set({
       selectedCountryCode: code,
       cascadeStatus: code ? "loadingStores" : "idle",
-      cascadeMessage: "",
+      cascadeMessage: null,
       storeList: [],
       selectedStoreId: "",
       pcList: [],
@@ -205,19 +214,14 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
       set({
         storeList: stores,
         cascadeStatus: "storesLoaded",
-        // Literal Korean, matching `BackendSettingsViewModel.FetchStoreListAsync` — the WinUI
-        // source hard-codes this message rather than binding it through `resw`, so it stays
-        // Korean regardless of the app's selected language.
-        cascadeMessage: stores.length === 0 ? "해당 국가에 등록된 스토어가 없습니다." : "",
+        // `BackendSettingsViewModel.FetchStoreListAsync` hard-codes this in Korean; localized here.
+        cascadeMessage: stores.length === 0 ? detailMessage("BackendSettings_Status_NoStoresInCountry") : null,
       });
     } catch (err) {
       if (generation !== countryRequestGeneration) {
         return;
       }
-      set({
-        cascadeStatus: "error",
-        cascadeMessage: err instanceof Error ? err.message : String(err),
-      });
+      set({ cascadeStatus: "error", cascadeMessage: errorMessage(err) });
     }
   },
 
@@ -226,7 +230,7 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
     set({
       selectedStoreId: storeId,
       cascadeStatus: storeId ? "loadingDetail" : get().cascadeStatus,
-      cascadeMessage: "",
+      cascadeMessage: null,
       pcList: [],
       selectedPcId: "",
       storeDetail: null,
@@ -246,10 +250,7 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
       if (generation !== storeRequestGeneration) {
         return;
       }
-      set({
-        cascadeStatus: "error",
-        cascadeMessage: err instanceof Error ? err.message : String(err),
-      });
+      set({ cascadeStatus: "error", cascadeMessage: errorMessage(err) });
     }
   },
 
@@ -263,14 +264,13 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
     });
   },
 
-  // Literal Korean status messages below match `BackendSettingsViewModel`'s hard-coded strings
-  // verbatim — the WinUI source never routed these through `resw`, so (like the comparison
-  // messages in `acc_backend::compare`) they stay Korean regardless of the app's language.
+  // `BackendSettingsViewModel` hard-codes these status lines in Korean; they are localized here.
+  // (The comparison summary still comes from `acc_backend::compare` as Korean text.)
   applyServerValues: () => {
     const state = get();
     const pc = state.pcList.find((candidate) => candidate.pcId === state.selectedPcId);
     if (!state.storeDetail || !pc) {
-      set({ localStatusMessage: "서버 값을 먼저 조회해야 비교할 수 있습니다." });
+      set({ localStatusMessage: detailMessage("BackendSettings_Status_LoadServerFirst") });
       return;
     }
 
@@ -281,7 +281,7 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
       pcId: pc.pcId,
       pcName: pc.pcName ?? state.pcName,
       softwareVersion: pc.swVersion ?? state.softwareVersion,
-      localStatusMessage: "서버 값을 로컬 draft에 적용했습니다.",
+      localStatusMessage: detailMessage("BackendSettings_Status_ServerValuesApplied"),
     });
   },
 
@@ -303,9 +303,12 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
         state.storeDetail,
         state.selectedPcId || null,
       );
-      set({ comparison: result, localStatusMessage: result.summaryMessage });
+      set({
+        comparison: result,
+        localStatusMessage: detailMessage("BackendSettings_Status_CompareSummary", { text: result.summaryMessage }),
+      });
     } catch (err) {
-      set({ localStatusMessage: err instanceof Error ? err.message : String(err) });
+      set({ localStatusMessage: errorMessage(err) });
     }
   },
 
@@ -332,18 +335,18 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
         // show a friendly summary and keep the raw text around for a tooltip.
         const category = classifyServerError(null, result.pcSyncMessage);
         set({
-          localStatusMessage: `저장했지만 PC metadata 보고에 실패했습니다. ${i18n.t(serverErrorMessageKey(category))}`,
-          localStatusDetail: serverErrorRawDetail(result.pcSyncMessage),
+          localStatusMessage: detailMessage(
+            "BackendSettings_Status_SavedPcSyncFailed",
+            { reasonKey: serverErrorMessageKey(category) },
+            serverErrorRawDetail(result.pcSyncMessage) ?? undefined,
+          ),
         });
       } else {
-        set({ localStatusMessage: "저장했습니다.", localStatusDetail: null });
+        set({ localStatusMessage: detailMessage("BackendSettings_Status_Saved") });
       }
       return true;
     } catch (err) {
-      set({
-        localStatusMessage: err instanceof Error ? err.message : String(err),
-        localStatusDetail: null,
-      });
+      set({ localStatusMessage: errorMessage(err) });
       return false;
     } finally {
       set({ saving: false });
@@ -354,7 +357,7 @@ export const useBackendSettingsStore = create<BackendSettingsState>((set, get) =
     try {
       set({ apiKeyPresent: await apiKeySet(apiKey) });
     } catch (err) {
-      set({ localStatusMessage: err instanceof Error ? err.message : String(err) });
+      set({ localStatusMessage: errorMessage(err) });
     }
   },
 

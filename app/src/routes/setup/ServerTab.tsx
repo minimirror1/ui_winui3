@@ -41,7 +41,6 @@ export function ServerTab() {
   const save = useBackendSettingsStore((state) => state.save);
   const saving = useBackendSettingsStore((state) => state.saving);
   const localStatusMessage = useBackendSettingsStore((state) => state.localStatusMessage);
-  const localStatusDetail = useBackendSettingsStore((state) => state.localStatusDetail);
   const inWizard = pathname === WIZARD_PATH;
   const step = params.get("step");
 
@@ -71,9 +70,9 @@ export function ServerTab() {
             {localStatusMessage && (
               <span
                 className="max-w-xs text-xs text-[hsl(var(--muted-foreground))]"
-                title={localStatusDetail ?? undefined}
+                title={localStatusMessage.detail}
               >
-                {localStatusMessage}
+                {t(localStatusMessage.key, localStatusMessage.params)}
               </span>
             )}
             <Button type="button" onClick={() => void save()} disabled={saving}>

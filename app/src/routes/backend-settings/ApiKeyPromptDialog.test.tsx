@@ -118,7 +118,9 @@ describe("ApiKeyPromptDialog", () => {
 
   it("keeps the dialog open and shows the error when the save fails", async () => {
     setKey.mockImplementation(async () => {
-      useBackendSettingsStore.setState({ localStatusMessage: "keyring unavailable" });
+      useBackendSettingsStore.setState({
+        localStatusMessage: { key: "BackendError_ApiKeyStore", detail: "credential store error: keyring unavailable" },
+      });
       return false;
     });
     const onClose = vi.fn();
@@ -132,7 +134,9 @@ describe("ApiKeyPromptDialog", () => {
     });
 
     expect(onClose).not.toHaveBeenCalled();
-    const errorText = screen.getByText("keyring unavailable");
+    const errorText = screen.getByText(
+      "API 키를 안전하게 저장하거나 읽지 못했어요. 앱을 다시 시작한 뒤 다시 시도해 보세요.",
+    );
     expect(errorText).toBeInTheDocument();
     expect(errorText.className).toContain("text-[var(--conn-critical)]");
     expect(errorText.className).not.toContain("text-red-500");

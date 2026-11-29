@@ -24,7 +24,7 @@ use tauri::State;
 use ts_rs::TS;
 
 use acc_protocol::deserializer;
-use acc_protocol::firmware::{self, FileSaveGuard};
+use acc_protocol::firmware::{self, FileListOutcome, FileSaveGuard};
 use acc_protocol::serializer::{
     encode_get_file, encode_get_files, encode_save_file, encode_verify_file,
 };
@@ -65,6 +65,10 @@ pub struct FileListingDto {
     /// `MotionFileSummary.CountMotionDataFiles` — `ApplyMotionFileSummary`'s only real value;
     /// the same method also resets total duration / created-at, which the caller mirrors.
     pub motion_data_count: i32,
+    /// Structured outcome code for UI localization (`ok | empty | failed`); the message fields above stay
+    /// for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+    #[ts(optional = nullable)]
+    pub outcome: Option<String>,
 }
 
 /// `LoadFileContentAsync`'s result — the content plus the save verdict.
@@ -89,6 +93,10 @@ pub struct GetFileDto {
     /// The token [`device_save_file`] demands, and `null` whenever saving is blocked. A UI that
     /// loses track of `is_save_blocked` still cannot save without one.
     pub save_token: Option<String>,
+    /// Structured outcome code for UI localization (`loaded | truncated | failed`); the message fields above stay
+    /// for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+    #[ts(optional = nullable)]
+    pub outcome: Option<String>,
 }
 
 /// `SaveFileResponseProjection.SaveFileResponseResult`.
@@ -100,6 +108,10 @@ pub struct SaveFileDto {
     pub status_message: String,
     pub error_detail: String,
     pub confirmed_path: String,
+    /// Structured outcome code for UI localization (`saved | failed | refusedTruncated`); the message fields above stay
+    /// for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+    #[ts(optional = nullable)]
+    pub outcome: Option<String>,
 }
 
 /// `VerifyFileAsync`'s result — `VerificationResult` plus the match flag behind it.
@@ -112,6 +124,10 @@ pub struct VerifyFileDto {
     /// `VerificationResult` — the one line the verification dialog shows.
     pub result_message: String,
     pub error_detail: String,
+    /// Structured outcome code for UI localization (`matched | mismatched | failed`); the message fields above stay
+    /// for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+    #[ts(optional = nullable)]
+    pub outcome: Option<String>,
 }
 
 /// `LoadFilesForDeviceAsync` — GET_FILES as a flat listing.
@@ -145,6 +161,7 @@ pub async fn device_get_files(
                 status_message: format!("Failed to load files: {detail}"),
                 error_detail: detail,
                 motion_data_count: 0,
+                outcome: Some(FileListOutcome::Failed.code().to_owned()),
             })
         }
     };
@@ -169,6 +186,7 @@ pub async fn device_get_files(
         entries: entries.iter().map(FileEntryDto::from).collect(),
         error_detail: String::new(),
         motion_data_count,
+        outcome: Some(FileListOutcome::for_entries(entries.len()).code().to_owned()),
     })
 }
 
@@ -224,6 +242,7 @@ pub async fn device_get_file(
         status_message: result.status_message,
         error_detail: result.error_detail,
         save_token,
+        outcome: Some(result.outcome.code().to_owned()),
     })
 }
 
@@ -242,13 +261,13 @@ pub async fn device_save_file(
     // 앞에서 반드시 풀려야 한다 — 그래서 결과만 꺼내고 가드는 이 문장에서 버린다.
     let authorized = guard(&state).authorize(device_id, &path, &save_token);
     if let Err(detail) = authorized {
-        return Ok(save_failure(&detail));
+        return Ok(SaveFileDto::from(firmware::save_refused(&detail)));
     }
 
     let content_for_device = firmware::normalize_line_endings_for_device(&content);
     let validation = firmware::validate_file_request(&path, &content_for_device);
     if !validation.is_valid {
-        return Ok(save_failure(&validation.error_message));
+        return Ok(SaveFileDto::from(firmware::save_failure(&validation.error_message)));
     }
 
     let target = unicast_target(device_id)?;
@@ -262,12 +281,7 @@ pub async fn device_save_file(
 
     let result = firmware::evaluate_save_file_response(response.as_deref(), &path);
 
-    Ok(SaveFileDto {
-        success: result.success,
-        status_message: result.status_message,
-        error_detail: result.error_detail,
-        confirmed_path: result.confirmed_path,
-    })
+    Ok(SaveFileDto::from(result))
 }
 
 /// `VerifyFileAsync` — VERIFY_FILE against the editor's content.
@@ -284,12 +298,9 @@ pub async fn device_verify_file(
     let content_for_device = firmware::normalize_line_endings_for_device(&content);
     let validation = firmware::validate_file_request(&path, &content_for_device);
     if !validation.is_valid {
-        return Ok(VerifyFileDto {
-            success: false,
-            matched: false,
-            result_message: format!("Verification failed: {}", validation.error_message),
-            error_detail: validation.error_message,
-        });
+        return Ok(VerifyFileDto::from(firmware::verify_failure(
+            &validation.error_message,
+        )));
     }
 
     let target = unicast_target(device_id)?;
@@ -303,12 +314,31 @@ pub async fn device_verify_file(
 
     let result = firmware::evaluate_verify_file_response(response.as_deref(), &path);
 
-    Ok(VerifyFileDto {
-        success: result.success,
-        matched: result.matched,
-        result_message: result.result_message,
-        error_detail: result.error_detail,
-    })
+    Ok(VerifyFileDto::from(result))
+}
+
+impl From<firmware::SaveFileResponseResult> for SaveFileDto {
+    fn from(result: firmware::SaveFileResponseResult) -> Self {
+        Self {
+            success: result.success,
+            status_message: result.status_message,
+            error_detail: result.error_detail,
+            confirmed_path: result.confirmed_path,
+            outcome: Some(result.outcome.code().to_owned()),
+        }
+    }
+}
+
+impl From<firmware::VerifyFileResponseResult> for VerifyFileDto {
+    fn from(result: firmware::VerifyFileResponseResult) -> Self {
+        Self {
+            success: result.success,
+            matched: result.matched,
+            result_message: result.result_message,
+            error_detail: result.error_detail,
+            outcome: Some(result.outcome.code().to_owned()),
+        }
+    }
 }
 
 impl From<&deserializer::FileEntry> for FileEntryDto {
@@ -328,16 +358,6 @@ fn guard<'a>(state: &'a State<'_, AppState>) -> MutexGuard<'a, FileSaveGuard> {
         .file_save_guard
         .lock()
         .expect("file save guard mutex poisoned")
-}
-
-/// `FilesStatusMessage = $"Failed to save file: {…}"` + `RegisterLoadError("Files", …)`.
-fn save_failure(detail: &str) -> SaveFileDto {
-    SaveFileDto {
-        success: false,
-        status_message: format!("Failed to save file: {detail}"),
-        error_detail: detail.to_owned(),
-        confirmed_path: String::new(),
-    }
 }
 
 fn clamp_size(bytes: i64) -> i32 {

@@ -61,7 +61,7 @@ describe("Backend Settings — ServerPanel", () => {
     expect(screen.getByRole("option", { name: "Seoul HQ" })).toBeInTheDocument();
   });
 
-  it("shows the Korean empty-result message when a country has no stores", async () => {
+  it("shows the localized empty-result message when a country has no stores", async () => {
     getStoreList.mockResolvedValue([]);
     render(<ServerPanel />);
 
@@ -69,7 +69,7 @@ describe("Backend Settings — ServerPanel", () => {
       await useBackendSettingsStore.getState().selectCountryCode("KR");
     });
 
-    expect(screen.getByText("해당 국가에 등록된 스토어가 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("이 나라에 등록된 스토어가 없어요.")).toBeInTheDocument();
   });
 
   it("no longer carries the registration wizard or its country-code gate (§D.3)", () => {

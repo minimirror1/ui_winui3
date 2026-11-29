@@ -132,8 +132,10 @@ describe("deviceDetailStore — files", () => {
       await store().selectFile(DEVICE_ID, FILE_A);
 
       expect(store().isFileSaveBlocked).toBe(true);
-      expect(store().fileSaveBlockWarning).toContain("1120");
-      expect(store().fileSaveBlockWarning).toContain("511");
+      expect(store().fileSaveBlockWarning).toEqual({
+        key: "DeviceDetail_Files_TruncatedWarning",
+        params: { deviceFileSize: 1120, receivedBytes: 511 },
+      });
       expect(store().fileSaveToken).toBeNull();
     });
 
@@ -191,7 +193,7 @@ describe("deviceDetailStore — files", () => {
 
       expect(store().isFileSaveBlocked).toBe(true);
       expect(store().fileSaveToken).toBeNull();
-      expect(store().fileSaveBlockWarning).not.toBe("");
+      expect(store().fileSaveBlockWarning).toEqual({ key: "DeviceDetail_Files_ReadFailureWarning" });
     });
 
     it("sends nothing to the device after a failed read", async () => {

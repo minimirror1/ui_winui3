@@ -97,7 +97,9 @@ export function ServerPanel() {
         <p className="text-xs text-[hsl(var(--muted-foreground))]">{t("BackendSettings_Loading")}</p>
       )}
       {!isLoading && cascadeMessage && (
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">{cascadeMessage}</p>
+        <p className="text-sm text-[hsl(var(--muted-foreground))]" title={cascadeMessage.detail}>
+          {t(cascadeMessage.key, cascadeMessage.params)}
+        </p>
       )}
 
       <div className="space-y-2">

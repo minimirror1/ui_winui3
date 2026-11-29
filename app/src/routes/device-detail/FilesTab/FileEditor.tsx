@@ -32,7 +32,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
         {selectedFile?.name ?? t("DeviceDetail_NoFileSelected")}
       </h3>
 
-      {saveBlockWarning !== "" && (
+      {saveBlockWarning && (
         <div
           role="alert"
           className="flex gap-2 rounded-md border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-sm"
@@ -44,7 +44,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
           />
           <div>
             <p className="font-medium">{t("DeviceDetail_FileSaveBlocked")}</p>
-            <p className="text-[hsl(var(--muted-foreground))]">{saveBlockWarning}</p>
+            <p className="text-[hsl(var(--muted-foreground))]">{t(saveBlockWarning.key, saveBlockWarning.params)}</p>
           </div>
         </div>
       )}

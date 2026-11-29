@@ -20,15 +20,19 @@ import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { MotorDto } from "@/ipc/MotorDto";
 import type { RelayLockDto } from "@/ipc/RelayLockDto";
+import { detailMessage as message, type DetailMessage } from "@/lib/detailMessage";
 import { formatPositionDisplay, rawToAngle } from "@/lib/motor";
+import {
+  READ_FAILURE_WARNING,
+  listingStatus,
+  loadSaveBlockWarning,
+  loadStatus,
+  saveStatus,
+  verifyResult,
+} from "@/routes/device-detail/FilesTab/fileOutcomeText";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
 
-/**
- * Mirror of `acc_protocol::firmware::READ_FAILURE_SAVE_BLOCK_WARNING`, for the one failure the
- * backend never gets to judge: the IPC call itself throwing. Keep the two in step.
- */
-const READ_FAILURE_SAVE_BLOCK_WARNING =
-  "파일 내용을 읽지 못해 온전한지 확인할 수 없습니다. 저장이 차단됩니다.";
+export type { DetailMessage };
 
 function toMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -51,29 +55,6 @@ export function canSetPower(
   action: PowerAction,
 ): boolean {
   return isRelayUnlocked && (action === "On" ? !isRelayOn(device) : isRelayOn(device));
-}
-
-/**
- * A status or error line, kept untranslated so the components can render it in the UI language:
- * `t(key, params)`. `detail` is the raw backend/IPC text, shown as-is next to (or folded under)
- * the translated sentence — it is diagnostic, never the sentence itself.
- */
-export interface DetailMessage {
-  key: string;
-  params?: Record<string, string | number>;
-  detail?: string;
-}
-
-function message(
-  key: string,
-  params?: Record<string, string | number>,
-  detail?: string,
-): DetailMessage {
-  return {
-    key,
-    ...(params ? { params } : {}),
-    ...(detail !== undefined && detail !== "" ? { detail } : {}),
-  };
 }
 
 interface DeviceDetailState {
@@ -134,8 +115,8 @@ interface DeviceDetailState {
   isFileLoading: boolean;
   /** `IsFileSaveBlocked` — `CanSaveFile` is its inverse. */
   isFileSaveBlocked: boolean;
-  /** `FileSaveBlockWarning`. */
-  fileSaveBlockWarning: string;
+  /** `FileSaveBlockWarning` — why saving is blocked (truncated / unreadable); `null` when it is not. */
+  fileSaveBlockWarning: DetailMessage | null;
   /** `FilesStatusMessage`. */
   filesStatusMessage: DetailMessage | null;
   /**
@@ -204,7 +185,7 @@ const CLEARED_FILE_SELECTION = {
   fileContent: "",
   fileSaveToken: null as string | null,
   isFileSaveBlocked: false,
-  fileSaveBlockWarning: "",
+  fileSaveBlockWarning: null as DetailMessage | null,
 };
 
 /** `LockRelay()` — the locked state, which is also where every device starts. */
@@ -395,7 +376,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         // `SetFilesFailure` only reports: a listing that did not arrive says nothing about any
         // file, so the tree, the open file and its save authorization all stay as they were.
         if (!listing.success) {
-          const failure = message("DeviceDetail_Files_LoadFailed", undefined, listing.errorDetail);
+          const failure = listingStatus(listing);
           set({ isFileLoading: false, filesStatusMessage: failure, filesLoadError: failure });
           return;
         }
@@ -404,10 +385,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         set({
           isFileLoading: false,
           files: listing.entries,
-          filesStatusMessage:
-            listing.entries.length === 0
-              ? message("DeviceDetail_Files_Empty")
-              : message("DeviceDetail_Files_Loaded", { count: listing.entries.length }),
+          filesStatusMessage: listingStatus(listing),
           filesLoadError: null,
           ...CLEARED_FILE_SELECTION,
           // `ApplyMotionFileSummary` — the listing is where Data Points comes from, and it
@@ -452,11 +430,11 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           isFileLoading: false,
           fileContent: result.content,
           isFileSaveBlocked: result.isSaveBlocked,
-          fileSaveBlockWarning: result.saveBlockWarning,
+          // The backend's `saveBlockWarning` is a fixed Korean sentence; the outcome code and
+          // byte counts rebuild it in the UI language.
+          fileSaveBlockWarning: loadSaveBlockWarning(result),
           fileSaveToken: result.saveToken,
-          filesStatusMessage: result.success
-            ? message("DeviceDetail_Files_FileLoaded", { path: node.path })
-            : message("DeviceDetail_Files_FileLoadFailed", undefined, result.errorDetail),
+          filesStatusMessage: loadStatus(result, node.path),
         });
       } catch (err) {
         const detail = toMessage(err);
@@ -468,7 +446,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         set({
           isFileLoading: false,
           isFileSaveBlocked: true,
-          fileSaveBlockWarning: READ_FAILURE_SAVE_BLOCK_WARNING,
+          fileSaveBlockWarning: READ_FAILURE_WARNING,
           fileSaveToken: null,
           filesStatusMessage: message("DeviceDetail_Files_FileLoadFailed", undefined, detail),
         });
@@ -498,9 +476,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         // 내용·저장 허가를 건드리지 않는다 — 문구에는 경로가 들어 있어 어느 파일의 결과인지
         // 읽을 수 있다.
         set({
-          filesStatusMessage: result.success
-            ? message("DeviceDetail_Files_Saved", { path: result.confirmedPath })
-            : message("DeviceDetail_Files_SaveFailed", undefined, result.errorDetail),
+          filesStatusMessage: saveStatus(result, selectedFile.path),
         });
       } catch (err) {
         if (!isCurrent()) return;
@@ -523,15 +499,10 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         const result = await deviceVerifyFile(deviceId, selectedFile.path, fileContent);
         if (!isCurrent()) return;
         if (result.success) {
-          set({
-            verificationResult: message(
-              result.matched ? "DeviceDetail_Files_VerifyMatch" : "DeviceDetail_Files_VerifyMismatch",
-            ),
-            isVerificationDialogOpen: true,
-          });
+          set({ verificationResult: verifyResult(result), isVerificationDialogOpen: true });
           return;
         }
-        const failure = message("DeviceDetail_Files_VerifyFailed", undefined, result.errorDetail);
+        const failure = verifyResult(result);
         set({
           verificationResult: failure,
           isVerificationDialogOpen: true,

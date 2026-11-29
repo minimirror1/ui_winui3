@@ -78,7 +78,8 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
           }
         });
     } else {
-      setError(useBackendSettingsStore.getState().localStatusMessage);
+      const failure = useBackendSettingsStore.getState().localStatusMessage;
+      setError(failure ? t(failure.key, failure.params) : "");
     }
   };
 

@@ -24,4 +24,9 @@ saveBlockWarning: string, statusMessage: string, errorDetail: string,
  * The token [`device_save_file`] demands, and `null` whenever saving is blocked. A UI that
  * loses track of `is_save_blocked` still cannot save without one.
  */
-saveToken: string | null, };
+saveToken: string | null, 
+/**
+ * Structured outcome code for UI localization (`loaded | truncated | failed`); the message fields above stay
+ * for compatibility and logs. See `app/src/routes/device-detail/FilesTab/fileOutcomeText.ts`.
+ */
+outcome?: string | null, };
