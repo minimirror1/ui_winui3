@@ -560,6 +560,57 @@ describe("theme tokens: status tones (q10-c4-4)", () => {
   });
 });
 
+/**
+ * q10-c9-C (reaudit-c8 §3): field outlines, the DayTimeline hours bar, the motor error badge, and no
+ * text dimming while the dashboard scans.
+ */
+const INPUT_BORDER = "hsl(var(--input-border))";
+const C9_TEXT_PAIRS: Pair[] = [
+  { fg: "#ffffff", bg: "var(--conn-motor-error)", use: "MotorGrid 오류 badge label (white on the error fill)" },
+];
+const C9_INDICATOR_PAIRS: Pair[] = [
+  { fg: INPUT_BORDER, bg: BACKGROUND, use: "Input / Select / TimeInput24 / textarea outline on the page" },
+  { fg: INPUT_BORDER, bg: CARD, use: "Input / Select / TimeInput24 / textarea outline on a card" },
+  { fg: "var(--ops-server-accent)", bg: MUTED, use: "DayTimeline on-screen hours bar (solid) on its --muted track" },
+  { fg: "var(--ops-server-accent)", bg: BACKGROUND, use: "DayTimeline hours bar edge on the page" },
+];
+
+describe("theme tokens: field outlines, timeline bar, motor error badge (q10-c9-C)", () => {
+  const cases = (pairs: Pair[]) =>
+    THEMES.flatMap((theme) => pairs.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })));
+
+  it.each(cases(C9_TEXT_PAIRS))("$name is at least 4.5:1 with margin (>= 5)", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(5);
+  });
+
+  it.each(cases(C9_INDICATOR_PAIRS))("$name is at least 3:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  it("catches the pre-fix values: --border outline, accent bar at opacity-70, white on #dc3545", () => {
+    // A field outlined with the card --border (1.27:1 light, 1.34:1 dark).
+    for (const theme of THEMES) {
+      expect(contrast(APP_CSS, theme, "hsl(var(--border))", BACKGROUND), theme).toBeLessThan(UI_AA);
+    }
+    // The light bar was the legacy accent #16a34a at opacity-70 over --muted: 2.10:1.
+    const vars = themeVars(APP_CSS, "light");
+    const track = parseColor(MUTED, vars);
+    const bar = over({ ...parseColor("#16a34a", vars), a: 0.7 }, track);
+    const ratio = (luminance(track) + 0.05) / (luminance(bar) + 0.05);
+    expect(ratio).toBeLessThan(UI_AA);
+    expect(contrast(":root { --e: #dc3545; }", "light", "#ffffff", "var(--e)")).toBeLessThan(5);
+  });
+
+  it("the old scanning dim (opacity-60) would have taken card text below 4.5:1 in both themes", () => {
+    for (const theme of THEMES) {
+      expect(
+        contrast(APP_CSS, theme, MUTED_FOREGROUND, CARD, { opacity: 0.6, behind: BACKGROUND }),
+        theme,
+      ).toBeLessThan(TEXT_AA);
+    }
+  });
+});
+
 /** Every selector the global keyboard focus rule must cover (q10-c4-3). */
 const FOCUS_TARGETS = [
   "button",

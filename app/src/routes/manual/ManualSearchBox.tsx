@@ -94,7 +94,7 @@ export function ManualSearchBox({
         onKeyDown={handleKeyDown}
         placeholder={t("Manual_SearchPlaceholder")}
         aria-label={t("Manual_SearchPlaceholder")}
-        className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+        className="w-full rounded-md border border-input-border bg-background px-2 py-1 text-sm"
       />
       {open && results.length === 0 && (
         <div role="status" className="mt-2 px-2 text-xs text-muted-foreground">

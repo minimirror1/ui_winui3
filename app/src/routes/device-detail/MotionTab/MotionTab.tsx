@@ -284,7 +284,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
               type="text"
               value={fileName}
               onChange={(event) => setFileName(event.target.value)}
-              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+              className="rounded-md border border-input-border bg-background px-2 py-1 text-sm"
             />
 
             <Button onClick={handleSend} disabled={busy}>

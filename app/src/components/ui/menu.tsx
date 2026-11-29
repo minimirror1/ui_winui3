@@ -16,6 +16,9 @@ export interface MenuItem {
  * listener (e.g. `shell/StopAllButton.tsx`'s global Escape handler), so by the time that listener
  * sees the same keystroke, `event.defaultPrevented` is already true and it does not also open the
  * stop-all confirm dialog.
+ *
+ * Selecting an item and clicking outside also return focus to the trigger (an outside click only
+ * when the clicked element didn't take focus), so a Dialog opened from an item restores focus there.
  */
 export function Menu({
   label,
@@ -47,6 +50,15 @@ export function Menu({
     const handlePointerDown = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false);
+        // The clicked element takes focus itself if it can; if it can't, focus would be left on
+        // <body> (the focused item just unmounted), so hand it back to the trigger once the
+        // browser's own mousedown focus handling has run.
+        window.setTimeout(() => {
+          const active = document.activeElement;
+          if ((active === null || active === document.body) && triggerRef.current?.isConnected) {
+            triggerRef.current.focus();
+          }
+        });
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -130,8 +142,11 @@ export function Menu({
               tabIndex={-1}
               disabled={item.disabled}
               onClick={() => {
-                item.onSelect();
+                // Trigger first, then onSelect: a Dialog the item opens records
+                // `document.activeElement` as its opener, and this item is about to unmount.
                 close();
+                triggerRef.current?.focus();
+                item.onSelect();
               }}
               className={cn(
                 "block w-full rounded-md px-2 py-1.5 text-left text-sm",

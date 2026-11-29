@@ -39,7 +39,7 @@ export function DayTimeline({ server, device }: { server: OpsDayHours; device: O
           key={`server-${span[0]}`}
           className={cn(
             "absolute top-0 h-3 rounded-sm",
-            invalid ? "bg-[var(--ops-diff)]" : "bg-[var(--ops-server-accent)] opacity-70",
+            invalid ? "bg-[var(--ops-diff)]" : "bg-[var(--ops-server-accent)]",
           )}
           style={spanStyle(span)}
         />

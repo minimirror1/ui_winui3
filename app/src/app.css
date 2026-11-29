@@ -39,6 +39,7 @@
   --color-muted: hsl(var(--muted));
   --color-muted-foreground: hsl(var(--muted-foreground));
   --color-border: hsl(var(--border));
+  --color-input-border: hsl(var(--input-border));
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
   --color-danger-foreground: hsl(var(--danger-foreground));
@@ -65,6 +66,9 @@
   --card: 0 0% 100%;
   --foreground: 240 10% 4%;
   --border: 240 6% 90%;
+  /* Outline of text fields, selects and textareas (q10-c9-C): --border is 1.27:1, too faint to find a
+     control by (WCAG 1.4.11). 3.98:1 on the page/card, 3.46:1 on --muted. Cards keep --border. */
+  --input-border: 240 5% 52%;
   /*
    * 50% (was 60%): white on 217 91% 60% was 3.63:1 for the Button/chip/selected-row label and for
    * links. At 221 83% 50% it is 5.78:1 on the page, 5.02:1 on --muted, and the label stays >= 4.8:1
@@ -110,7 +114,7 @@
   /* Light status colors double as TEXT (header badges, PowerTab, compare counts), so light uses
      darker variants that clear 4.5:1 on --background/--card/--muted; `.dark` restores the legacy hex. */
   --conn-connected: #107c41; /* BoolToColorBrushConverter: connected — legacy #4cc980 (2.1:1 on white) */
-  --conn-motor-error: #dc3545; /* MotorErrorBrushConverter: error */
+  --conn-motor-error: #c82333; /* MotorErrorBrushConverter: error — legacy #dc3545 was 4.53:1 under white */
   --conn-success: var(--status-ready); /* relay unlocked (BoolToRelayLockBrush) */
   --conn-neutral: #6b7280; /* ThemeAwareBrushes.NeutralBrush — light */
   /* Light: darker than the WinUI #4ade80 / #fbbf24 / #ef4444 / #9ca3af (1.7 / 1.7 / 3.8 / 2.5:1 as
@@ -131,7 +135,9 @@
   --ops-server-panel-border: #22c55e; /* OpsServerPanelBorderBrush */
   --ops-device-panel-border: #60a5fa; /* OpsDevicePanelBorderBrush */
   /* OperatingHoursSyncPage.xaml ThemeDictionaries (Phase 43, SERVER/DEVICE accent foreground) — light. */
-  --ops-server-accent: #16a34a; /* OpsServerAccentBrush */
+  /* Drawn solid as the DayTimeline hours bar (q10-c9-C): legacy #16a34a at opacity-70 was 2.10:1 on
+     its --muted track; green-700 is 4.36:1. */
+  --ops-server-accent: #15803d; /* OpsServerAccentBrush */
   --ops-device-accent: #2563eb; /* OpsDeviceAccentBrush */
   /* OperatingHoursSyncPage.xaml static Border Background literals, NOT ThemeDictionary keys (Phase 52).
      Same hex both themes — WinUI hardcodes these, they are not ThemeResources. */
@@ -275,6 +281,7 @@
   --card: 240 10% 4%;
   --foreground: 0 0% 98%;
   --border: 240 4% 16%;
+  --input-border: 240 5% 45%; /* 3.89:1 on the page/card */
   /* 64% (was 60%): link text on --muted (callouts, table heads) was 4.09:1. The label flips to the
      page's near-black — white on this blue would be 3.2:1 — which is 5.26:1 even under opacity hover. */
   --primary: 217 91% 64%;

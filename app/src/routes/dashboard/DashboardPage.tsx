@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/EmptyState";
 import { HelpButton } from "@/components/HelpButton";
 import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
-import { cn } from "@/lib/cn";
 import { useTauriEvent } from "@/lib/useTauriEvent";
 import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
 import { summarizeDevices } from "@/lib/deviceSummary";
@@ -202,11 +201,11 @@ export default function DashboardRoute() {
         />
       )}
 
+      {/* No dimming while a scan runs (q10-c9-C): opacity-60 took card text to ~2:1. The pulsing
+          skeletons show the scan; aria-busy tells assistive tech the list is still filling. */}
       <div
-        className={cn(
-          "grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4",
-          isScanning && "opacity-60",
-        )}
+        aria-busy={isScanning || undefined}
+        className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
       >
         {rows.map((row) =>
           row.device ? (

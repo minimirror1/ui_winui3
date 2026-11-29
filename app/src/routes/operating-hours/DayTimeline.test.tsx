@@ -19,6 +19,11 @@ describe("DayTimeline", () => {
     expect(pieces(container, SERVER_BAR)).toEqual([["43.75%", "43.75%"]]);
   });
 
+  it("draws the server bar solid, not faded (opacity-70 was 2.10:1 on the light track, q10-c9-C)", () => {
+    const { container } = render(<DayTimeline server={hours(630, 1260)} device={null} />);
+    expect(container.querySelector(SERVER_BAR)?.className).not.toMatch(/opacity/);
+  });
+
   it("is hidden from assistive tech", () => {
     const { container } = render(<DayTimeline server={hours(630, 1260)} device={hours(630, 1260)} />);
     expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");

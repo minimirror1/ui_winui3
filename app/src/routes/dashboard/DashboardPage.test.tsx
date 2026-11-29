@@ -316,6 +316,53 @@ describe("DashboardPage", () => {
     expect(screen.getByText("저장 장치 목록 편집")).toBeInTheDocument();
   });
 
+  it.each([
+    ["Esc", () => fireEvent.keyDown(document, { key: "Escape" })],
+    ["닫기", () => fireEvent.click(screen.getByRole("button", { name: "닫기" }))],
+  ])("⋯ → 저장 목록 편집 → %s returns focus to the ⋯ button (q10-c9-C)", async (_name, closeEditor) => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    const trigger = screen.getByRole("button", { name: "목록 관리" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "저장 목록 편집" }));
+    const editor = screen.getByRole("dialog");
+    expect(editor).toContainElement(document.activeElement as HTMLElement);
+
+    closeEditor();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("does not dim the device grid while scanning; marks it aria-busy instead (q10-c9-C)", async () => {
+    useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+    useDeviceStore.setState({
+      devices: { 1: makeDevice({ id: 1 }) },
+      order: [1],
+      isScanning: true,
+      scanProgress: { scanned: 1, total: 3, progress: 33 },
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    const grid = screen.getAllByTestId("device-card-skeleton")[0].parentElement!;
+    expect(grid).toHaveAttribute("aria-busy", "true");
+    expect(grid.className).not.toMatch(/opacity/);
+
+    act(() => useDeviceStore.setState({ isScanning: false, scanProgress: null }));
+    expect(grid).not.toHaveAttribute("aria-busy");
+  });
+
   it("⋯ menu's save-from-scan is disabled with no devices", async () => {
     render(
       <MemoryRouter>
