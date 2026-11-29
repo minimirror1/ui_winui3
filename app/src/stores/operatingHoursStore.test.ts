@@ -1800,6 +1800,173 @@ describe("useOperatingHoursStore", () => {
     });
   });
 
+  describe("an answer that arrives after the page was reset", () => {
+    const state = () => useOperatingHoursStore.getState();
+    /** Every field as `reset()` left it — functions included, they never change. */
+    let fresh: ReturnType<typeof state>;
+
+    function leavePage() {
+      state().reset();
+      fresh = { ...state() };
+    }
+
+    beforeEach(async () => {
+      opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
+      await state().loadFromServer();
+      deviceGetOperatingHours.mockResolvedValue({ success: true, schedule: schedule(), message: "OK" });
+    });
+
+    it("a send to every device writes nothing and reads no device back", async () => {
+      const pending = deferred<OperatingHoursWriteResultDto[]>();
+      opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+      const sending = state().sendToAllDevices();
+      expect(state().isBatchInProgress).toBe(true);
+
+      leavePage();
+      pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
+      await sending;
+
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(state()).toStrictEqual(fresh);
+      expect(state().isBatchInProgress).toBe(false);
+      expect(state().batchSendResults).toEqual([]);
+      expect(state().batchResultMessage).toBe("");
+    });
+
+    it("a send to every device that fails writes no error and reads no device back", async () => {
+      const pending = deferred<OperatingHoursWriteResultDto[]>();
+      opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+      const sending = state().sendToAllDevices();
+
+      leavePage();
+      pending.reject(new Error("Not connected to a serial port"));
+      await sending;
+
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(state()).toStrictEqual(fresh);
+    });
+
+    it("a send to the current device writes nothing and reads no device back", async () => {
+      const pending = deferred<OperatingHoursWriteResultDto>();
+      opsSendToDevice.mockReturnValueOnce(pending.promise);
+      const sending = state().sendToCurrentDevice();
+      expect(state().deviceSending).toBe(true);
+
+      leavePage();
+      pending.resolve({ deviceId: 1, success: true, checksum: 1, message: "OK" });
+      await sending;
+
+      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(state()).toStrictEqual(fresh);
+      expect(state().deviceSendResult).toBeNull();
+    });
+
+    it("a compare of every device opens no results", async () => {
+      const pending = deferred<OperatingHoursCompareResultDto[]>();
+      opsCompareDeviceRange.mockReturnValueOnce(pending.promise);
+      const comparing = state().compareAllDevices();
+
+      leavePage();
+      pending.resolve([{ deviceId: 1, status: "match", days: [], message: "OK" }]);
+      await comparing;
+
+      expect(state()).toStrictEqual(fresh);
+      expect(state().compareOpen).toBe(false);
+      expect(state().compareResults).toEqual([]);
+    });
+
+    it("a compare of the current device opens no results", async () => {
+      const pending = deferred<OperatingHoursCompareResultDto>();
+      opsCompareDevice.mockReturnValueOnce(pending.promise);
+      const comparing = state().compareCurrentDevice();
+
+      leavePage();
+      pending.resolve({ deviceId: 1, status: "diff", days: [], message: "OK" });
+      await comparing;
+
+      expect(state()).toStrictEqual(fresh);
+    });
+
+    it("a server load leaves the default rows", async () => {
+      const pending = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValueOnce(pending.promise);
+      const loading = state().loadFromServer();
+
+      leavePage();
+      pending.resolve({ ...LOADED_FROM_SERVER, schedule: schedule({ storeId: "store-9" }) });
+      await loading;
+
+      expect(state()).toStrictEqual(fresh);
+      expect(state().loadStatus).toBe("idle");
+      expect(state().schedule).toBeNull();
+      expect(state().serverDays.every((day) => day.openMinutes === 540 && day.closeMinutes === 1320 && !day.isClosed)).toBe(true);
+    });
+
+    it("a save to the server leaves the default rows", async () => {
+      const pending = deferred<OperatingHoursLoadResultDto>();
+      opsPushToServer.mockReturnValueOnce(pending.promise);
+      const saving = state().pushToServer();
+
+      leavePage();
+      pending.resolve({ ...LOADED_FROM_SERVER, schedule: schedule({ checksum: 456 }) });
+      await saving;
+
+      expect(state()).toStrictEqual(fresh);
+      expect(state().pushing).toBe(false);
+    });
+
+    it("without a reset, a send still reads the current device back", async () => {
+      const pending = deferred<OperatingHoursWriteResultDto[]>();
+      opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
+      const sending = state().sendToAllDevices();
+
+      pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
+      await sending;
+
+      expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+      expect(deviceGetOperatingHours).toHaveBeenCalledWith(1);
+      expect(state().batchResultMessage).toBe("1/1");
+      expect(state().deviceStatusBadge).toBe("ok");
+    });
+  });
+
+  describe("overlapping server loads", () => {
+    const state = () => useOperatingHoursStore.getState();
+
+    it("the last one started wins, even when an older one answers after it", async () => {
+      const older = deferred<OperatingHoursLoadResultDto>();
+      const newer = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+      const loadingOlder = state().loadFromServer();
+      const loadingNewer = state().loadFromServer();
+
+      newer.resolve({ ...LOADED_FROM_SERVER, schedule: schedule({ checksum: 2 }) });
+      await loadingNewer;
+      older.resolve(LOAD_FAILED);
+      await loadingOlder;
+
+      expect(state().loadStatus).toBe("loaded");
+      expect(state().schedule?.checksum).toBe(2);
+    });
+
+    it("an older one answering first leaves the newer one loading", async () => {
+      const older = deferred<OperatingHoursLoadResultDto>();
+      const newer = deferred<OperatingHoursLoadResultDto>();
+      opsLoadFromServer.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+      const loadingOlder = state().loadFromServer();
+      const loadingNewer = state().loadFromServer();
+
+      older.resolve({ ...LOADED_FROM_SERVER, schedule: schedule({ checksum: 1 }) });
+      await loadingOlder;
+      expect(state().loadStatus).toBe("loading");
+      expect(state().schedule).toBeNull();
+
+      newer.resolve({ ...LOADED_FROM_SERVER, schedule: schedule({ checksum: 2 }) });
+      await loadingNewer;
+      expect(state().schedule?.checksum).toBe(2);
+    });
+  });
+
   it("reset drops every field back to its default", () => {
     useOperatingHoursStore.setState({ storeId: "x", loadStatus: "loaded", compareOpen: true });
 

@@ -186,6 +186,31 @@ export interface OpsDeviceSendResult {
 let deviceReadSeq = 0;
 
 /**
+ * Moves on with every `reset()` — the page unmounting — and never goes back. An async action takes
+ * its value when it starts and checks it after each await: once it has moved, the page that started
+ * the action is gone, so the answer is dropped without a `set()` and without the read-back of the
+ * current device that a send normally ends with — no device traffic after the operator has left.
+ * Kept out of the state for the same reason as `deviceReadSeq`. `applyBatchProgress` has no check:
+ * it is driven by `ops://batch-progress` events, not by an await, and the page stops listening
+ * when it unmounts. A batch the backend is still running when the page is opened again does reach
+ * the new page's listener and moves `batchDone`/`batchTotal`, but nothing shows them then:
+ * `isBatchInProgress` stays `false` in the fresh state.
+ */
+let storeEpoch = 0;
+
+/** A check for the action that calls it: whether `reset()` has run since then (see `storeEpoch`). */
+function leftSince(): () => boolean {
+  const epoch = storeEpoch;
+  return () => epoch !== storeEpoch;
+}
+
+/**
+ * Numbers every `loadFromServer` call: only the latest one started may write its answer, so an
+ * older, slower load cannot land over a newer one. Never rewound, like `deviceReadSeq`.
+ */
+let serverLoadSeq = 0;
+
+/**
  * What the pane holds about a device — rows, badge, read status, timestamp — once another device
  * is selected: none of it is about the new one, and a read of the previous one still in flight
  * must not fill it in. Moves `deviceReadSeq` on, which is what drops that read.
@@ -361,9 +386,15 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   loadFromServer: async () => {
+    const left = leftSince();
+    const loadSeq = (serverLoadSeq += 1);
+    const isStale = () => left() || loadSeq !== serverLoadSeq;
     set({ loadStatus: "loading", serverSavedAt: null });
     try {
       const result = await opsLoadFromServer();
+      if (isStale()) {
+        return;
+      }
       if (!result.success || !result.schedule) {
         set({ loadStatus: "error", serverStatusMessage: result.message, serverStatusCode: result.code ?? null });
         return;
@@ -380,6 +411,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       });
       get().refreshDeviceDiffs();
     } catch (error) {
+      if (isStale()) {
+        return;
+      }
       set({ loadStatus: "error", serverStatusMessage: messageOf(error), serverStatusCode: null });
     }
   },
@@ -391,9 +425,13 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     if (selectHasInvalidDays(get())) {
       return;
     }
+    const left = leftSince();
     set({ pushing: true });
     try {
       const result = await opsPushToServer(toDayDtos(get().serverDays));
+      if (left()) {
+        return;
+      }
       if (!result.success || !result.schedule) {
         set({
           pushing: false,
@@ -418,6 +456,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       });
       get().refreshDeviceDiffs();
     } catch (error) {
+      if (left()) {
+        return;
+      }
       set({ pushing: false, serverSavedAt: null, loadStatus: "error", serverStatusMessage: messageOf(error), serverStatusCode: null });
     }
   },
@@ -645,15 +686,22 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
       return;
     }
     const deviceId = get().currentDeviceId;
+    const left = leftSince();
     set({ deviceSending: true });
     try {
       const result = await opsSendToDevice(deviceId, toDayDtos(get().serverDays));
+      if (left()) {
+        return;
+      }
       set({
         deviceSending: false,
         deviceSendMessage: result.message,
         deviceSendResult: { deviceId, success: result.success, message: result.message },
       });
     } catch (error) {
+      if (left()) {
+        return;
+      }
       const message = messageOf(error);
       set({ deviceSending: false, deviceSendMessage: message, deviceSendResult: { deviceId, success: false, message } });
     }
@@ -668,6 +716,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     // `SendToAllDevicesAsync` — `BatchTotal = total; BatchDone = 0;` before the write, so the
     // bar starts empty and the `ops://batch-progress` events fill it.
     const total = Math.abs(deviceRangeTo - deviceRangeFrom) + 1;
+    const left = leftSince();
     set({
       isBatchInProgress: true,
       batchLabel: "send",
@@ -679,6 +728,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
     });
     try {
       const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
+      if (left()) {
+        return;
+      }
       const okCount = results.filter((result) => result.success).length;
       set({
         isBatchInProgress: false,
@@ -687,6 +739,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         batchSendResults: results.map(({ deviceId, success }) => ({ deviceId, success })),
       });
     } catch (error) {
+      if (left()) {
+        return;
+      }
       set({ isBatchInProgress: false, batchError: messageOf(error) });
     }
     await get().loadCurrentDevice();
@@ -697,9 +752,13 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   applyBatchProgress: (payload) => set({ batchDone: payload.done, batchTotal: payload.total }),
 
   compareCurrentDevice: async () => {
+    const left = leftSince();
     set({ compareBusy: true });
     try {
       const result = await opsCompareDevice(get().currentDeviceId, toDayDtos(get().serverDays));
+      if (left()) {
+        return;
+      }
       set({
         compareBusy: false,
         compareOpen: true,
@@ -708,6 +767,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         compareFinishedAt: null,
       });
     } catch (error) {
+      if (left()) {
+        return;
+      }
       set({
         compareBusy: false,
         compareOpen: true,
@@ -727,9 +789,13 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
 
   compareAllDevices: async () => {
     const { deviceRangeFrom, deviceRangeTo } = get();
+    const left = leftSince();
     set({ isBatchInProgress: true, batchLabel: "compare", batchError: "" });
     try {
       const results = await opsCompareDeviceRange(deviceRangeFrom, deviceRangeTo, toDayDtos(get().serverDays));
+      if (left()) {
+        return;
+      }
       set({
         isBatchInProgress: false,
         compareOpen: true,
@@ -738,6 +804,9 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
         compareFinishedAt: Date.now(),
       });
     } catch (error) {
+      if (left()) {
+        return;
+      }
       set({ isBatchInProgress: false, batchError: messageOf(error) });
     }
   },
@@ -751,6 +820,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   },
 
   reset: () => {
+    storeEpoch += 1;
     deviceReadSeq += 1;
     set({ ...initialState, serverDays: defaultServerDays(), deviceDays: emptyDeviceDays() });
   },
