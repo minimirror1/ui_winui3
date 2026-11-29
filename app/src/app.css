@@ -36,6 +36,16 @@
   --muted: 240 6% 94%;
   /* 43% (was 46%): 4.22:1 on --muted failed AA for the secondary text on hovered/selected rows. */
   --muted-foreground: 240 4% 43%;
+  /*
+   * Focus ring (global `:focus-visible` rule below): a --ring outline outside a --ring-halo band in
+   * the page color, so the ring always sits on the halo (5.78:1 light / 6.29:1 dark) and the halo
+   * separates it from a filled --primary/--danger control. Indirection, so `.dark` needs no restating.
+   */
+  --ring: var(--primary);
+  --ring-halo: var(--background);
+  /* Switch off track. --border was 1.27:1 on the page; this is 4.93:1 on the page, 4.28:1 on --muted,
+     and the white thumb is 4.93:1 on it. */
+  --switch-off: 240 5% 46%;
   /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. */
   --serial-tx: 221 83% 53%;
   --serial-rx: 163 94% 24%;
@@ -232,6 +242,8 @@
   --primary-foreground: 240 10% 4%;
   --muted: 240 4% 16%;
   --muted-foreground: 240 5% 65%;
+  /* 4.99:1 on the page, 3.73:1 on --muted; the white thumb is 3.98:1 on it (3.16:1 on --primary). */
+  --switch-off: 240 5% 52%;
   /* DarkTxBrush / DarkRxBrush. */
   --serial-tx: 209 57% 63%;
   --serial-rx: 155 42% 60%;
@@ -344,6 +356,42 @@ body {
   transition:
     background-color 150ms ease,
     color 150ms ease;
+}
+
+/*
+ * One keyboard focus indicator for every interactive element (q10-c4-3) — components do not add their
+ * own `focus-visible:ring-*`. `:focus-visible` only, so a mouse click shows nothing (text fields match it
+ * on click too, which is the webview's own rule). The halo is a box-shadow filling the outline offset
+ * with the page color: ring and halo keep 3:1 against each other and against a filled primary/danger
+ * button or a dark/muted surface (`test/theme-contrast.test.ts`). `@layer base` so a Tailwind utility
+ * can still override it deliberately. No transition of its own; the reduced-motion block below zeroes
+ * the `transition-colors` some controls carry.
+ */
+@layer base {
+  button:focus-visible,
+  a:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="switch"]:focus-visible,
+  [role="menuitem"]:focus-visible,
+  summary:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px hsl(var(--ring-halo));
+  }
+}
+
+/*
+ * WCAG 2.4.11: a page's sticky header (`data-sticky-header`, SetupPage's title + tabs) would cover a
+ * control that keyboard focus scrolls to under it. Reserve its height at the top of the shell's
+ * scrolling <main>.
+ */
+main:has([data-sticky-header]) {
+  scroll-padding-top: 7rem;
 }
 
 /*
@@ -663,11 +711,6 @@ select optgroup {
 
 .manual-guide-steps li[data-active] {
   background-color: color-mix(in srgb, var(--manual-guide-accent) 14%, transparent);
-}
-
-.manual-guide-steps li:focus-visible {
-  outline: 2px solid hsl(var(--primary));
-  outline-offset: 1px;
 }
 
 .manual-guide-step-number {

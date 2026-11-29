@@ -486,7 +486,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
               aria-label={t("RegWizard_Store_ListLabel")}
               aria-activedescendant={selectedId ? `wizard-store-${selectedId}` : undefined}
               onKeyDown={onListKeyDown}
-              className="max-h-72 overflow-y-auto rounded-md border border-[hsl(var(--border))] outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]"
+              className="max-h-72 overflow-y-auto rounded-md border border-[hsl(var(--border))]"
             >
               {visible.map((store) => {
                 const selected = store.storeId === selectedId;

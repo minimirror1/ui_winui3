@@ -222,6 +222,9 @@ const DANGER = "var(--danger)";
 const DANGER_FOREGROUND = "hsl(var(--danger-foreground))";
 const STATUS_OFFLINE = "var(--status-offline)";
 const HOVER_OPACITY = 0.9;
+const SWITCH_OFF = "hsl(var(--switch-off))";
+const RING = "hsl(var(--ring))";
+const RING_HALO = "hsl(var(--ring-halo))";
 
 /**
  * Text on popup surfaces, hovered/selected rows, buttons, links and the status bar — must meet AA
@@ -257,11 +260,20 @@ const TEXT_PAIRS: Pair[] = [
   { fg: FOREGROUND, bg: "var(--titlebar-caption-hover)", use: "Minimize / Maximize glyph on hover" },
 ];
 
-/** Focus ring / active-row outline (`--primary`) and the switch thumb against what they sit on. */
+/** Focus ring + halo, active-row outline (`--primary`), and the switch track/thumb against what they sit on. */
 const INDICATOR_PAIRS: Pair[] = [
   { fg: PRIMARY, bg: BACKGROUND, use: "focus ring on the page / a popup" },
   { fg: PRIMARY, bg: MUTED, use: "active suggestion outline on its --muted fill" },
   { fg: "#ffffff", bg: PRIMARY, use: "Switch thumb on a checked track" },
+  // q10-c4-3: the switch off track and the global focus ring (--ring outline around a --ring-halo band).
+  { fg: SWITCH_OFF, bg: BACKGROUND, use: "Switch off track on the page / a card" },
+  { fg: SWITCH_OFF, bg: MUTED, use: "Switch off track on a --muted row" },
+  { fg: "#ffffff", bg: SWITCH_OFF, use: "Switch thumb on the off track" },
+  { fg: RING, bg: RING_HALO, use: "focus ring on its halo" },
+  { fg: RING, bg: BACKGROUND, use: "focus ring outer edge on the page / a card" },
+  { fg: RING, bg: MUTED, use: "focus ring outer edge on a --muted surface" },
+  { fg: RING_HALO, bg: PRIMARY, use: "focus halo against a filled primary Button / selected row" },
+  { fg: RING_HALO, bg: DANGER, use: "focus halo against a filled danger Button" },
 ];
 
 describe("app.css: color-scheme and native <option> colors", () => {
@@ -318,6 +330,16 @@ describe("theme tokens: text pairs on popups, buttons, links, status bar and hov
 
   it.each(cases(INDICATOR_PAIRS))("$name is at least 3:1", ({ theme, pair }) => {
     expect(ratio(theme, pair), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  it("catches the pre-fix switch off track (--border, 1.27:1) and a bare --primary ring on a primary fill", () => {
+    for (const theme of THEMES) {
+      expect(contrast(APP_CSS, theme, "hsl(var(--border))", BACKGROUND), theme).toBeLessThan(UI_AA);
+      // Why the halo exists: without it the ring touches the fill it has to stand out from.
+      expect(contrast(APP_CSS, theme, RING, PRIMARY), theme).toBeLessThan(UI_AA);
+    }
+    // The white thumb vanished on the light --border track (dark's near-black track was fine).
+    expect(contrast(APP_CSS, "light", "#ffffff", "hsl(var(--border))")).toBeLessThan(UI_AA);
   });
 
   it("catches the pre-fix light --muted-foreground (4.22:1 on --muted)", () => {
@@ -491,5 +513,82 @@ describe("theme tokens: status / accent colors as text and indicators (q10-c3-1)
     expect(
       contrast(APP_CSS, "light", MUTED_FOREGROUND, CARD, { opacity: 0.6, behind: BACKGROUND }),
     ).toBeLessThan(TEXT_AA);
+  });
+});
+
+/** Every selector the global keyboard focus rule must cover (q10-c4-3). */
+const FOCUS_TARGETS = [
+  "button",
+  "a",
+  '[role="button"]',
+  '[role="tab"]',
+  '[role="switch"]',
+  '[role="menuitem"]',
+  "summary",
+  "input",
+  "select",
+  "textarea",
+  '[tabindex]:not([tabindex="-1"])',
+];
+
+/** Innermost rules (no nested braces) as selector lists + declarations, in source order. */
+function rules(css: string): { selectors: string[]; body: Map<string, string> }[] {
+  return [...stripComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+    selectors: match[1].split(",").map((selector) => selector.trim().replace(/\s+/g, " ")),
+    body: declarations(match[2]),
+  }));
+}
+
+function focusRule(css: string) {
+  return rules(css).find((rule) => rule.selectors.includes("button:focus-visible"));
+}
+
+describe("app.css: one global :focus-visible ring (q10-c4-3)", () => {
+  it("covers every interactive selector with a 2px --ring outline, a 2px offset and a --ring-halo band", () => {
+    const rule = focusRule(APP_CSS);
+    expect(rule, "no rule with button:focus-visible").toBeDefined();
+    expect(rule?.selectors).toEqual(FOCUS_TARGETS.map((target) => `${target}:focus-visible`));
+    expect(rule?.body.get("outline")).toBe("2px solid hsl(var(--ring))");
+    expect(rule?.body.get("outline-offset")).toBe("2px");
+    expect(rule?.body.get("box-shadow")).toBe("0 0 0 2px hsl(var(--ring-halo))");
+    expect(rule?.body.has("transition")).toBe(false);
+  });
+
+  it("uses :focus-visible only — no :focus rule that would ring a mouse click", () => {
+    const plainFocus = rules(APP_CSS).flatMap((rule) => rule.selectors).filter((s) => /:focus(?![-\w])/.test(s));
+    expect(plainFocus).toEqual([]);
+  });
+
+  it("sits in @layer base, so a Tailwind utility can still override it deliberately", () => {
+    const css = stripComments(APP_CSS);
+    const layer = css.indexOf("@layer base");
+    expect(layer).toBeGreaterThanOrEqual(0);
+    expect(css.indexOf("button:focus-visible")).toBeGreaterThan(layer);
+  });
+
+  it("defines --ring and --ring-halo in :root (dark resolves through --primary / --background)", () => {
+    for (const theme of THEMES) {
+      const vars = themeVars(APP_CSS, theme);
+      expect(vars.get("--ring"), theme).toBe("var(--primary)");
+      expect(vars.get("--ring-halo"), theme).toBe("var(--background)");
+    }
+  });
+
+  it("zeroes transitions under prefers-reduced-motion (covers transition-colors on focused controls)", () => {
+    const block = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/.exec(stripComments(APP_CSS))?.[1];
+    expect(block).toBeDefined();
+    expect(declarations(/\{([^{}]*)\}/.exec(block ?? "")?.[1] ?? "").get("transition-duration")).toBe(
+      "0.01ms !important",
+    );
+  });
+
+  it("reserves a sticky page header's height when focus scrolls <main> (WCAG 2.4.11)", () => {
+    const rule = rules(APP_CSS).find((r) => r.selectors.includes("main:has([data-sticky-header])"));
+    expect(rule?.body.get("scroll-padding-top")).toBe("7rem");
+  });
+
+  it("is rejected for the pre-fix stylesheet (only a manual-guide focus rule)", () => {
+    const preFix = `.manual-guide-steps li:focus-visible { outline: 2px solid hsl(var(--primary)); }`;
+    expect(focusRule(preFix)).toBeUndefined();
   });
 });

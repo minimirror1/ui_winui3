@@ -4,7 +4,7 @@ import { useTrafficStore } from "@/stores/trafficStore";
 import { ActivityDot } from "./ActivityDot";
 
 const rowClass =
-  "flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-[hsl(var(--muted))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]";
+  "flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-[hsl(var(--muted))]";
 
 /**
  * Serial and server TX/RX dots pinned to the bottom of the sidebar. Same colours and store flags
