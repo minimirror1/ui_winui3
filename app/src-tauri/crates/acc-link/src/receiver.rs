@@ -6,8 +6,8 @@
 
 use crate::crc16;
 use crate::fragment::{
-    done, FragmentHeader, FragmentType, NackMessage, CRC_SIZE, HEADER_SIZE, MAX_NACK_ROUNDS,
-    VERSION,
+    done, FragmentHeader, FragmentType, NackMessage, CRC_SIZE, HEADER_SIZE, MAX_MESSAGE_SIZE,
+    MAX_NACK_ROUNDS, VERSION,
 };
 use crate::session::{Millis, SessionManager};
 
@@ -39,6 +39,31 @@ pub enum DropReason {
         /// Bytes actually available between header and CRC.
         available: usize,
     },
+    /// The first fragment of a message claims `frag_cnt == 0`. C# treats the empty bitmap as
+    /// complete and delivers a `total_len` zero buffer; no session is opened instead.
+    ZeroFragmentCount {
+        /// Message id from the header.
+        msg_id: u16,
+    },
+    /// The first fragment of a message claims `total_len > MAX_MESSAGE_SIZE`, which the
+    /// transmitter never sends. Dropped before anything is allocated.
+    MessageTooLarge {
+        /// Message id from the header.
+        msg_id: u16,
+        /// `total_len` from the header.
+        total_len: u32,
+    },
+    /// The first fragment of a message claims a `total_len` that `frag_cnt` fragments can never
+    /// carry: more than `frag_cnt * 255` bytes (`payload_len` is a `u8`), or more fragments than
+    /// bytes (a non-empty message never has an empty fragment; an empty one is a single fragment).
+    InconsistentFragmentGeometry {
+        /// Message id from the header.
+        msg_id: u16,
+        /// `total_len` from the header.
+        total_len: u32,
+        /// `frag_cnt` from the header.
+        frag_cnt: u16,
+    },
     /// All fragments were present but `ReassembleMessage` still failed.
     ReassemblyFailed {
         /// Message id that could not be rebuilt.
@@ -49,6 +74,33 @@ pub enum DropReason {
         /// Message id that was given up on.
         msg_id: u16,
     },
+}
+
+/// Why the first fragment of a message must not open an RX session, if it must not.
+///
+/// The bounds are what a real sender can produce: the transmitter refuses messages over
+/// [`MAX_MESSAGE_SIZE`] (the firmware's own cap is 4096), an empty message is one fragment, and a
+/// fragment carries at most `u8::MAX` payload bytes and, unless the message is empty, at least one.
+fn reject_new_session(header: &FragmentHeader) -> Option<DropReason> {
+    let msg_id = header.msg_id;
+    let total_len = header.total_len;
+    let frag_cnt = header.frag_cnt;
+    if frag_cnt == 0 {
+        return Some(DropReason::ZeroFragmentCount { msg_id });
+    }
+    if total_len as usize > MAX_MESSAGE_SIZE {
+        return Some(DropReason::MessageTooLarge { msg_id, total_len });
+    }
+    let most_bytes = u32::from(frag_cnt) * u32::from(u8::MAX);
+    let most_fragments = total_len.max(1);
+    if total_len > most_bytes || u32::from(frag_cnt) > most_fragments {
+        return Some(DropReason::InconsistentFragmentGeometry {
+            msg_id,
+            total_len,
+            frag_cnt,
+        });
+    }
+    None
 }
 
 /// Something the caller must act on or forward.
@@ -239,6 +291,16 @@ impl FragmentReceiver {
         if header.version != VERSION {
             events.push(RxEvent::Dropped(DropReason::UnknownVersion(header.version)));
             return events;
+        }
+
+        // The header is untrusted wire input and the first fragment fixes the session's shape,
+        // so vet it before a session (and later a `total_len` buffer) exists. Fragments for an
+        // existing session are still matched against the stored, already vetted values.
+        if sessions.rx_session(header.msg_id).is_none() {
+            if let Some(reason) = reject_new_session(&header) {
+                events.push(RxEvent::Dropped(reason));
+                return events;
+            }
         }
 
         let session = sessions.get_or_create_rx_session(

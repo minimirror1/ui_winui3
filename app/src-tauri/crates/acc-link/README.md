@@ -54,6 +54,15 @@ become values:
   `reassemble_message` return `None`; C# throws `ArgumentException` out of the RX path in both
   cases. `FragmentHeader::read_from` likewise returns `None` instead of throwing
   `IndexOutOfRangeException`.
+- **The first fragment's header is vetted before a session opens.** C# trusts the wire `u32`
+  `total_len` (allocating up to 4 GiB at reassembly) and completes a `frag_cnt == 0` session at
+  once with a zero buffer and a DONE. `FragmentReceiver` now drops such a fragment, opening no
+  session: `DropReason::ZeroFragmentCount`, `DropReason::MessageTooLarge` (`total_len >
+  MAX_MESSAGE_SIZE`, the limit the transmitter already enforces; the firmware's own cap is 4096),
+  and `DropReason::InconsistentFragmentGeometry` (`total_len > frag_cnt * 255`, or more fragments
+  than bytes for a non-empty message). An empty message is `frag_cnt = 1, total_len = 0` and still
+  passes. Later fragments of an open session are matched against its stored values as before. The
+  clamp lives here rather than in `acc-xbee`, which forwards RF payloads untouched.
 
 ## C# behaviour reproduced on purpose
 
@@ -69,7 +78,8 @@ become values:
   with `fragment_type()` for the typed view.
 - **A short `total_len` leaves a zero tail**, because C# allocates `new byte[TotalLen]` and never
   shrinks it.
-- **`frag_cnt == 0` counts as complete**, since the C# `foreach` over an empty bitmap is vacuous.
+- **`frag_cnt == 0` counts as complete** in `SessionManager::is_rx_complete`, since the C#
+  `foreach` over an empty bitmap is vacuous. The receiver never opens such a session (see above).
 - **The 11th NACK round drops the session** on both sides: C# increments first, then compares
   `> MaxNackRounds`, so exactly 10 rounds are served.
 
@@ -82,9 +92,6 @@ become values:
   nothing remembers the id, so a replayed full fragment set rebuilds and re-delivers it. Pinned
   by `tests/loopback.rs::duplicates_within_a_session_are_ignored_but_a_replay_redelivers`.
   De-duplication belongs with the response correlator in `acc-xbee`.
-- **`total_len` is unbounded at reassembly.** It is a wire `u32`, and neither C# nor this port
-  checks it against `MAX_MESSAGE_SIZE` before allocating. Clamping it is `acc-xbee`'s call, since
-  it owns the untrusted input.
 - **Pacing, the cleanup tick, and the DONE wait are not driven here.** `acc-xbee` must send the
   plan with its delays, tick `cleanup_expired_sessions`, route `RxEvent`s between the two halves,
   and time out a send after `SESSION_TIMEOUT_MS`. `tests/loopback.rs` shows the wiring.

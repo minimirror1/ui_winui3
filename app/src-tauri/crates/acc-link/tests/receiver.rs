@@ -1,7 +1,12 @@
 //! Fragment reception: CRC failures, duplicates, reassembly and NACK generation.
 
-use acc_link::fragment::{done, FragmentType, MAX_NACK_ROUNDS};
+use acc_link::crc16;
+use acc_link::fragment::{
+    done, FragmentHeader, FragmentType, MAX_MESSAGE_SIZE, MAX_NACK_ROUNDS, MAX_PAYLOAD_SIZE,
+    VERSION,
+};
 use acc_link::receiver::DropReason;
+use acc_link::transmitter::{MAX_CONFIGURABLE_PAYLOAD_SIZE, MIN_PAYLOAD_SIZE};
 use acc_link::{FragmentReceiver, FragmentTransmitter, NackMessage, RxEvent, SessionManager};
 
 const PEER: u64 = 0x0013_A200_4001_1223;
@@ -314,4 +319,176 @@ fn reset_stats_zeroes_the_counters() {
     assert_eq!(rx.crc_failures(), 0);
     assert_eq!(rx.nacks_sent(), 0);
     assert_eq!(rx.messages_completed(), 0);
+}
+
+/// A CRC-valid data fragment with an arbitrary header, for headers no transmitter would write.
+fn raw_fragment(
+    msg_id: u16,
+    total_len: u32,
+    frag_idx: u16,
+    frag_cnt: u16,
+    payload: &[u8],
+) -> Vec<u8> {
+    let header = FragmentHeader {
+        version: VERSION,
+        frame_type: FragmentType::Data as u8,
+        msg_id,
+        total_len,
+        frag_idx,
+        frag_cnt,
+        payload_len: payload.len() as u8,
+    };
+    let mut frame = header.to_bytes().to_vec();
+    frame.extend_from_slice(payload);
+    crc16::append(&mut frame);
+    frame
+}
+
+#[test]
+fn a_zero_fragment_count_is_dropped_without_a_message_or_done() {
+    let mut sessions = SessionManager::new();
+    let mut rx = FragmentReceiver::new();
+
+    let events = rx.process_rf_data(
+        &mut sessions,
+        &raw_fragment(7, 1_000_000, 0, 0, b"abc"),
+        PEER,
+        0,
+    );
+
+    assert_eq!(
+        events,
+        vec![RxEvent::Dropped(DropReason::ZeroFragmentCount {
+            msg_id: 7
+        })]
+    );
+    assert_eq!(sessions.session_counts(), (0, 0), "no session is created");
+    assert_eq!(rx.messages_completed(), 0);
+}
+
+#[test]
+fn a_total_len_over_the_message_limit_is_dropped_before_allocating() {
+    let mut sessions = SessionManager::new();
+    let mut rx = FragmentReceiver::new();
+
+    // Before the clamp this single fragment completed and handed up a 50 MB zero buffer.
+    let events = rx.process_rf_data(
+        &mut sessions,
+        &raw_fragment(8, 50_000_000, 0, 1, b"abc"),
+        PEER,
+        0,
+    );
+
+    assert_eq!(
+        events,
+        vec![RxEvent::Dropped(DropReason::MessageTooLarge {
+            msg_id: 8,
+            total_len: 50_000_000,
+        })]
+    );
+    assert_eq!(sessions.session_counts(), (0, 0), "no session is created");
+}
+
+#[test]
+fn one_byte_over_the_message_limit_is_dropped_even_with_a_plausible_fragment_count() {
+    let total_len = (MAX_MESSAGE_SIZE + 1) as u32;
+    let frag_cnt = (MAX_MESSAGE_SIZE + 1).div_ceil(MAX_PAYLOAD_SIZE) as u16;
+    let mut sessions = SessionManager::new();
+    let mut rx = FragmentReceiver::new();
+
+    let events = rx.process_rf_data(
+        &mut sessions,
+        &raw_fragment(9, total_len, 0, frag_cnt, &[0u8; MAX_PAYLOAD_SIZE]),
+        PEER,
+        0,
+    );
+
+    assert_eq!(
+        events,
+        vec![RxEvent::Dropped(DropReason::MessageTooLarge {
+            msg_id: 9,
+            total_len
+        })]
+    );
+    assert_eq!(sessions.session_counts(), (0, 0));
+}
+
+#[test]
+fn a_header_no_fragment_geometry_can_fill_is_dropped() {
+    // Two fragments carry at most 2 * 255 bytes (`payload_len` is a u8), so 1,000 cannot be met;
+    // five fragments cannot each carry a byte of a 3-byte message.
+    for (total_len, frag_cnt) in [(1_000u32, 2u16), (3, 5), (0, 2)] {
+        let mut sessions = SessionManager::new();
+        let mut rx = FragmentReceiver::new();
+
+        let events = rx.process_rf_data(
+            &mut sessions,
+            &raw_fragment(10, total_len, 0, frag_cnt, b"a"),
+            PEER,
+            0,
+        );
+
+        assert_eq!(
+            events,
+            vec![RxEvent::Dropped(DropReason::InconsistentFragmentGeometry {
+                msg_id: 10,
+                total_len,
+                frag_cnt,
+            })],
+            "total_len={total_len} frag_cnt={frag_cnt}"
+        );
+        assert_eq!(sessions.session_counts(), (0, 0));
+    }
+}
+
+#[test]
+fn a_message_of_exactly_the_limit_still_reassembles_at_every_payload_size() {
+    let data: Vec<u8> = (0..MAX_MESSAGE_SIZE).map(|i| (i % 251) as u8).collect();
+    for payload_size in [
+        MIN_PAYLOAD_SIZE,
+        MAX_PAYLOAD_SIZE,
+        MAX_CONFIGURABLE_PAYLOAD_SIZE,
+    ] {
+        let frames = frames(&data, payload_size);
+        let mut sessions = SessionManager::new();
+        let mut rx = FragmentReceiver::new();
+
+        let mut events = Vec::new();
+        for frame in &frames {
+            events.extend(rx.process_rf_data(&mut sessions, frame, PEER, 0));
+        }
+
+        assert!(
+            !events.iter().any(|e| matches!(e, RxEvent::Dropped(_))),
+            "payload {payload_size}: nothing dropped"
+        );
+        assert_eq!(
+            events.last(),
+            Some(&RxEvent::MessageReceived {
+                data: data.clone(),
+                source_address: PEER,
+            }),
+            "payload {payload_size}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_message_is_one_fragment_of_zero_bytes_and_still_delivers() {
+    let frames = frames(&[], 30);
+    assert_eq!(frames.len(), 1);
+    let header = FragmentHeader::read_from(&frames[0]).expect("header");
+    assert_eq!((header.total_len, header.frag_cnt), (0, 1));
+
+    let mut sessions = SessionManager::new();
+    let mut rx = FragmentReceiver::new();
+    let events = rx.process_rf_data(&mut sessions, &frames[0], PEER, 0);
+
+    assert_eq!(
+        events.last(),
+        Some(&RxEvent::MessageReceived {
+            data: Vec::new(),
+            source_address: PEER,
+        })
+    );
 }
