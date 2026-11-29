@@ -9,11 +9,13 @@ import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
 import { MotionTransferIndicator } from "./MotionTransferIndicator";
 import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
+import { StatusAnnouncer } from "./StatusAnnouncer";
 import { TitleBar } from "./TitleBar";
 import { useMotionTransferEvents } from "./useMotionTransferEvents";
 import { useNavigationRequestStore } from "./navigationRequest";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
+import { useStatusAnnouncements } from "./useStatusAnnouncements";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -33,6 +35,7 @@ export function AppShell() {
   useMotionTransferEvents();
   useSpacePlayPause();
   useHelpHotkey();
+  useStatusAnnouncements();
 
   // `/devices/:id` has no `/dashboard` prefix, so `NavLink`'s own match can't cover it — 현황
   // is still "where you are" when looking at a device's detail, so it highlights for both.
@@ -102,6 +105,7 @@ export function AppShell() {
           </ErrorBoundary>
         </main>
       </div>
+      <StatusAnnouncer />
       <HelpSheet />
       {leaveDialog}
     </div>

@@ -296,21 +296,17 @@ describe("Motion transfer survives leaving the tab", () => {
 });
 
 describe("MotionTransferIndicator", () => {
+  // Started/finished announcements moved to the shell's StatusAnnouncer (useStatusAnnouncements.test.tsx).
   it("shows direction + percent while active, links to the device's files tab, and disappears after", async () => {
     await mount();
-    const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("");
     expect(screen.queryByText(/모션 전송 중/)).not.toBeInTheDocument();
 
     const push = await startPush();
     expect(screen.getByRole("button", { name: "모션 전송 중 0%" })).toBeInTheDocument();
-    expect(status).toHaveTextContent("모션 파일 'clip.bin' 전송을 시작했어요.");
 
     await setTab(false);
     await emitProgress({ transferredBytes: 3_440, totalBytes: 8_192 });
     expect(screen.getByRole("button", { name: "모션 전송 중 42%" })).toBeInTheDocument();
-    // No announcement per tick: the live region text is unchanged by progress.
-    expect(status).toHaveTextContent("모션 파일 'clip.bin' 전송을 시작했어요.");
 
     fireEvent.click(screen.getByRole("button", { name: "모션 전송 중 42%" }));
     expect(onNavigate).toHaveBeenCalledWith("/devices/3?tab=files");
@@ -319,7 +315,7 @@ describe("MotionTransferIndicator", () => {
       push.resolve(pushDto());
     });
     expect(screen.queryByRole("button", { name: /모션 전송 중/ })).not.toBeInTheDocument();
-    expect(status).toHaveTextContent("모션 파일 'clip.bin' 작업이 끝났어요.");
+    expect(useMotionTransferStore.getState().lastFinished).toEqual({ direction: "push", name: "clip.bin", outcome: "ok" });
   });
 });
 

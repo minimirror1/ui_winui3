@@ -46,6 +46,13 @@ export interface MotionMessage {
   params?: Record<string, string>;
 }
 
+/** How a transfer ended: `ok` = stored/verified, `cancelled` = the user stopped it, else `failed`. */
+export type MotionOutcome = "ok" | "failed" | "cancelled";
+
+function outcomeOf(result: { success: boolean; cancelled: boolean }): MotionOutcome {
+  return result.success ? "ok" : result.cancelled ? "cancelled" : "failed";
+}
+
 /** Which file a successful result was for and when it came back (`Date.now()`). */
 export interface TransferDone {
   name: string;
@@ -102,7 +109,7 @@ interface MotionTransferState {
   /** One at a time, app-wide: the backend has a single serial link. */
   active: ActiveMotionTransfer | null;
   /** The most recently finished transfer, for the shell's one-shot "finished" announcement. */
-  lastFinished: { direction: "pull" | "push"; name: string } | null;
+  lastFinished: { direction: "pull" | "push"; name: string; outcome: MotionOutcome } | null;
   results: Record<number, DeviceMotionResults>;
   pull: (deviceId: number, path: string, name: string, listedSize: number) => Promise<void>;
   push: (deviceId: number, file: File, name: string) => Promise<void>;
@@ -142,8 +149,8 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
     });
   }
 
-  function finish(direction: "pull" | "push", name: string) {
-    set({ active: null, lastFinished: { direction, name } });
+  function finish(direction: "pull" | "push", name: string, outcome: MotionOutcome) {
+    set({ active: null, lastFinished: { direction, name, outcome } });
   }
 
   function errorText(err: unknown) {
@@ -163,10 +170,12 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
       patchResults(deviceId, { pullResult: null, pullError: null });
       // The listing's size is the only total available until the end-of-file chunk arrives.
       begin(deviceId, "pull", name, listedSize);
+      let outcome: MotionOutcome = "failed";
       try {
         const result = await devicePullMotionFile(deviceId, path);
         if (gen !== generation) return;
         patchResults(deviceId, { pullResult: result, pullDone: { name, at: Date.now() } });
+        outcome = outcomeOf(result);
         // `crcMatches` is false on a cancel as well as on a mismatch, so a cancelled pull never
         // writes a half-assembled file to disk.
         if (result.crcMatches) {
@@ -178,7 +187,7 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
           pullError: { key: "DeviceDetail_Motion_pullError", params: { message: errorText(err) } },
         });
       }
-      finish("pull", name);
+      finish("pull", name, outcome);
     },
 
     push: async (deviceId, file, name) => {
@@ -198,6 +207,7 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
 
       const gen = generation;
       begin(deviceId, "push", trimmedName, file.size);
+      let outcome: MotionOutcome = "failed";
       try {
         const buffer = await file.arrayBuffer();
         const bytes = Array.from(new Uint8Array(buffer));
@@ -209,13 +219,14 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
           pushDone: { name: trimmedName, at: Date.now() },
           listingVersion: previous.listingVersion + (result.matched ? 1 : 0),
         });
+        outcome = outcomeOf(result);
       } catch (err) {
         if (gen !== generation) return;
         patchResults(deviceId, {
           pushError: { key: "DeviceDetail_Motion_pushError", params: { message: errorText(err) } },
         });
       }
-      finish("push", trimmedName);
+      finish("push", trimmedName, outcome);
     },
 
     /**
