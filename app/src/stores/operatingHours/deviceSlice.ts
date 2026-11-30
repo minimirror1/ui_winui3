@@ -234,6 +234,9 @@ export const createDeviceSlice: OpsSlice<
             status: "error",
             days: [],
             message: messageOf(error),
+            deviceTimezoneOffsetMinutes: null,
+            expectedTimezoneOffsetMinutes: null,
+            timezoneOffsetMismatch: false,
           },
         ],
       });

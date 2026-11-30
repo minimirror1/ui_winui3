@@ -237,6 +237,10 @@ The result appears in a dialog.
   - If everything matches: **Device schedule fully matches the server.**
   - If not: **Differences found in N day(s).** followed, per day, by **Server (UI)** ·
     **Device** · **Differences** (**Closed status** / **Open time** / **Close time**).
+  - If the device's time zone offset differs from the one a send would write now (a DST change,
+    say), it is a mismatch even when every day matches: a line names both offsets, along with
+    **Days match, but the time zone offset differs**. A day the device did not report shows
+    **No device data** under the differences.
   - If it cannot be reached: **Failed to communicate with the device.**
 - All devices: **Device comparison results (batch)** — with a summary below it such as
   **3 / 5 match · 1 mismatch · 1 no response**.

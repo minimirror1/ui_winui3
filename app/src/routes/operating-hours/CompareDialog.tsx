@@ -11,6 +11,7 @@ import type { OperatingHoursCompareDayDto } from "@/ipc/OperatingHoursCompareDay
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey } from "./dayMeta";
+import { formatOffset } from "@/lib/time";
 import { minutesToTimeInputValue } from "./time";
 
 const STATUS_LABEL_KEY: Record<string, string> = {
@@ -23,6 +24,7 @@ const DIFF_FIELD_LABEL_KEY: Record<string, string> = {
   closed: "OperatingHours_Compare_DiffField_Closed",
   open: "OperatingHours_Compare_DiffField_Open",
   close: "OperatingHours_Compare_DiffField_Close",
+  missing: "OperatingHours_Compare_DiffField_Missing",
 };
 
 function dayValueText(
@@ -49,12 +51,14 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
   const summary =
     result.status === "match"
       ? t("OperatingHours_Compare_Summary_Match")
-      : result.status === "diff"
-        ? t("OperatingHours_Compare_Summary_Diff", {
+      : result.status === "diff" && diffDays.length === 0
+        ? t("OperatingHours_Compare_Summary_OffsetOnly")
+        : result.status === "diff"
+          ? t("OperatingHours_Compare_Summary_Diff", {
             count: diffDays.length,
-            days: diffDays.map((day) => t(dayLabelKey(day.dayOfWeek))).join(", "),
-          })
-        : t("OperatingHours_Compare_Summary_Error");
+              days: diffDays.map((day) => t(dayLabelKey(day.dayOfWeek))).join(", "),
+            })
+          : t("OperatingHours_Compare_Summary_Error");
 
   return (
     <div className="rounded-md border border-border">
@@ -78,6 +82,15 @@ function DeviceRow({ result }: { result: OperatingHoursCompareResultDto }) {
             <ChevronRight size={16} aria-hidden="true" />
           ))}
       </button>
+
+      {result.timezoneOffsetMismatch && (
+        <p className="border-t border-border px-3 py-2 text-xs" style={{ color: opsDiffDayTextBrush(true) }}>
+          {t("OperatingHours_Compare_OffsetMismatch", {
+            device: formatOffset(result.deviceTimezoneOffsetMinutes ?? 0),
+            expected: formatOffset(result.expectedTimezoneOffsetMinutes ?? 0),
+          })}
+        </p>
+      )}
 
       {expanded && result.days.length > 0 && (
         <div className="space-y-1 border-t border-border px-3 py-2">
@@ -142,13 +155,15 @@ export function CompareDialog() {
             diff: diffCount,
             error: errorCount,
           })
-        : compareResults[0].status === "diff"
-          ? t("OperatingHours_Compare_Footer_Diff", {
-              count: compareResults[0].days.filter((day) => day.isDiff).length,
-            })
-          : compareResults[0].status === "match"
-            ? t("OperatingHours_Compare_Footer_MatchSingle")
-            : t("OperatingHours_Compare_Footer_ErrorSingle");
+        : compareResults[0].status === "diff" && !compareResults[0].days.some((day) => day.isDiff)
+          ? t("OperatingHours_Compare_Summary_OffsetOnly")
+          : compareResults[0].status === "diff"
+            ? t("OperatingHours_Compare_Footer_Diff", {
+                count: compareResults[0].days.filter((day) => day.isDiff).length,
+              })
+            : compareResults[0].status === "match"
+              ? t("OperatingHours_Compare_Footer_MatchSingle")
+              : t("OperatingHours_Compare_Footer_ErrorSingle");
 
   return (
     <Dialog open={compareOpen} onOpenChange={closeCompare} size="lg">

@@ -28,10 +28,10 @@
 //! macro, an `include!`d file), so review a change to the send path as well.
 //!
 //! **Diff detection is minute-based**, not a string round trip: both the device panel's per-day
-//! highlight and the compare dialog's diff fields come from [`day_diff_fields`], which compares
-//! `OperatingHoursDay`'s typed `open_minutes`/`close_minutes`/`is_closed()` directly.
-
-use std::collections::HashMap;
+//! highlight and the compare dialog's diff fields come from
+//! `acc_protocol::operating_hours::compare`, which compares `OperatingHoursDay`'s typed
+//! `open_minutes`/`close_minutes`/`is_closed()` directly — plus the device's UTC offset against
+//! [`current_utc_offset_minutes`] and a missing device day as a diff (audit I8).
 
 use acc_backend::dto::BackendStoreUpdateRequest;
 use acc_backend::operating_hours::{operate_times_from_days, schedule_from_store_detail};
@@ -39,6 +39,7 @@ use acc_core::ops_cache;
 use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
 use acc_protocol::firmware;
+use acc_protocol::operating_hours::compare::{compare_device_schedule, CompareStatus};
 use acc_protocol::operating_hours::{
     is_complete_week, validate_days, OperatingHoursDay, OperatingHoursDeviceSchedule,
     OperatingHoursSchedule,
@@ -175,9 +176,10 @@ pub struct OperatingHoursWriteResultDto {
     pub message: String,
 }
 
-/// One day of a compare row. `has_device_data` is `false` only when the whole device read failed
-/// (`status == "error"`) — the device fields are `0`/`false` placeholders in that case, same as
-/// the WinUI dialog showing `"—"` instead of a real value.
+/// One day of a compare row. `has_device_data` is `false` when the whole device read failed
+/// (`status == "error"`) or the device reported no entry for this day (`diff_fields ==
+/// ["missing"]`) — the device fields are `0`/`false` placeholders in that case, same as the WinUI
+/// dialog showing `"—"` instead of a real value.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/ipc/OperatingHoursCompareDayDto.ts")]
@@ -192,7 +194,8 @@ pub struct OperatingHoursCompareDayDto {
     pub device_is_closed: bool,
     pub is_diff: bool,
     /// Stable tokens for i18n lookup: `"closed"` (open/closed flag differs), `"open"` (open time
-    /// differs), `"close"` (close time differs) — `OpsCompareDayDiff.DiffFields`'s 휴무여부/오픈/마감.
+    /// differs), `"close"` (close time differs) — `OpsCompareDayDiff.DiffFields`'s 휴무여부/오픈/마감 —
+    /// and `"missing"` (the device has no entry for this day).
     pub diff_fields: Vec<String>,
 }
 
@@ -206,6 +209,12 @@ pub struct OperatingHoursCompareResultDto {
     pub status: String,
     pub days: Vec<OperatingHoursCompareDayDto>,
     pub message: String,
+    /// What GET_OPERATE_TIME reported; `None` when the read failed.
+    pub device_timezone_offset_minutes: Option<i32>,
+    /// What a send would write now ([`current_utc_offset_minutes`]); `None` when the read failed.
+    pub expected_timezone_offset_minutes: Option<i32>,
+    /// The two offsets differ (e.g. DST changed since the last send) — `status` is then `"diff"`.
+    pub timezone_offset_mismatch: bool,
 }
 
 /// `OperatingHoursSyncViewModel`'s `BatchDone`/`BatchTotal`/`BatchProgressValue` — one event per
@@ -621,7 +630,8 @@ pub async fn ops_compare_device(
     let mut service = live_service(&state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
-    Ok(compare_one_device(&mut service, target, &server_days).await)
+    let expected_offset = current_utc_offset_minutes(&state);
+    Ok(compare_one_device(&mut service, target, &server_days, expected_offset).await)
 }
 
 /// `OperatingHoursSyncViewModel.CompareAllDevicesAsync` — sequential over the range, same
@@ -637,10 +647,12 @@ pub async fn ops_compare_device_range(
     let mut service = live_service(&state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
+    let expected_offset = current_utc_offset_minutes(&state);
 
     let mut results = Vec::new();
     for device_id in start..=end {
-        results.push(compare_one_device(&mut service, device_id, &server_days).await);
+        results
+            .push(compare_one_device(&mut service, device_id, &server_days, expected_offset).await);
     }
     Ok(results)
 }
@@ -649,6 +661,7 @@ async fn compare_one_device(
     service: &mut SerialService<AnyLink, SystemClock>,
     device_id: u8,
     server_days: &[OperatingHoursDay],
+    expected_offset_minutes: i32,
 ) -> OperatingHoursCompareResultDto {
     let packet = encode_get_operate_time(HOST_ID, device_id);
     let outcome = service
@@ -659,9 +672,12 @@ async fn compare_one_device(
         .and_then(|payload| parse_operating_hours_payload(&payload).map_err(|err| err.to_string()));
 
     match outcome {
-        Ok(device_schedule) => {
-            build_compare_match_or_diff(device_id, server_days, &device_schedule.days)
-        }
+        Ok(device_schedule) => build_compare_match_or_diff(
+            device_id,
+            server_days,
+            &device_schedule,
+            expected_offset_minutes,
+        ),
         Err(message) => build_compare_error(device_id, server_days, message),
     }
 }
@@ -669,44 +685,39 @@ async fn compare_one_device(
 fn build_compare_match_or_diff(
     device_id: u8,
     server_days: &[OperatingHoursDay],
-    device_days: &[OperatingHoursDay],
+    device_schedule: &OperatingHoursDeviceSchedule,
+    expected_offset_minutes: i32,
 ) -> OperatingHoursCompareResultDto {
-    let device_by_key: HashMap<&str, &OperatingHoursDay> = device_days
-        .iter()
-        .map(|day| (day.day_of_week.as_str(), day))
-        .collect();
-
-    let mut any_diff = false;
-    let days = server_days
-        .iter()
-        .map(|server| {
-            let device = device_by_key.get(server.day_of_week.as_str()).copied();
-            let diff_fields = device
-                .map(|device| day_diff_fields(server, device))
-                .unwrap_or_default();
-            let is_diff = !diff_fields.is_empty();
-            any_diff |= is_diff;
-
-            OperatingHoursCompareDayDto {
-                day_of_week: server.day_of_week.clone(),
-                has_device_data: device.is_some(),
-                server_open_minutes: server.open_minutes,
-                server_close_minutes: server.close_minutes,
-                server_is_closed: server.is_closed(),
-                device_open_minutes: device.map_or(0, |device| device.open_minutes),
-                device_close_minutes: device.map_or(0, |device| device.close_minutes),
-                device_is_closed: device.is_some_and(OperatingHoursDay::is_closed),
-                is_diff,
-                diff_fields: diff_fields.into_iter().map(str::to_owned).collect(),
-            }
+    let result = compare_device_schedule(server_days, device_schedule, expected_offset_minutes);
+    let days = result
+        .days
+        .into_iter()
+        .map(|day| OperatingHoursCompareDayDto {
+            day_of_week: day.day_of_week,
+            has_device_data: day.has_device_data,
+            server_open_minutes: day.server_open_minutes,
+            server_close_minutes: day.server_close_minutes,
+            server_is_closed: day.server_is_closed,
+            device_open_minutes: day.device_open_minutes,
+            device_close_minutes: day.device_close_minutes,
+            device_is_closed: day.device_is_closed,
+            is_diff: day.is_diff,
+            diff_fields: day.diff_fields.into_iter().map(str::to_owned).collect(),
         })
         .collect();
 
     OperatingHoursCompareResultDto {
         device_id: i32::from(device_id),
-        status: if any_diff { "diff" } else { "match" }.to_owned(),
+        status: match result.status {
+            CompareStatus::Match => "match",
+            CompareStatus::Diff => "diff",
+        }
+        .to_owned(),
         days,
         message: "OK".to_owned(),
+        device_timezone_offset_minutes: Some(result.device_timezone_offset_minutes),
+        expected_timezone_offset_minutes: Some(result.expected_timezone_offset_minutes),
+        timezone_offset_mismatch: result.timezone_offset_mismatch,
     }
 }
 
@@ -736,30 +747,10 @@ fn build_compare_error(
         status: "error".to_owned(),
         days,
         message,
+        device_timezone_offset_minutes: None,
+        expected_timezone_offset_minutes: None,
+        timezone_offset_mismatch: false,
     }
-}
-
-/// `OperatingHoursSyncViewModel.ComputeIsDiff` + `BuildCompareResult`'s `diffFields`, unified into
-/// one minute-based comparison (`docs/migration-status.md` row 231's recommendation) instead of
-/// the C# device-panel/compare-dialog split that each re-derived the same thing slightly
-/// differently via display-text round trips.
-fn day_diff_fields(server: &OperatingHoursDay, device: &OperatingHoursDay) -> Vec<&'static str> {
-    let mut fields = Vec::new();
-    let server_closed = server.is_closed();
-    let device_closed = device.is_closed();
-
-    if server_closed != device_closed {
-        fields.push("closed");
-    } else if !server_closed {
-        if server.open_minutes != device.open_minutes {
-            fields.push("open");
-        }
-        if server.close_minutes != device.close_minutes {
-            fields.push("close");
-        }
-    }
-
-    fields
 }
 
 // ── shared ──────────────────────────────────────────────────────────────

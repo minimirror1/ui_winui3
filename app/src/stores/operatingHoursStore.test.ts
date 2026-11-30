@@ -774,6 +774,9 @@ describe("useOperatingHoursStore", () => {
       status: "diff",
       days: [],
       message: "OK",
+      deviceTimezoneOffsetMinutes: 480,
+      expectedTimezoneOffsetMinutes: 540,
+      timezoneOffsetMismatch: true,
     };
     opsCompareDevice.mockResolvedValue(result);
 
@@ -788,8 +791,8 @@ describe("useOperatingHoursStore", () => {
   it("compareAllDevices opens the dialog in batch mode", async () => {
     useOperatingHoursStore.getState().setDeviceRange(1, 2);
     const results: OperatingHoursCompareResultDto[] = [
-      { deviceId: 1, status: "match", days: [], message: "OK" },
-      { deviceId: 2, status: "error", days: [], message: "GET_OPERATE_TIME failed." },
+      { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 2, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     opsCompareDeviceRange.mockResolvedValue(results);
 
@@ -815,7 +818,7 @@ describe("useOperatingHoursStore", () => {
     expect(state.compareOpen).toBe(false);
     expect(state.batchResultMessage).toBe("2/3");
 
-    opsCompareDeviceRange.mockResolvedValueOnce([{ deviceId: 1, status: "match", days: [], message: "OK" }]);
+    opsCompareDeviceRange.mockResolvedValueOnce([{ deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false }]);
     await useOperatingHoursStore.getState().compareAllDevices();
 
     state = useOperatingHoursStore.getState();
@@ -824,7 +827,7 @@ describe("useOperatingHoursStore", () => {
   });
 
   it("closeCompare hides the dialog without clearing the results", () => {
-    useOperatingHoursStore.setState({ compareOpen: true, compareResults: [{ deviceId: 1, status: "match", days: [], message: "OK" }] });
+    useOperatingHoursStore.setState({ compareOpen: true, compareResults: [{ deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false }] });
 
     useOperatingHoursStore.getState().closeCompare();
 
@@ -1800,7 +1803,7 @@ describe("useOperatingHoursStore", () => {
         state().reopenCompare();
         expect(state().compareOpen).toBe(false);
 
-        opsCompareDeviceRange.mockResolvedValueOnce([{ deviceId: 1, status: "match", days: [], message: "OK" }]);
+        opsCompareDeviceRange.mockResolvedValueOnce([{ deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false }]);
         const before = Date.now();
         await state().compareAllDevices();
         expect(state().compareFinishedAt).toBeGreaterThanOrEqual(before);
@@ -1810,7 +1813,7 @@ describe("useOperatingHoursStore", () => {
         expect(state().compareOpen).toBe(true);
         expect(state().compareIsBatch).toBe(true);
 
-        opsCompareDevice.mockResolvedValueOnce({ deviceId: 1, status: "diff", days: [], message: "OK" });
+        opsCompareDevice.mockResolvedValueOnce({ deviceId: 1, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false });
         await state().compareCurrentDevice();
         expect(state().compareFinishedAt).toBeNull();
       });
@@ -1884,7 +1887,7 @@ describe("useOperatingHoursStore", () => {
       const comparing = state().compareAllDevices();
 
       leavePage();
-      pending.resolve([{ deviceId: 1, status: "match", days: [], message: "OK" }]);
+      pending.resolve([{ deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false }]);
       await comparing;
 
       expect(state()).toStrictEqual(fresh);
@@ -1898,7 +1901,7 @@ describe("useOperatingHoursStore", () => {
       const comparing = state().compareCurrentDevice();
 
       leavePage();
-      pending.resolve({ deviceId: 1, status: "diff", days: [], message: "OK" });
+      pending.resolve({ deviceId: 1, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false });
       await comparing;
 
       expect(state()).toStrictEqual(fresh);

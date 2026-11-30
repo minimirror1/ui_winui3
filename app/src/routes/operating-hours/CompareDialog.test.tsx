@@ -16,9 +16,9 @@ describe("CompareDialog", () => {
 
   it("shows match/diff/error stat counts and the batch footer", () => {
     const results: OperatingHoursCompareResultDto[] = [
-      { deviceId: 1, status: "match", days: [], message: "OK" },
-      { deviceId: 2, status: "diff", days: [], message: "OK" },
-      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed." },
+      { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 2, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
 
@@ -30,9 +30,9 @@ describe("CompareDialog", () => {
 
   it("colors the status chip with OpsCompareStatusToBrushConverter's solid tokens and the badge label token, not the alpha-bg/dark-text Tailwind map", () => {
     const results: OperatingHoursCompareResultDto[] = [
-      { deviceId: 1, status: "match", days: [], message: "OK" },
-      { deviceId: 2, status: "diff", days: [], message: "OK" },
-      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed." },
+      { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 2, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
 
@@ -62,9 +62,9 @@ describe("CompareDialog", () => {
 
   it("colors the summary count numbers with opsCompareStatusBrush tokens, not the old arbitrary-hex classes", () => {
     const results: OperatingHoursCompareResultDto[] = [
-      { deviceId: 1, status: "match", days: [], message: "OK" },
-      { deviceId: 2, status: "diff", days: [], message: "OK" },
-      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed." },
+      { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 2, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
 
@@ -95,6 +95,9 @@ describe("CompareDialog", () => {
         deviceId: 7,
         status: "diff",
         message: "OK",
+        deviceTimezoneOffsetMinutes: 540,
+        expectedTimezoneOffsetMinutes: 540,
+        timezoneOffsetMismatch: false,
         days: [
           {
             dayOfWeek: "MON",
@@ -132,12 +135,76 @@ describe("CompareDialog", () => {
     expect(dayRow?.className ?? "").not.toContain("bg-[#fbbf24]/20");
   });
 
+  it("shows the device/expected UTC offset line and an offset-only summary when only the offset differs", () => {
+    const results: OperatingHoursCompareResultDto[] = [
+      {
+        deviceId: 4,
+        status: "diff",
+        message: "OK",
+        deviceTimezoneOffsetMinutes: 480,
+        expectedTimezoneOffsetMinutes: 540,
+        timezoneOffsetMismatch: true,
+        days: [],
+      },
+    ];
+    useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: false, compareResults: results });
+
+    render(<CompareDialog />);
+
+    expect(
+      screen.getByText(
+        "장치 시간대 오프셋이 달라요 (장치 UTC+08:00 / 기대 UTC+09:00) — '이 장치에 보내기'로 다시 보내 맞추세요.",
+      ),
+    ).toBeInTheDocument();
+    // Row summary and single-device footer both say "offset only", never "0개 요일 차이".
+    expect(screen.getAllByText("요일은 같지만 시간대 오프셋이 달라요")).toHaveLength(2);
+    expect(screen.queryByText(/0개 요일/)).not.toBeInTheDocument();
+  });
+
+  it("renders a day the device did not report as a diff row labelled 장치 데이터 없음", () => {
+    const results: OperatingHoursCompareResultDto[] = [
+      {
+        deviceId: 5,
+        status: "diff",
+        message: "OK",
+        deviceTimezoneOffsetMinutes: 540,
+        expectedTimezoneOffsetMinutes: 540,
+        timezoneOffsetMismatch: false,
+        days: [
+          {
+            dayOfWeek: "WED",
+            hasDeviceData: false,
+            serverOpenMinutes: 540,
+            serverCloseMinutes: 1320,
+            serverIsClosed: false,
+            deviceOpenMinutes: 0,
+            deviceCloseMinutes: 0,
+            deviceIsClosed: false,
+            isDiff: true,
+            diffFields: ["missing"],
+          },
+        ],
+      },
+    ];
+    useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: false, compareResults: results });
+
+    render(<CompareDialog />);
+
+    const label = screen.getByText("장치 데이터 없음");
+    expect(label.closest("div")?.style.backgroundColor).toBe("var(--ops-diff-highlight)");
+    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.queryByText(/시간대 오프셋/)).not.toBeInTheDocument();
+  });
+
   it("toggles a row's expansion on click", () => {
     const results: OperatingHoursCompareResultDto[] = [
       {
         deviceId: 1,
         status: "match",
         message: "OK",
+        deviceTimezoneOffsetMinutes: 540,
+        expectedTimezoneOffsetMinutes: 540,
+        timezoneOffsetMismatch: false,
         days: [
           {
             dayOfWeek: "MON",

@@ -2067,9 +2067,9 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
 
     await act(async () => {
       pending.resolve([
-        { deviceId: 2, status: "match", days: [], message: "" },
-        { deviceId: 3, status: "diff", days: [], message: "" },
-        { deviceId: 4, status: "error", days: [], message: "No response." },
+        { deviceId: 2, status: "match", days: [], message: "", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+        { deviceId: 3, status: "diff", days: [], message: "", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+        { deviceId: 4, status: "error", days: [], message: "No response.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
       ]);
     });
     expect(useOperatingHoursStore.getState().compareOpen).toBe(true);
@@ -2090,7 +2090,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
 
   it("has no compare-all line before one has run, nor after a single compare replaces it", () => {
     useOperatingHoursStore.setState({
-      compareResults: [{ deviceId: 3, status: "match", days: [], message: "" }],
+      compareResults: [{ deviceId: 3, status: "match", days: [], message: "", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false }],
       compareFinishedAt: null,
     });
     render(<DevicePane />);

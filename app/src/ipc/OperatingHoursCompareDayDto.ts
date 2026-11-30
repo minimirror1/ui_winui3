@@ -10,6 +10,9 @@ export type OperatingHoursCompareDayDto = {
   deviceCloseMinutes: number;
   deviceIsClosed: boolean;
   isDiff: boolean;
-  /** Stable tokens: `"closed" | "open" | "close"` — map to i18n labels in the UI layer. */
+  /**
+   * Stable tokens: `"closed" | "open" | "close" | "missing"` (`missing`: the device has no entry
+   * for this day; `hasDeviceData` is then `false`) — map to i18n labels in the UI layer.
+   */
   diffFields: string[];
 };

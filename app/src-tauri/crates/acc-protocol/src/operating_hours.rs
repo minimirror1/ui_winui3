@@ -6,6 +6,8 @@
 
 use crate::error::ProtocolError;
 
+pub mod compare;
+
 /// Monday-first day order. The checksum depends on it, so it is part of the wire contract.
 pub const ORDERED_DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 

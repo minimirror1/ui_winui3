@@ -8,4 +8,10 @@ export type OperatingHoursCompareResultDto = {
   status: string;
   days: OperatingHoursCompareDayDto[];
   message: string;
+  /** What GET_OPERATE_TIME reported; `null` when the read failed. */
+  deviceTimezoneOffsetMinutes: number | null;
+  /** The offset a send would write now; `null` when the read failed. */
+  expectedTimezoneOffsetMinutes: number | null;
+  /** The two offsets differ (e.g. DST changed since the last send) — `status` is then `"diff"`. */
+  timezoneOffsetMismatch: boolean;
 };

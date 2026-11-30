@@ -20,8 +20,8 @@ describe("CompareResultsList (smoke)", () => {
     useOperatingHoursStore.setState({
       compareFinishedAt: Date.now(),
       compareResults: [
-        { deviceId: 3, status: "match", days: [], message: "" },
-        { deviceId: 4, status: "diff", days: [], message: "" },
+        { deviceId: 3, status: "match", days: [], message: "", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+        { deviceId: 4, status: "diff", days: [], message: "", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
       ],
     });
 
