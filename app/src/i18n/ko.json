@@ -349,6 +349,7 @@
   "ScanDialog_StartScan": "검색 시작",
   "ScanDialog_Cancel": "검색 취소",
   "ScanDialog_Cancelling": "취소하는 중…",
+  "ScanDialog_Scanning": "검색하는 중…",
   "ScanDialog_Close": "닫기",
   "ScanDialog_CloseOnComplete": "완료 시 닫기",
   "ScanDialog_ProgressText": "{{percent}}% ({{scanned}}/{{total}})",

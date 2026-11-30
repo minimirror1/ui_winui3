@@ -185,7 +185,7 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     useToastStore.setState({ toasts: [] });
   });
 
-  it("sits top right under the title bar, newest first, at most three with a +N line", () => {
+  it("sits bottom right above the pinned bars, newest nearest the corner, at most three with a +N line (t19-c16b)", () => {
     render(<Toaster />);
     show("first", { variant: "info" });
     show("second", { variant: "info" });
@@ -193,7 +193,9 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     show("fourth", { variant: "info" });
     show("fifth", { variant: "info" });
     const stack = document.querySelector("[data-toaster]") as HTMLElement;
-    expect(stack).toHaveClass("top-14", "right-4", "max-w-[calc(100vw-2rem)]");
+    // Clear of the pane headers (no top anchor) and of the pinned write/transport bars (lifted, not bottom-4).
+    expect(stack).toHaveClass("bottom-24", "right-4", "flex-col-reverse", "max-w-[calc(100vw-2rem)]");
+    expect(stack).not.toHaveClass("top-14");
     expect(stack).not.toHaveClass("bottom-4");
     const shown = screen.getAllByRole("status").map((node) => node.textContent ?? "");
     expect(shown).toHaveLength(3);

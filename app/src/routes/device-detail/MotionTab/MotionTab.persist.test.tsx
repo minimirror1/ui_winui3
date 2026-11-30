@@ -214,6 +214,9 @@ describe("Motion transfer survives leaving the tab", () => {
 
     const panel = screen.getByRole("region", { name: "전송 진행" });
     expect(panel).toHaveTextContent("2,048 / 8,192");
+    // The byte counts are the shared Progress caption: the bar's accessible name, with the percent beside it (t19-c16b).
+    expect(screen.getByRole("progressbar", { name: "2,048 / 8,192" })).toHaveAttribute("aria-valuenow", "25");
+    expect(panel).toHaveTextContent("25%");
     fireEvent.click(screen.getByRole("button", { name: "전송 취소" }));
     expect(cancelMotionTransfer).toHaveBeenCalledTimes(1);
 

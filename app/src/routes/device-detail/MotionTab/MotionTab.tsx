@@ -173,13 +173,13 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
             </Button>
           </div>
 
-          <Progress value={transferPercent(transferred, total)} />
-
           {/* The bar's own caption: the two numbers it is a ratio of, so the progress is
               checkable against real byte counts rather than taken on trust. */}
-          <p className="text-xs text-muted-foreground">
-            {transferred.toLocaleString()} / {transfer.totalBytes.toLocaleString()}
-          </p>
+          <Progress
+            value={transferPercent(transferred, total)}
+            label={`${transferred.toLocaleString()} / ${transfer.totalBytes.toLocaleString()}`}
+            showValue
+          />
 
           <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
             <div className="flex gap-1">

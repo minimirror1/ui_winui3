@@ -349,6 +349,7 @@
   "ScanDialog_StartScan": "Start scan",
   "ScanDialog_Cancel": "Cancel scan",
   "ScanDialog_Cancelling": "Cancelling…",
+  "ScanDialog_Scanning": "Scanning…",
   "ScanDialog_Close": "Close",
   "ScanDialog_CloseOnComplete": "Close on completion",
   "ScanDialog_ProgressText": "{{percent}}% ({{scanned}}/{{total}})",

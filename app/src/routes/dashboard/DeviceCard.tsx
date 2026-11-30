@@ -1,8 +1,9 @@
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, Loader2, OctagonAlert, Pause, Play, WifiOff } from "lucide-react";
+import { AlertTriangle, OctagonAlert, Pause, Play, Square, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
 import { displayDeviceName } from "@/lib/deviceName";
@@ -70,6 +71,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   const pending = useDeviceStore((state) => state.motionPending[device.id] === true);
   const withMotionPending = useDeviceStore((state) => state.withMotionPending);
   const [, setTick] = useState(0);
+  // Which transport button started the in-flight command (it shows the spinner, the other is disabled), and the
+  // last one that finished, for the brief check (t19-c16b). A pending started elsewhere (Space) shows on Play.
+  const [activeButton, setActiveButton] = useState<"play" | "stop">("play");
+  const [lastDone, setLastDone] = useState<{ button: "play" | "stop"; at: number } | null>(null);
+  const showDone = useTransientSuccess(lastDone);
 
   const isDisconnected = device.isConnected === false;
   const isPlaying = device.motionState === "Playing";
@@ -98,19 +104,30 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
     return () => clearInterval(interval);
   }, [isDisconnected, lastSeenAt]);
 
+  const runMotion = (button: "play" | "stop", command: () => Promise<unknown>) => {
+    if (pending) {
+      return;
+    }
+    setActiveButton(button);
+    void withMotionPending(device.id, command).then(
+      () => setLastDone({ button, at: Date.now() }),
+      () => {
+        // `ipc/invoke.ts` already toasted this — the next status poll reconciles reality.
+      },
+    );
+  };
+
   const handlePlayPause = () =>
-    withMotionPending(device.id, async () => {
+    runMotion("play", async () => {
       if (isPlaying) {
         const dto = await deviceMotionCtrl(device.id, "Pause");
         if (dto) useDeviceStore.getState().applyDeviceStatus(dto);
       } else {
         await playMotion(device.id);
       }
-    }).catch(() => {
-      // `ipc/invoke.ts` already toasted this — the next status poll reconciles reality.
     });
 
-  const handleStop = () => withMotionPending(device.id, () => stopMotion(device.id));
+  const handleStop = () => runMotion("stop", () => stopMotion(device.id));
 
   const secondsAgo =
     lastSeenAt === undefined ? undefined : Math.max(0, Math.round((Date.now() - lastSeenAt) / 1000));
@@ -234,29 +251,25 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
         <div className="flex items-center gap-2">
           <Button
             size="sm"
-            className="gap-1.5"
             title={t("DeviceCard_PlayPauseShortcutHint")}
-            disabled={pending}
-            onClick={() => void handlePlayPause()}
+            icon={isPlaying ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+            pending={pending && activeButton === "play"}
+            succeeded={showDone && lastDone?.button === "play"}
+            disabled={pending && activeButton !== "play"}
+            onClick={handlePlayPause}
           >
-            {pending ? (
-              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-            ) : isPlaying ? (
-              <Pause size={14} aria-hidden="true" />
-            ) : (
-              <Play size={14} aria-hidden="true" />
-            )}
             {isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
           </Button>
           {/* Stopping is normal operation, not an alarm: outline. Only the global stop-all stays red. */}
           <Button
             size="sm"
-            className="gap-1.5"
             variant="outline"
-            disabled={pending}
-            onClick={() => void handleStop()}
+            icon={<Square size={12} aria-hidden="true" />}
+            pending={pending && activeButton === "stop"}
+            succeeded={showDone && lastDone?.button === "stop"}
+            disabled={pending && activeButton !== "stop"}
+            onClick={handleStop}
           >
-            {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {t("DeviceCard_Stop")}
           </Button>
         </div>

@@ -67,6 +67,19 @@ describe("ScanDialog", () => {
     expect(screen.getByTestId("scan-percent")).toHaveTextContent("30% (3/10)");
   });
 
+  it("while scanning, the primary action shows a spinner + 검색하는 중… and is disabled with aria-busy (t19-c16b)", async () => {
+    useDeviceStore.setState({ isScanning: true, scanProgress: null });
+
+    render(<ScanDialog open onOpenChange={() => {}} />);
+    await flush();
+
+    expect(screen.queryByRole("button", { name: "검색 시작" })).not.toBeInTheDocument();
+    const busy = screen.getByRole("button", { name: "검색하는 중…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy.querySelector("[data-pending-spinner]")).not.toBeNull();
+  });
+
   it("renders log lines from the store", async () => {
     useDeviceStore.setState({
       scanLog: [{ at: Date.now(), id: 3, phase: "probing", message: "", elapsedMs: 0 }],

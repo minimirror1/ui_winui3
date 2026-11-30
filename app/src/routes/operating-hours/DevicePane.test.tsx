@@ -2066,6 +2066,9 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
 
     expect(await screen.findByText("일괄 비교 중...")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+    // The caption is the shared Progress label (t19-c16b): it names the bar; no percent while it has no value.
+    expect(screen.getByRole("progressbar", { name: "일괄 비교 중..." })).toBeInTheDocument();
+    expect(screen.queryByText("100%")).not.toBeInTheDocument();
 
     await act(async () => {
       pending.resolve([
@@ -2119,6 +2122,21 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
  * from `lg` it is `sr-only`. jsdom applies no media queries, so the width rule is pinned through the classes, and
  * the accessible name — the same at every width — is checked for real.
  */
+describe("DevicePane — batch send progress caption (t19-c16b)", () => {
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+  });
+
+  it("captions a running send-all with the shared Progress label and percent", () => {
+    render(<DevicePane />);
+    act(() => {
+      useOperatingHoursStore.setState({ isBatchInProgress: true, batchLabel: "send", batchDone: 1, batchTotal: 4 });
+    });
+    expect(screen.getByRole("progressbar", { name: "일괄 전송 중..." })).toHaveAttribute("aria-valuenow", "25");
+    expect(screen.getByText("25%")).toBeInTheDocument();
+  });
+});
+
 describe("DevicePane — day label on every row (q10-c8-4)", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();

@@ -158,6 +158,10 @@ describe("DashboardPage", () => {
 
     expect(screen.getAllByTestId("device-card-skeleton")).toHaveLength(3);
     expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중이에요… 1/3" })).toBeInTheDocument();
+    // The toolbar scan button carries the busy state too (t19-c16b).
+    const scanButton = screen.getByRole("button", { name: "장치 검색" });
+    expect(scanButton).toBeDisabled();
+    expect(scanButton).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByRole("button", { name: "장치 찾기" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "연결하기" })).not.toBeInTheDocument();
   });

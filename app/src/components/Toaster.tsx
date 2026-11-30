@@ -71,13 +71,14 @@ export function Toaster() {
   const visible = toasts.slice(-MAX_VISIBLE_TOASTS).reverse();
   const hidden = toasts.length - visible.length;
 
-  // Top right under the title bar (t19-c15b): the bottom edge holds the pages' pinned write bars, which a
-  // bottom stack covered at 960×600. Width never exceeds the window less its margins; long text wraps. The stack
-  // itself lets clicks through (only the toasts take them), so the gaps and the "+N" line never block the page.
+  // Bottom right, lifted clear of the pages' pinned write/transport bars (t19-c16b): the top-right stack of
+  // t19-c15b sat on the pane headers and their actions at 960×600, and a stack on the bottom edge covered the bars.
+  // The band in between is scrollable page body. Newest sits nearest the corner (column-reverse), the "+N" line on
+  // top; narrower below xl. The stack itself lets clicks through (only the toasts take them).
   return createPortal(
     <div
       data-toaster=""
-      className="pointer-events-none fixed right-4 top-14 z-[100] flex w-sm max-w-[calc(100vw-2rem)] flex-col items-end gap-2"
+      className="pointer-events-none fixed bottom-24 right-4 z-[100] flex w-xs max-w-[calc(100vw-2rem)] flex-col-reverse items-end gap-2 xl:w-sm"
     >
       {visible.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />

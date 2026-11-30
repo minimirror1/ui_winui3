@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -198,8 +199,14 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
               onChange={(event) => setEndText(sanitizeIdInput(event.target.value))}
             />
           </label>
-          <Button disabled={isScanning || !isRangeValid} onClick={() => void handleStart()}>
-            {t("ScanDialog_StartScan")}
+          {/* While a scan runs the primary action itself carries the busy state: spinner + "검색하는 중…" (t19-c16b). */}
+          <Button
+            icon={<Search size={14} aria-hidden="true" />}
+            pending={isScanning}
+            disabled={isScanning || !isRangeValid}
+            onClick={() => void handleStart()}
+          >
+            {t(isScanning ? "ScanDialog_Scanning" : "ScanDialog_StartScan")}
           </Button>
           {isScanning && (
             <Button

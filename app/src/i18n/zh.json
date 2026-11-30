@@ -349,6 +349,7 @@
   "ScanDialog_StartScan": "开始扫描",
   "ScanDialog_Cancel": "取消扫描",
   "ScanDialog_Cancelling": "正在取消…",
+  "ScanDialog_Scanning": "正在搜索…",
   "ScanDialog_Close": "关闭",
   "ScanDialog_CloseOnComplete": "完成后关闭",
   "ScanDialog_ProgressText": "{{percent}}% ({{scanned}}/{{total}})",

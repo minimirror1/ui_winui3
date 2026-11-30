@@ -85,16 +85,13 @@ export function DeviceSendStatus() {
         )}
 
         {isBatchInProgress && (
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">
-              {t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
-            </p>
-            {/* A compare-all reports no progress on the way, so its bar only says that something is running. */}
-            <Progress
-              value={selectBatchProgressValue({ batchDone, batchTotal })}
-              indeterminate={batchLabel === "compare"}
-            />
-          </div>
+          /* A compare-all reports no progress on the way, so its bar only says that something is running. */
+          <Progress
+            value={selectBatchProgressValue({ batchDone, batchTotal })}
+            indeterminate={batchLabel === "compare"}
+            label={t(batchLabel === "compare" ? "OperatingHours_Device_BatchCompare" : "OperatingHours_Device_BatchSend")}
+            showValue
+          />
         )}
 
         {/* The device's answer in the UI language; its own words are the hover text. */}

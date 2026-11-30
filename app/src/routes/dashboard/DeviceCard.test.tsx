@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { DeviceCard } from "./DeviceCard";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -42,7 +42,7 @@ describe("DeviceCard", () => {
     stopMotion.mockReset();
     mockMotionCtrl.mockReset();
     navigateMock.mockReset();
-    useDeviceStore.setState({ playMotion, stopMotion, lastSeenAt: {} });
+    useDeviceStore.setState({ playMotion, stopMotion, lastSeenAt: {}, motionPending: {} });
   });
 
   it("renders the padded id and the zero-padded current/total time (TimeSpanToShortStringConverter D2:D2 parity)", () => {
@@ -323,8 +323,35 @@ describe("DeviceCard", () => {
     fireEvent.click(playButton);
 
     expect(playMotion).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "재생" })).toBeDisabled();
+    // The clicked button turns busy (spinner, same accessible name); the other one is disabled outright.
+    const busy = screen.getByRole("button", { name: "재생" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    expect(busy.querySelector("[data-pending-spinner]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "정지" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "정지" }));
+    expect(stopMotion).not.toHaveBeenCalled();
+  });
+
+  it("shows the spinner on Stop while a stop is in flight, then a brief check once it resolves (t19-c16b)", async () => {
+    let resolveStop: () => void = () => {};
+    stopMotion.mockReturnValue(new Promise<void>((resolve) => (resolveStop = resolve)));
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "정지" }));
+    const stop = screen.getByRole("button", { name: "정지" });
+    expect(stop).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "재생" })).toBeDisabled();
+
+    await act(async () => resolveStop());
+    expect(stop).not.toHaveAttribute("aria-busy");
+    expect(stop.querySelector("[data-succeeded-check]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "재생" }).querySelector("[data-succeeded-check]")).toBeNull();
+    expect(screen.getByRole("button", { name: "재생" })).not.toBeDisabled();
   });
 
   it("renders 오류 when hasError is true", () => {
