@@ -1,0 +1,165 @@
+# Frontend dependency upgrade plan (app/)
+
+Status: plan written 2026-12-01 (T-19 cycle 21A). Step 1 done in the same cycle. Steps 2–4 still open.
+Scope: `app/package.json` / `app/pnpm-lock.yaml` only. No Rust crates.
+
+## Current state (before step 1)
+
+`pnpm audit --prod`: **1 high, 3 moderate**. Full `pnpm audit`: **3 critical, 3 high, 14 moderate, 1 low**.
+
+| Package | Range in package.json | Installed | Kind |
+|---|---|---|---|
+| zod | ^3.23.8 | 3.25.76 | dependency (unused, see step 1) |
+| i18next / react-i18next | ^23.15.0 / ^15.1.0 | 23.16.8 / 15.7.4 | dependency |
+| react-router / react-router-dom | ^6.27.0 / 6.30.6 | 6.30.6 / 6.30.6 | dependency |
+| vite | ^5.4.10 | 5.4.21 | dev |
+| vitest | ^2.1.4 | 2.1.9 (pulls tinypool 1.1.1, @vitest/mocker 2.1.9, vite-node 2.1.9) | dev |
+| @vitejs/plugin-react | ^4.3.3 | 4.7.0 | dev |
+| @tailwindcss/vite | ^4.0.0 | 4.3.3 | dev |
+| jsdom | ^25.0.1 | 25.0.1 | dev (vitest env) |
+| typescript-eslint | ^8.11.0 | 8.71.0 | dev |
+
+Other facts used below: React 18.3.1, TypeScript 5.9.3, Node v24 locally. No coverage provider is installed
+or configured. No `vite-plugin-*` packages besides `@vitejs/plugin-react` and `@tailwindcss/vite`.
+
+### Shipped vs dev-only
+
+The Tauri bundle ships only what Vite puts into `dist/`, which is code reachable from `src/main.tsx`.
+Advisories in **dev tooling** (vite, vitest, tinypool, @vitest/mocker, esbuild, source-map-js, minimatch) do
+**not** ship to operators. They still matter on developer machines: the Vite dev server (port 1420, and
+`TAURI_DEV_HOST` turns on LAN exposure) and the Vitest worker/mock server can be reached by other local
+processes or, through the esbuild CORS issue, by a web page open in the developer's browser. **Shipped**
+advisories (react-router, i18next) do reach the bundle. In practice they are hard to exploit here: the app uses
+HashRouter with no data router, and its i18next resources come only from bundled JSON. They still need fixing.
+
+### Advisory → fix map (from `pnpm audit --json`)
+
+| Sev | Module | Advisory | Fixed in | Pulled by | Step |
+|---|---|---|---|---|---|
+| high | zod | GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized constrained collections) | ≥4.6.6 | direct | 1 |
+| critical | vitest | GHSA-5xrq-8626-4rwp (UI server file read/exec) | ≥3.2.6 | direct | 2 |
+| critical | tinypool | GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr (prototype-pollution → RCE) | ≥2.1.2 | vitest | 2 |
+| moderate | vitest, @vitest/mocker | GHSA-82fw-gwwq-j7x9 (mocker path traversal) | **≥4.1.11** | vitest | 2 |
+| moderate | @vitest/mocker | GHSA-qxg6-89mg-rqv8 (unauth mock registration) | **≥4.1.12** | vitest | 2 |
+| high | vite | GHSA-587h-7wmj-h5pm (launch-editor existsSync bypass, Windows) | ≥6.4.4 | direct, plugin-react, tailwind, vitest | 2 |
+| moderate | vite | GHSA-4w7w-66w2-5vf9, GHSA-v6wh-96g9-6wx3, GHSA-fx2h-pf6j-xcff, GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22 | ≥6.4.4 | same | 2 |
+| low | vite | GHSA-9jrq-w75r-8gcw | ≥6.4.4 | same | 2 |
+| moderate | esbuild 0.21.5 | GHSA-67mh-4wv8-2f99 (dev-server CORS) | ≥0.25.0 | vite 5.4.21 (all 5 paths go through vite) | 2 (transitive) |
+| high | source-map-js 1.2.1 | GHSA-68fv-2mgg-jv7q (indexed source map DoS) | ≥1.2.2 | postcss←vite, @tailwindcss/node←@tailwindcss/vite | 2 (or lockfile refresh) |
+| moderate | minimatch 10.2.6 | GHSA-g3hv-75wg-m249 (globparts amplification) | ≥11.0.1 | **typescript-eslint** → @typescript-eslint/typescript-estree (not vite/vitest) | 2b |
+| moderate | react-router | GHSA-wrjc-x8rr-h8h6 (backslash open redirect in Link/useNavigate) | ≥7.18.0 | direct (+ via react-router-dom) | 4 |
+| moderate | react-router | GHSA-337j-9hxr-rhxg (constructor injection in deserializeErrors, data routers) | ≥7.18.0 | direct | 4 |
+| moderate | i18next | GHSA-6jcc-5g8w-32mx (deepExtend prototype corruption) | ≥26.3.4 | direct | 3 |
+
+No CVE IDs are attached to these advisories in the audit output, so GHSA IDs are the canonical references.
+
+**Key finding for step 2:** vitest 3 is **not enough**. It clears the critical GHSA-5xrq (≥3.2.6), but the two
+@vitest/mocker moderates are fixed only in vitest **≥4.1.12**, and the tinypool fix needs tinypool ≥2.1.2.
+vitest 3.x still uses tinypool 1.x (verify with `pnpm why tinypool` after the bump). Clearing all vitest
+advisories means going to **vitest 4.1.12+**, which also needs vite ≥6.
+
+## Ordered steps
+
+Each step is a separate commit containing only `app/package.json` + `app/pnpm-lock.yaml` plus whatever source
+or config changes the step needs. **Rollback** for every step: `git revert <commit>` followed by
+`pnpm install --frozen-lockfile` (the lockfile is part of the commit, so reverting restores the exact old tree).
+
+**Common gates** (all from `app/`): `pnpm typecheck`, `pnpm lint` (0 problems), `pnpm test` (full; baseline
+231 files / 3474 tests), `pnpm build` (compare bundle size against the 1,444.38 kB / gzip 521.41 kB baseline),
+`pnpm audit --prod` and `pnpm audit` (counts must not rise). After building, restore `tsconfig.tsbuildinfo` with
+`git checkout`. Step-specific gates are listed under each step.
+
+### Step 1: zod (DONE in 21A, removed)
+
+- **Verdict: unused.** No import, `require` or dynamic `import()` of zod anywhere in `app/src` (231 test files
+  included), `app/vite.config.ts`, `app/eslint.config.js`, `scripts/`, Tauri config, or the generated
+  `app/src/ipc` mirrors. The search used `rg --no-ignore`, excluding node_modules, target and the lockfile. Only
+  `app/package.json` and the *planning prose* in `docs/migration-plan.md` / `docs/xaml-inventory.md` mention it.
+  `pnpm why zod` shows only the app itself, so nothing else depends on it. The production bundle contains no zod
+  code (`rg zod app/dist` finds nothing).
+- Action: `pnpm remove zod`. Effort: 5 min. Risk: none.
+- Result: package.json −1 line, lockfile −8 lines. The build output is byte-identical (same chunk hashes).
+  Audits: prod 1H/3M → 0H/3M, full 3C/3H/14M/1L → 3C/2H/14M/1L.
+- Follow-up candidates, not done because they are out of scope: **react-hook-form** has 0 imports in `app/src`
+  (likewise only in planning docs). The direct **react-router** dependency has 0 imports (all 72 router-importing
+  files use `react-router-dom`). Both are removal candidates for a later cleanup.
+
+### Step 2: vite 5 → 6.4.4+ and vitest 2 → 4.1.12+ (dev-only)
+
+Clears: 3 critical, 2 high, 11 moderate, 1 low. Not allowed this cycle (no vite/vitest majors).
+
+- **Repo usage** (`app/vite.config.ts`, one file that is both the vite and vitest config, through
+  `defineConfig` from `vitest/config`): plugins `react()` + `tailwindcss()`, `resolve.alias "@"`,
+  `clearScreen`, `server.{port 1420, strictPort, host, hmr, watch.ignored}`, and
+  `test.{environment "jsdom", globals, setupFiles}`. No `css`, `build`, `optimizeDeps`, `ssr`, `pool`,
+  `coverage` or `workspace` options, so the vite 6 config surface touched is minimal.
+- **Tests:** 231 files. They use `vi.mock` ×162, `vi.fn` ×535, `vi.useFakeTimers` ×42, `vi.spyOn` ×32,
+  `importOriginal` ×14, `vi.hoisted` ×2, `vi.importActual` ×1 and `vi.stubGlobal` ×1. `globals: true` is relied
+  on.
+- **Order:**
+  - 2a: vite ^6.4.4 + @vitejs/plugin-react (version with a vite 6 peer) + confirm the @tailwindcss/vite peer
+    accepts vite 6, then vitest ^3.2.6 as the first hop (vitest 3 supports vite 5/6). This clears vite, esbuild,
+    and vitest critical GHSA-5xrq.
+  - 2b: vitest ^4.1.12. Re-check mock hoisting, `importOriginal` typing and fake-timer defaults (vitest 4
+    changed `vi.fn`/spy internals and mock reset semantics), plus jsdom env options. Bump jsdom only if vitest 4
+    requires it.
+  - 2c: typescript-eslint bump so `@typescript-eslint/typescript-estree` pulls minimatch ≥11.0.1, or a
+    `pnpm.overrides` for minimatch if upstream lags.
+  - source-map-js 1.2.2 is semver-compatible with what postcss and @tailwindcss/node request, so 2a's lockfile
+    churn (or `pnpm update source-map-js`) should pick it up. Verify with `pnpm why source-map-js`.
+- **Extra gates:** `pnpm dev` starts on 1420 and HMR works; `pnpm tauri dev` smoke on a machine that can build
+  the app crate (it can't build in this sandbox); the headless-Chrome screenshot harness runs against the Vite
+  web preview without visual diffs; the test count stays at 3474.
+- Effort: 2a 0.5–1 day, 2b 0.5–1 day (test-suite fallout is the unknown), 2c 1 h. Risk: medium (dev-only, but
+  the test suite is large and depends on mocks).
+
+### Step 3: i18next 23 → 26.3.4+ with react-i18next
+
+Clears 1 moderate (shipped).
+
+- **Repo usage:** a single init in `app/src/i18n/index.ts` with
+  `use(initReactI18next).init({ resources (ko/en/zh bundled JSON), lng, fallbackLng: "ko", keySeparator: false,
+  nsSeparator: false, interpolation: { escapeValue: false } })`, plus `i18n.on("languageChanged")`. There is no
+  `compatibilityJSON`, `initImmediate` or backend plugin. Plurals already use the v4 JSON format
+  (`_one`/`_other`, 4 keys per locale, only `StopAll_*Count`). 109 non-test files use
+  `useTranslation`/`Trans`, there are about 1,100 `t()` calls, and direct `i18n.t/language/changeLanguage/
+  getFixedT/on` calls appear in shell/stores code. 5 files import from `"i18next"` directly.
+- **Breaking-change checklist:** read the v24, v25 and v26 changelogs. v24 dropped the old compatibilityJSON
+  formats (not used here) and renamed `initImmediate` → `initAsync` (not set here). Check whether `init()` with
+  inline resources stays synchronous so the first render is not untranslated (boot relies on that), check the
+  typing changes for `t` return types (TS 5.9 is fine), and check `getFixedT` signature changes. Bump
+  react-i18next to the major whose peer range includes i18next 26 and check `useTranslation` / `Trans` API
+  notes.
+- **Extra gates:** the guard tests in `src/test` (ko 해요체, a11y literals, locale-format) and the Rust drift test
+  pass; language switching ko→en→zh in the harness updates `<html lang>` and persists; the StopAll plural renders
+  "1 device" / "2 devices".
+- Effort: 0.5 day. Risk: low–medium (wide usage, narrow config).
+
+### Step 4: react-router 6 → 7.18+
+
+Clears 2 moderate (shipped). GHSA-337j applies only to data routers, which this app does not use.
+
+- **Repo usage:** declarative mode only. There is one `<HashRouter>` in `app/src/App.tsx` with `<Routes>/<Route>`
+  (a catch-all `path="*"` → `<Navigate to="/dashboard">`, no nested splat descendants). There is no
+  `createBrowserRouter`/`RouterProvider`, loaders, actions or `useBlocker`. The "loader" grep hits are comments.
+  72 files import from `"react-router-dom"`. Symbol counts, tests included: `MemoryRouter` ~300 (tests),
+  `Route` 70, `Link` 61, `useNavigate` 51, `useLocation` 48, `Routes` 48, `Navigate` 13, `NavLink` 10,
+  `useParams` 8, `useSearchParams` 6, `Outlet` 4.
+- **Order:**
+  - 4a, still on v6: enable `future={{ v7_startTransition: true, v7_relativeSplatPath: true }}` on
+    `<HashRouter>` and on the test `MemoryRouter`s (or a shared test wrapper) and run all gates. This isolates
+    behaviour changes: startTransition-wrapped state updates can affect tests that assert synchronously after
+    `navigate()`. relativeSplatPath matters only for relative links inside splat routes, and there are none.
+  - 4b: bump to `react-router@^7.18`. v7 merges `react-router-dom` into `react-router`, so codemod the 72
+    imports `react-router-dom` → `react-router`, remove the `react-router-dom` dependency, and update the 14
+    `importOriginal<typeof import("react-router-dom")>` test mocks. HashRouter and MemoryRouter still exist in v7
+    declarative mode. React 18 is supported.
+- **Extra gates:** a harness navigation smoke over every top-level route, title-bar/sidebar NavLink active
+  states, the device-detail `?tab=` search-param route, and the manual same-page anchor handling
+  (`src/manual/samePageAnchor.ts` depends on HashRouter semantics).
+- Effort: 4a 2 h, 4b 0.5 day. Risk: medium (wide import surface, mechanical).
+
+## Expected end state
+
+After steps 1–4: `pnpm audit --prod` → 0. Full `pnpm audit` → 0, provided step 2 reaches vitest ≥4.1.12 and
+tinypool ≥2.1.2 (or vitest 4 has dropped tinypool) and step 2c clears minimatch.
