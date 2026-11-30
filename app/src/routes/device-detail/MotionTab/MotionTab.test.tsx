@@ -851,12 +851,12 @@ describe("MotionTab outcome localization", () => {
       pushDto({ outcome: "pushStoredMatched", matched: true, success: true }),
     );
     await renderTab();
-    const input = screen.getByLabelText("Choose File", { selector: "input" });
+    const input = screen.getByLabelText("Choose file", { selector: "input" });
     fireEvent.change(input, { target: { files: [fileWithBytes("hi", "clip.bin")] } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); });
 
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Transfer" })).not.toBeInTheDocument());
-    expect(screen.getByText(/Transfer successful/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Transfer progress" })).not.toBeInTheDocument());
+    expect(screen.getByText(/Transfer succeeded/)).toBeInTheDocument();
   });
 
   it("pull cancelled outcome renders English when language is en", async () => {
@@ -868,7 +868,7 @@ describe("MotionTab outcome localization", () => {
     fireEvent.click(screen.getByText("a.bin"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Receive" })); });
 
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Transfer" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Transfer progress" })).not.toBeInTheDocument());
     expect(screen.getByText(/Nothing was received/)).toBeInTheDocument();
   });
 });

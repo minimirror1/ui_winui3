@@ -4,8 +4,8 @@
   "height": 702,
   "alt": {
     "ko": "설정 › 매장/서버의 미연결 상태 카드(「매장 서버 연결 시작」 버튼)와 연결 마법사 1단계 화면(진행 표시, 나중에 하기)",
-    "en": "The not-connected status card on Settings › Store/Server (Connect to the store server button) and wizard step 1 (progress, Do it later)",
-    "zh": "设置 › 门店与服务器中的未连接状态卡片（“连接到门店服务器”按钮）和连接向导第 1 步界面（进度显示、稍后再说）"
+    "en": "The not-connected status card on Setup › Store & server (Connect to the store server button) and wizard step 1 (progress, Do it later)",
+    "zh": "“设置 › 门店/服务器”中的未连接状态卡片（“连接到门店服务器”按钮）和连接向导第 1 步界面（进度显示、稍后再说）"
   },
   "annotations": [
     {"type": "highlight", "x": 150, "y": 16, "w": 500, "h": 170},
@@ -16,8 +16,8 @@
     {"type": "box", "x": 677, "y": 247, "w": 86, "h": 40, "n": 3}
   ],
   "steps": [
-    {"n": 1, "text": {"ko": "설정 › 매장/서버의 상태 카드에서 「매장 서버 연결 시작」을 누릅니다.", "en": "On Settings › Store/Server, press \"Connect to the store server\" on the status card.", "zh": "在设置 › 门店与服务器的状态卡片上点击“连接到门店服务器”。"}},
-    {"n": 2, "text": {"ko": "마법사 위쪽에 지금 단계와 전체 6단계(서버 → API 키 → 매장 → 이 PC → 장치 연결 → 확인)가 보입니다.", "en": "The top of the wizard shows the current step out of six (Server → API key → Store → This PC → Device links → Review).", "zh": "向导上方显示当前步骤和全部 6 个步骤（服务器 → API 密钥 → 门店 → 本机 PC → 设备 → 确认）。"}},
+    {"n": 1, "text": {"ko": "설정 › 매장/서버의 상태 카드에서 「매장 서버 연결 시작」을 누릅니다.", "en": "On Setup › Store & server, press \"Connect to the store server\" on the status card.", "zh": "在“设置 › 门店/服务器”的状态卡片上点击“连接到门店服务器”。"}},
+    {"n": 2, "text": {"ko": "마법사 위쪽에 지금 단계와 전체 6단계(서버 → API 키 → 매장 → 이 PC → 장치 연결 → 확인)가 보입니다.", "en": "The top of the wizard shows the current step out of six (Server → API key → Store → This PC → Link devices → Review).", "zh": "向导上方显示当前步骤和全部 6 个步骤（服务器 → API 密钥 → 门店 → 本机 → 关联设备 → 确认）。"}},
     {"n": 3, "text": {"ko": "지금 끝내기 어렵다면 「나중에 하기」를 누릅니다. 입력한 내용은 남아서 다음에 「이어서 하기」로 계속할 수 있습니다.", "en": "If you can't finish now, press \"Do it later\". What you entered is kept, and \"Continue\" picks it up next time.", "zh": "如果现在无法完成，请点击“稍后再说”。已输入的内容会保留，下次可通过“继续”接着进行。"}}
   ]
 }

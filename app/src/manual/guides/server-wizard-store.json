@@ -18,7 +18,7 @@
   "steps": [
     {"n": 1, "text": {"ko": "나라를 확인합니다. 보통 미리 채워져 있습니다.", "en": "Check the Country. It is usually pre-filled.", "zh": "确认国家/地区。通常已预填。"}},
     {"n": 2, "text": {"ko": "매장 검색에 매장 이름을 넣어 목록을 좁힙니다.", "en": "Type the store name in Search stores to narrow the list.", "zh": "在“搜索门店”中输入门店名称，缩小列表范围。"}},
-    {"n": 3, "text": {"ko": "목록에서 매장을 고릅니다. 찾는 매장이 없으면 아래 밑줄 친 「찾는 매장이 없나요? 새 매장 만들기」를 누릅니다.", "en": "Pick the store from the list. If it isn't there, use the underlined \"Can't find it? Create a new store\" link below.", "zh": "从列表中选择门店。找不到要找的门店时，点击下方带下划线的“找不到？创建新门店”。"}},
+    {"n": 3, "text": {"ko": "목록에서 매장을 고릅니다. 찾는 매장이 없으면 아래 밑줄 친 「찾는 매장이 없나요? 새 매장 만들기」를 누릅니다.", "en": "Pick the store from the list. If it isn't there, use the underlined \"Can't find it? Create a new store\" link below.", "zh": "从列表中选择门店。找不到要找的门店时，点击下方带下划线的“找不到要找的门店？创建新门店”。"}},
     {"n": 4, "text": {"ko": "「이 매장으로 계속」을 누릅니다.", "en": "Press \"Continue with this store\".", "zh": "点击“使用此门店继续”。"}}
   ]
 }

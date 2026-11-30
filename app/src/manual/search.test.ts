@@ -153,7 +153,7 @@ describe("searchManual — Chinese (zh)", () => {
     const hits = searchManual("zh", "带下划线");
 
     expect(hits.map((hit) => [hit.id, hit.anchor])).toEqual([["server-setup", "등록-마법사"]]);
-    expect(hits[0].snippet).toContain("带下划线的“找不到？创建新门店”");
+    expect(hits[0].snippet).toContain("带下划线的“找不到要找的门店？创建新门店”");
     expect(hits[0].viaOtherLang).toBeFalsy();
   });
 

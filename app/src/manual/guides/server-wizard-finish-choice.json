@@ -4,7 +4,7 @@
   "height": 256,
   "alt": {
     "ko": "연결 마법사 6단계(확인)의 등록 후 선택: 서버에 등록만 하고 마치기, 바로 연결하기, 등록하기 버튼",
-    "en": "Wizard step 6 (Review), the after-registering choice: Only register on the server and finish, Connect right away, and the Register button",
+    "en": "Connection wizard step 6 (Review), the after-registering choice: Only register on the server and finish, Connect this program to the new store and PC right away, and the Register button",
     "zh": "连接向导第 6 步（确认）中的注册后选项：仅在服务器上注册并结束、立即连接、注册按钮"
   },
   "annotations": [

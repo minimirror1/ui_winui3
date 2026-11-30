@@ -833,7 +833,7 @@
   "BackendTest_Code_SlowLatency": "응답이 느립니다 (1초 초과)",
   "BackendTest_Hint_SlowLatency": "네트워크 상태를 확인하세요. 동기화 주기가 짧으면 요청이 겹칠 수 있어요",
   "BackendTest_Code_ClockSkew": "PC 시계와 서버 시각이 {{seconds}}초 차이 납니다",
-  "BackendTest_Hint_ClockSkew": "PC 시계를 맞추거나 설정 > 시간 동기화에서 '지금 동기화'를 실행하세요",
+  "BackendTest_Hint_ClockSkew": "PC 시계를 맞추거나 진단 › 연결 상태에서 '지금 동기화'를 실행하세요",
   "BackendTest_Code_NoDateHeader": "서버 응답에 Date 헤더가 없어 시각 차이를 계산할 수 없어요",
   "BackendTest_Code_NoApiKey": "API 키가 설정되어 있지 않아요",
   "BackendTest_Hint_NoApiKey": "서버 접속 정보 수정 → API 키에서 키를 설정하세요",

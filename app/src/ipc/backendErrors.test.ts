@@ -257,7 +257,7 @@ describe("describeBackendError — Korean / English text", () => {
       "The saved device list file (version 3) was made by a newer version of the app. Update the app.",
     );
     expect(localizeRawErrorMessage("[serial.safeMode] Safe mode does not open serial ports.")).toBe(
-      "Safe mode doesn't connect to serial ports.",
+      "Serial ports aren't connected in safe mode.",
     );
   });
 

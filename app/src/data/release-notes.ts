@@ -91,7 +91,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         body: {
           ko: "업데이트를 설치하기 직전에 앱 데이터 폴더를 backups/<이전 버전>/ 에 복사해 둡니다. 최근 두 개만 남깁니다.",
           en: "Right before an update is installed, the app data folder is copied to backups/<previous version>/. Only the two most recent copies are kept.",
-          zh: "安装更新之前，会将应用数据文件夹复制到 backups/<上一版本>/。只保留最近的两份。",
+          zh: "即将安装更新时，会先将应用数据文件夹复制到 backups/<上一版本>/，只保留最近的两份。",
         },
       },
       {
@@ -103,7 +103,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "새 버전이 연속으로 정상 시작하지 못하면 안전 모드로 켜지고 복구 화면을 보여 줍니다. 복구 화면에서 업데이트를 확인하고 설치할 수 있으며, 고친 새 버전이 없으면 이전 버전으로 되돌립니다.",
-          en: "If a new version repeatedly fails to start normally, the app starts in safe mode and shows a recovery screen. There you can check for and install an update; if there is no fixed new version, it rolls back to the previous version.",
+          en: "If a new version fails to start normally on consecutive launches, the app starts in safe mode and shows a recovery screen. There you can check for and install an update; if no fixed version is available, it rolls back to the previous version.",
           zh: "如果新版本连续无法正常启动，应用会以安全模式启动并显示恢复界面。可以在恢复界面检查并安装更新；如果没有修复后的新版本，则回退到上一版本。",
         },
       },
@@ -136,12 +136,12 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         title: {
           ko: "장치 검색 진행과 누락 장치 알림",
           en: "Device scan progress and missing-device alerts",
-          zh: "设备搜索进度与缺失设备提示",
+          zh: "设备扫描进度与缺失设备提示",
         },
         body: {
           ko: "장치 검색 창에 진행률과 로그가 나오고, 검색이 끝나면 창이 저절로 닫힙니다('완료 시 닫기'를 끄면 열린 채로 남습니다). 검색 결과는 저장된 장치 목록과 비교해서, 저장돼 있는데 찾지 못한 장치는 현황에 안내 배너와 점선 카드로 알려 주고 10초 간격으로 최대 3번 다시 조회합니다.",
           en: "The device scan window shows progress and a log, and closes by itself when the scan finishes (turn off 'Close on completion' to keep it open). Scan results are compared with the saved device list: saved devices that weren't found are flagged on Overview with a notice banner and dashed cards, and are queried again up to 3 times, 10 seconds apart.",
-          zh: "设备搜索窗口会显示进度和日志，搜索结束后窗口自动关闭（关闭“完成后关闭”则保持打开）。搜索结果会与已保存的设备列表比较：已保存但未找到的设备会在概览中以提示横幅和虚线卡片标出，并每隔 10 秒重新查询，最多 3 次。",
+          zh: "设备扫描窗口会显示进度和日志，扫描结束后窗口自动关闭（若关闭“完成后关闭”选项，窗口会保持打开）。扫描结果会与已保存的设备列表比较：已保存但未找到的设备会在概览中以提示横幅和虚线卡片标出，并每隔 10 秒重新查询，最多 3 次。",
         },
       },
       {
@@ -166,8 +166,8 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "왼쪽 메뉴가 현황, 설정, 진단 세 개로 줄었습니다. 장치 상세는 재생, 전원, 파일 관리, 점검 탭으로 나뉩니다. 제목 표시줄에는 서버와 시계 상태 칩이 생겼고, 누르면 진단 › 연결 상태로 이동합니다.",
-          en: "The left menu is down to three entries: Overview, Settings and Diagnostics. Device details are split into the Overview, Power, Files and Inspect tabs. The title bar gained server and clock status chips; clicking one opens Diagnostics › Connection status.",
-          zh: "左侧菜单精简为概览、设置、诊断三项。设备详情分为概览、电源、文件、检查选项卡。标题栏新增了服务器和时钟状态标签，点击后会前往诊断 › 连接状态。",
+          en: "The left menu is down to three entries: Overview, Settings and Diagnostics. Device details are split into the Playback, Power, Files and Inspect tabs. The title bar gained server and clock status chips; clicking one opens Diagnostics › Connection status.",
+          zh: "左侧菜单精简为概览、设置、诊断三项。设备详情分为播放、电源、文件、检查选项卡。标题栏新增了服务器和时钟状态标签，点击后会前往诊断 › 连接状态。",
         },
       },
       {
@@ -179,8 +179,8 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "제목 표시줄의 '매뉴얼' 버튼으로 열고, 목차와 색인으로 찾아갈 수 있습니다. 검색은 비슷한 말과 오타도 찾아 줍니다. 어느 화면에서든 F1 키나 화면의 ? 버튼을 누르면 지금 보고 있는 화면의 도움말이 바로 열립니다.",
-          en: "Open it with the 'Manual' button in the title bar and find your way with the contents and index. Search also finds similar words and typos. On any screen, pressing F1 or the screen's ? button opens the help for the screen you're looking at.",
-          zh: "通过标题栏的“使用手册”按钮打开，可借助目录和索引查找。搜索也能找到近义词和错别字。在任何界面按 F1 键或界面上的 ? 按钮，都会直接打开当前界面的帮助。",
+          en: "Open it with the 'Manual' button in the title bar and find topics through the table of contents and the index. Search also matches similar words and tolerates typos. On any screen, pressing F1 or the screen's ? button opens the help for the screen you're looking at.",
+          zh: "通过标题栏的“使用手册”按钮打开，可通过目录和索引查找内容。搜索时用近义词或输错字也能找到结果。在任何界面按 F1 键或界面上的 ? 按钮，都会直接打开当前界面的帮助。",
         },
       },
       {
@@ -192,8 +192,8 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "서버 연결 테스트를 취소한 직후 다시 실행해도 서로 엉키지 않습니다. 연결한 뒤 설정을 저장하지 못하면 포트 연결을 닫고 '연결 끊김'으로 표시합니다(예전에는 화면만 끊김으로 보이고 포트는 열려 있었습니다). 모션 파일 이름이 '.'이면 보내기 전에 올바르지 않은 이름이라고 알려 줍니다.",
-          en: "Running the server connection test again right after cancelling it no longer gets the two runs tangled. If the settings can't be saved after connecting, the port is closed and shown as 'Disconnected' (before, only the screen showed disconnected while the port stayed open). A motion file named '.' is reported as an invalid name before sending.",
-          zh: "取消服务器连接测试后立即重新运行，两次运行不会再互相混淆。连接后如果无法保存设置，会关闭端口并显示为“已断开”（以前只是界面显示断开，端口仍处于打开状态）。动作文件名为“.”时，会在发送前提示名称无效。",
+          en: "If you run the server connection test again right after cancelling it, the two runs no longer get mixed up. If the settings can't be saved after connecting, the port is closed and shown as 'Disconnected' (previously, only the screen showed it as disconnected while the port stayed open). A motion file named '.' is reported as an invalid name before sending.",
+          zh: "取消服务器连接测试后立即重新运行，两次运行不会再互相干扰。连接后如果无法保存设置，会关闭端口并显示为“已断开”（以前只是界面显示断开，端口仍处于打开状态）。动作文件名为“.”时，会在发送前提示名称无效。",
         },
       },
       {
@@ -205,7 +205,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "입력란이나 선택 목록에 커서가 있을 때, 또는 Ctrl·Alt·Shift·Windows 키를 함께 누르고 있을 때는 Esc가 전체 정지 확인 창을 열지 않습니다. 입력하다 Esc를 눌러도 장치를 멈추려는 창이 뜨지 않습니다. 전체 정지 버튼은 그대로입니다.",
-          en: "When the cursor is in an input box or a selection list, or while Ctrl, Alt, Shift or the Windows key is held down, Esc doesn't open the Stop All confirmation. Pressing Esc while typing won't pop up the window for stopping the devices. The Stop All button is unchanged.",
+          en: "When the cursor is in an input box or a selection list, or while Ctrl, Alt, Shift or the Windows key is held down, Esc doesn't open the Stop All confirmation. Pressing Esc while typing no longer brings up a window for stopping the devices. The Stop All button is unchanged.",
           zh: "光标位于输入框或选择列表中，或同时按住 Ctrl、Alt、Shift、Windows 键时，Esc 不会打开“全部停止”确认窗口。输入时按 Esc 也不会弹出停止设备的窗口。“全部停止”按钮保持不变。",
         },
       },
@@ -237,7 +237,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         icon: "sync",
         title: {
           ko: "전송 진행 표시와 취소",
-          en: "Transfer progress and cancel",
+          en: "Transfer progress and cancellation",
           zh: "传输进度显示与取消",
         },
         body: {
@@ -255,7 +255,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "빠진 조각은 다시 요청하고, 1초 넘게 아무 응답이 없으면 같은 명령을 다시 보냅니다(최대 5번). 장치가 거절하면(파일 없음, 용량 초과, 사용 중, 잘못된 경로) 기다리지 않고 바로 이유를 보여줍니다.",
-          en: "Missing pieces are requested again, and if there is no response for more than 1 second the same command is sent again (up to 5 times). If the device refuses (file not found, too large, busy, bad path), the reason is shown right away instead of waiting.",
+          en: "Missing pieces are requested again, and if there is no response for more than 1 second the same command is sent again (up to 5 times). If the device refuses (file not found, too large, busy, invalid path), the reason is shown right away instead of waiting.",
           zh: "缺失的片段会重新请求；超过 1 秒没有任何响应时，会重新发送同一命令（最多 5 次）。设备拒绝时（文件不存在、容量超限、正在使用、路径错误），不会等待，而是立即显示原因。",
         },
       },
@@ -268,7 +268,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "장치 상세 머리글의 주소 옆에 펌웨어 버전과 XBee 프로토콜 버전을 0.0.0.0 형식으로 보여줍니다. 새로고침 버튼으로 다시 조회할 수 있고, 응답이 없는 장치는 '—'로 표시합니다.",
-          en: "Next to the address in the device details header, the firmware version and the XBee protocol version are shown in 0.0.0.0 form. The refresh button queries them again, and a device that doesn't answer shows '—'.",
+          en: "Next to the address in the device details header, the firmware version and the XBee protocol version are shown in 0.0.0.0 format. The refresh button queries them again, and a device that doesn't answer shows '—'.",
           zh: "在设备详情标题的地址旁边，以 0.0.0.0 格式显示固件版本和 XBee 协议版本。可用刷新按钮重新查询，无响应的设备显示“—”。",
         },
       },
@@ -280,7 +280,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
     headline: {
       ko: "쓰고 있는 버전과 변경 내역을 앱에서 바로 봅니다.",
       en: "See the version you're using and its change history right in the app.",
-      zh: "在应用中直接查看正在使用的版本和更改记录。",
+      zh: "在应用中直接查看正在使用的版本和变更记录。",
     },
     items: [
       {
@@ -305,8 +305,8 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "버전을 누르면 이 창이 열립니다. 지금까지 나온 버전의 변경 내용을 모두 볼 수 있습니다.",
-          en: "Clicking the version opens this window. It shows the changes of every version released so far.",
-          zh: "点击版本会打开此窗口。可以查看迄今为止所有版本的更改内容。",
+          en: "Clicking the version opens this window. It shows the changes in every version released so far.",
+          zh: "点击版本会打开此窗口。可以查看迄今为止所有版本的变更内容。",
         },
       },
     ],
@@ -316,7 +316,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
     date: "2026-09-23",
     headline: {
       ko: "파일을 잘림 없이 주고받습니다.",
-      en: "Files are exchanged without being cut off.",
+      en: "Files are sent and received in full, without being cut off.",
       zh: "收发文件不再被截断。",
     },
     items: [
@@ -329,7 +329,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "장치가 파일을 잘라서 보내면 경고를 띄우고 저장을 막습니다. 예전에는 잘린 내용을 그대로 저장해 장치의 원본 뒷부분이 사라졌습니다.",
-          en: "If the device sends a file cut short, a warning appears and saving is blocked. Before, the truncated content was saved as it was, and the end of the device's original was lost.",
+          en: "If the device sends a file cut short, a warning appears and saving is blocked. Previously, the truncated content was saved as is, and the end of the original file on the device was lost.",
           zh: "设备发送的文件被截断时，会显示警告并阻止保存。以前会直接保存被截断的内容，导致设备原文件的后半部分丢失。",
         },
       },
@@ -337,12 +337,12 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         icon: "file",
         title: {
           ko: "한 번에 보낼 수 있는 크기가 4배로",
-          en: "4 times the size per transfer",
+          en: "4 times as much data per transfer",
           zh: "单次可发送的大小提高到 4 倍",
         },
         body: {
           ko: "설정 파일을 512바이트까지만 주고받던 것을 2048바이트로 늘렸습니다. 장치 쪽 펌웨어도 함께 올려야 적용됩니다.",
-          en: "Settings files could only be exchanged up to 512 bytes; this is now 2048 bytes. The device-side firmware must be updated as well for this to take effect.",
+          en: "The size limit for exchanging settings files was raised from 512 bytes to 2048 bytes. The device-side firmware must be updated as well for this to take effect.",
           zh: "设置文件原先最多只能收发 512 字节，现已提高到 2048 字节。设备端固件也需要一并升级才能生效。",
         },
       },
@@ -353,7 +353,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
     date: "2026-09-23",
     headline: {
       ko: "장치에 정확한 시각을 보냅니다.",
-      en: "Devices get the exact time.",
+      en: "Devices now receive the exact time.",
       zh: "向设备发送准确的时间。",
     },
     items: [
@@ -516,7 +516,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "장치 상태를 주기적으로 묻는 동작이 화면마다 따로 돌던 것을 한 곳으로 모았습니다.",
-          en: "Periodically asking devices for their status, which used to run separately on each screen, now happens in one place.",
+          en: "Periodic device status polling, which used to run separately on each screen, has been consolidated in one place.",
           zh: "原先在各个界面分别运行的设备状态定期查询，现已集中到一处。",
         },
       },
@@ -553,7 +553,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "일정 표시, 휴일 항목, 장치 동작 버튼의 배치를 다시 잡았습니다.",
-          en: "The schedule display, holiday entries and device action buttons were laid out again.",
+          en: "The schedule display, holiday entries and device action buttons were rearranged.",
           zh: "重新调整了日程显示、假日项目和设备操作按钮的布局。",
         },
       },
@@ -566,7 +566,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "장치에 들어 있는 값과 서버 값의 차이를 화면에서 견줘 볼 수 있습니다.",
-          en: "You can compare the values stored on the device with the server values on screen.",
+          en: "You can see on screen how the values stored on the device differ from the server values.",
           zh: "可以在界面上对比设备中的值与服务器值的差异。",
         },
       },
@@ -627,7 +627,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "보낸 양, 받은 양, 합계, 실시간 수신 여부를 아래쪽에 표시합니다.",
-          en: "The bottom shows the amount sent, the amount received, the total and whether data is coming in live.",
+          en: "The bottom of the window shows the amount sent, the amount received, the total and whether data is coming in live.",
           zh: "在底部显示发送量、接收量、合计以及是否正在实时接收。",
         },
       },
@@ -648,7 +648,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         icon: "file",
         title: {
           ko: "시각과 방향, 바이트 수 열 추가",
-          en: "Time, direction and byte-count columns",
+          en: "New time, direction and byte-count columns",
           zh: "新增时间、方向和字节数列",
         },
         body: {
@@ -714,8 +714,8 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
         },
         body: {
           ko: "마지막으로 쓰던 포트에 자동으로 붙고, 없으면 장치를 찾아봅니다.",
-          en: "The app connects to the last port it used automatically, and searches for devices if that port isn't there.",
-          zh: "自动连接到上次使用的端口，找不到时会搜索设备。",
+          en: "The app automatically connects to the last port it used, and looks for devices if that port isn't available.",
+          zh: "自动连接到上次使用的端口，该端口不可用时会查找设备。",
         },
       },
       {
@@ -812,7 +812,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
     date: "2026-05-12",
     headline: {
       ko: "백엔드 설정과 서버 모니터가 들어왔습니다.",
-      en: "Backend settings and the server monitor arrive.",
+      en: "Added backend settings and the server monitor.",
       zh: "新增后端设置和服务器监视器。",
     },
     items: [

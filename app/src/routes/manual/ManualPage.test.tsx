@@ -283,7 +283,7 @@ describe("ManualTopicPage", () => {
 
       fireEvent.change(within(nav).getByRole("combobox"), { target: { value: "cut power" } });
 
-      expect(within(nav).getByText(/匹配自英文使用手册/)).toBeInTheDocument();
+      expect(within(nav).getByText(/来自英文使用手册/)).toBeInTheDocument();
       expect(within(nav).getAllByRole("option")[0]).toHaveTextContent(getTopic("zh", "device-power")!.title);
     } finally {
       await act(async () => {

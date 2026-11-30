@@ -539,7 +539,7 @@ describe("ApplyToDaysForm — English labels", () => {
     fireEvent.click(english.getByRole("button", { name: "Mon" }));
 
     expect(
-      english.getByText("Open and close times are the same. Use the 'Apply as closed' switch to mark a closed day."),
+      english.getByText("Open and close times are the same. Use the “Apply as closed” switch to mark a closed day."),
     ).toBeInTheDocument();
     expect(english.getByRole("button", { name: "Apply to selected days" })).toBeDisabled();
   });
@@ -1109,7 +1109,7 @@ describe("ApplyToDaysForm — the panel above the table, quick picks, a row's ti
     });
     try {
       render(<ServerPane />);
-      expect(screen.getByRole("button", { name: "Set several days" })).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: "Set several days at once" })).toHaveAttribute("aria-expanded", "true");
       const quick = within(screen.getByRole("group", { name: "Quick pick" }));
       expect(quick.getAllByRole("button").map((button) => button.textContent)).toEqual(["Weekdays", "Weekend", "Every day"]);
       fireEvent.click(screen.getByRole("button", { name: "Mon options" }));

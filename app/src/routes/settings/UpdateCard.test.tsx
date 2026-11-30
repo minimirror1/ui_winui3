@@ -619,7 +619,7 @@ describe("Settings — UpdateCard check progress", () => {
       vi.advanceTimersByTime(6_000);
     });
 
-    expect(progressPanel()).toHaveTextContent("Trying fallback endpoint 2 of 3");
+    expect(progressPanel()).toHaveTextContent("Trying a fallback server (2/3)");
     expect(screen.getByText("Contacting: updates.example.com")).toBeInTheDocument();
     expect(screen.getByText("Waiting for a reply: 6 s")).toBeInTheDocument();
     expect(screen.getByText(/Each request gives up after 20 s/)).toBeInTheDocument();

@@ -431,7 +431,7 @@ describe("Settings — LocaleSection", () => {
       backendSettingsMock.mockResolvedValue(assignedStore());
       render(<LocaleSection />);
 
-      expect(await screen.findByText("根据门店“LAB_4F”：韩国 · UTC+09:00")).toBeInTheDocument();
+      expect(await screen.findByText("以门店“LAB_4F”为准：韩国 · UTC+09:00")).toBeInTheDocument();
       expect(screen.getByLabelText("国家/地区代码")).toHaveValue("KR");
       expect(screen.getByRole("combobox", { name: "时区" })).toHaveValue(timeZoneLabel("Asia/Seoul", "zh", new Date()));
       expect(timeZoneLabel("Asia/Seoul", "zh", new Date())).toBe("韩国 (UTC+9)");

@@ -991,7 +991,7 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
 
     expect(
       screen.getByText(
-        "Some days in the Server Master Schedule have the same open and close time, so nothing is sent to devices. Change the times of those days or mark them closed.",
+        "Some days in the server master schedule have the same open and close time, so nothing is sent to devices. Change the times of those days or mark them closed.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send to this device" })).toBeDisabled();

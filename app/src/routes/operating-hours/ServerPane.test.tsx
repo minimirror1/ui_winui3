@@ -503,7 +503,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     render(<ServerPane />);
 
     expect(
-      screen.getByText("Mon: Open and close times are the same. Use the 'Closed' switch to mark a closed day."),
+      screen.getByText("Mon: Open and close times are the same. Use the “Closed” switch to mark a closed day."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Push to Server" })).toBeDisabled();
   });

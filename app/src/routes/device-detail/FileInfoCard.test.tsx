@@ -35,7 +35,7 @@ describe("FileInfoCard", () => {
     render(<FileInfoCard device={{ ...DEVICE, motionTotalTimeMs: 0, motionCreatedAt: null }} />);
 
     expect(screen.getAllByText("알 수 없음")).toHaveLength(2);
-    expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
   });
 
   it("shows 알 수 없음 for both fields when there is no device", () => {

@@ -674,7 +674,7 @@ describe("HelpSheet — unsaved operating-hours edits", () => {
     const dialog = screen.getByRole("dialog", { name: "You have unsaved changes" });
     expect(
       within(dialog).getByText(
-        "If you leave, the operating-hours edits you have not pushed to the server will be discarded. Leave anyway?",
+        "If you leave, the operating-hours edits you haven't pushed to the server will be lost. Leave anyway?",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Leave" })).toBeInTheDocument();

@@ -188,7 +188,7 @@ describe("motionResultText — English", () => {
   it("pushStoredMatched → English success", async () => {
     await act(async () => { await i18n.changeLanguage("en"); });
     const text = pushResultText(push("pushStoredMatched"), i18n.t);
-    expect(text).toContain("successful");
+    expect(text).toContain("succeeded");
     expect(text).toContain("CRC32");
   });
 
