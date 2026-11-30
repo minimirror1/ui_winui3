@@ -37,8 +37,8 @@ become values:
 - **No timer.** The 500 ms `System.Threading.Timer` becomes
   `SessionManager::cleanup_expired_sessions(now)`, which the caller ticks at
   `session::CLEANUP_INTERVAL_MS` and which *returns* the timeouts that fired instead of invoking
-  them. RX sessions are checked before TX, ascending by message id; C# iterates an unordered
-  `ConcurrentDictionary` snapshot.
+  them. RX sessions are checked before TX, RX ascending by `(source_address, msg_id)` and TX by
+  message id; C# iterates an unordered `ConcurrentDictionary` snapshot.
 - **No `Task`.** `TaskCompletionSource<bool>` becomes the return of
   `SessionManager::complete_tx_session`: `Some(success)` when a session was removed, `None` when
   it had already finished. That is what makes the C# `finally` block's
@@ -54,6 +54,13 @@ become values:
   `reassemble_message` return `None`; C# throws `ArgumentException` out of the RX path in both
   cases. `FragmentHeader::read_from` likewise returns `None` instead of throwing
   `IndexOutOfRangeException`.
+- **RX sessions are keyed by `(source_address, msg_id)`.** C# keys them on `msg_id` alone, but
+  every sender numbers its own messages from 1, so two devices fragmenting at once merged into one
+  session (A's fragment 0 completed with B's fragment 1, and the DONE went to whoever sent last).
+  Each source now gets its own session, NACKs and DONEs go only to that source and list only its
+  holes, and one source's timeouts never touch another's. The `SessionManager` RX accessors take
+  the source address next to the message id, and `SessionTimeout::RxSessionExpired` carries it.
+  The wire format is unchanged. TX sessions stay keyed by the `msg_id` we allocate.
 - **The first fragment's header is vetted before a session opens.** C# trusts the wire `u32`
   `total_len` (allocating up to 4 GiB at reassembly) and completes a `frag_cnt == 0` session at
   once with a zero buffer and a DONE. `FragmentReceiver` now drops such a fragment, opening no

@@ -241,7 +241,8 @@ impl FragmentReceiver {
     /// `HandleActivityTimeout` — answer a
     /// [`SessionTimeout::RxActivityExpired`](crate::session::SessionTimeout::RxActivityExpired)
     /// by NACKing whatever is still missing, then reset the activity clock so the next tick does
-    /// not fire immediately.
+    /// not fire immediately. `dest_address` is the timeout's `source_address`: it both selects
+    /// the session and is where the NACK goes.
     pub fn handle_activity_timeout(
         &mut self,
         sessions: &mut SessionManager,
@@ -250,9 +251,9 @@ impl FragmentReceiver {
         now: Millis,
     ) -> Vec<RxEvent> {
         let mut events = Vec::new();
-        if !sessions.is_rx_complete(msg_id) {
+        if !sessions.is_rx_complete(msg_id, dest_address) {
             self.send_nack(sessions, msg_id, dest_address, &mut events);
-            if let Some(session) = sessions.rx_session_mut(msg_id) {
+            if let Some(session) = sessions.rx_session_mut(msg_id, dest_address) {
                 session.last_activity_time = now;
             }
         }
@@ -296,7 +297,7 @@ impl FragmentReceiver {
         // The header is untrusted wire input and the first fragment fixes the session's shape,
         // so vet it before a session (and later a `total_len` buffer) exists. Fragments for an
         // existing session are still matched against the stored, already vetted values.
-        if sessions.rx_session(header.msg_id).is_none() {
+        if sessions.rx_session(header.msg_id, source_address).is_none() {
             if let Some(reason) = reject_new_session(&header) {
                 events.push(RxEvent::Dropped(reason));
                 return events;
@@ -326,7 +327,7 @@ impl FragmentReceiver {
             session.fragment_payloads[idx] =
                 Some(data[HEADER_SIZE..HEADER_SIZE + payload_len].to_vec());
             session.received_bitmap[idx] = true;
-            sessions.update_rx_activity(header.msg_id, now);
+            sessions.update_rx_activity(header.msg_id, source_address, now);
 
             events.push(RxEvent::FragmentProgress {
                 msg_id: header.msg_id,
@@ -335,7 +336,7 @@ impl FragmentReceiver {
             });
         }
 
-        if sessions.is_rx_complete(header.msg_id) {
+        if sessions.is_rx_complete(header.msg_id, source_address) {
             self.complete_message(sessions, header.msg_id, source_address, &mut events);
         } else if i32::from(header.frag_idx) == i32::from(header.frag_cnt) - 1 {
             // Last fragment arrived with holes behind it — NACK without waiting for the timeout.
@@ -353,7 +354,7 @@ impl FragmentReceiver {
         source_address: u64,
         events: &mut Vec<RxEvent>,
     ) {
-        let Some(data) = sessions.reassemble_message(msg_id) else {
+        let Some(data) = sessions.reassemble_message(msg_id, source_address) else {
             events.push(RxEvent::Dropped(DropReason::ReassemblyFailed { msg_id }));
             return;
         };
@@ -366,7 +367,7 @@ impl FragmentReceiver {
             frame: done::to_bytes(msg_id),
         });
 
-        sessions.remove_rx_session(msg_id);
+        sessions.remove_rx_session(msg_id, source_address);
 
         events.push(RxEvent::MessageReceived {
             data,
@@ -383,19 +384,19 @@ impl FragmentReceiver {
         dest_address: u64,
         events: &mut Vec<RxEvent>,
     ) {
-        let mut missing = sessions.missing_fragments(msg_id);
+        let mut missing = sessions.missing_fragments(msg_id, dest_address);
         missing.truncate(MAX_NACK_INDICES);
         if missing.is_empty() {
             return;
         }
 
-        let Some(session) = sessions.rx_session_mut(msg_id) else {
+        let Some(session) = sessions.rx_session_mut(msg_id, dest_address) else {
             return;
         };
 
         session.nacks_sent += 1;
         if session.nacks_sent > MAX_NACK_ROUNDS {
-            sessions.remove_rx_session(msg_id);
+            sessions.remove_rx_session(msg_id, dest_address);
             events.push(RxEvent::Dropped(DropReason::MaxNackRoundsExceeded {
                 msg_id,
             }));

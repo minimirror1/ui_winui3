@@ -335,7 +335,8 @@ fn a_receive_nobody_finishes_expires_after_the_session_timeout() {
             .sessions
             .cleanup_expired_sessions(SESSION_TIMEOUT_MS + 1),
         vec![SessionTimeout::RxSessionExpired {
-            msg_id: plan.msg_id
+            msg_id: plan.msg_id,
+            source_address: SENDER,
         }]
     );
     assert_eq!(receiver.sessions.session_counts(), (0, 0));

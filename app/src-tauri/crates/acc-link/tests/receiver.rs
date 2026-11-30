@@ -101,7 +101,7 @@ fn a_duplicate_fragment_counts_but_changes_nothing() {
         2,
         "C# counts after the CRC check"
     );
-    assert_eq!(sessions.missing_fragments(1), vec![1]);
+    assert_eq!(sessions.missing_fragments(1, PEER), vec![1]);
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn an_activity_timeout_nacks_and_slides_the_window() {
     );
     assert_eq!(
         sessions
-            .rx_session(1)
+            .rx_session(1, PEER)
             .expect("still open")
             .last_activity_time,
         501,

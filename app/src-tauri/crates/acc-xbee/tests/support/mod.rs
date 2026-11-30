@@ -106,6 +106,18 @@ impl ScriptedLink {
             .filter_map(|write| rf_data_from_tx_request(&write.frame))
             .collect()
     }
+
+    /// [`Self::on_air`] with each payload's 64-bit destination.
+    #[must_use]
+    pub fn on_air_addressed(&self) -> Vec<(u64, Vec<u8>)> {
+        self.writes
+            .iter()
+            .filter_map(|write| {
+                let rf = rf_data_from_tx_request(&write.frame)?;
+                Some((dest64_from_tx_request(&write.frame)?, rf))
+            })
+            .collect()
+    }
 }
 
 impl SerialLink for ScriptedLink {
@@ -319,6 +331,24 @@ pub fn rf_data_from_tx_request(frame: &[u8]) -> Option<Vec<u8>> {
                 && parsed.data.len() > TX_REQUEST_HEADER_SIZE
             {
                 return Some(parsed.data[TX_REQUEST_HEADER_SIZE..].to_vec());
+            }
+        }
+    }
+
+    None
+}
+
+/// The 64-bit destination of a TX Request frame; `None` for any other frame.
+#[must_use]
+pub fn dest64_from_tx_request(frame: &[u8]) -> Option<u64> {
+    let mut parser = FrameParser::new();
+    for event in parser.process_bytes(frame) {
+        if let ParseEvent::Frame(parsed) = event {
+            if parsed.frame_type == frame_type::TX_REQUEST
+                && parsed.data.len() > TX_REQUEST_HEADER_SIZE
+            {
+                let dest: [u8; 8] = parsed.data[1..9].try_into().ok()?;
+                return Some(u64::from_be_bytes(dest));
             }
         }
     }

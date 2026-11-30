@@ -314,6 +314,49 @@ fn an_incoming_message_is_reassembled_acknowledged_and_reported() {
 }
 
 #[test]
+fn two_peers_using_the_same_msg_id_are_reassembled_and_acknowledged_separately() {
+    const OTHER_PEER: u64 = 0x0013_A200_41B2_0001;
+    let clock = ManualClock::new();
+    let (mine, theirs) = (vec![0x11u8; 70], vec![0x22u8; 70]);
+    let (a, b) = (fragments_of(&mine), fragments_of(&theirs));
+    assert_eq!(a.len(), 3);
+    // A0, B1, A1, B0, B2, A2: each peer's fragments are interleaved with the other's.
+    let reads = [
+        (&a[0], PEER_ADDRESS),
+        (&b[1], OTHER_PEER),
+        (&a[1], PEER_ADDRESS),
+        (&b[0], OTHER_PEER),
+        (&b[2], OTHER_PEER),
+        (&a[2], PEER_ADDRESS),
+    ]
+    .map(|(fragment, source)| (0u64, rx_packet_frame(fragment, source)));
+    let mut service = service(&clock, reads);
+
+    let events = pump_all(&mut service, 8);
+
+    let received: Vec<(u64, &Vec<u8>)> = events
+        .iter()
+        .filter_map(|event| match event {
+            ServiceEvent::MessageReceived {
+                data,
+                source_address,
+            } => Some((*source_address, data)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(received, vec![(OTHER_PEER, &theirs), (PEER_ADDRESS, &mine)]);
+    assert_eq!(
+        service.link().on_air_addressed(),
+        vec![
+            (OTHER_PEER, done::to_bytes(1)),
+            (PEER_ADDRESS, done::to_bytes(1))
+        ],
+        "each DONE goes to the peer whose message completed, and nothing is NACKed"
+    );
+    assert_eq!(service.session_counts(), (0, 0));
+}
+
+#[test]
 fn a_nack_retransmits_only_the_missing_fragments() {
     let clock = ManualClock::new();
     let message = vec![0x11u8; 100];

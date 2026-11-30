@@ -68,6 +68,8 @@ pub enum ServiceEvent {
     RxExpired {
         /// Message that will never be reassembled.
         msg_id: u16,
+        /// 64-bit address the message was coming from; RX sessions are per source.
+        source_address: u64,
     },
     /// A frame or session was discarded. These are the `OnLog` lines WinUI never subscribed to.
     Dropped(DropReason),
@@ -487,9 +489,19 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
 
         for timeout in self.sessions.cleanup_expired_sessions(now) {
             match timeout {
-                SessionTimeout::RxSessionExpired { msg_id } => {
-                    tracing::warn!(msg_id, "link: rx session timed out");
-                    events.push(ServiceEvent::RxExpired { msg_id });
+                SessionTimeout::RxSessionExpired {
+                    msg_id,
+                    source_address,
+                } => {
+                    tracing::warn!(
+                        msg_id,
+                        source = format_args!("{source_address:016X}"),
+                        "link: rx session timed out"
+                    );
+                    events.push(ServiceEvent::RxExpired {
+                        msg_id,
+                        source_address,
+                    });
                 }
                 SessionTimeout::RxActivityExpired {
                     msg_id,

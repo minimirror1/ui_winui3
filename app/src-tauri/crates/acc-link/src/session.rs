@@ -32,7 +32,8 @@ pub struct TxSession {
     pub nack_rounds: u32,
 }
 
-/// Receiver-side session (`RxSession`).
+/// Receiver-side session (`RxSession`), keyed by `(source_address, msg_id)`: every sender
+/// numbers its own messages, so the same id from two peers is two different messages.
 #[derive(Debug, Clone)]
 pub struct RxSession {
     /// Message id being reassembled.
@@ -51,7 +52,7 @@ pub struct RxSession {
     pub start_time: Millis,
     /// NACK rounds sent so far.
     pub nacks_sent: u32,
-    /// 64-bit address the first fragment came from.
+    /// 64-bit address the fragments come from; half of the session key.
     pub source_address: u64,
 }
 
@@ -62,6 +63,8 @@ pub enum SessionTimeout {
     RxSessionExpired {
         /// Message id that was dropped.
         msg_id: u16,
+        /// Address the dropped message was coming from.
+        source_address: u64,
     },
     /// `OnRxActivityTimeout` — no new fragment for [`FRAGMENT_TIMEOUT_MS`] and still incomplete.
     /// The session stays alive; the receiver decides whether to NACK.
@@ -82,7 +85,7 @@ pub enum SessionTimeout {
 #[derive(Debug)]
 pub struct SessionManager {
     tx_sessions: BTreeMap<u16, TxSession>,
-    rx_sessions: BTreeMap<u16, RxSession>,
+    rx_sessions: BTreeMap<(u64, u16), RxSession>,
     next_msg_id: u16,
 }
 
@@ -156,8 +159,9 @@ impl SessionManager {
         self.tx_sessions.remove(&msg_id).map(|_| success)
     }
 
-    /// `GetOrCreateRxSession` — `total_len`/`frag_cnt` come from whichever fragment arrives
-    /// first and are never revised, exactly as in C#.
+    /// `GetOrCreateRxSession` — `total_len`/`frag_cnt` come from whichever fragment of this
+    /// `(source_address, msg_id)` arrives first and are never revised, exactly as in C#. Unlike
+    /// C#, which keys on `msg_id` alone, a second source never joins another source's session.
     pub fn get_or_create_rx_session(
         &mut self,
         msg_id: u16,
@@ -166,46 +170,48 @@ impl SessionManager {
         source_address: u64,
         now: Millis,
     ) -> &mut RxSession {
-        self.rx_sessions.entry(msg_id).or_insert_with(|| RxSession {
-            msg_id,
-            total_len,
-            frag_cnt,
-            fragment_payloads: vec![None; usize::from(frag_cnt)],
-            received_bitmap: vec![false; usize::from(frag_cnt)],
-            last_activity_time: now,
-            start_time: now,
-            nacks_sent: 0,
-            source_address,
-        })
+        self.rx_sessions
+            .entry((source_address, msg_id))
+            .or_insert_with(|| RxSession {
+                msg_id,
+                total_len,
+                frag_cnt,
+                fragment_payloads: vec![None; usize::from(frag_cnt)],
+                received_bitmap: vec![false; usize::from(frag_cnt)],
+                last_activity_time: now,
+                start_time: now,
+                nacks_sent: 0,
+                source_address,
+            })
     }
 
     /// `GetRxSession`.
     #[must_use]
-    pub fn rx_session(&self, msg_id: u16) -> Option<&RxSession> {
-        self.rx_sessions.get(&msg_id)
+    pub fn rx_session(&self, msg_id: u16, source_address: u64) -> Option<&RxSession> {
+        self.rx_sessions.get(&(source_address, msg_id))
     }
 
     /// Mutable `GetRxSession`.
-    pub fn rx_session_mut(&mut self, msg_id: u16) -> Option<&mut RxSession> {
-        self.rx_sessions.get_mut(&msg_id)
+    pub fn rx_session_mut(&mut self, msg_id: u16, source_address: u64) -> Option<&mut RxSession> {
+        self.rx_sessions.get_mut(&(source_address, msg_id))
     }
 
     /// `RemoveRxSession`; `true` when a session was actually removed.
-    pub fn remove_rx_session(&mut self, msg_id: u16) -> bool {
-        self.rx_sessions.remove(&msg_id).is_some()
+    pub fn remove_rx_session(&mut self, msg_id: u16, source_address: u64) -> bool {
+        self.rx_sessions.remove(&(source_address, msg_id)).is_some()
     }
 
     /// `UpdateRxActivity`.
-    pub fn update_rx_activity(&mut self, msg_id: u16, now: Millis) {
-        if let Some(session) = self.rx_sessions.get_mut(&msg_id) {
+    pub fn update_rx_activity(&mut self, msg_id: u16, source_address: u64, now: Millis) {
+        if let Some(session) = self.rx_sessions.get_mut(&(source_address, msg_id)) {
             session.last_activity_time = now;
         }
     }
 
     /// `GetMissingFragments` — ascending indices, empty for an unknown session.
     #[must_use]
-    pub fn missing_fragments(&self, msg_id: u16) -> Vec<u16> {
-        let Some(session) = self.rx_sessions.get(&msg_id) else {
+    pub fn missing_fragments(&self, msg_id: u16, source_address: u64) -> Vec<u16> {
+        let Some(session) = self.rx_sessions.get(&(source_address, msg_id)) else {
             return Vec::new();
         };
         session
@@ -220,9 +226,9 @@ impl SessionManager {
     /// `IsRxComplete`. A session with `frag_cnt == 0` has an empty bitmap and so counts as
     /// complete, which is what the C# `foreach` does too.
     #[must_use]
-    pub fn is_rx_complete(&self, msg_id: u16) -> bool {
+    pub fn is_rx_complete(&self, msg_id: u16, source_address: u64) -> bool {
         self.rx_sessions
-            .get(&msg_id)
+            .get(&(source_address, msg_id))
             .is_some_and(|session| session.received_bitmap.iter().all(|received| *received))
     }
 
@@ -232,9 +238,9 @@ impl SessionManager {
     /// also return `None`, where C# throws out of `Array.Copy`; summing to less leaves the tail
     /// zero-filled, as the C# `new byte[TotalLen]` does.
     #[must_use]
-    pub fn reassemble_message(&self, msg_id: u16) -> Option<Vec<u8>> {
-        let session = self.rx_sessions.get(&msg_id)?;
-        if !self.is_rx_complete(msg_id) {
+    pub fn reassemble_message(&self, msg_id: u16, source_address: u64) -> Option<Vec<u8>> {
+        let session = self.rx_sessions.get(&(source_address, msg_id))?;
+        if !self.is_rx_complete(msg_id, source_address) {
             return None;
         }
 
@@ -255,25 +261,29 @@ impl SessionManager {
 
     /// `CleanupExpiredSessions` — the timer callback, as a function returning what fired.
     ///
-    /// RX sessions are checked before TX sessions and in ascending message-id order; C# iterates
-    /// a `ConcurrentDictionary` snapshot, whose order is unspecified.
+    /// RX sessions are checked before TX sessions, RX in ascending `(source_address, msg_id)`
+    /// order and TX in ascending message-id order; C# iterates a `ConcurrentDictionary`
+    /// snapshot, whose order is unspecified.
     pub fn cleanup_expired_sessions(&mut self, now: Millis) -> Vec<SessionTimeout> {
         let mut timeouts = Vec::new();
 
-        let rx_keys: Vec<u16> = self.rx_sessions.keys().copied().collect();
-        for msg_id in rx_keys {
-            let Some(session) = self.rx_sessions.get(&msg_id) else {
+        let rx_keys: Vec<(u64, u16)> = self.rx_sessions.keys().copied().collect();
+        for (source_address, msg_id) in rx_keys {
+            let Some(session) = self.rx_sessions.get(&(source_address, msg_id)) else {
                 continue;
             };
             let age = now.saturating_sub(session.start_time);
             let inactive = now.saturating_sub(session.last_activity_time);
-            let source_address = session.source_address;
 
             if age > SESSION_TIMEOUT_MS {
-                if self.remove_rx_session(msg_id) {
-                    timeouts.push(SessionTimeout::RxSessionExpired { msg_id });
+                if self.remove_rx_session(msg_id, source_address) {
+                    timeouts.push(SessionTimeout::RxSessionExpired {
+                        msg_id,
+                        source_address,
+                    });
                 }
-            } else if inactive > FRAGMENT_TIMEOUT_MS && !self.is_rx_complete(msg_id) {
+            } else if inactive > FRAGMENT_TIMEOUT_MS && !self.is_rx_complete(msg_id, source_address)
+            {
                 timeouts.push(SessionTimeout::RxActivityExpired {
                     msg_id,
                     source_address,
