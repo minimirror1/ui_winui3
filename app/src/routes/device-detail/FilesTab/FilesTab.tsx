@@ -2,7 +2,9 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { troubleshootingForFileMessage } from "@/manual/troubleshootingLinks";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
 import { buildFileTree } from "./fileTreeModel";
@@ -30,6 +32,8 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
   const selectFile = useDeviceDetailStore((state) => state.selectFile);
 
   const tree = useMemo(() => buildFileTree(files), [files]);
+  const statusLink = troubleshootingForFileMessage(statusMessage?.key);
+  const verifyLink = troubleshootingForFileMessage(verificationResult?.key);
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[300px_1fr]">
@@ -51,6 +55,12 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
 
         <p className="text-xs text-muted-foreground">
           <DetailMessageText message={statusMessage} />
+          {statusLink && (
+            <>
+              {" "}
+              <TroubleshootLink link={statusLink} />
+            </>
+          )}
         </p>
 
         <FileTree
@@ -71,6 +81,12 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
         <DialogBody>
           <p className="text-sm">
             <DetailMessageText message={verificationResult} />
+            {verifyLink && (
+              <>
+                {" "}
+                <TroubleshootLink link={verifyLink} />
+              </>
+            )}
           </p>
         </DialogBody>
         <DialogFooter>

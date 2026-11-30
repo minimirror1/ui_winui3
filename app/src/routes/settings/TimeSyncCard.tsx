@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { getTimeSyncStatus, timeSyncNow } from "@/ipc/settings";
 import type { TimeSyncStatusDto } from "@/ipc/TimeSyncStatusDto";
 import { formatCurrentTime, formatLocalDateTime } from "@/lib/time";
+import { TIME_SYNC_FAILURE_LINK } from "@/manual/troubleshootingLinks";
 
 const INITIAL_STATUS: TimeSyncStatusDto = {
   isSynchronized: false,
@@ -85,6 +87,12 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
       <p className="text-sm">{sourceText}</p>
       <p className="text-xs text-muted-foreground" title={detailTitle}>
         {detailText}
+        {detailTitle && (
+          <>
+            {" "}
+            <TroubleshootLink link={TIME_SYNC_FAILURE_LINK} />
+          </>
+        )}
       </p>
       <p className="font-mono text-xs text-muted-foreground">{currentTimeText}</p>
 

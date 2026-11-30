@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -9,6 +9,7 @@ import { trafficExportLog } from "@/ipc/diagnostics";
 import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTestReportDto";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
+import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
 import { deferred } from "@/test/fixtures";
 import { formatConnectionTestLog } from "./connectionTestFormat";
@@ -342,5 +343,58 @@ describe("ConnectionTestSection", () => {
     });
 
     expect(document.body.textContent).not.toContain("?");
+  });
+
+  describe("오류 해결 보기 (T-16)", () => {
+    const WARN_AND_FAIL: BackendConnectionTestReportDto = {
+      ...FAILED_REPORT,
+      steps: FAILED_REPORT.steps.map((step) =>
+        step.id === "Latency" ? { ...step, status: "Warn", code: "SlowLatency" } : step,
+      ),
+    };
+
+    beforeEach(() => {
+      useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+      useConnectionTestStore.setState({ ...connectionTestInitialState, report: WARN_AND_FAIL, steps: WARN_AND_FAIL.steps });
+    });
+
+    function linkIn(row: HTMLElement) {
+      return within(row).getByRole("button", { name: "오류 해결 보기" });
+    }
+
+    it("a Fail row opens its code's item, a Warn row its step's item", () => {
+      renderSection();
+
+      fireEvent.click(linkIn(screen.getByTestId("connection-test-row-Auth")));
+      expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "서버-인증" });
+
+      fireEvent.click(linkIn(screen.getByTestId("connection-test-row-Latency")));
+      expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "서버-지연" });
+    });
+
+    it("shows no link on Pass or Skip rows", () => {
+      renderSection();
+      for (const id of ["Config", "Dns", "Endpoint", "Sync"]) {
+        expect(within(screen.getByTestId(`connection-test-row-${id}`)).queryByRole("button", { name: "오류 해결 보기" })).toBeNull();
+      }
+    });
+
+    it("the overall Fail line links to the first failing step", () => {
+      renderSection();
+      const overall = screen.getByText(/서버 연결 실패/);
+      fireEvent.click(within(overall).getByRole("button", { name: "오류 해결 보기" }));
+      expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "서버-인증" });
+    });
+
+    it("a passing run has no link anywhere", () => {
+      const passed: BackendConnectionTestReportDto = {
+        ...FAILED_REPORT,
+        overall: "Pass",
+        steps: FAILED_REPORT.steps.map((step) => ({ ...step, status: "Pass", code: null })),
+      };
+      useConnectionTestStore.setState({ ...connectionTestInitialState, report: passed, steps: passed.steps });
+      renderSection();
+      expect(screen.queryByRole("button", { name: "오류 해결 보기" })).toBeNull();
+    });
   });
 });

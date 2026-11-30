@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { HelpButton } from "@/components/HelpButton";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import type { ScreenKey } from "@/manual";
+import { troubleshootingForFileMessage, type TroubleshootingLink } from "@/manual/troubleshootingLinks";
 import { DeviceHeader } from "./DeviceHeader";
 import { MotionControlCard } from "./MotionControlCard";
 import { FileInfoCard } from "./FileInfoCard";
@@ -108,6 +110,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       />
       <LoadErrorAlert
         error={filesLoadError}
+        link={troubleshootingForFileMessage(filesLoadError?.key)}
         onRetry={() => void useDeviceDetailStore.getState().fetchFiles(deviceId, true)}
       />
 
@@ -158,7 +161,15 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
  * One section's load failure (`RegisterLoadError`): the translated sentence, a retry that runs
  * that section's loader again, and the raw backend text folded under "자세히".
  */
-function LoadErrorAlert({ error, onRetry }: { error: DetailMessage | null; onRetry: () => void }) {
+function LoadErrorAlert({
+  error,
+  link,
+  onRetry,
+}: {
+  error: DetailMessage | null;
+  link?: TroubleshootingLink | null;
+  onRetry: () => void;
+}) {
   const { t } = useTranslation();
   if (!error) return null;
   return (
@@ -167,7 +178,15 @@ function LoadErrorAlert({ error, onRetry }: { error: DetailMessage | null; onRet
       className="space-y-2 rounded-md border border-[var(--conn-critical)] p-3 text-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[var(--conn-critical)]">{t(error.key, error.params)}</p>
+        <p className="text-[var(--conn-critical)]">
+          {t(error.key, error.params)}
+          {link && (
+            <>
+              {" "}
+              <TroubleshootLink link={link} />
+            </>
+          )}
+        </p>
         <Button type="button" variant="outline" onClick={onRetry}>
           {t("DeviceDetail_Retry")}
         </Button>

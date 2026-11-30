@@ -272,6 +272,32 @@ describe("StopAllButton — result toast", () => {
     ]);
   });
 
+  it("the failure toast's 오류 해결 보기 opens the stop-all item (T-16)", async () => {
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    mockMotionCtrl.mockImplementation(async (id) => (id === 2 ? null : makeDevice({ id })));
+    renderButton();
+
+    fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "3대 장치 정지" }));
+    });
+    const action = useToastStore.getState().toasts[0].action;
+    expect(action?.label).toBe("오류 해결 보기");
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    try {
+      act(() => action?.onClick());
+
+      expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "전체-정지-실패" });
+      // The sheet itself opens on the item: its heading is the one scrolled to.
+      const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+      expect(scrolled.map((element) => element.id)).toContain("전체-정지-실패");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      act(() => useHelpStore.getState().close());
+    }
+  });
+
   async function confirm() {
     renderButton();
     fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));

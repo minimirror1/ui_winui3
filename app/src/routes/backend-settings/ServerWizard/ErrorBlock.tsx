@@ -5,6 +5,8 @@ import { AlertTriangle, XCircle } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
+import { WIZARD_ERROR_LINKS } from "@/manual/troubleshootingLinks";
 import { serverErrorRawDetail } from "@/lib/serverErrorText";
 import type { WizardError, WizardErrorKey } from "./classifyWizardError";
 
@@ -141,7 +143,10 @@ export function ErrorBlock({
         {title}
       </p>
       <p className="text-sm">{solution}</p>
-      {ids.length > 0 && <div className="flex flex-wrap items-center gap-2">{ids.map(button)}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {ids.map(button)}
+        <TroubleshootLink link={WIZARD_ERROR_LINKS[error.key]} />
+      </div>
       {raw && (
         <Disclosure summary={t("RegWizard_Action_Details")} className="text-xs">
           <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{raw}</p>

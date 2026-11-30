@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
+import { troubleshootingForFileMessage } from "@/manual/troubleshootingLinks";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 
 /**
@@ -25,6 +27,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
   const setFileContent = useDeviceDetailStore((state) => state.setFileContent);
   const saveFile = useDeviceDetailStore((state) => state.saveFile);
   const verifyFile = useDeviceDetailStore((state) => state.verifyFile);
+  const saveBlockLink = troubleshootingForFileMessage(saveBlockWarning?.key);
 
   return (
     <div className="flex min-h-[400px] flex-col gap-3">
@@ -45,6 +48,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
           <div>
             <p className="font-medium">{t("DeviceDetail_FileSaveBlocked")}</p>
             <p className="text-muted-foreground">{t(saveBlockWarning.key, saveBlockWarning.params)}</p>
+            {saveBlockLink && <TroubleshootLink link={saveBlockLink} />}
           </div>
         </div>
       )}

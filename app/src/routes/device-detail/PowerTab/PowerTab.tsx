@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, AlertTriangle, Lock, LockOpen, Zap } from "lucide-react";
 import { SlideToUnlock } from "@/components/SlideToUnlock";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
@@ -12,6 +13,7 @@ import {
   relayLockTitleBrush,
 } from "@/lib/color";
 import { TONE, powerTone } from "@/lib/statusTone";
+import { troubleshootingForPowerMessage } from "@/manual/troubleshootingLinks";
 import { canSetPower, useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
 import { Metrics } from "./Metrics";
@@ -46,6 +48,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
   const isRelayUnlocked = useDeviceDetailStore((state) => state.isRelayUnlocked);
   const secondsRemaining = useDeviceDetailStore((state) => state.relayAutoLockSecondsRemaining);
   const powerStatusMessage = useDeviceDetailStore((state) => state.powerStatusMessage);
+  const powerLink = troubleshootingForPowerMessage(powerStatusMessage?.key);
 
   const hasError = device?.hasError === true;
   const powerStatus = device?.powerStatus ?? "OFF";
@@ -196,6 +199,12 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           {powerStatusMessage && (
             <p className="text-sm text-[var(--conn-critical)]" role="alert">
               <DetailMessageText message={powerStatusMessage} />
+              {powerLink && (
+                <>
+                  {" "}
+                  <TroubleshootLink link={powerLink} />
+                </>
+              )}
             </p>
           )}
 

@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { getAppSettings } from "@/ipc/settings";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
+import { SCAN_LINKS } from "@/manual/troubleshootingLinks";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -71,6 +73,14 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
       ? "ScanDialog_Invalid_RangeOrder"
       : null;
   const isRangeValid = rangeErrorKey === null;
+  // The log's own failure lines: a `failed` scan, else per-ID `timeout`/`error` lines.
+  const scanTroubleshoot = isScanning
+    ? null
+    : scanLog.some((entry) => entry.phase === "failed")
+      ? SCAN_LINKS.failed
+      : scanLog.some((entry) => entry.phase === "timeout" || entry.phase === "error")
+        ? SCAN_LINKS.noResponse
+        : null;
 
   useEffect(() => {
     getAppSettings()
@@ -227,6 +237,7 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
             <div key={index}>{formatScanLogLine(entry, t)}</div>
           ))}
         </div>
+        {scanTroubleshoot && <TroubleshootLink link={scanTroubleshoot} />}
       </DialogBody>
 
       <DialogFooter>

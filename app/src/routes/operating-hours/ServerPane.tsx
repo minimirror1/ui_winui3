@@ -4,11 +4,13 @@ import { useShallow } from "zustand/react/shallow";
 import { ChevronDown, CircleX, Download, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Menu } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
 import { TimeInput24 } from "@/components/ui/time-input";
 import { TONE } from "@/lib/statusTone";
 import { cn } from "@/lib/cn";
+import { OPS_LINKS } from "@/manual/troubleshootingLinks";
 import {
   hasBadTimeField as storeHasBadTimeField,
   isEqualTimeDay,
@@ -281,6 +283,15 @@ export function ServerPane() {
             ]}
           </MetaLine>
         </p>
+        {loadStatus === "error" && (
+          <TroubleshootLink
+            link={
+              errorKey === "OperatingHours_Error_StoreNotSelected"
+                ? OPS_LINKS.storeNotSelected
+                : OPS_LINKS.serverLoadFailed
+            }
+          />
+        )}
       </div>
 
       {/* The edit toolbar: how many days are edited, the two ways back, why the rows are held still (when they are), and
@@ -500,6 +511,7 @@ export function ServerPane() {
                 {`${invalidHoursDays.map((day) => t(dayLabelKey(day.dayKey))).join(", ")}: ${t("OperatingHours_Error_InvalidHours")}`}
               </p>
             )}
+            <TroubleshootLink link={OPS_LINKS.invalidTime} />
           </div>
         )}
       </div>

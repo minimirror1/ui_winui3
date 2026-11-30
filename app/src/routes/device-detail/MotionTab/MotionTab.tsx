@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { cn } from "@/lib/cn";
 import { completedAtText } from "@/lib/format";
 import { deviceListMotionFiles } from "@/ipc/motionFiles";
 import type { MotionFileDto } from "@/ipc/MotionFileDto";
+import { troubleshootingForMotion, type MotionFailureCode } from "@/manual/troubleshootingLinks";
 import { EMPTY_MOTION_RESULTS, useMotionTransferStore } from "@/stores/motionTransferStore";
 import {
   formatBytesPerSecond,
@@ -47,6 +49,8 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
 
   const [files, setFiles] = useState<MotionFileDto[]>([]);
   const [listStatusMessage, setListStatusMessage] = useState("");
+  /** Set when the listing on screen failed — the code its troubleshooting link resolves from. */
+  const [listFailure, setListFailure] = useState<MotionFailureCode | null>(null);
   const [isListLoading, setIsListLoading] = useState(false);
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -71,9 +75,11 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
       const listing = await deviceListMotionFiles(deviceId);
       setFiles(listing.files);
       setListStatusMessage(listingStatusText(listing, t));
+      setListFailure(listing.success ? null : "listingFailed");
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setListStatusMessage(t("DeviceDetail_Motion_listingError", { message }));
+      setListFailure("listingError");
     } finally {
       setIsListLoading(false);
     }
@@ -199,7 +205,15 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
           {t("DeviceDetail_Refresh")}
         </Button>
 
-        <p className="text-sm text-muted-foreground">{listStatusMessage}</p>
+        <p className="text-sm text-muted-foreground">
+          {listStatusMessage}
+          {listFailure && (
+            <>
+              {" "}
+              <TroubleshootLink link={troubleshootingForMotion(listFailure, "listingError")} />
+            </>
+          )}
+        </p>
 
         <ul className="overflow-auto text-sm">
           {files.map((file) => (
@@ -228,7 +242,8 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
 
         {pullError && (
           <p role="alert" className="text-sm text-[var(--conn-critical)]">
-            {t(pullError.key, pullError.params)}
+            {t(pullError.key, pullError.params)}{" "}
+            <TroubleshootLink link={troubleshootingForMotion(pullError.key, "pullError")} />
           </p>
         )}
 
@@ -255,6 +270,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
                 host: 0x{pullResult.hostCrc32.toString(16)} / device: 0x
                 {pullResult.deviceCrc32.toString(16)}
               </p>
+              <TroubleshootLink link={troubleshootingForMotion(pullResult.outcome, "pullError")} />
             </div>
           ))
         )}
@@ -295,7 +311,8 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
 
         {pushError && (
           <p role="alert" className="text-sm text-[var(--conn-critical)]">
-            {t(pushError.key, pushError.params)}
+            {t(pushError.key, pushError.params)}{" "}
+            <TroubleshootLink link={troubleshootingForMotion(pushError.key, "pushError")} />
           </p>
         )}
 
@@ -317,7 +334,8 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
             />
           ) : (
             <p role="alert" className="text-sm text-[var(--conn-critical)]">
-              {pushResultText(pushResult, t)}
+              {pushResultText(pushResult, t)}{" "}
+              <TroubleshootLink link={troubleshootingForMotion(pushResult.outcome, "pushError")} />
             </p>
           ))
         )}

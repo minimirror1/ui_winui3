@@ -3,8 +3,10 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { opsCompareStatusBrush, opsDiffDayTextBrush, opsDiffHighlight } from "@/lib/color";
 import { intToPaddedId } from "@/lib/format";
+import { OPS_LINKS } from "@/manual/troubleshootingLinks";
 import type { OperatingHoursCompareDayDto } from "@/ipc/OperatingHoursCompareDayDto";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
@@ -186,7 +188,17 @@ export function CompareDialog() {
           ))}
         </div>
 
-        {footer && <p className="text-sm text-muted-foreground">{footer}</p>}
+        {footer && (
+          <p className="text-sm text-muted-foreground">
+            {footer}
+            {(diffCount > 0 || errorCount > 0) && (
+              <>
+                {" "}
+                <TroubleshootLink link={errorCount > 0 ? OPS_LINKS.batchFailed : OPS_LINKS.mismatch} />
+              </>
+            )}
+          </p>
+        )}
       </DialogBody>
 
       <DialogFooter>

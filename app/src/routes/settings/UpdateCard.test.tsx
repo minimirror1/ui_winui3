@@ -12,6 +12,7 @@ import {
   type UpdateCheckProgress,
   type UpdaterStatus,
 } from "@/ipc/updater";
+import { useHelpStore } from "@/stores/helpStore";
 import { selectUpdateView, updaterInitialState, useUpdaterStore, type UpdateViewKind } from "@/stores/updaterStore";
 import { deferred, makeUpdaterStatus } from "@/test/fixtures";
 import { UpdateCard } from "./UpdateCard";
@@ -297,6 +298,33 @@ describe("Settings — UpdateCard", () => {
     show({ state: "error", error });
 
     expect(screen.getByRole("alert").textContent).toMatch(/^[^_]+ — d$/);
+  });
+
+  it.each([
+    ["dns", "업데이트-연결"],
+    ["signature", "업데이트-서명"],
+    ["install", "업데이트-설치"],
+    ["config", "업데이트-설정"],
+  ] as const)("a %s failure's 오류 해결 보기 opens %s (T-16)", (stage, anchor) => {
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    render(<UpdateCard />);
+
+    show({ state: "error", error: { endpoint: null, stage, detail: "d", elapsedMs: 1 } });
+    fireEvent.click(screen.getByRole("button", { name: "오류 해결 보기" }));
+
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor });
+  });
+
+  it("not configured links to the update-settings item; an up-to-date card has no link (T-16)", () => {
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    render(<UpdateCard />);
+
+    show({ state: "upToDate" });
+    expect(screen.queryByRole("button", { name: "오류 해결 보기" })).toBeNull();
+
+    show({ state: "notConfigured", notConfiguredReason: "emptyPubkey" });
+    fireEvent.click(screen.getByRole("button", { name: "오류 해결 보기" }));
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "업데이트-설정" });
   });
 
   it("required: a banner, and an install button even with nothing on offer yet", () => {

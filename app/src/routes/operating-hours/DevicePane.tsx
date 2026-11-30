@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, CircleCheck, Download, GitCompare, RefreshCw, Send, TriangleAlert, Upload } from "lucide-react";
 import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -10,6 +11,11 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
 import { completedAtText, intToPaddedId } from "@/lib/format";
+import {
+  OPS_DEVICE_READ_LINKS,
+  OPS_LINKS,
+  OPS_SEND_BLOCKED_LINKS,
+} from "@/manual/troubleshootingLinks";
 import {
   opsCompareStatusBrush,
   opsDeviceStatusBadgeBrush,
@@ -466,18 +472,21 @@ export function DevicePane() {
           </p>
         )}
         {deviceReadError && (
-          <p
-            role={deviceReadError === "notStored" ? "status" : "alert"}
-            title={readErrorTitle}
-            className={cn(
-              "px-1 text-xs",
-              deviceReadError === "notStored"
-                ? "text-muted-foreground"
-                : "text-[var(--conn-critical)]",
-            )}
-          >
-            {readErrorSummary}
-          </p>
+          <div className="flex flex-wrap items-baseline gap-x-1.5 px-1">
+            <p
+              role={deviceReadError === "notStored" ? "status" : "alert"}
+              title={readErrorTitle}
+              className={cn(
+                "text-xs",
+                deviceReadError === "notStored"
+                  ? "text-muted-foreground"
+                  : "text-[var(--conn-critical)]",
+              )}
+            >
+              {readErrorSummary}
+            </p>
+            <TroubleshootLink link={OPS_DEVICE_READ_LINKS[deviceReadError]} />
+          </div>
         )}
       </div>
 
@@ -541,7 +550,8 @@ export function DevicePane() {
         {sendBlockedReason !== null && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs">
             <p id={SEND_BLOCKED_REASON_ID}>
-              {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}
+              {t(SEND_BLOCKED_NOTE_KEY[sendBlockedReason])}{" "}
+              <TroubleshootLink link={OPS_SEND_BLOCKED_LINKS[sendBlockedReason]} />
             </p>
             {/* A reload only helps a load that has not succeeded; invalid rows are fixed in the edit column. */}
             {sendBlockedReason !== "equalTimes" && sendBlockedReason !== "invalidTimes" && (
@@ -594,6 +604,7 @@ export function DevicePane() {
               deviceId: intToPaddedId(deviceSendResult.deviceId),
               time: completedAtText(deviceSendResult.at, i18n.language),
             })}
+            {!deviceSendResult.success && <TroubleshootLink link={OPS_LINKS.sendFailed} />}
           </p>
         )}
         {batchError ? (
@@ -603,7 +614,8 @@ export function DevicePane() {
                 ? "OperatingHours_Device_BatchCompareFailed"
                 : "OperatingHours_Device_BatchSendFailed",
               { error: batchError },
-            )}
+            )}{" "}
+            <TroubleshootLink link={OPS_LINKS.batchFailed} />
           </p>
         ) : (
           batchResultMessage && (
@@ -625,6 +637,7 @@ export function DevicePane() {
                 total: batchSendResults.length,
                 time: batchSendFinishedAt === null ? "" : completedAtText(batchSendFinishedAt, i18n.language),
               })}
+              {batchPartial && <TroubleshootLink link={OPS_LINKS.batchFailed} />}
             </p>
           )
         )}

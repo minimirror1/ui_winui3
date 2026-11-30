@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import type { UpdateChannel, UpdateChannelSource, UpdateCheckProgress } from "@/ipc/updater";
 import { formatDateTime } from "@/lib/format";
+import { troubleshootingForUpdate, UPDATE_NOT_CONFIGURED_LINKS } from "@/manual/troubleshootingLinks";
 import {
   BUSY_LABEL_KEY,
   formatUpdateError,
@@ -229,7 +231,8 @@ export function UpdateCard() {
       )}
       {status?.notConfiguredReason && (
         <p className="text-xs text-muted-foreground">
-          {t(NOT_CONFIGURED_LABEL_KEY[status.notConfiguredReason])}
+          {t(NOT_CONFIGURED_LABEL_KEY[status.notConfiguredReason])}{" "}
+          <TroubleshootLink link={UPDATE_NOT_CONFIGURED_LINKS[status.notConfiguredReason]} />
         </p>
       )}
       {view === "downloading" && (
@@ -260,13 +263,17 @@ export function UpdateCard() {
           <p role="alert" className="text-sm text-[var(--conn-critical)]">
             {formatUpdateError(t, error)}
           </p>
+          <TroubleshootLink link={troubleshootingForUpdate(error.stage)} />
           {errorMeta && <p className="break-all text-xs text-muted-foreground">{errorMeta}</p>}
         </div>
       )}
       {commandError !== null && (
-        <p role="alert" className="text-sm text-[var(--conn-critical)]">
-          {commandError}
-        </p>
+        <div className="space-y-0.5">
+          <p role="alert" className="text-sm text-[var(--conn-critical)]">
+            {commandError}
+          </p>
+          <TroubleshootLink link={troubleshootingForUpdate(null)} />
+        </div>
       )}
 
       <div className="flex gap-2">

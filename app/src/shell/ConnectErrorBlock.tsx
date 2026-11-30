@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { cn } from "@/lib/cn";
+import { troubleshootingForConnectError } from "@/manual/troubleshootingLinks";
 import { useConnectionStore, type ConnectArgs } from "@/stores/connectionStore";
 import { announceConnected } from "./connectFeedback";
 import { connectErrorHint, connectErrorTitle } from "./connectErrorText";
@@ -61,7 +63,9 @@ export function ConnectErrorBlock({
       <p className="font-semibold text-[var(--conn-critical)]">
         {connectErrorTitle(error, lastConnect, t)}
       </p>
-      <p>{connectErrorHint(error, t)}</p>
+      <p>
+        {connectErrorHint(error, t)} <TroubleshootLink link={troubleshootingForConnectError(error)} />
+      </p>
       {showActions && (
         <div className="flex flex-wrap gap-2">
           <Button

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
+import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
+import { ConnectErrorBlock } from "./ConnectErrorBlock";
 import { ConnectionSection } from "@/routes/settings/ConnectionSection";
 import { ConnectionPanel } from "./ConnectionPanel";
 
@@ -191,5 +193,27 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
 
     fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM4" } });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("ConnectErrorBlock — 오류 해결 보기 (T-16)", () => {
+  beforeEach(() => {
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+  });
+
+  it.each([
+    [{ key: "BackendError_PortBusy", kind: "portBusy", operation: "connect" }, "시리얼-포트-사용-중"],
+    [{ key: "BackendError_Timeout", kind: "timeout", operation: "connect" }, "시리얼-포트-열기-실패"],
+    [{ key: "BackendError_Unknown", kind: "unknown", operation: "disconnect" }, "시리얼-연결-끊김"],
+  ] as const)("%o opens %s", (error, anchor) => {
+    useConnectionStore.setState({
+      ...connectionInitialState,
+      error: { ...error, params: { port: "COM3" }, detail: "raw" },
+    });
+    render(<ConnectErrorBlock />);
+
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "오류 해결 보기" }));
+
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor });
   });
 });

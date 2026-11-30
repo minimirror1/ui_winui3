@@ -1,7 +1,9 @@
 import { create } from "zustand";
+import { troubleshootToastAction } from "@/components/troubleshootToastAction";
 import i18n from "@/i18n";
 import { describeBackendError, type BackendErrorDescription } from "@/ipc/backendErrors";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
+import { LINK_LOST_LINK } from "@/manual/troubleshootingLinks";
 import { useToastStore } from "@/stores/toastStore";
 import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
 
@@ -94,7 +96,10 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     // user-initiated disconnect updates `status` straight from this store's own `disconnect()`
     // return value instead, so this is always the unexpected case the toast is for.
     if (wasConnected && !status.connected) {
-      useToastStore.getState().show(i18n.t("Connection_Lost_Toast"), { variant: "warning" });
+      useToastStore.getState().show(i18n.t("Connection_Lost_Toast"), {
+        variant: "warning",
+        action: troubleshootToastAction(LINK_LOST_LINK),
+      });
     }
   },
 

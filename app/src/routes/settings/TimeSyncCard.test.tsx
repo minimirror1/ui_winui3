@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { getTimeSyncStatus, timeSyncNow } from "@/ipc/settings";
+import { useHelpStore } from "@/stores/helpStore";
 import { TimeSyncCard } from "./TimeSyncCard";
 
 vi.mock("@/ipc/settings", () => ({
@@ -27,6 +28,20 @@ describe("Settings — TimeSyncCard", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("a failed sync's 오류 해결 보기 opens the time-sync item; never-synced has no link (T-16)", async () => {
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    const { unmount } = render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+    await screen.findByText("아직 동기화되지 않음");
+    expect(screen.queryByRole("button", { name: "오류 해결 보기" })).toBeNull();
+    unmount();
+
+    getTimeSyncStatusMock.mockResolvedValue({ ...NEVER_SYNCED, lastError: "os error 11" });
+    render(<TimeSyncCard timeZoneId="Asia/Seoul" />);
+    fireEvent.click(await screen.findByRole("button", { name: "오류 해결 보기" }));
+
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "시간-동기화-실패-오류" });
   });
 
   it("shows the PC-clock source and never-synced detail before any sync", async () => {

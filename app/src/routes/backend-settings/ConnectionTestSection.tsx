@@ -6,6 +6,11 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { trafficExportLog } from "@/ipc/diagnostics";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
+import {
+  troubleshootingForConnectionTest,
+  troubleshootingForConnectionTestReport,
+} from "@/manual/troubleshootingLinks";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useConnectionTestStore } from "@/stores/connectionTestStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -90,6 +95,11 @@ export function ConnectionTestSteps({
                     {t("BackendTest_Hint_Label")}: {t(codeHintKey(row.code), { defaultValue: "" })}
                   </div>
                 )}
+              </div>
+            )}
+            {(row?.status === "Fail" || row?.status === "Warn") && (
+              <div>
+                <TroubleshootLink link={troubleshootingForConnectionTest(id, row.code)} />
               </div>
             )}
           </div>
@@ -212,6 +222,12 @@ export function ConnectionTestSection() {
         <div className="space-y-1 text-sm">
           <p className={OVERALL_COLOR[report.overall]}>
             {t(`BackendTest_Overall_${report.overall}`, { totalMs: Math.round(report.totalMs) })}
+            {(report.overall === "Fail" || report.overall === "Warn") && (
+              <>
+                {" "}
+                <TroubleshootLink link={troubleshootingForConnectionTestReport(report.steps)} />
+              </>
+            )}
           </p>
           <p className="text-xs text-muted-foreground">
             {t("BackendTest_Target", { url: report.targetUrl })}

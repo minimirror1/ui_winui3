@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
+import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
 import { useGlobalErrorHooks } from "./useGlobalErrorHooks";
 
@@ -24,6 +25,20 @@ describe("shell — useGlobalErrorHooks", () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
     expect(useToastStore.getState().toasts[0].message).toBe("예기치 않은 오류가 발생했어요");
 
+    consoleError.mockRestore();
+  });
+
+  it("the toast's 오류 해결 보기 action opens the general unknown-error item (T-16)", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    renderHook(() => useGlobalErrorHooks());
+
+    window.dispatchEvent(new ErrorEvent("error", { message: "kaboom", error: new Error("kaboom") }));
+    const action = useToastStore.getState().toasts[0].action;
+    expect(action?.label).toBe("오류 해결 보기");
+    action?.onClick();
+
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "일반-알-수-없음" });
     consoleError.mockRestore();
   });
 

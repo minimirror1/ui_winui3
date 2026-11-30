@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
+import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
 import { connectionInitialState, useConnectionStore } from "./connectionStore";
 
@@ -129,6 +130,16 @@ describe("stores — connectionStore", () => {
 
       expect(useConnectionStore.getState().status).toEqual(DISCONNECTED);
       expect(useToastStore.getState().toasts).toHaveLength(1);
+    });
+
+    it("the lost-link toast's 오류 해결 보기 opens the connection-lost item (T-16)", () => {
+      useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+      useConnectionStore.setState({ status: CONNECTED });
+
+      useConnectionStore.getState().applyConnectionChanged(DISCONNECTED);
+      useToastStore.getState().toasts[0].action?.onClick();
+
+      expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "시리얼-연결-끊김" });
     });
 
     it("does not toast when already disconnected", () => {

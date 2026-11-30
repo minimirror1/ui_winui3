@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { intToPaddedId } from "@/lib/format";
+import { SCAN_LINKS } from "@/manual/troubleshootingLinks";
 import type { RetryState } from "@/lib/missingDevicesRetry";
 import type { MergeSummary } from "@/lib/deviceMerge";
 
@@ -55,7 +57,8 @@ export function MissingDevicesBanner({
           {t("MissingDevices_Banner", {
             count: summary.missingIds.length,
             ids: summary.missingIds.map(intToPaddedId).join(", "),
-          })}
+          })}{" "}
+          <TroubleshootLink link={SCAN_LINKS.missingSaved} />
         </p>
         {showRetryNow && (
           <Button

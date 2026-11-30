@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { troubleshootToastAction } from "@/components/troubleshootToastAction";
 import { intToPaddedId } from "@/lib/format";
+import { STOP_ALL_FAILURE_LINK } from "@/manual/troubleshootingLinks";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -86,7 +88,7 @@ export function StopAllButton() {
             failed: failedIds.length,
             ids: failedIds.map(intToPaddedId).join(", "),
           }),
-          { variant: "error" },
+          { variant: "error", action: troubleshootToastAction(STOP_ALL_FAILURE_LINK) },
         );
       } else if (succeeded > 0) {
         show(t("StopAll_ToastSuccess", { succeeded }), { variant: "success" });

@@ -12,6 +12,10 @@ import {
   troubleshootingForBackendError,
   troubleshootingForConnectError,
   troubleshootingForConnectionTest,
+  troubleshootingForConnectionTestReport,
+  troubleshootingForFileMessage,
+  troubleshootingForMotion,
+  troubleshootingForPowerMessage,
   troubleshootingForUpdate,
 } from "./troubleshootingLinks";
 
@@ -67,6 +71,33 @@ describe("troubleshootingLinks", () => {
     expect(
       troubleshootingForConnectError({ key: "BackendError_Unknown", kind: "unknown", operation: "disconnect" }).anchor,
     ).toBe("시리얼-연결-끊김");
+  });
+
+  it("sends a Fail/Warn run's overall line to the first Fail step, else the first Warn, else 'test stopped'", () => {
+    const steps = [
+      { id: "Latency", status: "Warn", code: "SlowLatency" },
+      { id: "Auth", status: "Fail", code: "AuthRejected" },
+    ] as const;
+    expect(troubleshootingForConnectionTestReport(steps).anchor).toBe("서버-인증");
+    expect(troubleshootingForConnectionTestReport(steps.slice(0, 1)).anchor).toBe("서버-지연");
+    expect(troubleshootingForConnectionTestReport([]).anchor).toBe("서버-테스트-중단");
+  });
+
+  it("resolves motion outcomes and store error keys, falling back to the direction's item", () => {
+    expect(troubleshootingForMotion("pushUnconfirmed", "pushError").anchor).toBe("모션-저장-미확인");
+    expect(troubleshootingForMotion("DeviceDetail_MotionInvalidName", "pushError").anchor).toBe("모션-전송-거부");
+    expect(troubleshootingForMotion("DeviceDetail_Motion_pullError", "pullError").anchor).toBe("모션-전송-오류");
+    expect(troubleshootingForMotion("somethingNew", "listingError").anchor).toBe("모션-목록-실패");
+    expect(troubleshootingForMotion(null, "pullError").anchor).toBe("모션-전송-오류");
+  });
+
+  it("links only the failing Files-tab and power messages", () => {
+    expect(troubleshootingForFileMessage("DeviceDetail_Files_SaveRefusedNotIntact")?.anchor).toBe("파일-저장-실패");
+    expect(troubleshootingForFileMessage("DeviceDetail_Files_VerifyMismatch")?.anchor).toBe("파일-검증-실패");
+    expect(troubleshootingForFileMessage("DeviceDetail_Files_Saved")).toBeNull();
+    expect(troubleshootingForFileMessage(undefined)).toBeNull();
+    expect(troubleshootingForPowerMessage("DeviceDetail_Power_Refused")?.anchor).toBe("전원-잠금-거부");
+    expect(troubleshootingForPowerMessage("DeviceDetail_Power_Unlocked")).toBeNull();
   });
 
   it("falls back to the update group without a stage", () => {

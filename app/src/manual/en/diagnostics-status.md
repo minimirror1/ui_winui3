@@ -86,6 +86,7 @@ Each row carries a status on the left.
 
 **Fail** and **Warning** rows come with a **Cause** and a **What to do**. The "what to do" text
 is written so you can simply follow it. On the right is how long that step took, in milliseconds.
+For the full causes and checks, press that row's **View troubleshooting** to open its item in [Troubleshooting](manual:troubleshooting).
 
 The overall result at the bottom is one of four.
 

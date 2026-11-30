@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+import { troubleshootToastAction } from "@/components/troubleshootToastAction";
 import i18n from "@/i18n";
+import { GLOBAL_ERROR_LINK } from "@/manual/troubleshootingLinks";
 import { useToastStore } from "@/stores/toastStore";
 
 const COLLAPSE_WINDOW_MS = 2000;
@@ -24,7 +26,10 @@ export function useGlobalErrorHooks(): void {
       }
       lastMessage = message;
       lastMessageAt = now;
-      useToastStore.getState().show(i18n.t("GlobalErrorHooks_Toast"), { variant: "error" });
+      useToastStore.getState().show(i18n.t("GlobalErrorHooks_Toast"), {
+        variant: "error",
+        action: troubleshootToastAction(GLOBAL_ERROR_LINK),
+      });
       return true;
     }
 

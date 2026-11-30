@@ -1,4 +1,5 @@
 import type { BackendConnectionTestCodeDto } from "@/ipc/BackendConnectionTestCodeDto";
+import type { BackendConnectionTestStepDto } from "@/ipc/BackendConnectionTestStepDto";
 import type { BackendConnectionTestStepIdDto } from "@/ipc/BackendConnectionTestStepIdDto";
 import type { BackendErrorDescription, BackendErrorKind } from "@/ipc/backendErrors";
 import type { NotConfiguredReason, UpdateErrorStage } from "@/ipc/updater";
@@ -89,6 +90,17 @@ export function troubleshootingForConnectionTest(
   code?: BackendConnectionTestCodeDto | null,
 ): TroubleshootingLink {
   return (code ? CONNECTION_TEST_CODE_LINKS[code] : null) ?? CONNECTION_TEST_STEP_LINKS[stepId];
+}
+
+/**
+ * The overall result line of a Fail/Warn run: the first failing step's item (a Warn step if none
+ * failed). With no such step (the run ended before any step reported one) the "test stopped" item.
+ */
+export function troubleshootingForConnectionTestReport(
+  steps: readonly Pick<BackendConnectionTestStepDto, "id" | "status" | "code">[],
+): TroubleshootingLink {
+  const step = steps.find((s) => s.status === "Fail") ?? steps.find((s) => s.status === "Warn");
+  return step ? troubleshootingForConnectionTest(step.id, step.code) : link("서버-테스트-중단");
 }
 
 // --- Server wizard ----------------------------------------------------------------------------
@@ -210,6 +222,7 @@ export type MotionFailureCode =
   | "pullDeviceError"
   | "listingFailed"
   | "sizeTooLarge"
+  | "invalidName"
   | "pushError"
   | "pullError"
   | "listingError";
@@ -227,10 +240,31 @@ export const MOTION_LINKS: Record<MotionFailureCode, TroubleshootingLink> = {
   pullDeviceError: link("모션-장치-오류"),
   listingFailed: link("모션-목록-실패"),
   sizeTooLarge: link("모션-전송-거부"),
+  invalidName: link("모션-전송-거부"),
   pushError: link("모션-전송-오류"),
   pullError: link("모션-전송-오류"),
   listingError: link("모션-목록-실패"),
 };
+
+/** `motionTransferStore`'s `pushError`/`pullError` message keys (pre-flight refusals, thrown IPC). */
+const MOTION_ERROR_KEY_CODES: Partial<Record<string, MotionFailureCode>> = {
+  DeviceDetail_MotionSizeTooLarge: "sizeTooLarge",
+  DeviceDetail_MotionInvalidName: "invalidName",
+  DeviceDetail_Motion_pushError: "pushError",
+  DeviceDetail_Motion_pullError: "pullError",
+};
+
+/**
+ * A failed motion result `outcome` (or a store error message key); an unknown/absent one falls back
+ * to `fallback`, the direction's generic transfer item.
+ */
+export function troubleshootingForMotion(
+  codeOrKey: string | null | undefined,
+  fallback: MotionFailureCode,
+): TroubleshootingLink {
+  const code = codeOrKey ? (MOTION_ERROR_KEY_CODES[codeOrKey] ?? codeOrKey) : fallback;
+  return MOTION_LINKS[code as MotionFailureCode] ?? MOTION_LINKS[fallback];
+}
 
 // --- Device files (advanced) ------------------------------------------------------------------
 
@@ -252,6 +286,24 @@ export const FILE_VERIFY_LINKS: Record<Failure<typeof FILE_VERIFY_OUTCOMES>, Tro
   failed: link("파일-검증-실패"),
 };
 
+/** The `DetailMessage` keys the Files tab shows for a failed list/load/save/verify (`fileOutcomeText.ts`, store catches). */
+const FILE_MESSAGE_LINKS: Partial<Record<string, TroubleshootingLink>> = {
+  DeviceDetail_Files_LoadFailed: FILE_LIST_LINKS.failed,
+  DeviceDetail_Files_FileLoadedTruncated: FILE_LOAD_LINKS.truncated,
+  DeviceDetail_Files_TruncatedWarning: FILE_LOAD_LINKS.truncated,
+  DeviceDetail_Files_FileLoadFailed: FILE_LOAD_LINKS.failed,
+  DeviceDetail_Files_ReadFailureWarning: FILE_LOAD_LINKS.failed,
+  DeviceDetail_Files_SaveFailed: FILE_SAVE_LINKS.failed,
+  DeviceDetail_Files_SaveRefusedNotIntact: FILE_SAVE_LINKS.refusedTruncated,
+  DeviceDetail_Files_VerifyMismatch: FILE_VERIFY_LINKS.mismatched,
+  DeviceDetail_Files_VerifyFailed: FILE_VERIFY_LINKS.failed,
+};
+
+/** `null` for a Files tab message that is not a failure (loaded, saved, matched, refreshing…). */
+export function troubleshootingForFileMessage(key: string | null | undefined): TroubleshootingLink | null {
+  return (key && FILE_MESSAGE_LINKS[key]) || null;
+}
+
 // --- Power relay ------------------------------------------------------------------------------
 
 /** The `DetailMessage` keys `deviceDetailStore` sets as `powerStatusMessage` on failure. */
@@ -267,6 +319,11 @@ export const POWER_LINKS: Record<PowerErrorKey, TroubleshootingLink> = {
   DeviceDetail_Power_Failed: link("전원-실패"),
   DeviceDetail_Power_ClearErrorFailed: link("전원-에러-클리어-실패"),
 };
+
+/** `powerStatusMessage`'s key → its item; `null` for a key that is not one of the failures. */
+export function troubleshootingForPowerMessage(key: string | null | undefined): TroubleshootingLink | null {
+  return key && key in POWER_LINKS ? POWER_LINKS[key as PowerErrorKey] : null;
+}
 
 // --- Operating hours --------------------------------------------------------------------------
 

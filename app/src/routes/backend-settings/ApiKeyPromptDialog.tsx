@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { troubleshootToastAction } from "@/components/troubleshootToastAction";
+import { troubleshootingForConnectionTestReport } from "@/manual/troubleshootingLinks";
 import { setApiKeyPromptSkipped } from "@/shell/apiKeyPromptSkip";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useConnectionTestStore } from "@/stores/connectionTestStore";
@@ -74,6 +76,10 @@ export function ApiKeyPromptDialog({ open, onClose }: ApiKeyPromptDialogProps) {
           if (r) {
             useToastStore.getState().show(t(`BackendTest_Overall_${r.overall}`, { totalMs: Math.round(r.totalMs) }), {
               variant: OVERALL_TOAST_VARIANT[r.overall],
+              action:
+                r.overall === "Fail" || r.overall === "Warn"
+                  ? troubleshootToastAction(troubleshootingForConnectionTestReport(r.steps))
+                  : undefined,
             });
           }
         });

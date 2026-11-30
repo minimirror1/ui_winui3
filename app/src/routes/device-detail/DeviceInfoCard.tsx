@@ -1,7 +1,9 @@
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
 import type { DeviceDto } from "@/ipc/DeviceDto";
+import { VERSION_QUERY_FAILURE_LINK } from "@/manual/troubleshootingLinks";
 import type { DeviceVersionState } from "./useDeviceVersion";
 
 /**
@@ -53,6 +55,7 @@ export function DeviceInfoCard({
         >
           <RefreshCw size={12} aria-hidden="true" />
         </Button>
+        {version.error && !version.isLoading && <TroubleshootLink link={VERSION_QUERY_FAILURE_LINK} />}
       </div>
     </div>
   );

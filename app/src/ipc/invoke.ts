@@ -1,6 +1,8 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
+import { troubleshootToastAction } from "@/components/troubleshootToastAction";
 import { backendErrorMessage, describeBackendError } from "@/ipc/backendErrors";
+import { troubleshootingForBackendError } from "@/manual/troubleshootingLinks";
 import { useToastStore } from "@/stores/toastStore";
 
 /**
@@ -22,7 +24,12 @@ export function localizeRawErrorMessage(message: string): string {
 export function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   return tauriInvoke<T>(cmd, args, options).catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
-    useToastStore.getState().show(localizeRawErrorMessage(message), { variant: "error", detail: message });
+    const description = describeBackendError(message);
+    useToastStore.getState().show(backendErrorMessage(description), {
+      variant: "error",
+      detail: message,
+      action: troubleshootToastAction(troubleshootingForBackendError(description)),
+    });
     throw err;
   });
 }
