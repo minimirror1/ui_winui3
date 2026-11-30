@@ -178,7 +178,13 @@ function enqueue(
   incoming: SerialTrafficEntryDto[],
   watermark: number,
 ) {
-  queue.push(...newerThan(incoming, watermark));
+  // No `push(...spread)`: a spread passes every element as an argument and overflows the call
+  // stack on very large batches. Only the newest PENDING_LIMIT can survive the trim anyway.
+  const fresh = newerThan(incoming, watermark);
+  const kept = fresh.length > PENDING_LIMIT ? fresh.slice(fresh.length - PENDING_LIMIT) : fresh;
+  for (const entry of kept) {
+    queue.push(entry);
+  }
   if (queue.length > PENDING_LIMIT) {
     queue.splice(0, queue.length - PENDING_LIMIT);
   }
