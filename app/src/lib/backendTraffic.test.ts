@@ -54,9 +54,9 @@ describe("durationText", () => {
 
 describe("phaseLabelKey", () => {
   it("maps each wire phase to the shared count-card i18n key", () => {
-    expect(phaseLabelKey("Request")).toBe("ServerMonitor_Count_Request");
-    expect(phaseLabelKey("Response")).toBe("ServerMonitor_Count_Response");
-    expect(phaseLabelKey("Error")).toBe("ServerMonitor_Count_Error");
+    expect(phaseLabelKey("Request")).toBe("ServerMonitor_Phase_Request");
+    expect(phaseLabelKey("Response")).toBe("ServerMonitor_Phase_Response");
+    expect(phaseLabelKey("Error")).toBe("ServerMonitor_Phase_Error");
   });
 });
 

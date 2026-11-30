@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
@@ -43,6 +44,7 @@ export function StopAllButton() {
   const count = useDeviceStore((state) => state.order.length);
   const connected = useConnectionStore((state) => state.status.connected);
   const available = connected && count > 0;
+  const label = count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_Button");
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -101,18 +103,26 @@ export function StopAllButton() {
 
   return (
     <>
-      {/* `min-w-0` + a truncating label so a long count label shrinks inside the crowded title bar
-          instead of pushing it wider; the key cap only shows from `lg` up, where there is room. */}
+      {/* Below `xl` (the 960–1279px window range) the label collapses to a filled stop square + the count, so the
+          longest en/zh labels never truncate next to the status pill (t19-c11b); the full label stays in
+          `aria-label` and the tooltip. The key cap only shows from `lg` up, where there is room. */}
       <Button
         variant="danger"
         size="sm"
-        className="min-w-0 max-w-48 shrink gap-1.5"
+        className="shrink-0 gap-1.5"
         aria-keyshortcuts="Escape"
+        aria-label={label}
         disabled={pending || !available}
-        title={available ? undefined : t("StopAll_Unavailable")}
+        title={available ? label : t("StopAll_Unavailable")}
         onClick={() => setOpen(true)}
       >
-        <span className="truncate">{count > 0 ? t("StopAll_ButtonCount", { count }) : t("StopAll_Button")}</span>
+        <span aria-hidden="true" data-testid="stop-all-compact" className="inline-flex items-center gap-1 tabular-nums xl:hidden">
+          <Square size={10} fill="currentColor" />
+          {count > 0 && count}
+        </span>
+        <span aria-hidden="true" data-testid="stop-all-full" className="hidden whitespace-nowrap xl:inline">
+          {label}
+        </span>
         {/* Wrapper owns the visibility: a `hidden` passed to Kbd would lose to its base
             `inline-flex` because `cn` does not merge conflicting utilities. */}
         <span aria-hidden="true" className="hidden shrink-0 lg:inline-flex">

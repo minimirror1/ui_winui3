@@ -109,7 +109,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
       onFocus={() => setFocused(true)}
       onBlur={handleBlur}
       className={cn(
-        "flex min-w-[240px] max-w-sm items-start gap-2 rounded-md border border-l-4 border-border bg-background p-3 text-sm text-foreground shadow-lg",
+        "flex min-w-[240px] max-w-sm items-start gap-2 rounded-lg border border-l-4 border-border bg-background p-3 text-sm text-foreground shadow-lg",
         style.border,
       )}
     >

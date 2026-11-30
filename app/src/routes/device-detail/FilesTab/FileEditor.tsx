@@ -59,7 +59,7 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
         onChange={(event) => setFileContent(event.target.value)}
         disabled={!selectedFile}
         spellCheck={false}
-        className="min-h-[260px] flex-1 resize-none rounded-md border border-input-border bg-background p-3 font-mono text-sm"
+        className="min-h-[260px] flex-1 resize-none rounded-md border border-input-border bg-background p-3 font-mono text-sm disabled:bg-muted disabled:text-muted-foreground"
       />
 
       <div className="flex justify-end gap-2">

@@ -10,7 +10,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       ref={ref}
       className={cn(
         "h-9 rounded-md border border-input-border bg-transparent px-2 text-sm",
-        "disabled:pointer-events-none disabled:opacity-50",
+        // Greys at full opacity like a disabled Select (t19-c11b): the half-faded value and placeholder went under
+        // 4.5:1. The placeholder steps back from the value with a lighter --muted-foreground.
+        "disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground disabled:placeholder:text-muted-foreground/80",
         className,
       )}
       {...props}

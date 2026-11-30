@@ -40,13 +40,12 @@ export function durationText(durationMs: number | null): string {
 }
 
 /**
- * The i18n key for a traffic row's 단계 (phase) cell — reuses the count-card labels
- * (`ServerMonitor_Count_Request`/`_Response`/`_Error`, already Korean) so the per-row value isn't
- * left as the raw English wire string. The TSV export (`formatTrafficEntries`) keeps the raw
+ * The i18n key for a traffic row's 단계 (phase) cell — singular row labels (`ServerMonitor_Phase_*`),
+ * not the plural count-card labels, so the per-row value isn't left as the raw English wire string. The TSV export (`formatTrafficEntries`) keeps the raw
  * `entry.phase` verbatim; that format is pinned to the legacy clipboard-copy parity test.
  */
 export function phaseLabelKey(phase: BackendTrafficEntryDto["phase"]): string {
-  return `ServerMonitor_Count_${phase}`;
+  return `ServerMonitor_Phase_${phase}`;
 }
 
 /** `ServerMonitorViewModel.NormalizeCell`. */

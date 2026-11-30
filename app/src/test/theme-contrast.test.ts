@@ -904,3 +904,18 @@ describe("diagnostics slice 4 (t19-c10b): traffic rows, disabled danger / select
     }
   });
 });
+
+/*
+ * App-wide polish (t19-c11b): a disabled Input / file editor Textarea greys like a disabled Select — the value in
+ * --muted-foreground on --muted at full opacity; the placeholder steps back to --muted-foreground/80 but keeps 3:1.
+ */
+describe("app-wide polish (t19-c11b): disabled Input / Textarea", () => {
+  it.each(THEMES)("%s: disabled value is at least 4.5:1 and the placeholder at least 3:1 on --muted", (theme) => {
+    expect(contrast(APP_CSS, theme, MUTED_FOREGROUND, MUTED)).toBeGreaterThanOrEqual(TEXT_AA);
+    expect(contrast(APP_CSS, theme, MUTED_FOREGROUND, MUTED, { opacity: 0.8, behind: MUTED })).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  it("catches the pre-fix faded disabled input (foreground at opacity-50 over the card)", () => {
+    expect(contrast(APP_CSS, "light", FOREGROUND, CARD, { opacity: 0.5, behind: CARD })).toBeLessThan(TEXT_AA);
+  });
+});

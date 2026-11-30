@@ -406,3 +406,46 @@ describe("StopAllButton — count label and shortcut hint", () => {
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
   });
 });
+
+describe("StopAllButton — compact label below xl (t19-c11b)", () => {
+  afterEach(async () => {
+    disarm();
+    await act(async () => {
+      await i18n.changeLanguage("ko");
+    });
+  });
+
+  it("renders a compact stop square + count below xl and the full label from xl, both hidden from the accessible name", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    arm([1, 2, 3, 4]);
+    renderButton();
+
+    const button = screen.getByRole("button", { name: "Stop 4 devices" });
+    expect(button).toHaveAttribute("title", "Stop 4 devices");
+    expect(button).toHaveAttribute("aria-keyshortcuts", "Escape");
+
+    const compact = within(button).getByTestId("stop-all-compact");
+    expect(compact).toHaveTextContent(/^4$/);
+    expect(compact.querySelector("svg")).not.toBeNull();
+    expect(compact).toHaveAttribute("aria-hidden", "true");
+    expect(compact.className.split(/\s+/)).toContain("xl:hidden");
+
+    const full = within(button).getByTestId("stop-all-full");
+    expect(full).toHaveTextContent("Stop 4 devices");
+    expect(full).toHaveAttribute("aria-hidden", "true");
+    expect(full.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "xl:inline", "whitespace-nowrap"]));
+    // Never truncated: the button keeps its width instead of shrinking the label away.
+    expect(button.className.split(/\s+/)).toContain("shrink-0");
+  });
+
+  it("keeps the generic name and the unavailable tooltip with nothing to stop", () => {
+    renderButton();
+
+    const button = screen.getByRole("button", { name: "전체 정지" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "연결된 장치가 없어요");
+    expect(within(button).getByTestId("stop-all-compact")).toHaveTextContent(/^$/);
+  });
+});
