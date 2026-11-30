@@ -37,7 +37,7 @@ If the automatic restart fails you get the **Restart unavailable** dialog — re
 
 ### Language {#언어}
 
-Pick **한국어** or **English**. It changes immediately and is kept for the next run.
+Pick **한국어**, **English** or **中文 (简体)**. It changes immediately and is kept for the next run.
 
 ## Country & time zone {#국가시간대}
 

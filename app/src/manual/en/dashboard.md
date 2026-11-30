@@ -84,9 +84,16 @@ The device list is built by sweeping a range of IDs.
   successfully. It stays open if the scan fails.
 - **Copy log** puts the whole log on the clipboard. Paste it as-is when you ask for support.
 
-> [!WARNING]
-> Once a scan has started it cannot be stopped partway. Closing the dialog does not stop it —
-> the scan keeps running and stays visible on the progress bar of the **Overview** screen.
+> [!NOTE]
+> While a scan runs, a **Cancel scan** button appears next to **Start scan**. Pressing it changes the
+> button to **Cancelling…**, and the scan stops before it queries the next ID. The log ends with a
+> line such as **Scan cancelled: 3 found so far (1520 ms) — the dashboard list is unchanged**, and the
+> device list on the **Overview** screen stays as it was before the scan. Devices found before the
+> cancel are not added to it either.
+> A scan started from this dialog is also cancelled when you close the dialog (with **Close** or
+> otherwise). A scan that started by itself when the program opened keeps running after the dialog
+> is closed and stays visible on the progress bar of the **Overview** screen. To stop it, press
+> **Cancel scan** in this dialog.
 
 If a value is wrong, **Start scan** is disabled and the reason is shown.
 

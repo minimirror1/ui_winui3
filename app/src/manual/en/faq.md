@@ -20,7 +20,7 @@ To look up an error message you see on screen, use [Troubleshooting](manual:trou
 2. Check that the device has power. If the badge on its **Overview** card says **Power OFF**,
    start with the power.
 3. Run **Scan devices** again from **Overview**.
-4. If you see a dashed card and the yellow notice (**N saved device(s) not found**), try
+4. If you see a dashed card and the yellow notice (**N saved device(s) not found (ID …)**), try
    **Rescan now**.
    → [Overview dashboard](manual:dashboard#누락-장치)
 5. If **IDs outside the scan range: …** appeared with it, widen the **Scan range** on

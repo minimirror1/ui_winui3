@@ -56,15 +56,24 @@ also edit its **Open** and **Close** time, or its **Closed** switch, in the tabl
 - **Apply as closed** makes the picked days closed. Applying a time to a day that was closed opens
   it again.
 - If **Open** and **Close** are typed as the same time, **Apply to selected days** stays off. If the
-  two times of a day in the table become the same, a message appears under that row, and
+  two times of a day in the table become the same, a message naming that day appears under the table, and
   **Push to server** and the two buttons in the Sending to devices section below stay off until you
   change a time or turn **Closed** on. A device reads 00:00–00:00 as closed, not as open 24 hours,
   so a closed day is set only with **Apply as closed** or the **Closed** switch in the table.
 - Applying changes only the table on screen. Saving to the server takes **Push to server**, and
   writing to the devices takes a press on a button in the Sending to devices section below.
-- If a day's **Close** time is earlier than its **Open** time (for example 10:00–02:00), a note under
-  the table says **Close is earlier than open. Check that this is intended.** It only points this out:
-  **Push to server** and sending to devices are not blocked, so check the value yourself.
+- Operating hours cannot run past midnight. A **Close** time earlier than the **Open** time (for
+  example 10:00–02:00) cannot be sent. Typed into the **Set several days at once** box, such a time keeps
+  **Apply to selected days** off and shows **Open must be earlier than close, and both within
+  00:00–23:59. Hours that run past midnight cannot be sent.** If a day in the table has such hours
+  (also when they were loaded from the server like that), that row's time fields get a red border
+  and the same message appears under the table with the days in front, as in **Mon, Tue: Open must
+  be …**. **Push to server** and the two buttons in the Sending to devices section below stay off
+  until you fix the time or turn **Closed** on.
+- Times are written only in 24-hour form, 00:00–23:59. A value that does not fit, such as 24:00,
+  stays in the field as typed and **Enter the time as HH:MM (00:00–23:59)** appears (in the table it
+  shows right under that row, after the field name, as in **Open: …**). **Apply to selected days**,
+  **Push to server** and the device send buttons are all off meanwhile.
 
 What you have changed shows on a line above the table, such as **2 day(s) edited**, and each edited
 day gets a bar at the left of its row. Only days that differ from the server values last loaded or
@@ -118,7 +127,7 @@ It holds the operating hours read from the selected device and is read-only, so 
 edited here. Each row sits beside the same day in the left column.
 
 - **Range** — enter the ID range of the devices to work with (the device ID range) in the two fields.
-- **Device ID to read** — pick the ID of the device to read (`#003`) from the list. The list holds
+- **Device ID to read** — pick the ID of the device to read (`#03`) from the list. The list holds
   every ID in the **Device ID range** and follows it when the range changes. Picking one reads that
   device right away. It only reads — nothing is sent to the device.
 - **‹** / **›** — step to the previous or next ID in the list. Stepping to a device reads it right
@@ -188,23 +197,24 @@ loading again or **Push to server** fails, the buttons go off again — press **
 to retry.
 
 The two buttons are also off while a day in the **Server master schedule** has the same **Open** and
-**Close** time, and a note under them says so. Change that day's time or turn **Closed** on and they
-work again.
+**Close** time, and a note under them says so. The same goes for a day that runs past midnight or
+outside 00:00–23:59, or a time field in the wrong format. Change that day's time or turn **Closed** on
+and they work again.
 
 The result shows up like this.
 
-- **Send to this device** — one line under the action bar gives the result: **Sent to #003** if it
-  went in, **Could not send to #003** if the confirmation value (checksum) the device returned does
+- **Send to this device** — one line under the action bar gives the result: **Applied to device 03 · 14:05**, with
+  the time it was sent, if it went in, **Could not send to #03** if the confirmation value (checksum) the device returned does
   not match what was sent or communication failed. Hover over the line to see the device's original
   reply (`OK`, `Checksum mismatch.` and so on). The device is then read back and the
   badge next to the ID changes to **Match**, **Mismatch** or **No response**.
 - **Send to all** — while it runs you get a **Batch send in progress…** hint and a progress bar,
-  and when it ends the number of devices that succeeded is shown, as in
-  **Batch complete · 3/5 succeeded**. The device you are looking at is read back here too, to
+  and when it ends the number of devices that succeeded and the finish time are shown, as in
+  **Applied to 3/5 devices · 14:05**. The device you are looking at is read back here too, to
   refresh its badge.
 
 If some devices fail, the rest are still sent. The ones that failed are listed after **Failed:** as
-ID chips such as `#003`. Press a chip to select and read that device, then send to it again with
+ID chips such as `#03`. Press a chip to select and read that device, then send to it again with
 **Send to this device**. The chips are cleared when the next **Send to all** starts.
 
 > [!WARNING]
@@ -223,7 +233,7 @@ nothing.
 
 The result appears in a dialog.
 
-- One device: **Device #003 comparison result**
+- One device: **Device #03 comparison result**
   - If everything matches: **Device schedule fully matches the server.**
   - If not: **Differences found in N day(s).** followed, per day, by **Server (UI)** ·
     **Device** · **Differences** (**Closed status** / **Open time** / **Close time**).
