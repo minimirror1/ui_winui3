@@ -166,7 +166,14 @@ pub(crate) fn install_verified(
         );
     }
 
-    let (result, outcome, error, note) = match ctx.installer.run(&verified.installer) {
+    // Never `verified.installer`: that cached file may have been replaced since it was verified
+    // (audit I9). The private copy is removed when this closure returns, before the cache prune.
+    let updates = ctx.data_dir.join(UPDATES_DIR);
+    let ran = verified
+        .exec_copy(&updates)
+        .map_err(|e| io::Error::new(e.kind(), format!("private installer copy: {e}")))
+        .and_then(|copy| ctx.installer.run(copy.path()));
+    let (result, outcome, error, note) = match ran {
         Ok(0) => (
             Handoff::Installed {
                 version: verified.version.clone(),

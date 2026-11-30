@@ -167,7 +167,21 @@ impl Case {
         self.d().join(UPDATES_DIR)
     }
 
+    fn check_logged(&self, log: &mut Vec<String>) -> Result<CheckEnd, ErrorStage> {
+        self.check_impl(MAX_INSTALLER_BYTES as usize, &mut |line| {
+            log.push(line.to_owned())
+        })
+    }
+
     fn check_with(&self, max_installer: usize) -> Result<CheckEnd, ErrorStage> {
+        self.check_impl(max_installer, &mut |_| {})
+    }
+
+    fn check_impl(
+        &self,
+        max_installer: usize,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<CheckEnd, ErrorStage> {
         let keys = TrustedKeys::parse(&[self.key.pubkey_tauri()]).unwrap();
         let fetcher = HttpFetcher::new(Duration::from_secs(10)).unwrap();
         let downloader = HttpFetcher::new(Duration::from_secs(10))
@@ -181,7 +195,7 @@ impl Case {
             downloader: &downloader,
             installer: &self.installer,
         };
-        check_only(&check, std::time::SystemTime::now().into(), &mut |_| {}).map_err(|e| e.stage)
+        check_only(&check, std::time::SystemTime::now().into(), log).map_err(|e| e.stage)
     }
 
     fn check(&self) -> Result<CheckEnd, ErrorStage> {
@@ -200,8 +214,21 @@ impl Case {
         install_pending(&ctx, std::time::SystemTime::now().into(), &mut |_| {})
     }
 
+    /// The installers run, each shown as the cached `updates/<name>` its private copy
+    /// `updates/.exec/<unique>/<name>` was made from (audit I9).
     fn ran(&self) -> Vec<PathBuf> {
-        self.installer.0.lock().unwrap().clone()
+        let exec = self.updates().join(handoff::EXEC_DIR);
+        self.installer
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|path| {
+                let unique = path.parent().unwrap();
+                assert_eq!(unique.parent(), Some(exec.as_path()), "{path:?}");
+                self.updates().join(path.file_name().unwrap())
+            })
+            .collect()
     }
 
     fn history(&self) -> UpdateHistory {
@@ -470,6 +497,31 @@ fn while_the_app_runs_even_a_forced_update_is_only_staged() {
     );
     assert!(handoff::load(&case.updates()).unwrap().is_some());
     assert!(case.ran().is_empty());
+}
+
+/// Audit I9: an app started without the launcher (old shortcut, direct launch) holds no supervisor
+/// lock, but it holds the app-instance lock; the NSIS installer must not kill it mid-transfer.
+#[test]
+fn a_forced_update_is_only_staged_while_a_direct_launched_app_runs() {
+    let case = Case::forced("1.1.21");
+    let _app = handoff::hold_app_instance_lock(case.d()).unwrap().unwrap();
+
+    let mut log = Vec::new();
+    assert_eq!(
+        case.check_logged(&mut log),
+        Ok(CheckEnd::Staged {
+            version: v("1.1.21"),
+            forced: true,
+        })
+    );
+    assert!(case.ran().is_empty(), "the installer never ran");
+    assert!(handoff::load(&case.updates()).unwrap().is_some());
+    assert!(
+        log.iter().any(|l| l.contains("app instance is running")),
+        "{log:?}"
+    );
+    // The supervisor lock was not kept: a launcher started now can still install it.
+    assert!(lock::try_acquire(case.d()).unwrap().is_some());
 }
 
 #[test]

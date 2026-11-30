@@ -12,6 +12,8 @@
 //! * a forced one (`InstallPlan::automatic`: `min_version`, `force`, kill switch, crash-loop fix,
 //!   rollback) while a launcher holds the supervisor lock (`lock`), so the app is running: leave it
 //!   staged too; that launcher installs it at its next start (or on the app's exit 75);
+//! * a forced one while an app instance runs without a launcher (it holds
+//!   `handoff::APP_INSTANCE_LOCK_FILE`): staged as well, so the installer does not kill it;
 //! * a forced one otherwise: install it now (`install::install_pending`). The app is not started.
 //!
 //! A version already staged and still verifying is not downloaded again. Whatever is staged for
@@ -127,6 +129,11 @@ pub fn check_only(
         installer: c.installer,
     };
     match lock::try_acquire(c.data_dir) {
+        // An app started without a launcher holds no supervisor lock; the installer would kill it.
+        Ok(Some(_lock)) if handoff::app_instance_running(c.data_dir) => {
+            log("an app instance is running without a launcher; staged, not installing now");
+            Ok(CheckEnd::Staged { version, forced })
+        }
         Ok(Some(_lock)) => Ok(CheckEnd::Ran(install_pending(&ctx, now, log))),
         Ok(None) => {
             log("the app is running under a launcher; it installs the update at its next start");

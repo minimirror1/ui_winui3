@@ -18,8 +18,10 @@
 //! itself as before, and never touches the marker.
 
 use std::fs::{self, OpenOptions, TryLockError};
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use semver::Version;
@@ -71,10 +73,45 @@ pub fn install_route(launched_by: Option<&str>, data_dir: &Path) -> InstallRoute
 /// Whether another process holds [`SUPERVISOR_LOCK_FILE`]. A free lock is taken and released
 /// again at once by this probe; a missing file or any error counts as not held.
 pub fn supervisor_lock_held(data_dir: &Path) -> bool {
-    let Ok(file) = OpenOptions::new()
+    lock_held_elsewhere(&data_dir.join(SUPERVISOR_LOCK_FILE))
+}
+
+/// Under the data directory: the OS file lock a running app instance holds for its lifetime,
+/// however it was started (launcher, old shortcut, dev run). `acc-launcher --check-only` does not
+/// install a forced update while it is held: the NSIS installer would kill the app mid-transfer.
+/// The OS releases it when the app dies. Apps older than this lock hold nothing.
+pub const APP_INSTANCE_LOCK_FILE: &str = "app-instance.lock";
+
+/// [`APP_INSTANCE_LOCK_FILE`] held by this process; released on drop.
+#[derive(Debug)]
+pub struct AppInstanceLock {
+    _file: fs::File,
+}
+
+/// Takes [`APP_INSTANCE_LOCK_FILE`] for this process. `Ok(None)` when another instance holds it
+/// (it already keeps installs away).
+pub fn hold_app_instance_lock(data_dir: &Path) -> io::Result<Option<AppInstanceLock>> {
+    fs::create_dir_all(data_dir)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
         .write(true)
-        .open(data_dir.join(SUPERVISOR_LOCK_FILE))
-    else {
+        .open(data_dir.join(APP_INSTANCE_LOCK_FILE))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(AppInstanceLock { _file: file })),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// Whether another process holds [`APP_INSTANCE_LOCK_FILE`], probed like [`supervisor_lock_held`].
+pub fn app_instance_running(data_dir: &Path) -> bool {
+    lock_held_elsewhere(&data_dir.join(APP_INSTANCE_LOCK_FILE))
+}
+
+/// A free lock is taken and released again at once; a missing file or any error is "not held".
+fn lock_held_elsewhere(path: &Path) -> bool {
+    let Ok(file) = OpenOptions::new().write(true).open(path) else {
         return false;
     };
     matches!(file.try_lock(), Err(TryLockError::WouldBlock))
@@ -134,12 +171,133 @@ pub enum HandoffError {
     Write(io::Error),
 }
 
-/// What [`verify`] proved.
+/// What [`verify`] proved. `installer` is where the bytes were read from; run
+/// [`VerifiedHandoff::exec_copy`], not that path, which another process may have replaced since.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedHandoff {
     pub installer: PathBuf,
     pub version: Version,
     pub key_id: KeyId,
+    bytes: VerifiedBytes,
+}
+
+/// The exact bytes the signature check passed (at most [`MAX_INSTALLER_BYTES`]).
+#[derive(Clone, PartialEq, Eq)]
+struct VerifiedBytes(Arc<[u8]>);
+
+impl std::fmt::Debug for VerifiedBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<{} verified bytes>", self.0.len())
+    }
+}
+
+/// Inside [`UPDATES_DIR`]: one fresh subdirectory per [`ExecCopy`]. Not a version name, so the
+/// installer cache never lists it, and no marker can name it (names must be plain files).
+pub const EXEC_DIR: &str = ".exec";
+
+/// A private copy of verified installer bytes, written into a new directory under [`EXEC_DIR`],
+/// read back through the handle it keeps open and compared before it is handed out. On Windows that
+/// handle allows others to read (and execute) only: no writer, rename or delete until it is dropped.
+/// Dropping it removes the copy (never the cached installer it came from).
+#[derive(Debug)]
+pub struct ExecCopy {
+    path: PathBuf,
+    dir: PathBuf,
+    file: Option<fs::File>,
+}
+
+impl ExecCopy {
+    /// Run this one.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ExecCopy {
+    fn drop(&mut self) {
+        // Closed first: Windows refuses to delete a file that is still open without share-delete.
+        self.file = None;
+        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_dir(&self.dir);
+        if let Some(root) = self.dir.parent() {
+            let _ = fs::remove_dir(root); // only when empty
+        }
+    }
+}
+
+impl VerifiedHandoff {
+    /// Writes the verified bytes to a new private file under `updates_dir/`[`EXEC_DIR`] (Unix:
+    /// owner-only directory and file) and checks them again through a read-only handle that it
+    /// holds, so what runs is what was verified even if the cached installer is replaced.
+    pub fn exec_copy(&self, updates_dir: &Path) -> io::Result<ExecCopy> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = updates_dir.join(EXEC_DIR);
+        private_dir(&root, true)?;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let unique = format!(
+            "{}-{}-{nanos}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = root.join(unique);
+        private_dir(&dir, false)?;
+        let mut copy = ExecCopy {
+            path: dir.join(installer_file_name(&self.version)),
+            dir,
+            file: None,
+        };
+
+        let mut create = OpenOptions::new();
+        create.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut create, 0o700);
+        // Windows: nobody else may open it at all while it is being written.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut create, 0);
+        let mut writer = create.open(&copy.path)?;
+        writer.write_all(&self.bytes.0)?;
+        writer.sync_all()?;
+        drop(writer);
+
+        let mut open = OpenOptions::new();
+        open.read(true);
+        // FILE_SHARE_READ only: the installer can still be started (image loads need read and
+        // execute), but no one can write, rename or delete it while this handle is held. Opening
+        // fails if someone already got a writer in during the gap above.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 0x0000_0001);
+        let mut reader = open.open(&copy.path)?;
+        let mut back = Vec::with_capacity(self.bytes.0.len());
+        (&mut reader)
+            .take(MAX_INSTALLER_BYTES + 1)
+            .read_to_end(&mut back)?;
+        if back[..] != self.bytes.0[..] {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the private installer copy changed before it was run",
+            ));
+        }
+        copy.file = Some(reader);
+        Ok(copy)
+    }
+}
+
+/// Creates `dir` (owner-only on Unix). `existing_ok` for the shared [`EXEC_DIR`] root only: each
+/// copy's own directory must be new.
+fn private_dir(dir: &Path, existing_ok: bool) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(existing_ok);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)?;
+    #[cfg(unix)]
+    if existing_ok {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// `Ok(None)` when there is no marker; a marker that exists but does not parse is an error, so the
@@ -272,6 +430,7 @@ pub fn verify_files(
         installer,
         version: version.clone(),
         key_id: verified.key_id,
+        bytes: VerifiedBytes(bytes.into()),
     })
 }
 
@@ -439,6 +598,61 @@ mod tests {
         }
         drop(held);
         assert_eq!(install_route(launcher, data), InstallRoute::Direct);
+    }
+
+    #[test]
+    fn the_app_instance_lock_is_held_by_one_instance_and_released_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        assert!(!app_instance_running(&data), "no file: not running");
+
+        let held = hold_app_instance_lock(&data).unwrap().expect("first instance");
+        assert!(app_instance_running(&data));
+        assert!(hold_app_instance_lock(&data).unwrap().is_none());
+        assert!(app_instance_running(&data), "the probe did not steal it");
+
+        drop(held);
+        assert!(!app_instance_running(&data));
+        assert!(hold_app_instance_lock(&data).unwrap().is_some());
+    }
+
+    #[test]
+    fn exec_copy_holds_the_verified_bytes_privately_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = TestKey::generate();
+        let marker = staged(dir.path(), &key, "1.1.21", false);
+        let verified = verify(dir.path(), &marker, &keys_of(&key), &v("1.1.20")).unwrap();
+        assert_eq!(
+            format!("{:?}", verified.bytes),
+            "<16 verified bytes>",
+            "logs never dump the installer"
+        );
+        let cached = dir.path().join(&marker.installer);
+        fs::write(&cached, b"replaced after verification").unwrap();
+
+        let first = verified.exec_copy(dir.path()).unwrap();
+        let second = verified.exec_copy(dir.path()).unwrap();
+        assert_ne!(first.path(), second.path(), "a fresh file each time");
+        assert_eq!(first.path().file_name().unwrap(), "1.1.21-setup.exe");
+        assert_eq!(fs::read(first.path()).unwrap(), b"installer 1.1.21");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir.path().join(EXEC_DIR)), 0o700);
+            assert_eq!(mode(first.path().parent().unwrap()), 0o700);
+            assert_eq!(mode(first.path()), 0o700);
+        }
+        let (a, b) = (first.path().to_owned(), second.path().to_owned());
+        drop(first);
+        assert!(!a.exists() && b.exists());
+        drop(second);
+        assert!(!dir.path().join(EXEC_DIR).exists());
+        assert_eq!(
+            fs::read(&cached).unwrap(),
+            b"replaced after verification",
+            "the cached file is never touched"
+        );
     }
 
     #[test]

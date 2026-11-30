@@ -43,6 +43,11 @@ pub fn run() {
             if let Some(guard) = log_guard {
                 Box::leak(Box::new(guard));
             }
+            // Held for the process lifetime: `acc-launcher --check-only` does not force-install
+            // over a running app, launcher-started or not (audit I9).
+            if let Ok(Some(lock)) = acc_update::handoff::hold_app_instance_lock(&data_dir) {
+                Box::leak(Box::new(lock));
+            }
 
             // Before `AppState::new`: records this start (a launch that never finishes is counted
             // by the next one) and decides safe mode. See `launch.rs`.

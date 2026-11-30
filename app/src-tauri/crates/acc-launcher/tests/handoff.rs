@@ -19,7 +19,7 @@ use acc_launcher::install::{Installer, NSIS_ARGS};
 use acc_launcher::lock;
 use acc_launcher::supervise::{supervise, Target, MAX_INSTALL_HANDOFFS};
 use acc_launcher::watchdog::Clock;
-use acc_update::handoff::{self, PendingUpdate, PENDING_UPDATE_FILE, UPDATES_DIR};
+use acc_update::handoff::{self, PendingUpdate, EXEC_DIR, PENDING_UPDATE_FILE, UPDATES_DIR};
 use acc_update::history::{
     HistoryEntry, HistoryEvent, HistoryOutcome, UpdateHistory, UPDATE_HISTORY_FILE,
 };
@@ -164,11 +164,21 @@ impl Case {
 
     /// One line per process, in order: `app` for the app, `<installer> /P /UPDATE` for the
     /// installer.
+    /// The installer runs from a private copy `updates/.exec/<unique>/<name>` (audit I9); shown
+    /// here as `updates/<name>`, the cached file it was copied from.
     fn runs(&self) -> Vec<String> {
+        let exec = format!("{}/", self.updates().join(EXEC_DIR).display());
+        let updates = format!("{}/", self.updates().display());
         fs::read_to_string(self.d().join("runs.txt"))
             .unwrap_or_default()
             .lines()
-            .map(str::to_owned)
+            .map(|line| match line.strip_prefix(&exec) {
+                Some(rest) => {
+                    let (_unique, rest) = rest.split_once('/').expect("a private copy");
+                    format!("{updates}{rest}")
+                }
+                None => line.to_owned(),
+            })
             .collect()
     }
 
