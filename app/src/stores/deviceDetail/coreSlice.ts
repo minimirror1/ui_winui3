@@ -1,0 +1,53 @@
+import { devicePing } from "@/ipc/device";
+import type { DeviceDto } from "@/ipc/DeviceDto";
+import { detailMessage as message, type DetailMessage } from "@/lib/detailMessage";
+import { FILES_INITIAL } from "./filesSlice";
+import { capture, nextGeneration, toMessage } from "./helpers";
+import { MOTION_INITIAL } from "./motionSlice";
+import { POWER_INITIAL } from "./powerSlice";
+import type { CoreSlice, DeviceDetailSlice } from "./types";
+
+export const CORE_INITIAL = {
+  device: null as DeviceDto | null,
+  isLoading: false,
+  deviceLoadError: null as DetailMessage | null,
+};
+
+/** Every slice's starting values — what a fresh store holds and what `reset()` restores. */
+export const INITIAL_STATE = {
+  ...CORE_INITIAL,
+  ...MOTION_INITIAL,
+  ...FILES_INITIAL,
+  ...POWER_INITIAL,
+};
+
+export const createCoreSlice: DeviceDetailSlice<CoreSlice> = (set) => ({
+  ...CORE_INITIAL,
+
+  // Leaving a device resets all slices at once and moves the generation, so replies still in
+  // flight for the previous device are dropped by their own `isCurrent()` checks.
+  reset: () => {
+    nextGeneration();
+    set({ ...INITIAL_STATE });
+  },
+
+  loadDevice: async (deviceId) => {
+    const isCurrent = capture();
+    set({ isLoading: true, deviceLoadError: null });
+    try {
+      const device = await devicePing(deviceId);
+      if (!isCurrent()) return;
+      set({
+        device,
+        isLoading: false,
+        deviceLoadError: device ? null : message("DeviceDetail_Device_NotFound"),
+      });
+    } catch (err) {
+      if (!isCurrent()) return;
+      set({
+        isLoading: false,
+        deviceLoadError: message("DeviceDetail_Device_LoadFailed", undefined, toMessage(err)),
+      });
+    }
+  },
+});
