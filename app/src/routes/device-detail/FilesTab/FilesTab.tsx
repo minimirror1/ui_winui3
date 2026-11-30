@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { troubleshootingForFileMessage } from "@/manual/troubleshootingLinks";
+import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
 import { buildFileTree } from "./fileTreeModel";
@@ -24,6 +25,8 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
   const files = useDeviceDetailStore((state) => state.files);
   const statusMessage = useDeviceDetailStore((state) => state.filesStatusMessage);
   const isFileLoading = useDeviceDetailStore((state) => state.isFileLoading);
+  const isFileOperationRunning = useDeviceDetailStore((state) => state.isFileOperationRunning);
+  const connected = useConnectionStore((state) => state.status.connected);
   const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
   const verificationResult = useDeviceDetailStore((state) => state.verificationResult);
   const isVerificationDialogOpen = useDeviceDetailStore((state) => state.isVerificationDialogOpen);
@@ -34,15 +37,35 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
   const tree = useMemo(() => buildFileTree(files), [files]);
   const statusLink = troubleshootingForFileMessage(statusMessage?.key);
   const verifyLink = troubleshootingForFileMessage(verificationResult?.key);
+  // A refresh clears the open file, so it waits for a running load/save/verify; without a link
+  // it could only fail. The reason is both the tooltip and the button's description.
+  const refreshBlockedReason = !connected
+    ? t("BackendError_NotConnected")
+    : isFileLoading || isFileOperationRunning
+      ? t("DeviceDetail_Files_RefreshBusy")
+      : null;
+  const refreshReasonId = useId();
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[300px_1fr]">
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
         <div className="flex items-center justify-between">
-          <Button variant="ghost" className="gap-2" onClick={() => void fetchFiles(deviceId, true)}>
+          <Button
+            variant="ghost"
+            className="gap-2"
+            disabled={refreshBlockedReason !== null}
+            title={refreshBlockedReason ?? undefined}
+            aria-describedby={refreshBlockedReason ? refreshReasonId : undefined}
+            onClick={() => void fetchFiles(deviceId, true)}
+          >
             <RefreshCw size={16} aria-hidden="true" />
             {t("DeviceDetail_Refresh")}
           </Button>
+          {refreshBlockedReason && (
+            <span id={refreshReasonId} className="sr-only">
+              {refreshBlockedReason}
+            </span>
+          )}
           {isFileLoading && (
             <Loader2
               role="status"

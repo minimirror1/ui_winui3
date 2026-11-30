@@ -241,6 +241,7 @@
   "DeviceDetail_SaveToDevice": "Save to device",
   "DeviceDetail_FileContent": "File content",
   "DeviceDetail_FileLoading": "Loading file",
+  "DeviceDetail_Files_RefreshBusy": "A file is loading, saving or verifying. Refresh becomes available when it finishes.",
   "DeviceDetail_FileSaveBlocked": "Save blocked",
   "DeviceDetail_NoFileSelected": "No file selected",
   "DeviceDetail_MotionPullSection": "Receive from device",

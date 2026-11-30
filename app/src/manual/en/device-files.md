@@ -77,6 +77,7 @@ Press the **Device files (advanced)** header to unfold it. This is where you ope
 small text files on the device (settings files and the like); it is not used in normal operation.
 
 1. Pick a file from the tree on the left. If the list is stale, press **Refresh**.
+   **Refresh** is off while you are not connected or a file is loading, saving or verifying.
 2. The contents load into the **File content** box on the right.
 3. Edit the contents.
 4. **Verify** checks them against the contents on the device and shows the outcome in a

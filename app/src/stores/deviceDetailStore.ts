@@ -113,6 +113,8 @@ interface DeviceDetailState {
   /** `FileContent` — the editor's text, which is what Save/Verify send. */
   fileContent: string;
   isFileLoading: boolean;
+  /** A Save or Verify is waiting on the device — the Files tab's Refresh stays off meanwhile. */
+  isFileOperationRunning: boolean;
   /** `IsFileSaveBlocked` — `CanSaveFile` is its inverse. */
   isFileSaveBlocked: boolean;
   /** `FileSaveBlockWarning` — why saving is blocked (truncated / unreadable); `null` when it is not. */
@@ -221,6 +223,7 @@ const INITIAL_STATE = {
   motorPollingIntervalMs: 1000,
   files: [] as FileEntryDto[],
   isFileLoading: false,
+  isFileOperationRunning: false,
   filesStatusMessage: null as DetailMessage | null,
   verificationResult: null as DetailMessage | null,
   isVerificationDialogOpen: false,
@@ -458,6 +461,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
+      set({ isFileOperationRunning: true });
       try {
         const result = await deviceSaveFile(
           deviceId,
@@ -477,6 +481,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         set({
           filesStatusMessage: message("DeviceDetail_Files_SaveFailed", undefined, toMessage(err)),
         });
+      } finally {
+        if (isCurrent()) set({ isFileOperationRunning: false });
       }
     },
 
@@ -489,6 +495,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
+      set({ isFileOperationRunning: true });
       try {
         const result = await deviceVerifyFile(deviceId, selectedFile.path, fileContent);
         if (!isCurrent()) return;
@@ -510,6 +517,8 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           isVerificationDialogOpen: true,
           filesStatusMessage: failure,
         });
+      } finally {
+        if (isCurrent()) set({ isFileOperationRunning: false });
       }
     },
 

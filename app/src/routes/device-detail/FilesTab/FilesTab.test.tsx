@@ -4,6 +4,7 @@ import i18n from "@/i18n";
 import { deviceGetFile, deviceGetFiles, deviceSaveFile, deviceVerifyFile } from "@/ipc/device";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
+import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { FilesTab } from "./FilesTab";
 
@@ -56,6 +57,9 @@ describe("FilesTab", () => {
       errorDetail: "",
       confirmedPath: "Setting/MT_ST.TXT",
     });
+    useConnectionStore.setState({
+      status: { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false },
+    });
     useDeviceDetailStore.setState({
       files: ENTRIES,
       filesStatusMessage: { key: "DeviceDetail_Files_Loaded", params: { count: 2 } },
@@ -65,7 +69,10 @@ describe("FilesTab", () => {
   afterEach(() => {
     // `act` 로 감싸는 이유: 이 훅은 RTL 의 자동 cleanup 보다 먼저 돌아서, 아직 마운트된
     // 트리를 다시 그리게 만든다.
-    act(() => useDeviceDetailStore.getState().reset());
+    act(() => {
+      useDeviceDetailStore.getState().reset();
+      useConnectionStore.setState(connectionInitialState);
+    });
   });
 
   it("shows the restored tree and the listing's status line, directories collapsed", () => {
@@ -293,5 +300,135 @@ describe("FilesTab", () => {
     expect(getFiles).toHaveBeenCalledWith(3);
     expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
+  });
+
+  describe("Refresh gating", () => {
+    const LISTING = {
+      success: true,
+      entries: ENTRIES,
+      statusMessage: "Loaded 2 file entries.",
+      errorDetail: "",
+      motionDataCount: 0,
+    };
+    const BUSY = "파일을 불러오거나 저장·검증하는 중이에요. 끝나면 새로고침할 수 있어요.";
+    const refresh = () => screen.getByRole("button", { name: "새로고침" });
+
+    /** A promise the test settles by hand, to hold an IPC call in flight. */
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    }
+
+    it("is enabled when connected and idle, and refreshes the current device", async () => {
+      getFiles.mockResolvedValue(LISTING);
+      render(<FilesTab deviceId={7} />);
+
+      expect(refresh()).toBeEnabled();
+      expect(refresh()).not.toHaveAttribute("title");
+      expect(refresh()).not.toHaveAttribute("aria-describedby");
+
+      await act(async () => {
+        fireEvent.click(refresh());
+      });
+      expect(getFiles).toHaveBeenCalledTimes(1);
+      expect(getFiles).toHaveBeenCalledWith(7);
+    });
+
+    it("is off while the listing loads and comes back when it arrives", async () => {
+      const listing = deferred<typeof LISTING>();
+      getFiles.mockReturnValue(listing.promise);
+      render(<FilesTab deviceId={3} />);
+
+      act(() => {
+        fireEvent.click(refresh());
+      });
+      expect(refresh()).toBeDisabled();
+      expect(refresh()).toHaveAttribute("title", BUSY);
+      expect(refresh()).toHaveAccessibleDescription(BUSY);
+      fireEvent.click(refresh());
+      expect(getFiles).toHaveBeenCalledTimes(1);
+
+      await act(async () => listing.resolve(LISTING));
+      expect(refresh()).toBeEnabled();
+    });
+
+    it("is off while a file is loading", async () => {
+      const file = deferred<GetFileDto>();
+      getFile.mockReturnValue(file.promise);
+      render(<FilesTab deviceId={3} />);
+
+      fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
+      act(() => {
+        fireEvent.click(screen.getByRole("treeitem", { name: /MT_ST\.TXT/ }));
+      });
+      expect(refresh()).toBeDisabled();
+
+      await act(async () => file.resolve(read()));
+      expect(refresh()).toBeEnabled();
+    });
+
+    it("is off while a save is in flight", async () => {
+      getFile.mockResolvedValue(read());
+      const save = deferred<Awaited<ReturnType<typeof deviceSaveFile>>>();
+      saveFile.mockReturnValue(save.promise);
+      render(<FilesTab deviceId={3} />);
+      await openTheFile();
+
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+      });
+      expect(refresh()).toBeDisabled();
+      expect(refresh()).toHaveAccessibleDescription(BUSY);
+
+      await act(async () =>
+        save.resolve({
+          success: true,
+          statusMessage: "Saved file: Setting/MT_ST.TXT",
+          errorDetail: "",
+          confirmedPath: "Setting/MT_ST.TXT",
+        }),
+      );
+      expect(refresh()).toBeEnabled();
+    });
+
+    it("is off while a verify is in flight, even if it fails", async () => {
+      getFile.mockResolvedValue(read());
+      const verify = deferred<Awaited<ReturnType<typeof deviceVerifyFile>>>();
+      verifyFile.mockReturnValue(verify.promise);
+      render(<FilesTab deviceId={3} />);
+      await openTheFile();
+
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: "검증" }));
+      });
+      expect(refresh()).toBeDisabled();
+
+      await act(async () =>
+        verify.resolve({ success: false, matched: false, resultMessage: "", errorDetail: "x" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "확인" }));
+      expect(refresh()).toBeEnabled();
+    });
+
+    it("is off with a not-connected reason when the link is down, and back on when it returns", () => {
+      useConnectionStore.setState(connectionInitialState);
+      render(<FilesTab deviceId={3} />);
+
+      const reason = "장치와 연결돼 있지 않아요. 연결 화면에서 포트를 골라 먼저 연결해 주세요.";
+      expect(refresh()).toBeDisabled();
+      expect(refresh()).toHaveAttribute("title", reason);
+      expect(refresh()).toHaveAccessibleDescription(reason);
+
+      act(() =>
+        useConnectionStore.setState({
+          status: { connected: true, port: null, baudRate: null, virtualMode: true },
+        }),
+      );
+      expect(refresh()).toBeEnabled();
+      expect(refresh()).not.toHaveAttribute("aria-describedby");
+    });
   });
 });
