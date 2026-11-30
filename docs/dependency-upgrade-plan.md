@@ -1,6 +1,7 @@
 # Frontend dependency upgrade plan (app/)
 
-Status: plan written 2026-12-01 (T-19 cycle 21A). Step 1 done in the same cycle. Steps 2–4 still open.
+Status: plan written 2026-12-01 (T-19 cycle 21A). Step 1 done in the same cycle. Steps 1b and 3 done in T-19
+cycle 22A. Steps 2 and 4 still open.
 Scope: `app/package.json` / `app/pnpm-lock.yaml` only. No Rust crates.
 
 ## Current state (before step 1)
@@ -80,9 +81,21 @@ or config changes the step needs. **Rollback** for every step: `git revert <comm
 - Action: `pnpm remove zod`. Effort: 5 min. Risk: none.
 - Result: package.json −1 line, lockfile −8 lines. The build output is byte-identical (same chunk hashes).
   Audits: prod 1H/3M → 0H/3M, full 3C/3H/14M/1L → 3C/2H/14M/1L.
-- Follow-up candidates, not done because they are out of scope: **react-hook-form** has 0 imports in `app/src`
-  (likewise only in planning docs). The direct **react-router** dependency has 0 imports (all 72 router-importing
-  files use `react-router-dom`). Both are removal candidates for a later cleanup.
+- Follow-up: react-hook-form and the direct react-router entry were removed in step 1b.
+
+### Step 1b: react-hook-form + direct react-router (DONE in 22A, removed)
+
+- **Verdict: both unused.** `rg --no-ignore` over `app/` (excluding node_modules, dist, the lockfile and `*.md`)
+  finds `react-hook-form` and bare `"react-router"` / `'react-router'` / `react-router/…` only in
+  `app/package.json`. No `vi.mock("react-router"…)`, config or script uses them. All router code imports
+  `react-router-dom`.
+- `pnpm why react-router` before: 6.30.6, required by the app directly and by react-router-dom 6.30.6. After:
+  6.30.6, required only by react-router-dom. **The resolved version did not change** ("Found 1 version").
+- Action: `pnpm remove react-hook-form react-router`. Result: package.json −2 lines, lockfile −22 lines.
+- Gates: typecheck OK, lint 0, `pnpm test` 233 files / 3486 tests pass, build OK. **The main chunk is
+  byte-identical** (`index-DKqK_QHt.js` 1,445.43 kB / gzip 521.48 kB, dist 1,894,057 bytes before and after).
+- Audits did not change: prod 3 moderate, full 3C/2H/14M/1L. The react-router advisories still come through
+  react-router-dom (step 4).
 
 ### Step 2: vite 5 → 6.4.4+ and vitest 2 → 4.1.12+ (dev-only)
 
@@ -113,9 +126,41 @@ Clears: 3 critical, 2 high, 11 moderate, 1 low. Not allowed this cycle (no vite/
 - Effort: 2a 0.5–1 day, 2b 0.5–1 day (test-suite fallout is the unknown), 2c 1 h. Risk: medium (dev-only, but
   the test suite is large and depends on mocks).
 
-### Step 3: i18next 23 → 26.3.4+ with react-i18next
+### Step 3: i18next 23 → 26.3.4+ with react-i18next (DONE in 22A)
 
 Clears 1 moderate (shipped).
+
+- **Result:** i18next `^23.15.0` (23.16.8) → `^26.7.2` (26.7.2), react-i18next `^15.1.0` (15.7.4) → `^17.1.13`
+  (17.1.13). **No source changes were needed.** The only addition is `src/i18n/runtime.test.ts`.
+- **Version choice (registry facts, 2026-12-01):** the latest i18next is 27.2.10, and react-i18next 18.x needs
+  `i18next >= 27.0.0`. This step stays on the 26 line that the plan targets, which avoids a fourth major. The
+  latest 26.x is 26.7.2 (the advisory fix is 26.3.4). react-i18next peers: 16.6.0 needs `>= 25.6.2`, 17.0.0
+  `>= 25.10.10`, and 17.0.8 through 17.1.13 `>= 26.2.0` (react `>= 16.8.0`, typescript `^5 || ^6 || ^7`). So
+  17.1.13 is the newest react-i18next for i18next 26. Moving to 27 / react-i18next 18 is a separate, optional
+  step: it clears no advisory.
+- **Breaking changes checked** (the upstream CHANGELOG.md files; the npm tarballs ship none):
+  - v24: old JSON formats and the v1 API removed (plurals here already use `_one`/`_other`; ko/zh use the same
+    text for both forms), Intl mandatory, `initImmediate`→`initAsync` (not set), TS 4 dropped (repo uses 5.9).
+  - v25: `changeLanguage` ordering fix plus best-match lookup. The app only passes exact `ko`/`en`/`zh`.
+  - v26: removed `initImmediate`, legacy `interpolation.format`, `showSupportNotice` and
+    `simplifyPluralSuffix`. None of these are used. The init sets only `resources`/`lng`/`fallbackLng`/
+    `keySeparator`/`nsSeparator`/`interpolation.escapeValue`.
+  - 26.3.4: the `deepExtend` fix (GHSA-6jcc). The app never calls `addResourceBundle`.
+  - react-i18next 16.0.0 only bumps its i18next dependency. 17.0.0 changes the auto-generated `<Trans>` keys for
+    `transKeepBasicHtmlNodesFor`, and the app has no `<Trans>` usage.
+  - Typing: there is no `CustomTypeOptions` augmentation. The 4 `import type { TFunction } from "i18next"`
+    sites and the `getFixedT` uses in `src/manual/render.ts` typecheck unchanged.
+- **Behaviour check:** `src/i18n/runtime.test.ts` checks synchronous init and `getFixedT` rendering of
+  `StopAll_ButtonCount` (count 1/2/3, ko/en/zh), `StatusBar_Connected{Port,Title}` interpolation with no HTML
+  escaping, and ko fallback for a missing key. It passes on **both** 23.16.8 and 26.7.2 (run against the step-1b
+  lockfile, then restored), so the rendered strings are the same.
+- **Gates:** typecheck OK, lint 0, `pnpm test` 234 files / 3489 tests pass (3486 + 3 new), build OK. Main chunk
+  1,445.43 → 1,451.11 kB (+5.68 kB), gzip 521.48 → 523.35 kB (+1.87 kB), dist 1,894,057 → 1,899,738 bytes.
+- **Audits:** prod 3 moderate → **2 moderate** (react-router ×2 left). Full 3C/2H/14M/1L → 3C/2H/13M/1L.
+- Not done here: the language-switch harness smoke and the Rust drift test (no Rust was touched). The existing
+  `src/i18n/i18n.test.tsx` already covers ko→en→zh switching, `<html lang>` and persistence.
+
+Original plan notes:
 
 - **Repo usage:** a single init in `app/src/i18n/index.ts` with
   `use(initReactI18next).init({ resources (ko/en/zh bundled JSON), lng, fallbackLng: "ko", keySeparator: false,
@@ -151,7 +196,8 @@ Clears 2 moderate (shipped). GHSA-337j applies only to data routers, which this 
     behaviour changes: startTransition-wrapped state updates can affect tests that assert synchronously after
     `navigate()`. relativeSplatPath matters only for relative links inside splat routes, and there are none.
   - 4b: bump to `react-router@^7.18`. v7 merges `react-router-dom` into `react-router`, so codemod the 72
-    imports `react-router-dom` → `react-router`, remove the `react-router-dom` dependency, and update the 14
+    imports `react-router-dom` → `react-router`, add `react-router` back as a direct dependency (removed in
+    step 1b) and remove `react-router-dom`, and update the 14
     `importOriginal<typeof import("react-router-dom")>` test mocks. HashRouter and MemoryRouter still exist in v7
     declarative mode. React 18 is supported.
 - **Extra gates:** a harness navigation smoke over every top-level route, title-bar/sidebar NavLink active
