@@ -103,9 +103,9 @@ export function DevicePane() {
   const rangeInvalid = !isUnicastDeviceId(deviceRangeFrom) || !isUnicastDeviceId(deviceRangeTo);
 
   return (
-    <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t-2 border-border border-t-[var(--ops-device-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-lg lg:border-l">
+    <section className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 border-t border-border px-4 pb-4 pt-3 lg:border-t-0 lg:border-l">
       <div className="space-y-1">
-        <div className="flex min-w-0 items-center gap-2" title={t("OperatingHours_Device_Caption")}>
+        <div className="flex min-h-9 min-w-0 items-center gap-2" title={t("OperatingHours_Device_Caption")}>
           <span className="whitespace-nowrap rounded bg-[var(--ops-device-chip-bg)] px-[7px] py-[3px] text-2xs font-semibold text-[var(--ops-device-chip-fg)]">
             {t("OperatingHours_Device_Badge")}
           </span>
@@ -114,7 +114,7 @@ export function DevicePane() {
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             disabled={busy || currentDeviceId <= deviceRangeFrom}
             onClick={navigatePrevDevice}
             aria-label={t("OperatingHours_Device_Prev")}
@@ -136,7 +136,7 @@ export function DevicePane() {
           </Select>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             disabled={busy || currentDeviceId >= deviceRangeTo}
             onClick={navigateNextDevice}
             aria-label={t("OperatingHours_Device_Next")}
@@ -144,7 +144,7 @@ export function DevicePane() {
             ›
           </Button>
           <span
-            className="ml-2 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
+            className="ml-auto whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
             style={{
               backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge),
               color: opsDeviceStatusBadgeTextBrush(deviceStatusBadge),

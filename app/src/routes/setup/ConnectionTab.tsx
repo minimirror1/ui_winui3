@@ -6,10 +6,13 @@ import { SavedListCard } from "./SavedListCard";
  * list's entry point. The 고급 fold moved to the Diagnostics page (§A3). */
 export function ConnectionTab() {
   return (
-    <div className="max-w-2xl space-y-6">
+    // Two columns from xl (the 1280 window): the connection card beside the scan range + saved list; one column below.
+    <div className="grid max-w-6xl grid-cols-1 items-start gap-6 xl:grid-cols-2">
       <ConnectionSection />
-      <ScanRangeField />
-      <SavedListCard />
+      <div className="space-y-6">
+        <ScanRangeField />
+        <SavedListCard />
+      </div>
     </div>
   );
 }

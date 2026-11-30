@@ -41,8 +41,9 @@ export function OperatingHoursPage() {
 
   return (
     <div className="mx-auto w-full max-w-7xl">
-      {/* One card, two columns: the edit column takes what is left, the device column a fixed width beside it. */}
-      <div className="grid grid-cols-1 rounded-lg border border-t-0 border-border lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_25.5rem]">
+      {/* One card, two columns: the edit column takes what is left, the device column a fixed width beside it. Both
+          panes share a neutral edge; the SERVER / DEVICE chips carry which side is which. */}
+      <div className="grid grid-cols-1 rounded-lg border border-border bg-card shadow-surface lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_25.5rem]">
         <ServerPane />
         <DevicePane />
       </div>

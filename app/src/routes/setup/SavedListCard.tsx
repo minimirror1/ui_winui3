@@ -5,6 +5,7 @@ import { savedDevicesOpenFile } from "@/ipc/savedDevices";
 import { formatIsoDateTime } from "@/lib/format";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { SavedDevicesEditor } from "@/routes/dashboard/SavedDevicesEditor";
+import { SETTINGS_CARD } from "@/routes/settings/card";
 
 /**
  * 저장 장치 목록 entry point on the Connection tab (§A2) — count + saved-at, and the editor the
@@ -24,7 +25,7 @@ export function SavedListCard() {
   }, [loaded]);
 
   return (
-    <section className="space-y-3 rounded-lg border border-border p-4">
+    <section className={SETTINGS_CARD}>
       <h2 className="text-sm font-semibold">{t("Setup_SavedList_Header")}</h2>
 
       <p className="text-sm text-muted-foreground">

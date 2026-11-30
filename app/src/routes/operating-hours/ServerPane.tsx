@@ -196,10 +196,10 @@ export function ServerPane() {
   return (
     <section
       onKeyDown={onKeyDown}
-      className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 rounded-t-lg border-t-2 border-t-[var(--ops-server-panel-border)] px-4 pb-4 pt-2 lg:rounded-tr-none"
+      className="row-span-5 grid grid-cols-1 grid-rows-subgrid gap-y-2 px-4 pb-4 pt-3"
     >
       <div className="space-y-0.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="whitespace-nowrap rounded bg-[var(--ops-server-chip-bg)] px-[7px] py-[3px] text-2xs font-semibold text-[var(--ops-server-chip-fg)]">
               {t("OperatingHours_Server_Badge")}

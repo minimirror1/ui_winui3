@@ -27,8 +27,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         "inline-flex items-center justify-center transition-colors disabled:pointer-events-none",
         // A disabled filled primary goes grey instead of fading: half-opacity --primary under its label
         // was 2.3:1 light / 2.5:1 dark (a muddy blue
-        // in dark); --muted-foreground on --muted is 4.73 / 5.81:1. Every other variant still fades.
-        variant === "default" ? "disabled:bg-muted disabled:text-muted-foreground" : "disabled:opacity-50",
+        // in dark); --muted-foreground on --muted is 4.73 / 5.81:1. A disabled outline / ghost keeps its
+        // box and greys its label (icons follow currentColor) at full opacity — --muted-foreground holds
+        // 4.5:1 on the card, canvas and popup surfaces it sits on, where a half-faded label went under 3:1
+        // on the canvas. Danger and link still fade.
+        variant === "default" && "disabled:bg-muted disabled:text-muted-foreground",
+        (variant === "outline" || variant === "ghost") && "disabled:text-muted-foreground",
+        (variant === "danger" || variant === "link") && "disabled:opacity-50",
         variant !== "link" && "font-medium",
         // Fixed-height boxes: a wrapped label would spill out. An inline text action flows with its sentence.
         size !== "inline" && "whitespace-nowrap",

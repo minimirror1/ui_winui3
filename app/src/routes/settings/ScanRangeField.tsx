@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import { Field } from "./Field";
+import { SETTINGS_CARD } from "./card";
 
 /** `SettingsService.MinScanId`/`MaxScanId`. */
 const MIN_SCAN_ID = 1;
@@ -48,7 +49,7 @@ export function ScanRangeField() {
   };
 
   return (
-    <section className="rounded-lg border border-border p-4">
+    <section className={SETTINGS_CARD}>
       <Field label={t("ScanRange_Header.Header")} htmlFor="scan-start-id">
         <div className="flex items-center gap-2">
           <Input
@@ -60,8 +61,11 @@ export function ScanRangeField() {
             value={scanStartId}
             onChange={(event) => setScanStartId(Number(event.target.value))}
             onBlur={() => commitScanRange(scanStartId, scanEndId)}
-            className="w-20"
+            className="w-20 tabular-nums"
           />
+          <span aria-hidden="true" className="text-muted-foreground">
+            –
+          </span>
           <Input
             type="number"
             min={MIN_SCAN_ID}
@@ -70,7 +74,7 @@ export function ScanRangeField() {
             value={scanEndId}
             onChange={(event) => setScanEndId(Number(event.target.value))}
             onBlur={() => commitScanRange(scanStartId, scanEndId)}
-            className="w-20"
+            className="w-20 tabular-nums"
           />
         </div>
       </Field>

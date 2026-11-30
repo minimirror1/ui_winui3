@@ -25,7 +25,7 @@ export function MappingList() {
   );
 
   return (
-    <section className="space-y-3 rounded-lg border border-border p-4">
+    <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-surface">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">{t("BackendSettings_Mapping_Header.Text")}</h2>
         {registered && (

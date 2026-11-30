@@ -1,6 +1,6 @@
 import { Fragment, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Check } from "lucide-react";
+import { Check, CircleDashed } from "lucide-react";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { cn } from "@/lib/cn";
 import { opsDiffHighlight } from "@/lib/color";
@@ -52,7 +52,8 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
         <span>{t("OperatingHours_Column_Close")}</span>
         <span>{t("OperatingHours_Device_Column_Status")}</span>
       </div>
-      {/* The placeholder rows stay (dimmed) so both tables keep the same row heights; the hint sits over them. */}
+      {/* The placeholder rows stay so both tables keep the same row heights; until a read, an empty state covers them
+          (inside the table's own box, so it never floats over the rows' edges). */}
       <div className="relative">
         <div className={cn("space-y-1", notRead && "opacity-40")}>
           {OPS_DAY_META.map((meta) => {
@@ -125,11 +126,9 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
           })}
         </div>
         {notRead && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
-            <p
-              id={notReadHintId}
-              className="rounded-md border border-border bg-background px-3 py-2 text-center text-xs text-muted-foreground shadow-sm"
-            >
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border-strong bg-card p-4">
+            <CircleDashed size={20} aria-hidden="true" className="text-muted-foreground" />
+            <p id={notReadHintId} className="max-w-56 text-center text-sm text-muted-foreground">
               {t("OperatingHours_Device_NotReadHint", { button: t("OperatingHours_Device_RereadShort") })}
             </p>
           </div>

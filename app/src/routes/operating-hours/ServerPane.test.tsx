@@ -173,19 +173,19 @@ describe("ServerPane — the schedule's modified time (S4)", () => {
 });
 
 /**
- * `OpsServerPanelBorderBrush` parity (Phase 42) — the pane's top accent border must come from the
- * theme-aware token, not a light-only Tailwind hex literal.
+ * Panel edge — the Phase 42 green top accent (`OpsServerPanelBorderBrush`) is gone since t19-c9a; the shell
+ * card's neutral border frames the pane, and never a light-only hex literal.
  */
-describe("ServerPane — panel border token (OpsServerPanelBorderBrush parity)", () => {
+describe("ServerPane — panel edge", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("uses the --ops-server-panel-border token instead of a hardcoded hex", () => {
+  it("draws no coloured accent edge (t19-c9a: the shell's neutral border; the SERVER chip names the side)", () => {
     const { container } = render(<ServerPane />);
 
     const section = container.querySelector("section");
-    expect(section?.className).toContain("border-t-[var(--ops-server-panel-border)]");
+    expect(section?.className).not.toContain("panel-border");
     expect(section?.className).not.toContain("#22c55e");
   });
 });

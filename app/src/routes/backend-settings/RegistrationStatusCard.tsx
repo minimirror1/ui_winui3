@@ -50,7 +50,7 @@ export function RegistrationStatusCard() {
 
   if (!storeId || !pcId) {
     return (
-      <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-border p-5">
+      <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-surface">
         <h2 id="reg-status-title" className="text-base font-semibold">
           {t("RegStatus_Unregistered_Title")}
         </h2>
@@ -95,7 +95,7 @@ export function RegistrationStatusCard() {
   );
 
   return (
-    <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-border p-5">
+    <section aria-labelledby="reg-status-title" className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-surface">
       <h2 id="reg-status-title" className="text-base font-semibold">
         {isSyncEnabled ? t("RegStatus_Registered_Title") : t("RegStatus_Registered_SyncOff")}
       </h2>

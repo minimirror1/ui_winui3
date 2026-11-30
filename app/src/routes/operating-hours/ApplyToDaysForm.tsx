@@ -134,7 +134,7 @@ export function ApplyToDaysForm({
     <div
       role="group"
       aria-label={t("OperatingHours_Apply_Title")}
-      className="@container space-y-2 rounded-md border border-border p-3"
+      className="@container space-y-2 rounded-md border border-border bg-canvas p-3"
     >
       {/* 24-hour "HH:MM" fields. In a narrow form (a container query on this group) the labels sit above the fields so
           both fields keep one line. */}

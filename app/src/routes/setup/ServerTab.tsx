@@ -56,7 +56,7 @@ export function ServerTab() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="max-w-6xl space-y-6">
       <p className="text-xs text-muted-foreground">{t("BackendSettings_Subtitle.Text")}</p>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -64,7 +64,7 @@ export function ServerTab() {
         <MappingList />
       </div>
 
-      <Disclosure summary={t("RegStatus_Advanced")} className="rounded-lg border border-border p-4">
+      <Disclosure summary={t("RegStatus_Advanced")} className="rounded-lg border border-border bg-card p-4 shadow-surface">
         <div className="mt-4 space-y-4">
           <div className="flex items-center justify-end gap-3">
             {localStatusMessage && (

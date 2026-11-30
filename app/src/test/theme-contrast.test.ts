@@ -823,3 +823,32 @@ describe("device detail (t19-c8a): selected rows, disabled controls, caution cal
     expect(contrast(APP_CSS, "dark", "var(--callout-caution-border)", CARD)).toBeLessThan(7);
   });
 });
+
+/*
+ * Setup slice 3 (t19-c9a): a disabled outline / ghost Button greys its label at full opacity instead of
+ * fading to half (`ui/button.tsx`). Outline/ghost have no fill, so the label meets whatever it sits on:
+ * the card (settings cards, the Operating Hours shell), the canvas (the pinned write bars), a popup,
+ * and the --muted hover / selected fill.
+ */
+const C9A_DISABLED_LABEL_PAIRS: Pair[] = [
+  { fg: MUTED_FOREGROUND, bg: CARD, use: "disabled outline / ghost Button label on a card (Power tab 에러 클리어)" },
+  { fg: MUTED_FOREGROUND, bg: CANVAS, use: "disabled outline Button label on the canvas (Operating Hours write bar)" },
+  { fg: MUTED_FOREGROUND, bg: BACKGROUND, use: "disabled outline / ghost Button label in a popup / dialog" },
+  { fg: MUTED_FOREGROUND, bg: MUTED, use: "disabled ghost Button label on a --muted row" },
+];
+
+describe("setup slice 3 (t19-c9a): disabled outline / ghost Button labels", () => {
+  const cases = THEMES.flatMap((theme) =>
+    C9A_DISABLED_LABEL_PAIRS.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })),
+  );
+
+  it.each(cases)("$name is at least 4.5:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+  });
+
+  it("catches the pre-fix half-faded light outline label (foreground at opacity-50: 3.7:1 on the card / canvas)", () => {
+    const faded = (behind: string) => contrast(APP_CSS, "light", FOREGROUND, behind, { opacity: 0.5, behind });
+    expect(faded(CARD)).toBeLessThan(TEXT_AA);
+    expect(faded(CANVAS)).toBeLessThan(TEXT_AA);
+  });
+});

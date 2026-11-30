@@ -8,6 +8,7 @@ import type { SupportedLanguage } from "@/i18n";
 import { settingsPatch } from "@/ipc/settings";
 import { useThemeStore, type ThemeSetting } from "@/stores/themeStore";
 import { Field } from "./Field";
+import { SETTINGS_CARD, SETTINGS_ROWS } from "./card";
 
 /** `SettingsViewModel.Languages` — code is the full locale `app-settings.json` stores. */
 const LANGUAGE_OPTIONS: { code: string; shortCode: SupportedLanguage; nameKey: string }[] = [
@@ -77,36 +78,40 @@ export function AppSection() {
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-border p-4">
+    <section className={SETTINGS_CARD}>
       <h2 className="text-sm font-semibold">{t("Section_App.Text")}</h2>
 
-      <Field label={t("Theme_Header.Header")} description={t("Theme_Desc.Text")}>
-        <Select
-          aria-label={t("Theme_Header.Header")}
-          value={theme}
-          onChange={(event) => handleThemeChange(event.target.value as ThemeSetting)}
-        >
-          {THEME_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.labelKey)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <div className={SETTINGS_ROWS}>
+        <Field label={t("Theme_Header.Header")} description={t("Theme_Desc.Text")}>
+          <Select
+            aria-label={t("Theme_Header.Header")}
+            className="w-40"
+            value={theme}
+            onChange={(event) => handleThemeChange(event.target.value as ThemeSetting)}
+          >
+            {THEME_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </Select>
+        </Field>
 
-      <Field label={t("Language_Header.Header")}>
-        <Select
-          aria-label={t("Language_Header.Header")}
-          value={currentLanguage}
-          onChange={(event) => handleLanguageChange(event.target.value)}
-        >
-          {LANGUAGE_OPTIONS.map((option) => (
-            <option key={option.code} value={option.code}>
-              {t(option.nameKey)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+        <Field label={t("Language_Header.Header")}>
+          <Select
+            aria-label={t("Language_Header.Header")}
+            className="w-40"
+            value={currentLanguage}
+            onChange={(event) => handleLanguageChange(event.target.value)}
+          >
+            {LANGUAGE_OPTIONS.map((option) => (
+              <option key={option.code} value={option.code}>
+                {t(option.nameKey)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
 
       <Dialog open={restartPromptOpen} onOpenChange={setRestartPromptOpen}>
         <DialogHeader>

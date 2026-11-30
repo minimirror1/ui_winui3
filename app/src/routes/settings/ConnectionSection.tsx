@@ -10,6 +10,7 @@ import { ConnectErrorBlock } from "@/shell/ConnectErrorBlock";
 import { openConnectionPanel } from "@/shell/connectionPanelEvents";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
+import { SETTINGS_CARD, SETTINGS_ROWS } from "./card";
 
 /**
  * Port of `SettingsPage.xaml`'s Connection section (`SettingsViewModel.ConnectCoreAsync`) — baud
@@ -91,85 +92,88 @@ export function ConnectionSection() {
   const portOptions = selectedPort && !ports.includes(selectedPort) ? [selectedPort, ...ports] : ports;
 
   return (
-    <section className="space-y-4 rounded-lg border border-border p-4">
+    <section className={SETTINGS_CARD}>
       <h2 className="text-sm font-semibold">{t("Section_Connection.Text")}</h2>
 
-      <Field
-        label={t("Port_Header.Header")}
-        htmlFor="connection-section-port"
-        description={
-          status.connected
-            ? `${t("StatusBar_ConnectedPort", { port: status.port })} · ${status.baudRate}bps`
-            : t("Status_Disconnected")
-        }
-      >
-        <div className="flex items-center gap-2">
+      <div className={SETTINGS_ROWS}>
+        <Field
+          label={t("Port_Header.Header")}
+          htmlFor="connection-section-port"
+          description={
+            status.connected
+              ? `${t("StatusBar_ConnectedPort", { port: status.port })} · ${status.baudRate}bps`
+              : t("Status_Disconnected")
+          }
+        >
+          <div className="flex items-center gap-2">
+            <Select
+              id="connection-section-port"
+              aria-label={t("Port_Header.Header")}
+              value={selectedPort}
+              onChange={(event) => {
+                setSelectedPort(event.target.value);
+                clearError();
+              }}
+              className="flex-1"
+            >
+              {portOptions.length === 0 && <option value="">—</option>}
+              {portOptions.map((port) => (
+                <option key={port} value={port}>
+                  {port}
+                </option>
+              ))}
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleRefreshPorts()}
+              disabled={refreshing}
+              aria-busy={refreshing}
+            >
+              <RefreshCw size={14} aria-hidden="true" className="mr-1" />
+              {t("ConnectionSection_RefreshPorts")}
+            </Button>
+            <Button
+              type="button"
+              aria-label={t("Connect_Text")}
+              onClick={() => openConnectionPanel(selectedPort)}
+            >
+              {t("Connect_Text")}
+            </Button>
+          </div>
+          {portOptions.length === 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t("ConnectionSection_NoPortsHint")}
+            </p>
+          )}
+        </Field>
+
+        <Field label={t("BaudRate_Header.Header")}>
           <Select
-            id="connection-section-port"
-            aria-label={t("Port_Header.Header")}
-            value={selectedPort}
-            onChange={(event) => {
-              setSelectedPort(event.target.value);
-              clearError();
-            }}
-            className="flex-1"
+            aria-label={t("BaudRate_Header.Header")}
+            className="w-40"
+            value={baudRate}
+            onChange={(event) => setBaudRate(Number(event.target.value))}
           >
-            {portOptions.length === 0 && <option value="">—</option>}
-            {portOptions.map((port) => (
-              <option key={port} value={port}>
-                {port}
+            {BAUD_RATES.map((rate) => (
+              <option key={rate} value={rate}>
+                {rate}
               </option>
             ))}
           </Select>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void handleRefreshPorts()}
-            disabled={refreshing}
-            aria-busy={refreshing}
-          >
-            <RefreshCw size={14} aria-hidden="true" className="mr-1" />
-            {t("ConnectionSection_RefreshPorts")}
-          </Button>
-          <Button
-            type="button"
-            aria-label={t("Connect_Text")}
-            onClick={() => openConnectionPanel(selectedPort)}
-          >
-            {t("Connect_Text")}
-          </Button>
-        </div>
-        {portOptions.length === 0 && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("ConnectionSection_NoPortsHint")}
-          </p>
-        )}
-      </Field>
+        </Field>
 
-      <Field label={t("BaudRate_Header.Header")}>
-        <Select
-          aria-label={t("BaudRate_Header.Header")}
-          value={baudRate}
-          onChange={(event) => setBaudRate(Number(event.target.value))}
+        <Field
+          label={t("LastPortAutoConnect_Header.Header")}
+          description={t("LastPortAutoConnect_Desc.Text")}
         >
-          {BAUD_RATES.map((rate) => (
-            <option key={rate} value={rate}>
-              {rate}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
-      <Field
-        label={t("LastPortAutoConnect_Header.Header")}
-        description={t("LastPortAutoConnect_Desc.Text")}
-      >
-        <Switch
-          checked={autoConnect}
-          onCheckedChange={(enabled) => void handleAutoConnectChange(enabled)}
-          aria-label={t("LastPortAutoConnect_Header.Header")}
-        />
-      </Field>
+          <Switch
+            checked={autoConnect}
+            onCheckedChange={(enabled) => void handleAutoConnectChange(enabled)}
+            aria-label={t("LastPortAutoConnect_Header.Header")}
+          />
+        </Field>
+      </div>
 
       <ConnectErrorBlock />
     </section>

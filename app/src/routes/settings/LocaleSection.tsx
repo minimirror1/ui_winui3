@@ -23,6 +23,7 @@ import {
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import { Field } from "./Field";
+import { SETTINGS_CARD, SETTINGS_ROWS } from "./card";
 
 /** The saved store assignment (read-only); the shared store's draft when there is no backend. */
 async function readAssignedStore(): Promise<{ storeId: string; storeName: string; storeCountryCode: string }> {
@@ -188,29 +189,31 @@ export function LocaleSection({
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-border p-4">
+    <section className={SETTINGS_CARD}>
       <h2 className="text-sm font-semibold">{t("Section_Locale.Text")}</h2>
 
-      <Field
-        label={t("PingCountryCode_Header.Header")}
-        description={t("PingCountryCode_Desc.Text")}
-      >
-        <CountryCodeInput
-          aria-label={t("PingCountryCode_Header.Header")}
-          value={pingCountryCode}
-          onChange={setPingCountryCode}
-          onCommit={handleCountryCodeCommit}
-        />
-      </Field>
+      <div className={SETTINGS_ROWS}>
+        <Field
+          label={t("PingCountryCode_Header.Header")}
+          description={t("PingCountryCode_Desc.Text")}
+        >
+          <CountryCodeInput
+            aria-label={t("PingCountryCode_Header.Header")}
+            value={pingCountryCode}
+            onChange={setPingCountryCode}
+            onCommit={handleCountryCodeCommit}
+          />
+        </Field>
 
-      <Field label={t("PingTimeZone_Header.Header")}>
-        <TimeZoneCombobox
-          aria-label={t("PingTimeZone_Header.Header")}
-          value={pingTimeZoneId}
-          currentCountry={committedCountryCode}
-          onChange={handleTimeZoneChange}
-        />
-      </Field>
+        <Field label={t("PingTimeZone_Header.Header")}>
+          <TimeZoneCombobox
+            aria-label={t("PingTimeZone_Header.Header")}
+            value={pingTimeZoneId}
+            currentCountry={committedCountryCode}
+            onChange={handleTimeZoneChange}
+          />
+        </Field>
+      </div>
 
       {store && storeRegionLabel && (
         <p className="text-xs text-muted-foreground">

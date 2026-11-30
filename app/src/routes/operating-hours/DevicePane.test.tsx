@@ -248,20 +248,20 @@ describe("DevicePane — status badge (OpsDeviceStatusBadgeToBrushConverter pari
 });
 
 /**
- * `OpsDevicePanelBorderBrush` parity (Phase 42) — React previously painted `#60a5fa` in every
- * theme; the XAML dark dictionary uses `#3b82f6`, so the pane must reference the theme-aware token
- * instead of a light-only Tailwind hex literal.
+ * Panel edge — the Phase 42 blue top accent (`OpsDevicePanelBorderBrush`) is gone since t19-c9a; the pane
+ * divides from the server pane with the neutral --border, and never with a light-only hex literal.
  */
-describe("DevicePane — panel border token (OpsDevicePanelBorderBrush parity)", () => {
+describe("DevicePane — panel edge", () => {
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
   });
 
-  it("uses the --ops-device-panel-border token instead of a hardcoded hex", () => {
+  it("draws a neutral --border edge, no coloured accent (t19-c9a: grey normal, colour only for abnormal)", () => {
     const { container } = render(<DevicePane />);
 
     const section = container.querySelector("section");
-    expect(section?.className).toContain("border-t-[var(--ops-device-panel-border)]");
+    expect(section?.className).toContain("border-border");
+    expect(section?.className).not.toContain("panel-border");
     expect(section?.className).not.toContain("#60a5fa");
   });
 });

@@ -16,6 +16,7 @@ import {
   STAGE_LABEL_KEY,
 } from "@/lib/updateText";
 import { selectUpdateActions, selectUpdateView, useUpdaterStore } from "@/stores/updaterStore";
+import { SETTINGS_CARD, SETTINGS_ROWS } from "./card";
 
 const megabytes = (bytes: number) => (bytes / 1_048_576).toFixed(1);
 
@@ -59,7 +60,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <dt className="text-sm">{label}</dt>
-      <dd className="text-sm text-muted-foreground">{value}</dd>
+      <dd className="text-right text-sm tabular-nums text-muted-foreground">{value}</dd>
     </div>
   );
 }
@@ -143,11 +144,11 @@ export function UpdateCard() {
     : "";
 
   return (
-    <section className="space-y-3 rounded-lg border border-border p-4">
+    <section className={SETTINGS_CARD}>
       <h2 className="text-sm font-semibold">{t("Update_Card_Title")}</h2>
       <p className="text-xs text-muted-foreground">{t("Update_Card_Desc")}</p>
 
-      <dl className="space-y-1">
+      <dl className={SETTINGS_ROWS}>
         <InfoRow label={t("Update_Field_CurrentVersion")} value={status?.currentVersion ?? "—"} />
         <InfoRow
           label={t("Update_Field_LastCheck")}
@@ -166,6 +167,7 @@ export function UpdateCard() {
           </label>
           <Select
             id="update-channel"
+            className="w-40"
             value={channelValue}
             disabled={channelLocked}
             onChange={(event) => void setChannel(event.target.value as UpdateChannel)}

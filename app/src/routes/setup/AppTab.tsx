@@ -11,13 +11,18 @@ export function AppTab() {
   const { t } = useTranslation();
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <AppSection />
-      <LocaleSection />
-      <UpdateCard />
-      <Link to="/release-notes" className="text-xs underline">
-        {t("Setup_ReleaseNotesLink")}
-      </Link>
+    // Two columns from xl (the 1280 window): display + region on the left, the update card on the right.
+    <div className="grid max-w-6xl grid-cols-1 items-start gap-6 xl:grid-cols-2">
+      <div className="space-y-6">
+        <AppSection />
+        <LocaleSection />
+      </div>
+      <div className="space-y-6">
+        <UpdateCard />
+        <Link to="/release-notes" className="text-xs underline">
+          {t("Setup_ReleaseNotesLink")}
+        </Link>
+      </div>
     </div>
   );
 }
