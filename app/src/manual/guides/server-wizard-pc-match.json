@@ -1,14 +1,14 @@
 {
   "image": "server-wizard-pc-match.png",
   "width": 766,
-  "height": 378,
+  "height": 382,
   "alt": {
     "ko": "연결 마법사 4단계(이 PC): 기존 PC 목록, 이 컴퓨터로 이미 등록된 PC 표시, 새 PC로 등록, PC 이름",
     "en": "Connection wizard step 4 (This PC): the existing PCs, the Already registered from this computer mark, Register as a new PC, PC name"
   },
   "annotations": [
     {"type": "box", "x": 22, "y": 58, "w": 722, "h": 100, "n": 1},
-    {"type": "box", "x": 234, "y": 130, "w": 162, "h": 26, "n": 2},
+    {"type": "box", "x": 232, "y": 130, "w": 160, "h": 26, "n": 2},
     {"type": "box", "x": 25, "y": 160, "w": 716, "h": 32, "n": 3},
     {"type": "box", "x": 21, "y": 230, "w": 724, "h": 42, "n": 4}
   ],

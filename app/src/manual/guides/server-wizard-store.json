@@ -10,9 +10,9 @@
     {"type": "box", "x": 38, "y": 221, "w": 230, "h": 42, "n": 1},
     {"type": "box", "x": 278, "y": 221, "w": 484, "h": 42, "n": 2, "label": {"ko": "이름 일부만 넣어도 됩니다", "en": "Part of the name is enough"}},
     {"type": "box", "x": 40, "y": 311, "w": 720, "h": 44, "n": 3},
-    {"type": "underline", "x": 41, "y": 394, "w": 208},
-    {"type": "box", "x": 632, "y": 427, "w": 131, "h": 44, "n": 4},
-    {"type": "arrow", "from": [548, 449], "to": [628, 449]}
+    {"type": "underline", "x": 41, "y": 394, "w": 204},
+    {"type": "box", "x": 634, "y": 427, "w": 129, "h": 44, "n": 4},
+    {"type": "arrow", "from": [550, 449], "to": [630, 449]}
   ],
   "steps": [
     {"n": 1, "text": {"ko": "나라를 확인합니다. 보통 미리 채워져 있습니다.", "en": "Check the Country. It is usually pre-filled."}},

@@ -12,7 +12,7 @@
     {"type": "box", "x": 282, "y": 404, "w": 386, "h": 32, "n": 3},
     {"type": "box", "x": 25, "y": 640, "w": 646, "h": 22, "n": 4},
     {"type": "box", "x": 26, "y": 672, "w": 644, "h": 170, "n": 5},
-    {"type": "arrow", "from": [268, 810], "to": [178, 810], "n": 6}
+    {"type": "arrow", "from": [265, 810], "to": [175, 810], "n": 6}
   ],
   "steps": [
     {"n": 1, "text": {"ko": "앱 설정의 시간대 칸에 나라 이름만 넣어도 됩니다(예: 「미국」).", "en": "In the Time Zone box on App settings, a country name alone is enough (e.g. \"united states\"; the picture shows the Korean \"미국\")."}},
