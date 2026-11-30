@@ -28,9 +28,7 @@
     "marked": "^18.1.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-hook-form": "^7.53.0",
     "react-i18next": "^15.1.0",
-    "react-router": "^6.27.0",
     "react-router-dom": "6.30.6",
     "tailwind-merge": "^3.7.1",
     "zustand": "^5.0.1"
