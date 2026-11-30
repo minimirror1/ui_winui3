@@ -305,9 +305,7 @@ pub(crate) fn record(ctx: &InstallContext, entry: HistoryEntry, log: &mut dyn Fn
 
 pub(crate) fn append_history(data_dir: &Path, entry: HistoryEntry, log: &mut dyn FnMut(&str)) {
     let path = data_dir.join(UPDATE_HISTORY_FILE);
-    let mut history = UpdateHistory::load(&path);
-    history.push(entry);
-    if let Err(e) = history.save(&path) {
+    if let Err(e) = UpdateHistory::edit(&path, |history| history.push(entry)) {
         log(&format!("warning: cannot save {path:?}: {e}"));
     }
 }

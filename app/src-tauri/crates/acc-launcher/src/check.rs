@@ -227,28 +227,30 @@ pub fn fetch_and_stage(
         fetched.endpoint
     ));
 
-    let mut history = UpdateHistory::load(&history_path);
-    history.note_accepted(manifest.pub_date);
-    history.last_check_at = Some(now);
-    match interpretation.required {
-        Some(true) => history.set_required_version(Some(&manifest.version)),
-        Some(false) => history.set_required_version(None),
-        None => {}
-    }
-    history.push(HistoryEntry {
-        at: now,
-        event: HistoryEvent::Check,
-        outcome: if interpretation.error.is_some() {
-            HistoryOutcome::Error
-        } else {
-            HistoryOutcome::Ok
-        },
-        from_version: c.installed.to_owned(),
-        to_version: interpretation.available.as_ref().map(|a| a.version.clone()),
-        error: interpretation.error.clone(),
-        note: Some(format!("launcher --check-only via {}", fetched.endpoint)),
+    // Re-read and save in one go: the app may have written the file since the load above.
+    let saved = UpdateHistory::edit(&history_path, |history| {
+        history.note_accepted(manifest.pub_date);
+        history.last_check_at = Some(now);
+        match interpretation.required {
+            Some(true) => history.set_required_version(Some(&manifest.version)),
+            Some(false) => history.set_required_version(None),
+            None => {}
+        }
+        history.push(HistoryEntry {
+            at: now,
+            event: HistoryEvent::Check,
+            outcome: if interpretation.error.is_some() {
+                HistoryOutcome::Error
+            } else {
+                HistoryOutcome::Ok
+            },
+            from_version: c.installed.to_owned(),
+            to_version: interpretation.available.as_ref().map(|a| a.version.clone()),
+            error: interpretation.error.clone(),
+            note: Some(format!("launcher --check-only via {}", fetched.endpoint)),
+        });
     });
-    if let Err(e) = history.save(&history_path) {
+    if let Err(e) = saved {
         log(&format!("warning: cannot save {history_path:?}: {e}"));
     }
 

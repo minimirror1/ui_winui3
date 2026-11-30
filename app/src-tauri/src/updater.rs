@@ -335,12 +335,30 @@ fn take_pending(app: &AppHandle) -> Option<Pending> {
 
 /// Edits `update-history.json` and saves it. A failed save is logged and otherwise ignored: the
 /// history is a convenience and must never stop an update.
+///
+/// The launcher's `--check-only` writes the same file, so the edit re-reads it
+/// ([`UpdateHistory::edit`]) instead of saving the copy loaded at start over the launcher's entries.
+/// Our in-memory anti-replay clock is carried in, so a deleted or corrupt file cannot lower it.
 fn edit_history(app: &AppHandle, change: impl FnOnce(&mut UpdateHistory)) {
     let rt = runtime(app);
     let mut history = rt.history.lock().unwrap_or_else(PoisonError::into_inner);
-    change(&mut history);
-    if let Err(error) = history.save(&rt.history_path()) {
-        tracing::warn!(%error, "updater: history could not be saved");
+    let floor = history.last_accepted_pub_date;
+    let mut edited: Option<UpdateHistory> = None;
+    let saved = UpdateHistory::edit(&rt.history_path(), |fresh| {
+        if let Some(floor) = floor {
+            fresh.note_accepted(floor);
+        }
+        change(fresh);
+        edited = Some(fresh.clone());
+    });
+    match saved {
+        Ok(saved) => *history = saved,
+        Err(error) => {
+            tracing::warn!(%error, "updater: history could not be saved");
+            if let Some(edited) = edited {
+                *history = edited;
+            }
+        }
     }
 }
 

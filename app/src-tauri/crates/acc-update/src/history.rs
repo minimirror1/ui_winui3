@@ -77,6 +77,22 @@ impl UpdateHistory {
         atomic_write(path, &bytes)
     }
 
+    /// Re-reads `path` (missing or corrupt → empty, as [`Self::load`]), applies `change`, saves
+    /// atomically and returns what was saved. The app and the launcher's `--check-only` both write
+    /// this file, so every edit starts from what is on disk now rather than from a copy loaded
+    /// earlier, which would erase the other writer's entries. Whatever `change` does, the
+    /// anti-replay clock does not go back behind the value on disk.
+    pub fn edit(path: &Path, change: impl FnOnce(&mut Self)) -> io::Result<Self> {
+        let mut history = Self::load(path);
+        let floor = history.last_accepted_pub_date;
+        change(&mut history);
+        if let Some(floor) = floor {
+            history.note_accepted(floor);
+        }
+        history.save(path)?;
+        Ok(history)
+    }
+
     pub fn push(&mut self, entry: HistoryEntry) {
         self.entries.push(entry);
         let excess = self.entries.len().saturating_sub(MAX_HISTORY_ENTRIES);
@@ -232,6 +248,88 @@ mod tests {
         let h = UpdateHistory::load(&path);
         assert_eq!(h.required_version.as_deref(), Some("1.2.0"));
         assert!(h.entries.is_empty() && h.last_check_at.is_none());
+    }
+
+    #[test]
+    fn interleaved_edits_from_two_writers_keep_both_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UPDATE_HISTORY_FILE);
+
+        // The launcher records a check while the app is running.
+        UpdateHistory::edit(&path, |h| {
+            h.note_accepted(t(100));
+            h.set_required_version(Some(&v("1.2.0")));
+            h.push(entry(1));
+        })
+        .unwrap();
+        // The app's next record re-reads the file instead of saving the copy it loaded at start.
+        let app_copy = UpdateHistory::edit(&path, |h| h.push(entry(2))).unwrap();
+        UpdateHistory::edit(&path, |h| h.push(entry(3))).unwrap();
+
+        let on_disk = UpdateHistory::load(&path);
+        let notes: Vec<_> = on_disk.entries.iter().map(|e| e.note.clone()).collect();
+        assert_eq!(
+            notes,
+            [Some("#1".into()), Some("#2".into()), Some("#3".into())]
+        );
+        assert_eq!(on_disk.last_accepted_pub_date, Some(t(100)));
+        assert_eq!(on_disk.required_version.as_deref(), Some("1.2.0"));
+        assert_eq!(app_copy.entries.len(), 2, "edit returns what it saved");
+    }
+
+    #[test]
+    fn edit_never_moves_the_anti_replay_clock_backwards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UPDATE_HISTORY_FILE);
+        UpdateHistory::edit(&path, |h| h.note_accepted(t(200))).unwrap();
+
+        let saved = UpdateHistory::edit(&path, |h| h.last_accepted_pub_date = Some(t(50))).unwrap();
+        assert_eq!(saved.last_accepted_pub_date, Some(t(200)));
+        let saved = UpdateHistory::edit(&path, |h| h.last_accepted_pub_date = None).unwrap();
+        assert_eq!(saved.last_accepted_pub_date, Some(t(200)));
+        assert_eq!(
+            UpdateHistory::load(&path).last_accepted_pub_date,
+            Some(t(200))
+        );
+
+        let saved = UpdateHistory::edit(&path, |h| h.note_accepted(t(300))).unwrap();
+        assert_eq!(saved.last_accepted_pub_date, Some(t(300)));
+    }
+
+    #[test]
+    fn edit_starts_fresh_from_a_missing_or_corrupt_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub").join(UPDATE_HISTORY_FILE);
+        let saved = UpdateHistory::edit(&path, |h| h.push(entry(1))).unwrap();
+        assert_eq!(saved.entries.len(), 1);
+        assert_eq!(UpdateHistory::load(&path), saved);
+
+        fs::write(&path, b"{ not json").unwrap();
+        let saved = UpdateHistory::edit(&path, |h| h.push(entry(2))).unwrap();
+        assert_eq!(saved.entries.len(), 1);
+        assert_eq!(saved.entries[0].note.as_deref(), Some("#2"));
+        assert_eq!(UpdateHistory::load(&path), saved);
+    }
+
+    #[test]
+    fn edit_keeps_the_entry_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UPDATE_HISTORY_FILE);
+        for n in 0..(MAX_HISTORY_ENTRIES as i64 + 3) {
+            UpdateHistory::edit(&path, |h| h.push(entry(n))).unwrap();
+        }
+        let h = UpdateHistory::load(&path);
+        assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
+        assert_eq!(h.entries[0].note.as_deref(), Some("#3"));
+    }
+
+    #[test]
+    fn a_failed_save_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory at the destination makes the rename fail on every platform.
+        let path = dir.path().join(UPDATE_HISTORY_FILE);
+        fs::create_dir(&path).unwrap();
+        assert!(UpdateHistory::edit(&path, |h| h.push(entry(1))).is_err());
     }
 
     #[test]
