@@ -174,6 +174,7 @@ export function ApiKeyStep({ state, dispatch, onBack, onLater, onDone }: StepPro
         <>
           <WizardField
             id="wizard-api-key"
+            errorAnchor
             label={t("RegWizard_Key_Label")}
             help={t("RegWizard_Key_Help")}
             error={fieldError}

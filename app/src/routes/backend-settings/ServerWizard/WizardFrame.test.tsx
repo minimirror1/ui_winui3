@@ -149,6 +149,77 @@ describe("WizardFrame error reveal", () => {
     expect(input).toHaveFocus();
   });
 
+  describe("alert about a field (data-wizard-error-anchor)", () => {
+    function AnchoredStep() {
+      const [alert, setAlert] = useState(false);
+      return (
+        <WizardFrame mode="full" step="key" title="Step" primary={{ label: "Next", onClick: () => setAlert(true) }}>
+          <p>Where to find the key</p>
+          <WizardField id="k" label="Key" errorAnchor>
+            {(field) => <input {...field} />}
+          </WizardField>
+          {alert && (
+            <div role="alert">
+              Wrong key <button aria-expanded={false}>Details</button>
+              <button>Retry</button>
+            </div>
+          )}
+        </WizardFrame>
+      );
+    }
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    /** Body viewport 100–300 (200 px), scrolled 50 px; field and alert at the given viewport offsets. */
+    async function showAlert(field: [number, number], alert: [number, number], action: [number, number] = [alert[1] - 40, alert[1] - 10]) {
+      render(<AnchoredStep />);
+      const body = document.querySelector<HTMLElement>("[data-wizard-body]")!;
+      const scrollTo = vi.fn();
+      body.scrollTo = scrollTo as unknown as typeof body.scrollTo;
+      body.scrollTop = 50;
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 200 });
+      const original = Element.prototype.getBoundingClientRect;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        if (this === body) return rect(100, 300);
+        if (this.hasAttribute("data-wizard-error-anchor")) return rect(...field);
+        if (this.getAttribute("role") === "alert") return rect(...alert);
+        if (this.textContent === "Retry") return rect(...action);
+        return original.call(this);
+      });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+      return scrollTo;
+    }
+    afterEach(() => vi.restoreAllMocks());
+
+    it("scrolls the field's top to the body's top when field and alert fit together", async () => {
+      // Field half hidden above the body (60–120), alert ends at 240: 180 px + insets fit in 200.
+      const scrollTo = await showAlert([60, 120], [180, 240]);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50 + 60 - 100 - 4, behavior: "smooth" });
+      expect(scrolled()).toHaveLength(0);
+    });
+
+    it("scrolls down the same way when the alert is below the fold", async () => {
+      const scrollTo = await showAlert([200, 260], [280, 380]);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50 + 200 - 100 - 4, behavior: "smooth" });
+    });
+
+    it("does not scroll when both are already in sight", async () => {
+      const scrollTo = await showAlert([110, 150], [160, 290]);
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(scrolled()).toHaveLength(0);
+    });
+
+    it("still puts the field on top when only field + the alert's action fit (a tall alert with details)", async () => {
+      const scrollTo = await showAlert([60, 120], [130, 400], [220, 250]);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50 + 60 - 100 - 4, behavior: "smooth" });
+      expect(scrolled()).toHaveLength(0);
+    });
+
+    it("brings the alert's first action into view when not even field + action fit", async () => {
+      const scrollTo = await showAlert([20, 80], [90, 400], [300, 330]);
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(scrolled()).toEqual([screen.getByRole("button", { name: "Retry" })]);
+    });
+  });
+
   it("does not move focus or scroll for an alert already there on first render", () => {
     render(
       <WizardFrame mode="full" step="key" title="Step">

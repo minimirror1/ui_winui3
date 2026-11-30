@@ -102,11 +102,12 @@ export function WizardFrame({
   );
 
   return (
-    // Centered card. A short step hugs its content; a tall one is capped to the shell's free height (11.5rem ≈ title
-    // bar + 설정 title/tabs + main's bottom padding + this box's top padding), so the progress row, title and footer
-    // stay on screen and only the step body scrolls. At 960×600 that leaves ~250 px of body (was ~100 px).
-    <div className="mx-auto w-full max-w-3xl pt-2" onKeyDown={onKeyDown}>
-      <div className="flex max-h-[max(calc(100dvh-11.5rem),22rem)] flex-col rounded-xl border border-border bg-card shadow-sm">
+    // Centered card. A short step hugs its content; a tall one shrinks to the free height of its flex parent (설정 page →
+    // `<main>`, which already gives way to the docked toast strip), so the progress row, title and footer stay on screen
+    // and only the step body scrolls — `<main>` itself never scrolls here. The 16rem floor keeps a usable body in a tiny
+    // window; below it `<main>` scrolls instead.
+    <div className="mx-auto flex min-h-64 w-full max-w-3xl flex-1 flex-col pt-2" onKeyDown={onKeyDown}>
+      <div data-wizard-card="" className="flex min-h-0 flex-col rounded-xl border border-border bg-card shadow-sm">
         {number !== null && (
           // One row: counter (always names the current step) · rail (scrolls sideways if it must) · 나중에 하기;
           // the thin bar underneath.
@@ -220,6 +221,9 @@ export function WizardFrame({
  * region would read it a second time; a button reads only its label. Focus in a field or elsewhere
  * stays put, and nothing moves on first render (the observer only sees later changes).
  */
+/** An alert's first action: not a `자세히 보기` toggle (`aria-expanded`), not the troubleshooting link (leaves the wizard). */
+const ACTION = "button:not([aria-expanded]):not([disabled])";
+
 function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boolean) {
   useEffect(() => {
     const body = bodyRef.current;
@@ -229,13 +233,38 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
     const behavior: ScrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
     // jsdom has no `scrollIntoView`.
     const reveal = (el: Element) => (el.closest("[data-wizard-field]") ?? el).scrollIntoView?.({ block: "nearest", behavior });
+    // An alert about a field (the API key, the server address) also keeps that field in sight: the step marks it with
+    // `data-wizard-error-anchor`. When field + alert (or at least field + the alert's first action) fit, scroll the body so
+    // the field's top sits at the body's top (only if either is cut off); otherwise the action wins — the user's next step.
+    const revealAlert = (alert: Element) => {
+      const anchor = body.querySelector("[data-wizard-error-anchor]");
+      if (!anchor || !(anchor.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        reveal(alert);
+        return;
+      }
+      const action = alert.querySelector(ACTION);
+      const frame = body.getBoundingClientRect();
+      const top = anchor.getBoundingClientRect().top;
+      const bottom = alert.getBoundingClientRect().bottom;
+      if (top >= frame.top && bottom <= frame.bottom) {
+        return;
+      }
+      // 4 px = the body's `py-1`, so the field's focus ring is not clipped. A tall alert (long text, details) may not fit
+      // with the field; field down to the action button (title, text, button) is the next best.
+      const inset = 4;
+      const fits = (end: number) => end - top + 2 * inset <= body.clientHeight;
+      if (fits(bottom) || (action && fits(action.getBoundingClientRect().bottom))) {
+        body.scrollTo?.({ top: body.scrollTop + top - frame.top - inset, behavior });
+      } else {
+        (action ?? alert).scrollIntoView?.({ block: "nearest", behavior });
+      }
+    };
     const focusFirstAction = (alert: Element) => {
       const active = document.activeElement;
       if (active && active !== document.body && !active.matches("[data-wizard-primary]")) {
         return;
       }
-      // Not a `자세히 보기` toggle (`aria-expanded`), and not the troubleshooting link, which leaves the wizard.
-      alert.querySelector<HTMLElement>("button:not([aria-expanded]):not([disabled])")?.focus({ preventScroll: true });
+      alert.querySelector<HTMLElement>(ACTION)?.focus({ preventScroll: true });
     };
     const isAlert = (node: Node): node is Element => node instanceof Element && node.getAttribute("role") === "alert";
     const observer = new MutationObserver((records) => {
@@ -251,7 +280,7 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
         for (const node of record.addedNodes) {
           const alert = isAlert(node) ? node : node instanceof Element ? node.querySelector('[role="alert"]') : null;
           if (alert) {
-            reveal(alert);
+            revealAlert(alert);
             focusFirstAction(alert);
             return;
           }
@@ -283,6 +312,7 @@ export function WizardField({
   help,
   error,
   warning,
+  errorAnchor,
   children,
 }: {
   id: string;
@@ -291,6 +321,8 @@ export function WizardField({
   help?: ReactNode;
   error?: string | null;
   warning?: ReactNode;
+  /** The field the step's alert block is about: revealing that alert keeps this field in sight too. */
+  errorAnchor?: boolean;
   children: (props: { id: string; "aria-invalid": boolean; "aria-describedby": string | undefined }) => ReactNode;
 }) {
   const helpId = `${id}-help`;
@@ -299,7 +331,7 @@ export function WizardField({
     .filter(Boolean)
     .join(" ");
   return (
-    <div data-wizard-field="" className="space-y-1">
+    <div data-wizard-field="" data-wizard-error-anchor={errorAnchor ? "" : undefined} className="space-y-1">
       <label htmlFor={id} className="block text-sm font-medium">
         {label}
         {required && (

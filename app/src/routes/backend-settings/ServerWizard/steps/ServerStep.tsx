@@ -163,7 +163,7 @@ export function ServerStep({ state, dispatch, onBack, onLater }: StepProps) {
 
       <Disclosure summary={t("RegWizard_Server_Custom")} defaultOpen={!isDefault}>
         <div className="mt-3 space-y-2">
-          <WizardField id="wizard-server-url" label={t("RegWizard_Server_UrlLabel")} help={t("RegWizard_Server_UrlHelp")} error={fieldError}>
+          <WizardField id="wizard-server-url" errorAnchor label={t("RegWizard_Server_UrlLabel")} help={t("RegWizard_Server_UrlHelp")} error={fieldError}>
             {(field) => (
               <Input
                 {...field}

@@ -57,6 +57,27 @@ describe("SetupPage", () => {
     expect(screen.getByRole("link", { name: "매장/서버" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("passes main's height down to the wizard only on the wizard route, so only the wizard body scrolls", async () => {
+    const { container, unmount } = renderAt("/setup/server/connect");
+    const heading = await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결해요" });
+    const page = container.querySelector("[data-sticky-header]")!.parentElement!;
+    expect(page).toHaveClass("flex", "h-full", "flex-col");
+    // page → wizard wrapper (fills the rest) → card (hugs content, may shrink).
+    const card = heading.closest("[data-wizard-card]")!;
+    expect(card.parentElement!.parentElement).toBe(page);
+    expect(card.parentElement).toHaveClass("flex-1", "flex-col", "min-h-64");
+    expect(card).toHaveClass("min-h-0", "flex-col");
+    expect(card.className).not.toMatch(/dvh/);
+    unmount();
+
+    // Other tabs keep normal flow (they may scroll main, and the sticky header needs an unbounded parent).
+    const other = renderAt("/setup/server");
+    await flushIpc();
+    const flow = other.container.querySelector("[data-sticky-header]")!.parentElement!;
+    expect(flow).toHaveClass("space-y-4");
+    expect(flow).not.toHaveClass("h-full");
+  });
+
   it("mounts the Hours tab at /setup/hours", async () => {
     renderAt("/setup/hours");
     await flushIpc();

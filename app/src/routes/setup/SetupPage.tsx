@@ -9,6 +9,7 @@ import { AppTab } from "./AppTab";
 import { ConnectionTab } from "./ConnectionTab";
 import { HoursTab } from "./HoursTab";
 import { ServerTab } from "./ServerTab";
+import { WIZARD_PATH } from "@/routes/backend-settings/ServerWizard/format";
 
 const SECTIONS = ["connection", "server", "hours", "app"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -52,12 +53,17 @@ export function SetupPage() {
     return <Navigate to="/setup/connection" replace />;
   }
 
+  // The setup wizard fits the shell's free height (main minus header/tabs and the docked toast strip) and scrolls only its
+  // own body, so the page is a flex column filling `<main>` there. Other tabs keep normal flow: they may scroll `<main>`,
+  // and a fixed-height box would end the sticky header's range at its own bottom.
+  const fill = pathname === WIZARD_PATH;
+
   return (
-    <div className="space-y-4">
+    <div className={fill ? "flex h-full flex-col gap-4" : "space-y-4"}>
       {/* Title and tabs stay put while the tab's content scrolls under them inside the shell's `<main>`. A sticky box sticks
           inside main's `p-4`, so `-top-4` lifts it to the scroll edge and `-mt-4 pt-4` lets its opaque background fill that
           padding — otherwise scrolled content shows through a 16px strip above the title. */}
-      <div data-sticky-header className="sticky -top-4 z-10 -mt-4 space-y-4 bg-canvas pt-4">
+      <div data-sticky-header className="sticky shrink-0 -top-4 z-10 -mt-4 space-y-4 bg-canvas pt-4">
         <div className="flex items-center gap-2">
           <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
           <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
