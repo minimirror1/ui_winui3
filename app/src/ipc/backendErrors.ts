@@ -138,7 +138,8 @@ const RULES: Rule[] = [
   // commands/ops.rs `INCOMPLETE_WEEK_ERROR`
   { match: "Operating hours must cover all seven days.", describe: fixed("OperatingHours_Error_IncompleteWeek", "invalidInput") },
   {
-    match: INVALID_DAYS_ERROR_PREFIX,
+    // Trimmed: `describeBackendError` trims its input, and the days always follow the prefix.
+    match: INVALID_DAYS_ERROR_PREFIX.trimEnd(),
     mode: "prefix",
     describe: (_m, raw) => ({
       key: "BackendError_InvalidHoursDays",
@@ -166,10 +167,11 @@ const RULES: Rule[] = [
   // commands/ops.rs "Checksum mismatch."; commands/motion_files.rs "CRC32 mismatch …"
   { match: /checksum mismatch|crc32? mismatch/i, describe: fixed("BackendError_Corrupted", "badResponse") },
   // commands/device.rs "Invalid version payload."; acc-protocol error.rs payload variants;
-  // commands/motion_files.rs "Malformed CMD_… response." / empty chunk
+  // commands/motion_files.rs "Malformed CMD_… response." / empty chunk; acc-protocol firmware.rs
+  // `try_ok_payload` (bad header, short payload, non-OK status without a message)
   {
     match:
-      /^(invalid (version|pong|operating-hours) payload|unsupported operating-hours payload version|operating-hours payload must contain seven days|invalid operating-hours day value|malformed .* response|device returned an empty chunk)/i,
+      /^(invalid (version|pong|operating-hours) payload|unsupported operating-hours payload version|operating-hours payload must contain seven days|invalid operating-hours day value|malformed .* response|device returned an empty chunk|invalid response header|incomplete response payload|device returned \S+ for \S+\.$)/i,
     describe: fixed("BackendError_BadDeviceResponse", "badResponse"),
   },
 
@@ -199,6 +201,9 @@ const RULES: Rule[] = [
       /error sending request|dns error|failed to lookup address|could not resolve|connection refused|actively refused|tcp connect error|no route to host|network is unreachable|os error 10061/i,
     describe: fixed("BackendError_ServerUnreachable", "serverUnreachable"),
   },
+  // commands/backend.rs `ReqwestTransport::shared_command` — `reqwest::Error` of kind Builder
+  // (TLS roots / proxy settings could not be loaded), so no request can be sent at all.
+  { match: /^builder error\b/i, describe: fixed("BackendError_ServerUnreachable", "serverUnreachable") },
   // acc-backend http.rs `fetch`
   { match: /^backend response body is (empty|invalid)\.?$/i, describe: fixed("BackendError_ServerBadResponse", "badResponse") },
   { match: /.*/s, describe: (_m, raw) => describeServerBody(raw) },
@@ -209,9 +214,12 @@ const RULES: Rule[] = [
   // --- Invalid input ---
   // Tauri's own argument check: "invalid args `deviceId` for command `device_ping`: …"
   { match: /^invalid args `deviceId`/i, describe: fixed("BackendError_InvalidDeviceId", "invalidInput") },
-  // commands/device.rs / power.rs "Unknown … action: x"; acc-protocol `ValueOutOfRange`; other Tauri arg errors
+  // commands/device.rs / power.rs "Unknown … action: x"; acc-protocol `ValueOutOfRange`,
+  // `UnsupportedDayOfWeek`, `ScheduleTooLong`; acc-core country.rs `InvalidCountryCode`
+  // (settings.rs `apply_settings_patch`); other Tauri arg errors
   {
-    match: /^invalid args `|^unknown (motion|power) action:|does not fit its wire field|^country code must be two ascii letters/i,
+    match:
+      /^invalid args `|^unknown (motion|power) action:|does not fit its wire field|^country code must be two ascii letters|^unsupported day of week:|^operating-hours schedule must not exceed seven days|is not an iso 3166-1 alpha-2 country code/i,
     describe: fixed("BackendError_InvalidInput", "invalidInput"),
   },
 
@@ -221,6 +229,11 @@ const RULES: Rule[] = [
     describe: fixed("BackendError_ApiKeyStore", "storage"),
   },
   { match: /^failed to (write|create settings directory|serialize settings)/i, describe: fixed("BackendError_SaveFailed", "storage") },
+  // A bare OS error (`io::Error` / Win32 HRESULT, often Korean on a Korean Windows) from a file or
+  // folder step: diagnostics.rs `traffic_export_log` ("{path}: {err}"), settings.rs
+  // `settings_open_folder` (`create_dir_all`) and `open_path` (tauri-plugin-opener). After every
+  // rule above, so serial / network / timeout OS errors keep their own sentence.
+  { match: /\((os error \d+|0x[0-9a-f]{8})\)\.?$/i, describe: fixed("BackendError_FileSystem", "storage") },
 
   // Rust sends no Korean text any more (`hangul_literal_guard.rs`), but OS / library messages on a
   // Korean Windows can still be Korean (e.g. an io::Error inside an unclassified error) — shown as is.

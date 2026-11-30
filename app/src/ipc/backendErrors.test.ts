@@ -45,6 +45,10 @@ const CASES: Case[] = [
   ["Unsupported operating-hours payload version.", "BackendError_BadDeviceResponse", "badResponse"],
   ["Operating-hours payload must contain seven days.", "BackendError_BadDeviceResponse", "badResponse"],
   ["Malformed CMD_FILE_CRC32 response.", "BackendError_BadDeviceResponse", "badResponse"],
+  // acc-protocol firmware.rs `try_ok_payload`
+  ["Invalid response header.", "BackendError_BadDeviceResponse", "badResponse"],
+  ["Incomplete response payload.", "BackendError_BadDeviceResponse", "badResponse"],
+  ["Device returned Busy for SaveFile.", "BackendError_BadDeviceResponse", "badResponse"],
   ["An update check or install is running; try again when it has finished.", "BackendError_UpdateBusy", "busy"],
   ["Scan already in progress", "BackendError_AlreadyRunning", "busy"],
   ["Backend store id is not selected.", "BackendError_StoreNotSelected", "notConfigured"],
@@ -63,6 +67,8 @@ const CASES: Case[] = [
     "serverUnreachable",
   ],
   ["tcp connect error: Connection refused (os error 111)", "BackendError_ServerUnreachable", "serverUnreachable"],
+  // commands/backend.rs `ReqwestTransport::shared_command` — reqwest's Builder-kind Display.
+  ["builder error", "BackendError_ServerUnreachable", "serverUnreachable"],
   ["Backend response body is empty.", "BackendError_ServerBadResponse", "badResponse"],
   ["Backend response body is invalid.", "BackendError_ServerBadResponse", "badResponse"],
   ['{"errorCode":"UNAUTHORIZED","message":"no token"}', "BackendError_ServerUnauthorized", "auth"],
@@ -86,6 +92,11 @@ const CASES: Case[] = [
   ["invalid args `request` for command `serial_connect`: missing field `port`", "BackendError_InvalidInput", "invalidInput"],
   ["Unknown motion action: dance", "BackendError_InvalidInput", "invalidInput"],
   ["year value 70000 does not fit its wire field.", "BackendError_InvalidInput", "invalidInput"],
+  // acc-protocol error.rs `UnsupportedDayOfWeek` / `ScheduleTooLong` (commands/ops.rs write path)
+  ["Unsupported day of week: FUNDAY", "BackendError_InvalidInput", "invalidInput"],
+  ["Operating-hours schedule must not exceed seven days.", "BackendError_InvalidInput", "invalidInput"],
+  // acc-core country.rs `InvalidCountryCode` (commands/settings.rs `apply_settings_patch`)
+  ['"ZZ" is not an ISO 3166-1 alpha-2 country code.', "BackendError_InvalidInput", "invalidInput"],
   [
     "credential store error for AnimatronicsControlCenter.BackendApi/X-API-Key: Platform secure storage failure",
     "BackendError_ApiKeyStore",
@@ -93,6 +104,13 @@ const CASES: Case[] = [
   ],
   ["no persistent API key store is configured on this platform", "BackendError_ApiKeyStore", "storage"],
   ["failed to write C:\\data\\app-settings.json: Access is denied. (os error 5)", "BackendError_SaveFailed", "storage"],
+  // Bare OS errors: diagnostics.rs `traffic_export_log` ("{path}: {err}"), settings.rs
+  // `settings_open_folder` (`create_dir_all`, opener `open_path`) — English or Korean Windows.
+  ["C:\\Users\\op\\traffic.log: Access is denied. (os error 5)", "BackendError_FileSystem", "storage"],
+  ["C:\\Users\\op\\traffic.log: 액세스가 거부되었습니다. (os error 5)", "BackendError_FileSystem", "storage"],
+  ["Access is denied. (os error 5)", "BackendError_FileSystem", "storage"],
+  ["지정된 파일을 찾을 수 없습니다. (os error 2)", "BackendError_FileSystem", "storage"],
+  ["액세스가 거부되었습니다. (0x80070005)", "BackendError_FileSystem", "storage"],
   // `MessageCode::error` bodies — exact strings pinned by acc-core `ui_message_prefixes_each_error_with_its_message_code`
   // and the app crate's serial.rs / settings.rs.
   [
@@ -150,7 +168,8 @@ describe("describeBackendError — table", () => {
   });
 
   it("passes OS-localized Korean text no rule knows through unchanged", () => {
-    const raw = "지정된 파일을 찾을 수 없습니다. (os error 2)";
+    // No `(os error N)` tail — with one, the file/folder OS-error rule classifies it (table above).
+    const raw = "장치 드라이버가 요청을 처리하지 못했습니다.";
     expect(describeBackendError(raw).kind).toBe("unknown");
     expect(localizeRawErrorMessage(raw)).toBe(raw);
   });
@@ -196,6 +215,22 @@ describe("describeBackendError — Korean / English text", () => {
     );
     expect(localizeRawErrorMessage("device id must be 1–254 (got 255)")).toBe(
       "장치 번호가 올바르지 않아요. 1~254 사이의 번호인지 확인해 주세요.",
+    );
+  });
+
+  it("renders the T17-1 texts as sentences, the raw text only in detail", async () => {
+    const osRaw = "C:\\Users\\op\\traffic.log: 액세스가 거부되었습니다. (os error 5)";
+    expect(localizeRawErrorMessage(osRaw)).toBe(
+      "파일이나 폴더 작업을 마치지 못했어요. 폴더 권한과 디스크 공간을 확인하고 다시 시도해 보세요.",
+    );
+    expect(describeBackendError(osRaw).detail).toBe(osRaw);
+    expect(localizeRawErrorMessage('"ZZ" is not an ISO 3166-1 alpha-2 country code.')).toBe(
+      "입력한 값을 처리할 수 없어요. 값을 확인하고 다시 시도해 주세요.",
+    );
+    expect(localizeRawErrorMessage("builder error")).toBe("서버에 연결할 수 없어요. 인터넷 연결과 서버 주소를 확인해 주세요.");
+    await i18n.changeLanguage("en");
+    expect(localizeRawErrorMessage(osRaw)).toBe(
+      "Couldn't finish the file or folder operation. Check folder permissions and disk space, then try again.",
     );
   });
 

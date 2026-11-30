@@ -740,6 +740,7 @@
   "BackendError_InvalidInput": "입력한 값을 처리할 수 없어요. 값을 확인하고 다시 시도해 주세요.",
   "BackendError_ApiKeyStore": "API 키를 안전하게 저장하거나 읽지 못했어요. 앱을 다시 시작한 뒤 다시 시도해 보세요.",
   "BackendError_SaveFailed": "설정을 저장하지 못했어요. 디스크 공간과 폴더 권한을 확인해 주세요.",
+  "BackendError_FileSystem": "파일이나 폴더 작업을 마치지 못했어요. 폴더 권한과 디스크 공간을 확인하고 다시 시도해 보세요.",
   "StartupNotice_SettingsReset": "설정 파일({{name}})이 손상되었거나 읽을 수 없어 기본값으로 시작했어요. 원래 파일은 {{backupPath}}에 백업했어요.",
   "StartupNotice_SettingsResetNoBackup": "설정 파일({{name}})이 손상되었거나 읽을 수 없어 기본값으로 시작했어요. 백업하지 못해 원래 파일이 {{file}}에 그대로 있어요.",
   "Connection_Lost_Toast": "장치 연결이 끊겼어요",
