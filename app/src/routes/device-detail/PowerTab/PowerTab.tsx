@@ -165,7 +165,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
                 </p>
                 <Progress
                   value={(secondsRemaining / RELAY_AUTO_LOCK_SECONDS) * 100}
-                  className="h-1"
+                  className="h-1!"
                 />
               </div>
             )}

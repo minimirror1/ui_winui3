@@ -173,7 +173,7 @@ export function DevicePane() {
           <span className="sr-only">{t("OperatingHours_Device_RangeLabel")}</span>
           <Input
             type="number"
-            className="h-8! w-12 px-1 text-center tabular-nums"
+            className="h-8! w-12 px-1! text-center tabular-nums"
             value={deviceRangeFrom}
             min={DEVICE_ID_MIN}
             max={DEVICE_ID_MAX}
@@ -184,7 +184,7 @@ export function DevicePane() {
           <span aria-hidden="true">–</span>
           <Input
             type="number"
-            className="h-8! w-12 px-1 text-center tabular-nums"
+            className="h-8! w-12 px-1! text-center tabular-nums"
             value={deviceRangeTo}
             min={DEVICE_ID_MIN}
             max={DEVICE_ID_MAX}

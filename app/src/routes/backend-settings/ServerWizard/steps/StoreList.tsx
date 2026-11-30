@@ -96,8 +96,8 @@ export function StoreList(props: StoreListProps) {
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "h-3.5 w-3.5 shrink-0 rounded-full border border-border",
-                    selected && "border-4 border-primary",
+                    "h-3.5 w-3.5 shrink-0 rounded-full",
+                    selected ? "border-4 border-primary" : "border border-border",
                   )}
                 />
                 <span className="flex-1">

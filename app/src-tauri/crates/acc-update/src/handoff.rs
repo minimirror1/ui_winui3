@@ -85,7 +85,18 @@ pub const APP_INSTANCE_LOCK_FILE: &str = "app-instance.lock";
 /// [`APP_INSTANCE_LOCK_FILE`] held by this process; released on drop.
 #[derive(Debug)]
 pub struct AppInstanceLock {
-    _file: fs::File,
+    file: fs::File,
+}
+
+/// Unlocks explicitly instead of relying on the close, like `acc_launcher::lock::SupervisorLock`.
+/// On Unix the lock belongs to the open file description, and a child forked by another thread of
+/// this process (std `Command`) shares that description until it execs (`O_CLOEXEC` closes it only
+/// then). Closing our fd alone left the lock held for that window, so a re-acquire right after the
+/// drop could see `WouldBlock`. `flock(LOCK_UN)` releases it for every sharer.
+impl Drop for AppInstanceLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 /// Takes [`APP_INSTANCE_LOCK_FILE`] for this process. `Ok(None)` when another instance holds it
@@ -98,7 +109,7 @@ pub fn hold_app_instance_lock(data_dir: &Path) -> io::Result<Option<AppInstanceL
         .write(true)
         .open(data_dir.join(APP_INSTANCE_LOCK_FILE))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(AppInstanceLock { _file: file })),
+        Ok(()) => Ok(Some(AppInstanceLock { file })),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }
@@ -109,12 +120,21 @@ pub fn app_instance_running(data_dir: &Path) -> bool {
     lock_held_elsewhere(&data_dir.join(APP_INSTANCE_LOCK_FILE))
 }
 
-/// A free lock is taken and released again at once; a missing file or any error is "not held".
+/// A free lock is taken and released again at once (explicitly, for the reason on
+/// [`AppInstanceLock`]'s `Drop`: a concurrently forked child would otherwise keep the probe's lock
+/// and lock the real holder out); a missing file or any error is "not held".
 fn lock_held_elsewhere(path: &Path) -> bool {
     let Ok(file) = OpenOptions::new().write(true).open(path) else {
         return false;
     };
-    matches!(file.try_lock(), Err(TryLockError::WouldBlock))
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(TryLockError::WouldBlock) => true,
+        Err(TryLockError::Error(_)) => false,
+    }
 }
 
 /// `<version>-setup.exe`.

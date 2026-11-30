@@ -34,7 +34,7 @@ export function StatusBar() {
 
       <Button
         variant="ghost"
-        className="h-6 px-2 text-xs"
+        size="xs"
         onClick={() => void clearCounts().catch(() => undefined)}
       >
         {t("SerialMonitor_ClearCounts")}

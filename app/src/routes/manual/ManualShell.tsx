@@ -83,9 +83,10 @@ export function ManualShell({
           <nav
             aria-label={t("TitleBar_Manual")}
             className={cn(
-              "flex w-60 shrink-0 flex-col gap-3 overflow-y-auto",
-              isNarrow &&
-                "absolute z-10 max-h-[80%] w-72 rounded-md border border-border bg-background p-3 text-foreground shadow-lg",
+              "flex shrink-0 flex-col gap-3 overflow-y-auto",
+              isNarrow
+                ? "absolute z-10 max-h-[80%] w-72 rounded-md border border-border bg-background p-3 text-foreground shadow-lg"
+                : "w-60",
             )}
           >
             <ManualSearchBox lang={lang} query={query} onQueryChange={setQuery} />

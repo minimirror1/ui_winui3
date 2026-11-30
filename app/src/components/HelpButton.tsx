@@ -13,10 +13,9 @@ export function HelpButton({ screenKey }: { screenKey: ScreenKey }) {
   return (
     <Button
       variant="ghost"
-      size="sm"
+      size="icon"
       aria-label={label}
       title={label}
-      className="h-8 w-8 p-0"
       onClick={() => open({ screenKey })}
     >
       <CircleHelp size={16} aria-hidden="true" />

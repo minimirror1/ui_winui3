@@ -42,7 +42,7 @@ export function UpdateCheckButton() {
       ? t("Update_Install", { version: status.available.version })
       : t("Update_InstallNow");
     return (
-      <Button className="h-7 text-xs" disabled={busy} title={tooltip} onClick={() => void installNow()}>
+      <Button size="sm" disabled={busy} title={tooltip} onClick={() => void installNow()}>
         {installBusy ? t("Update_Installing") : label}
       </Button>
     );
@@ -53,7 +53,7 @@ export function UpdateCheckButton() {
   return (
     <Button
       variant="outline"
-      className="h-7 text-xs"
+      size="sm"
       disabled={busy || !canCheck}
       title={tooltip}
       onClick={() => void checkNow()}
