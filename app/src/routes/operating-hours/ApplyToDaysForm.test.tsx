@@ -348,18 +348,6 @@ describe("ApplyToDaysForm — two equal times are not a time", () => {
     expect(form().getByText(EQUAL_TIMES_MESSAGE)).toBeInTheDocument();
   });
 
-  it("leaves a day that opens after it closes alone — what the firmware makes of overnight is not known", () => {
-    render(<ServerPane />);
-
-    enterTime("22:00", "02:00");
-    pickDays("월");
-
-    expect(form().queryByText(EQUAL_TIMES_MESSAGE)).not.toBeInTheDocument();
-    expect(applyButton()).toBeEnabled();
-    fireEvent.click(applyButton());
-    expect(rowShows("월")).toEqual(["22:00", "02:00", false]);
-  });
-
   it("is the 휴무로 적용 switch that closes days: with it on, equal times are no error and apply closes", () => {
     render(<ServerPane />);
 
@@ -390,6 +378,120 @@ describe("ApplyToDaysForm — two equal times are not a time", () => {
     expect(opsPushToServer).not.toHaveBeenCalled();
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * T17-2 — hours are 00:00–23:59 and open before close (`isInvalidDay`, like Rust `validate_days`): a pair that runs
+ * past midnight is refused in the form, before it reaches any row, instead of being applied and flagged afterwards.
+ */
+describe("ApplyToDaysForm — refuses hours that cannot be sent (T17-2)", () => {
+  const INVALID_HOURS = koJson.OperatingHours_Error_InvalidHours;
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+
+  beforeEach(() => {
+    useOperatingHoursStore.getState().reset();
+    useOperatingHoursStore.setState({ serverDays: WEEK });
+    vi.mocked(opsPushToServer).mockClear();
+    vi.mocked(opsSendToDevice).mockClear();
+    vi.mocked(opsSendToDeviceRange).mockClear();
+  });
+
+  it("keeps apply off for an overnight 22:00–02:00, flags both fields, says why, and changes no row", () => {
+    render(<ServerPane />);
+
+    enterTime("22:00", "02:00");
+    pickDays("월", "화");
+
+    expect(applyButton()).toBeDisabled();
+    const message = form().getByText(INVALID_HOURS);
+    expect(message).toHaveAttribute("role", "alert");
+    expect(message.id).not.toBe("");
+    for (const input of [form().getByLabelText("오픈"), form().getByLabelText("마감")]) {
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(describedByIds(input)).toEqual([message.id]);
+    }
+    expect(applyButton()).toHaveAttribute("aria-describedby", message.id);
+
+    fireEvent.click(applyButton());
+
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(WEEK);
+    expect(rowShows("월")).toEqual(["09:00", "22:00", false]);
+    expect(rowShows("화")).toEqual(["09:00", "22:00", false]);
+    expect(opsPushToServer).not.toHaveBeenCalled();
+    expect(opsSendToDevice).not.toHaveBeenCalled();
+    expect(opsSendToDeviceRange).not.toHaveBeenCalled();
+  });
+
+  it("refuses 24:00: the field rejects it, apply stays off, and the last good close is not written", () => {
+    render(<ServerPane />);
+
+    enterTime("10:00", "20:00");
+    pickDays("월");
+    expect(applyButton()).toBeEnabled();
+
+    const close = form().getByLabelText("마감");
+    fireEvent.change(close, { target: { value: "24:00" } });
+    fireEvent.blur(close);
+
+    expect(close).toHaveValue("24:00");
+    expect(close).toHaveAttribute("aria-invalid", "true");
+    expect(form().getByText(koJson.TimeInput_Invalid)).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+
+    fireEvent.click(applyButton());
+
+    expect(useOperatingHoursStore.getState().serverDays).toEqual(WEEK);
+    expect(rowShows("월")).toEqual(["09:00", "22:00", false]);
+  });
+
+  it("shows only the equal-times message for two equal times, never the range message too", () => {
+    render(<ServerPane />);
+
+    enterTime("09:00", "09:00");
+    pickDays("월");
+
+    const message = form().getByText(EQUAL_TIMES_MESSAGE);
+    expect(form().queryByText(INVALID_HOURS)).not.toBeInTheDocument();
+    expect(form().getAllByRole("alert")).toEqual([message]);
+    expect(describedByIds(form().getByLabelText("오픈"))).toEqual([message.id]);
+    expect(applyButton()).toHaveAttribute("aria-describedby", message.id);
+  });
+
+  it("drops the range message with 휴무로 적용 on, and apply closes the picked days", () => {
+    render(<ServerPane />);
+
+    enterTime("22:00", "02:00");
+    pickDays("토");
+    expect(form().getByText(INVALID_HOURS)).toBeInTheDocument();
+
+    fireEvent.click(form().getByRole("switch", { name: CLOSED_SWITCH }));
+
+    expect(form().queryByText(INVALID_HOURS)).not.toBeInTheDocument();
+    expect(form().getByLabelText("오픈")).not.toHaveAttribute("aria-invalid");
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
+    expect(rowShows("토")).toEqual(["10:00", "18:00", true]);
+  });
+
+  it("turns apply back on once close is corrected to 23:00, and writes the picked days", () => {
+    render(<ServerPane />);
+
+    enterTime("22:00", "02:00");
+    pickDays("월", "수");
+    expect(applyButton()).toBeDisabled();
+
+    fireEvent.change(form().getByLabelText("마감"), { target: { value: "23:00" } });
+
+    expect(form().queryByText(INVALID_HOURS)).not.toBeInTheDocument();
+    expect(form().getByLabelText("마감")).not.toHaveAttribute("aria-invalid");
+    expect(applyButton()).toBeEnabled();
+    expect(applyButton()).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(applyButton());
+
+    expect(rowShows("월")).toEqual(["22:00", "23:00", false]);
+    expect(rowShows("수")).toEqual(["22:00", "23:00", false]);
+    expect(rowShows("화")).toEqual(["09:00", "22:00", false]);
   });
 });
 

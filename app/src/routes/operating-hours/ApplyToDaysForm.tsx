@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { TimeInput24 } from "@/components/ui/time-input";
 import { isEqualTimeDay, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META, OPS_DAY_ORDER, type OpsDayKey } from "./dayMeta";
+import { isInvalidDay } from "./diff";
 import { timeInputValueToMinutes } from "./time";
 
 /** The quick picks beside the day chips: each replaces the picked days with its set. */
@@ -30,7 +31,8 @@ export interface ApplyToDaysPrefill {
  * the days inherit, and "apply" stays off until there is both a time and at least one day. Two equal
  * times are not a time (`isEqualTimeDay`): 00:00–00:00 would be read as a closed day, so "apply"
  * stays off and a message points at the "휴무로 적용" switch instead of closing the days for the
- * operator. Picking days changes nothing by itself; days that are not picked keep their row as it
+ * operator. A pair that cannot be sent (`isInvalidDay`: open must be before close — no overnight) keeps
+ * "apply" off the same way, with the invalid-hours message. Picking days changes nothing by itself; days that are not picked keep their row as it
  * is. It edits the same on-screen rows the table does (`setServerDays`) — nothing is saved to the
  * server or written to a device until the operator presses "서버로 전송" or one of the device send
  * buttons.
@@ -56,6 +58,7 @@ export function ApplyToDaysForm({
   const daysLabelId = useId();
   const quickLabelId = useId();
   const equalTimesId = useId();
+  const rangeInvalidId = useId();
   const openId = useId();
   const closeId = useId();
   const openErrorId = useId();
@@ -90,14 +93,27 @@ export function ApplyToDaysForm({
       openMinutes: timeInputValueToMinutes(open),
       closeMinutes: timeInputValueToMinutes(close),
     });
-  const hasTime = closed || (timesEntered && !equalTimes && !openBad && !closeBad);
+  // Two whole times that cannot be sent (`isInvalidDay`: overnight, e.g. 22:00–02:00). Equal times keep their own message.
+  const rangeInvalid =
+    timesEntered &&
+    !closed &&
+    !equalTimes &&
+    !openBad &&
+    !closeBad &&
+    isInvalidDay({
+      isClosed: false,
+      openMinutes: timeInputValueToMinutes(open),
+      closeMinutes: timeInputValueToMinutes(close),
+    });
+  const hasTime = closed || (timesEntered && !equalTimes && !rangeInvalid && !openBad && !closeBad);
   // A field's own message, under it; a closed form greys the fields out and needs no time from them.
   const openBadShown = openBad && !closed;
   const closeBadShown = closeBad && !closed;
   const describedBy = (bad: boolean, errorId: string) =>
-    [bad && errorId, equalTimes && equalTimesId].filter(Boolean).join(" ") || undefined;
-  // The reason for being held off is what "apply" points at; the equal-times message stays on the fields.
-  const applyDescribedBy = lockReason?.id ?? (equalTimes ? equalTimesId : undefined);
+    [bad && errorId, equalTimes && equalTimesId, rangeInvalid && rangeInvalidId].filter(Boolean).join(" ") || undefined;
+  // The reason for being held off is what "apply" points at; the time messages stay on the fields.
+  const applyDescribedBy =
+    lockReason?.id ?? (equalTimes ? equalTimesId : rangeInvalid ? rangeInvalidId : undefined);
 
   const toggleDay = (key: OpsDayKey) =>
     setDays((current) => (current.includes(key) ? current.filter((day) => day !== key) : [...current, key]));
@@ -133,7 +149,7 @@ export function ApplyToDaysForm({
               className="w-20 tabular-nums"
               disabled={closed}
               value={open}
-              aria-invalid={equalTimes || undefined}
+              aria-invalid={equalTimes || rangeInvalid || undefined}
               aria-describedby={describedBy(openBadShown, openErrorId)}
               onChange={setOpen}
               onInvalidChange={setOpenBad}
@@ -155,7 +171,7 @@ export function ApplyToDaysForm({
               className="w-20 tabular-nums"
               disabled={closed}
               value={close}
-              aria-invalid={equalTimes || undefined}
+              aria-invalid={equalTimes || rangeInvalid || undefined}
               aria-describedby={describedBy(closeBadShown, closeErrorId)}
               onChange={setClose}
               onInvalidChange={setCloseBad}
@@ -175,6 +191,11 @@ export function ApplyToDaysForm({
       {equalTimes && (
         <p id={equalTimesId} role="alert" className="text-sm text-[var(--conn-critical)]">
           {t("OperatingHours_Error_EqualTimes", { closed: t("OperatingHours_Apply_Closed") })}
+        </p>
+      )}
+      {rangeInvalid && (
+        <p id={rangeInvalidId} role="alert" className="text-sm text-[var(--conn-critical)]">
+          {t("OperatingHours_Error_InvalidHours")}
         </p>
       )}
 
