@@ -30,10 +30,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         // in dark); --muted-foreground on --muted is 4.73 / 5.81:1. A disabled outline / ghost keeps its
         // box and greys its label (icons follow currentColor) at full opacity — --muted-foreground holds
         // 4.5:1 on the card, canvas and popup surfaces it sits on, where a half-faded label went under 3:1
-        // on the canvas. Danger and link still fade.
-        variant === "default" && "disabled:bg-muted disabled:text-muted-foreground",
+        // on the canvas. A disabled danger goes the same grey as primary (t19-c10b): half-opacity --danger
+        // under its label was 2.4:1 light / 2.5:1 dark on the canvas (the title-bar stop-all). Link still fades.
+        (variant === "default" || variant === "danger") && "disabled:bg-muted disabled:text-muted-foreground",
         (variant === "outline" || variant === "ghost") && "disabled:text-muted-foreground",
-        (variant === "danger" || variant === "link") && "disabled:opacity-50",
+        variant === "link" && "disabled:opacity-50",
         variant !== "link" && "font-medium",
         // Fixed-height boxes: a wrapped label would spill out. An inline text action flows with its sentence.
         size !== "inline" && "whitespace-nowrap",

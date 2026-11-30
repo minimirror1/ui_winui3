@@ -1,6 +1,17 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
+import { cn } from "@/lib/cn";
+
+/** The list's raised card (same surface as the toolbar and the other Slice 1–3 cards). */
+const LIST_SURFACE = "h-full overflow-auto rounded-lg border border-border bg-card shadow-surface";
+
+/**
+ * Every other row gets a faint --muted band (half strength). Parity is the row's index, computed by the
+ * virtualizer anyway, so the stripe costs one class per mounted row. The row's own hover / selected fill
+ * paints over it. Text pairs are checked against full --muted, the worst case (`theme-contrast.test.ts`).
+ */
+export const ZEBRA = "bg-muted/50";
 
 /** How many rows beyond the viewport stay mounted, so a fast scroll does not show blanks. */
 const OVERSCAN = 20;
@@ -54,7 +65,7 @@ export function TrafficList({
   if (items.length === 0) {
     return (
       <div
-        className="h-full overflow-auto rounded-md border border-border p-2"
+        className={cn(LIST_SURFACE, "p-3")}
         aria-label={label}
         role="log"
       >
@@ -66,7 +77,7 @@ export function TrafficList({
   return (
     <div
       ref={scrollRef}
-      className="h-full overflow-auto rounded-md border border-border p-1"
+      className={cn(LIST_SURFACE, "py-1")}
       aria-label={label}
       role="log"
     >
@@ -74,7 +85,7 @@ export function TrafficList({
         {virtualizer.getVirtualItems().map((row) => (
           <div
             key={row.key}
-            className="absolute left-0 top-0 w-full"
+            className={cn("absolute left-0 top-0 w-full", row.index % 2 === 1 && ZEBRA)}
             style={{ transform: `translateY(${row.start}px)` }}
           >
             {renderRow(items[row.index])}

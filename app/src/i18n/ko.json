@@ -474,6 +474,7 @@
   "ServerMonitor_Count_Error": "오류",
   "ServerMonitor_Count_Total": "전체",
   "ServerMonitor_ClearCounts": "카운터 초기화",
+  "ServerMonitor_Counts_Title": "트래픽 카운터",
   "ServerError_Unauthorized": "인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.",
   "ServerError_Forbidden": "서버가 접근을 거부했어요.",
   "ServerError_NotFound": "요청한 항목을 서버에서 찾을 수 없어요.",

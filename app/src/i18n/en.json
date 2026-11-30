@@ -474,6 +474,7 @@
   "ServerMonitor_Count_Error": "Errors",
   "ServerMonitor_Count_Total": "Total",
   "ServerMonitor_ClearCounts": "Clear counts",
+  "ServerMonitor_Counts_Title": "Traffic counters",
   "ServerError_Unauthorized": "Authentication failed. Check the API key or Bearer token.",
   "ServerError_Forbidden": "The server denied access.",
   "ServerError_NotFound": "The requested item was not found on the server.",

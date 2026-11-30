@@ -218,4 +218,46 @@ describe("ServerMonitorPage", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText.mock.calls[0][0]).toContain("/v1/service/stores");
   });
+
+  it("has no page heading of its own: a counters card and a traffic card (t19-c10b)", async () => {
+    renderPage();
+    await flushIpc();
+
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "트래픽 카운터" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "최근 백엔드 트래픽" })).toBeInTheDocument();
+    const exportGroup = screen.getByRole("group", { name: "내보내기" });
+    for (const name of ["전체 복사", "선택 복사", "저장"]) {
+      expect(exportGroup).toContainElement(screen.getByRole("button", { name }));
+    }
+    expect(screen.getByText("소요 시간")).toHaveClass("whitespace-nowrap", "text-right");
+  });
+
+  it("colours the error tile only while errors are above zero, and only non-2xx status codes", async () => {
+    trafficBackendSnapshot.mockResolvedValue({
+      ...BATCH,
+      counts: { requestCount: 2, responseCount: 2, errorCount: 1, totalCount: 4 },
+      entries: [
+        ...BATCH.entries,
+        { ...BATCH.entries[0], path: "/v1/fail", statusCode: 503, message: "down" },
+      ],
+    });
+    renderPage();
+    await flushIpc();
+
+    const tileValue = (label: string) => screen.getByText(label, { selector: "p" }).nextElementSibling;
+    expect(tileValue("오류")).toHaveTextContent("1");
+    expect(tileValue("오류")).toHaveClass("text-[var(--conn-critical)]");
+    expect(tileValue("요청")).not.toHaveClass("text-[var(--conn-critical)]");
+    expect(screen.getByText("503")).toHaveClass("text-[var(--conn-critical)]");
+    expect(screen.getByText("200")).not.toHaveClass("text-[var(--conn-critical)]");
+  });
+
+  it("leaves a zero error count uncoloured", async () => {
+    renderPage();
+    await flushIpc();
+    const value = screen.getByText("오류", { selector: "p" }).nextElementSibling;
+    expect(value).toHaveTextContent("0");
+    expect(value).not.toHaveClass("text-[var(--conn-critical)]");
+  });
 });

@@ -18,7 +18,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       ref={ref}
       className={cn(
         "h-9 rounded-md border border-input-border bg-transparent px-2 text-sm",
-        "disabled:pointer-events-none disabled:opacity-50",
+        // Disabled greys at full opacity (t19-c10b), like a disabled Button: a half-faded value went under
+        // 3:1 on the canvas; --muted-foreground on --muted is 4.71:1 light / 5.82:1 dark.
+        "disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground",
         className,
       )}
       {...props}

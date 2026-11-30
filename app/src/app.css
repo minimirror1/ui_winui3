@@ -109,8 +109,10 @@
   /* Switch off track. --border was 1.27:1 on the page; this is 4.93:1 on the page, 4.28:1 on --muted,
      and the white thumb is 4.93:1 on it. */
   --switch-off: 240 5% 46%;
-  /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. */
-  --serial-tx: 221 83% 53%;
+  /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. TX is the --primary
+     blue (t19-c10b; was 221 83% 53%, 4.48:1 on the --primary-subtle selected / find row): on the card,
+     the --muted zebra band and --primary-subtle both direction colours hold >= 4.8:1 light, >= 5.5:1 dark. */
+  --serial-tx: var(--primary);
   --serial-rx: 163 94% 24%;
   /* Surface elevation (`shadow-surface` / `shadow-surface-hover` via @theme inline). */
   --elevation-surface: 0 1px 2px 0 rgb(16 16 24 / 0.06), 0 1px 3px 0 rgb(16 16 24 / 0.05);

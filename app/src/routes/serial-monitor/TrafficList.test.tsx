@@ -70,4 +70,24 @@ describe("TrafficList", () => {
 
     expect(screen.getByText("No traffic recorded yet.")).toBeInTheDocument();
   });
+
+  it("stripes odd rows with the zebra band and keeps every row at the fixed virtualizer height", () => {
+    render(
+      <TrafficList
+        items={entries(6)}
+        rowHeight={TRAFFIC_ROW_HEIGHT}
+        autoScroll={false}
+        emptyLabel="empty"
+        label="Serial"
+        renderRow={(entry) => <TrafficRow entry={entry} />}
+      />,
+    );
+
+    const slot = (n: number) => screen.getByText(`frame ${n}`).parentElement?.parentElement as HTMLElement;
+    expect(slot(1)).not.toHaveClass("bg-muted/50");
+    expect(slot(2)).toHaveClass("bg-muted/50");
+    expect(slot(3)).not.toHaveClass("bg-muted/50");
+    expect(screen.getByText("frame 2").parentElement).toHaveStyle({ height: `${TRAFFIC_ROW_HEIGHT}px` });
+    expect(screen.getByRole("log", { name: "Serial" })).toHaveClass("bg-card");
+  });
 });

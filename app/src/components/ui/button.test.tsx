@@ -90,7 +90,7 @@ describe("Button", () => {
     expect(screen.getByRole("button", { name: "Go" })).toBeDisabled();
   });
 
-  it("greys disabled default, outline and ghost buttons instead of fading them; danger and link still fade", () => {
+  it("greys disabled default, danger, outline and ghost buttons instead of fading them; link still fades", () => {
     render(
       <>
         <Button disabled>Primary</Button>
@@ -105,15 +105,25 @@ describe("Button", () => {
         </Button>
       </>,
     );
-    const primary = classesOf(screen.getByRole("button", { name: "Primary" }));
-    expect(primary).toEqual(expect.arrayContaining(["disabled:bg-muted", "disabled:text-muted-foreground"]));
-    expect(primary).not.toContain("disabled:opacity-50");
+    for (const name of ["Primary", "Danger"]) {
+      const filled = classesOf(screen.getByRole("button", { name }));
+      expect(filled, name).toEqual(expect.arrayContaining(["disabled:bg-muted", "disabled:text-muted-foreground"]));
+      expect(filled, name).not.toContain("disabled:opacity-50");
+    }
     for (const name of ["Outline", "Ghost"]) {
       const classes = classesOf(screen.getByRole("button", { name }));
       expect(classes, name).toContain("disabled:text-muted-foreground");
       expect(classes, name).not.toContain("disabled:opacity-50");
       expect(classes, name).not.toContain("disabled:bg-muted");
     }
-    expect(classesOf(screen.getByRole("button", { name: "Danger" }))).toContain("disabled:opacity-50");
+  });
+
+  it("still fades a disabled link (inline text action, no box to grey)", () => {
+    render(
+      <Button variant="link" disabled>
+        Link
+      </Button>,
+    );
+    expect(classesOf(screen.getByRole("button", { name: "Link" }))).toContain("disabled:opacity-50");
   });
 });

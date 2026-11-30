@@ -47,7 +47,7 @@ describe("DiagnosticsPage", () => {
     renderAt("/diagnostics/server");
     await flushIpc();
 
-    expect(screen.getByRole("heading", { name: "서버 모니터" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "트래픽 카운터" })).toBeInTheDocument();
   });
 
   it("redirects an unknown section to /diagnostics/status", async () => {

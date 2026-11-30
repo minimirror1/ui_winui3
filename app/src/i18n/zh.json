@@ -471,6 +471,7 @@
   "ServerMonitor_Count_Error": "错误",
   "ServerMonitor_Count_Total": "总计",
   "ServerMonitor_ClearCounts": "重置计数",
+  "ServerMonitor_Counts_Title": "流量计数",
   "ServerError_Unauthorized": "身份验证失败。请检查 API 密钥或 Bearer 令牌。",
   "ServerError_Forbidden": "服务器拒绝访问。",
   "ServerError_NotFound": "在服务器上找不到请求的项目。",

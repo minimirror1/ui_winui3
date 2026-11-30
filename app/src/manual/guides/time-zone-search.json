@@ -1,19 +1,19 @@
 {
   "image": "time-zone-search.png",
-  "width": 696,
-  "height": 868,
+  "width": 540,
+  "height": 892,
   "alt": {
     "ko": "앱 설정의 시간대 검색(「미국」 입력 시 미국의 시간대 목록, 「도쿄」 입력 시 일본)과 매장 지역 안내·불일치 경고(매장 기준으로 맞추기)",
     "en": "Time-zone search in App settings (US zones for a country query, Japan for 도쿄/Tokyo) and the store-region line with the mismatch warning (Match the store)",
     "zh": "应用设置中的时区搜索（输入“美国”时显示美国的时区列表，输入“도쿄”时显示日本）以及门店地区提示与不一致警告（与门店保持一致）"
   },
   "annotations": [
-    {"type": "box", "x": 344, "y": 13, "w": 326, "h": 42, "n": 1},
-    {"type": "box", "x": 282, "y": 55, "w": 386, "h": 260, "n": 2},
-    {"type": "box", "x": 282, "y": 404, "w": 386, "h": 32, "n": 3},
-    {"type": "box", "x": 25, "y": 640, "w": 646, "h": 22, "n": 4},
-    {"type": "box", "x": 26, "y": 672, "w": 644, "h": 170, "n": 5},
-    {"type": "arrow", "from": [265, 810], "to": [175, 810], "n": 6}
+    {"type": "box", "x": 188, "y": 13, "w": 326, "h": 42, "n": 1},
+    {"type": "box", "x": 126, "y": 55, "w": 386, "h": 260, "n": 2},
+    {"type": "box", "x": 126, "y": 403, "w": 386, "h": 32, "n": 3},
+    {"type": "box", "x": 25, "y": 664, "w": 490, "h": 22, "n": 4},
+    {"type": "box", "x": 26, "y": 696, "w": 488, "h": 170, "n": 5},
+    {"type": "arrow", "from": [265, 834], "to": [175, 834], "n": 6}
   ],
   "steps": [
     {"n": 1, "text": {"ko": "앱 설정의 시간대 칸에 나라 이름만 넣어도 됩니다(예: 「미국」).", "en": "In the Time zone box in App settings, a country name alone is enough (e.g. \"united states\"; the picture shows the Korean \"미국\").", "zh": "在应用设置的“时区”框中只输入国家/地区名称即可（例如“美国”；图中为韩文“미국”）。"}},

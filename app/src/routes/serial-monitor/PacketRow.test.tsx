@@ -95,4 +95,19 @@ describe("TrafficRow", () => {
 
     expect(screen.getByText("↓")).toHaveClass("text-serial-rx");
   });
+
+  it("tints the selected row (where find-next lands) with --primary-subtle, muted timestamp in tabular figures", () => {
+    const { rerender } = render(<TrafficRow entry={entry()} selected onSelect={() => {}} />);
+    expect(screen.getByRole("button")).toHaveClass("bg-primary-subtle");
+    expect(screen.getByText("09:15:00.828")).toHaveClass("tabular-nums", "text-muted-foreground");
+
+    rerender(<TrafficRow entry={entry()} selected={false} onSelect={() => {}} />);
+    expect(screen.getByRole("button")).not.toHaveClass("bg-primary-subtle");
+    expect(screen.getByRole("button")).toHaveClass("hover:bg-muted");
+  });
+
+  it("uses the same selected tint on a packet row", () => {
+    render(<PacketRow entry={entry({}, {})} selected onSelect={() => {}} />);
+    expect(screen.getByRole("button")).toHaveClass("bg-primary-subtle");
+  });
 });

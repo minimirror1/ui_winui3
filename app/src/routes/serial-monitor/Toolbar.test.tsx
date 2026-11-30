@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Toolbar } from "./Toolbar";
 import { useSerialMonitorStore } from "@/stores/serialMonitorStore";
 
@@ -31,11 +31,11 @@ describe("serial-monitor Toolbar — auto-scroll label spacing", () => {
 });
 
 /**
- * V7 (reaudit-c8): static `w-px` dividers sat inside one wrapping flex row, so at 960px they
- * dangled at a line end and the export buttons fell to a third row. The toolbar is now two rows of
- * self-contained groups: playback + export, then view. No divider elements.
+ * V7 (reaudit-c8) → Slice 4 (t19-c10b): one raised toolbar surface holding three self-contained groups
+ * in reading order — capture, find, export (pushed right). No divider elements (they dangled at a line
+ * end once the row wrapped); each group wraps as a unit instead.
  */
-describe("serial-monitor Toolbar — grouped rows, no dividers (V7)", () => {
+describe("serial-monitor Toolbar — one surface, three groups, no dividers", () => {
   beforeEach(() => {
     useSerialMonitorStore.getState().reset();
   });
@@ -46,18 +46,20 @@ describe("serial-monitor Toolbar — grouped rows, no dividers (V7)", () => {
     expect(container.querySelector(".w-px")).toBeNull();
   });
 
-  it("puts playback and export on the first row and view on the second", () => {
+  it("puts capture, find and export side by side on one wrapping card surface", () => {
     const { container } = render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
     const playback = screen.getByRole("group", { name: "재생 제어" });
-    const exportGroup = screen.getByRole("group", { name: "내보내기" });
     const view = screen.getByRole("group", { name: "보기" });
+    const exportGroup = screen.getByRole("group", { name: "내보내기" });
 
     const root = container.firstElementChild as HTMLElement;
-    const [row1, row2] = Array.from(root.children);
-    expect(root.children).toHaveLength(2);
-    expect(playback.parentElement).toBe(row1);
-    expect(exportGroup.parentElement).toBe(row1);
-    expect(view).toBe(row2);
+    expect(Array.from(root.children)).toEqual([playback, view, exportGroup]);
+    expect(root.className.split(" ")).toEqual(
+      expect.arrayContaining(["flex-wrap", "bg-card", "shadow-surface", "border-border"]),
+    );
+    for (const group of [playback, view, exportGroup]) {
+      expect(group.className).toContain("flex-wrap");
+    }
     expect(exportGroup.className).toContain("ml-auto");
   });
 
@@ -72,5 +74,40 @@ describe("serial-monitor Toolbar — grouped rows, no dividers (V7)", () => {
       expect(view).toContainElement(screen.getByRole("button", { name }));
     }
     expect(view).toContainElement(screen.getByRole("textbox", { name: "검색" }));
+  });
+
+  it("attaches previous / next to the search field as one input group", () => {
+    render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
+    const field = screen.getByRole("textbox", { name: "검색" }).parentElement as HTMLElement;
+    expect(field.className).toContain("border-input-border");
+    expect(field).toContainElement(screen.getByRole("button", { name: "이전" }));
+    expect(field).toContainElement(screen.getByRole("button", { name: "다음" }));
+  });
+
+  it("gives every button the same 32px height, with icons hidden from assistive tech", () => {
+    const { container } = render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
+    for (const name of ["일시정지", "지우기", "선택 복사", "전체 복사", "저장", "새 창으로 열기"]) {
+      expect(screen.getByRole("button", { name }).className, name).toContain("h-8");
+    }
+    expect(screen.getByRole("combobox", { name: "필터" }).className).toContain("h-8!");
+    for (const icon of container.querySelectorAll("svg")) {
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("finds with the attached buttons and with Enter / Shift+Enter", () => {
+    const findNext = vi.fn();
+    const findPrevious = vi.fn();
+    useSerialMonitorStore.setState({ findNext, findPrevious });
+    render(<Toolbar tab="serial" exportItems={[]} selectedItems={[]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    fireEvent.click(screen.getByRole("button", { name: "이전" }));
+    const search = screen.getByRole("textbox", { name: "검색" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.keyDown(search, { key: "Enter", shiftKey: true });
+
+    expect(findNext).toHaveBeenCalledTimes(2);
+    expect(findPrevious).toHaveBeenCalledTimes(2);
   });
 });

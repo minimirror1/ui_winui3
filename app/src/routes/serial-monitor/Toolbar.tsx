@@ -2,6 +2,18 @@ import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Eraser,
+  ExternalLink,
+  Pause,
+  Play,
+  Search,
+  TextSelect,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -59,10 +71,11 @@ async function packetDetails(
  * `traffic_export_log` rather than the `fs` plugin so no filesystem scope has to be widened to
  * cover wherever the user points the picker.
  *
- * The controls are grouped into three `role="group"` clusters — playback, export, view — each
- * with its own `aria-label` and its own flex container. Gaps separate them; there are no divider
- * elements, which used to dangle at a line end once the row wrapped. Playback and export share the
- * first row (export pushed right), view (filter + search) takes the second.
+ * One raised toolbar surface holding three `role="group"` clusters in reading order — capture
+ * (pause, clear, auto-scroll), find (filter + a search field with previous/next attached), export
+ * (copy, save, pop-out; pushed right, ghost because they are secondary). Every control is 32px tall.
+ * Gaps separate the groups — no divider elements, which used to dangle at a line end once the row
+ * wrapped — and each group wraps as a unit, so at 960px a group drops to its own line, never clips.
  */
 export function Toolbar({
   tab,
@@ -121,51 +134,30 @@ export function Toolbar({
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div
-          role="group"
-          aria-label={t("SerialMonitor_Group_Playback")}
-          className="flex flex-wrap items-center gap-2"
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card p-2 shadow-surface">
+      <div
+        role="group"
+        aria-label={t("SerialMonitor_Group_Playback")}
+        className="flex flex-wrap items-center gap-2"
+      >
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={togglePause}>
+          {isPaused ? <Play aria-hidden="true" className="size-4" /> : <Pause aria-hidden="true" className="size-4" />}
+          {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => void clear().catch(() => undefined)}
         >
-          <Button variant="outline" onClick={togglePause}>
-            {t(isPaused ? "SerialMonitor_Resume" : "SerialMonitor_Pause")}
-          </Button>
-          <Button variant="outline" onClick={() => void clear().catch(() => undefined)}>
-            {t("SerialMonitor_Clear")}
-          </Button>
+          <Eraser aria-hidden="true" className="size-4" />
+          {t("SerialMonitor_Clear")}
+        </Button>
 
-          <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
-            <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
-            {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
-          </label>
-        </div>
-
-        <div
-          role="group"
-          aria-label={t("SerialMonitor_Group_Export")}
-          className="ml-auto flex flex-wrap items-center gap-2"
-        >
-          <Button
-            variant="outline"
-            disabled={selectedItems.length === 0}
-            onClick={() => void copySelected().catch(() => undefined)}
-          >
-            {t("SerialMonitor_CopySelected")}
-          </Button>
-          <Button variant="outline" onClick={() => void copyAll().catch(() => undefined)}>
-            {t("SerialMonitor_CopyAll")}
-          </Button>
-          <Button variant="outline" onClick={() => void saveToFile().catch(() => undefined)}>
-            {t("SerialMonitor_Save")}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => void openDetachedMonitor(t("SerialMonitor_Title")).catch(() => undefined)}
-          >
-            {t("SerialMonitor_OpenWindow")}
-          </Button>
-        </div>
+        <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
+          <Switch checked={isAutoScroll} onCheckedChange={setAutoScroll} />
+          {t(isAutoScroll ? "SerialMonitor_AutoScroll_On" : "SerialMonitor_AutoScroll_Off")}
+        </label>
       </div>
 
       <div
@@ -179,6 +171,7 @@ export function Toolbar({
             value={filter}
             onChange={(event) => setFilter(event.target.value as TrafficFilter)}
             aria-label={t("SerialMonitor_Filter")}
+            className="h-8!"
           >
             {FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -188,27 +181,90 @@ export function Toolbar({
           </Select>
         </label>
 
-        <Input
-          className="w-60"
-          placeholder={t("SerialMonitor_Search")}
-          aria-label={t("SerialMonitor_Search")}
-          value={searchText}
-          onChange={(event) => setSearchText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            if (event.shiftKey) {
-              findPrevious();
-            } else {
-              findNext();
-            }
-          }}
-        />
-        <Button variant="outline" onClick={findPrevious}>
-          {t("SerialMonitor_Prev")}
+        {/* Search box with previous / next attached: one bordered field, so the find controls read as
+            one input group. The icon buttons keep "이전" / "다음" as their accessible names. */}
+        <div className="flex h-8 items-center rounded-md border border-input-border">
+          <Search aria-hidden="true" className="ml-2 size-4 shrink-0 text-muted-foreground" />
+          <Input
+            className="h-full! w-32 min-w-0 border-0!"
+            placeholder={t("SerialMonitor_Search")}
+            aria-label={t("SerialMonitor_Search")}
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (event.shiftKey) {
+                findPrevious();
+              } else {
+                findNext();
+              }
+            }}
+          />
+          <div className="flex items-center gap-0.5 self-stretch border-l border-border px-0.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("SerialMonitor_Prev")}
+              title={t("SerialMonitor_Prev")}
+              onClick={findPrevious}
+            >
+              <ChevronUp aria-hidden="true" className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("SerialMonitor_Next")}
+              title={t("SerialMonitor_Next")}
+              onClick={findNext}
+            >
+              <ChevronDown aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div
+        role="group"
+        aria-label={t("SerialMonitor_Group_Export")}
+        className="ml-auto flex flex-wrap items-center gap-0.5"
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5"
+          disabled={selectedItems.length === 0}
+          onClick={() => void copySelected().catch(() => undefined)}
+        >
+          <TextSelect aria-hidden="true" className="size-4" />
+          {t("SerialMonitor_CopySelected")}
         </Button>
-        <Button variant="outline" onClick={findNext}>
-          {t("SerialMonitor_Next")}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => void copyAll().catch(() => undefined)}
+        >
+          <Copy aria-hidden="true" className="size-4" />
+          {t("SerialMonitor_CopyAll")}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => void saveToFile().catch(() => undefined)}
+        >
+          <Download aria-hidden="true" className="size-4" />
+          {t("SerialMonitor_Save")}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => void openDetachedMonitor(t("SerialMonitor_Title")).catch(() => undefined)}
+        >
+          <ExternalLink aria-hidden="true" className="size-4" />
+          {t("SerialMonitor_OpenWindow")}
         </Button>
       </div>
     </div>

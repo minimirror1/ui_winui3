@@ -18,7 +18,8 @@ export const TRAFFIC_ROW_HEIGHT = 18;
  * WinUI's `ItemsRepeater` had no selection at all; `selected`/`onSelect` exist only to feed
  * `CopySelected` (`SerialMonitorViewModel.cs:555-581`), which the reference command supports but
  * whose XAML never wires up. When `onSelect` is omitted the row stays the plain `<div>` it always
- * was.
+ * was. The selected row — also where find-next lands — takes the --primary-subtle tint (TX/RX arrows
+ * keep >= 4.5:1 on it, `theme-contrast.test.ts`); the zebra band comes from `TrafficList`.
  */
 export function TrafficRow({
   entry,
@@ -31,7 +32,7 @@ export function TrafficRow({
 }) {
   const content = (
     <>
-      <span className="w-[86px] shrink-0 whitespace-nowrap text-muted-foreground">
+      <span className="w-[86px] shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
         {timestampText(entry.timestampMs)}
       </span>
       <span
@@ -50,8 +51,8 @@ export function TrafficRow({
         aria-pressed={selected}
         onClick={() => onSelect(entry.seq)}
         className={cn(
-          "flex w-full items-center gap-2 font-mono text-xs text-left",
-          selected ? "bg-muted" : "hover:bg-muted",
+          "flex w-full items-center gap-2 px-2 font-mono text-xs text-left",
+          selected ? "bg-primary-subtle" : "hover:bg-muted",
         )}
         style={{ height: TRAFFIC_ROW_HEIGHT }}
       >
@@ -62,7 +63,7 @@ export function TrafficRow({
 
   return (
     <div
-      className="flex items-center gap-2 font-mono text-xs"
+      className="flex items-center gap-2 px-2 font-mono text-xs"
       style={{ height: TRAFFIC_ROW_HEIGHT }}
     >
       {content}

@@ -31,8 +31,8 @@ export function PacketRow({
       onClick={() => onSelect(entry.seq)}
       style={{ height: PACKET_ROW_HEIGHT }}
       className={cn(
-        "flex w-full items-center gap-1 rounded px-1 text-left font-mono text-xs",
-        selected ? "bg-muted" : "hover:bg-muted",
+        "flex w-full items-center gap-1 px-2 text-left font-mono text-xs tabular-nums",
+        selected ? "bg-primary-subtle" : "hover:bg-muted",
       )}
     >
       {parseError !== null && (

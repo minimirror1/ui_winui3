@@ -852,3 +852,55 @@ describe("setup slice 3 (t19-c9a): disabled outline / ghost Button labels", () =
     expect(faded(CANVAS)).toBeLessThan(TEXT_AA);
   });
 });
+
+/*
+ * Diagnostics slice 4 (t19-c10b): serial / packet / server traffic rows sit on the card, on the zebra band
+ * (`bg-muted/50`, checked here against full --muted — the worst case) and on the --primary-subtle selected /
+ * find row. The TX/RX arrow colours, the muted timestamp, the critical status code / parse error and the body
+ * text must all keep 4.5:1 there. Disabled danger Buttons and Selects grey to --muted-foreground on --muted
+ * instead of fading.
+ */
+const SERIAL_TX = "hsl(var(--serial-tx))";
+const SERIAL_RX = "hsl(var(--serial-rx))";
+const ROW_BACKGROUNDS: [string, string][] = [
+  [CARD, "card row"],
+  [MUTED, "zebra / hovered row"],
+  [PRIMARY_SUBTLE, "selected / find row"],
+];
+const C10B_ROW_TEXT: [string, string][] = [
+  [SERIAL_TX, "TX arrow / packet row"],
+  [SERIAL_RX, "RX arrow / packet row"],
+  [MUTED_FOREGROUND, "timestamp / message"],
+  ["var(--conn-critical)", "non-2xx status / parse error"],
+  [FOREGROUND, "payload / path"],
+];
+const C10B_TEXT_PAIRS: Pair[] = C10B_ROW_TEXT.flatMap(([fg, what]) =>
+  ROW_BACKGROUNDS.map(([bg, where]) => ({ fg, bg, use: `${what} on a ${where}` })),
+);
+const C10B_DISABLED_PAIRS: Pair[] = [
+  { fg: MUTED_FOREGROUND, bg: MUTED, use: "disabled danger Button / Select (grey fill + grey label)" },
+];
+
+describe("diagnostics slice 4 (t19-c10b): traffic rows, disabled danger / select", () => {
+  const cases = THEMES.flatMap((theme) =>
+    [...C10B_TEXT_PAIRS, ...C10B_DISABLED_PAIRS].map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })),
+  );
+
+  it.each(cases)("$name is at least 4.5:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+  });
+
+  it("TX is the --primary blue in light (no parallel accent); dark keeps the WinUI DarkTxBrush", () => {
+    expect(themeVars(APP_CSS, "light").get("--serial-tx")).toBe("var(--primary)");
+    expect(themeVars(APP_CSS, "dark").get("--serial-tx")).toBe("209 57% 63%");
+  });
+
+  it("catches the pre-fix light TX (221 83% 53%: 4.48:1 on the selected row) and the faded disabled danger", () => {
+    const preFix = APP_CSS.replace("--serial-tx: var(--primary);", "--serial-tx: 221 83% 53%;");
+    expect(contrast(preFix, "light", SERIAL_TX, PRIMARY_SUBTLE)).toBeLessThan(TEXT_AA);
+    for (const theme of THEMES) {
+      const faded = contrast(APP_CSS, theme, DANGER_FOREGROUND, DANGER, { opacity: 0.5, behind: CANVAS });
+      expect(faded, theme).toBeLessThan(UI_AA);
+    }
+  });
+});

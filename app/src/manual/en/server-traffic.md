@@ -12,14 +12,14 @@ screens: [diagnostics/server]
 # Server traffic
 
 **Diagnostics › Server traffic** shows the record of what this PC exchanged with the store server.
-The screen heading is **Server monitor**.
+It has two cards: **Traffic counters** on top and **Recent backend traffic** below.
 
-The **Open the server connection test in Connection status** link under the heading takes you to
+The **Open the server connection test in Connection status** link on the **Traffic counters** card takes you to
 [Connection status and the server connection test](manual:diagnostics-status#서버-연결-테스트).
 
 ## Counters {#카운터}
 
-Four number cards.
+The **Traffic counters** card holds four numbers. **Errors** turns red only when it is 1 or more.
 
 | Card | Meaning |
 |------|---------|
