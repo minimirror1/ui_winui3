@@ -49,6 +49,14 @@ pub const NACK_INTERVAL_MS: u64 = 200;
 /// NACK rounds allowed per session before it is dropped.
 pub const MAX_NACK_ROUNDS: u32 = 10;
 
+/// Most missing indices one NACK frame lists.
+///
+/// A NACK is `5 + 2n + CRC_SIZE` bytes and has to fit the same DigiMesh-with-encryption
+/// `NP = 49` transmission as a data fragment, so `n = (49 - 7) / 2 = 21`. Any more and the XBee
+/// refuses the frame; since NACKs are fire-and-forget the sender would never hear of the holes.
+/// The receiver therefore asks for the lowest 21 and NACKs the rest in later rounds.
+pub const MAX_NACK_INDICES: usize = (49 - 5 - CRC_SIZE) / 2;
+
 /// Frame type in byte 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FragmentType {
@@ -163,16 +171,17 @@ pub struct NackMessage {
 impl NackMessage {
     /// `NackMessage.ToBytes`.
     ///
-    /// The count field is one byte, so like C# it wraps for more than 255 indices; see the
-    /// crate README.
+    /// The count field is one byte, so only the first 255 indices are written (C# wraps the
+    /// count instead). The receiver never gets near that: it lists at most [`MAX_NACK_INDICES`].
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut buffer = Vec::with_capacity(5 + self.missing_indices.len() * 2 + CRC_SIZE);
+        let indices = &self.missing_indices[..self.missing_indices.len().min(255)];
+        let mut buffer = Vec::with_capacity(5 + indices.len() * 2 + CRC_SIZE);
         buffer.push(VERSION);
         buffer.push(FragmentType::Nack as u8);
         buffer.extend_from_slice(&self.msg_id.to_be_bytes());
-        buffer.push(self.missing_indices.len() as u8);
-        for idx in &self.missing_indices {
+        buffer.push(indices.len() as u8);
+        for idx in indices {
             buffer.extend_from_slice(&idx.to_be_bytes());
         }
         crc16::append(&mut buffer);

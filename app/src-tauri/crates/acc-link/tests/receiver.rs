@@ -2,8 +2,8 @@
 
 use acc_link::crc16;
 use acc_link::fragment::{
-    done, FragmentHeader, FragmentType, MAX_MESSAGE_SIZE, MAX_NACK_ROUNDS, MAX_PAYLOAD_SIZE,
-    VERSION,
+    done, FragmentHeader, FragmentType, MAX_MESSAGE_SIZE, MAX_NACK_INDICES, MAX_NACK_ROUNDS,
+    MAX_PAYLOAD_SIZE, VERSION,
 };
 use acc_link::receiver::DropReason;
 use acc_link::transmitter::{MAX_CONFIGURABLE_PAYLOAD_SIZE, MIN_PAYLOAD_SIZE};
@@ -303,6 +303,44 @@ fn the_eleventh_rx_nack_round_drops_the_session() {
         rx.nacks_sent(),
         MAX_NACK_ROUNDS,
         "the dropped round is not counted"
+    );
+}
+
+/// More holes than fit one NACK: each round asks for the lowest `MAX_NACK_INDICES` still missing
+/// in a radio-sized frame, and the rounds are still capped at `MAX_NACK_ROUNDS`.
+#[test]
+fn a_nack_lists_at_most_the_lowest_max_nack_indices_holes_per_round() {
+    let frames = frames(&[0u8; 1500], 30);
+    assert_eq!(frames.len(), 50);
+    let mut sessions = SessionManager::new();
+    let mut rx = FragmentReceiver::new();
+
+    let events = rx.process_rf_data(&mut sessions, &frames[49], PEER, 0);
+    let Some(RxEvent::SendNack { missing, frame, .. }) = events.last() else {
+        panic!("the last fragment with holes behind it NACKs at once: {events:?}");
+    };
+    assert_eq!(*missing, (0..21).collect::<Vec<u16>>());
+    assert_eq!(missing.len(), MAX_NACK_INDICES);
+    assert_eq!(frame.len(), 49, "exactly fills NP = 49");
+    assert_eq!(
+        NackMessage::from_bytes(frame).map(|nack| nack.missing_indices),
+        Some(missing.clone())
+    );
+
+    // Nothing was answered, so later rounds ask for the same lowest holes again ...
+    for round in 2..=MAX_NACK_ROUNDS {
+        let events = rx.handle_activity_timeout(&mut sessions, 1, PEER, u64::from(round) * 501);
+        let [RxEvent::SendNack { missing, .. }] = events.as_slice() else {
+            panic!("round {round} sends one NACK: {events:?}");
+        };
+        assert_eq!(*missing, (0..21).collect::<Vec<u16>>());
+    }
+    // ... and the round cap still ends the session.
+    assert_eq!(
+        rx.handle_activity_timeout(&mut sessions, 1, PEER, 10_000),
+        vec![RxEvent::Dropped(DropReason::MaxNackRoundsExceeded {
+            msg_id: 1
+        })]
     );
 }
 

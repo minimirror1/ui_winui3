@@ -4,7 +4,7 @@
 //! transmitter → receiver → NACK → retransmit → DONE cycle with the clock as a parameter, so
 //! the recovery paths run without waiting on a real 500 ms timeout.
 
-use acc_link::fragment::{FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
+use acc_link::fragment::{FragmentType, FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 use acc_link::session::{Millis, SessionTimeout};
 use acc_link::{FragmentReceiver, FragmentTransmitter, NackOutcome, RxEvent, SessionManager};
 
@@ -34,6 +34,7 @@ struct Outcome {
     messages: Vec<Vec<u8>>,
     retransmits: Vec<Vec<u8>>,
     done: Vec<bool>,
+    nack_frames: Vec<Vec<u8>>,
 }
 
 /// Route the receiver's events: surface completed messages, and carry NACK/DONE frames back to
@@ -43,6 +44,9 @@ fn pump(sender: &mut Node, events: Vec<RxEvent>, now: Millis, out: &mut Outcome)
         match event {
             RxEvent::MessageReceived { data, .. } => out.messages.push(data),
             RxEvent::SendNack { frame, .. } | RxEvent::SendDone { frame, .. } => {
+                if frame[1] == FragmentType::Nack as u8 {
+                    out.nack_frames.push(frame.clone());
+                }
                 let replies =
                     sender
                         .rx
@@ -376,4 +380,94 @@ fn both_directions_share_one_endpoint_without_colliding() {
     assert_eq!(at_left.done, vec![true]);
     assert_eq!(left.sessions.session_counts(), (0, 0));
     assert_eq!(right.sessions.session_counts(), (0, 0));
+}
+
+/// DigiMesh with encryption carries at most `NP = 49` bytes per transmission (the bound
+/// `MAX_PAYLOAD_SIZE` and `MAX_CONFIGURABLE_PAYLOAD_SIZE` are derived from). A NACK listing every
+/// hole of a badly hit message used to be `7 + 2n` bytes, so 22+ holes made the XBee refuse the
+/// frame; NACKs are fire-and-forget, so the sender never heard of the holes and the message died.
+#[test]
+fn a_burst_of_lost_fragments_is_recovered_with_radio_sized_nacks() {
+    const RADIO_PAYLOAD_LIMIT: usize = 49;
+
+    let data = message(1500);
+    let mut sender = Node::new();
+    let mut receiver = Node::new();
+
+    let plan = sender
+        .tx
+        .begin_send(&mut sender.sessions, &data, 0)
+        .expect("1500 bytes is within the limit");
+    assert_eq!(plan.fragments.len(), 50);
+
+    // Only the last fragment survives the burst: 49 holes, NACKed immediately.
+    let mut out = Outcome::default();
+    let events = receiver.rx.process_rf_data(
+        &mut receiver.sessions,
+        &plan.fragments[49],
+        SENDER,
+        0,
+    );
+    pump(&mut sender, events, 0, &mut out);
+
+    // Each NACK's retransmissions arrive cleanly; whatever is still missing afterwards is
+    // NACKed by the receiver's activity timeout, as the cleanup tick would trigger it.
+    let mut now = 0;
+    while out.messages.is_empty() {
+        assert!(
+            out.nack_frames.len() <= 10,
+            "recovery must finish within the NACK round cap"
+        );
+        let retransmits = std::mem::take(&mut out.retransmits);
+        assert!(!retransmits.is_empty(), "every NACK must be answered");
+        for frame in retransmits {
+            now += 10;
+            let events = receiver
+                .rx
+                .process_rf_data(&mut receiver.sessions, &frame, SENDER, now);
+            pump(&mut sender, events, now, &mut out);
+        }
+        if out.messages.is_empty() {
+            now += FRAGMENT_TIMEOUT_MS + 1;
+            let events = receiver.rx.handle_activity_timeout(
+                &mut receiver.sessions,
+                plan.msg_id,
+                SENDER,
+                now,
+            );
+            pump(&mut sender, events, now, &mut out);
+        }
+    }
+
+    for frame in &out.nack_frames {
+        assert!(
+            frame.len() <= RADIO_PAYLOAD_LIMIT,
+            "a {}-byte NACK does not fit the radio",
+            frame.len()
+        );
+    }
+    let requested: Vec<Vec<u16>> = out
+        .nack_frames
+        .iter()
+        .map(|frame| {
+            acc_link::NackMessage::from_bytes(frame)
+                .expect("every NACK on the air parses")
+                .missing_indices
+        })
+        .collect();
+    assert_eq!(
+        requested,
+        vec![
+            (0..21).collect::<Vec<u16>>(),
+            (21..42).collect(),
+            (42..49).collect()
+        ],
+        "lowest holes first, at most 21 per NACK, nothing asked twice"
+    );
+    assert_eq!(out.messages, vec![data]);
+    assert_eq!(out.done, vec![true]);
+    assert_eq!(receiver.rx.nacks_sent(), 3);
+    assert_eq!(sender.tx.retransmitted_fragments(), 49);
+    assert_eq!(sender.sessions.session_counts(), (0, 0));
+    assert_eq!(receiver.sessions.session_counts(), (0, 0));
 }

@@ -185,6 +185,43 @@ fn nack_retransmits_only_the_requested_indices() {
     assert_eq!(RETRANSMIT_PAUSE_MS, 20);
 }
 
+/// A receiver with more holes than one NACK can list asks in instalments; each NACK is its own
+/// round and resends exactly what it lists, never the earlier instalments again.
+#[test]
+fn successive_partial_nacks_each_retransmit_only_their_own_indices() {
+    let mut sessions = SessionManager::new();
+    let mut tx = FragmentTransmitter::new();
+    let plan = tx
+        .begin_send(&mut sessions, &[3u8; 1500], 0)
+        .expect("1500 bytes fits");
+    assert_eq!(plan.fragments.len(), 50);
+
+    let instalments: [Vec<u16>; 3] = [(0..21).collect(), (21..42).collect(), (42..49).collect()];
+    for (round, indices) in (1..).zip(&instalments) {
+        let outcome = tx.handle_nack(
+            &mut sessions,
+            &NackMessage {
+                msg_id: plan.msg_id,
+                missing_indices: indices.clone(),
+            },
+        );
+        assert_eq!(
+            outcome,
+            NackOutcome::Retransmit {
+                round,
+                frames: indices
+                    .iter()
+                    .map(|&idx| plan.fragments[usize::from(idx)].clone())
+                    .collect(),
+            }
+        );
+    }
+
+    assert_eq!(tx.retransmitted_fragments(), 49);
+    assert_eq!(sessions.session_counts(), (1, 0), "still waiting for DONE");
+    assert_eq!(tx.handle_done(&mut sessions, plan.msg_id), Some(true));
+}
+
 #[test]
 fn nack_for_an_unknown_message_is_ignored() {
     let mut sessions = SessionManager::new();

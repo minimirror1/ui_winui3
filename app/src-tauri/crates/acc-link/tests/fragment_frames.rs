@@ -16,6 +16,13 @@ fn constants_match_the_csharp_source() {
     assert_eq!(fragment::SESSION_TIMEOUT_MS, 30_000);
     assert_eq!(fragment::NACK_INTERVAL_MS, 200);
     assert_eq!(fragment::MAX_NACK_ROUNDS, 10);
+    // NP = 49 holds a 7-byte NACK shell plus 21 two-byte indices, and not 22.
+    assert_eq!(fragment::MAX_NACK_INDICES, 21);
+    let full = NackMessage {
+        msg_id: 1,
+        missing_indices: (0..21).collect(),
+    };
+    assert_eq!(full.to_bytes().len(), 49);
 
     assert_eq!(FragmentType::Data as u8, 0x01);
     assert_eq!(FragmentType::Nack as u8, 0x02);
@@ -84,6 +91,27 @@ fn nack_golden_bytes() {
 
     assert_eq!(nack.to_bytes(), GOLDEN);
     assert_eq!(NackMessage::from_bytes(&GOLDEN), Some(nack));
+}
+
+/// The count byte is one byte: a longer list is cut to the first 255 indices so the count
+/// still matches what follows it, instead of wrapping (256 used to encode as count 0).
+#[test]
+fn nack_with_more_than_255_indices_is_truncated_not_wrapped() {
+    let nack = NackMessage {
+        msg_id: 7,
+        missing_indices: (0..300).collect(),
+    };
+
+    let bytes = nack.to_bytes();
+    assert_eq!(bytes[4], 255);
+    assert_eq!(bytes.len(), 5 + 255 * 2 + 2);
+    assert_eq!(
+        NackMessage::from_bytes(&bytes),
+        Some(NackMessage {
+            msg_id: 7,
+            missing_indices: (0..255).collect(),
+        })
+    );
 }
 
 #[test]

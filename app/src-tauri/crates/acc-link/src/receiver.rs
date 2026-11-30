@@ -7,7 +7,7 @@
 use crate::crc16;
 use crate::fragment::{
     done, FragmentHeader, FragmentType, NackMessage, CRC_SIZE, HEADER_SIZE, MAX_MESSAGE_SIZE,
-    MAX_NACK_ROUNDS, VERSION,
+    MAX_NACK_INDICES, MAX_NACK_ROUNDS, VERSION,
 };
 use crate::session::{Millis, SessionManager};
 
@@ -133,7 +133,7 @@ pub enum RxEvent {
         dest_address: u64,
         /// Message the NACK is about.
         msg_id: u16,
-        /// Indices still missing.
+        /// Indices requested: the lowest [`MAX_NACK_INDICES`] still missing.
         missing: Vec<u16>,
         /// Encoded NACK frame.
         frame: Vec<u8>,
@@ -374,7 +374,8 @@ impl FragmentReceiver {
         });
     }
 
-    /// `SendNack`.
+    /// `SendNack`, limited to the lowest [`MAX_NACK_INDICES`] holes so the frame fits the radio;
+    /// the rest are asked for by later rounds, each of which counts toward [`MAX_NACK_ROUNDS`].
     fn send_nack(
         &mut self,
         sessions: &mut SessionManager,
@@ -382,7 +383,8 @@ impl FragmentReceiver {
         dest_address: u64,
         events: &mut Vec<RxEvent>,
     ) {
-        let missing = sessions.missing_fragments(msg_id);
+        let mut missing = sessions.missing_fragments(msg_id);
+        missing.truncate(MAX_NACK_INDICES);
         if missing.is_empty() {
             return;
         }

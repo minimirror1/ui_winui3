@@ -82,12 +82,16 @@ become values:
   `foreach` over an empty bitmap is vacuous. The receiver never opens such a session (see above).
 - **The 11th NACK round drops the session** on both sides: C# increments first, then compares
   `> MaxNackRounds`, so exactly 10 rounds are served.
+- **A NACK lists at most `MAX_NACK_INDICES` (21) holes, lowest first.** C# put every missing
+  index in one NACK; at 22+ the `7 + 2n`-byte frame exceeds DigiMesh-with-encryption `NP = 49`,
+  the XBee refuses it, and since NACKs are fire-and-forget the message silently dies. The wire
+  format is unchanged — peers just see shorter lists, and the remaining holes are NACKed by the
+  next activity-timeout round. Each instalment still counts toward `MAX_NACK_ROUNDS` on both
+  sides, so 10 rounds cover up to 210 holes (of at most 342 fragments). `NackMessage::to_bytes`
+  writes at most 255 indices instead of wrapping the one-byte count as C# did.
 
 ## Known gaps, deferred
 
-- **A NACK listing more than 255 indices wraps its count byte.** `NackMessage.ToBytes` writes
-  `(byte)MissingIndices.Length`, and a 10 KiB message is 342 fragments, so this is reachable.
-  Faithfully preserved; fixing it is a wire-format change that needs the firmware side too.
 - **A completed message can be delivered twice.** `CompleteMessage` removes the RX session and
   nothing remembers the id, so a replayed full fragment set rebuilds and re-delivers it. Pinned
   by `tests/loopback.rs::duplicates_within_a_session_are_ignored_but_a_replay_redelivers`.
