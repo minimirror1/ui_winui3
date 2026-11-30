@@ -9,6 +9,7 @@ import {
   validateHeadingParity,
   type Topic,
 } from "./loader";
+import type { ManualLanguage } from "@/i18n";
 import type { Frontmatter } from "./frontmatter";
 import { renderTopic } from "./render";
 import { releaseNotes, versionsMatch } from "../data/release-notes";
@@ -166,6 +167,7 @@ describe("validateHeadingParity", () => {
     const en = new Map([["a", new Set(["x"])]]);
 
     expect(() => validateHeadingParity(ko, en, ["a"])).toThrow(/heading anchors differ/);
+    expect(() => validateHeadingParity(ko, en, ["a"], "zh")).toThrow(/between ko \(y\) and zh \(\)/);
   });
 
   it("passes when ko/en heading anchor sets match, regardless of order", () => {
@@ -176,27 +178,39 @@ describe("validateHeadingParity", () => {
   });
 });
 
-describe("the real ko/en topic set", () => {
-  it("loads the same 17 topic ids for ko and en", () => {
+describe("the real ko/en/zh topic set", () => {
+  it("loads the same 17 topic ids for ko, en and zh", () => {
     expect(getAllTopics("ko")).toHaveLength(17);
-    expect(getAllTopics("ko").map((t) => t.id).sort()).toEqual(
-      getAllTopics("en").map((t) => t.id).sort(),
-    );
-  });
-
-  it("keeps section/parent/order/since/screens identical between ko and en", () => {
-    for (const koTopic of getAllTopics("ko")) {
-      const enTopic = getTopic("en", koTopic.id)!;
-      expect(enTopic.section).toBe(koTopic.section);
-      expect(enTopic.parent).toBe(koTopic.parent);
-      expect(enTopic.order).toBe(koTopic.order);
-      expect(enTopic.since).toBe(koTopic.since);
-      expect(enTopic.screens).toEqual(koTopic.screens);
+    for (const lang of ["en", "zh"] as const) {
+      expect(getAllTopics(lang).map((t) => t.id).sort()).toEqual(getAllTopics("ko").map((t) => t.id).sort());
     }
   });
 
-  it("covers every screen key in both languages", () => {
-    for (const lang of ["ko", "en"] as const) {
+  it("keeps section/parent/order/since/screens and keyword anchors identical between ko, en and zh", () => {
+    for (const koTopic of getAllTopics("ko")) {
+      for (const lang of ["en", "zh"] as const) {
+        const other = getTopic(lang, koTopic.id)!;
+        expect(other.section).toBe(koTopic.section);
+        expect(other.parent).toBe(koTopic.parent);
+        expect(other.order).toBe(koTopic.order);
+        expect(other.since).toBe(koTopic.since);
+        expect(other.screens).toEqual(koTopic.screens);
+      }
+      const zhTopic = getTopic("zh", koTopic.id)!;
+      expect(zhTopic.keywords.map((k) => k.anchor), koTopic.id).toEqual(koTopic.keywords.map((k) => k.anchor));
+    }
+  });
+
+  it("translates every zh topic: a Chinese title and no Hangul outside anchors and link targets", () => {
+    for (const topic of getAllTopics("zh")) {
+      expect(topic.title, topic.id).toMatch(/\p{Script=Han}/u);
+      const prose = topic.body.replace(/\{#[^}]+\}/g, "").replace(/\]\((?:manual:[^)\s]*|#[^)\s]*)\)/g, "]()");
+      expect(prose, topic.id).not.toMatch(/\p{Script=Hangul}/u);
+    }
+  });
+
+  it("covers every screen key in every language", () => {
+    for (const lang of ["ko", "en", "zh"] as const) {
       const topics = getAllTopics(lang);
       for (const key of SCREEN_KEYS) {
         expect(topics.some((topic) => topic.screens.includes(key))).toBe(true);
@@ -205,7 +219,7 @@ describe("the real ko/en topic set", () => {
   });
 
   it("nests device-power/device-files/device-inspect under device-detail, and stop-all under getting-started", () => {
-    for (const lang of ["ko", "en"] as const) {
+    for (const lang of ["ko", "en", "zh"] as const) {
       expect(getTopic(lang, "device-power")?.parent).toBe("device-detail");
       expect(getTopic(lang, "device-files")?.parent).toBe("device-detail");
       expect(getTopic(lang, "device-inspect")?.parent).toBe("device-detail");
@@ -218,10 +232,11 @@ describe("the real ko/en topic set", () => {
     expect(getTopicForScreen("ko", "dashboard")?.id).toBe("dashboard");
     expect(getTopicForScreen("ko", "device/inspect")?.id).toBe("device-inspect");
     expect(getTopicForScreen("en", "setup/server")?.id).toBe("server-setup");
+    expect(getTopicForScreen("zh", "device/power")?.id).toBe("device-power");
   });
 
-  it("every keyword anchor and manual: link resolves, in both languages", () => {
-    for (const lang of ["ko", "en"] as const) {
+  it("every keyword anchor and manual: link resolves, in every language", () => {
+    for (const lang of ["ko", "en", "zh"] as const) {
       const topics = new Map(getAllTopics(lang).map((t) => [t.id, t]));
       const headings = new Map(
         getAllTopics(lang).map((t) => [t.id, new Set(renderTopic(t.body, lang).headings.map((h) => h.id))]),
@@ -233,7 +248,7 @@ describe("the real ko/en topic set", () => {
   it("every `since:` frontmatter and `> [!SINCE x.y.z]` callout names a version in the release notes", () => {
     const callout = /^ {0,3}>[ \t]?\[!SINCE[ \t]+(\d+\.\d+\.\d+)\]/gm;
     const used = new Map<string, string[]>();
-    for (const lang of ["ko", "en"] as const) {
+    for (const lang of ["ko", "en", "zh"] as const) {
       for (const t of getAllTopics(lang)) {
         const versions = [t.since, ...[...t.body.matchAll(callout)].map((m) => m[1])];
         for (const version of versions) {
@@ -254,13 +269,20 @@ describe("the real ko/en topic set", () => {
     }
   });
 
-  it("ko/en heading anchor sets are identical per topic", () => {
-    const headingsFor = (lang: "ko" | "en") =>
-      new Map(getAllTopics(lang).map((t) => [t.id, new Set(renderTopic(t.body, lang).headings.map((h) => h.id))]));
+  it("ko/en/zh heading anchors are identical per topic, in the same order", () => {
+    const headingsFor = (lang: ManualLanguage) =>
+      new Map(getAllTopics(lang).map((t) => [t.id, renderTopic(t.body, lang).headings.map((h) => h.id)]));
     const koHeadings = headingsFor("ko");
-    const enHeadings = headingsFor("en");
-
-    expect(() => validateHeadingParity(koHeadings, enHeadings, koHeadings.keys())).not.toThrow();
+    for (const lang of ["en", "zh"] as const) {
+      const otherHeadings = headingsFor(lang);
+      const asSets = (headings: Map<string, string[]>) => new Map([...headings].map(([id, h]) => [id, new Set(h)]));
+      expect(() => validateHeadingParity(asSets(koHeadings), asSets(otherHeadings), koHeadings.keys(), lang)).not.toThrow();
+      if (lang === "zh") {
+        for (const [id, anchors] of koHeadings) {
+          expect(otherHeadings.get(id), id).toEqual(anchors);
+        }
+      }
+    }
   });
 
   it("the app-settings topic documents updates in both languages", () => {

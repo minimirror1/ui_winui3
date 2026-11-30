@@ -221,20 +221,21 @@ export function validateAnchors(
   }
 }
 
-/** Validates that every shared topic id has the exact same set of heading anchors in ko and en. */
+/** Validates that every shared topic id has the exact same set of heading anchors in `ko` and `other`. */
 export function validateHeadingParity(
   koHeadings: Map<string, Set<string>>,
-  enHeadings: Map<string, Set<string>>,
+  otherHeadings: Map<string, Set<string>>,
   topicIds: Iterable<string>,
+  otherLang: ManualLanguage = "en",
 ): void {
   for (const id of topicIds) {
     const koSet = koHeadings.get(id) ?? new Set<string>();
-    const enSet = enHeadings.get(id) ?? new Set<string>();
-    const onlyInKo = [...koSet].filter((anchor) => !enSet.has(anchor)).sort();
-    const onlyInEn = [...enSet].filter((anchor) => !koSet.has(anchor)).sort();
-    if (onlyInKo.length > 0 || onlyInEn.length > 0) {
+    const otherSet = otherHeadings.get(id) ?? new Set<string>();
+    const onlyInKo = [...koSet].filter((anchor) => !otherSet.has(anchor)).sort();
+    const onlyInOther = [...otherSet].filter((anchor) => !koSet.has(anchor)).sort();
+    if (onlyInKo.length > 0 || onlyInOther.length > 0) {
       throw new Error(
-        `manual topic "${id}": heading anchors differ between ko (${onlyInKo}) and en (${onlyInEn})`,
+        `manual topic "${id}": heading anchors differ between ko (${onlyInKo}) and ${otherLang} (${onlyInOther})`,
       );
     }
   }
@@ -251,24 +252,26 @@ function buildHeadingsByTopic(topics: Map<string, Topic>, lang: ManualLanguage):
   return headings;
 }
 
-function validateParity(ko: Map<string, Topic>, en: Map<string, Topic>): void {
+function validateParity(ko: Map<string, Topic>, other: Map<string, Topic>, otherLang: ManualLanguage): void {
   const koIds = [...ko.keys()].sort();
-  const enIds = [...en.keys()].sort();
-  const onlyInKo = koIds.filter((id) => !en.has(id));
-  const onlyInEn = enIds.filter((id) => !ko.has(id));
-  if (onlyInKo.length > 0 || onlyInEn.length > 0) {
-    throw new Error(`manual: ko/en topic ids differ — onlyInKo: ${onlyInKo}, onlyInEn: ${onlyInEn}`);
+  const otherIds = [...other.keys()].sort();
+  const onlyInKo = koIds.filter((id) => !other.has(id));
+  const onlyInOther = otherIds.filter((id) => !ko.has(id));
+  if (onlyInKo.length > 0 || onlyInOther.length > 0) {
+    throw new Error(
+      `manual: ko/${otherLang} topic ids differ — onlyInKo: ${onlyInKo}, onlyIn${otherLang}: ${onlyInOther}`,
+    );
   }
 
   for (const id of koIds) {
     const a = ko.get(id)!;
-    const b = en.get(id)!;
+    const b = other.get(id)!;
     const fields: (keyof Topic)[] = ["section", "parent", "order", "since", "screens"];
     for (const field of fields) {
       const left = JSON.stringify(a[field]);
       const right = JSON.stringify(b[field]);
       if (left !== right) {
-        throw new Error(`manual topic "${id}": "${field}" differs between ko (${left}) and en (${right})`);
+        throw new Error(`manual topic "${id}": "${field}" differs between ko (${left}) and ${otherLang} (${right})`);
       }
     }
   }
@@ -283,21 +286,31 @@ const enModules = import.meta.glob("./en/*.md", { query: "?raw", import: "defaul
   string
 >;
 
+const zhModules = import.meta.glob("./zh/*.md", { query: "?raw", import: "default", eager: true }) as Record<
+  string,
+  string
+>;
+
 const TOPICS_BY_LANG: Record<ManualLanguage, Map<string, Topic>> = {
   ko: loadLanguage(koModules, "ko"),
   en: loadLanguage(enModules, "en"),
+  zh: loadLanguage(zhModules, "zh"),
 };
 
-validateParity(TOPICS_BY_LANG.ko, TOPICS_BY_LANG.en);
+validateParity(TOPICS_BY_LANG.ko, TOPICS_BY_LANG.en, "en");
+validateParity(TOPICS_BY_LANG.ko, TOPICS_BY_LANG.zh, "zh");
 
 const HEADINGS_BY_LANG: Record<ManualLanguage, Map<string, Set<string>>> = {
   ko: buildHeadingsByTopic(TOPICS_BY_LANG.ko, "ko"),
   en: buildHeadingsByTopic(TOPICS_BY_LANG.en, "en"),
+  zh: buildHeadingsByTopic(TOPICS_BY_LANG.zh, "zh"),
 };
 
 validateAnchors(TOPICS_BY_LANG.ko, HEADINGS_BY_LANG.ko, "ko");
 validateAnchors(TOPICS_BY_LANG.en, HEADINGS_BY_LANG.en, "en");
-validateHeadingParity(HEADINGS_BY_LANG.ko, HEADINGS_BY_LANG.en, TOPICS_BY_LANG.ko.keys());
+validateAnchors(TOPICS_BY_LANG.zh, HEADINGS_BY_LANG.zh, "zh");
+validateHeadingParity(HEADINGS_BY_LANG.ko, HEADINGS_BY_LANG.en, TOPICS_BY_LANG.ko.keys(), "en");
+validateHeadingParity(HEADINGS_BY_LANG.ko, HEADINGS_BY_LANG.zh, TOPICS_BY_LANG.ko.keys(), "zh");
 
 export function getAllTopics(lang: ManualLanguage): Topic[] {
   return [...TOPICS_BY_LANG[lang].values()];

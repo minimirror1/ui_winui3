@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { ManualLanguage } from "@/i18n";
-import { getGuide } from "@/manual/guides";
+import { getGuide, toGuideLanguage } from "@/manual/guides";
 import { AnnotatedImage } from "./AnnotatedImage";
 
 /**
@@ -28,7 +28,7 @@ export function ManualGuideSlots({
     <>
       {slots.map((slot, i) => {
         const { guide } = getGuide(slot.dataset.manualGuide ?? "");
-        return guide ? createPortal(<AnnotatedImage guide={guide} lang={lang} />, slot, `${i}-${guide.id}`) : null;
+        return guide ? createPortal(<AnnotatedImage guide={guide} lang={toGuideLanguage(lang)} />, slot, `${i}-${guide.id}`) : null;
       })}
     </>
   );

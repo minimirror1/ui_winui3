@@ -141,6 +141,18 @@ describe("ManualTopicPage — language", () => {
     expect(title()).toBe(getTopic("ko", "device-power")!.title);
   });
 
+  it("renders the Chinese topic when the app is in Chinese", async () => {
+    renderAt("/manual/troubleshooting");
+
+    await act(async () => {
+      await i18n.changeLanguage("zh");
+    });
+
+    expect(title()).toBe(getTopic("zh", "troubleshooting")!.title);
+    expect(title()).toBe("故障排除");
+    expect(location()).toBe("/manual/troubleshooting");
+  });
+
   it("opens an English topic directly when the app is in English", async () => {
     await act(async () => {
       await i18n.changeLanguage("en");

@@ -1,5 +1,5 @@
 import type { ManualLanguage } from "@/i18n";
-import { getGuide, GUIDE_FENCE_RE } from "./guides";
+import { getGuide, GUIDE_FENCE_RE, toGuideLanguage } from "./guides";
 import { getAllTopics, type Topic } from "./loader";
 import { renderTopic } from "./render";
 import { foldText, makeSnippet } from "./highlight";
@@ -14,8 +14,10 @@ import { synonymVariants } from "./synonyms";
  * it occurs in adds its tier weight — the tiers are orders of magnitude apart, so a title match
  * always outranks a keyword match, which outranks a heading match, which outranks body text.
  * Synonym variants (`synonyms.ts`) and, for an unknown Latin word, close vocabulary words (typos)
- * score at a discount; if the current language finds nothing, the other language's manual is
- * searched and its hits are mapped to the same topic/section here (`viaOtherLang`).
+ * score at a discount. Chinese has no spaces: when a query finds nothing, a run of 4+ Han characters
+ * is retried as its two-character words (「固件更新」 → 固件 + 更新), which the text may not have
+ * side by side. If the current language still finds nothing, the other language's manual (English for ko/zh, Korean
+ * for en) is searched and its hits are mapped to the same topic/section here (`viaOtherLang`).
  */
 
 const TIER = { title: 1000, keyword: 100, heading: 10, body: 1 } as const;
@@ -83,7 +85,7 @@ function splitSections(topic: Topic, lang: ManualLanguage): SectionEntry[] {
   const raw: { anchor?: string; heading?: string; lines: string[] }[] = [{ lines: [] }];
   // A ```guide block is indexed as its step texts, not as its `id:` line.
   const body = topic.body.replace(GUIDE_FENCE_RE, (_, id: string) =>
-    (getGuide(id).guide?.steps ?? []).map((step) => step.text[lang]).join("\n"),
+    (getGuide(id).guide?.steps ?? []).map((step) => step.text[toGuideLanguage(lang)]).join("\n"),
   );
   for (const line of body.split(/\r?\n/)) {
     const match = HEADING_LINE_RE.exec(line);
@@ -209,6 +211,30 @@ function scoreSection(entry: TopicEntry, section: SectionEntry, matchers: Matche
   return total;
 }
 
+/**
+ * The query with each run of 4+ Han characters cut into two-character pieces (an odd last character
+ * joins the last piece: 「串口监视器」 → 串口 + 监视器) — most Chinese UI terms are two-character
+ * words. `null` when no word was cut.
+ */
+function hanSplitVariant(words: string[]): string[] | null {
+  let cut = false;
+  const pieces = words.flatMap((word) => {
+    if (word.length < 4 || !/^\p{Script=Han}+$/u.test(word)) {
+      return [word];
+    }
+    cut = true;
+    const parts: string[] = [];
+    for (let at = 0; at < word.length; at += 2) {
+      parts.push(word.slice(at, at + 2));
+    }
+    if (parts[parts.length - 1].length === 1) {
+      parts[parts.length - 2] += parts.pop();
+    }
+    return parts;
+  });
+  return cut ? pieces : null;
+}
+
 function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i += 1) {
@@ -253,14 +279,16 @@ export interface SearchHit {
   viaOtherLang: boolean;
 }
 
-function searchIndex(index: LangIndex, query: string): SearchHit[] {
+function searchIndex(index: LangIndex, query: string, splitHan = false): SearchHit[] {
   const foldedQuery = tokenize(foldText(query)).join(" ");
   if (!foldedQuery) {
     return [];
   }
   const words = foldedQuery.split(" ");
+  const hanSplit = splitHan ? hanSplitVariant(words) : null;
   const variants: { matchers: Matcher[]; weight: number }[] = [
     { matchers: words.map((word, i) => makeMatcher(word, i === words.length - 1)), weight: 1 },
+    ...(hanSplit ? [{ matchers: hanSplit.map((word) => makeMatcher(word, false)), weight: 1 }] : []),
     ...synonymVariants(foldedQuery).map((variant) => ({
       matchers: tokenize(variant).map((word) => makeMatcher(word, false)),
       weight: SYNONYM_WEIGHT,
@@ -313,11 +341,14 @@ function leadingText(text: string, maxLength = 110): string {
 
 export function searchManual(lang: ManualLanguage, query: string): SearchHit[] {
   const index = getIndex(lang);
-  const hits = searchIndex(index, query);
+  let hits = searchIndex(index, query);
+  if (hits.length === 0 && /\p{Script=Han}{4}/u.test(query)) {
+    hits = searchIndex(index, query, true);
+  }
   if (hits.length > 0 || !query.trim()) {
     return hits;
   }
-  return searchIndex(getIndex(lang === "ko" ? "en" : "ko"), query).flatMap((foreign) => {
+  return searchIndex(getIndex(lang === "en" ? "ko" : "en"), query).flatMap((foreign) => {
     const entry = index.byId.get(foreign.id);
     if (!entry) {
       return [];

@@ -147,3 +147,51 @@ describe("searchManual", () => {
     expect(hits[0].snippet).not.toContain("server-wizard-store");
   });
 });
+
+describe("searchManual — Chinese (zh)", () => {
+  it("'串口' finds the serial topics first, by substring inside unspaced Chinese text", () => {
+    const hits = searchManual("zh", "串口");
+
+    expect(hits.slice(0, 2).map((hit) => hit.id).sort()).toEqual(["serial-connection", "serial-monitor"]);
+    expect(hits.every((hit) => !hit.viaOtherLang)).toBe(true);
+    expect(hits[0].terms).toEqual(["串口"]);
+  });
+
+  it("'继电器' finds the power tab and the relay-lock troubleshooting entry", () => {
+    const hits = searchManual("zh", "继电器");
+
+    expect(hits[0].id).toBe("device-power");
+    expect(hits.some((hit) => hit.id === "troubleshooting" && hit.anchor === "전원-잠금-거부")).toBe(true);
+    expect(hits.every((hit) => !hit.viaOtherLang)).toBe(true);
+  });
+
+  it("'固件更新' / '更新固件' match 固件 and 更新 apart when the text never has them side by side", () => {
+    for (const query of ["固件更新", "更新固件"]) {
+      const hits = searchManual("zh", query);
+
+      expect(hits.length).toBeGreaterThan(0);
+      expect(hits.every((hit) => !hit.viaOtherLang)).toBe(true);
+      expect(hits[0].terms).toEqual(expect.arrayContaining(["固件", "更新"]));
+    }
+  });
+
+  it("keeps a contiguous Han match whole — no two-character pieces when the phrase itself is found", () => {
+    const hit = searchManual("zh", "全部停止")[0];
+
+    expect(hit.id).toBe("stop-all");
+    expect(hit.terms).toEqual(["全部停止"]);
+  });
+
+  it("an error sentence typed in Chinese jumps to its troubleshooting entry", () => {
+    const hit = searchManual("zh", "端口被其他程序占用")[0];
+
+    expect(hit).toMatchObject({ id: "troubleshooting", anchor: "시리얼-포트-사용-중", viaOtherLang: false });
+  });
+
+  it("falls back to the English manual for a query only English has, mapped to the zh topic", () => {
+    const hits = searchManual("zh", "cut power");
+
+    expect(hits[0]).toMatchObject({ id: "device-power", viaOtherLang: true });
+    expect(hits[0].title).toBe(getTopic("zh", "device-power")!.title);
+  });
+});

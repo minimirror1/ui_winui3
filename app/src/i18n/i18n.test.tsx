@@ -55,10 +55,11 @@ describe("language codes", () => {
     expect(localeTag("en-US")).toBe("en-US");
   });
 
-  it("reads the English manual until a Chinese one exists", () => {
+  it("reads the manual in the UI language (Korean for anything unknown)", () => {
     expect(toManualLanguage("ko")).toBe("ko");
     expect(toManualLanguage("en")).toBe("en");
-    expect(toManualLanguage("zh")).toBe("en");
+    expect(toManualLanguage("zh")).toBe("zh");
+    expect(toManualLanguage("fr")).toBe("ko");
   });
 });
 

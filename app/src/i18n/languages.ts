@@ -18,11 +18,11 @@ export function localeTag(language: string): string {
 }
 
 /**
- * Languages the manual, its guides and the release notes are written in. Other UI languages read
- * the English manual until their own content lands (`toManualLanguage`).
+ * Languages the manual is written in — every UI language has its own manual. Guides still fall
+ * back to English for `zh` (`toGuideLanguage` in `manual/guides.ts`).
  */
-export type ManualLanguage = "ko" | "en";
+export type ManualLanguage = SupportedLanguage;
 
 export function toManualLanguage(language: string): ManualLanguage {
-  return language === "en" || language === "zh" ? "en" : "ko";
+  return isSupportedLanguage(language) ? language : "ko";
 }

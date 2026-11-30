@@ -6,7 +6,14 @@ import type { ManualLanguage } from "@/i18n";
  * natural pixels; `AnnotatedImage` draws them on an SVG overlay with the same viewBox.
  */
 
-export type LocalizedText = Record<ManualLanguage, string>;
+/** Languages guide texts are written in; `zh` reads the English texts until it has its own (`toGuideLanguage`). */
+export type GuideLanguage = "ko" | "en";
+
+export function toGuideLanguage(lang: ManualLanguage): GuideLanguage {
+  return lang === "ko" ? "ko" : "en";
+}
+
+export type LocalizedText = Record<GuideLanguage, string>;
 
 export type GuideAnnotation =
   | { type: "box"; x: number; y: number; w: number; h: number; n?: number; label?: LocalizedText }
@@ -31,7 +38,7 @@ export interface Guide {
   steps: GuideStep[];
 }
 
-const LANGS: ManualLanguage[] = ["ko", "en"];
+const LANGS: GuideLanguage[] = ["ko", "en"];
 
 const ALLOWED_KEYS: Record<GuideAnnotation["type"], string[]> = {
   box: ["type", "x", "y", "w", "h", "n", "label"],

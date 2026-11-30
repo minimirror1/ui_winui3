@@ -26,7 +26,7 @@ function headingIds(lang: ManualLanguage): Set<string> {
 }
 
 describe("troubleshootingLinks", () => {
-  it.each(["ko", "en"] as const)("every anchor in every map is a heading of the %s troubleshooting topic", (lang) => {
+  it.each(["ko", "en", "zh"] as const)("every anchor in every map is a heading of the %s troubleshooting topic", (lang) => {
     const ids = headingIds(lang);
     const missing = [...new Set(ALL_TROUBLESHOOTING_LINKS.map((target) => target.anchor))].filter(
       (anchor) => !ids.has(anchor),

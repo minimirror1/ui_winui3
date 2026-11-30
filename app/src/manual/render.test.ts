@@ -264,9 +264,9 @@ describe("renderTopic — bold before Korean particle (emStrongMask flanking fix
   });
 });
 
-describe("renderTopic — real ko/en corpus", () => {
+describe("renderTopic — real ko/en/zh corpus", () => {
   it("renders every topic in both languages without throwing, and drops its duplicate H1 title", () => {
-    for (const lang of ["ko", "en"] as const) {
+    for (const lang of ["ko", "en", "zh"] as const) {
       for (const topic of getAllTopics(lang)) {
         const { html } = renderTopic(topic.body, lang, topic.title);
         expect(html).not.toMatch(/<h1[ >]/);
@@ -274,11 +274,11 @@ describe("renderTopic — real ko/en corpus", () => {
     }
   });
 
-  it("renders every ko and en topic with no literal ** outside code blocks", () => {
+  it("renders every ko, en and zh topic with no literal ** outside code blocks", () => {
     // CommonMark flanking-rule gap: a closing ** preceded by Unicode punct/symbol and
-    // followed directly by a Hangul particle would stay literal before the emStrongMask fix.
+    // followed directly by a Hangul particle (or Han character) would stay literal before the emStrongMask fix.
     // This corpus test covers all topics, not just operating-hours.
-    for (const lang of ["ko", "en"] as const) {
+    for (const lang of ["ko", "en", "zh"] as const) {
       for (const topic of getAllTopics(lang)) {
         const html = renderTopic(topic.body, lang, topic.title).html;
         // Strip <pre> and <code> blocks where ** is intentional (e.g. regex patterns,
@@ -293,7 +293,7 @@ describe("renderTopic — real ko/en corpus", () => {
   });
 
   it("renders the largest topic in each language with callouts and lists, and no raw markdown leaks", () => {
-    for (const lang of ["ko", "en"] as const) {
+    for (const lang of ["ko", "en", "zh"] as const) {
       const topics = getAllTopics(lang);
       const largest = topics.reduce((a, b) => (b.body.length > a.body.length ? b : a));
       const { html } = renderTopic(largest.body, lang, largest.title);
