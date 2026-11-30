@@ -159,6 +159,17 @@ impl ScriptedSseTransport {
         }
     }
 
+    /// One `200` connection whose body arrives as the given raw byte chunks, so a test can split
+    /// a multibyte character between reads.
+    pub fn chunked_bytes(chunks: Vec<Vec<u8>>) -> Self {
+        Self {
+            bodies: VecDeque::from([chunks]).into(),
+            request_count: AtomicUsize::new(0),
+            request: Mutex::new(None),
+            status: 200,
+        }
+    }
+
     /// A transport that rejects the subscription with `status`.
     pub fn rejecting(status: u16, body: &str) -> Self {
         Self {

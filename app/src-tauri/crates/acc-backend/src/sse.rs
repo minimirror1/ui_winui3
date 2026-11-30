@@ -147,6 +147,64 @@ impl SseEventParser {
     }
 }
 
+/// Incremental UTF-8 decoding for the SSE byte stream.
+///
+/// A network read can end inside a multibyte character, so decoding each read on its own turns
+/// the split character into U+FFFD. The decoder holds an incomplete trailing sequence (at most
+/// three bytes) until the next read completes it. For any split of the stream, the decoded
+/// output equals `String::from_utf8_lossy` of the whole stream.
+#[derive(Debug, Default)]
+pub struct Utf8ChunkDecoder {
+    pending: Vec<u8>,
+}
+
+impl Utf8ChunkDecoder {
+    /// A decoder with nothing pending.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Decodes `chunk` after any bytes held from the previous read. Invalid bytes become U+FFFD
+    /// right away. An incomplete sequence at the end is held for the next read.
+    pub fn push(&mut self, chunk: &[u8]) -> String {
+        let mut bytes = std::mem::take(&mut self.pending);
+        bytes.extend_from_slice(chunk);
+
+        let mut decoded = String::with_capacity(bytes.len());
+        let mut rest = bytes.as_slice();
+        loop {
+            match std::str::from_utf8(rest) {
+                Ok(valid) => {
+                    decoded.push_str(valid);
+                    break;
+                }
+                Err(error) => {
+                    let (valid, after) = rest.split_at(error.valid_up_to());
+                    decoded.push_str(&String::from_utf8_lossy(valid));
+                    match error.error_len() {
+                        Some(invalid) => {
+                            decoded.push(char::REPLACEMENT_CHARACTER);
+                            rest = &after[invalid..];
+                        }
+                        None => {
+                            self.pending = after.to_vec();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        decoded
+    }
+
+    /// End of stream: a sequence that never completed decodes lossily, the way
+    /// `from_utf8_lossy` treats a truncated ending.
+    pub fn finish(&mut self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned()
+    }
+}
+
 /// `TryParsePowerCommand` — reads `(object_id, action)` out of one SSE payload.
 ///
 /// The dual encoding: the backend sends either the command object directly, or an envelope
@@ -409,6 +467,7 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
         cancel: &CancellationToken,
     ) -> Result<(), TransportError> {
         let mut parser = SseEventParser::new();
+        let mut decoder = Utf8ChunkDecoder::new();
 
         loop {
             // An idle stream can sit in `next_chunk` indefinitely, so the wait itself must end on
@@ -429,7 +488,7 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
                 break;
             };
 
-            for payload in parser.push_chunk(&String::from_utf8_lossy(&chunk)) {
+            for payload in parser.push_chunk(&decoder.push(&chunk)) {
                 if cancel.is_cancelled() {
                     return Ok(());
                 }
@@ -437,7 +496,9 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
             }
         }
 
-        for payload in parser.finish() {
+        let mut payloads = parser.push_chunk(&decoder.finish());
+        payloads.extend(parser.finish());
+        for payload in payloads {
             self.handle_payload(path, &payload).await;
         }
 
@@ -510,5 +571,29 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
     fn record_error(&self, path: &str, message: &str) {
         self.traffic_tap
             .record_error(HttpMethod::Get, path, Duration::ZERO, message, Utc::now());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Utf8ChunkDecoder;
+
+    #[test]
+    fn utf8_decoder_never_holds_more_than_three_bytes() {
+        // Truncated four-byte prefixes back to back, invalid bytes, and a long valid run: fed
+        // one byte at a time and in pairs, the decoder never holds more than one incomplete
+        // sequence.
+        let bytes: &[u8] = b"\xF0\x9F\x98\xF0\x9F\x98\xF0\x9F\xFF\x80\xE3\x81\xEC\x95\x88\xF0\x9F\x98\x80\xF0\x9F\x98";
+
+        for size in 1..=2 {
+            let mut decoder = Utf8ChunkDecoder::new();
+            for chunk in bytes.chunks(size) {
+                decoder.push(chunk);
+                assert!(decoder.pending.len() <= 3, "{:?}", decoder.pending);
+            }
+            assert_eq!(decoder.pending, b"\xF0\x9F\x98");
+            assert_eq!(decoder.finish(), "\u{FFFD}");
+            assert!(decoder.pending.is_empty());
+        }
     }
 }

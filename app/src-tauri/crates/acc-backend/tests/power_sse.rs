@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acc_backend::sse::{
-    parse_power_command, BackendPowerSseService, SseEventParser, DEFAULT_IDLE_TIMEOUT,
-    DEFAULT_RECONNECT_DELAY, ERROR_BODY_CAP, ERROR_BODY_TRUNCATED_MARKER,
+    parse_power_command, BackendPowerSseService, SseEventParser, Utf8ChunkDecoder,
+    DEFAULT_IDLE_TIMEOUT, DEFAULT_RECONNECT_DELAY, ERROR_BODY_CAP, ERROR_BODY_TRUNCATED_MARKER,
 };
 use acc_backend::traffic::BackendTrafficPhase;
 use acc_backend::{BackendTrafficTap, HttpMethod};
@@ -181,6 +181,53 @@ async fn start_forwards_power_status_on_to_mapped_device_as_power_ctrl() {
     .await;
 
     assert_eq!(sink.sent()[0].0, 2);
+    assert_eq!(sink.sent()[0].1, POWER_CTRL_ON);
+}
+
+/// t19-c6a: a network read can end in the middle of a multibyte character. The read loop must
+/// carry the partial bytes into the next read instead of decoding each read on its own, which
+/// turned the split character into U+FFFD.
+#[tokio::test]
+async fn a_korean_name_split_mid_character_across_reads_arrives_intact() {
+    let event =
+        "data: {\"power_status\":\"ON\",\"object_id\":\"obj-1\",\"name\":\"전원 장치 😀\"}\n\n";
+    let bytes = event.as_bytes();
+    // `전` is three bytes; cut after its first byte.
+    let cut = event.find('전').expect("the event holds the name") + 1;
+    let transport = Arc::new(ScriptedSseTransport::chunked_bytes(vec![
+        bytes[..cut].to_vec(),
+        bytes[cut..].to_vec(),
+    ]));
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let service = Arc::new(
+        BackendPowerSseService::new(
+            transport,
+            test_config_with_mapping("https://example.invalid", 2, "obj-1"),
+            tap_handle(&tap),
+            Some(Arc::clone(&sink)),
+        )
+        .with_reconnect_delay(Duration::from_millis(10)),
+    );
+
+    let sink_probe = Arc::clone(&sink);
+    run_until(service, "one forwarded packet", move || {
+        sink_probe.sent().len() == 1
+    })
+    .await;
+
+    let expected = format!("SSE data: {}", &event["data: ".len()..event.len() - 2]);
+    let entries = tap.entries();
+    assert!(
+        entries.iter().any(|entry| entry.message == expected),
+        "{entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .all(|entry| !entry.message.contains('\u{FFFD}')),
+        "{entries:?}"
+    );
     assert_eq!(sink.sent()[0].1, POWER_CTRL_ON);
 }
 
@@ -472,6 +519,99 @@ fn event_parser_handles_chunk_boundaries_anywhere() {
     // The `\n` completing a `\r\n` split across chunks must not end a second, empty line.
     assert!(parser.push_chunk("\n").is_empty());
     assert_eq!(parser.push_chunk("\r\n"), ["split"]);
+}
+
+/// The read loop's decoding path: each read through the UTF-8 decoder into the parser, then at
+/// end of stream the decoder's leftovers before the parser's own flush.
+fn decode_and_parse(chunks: &[&[u8]]) -> Vec<String> {
+    let mut decoder = Utf8ChunkDecoder::new();
+    let mut parser = SseEventParser::new();
+    let mut payloads = Vec::new();
+    for chunk in chunks {
+        payloads.extend(parser.push_chunk(&decoder.push(chunk)));
+    }
+    payloads.extend(parser.push_chunk(&decoder.finish()));
+    payloads.extend(parser.finish());
+    payloads
+}
+
+/// Every way to cut `bytes` into one, two or three pieces, plus fixed-size chunkings of 1..=4.
+fn every_split(bytes: &[u8]) -> Vec<Vec<&[u8]>> {
+    let mut splits = vec![vec![bytes]];
+    for first in 0..=bytes.len() {
+        splits.push(vec![&bytes[..first], &bytes[first..]]);
+        for second in first..=bytes.len() {
+            splits.push(vec![
+                &bytes[..first],
+                &bytes[first..second],
+                &bytes[second..],
+            ]);
+        }
+    }
+    for size in 1..=4 {
+        splits.push(bytes.chunks(size).collect());
+    }
+    splits
+}
+
+#[test]
+fn multibyte_characters_survive_every_chunk_boundary() {
+    let bytes = "data: 안녕 世界 😀\n\n".as_bytes();
+
+    for chunks in every_split(bytes) {
+        assert_eq!(decode_and_parse(&chunks), ["안녕 世界 😀"], "{chunks:?}");
+    }
+}
+
+#[test]
+fn malformed_bytes_decode_like_from_utf8_lossy_and_parsing_continues() {
+    // 0xFF never appears in UTF-8, 0x80 is a lone continuation byte, and E3 81 is a truncated
+    // three-byte sequence cut short by ASCII.
+    let bytes: &[u8] = b"data: a\xFFb\x80c\xE3\x81Zd\n\ndata: \xEB\x81\x9D\n\n";
+    let lossy = String::from_utf8_lossy(bytes);
+    let expected: Vec<String> = SseEventParser::new().push_chunk(&lossy);
+    assert_eq!(expected, ["a\u{FFFD}b\u{FFFD}c\u{FFFD}Zd", "끝"]);
+
+    for chunks in every_split(bytes) {
+        assert_eq!(decode_and_parse(&chunks), expected, "{chunks:?}");
+    }
+}
+
+#[test]
+fn decoded_text_equals_from_utf8_lossy_for_any_split() {
+    let corpus: &[&[u8]] = &[
+        "plain ascii".as_bytes(),
+        "안녕 世界 😀".as_bytes(),
+        b"\xFF\xFE\x80\x80",
+        b"\xF0\x9F\x98\xF0\x9F\x98\x80",
+        b"\xE3\x81\xE3\x81\x82",
+        b"\xED\xA0\x80 surrogate",
+        b"\xC0\xAF overlong",
+        b"tail \xF0\x9F",
+    ];
+
+    for bytes in corpus {
+        let expected = String::from_utf8_lossy(bytes);
+        for chunks in every_split(bytes) {
+            let mut decoder = Utf8ChunkDecoder::new();
+            let mut decoded: String = chunks.iter().map(|chunk| decoder.push(chunk)).collect();
+            decoded.push_str(&decoder.finish());
+            assert_eq!(decoded, expected, "{chunks:?}");
+        }
+    }
+}
+
+#[test]
+fn a_partial_sequence_left_at_end_of_stream_flushes_as_one_replacement_character() {
+    let mut decoder = Utf8ChunkDecoder::new();
+    assert_eq!(decoder.push(b"x\xF0\x9F\x98"), "x");
+    assert_eq!(decoder.finish(), "\u{FFFD}");
+    assert_eq!(decoder.finish(), "", "finish leaves nothing behind");
+
+    assert_eq!(
+        decode_and_parse(&[b"data: x\xF0", b"\x9F\x98"]),
+        ["x\u{FFFD}"]
+    );
 }
 
 #[test]
