@@ -108,7 +108,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         // theme-contrast.test.ts) instead of staying full blue; the base fills (primary and danger) are left
         // out above because `cn` has no twMerge, so two bg utilities would race on CSS order (t19-c17b, c18a).
         pending && variant === "default" && "bg-primary-subtle text-primary",
-        pending && variant === "danger" && "bg-muted text-muted-foreground",
+        // A busy danger mutes the same way: --danger label/spinner on the pale --danger-subtle (t19-c18b).
+        pending && variant === "danger" && "bg-[var(--danger-subtle)] text-[color:var(--danger)]",
         pending && (variant === "outline" || variant === "ghost") && "text-muted-foreground",
         pending && !hasSlot && "relative",
         className,

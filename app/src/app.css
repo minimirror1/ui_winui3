@@ -273,6 +273,9 @@
      label. `.dark` keeps #f87171 with a dark label. */
   --danger: #c42b1c; /* variant="danger" Button (stop-all) */
   --danger-foreground: 0 0% 100%; /* label on a `variant="danger"` Button */
+  /* Busy danger Button fill (t19-c18b): a pale red under a --danger label/spinner, so a stop in flight reads as
+     "the red action, working" rather than an enabled red fill or a neutral grey. 4.95:1 light / 5.44:1 dark. */
+  --danger-subtle: #fdecea;
   /* --conn-caution-fg is the only pending/caution color already in the file (#9d5d00 light /
      #fce100 dark via the .dark override below) — alias it one-directionally rather than
      re-pointing it, to avoid a var() cycle. Not used to recolor any existing UI yet. */
@@ -414,6 +417,7 @@
   --status-offline: #999999;
   --danger: #f87171;
   --danger-foreground: 240 10% 4%;
+  --danger-subtle: #3a1f1f;
 
   /* The WinUI status hex, bright enough on the dark surfaces; :root has darker light-theme text
      variants. Badge fills keep the black --ops-status-badge-fg label here. */

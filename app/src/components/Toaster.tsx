@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, CircleX, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +8,7 @@ import { useToastStore, type Toast, type ToastVariant } from "@/stores/toastStor
 
 /** How many toasts show at once from xl up; the rest wait behind a "+N" line. */
 export const MAX_VISIBLE_TOASTS = 3;
-/** Below xl (the 960-wide window) the stack would cover the page's middle-right column: two at most (t19-c17b). */
+/** Below xl (the 960×600 window) every docked row takes height from the page, so two at most (t19-c17b, c18b). */
 export const MAX_VISIBLE_TOASTS_NARROW = 2;
 /**
  * A plain info/success toast (no action, not persistent) that a newer toast has arrived behind is folded into
@@ -25,6 +24,9 @@ function subscribeXl(onChange: () => void) {
   return () => list.removeEventListener("change", onChange);
 }
 const isXl = () => window.matchMedia(XL_QUERY).matches;
+
+/** Which toasts take a visible slot first: errors, then warnings, then the rest; newest first within a rank. */
+const PRIORITY: Record<ToastVariant, number> = { error: 2, warning: 1, info: 0, success: 0 };
 
 /** Folds into "+N" once a newer toast exists (see COLLAPSED_DISMISS_MS). */
 function isCollapsible(toast: Toast): boolean {
@@ -72,11 +74,14 @@ const VARIANT_STYLE: Record<ToastVariant, { icon: LucideIcon; border: string; ic
 };
 
 /**
- * Minimal shadcn/sonner-style toast stack — no new dependency, matching `components/ui/dialog.tsx`
- * and friends' no-Radix convention. Mounted once in `App.tsx`; renders whatever `useToastStore`
- * holds. Errors are `role="alert"` and stay until dismissed; the other variants are
- * `role="status"` and auto-dismiss, with the countdown paused while the toast is hovered or holds
- * focus (WCAG 2.2.1).
+ * Minimal shadcn/sonner-style toast list — no new dependency, matching `components/ui/dialog.tsx`
+ * and friends' no-Radix convention. Renders whatever `useToastStore` holds. Errors are `role="alert"` and stay
+ * until dismissed; the other variants are `role="status"` and auto-dismiss, with the countdown paused while the
+ * toast is hovered or holds focus (WCAG 2.2.1).
+ *
+ * Docked, not floating (t19-c18b): this is an in-flow strip that the shell (`AppShell`, under `<main>`) and the
+ * detached serial-monitor window place at the bottom of their content column. It takes layout height, so the
+ * page above shrinks instead of being covered — see `components/TOASTS.md` for the decision and the alternatives.
  */
 export function Toaster() {
   const { t } = useTranslation();
@@ -97,40 +102,36 @@ export function Toaster() {
     return () => clearTimeout(timer);
   }, [collapsedKey, dismiss]);
 
-  if (toasts.length === 0) {
-    return null;
-  }
-
-  // Newest first, at most `max` of the unfolded ones; the older ones wait (their countdown starts once shown)
-  // behind a "+N" line, so a burst cannot grow the stack over the page.
+  // Priority then recency, at most `max` of the unfolded ones: an error keeps its slot over newer warnings and
+  // info. The rest wait (their countdown starts once shown) behind a "+N" line.
   const visible = toasts
     .filter((toast) => !collapsedIds.includes(toast.id))
-    .slice(-max)
-    .reverse();
+    .sort((a, b) => PRIORITY[b.variant] - PRIORITY[a.variant] || b.id - a.id)
+    .slice(0, max);
   const hidden = toasts.length - visible.length;
 
-  // Bottom right, lifted clear of the pages' pinned write/transport bars (t19-c16b): the top-right stack of
-  // t19-c15b sat on the pane headers and their actions at 960×600, and a stack on the bottom edge covered the bars.
-  // The band in between is scrollable page body. Newest sits nearest the corner (column-reverse), the "+N" line on
-  // top; narrower below xl. The stack itself lets clicks through (only the toasts take them).
-  // t19-c17b: bottom-34 + w-72 below xl came out of a per-page box-intersection sweep at 960×600 (audit
-  // ux-audit-2026-12-01-c17b/overlap.md): no lift is overlap-free there, but this one leaves the card Stop, power
-  // Apply ON, the scan-range inputs and the file-info change-file button uncovered.
-  return createPortal(
+  // Always mounted, 0 high when empty; the row track grows to the content (animated only without reduced motion).
+  // `shrink-0`: the page's scroll area above gives up the height, so its sticky bottom bars (write bar, transport
+  // bar) ride up with its bottom edge and stay visible.
+  return (
     <div
       data-toaster=""
-      className="pointer-events-none fixed bottom-34 right-4 z-[100] flex w-72 max-w-[calc(100vw-2rem)] flex-col-reverse items-end gap-2 xl:w-sm"
-    >
-      {visible.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
-      ))}
-      {hidden > 0 && (
-        <p className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground shadow-surface">
-          {t("Toast_MoreHidden", { count: hidden })}
-        </p>
+      className={cn(
+        "grid shrink-0 motion-safe:transition-[grid-template-rows] motion-safe:duration-200",
+        visible.length > 0 ? "grid-rows-[1fr] border-t border-border bg-canvas" : "grid-rows-[0fr]",
       )}
-    </div>,
-    document.body,
+    >
+      <div className="min-h-0 overflow-hidden">
+        {visible.length > 0 && (
+          <div className="flex flex-col gap-1.5 px-4 py-2">
+            {visible.map((toast) => (
+              <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
+            ))}
+            {hidden > 0 && <p className="text-xs text-muted-foreground">{t("Toast_MoreHidden", { count: hidden })}</p>}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -171,7 +172,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
       onFocus={() => setFocused(true)}
       onBlur={handleBlur}
       className={cn(
-        "pointer-events-auto flex w-full items-start gap-2 rounded-lg border border-l-4 border-border bg-background p-3 text-sm text-foreground shadow-lg",
+        "flex w-full items-start gap-2 rounded-lg border border-l-4 border-border bg-card px-3 py-2 text-sm text-foreground shadow-surface",
         style.border,
       )}
     >

@@ -207,6 +207,30 @@ describe("components/ui — Button pending / succeeded (t19-c15b)", () => {
     expect(busy).toEqual(expect.arrayContaining(["h-9", "px-3", "text-sm"]));
   });
 
+  it("a pending danger drops the full red fill for the muted --danger-subtle pair, same box (t19-c18b)", () => {
+    const { rerender } = render(
+      <Button icon={icon} variant="danger">
+        Stop
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Stop" });
+    expect(classesOf(button)).toEqual(expect.arrayContaining(["bg-[var(--danger)]", "text-danger-foreground"]));
+
+    rerender(
+      <Button icon={icon} variant="danger" pending>
+        Stop
+      </Button>,
+    );
+    const busy = classesOf(button);
+    expect(busy).toEqual(expect.arrayContaining(["bg-[var(--danger-subtle)]", "text-[color:var(--danger)]"]));
+    expect(busy).not.toContain("bg-[var(--danger)]");
+    expect(busy).not.toContain("text-danger-foreground");
+    expect(busy).not.toContain("bg-muted");
+    expect(button.querySelector("[data-pending-spinner]")).not.toBeNull();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(busy).toEqual(expect.arrayContaining(["h-9", "px-3", "text-sm"]));
+  });
+
   it("succeeded shows a success-tinted check in the icon slot; pending wins over it", () => {
     const { rerender } = render(
       <Button icon={icon} variant="outline" succeeded>

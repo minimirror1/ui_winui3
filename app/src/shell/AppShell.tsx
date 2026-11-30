@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { LayoutDashboard, Settings as SettingsIcon, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { Toaster } from "@/components/Toaster";
 import { HelpSheet } from "@/components/HelpSheet";
 import { useLeaveGuard } from "@/components/useLeaveGuard";
 import { useTimeSyncEvents } from "@/routes/dashboard/useTimeSyncEvents";
@@ -102,11 +103,15 @@ export function AppShell() {
           <MotionTransferIndicator onNavigate={guardedGo} />
           <SidebarTrafficIndicators onNavigate={guardedGo} />
         </nav>
-        <main className="flex-1 overflow-auto p-4">
-          <ErrorBoundary resetKey={pathname}>
-            <Outlet />
-          </ErrorBoundary>
-        </main>
+        {/* The toast strip docks under the page (t19-c18b): `<main>` shrinks while toasts show, nothing floats over it. */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="min-h-0 flex-1 overflow-auto p-4">
+            <ErrorBoundary resetKey={pathname}>
+              <Outlet />
+            </ErrorBoundary>
+          </main>
+          <Toaster />
+        </div>
       </div>
       <StatusAnnouncer />
       <HelpSheet />

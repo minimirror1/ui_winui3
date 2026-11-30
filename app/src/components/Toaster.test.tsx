@@ -183,18 +183,34 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     useToastStore.setState({ toasts: [] });
   });
 
-  it("sits bottom right above the pinned bars, newest nearest the corner, at most two below xl with a +N line (t19-c17b)", () => {
+  it("is an in-flow docked strip, not a floating overlay, and is 0 high when empty (t19-c18b)", () => {
+    const { container } = render(
+      <div className="flex flex-col">
+        <main>page</main>
+        <Toaster />
+      </div>,
+    );
+    const strip = document.querySelector("[data-toaster]") as HTMLElement;
+    // Rendered where it is mounted (no portal to body), so it takes layout space after the page.
+    expect(container.contains(strip)).toBe(true);
+    expect(strip.previousElementSibling?.tagName).toBe("MAIN");
+    for (const floating of ["fixed", "absolute", "sticky", "pointer-events-none"]) {
+      expect(strip.className.split(" ")).not.toContain(floating);
+    }
+    expect(strip).toHaveClass("grid", "shrink-0", "grid-rows-[0fr]");
+    expect(strip.className).toContain("motion-safe:transition-[grid-template-rows]");
+
+    show("hello", { variant: "warning" });
+    expect(strip).toHaveClass("grid-rows-[1fr]", "border-t");
+    expect(strip).toContainElement(screen.getByRole("status"));
+  });
+
+  it("shows at most two below xl with a +N line for the rest", () => {
     render(<Toaster />);
     show("first", { variant: "warning" });
     show("second", { variant: "warning" });
     show("third", { variant: "warning" });
     show("fourth", { variant: "warning" });
-    const stack = document.querySelector("[data-toaster]") as HTMLElement;
-    // Clear of the pane headers (no top anchor) and of the pinned write/transport bars (lifted, not bottom-4).
-    expect(stack).toHaveClass("bottom-34", "right-4", "w-72", "xl:w-sm", "flex-col-reverse", "max-w-[calc(100vw-2rem)]");
-    expect(stack).toHaveClass("pointer-events-none");
-    expect(stack).not.toHaveClass("top-14");
-    expect(stack).not.toHaveClass("bottom-4");
     // jsdom's matchMedia matches nothing, i.e. the narrow (< xl) window.
     const shown = screen.getAllByRole("status").map((node) => node.textContent ?? "");
     expect(shown).toHaveLength(2);
@@ -207,6 +223,28 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     fireEvent.click(close);
     expect(screen.getByText("second")).toBeInTheDocument();
     expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+  });
+
+  it("gives an older error a slot ahead of newer warnings and info: priority, then recency (t19-c18b)", () => {
+    render(<Toaster />);
+    show("port failed", { variant: "error" });
+    show("warn one", { variant: "warning" });
+    show("warn two", { variant: "warning" });
+    show("fyi", { variant: "info" });
+
+    const strip = document.querySelector("[data-toaster]") as HTMLElement;
+    const rows = [...strip.querySelectorAll('[role="alert"], [role="status"]')].map((el) => el.textContent ?? "");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("port failed");
+    expect(rows[1]).toContain("warn two");
+    expect(screen.getByRole("alert")).toHaveTextContent("오류: port failed");
+    // "warn one" waits; "fyi" is the newest, so it does not fold, but it ranks below both warnings.
+    expect(screen.queryByText("fyi")).not.toBeInTheDocument();
+    expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "알림 닫기" })[1]);
+    expect(screen.getByText("warn one")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("port failed");
   });
 
   it("shows three from xl up", () => {

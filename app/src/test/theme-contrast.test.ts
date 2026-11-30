@@ -991,3 +991,20 @@ describe("busy primary Button (t19-c17b)", () => {
     },
   );
 });
+
+/*
+ * Busy danger Button (t19-c18b): while `pending` a danger Button mutes to --danger-subtle with its label and
+ * spinner in --danger — the primary treatment of t19-c17b — instead of the neutral grey that read as disabled.
+ */
+const C18B_TEXT_PAIRS: Pair[] = [
+  { fg: DANGER, bg: "var(--danger-subtle)", use: "pending danger Button label + spinner on its muted fill" },
+];
+
+describe("busy danger Button (t19-c18b)", () => {
+  it.each(THEMES.flatMap((theme) => C18B_TEXT_PAIRS.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` }))))(
+    "$name is at least 4.5:1",
+    ({ theme, pair }) => {
+      expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+    },
+  );
+});
