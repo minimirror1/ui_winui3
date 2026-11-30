@@ -4,27 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
-import { Kbd } from "@/components/ui/kbd";
 import { getTopic, renderTopic, useManualLang } from "@/manual";
 import { followSamePageAnchor } from "@/manual/samePageAnchor";
 import { useHelpStore } from "@/stores/helpStore";
+import { SHORTCUTS } from "@/shell/shortcuts";
+import { ShortcutKeys } from "./ShortcutKeys";
 import { ManualGuideSlots } from "./manual/ManualGuideSlots";
 import { useLeaveGuard } from "./useLeaveGuard";
-
-/**
- * Every keyboard shortcut the app actually handles (grep `keydown`/`onKeyDown` before adding one):
- * the three global ones (`useHelpHotkey`, `StopAllButton`, `useSpacePlayPause`), then the
- * screen-local ones (`ServerPane` Ctrl+Z, `WizardFrame` Alt+← / Esc, serial-monitor search Enter).
- */
-const SHORTCUTS: ReadonlyArray<{ keys: string[]; labelKey: string }> = [
-  { keys: ["F1"], labelKey: "Help_Shortcuts_F1" },
-  { keys: ["Esc"], labelKey: "Help_Shortcuts_Esc" },
-  { keys: ["Space"], labelKey: "Help_Shortcuts_Space" },
-  { keys: ["Ctrl", "Z"], labelKey: "Help_Shortcuts_CtrlZ" },
-  { keys: ["Alt", "←"], labelKey: "Help_Shortcuts_WizardBack" },
-  { keys: ["Esc"], labelKey: "Help_Shortcuts_WizardLater" },
-  { keys: ["Enter"], labelKey: "Help_Shortcuts_SerialFind" },
-];
 
 /**
  * F1 / `?`'s contextual help popup — built on the shared `Dialog` (so Esc closes it the same way
@@ -129,15 +115,10 @@ export function HelpSheet() {
               does not eat the body's height on a short window. */}
           <Disclosure summary={t("Help_Shortcuts_Title")} className="mt-3 shrink-0 [&>button]:text-xs">
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {SHORTCUTS.map(({ keys, labelKey }) => (
+              {SHORTCUTS.map(({ keys, joiner, labelKey }) => (
                 <div key={labelKey} className="contents">
                   <dt className="flex items-start gap-0.5 whitespace-nowrap">
-                    {keys.map((key, index) => (
-                      <span key={key} className="inline-flex items-center gap-0.5">
-                        {index > 0 && <span aria-hidden="true">+</span>}
-                        <Kbd>{key}</Kbd>
-                      </span>
-                    ))}
+                    <ShortcutKeys keys={keys} joiner={joiner} />
                   </dt>
                   <dd>{t(labelKey)}</dd>
                 </div>

@@ -39,6 +39,10 @@ A single line at the top of the screen gathers the summary for that device.
 The **?** (**Help**) button at the right end of the tab row opens the help for the tab that is
 currently open, and so does `F1`. Switch tabs and the help switches with it.
 
+From the keyboard, `1`–`4` open the **Playback** · **Power** · **Files** · **Inspect** tabs in
+order, and `[` / `]` move to the previous / next device like the header's **‹** / **›** (nothing
+happens at either end). They do nothing while the cursor is in an input field or a dialog is open.
+
 ## File information {#파일-정보}
 
 A summary of the motion file currently on the device.

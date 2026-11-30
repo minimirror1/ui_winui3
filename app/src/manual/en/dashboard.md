@@ -4,7 +4,7 @@ title: Overview dashboard
 section: operate
 order: 20
 summary: Read the device cards, scan for devices and manage the saved list.
-keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, play, pause, Space#단축키]
+keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키]
 screens: [dashboard]
 ---
 
@@ -66,6 +66,10 @@ has focus, `Space` presses only that button — `Space` on **Stop**, for example
 > [!NOTE]
 > `Space` only works on the **Overview** screen. It does nothing while the cursor is in an
 > input field or a dialog is open.
+
+On any screen, `?` (`Shift+/`) opens the **Keyboard shortcuts** window, which lists every shortcut
+in the app grouped by screen. Close it with `Esc` and focus goes back to where it was. It does not
+open while the cursor is in an input field or another dialog is open.
 
 ## Scan devices {#장치-검색}
 

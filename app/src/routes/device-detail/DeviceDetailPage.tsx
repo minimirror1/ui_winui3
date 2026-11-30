@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useDeviceDetailStore, type DetailMessage } from "@/stores/deviceDetailStore";
@@ -18,6 +18,7 @@ import { FileManagementTab } from "./FileManagementTab";
 import { PowerTab } from "./PowerTab";
 import { useMotorPolling } from "./useMotorPolling";
 import { useDeviceVersion } from "./useDeviceVersion";
+import { useDeviceDetailHotkeys } from "./useDeviceDetailHotkeys";
 
 const TABS = ["overview", "power", "files", "inspect"] as const;
 type DetailTab = (typeof TABS)[number];
@@ -53,7 +54,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const tab: DetailTab = isDetailTab(tabParam) ? tabParam : "overview";
-  const setTab = (next: DetailTab) => {
+  const setTab = useCallback((next: DetailTab) => {
     setSearchParams(
       (params) => {
         const updated = new URLSearchParams(params);
@@ -62,7 +63,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
       },
       { replace: true },
     );
-  };
+  }, [setSearchParams]);
 
   const device = useDeviceDetailStore((state) => state.device);
   const deviceLoadError = useDeviceDetailStore((state) => state.deviceLoadError);
@@ -95,6 +96,8 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   // Asked once per device id, whatever tab is open — the header is always on screen. Not polled;
   // see `useDeviceVersion`.
   const version = useDeviceVersion(deviceId);
+
+  useDeviceDetailHotkeys({ deviceId: device?.id, tab, tabs: TABS, onTab: setTab });
 
   return (
     <div className="space-y-4">

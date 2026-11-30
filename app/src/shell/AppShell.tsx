@@ -15,6 +15,7 @@ import { useMotionTransferEvents } from "./useMotionTransferEvents";
 import { useNavigationRequestStore } from "./navigationRequest";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
+import { ShortcutsOverlay } from "./ShortcutsOverlay";
 import { useStatusAnnouncements } from "./useStatusAnnouncements";
 
 // Selected: a --primary-subtle tint with --primary text (t19-c7a) — a solid --primary block outweighed
@@ -109,6 +110,7 @@ export function AppShell() {
       </div>
       <StatusAnnouncer />
       <HelpSheet />
+      <ShortcutsOverlay />
       {leaveDialog}
     </div>
   );

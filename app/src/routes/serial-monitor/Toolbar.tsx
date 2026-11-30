@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -20,6 +21,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { decodePacketsHex, trafficExportLog } from "@/ipc/diagnostics";
 import { useSerialMonitorStore, type TrafficFilter } from "@/stores/serialMonitorStore";
+import { useSerialMonitorHotkeys } from "./useSerialMonitorHotkeys";
 import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
 import { displayLine } from "@/lib/serialTraffic";
 import {
@@ -98,6 +100,8 @@ export function Toolbar({
   const setSearchText = useSerialMonitorStore((state) => state.setSearchText);
   const findNext = useSerialMonitorStore((state) => state.findNext);
   const findPrevious = useSerialMonitorStore((state) => state.findPrevious);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSerialMonitorHotkeys(searchRef);
 
   const copyAll = async () => {
     const details = tab === "packets" ? await packetDetails(exportItems) : undefined;
@@ -186,6 +190,7 @@ export function Toolbar({
         <div className="flex h-8 items-center rounded-md border border-input-border">
           <Search aria-hidden="true" className="ml-2 size-4 shrink-0 text-muted-foreground" />
           <Input
+            ref={searchRef}
             className="h-full! w-32 min-w-0 border-0!"
             placeholder={t("SerialMonitor_Search")}
             aria-label={t("SerialMonitor_Search")}

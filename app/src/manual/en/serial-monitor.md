@@ -33,6 +33,16 @@ The toolbar at the top is split into three groups.
 - **Search** field — type text and press `Enter` to go to the next match, `Shift+Enter` for the
   previous one. The **Previous** · **Next** buttons do the same.
 
+**Shortcuts**
+
+- `P` — **Pause** / **Resume**
+- `Alt+L` — **Clear** (clears straight away, no confirmation; not `Ctrl+L`, which the web view
+  uses for its address bar)
+- `Ctrl+F` — moves to the **Search** field and selects its text.
+- `F3` / `Shift+F3` — goes to the next / previous match.
+
+`P` and `Alt+L` do nothing while the cursor is in an input field. None of the four work while a dialog is open.
+
 **Export**
 
 - **Copy selected** — only the rows you picked, to the clipboard. Disabled when nothing is picked.

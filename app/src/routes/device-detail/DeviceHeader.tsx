@@ -7,7 +7,7 @@ import type { DeviceDto } from "@/ipc/DeviceDto";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
 import { TONE, connectionTone, deviceTone, motionTone, powerTone } from "@/lib/statusTone";
-import { useDeviceStore } from "@/stores/deviceStore";
+import { useAdjacentDeviceIds } from "./useDeviceDetailHotkeys";
 
 /** Same priority and keys as the dashboard tile's status word (`DeviceCard.tsx`). */
 function statusWordKey(device: DeviceDto | null): string {
@@ -67,11 +67,7 @@ export function DeviceHeader({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const order = useDeviceStore((state) => state.order);
-
-  const index = device ? order.indexOf(device.id) : -1;
-  const prevId = index > 0 ? order[index - 1] : undefined;
-  const nextId = index >= 0 && index < order.length - 1 ? order[index + 1] : undefined;
+  const { prevId, nextId } = useAdjacentDeviceIds(device?.id);
   // Same tone as the dashboard card's stripe (`lib/statusTone.ts`): none while healthy.
   const tone = device ? deviceTone(device) : "offline";
   const statusKey = statusWordKey(device);
