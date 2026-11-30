@@ -14,6 +14,10 @@ import ko from "@/i18n/ko.json";
 const invokeMock = vi.hoisted(() => vi.fn<(cmd: string, args?: unknown) => Promise<unknown>>());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
+// jsdom has no layout: the clamp measurement is mocked (default: the hint fits in two lines).
+const clampOverflowMock = vi.hoisted(() => vi.fn(() => false));
+vi.mock("@/lib/useLineClampOverflow", () => ({ useLineClampOverflow: clampOverflowMock }));
+
 vi.mock("@/shell/connectionPanelEvents", () => ({
   openConnectionPanel: vi.fn(),
   onOpenConnectionPanel: () => () => {},
@@ -247,5 +251,79 @@ describe("ConnectErrorBlock — per serial-open kind: hint and troubleshooting i
     expect(alert).toHaveTextContent(ko[key]);
     fireEvent.click(within(alert).getByRole("button", { name: "오류 해결 보기" }));
     expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor });
+  });
+});
+
+// t19-c21b: the hint is clamped to two lines with a 전체 보기/접기 toggle; the link and actions stay reachable.
+describe("ConnectErrorBlock — clamped hint (t19-c21b)", () => {
+  const raw = "failed to open serial port COM3: Access is denied.";
+  beforeEach(() => {
+    useConnectionStore.setState(connectionInitialState);
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    useToastStore.setState({ toasts: [] });
+    invokeMock.mockReset();
+    connectResults = [];
+    routeIpc();
+  });
+
+  it("no toggle while the hint fits", async () => {
+    clampOverflowMock.mockReturnValue(false);
+    connectResults.push(failWith(raw));
+    await connectFromPanel();
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).queryByRole("button", { name: "전체 보기" })).toBeNull();
+    expect(alert.querySelector(".line-clamp-2")).toHaveTextContent(ko.ConnectError_Hint_AccessDenied);
+  });
+
+  it("an overflowing hint gets an aria-expanded toggle; the full text is always in the DOM", async () => {
+    clampOverflowMock.mockReturnValue(true);
+    connectResults.push(failWith(raw));
+    await connectFromPanel();
+
+    const alert = screen.getByRole("alert");
+    const hint = within(alert).getByText(ko.ConnectError_Hint_AccessDenied);
+    expect(hint).toHaveClass("line-clamp-2");
+    const more = within(alert).getByRole("button", { name: "전체 보기" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(more).toHaveAttribute("aria-controls", hint.id);
+
+    fireEvent.click(more);
+    const less = within(alert).getByRole("button", { name: "접기" });
+    expect(less).toHaveAttribute("aria-expanded", "true");
+    expect(hint).not.toHaveClass("line-clamp-2");
+    expect(hint).toHaveTextContent(ko.ConnectError_Hint_AccessDenied);
+
+    fireEvent.click(less);
+    expect(within(alert).getByRole("button", { name: "전체 보기" })).toHaveAttribute("aria-expanded", "false");
+    expect(hint).toHaveClass("line-clamp-2");
+    clampOverflowMock.mockReturnValue(false);
+  });
+
+  it("the troubleshooting link sits outside the clamped hint, after the toggle", async () => {
+    clampOverflowMock.mockReturnValue(true);
+    connectResults.push(failWith(raw));
+    await connectFromPanel();
+
+    const alert = screen.getByRole("alert");
+    const hint = within(alert).getByText(ko.ConnectError_Hint_AccessDenied);
+    const link = within(alert).getByRole("button", { name: "오류 해결 보기" });
+    expect(hint.contains(link)).toBe(false);
+    const more = within(alert).getByRole("button", { name: "전체 보기" });
+    expect(more.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(link);
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor: "시리얼-포트-사용-중" });
+    clampOverflowMock.mockReturnValue(false);
+  });
+
+  it("both recovery actions share one non-wrapping row", async () => {
+    connectResults.push(failWith(raw));
+    await connectFromPanel();
+
+    const alert = screen.getByRole("alert");
+    const refresh = within(alert).getByRole("button", { name: ko.ConnectError_RefreshPorts });
+    const retry = within(alert).getByRole("button", { name: ko.ConnectError_Retry });
+    expect(refresh.parentElement).toBe(retry.parentElement);
+    expect(refresh.parentElement).toHaveClass("flex-nowrap");
   });
 });

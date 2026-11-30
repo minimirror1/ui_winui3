@@ -49,8 +49,11 @@ entry an error box title corresponds to, see [Connection wizard errors](#마법�
 
 ## URL check step {#서버-url}
 
-Messages shown: **The base URL is not a valid absolute URL** · **The address uses unencrypted http://** (Warning) ·
-**The HTTP client could not be created**
+Messages shown:
+
+- **The base URL is not a valid absolute URL**
+- **The address uses unencrypted http://** (Warning)
+- **The HTTP client could not be created**
 
 ### Probable cause {#서버-url-원인}
 
@@ -100,8 +103,11 @@ Message shown: **The host name could not be resolved**
 
 ## TCP connect step {#서버-tcp}
 
-Messages shown: **The server refused the connection (port closed)** · **Timed out while connecting to the server** ·
-**A TCP connection to the server could not be opened**
+Messages shown:
+
+- **The server refused the connection (port closed)**
+- **Timed out while connecting to the server**
+- **A TCP connection to the server could not be opened**
 
 ### Probable cause {#서버-tcp-원인}
 
@@ -126,8 +132,10 @@ Messages shown: **The server refused the connection (port closed)** · **Timed o
 
 ## TLS handshake step {#서버-tls}
 
-Messages shown: **The TLS handshake failed (certificate or protocol error)** ·
-**Could not determine whether the TLS connection succeeded because no response was received**
+Messages shown:
+
+- **The TLS handshake failed (certificate or protocol error)**
+- **Could not determine whether the TLS connection succeeded because no response was received**
 
 ### Probable cause {#서버-tls-원인}
 
@@ -152,9 +160,14 @@ Messages shown: **The TLS handshake failed (certificate or protocol error)** ·
 
 ## HTTP response step {#서버-http}
 
-Messages shown: **The server did not respond within the time limit** · **No HTTP response was received** ·
-**The server redirected to another address** (Warning) · **The API path was not found (HTTP 404)** ·
-**Server error (HTTP 5xx)** · **Unexpected HTTP status code**
+Messages shown:
+
+- **The server did not respond within the time limit**
+- **No HTTP response was received**
+- **The server redirected to another address** (Warning)
+- **The API path was not found (HTTP 404)**
+- **Server error (HTTP 5xx)**
+- **Unexpected HTTP status code**
 
 ### Probable cause {#서버-http-원인}
 
@@ -203,8 +216,11 @@ Message shown: **The response is slow (over 1 second)** (Warning)
 
 ## API key authentication step {#서버-인증}
 
-Messages shown: **The API key was rejected (HTTP 401)** · **This API key has no permission (HTTP 403)** ·
-**No API key is set** (Skipped)
+Messages shown:
+
+- **The API key was rejected (HTTP 401)**
+- **This API key has no permission (HTTP 403)**
+- **No API key is set** (Skipped)
 
 ### Probable cause {#서버-인증-원인}
 
@@ -233,9 +249,13 @@ Messages shown: **The API key was rejected (HTTP 401)** · **This API key has no
 
 ## Store lookup step {#서버-스토어}
 
-Messages shown: **The configured Store ID was not found on the server (HTTP 404)** ·
-**The configured PC ID is not in the store's PC list** (Warning) · **N mapped object(s) are not in the server store** (Warning) ·
-**No Store ID is configured** (Skipped) · **The server response could not be parsed**
+Messages shown:
+
+- **The configured Store ID was not found on the server (HTTP 404)**
+- **The configured PC ID is not in the store's PC list** (Warning)
+- **N mapped object(s) are not in the server store** (Warning)
+- **No Store ID is configured** (Skipped)
+- **The server response could not be parsed**
 
 ### Probable cause {#서버-스토어-원인}
 
@@ -266,8 +286,10 @@ Messages shown: **The configured Store ID was not found on the server (HTTP 404)
 
 ## Clock skew step {#서버-시각}
 
-Messages shown: **The PC clock differs from the server time by N s** (Warning) ·
-**No Date header in the response, so clock skew could not be computed** (Skipped)
+Messages shown:
+
+- **The PC clock differs from the server time by N s** (Warning)
+- **No Date header in the response, so clock skew could not be computed** (Skipped)
 
 ### Probable cause {#서버-시각-원인}
 
@@ -290,8 +312,12 @@ Messages shown: **The PC clock differs from the server time by N s** (Warning) �
 
 ## Sync status step {#서버-동기화}
 
-Messages shown: **Server sync is turned off** (Skipped) · **No API key is set** (Skipped) ·
-**The backend background services are not running** (Warning) · **No device-object mappings, so nothing would be uploaded** (Warning)
+Messages shown:
+
+- **Server sync is turned off** (Skipped)
+- **No API key is set** (Skipped)
+- **The backend background services are not running** (Warning)
+- **No device-object mappings, so nothing would be uploaded** (Warning)
 
 ### Probable cause {#서버-동기화-원인}
 
@@ -316,8 +342,12 @@ This step does not use the network; it only looks at this PC's settings.
 
 ## Test timed out or cancelled {#서버-테스트-중단}
 
-Messages shown: **The overall test time limit (15 s) was exceeded** · **Cancelled by the user** ·
-**Skipped because an earlier step failed** · **Skipped because a previous step was skipped**
+Messages shown:
+
+- **The overall test time limit (15 s) was exceeded**
+- **Cancelled by the user**
+- **Skipped because an earlier step failed**
+- **Skipped because a previous step was skipped**
 
 ### Probable cause {#서버-테스트-중단-원인}
 
@@ -446,8 +476,12 @@ buttons, and **Details** for the original text.
 
 ## Another program is using the port {#시리얼-포트-사용-중}
 
-Messages shown: **Port {port} is in use by another program. …** · **Can't open port {port}. …** ·
-in the connection panel, **Another program has this port open, …** · **Access to the port was denied. …**
+Messages shown:
+
+- **Port {port} is in use by another program. …**
+- **Can't open port {port}. …**
+- In the connection panel, **Another program has this port open, …**
+- **Access to the port was denied. …**
 
 ### Probable cause {#시리얼-포트-사용-중-원인}
 
@@ -469,7 +503,10 @@ in the connection panel, **Another program has this port open, …** · **Access
 
 ## The port cannot be found {#시리얼-포트-없음}
 
-Messages shown: **Port {port} wasn't found. …** · in the connection panel, **This port isn't on the PC. …**
+Messages shown:
+
+- **Port {port} wasn't found. …**
+- In the connection panel, **This port isn't on the PC. …**
 
 ### Probable cause {#시리얼-포트-없음-원인}
 
@@ -489,8 +526,12 @@ Messages shown: **Port {port} wasn't found. …** · in the connection panel, **
 
 ## The port could not be opened or timed out {#시리얼-포트-열기-실패}
 
-Messages shown: **Couldn't open port {port}. …** · **Couldn't open the port. …** · **Couldn't prepare the port. …** ·
-**The port didn't respond in time. …**
+Messages shown:
+
+- **Couldn't open port {port}. …**
+- **Couldn't open the port. …**
+- **Couldn't prepare the port. …**
+- **The port didn't respond in time. …**
 
 ### Probable cause {#시리얼-포트-열기-실패-원인}
 
@@ -512,8 +553,12 @@ Messages shown: **Couldn't open port {port}. …** · **Couldn't open the port. 
 
 ## Connection lost or not connected {#시리얼-연결-끊김}
 
-Messages shown: **Device connection lost** · **The connection to the device was lost. …** ·
-**Not connected to a device. Pick a port on the connection screen and connect first.** · **Couldn't disconnect.**
+Messages shown:
+
+- **Device connection lost**
+- **The connection to the device was lost. …**
+- **Not connected to a device. Pick a port on the connection screen and connect first.**
+- **Couldn't disconnect.**
 
 ### Probable cause {#시리얼-연결-끊김-원인}
 
@@ -563,7 +608,11 @@ Message shown (scan log): **ID N: no response (N ms)**
 
 ## Scan failed {#검색-실패}
 
-Messages shown: **ID N: error — …** · **Scan failed: …** · **The device ID isn't valid. Use a number from 1 to 254.**
+Messages shown:
+
+- **ID N: error — …**
+- **Scan failed: …**
+- **The device ID isn't valid. Use a number from 1 to 254.**
 
 ### Probable cause {#검색-실패-원인}
 
@@ -582,7 +631,11 @@ Messages shown: **ID N: error — …** · **Scan failed: …** · **The device 
 
 ## Saved devices not found by the scan {#검색-누락-장치}
 
-Messages shown: **N saved device(s) not found (ID …)** · **IDs outside the scan range: …** · **Retries exhausted — N still missing**
+Messages shown:
+
+- **N saved device(s) not found (ID …)**
+- **IDs outside the scan range: …**
+- **Retries exhausted — N still missing**
 
 ### Probable cause {#검색-누락-장치-원인}
 
@@ -660,9 +713,11 @@ In other words, the file may or may not have been stored on the device.
 
 ## Transfer failed — not stored {#모션-저장-안-됨}
 
-Messages shown: **Transfer failed: the device stopped responding. The file was not stored.** ·
-**Transfer failed: CRC32 mismatch. The device deleted the incomplete file.** ·
-**Transfer cancelled. The file was not stored.**
+Messages shown:
+
+- **Transfer failed: the device stopped responding. The file was not stored.**
+- **Transfer failed: CRC32 mismatch. The device deleted the incomplete file.**
+- **Transfer cancelled. The file was not stored.**
 
 ### Probable cause {#모션-저장-안-됨-원인}
 
@@ -684,7 +739,11 @@ Messages shown: **Transfer failed: the device stopped responding. The file was n
 
 ## Transfer rejected — blocked before sending {#모션-전송-거부}
 
-Messages shown: **The file exceeds the 2 MB limit.** · **Enter a valid file name.** · **Transfer rejected: …**
+Messages shown:
+
+- **The file exceeds the 2 MB limit.**
+- **Enter a valid file name.**
+- **Transfer rejected: …**
 
 ### Probable cause {#모션-전송-거부-원인}
 
@@ -705,7 +764,10 @@ Nothing is sent to the device in this case.
 
 ## The device answered with an error {#모션-장치-오류}
 
-Messages shown: **Transfer failed: …** · **Receive failed: …**
+Messages shown:
+
+- **Transfer failed: …**
+- **Receive failed: …**
 
 ### Probable cause {#모션-장치-오류-원인}
 
@@ -726,8 +788,11 @@ Messages shown: **Transfer failed: …** · **Receive failed: …**
 
 ## Receive failed {#모션-수신-실패}
 
-Messages shown: **Receive failed: the device stopped responding.** ·
-**Received, but CRC32 does not match the device's stored copy.** · **Transfer cancelled. Nothing was received.**
+Messages shown:
+
+- **Receive failed: the device stopped responding.**
+- **Received, but CRC32 does not match the device's stored copy.**
+- **Transfer cancelled. Nothing was received.**
 
 ### Probable cause {#모션-수신-실패-원인}
 
@@ -746,7 +811,10 @@ Messages shown: **Receive failed: the device stopped responding.** ·
 
 ## Loading the list failed {#모션-목록-실패}
 
-Messages shown: **Failed to load file list: …** · **Failed to load motion files: …**
+Messages shown:
+
+- **Failed to load file list: …**
+- **Failed to load motion files: …**
 
 ### Probable cause {#모션-목록-실패-원인}
 
@@ -769,8 +837,11 @@ These are the results shown under **Files › Device files (advanced)** in devic
 
 ## The file list or contents could not be loaded {#파일-불러오기-실패}
 
-Messages shown: **Couldn't load the file list.** · **Couldn't load the file content.** ·
-**Only part of … arrived. Saving is blocked.**
+Messages shown:
+
+- **Couldn't load the file list.**
+- **Couldn't load the file content.**
+- **Only part of … arrived. Saving is blocked.**
 
 ### Probable cause {#파일-불러오기-실패-원인}
 
@@ -789,8 +860,11 @@ Messages shown: **Couldn't load the file list.** · **Couldn't load the file con
 
 ## Save failed or save blocked {#파일-저장-실패}
 
-Messages shown: **Couldn't save the file.** ·
-**Didn't save …: it hasn't been read intact. Reload the file, then save.** · **Save blocked**
+Messages shown:
+
+- **Couldn't save the file.**
+- **Didn't save …: it hasn't been read intact. Reload the file, then save.**
+- **Save blocked**
 
 ### Probable cause {#파일-저장-실패-원인}
 
@@ -811,7 +885,10 @@ Messages shown: **Couldn't save the file.** ·
 
 ## Verification failed {#파일-검증-실패}
 
-Messages shown: **Couldn't compare with the file on the device.** · **The content differs from the file on the device.**
+Messages shown:
+
+- **Couldn't compare with the file on the device.**
+- **The content differs from the file on the device.**
 
 ### Probable cause {#파일-검증-실패-원인}
 
@@ -833,8 +910,10 @@ These errors appear on the **Power** tab in device detail. → [Switching power 
 
 ## The relay is not unlocked {#전원-잠금-거부}
 
-Messages shown: **Power wasn't switched: the relay isn't unlocked. Slide to unlock, then press within 15 seconds.** ·
-**Couldn't unlock the relay.**
+Messages shown:
+
+- **Power wasn't switched: the relay isn't unlocked. Slide to unlock, then press within 15 seconds.**
+- **Couldn't unlock the relay.**
 
 ### Probable cause {#전원-잠금-거부-원인}
 
@@ -894,8 +973,11 @@ These errors appear on **Setup › Operating hours**. → [Operating hours sync]
 
 ## Operating hours could not be loaded from the server {#운영시간-서버-로드}
 
-Messages shown: **Couldn't load from the server** · **No store is selected. Pick a store in Store & server settings and save.** ·
-**The server's operating hours could not be confirmed, so nothing is sent to devices. …**
+Messages shown:
+
+- **Couldn't load from the server**
+- **No store is selected. Pick a store in Store & server settings and save.**
+- **The server's operating hours could not be confirmed, so nothing is sent to devices. …**
 
 ### Probable cause {#운영시간-서버-로드-원인}
 
@@ -916,8 +998,12 @@ Messages shown: **Couldn't load from the server** · **No store is selected. Pic
 
 ## Invalid time values {#운영시간-잘못된-시간}
 
-Messages shown: **Enter the time as HH:MM (00:00–23:59)** · **Open and close times are the same. …** ·
-**Open must be earlier than close, and …** · **Operating hours must cover all seven days before they can be sent to a device.**
+Messages shown:
+
+- **Enter the time as HH:MM (00:00–23:59)**
+- **Open and close times are the same. …**
+- **Open must be earlier than close, and …**
+- **Operating hours must cover all seven days before they can be sent to a device.**
 
 ### Probable cause {#운영시간-잘못된-시간-원인}
 
@@ -937,8 +1023,11 @@ Messages shown: **Enter the time as HH:MM (00:00–23:59)** · **Open and close 
 
 ## Device not responding or device error {#운영시간-장치-오류}
 
-Messages shown: **No response** — **The device did not respond. Check the connection and the device ID.** ·
-**Device error** — **The device answered the read request with an error.** · **Could not send to #N**
+Messages shown:
+
+- **No response** — **The device did not respond. Check the connection and the device ID.**
+- **Device error** — **The device answered the read request with an error.**
+- **Could not send to #N**
 
 ### Probable cause {#운영시간-장치-오류-원인}
 
@@ -958,7 +1047,13 @@ Messages shown: **No response** — **The device did not respond. Check the conn
 
 ## Mismatch or batch send/compare failed {#운영시간-불일치}
 
-Messages shown: **Mismatch** · **Failed: …** · **Batch send failed · …** · **Batch compare failed · …** · **Failed to communicate with the device.**
+Messages shown:
+
+- **Mismatch**
+- **Failed: …**
+- **Batch send failed · …**
+- **Batch compare failed · …**
+- **Failed to communicate with the device.**
 
 ### Probable cause {#운영시간-불일치-원인}
 
@@ -984,7 +1079,12 @@ When something fails on the **Updates** card on **Setup › App**, the stage tha
 
 ## Could not connect to the update server {#업데이트-연결}
 
-Messages shown: **DNS lookup — …** · **Server connection (TCP) — …** · **Secure connection (TLS) — …** · **Server response (HTTP) — …**
+Messages shown:
+
+- **DNS lookup — …**
+- **Server connection (TCP) — …**
+- **Secure connection (TLS) — …**
+- **Server response (HTTP) — …**
 
 ### Probable cause {#업데이트-연결-원인}
 
@@ -1008,7 +1108,10 @@ Several servers are tried in turn, so you may see something like **Server N/M fa
 
 ## Update manifest or signature errors {#업데이트-서명}
 
-Messages shown: **Update manifest — …** · **Signature check — …**
+Messages shown:
+
+- **Update manifest — …**
+- **Signature check — …**
 
 ### Probable cause {#업데이트-서명-원인}
 
@@ -1028,7 +1131,11 @@ Messages shown: **Update manifest — …** · **Signature check — …**
 
 ## Download or install failed {#업데이트-설치}
 
-Messages shown: **Download — …** · **Install — …** · **An update check or install is in progress. Try again when it has finished.**
+Messages shown:
+
+- **Download — …**
+- **Install — …**
+- **An update check or install is in progress. Try again when it has finished.**
 
 ### Probable cause {#업데이트-설치-원인}
 
@@ -1049,7 +1156,10 @@ Messages shown: **Download — …** · **Install — …** · **An update check
 
 ## Updates not set up {#업데이트-설정}
 
-Messages shown: **Updates not set up** · **Updater configuration — …**
+Messages shown:
+
+- **Updates not set up**
+- **Updater configuration — …**
 
 ### Probable cause {#업데이트-설정-원인}
 
@@ -1090,7 +1200,10 @@ This is when **Firmware version** · **XBee protocol version** near the bottom o
 
 ## Time synchronization failed {#시간-동기화-실패-오류}
 
-Messages shown: **Couldn't reach the time server — using the PC clock** · **Using PC clock** in the title bar
+Messages shown:
+
+- **Couldn't reach the time server — using the PC clock**
+- **Using PC clock** in the title bar
 
 ### Probable cause {#시간-동기화-실패-오류-원인}
 
@@ -1117,8 +1230,13 @@ Common errors that appear as notifications at the bottom of the screen or in red
 
 ## A setting is missing {#일반-설정-안-됨}
 
-Messages shown: **No store is selected. …** · **The server address isn't valid. …** · **Server sync is turned off. …** ·
-**Device N isn't linked to a server item. …** · **Serial ports aren't connected in safe mode.**
+Messages shown:
+
+- **No store is selected. …**
+- **The server address isn't valid. …**
+- **Server sync is turned off. …**
+- **Device N isn't linked to a server item. …**
+- **Serial ports aren't connected in safe mode.**
 
 ### Probable cause {#일반-설정-안-됨-원인}
 
@@ -1138,8 +1256,12 @@ Messages shown: **No store is selected. …** · **The server address isn't vali
 
 ## Server response errors {#일반-서버-응답}
 
-Messages shown: **The server ran into a problem. Please try again in a moment.** · **Couldn't read the server's response. …** ·
-**The server reported an error. Try again in a moment.** · **The server has a temporary problem**
+Messages shown:
+
+- **The server ran into a problem. Please try again in a moment.**
+- **Couldn't read the server's response. …**
+- **The server reported an error. Try again in a moment.**
+- **The server has a temporary problem**
 
 ### Probable cause {#일반-서버-응답-원인}
 
@@ -1156,7 +1278,10 @@ Messages shown: **The server ran into a problem. Please try again in a moment.**
 
 ## Timeouts {#일반-시간-초과}
 
-Messages shown: **Timed out waiting for a response. …** · **The server didn't respond in time. …**
+Messages shown:
+
+- **Timed out waiting for a response. …**
+- **The server didn't respond in time. …**
 
 ### Probable cause {#일반-시간-초과-원인}
 
@@ -1173,7 +1298,11 @@ Messages shown: **Timed out waiting for a response. …** · **The server didn't
 
 ## Device response errors {#일반-장치-응답}
 
-Messages shown: **The device isn't responding. …** · **The received data was corrupted. …** · **The device sent an unexpected response. …**
+Messages shown:
+
+- **The device isn't responding. …**
+- **The received data was corrupted. …**
+- **The device sent an unexpected response. …**
 
 ### Probable cause {#일반-장치-응답-원인}
 
@@ -1192,9 +1321,12 @@ Messages shown: **The device isn't responding. …** · **The received data was 
 
 ## Save failed {#일반-저장-실패}
 
-Messages shown: **Couldn't save the settings. Check disk space and folder permissions.** ·
-**Couldn't read the saved device list file. …** · **The saved device list file is corrupt. …** ·
-**Couldn't find the folder that holds the settings file.**
+Messages shown:
+
+- **Couldn't save the settings. Check disk space and folder permissions.**
+- **Couldn't read the saved device list file. …**
+- **The saved device list file is corrupt. …**
+- **Couldn't find the folder that holds the settings file.**
 
 ### Probable cause {#일반-저장-실패-원인}
 
@@ -1232,8 +1364,11 @@ Message shown: **Couldn't store or read the API key securely. Restart the app an
 
 ## The same task is already running {#일반-작업-중}
 
-Messages shown: **The same task is already running. …** · **A connection test is already running.** ·
-**An update check or install is in progress. …**
+Messages shown:
+
+- **The same task is already running. …**
+- **A connection test is already running.**
+- **An update check or install is in progress. …**
 
 ### Probable cause {#일반-작업-중-원인}
 
@@ -1249,8 +1384,11 @@ Messages shown: **The same task is already running. …** · **A connection test
 
 ## Input errors {#일반-입력값}
 
-Messages shown: **The device ID isn't valid. Use a number from 1 to 254.** ·
-**That value can't be processed. …** · **The server didn't accept the request. Check the values you entered.**
+Messages shown:
+
+- **The device ID isn't valid. Use a number from 1 to 254.**
+- **That value can't be processed. …**
+- **The server didn't accept the request. Check the values you entered.**
 
 ### Probable cause {#일반-입력값-원인}
 
@@ -1268,8 +1406,11 @@ Messages shown: **The device ID isn't valid. Use a number from 1 to 254.** ·
 
 ## Unknown errors {#일반-알-수-없음}
 
-Messages shown: **An unexpected error occurred** · **Couldn't finish the task. Please try again in a moment.** ·
-**An unknown error occurred.**
+Messages shown:
+
+- **An unexpected error occurred**
+- **Couldn't finish the task. Please try again in a moment.**
+- **An unknown error occurred.**
 
 ### Probable cause {#일반-알-수-없음-원인}
 

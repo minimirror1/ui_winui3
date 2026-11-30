@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { cn } from "@/lib/cn";
+import { useLineClampOverflow } from "@/lib/useLineClampOverflow";
 import { troubleshootingForConnectError } from "@/manual/troubleshootingLinks";
 import { useConnectionStore, type ConnectArgs } from "@/stores/connectionStore";
 import { announceConnected } from "./connectFeedback";
@@ -30,6 +31,11 @@ export function ConnectErrorBlock({
   const refreshPorts = useConnectionStore((state) => state.refreshPorts);
   const retryConnect = useConnectionStore((state) => state.retryConnect);
   const [refreshing, setRefreshing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const hintRef = useRef<HTMLParagraphElement>(null);
+  const hintId = useId();
+  const hint = error ? connectErrorHint(error, t) : "";
+  const clamped = useLineClampOverflow(hintRef, [hint, expanded]);
 
   if (!error) {
     return null;
@@ -63,14 +69,30 @@ export function ConnectErrorBlock({
       <p className="font-semibold text-[var(--conn-critical)]">
         {connectErrorTitle(error, lastConnect, t)}
       </p>
-      <p>
-        {connectErrorHint(error, t)} <TroubleshootLink link={troubleshootingForConnectError(error)} />
+      {/* Clamp is visual only: the whole hint stays in the DOM for screen readers. */}
+      <p ref={hintRef} id={hintId} className={cn(!expanded && "line-clamp-2")}>
+        {hint}
       </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {(clamped || expanded) && (
+          <Button
+            variant="link"
+            size="inline"
+            className="text-xs"
+            aria-expanded={expanded}
+            aria-controls={hintId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {t(expanded ? "Toast_ShowLess" : "Toast_ShowMore")}
+          </Button>
+        )}
+        <TroubleshootLink link={troubleshootingForConnectError(error)} />
+      </div>
       {showActions && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-nowrap gap-1.5">
           <Button
             variant="outline"
-            size="sm"
+            size="xs"
             onClick={() => void handleRefresh()}
             disabled={refreshing || connecting}
             aria-busy={refreshing}
@@ -78,7 +100,7 @@ export function ConnectErrorBlock({
             {t("ConnectError_RefreshPorts")}
           </Button>
           <Button
-            size="sm"
+            size="xs"
             onClick={() => void handleRetry()}
             disabled={connecting || refreshing}
             aria-busy={connecting}
