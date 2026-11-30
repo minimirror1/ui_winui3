@@ -98,42 +98,51 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
 
   return (
     <div className="space-y-4">
-      <DeviceHeader device={device} onBack={() => navigate("/dashboard")} tab={tab} />
-
-      <LoadErrorAlert
-        error={deviceLoadError}
-        onRetry={() => void useDeviceDetailStore.getState().loadDevice(deviceId)}
-      />
-      <LoadErrorAlert
-        error={motorsLoadError}
-        onRetry={() => void useDeviceDetailStore.getState().fetchMotors(deviceId)}
-      />
-      <LoadErrorAlert
-        error={filesLoadError}
-        link={troubleshootingForFileMessage(filesLoadError?.key)}
-        onRetry={() => void useDeviceDetailStore.getState().fetchFiles(deviceId, true)}
-      />
-
       <Tabs value={tab} onValueChange={setTab} idBase="device-detail">
-        <div className="flex items-center gap-2">
-          <TabList label={t("DeviceDetail_Tabs")} className="flex-1">
-            {TABS.map((key) => (
-              <Tab key={key} value={key}>
-                {t(TAB_LABEL_KEY[key])}
-              </Tab>
-            ))}
-          </TabList>
-          <HelpButton screenKey={TAB_SCREEN_KEY[tab]} />
+        {/* Header + tabs stay pinned while a long tab (파일 관리) scrolls: `-top-4`/`pt-4` cancel the
+            shell <main>'s p-4 so nothing shows through above it, and `data-sticky-header` keeps
+            keyboard focus from scrolling a control under it (app.css). */}
+        <div data-sticky-header className="sticky -top-4 z-20 -mt-4 bg-canvas pt-4">
+          <DeviceHeader device={device} onBack={() => navigate("/dashboard")} tab={tab}>
+            <div className="flex items-center gap-2">
+              {/* `-mb-px` lays the strip's own border over the card edge, so the selected
+                  underline sits on the card's bottom border. */}
+              <TabList label={t("DeviceDetail_Tabs")} className="-mb-px flex-1">
+                {TABS.map((key) => (
+                  <Tab key={key} value={key}>
+                    {t(TAB_LABEL_KEY[key])}
+                  </Tab>
+                ))}
+              </TabList>
+              <HelpButton screenKey={TAB_SCREEN_KEY[tab]} />
+            </div>
+          </DeviceHeader>
         </div>
+
+        <LoadErrorAlert
+          error={deviceLoadError}
+          onRetry={() => void useDeviceDetailStore.getState().loadDevice(deviceId)}
+        />
+        <LoadErrorAlert
+          error={motorsLoadError}
+          onRetry={() => void useDeviceDetailStore.getState().fetchMotors(deviceId)}
+        />
+        <LoadErrorAlert
+          error={filesLoadError}
+          link={troubleshootingForFileMessage(filesLoadError?.key)}
+          onRetry={() => void useDeviceDetailStore.getState().fetchFiles(deviceId, true)}
+        />
 
         <TabPanel value="overview" className="space-y-4">
           <MotionControlCard deviceId={deviceId} device={device} />
-          <div className="max-w-md space-y-3">
-            <FileInfoCard device={device} />
-            <Button variant="outline" onClick={() => setTab("files")}>
-              {t("DeviceDetail_ChangeFile")}
-            </Button>
-          </div>
+          <FileInfoCard
+            device={device}
+            action={
+              <Button variant="outline" size="sm" onClick={() => setTab("files")}>
+                {t("DeviceDetail_ChangeFile")}
+              </Button>
+            }
+          />
         </TabPanel>
 
         {/* Mounted only while the tab is open, so leaving it re-locks the relay (`LockRelay`). */}

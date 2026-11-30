@@ -179,15 +179,32 @@ describe("DeviceHeader", () => {
     expect((screen.getByText("재생").nextSibling as HTMLElement).style.color).toBe("var(--tone-active)");
   });
 
-  it("draws the header as a bordered, clipped card with the stripe on its inner left edge", () => {
+  it("draws the header as a bordered card with the stripe on its inner left edge, unclipped for focus rings", () => {
     const { container } = renderHeader({ ...DEVICE, isConnected: true, hasError: true });
 
     const accent = screen.getByTestId("device-header-accent");
     const card = accent.parentElement as HTMLElement;
     expect(card).toBe(container.querySelector(".rounded-lg"));
-    expect(card).toHaveClass("relative", "overflow-hidden", "rounded-lg", "border", "border-border", "bg-card");
-    expect(accent).toHaveClass("absolute", "inset-y-0", "left-0");
+    expect(card).toHaveClass("relative", "rounded-lg", "border", "border-border", "bg-card");
+    // `overflow-hidden` would cut the focus ring of the icon buttons and of the tabs on the card's edge.
+    expect(card).not.toHaveClass("overflow-hidden");
+    expect(accent).toHaveClass("absolute", "inset-y-0", "left-0", "rounded-l-[7px]");
     expect(accent).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("draws its children (the page's tab row) inside the card, under a divider", () => {
+    render(
+      <MemoryRouter initialEntries={["/devices/3"]}>
+        <DeviceHeader device={DEVICE} onBack={() => {}} tab="overview">
+          <div role="tablist" aria-label="tabs" />
+        </DeviceHeader>
+      </MemoryRouter>,
+    );
+
+    const card = screen.getByTestId("device-header-accent").parentElement as HTMLElement;
+    const row = screen.getByRole("tablist").parentElement as HTMLElement;
+    expect(card).toContainElement(row);
+    expect(row).toHaveClass("border-t", "border-border", "px-4");
   });
 
   it("renders disconnected/OFF as offline grey and Stopped as neutral", () => {

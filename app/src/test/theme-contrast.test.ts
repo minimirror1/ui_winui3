@@ -765,3 +765,61 @@ describe("theme tokens: surface hierarchy, title-bar pill, selected nav row (t19
     }
   });
 });
+
+/*
+ * Device detail slice 2 (t19-c8a): disabled controls go grey instead of fading, the selected file row
+ * / tree item is --primary on --primary-subtle, and the relay warning callout has its own edge token.
+ * Disabled labels are held to 3:1 (WCAG exempts them; we still want them legible), the rest to AA.
+ */
+const C8A_TEXT_PAIRS: Pair[] = [
+  { fg: PRIMARY, bg: "hsl(var(--primary-subtle))", use: "selected motion-file row / file-tree item label" },
+  { fg: MUTED_FOREGROUND, bg: "hsl(var(--primary-subtle))", use: "file size on a selected motion-file row" },
+  { fg: FOREGROUND, bg: "var(--conn-caution-bg)", use: "relay warning callout text" },
+];
+const C8A_UI_PAIRS: Pair[] = [
+  { fg: MUTED_FOREGROUND, bg: MUTED, use: "disabled default Button / Power ON-OFF label on its grey fill" },
+  { fg: "var(--callout-caution-border)", bg: CARD, use: "relay warning callout edge on the card" },
+  { fg: "var(--callout-caution-border)", bg: "var(--conn-caution-bg)", use: "relay warning callout edge on its fill" },
+  { fg: "var(--conn-caution-fg)", bg: "var(--conn-caution-bg)", use: "relay warning callout icon" },
+];
+
+describe("device detail (t19-c8a): selected rows, disabled controls, caution callout", () => {
+  const cases = (pairs: Pair[]) =>
+    THEMES.flatMap((theme) => pairs.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })));
+
+  it.each(cases(C8A_TEXT_PAIRS))("$name is at least 4.5:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+  });
+
+  it.each(cases(C8A_UI_PAIRS))("$name is at least 3:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  it("catches the pre-fix faded disabled controls (opacity-50 over the card)", () => {
+    const faded = (theme: Theme, fg: string, bg: string) => contrast(APP_CSS, theme, fg, bg, { opacity: 0.5, behind: CARD });
+    // Disabled primary: half-opacity blue under its label, 2.3:1 light / 2.5:1 dark.
+    for (const theme of THEMES) {
+      expect(faded(theme, PRIMARY_FOREGROUND, PRIMARY), theme).toBeLessThan(UI_AA);
+    }
+    // Light Power OFF / ON tints faded the same way: 2.6 / 2.4:1.
+    expect(faded("light", "var(--relay-power-off-fg)", "var(--relay-power-off-bg)")).toBeLessThan(UI_AA);
+    expect(faded("light", "var(--relay-power-on-fg)", "var(--relay-power-on-bg)")).toBeLessThan(UI_AA);
+  });
+
+  it("paints disabled Power ON/OFF with the grey tokens at full opacity, over the inline idle style", () => {
+    const rule = /\.relay-power-off-btn:disabled,\s*\.relay-power-on-btn:disabled\s*\{([^{}]*)\}/.exec(
+      stripComments(APP_CSS),
+    )?.[1];
+    expect(rule).toBeDefined();
+    const body = declarations(rule ?? "");
+    expect(body.get("opacity")).toBe("1");
+    expect(body.get("background-color")).toBe(`${MUTED} !important`);
+    expect(body.get("color")).toBe(`${MUTED_FOREGROUND} !important`);
+  });
+
+  it("tones down the dark callout edge but keeps it a visible edge", () => {
+    // #fce100 itself was 13.7:1 on the dark card — a glaring outline for an always-on notice.
+    expect(contrast(APP_CSS, "dark", "var(--conn-caution-fg)", CARD)).toBeGreaterThan(10);
+    expect(contrast(APP_CSS, "dark", "var(--callout-caution-border)", CARD)).toBeLessThan(7);
+  });
+});

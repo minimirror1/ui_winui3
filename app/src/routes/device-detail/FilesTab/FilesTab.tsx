@@ -49,17 +49,18 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[300px_1fr]">
-      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-        <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 shadow-surface">
+        <div className="flex items-center justify-between gap-2">
           <Button
-            variant="ghost"
-            className="gap-2"
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
             disabled={refreshBlockedReason !== null}
             title={refreshBlockedReason ?? undefined}
             aria-describedby={refreshBlockedReason ? refreshReasonId : undefined}
             onClick={() => void fetchFiles(deviceId, true)}
           >
-            <RefreshCw size={16} aria-hidden="true" />
+            <RefreshCw size={14} aria-hidden="true" />
             {t("DeviceDetail_Refresh")}
           </Button>
           {refreshBlockedReason && (
@@ -97,7 +98,7 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
         />
       </div>
 
-      <div className="rounded-lg border border-border bg-card p-4">
+      <div className="rounded-lg border border-border bg-card p-4 shadow-surface">
         <FileEditor deviceId={deviceId} />
       </div>
 

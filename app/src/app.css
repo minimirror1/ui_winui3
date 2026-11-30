@@ -181,6 +181,9 @@
    */
   --conn-caution-fg: #9d5d00;
   --conn-caution-bg: #fff4ce;
+  /* Caution callout edge (t19-c8a, PowerTab relay warning): light keeps --conn-caution-fg (5.25:1 on a
+     card, 4.77:1 on --conn-caution-bg); `.dark` tones the #fce100 edge down (13.7:1, it glared). */
+  --callout-caution-border: var(--conn-caution-fg);
   /* Manual guide annotations (AnnotatedImage): drawn over screenshots, so a hue the UI itself doesn't use. */
   --manual-guide-accent: #db2777;
   --manual-guide-accent-fg: #ffffff;
@@ -337,6 +340,8 @@
    */
   --conn-caution-fg: #fce100;
   --conn-caution-bg: #433519;
+  /* 55% #fce100 over #433519: 5.96:1 on a card, 3.93:1 on --conn-caution-bg — still a clear edge. */
+  --callout-caution-border: #a9940b;
   --manual-guide-accent: #f472b6;
   --manual-guide-accent-fg: #1c1917;
 
@@ -552,6 +557,21 @@ select optgroup {
   background-color: var(--relay-power-on-pressed-bg) !important;
   color: var(--relay-power-on-pressed-fg) !important;
   border-color: var(--relay-power-on-pressed-border) !important;
+}
+
+/*
+ * Disabled Power ON/OFF (t19-c8a): neutral grey at full opacity instead of the red/green tint faded by
+ * the Button's `disabled:opacity-50` — that was 2.6 / 2.4:1 in light (3.3 / 3.6:1 dark) and still read
+ * as coloured. --muted-foreground on --muted is 4.73:1 light / 5.81:1 dark, above the 3:1 we accept
+ * for a disabled label; the grey fill plus `cursor`-less, no-hover state is what says "disabled".
+ * Unlayered, so `opacity` beats the Tailwind utility; `!important` only to beat the inline idle style.
+ */
+.relay-power-off-btn:disabled,
+.relay-power-on-btn:disabled {
+  opacity: 1;
+  background-color: hsl(var(--muted)) !important;
+  color: hsl(var(--muted-foreground)) !important;
+  border-color: hsl(var(--border)) !important;
 }
 
 /*

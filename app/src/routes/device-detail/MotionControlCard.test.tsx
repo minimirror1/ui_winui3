@@ -51,6 +51,39 @@ describe("MotionControlCard", () => {
     expect(screen.getByText("정지")).toBeInTheDocument();
   });
 
+  it("draws Stop / Play / Repeat as equal 40px icon buttons with only Play/Pause filled", () => {
+    render(<MotionControlCard deviceId={3} device={DEVICE} />);
+
+    const stop = screen.getByRole("button", { name: "정지" });
+    const play = screen.getByRole("button", { name: "재생" });
+    const repeat = screen.getByRole("button", { name: "반복 재생" });
+    for (const button of [stop, play, repeat]) expect(button).toHaveClass("h-10", "w-10");
+    expect(play).toHaveClass("bg-primary");
+    expect(stop).not.toHaveClass("bg-primary");
+    expect(stop.className).not.toMatch(/bg-\[var\(--danger\)\]/);
+    expect(repeat).not.toHaveClass("bg-primary");
+  });
+
+  it("shows Repeat's pressed state with the --primary-subtle tint", () => {
+    render(<MotionControlCard deviceId={3} device={DEVICE} />);
+
+    const repeat = screen.getByRole("button", { name: "반복 재생" });
+    expect(repeat).toHaveAttribute("aria-pressed", "false");
+    expect(repeat).toHaveClass("aria-pressed:bg-primary-subtle", "aria-pressed:text-primary");
+    fireEvent.click(repeat);
+    expect(repeat).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("puts the current and total time either side of the slider, in tabular figures", () => {
+    render(<MotionControlCard deviceId={3} device={DEVICE} />);
+
+    const slider = screen.getByLabelText("모션 위치");
+    const row = slider.parentElement as HTMLElement;
+    expect(row).toHaveClass("tabular-nums");
+    expect(slider.previousElementSibling).toHaveTextContent("00:30");
+    expect(slider.nextElementSibling).toHaveTextContent("02:00");
+  });
+
   it("calls play/stop/repeat-play with the device id while stopped, pause once playing", () => {
     const { rerender } = render(<MotionControlCard deviceId={3} device={DEVICE} />);
 

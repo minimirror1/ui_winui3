@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { completedAtText, formatDateTime, formatIsoDateTime, intToPaddedId, timeSpanToShortString } from "./format";
+import {
+  completedAtText,
+  formatByteSize,
+  formatDateTime,
+  formatIsoDateTime,
+  intToPaddedId,
+  timeSpanToShortString,
+} from "./format";
 
 describe("timeSpanToShortString", () => {
   it.each([
@@ -91,5 +98,22 @@ describe("formatIsoDateTime", () => {
 
   it("shows a timestamp that does not parse as it came", () => {
     expect(formatIsoDateTime("not a date", "ko")).toBe("not a date");
+  });
+});
+
+describe("formatByteSize", () => {
+  it("steps B → KB → MB at 1024 with one decimal", () => {
+    expect(formatByteSize(0)).toBe("0 B");
+    expect(formatByteSize(1023)).toBe("1023 B");
+    expect(formatByteSize(1024)).toBe("1.0 KB");
+    expect(formatByteSize(18432)).toBe("18.0 KB");
+    expect(formatByteSize(65536)).toBe("64.0 KB");
+    expect(formatByteSize(1024 * 1024)).toBe("1.0 MB");
+    expect(formatByteSize(2.15 * 1024 * 1024)).toBe("2.1 MB");
+  });
+
+  it("shows a size that is not a non-negative number as given", () => {
+    expect(formatByteSize(-1)).toBe("-1");
+    expect(formatByteSize(Number.NaN)).toBe("NaN");
   });
 });

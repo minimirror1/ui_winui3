@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { cn } from "@/lib/cn";
-import { completedAtText } from "@/lib/format";
+import { completedAtText, formatByteSize } from "@/lib/format";
 import { deviceListMotionFiles } from "@/ipc/motionFiles";
 import type { MotionFileDto } from "@/ipc/MotionFileDto";
 import { troubleshootingForMotion, type MotionFailureCode } from "@/manual/troubleshootingLinks";
@@ -198,12 +198,20 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         </section>
       )}
 
-      <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-        <h3 className="text-base font-semibold">{t("DeviceDetail_MotionPullSection")}</h3>
-
-        <Button variant="ghost" onClick={() => void loadFiles()} disabled={isListLoading}>
-          {t("DeviceDetail_Refresh")}
-        </Button>
+      <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 shadow-surface">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-base font-semibold">{t("DeviceDetail_MotionPullSection")}</h3>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => void loadFiles()}
+            disabled={isListLoading}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            {t("DeviceDetail_Refresh")}
+          </Button>
+        </div>
 
         <p className="text-sm text-muted-foreground">
           {listStatusMessage}
@@ -215,7 +223,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
           )}
         </p>
 
-        <ul className="overflow-auto text-sm">
+        <ul className="space-y-0.5 overflow-auto text-sm">
           {files.map((file) => (
             <li key={file.path}>
               <button
@@ -223,14 +231,20 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
                 aria-pressed={selectedPath === file.path}
                 onClick={() => setSelectedPath(file.path)}
                 className={cn(
-                  "flex w-full items-center justify-between rounded px-2 py-1 text-left",
+                  "flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left",
                   selectedPath === file.path
-                    ? "bg-muted font-medium"
+                    ? "bg-primary-subtle font-medium text-primary"
                     : "hover:bg-muted",
                 )}
               >
                 <span className="truncate">{file.name}</span>
-                <span className="text-xs text-muted-foreground">{file.size}</span>
+                {/* Human-readable; the exact byte count stays on hover. */}
+                <span
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                  title={file.size.toLocaleString()}
+                >
+                  {formatByteSize(file.size)}
+                </span>
               </button>
             </li>
           ))}
@@ -276,7 +290,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
         )}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+      <section className="flex flex-col gap-2 self-start rounded-lg border border-border bg-card p-4 shadow-surface">
         <h3 className="text-base font-semibold">{t("DeviceDetail_MotionPushSection")}</h3>
 
         <input

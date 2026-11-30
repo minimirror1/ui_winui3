@@ -21,6 +21,14 @@ const DEVICE = makeDevice({
 });
 
 describe("FileInfoCard", () => {
+  it("puts the action in the card's header row, next to the title", () => {
+    render(<FileInfoCard device={DEVICE} action={<button type="button">파일 바꾸기</button>} />);
+
+    const heading = screen.getByRole("heading", { name: "파일 정보" });
+    const action = screen.getByRole("button", { name: "파일 바꾸기" });
+    expect(action.parentElement).toBe(heading.parentElement);
+  });
+
   it("shows the formatted duration and a localized 24-hour created-at, not the raw ISO text", () => {
     render(<FileInfoCard device={DEVICE} />);
 

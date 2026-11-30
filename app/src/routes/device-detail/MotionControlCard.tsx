@@ -88,51 +88,52 @@ export function MotionControlCard({
     }
   };
 
+  // One row of equal 40×40 icon buttons: only Play/Pause is filled (the main action); Stop keeps its
+  // red glyph on an outline so it stays recognisable without competing with it (ISA-101: colour is
+  // for what needs attention). Times sit either side of the slider, tabular so they don't jitter.
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-4 rounded-lg border border-border bg-card p-4">
-      <div>
-        <h2 className="text-sm font-semibold">{t("DeviceDetail_MotionControl")}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t(motionStateStatusKey(motionState))}
-        </p>
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-border bg-card px-4 py-3 shadow-surface">
+      <div className="min-w-[5.5rem]">
+        <h2 className="text-xs font-medium text-muted-foreground">{t("DeviceDetail_MotionControl")}</h2>
+        <p className="text-base font-semibold">{t(motionStateStatusKey(motionState))}</p>
       </div>
 
-      <Button
-        variant="danger"
-        size="lg"
-        aria-label={t("DeviceCard_Stop")}
-        title={t("DeviceCard_Stop")}
-        onClick={() => void stopMotion(deviceId)}
-      >
-        <Square size={18} aria-hidden="true" />
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="icon-lg"
+          aria-label={t("DeviceCard_Stop")}
+          title={t("DeviceCard_Stop")}
+          onClick={() => void stopMotion(deviceId)}
+        >
+          <Square size={18} fill="currentColor" className="text-[var(--danger)]" aria-hidden="true" />
+        </Button>
 
-      <Button
-        variant="default"
-        size="lg"
-        className="h-12 px-6"
-        aria-label={isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
-        title={isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
-        onClick={() => void (isPlaying ? pauseMotion(deviceId) : playMotion(deviceId))}
-      >
-        {isPlaying ? <Pause size={20} aria-hidden="true" /> : <Play size={20} aria-hidden="true" />}
-      </Button>
+        <Button
+          variant="default"
+          size="icon-lg"
+          aria-label={isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
+          title={isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
+          onClick={() => void (isPlaying ? pauseMotion(deviceId) : playMotion(deviceId))}
+        >
+          {isPlaying ? <Pause size={20} aria-hidden="true" /> : <Play size={20} aria-hidden="true" />}
+        </Button>
 
-      <Button
-        variant="outline"
-        aria-pressed={isRepeat}
-        aria-label={t("DeviceDetail_RepeatPlay")}
-        title={t("DeviceDetail_RepeatPlay")}
-        onClick={handleRepeatToggle}
-      >
-        <Repeat size={20} aria-hidden="true" />
-      </Button>
+        <Button
+          variant="outline"
+          size="icon-lg"
+          aria-pressed={isRepeat}
+          aria-label={t("DeviceDetail_RepeatPlay")}
+          title={t("DeviceDetail_RepeatPlay")}
+          onClick={handleRepeatToggle}
+          className="aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary"
+        >
+          <Repeat size={18} aria-hidden="true" />
+        </Button>
+      </div>
 
-      <div className="flex-1 min-w-[200px] space-y-2">
-        <div className="flex justify-between text-xs text-muted-foreground">
-          <span>{timeSpanToShortString(currentMs)}</span>
-          <span>{timeSpanToShortString(totalMs)}</span>
-        </div>
+      <div className="flex min-w-[200px] flex-1 items-center gap-3 text-sm tabular-nums text-muted-foreground">
+        <span>{timeSpanToShortString(currentMs)}</span>
         <input
           type="range"
           aria-label={t("MotionControl_PositionLabel")}
@@ -169,8 +170,9 @@ export function MotionControlCard({
               void seekMotion(deviceId, Number(event.currentTarget.value));
             }
           }}
-          className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="min-w-0 flex-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         />
+        <span>{timeSpanToShortString(totalMs)}</span>
       </div>
     </div>
   );

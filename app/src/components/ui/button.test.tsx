@@ -23,6 +23,7 @@ describe("Button", () => {
   it.each([
     ["icon", 32],
     ["icon-sm", 24],
+    ["icon-lg", 40],
   ] as const)("size=%s is a square hit target of %ipx (>= 24×24, WCAG 2.5.8)", (size, px) => {
     render(
       <Button size={size} aria-label="Refresh">
@@ -87,5 +88,20 @@ describe("Button", () => {
       </Button>,
     );
     expect(screen.getByRole("button", { name: "Go" })).toBeDisabled();
+  });
+
+  it("greys a disabled default (filled) button instead of fading it; other variants still fade", () => {
+    render(
+      <>
+        <Button disabled>Primary</Button>
+        <Button variant="outline" disabled>
+          Outline
+        </Button>
+      </>,
+    );
+    const primary = classesOf(screen.getByRole("button", { name: "Primary" }));
+    expect(primary).toEqual(expect.arrayContaining(["disabled:bg-muted", "disabled:text-muted-foreground"]));
+    expect(primary).not.toContain("disabled:opacity-50");
+    expect(classesOf(screen.getByRole("button", { name: "Outline" }))).toContain("disabled:opacity-50");
   });
 });

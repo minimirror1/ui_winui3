@@ -1,4 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -56,10 +57,13 @@ export function DeviceHeader({
   device,
   onBack,
   tab,
+  children,
 }: {
   device: DeviceDto | null;
   onBack: () => void;
   tab: string;
+  /** The page's tab row, drawn as the card's bottom edge so header and tabs read as one unit. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -73,52 +77,58 @@ export function DeviceHeader({
   const statusKey = statusWordKey(device);
   const playKey = playBadgeKey(device?.motionState);
 
-  // A bordered card like the dashboard tile, so the stripe reads as the card's own left edge
-  // (clipped by `overflow-hidden`) rather than a stub floating beside a borderless body.
+  // A bordered card like the dashboard tile; the stripe is its own left edge. Not `overflow-hidden`:
+  // that would clip the focus rings of the buttons and tabs along the card's edges, so the stripe
+  // carries the card's inner radius itself.
   return (
-    <div className="relative overflow-hidden rounded-lg border border-border bg-card">
+    <div className="relative rounded-lg border border-border bg-card shadow-surface">
       <span
         data-testid="device-header-accent"
         data-tone={tone}
-        className="absolute inset-y-0 left-0 w-1"
+        className="absolute inset-y-0 left-0 w-1 rounded-l-[7px]"
         style={{ backgroundColor: TONE[tone].stripe }}
         aria-hidden="true"
       />
-      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onBack}
-            aria-label={t("DeviceHeader_Back")}
-          >
-            <ArrowLeft size={14} aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => navigate(`/devices/${prevId}?tab=${tab}`)}
-            aria-label={t("DeviceHeader_PrevDevice")}
-            disabled={prevId === undefined}
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => navigate(`/devices/${nextId}?tab=${tab}`)}
-            aria-label={t("DeviceHeader_NextDevice")}
-            disabled={nextId === undefined}
-          >
-            <ChevronRight size={14} aria-hidden="true" />
-          </Button>
-          <span className="text-2xl font-semibold leading-none">
-            {intToPaddedId(device?.id ?? 0)}
-          </span>
-          <span className="text-xl font-semibold">
-            {device ? displayDeviceName(device.name, device.id, t) : "—"}
-          </span>
-          <span className="text-2xl font-bold leading-none">{t(statusKey)}</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onBack}
+              aria-label={t("DeviceHeader_Back")}
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+            </Button>
+            <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate(`/devices/${prevId}?tab=${tab}`)}
+              aria-label={t("DeviceHeader_PrevDevice")}
+              disabled={prevId === undefined}
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate(`/devices/${nextId}?tab=${tab}`)}
+              aria-label={t("DeviceHeader_NextDevice")}
+              disabled={nextId === undefined}
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </Button>
+          </div>
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <span className="text-2xl font-semibold leading-none tabular-nums">
+              {intToPaddedId(device?.id ?? 0)}
+            </span>
+            <span className="truncate text-xl font-semibold leading-none">
+              {device ? displayDeviceName(device.name, device.id, t) : "—"}
+            </span>
+            <span className="whitespace-nowrap text-2xl font-bold leading-none">{t(statusKey)}</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -142,6 +152,7 @@ export function DeviceHeader({
           )}
         </div>
       </div>
+      {children && <div className="border-t border-border px-4">{children}</div>}
     </div>
   );
 }

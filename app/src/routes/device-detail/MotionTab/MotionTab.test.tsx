@@ -187,6 +187,26 @@ describe("MotionTab", () => {
     expect(screen.getByText("b.bin")).toBeInTheDocument();
   });
 
+  it("shows each size human-readable, the exact byte count on hover, and tints the selected row", async () => {
+    listMotionFiles.mockResolvedValue(
+      listing([
+        { name: "a.bin", size: 18_432, path: "Motion/a.bin" },
+        { name: "b.bin", size: 20, path: "Motion/b.bin" },
+      ]),
+    );
+    await renderTab();
+
+    const size = screen.getByText("18.0 KB");
+    expect(size).toHaveAttribute("title", (18_432).toLocaleString());
+    expect(screen.getByText("20 B")).toBeInTheDocument();
+
+    const row = screen.getByText("a.bin").closest("button") as HTMLElement;
+    expect(row).not.toHaveClass("bg-primary-subtle");
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    expect(row).toHaveClass("bg-primary-subtle", "text-primary");
+  });
+
   it("surfaces a thrown IPC error as the inline status message, not an unhandled rejection", async () => {
     listMotionFiles.mockRejectedValue(new Error("not connected"));
 

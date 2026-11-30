@@ -34,6 +34,24 @@ export function intToPaddedId(value: number): string {
 }
 
 /**
+ * A file size for a listing row: `"912 B"`, `"18.0 KB"`, `"2.1 MB"` — the same 1024 steps and one
+ * decimal as the transfer panel's `formatBytesPerSecond`. A size that is not a finite, non-negative
+ * number renders as given (the device reported something odd; show it rather than hide it).
+ */
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    return String(bytes);
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${Math.round(bytes)} B`;
+}
+
+/**
  * When something just finished, as `HH:mm` (24-hour) in the viewer's local time with the
  * language's own separators — the stamp on completion messages ("… · 14:05").
  */

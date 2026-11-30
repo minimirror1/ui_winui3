@@ -103,6 +103,10 @@ describe("FilesTab", () => {
     expect(getFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", 11);
     expect(screen.getByLabelText("파일 내용")).toHaveValue("Value=1100");
     expect(screen.getByRole("button", { name: "장치에 저장" })).toBeEnabled();
+    // The open file's row uses the same selected tint as the motion-file list and the nav rail.
+    const row = screen.getByRole("treeitem", { name: /MT_ST\.TXT/ });
+    expect(row).toHaveAttribute("aria-selected", "true");
+    expect(row).toHaveClass("bg-primary-subtle", "text-primary");
   });
 
   it("does not read a directory — clicking one only expands it", async () => {

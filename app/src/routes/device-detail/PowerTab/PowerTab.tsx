@@ -77,7 +77,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
   );
 
   return (
-    <div className="space-y-4 rounded-lg border border-border bg-card p-5">
+    <div className="space-y-4 rounded-lg border border-border bg-card p-5 shadow-surface">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-1.5 text-base font-semibold">
           <Zap size={16} aria-hidden="true" />
@@ -93,9 +93,11 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.1fr_0.9fr]">
+      {/* Status sized to its content (it only holds the power word now that `Metrics` renders
+          nothing), so the controls column gets the width. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(14rem,18rem)_1fr]">
         {/* ── 상태 히어로 ── */}
-        <div className="space-y-3.5 rounded-lg border border-border p-4">
+        <div className="space-y-3 self-start rounded-lg border border-border bg-muted/40 p-4">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span
@@ -109,7 +111,7 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
           </div>
 
           <p
-            className="text-5xl font-bold leading-tight"
+            className="text-4xl font-bold leading-tight"
             style={{ color: TONE[powerTone(powerStatus)].text }}
           >
             {t(powerWordKey)}
@@ -119,81 +121,83 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
         </div>
 
         {/* ── 안전 제어 ── */}
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <div
-              aria-hidden="true"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border bg-[var(--relay-icon-bg)]"
-              style={{
-                borderColor: boolToRelayLockBrush(isRelayUnlocked),
-                color: relayLockIconBrush(isRelayUnlocked),
-              }}
-            >
-              {isRelayUnlocked ? <LockOpen size={18} /> : <Lock size={18} />}
-            </div>
-            <div>
-              <p
-                className="text-sm font-semibold"
-                style={{ color: relayLockTitleBrush(isRelayUnlocked) }}
+        <div className="space-y-4">
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div
+                aria-hidden="true"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border bg-[var(--relay-icon-bg)]"
+                style={{
+                  borderColor: boolToRelayLockBrush(isRelayUnlocked),
+                  color: relayLockIconBrush(isRelayUnlocked),
+                }}
               >
-                {isRelayUnlocked
-                  ? t("DeviceDetail_RelayUnlocked")
-                  : t("DeviceDetail_RelaySafeLock")}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {isRelayUnlocked
-                  ? t("DeviceDetail_RelayUnlockedDetail")
-                  : t("DeviceDetail_RelayLockedDetail")}
-              </p>
+                {isRelayUnlocked ? <LockOpen size={18} /> : <Lock size={18} />}
+              </div>
+              <div>
+                <p
+                  className="text-sm font-semibold"
+                  style={{ color: relayLockTitleBrush(isRelayUnlocked) }}
+                >
+                  {isRelayUnlocked
+                    ? t("DeviceDetail_RelayUnlocked")
+                    : t("DeviceDetail_RelaySafeLock")}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {isRelayUnlocked
+                    ? t("DeviceDetail_RelayUnlockedDetail")
+                    : t("DeviceDetail_RelayLockedDetail")}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <SlideToUnlock
-            isUnlocked={isRelayUnlocked}
-            onUnlock={() => void useDeviceDetailStore.getState().unlockRelay(deviceId)}
-            lockedHint={t("DeviceDetail_RelaySlideHint")}
-            unlockedHint={t("DeviceDetail_RelayUnlocked")}
-          />
+            <SlideToUnlock
+              isUnlocked={isRelayUnlocked}
+              onUnlock={() => void useDeviceDetailStore.getState().unlockRelay(deviceId)}
+              lockedHint={t("DeviceDetail_RelaySlideHint")}
+              unlockedHint={t("DeviceDetail_RelayUnlocked")}
+            />
 
-          {isRelayUnlocked && (
-            <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">
-                {t("DeviceDetail_AutoLockSec").replace("{0}", String(secondsRemaining))}
-              </p>
-              <Progress
-                value={(secondsRemaining / RELAY_AUTO_LOCK_SECONDS) * 100}
-                className="h-1"
-              />
+            {isRelayUnlocked && (
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">
+                  {t("DeviceDetail_AutoLockSec").replace("{0}", String(secondsRemaining))}
+                </p>
+                <Progress
+                  value={(secondsRemaining / RELAY_AUTO_LOCK_SECONDS) * 100}
+                  className="h-1"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                className="relay-power-off-btn"
+                disabled={!canSetPower(isRelayUnlocked, device, "Off")}
+                onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "Off")}
+                style={{
+                  backgroundColor: "var(--relay-power-off-bg)",
+                  color: "var(--relay-power-off-fg)",
+                  borderColor: "var(--relay-power-off-border)",
+                }}
+              >
+                {t("DeviceDetail_RelayPowerOff")}
+              </Button>
+              <Button
+                variant="outline"
+                className="relay-power-on-btn"
+                disabled={!canSetPower(isRelayUnlocked, device, "On")}
+                onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "On")}
+                style={{
+                  backgroundColor: "var(--relay-power-on-bg)",
+                  color: "var(--relay-power-on-fg)",
+                  borderColor: "var(--relay-power-on-border)",
+                }}
+              >
+                {t("DeviceDetail_RelayPowerOn")}
+              </Button>
             </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="outline"
-              className="relay-power-off-btn"
-              disabled={!canSetPower(isRelayUnlocked, device, "Off")}
-              onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "Off")}
-              style={{
-                backgroundColor: "var(--relay-power-off-bg)",
-                color: "var(--relay-power-off-fg)",
-                borderColor: "var(--relay-power-off-border)",
-              }}
-            >
-              {t("DeviceDetail_RelayPowerOff")}
-            </Button>
-            <Button
-              variant="outline"
-              className="relay-power-on-btn"
-              disabled={!canSetPower(isRelayUnlocked, device, "On")}
-              onClick={() => void useDeviceDetailStore.getState().setPower(deviceId, "On")}
-              style={{
-                backgroundColor: "var(--relay-power-on-bg)",
-                color: "var(--relay-power-on-fg)",
-                borderColor: "var(--relay-power-on-border)",
-              }}
-            >
-              {t("DeviceDetail_RelayPowerOn")}
-            </Button>
           </div>
 
           {powerStatusMessage && (
@@ -239,8 +243,12 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
             </Button>
           </div>
 
-          <p className="flex items-start gap-2 rounded-lg border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3 text-sm">
-            <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <p className="flex items-start gap-2 rounded-lg border border-[var(--callout-caution-border)] bg-[var(--conn-caution-bg)] p-3 text-sm">
+            <AlertTriangle
+              size={14}
+              aria-hidden="true"
+              className="mt-0.5 shrink-0 text-[var(--conn-caution-fg)]"
+            />
             {t("DeviceDetail_RelayWarning")}
           </p>
         </div>
