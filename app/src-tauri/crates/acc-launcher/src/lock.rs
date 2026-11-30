@@ -13,7 +13,18 @@ pub use acc_update::handoff::SUPERVISOR_LOCK_FILE;
 /// Held lock; released on drop.
 #[derive(Debug)]
 pub struct SupervisorLock {
-    _file: File,
+    file: File,
+}
+
+/// Unlocks explicitly instead of relying on the close. On Unix the lock belongs to the open file
+/// description, and a child forked by another thread of this process (std `Command`) shares that
+/// description until it execs (`O_CLOEXEC` closes it only then). Closing our fd alone left the
+/// lock held for that window, so a re-acquire right after `supervise` returned could see
+/// `WouldBlock` (the flaky `handoff.rs` lock test). `flock(LOCK_UN)` releases it for every sharer.
+impl Drop for SupervisorLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 /// `Ok(None)` when another process holds the lock.
@@ -25,7 +36,7 @@ pub fn try_acquire(data_dir: &Path) -> io::Result<Option<SupervisorLock>> {
         .write(true)
         .open(data_dir.join(SUPERVISOR_LOCK_FILE))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(SupervisorLock { _file: file })),
+        Ok(()) => Ok(Some(SupervisorLock { file })),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }

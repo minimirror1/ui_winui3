@@ -169,6 +169,7 @@ pub struct FragmentReceiver {
     nacks_sent: u32,
     messages_completed: u32,
     duplicates_suppressed: u32,
+    reboots_detected: u32,
 }
 
 impl FragmentReceiver {
@@ -209,6 +210,13 @@ impl FragmentReceiver {
         self.duplicates_suppressed
     }
 
+    /// Times a source's completed memory was forgotten because it evidently rebooted
+    /// ([`SessionManager::looks_like_reboot`]).
+    #[must_use]
+    pub fn reboots_detected(&self) -> u32 {
+        self.reboots_detected
+    }
+
     /// `ResetStats`.
     pub fn reset_stats(&mut self) {
         self.total_fragments_received = 0;
@@ -216,6 +224,7 @@ impl FragmentReceiver {
         self.nacks_sent = 0;
         self.messages_completed = 0;
         self.duplicates_suppressed = 0;
+        self.reboots_detected = 0;
     }
 
     /// `ProcessRfData` — dispatch one RF payload on its type byte.
@@ -307,10 +316,19 @@ impl FragmentReceiver {
 
         // A fragment of a message this source already delivered within the window: a late
         // duplicate or a replay. Acknowledge again so a sender that missed the first DONE stops,
-        // but never reassemble or deliver it twice.
-        if sessions.rx_session(header.msg_id, source_address).is_none()
-            && sessions.is_recently_completed(header.msg_id, source_address, now)
-        {
+        // but never reassemble or deliver it twice. Exception: the first fragment of a low id
+        // from a source that went quiet far ahead of it is a rebooted sender starting over, so
+        // its memory is forgotten and the fragment opens a new session.
+        let remembered = sessions.rx_session(header.msg_id, source_address).is_none()
+            && sessions.is_recently_completed(header.msg_id, source_address, now);
+        let rebooted = remembered
+            && header.frag_idx == 0
+            && sessions.looks_like_reboot(header.msg_id, source_address, now);
+        if rebooted {
+            sessions.forget_completed_from(source_address);
+            self.reboots_detected += 1;
+        }
+        if remembered && !rebooted {
             self.duplicates_suppressed += 1;
             events.push(RxEvent::SendDone {
                 dest_address: source_address,

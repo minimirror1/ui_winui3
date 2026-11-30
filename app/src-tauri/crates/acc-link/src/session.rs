@@ -28,6 +28,21 @@ pub const COMPLETED_TTL_MS: u64 = SESSION_TIMEOUT_MS;
 /// Most completed messages remembered at once; the oldest is evicted to make room.
 pub const COMPLETED_CAPACITY: usize = 256;
 
+/// Reboot rule, part 1: the remembered id must be one a freshly booted sender starts with. The
+/// protocol has no boot/epoch signal; [`SessionManager::next_msg_id`] (ACC, and VD through this
+/// crate) starts every process at 1, so a reboot shows up as ids 1, 2, 3… again.
+pub const REBOOT_LOW_MSG_ID: u16 = 4;
+
+/// Reboot rule, part 2: the source's newest completed id must be more than this far *ahead* of
+/// the remembered id (counted backwards modulo the 1..=65535 id space, so 65535 → 1 is a step of
+/// one, not a jump). A replay of a recent or slightly older message stays suppressed.
+pub const REBOOT_MIN_BACKWARD_JUMP: u16 = 16;
+
+/// Reboot rule, part 3: nothing from the source completed for at least this long. Restarting the
+/// MCU and the radio takes seconds; a duplicate on the air or a sender that missed DONE arrives
+/// within [`crate::fragment::DONE_TIMEOUT_MS`] of the completion.
+pub const REBOOT_MIN_SILENCE_MS: u64 = 2_000;
+
 /// Sender-side session (`TxSession`).
 #[derive(Debug, Clone)]
 pub struct TxSession {
@@ -351,6 +366,40 @@ impl SessionManager {
         self.completed
             .get(&(source_address, msg_id))
             .is_some_and(|at| now.saturating_sub(*at) <= COMPLETED_TTL_MS)
+    }
+
+    /// Whether a new message `msg_id` from `source_address`, which is still in completed memory,
+    /// is evidently the first message of a sender that rebooted and restarted its ids. All three
+    /// must hold: `msg_id <= REBOOT_LOW_MSG_ID`, the source's newest completed id is more than
+    /// [`REBOOT_MIN_BACKWARD_JUMP`] ahead of it, and that newest completion is at least
+    /// [`REBOOT_MIN_SILENCE_MS`] old. Conservative on purpose: a reboot after only a few messages
+    /// is still missed (its first message is swallowed until the TTL ends, as before), but no
+    /// plain replay of a recent message is ever let through.
+    #[must_use]
+    pub fn looks_like_reboot(&self, msg_id: u16, source_address: u64, now: Millis) -> bool {
+        if msg_id == 0 || msg_id > REBOOT_LOW_MSG_ID {
+            return false;
+        }
+        let Some(((_, newest), at)) = self
+            .completed_order
+            .iter()
+            .rev()
+            .find(|((source, _), _)| *source == source_address)
+        else {
+            return false;
+        };
+        // Ids live in 1..=65535; step back from `newest` to `msg_id` in that ring.
+        let back = (u32::from(*newest) + 65_535 - u32::from(msg_id)) % 65_535;
+        back > u32::from(REBOOT_MIN_BACKWARD_JUMP)
+            && now.saturating_sub(*at) >= REBOOT_MIN_SILENCE_MS
+    }
+
+    /// Forget every remembered completion from `source_address` (it rebooted).
+    pub fn forget_completed_from(&mut self, source_address: u64) {
+        self.completed
+            .retain(|(source, _), _| *source != source_address);
+        self.completed_order
+            .retain(|((source, _), _)| *source != source_address);
     }
 
     /// Completed messages currently remembered.

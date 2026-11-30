@@ -84,6 +84,21 @@ become values:
   source's same `msg_id` is unaffected; after the window (or eviction) a reused id is a new
   message. `RxEvent`/`DropReason` are unchanged. Pinned by `tests/completed_dedup.rs` and
   `tests/loopback.rs::duplicates_and_a_replay_of_a_completed_message_deliver_once`.
+- **A rebooted sender is forgotten, conservatively.** The protocol has no boot/epoch/hello
+  signal, and `next_msg_id` (ACC, and VD through this crate) starts every process at 1, so a
+  device that reboots within 30 s would have its first new message taken for a replay. A
+  remembered fragment is instead treated as a reboot, and every completion from that source
+  forgotten before the fragment is processed normally, only when **all** hold: it is fragment
+  0; `msg_id <= REBOOT_LOW_MSG_ID` (4); the source's newest completed id is more than
+  `REBOOT_MIN_BACKWARD_JUMP` (16) ahead of it, counted backwards in the 1..=65535 ring (so the
+  65535 → 1 wrap is a step of one); and that newest completion is at least
+  `REBOOT_MIN_SILENCE_MS` (2 s) old. `FragmentReceiver::reboots_detected` counts these. Replays
+  of the newest message, of a message a few ids back, of a low id right after it completed, and
+  of just-wrapped ids stay suppressed. Residual risk: a reboot after 17 or fewer messages from
+  that source is still missed (first message swallowed until the 30 s TTL lapses, as before),
+  and a replay of a low id captured within the last 30 s is delivered once if the source then
+  sent more than 16 further messages and went quiet for 2 s. Pinned by `tests/reboot_restart.rs`
+  and VD's `replay_cross.rs`.
 
 ## C# behaviour reproduced on purpose
 
