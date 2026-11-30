@@ -126,6 +126,67 @@ Clears: 3 critical, 2 high, 11 moderate, 1 low. Not allowed this cycle (no vite/
 - Effort: 2a 0.5–1 day, 2b 0.5–1 day (test-suite fallout is the unknown), 2c 1 h. Risk: medium (dev-only, but
   the test suite is large and depends on mocks).
 
+#### Step 2 trial (c26a, throwaway worktree at 04800b6, NOT applied to the main tree)
+
+Done in a detached `/tmp` worktree (removed afterwards) with `pnpm install --frozen-lockfile` and then
+`pnpm add -D`. package.json, the lockfile and src in the main tree are unchanged. pnpm 12.8.1.
+
+**Versions**
+
+| | baseline | variant A (2a) | variant B (2a+2b) |
+|---|---|---|---|
+| vite | 5.4.21 | 6.4.6 | 6.4.6 |
+| vitest | 2.1.9 | 3.2.7 | 4.1.12 |
+| @vitejs/plugin-react | 4.7.0 | 4.7.0 (unchanged; peer already accepts vite 4–7) | 4.7.0 |
+| @tailwindcss/vite | 4.3.3 | 4.3.3 (unchanged; peer accepts vite 6) | 4.3.3 |
+| jsdom | 25.0.1 | 25.0.1 | 25.0.1 (vitest 4 did not need a bump) |
+| esbuild (via vite) | 0.21.x | 0.25.12 | 0.25.12 |
+
+Do not take the latest `@vitejs/plugin-react` (it needs `vite ^8`). Stay on 4.7.x for vite 6. There are no
+`@vitest/*` plugins (coverage, ui) to bump.
+
+**Results**
+
+| check | baseline | variant A (vite 6 + vitest 3.2) | variant B (vite 6 + vitest 4.1) |
+|---|---|---|---|
+| `pnpm typecheck` | 0 errors | 2× TS2769 in `vite.config.ts` until `pnpm dedupe`, then 0 | 0 |
+| `pnpm lint` | 0 | 0 | 0 |
+| `pnpm test` | 235 files / 3508 passed, 72 s | 1 failed / 3507 passed, 80 s; after 1 fix, 3508/3508 | full run: 1 timeout + 3 files whose workers never started (load); those 4 files rerun alone: 18/18. 146 s |
+| `pnpm build` main chunk | 1,468.41 kB (gzip 529.68 kB) | 1,743.74 kB (gzip 531.07 kB) | not re-run (vitest does not affect the build) |
+
+**Breakage by cause**
+
+| cause | count | fix |
+|---|---|---|
+| Lockfile peer split: `pnpm add` left vitest 3.2.7 (and `@vitest/mocker`, `vite-node`) resolved against the old vite 5.4.21, so the `vitest/config` `defineConfig` types clashed with vite 6 plugin types (TS2769 ×2) | 1 | `pnpm dedupe`, so only vite 6.4.6 remains. Not a code change. Check with `pnpm why vite` → "Found 1 version". |
+| Fake timers: vitest 3 fakes `performance` by default, so `serialMonitorStore.burst.test.ts` measured fake time in its 1 s budget (got 2100 ms of advanced fake time). Fails in isolation too. | 1 test, 1 file (only file that uses `performance.now` in tests) | Capture `performance.now.bind(performance)` before `vi.useFakeTimers()` (3-line change), or pass an explicit `toFake`. |
+| vi.mock hoisting/factory, `vi.fn` Mock generic typing, jsdom env, snapshot format, `workspace`/`poolOptions`, reporters | 0 | none. The config uses none of the removed options; typecheck stayed clean on 3.2 and 4.1. |
+| vitest 4 only: "Failed to start forks worker … Timeout waiting for worker to respond" ×3 and one 5 s test timeout (`TimeSyncCard`) | 0 real (all 4 files pass alone) | none needed. The box was loaded. vitest 4 wall time was about 2× (import phase 326 s cumulative), so check again on an idle machine/CI before deciding if `testTimeout` or `pool` settings need tuning. |
+
+The 30 % raw growth in the vite 6 main chunk, with gzip nearly flat (+0.3 %), points to output formatting or
+comments (esbuild 0.25) rather than new code. Look at it before shipping step 2. The build is shipped, even
+though step 2 is dev-only for audit purposes.
+
+**Full `pnpm audit`**
+
+| | critical | high | moderate | low |
+|---|---|---|---|---|
+| baseline | 3 (vitest GHSA-5xrq-8626-4rwp; tinypool GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr) | 2 (vite GHSA-587h-7wmj-h5pm; source-map-js GHSA-68fv-2mgg-jv7q) | 11 | 1 |
+| variant A (vitest 3.2.7) | **2**: tinypool 1.1.1, both advisories (vitest 3 still uses tinypool 1.x) | 1 (source-map-js 1.2.1) | 4 (vitest + @vitest/mocker GHSA-82fw-gwwq-j7x9, @vitest/mocker GHSA-qxg6-89mg-rqv8, minimatch GHSA-g3hv-75wg-m249) | 0 |
+| variant B (vitest 4.1.12) | 0 | 1 (source-map-js 1.2.1) | 1 (minimatch 10.2.6) | 0 |
+| variant B + `pnpm update source-map-js` (→ 1.3.0) | 0 | 0 | 1 (minimatch, step 2c) | 0 |
+
+Variant A clears vite, esbuild and the vitest critical GHSA-5xrq. It does **not** clear the tinypool criticals
+or the @vitest/mocker moderates, so vitest ≥4.1.12 is required. `pnpm add` alone does not move source-map-js:
+run `pnpm update source-map-js` explicitly (correcting the line above). minimatch 10.2.6 comes from
+`@typescript-eslint/typescript-estree` 8.71.0 and is left for step 2c.
+
+**Recommendation:** do 2a and 2b as one change, going straight to vite ^6.4.4 + vitest ^4.1.12 (3.2 is only an
+intermediate step and leaves 2 criticals). Then run `pnpm dedupe` + `pnpm update source-map-js`, and add the
+one `performance` fake-timer fix. Effort: about 0.5 day including the dev-server/HMR, harness and
+`tauri dev` gates and the chunk-size check, down from 1–2 days, because the suite needed one mechanical fix.
+After this, the only remaining full-audit item is minimatch (2c, about 1 h).
+
 ### Step 3: i18next 23 → 26.3.4+ with react-i18next (DONE in 22A)
 
 Clears 1 moderate (shipped).
