@@ -27,7 +27,7 @@ use acc_update::safe_mode::{self, SafeModeReason, SAFE_MODE_FLAG};
 use acc_update::signature::TrustedKeys;
 use acc_update::EXIT_INSTALL_UPDATE;
 
-use crate::cache::Trigger;
+use crate::cache::{self, Trigger};
 use crate::install::{install_pending, Handoff, InstallContext, Installer};
 use crate::outcome::{ChildOutcome, Exit};
 use crate::paths::PRODUCT_NAME;
@@ -171,6 +171,8 @@ pub fn supervise(
     };
     if lock.is_none() {
         log("another launcher holds the supervisor lock; not installing updates");
+    } else {
+        cache::sweep_exec_copies(target.data_dir, log);
     }
     // Returns whether an install was attempted, after which the app is (re)started.
     let install = |version: &mut String, log: &mut dyn FnMut(&str)| {

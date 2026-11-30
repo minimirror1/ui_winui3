@@ -162,6 +162,7 @@
   "ThemeRestartLater_Button": "Later",
   "ThemeRestartFailed_Title": "Restart unavailable",
   "ThemeRestartFailed_Content": "Couldn't start the automatic restart. Restart the app manually.",
+  "ThemeSaveFailed_Toast": "Couldn't save the display mode. The app may return to the previous mode the next time it starts.",
   "XBee_Header.Header": "XBee DigiMesh",
   "XBee_Desc.Text": "XBee DigiMesh wireless connection for STM32",
   "XBeePort_Header.Header": "XBee port",

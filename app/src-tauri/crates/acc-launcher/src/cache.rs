@@ -98,6 +98,59 @@ pub fn prune(data_dir: &Path, installed: &Version, log: &mut dyn FnMut(&str)) {
     }
 }
 
+/// Whether `name` is an [`ExecCopy`](handoff::ExecCopy) directory name: `<pid>-<counter>-<nanos>`.
+fn is_exec_copy_name(name: &str) -> bool {
+    let mut parts = name.split('-');
+    let numbers = parts
+        .by_ref()
+        .take(3)
+        .filter(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+    numbers.count() == 3 && parts.next().is_none()
+}
+
+/// Removes the private installer copies (`updates/.exec/<pid>-<counter>-<nanos>/`) a launcher left
+/// behind when it was killed mid-install, then `.exec` itself when it is empty. Call it only while
+/// holding the supervisor lock: no other launcher can be running one of them then. Other names are
+/// left alone; a symlink is removed as a link, never followed. Copies of this process are skipped,
+/// and anything that cannot be removed (Windows: an installer that is still running) is logged and
+/// left for the next start.
+pub fn sweep_exec_copies(data_dir: &Path, log: &mut dyn FnMut(&str)) {
+    let root = data_dir.join(UPDATES_DIR).join(handoff::EXEC_DIR);
+    let entries = match fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+        Err(e) => {
+            log(&format!("warning: cannot list {}: {e}", root.display()));
+            return;
+        }
+    };
+    let own = format!("{}-", std::process::id());
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|n| is_exec_copy_name(n)) else {
+            continue;
+        };
+        if name.starts_with(&own) {
+            continue;
+        }
+        let path = entry.path();
+        // `file_type` does not follow symlinks: a link (to a directory too) is removed as a file.
+        let removed = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => fs::remove_dir_all(&path),
+            Ok(_) => fs::remove_file(&path),
+            Err(e) => Err(e),
+        };
+        match removed {
+            Ok(()) => log(&format!("removed a leftover installer copy {name}")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => log(&format!(
+                "warning: cannot remove the leftover installer copy {name}: {e}"
+            )),
+        }
+    }
+    let _ = fs::remove_dir(&root); // only when empty
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,5 +308,69 @@ mod tests {
         assert!(updates.join("1.1.21-setup.exe.part").exists());
         assert!(updates.join(handoff::PENDING_UPDATE_FILE).exists());
         assert_eq!(log, ["installer cache: removed 1.1.17"]);
+    }
+
+    fn exec_root(data_dir: &Path) -> std::path::PathBuf {
+        data_dir.join(UPDATES_DIR).join(handoff::EXEC_DIR)
+    }
+
+    #[test]
+    fn sweep_removes_leftover_copies_and_the_empty_exec_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let leftover = exec_root(dir.path()).join("4294967295-0-1800000000000000000");
+        fs::create_dir_all(&leftover).unwrap();
+        fs::write(leftover.join("1.1.21-setup.exe"), b"TEST-ONLY").unwrap();
+
+        let mut log = Vec::new();
+        sweep_exec_copies(dir.path(), &mut |l| log.push(l.to_owned()));
+
+        assert!(!exec_root(dir.path()).exists());
+        assert!(dir.path().join(UPDATES_DIR).exists());
+        assert_eq!(log.len(), 1, "{log:?}");
+    }
+
+    #[test]
+    fn sweep_leaves_other_names_and_this_process_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = exec_root(dir.path());
+        let own = format!("{}-0-1", std::process::id());
+        let strangers = ["notes", "1-2", "1-2-3-4", "1-2-x", "-1-2", "a-1-2"];
+        for name in strangers.iter().copied().chain([own.as_str()]) {
+            fs::create_dir_all(root.join(name)).unwrap();
+        }
+        fs::write(root.join("1-2-3.txt"), b"x").unwrap();
+
+        sweep_exec_copies(dir.path(), &mut |_| {});
+
+        for name in strangers.iter().copied().chain([own.as_str(), "1-2-3.txt"]) {
+            assert!(root.join(name).exists(), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sweep_removes_a_symlink_but_never_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep.txt"), b"x").unwrap();
+        let root = exec_root(dir.path());
+        fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("1-2-3")).unwrap();
+        std::os::unix::fs::symlink(outside.join("keep.txt"), root.join("4-5-6")).unwrap();
+
+        sweep_exec_copies(dir.path(), &mut |_| {});
+
+        assert!(outside.join("keep.txt").exists());
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn sweep_without_an_exec_dir_does_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = Vec::new();
+        sweep_exec_copies(dir.path(), &mut |l| log.push(l.to_owned()));
+        assert!(log.is_empty());
+        assert!(!dir.path().join(UPDATES_DIR).exists());
     }
 }

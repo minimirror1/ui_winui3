@@ -205,10 +205,13 @@ export const createDeviceSlice: OpsSlice<
   },
 
   compareCurrentDevice: async () => {
+    // Captured before the await: the error row names the device that was asked, even if ‹ › or the
+    // selector moved on meanwhile. Such a result still opens (only a page leave drops it).
+    const deviceId = get().currentDeviceId;
     const left = leftSince();
     set({ compareBusy: true });
     try {
-      const result = await opsCompareDevice(get().currentDeviceId, toDayDtos(get().serverDays));
+      const result = await opsCompareDevice(deviceId, toDayDtos(get().serverDays));
       if (left()) {
         return;
       }
@@ -230,7 +233,7 @@ export const createDeviceSlice: OpsSlice<
         compareFinishedAt: null,
         compareResults: [
           {
-            deviceId: get().currentDeviceId,
+            deviceId,
             status: "error",
             days: [],
             message: messageOf(error),

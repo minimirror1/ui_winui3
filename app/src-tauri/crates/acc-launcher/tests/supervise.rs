@@ -268,3 +268,37 @@ fn no_heartbeat_file_means_no_kill() {
     assert!(!has(&run.log, "watchdog"));
     assert_eq!(runs(d).len(), 1);
 }
+
+/// A launcher killed mid-install leaves its private installer copy under `updates/.exec/`; the next
+/// launcher that holds the supervisor lock removes it before anything else.
+#[test]
+fn a_leftover_installer_copy_is_removed_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let exec = d.join("updates").join(".exec");
+    fs::create_dir_all(exec.join("1-0-1800000000000000000")).unwrap();
+    fs::write(
+        exec.join("1-0-1800000000000000000/1.1.21-setup.exe"),
+        b"TEST-ONLY",
+    )
+    .unwrap();
+
+    let run = supervise_in(d, &knobs(d, "exit:0", Some(VERSION)), &[]);
+
+    assert_eq!(run.code, 0);
+    assert!(!exec.exists(), "{:?}", run.log);
+    assert!(has(&run.log, "leftover installer copy"));
+}
+
+#[test]
+fn a_launcher_without_the_supervisor_lock_leaves_installer_copies_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let _first = acc_launcher::lock::try_acquire(d).unwrap().unwrap();
+    let copy = d.join("updates").join(".exec").join("1-0-1");
+    fs::create_dir_all(&copy).unwrap();
+
+    supervise_in(d, &knobs(d, "exit:0", Some(VERSION)), &[]);
+
+    assert!(copy.exists());
+}

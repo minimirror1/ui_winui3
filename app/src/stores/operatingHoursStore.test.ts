@@ -788,6 +788,24 @@ describe("useOperatingHoursStore", () => {
     expect(state.compareResults).toEqual([result]);
   });
 
+  it("compareCurrentDevice labels a failed compare with the device it asked, even after a device switch", async () => {
+    useOperatingHoursStore.setState({ currentDeviceId: 5 });
+    const pending = deferred<OperatingHoursCompareResultDto>();
+    opsCompareDevice.mockReturnValueOnce(pending.promise);
+    const comparing = useOperatingHoursStore.getState().compareCurrentDevice();
+
+    // ‹ › / the selector moved on while the compare ran (not a page leave, so the result still opens).
+    useOperatingHoursStore.setState({ currentDeviceId: 6 });
+    pending.reject(new Error("GET_OPERATE_TIME timed out"));
+    await comparing;
+
+    expect(opsCompareDevice).toHaveBeenCalledWith(5, expect.any(Array));
+    const state = useOperatingHoursStore.getState();
+    expect(state.compareOpen).toBe(true);
+    expect(state.compareResults).toHaveLength(1);
+    expect(state.compareResults[0]).toMatchObject({ deviceId: 5, status: "error", message: "GET_OPERATE_TIME timed out" });
+  });
+
   it("compareAllDevices opens the dialog in batch mode", async () => {
     useOperatingHoursStore.getState().setDeviceRange(1, 2);
     const results: OperatingHoursCompareResultDto[] = [

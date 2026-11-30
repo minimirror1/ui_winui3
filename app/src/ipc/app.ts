@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
 export function getAppVersion(): Promise<string> {
@@ -8,4 +8,9 @@ export function getAppVersion(): Promise<string> {
 /** This PC's name (`COMPUTERNAME`, then `HOSTNAME`), or `""` when unknown. */
 export function systemHostname(): Promise<string> {
   return invoke<string>("system_hostname");
+}
+
+/** Whether a Tauri backend is there to answer `invoke()` (false in the web preview and in tests). */
+export function hasTauriBackend(): boolean {
+  return isTauri();
 }

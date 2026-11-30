@@ -162,6 +162,7 @@
   "ThemeRestartLater_Button": "나중에",
   "ThemeRestartFailed_Title": "다시 시작할 수 없음",
   "ThemeRestartFailed_Content": "자동 다시 시작을 시작하지 못했어요. 프로그램을 수동으로 다시 시작해 주세요.",
+  "ThemeSaveFailed_Toast": "화면 모드를 저장하지 못했어요. 다음 실행 때 이전 모드로 돌아갈 수 있어요.",
   "XBee_Header.Header": "XBee DigiMesh",
   "XBee_Desc.Text": "XBee DigiMesh 무선 연결 (STM32)",
   "XBeePort_Header.Header": "XBee 포트",

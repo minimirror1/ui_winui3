@@ -43,7 +43,7 @@ use acc_update::Version;
 use chrono::{DateTime, Utc};
 
 use crate::install::{entry, install_pending, record, Handoff, InstallContext, Installer};
-use crate::lock;
+use crate::{cache, lock};
 
 /// Per manifest request, as in the app.
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
@@ -129,12 +129,18 @@ pub fn check_only(
         installer: c.installer,
     };
     match lock::try_acquire(c.data_dir) {
-        // An app started without a launcher holds no supervisor lock; the installer would kill it.
-        Ok(Some(_lock)) if handoff::app_instance_running(c.data_dir) => {
-            log("an app instance is running without a launcher; staged, not installing now");
-            Ok(CheckEnd::Staged { version, forced })
+        Ok(Some(_lock)) => {
+            // No launcher install can be running one of the copies while the lock is held.
+            cache::sweep_exec_copies(c.data_dir, log);
+            // An app started without a launcher holds no supervisor lock; the installer would
+            // kill it.
+            if handoff::app_instance_running(c.data_dir) {
+                log("an app instance is running without a launcher; staged, not installing now");
+                Ok(CheckEnd::Staged { version, forced })
+            } else {
+                Ok(CheckEnd::Ran(install_pending(&ctx, now, log)))
+            }
         }
-        Ok(Some(_lock)) => Ok(CheckEnd::Ran(install_pending(&ctx, now, log))),
         Ok(None) => {
             log("the app is running under a launcher; it installs the update at its next start");
             Ok(CheckEnd::Staged { version, forced })

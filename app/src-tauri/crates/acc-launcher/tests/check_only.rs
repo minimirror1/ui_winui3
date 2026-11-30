@@ -618,3 +618,35 @@ fn an_invalid_endpoints_file_channel_falls_back_to_stable() {
     );
     assert!(!case.updates().exists());
 }
+
+fn leftover_copy(case: &Case) -> PathBuf {
+    let copy = case
+        .updates()
+        .join(handoff::EXEC_DIR)
+        .join("1-0-1800000000000000000");
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(copy.join("1.1.19-setup.exe"), b"TEST-ONLY").unwrap();
+    copy
+}
+
+#[test]
+fn a_check_that_takes_the_supervisor_lock_sweeps_leftover_installer_copies() {
+    let case = Case::forced("1.1.21");
+    let copy = leftover_copy(&case);
+
+    assert!(matches!(case.check(), Ok(CheckEnd::Ran(_))));
+
+    assert!(!copy.exists());
+    assert!(!case.updates().join(handoff::EXEC_DIR).exists());
+}
+
+#[test]
+fn a_check_without_the_supervisor_lock_leaves_installer_copies_alone() {
+    let case = Case::forced("1.1.21");
+    let copy = leftover_copy(&case);
+    let _supervising = lock::try_acquire(case.d()).unwrap().unwrap();
+
+    assert!(matches!(case.check(), Ok(CheckEnd::Staged { .. })));
+
+    assert!(copy.exists());
+}

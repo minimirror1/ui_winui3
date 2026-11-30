@@ -162,6 +162,7 @@
   "ThemeRestartLater_Button": "稍后",
   "ThemeRestartFailed_Title": "无法重启",
   "ThemeRestartFailed_Content": "无法自动重启。请手动重启应用。",
+  "ThemeSaveFailed_Toast": "无法保存显示模式。下次启动时可能会恢复为之前的模式。",
   "XBee_Header.Header": "XBee DigiMesh",
   "XBee_Desc.Text": "用于 STM32 的 XBee DigiMesh 无线连接",
   "XBeePort_Header.Header": "XBee 端口",
