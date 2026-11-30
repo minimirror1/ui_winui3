@@ -177,8 +177,8 @@ describe("validateHeadingParity", () => {
 });
 
 describe("the real ko/en topic set", () => {
-  it("loads the same 16 topic ids for ko and en", () => {
-    expect(getAllTopics("ko")).toHaveLength(16);
+  it("loads the same 17 topic ids for ko and en", () => {
+    expect(getAllTopics("ko")).toHaveLength(17);
     expect(getAllTopics("ko").map((t) => t.id).sort()).toEqual(
       getAllTopics("en").map((t) => t.id).sort(),
     );

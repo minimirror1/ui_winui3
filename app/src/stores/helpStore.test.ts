@@ -27,9 +27,28 @@ describe("useHelpStore", () => {
     }
   });
 
-  it("close() clears the open topic", () => {
-    useHelpStore.getState().open({ topicId: "getting-started" });
+  it("close() clears the open topic and its anchor", () => {
+    useHelpStore.getState().open({ topicId: "getting-started", anchor: "x" });
     useHelpStore.getState().close();
     expect(useHelpStore.getState().topicId).toBeNull();
+    expect(useHelpStore.getState().anchor).toBeNull();
+  });
+
+  it("keeps the anchor of either target kind, and drops it when the next open has none", () => {
+    useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "server-setup", anchor: "api-키" });
+
+    useHelpStore.getState().open({ screenKey: "dashboard", anchor: "a" });
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "dashboard", anchor: "a" });
+
+    useHelpStore.getState().open({ topicId: "server-setup" });
+    expect(useHelpStore.getState().anchor).toBeNull();
+  });
+
+  it("bumps requestId on every open, even for the same topic and anchor", () => {
+    const before = useHelpStore.getState().requestId;
+    useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+    useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+    expect(useHelpStore.getState().requestId).toBe(before + 2);
   });
 });

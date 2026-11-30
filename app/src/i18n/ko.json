@@ -899,6 +899,8 @@
 
   "Help_ButtonLabel": "도움말",
   "Help_OpenInManual": "매뉴얼에서 열기",
+  "Troubleshoot_ViewLink": "오류 해결 보기",
+  "Troubleshoot_ViewLink_Aria": "오류 해결 매뉴얼에서 이 오류의 원인과 해결 방법 보기",
   "Help_Close": "닫기",
   "Help_Shortcuts_Title": "키보드 단축키",
   "Help_Shortcuts_F1": "현재 화면 도움말 (대화상자가 열려 있으면 동작 안 함)",

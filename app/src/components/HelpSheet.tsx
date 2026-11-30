@@ -41,6 +41,8 @@ export function HelpSheet() {
   const navigate = useNavigate();
   const lang = useManualLang();
   const topicId = useHelpStore((state) => state.topicId);
+  const anchor = useHelpStore((state) => state.anchor);
+  const requestId = useHelpStore((state) => state.requestId);
   const close = useHelpStore((state) => state.close);
   const topic = topicId ? getTopic(lang, topicId) : undefined;
   const { guardLeave, leaveDialog } = useLeaveGuard();
@@ -57,12 +59,30 @@ export function HelpSheet() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Reopening (or switching topics while open) must not leave the sheet scrolled to wherever the
-  // previous content's focused link happened to be — see M7.
+  // previous content's focused link happened to be — see M7. Opened at an anchor, the sheet instead
+  // scrolls to that heading and flashes it, like the manual page's `?h=`; `requestId` makes a repeat
+  // open of the same topic + anchor do it again. The heading is looked up inside the sheet body,
+  // not through `document`, where the manual page can hold a heading with the same id.
   useEffect(() => {
-    if (topicId && scrollRef.current) {
-      scrollRef.current.scrollTop = 0;
+    const body = scrollRef.current;
+    if (!topicId || !body) {
+      return;
     }
-  }, [topicId]);
+    const heading = anchor
+      ? Array.from(body.querySelectorAll<HTMLElement>("[id]")).find((element) => element.id === anchor)
+      : undefined;
+    if (!heading) {
+      body.scrollTop = 0;
+      return;
+    }
+    heading.scrollIntoView({ block: "start" });
+    heading.classList.add("manual-heading-flash");
+    const timer = window.setTimeout(() => heading.classList.remove("manual-heading-flash"), 2000);
+    return () => {
+      window.clearTimeout(timer);
+      heading.classList.remove("manual-heading-flash");
+    };
+  }, [topicId, anchor, requestId]);
 
   const handleBodyClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-manual-link]");
@@ -125,7 +145,10 @@ export function HelpSheet() {
             </dl>
           </Disclosure>
           <DialogFooter>
-            <Button variant="outline" onClick={() => leaveTo(`/manual/${topic.id}`)}>
+            <Button
+              variant="outline"
+              onClick={() => leaveTo(`/manual/${topic.id}${anchor ? `?h=${encodeURIComponent(anchor)}` : ""}`)}
+            >
               {t("Help_OpenInManual")}
             </Button>
             <Button onClick={() => close()}>{t("Help_Close")}</Button>

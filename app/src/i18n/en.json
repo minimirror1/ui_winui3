@@ -899,6 +899,8 @@
 
   "Help_ButtonLabel": "Help",
   "Help_OpenInManual": "Open in manual",
+  "Troubleshoot_ViewLink": "View troubleshooting",
+  "Troubleshoot_ViewLink_Aria": "Open the cause and fix for this error in the troubleshooting manual",
   "Help_Close": "Close",
   "Help_Shortcuts_Title": "Keyboard shortcuts",
   "Help_Shortcuts_F1": "Help for this screen (not while a dialog is open)",

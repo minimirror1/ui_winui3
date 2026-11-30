@@ -11,6 +11,7 @@ keywords: [troubleshooting, error, no response#응답-없음, port open failed#�
 
 What to check, symptom by symptom. Whichever item you follow, finish by checking the state on
 [Diagnostics › Connection status](manual:diagnostics-status).
+To look up an error message you see on screen, use [Troubleshooting](manual:troubleshooting).
 
 ## A device shows "No response" {#응답-없음}
 

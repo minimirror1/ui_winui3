@@ -264,6 +264,144 @@ describe("HelpSheet", () => {
     expect(scrollContainer.scrollTop).toBe(0);
   });
 
+  describe("opened at an anchor", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const sheetBody = () => document.querySelector(".manual-prose.overflow-y-auto") as HTMLElement;
+    const scrolledIds = () =>
+      (vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[]).map((element) => element.id);
+
+    it("scrolls the heading inside the sheet into view and flashes it for 2 s", () => {
+      vi.useFakeTimers();
+      Element.prototype.scrollIntoView = vi.fn();
+      render(
+        <MemoryRouter>
+          <HelpSheet />
+        </MemoryRouter>,
+      );
+
+      act(() => {
+        useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+      });
+
+      expect(scrolledIds()).toEqual(["api-키"]);
+      expect(vi.mocked(Element.prototype.scrollIntoView).mock.calls[0][0]).toEqual({ block: "start" });
+      const heading = vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0] as HTMLElement;
+      expect(sheetBody().contains(heading)).toBe(true);
+      expect(heading).toHaveClass("manual-heading-flash");
+
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(heading).not.toHaveClass("manual-heading-flash");
+    });
+
+    it("finds the heading in the sheet, not an element with the same id elsewhere in the document", () => {
+      Element.prototype.scrollIntoView = vi.fn();
+      const decoy = document.createElement("h2");
+      decoy.id = "api-키";
+      document.body.prepend(decoy);
+      try {
+        render(
+          <MemoryRouter>
+            <HelpSheet />
+          </MemoryRouter>,
+        );
+        act(() => {
+          useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+        });
+
+        const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+        expect(scrolled).toHaveLength(1);
+        expect(scrolled[0]).not.toBe(decoy);
+        expect(decoy).not.toHaveClass("manual-heading-flash");
+      } finally {
+        decoy.remove();
+      }
+    });
+
+    it("re-scrolls and re-flashes when the same topic and anchor are opened again", () => {
+      Element.prototype.scrollIntoView = vi.fn();
+      render(
+        <MemoryRouter>
+          <HelpSheet />
+        </MemoryRouter>,
+      );
+      act(() => {
+        useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+      });
+      const heading = vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0] as HTMLElement;
+      heading.classList.remove("manual-heading-flash");
+
+      act(() => {
+        useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+      });
+
+      expect(scrolledIds()).toEqual(["api-키", "api-키"]);
+      expect(heading).toHaveClass("manual-heading-flash");
+    });
+
+    it("an unknown anchor just opens at the top", () => {
+      Element.prototype.scrollIntoView = vi.fn();
+      render(
+        <MemoryRouter>
+          <HelpSheet />
+        </MemoryRouter>,
+      );
+      act(() => {
+        useHelpStore.getState().open({ topicId: "getting-started" });
+      });
+      sheetBody().scrollTop = 150;
+
+      act(() => {
+        useHelpStore.getState().open({ topicId: "server-setup", anchor: "no-such-heading" });
+      });
+
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(scrolledIds()).toEqual([]);
+      expect(sheetBody().scrollTop).toBe(0);
+    });
+
+    it("closing removes the flash and clears the anchor", () => {
+      Element.prototype.scrollIntoView = vi.fn();
+      render(
+        <MemoryRouter>
+          <HelpSheet />
+        </MemoryRouter>,
+      );
+      act(() => {
+        useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+      });
+      const heading = vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0] as HTMLElement;
+
+      fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+
+      expect(heading).not.toHaveClass("manual-heading-flash");
+      expect(useHelpStore.getState().anchor).toBeNull();
+    });
+
+    it("'매뉴얼에서 열기' keeps the anchor as a ?h= that decodes back to the Korean heading id", () => {
+      Element.prototype.scrollIntoView = vi.fn();
+      render(
+        <MemoryRouter>
+          <LocationProbe />
+          <HelpSheet />
+        </MemoryRouter>,
+      );
+      act(() => {
+        useHelpStore.getState().open({ topicId: "server-setup", anchor: "api-키" });
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "매뉴얼에서 열기" }));
+
+      const [pathname, search] = screen.getByTestId("location").textContent!.split("?");
+      expect(pathname).toBe("/manual/server-setup");
+      expect(new URLSearchParams(search).get("h")).toBe("api-키");
+    });
+  });
+
   it("'닫기' closes the sheet without navigating", () => {
     render(
       <MemoryRouter>
