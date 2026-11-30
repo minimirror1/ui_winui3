@@ -2,13 +2,24 @@ import { useTranslation } from "react-i18next";
 import { CircleX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { TroubleshootLink } from "@/components/TroubleshootLink";
+import type { TroubleshootingLink } from "@/manual/troubleshootingLinks";
 import type { InlineError } from "@/stores/toastStore";
 
 /**
  * A dialog action's error, shown inside the dialog next to the action (t19-c19b): `role="alert"` (announced
  * once — the matching strip toast is `silent`), danger accent, raw text folded under "Details", dismissible.
+ * `link` adds "View troubleshooting" for the error's manual item.
  */
-export function InlineAlert({ error, onDismiss }: { error: InlineError; onDismiss: () => void }) {
+export function InlineAlert({
+  error,
+  link,
+  onDismiss,
+}: {
+  error: InlineError;
+  link?: TroubleshootingLink;
+  onDismiss: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div
@@ -18,6 +29,7 @@ export function InlineAlert({ error, onDismiss }: { error: InlineError; onDismis
       <CircleX aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--danger)]" />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         <span className="wrap-anywhere">{error.message}</span>
+        {link && <TroubleshootLink link={link} />}
         {error.detail && (
           <Disclosure summary={t("Toast_Details")} className="w-full text-xs [&>button]:text-xs [&>button]:font-normal">
             <p className="mt-1 whitespace-pre-wrap wrap-anywhere font-mono text-muted-foreground">{error.detail}</p>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ScanDialog } from "./ScanDialog";
 import { Toaster } from "@/components/Toaster";
@@ -9,6 +9,9 @@ import type { DeviceScanResultDto } from "@/ipc/DeviceScanResultDto";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { useToastStore } from "@/stores/toastStore";
+import { useHelpStore } from "@/stores/helpStore";
+import { localizeRawErrorMessage } from "@/ipc/invoke";
+import ko from "@/i18n/ko.json";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
@@ -435,5 +438,31 @@ describe("ScanDialog", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(useToastStore.getState().toasts[0].silent).toBeUndefined();
+  });
+
+  // t19-c20b: scan never opens a port — it fails "not connected" or with a read/write error on the open port.
+  it.each([
+    ["Not connected to a serial port", "BackendError_NotConnected", "시리얼-연결-끊김"],
+    ["serial read failed: The device does not recognize the command. (os error 22)", "BackendError_LinkLost", "시리얼-연결-끊김"],
+    ["serial write failed: Broken pipe (os error 32)", "BackendError_LinkLost", "시리얼-연결-끊김"],
+  ] as const)("Start failure %j → %s inline with a link to %s", async (raw, key, anchor) => {
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    mockDeviceScan.mockImplementation(async () => {
+      // What `ipc/invoke.ts` does on a failed command: friendly toast with the raw text as detail, then rethrow.
+      useToastStore.getState().show(localizeRawErrorMessage(raw), { variant: "error", detail: raw });
+      throw new Error(raw);
+    });
+    render(<ScanDialog open onOpenChange={() => {}} />);
+    await flush();
+
+    fireEvent.click(screen.getByRole("button", { name: /검색 시작/ }));
+    await flush();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(ko[key]);
+    // The scan log's own "failed" link stays hidden while the alert (with its link) is shown.
+    expect(screen.getAllByRole("button", { name: "오류 해결 보기" })).toHaveLength(1);
+    fireEvent.click(within(alert).getByRole("button", { name: "오류 해결 보기" }));
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor });
   });
 });

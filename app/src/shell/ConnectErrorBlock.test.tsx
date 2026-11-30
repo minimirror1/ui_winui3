@@ -6,6 +6,7 @@ import { useToastStore } from "@/stores/toastStore";
 import { ConnectErrorBlock } from "./ConnectErrorBlock";
 import { ConnectionSection } from "@/routes/settings/ConnectionSection";
 import { ConnectionPanel } from "./ConnectionPanel";
+import ko from "@/i18n/ko.json";
 
 // Mocked at the Tauri edge (not `@/ipc/serial`) so the real `serialConnect` wrapper runs and the
 // "no duplicate toast" check covers the actual IPC path.
@@ -78,7 +79,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
-    expect(alert).toHaveTextContent("포트를 열 권한이 없어요.");
+    expect(alert).toHaveTextContent("포트 접근이 거부됐어요.");
     expect(within(alert).getByRole("button", { name: "포트 다시 찾기" })).toBeEnabled();
     expect(within(alert).getByRole("button", { name: "다시 연결" })).toBeEnabled();
     // Raw text only behind 자세히.
@@ -98,7 +99,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     await connectFromPanel();
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "다른 프로그램(시리얼 모니터 등)이 이 포트를 쓰고 있어요. 그 프로그램을 닫고 다시 연결해 보세요.",
+      "다른 프로그램이 이 포트를 쓰고 있어요. 이 프로그램의 다른 실행본, 시리얼 터미널, 장치 설정 도구처럼 포트를 잡고 있는 프로그램을 닫고 다시 연결해 보세요.",
     );
   });
 
@@ -112,7 +113,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     await connectFromPanel();
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "USB 수신기가 빠졌거나 포트 이름이 바뀌었어요. 다시 꽂은 뒤 포트를 다시 찾아 주세요.",
+      "이 포트가 PC에 없어요. USB 수신기가 빠졌거나 다시 꽂으면서 포트 이름이 바뀌었을 수 있어요.",
     );
   });
 
@@ -214,6 +215,37 @@ describe("ConnectErrorBlock — 오류 해결 보기 (T-16)", () => {
 
     fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "오류 해결 보기" }));
 
+    expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor });
+  });
+});
+
+// t19-c20b: real Rust connect strings (`ipc/backendErrors.test.ts` SERIAL_TABLE) → the kind's hint + its manual item.
+describe("ConnectErrorBlock — per serial-open kind: hint and troubleshooting item (t19-c20b)", () => {
+  beforeEach(() => {
+    useConnectionStore.setState(connectionInitialState);
+    useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
+    useToastStore.setState({ toasts: [] });
+    localStorage.clear();
+    invokeMock.mockReset();
+    connectResults = [];
+    routeIpc();
+  });
+
+  it.each([
+    ["failed to open serial port COM3: The process cannot access the file because it is being used by another process.", "ConnectError_Hint_PortBusy", "시리얼-포트-사용-중"],
+    ["failed to open serial port COM3: Access is denied.", "ConnectError_Hint_AccessDenied", "시리얼-포트-사용-중"],
+    ["failed to open serial port COM3: 액세스가 거부되었습니다.", "ConnectError_Hint_AccessDenied", "시리얼-포트-사용-중"],
+    ["failed to open serial port COM3: 系统找不到指定的文件。", "ConnectError_Hint_PortNotFound", "시리얼-포트-없음"],
+    ["failed to open serial port COM3: The system cannot find the file specified.", "ConnectError_Hint_PortNotFound", "시리얼-포트-없음"],
+    ["failed to open serial port COM3: A device attached to the system is not functioning.", "ConnectError_Hint_PortOpenFailed", "시리얼-포트-열기-실패"],
+    ["failed to open serial port COM3: The semaphore timeout period has expired.", "ConnectError_Hint_PortOpenFailed", "시리얼-포트-열기-실패"],
+  ] as const)("%j → %s, %s", async (raw, key, anchor) => {
+    connectResults.push(failWith(raw));
+    await connectFromPanel();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(ko[key]);
+    fireEvent.click(within(alert).getByRole("button", { name: "오류 해결 보기" }));
     expect(useHelpStore.getState()).toMatchObject({ topicId: "troubleshooting", anchor });
   });
 });

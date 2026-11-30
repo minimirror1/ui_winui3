@@ -7,6 +7,7 @@ const HINT_KEYS: Partial<Record<BackendErrorKind, string>> = {
   portBusy: "ConnectError_Hint_PortBusy",
   portNotFound: "ConnectError_Hint_PortNotFound",
   accessDenied: "ConnectError_Hint_AccessDenied",
+  portOpenFailed: "ConnectError_Hint_PortOpenFailed",
   timeout: "ConnectError_Hint_Timeout",
   noResponse: "ConnectError_Hint_Timeout",
 };

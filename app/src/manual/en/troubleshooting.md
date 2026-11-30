@@ -446,7 +446,8 @@ buttons, and **Details** for the original text.
 
 ## Another program is using the port {#시리얼-포트-사용-중}
 
-Messages shown: **Port {port} is in use by another program. …** · **Can't open port {port}. …**
+Messages shown: **Port {port} is in use by another program. …** · **Can't open port {port}. …** ·
+in the connection panel, **Another program has this port open, …** · **Access to the port was denied. …**
 
 ### Probable cause {#시리얼-포트-사용-중-원인}
 
@@ -468,7 +469,7 @@ Messages shown: **Port {port} is in use by another program. …** · **Can't ope
 
 ## The port cannot be found {#시리얼-포트-없음}
 
-Message shown: **Port {port} wasn't found. …**
+Messages shown: **Port {port} wasn't found. …** · in the connection panel, **This port isn't on the PC. …**
 
 ### Probable cause {#시리얼-포트-없음-원인}
 
@@ -488,7 +489,7 @@ Message shown: **Port {port} wasn't found. …**
 
 ## The port could not be opened or timed out {#시리얼-포트-열기-실패}
 
-Messages shown: **Couldn't open port {port}. …** · **Couldn't prepare the port. …** ·
+Messages shown: **Couldn't open port {port}. …** · **Couldn't open the port. …** · **Couldn't prepare the port. …** ·
 **The port didn't respond in time. …**
 
 ### Probable cause {#시리얼-포트-열기-실패-원인}

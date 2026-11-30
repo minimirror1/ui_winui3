@@ -9,7 +9,8 @@ import { Progress } from "@/components/ui/progress";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { getAppSettings } from "@/ipc/settings";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
-import { SCAN_LINKS } from "@/manual/troubleshootingLinks";
+import { describeBackendError } from "@/ipc/backendErrors";
+import { SCAN_LINKS, troubleshootingForBackendError } from "@/manual/troubleshootingLinks";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { captureErrorsInline, useToastStore, type InlineError } from "@/stores/toastStore";
@@ -234,7 +235,15 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
           )}
         </div>
 
-        {startError && <InlineAlert error={startError} onDismiss={() => setStartError(null)} />}
+        {startError && (
+          <InlineAlert
+            error={startError}
+            // Scan never opens a port: it fails "not connected" or with a read/write error on the open one
+            // (both → the connection-lost item). `detail` is the raw backend text `ipc/invoke.ts` attached.
+            link={troubleshootingForBackendError(describeBackendError(startError.detail ?? startError.message))}
+            onDismiss={() => setStartError(null)}
+          />
+        )}
 
         {rangeErrorKey && <p className="text-sm text-[var(--danger)]">{t(rangeErrorKey)}</p>}
 
@@ -255,7 +264,8 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
             <div key={index}>{formatScanLogLine(entry, t)}</div>
           ))}
         </div>
-        {scanTroubleshoot && <TroubleshootLink link={scanTroubleshoot} />}
+        {/* The inline alert carries its own link for a failed Start; one link per failure. */}
+        {scanTroubleshoot && !startError && <TroubleshootLink link={scanTroubleshoot} />}
       </DialogBody>
 
       <DialogFooter>

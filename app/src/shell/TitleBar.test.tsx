@@ -385,7 +385,7 @@ describe("TitleBar", () => {
 
     const errorText = screen.getByTestId("connection-error");
     expect(errorText).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
-    expect(errorText).toHaveAttribute("title", expect.stringContaining("다른 프로그램(시리얼 모니터 등)"));
+    expect(errorText).toHaveAttribute("title", expect.stringContaining("다른 프로그램이 이 포트를 쓰고 있어요."));
     expect(errorText.className).toContain("text-[var(--conn-critical)]");
   });
 
