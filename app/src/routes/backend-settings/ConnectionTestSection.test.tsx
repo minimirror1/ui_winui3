@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { save } from "@tauri-apps/plugin-dialog";
 import { backendConnectionTest } from "@/ipc/backend";
@@ -18,7 +19,7 @@ import i18n from "@/i18n/index";
 
 function renderSection() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter future={ROUTER_FUTURE}>
       <ConnectionTestSection />
     </MemoryRouter>,
   );
@@ -26,7 +27,7 @@ function renderSection() {
 
 function renderSectionWithState(state: Record<string, unknown> | null) {
   return render(
-    <MemoryRouter initialEntries={[{ pathname: "/diagnostics/status", state }]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[{ pathname: "/diagnostics/status", state }]}>
       <ConnectionTestSection />
     </MemoryRouter>,
   );
@@ -37,7 +38,7 @@ function renderSectionWithState(state: Record<string, unknown> | null) {
 function renderSectionWithStateStrict(state: Record<string, unknown> | null) {
   return render(
     <StrictMode>
-      <MemoryRouter initialEntries={[{ pathname: "/diagnostics/status", state }]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={[{ pathname: "/diagnostics/status", state }]}>
         <ConnectionTestSection />
       </MemoryRouter>
     </StrictMode>,

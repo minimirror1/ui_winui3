@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { deviceListMotionFiles, devicePullMotionFile } from "@/ipc/motionFiles";
 import type { MotionFileDto } from "@/ipc/MotionFileDto";
 import type { MotionFileListingDto } from "@/ipc/MotionFileListingDto";
@@ -39,7 +40,7 @@ function GoToDevice2() {
 
 function renderRoute() {
   return render(
-    <MemoryRouter initialEntries={["/devices/1?tab=files"]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/1?tab=files"]}>
       <GoToDevice2 />
       <Routes>
         <Route path="/devices/:deviceId" element={<DeviceDetailRoute />} />

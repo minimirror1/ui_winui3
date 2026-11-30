@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { ServerChip } from "./ServerChip";
 
@@ -32,7 +33,7 @@ describe("shell — ServerChip", () => {
 
   it("labels the chip 오프라인 and colours the dot idle when offline", () => {
     const { getByText, getByTestId } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -47,7 +48,7 @@ describe("shell — ServerChip", () => {
     });
 
     const { getByText, getByTestId } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -58,7 +59,7 @@ describe("shell — ServerChip", () => {
 
   it("navigates to /diagnostics/status with autoRun: true when offline", () => {
     const { getByRole } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -74,7 +75,7 @@ describe("shell — ServerChip", () => {
     });
 
     const { getByRole } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -86,7 +87,7 @@ describe("shell — ServerChip", () => {
 
   it("gives the chip a localized tooltip/aria-label with the live status, matched by the inner dot's title", () => {
     const { getByRole, getByTestId } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <ServerChip />
       </MemoryRouter>,
     );

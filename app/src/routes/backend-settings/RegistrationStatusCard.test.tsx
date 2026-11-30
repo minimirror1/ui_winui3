@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { backendSaveSettings } from "@/ipc/backend";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
@@ -26,7 +27,7 @@ function LocationProbe() {
 
 function renderCard() {
   return render(
-    <MemoryRouter initialEntries={["/setup/server"]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/setup/server"]}>
       <Routes>
         <Route path="*" element={<RegistrationStatusCard />} />
       </Routes>

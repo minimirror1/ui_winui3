@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { Link, MemoryRouter, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 function Bomb(): never {
@@ -27,7 +28,7 @@ function ShellLike() {
 
 function renderShell(initialPath: string) {
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[initialPath]}>
       <Routes>
         <Route element={<ShellLike />}>
           <Route path="/broken" element={<Bomb />} />

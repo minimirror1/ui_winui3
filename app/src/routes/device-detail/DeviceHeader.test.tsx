@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { DeviceHeader } from "./DeviceHeader";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
@@ -38,7 +39,7 @@ function renderHeader(
   tab = "overview",
 ) {
   return render(
-    <MemoryRouter initialEntries={["/devices/3"]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3"]}>
       <LocationProbe />
       <DeviceHeader device={device} onBack={onBack} tab={tab} />
     </MemoryRouter>,
@@ -194,7 +195,7 @@ describe("DeviceHeader", () => {
 
   it("draws its children (the page's tab row) inside the card, under a divider", () => {
     render(
-      <MemoryRouter initialEntries={["/devices/3"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3"]}>
         <DeviceHeader device={DEVICE} onBack={() => {}} tab="overview">
           <div role="tablist" aria-label="tabs" />
         </DeviceHeader>

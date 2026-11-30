@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { HelpSheet } from "./HelpSheet";
 import i18n from "@/i18n";
 import { useHelpStore } from "@/stores/helpStore";
@@ -32,7 +33,7 @@ describe("HelpSheet", () => {
 
   it("renders nothing while no topic is open", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -42,7 +43,7 @@ describe("HelpSheet", () => {
 
   it("renders the topic's title, summary, and body once opened", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -74,7 +75,7 @@ describe("HelpSheet", () => {
     vi.mocked(getTopic).mockImplementationOnce(() => fixtureTopic);
 
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -88,7 +89,7 @@ describe("HelpSheet", () => {
 
   it("renders the firmware note when the topic has one", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -103,7 +104,7 @@ describe("HelpSheet", () => {
 
   it("lists the real keyboard shortcuts (F1, Esc, Space and the screen-local ones) behind a 키보드 단축키 toggle", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -134,7 +135,7 @@ describe("HelpSheet", () => {
 
   it("Esc closes the sheet via the shared Dialog", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -152,7 +153,7 @@ describe("HelpSheet", () => {
 
   it("Esc while the sheet is open does not also open the stop-all confirm dialog", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <StopAllButton />
         <HelpSheet />
       </MemoryRouter>,
@@ -171,7 +172,7 @@ describe("HelpSheet", () => {
 
   it("a manual: link inside the body closes the sheet and navigates to /manual/<id>", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <LocationProbe />
         <HelpSheet />
       </MemoryRouter>,
@@ -195,7 +196,7 @@ describe("HelpSheet", () => {
     // location.hash to a route no <Route> matches and blank the window.
     Element.prototype.scrollIntoView = vi.fn();
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <LocationProbe />
         <HelpSheet />
       </MemoryRouter>,
@@ -218,7 +219,7 @@ describe("HelpSheet", () => {
 
   it("'매뉴얼에서 열기' closes the sheet and navigates to the topic's manual page", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <LocationProbe />
         <HelpSheet />
       </MemoryRouter>,
@@ -236,7 +237,7 @@ describe("HelpSheet", () => {
 
   it("opens with focus on the heading, not on a content link, and scrolled to the top", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -253,7 +254,7 @@ describe("HelpSheet", () => {
 
   it("resets the content scroll position when switching topics while open", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <HelpSheet />
       </MemoryRouter>,
     );
@@ -284,7 +285,7 @@ describe("HelpSheet", () => {
       vi.useFakeTimers();
       Element.prototype.scrollIntoView = vi.fn();
       render(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <HelpSheet />
         </MemoryRouter>,
       );
@@ -312,7 +313,7 @@ describe("HelpSheet", () => {
       document.body.prepend(decoy);
       try {
         render(
-          <MemoryRouter>
+          <MemoryRouter future={ROUTER_FUTURE}>
             <HelpSheet />
           </MemoryRouter>,
         );
@@ -332,7 +333,7 @@ describe("HelpSheet", () => {
     it("re-scrolls and re-flashes when the same topic and anchor are opened again", () => {
       Element.prototype.scrollIntoView = vi.fn();
       render(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <HelpSheet />
         </MemoryRouter>,
       );
@@ -353,7 +354,7 @@ describe("HelpSheet", () => {
     it("an unknown anchor just opens at the top", () => {
       Element.prototype.scrollIntoView = vi.fn();
       render(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <HelpSheet />
         </MemoryRouter>,
       );
@@ -374,7 +375,7 @@ describe("HelpSheet", () => {
     it("closing removes the flash and clears the anchor", () => {
       Element.prototype.scrollIntoView = vi.fn();
       render(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <HelpSheet />
         </MemoryRouter>,
       );
@@ -392,7 +393,7 @@ describe("HelpSheet", () => {
     it("'매뉴얼에서 열기' keeps the anchor as a ?h= that decodes back to the Korean heading id", () => {
       Element.prototype.scrollIntoView = vi.fn();
       render(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <LocationProbe />
           <HelpSheet />
         </MemoryRouter>,
@@ -411,7 +412,7 @@ describe("HelpSheet", () => {
 
   it("'닫기' closes the sheet without navigating", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <LocationProbe />
         <HelpSheet />
       </MemoryRouter>,
@@ -458,7 +459,7 @@ describe("HelpSheet — unsaved operating-hours edits", () => {
 
   function openSheet(topicId = "operating-hours") {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <LocationProbe />
         <HelpSheet />
       </MemoryRouter>,

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { DeviceCard } from "./DeviceCard";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { deviceMotionCtrl } from "@/ipc/device";
@@ -47,7 +48,7 @@ describe("DeviceCard", () => {
 
   it("renders the padded id and the zero-padded current/total time (TimeSpanToShortStringConverter D2:D2 parity)", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -60,7 +61,7 @@ describe("DeviceCard", () => {
 
   it("the name/status link is the keyboard entry to the device detail route", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -70,7 +71,7 @@ describe("DeviceCard", () => {
 
   it("falls back to the translated default name when the device has none", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, name: "" }} />
       </MemoryRouter>,
     );
@@ -81,7 +82,7 @@ describe("DeviceCard", () => {
 
   it("treats a persisted literal 'Device 3' name as a placeholder too", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, name: "Device 3" }} />
       </MemoryRouter>,
     );
@@ -92,7 +93,7 @@ describe("DeviceCard", () => {
 
   it("clicking the card body navigates to /devices/:id", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -105,7 +106,7 @@ describe("DeviceCard", () => {
 
   it("clicking 재생 does not navigate", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -118,7 +119,7 @@ describe("DeviceCard", () => {
 
   it("the card root announces Space/Enter; the 재생 tooltip says to select the card first", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -132,7 +133,7 @@ describe("DeviceCard", () => {
 
   it("renders the 상세 › hint", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -142,7 +143,7 @@ describe("DeviceCard", () => {
 
   it("the card root is a focusable named group (name, id, status word), not a button", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionState: "Playing" }} />
       </MemoryRouter>,
     );
@@ -160,7 +161,7 @@ describe("DeviceCard", () => {
 
   it("names an offline card with its 응답 없음 status word", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, isConnected: false }} />
       </MemoryRouter>,
     );
@@ -170,7 +171,7 @@ describe("DeviceCard", () => {
 
   it("Enter on the focused card root opens the device detail", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -185,7 +186,7 @@ describe("DeviceCard", () => {
 
   it("Enter on an inner button keeps its native behaviour and does not navigate", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -201,7 +202,7 @@ describe("DeviceCard", () => {
 
   it("arrow keys, Home and End move focus between card roots in DOM order (clamped, no wrap)", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, id: 1, name: "A" }} />
         <DeviceCard device={{ ...device, id: 2, name: "B" }} />
         <DeviceCard device={{ ...device, id: 3, name: "C" }} />
@@ -231,7 +232,7 @@ describe("DeviceCard", () => {
 
   it("arrow keys on an inner control do not move focus to another card", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, id: 1, name: "A" }} />
         <DeviceCard device={{ ...device, id: 2, name: "B" }} />
       </MemoryRouter>,
@@ -245,7 +246,7 @@ describe("DeviceCard", () => {
 
   it("a status change while the card root is focused is read out once in a polite status line", () => {
     const { rerender } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -255,7 +256,7 @@ describe("DeviceCard", () => {
     screen.getByRole("group").focus();
     expect(status).toHaveTextContent("");
     rerender(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionState: "Playing" }} />
       </MemoryRouter>,
     );
@@ -263,7 +264,7 @@ describe("DeviceCard", () => {
 
     (document.activeElement as HTMLElement).blur();
     rerender(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionState: "Paused" }} />
       </MemoryRouter>,
     );
@@ -272,7 +273,7 @@ describe("DeviceCard", () => {
 
   it("calls playMotion with the device id when not playing", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -285,7 +286,7 @@ describe("DeviceCard", () => {
 
   it("calls stopMotion with the device id from the Stop button", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -298,7 +299,7 @@ describe("DeviceCard", () => {
   it("while playing, the Play control is labelled Pause and calls deviceMotionCtrl(id, 'Pause') instead of playMotion/stopMotion", () => {
     mockMotionCtrl.mockResolvedValue(null);
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionState: "Playing" }} />
       </MemoryRouter>,
     );
@@ -313,7 +314,7 @@ describe("DeviceCard", () => {
   it("ignores a second click while the first action is still pending, and disables both transport buttons", () => {
     playMotion.mockReturnValue(new Promise(() => {}));
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -337,7 +338,7 @@ describe("DeviceCard", () => {
     let resolveStop: () => void = () => {};
     stopMotion.mockReturnValue(new Promise<void>((resolve) => (resolveStop = resolve)));
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -356,7 +357,7 @@ describe("DeviceCard", () => {
 
   it("renders 오류 when hasError is true", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, hasError: true }} />
       </MemoryRouter>,
     );
@@ -366,7 +367,7 @@ describe("DeviceCard", () => {
 
   it("renders 재생할 파일 없음 when motionDataCount is 0", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionDataCount: 0 }} />
       </MemoryRouter>,
     );
@@ -376,7 +377,7 @@ describe("DeviceCard", () => {
 
   it("de-emphasizes the card and shows 응답 없음 when isConnected is false, with no seconds text absent a lastSeenAt entry", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, isConnected: false }} />
       </MemoryRouter>,
     );
@@ -396,7 +397,7 @@ describe("DeviceCard", () => {
 
   it("keeps a connected card solid-bordered with no offline icon", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, isConnected: true }} />
       </MemoryRouter>,
     );
@@ -410,7 +411,7 @@ describe("DeviceCard", () => {
     useDeviceStore.setState({ lastSeenAt: { 3: Date.now() - 5_000 } });
 
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, isConnected: false }} />
       </MemoryRouter>,
     );
@@ -427,7 +428,7 @@ describe("DeviceCard", () => {
     ["no response", { isConnected: false, cardStatus: "Fault" }, "offline", "var(--tone-offline)", "var(--tone-offline)"],
   ] as const)("%s: tone %s, stripe %s, progress %s", (_name, patch, tone, stripe, fill) => {
     const { container } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, ...patch }} />
       </MemoryRouter>,
     );
@@ -440,7 +441,7 @@ describe("DeviceCard", () => {
 
   it("paused keeps the active hue but dashes the stripe and shows a Pause icon, so it is not read as playing", () => {
     const { container } = render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionState: "Paused", cardStatus: "Playing" }} />
       </MemoryRouter>,
     );
@@ -455,7 +456,7 @@ describe("DeviceCard", () => {
 
   it("a fault is never colour alone: the status word is red and carries an alert icon", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, hasError: true, cardStatus: "Fault" }} />
       </MemoryRouter>,
     );
@@ -466,7 +467,7 @@ describe("DeviceCard", () => {
 
   it("a healthy card has no status icon and no coloured status word", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );
@@ -477,7 +478,7 @@ describe("DeviceCard", () => {
 
   it("the per-card Stop button is an outline control, not the alarm red, even while playing", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={{ ...device, motionState: "Playing", cardStatus: "Playing" }} />
       </MemoryRouter>,
     );
@@ -488,7 +489,7 @@ describe("DeviceCard", () => {
 
   it("never renders a source badge", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceCard device={device} />
       </MemoryRouter>,
     );

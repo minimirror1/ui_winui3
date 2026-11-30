@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { SectionTabs } from "./SectionTabs";
 
 const ITEMS = [
@@ -11,7 +12,7 @@ const ITEMS = [
 
 function renderTabs(initialPath: string) {
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[initialPath]}>
       <SectionTabs label="설정 구역" items={ITEMS} />
     </MemoryRouter>,
   );

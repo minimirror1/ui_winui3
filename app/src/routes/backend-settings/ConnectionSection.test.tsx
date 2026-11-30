@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { apiKeySet } from "@/ipc/backend";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { ConnectionSection } from "./ConnectionSection";
@@ -17,7 +18,7 @@ vi.mock("@/ipc/backend", () => ({
 
 function renderSection() {
   render(
-    <MemoryRouter>
+    <MemoryRouter future={ROUTER_FUTURE}>
       <ConnectionSection />
     </MemoryRouter>,
   );

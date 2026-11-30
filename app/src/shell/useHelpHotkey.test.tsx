@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import type { ReactNode } from "react";
 import { useHelpHotkey } from "./useHelpHotkey";
 import { useHelpStore } from "@/stores/helpStore";
@@ -25,7 +26,7 @@ function Harness() {
 
 function renderAt(path: string, extra?: ReactNode) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
       <LocationProbe />
       <Harness />
       {extra}

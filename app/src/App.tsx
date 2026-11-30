@@ -12,6 +12,7 @@ import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
 import { useStartupNotices } from "./shell/useStartupNotices";
 import { useUpdaterEvents } from "./shell/useUpdaterEvents";
 import { useThemeStore } from "./stores/themeStore";
+import { ROUTER_FUTURE } from "./routerFuture";
 import { getFirstTopicId } from "./manual";
 import { useManualLang } from "./manual/useManualLang";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
@@ -55,7 +56,7 @@ export default function App() {
 
   return (
     <>
-      <HashRouter>
+      <HashRouter future={ROUTER_FUTURE}>
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/dashboard" replace />} />

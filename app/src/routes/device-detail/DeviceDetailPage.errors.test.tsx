@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { devicePing, deviceGetFiles, deviceGetMotors } from "@/ipc/device";
 import type { FileListingDto } from "@/ipc/FileListingDto";
 import type { MotorDto } from "@/ipc/MotorDto";
@@ -50,7 +51,7 @@ async function flush() {
 
 function renderPage(search = "") {
   render(
-    <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}${search}`]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[`/devices/${DEVICE_ID}${search}`]}>
       <DeviceDetailPage deviceId={DEVICE_ID} />
     </MemoryRouter>,
   );

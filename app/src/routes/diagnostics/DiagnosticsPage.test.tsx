@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { DiagnosticsPage } from "./DiagnosticsPage";
 import { useHelpStore } from "@/stores/helpStore";
 import { getTopicForScreen } from "@/manual";
@@ -16,7 +17,7 @@ async function flushIpc() {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
       <Routes>
         <Route path="/diagnostics/:section" element={<DiagnosticsPage />} />
       </Routes>

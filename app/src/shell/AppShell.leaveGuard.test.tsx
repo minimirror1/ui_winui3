@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { AppShell } from "./AppShell";
 
@@ -30,7 +31,7 @@ function Where() {
 
 async function renderShell() {
   render(
-    <MemoryRouter initialEntries={["/setup/hours"]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/setup/hours"]}>
       <Routes>
         <Route element={<AppShell />}>
           <Route path="*" element={<Where />} />

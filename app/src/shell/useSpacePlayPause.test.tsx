@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 import { ConnectionPanel } from "./ConnectionPanel";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -56,7 +57,7 @@ function Harness({ children }: { children?: React.ReactNode }) {
 
 function renderAt(path: string, children?: React.ReactNode) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
       <Harness>{children}</Harness>
     </MemoryRouter>,
   );
@@ -252,7 +253,7 @@ describe("useSpacePlayPause", () => {
       return <DeviceCard device={useDeviceStore.getState().devices[2]} />;
     }
     render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/dashboard"]}>
         <DashboardHarness />
       </MemoryRouter>,
     );
@@ -280,7 +281,7 @@ describe("useSpacePlayPause", () => {
       );
     }
     render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/dashboard"]}>
         <WidgetHarness />
       </MemoryRouter>,
     );

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { DeviceDetailPage } from "./DeviceDetailPage";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { useHelpStore } from "@/stores/helpStore";
@@ -37,7 +38,7 @@ describe("DeviceDetailPage", () => {
 
   it("opens on the Overview tab with the motion control and file info cards, and no motor card", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -51,7 +52,7 @@ describe("DeviceDetailPage", () => {
 
   it("puts 모션 제어 above 파일 정보 on the 재생 tab", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -64,7 +65,7 @@ describe("DeviceDetailPage", () => {
 
   it("switches to the 파일 관리 tab and stops showing the Overview cards", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -87,7 +88,7 @@ describe("DeviceDetailPage", () => {
 
   it("재생 tab's 파일 바꾸기 switches to 파일 관리", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -103,7 +104,7 @@ describe("DeviceDetailPage", () => {
 
   it("점검 tab shows the motor grid and none of the Overview cards", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -118,7 +119,7 @@ describe("DeviceDetailPage", () => {
 
   it("switches to the Power tab, which opens with the relay locked", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -134,7 +135,7 @@ describe("DeviceDetailPage", () => {
 
   it("shows the load error when the device cannot be reached (no Tauri backend)", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={ROUTER_FUTURE}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -150,7 +151,7 @@ describe("DeviceDetailPage", () => {
 
   it("deep link ?tab=power opens the 전원 tab", async () => {
     render(
-      <MemoryRouter initialEntries={["/devices/3?tab=power"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3?tab=power"]}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -161,7 +162,7 @@ describe("DeviceDetailPage", () => {
 
   it("falls back to the 재생 tab for an invalid ?tab=", async () => {
     render(
-      <MemoryRouter initialEntries={["/devices/3?tab=bogus"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3?tab=bogus"]}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -172,7 +173,7 @@ describe("DeviceDetailPage", () => {
 
   it("clicking a tab updates the ?tab= query (with history replace)", async () => {
     render(
-      <MemoryRouter initialEntries={["/devices/3"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3"]}>
         <LocationProbe />
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
@@ -186,7 +187,7 @@ describe("DeviceDetailPage", () => {
 
   it("ArrowRight moves to the next tab, updates ?tab= and labels the panel with that tab", async () => {
     render(
-      <MemoryRouter initialEntries={["/devices/3"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3"]}>
         <LocationProbe />
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
@@ -214,7 +215,7 @@ describe("DeviceDetailPage", () => {
 
   it("renders a 도움말 button next to the tab strip that opens help for the active tab", async () => {
     render(
-      <MemoryRouter initialEntries={["/devices/3?tab=power"]}>
+      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/3?tab=power"]}>
         <DeviceDetailPage deviceId={3} />
       </MemoryRouter>,
     );
@@ -233,12 +234,12 @@ describe("DeviceDetailPage", () => {
     useDeviceDetailStore.setState({ loadDevice, fetchFiles });
     try {
       const { rerender } = render(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <DeviceDetailPage deviceId={1} />
         </MemoryRouter>,
       );
       rerender(
-        <MemoryRouter>
+        <MemoryRouter future={ROUTER_FUTURE}>
           <DeviceDetailPage deviceId={2} />
         </MemoryRouter>,
       );

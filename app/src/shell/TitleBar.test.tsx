@@ -2,6 +2,7 @@ import { describeBackendError } from "@/ipc/backendErrors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { TitleBar } from "./TitleBar";
 import i18n from "@/i18n";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
@@ -57,7 +58,7 @@ async function flushIpc() {
 
 function renderTitleBar() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter future={ROUTER_FUTURE}>
       <TitleBar guardLeave={(leave) => leave()} />
     </MemoryRouter>,
   );

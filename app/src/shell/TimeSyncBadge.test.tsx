@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ROUTER_FUTURE } from "@/routerFuture";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import { getAppSettings, getTimeSyncStatus } from "@/ipc/settings";
@@ -22,7 +23,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
 
 function renderBadge() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter future={ROUTER_FUTURE}>
       <TimeSyncBadge />
     </MemoryRouter>,
   );

@@ -205,6 +205,32 @@ Clears 2 moderate (shipped). GHSA-337j applies only to data routers, which this 
   (`src/manual/samePageAnchor.ts` depends on HashRouter semantics).
 - Effort: 4a 2 h, 4b 0.5 day. Risk: medium (wide import surface, mechanical).
 
+#### Step 4a result (DONE in T-19 cycle 23A, react-router-dom still 6.30.6)
+
+- **Which flags apply.** In react-router 6.30.6, `logV6DeprecationWarnings(renderFuture, routerFuture)` gets
+  `routerFuture` only from `RouterProvider`. Component routers (`HashRouter`, `MemoryRouter`, `BrowserRouter`)
+  pass `future` alone, so they warn only about **`v7_startTransition`** and **`v7_relativeSplatPath`**.
+  `v7_fetcherPersist`, `v7_normalizeFormMethod`, `v7_partialHydration` and `v7_skipActionErrorRevalidation` are
+  data-router-only, and the component `FutureConfig` type does not include them.
+- **Both flags are on.** They live in one constant, `app/src/routerFuture.ts` (`ROUTER_FUTURE`). `App.tsx`
+  passes it to `<HashRouter future={ROUTER_FUTURE}>`. A codemod added `future={ROUTER_FUTURE}` and one import to
+  every test `<MemoryRouter>`: 132 sites in 37 files, with no other changes in those files.
+- **Affected sites: none change behaviour.** Every `to=`/`navigate()` target in app code is absolute (`"/…"`,
+  `WIZARD_PATH`, `item.to` lists, `searchHitPath`, `-1`, `location.pathname`). The only splat route is the
+  catch-all `*` → `<Navigate to="/dashboard">`, which is also absolute. The test `path="*"` routes (6 files) only
+  render location probes. The app has no `lazy`/`Suspense`, and no click-then-assert test needed `act`/`await`
+  changes after `v7_startTransition`.
+- **Tests:** `app/src/routes/router.flags.test.tsx` (6 tests) covers: no Future Flag Warning from App's
+  HashRouter; the constant's value; unknown hash → `#/dashboard`; sidebar navigation between top-level routes;
+  a relative `<Link to="child">` inside `files/*` resolving to `/files/a/child`; and synchronous
+  Link/useNavigate/back. With flags off, 3 of them failed (2 warnings logged, empty constant, splat link →
+  `/files/child`). With flags on, all 6 pass.
+- **Warnings in the full `pnpm test` run:** 76 before (2 × 38 files) → **0** after. Tests: 3490 → 3496, all passing.
+- **Remaining 4b work:** unchanged from the list above. Also, `FutureConfig` is imported from `react-router-dom` in
+  `routerFuture.ts`. In v7 both flags are the default and the `future` prop no longer takes them, so 4b should
+  delete `routerFuture.ts` and remove the 134 `future={ROUTER_FUTURE}` props (or keep an empty constant for one
+  release and then drop it).
+
 ## Expected end state
 
 After steps 1–4: `pnpm audit --prod` → 0. Full `pnpm audit` → 0, provided step 2 reaches vitest ≥4.1.12 and
