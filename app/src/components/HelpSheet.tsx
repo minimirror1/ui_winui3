@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { getTopic, renderTopic, useManualLang } from "@/manual";
 import { followSamePageAnchor } from "@/manual/samePageAnchor";
@@ -100,7 +100,7 @@ export function HelpSheet() {
                 <strong>{t("Manual_FirmwareNoteLabel")}:</strong> {topic.firmware}
               </p>
             )}
-            <p className="text-sm text-muted-foreground">{topic.summary}</p>
+            <DialogDescription>{topic.summary}</DialogDescription>
           </DialogHeader>
 
           <DialogBody

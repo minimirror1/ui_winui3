@@ -1,8 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
+import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
 
 /** Covers the keyboard contract added on top of the no-Radix portal modal: Escape, initial focus, and the hand-rolled focus trap. */
 describe("Dialog", () => {
@@ -385,5 +385,49 @@ describe("Dialog — bounded height, scrolling body", () => {
     );
     expect(screen.getByTestId("body")).not.toHaveAttribute("tabindex");
     expect(screen.getByText("OK")).toHaveFocus();
+  });
+
+  it("moves focus to a tabIndex=-1 title on open without drawing a ring on it", () => {
+    function TitleFocus() {
+      const ref = useRef<HTMLHeadingElement>(null);
+      return (
+        <Dialog open onOpenChange={() => {}} initialFocusRef={ref}>
+          <DialogHeader>
+            <DialogTitle ref={ref} tabIndex={-1}>
+              Subject
+            </DialogTitle>
+            <DialogDescription>Summary</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button>OK</button>
+          </DialogFooter>
+        </Dialog>
+      );
+    }
+    render(<TitleFocus />);
+    const title = screen.getByRole("heading", { name: "Subject" });
+    expect(title).toHaveFocus();
+    // No ring on it: `app.css` drops the outline for a tabindex=-1 target inside a dialog (pinned in
+    // `test/theme-contrast.test.ts`), and the global ring rule skips [tabindex="-1"].
+    expect(title).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Subject");
+    expect(screen.getByText("Summary")).toHaveClass("text-muted-foreground");
+  });
+
+  it("renders the footer as a bordered band bleeding to the panel edges, actions right-aligned", () => {
+    render(
+      <Dialog open onOpenChange={() => {}}>
+        <DialogHeader>
+          <DialogTitle>Test</DialogTitle>
+        </DialogHeader>
+        <DialogFooter>
+          <button>OK</button>
+        </DialogFooter>
+      </Dialog>,
+    );
+    const footer = screen.getByText("OK").parentElement!;
+    for (const name of ["-mx-4", "-mb-4", "border-t", "bg-canvas", "justify-end"]) {
+      expect(footer).toHaveClass(name);
+    }
   });
 });

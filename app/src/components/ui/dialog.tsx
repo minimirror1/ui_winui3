@@ -175,8 +175,14 @@ export function Dialog({ open, onOpenChange, children, initialFocusRef, size = "
   );
 }
 
+/** Title (+ optional `DialogDescription`, extra header content) above the body: one rhythm in every dialog. */
 export function DialogHeader({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("mb-3 shrink-0 space-y-1", className)}>{children}</div>;
+  return <div className={cn("mb-4 shrink-0 space-y-1.5", className)}>{children}</div>;
+}
+
+/** The one-line summary under a `DialogTitle`. */
+export function DialogDescription({ className, ...props }: ComponentPropsWithoutRef<"p">) {
+  return <p className={cn("text-sm text-muted-foreground", className)} {...props} />;
 }
 
 /**
@@ -237,13 +243,38 @@ export const DialogBody = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"d
   );
 });
 
+/**
+ * A dialog that wants its subject announced focuses this title (`tabIndex={-1}` + `initialFocusRef`);
+ * `app.css` keeps a ring off that programmatic focus (see the dialog rule next to the focus ring).
+ */
 export const DialogTitle = forwardRef<HTMLHeadingElement, ComponentPropsWithoutRef<"h2">>(
   function DialogTitle({ className, ...props }, ref) {
     const titleId = useContext(DialogTitleIdContext);
-    return <h2 ref={ref} id={titleId} className={cn("text-sm font-semibold", className)} {...props} />;
+    return (
+      <h2
+        ref={ref}
+        id={titleId}
+        className={cn("text-base font-semibold leading-snug", className)}
+        {...props}
+      />
+    );
   },
 );
 
+/**
+ * The action row: its own band (top border, `--canvas` fill) bleeding to the panel edges, buttons
+ * right-aligned in reading order — secondary first, the primary last (rightmost); a destructive
+ * action uses `variant="danger"`, and anything that belongs on the far left takes `mr-auto`.
+ */
 export function DialogFooter({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("mt-4 flex shrink-0 flex-wrap justify-end gap-2", className)}>{children}</div>;
+  return (
+    <div
+      className={cn(
+        "-mx-4 -mb-4 mt-4 flex shrink-0 flex-wrap items-center justify-end gap-2 rounded-b-lg border-t border-border bg-canvas px-4 py-3",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
 }

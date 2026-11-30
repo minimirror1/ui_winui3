@@ -119,6 +119,8 @@
   /* Surface elevation (`shadow-surface` / `shadow-surface-hover` via @theme inline). */
   --elevation-surface: 0 1px 2px 0 rgb(16 16 24 / 0.06), 0 1px 3px 0 rgb(16 16 24 / 0.05);
   --elevation-surface-hover: 0 4px 10px -2px rgb(16 16 24 / 0.1), 0 2px 4px -2px rgb(16 16 24 / 0.06);
+  /* Edge fade on a scrolling dialog body (`[data-dialog-body]` below). */
+  --scroll-shadow: rgb(16 16 24 / 0.12);
 
   /*
    * MainWindow.xaml.cs RxActiveTrafficBrush / TxActiveTrafficBrush / ServerOnlineBrush /
@@ -326,6 +328,7 @@
   --serial-rx: 155 42% 60%;
   --elevation-surface: 0 1px 2px 0 rgb(0 0 0 / 0.5);
   --elevation-surface-hover: 0 4px 12px -2px rgb(0 0 0 / 0.6);
+  --scroll-shadow: rgb(0 0 0 / 0.7);
   /* MainWindow.xaml.cs DarkInactiveTrafficBrush; the active dots follow --tone-active. */
   --traffic-idle: #737373;
   /* ThemeAwareBrushes.NeutralBrush — dark. WinUI alpha 92/255 white was 3.3:1 as badge/PowerTab
@@ -458,12 +461,40 @@ body {
     box-shadow: 0 0 0 2px hsl(var(--ring-halo));
   }
 
+  /*
+   * A dialog moves focus to its `tabIndex={-1}` title on open so a screen reader announces it
+   * (`DialogTitle`). Chromium reports that programmatic focus as :focus-visible when the dialog was
+   * opened from the keyboard (`?`, F1, Enter on a button) and paints its UA outline around the
+   * heading. A tabindex=-1 element is never a Tab stop, so no keyboard path needs a ring there.
+   */
+  [role="dialog"] [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+
   /* Raised surfaces (cards, dialog / popup panels): the halo inside them is their own fill. */
   .bg-card {
     --ring-halo: var(--card);
   }
   .bg-background {
     --ring-halo: var(--background);
+  }
+  .bg-canvas {
+    --ring-halo: var(--canvas);
+  }
+
+  /*
+   * Scroll shadows on a dialog body (t19-c14b), CSS only: two `--background` covers scroll with the
+   * content (`local`) and two `--scroll-shadow` fades stay on the box edges (`scroll`). At the top the
+   * cover sits on the top fade, at the bottom on the bottom one, so a fade shows only on a side with
+   * more content past it, and a body that does not overflow shows none. Backgrounds only: no layout shift.
+   */
+  [data-dialog-body] {
+    background:
+      linear-gradient(hsl(var(--background)) 40%, transparent) top / 100% 1.25rem no-repeat local,
+      linear-gradient(transparent, hsl(var(--background)) 60%) bottom / 100% 1.25rem no-repeat local,
+      linear-gradient(var(--scroll-shadow), transparent) top / 100% 0.5rem no-repeat scroll,
+      linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll;
+    background-color: hsl(var(--background));
   }
   /* A focusable raised surface itself (a device card root) sits on its parent: take the parent's halo. */
   .bg-card:focus-visible,

@@ -194,7 +194,13 @@ function auditCss(css: string): string[] {
     }
   }
 
-  if (/outline\s*:\s*(none|0)\b/.test(stripComments(css))) {
+  // The one allowed removal: a dialog's programmatically focused tabindex=-1 title, never a Tab stop
+  // (t19-c14b; Chromium paints its UA outline there after a keyboard-triggered open).
+  const withoutDialogTitle = stripComments(css).replace(
+    /\[role="dialog"\] \[tabindex="-1"\]:focus-visible\s*\{\s*outline:\s*none;\s*\}/,
+    "",
+  );
+  if (/outline\s*:\s*(none|0)\b/.test(withoutDialogTitle)) {
     problems.push("app.css removes an outline (`outline: none|0`)");
   }
 
@@ -780,6 +786,27 @@ describe("theme tokens: surface hierarchy, title-bar pill, selected nav row (t19
     const dark = declarations(ruleBody(APP_CSS, ".dark") ?? "");
     expect(dark.has("--elevation-surface") && dark.has("--canvas") && dark.has("--primary-subtle")).toBe(true);
     expect(stripComments(APP_CSS)).toMatch(/--shadow-surface:\s*var\(--elevation-surface\)/);
+  });
+
+  it("keeps the ring off a dialog's programmatically focused tabindex=-1 title (t19-c14b)", () => {
+    const rule = ruleBody(APP_CSS, '[role="dialog"] [tabindex="-1"]:focus-visible') ?? "";
+    expect(declarations(rule).get("outline")).toBe("none");
+    // The global ring never targets a tabindex=-1 element in the first place.
+    expect(stripComments(APP_CSS)).toMatch(/\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
+  });
+
+  it("gives a scrolling dialog body CSS-only edge shadows in both themes (t19-c14b)", () => {
+    for (const theme of THEMES) {
+      expect(themeVars(APP_CSS, theme).get("--scroll-shadow"), theme).toMatch(/rgb\(/);
+    }
+    const body = ruleBody(APP_CSS, "[data-dialog-body]") ?? "";
+    const background = declarations(body).get("background") ?? "";
+    // Covers in the panel colour scroll with the content; the fades stay on the box edges.
+    expect(background.match(/hsl\(var\(--background\)\)/g)).toHaveLength(2);
+    expect(background.match(/no-repeat local/g)).toHaveLength(2);
+    expect(background.match(/var\(--scroll-shadow\)/g)).toHaveLength(2);
+    expect(background.match(/no-repeat scroll/g)).toHaveLength(2);
+    expect(declarations(body).get("background-color")).toBe("hsl(var(--background))");
   });
 
   it("is rejected for the pre-fix flat surfaces (--card equal to the page in both themes)", () => {
