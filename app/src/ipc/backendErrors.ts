@@ -52,16 +52,20 @@ const fixed =
   (key: string, kind: BackendErrorKind) =>
   (): Described => ({ key, kind });
 
-/** `serialport::Error` descriptions after `failed to open serial port {port}: ` (acc-xbee `SerialError::Open`). */
+/**
+ * `serialport::Error` descriptions after `failed to open serial port {port}: ` (acc-xbee `SerialError::Open`):
+ * Windows FormatMessageW text in the OS language (ko/zh included, no `(os error N)` tail) or nix `desc()`.
+ * Table with sources: backendErrors.test.ts `SERIAL_TABLE`.
+ */
 function describeSerialOpen(port: string, reason: string): Described {
   const params = { port };
-  if (/access is denied|permission denied|os error (5|13)\b/i.test(reason)) {
+  if (/access is denied|permission denied|os error (5|13)\b|액세스가 거부|拒绝访问/i.test(reason)) {
     return { key: "BackendError_PortAccessDenied", kind: "accessDenied", params };
   }
-  if (/busy|in use|being used|os error (16|32)\b/i.test(reason)) {
+  if (/busy|in use|being used|os error (16|32)\b|사용 중|正在使用/i.test(reason)) {
     return { key: "BackendError_PortBusy", kind: "portBusy", params };
   }
-  if (/cannot find|no such file|not found|does not exist|os error 2\b/i.test(reason)) {
+  if (/cannot find|no such (file|device)|not found|does not exist|os error 2\b|찾을 수 없습니다|找不到/i.test(reason)) {
     return { key: "BackendError_PortNotFound", kind: "portNotFound", params };
   }
   return { key: "BackendError_PortOpenFailed", kind: "portOpenFailed", params };

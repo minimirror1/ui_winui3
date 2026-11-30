@@ -204,6 +204,69 @@ describe("describeBackendError — table", () => {
   });
 });
 
+// t19-c20a: every serial error text Rust can actually send, plus the file/folder errors that quote
+// the same OS words. Sources (serialport 4.10.1 / nix 0.26.4 as locked in Cargo.lock):
+//   OPEN  = app serial.rs:107 `serial_connect` → acc-xbee port.rs:66 → error.rs:10 `SerialError::Open`
+//           "failed to open serial port {port}: {serialport::Error}" (Display = description only).
+//           Windows: serialport windows/error.rs:13 — FormatMessageW text in the OS language,
+//           trimmed, NO "(os error N)" tail; fallback "OS Error N (FormatMessageW() …)".
+//           POSIX: serialport posix/error.rs:19 — nix errno.rs:148-173 `desc()`, no tail;
+//           posix/tty.rs:165 "Settings did not apply correctly".
+//   RW    = acc-xbee error.rs:20/24 `SerialError::Write/Read` — io::Error Display WITH "(os error N)";
+//           reaches the UI from `device_scan` (device.rs:581) and every live command.
+//   CLEAR = acc-xbee error.rs:28 `SerialError::Clear`.
+//   Scan never opens a port: it borrows the held session (device.rs:436 `NOT_CONNECTED`).
+type SerialRow = [raw: string, key: string, kind: BackendErrorKind, source: string];
+const port = (raw: string) => /^failed to open serial port (\S+?):/.exec(raw)?.[1];
+const SERIAL_TABLE: SerialRow[] = [
+  ["Not connected to a serial port", "BackendError_NotConnected", "notConnected", "device.rs:356"],
+  // OPEN — Windows, English
+  ["failed to open serial port COM3: Access is denied.", "BackendError_PortAccessDenied", "accessDenied", "OPEN win ERROR_ACCESS_DENIED"],
+  ["failed to open serial port COM7: The system cannot find the file specified.", "BackendError_PortNotFound", "portNotFound", "OPEN win ERROR_FILE_NOT_FOUND"],
+  ["failed to open serial port COM7: The system cannot find the path specified.", "BackendError_PortNotFound", "portNotFound", "OPEN win ERROR_PATH_NOT_FOUND"],
+  ["failed to open serial port COM3: The process cannot access the file because it is being used by another process.", "BackendError_PortBusy", "portBusy", "OPEN win ERROR_SHARING_VIOLATION"],
+  ["failed to open serial port COM3: The semaphore timeout period has expired.", "BackendError_PortOpenFailed", "portOpenFailed", "OPEN win ERROR_SEM_TIMEOUT"],
+  ["failed to open serial port COM3: A device attached to the system is not functioning.", "BackendError_PortOpenFailed", "portOpenFailed", "OPEN win ERROR_GEN_FAILURE"],
+  ["failed to open serial port COM3: OS Error 5 (FormatMessageW() returned error 15100)", "BackendError_PortAccessDenied", "accessDenied", "OPEN win error.rs:53 fallback"],
+  // OPEN — Windows, Korean / Chinese system language
+  ["failed to open serial port COM3: 액세스가 거부되었습니다.", "BackendError_PortAccessDenied", "accessDenied", "OPEN win ko ERROR_ACCESS_DENIED"],
+  ["failed to open serial port COM7: 지정된 파일을 찾을 수 없습니다.", "BackendError_PortNotFound", "portNotFound", "OPEN win ko ERROR_FILE_NOT_FOUND"],
+  ["failed to open serial port COM7: 지정된 경로를 찾을 수 없습니다.", "BackendError_PortNotFound", "portNotFound", "OPEN win ko ERROR_PATH_NOT_FOUND"],
+  ["failed to open serial port COM3: 다른 프로세스가 파일을 사용 중이기 때문에 프로세스가 액세스 할 수 없습니다.", "BackendError_PortBusy", "portBusy", "OPEN win ko ERROR_SHARING_VIOLATION"],
+  ["failed to open serial port COM3: 拒绝访问。", "BackendError_PortAccessDenied", "accessDenied", "OPEN win zh ERROR_ACCESS_DENIED"],
+  ["failed to open serial port COM7: 系统找不到指定的文件。", "BackendError_PortNotFound", "portNotFound", "OPEN win zh ERROR_FILE_NOT_FOUND"],
+  // OPEN — POSIX (nix desc)
+  ["failed to open serial port /dev/ttyUSB0: Permission denied", "BackendError_PortAccessDenied", "accessDenied", "OPEN nix EACCES"],
+  ["failed to open serial port /dev/ttyUSB0: Device or resource busy", "BackendError_PortBusy", "portBusy", "OPEN nix EBUSY (TIOCEXCL)"],
+  ["failed to open serial port /dev/ttyUSB0: No such file or directory", "BackendError_PortNotFound", "portNotFound", "OPEN nix ENOENT"],
+  ["failed to open serial port /dev/ttyUSB0: No such device", "BackendError_PortNotFound", "portNotFound", "OPEN nix ENODEV"],
+  ["failed to open serial port /dev/ttyUSB0: No such device or address", "BackendError_PortNotFound", "portNotFound", "OPEN nix ENXIO"],
+  ["failed to open serial port /tmp/notatty: Not a typewriter", "BackendError_PortOpenFailed", "portOpenFailed", "OPEN nix ENOTTY"],
+  ["failed to open serial port /dev/ttyUSB0: I/O error", "BackendError_PortOpenFailed", "portOpenFailed", "OPEN nix EIO"],
+  ["failed to open serial port /dev/ttyUSB0: Settings did not apply correctly", "BackendError_PortOpenFailed", "portOpenFailed", "OPEN tty.rs:165"],
+  // RW — io::Error with "(os error N)"; must never fall into the file/folder rule
+  ["serial read failed: The device does not recognize the command. (os error 22)", "BackendError_LinkLost", "linkLost", "RW win ERROR_BAD_COMMAND"],
+  ["serial write failed: A device attached to the system is not functioning. (os error 31)", "BackendError_LinkLost", "linkLost", "RW win ERROR_GEN_FAILURE"],
+  ["serial write failed: Access is denied. (os error 5)", "BackendError_LinkLost", "linkLost", "RW win ERROR_ACCESS_DENIED"],
+  ["serial read failed: 장치가 명령을 인식하지 못했습니다. (os error 22)", "BackendError_LinkLost", "linkLost", "RW win ko ERROR_BAD_COMMAND"],
+  ["serial read failed: Input/output error (os error 5)", "BackendError_LinkLost", "linkLost", "RW linux EIO (unplug)"],
+  ["serial write failed: Broken pipe (os error 32)", "BackendError_LinkLost", "linkLost", "RW linux EPIPE"],
+  ["failed to clear serial buffers: The handle is invalid.", "BackendError_SerialError", "portOpenFailed", "CLEAR"],
+  // File/folder errors quoting the same OS words — must stay storage, never serial
+  ["failed to write C:\\ProgramData\\ACC\\app-settings.json: Access is denied. (os error 5)", "BackendError_SaveFailed", "storage", "acc-core settings.rs:77 (serial.rs:120 connect save)"],
+  ["failed to create settings directory C:\\ProgramData\\ACC: Access is denied. (os error 5)", "BackendError_SaveFailed", "storage", "acc-core settings.rs:68"],
+  ["C:\\Users\\op\\traffic.log: Access is denied. (os error 5)", "BackendError_FileSystem", "storage", "diagnostics.rs:292"],
+  ["/home/op/traffic.log: Permission denied (os error 13)", "BackendError_FileSystem", "storage", "diagnostics.rs:292"],
+  ["C:\\Users\\op\\traffic.log: 프로세스가 다른 프로세스가 파일을 사용 중이기 때문에 파일에 액세스할 수 없습니다. (os error 32)", "BackendError_FileSystem", "storage", "diagnostics.rs:292"],
+];
+
+describe("describeBackendError — real serial error strings (t19-c20a)", () => {
+  it.each(SERIAL_TABLE)("%s → %s (%s, %s)", (raw, key, kind) => {
+    const p = port(raw);
+    expect(describeBackendError(raw)).toEqual({ key, kind, detail: raw, ...(p ? { params: { port: p } } : {}) });
+  });
+});
+
 describe("describeBackendError — Korean / English text", () => {
   afterEach(async () => {
     await i18n.changeLanguage("ko");
