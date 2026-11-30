@@ -23,6 +23,8 @@ export interface Toast {
   detail?: string;
   /** Auto-dismiss delay overriding the per-variant default (ignored when `persistent`). */
   durationMs?: number;
+  /** Shown inline in an open dialog too (`captureErrorsInline`): listed in the strip, but not a live region. */
+  silent?: boolean;
 }
 
 export interface ToastOptions {
@@ -44,6 +46,28 @@ interface ToastState {
 
 let nextId = 0;
 
+/** What a dialog's inline alert gets for an error raised while its action runs. */
+export interface InlineError {
+  message: string;
+  detail?: string;
+}
+let inlineErrorSink: ((error: InlineError) => void) | null = null;
+
+/**
+ * Runs a dialog action so that an error toast raised meanwhile (e.g. by `ipc/invoke.ts`) is also handed to
+ * `sink` for an inline alert in the dialog, and the toast itself is added `silent` — kept in the strip for after
+ * the dialog closes, but not announced a second time (see `components/TOASTS.md`, t19-c19b).
+ */
+export async function captureErrorsInline<T>(sink: (error: InlineError) => void, action: () => Promise<T>): Promise<T> {
+  const previous = inlineErrorSink;
+  inlineErrorSink = sink;
+  try {
+    return await action();
+  } finally {
+    inlineErrorSink = previous;
+  }
+}
+
 /**
  * Central toast queue `ipc/invoke.ts` pushes a failure onto instead of letting it disappear into
  * a silent `catch {}` the way the legacy WinUI code did (`docs/migration-status.md` §5 "에러 처리
@@ -59,6 +83,11 @@ export const useToastStore = create<ToastState>((set, get) => ({
     const variant = options?.variant ?? "info";
     const persistent = options?.persistent ?? variant === "error";
     const detail = options?.detail && options.detail !== message ? options.detail : undefined;
+    // Before the duplicate check: a retry that fails the same way must still reach the dialog's inline alert.
+    const silent = variant === "error" && inlineErrorSink !== null;
+    if (silent) {
+      inlineErrorSink?.(detail ? { message, detail } : { message });
+    }
     if (persistent) {
       const existing = get().toasts.find(
         (toast) =>
@@ -81,6 +110,9 @@ export const useToastStore = create<ToastState>((set, get) => ({
     }
     if (options?.durationMs !== undefined) {
       toast.durationMs = options.durationMs;
+    }
+    if (silent) {
+      toast.silent = true;
     }
     set((state) => ({ toasts: [...state.toasts, toast] }));
     return id;

@@ -12,7 +12,8 @@ import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId"
 import { SCAN_LINKS } from "@/manual/troubleshootingLinks";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
-import { useToastStore } from "@/stores/toastStore";
+import { captureErrorsInline, useToastStore, type InlineError } from "@/stores/toastStore";
+import { InlineAlert } from "@/components/InlineAlert";
 import { readCloseOnComplete, writeCloseOnComplete } from "./scanDialogPrefs";
 import { formatScanLogLine, formatScanLogText } from "./scanLogFormat";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
@@ -58,6 +59,8 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const [startText, setStartText] = useState("1");
   const [endText, setEndText] = useState("10");
   const [closeOnComplete, setCloseOnComplete] = useState(() => readCloseOnComplete());
+  /** The last Start failure, inline in the dialog; cleared on retry, dismiss and close. */
+  const [startError, setStartError] = useState<InlineError | null>(null);
   const isScanning = useDeviceStore((state) => state.isScanning);
   const scanProgress = useDeviceStore((state) => state.scanProgress);
   const scanLog = useDeviceStore((state) => state.scanLog);
@@ -127,10 +130,14 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const handleStart = async () => {
     const seqAtStart = useDeviceStore.getState().lastScan?.seq ?? 0;
     seqAtStartRef.current = seqAtStart;
+    setStartError(null);
     try {
-      await useDeviceStore.getState().scan(Number(startText), Number(endText));
+      await captureErrorsInline(setStartError, () =>
+        useDeviceStore.getState().scan(Number(startText), Number(endText)),
+      );
     } catch {
-      // `ipc/invoke.ts` already toasted this — the log's `failed` line is the dialog's own error UI.
+      // `ipc/invoke.ts` raised the error; `captureErrorsInline` put it in `startError` (inline alert below the
+      // Start button) and left the strip toast silent, so it is announced once.
     }
     // A cancelled scan does not bump `lastScan.seq`; forget it so a later scan (e.g. a boot scan)
     // cannot be mistaken for this one and auto-close the dialog.
@@ -142,6 +149,9 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
   const handleOpenChange = (next: boolean) => {
     if (!next && useDeviceStore.getState().isScanning && seqAtStartRef.current !== null) {
       void useDeviceStore.getState().cancelScan();
+    }
+    if (!next) {
+      setStartError(null);
     }
     onOpenChange(next);
   };
@@ -223,6 +233,8 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
             </Button>
           )}
         </div>
+
+        {startError && <InlineAlert error={startError} onDismiss={() => setStartError(null)} />}
 
         {rangeErrorKey && <p className="text-sm text-[var(--danger)]">{t(rangeErrorKey)}</p>}
 

@@ -293,4 +293,59 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     advance(COLLAPSED_DISMISS_MS);
     expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("cleared");
   });
+
+  // t19-c19b — compact strip.
+  it("caps the strip at 96 px with internal scroll", () => {
+    render(<Toaster />);
+    show("one", { variant: "error" });
+    expect(document.querySelector("[data-toast-scroll]")).toHaveClass("max-h-24", "overflow-y-auto");
+  });
+
+  it("puts +N on the last visible row's line, outside that toast's live region", () => {
+    render(<Toaster />);
+    show("a", { variant: "error" });
+    show("b", { variant: "error" });
+    show("c", { variant: "error" });
+    const chip = screen.getByText("+1개 더 있어요");
+    const lastAlert = screen.getAllByRole("alert").at(-1)!;
+    expect(lastAlert).not.toContainElement(chip);
+    expect(chip.parentElement).toContainElement(lastAlert);
+  });
+
+  it("renders a warning on one line with the full text in title, and a Show more toggle once it overflows", () => {
+    const widths = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+    try {
+      render(<Toaster />);
+      show("a very long warning text", { variant: "warning" });
+      const text = screen.getByTitle("a very long warning text");
+      expect(text).toHaveClass("truncate");
+      const toggle = screen.getByRole("button", { name: "전체 보기" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(text).not.toHaveClass("truncate");
+      expect(screen.getByRole("button", { name: "접기" })).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      widths.mockRestore();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("keeps errors wrapping, with no title or toggle", () => {
+    render(<Toaster />);
+    show("error text", { variant: "error", detail: "raw" });
+    expect(screen.queryByTitle("error text")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "자세히" })).toBeInTheDocument();
+  });
+
+  it("renders a silent toast without a live role", () => {
+    render(<Toaster />);
+    act(() => {
+      useToastStore.setState({
+        toasts: [{ id: 99, message: "shown inline", variant: "error", persistent: true, silent: true }],
+      });
+    });
+    expect(screen.getByText("shown inline")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

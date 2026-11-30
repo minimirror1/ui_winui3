@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ScanDialog } from "./ScanDialog";
+import { Toaster } from "@/components/Toaster";
 import { SCAN_DIALOG_CLOSE_ON_COMPLETE_KEY } from "./scanDialogPrefs";
 import { deviceScan, deviceScanCancel } from "@/ipc/device";
 import type { DeviceScanResultDto } from "@/ipc/DeviceScanResultDto";
@@ -386,5 +387,53 @@ describe("ScanDialog", () => {
       expect(mockDeviceScanCancel).not.toHaveBeenCalled();
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
+  });
+
+  // t19-c19b: an error raised by Start shows inside the dialog, announced once (the strip toast is silent).
+  it("shows a Start failure as an inline alert while open, and keeps the strip toast silent", async () => {
+    mockDeviceScan.mockImplementation(async () => {
+      // What `ipc/invoke.ts` does on a failed command: toast, then rethrow.
+      useToastStore.getState().show("포트를 열 수 없어요", { variant: "error", detail: "raw port error" });
+      throw new Error("raw port error");
+    });
+    render(
+      <>
+        <ScanDialog open onOpenChange={() => {}} />
+        <Toaster />
+      </>,
+    );
+    await flush();
+
+    fireEvent.click(screen.getByRole("button", { name: /검색 시작/ }));
+    await flush();
+
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent("포트를 열 수 없어요");
+    expect(alerts[0].closest("[data-dialog-body]")).not.toBeNull();
+    // The toast is still listed in the strip (for after the dialog closes) but not as a live region.
+    expect(useToastStore.getState().toasts).toMatchObject([{ variant: "error", silent: true }]);
+    expect(document.querySelector("[data-toaster] [data-silent]")).toHaveTextContent("포트를 열 수 없어요");
+
+    // Dismissible; a retry clears it first and a repeat failure shows it again (even though the toast dedupes).
+    fireEvent.click(screen.getByRole("button", { name: "오류 닫기" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /검색 시작/ }));
+    await flush();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("does not capture errors raised after the Start action settles", async () => {
+    mockDeviceScan.mockResolvedValue({ devices: [], cancelled: false } satisfies DeviceScanResultDto);
+    render(<ScanDialog open onOpenChange={() => {}} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /검색 시작/ }));
+    await flush();
+
+    act(() => {
+      useToastStore.getState().show("unrelated", { variant: "error" });
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(useToastStore.getState().toasts[0].silent).toBeUndefined();
   });
 });

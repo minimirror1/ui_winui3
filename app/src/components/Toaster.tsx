@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, CircleX, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -122,12 +122,24 @@ export function Toaster() {
       )}
     >
       <div className="min-h-0 overflow-hidden">
+        {/* Capped at 96 px (t19-c19b): beyond that the strip scrolls inside itself, with edge fades, instead of
+            taking more page height. Tabbing into a scrolled-off toast scrolls it into view. */}
         {visible.length > 0 && (
-          <div className="flex flex-col gap-1.5 px-4 py-2">
-            {visible.map((toast) => (
-              <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
-            ))}
-            {hidden > 0 && <p className="text-xs text-muted-foreground">{t("Toast_MoreHidden", { count: hidden })}</p>}
+          <div data-toast-scroll="" className="flex max-h-24 flex-col gap-1.5 overflow-y-auto px-4 py-2">
+            {visible.map((toast, index) =>
+              // "+N" rides on the last visible row's line (t19-c19b), outside that toast's live region so it is
+              // not read out as part of the toast.
+              index === visible.length - 1 && hidden > 0 ? (
+                <div key={toast.id} className="flex shrink-0 items-start gap-2">
+                  <ToastItem toast={toast} onDismiss={dismiss} />
+                  <span className="mt-2 shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                    {t("Toast_MoreHidden", { count: hidden })}
+                  </span>
+                </div>
+              ) : (
+                <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
+              ),
+            )}
           </div>
         )}
       </div>
@@ -137,7 +149,27 @@ export function Toaster() {
 
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
   const { t } = useTranslation();
-  const { id, message, variant, persistent, action, detail, durationMs } = toast;
+  const { id, message, variant, persistent, action, detail, durationMs, silent } = toast;
+  // Errors wrap; the rest take one line with an ellipsis, full text in `title` and behind a "Show more" toggle
+  // (screen readers read the whole text either way — the truncation is visual only).
+  const singleLine = variant !== "error";
+  const [expanded, setExpanded] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const textRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    if (!singleLine || !element) {
+      return;
+    }
+    const measure = () => setTruncated(element.scrollWidth > element.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [singleLine, message]);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const remainingMs = useRef(durationMs ?? AUTO_DISMISS_MS[variant]);
@@ -166,20 +198,26 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
 
   return (
     <div
-      role={variant === "error" ? "alert" : "status"}
+      // A `silent` toast was already announced by a dialog's inline alert (`captureErrorsInline`): no live role.
+      role={silent ? undefined : variant === "error" ? "alert" : "status"}
+      data-silent={silent ? "" : undefined}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={handleBlur}
       className={cn(
-        "flex w-full items-start gap-2 rounded-lg border border-l-4 border-border bg-card px-3 py-2 text-sm text-foreground shadow-surface",
+        "flex w-full min-w-0 shrink-0 items-start gap-2 rounded-lg border border-l-4 border-border bg-card px-3 py-1 text-sm text-foreground shadow-surface",
         style.border,
       )}
     >
-      <Icon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", style.iconColor)} />
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+      <Icon aria-hidden="true" className={cn("mt-1.5 h-4 w-4 shrink-0", style.iconColor)} />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 py-1">
         {/* An error text may carry a path or URL: let it wrap inside the toast rather than widen it. */}
-        <span className="wrap-anywhere">
+        <span
+          ref={textRef}
+          title={singleLine ? message : undefined}
+          className={cn("max-w-full", singleLine && !expanded ? "truncate" : "wrap-anywhere")}
+        >
           <span className="sr-only">{t(style.label)}: </span>
           {message}
         </span>
@@ -190,19 +228,25 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
             </p>
           </Disclosure>
         )}
-        {action && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              action.onClick();
-              onDismiss(id);
-            }}
-          >
-            {action.label}
-          </Button>
-        )}
       </div>
+      {singleLine && (truncated || expanded) && (
+        <Button variant="link" size="inline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="mt-1.5 text-xs">
+          {t(expanded ? "Toast_ShowLess" : "Toast_ShowMore")}
+        </Button>
+      )}
+      {action && (
+        <Button
+          variant="outline"
+          size="xs"
+          className="mt-0.5"
+          onClick={() => {
+            action.onClick();
+            onDismiss(id);
+          }}
+        >
+          {action.label}
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="icon-sm"

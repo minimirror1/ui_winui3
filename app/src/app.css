@@ -500,6 +500,15 @@ body {
       linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll;
     background-color: hsl(var(--background));
   }
+  /* The same fades on the docked toast strip once it hits its 96 px cap (t19-c19b), over --canvas. */
+  [data-toast-scroll] {
+    background:
+      linear-gradient(hsl(var(--canvas)) 40%, transparent) top / 100% 1.25rem no-repeat local,
+      linear-gradient(transparent, hsl(var(--canvas)) 60%) bottom / 100% 1.25rem no-repeat local,
+      linear-gradient(var(--scroll-shadow), transparent) top / 100% 0.5rem no-repeat scroll,
+      linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll;
+    background-color: hsl(var(--canvas));
+  }
   /* A focusable raised surface itself (a device card root) sits on its parent: take the parent's halo. */
   .bg-card:focus-visible,
   .bg-background:focus-visible {

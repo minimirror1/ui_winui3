@@ -20,6 +20,21 @@ most 2 rows below xl (960×600: each row takes page height) and 3 from xl; the r
 Plain info/success fold into "+N" once a newer toast arrives and drop after 2 s; errors, warnings, persistent
 and action (Undo) toasts never fold.
 
+**Compact rows (t19-c19b).** The strip is capped at 96 px (`max-h-24`) and scrolls inside itself past that, with
+the dialog-body scroll fades over `--canvas` (`[data-toast-scroll]`). Warning/info/success take one line with an
+ellipsis: full text in `title`, and a "Show more" toggle (`aria-expanded`) appears once the text overflows;
+screen readers get the full text regardless. Errors wrap and keep their "Details" disclosure. "+N" is a chip on
+the last visible row's line, outside that toast's live region (so it is not read as part of it).
+
+**Dialog-scoped errors (t19-c19b).** A dialog action wrapped in `captureErrorsInline(sink, action)` gets every
+error toast raised while it runs (in practice `ipc/invoke.ts`'s) as an `InlineAlert` (`role="alert"`, danger
+accent, Details, dismissible; cleared on retry and on close) next to the failed action. The toast is still
+added — so the error is in the strip after the dialog closes — but `silent`: no `role`, not a live region, so
+it is announced once (by the inline alert). The capture lasts only for the action's promise. Applied to the
+scan dialog's Start. Not applicable elsewhere today: the OH compare dialog only has Close (comparison errors
+are per-row results), the OH send-all confirm closes before the send starts, and the Files tab's only dialog
+(verify result) has no action.
+
 **Dialogs.** Modals (`components/ui/dialog.tsx`, `fixed inset-0 z-50` portal with a scrim) render above the
 strip. A toast raised while a modal is open stays visible behind the scrim and is announced (`role="alert"` /
 `role="status"` live regions), but is not clickable until the dialog closes; it is NOT lifted above the scrim,
