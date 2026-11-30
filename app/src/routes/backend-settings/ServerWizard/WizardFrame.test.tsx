@@ -27,46 +27,22 @@ describe("WizardFrame layout", () => {
   });
 });
 
-describe("WizardFrame more-below hint", () => {
-  // jsdom has no layout: give the body fixed scroll metrics, then move `scrollTop` and fire `scroll`.
-  function renderWithMetrics(scrollHeight: number, clientHeight: number) {
-    const result = render(
-      <WizardFrame mode="full" step="store" title="Step" primary={{ label: "Next", onClick: vi.fn() }}>
+describe("WizardFrame compact progress row", () => {
+  it("puts counter, step rail and 나중에 하기 in one row with the current step marked, and draws no overlay over the body", () => {
+    const { container } = render(
+      <WizardFrame mode="full" step="store" title="Step" primary={{ label: "Next", onClick: vi.fn() }} onLater={vi.fn()}>
         <input aria-label="Field" />
       </WizardFrame>,
     );
-    const body = result.container.querySelector<HTMLElement>("[data-wizard-body]")!;
-    Object.defineProperty(body, "scrollHeight", { configurable: true, value: scrollHeight });
-    Object.defineProperty(body, "clientHeight", { configurable: true, value: clientHeight });
-    const scrollTo = (top: number) => {
-      body.scrollTop = top;
-      fireEvent.scroll(body);
-    };
-    return { ...result, body, scrollTo };
-  }
-  const hint = (container: HTMLElement) => container.querySelector("[data-wizard-more]");
-
-  it("shows an aria-hidden, non-interactive fade while content continues below, and hides it at the bottom", () => {
-    const { container, body, scrollTo } = renderWithMetrics(900, 400);
-    scrollTo(0);
-    const fade = hint(container);
-    expect(fade).not.toBeNull();
-    expect(fade).toHaveAttribute("aria-hidden", "true");
-    expect(fade).toHaveClass("pointer-events-none");
-    expect(body.contains(fade)).toBe(false); // An overlay, not part of the scrolled content.
-
-    scrollTo(300);
-    expect(hint(container)).not.toBeNull();
-    scrollTo(498); // Within the slack of the bottom.
-    expect(hint(container)).toBeNull();
-    scrollTo(100);
-    expect(hint(container)).not.toBeNull();
-  });
-
-  it("shows no fade when the content fits", () => {
-    const { container, scrollTo } = renderWithMetrics(400, 400);
-    scrollTo(0);
-    expect(hint(container)).toBeNull();
+    const rail = screen.getByRole("list");
+    const row = rail.parentElement!;
+    expect(row).toHaveClass("flex", "items-center");
+    expect(row).toContainElement(screen.getByText(/3\s*\/\s*6|3.*6/));
+    expect(row).toContainElement(screen.getByRole("button", { name: /나중에|Later|稍后/ }));
+    expect(rail).toHaveClass("overflow-x-auto", "whitespace-nowrap");
+    expect(rail.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+    // Scroll shadows are the body's own background: nothing is laid over the content (t19-c23b).
+    expect(container.querySelector("[data-wizard-more]")).toBeNull();
   });
 });
 
@@ -89,7 +65,12 @@ describe("WizardFrame error reveal", () => {
           {(field) => <input {...field} />}
         </WizardField>
         <button onClick={() => { document.getElementById("f")?.focus(); setError("Required"); }}>Submit empty</button>
-        {alert && <div role="alert">Wrong key</div>}
+        {alert && (
+          <div role="alert">
+            Wrong key <button aria-expanded={false}>Details</button>
+            <button>Re-enter key</button>
+          </div>
+        )}
       </WizardFrame>
     );
   }
@@ -99,7 +80,7 @@ describe("WizardFrame error reveal", () => {
     expect(scrolled()).toHaveLength(0);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
     expect(scrolled()).toEqual([screen.getByRole("alert")]);
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "smooth" });
   });
 
   it("reveals the whole field (with its error line) when the focused field turns invalid", async () => {
@@ -128,6 +109,55 @@ describe("WizardFrame error reveal", () => {
     render(<Blurred />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Blur check" })));
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("aria-invalid", "true");
+    expect(scrolled()).toHaveLength(0);
+  });
+
+  it("scrolls instantly under prefers-reduced-motion", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query.includes("reduce") })) as typeof window.matchMedia;
+    try {
+      render(<Step />);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("moves focus from the primary button to the alert's first action, not to its details toggle", async () => {
+    render(<Step />);
+    const next = screen.getByRole("button", { name: "Next" });
+    next.focus();
+    await act(async () => fireEvent.click(next));
+    expect(screen.getByRole("button", { name: "Re-enter key" })).toHaveFocus();
+  });
+
+  it("moves focus to the alert's first action when focus was lost to the page", async () => {
+    render(<Step />);
+    (document.activeElement as HTMLElement).blur();
+    expect(document.body).toHaveFocus();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+    expect(screen.getByRole("button", { name: "Re-enter key" })).toHaveFocus();
+  });
+
+  it("leaves focus in a field the user is typing in", async () => {
+    render(<Step />);
+    const input = screen.getByRole("textbox", { name: "Key" });
+    input.focus();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(input).toHaveFocus();
+  });
+
+  it("does not move focus or scroll for an alert already there on first render", () => {
+    render(
+      <WizardFrame mode="full" step="key" title="Step">
+        <div role="alert">
+          Offline <button>Retry</button>
+        </div>
+      </WizardFrame>,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Step" })).toHaveFocus();
     expect(scrolled()).toHaveLength(0);
   });
 });

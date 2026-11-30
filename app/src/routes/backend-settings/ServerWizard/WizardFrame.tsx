@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check as CheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,7 @@ export function WizardFrame({
   const { t } = useTranslation();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLOListElement>(null);
   const descriptionId = useId();
   const single = mode === "keyOnly" || mode === "devicesOnly";
   const number = single ? null : stepNumber(step);
@@ -53,8 +54,16 @@ export function WizardFrame({
     headingRef.current?.focus();
   }, [step]);
 
+  // A rail too wide for the row scrolls sideways; keep the current step in it (the counter names it anyway).
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const current = rail?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (rail && current && current.offsetLeft + current.offsetWidth > rail.scrollLeft + rail.clientWidth) {
+      rail.scrollLeft = current.offsetLeft + current.offsetWidth - rail.clientWidth;
+    }
+  }, [number]);
+
   useRevealErrors(bodyRef, Boolean(children));
-  const moreBelow = useMoreBelow(bodyRef, Boolean(children));
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
@@ -93,23 +102,28 @@ export function WizardFrame({
   );
 
   return (
-    // Centered card with fixed top padding, so steps of different heights do not jump. A short step hugs its content; a
-    // tall one is capped to the shell's free height (14rem ≈ title bar + 설정 title/tabs + main's and this box's padding),
-    // so progress, title and footer stay on screen and only the step body scrolls inside the card.
-    <div className="mx-auto w-full max-w-3xl py-6" onKeyDown={onKeyDown}>
-      <div className="flex max-h-[max(calc(100dvh-14rem),22rem)] flex-col rounded-xl border border-border bg-card shadow-sm">
+    // Centered card. A short step hugs its content; a tall one is capped to the shell's free height (11.5rem ≈ title
+    // bar + 설정 title/tabs + main's bottom padding + this box's top padding), so the progress row, title and footer
+    // stay on screen and only the step body scrolls. At 960×600 that leaves ~250 px of body (was ~100 px).
+    <div className="mx-auto w-full max-w-3xl pt-2" onKeyDown={onKeyDown}>
+      <div className="flex max-h-[max(calc(100dvh-11.5rem),22rem)] flex-col rounded-xl border border-border bg-card shadow-sm">
         {number !== null && (
-          <div className="flex shrink-0 items-start justify-between gap-4 rounded-t-xl border-b border-border bg-[hsl(var(--muted)/0.4)] px-6 py-4">
-            <div className="min-w-0 flex-1 space-y-2">
-              <p className="text-xs font-medium text-muted-foreground">
+          // One row: counter (always names the current step) · rail (scrolls sideways if it must) · 나중에 하기;
+          // the thin bar underneath.
+          <div className="shrink-0 space-y-1.5 rounded-t-xl border-b border-border bg-[hsl(var(--muted)/0.4)] px-6 pt-1.5 pb-2.5">
+            <div className="flex items-center gap-4">
+              <p className="shrink-0 text-xs font-medium text-muted-foreground">
                 {t("RegWizard_ProgressText", {
                   n: number,
                   total: NUMBERED_STEPS.length,
                   name: t(`RegWizard_StepName_${step}`),
                 })}
               </p>
-              <Progress value={(number / NUMBERED_STEPS.length) * 100} />
-              <ol aria-label={t("RegWizard_ProgressLabel")} className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              <ol
+                ref={railRef}
+                aria-label={t("RegWizard_ProgressLabel")}
+                className="relative flex min-w-0 flex-1 gap-x-3 overflow-x-auto whitespace-nowrap text-xs [scrollbar-width:none]"
+              >
                 {NUMBERED_STEPS.map((id, index) => {
                   const current = index + 1 === number;
                   const done = index + 1 < number;
@@ -118,7 +132,7 @@ export function WizardFrame({
                       key={id}
                       aria-current={current ? "step" : undefined}
                       className={cn(
-                        "flex items-center gap-1",
+                        "flex shrink-0 items-center gap-1",
                         current ? "font-semibold text-foreground" : "text-muted-foreground",
                       )}
                     >
@@ -128,19 +142,20 @@ export function WizardFrame({
                   );
                 })}
               </ol>
+              {laterButton || (
+                // Keeps the rail the same width when `나중에 하기` is absent (commit runner).
+                <Button variant="ghost" size="sm" className="invisible shrink-0" aria-hidden="true" tabIndex={-1} disabled>
+                  {t("RegWizard_Later")}
+                </Button>
+              )}
             </div>
-            {laterButton || (
-              // Keeps the progress bar/stepper the same width when `나중에 하기` is absent (commit runner).
-              <Button variant="ghost" size="sm" className="invisible shrink-0" aria-hidden="true" tabIndex={-1} disabled>
-                {t("RegWizard_Later")}
-              </Button>
-            )}
+            <Progress size="xs" value={(number / NUMBERED_STEPS.length) * 100} />
           </div>
         )}
 
-        <div className="flex min-h-0 flex-col gap-5 p-6">
+        <div className="flex min-h-0 flex-col gap-4 px-6 pt-4 pb-4">
           <div className="flex shrink-0 items-start justify-between gap-4">
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-0.5">
               <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold" aria-describedby={description ? descriptionId : undefined}>
                 {title}
               </h2>
@@ -154,25 +169,21 @@ export function WizardFrame({
             {number === null && laterButton}
           </div>
 
-          {/* The negative margins + padding keep focus rings and the scrollbar off the clipping edge. */}
+          {/* The negative margins + padding keep focus rings and the scrollbar off the clipping edge; the CSS scroll
+              shadows (no overlay, so nothing is covered) show only on a side with more content past it. */}
           {children && (
-            <div className="relative flex min-h-0 flex-col">
-              <div ref={bodyRef} data-wizard-body="" className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
-                {children}
-              </div>
-              {/* "More below" fade over the body's bottom edge, clear of the scrollbar in the right padding. */}
-              {moreBelow && (
-                <div
-                  data-wizard-more=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 -bottom-1 h-8 bg-linear-to-t from-card to-[hsl(var(--card)/0)]"
-                />
-              )}
+            <div
+              ref={bodyRef}
+              data-wizard-body=""
+              className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1"
+              style={SCROLL_SHADOWS}
+            >
+              {children}
             </div>
           )}
 
           {(primary || onBack || secondary) && (
-            <div className="flex shrink-0 items-center gap-2 border-t border-border pt-4">
+            <div className="flex shrink-0 items-center gap-2 border-t border-border pt-3">
               {onBack && (
                 <Button variant="outline" onClick={onBack}>
                   {t("RegWizard_Back")}
@@ -198,10 +209,30 @@ export function WizardFrame({
 }
 
 /**
+ * Scroll shadows on the step body (same recipe and `--scroll-shadow` token as `[data-dialog-body]`, over `--card`):
+ * `local` covers move with the content and hide the `scroll` fades at an edge that has nothing past it.
+ */
+const SCROLL_SHADOWS: CSSProperties = {
+  background: [
+    "linear-gradient(hsl(var(--card)) 40%, transparent) top / 100% 1.25rem no-repeat local",
+    "linear-gradient(transparent, hsl(var(--card)) 60%) bottom / 100% 1.25rem no-repeat local",
+    "linear-gradient(var(--scroll-shadow), transparent) top / 100% 0.5rem no-repeat scroll",
+    "linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll",
+  ].join(", "),
+};
+
+/**
  * Keeps a newly shown error in sight inside the scrolling step body: a `role="alert"` block that
  * appears, or the focused field turning `aria-invalid` (or focus landing on an invalid field) —
  * then its whole `WizardField`, so the error line under the control shows too. `block: "nearest"`
- * scrolls only as far as needed; the card fits the window, so the page itself does not move.
+ * scrolls only as far as needed (instantly under `prefers-reduced-motion`); the card fits the
+ * window, so the page itself does not move.
+ *
+ * A new alert block also takes focus when focus was lost — on `<body>` or still on the footer's
+ * primary button (disabled while it checked): its first action button (`키 다시 입력`, `다시 시도`…)
+ * gets it. Not the block itself: `role="alert"` already announces the whole text, and focusing the
+ * region would read it a second time; a button reads only its label. Focus in a field or elsewhere
+ * stays put, and nothing moves on first render (the observer only sees later changes).
  */
 function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boolean) {
   useEffect(() => {
@@ -209,8 +240,17 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
     if (!body) {
       return;
     }
+    const behavior: ScrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
     // jsdom has no `scrollIntoView`.
-    const reveal = (el: Element) => (el.closest("[data-wizard-field]") ?? el).scrollIntoView?.({ block: "nearest" });
+    const reveal = (el: Element) => (el.closest("[data-wizard-field]") ?? el).scrollIntoView?.({ block: "nearest", behavior });
+    const focusFirstAction = (alert: Element) => {
+      const active = document.activeElement;
+      if (active && active !== document.body && !active.matches("[data-wizard-primary]")) {
+        return;
+      }
+      // Not a `자세히 보기` toggle (`aria-expanded`), and not the troubleshooting link, which leaves the wizard.
+      alert.querySelector<HTMLElement>("button:not([aria-expanded]):not([disabled])")?.focus({ preventScroll: true });
+    };
     const isAlert = (node: Node): node is Element => node instanceof Element && node.getAttribute("role") === "alert";
     const observer = new MutationObserver((records) => {
       for (const record of records) {
@@ -226,6 +266,7 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
           const alert = isAlert(node) ? node : node instanceof Element ? node.querySelector('[role="alert"]') : null;
           if (alert) {
             reveal(alert);
+            focusFirstAction(alert);
             return;
           }
         }
@@ -243,45 +284,6 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
       body.removeEventListener("focusin", onFocusIn);
     };
   }, [bodyRef, hasBody]);
-}
-
-/**
- * Whether the step body has content below its visible area: re-checked on scroll, when the body or
- * one of its direct children resizes (jsdom has no `ResizeObserver`), and when a child comes or goes.
- */
-function useMoreBelow(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boolean) {
-  const [moreBelow, setMoreBelow] = useState(false);
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body) {
-      setMoreBelow(false);
-      return;
-    }
-    // A few pixels of slack: fractional scroll positions rarely reach the exact bottom.
-    const update = () => setMoreBelow(body.scrollHeight - body.clientHeight - body.scrollTop > 4);
-    update();
-    body.addEventListener("scroll", update, { passive: true });
-    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    const observeAll = () => {
-      resize?.observe(body);
-      for (const child of body.children) {
-        resize?.observe(child);
-      }
-    };
-    observeAll();
-    // A new step's content, or a block shown/hidden at the top level.
-    const added = new MutationObserver(() => {
-      observeAll();
-      update();
-    });
-    added.observe(body, { childList: true });
-    return () => {
-      body.removeEventListener("scroll", update);
-      resize?.disconnect();
-      added.disconnect();
-    };
-  }, [bodyRef, hasBody]);
-  return moreBelow;
 }
 
 /**
