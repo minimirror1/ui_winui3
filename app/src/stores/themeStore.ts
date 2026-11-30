@@ -16,6 +16,11 @@ function readStoredTheme(): ThemeSetting {
 
 interface ThemeState {
   theme: ThemeSetting;
+  /**
+   * The latest `setTheme` save failed for real (Tauri backend present). The restart prompt reads it
+   * so it does not claim the mode was saved. Cleared when the next save starts.
+   */
+  lastSaveFailed: boolean;
   setTheme: (theme: ThemeSetting) => void;
   hydrate: () => Promise<void>;
 }
@@ -24,15 +29,23 @@ interface ThemeState {
  * No Rust IPC backend in tests/web preview — `localStorage` is the stub source of truth there,
  * and `hydrate()` overwrites it from `acc-core` settings once a real Tauri context is available.
  */
+/** Bumped per `setTheme`, so only the latest save's outcome sets `lastSaveFailed`. */
+let saveGeneration = 0;
+
 export const useThemeStore = create<ThemeState>((set) => ({
   theme: readStoredTheme(),
+  lastSaveFailed: false,
   setTheme: (theme) => {
-    set({ theme });
+    const generation = ++saveGeneration;
+    set({ theme, lastSaveFailed: false });
     localStorage.setItem(THEME_STORAGE_KEY, theme);
     void setThemeIpc(theme).catch((error: unknown) => {
       // No Tauri backend (web preview, tests): the localStorage stub above already holds the value.
       if (!hasTauriBackend()) {
         return;
+      }
+      if (generation === saveGeneration) {
+        set({ lastSaveFailed: true });
       }
       // A real save failure: the theme stays applied for this run, but the next start reads the
       // old one from settings.

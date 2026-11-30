@@ -13,7 +13,7 @@ import {
   type PacketStatusFilter,
   type TrafficFilter,
 } from "@/stores/serialMonitorStore";
-import { PacketRow, PACKET_ROW_HEIGHT } from "./PacketRow";
+import { PacketHeader, PacketRow, PACKET_ROW_HEIGHT } from "./PacketRow";
 import { TrafficList } from "./TrafficList";
 
 const DIRECTION_OPTIONS: { value: TrafficFilter; labelKey: string }[] = [
@@ -54,74 +54,86 @@ export function PacketsTab({ packets }: { packets: SerialTrafficEntryDto[] }) {
 
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span>{t("SerialMonitor_ParseErrors")}</span>
-        <span className="font-mono tabular-nums">{parseErrorCount}</span>
+      {/* The Slice 4 serial Toolbar's card: three groups (parse-error count | filters | errors-only),
+          32px controls, each group wraps as a unit so nothing clips at 960px. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card p-2 text-sm shadow-surface">
+        <div className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <span>{t("SerialMonitor_ParseErrors")}</span>
+          <span className="rounded-md bg-muted px-1.5 font-mono text-xs leading-5 tabular-nums">
+            {parseErrorCount}
+          </span>
+        </div>
 
-        <FilterSelect
-          label={t("SerialMonitor_Packet_Direction")}
-          value={filters.direction}
-          onChange={(value) => setPacketFilters({ direction: value as TrafficFilter })}
+        <div
+          role="group"
+          aria-label={t("SerialMonitor_Packet_Filters")}
+          className="flex flex-wrap items-center gap-x-3 gap-y-2"
         >
-          {DIRECTION_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.labelKey)}
-            </option>
-          ))}
-        </FilterSelect>
+          <FilterSelect
+            label={t("SerialMonitor_Packet_Direction")}
+            value={filters.direction}
+            onChange={(value) => setPacketFilters({ direction: value as TrafficFilter })}
+          >
+            {DIRECTION_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </FilterSelect>
 
-        <FilterSelect
-          label={t("SerialMonitor_Packet_SrcId")}
-          value={filters.srcId}
-          onChange={(value) => setPacketFilters({ srcId: value })}
-        >
-          <option value={ALL}>{t("SerialMonitor_Packet_Direction_All")}</option>
-          {options.srcIds.map((id) => (
-            <option key={id} value={id}>
-              {id}
-            </option>
-          ))}
-        </FilterSelect>
+          <FilterSelect
+            label={t("SerialMonitor_Packet_SrcId")}
+            value={filters.srcId}
+            onChange={(value) => setPacketFilters({ srcId: value })}
+          >
+            <option value={ALL}>{t("SerialMonitor_Packet_Direction_All")}</option>
+            {options.srcIds.map((id) => (
+              <option key={id} value={id}>
+                {id}
+              </option>
+            ))}
+          </FilterSelect>
 
-        <FilterSelect
-          label={t("SerialMonitor_Packet_TarId")}
-          value={filters.tarId}
-          onChange={(value) => setPacketFilters({ tarId: value })}
-        >
-          <option value={ALL}>{t("SerialMonitor_Packet_Direction_All")}</option>
-          {options.tarIds.map((id) => (
-            <option key={id} value={id}>
-              {id}
-            </option>
-          ))}
-        </FilterSelect>
+          <FilterSelect
+            label={t("SerialMonitor_Packet_TarId")}
+            value={filters.tarId}
+            onChange={(value) => setPacketFilters({ tarId: value })}
+          >
+            <option value={ALL}>{t("SerialMonitor_Packet_Direction_All")}</option>
+            {options.tarIds.map((id) => (
+              <option key={id} value={id}>
+                {id}
+              </option>
+            ))}
+          </FilterSelect>
 
-        <FilterSelect
-          label={t("SerialMonitor_Packet_Command")}
-          value={filters.command}
-          onChange={(value) => setPacketFilters({ command: value })}
-        >
-          <option value={ALL}>{t("SerialMonitor_Packet_Status_All")}</option>
-          {options.commands.map((command) => (
-            <option key={command} value={command}>
-              {command}
-            </option>
-          ))}
-        </FilterSelect>
+          <FilterSelect
+            label={t("SerialMonitor_Packet_Command")}
+            value={filters.command}
+            onChange={(value) => setPacketFilters({ command: value })}
+          >
+            <option value={ALL}>{t("SerialMonitor_Packet_Status_All")}</option>
+            {options.commands.map((command) => (
+              <option key={command} value={command}>
+                {command}
+              </option>
+            ))}
+          </FilterSelect>
 
-        <FilterSelect
-          label={t("SerialMonitor_Packet_Status")}
-          value={filters.status}
-          onChange={(value) => setPacketFilters({ status: value as PacketStatusFilter })}
-        >
-          {STATUS_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.labelKey)}
-            </option>
-          ))}
-        </FilterSelect>
+          <FilterSelect
+            label={t("SerialMonitor_Packet_Status")}
+            value={filters.status}
+            onChange={(value) => setPacketFilters({ status: value as PacketStatusFilter })}
+          >
+            {STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </FilterSelect>
+        </div>
 
-        <label className="flex items-center gap-2">
+        <label className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap">
           {t("SerialMonitor_Packet_ErrorOnly")}
           <Switch
             checked={filters.errorOnly}
@@ -132,13 +144,14 @@ export function PacketsTab({ packets }: { packets: SerialTrafficEntryDto[] }) {
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-5 gap-3">
-        <div className="col-span-2 min-h-0">
+        <div className="col-span-3 min-h-0">
           <TrafficList
             items={packets}
             rowHeight={PACKET_ROW_HEIGHT}
             autoScroll={isAutoScroll && !isPaused}
             emptyLabel={t("SerialMonitor_Empty")}
             label={t("SerialMonitor_Tab_Packets")}
+            header={<PacketHeader />}
             renderRow={(entry) => (
               <PacketRow
                 entry={entry}
@@ -148,7 +161,7 @@ export function PacketsTab({ packets }: { packets: SerialTrafficEntryDto[] }) {
             )}
           />
         </div>
-        <div className="col-span-3 min-h-0">
+        <div className="col-span-2 min-h-0">
           <PacketDetail entry={selected} />
         </div>
       </div>
@@ -168,13 +181,13 @@ function FilterSelect({
   children: React.ReactNode;
 }) {
   return (
-    <label className="flex items-center gap-2">
+    <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
       {label}
       <Select
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-8 text-xs"
+        className="h-8! text-xs"
       >
         {children}
       </Select>

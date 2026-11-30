@@ -87,10 +87,12 @@ describe("PacketsTab", () => {
     seed([PING, { ...packet(9), packet: null, line: "plain text" }, PONG]);
     render(<Harness />);
 
-    expect(rows().map((r) => r.textContent)).toEqual([
+    expect(rows().map((r) => r.getAttribute("title"))).toEqual([
       expect.stringContaining("cmd=PING src=0 tar=1"),
       expect.stringContaining("cmd=PONG src=1 tar=0 status=Ok"),
     ]);
+    expect(rows()[0]).toHaveAccessibleName("송신 09:15:00.829 PING 0 1 -");
+    expect(rows()[1]).toHaveAccessibleName("수신 09:15:00.830 PONG 1 0 Ok");
     for (const r of rows()) {
       expect(r.tagName).toBe("BUTTON");
       expect(r).not.toHaveAttribute("tabindex", "-1");
@@ -169,6 +171,25 @@ describe("PacketsTab", () => {
     fireEvent.click(row(/⚠/));
 
     expect(await screen.findByText("Cannot parse binary header", { selector: "p" })).toBeInTheDocument();
+  });
+
+  it("puts the filters in one toolbar card and the rows under a column header on the list card", () => {
+    seed([PING]);
+    render(<Harness />);
+
+    const filters = screen.getByRole("group", { name: "패킷 필터" });
+    for (const name of ["방향", "송신 ID", "수신 ID", "명령", "상태"]) {
+      expect(within(filters).getByRole("combobox", { name })).toHaveClass("h-8!");
+    }
+    const toolbar = filters.parentElement!;
+    expect(toolbar).toHaveClass("bg-card", "shadow-surface", "flex-wrap");
+    expect(within(toolbar).getByText("파싱 오류:")).toBeInTheDocument();
+    expect(within(toolbar).getByRole("switch", { name: "오류만" })).toBeInTheDocument();
+
+    const card = list().parentElement!;
+    expect(card).toHaveClass("bg-card", "shadow-surface");
+    expect(card.firstElementChild).toHaveTextContent("방향시간명령송신수신상태");
+    expect(list()).not.toContainElement(within(card).getByText("시간"));
   });
 
   it("counts parse errors across the buffer", () => {

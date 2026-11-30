@@ -27,7 +27,7 @@ describe("Settings — App section", () => {
     settingsPatchMock.mockReset().mockResolvedValue({} as never);
     setThemeIpcMock.mockReset().mockResolvedValue({} as never);
     relaunchMock.mockReset().mockResolvedValue(undefined as never);
-    act(() => useThemeStore.setState({ theme: "Default" }));
+    act(() => useThemeStore.setState({ theme: "Default", lastSaveFailed: false }));
   });
 
   afterEach(async () => {
@@ -97,6 +97,22 @@ describe("Settings — App section", () => {
     });
 
     expect(screen.getByText("프로그램을 다시 시작할까요?")).toBeInTheDocument();
+  });
+
+  it("the restart prompt says the mode was saved only while the save has not failed", async () => {
+    renderAppSection();
+
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("화면 모드"), { target: { value: "Dark" } });
+    });
+    expect(screen.getByText(/화면 모드가 저장됐어요/)).toBeInTheDocument();
+
+    // The store reports the real save failure after the prompt opened (the IPC answers later).
+    act(() => useThemeStore.setState({ lastSaveFailed: true }));
+
+    expect(screen.queryByText(/저장됐어요/)).not.toBeInTheDocument();
+    expect(screen.getByText(i18n.t("ThemeRestart_Content_SaveFailed"))).toBeInTheDocument();
+    expect(i18n.t("ThemeRestart_Content_SaveFailed")).toContain("저장하지 못했어요");
   });
 
   it("나중에 closes the restart prompt without restarting", async () => {

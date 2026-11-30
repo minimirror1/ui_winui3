@@ -39,6 +39,7 @@ export function AppSection() {
   const { t, i18n } = useTranslation();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
+  const themeSaveFailed = useThemeStore((state) => state.lastSaveFailed);
 
   // `restartPromptOpen` is a boolean, so setting it `true` while already `true` is already a
   // no-op re-render — this is the port of C#'s `_isThemeRestartDialogOpen` re-entrancy guard, a
@@ -120,7 +121,7 @@ export function AppSection() {
 
         <DialogBody>
           <p className="text-sm text-muted-foreground">
-            {t("ThemeRestart_Content")}
+            {t(themeSaveFailed ? "ThemeRestart_Content_SaveFailed" : "ThemeRestart_Content")}
           </p>
         </DialogBody>
 

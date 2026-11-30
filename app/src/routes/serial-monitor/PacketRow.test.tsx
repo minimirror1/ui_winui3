@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { PacketRow } from "./PacketRow";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { PacketHeader, PacketRow } from "./PacketRow";
 import { TrafficRow } from "./TrafficRow";
 import type { PacketSummaryDto } from "@/ipc/PacketSummaryDto";
 import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
@@ -36,48 +36,120 @@ function entry(
 }
 
 describe("PacketRow", () => {
-  it("renders the decoded summary and reports the row's seq when clicked", () => {
+  it("lays the decoded fields out as columns, keeps the summary line as tooltip, and reports its seq", () => {
     const onSelect = vi.fn();
     render(<PacketRow entry={entry({}, {})} selected={false} onSelect={onSelect} />);
 
     const row = screen.getByRole("button");
-    expect(row).toHaveTextContent(">[09:15:00.828] cmd=PING src=0 tar=1 status=-");
+    // The exact export/summary string stays reachable on the row.
+    expect(row).toHaveAttribute("title", ">[09:15:00.828] cmd=PING src=0 tar=1 status=-");
     expect(row).toHaveAttribute("aria-pressed", "false");
+    expect(row).toHaveAccessibleName("송신 09:15:00.828 PING 0 1 -");
+
+    const cells = Array.from(row.children).map((cell) => cell.textContent);
+    expect(cells).toEqual(["↑송신", "09:15:00.828", "PING", "0", "1", "-"]);
+    expect(within(row).getByText("09:15:00.828")).toHaveClass("tabular-nums", "text-muted-foreground");
+    expect(within(row).getByText("PING")).toHaveClass("truncate");
+    expect(within(row).getByText("PING")).toHaveAttribute("title", "PING");
+    expect(within(row).getByText("0")).toHaveClass("text-right");
+    expect(within(row).getByText("1")).toHaveClass("text-right");
+    expect(within(row).getByText("-")).toHaveClass("text-muted-foreground");
 
     fireEvent.click(row);
 
     expect(onSelect).toHaveBeenCalledWith(7);
   });
 
-  it("colours the row by traffic direction", () => {
+  it("colours the direction arrow by traffic direction and names it for screen readers", () => {
     const { rerender } = render(
       <PacketRow entry={entry({ direction: "tx" }, {})} selected={false} onSelect={() => {}} />,
     );
-    expect(screen.getByRole("button").innerHTML).toContain("text-serial-tx");
+    expect(screen.getByText("↑")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("↑").parentElement).toHaveClass("text-serial-tx");
+    expect(screen.getByText("송신")).toHaveClass("sr-only");
 
     rerender(
       <PacketRow entry={entry({ direction: "rx" }, {})} selected={false} onSelect={() => {}} />,
     );
-    expect(screen.getByRole("button").innerHTML).toContain("text-serial-rx");
+    expect(screen.getByText("↓").parentElement).toHaveClass("text-serial-rx");
+    expect(screen.getByText("수신")).toHaveClass("sr-only");
+  });
+
+  it("shows a long command in full via its tooltip while the status column stays visible", () => {
+    render(
+      <PacketRow
+        entry={entry({}, { command: "MOTION_FILE_TRANSFER_COMMIT_ACK", status: "Ok", isResponse: true })}
+        selected={false}
+        onSelect={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("MOTION_FILE_TRANSFER_COMMIT_ACK")).toHaveAttribute(
+      "title",
+      "MOTION_FILE_TRANSFER_COMMIT_ACK",
+    );
+    const status = screen.getByText("Ok");
+    expect(status).not.toHaveClass("text-muted-foreground");
+    expect(status).not.toHaveClass("text-[var(--conn-critical)]");
+  });
+
+  it("paints an Error status with the danger token, whatever its case", () => {
+    const { rerender } = render(
+      <PacketRow entry={entry({}, { status: "Error" })} selected={false} onSelect={() => {}} />,
+    );
+    expect(screen.getByText("Error")).toHaveClass("text-[var(--conn-critical)]", "font-semibold");
+
+    rerender(<PacketRow entry={entry({}, { status: "ERROR" })} selected={false} onSelect={() => {}} />);
+    expect(screen.getByText("ERROR")).toHaveClass("text-[var(--conn-critical)]");
   });
 
   it("marks a frame the decoder rejected, keeping the reason reachable", () => {
     render(
       <PacketRow
-        entry={entry({}, { isValid: false, parseError: "Cannot parse binary header" })}
+        entry={entry({}, { isValid: false, command: "", parseError: "Cannot parse binary header" })}
         selected
         onSelect={() => {}}
       />,
     );
 
-    expect(screen.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+    const row = screen.getByRole("button");
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    expect(row).toHaveAttribute("title", ">[09:15:00.828] cmd=- src=0 tar=1 status=-");
     const warning = screen.getByTitle("Cannot parse binary header");
     expect(warning).toHaveTextContent("⚠");
     expect(warning).toHaveClass("text-[var(--conn-critical)]");
+    expect(warning.nextElementSibling).toHaveTextContent("-");
+    expect(warning.nextElementSibling).toHaveClass("text-[var(--conn-critical)]");
+    expect(row.innerHTML).not.toContain("0_72");
+  });
+});
+
+describe("PacketHeader", () => {
+  it("labels every column with the same width classes the rows use", () => {
+    render(
+      <>
+        <PacketHeader />
+        <PacketRow entry={entry({}, {})} selected={false} onSelect={() => {}} />
+      </>,
+    );
+
+    const header = screen.getByText("시간").parentElement!.parentElement!;
+    expect(Array.from(header.children).map((cell) => cell.textContent)).toEqual([
+      "방향",
+      "시간",
+      "명령",
+      "송신",
+      "수신",
+      "상태",
+    ]);
+    expect(screen.getByText("방향")).toHaveClass("sr-only");
 
     const row = screen.getByRole("button");
-    expect(row.innerHTML).toContain("text-[var(--conn-critical)]");
-    expect(row.innerHTML).not.toContain("0_72");
+    const widths = (el: Element) =>
+      Array.from(el.children).map((cell) =>
+        Array.from(cell.classList).filter((name) => /^(w-|flex-1|min-w-0|text-right)/.test(name)),
+      );
+    expect(widths(header)).toEqual(widths(row));
   });
 });
 

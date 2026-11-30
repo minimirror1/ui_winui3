@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { ListEmpty } from "@/components/ListEmpty";
 import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
 import { cn } from "@/lib/cn";
 
@@ -24,6 +25,11 @@ export interface TrafficListProps {
   renderRow: (entry: SerialTrafficEntryDto) => ReactNode;
   emptyLabel: string;
   label: string;
+  /**
+   * Optional column header row. It sits on the card above the scroll area (the Slice 4 server
+   * traffic table's layout), so it stays put while the rows scroll under it.
+   */
+  header?: ReactNode;
 }
 
 /**
@@ -44,6 +50,7 @@ export function TrafficList({
   renderRow,
   emptyLabel,
   label,
+  header,
 }: TrafficListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -62,36 +69,38 @@ export function TrafficList({
     element.scrollTop = element.scrollHeight;
   }, [autoScroll, items.length]);
 
-  if (items.length === 0) {
-    return (
-      <div
-        className={cn(LIST_SURFACE, "p-3")}
-        aria-label={label}
-        role="log"
-      >
-        <p className="text-xs text-muted-foreground">{emptyLabel}</p>
+  // With a header the card moves to a wrapper and the log becomes the plain scroll area inside it.
+  const logSurface = header === undefined ? LIST_SURFACE : "min-h-0 flex-1 overflow-auto";
+
+  const log =
+    items.length === 0 ? (
+      <div className={cn(logSurface, "p-3")} aria-label={label} role="log">
+        <ListEmpty label={emptyLabel} />
+      </div>
+    ) : (
+      <div ref={scrollRef} className={cn(logSurface, "py-1")} aria-label={label} role="log">
+        <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((row) => (
+            <div
+              key={row.key}
+              className={cn("absolute left-0 top-0 w-full", row.index % 2 === 1 && ZEBRA)}
+              style={{ transform: `translateY(${row.start}px)` }}
+            >
+              {renderRow(items[row.index])}
+            </div>
+          ))}
+        </div>
       </div>
     );
+
+  if (header === undefined) {
+    return log;
   }
 
   return (
-    <div
-      ref={scrollRef}
-      className={cn(LIST_SURFACE, "py-1")}
-      aria-label={label}
-      role="log"
-    >
-      <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualizer.getVirtualItems().map((row) => (
-          <div
-            key={row.key}
-            className={cn("absolute left-0 top-0 w-full", row.index % 2 === 1 && ZEBRA)}
-            style={{ transform: `translateY(${row.start}px)` }}
-          >
-            {renderRow(items[row.index])}
-          </div>
-        ))}
-      </div>
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-surface">
+      {header}
+      {log}
     </div>
   );
 }

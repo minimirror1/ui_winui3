@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ListEmpty } from "@/components/ListEmpty";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -224,9 +225,7 @@ export function SavedDevicesEditor({ open, onOpenChange }: SavedDevicesEditorPro
           </div>
         )}
 
-        {rows.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t("SavedDevices_Empty")}</p>
-        )}
+        {rows.length === 0 && <ListEmpty label={t("SavedDevices_Empty")} />}
 
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={addRow}>

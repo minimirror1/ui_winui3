@@ -21,7 +21,7 @@ describe("useThemeStore save/load failures", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("ko");
     localStorage.clear();
-    useThemeStore.setState({ theme: "Default" });
+    useThemeStore.setState({ theme: "Default", lastSaveFailed: false });
     useToastStore.setState({ toasts: [] });
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
@@ -44,6 +44,48 @@ describe("useThemeStore save/load failures", () => {
     const toasts = useToastStore.getState().toasts;
     expect(toasts).toHaveLength(1);
     expect(toasts[0]).toMatchObject({ message: i18n.t("ThemeSaveFailed_Toast"), variant: "warning", detail: "disk full" });
+  });
+
+  it("lastSaveFailed tracks only the latest save: set on a real failure, cleared by the next save", async () => {
+    hasTauriBackendMock.mockReturnValue(true);
+    setThemeIpcMock.mockRejectedValueOnce(new Error("disk full"));
+
+    useThemeStore.getState().setTheme("Dark");
+    expect(useThemeStore.getState().lastSaveFailed).toBe(false);
+    await flush();
+    expect(useThemeStore.getState().lastSaveFailed).toBe(true);
+
+    setThemeIpcMock.mockResolvedValueOnce(undefined as never);
+    useThemeStore.getState().setTheme("Light");
+    expect(useThemeStore.getState().lastSaveFailed).toBe(false);
+    await flush();
+    expect(useThemeStore.getState().lastSaveFailed).toBe(false);
+  });
+
+  it("a stale failure from an earlier save does not flag the newer one", async () => {
+    hasTauriBackendMock.mockReturnValue(true);
+    let rejectFirst: (error: Error) => void = () => {};
+    setThemeIpcMock
+      .mockReturnValueOnce(new Promise((_, reject) => (rejectFirst = reject)) as never)
+      .mockResolvedValueOnce(undefined as never);
+
+    useThemeStore.getState().setTheme("Dark");
+    useThemeStore.getState().setTheme("Light");
+    await flush();
+    rejectFirst(new Error("late"));
+    await flush();
+
+    expect(useThemeStore.getState().lastSaveFailed).toBe(false);
+  });
+
+  it("without a Tauri backend a failed save does not set lastSaveFailed", async () => {
+    hasTauriBackendMock.mockReturnValue(false);
+    setThemeIpcMock.mockRejectedValueOnce(new Error("no backend"));
+
+    useThemeStore.getState().setTheme("Dark");
+    await flush();
+
+    expect(useThemeStore.getState().lastSaveFailed).toBe(false);
   });
 
   it("without a Tauri backend (web preview, tests) a save failure stays silent", async () => {

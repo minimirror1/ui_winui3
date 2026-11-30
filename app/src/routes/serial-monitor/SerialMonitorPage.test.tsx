@@ -150,9 +150,10 @@ describe("SerialMonitorPage", () => {
 
       expect(screen.getByLabelText("방향")).toBeInTheDocument();
       expect(screen.getByLabelText("명령")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: ">[09:15:00.828] cmd=PING src=0 tar=1 status=-" }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "송신 09:15:00.828 PING 0 1 -" })).toHaveAttribute(
+        "title",
+        ">[09:15:00.828] cmd=PING src=0 tar=1 status=-",
+      );
       expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시돼요.")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();

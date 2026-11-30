@@ -101,11 +101,13 @@
   --muted-foreground: 240 4% 43%;
   /*
    * Focus ring (global `:focus-visible` rule below): a --ring outline outside a --ring-halo band in
-   * the page color, so the ring always sits on the halo (5.78:1 light / 5.74:1 dark) and the halo
-   * separates it from a filled --primary/--danger control. Indirection, so `.dark` needs no restating.
+   * the color of the surface the control sits on, so the ring always sits on the halo and the halo
+   * separates it from a filled --primary/--danger control. The page is --canvas (t19-c7a); raised
+   * surfaces re-point the halo to their own fill (rule below), so the band never shows as a lighter
+   * / white stripe around a control on the canvas. Indirection, so `.dark` needs no restating.
    */
   --ring: var(--primary);
-  --ring-halo: var(--background);
+  --ring-halo: var(--canvas);
   /* Switch off track. --border was 1.27:1 on the page; this is 4.93:1 on the page, 4.28:1 on --muted,
      and the white thumb is 4.93:1 on it. */
   --switch-off: 240 5% 46%;
@@ -454,6 +456,19 @@ body {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
     box-shadow: 0 0 0 2px hsl(var(--ring-halo));
+  }
+
+  /* Raised surfaces (cards, dialog / popup panels): the halo inside them is their own fill. */
+  .bg-card {
+    --ring-halo: var(--card);
+  }
+  .bg-background {
+    --ring-halo: var(--background);
+  }
+  /* A focusable raised surface itself (a device card root) sits on its parent: take the parent's halo. */
+  .bg-card:focus-visible,
+  .bg-background:focus-visible {
+    --ring-halo: inherit;
   }
 
   /*

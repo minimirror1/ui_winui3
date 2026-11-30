@@ -225,6 +225,7 @@ const HOVER_OPACITY = 0.9;
 const SWITCH_OFF = "hsl(var(--switch-off))";
 const RING = "hsl(var(--ring))";
 const RING_HALO = "hsl(var(--ring-halo))";
+const PAGE_CANVAS = "hsl(var(--canvas))";
 
 /**
  * Text on popup surfaces, hovered/selected rows, buttons, links and the status bar — must meet AA
@@ -274,7 +275,33 @@ const INDICATOR_PAIRS: Pair[] = [
   { fg: RING, bg: MUTED, use: "focus ring outer edge on a --muted surface" },
   { fg: RING_HALO, bg: PRIMARY, use: "focus halo against a filled primary Button / selected row" },
   { fg: RING_HALO, bg: DANGER, use: "focus halo against a filled danger Button" },
+  // t19-c12b: the halo follows the surface — --canvas on the page, --card / --background on raised panels.
+  { fg: RING, bg: PAGE_CANVAS, use: "focus ring on its halo / outer edge on the page canvas" },
+  { fg: RING, bg: "hsl(var(--card))", use: "focus ring on its halo inside a card" },
+  { fg: PAGE_CANVAS, bg: PRIMARY, use: "canvas halo against a filled primary Button" },
+  { fg: PAGE_CANVAS, bg: DANGER, use: "canvas halo against a filled danger Button" },
+  { fg: "hsl(var(--card))", bg: PRIMARY, use: "card halo against a filled primary Button" },
+  { fg: "hsl(var(--card))", bg: DANGER, use: "card halo against a filled danger Button" },
 ];
+
+describe("app.css: focus halo follows the surface (t19-c12b)", () => {
+  const css = () => stripComments(APP_CSS);
+
+  it("the page halo is --canvas, not the card-coloured --background", () => {
+    expect(css()).toMatch(/--ring-halo:\s*var\(--canvas\);/);
+  });
+
+  it("cards and dialog / popup panels re-point the halo to their own fill", () => {
+    expect(css()).toMatch(/\.bg-card\s*\{\s*--ring-halo:\s*var\(--card\);\s*\}/);
+    expect(css()).toMatch(/\.bg-background\s*\{\s*--ring-halo:\s*var\(--background\);\s*\}/);
+  });
+
+  it("a focused card itself takes its parent's halo, so no card-coloured band shows on the canvas", () => {
+    expect(css()).toMatch(
+      /\.bg-card:focus-visible\s*,\s*\.bg-background:focus-visible\s*\{\s*--ring-halo:\s*inherit;\s*\}/,
+    );
+  });
+});
 
 describe("app.css: color-scheme and native <option> colors", () => {
   it("declares the scheme per theme and a paired option/optgroup color", () => {
@@ -661,11 +688,11 @@ describe("app.css: one global :focus-visible ring (q10-c4-3)", () => {
     expect(css.indexOf("button:focus-visible")).toBeGreaterThan(layer);
   });
 
-  it("defines --ring and --ring-halo in :root (dark resolves through --primary / --background)", () => {
+  it("defines --ring and --ring-halo in :root (dark resolves through --primary / --canvas, t19-c12b)", () => {
     for (const theme of THEMES) {
       const vars = themeVars(APP_CSS, theme);
       expect(vars.get("--ring"), theme).toBe("var(--primary)");
-      expect(vars.get("--ring-halo"), theme).toBe("var(--background)");
+      expect(vars.get("--ring-halo"), theme).toBe("var(--canvas)");
     }
   });
 
@@ -707,7 +734,7 @@ const C7A_TEXT_PAIRS: Pair[] = [
   { fg: PRIMARY_FOREGROUND, bg: PRIMARY, use: "default Button label, also on a canvas page" },
 ];
 const C7A_INDICATOR_PAIRS: Pair[] = [
-  { fg: RING, bg: CANVAS, use: "focus ring outer edge on the canvas (a DeviceCard's shadow replaces its halo)" },
+  { fg: RING, bg: PAGE_CANVAS, use: "focus ring outer edge on the canvas (a DeviceCard's shadow replaces its halo)" },
   { fg: RING, bg: PRIMARY_SUBTLE, use: "focus ring next to the selected sidebar row's tint" },
   { fg: INPUT_BORDER, bg: CANVAS, use: "field outline straight on the canvas" },
   { fg: SWITCH_OFF, bg: CANVAS, use: "Switch off track straight on the canvas" },

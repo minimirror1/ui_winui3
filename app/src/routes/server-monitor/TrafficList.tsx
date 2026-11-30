@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { BackendTrafficEntryDto } from "@/ipc/BackendTrafficEntryDto";
 import { cn } from "@/lib/cn";
+import { ListEmpty } from "@/components/ListEmpty";
 import { ZEBRA } from "@/routes/serial-monitor/TrafficList";
 import { COLUMN_CLASS, TrafficRow, TRAFFIC_ROW_HEIGHT } from "./TrafficRow";
 
@@ -70,7 +71,7 @@ export function TrafficList({
           role="log"
           aria-label={t("ServerMonitor_Traffic_Title")}
         >
-          <p className="text-xs text-muted-foreground">{t("ServerMonitor_Empty")}</p>
+          <ListEmpty label={t("ServerMonitor_Empty")} />
         </div>
       ) : (
         <div
