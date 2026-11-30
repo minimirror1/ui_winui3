@@ -16,7 +16,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::BackendConfig;
 use crate::dto::BackendStoreDetailResponse;
-use crate::http::{create_request, escape_data_string, try_create_uri, HttpMethod};
+use crate::http::{
+    create_request, escape_data_string, read_body_capped, try_create_uri, HttpMethod,
+    RESPONSE_TOO_LARGE,
+};
 use crate::traffic::TrafficTap;
 
 /// One of the ten ordered diagnostic steps.
@@ -949,6 +952,11 @@ enum Probe {
     },
 }
 
+/// The most of a probe response body `probe_get` reads. Probes hit the API root and the store
+/// detail — a few KiB of JSON, or a short error page — so 1 MiB is ample, and well under the 8 MiB
+/// REST cap (`MAX_RESPONSE_BODY_BYTES`) since a test run should never buffer much.
+pub const MAX_PROBE_BODY_BYTES: usize = 1024 * 1024;
+
 /// The `GET` plumbing shared by `Http` and `Endpoint`, so request building and traffic-tap
 /// bookkeeping can't drift between them: one `record_request` before the send, then exactly one
 /// `record_error`/`record_response`. `timeout` bounds the send only; the body read gets whatever
@@ -1027,10 +1035,24 @@ async fn probe_get(
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
 
-            let body_outcome = runner.bounded(runner.remaining(), response.text()).await;
+            let body_outcome = runner
+                .bounded(
+                    runner.remaining(),
+                    read_body_capped(response, MAX_PROBE_BODY_BYTES),
+                )
+                .await;
             let elapsed_ms = ms(started.elapsed());
             let body = match body_outcome {
                 Bounded::Done(Ok(text)) => text,
+                // An over-cap body fails the probe's step instead of being buffered.
+                Bounded::Done(Err(error)) if error.message.starts_with(RESPONSE_TOO_LARGE) => {
+                    record_error(&error.message);
+                    return Probe::Transport {
+                        code: ConnectionTestCode::InvalidResponse,
+                        text: error.message,
+                        elapsed_ms,
+                    };
+                }
                 _ => String::new(),
             };
 

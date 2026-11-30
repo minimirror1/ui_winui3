@@ -751,6 +751,7 @@
   "BackendError_ServerTimeout": "The server didn't respond in time. Check the network and try again in a moment.",
   "BackendError_ServerUnreachable": "Can't reach the server. Check the internet connection and the server address.",
   "BackendError_ServerBadResponse": "Couldn't read the server's response. Please try again in a moment.",
+  "BackendError_ServerResponseTooLarge": "The server's response was too large, so it wasn't read (max {{maxMiB}} MiB).",
   "BackendError_ServerUnauthorized": "The server rejected the credentials. Check the API key in Store & server settings.",
   "BackendError_ServerForbidden": "The server didn't allow this request. Check the API key's permissions.",
   "BackendError_ServerNotFound": "The server couldn't find what was requested. Check the store and PC settings.",

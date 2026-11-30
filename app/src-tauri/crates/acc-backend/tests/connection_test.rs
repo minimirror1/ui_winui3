@@ -18,8 +18,9 @@ use acc_backend::config::BackendConfig;
 use acc_backend::connection_test::{
     clock_skew_seconds, parse_target, run_connection_test, sync_step, ConnectionTestCode,
     ConnectionTestInput, ConnectionTestReport, ConnectionTestTimeouts, LocalSyncState, Overall,
-    StepId, StepResult, StepStatus,
+    StepId, StepResult, StepStatus, MAX_PROBE_BODY_BYTES,
 };
+use acc_backend::http::RESPONSE_TOO_LARGE;
 use acc_backend::traffic::BackendTrafficPhase;
 use chrono::Utc;
 use support::mock_http::{self, MockReply};
@@ -677,6 +678,57 @@ async fn server_error_fails_http() {
         step(&report, StepId::Http).code,
         Some(ConnectionTestCode::ServerError)
     );
+}
+
+/// t19-c15a: probe bodies are size-bounded. An over-cap `Http` probe fails its step as
+/// `InvalidResponse` instead of buffering the body; the run still finishes.
+#[tokio::test]
+async fn oversized_http_probe_body_fails_http_step() {
+    let big = "a".repeat(MAX_PROBE_BODY_BYTES + 1);
+    let server = mock_http::spawn(move |_head| MockReply::Http {
+        status: 200,
+        headers: vec![],
+        body: big.clone(),
+    })
+    .await;
+    let config = test_config(format!("http://{}", server.addr));
+    let (report, _order, _tap) = run(&config, "store-1", "pc-1").await;
+
+    let http = step(&report, StepId::Http);
+    assert_eq!(http.status, StepStatus::Fail);
+    assert_eq!(http.code, Some(ConnectionTestCode::InvalidResponse));
+    let detail = http.detail.as_deref().unwrap_or_default();
+    assert!(detail.starts_with(RESPONSE_TOO_LARGE), "{detail}");
+    assert_eq!(report.overall, Overall::Fail);
+}
+
+/// Same cap on the `Endpoint` probe (store detail); exactly the cap still passes.
+#[tokio::test]
+async fn oversized_store_detail_body_fails_endpoint_step() {
+    let date = mock_http::http_date(Utc::now());
+    let server = mock_http::spawn(move |head| {
+        let body = if head.contains("/detail") {
+            "x".repeat(MAX_PROBE_BODY_BYTES + 1)
+        } else {
+            // Exactly at the cap is read in full.
+            "y".repeat(MAX_PROBE_BODY_BYTES)
+        };
+        MockReply::Http {
+            status: 200,
+            headers: vec![("Date", date.clone())],
+            body,
+        }
+    })
+    .await;
+    let config = test_config(format!("http://{}", server.addr));
+    let (report, _order, _tap) = run(&config, "store-1", "pc-1").await;
+
+    assert_eq!(step(&report, StepId::Http).status, StepStatus::Pass);
+    let endpoint = step(&report, StepId::Endpoint);
+    assert_eq!(endpoint.status, StepStatus::Fail);
+    assert_eq!(endpoint.code, Some(ConnectionTestCode::InvalidResponse));
+    let detail = endpoint.detail.as_deref().unwrap_or_default();
+    assert!(detail.starts_with(RESPONSE_TOO_LARGE), "{detail}");
 }
 
 #[tokio::test]

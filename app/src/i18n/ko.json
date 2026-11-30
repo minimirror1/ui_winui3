@@ -751,6 +751,7 @@
   "BackendError_ServerTimeout": "서버가 제때 응답하지 않아요. 네트워크를 확인하고 잠시 후 다시 시도해 보세요.",
   "BackendError_ServerUnreachable": "서버에 연결할 수 없어요. 인터넷 연결과 서버 주소를 확인해 주세요.",
   "BackendError_ServerBadResponse": "서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 보세요.",
+  "BackendError_ServerResponseTooLarge": "서버 응답이 너무 커서 읽지 않았어요 (최대 {{maxMiB}} MiB).",
   "BackendError_ServerUnauthorized": "서버 인증에 실패했어요. 매장·서버 설정에서 API 키를 확인해 주세요.",
   "BackendError_ServerForbidden": "서버가 이 요청을 허용하지 않았어요. API 키 권한을 확인해 주세요.",
   "BackendError_ServerNotFound": "서버에서 요청한 항목을 찾지 못했어요. 매장과 PC 설정을 확인해 주세요.",

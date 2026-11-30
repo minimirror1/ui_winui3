@@ -208,6 +208,15 @@ const RULES: Rule[] = [
   { match: /^builder error\b/i, describe: fixed("BackendError_ServerUnreachable", "serverUnreachable") },
   // acc-backend http.rs `fetch`
   { match: /^backend response body is (empty|invalid)\.?$/i, describe: fixed("BackendError_ServerBadResponse", "badResponse") },
+  // acc-backend http.rs `RESPONSE_TOO_LARGE` — "… size limit (8388608 bytes)."; the cap defaults to 8 MiB.
+  {
+    match: /^backend response body exceeds the size limit(?: \((\d+) bytes\))?/i,
+    describe: (m) => ({
+      key: "BackendError_ServerResponseTooLarge",
+      kind: "badResponse",
+      params: { maxMiB: m![1] ? Math.max(1, Math.round(Number(m![1]) / 1048576)) : 8 },
+    }),
+  },
   { match: /.*/s, describe: (_m, raw) => describeServerBody(raw) },
 
   // --- Generic timeout (after the server-specific one) ---

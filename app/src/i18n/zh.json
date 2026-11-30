@@ -746,6 +746,7 @@
   "BackendError_ServerTimeout": "服务器未及时响应。请检查网络并稍后重试。",
   "BackendError_ServerUnreachable": "无法访问服务器。请检查互联网连接和服务器地址。",
   "BackendError_ServerBadResponse": "无法读取服务器响应。请稍后重试。",
+  "BackendError_ServerResponseTooLarge": "服务器响应过大，未读取（上限 {{maxMiB}} MiB）。",
   "BackendError_ServerUnauthorized": "服务器身份验证失败。请在“门店/服务器设置”中检查 API 密钥。",
   "BackendError_ServerForbidden": "服务器不允许此请求。请检查 API 密钥的权限。",
   "BackendError_ServerNotFound": "服务器找不到所请求的内容。请检查门店和 PC 设置。",

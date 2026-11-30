@@ -49,6 +49,10 @@ pub const INSECURE_BASE_URL: &str =
 /// past this is a misbehaving server or proxy and fails the request instead of growing memory.
 pub const MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 
+/// Start of the error `read_body_capped` fails with; the cap in bytes follows in parentheses. The
+/// UI classifier (`backendErrors.ts` → `BackendError_ResponseTooLarge`) matches on this prefix.
+pub const RESPONSE_TOO_LARGE: &str = "Backend response body exceeds the size limit";
+
 /// How many same-origin redirects a [`ReqwestTransport`] follows (reqwest's own default).
 const MAX_REDIRECTS: usize = 10;
 
@@ -664,11 +668,12 @@ impl HttpTransport for ReqwestTransport {
 
 /// The body as text, failing once it passes `cap` bytes instead of buffering it all — what
 /// `response.text()` would do. Decoded once at the end so a split multibyte character survives.
-async fn read_body_capped(
+/// Over the cap the error message starts with [`RESPONSE_TOO_LARGE`].
+pub(crate) async fn read_body_capped(
     mut response: reqwest::Response,
     cap: usize,
 ) -> Result<String, TransportError> {
-    let too_large = || TransportError::new(format!("Backend response body exceeds {cap} bytes."));
+    let too_large = || TransportError::new(format!("{RESPONSE_TOO_LARGE} ({cap} bytes)."));
     if response
         .content_length()
         .is_some_and(|length| length > cap as u64)

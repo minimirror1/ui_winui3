@@ -56,6 +56,14 @@ const CASES: Case[] = [
   ["Backend request URL is invalid.", "BackendError_InvalidServerUrl", "notConfigured"],
   ["Backend base URL must use https:// (http:// is allowed only for localhost).", "BackendError_InsecureServerUrl", "notConfigured"],
   ["Backend sync disabled.", "BackendError_SyncDisabled", "notConfigured"],
+  // acc-backend http.rs `RESPONSE_TOO_LARGE` (t19-c15a)
+  [
+    "Backend response body exceeds the size limit (8388608 bytes).",
+    "BackendError_ServerResponseTooLarge",
+    "badResponse",
+    { maxMiB: 8 },
+  ],
+  ["Backend response body exceeds the size limit (1048576 bytes).", "BackendError_ServerResponseTooLarge", "badResponse", { maxMiB: 1 }],
   ["No backend object mapping for device 12.", "BackendError_NoObjectMapping", "notConfigured", { deviceId: 12 }],
   [
     "Backend request timed out: error sending request for url (https://api.example.invalid/v1/x)",

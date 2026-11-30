@@ -9,6 +9,7 @@ use std::time::Duration;
 use acc_backend::http::{
     check_base_url_scheme, create_request, try_create_uri, BackendHttpClient, HttpMethod,
     HttpTransport, ReqwestTransport, INSECURE_BASE_URL, MAX_RESPONSE_BODY_BYTES,
+    RESPONSE_TOO_LARGE,
 };
 use acc_backend::BackendTrafficTap;
 use support::mock_http::{self, MockReply};
@@ -160,7 +161,11 @@ async fn oversized_body_with_content_length_fails_without_buffering() {
         .await
         .expect_err("the body is over the cap");
 
-    assert!(error.message.contains("exceeds"), "{}", error.message);
+    assert!(
+        error.message.starts_with(RESPONSE_TOO_LARGE),
+        "{}",
+        error.message
+    );
 }
 
 /// No `Content-Length`: the body is read to EOF, and the cap still stops it.
@@ -180,7 +185,11 @@ async fn oversized_body_without_content_length_fails() {
         .await
         .expect_err("the body is over the cap");
 
-    assert!(error.message.contains("exceeds"), "{}", error.message);
+    assert!(
+        error.message.starts_with(RESPONSE_TOO_LARGE),
+        "{}",
+        error.message
+    );
 
     // At the cap is fine.
     let server = mock_http::spawn(|_| ok(&"c".repeat(MAX_RESPONSE_BODY_BYTES))).await;
