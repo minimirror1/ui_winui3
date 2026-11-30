@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { ServerMonitorPage } from "./ServerMonitorPage";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
 import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
@@ -9,7 +8,7 @@ import type { BackendTrafficBatchDto } from "@/ipc/BackendTrafficBatchDto";
 
 function renderPage() {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter>
       <ServerMonitorPage />
     </MemoryRouter>,
   );

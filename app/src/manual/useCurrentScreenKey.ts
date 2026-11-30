@@ -1,4 +1,4 @@
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { SCREEN_KEYS, type ScreenKey } from "./loader";
 
 const DEVICE_TABS = ["overview", "power", "files", "inspect"] as const;

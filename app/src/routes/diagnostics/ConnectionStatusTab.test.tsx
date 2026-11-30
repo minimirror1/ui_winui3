@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { connectionTestInitialState, useConnectionTestStore } from "@/stores/connectionTestStore";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
@@ -10,7 +9,7 @@ import { ConnectionStatusTab } from "./ConnectionStatusTab";
 
 function renderTab() {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter>
       <ConnectionStatusTab />
     </MemoryRouter>,
   );

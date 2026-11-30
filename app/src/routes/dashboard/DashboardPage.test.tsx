@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, Route, Routes } from "react-router";
 import DashboardRoute from "./DashboardPage";
 import { DEVICE_SCAN_LOG_EVENT } from "@/ipc/events";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
@@ -61,7 +60,7 @@ describe("DashboardPage", () => {
 
   it("opens the scan dialog from '장치 검색' and seeds its start/end id inputs to 1 and 10 when settings are unavailable", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -75,7 +74,7 @@ describe("DashboardPage", () => {
 
   it("opens the scan dialog straight away when sent here with { openScan: true } (the connect toast's 장치 찾기)", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE} initialEntries={[{ pathname: "/dashboard", state: { openScan: true } }]}>
+      <MemoryRouter initialEntries={[{ pathname: "/dashboard", state: { openScan: true } }]}>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -86,7 +85,7 @@ describe("DashboardPage", () => {
 
   it("disconnected with no devices: explains why, 연결하기 goes to setup/connection, 도움말 보기 opens serial-connection help", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/dashboard"]}>
+      <MemoryRouter initialEntries={["/dashboard"]}>
         <Routes>
           <Route path="/dashboard" element={<DashboardRoute />} />
           <Route path="/setup/connection" element={<div>connection page</div>} />
@@ -112,7 +111,7 @@ describe("DashboardPage", () => {
     useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -135,7 +134,7 @@ describe("DashboardPage", () => {
     useDeviceStore.setState({ devices: { 9: makeDevice({ id: 9, name: "Left Arm" }) }, order: [9] });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -151,7 +150,7 @@ describe("DashboardPage", () => {
     useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 1, total: 3, progress: 33 } });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -177,7 +176,7 @@ describe("DashboardPage", () => {
     });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -190,7 +189,7 @@ describe("DashboardPage", () => {
     useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -205,7 +204,7 @@ describe("DashboardPage", () => {
 
   it("appends a device://scan-log event onto the store", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -238,7 +237,7 @@ describe("DashboardPage", () => {
     });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -277,7 +276,7 @@ describe("DashboardPage", () => {
     });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -298,7 +297,7 @@ describe("DashboardPage", () => {
     });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -309,7 +308,7 @@ describe("DashboardPage", () => {
 
   it("⋯ menu opens the saved list editor", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -326,7 +325,7 @@ describe("DashboardPage", () => {
     ["닫기", () => fireEvent.click(screen.getByRole("button", { name: "닫기" }))],
   ])("⋯ → 저장 목록 편집 → %s returns focus to the ⋯ button (q10-c9-C)", async (_name, closeEditor) => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -354,7 +353,7 @@ describe("DashboardPage", () => {
     });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -370,7 +369,7 @@ describe("DashboardPage", () => {
 
   it("⋯ menu's save-from-scan is disabled with no devices", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -400,7 +399,7 @@ describe("DashboardPage", () => {
     });
 
     const { rerender } = render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -410,7 +409,7 @@ describe("DashboardPage", () => {
 
     useDeviceStore.setState({ devices: {}, order: [] });
     rerender(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -426,7 +425,7 @@ describe("DashboardPage", () => {
     });
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );
@@ -448,7 +447,7 @@ describe("DashboardPage", () => {
 
   it("renders a 도움말 button that opens help for the dashboard", async () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <DashboardRoute />
       </MemoryRouter>,
     );

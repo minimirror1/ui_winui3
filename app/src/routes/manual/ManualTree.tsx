@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { SECTION_LABEL_KEYS, type ManifestSection, type ManifestTopic } from "@/manual/manifest";

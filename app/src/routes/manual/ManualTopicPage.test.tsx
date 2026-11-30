@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import i18n from "@/i18n";
 import { getAllTopics, getFirstTopicId, getTopic } from "@/manual";
 import { buildManifest, flattenManifest } from "@/manual/manifest";
@@ -17,7 +16,7 @@ function LocationProbe() {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}>
       <LocationProbe />
       <Routes>
         <Route path="/manual/:topicId" element={<ManualTopicPage />} />

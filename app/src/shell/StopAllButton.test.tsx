@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { StopAllButton } from "./StopAllButton";
 import { HelpSheet } from "@/components/HelpSheet";
 import i18n from "@/i18n";
@@ -66,7 +65,7 @@ const CONFIRM = { name: "전체 정지 확인" };
 
 function renderButton() {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter>
       <StopAllButton />
       <HelpSheet />
     </MemoryRouter>,
@@ -151,7 +150,7 @@ describe("StopAllButton — Escape shortcut", () => {
   it("Escape while another modal Dialog is open does not open the confirm dialog", () => {
     const onOpenChange = vi.fn();
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <StopAllButton />
         <Dialog open onOpenChange={onOpenChange}>
           <DialogHeader>

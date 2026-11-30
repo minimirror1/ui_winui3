@@ -1,8 +1,7 @@
 import { describeBackendError } from "@/ipc/backendErrors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { TitleBar } from "./TitleBar";
 import i18n from "@/i18n";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
@@ -17,8 +16,8 @@ const close = vi.fn();
 // `ServerChip` mounts `useTrafficEvents()`, which calls `listen()` — rejected, not mocked away,
 // since the hook already swallows that rejection outside a Tauri webview.
 const navigateMock = vi.fn();
-vi.mock("react-router-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-router-dom")>();
+vi.mock("react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router")>();
   return { ...actual, useNavigate: () => navigateMock };
 });
 
@@ -58,7 +57,7 @@ async function flushIpc() {
 
 function renderTitleBar() {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter>
       <TitleBar guardLeave={(leave) => leave()} />
     </MemoryRouter>,
   );

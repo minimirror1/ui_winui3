@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Activity } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { trafficExportLog } from "@/ipc/diagnostics";

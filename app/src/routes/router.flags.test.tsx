@@ -1,11 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import App from "@/App";
 
-// dependency-upgrade-plan step 4a: the app's routers run with the v7 future flags on react-router
-// 6.30.x, so the 4b major bump is a no-op for routing behaviour.
+// dependency-upgrade-plan step 4: regression tests for the v7 routing defaults the app relied on
+// as opt-in future flags on 6.30.x (startTransition, relative splat paths). No flags are passed.
 
 vi.mock("@/ipc/updater", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/ipc/updater")>()),
@@ -30,22 +29,18 @@ afterAll(() => {
   warn.mockRestore();
 });
 
-describe("router v7 future flags", () => {
+describe("router v7 defaults", () => {
   afterEach(() => {
     window.location.hash = "";
   });
 
-  // First test in the file: react-router warns once per module, so this is the render that
-  // would log the warnings if App's HashRouter lacked a flag.
-  it("App's HashRouter emits no React Router Future Flag Warning", async () => {
+  // First test in the file: react-router warns once per module, so this render would surface any
+  // router warning (future flags, deprecations) from App's HashRouter.
+  it("App's HashRouter emits no React Router warning", async () => {
     render(<App />);
     await flushIpc();
-    const flagWarnings = warn.mock.calls.filter((args: unknown[]) => String(args[0]).includes("Future Flag Warning"));
-    expect(flagWarnings).toEqual([]);
-  });
-
-  it("opts into both component-router flags", () => {
-    expect(ROUTER_FUTURE).toEqual({ v7_startTransition: true, v7_relativeSplatPath: true });
+    const routerWarnings = warn.mock.calls.filter((args: unknown[]) => String(args[0]).includes("React Router"));
+    expect(routerWarnings).toEqual([]);
   });
 
   it("redirects an unknown hash to the dashboard", async () => {
@@ -67,16 +62,16 @@ describe("router v7 future flags", () => {
     expect(window.location.hash).toBe("#/setup/connection");
   });
 
-  it("resolves a relative link inside a splat route against the full matched path (v7_relativeSplatPath)", async () => {
+  it("resolves a relative link inside a splat route against the full matched path", async () => {
     render(
-      <MemoryRouter initialEntries={["/files/a"]} future={ROUTER_FUTURE}>
+      <MemoryRouter initialEntries={["/files/a"]}>
         <Routes>
           <Route path="files/*" element={<Link to="child">child</Link>} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
     );
-    // Flag off (v6): "/files/child". Flag on (v7): relative to "/files/a".
+    // v6 default would give "/files/child"; v7 resolves relative to "/files/a".
     expect(screen.getByRole("link", { name: "child" })).toHaveAttribute("href", "/files/a/child");
   });
 
@@ -93,7 +88,7 @@ describe("router v7 future flags", () => {
       );
     }
     render(
-      <MemoryRouter initialEntries={["/a"]} future={ROUTER_FUTURE}>
+      <MemoryRouter initialEntries={["/a"]}>
         <Routes>
           <Route path="*" element={<Nav />} />
         </Routes>

@@ -231,6 +231,33 @@ Clears 2 moderate (shipped). GHSA-337j applies only to data routers, which this 
   delete `routerFuture.ts` and remove the 134 `future={ROUTER_FUTURE}` props (or keep an empty constant for one
   release and then drop it).
 
+#### Step 4b result (DONE in T-19 cycle 24A, react-router 7.18.7)
+
+- **Version:** `react-router` **7.18.7**, pinned exact like the old entry. It is the newest 7.x on the registry
+  (the 8.x line needs React ≥19.2.7). Its peer range is React ≥18, so React 18.3 stays. `react-router-dom` is
+  removed and has 0 imports.
+- **Mechanical edits (74 files under `app/src`):** 74 `from "react-router-dom"` imports → `"react-router"`.
+  10 `vi.mock("react-router-dom", …)`/`importOriginal<typeof import("react-router-dom")>` lines were swapped,
+  and the mocks still spread `importOriginal()`. `app/src/routerFuture.ts` was deleted, along with 135
+  `future={ROUTER_FUTURE}` props (App's HashRouter + 132 test MemoryRouters + 2 in the flags test) and 39 imports.
+  HashRouter/MemoryRouter/Link/NavLink/hooks are all exported from `"react-router"`, so nothing needed
+  `react-router/dom`.
+- **Non-mechanical:** only `src/routes/router.flags.test.tsx`, which now holds v7-default regression tests
+  (5 tests, no flags): App's HashRouter logs no "React Router" warning, an unknown hash → `#/dashboard`, sidebar
+  navigation, relative splat link → `/files/a/child`, and synchronous Link/navigate/back. The test of the
+  constant's value went away with the constant. The `navigate()` Promise return type needed no lint/type fixes.
+  Behaviour changes: none.
+- **Gates:** typecheck OK, lint 0, build OK. `pnpm test` had 235 files / 3499 tests: 3496 pass and 3 fail, all
+  in `src/routes/dashboard/OperatingHoursSummary.test.tsx` (the "어제 18:02" date label). The same 3 also fail on
+  an unmodified 15bbb88 worktree, so the router change did not cause them. The run logged no
+  "React Router"/startTransition warnings. It logged 201 act() warnings, the same number and per-component
+  breakdown as the 15bbb88 run (3500 tests there, 1 more because of the removed constant test).
+- **Numbers** (baseline from a clean 15bbb88 worktree build): main chunk 1,451.52 → 1,468.09 kB (+16.57 kB),
+  gzip 523.59 → 529.56 kB (+5.97 kB), dist 1,899,469 → 1,916,046 bytes. `pnpm audit --prod` 2 moderate → **0**.
+  Full audit 3C/2H/13M/1L → **3C/2H/11M/1L**.
+- **Remaining:** step 2 (vite/vitest, dev-only) for the rest of the full audit. The harness navigation smoke
+  from the 4b extra gates was not run here.
+
 ## Expected end state
 
 After steps 1–4: `pnpm audit --prod` → 0. Full `pnpm audit` → 0, provided step 2 reaches vitest ≥4.1.12 and

@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink } from "react-router";
 import { cn } from "@/lib/cn";
 import {
   tabListClassName,

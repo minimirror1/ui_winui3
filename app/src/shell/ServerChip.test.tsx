@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { ServerChip } from "./ServerChip";
 
@@ -10,8 +9,8 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const navigateMock = vi.fn();
-vi.mock("react-router-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-router-dom")>();
+vi.mock("react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router")>();
   return { ...actual, useNavigate: () => navigateMock };
 });
 
@@ -33,7 +32,7 @@ describe("shell — ServerChip", () => {
 
   it("labels the chip 오프라인 and colours the dot idle when offline", () => {
     const { getByText, getByTestId } = render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -48,7 +47,7 @@ describe("shell — ServerChip", () => {
     });
 
     const { getByText, getByTestId } = render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -59,7 +58,7 @@ describe("shell — ServerChip", () => {
 
   it("navigates to /diagnostics/status with autoRun: true when offline", () => {
     const { getByRole } = render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -75,7 +74,7 @@ describe("shell — ServerChip", () => {
     });
 
     const { getByRole } = render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <ServerChip />
       </MemoryRouter>,
     );
@@ -87,7 +86,7 @@ describe("shell — ServerChip", () => {
 
   it("gives the chip a localized tooltip/aria-label with the live status, matched by the inner dot's title", () => {
     const { getByRole, getByTestId } = render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <ServerChip />
       </MemoryRouter>,
     );

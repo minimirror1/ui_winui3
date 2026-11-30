@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
 import { HelpButton } from "@/components/HelpButton";

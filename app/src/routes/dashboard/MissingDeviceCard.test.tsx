@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { MissingDeviceCard } from "./MissingDeviceCard";
 import { initialRetryState, type RetryState } from "@/lib/missingDevicesRetry";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
@@ -14,7 +13,7 @@ function retry(overrides: Partial<RetryState>): RetryState {
 
 function renderCard(retryState: RetryState) {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter>
       <MissingDeviceCard saved={saved} retry={retryState} />
     </MemoryRouter>,
   );
@@ -36,7 +35,7 @@ describe("MissingDeviceCard", () => {
     expect(screen.getByText("Left Arm")).toBeInTheDocument();
 
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <MissingDeviceCard saved={{ id: 3, name: "Device 3", note: null }} retry={retry({})} />
       </MemoryRouter>,
     );

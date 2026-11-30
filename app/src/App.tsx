@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./shell/AppShell";
 import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
@@ -12,7 +12,6 @@ import { useLastPortAutoConnect } from "./shell/useLastPortAutoConnect";
 import { useStartupNotices } from "./shell/useStartupNotices";
 import { useUpdaterEvents } from "./shell/useUpdaterEvents";
 import { useThemeStore } from "./stores/themeStore";
-import { ROUTER_FUTURE } from "./routerFuture";
 import { getFirstTopicId } from "./manual";
 import { useManualLang } from "./manual/useManualLang";
 import { ApiKeyPromptDialog } from "./routes/backend-settings/ApiKeyPromptDialog";
@@ -56,7 +55,7 @@ export default function App() {
 
   return (
     <>
-      <HashRouter future={ROUTER_FUTURE}>
+      <HashRouter>
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/dashboard" replace />} />

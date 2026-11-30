@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import { WifiOff } from "lucide-react";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";

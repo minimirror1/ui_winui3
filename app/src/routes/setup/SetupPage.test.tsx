@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { SetupPage } from "./SetupPage";
 import { useHelpStore } from "@/stores/helpStore";
 import { getTopic, getTopicForScreen } from "@/manual";
@@ -20,7 +19,7 @@ function LocationProbe() {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/setup/:section" element={<SetupPage />} />
         <Route path="/setup/server/connect" element={<SetupPage />} />

@@ -1,5 +1,5 @@
 import { useEffect, type MouseEvent } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { LayoutDashboard, Settings as SettingsIcon, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/cn";

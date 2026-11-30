@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import { WIZARD_ERROR_LINKS } from "@/manual/troubleshootingLinks";
 import { useHelpStore } from "@/stores/helpStore";
 import { ErrorBlock } from "./ErrorBlock";
@@ -14,7 +13,7 @@ const KEYS = Object.keys(WIZARD_ERROR_LINKS) as WizardErrorKey[];
 
 function renderBlock(key: WizardErrorKey) {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter>
       <ErrorBlock error={{ key, raw: "HTTP 500" }} host="example.invalid" actions={{ onRetry: () => {} }} />
     </MemoryRouter>,
   );

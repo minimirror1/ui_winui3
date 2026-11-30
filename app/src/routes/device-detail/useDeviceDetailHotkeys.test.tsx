@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, useLocation } from "react-router";
 import { useState } from "react";
 import { useDeviceDetailHotkeys } from "./useDeviceDetailHotkeys";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -33,7 +32,7 @@ function Harness({ deviceId, onTab }: { deviceId: number | undefined; onTab?: (t
 
 function renderAt(deviceId: number | undefined, onTab?: (tab: DetailTab) => void) {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[`/devices/${deviceId ?? 0}`]}>
+    <MemoryRouter initialEntries={[`/devices/${deviceId ?? 0}`]}>
       <Harness deviceId={deviceId} onTab={onTab} />
     </MemoryRouter>,
   );
@@ -91,7 +90,7 @@ describe("useDeviceDetailHotkeys", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/devices/2");
 
     rerender(
-      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/devices/2"]}>
+      <MemoryRouter initialEntries={["/devices/2"]}>
         <Harness deviceId={2} onTab={onTab} />
         <Dialog open onOpenChange={() => undefined}>
           <DialogTitle>Other</DialogTitle>

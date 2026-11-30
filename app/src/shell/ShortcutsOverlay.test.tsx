@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter } from "react-router";
 import i18n from "@/i18n";
 import { ShortcutsOverlay } from "./ShortcutsOverlay";
 import { SHORTCUT_GROUPS, SHORTCUTS } from "./shortcuts";
@@ -98,7 +97,7 @@ describe("ShortcutsOverlay", () => {
 
   it("HelpSheet's shortcut list renders the same SHORTCUTS source, in order", () => {
     render(
-      <MemoryRouter future={ROUTER_FUTURE}>
+      <MemoryRouter>
         <HelpSheet />
       </MemoryRouter>,
     );

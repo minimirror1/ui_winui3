@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import {
   apiKeyGetPresence,
   apiKeySetQuiet,
@@ -127,7 +126,7 @@ function LocationProbe() {
 
 function renderWizard(path = "/setup/server/connect") {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/setup/server" element={<ServerTab />} />
         <Route path="/setup/server/connect" element={<ServerTab />} />

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { AppShell } from "./AppShell";
 
 // The real TitleBar (connection trigger, server chip, time-sync badge) and sidebar stay mounted;
@@ -27,7 +26,7 @@ describe("AppShell live regions", () => {
     let container!: HTMLElement;
     await act(async () => {
       container = render(
-        <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/somewhere"]}>
+        <MemoryRouter initialEntries={["/somewhere"]}>
           <Routes>
             <Route element={<AppShell />}>
               <Route path="*" element={null} />

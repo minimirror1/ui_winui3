@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import { AlertTriangle, OctagonAlert, Pause, Play, Square, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTransientSuccess } from "@/lib/useTransientSuccess";

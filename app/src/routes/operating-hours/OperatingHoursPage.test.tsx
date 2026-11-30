@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ROUTER_FUTURE } from "@/routerFuture";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { listen } from "@tauri-apps/api/event";
 import { HelpSheet } from "@/components/HelpSheet";
 import {
@@ -520,7 +519,7 @@ describe("Operating Hours — the help sheet does not drop unsaved edits", () =>
 
   function renderPageWithSheet() {
     return render(
-      <MemoryRouter future={ROUTER_FUTURE} initialEntries={["/setup/hours"]}>
+      <MemoryRouter initialEntries={["/setup/hours"]}>
         <Routes>
           <Route path="/setup/hours" element={<HoursTab />} />
           <Route path="/manual/:topicId" element={<p>{MANUAL_PAGE}</p>} />
