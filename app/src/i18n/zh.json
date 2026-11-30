@@ -241,6 +241,7 @@
   "DeviceDetail_SaveToDevice": "保存到设备",
   "DeviceDetail_FileContent": "文件内容",
   "DeviceDetail_FileLoading": "正在加载文件",
+  "DeviceDetail_FileListLoading": "正在加载文件列表",
   "DeviceDetail_Files_RefreshBusy": "正在加载、保存或校验文件。完成后即可刷新。",
   "DeviceDetail_FileSaveBlocked": "已禁止保存",
   "DeviceDetail_NoFileSelected": "未选择文件",

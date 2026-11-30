@@ -7,6 +7,11 @@ interface FileTreeProps {
   nodes: FileTreeNode[];
   selectedPath: string | null;
   onSelect: (node: FileTreeNode) => void;
+  /**
+   * Files cannot be picked (a listing refresh is in flight). The rows stay focusable and
+   * directories still expand — only choosing a file is refused, announced via `aria-disabled`.
+   */
+  selectionDisabled?: boolean;
 }
 
 /**
@@ -18,11 +23,17 @@ interface FileTreeProps {
  * GET_FILE for a directory path and left the editor in the "could not read, saving blocked"
  * state — a round trip the device always refuses.
  */
-export function FileTree({ nodes, selectedPath, onSelect }: FileTreeProps) {
+export function FileTree({ nodes, selectedPath, onSelect, selectionDisabled = false }: FileTreeProps) {
   return (
     <ul role="tree" className="overflow-auto text-sm">
       {nodes.map((node) => (
-        <TreeRow key={node.path} node={node} selectedPath={selectedPath} onSelect={onSelect} />
+        <TreeRow
+          key={node.path}
+          node={node}
+          selectedPath={selectedPath}
+          onSelect={onSelect}
+          selectionDisabled={selectionDisabled}
+        />
       ))}
     </ul>
   );
@@ -32,9 +43,10 @@ interface TreeRowProps extends Omit<FileTreeProps, "nodes"> {
   node: FileTreeNode;
 }
 
-function TreeRow({ node, selectedPath, onSelect }: TreeRowProps) {
+function TreeRow({ node, selectedPath, onSelect, selectionDisabled }: TreeRowProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const isSelected = !node.isDirectory && node.path === selectedPath;
+  const isDisabled = !node.isDirectory && selectionDisabled;
 
   return (
     <li role="none">
@@ -43,10 +55,15 @@ function TreeRow({ node, selectedPath, onSelect }: TreeRowProps) {
         role="treeitem"
         aria-selected={isSelected}
         aria-expanded={node.isDirectory ? isExpanded : undefined}
-        onClick={() => (node.isDirectory ? setIsExpanded((open) => !open) : onSelect(node))}
+        aria-disabled={isDisabled || undefined}
+        onClick={() => {
+          if (node.isDirectory) setIsExpanded((open) => !open);
+          else if (!isDisabled) onSelect(node);
+        }}
         className={cn(
           "flex w-full items-center gap-2 rounded px-2 py-1 text-left",
-          isSelected ? "bg-muted font-medium" : "hover:bg-muted",
+          isSelected ? "bg-muted font-medium" : !isDisabled && "hover:bg-muted",
+          isDisabled && "cursor-not-allowed text-muted-foreground",
         )}
       >
         {node.isDirectory ? (
@@ -76,6 +93,7 @@ function TreeRow({ node, selectedPath, onSelect }: TreeRowProps) {
               node={child}
               selectedPath={selectedPath}
               onSelect={onSelect}
+              selectionDisabled={selectionDisabled}
             />
           ))}
         </ul>

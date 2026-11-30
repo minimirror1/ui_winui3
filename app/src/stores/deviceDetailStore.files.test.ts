@@ -5,7 +5,7 @@ import type { FileListingDto } from "@/ipc/FileListingDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
 import { deferred, makeDevice } from "@/test/fixtures";
-import { useDeviceDetailStore } from "./deviceDetailStore";
+import { selectIsFileOperationRunning, useDeviceDetailStore } from "./deviceDetailStore";
 
 vi.mock("@/ipc/device");
 
@@ -497,11 +497,11 @@ describe("deviceDetailStore — files", () => {
       const refreshing = store().fetchFiles(DEVICE_ID, true);
       expect(store().filesStatusMessage).toEqual({ key: "DeviceDetail_Files_Refreshing" });
       expect(store().filesLoadError).toBeNull();
-      expect(store().isFileLoading).toBe(true);
+      expect(store().isListLoading).toBe(true);
 
       pending.resolve(listing([]));
       await refreshing;
-      expect(store().isFileLoading).toBe(false);
+      expect(store().isListLoading).toBe(false);
       expect(store().filesStatusMessage).toEqual({ key: "DeviceDetail_Files_Empty" });
     });
 
@@ -514,6 +514,114 @@ describe("deviceDetailStore — files", () => {
         key: "DeviceDetail_Files_Loaded",
         params: { count: 1 },
       });
+    });
+  });
+
+  describe("busy state", () => {
+    type SaveDto = Awaited<ReturnType<typeof deviceSaveFile>>;
+    type VerifyDto = Awaited<ReturnType<typeof deviceVerifyFile>>;
+    const SAVED: SaveDto = {
+      success: true,
+      statusMessage: "Saved file: Setting/MT_ST.TXT",
+      errorDetail: "",
+      confirmedPath: "Setting/MT_ST.TXT",
+    };
+    const VERIFIED: VerifyDto = { success: true, matched: true, resultMessage: "", errorDetail: "" };
+    const running = () => selectIsFileOperationRunning(store());
+
+    it.each(["save first", "verify first"] as const)(
+      "stays busy while an overlapping save and verify run (%s to finish)",
+      async (order) => {
+        await loadIntact(FILE_A);
+        const save = deferred<SaveDto>();
+        const verify = deferred<VerifyDto>();
+        saveFile.mockReturnValueOnce(save.promise);
+        verifyFile.mockReturnValueOnce(verify.promise);
+
+        const saving = store().saveFile(DEVICE_ID);
+        const verifying = store().verifyFile(DEVICE_ID);
+        expect(store().fileOperationsInFlight).toBe(2);
+
+        if (order === "save first") {
+          save.resolve(SAVED);
+          await saving;
+        } else {
+          verify.resolve(VERIFIED);
+          await verifying;
+        }
+        expect(running()).toBe(true);
+
+        if (order === "save first") {
+          verify.resolve(VERIFIED);
+          await verifying;
+        } else {
+          save.resolve(SAVED);
+          await saving;
+        }
+        expect(running()).toBe(false);
+        expect(store().fileOperationsInFlight).toBe(0);
+      },
+    );
+
+    it("comes back idle after a failed save", async () => {
+      await loadIntact(FILE_A);
+      saveFile.mockRejectedValueOnce(new Error("timeout"));
+
+      await store().saveFile(DEVICE_ID);
+
+      expect(running()).toBe(false);
+    });
+
+    it("lets a device switch reset the count, and the old device's late replies leave it alone", async () => {
+      await loadIntact(FILE_A);
+      const save = deferred<SaveDto>();
+      const verify = deferred<VerifyDto>();
+      saveFile.mockReturnValueOnce(save.promise);
+      verifyFile.mockReturnValueOnce(verify.promise);
+      const saving = store().saveFile(DEVICE_ID);
+      const verifying = store().verifyFile(DEVICE_ID);
+
+      store().reset();
+      expect(running()).toBe(false);
+
+      // The next device starts its own save before the old answers come back.
+      await loadIntact(FILE_B);
+      const nextSave = deferred<SaveDto>();
+      saveFile.mockReturnValueOnce(nextSave.promise);
+      const nextSaving = store().saveFile(DEVICE_ID + 1);
+      expect(store().fileOperationsInFlight).toBe(1);
+
+      save.resolve(SAVED);
+      verify.reject(new Error("late"));
+      await saving;
+      await verifying;
+      expect(store().fileOperationsInFlight).toBe(1);
+      expect(store().isVerificationDialogOpen).toBe(false);
+
+      nextSave.resolve(SAVED);
+      await nextSaving;
+      expect(store().fileOperationsInFlight).toBe(0);
+    });
+
+    it("keeps the listing and the file read on separate flags", async () => {
+      const list = deferred<FileListingDto>();
+      const file = deferred<GetFileDto>();
+      getFiles.mockReturnValueOnce(list.promise);
+      getFile.mockReturnValueOnce(file.promise);
+
+      const reading = store().selectFile(DEVICE_ID, FILE_A);
+      const listingDone = store().fetchFiles(DEVICE_ID, true);
+      expect(store().isFileLoading).toBe(true);
+      expect(store().isListLoading).toBe(true);
+
+      file.resolve(intactRead(FILE_A.path, "x"));
+      await reading;
+      expect(store().isFileLoading).toBe(false);
+      expect(store().isListLoading).toBe(true);
+
+      list.resolve(listing([FILE_ENTRY]));
+      await listingDone;
+      expect(store().isListLoading).toBe(false);
     });
   });
 });

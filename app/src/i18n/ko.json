@@ -241,6 +241,7 @@
   "DeviceDetail_SaveToDevice": "장치에 저장",
   "DeviceDetail_FileContent": "파일 내용",
   "DeviceDetail_FileLoading": "파일 불러오는 중",
+  "DeviceDetail_FileListLoading": "파일 목록 불러오는 중",
   "DeviceDetail_Files_RefreshBusy": "파일을 불러오거나 저장·검증하는 중이에요. 끝나면 새로고침할 수 있어요.",
   "DeviceDetail_FileSaveBlocked": "저장 차단됨",
   "DeviceDetail_NoFileSelected": "선택된 파일 없음",

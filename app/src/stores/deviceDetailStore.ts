@@ -112,9 +112,16 @@ interface DeviceDetailState {
   selectedFile: FileTreeNode | null;
   /** `FileContent` — the editor's text, which is what Save/Verify send. */
   fileContent: string;
+  /** The GET_FILES listing is in flight — the tree takes no selection meanwhile. */
+  isListLoading: boolean;
+  /** A single file's GET_FILE read is in flight. */
   isFileLoading: boolean;
-  /** A Save or Verify is waiting on the device — the Files tab's Refresh stays off meanwhile. */
-  isFileOperationRunning: boolean;
+  /**
+   * How many Saves/Verifies are waiting on the device. A count, not a flag: the two can overlap,
+   * and the first to finish must not report the other as done. Read it through
+   * `selectIsFileOperationRunning`.
+   */
+  fileOperationsInFlight: number;
   /** `IsFileSaveBlocked` — `CanSaveFile` is its inverse. */
   isFileSaveBlocked: boolean;
   /** `FileSaveBlockWarning` — why saving is blocked (truncated / unreadable); `null` when it is not. */
@@ -222,8 +229,9 @@ const INITIAL_STATE = {
   isMotorPollingEnabled: false,
   motorPollingIntervalMs: 1000,
   files: [] as FileEntryDto[],
+  isListLoading: false,
   isFileLoading: false,
-  isFileOperationRunning: false,
+  fileOperationsInFlight: 0,
   filesStatusMessage: null as DetailMessage | null,
   verificationResult: null as DetailMessage | null,
   isVerificationDialogOpen: false,
@@ -231,6 +239,10 @@ const INITIAL_STATE = {
   ...CLEARED_FILE_SELECTION,
   ...LOCKED_RELAY,
 };
+
+/** A Save or Verify is waiting on the device — the Files tab's Refresh stays off meanwhile. */
+export const selectIsFileOperationRunning = (state: DeviceDetailState) =>
+  state.fileOperationsInFlight > 0;
 
 export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
   /**
@@ -367,7 +379,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
     fetchFiles: async (deviceId, announceRefresh = false) => {
       const isCurrent = capture();
       set({
-        isFileLoading: true,
+        isListLoading: true,
         ...(announceRefresh
           ? { filesStatusMessage: message("DeviceDetail_Files_Refreshing"), filesLoadError: null }
           : {}),
@@ -380,13 +392,13 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
         // file, so the tree, the open file and its save authorization all stay as they were.
         if (!listing.success) {
           const failure = listingStatus(listing);
-          set({ isFileLoading: false, filesStatusMessage: failure, filesLoadError: failure });
+          set({ isListLoading: false, filesStatusMessage: failure, filesLoadError: failure });
           return;
         }
 
         const device = get().device;
         set({
-          isFileLoading: false,
+          isListLoading: false,
           files: listing.entries,
           filesStatusMessage: listingStatus(listing),
           filesLoadError: null,
@@ -399,7 +411,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       } catch (err) {
         if (!isCurrent()) return;
         const failure = message("DeviceDetail_Files_LoadFailed", undefined, toMessage(err));
-        set({ isFileLoading: false, filesStatusMessage: failure, filesLoadError: failure });
+        set({ isListLoading: false, filesStatusMessage: failure, filesLoadError: failure });
       }
     },
 
@@ -461,7 +473,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
-      set({ isFileOperationRunning: true });
+      set((state) => ({ fileOperationsInFlight: state.fileOperationsInFlight + 1 }));
       try {
         const result = await deviceSaveFile(
           deviceId,
@@ -482,7 +494,9 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           filesStatusMessage: message("DeviceDetail_Files_SaveFailed", undefined, toMessage(err)),
         });
       } finally {
-        if (isCurrent()) set({ isFileOperationRunning: false });
+        // `reset()` already zeroed the count for the next device; only this device's own
+        // operation may take itself off it.
+        if (isCurrent()) set((state) => ({ fileOperationsInFlight: state.fileOperationsInFlight - 1 }));
       }
     },
 
@@ -495,7 +509,7 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
       }
 
       const isCurrent = capture();
-      set({ isFileOperationRunning: true });
+      set((state) => ({ fileOperationsInFlight: state.fileOperationsInFlight + 1 }));
       try {
         const result = await deviceVerifyFile(deviceId, selectedFile.path, fileContent);
         if (!isCurrent()) return;
@@ -518,7 +532,9 @@ export const useDeviceDetailStore = create<DeviceDetailState>((set, get) => {
           filesStatusMessage: failure,
         });
       } finally {
-        if (isCurrent()) set({ isFileOperationRunning: false });
+        // `reset()` already zeroed the count for the next device; only this device's own
+        // operation may take itself off it.
+        if (isCurrent()) set((state) => ({ fileOperationsInFlight: state.fileOperationsInFlight - 1 }));
       }
     },
 

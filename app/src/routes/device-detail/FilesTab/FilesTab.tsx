@@ -6,7 +6,7 @@ import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { troubleshootingForFileMessage } from "@/manual/troubleshootingLinks";
 import { useConnectionStore } from "@/stores/connectionStore";
-import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { selectIsFileOperationRunning, useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
 import { buildFileTree } from "./fileTreeModel";
 import { FileTree } from "./FileTree";
@@ -24,8 +24,9 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
   const files = useDeviceDetailStore((state) => state.files);
   const statusMessage = useDeviceDetailStore((state) => state.filesStatusMessage);
+  const isListLoading = useDeviceDetailStore((state) => state.isListLoading);
   const isFileLoading = useDeviceDetailStore((state) => state.isFileLoading);
-  const isFileOperationRunning = useDeviceDetailStore((state) => state.isFileOperationRunning);
+  const isFileOperationRunning = useDeviceDetailStore(selectIsFileOperationRunning);
   const connected = useConnectionStore((state) => state.status.connected);
   const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
   const verificationResult = useDeviceDetailStore((state) => state.verificationResult);
@@ -41,7 +42,7 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
   // it could only fail. The reason is both the tooltip and the button's description.
   const refreshBlockedReason = !connected
     ? t("BackendError_NotConnected")
-    : isFileLoading || isFileOperationRunning
+    : isListLoading || isFileLoading || isFileOperationRunning
       ? t("DeviceDetail_Files_RefreshBusy")
       : null;
   const refreshReasonId = useId();
@@ -66,10 +67,10 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
               {refreshBlockedReason}
             </span>
           )}
-          {isFileLoading && (
+          {(isListLoading || isFileLoading) && (
             <Loader2
               role="status"
-              aria-label={t("DeviceDetail_FileLoading")}
+              aria-label={t(isListLoading ? "DeviceDetail_FileListLoading" : "DeviceDetail_FileLoading")}
               size={16}
               className="animate-spin text-muted-foreground"
             />
@@ -89,6 +90,9 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
         <FileTree
           nodes={tree}
           selectedPath={selectedFile?.path ?? null}
+          // The listing that is arriving replaces these rows and clears the selection, so a
+          // file picked now would be read only to be thrown away.
+          selectionDisabled={isListLoading}
           onSelect={(node) => void selectFile(deviceId, node)}
         />
       </div>

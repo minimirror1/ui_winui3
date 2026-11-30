@@ -413,6 +413,71 @@ describe("FilesTab", () => {
       expect(refresh()).toBeEnabled();
     });
 
+    it.each(["save", "verify"] as const)(
+      "stays off while an overlapping save and verify run, until both finish (%s first)",
+      async (first) => {
+        getFile.mockResolvedValue(read());
+        const save = deferred<Awaited<ReturnType<typeof deviceSaveFile>>>();
+        const verify = deferred<Awaited<ReturnType<typeof deviceVerifyFile>>>();
+        saveFile.mockReturnValue(save.promise);
+        verifyFile.mockReturnValue(verify.promise);
+        render(<FilesTab deviceId={3} />);
+        await openTheFile();
+        // Held as a node: the verification dialog that opens later hides the page from role queries.
+        const button = refresh();
+
+        act(() => {
+          fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+          fireEvent.click(screen.getByRole("button", { name: "검증" }));
+        });
+        expect(button).toBeDisabled();
+
+        const finishSave = () =>
+          save.resolve({
+            success: true,
+            statusMessage: "Saved file: Setting/MT_ST.TXT",
+            errorDetail: "",
+            confirmedPath: "Setting/MT_ST.TXT",
+          });
+        const finishVerify = () =>
+          verify.resolve({ success: true, matched: true, resultMessage: "", errorDetail: "" });
+
+        await act(async () => (first === "save" ? finishSave() : finishVerify()));
+        expect(button).toBeDisabled();
+        expect(button).toHaveAccessibleDescription(BUSY);
+
+        await act(async () => (first === "save" ? finishVerify() : finishSave()));
+        expect(button).toBeEnabled();
+      },
+    );
+
+    it("comes back on when the device switches mid-save, and the late answer leaves it on", async () => {
+      getFile.mockResolvedValue(read());
+      const save = deferred<Awaited<ReturnType<typeof deviceSaveFile>>>();
+      saveFile.mockReturnValue(save.promise);
+      render(<FilesTab deviceId={3} />);
+      await openTheFile();
+
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+      });
+      expect(refresh()).toBeDisabled();
+
+      act(() => useDeviceDetailStore.getState().reset());
+      expect(refresh()).toBeEnabled();
+
+      await act(async () =>
+        save.resolve({
+          success: true,
+          statusMessage: "Saved file: Setting/MT_ST.TXT",
+          errorDetail: "",
+          confirmedPath: "Setting/MT_ST.TXT",
+        }),
+      );
+      expect(refresh()).toBeEnabled();
+      expect(useDeviceDetailStore.getState().fileOperationsInFlight).toBe(0);
+    });
+
     it("is off with a not-connected reason when the link is down, and back on when it returns", () => {
       useConnectionStore.setState(connectionInitialState);
       render(<FilesTab deviceId={3} />);
@@ -429,6 +494,77 @@ describe("FilesTab", () => {
       );
       expect(refresh()).toBeEnabled();
       expect(refresh()).not.toHaveAttribute("aria-describedby");
+    });
+  });
+
+  describe("tree selection during a listing refresh", () => {
+    const LISTING = {
+      success: true,
+      entries: ENTRIES,
+      statusMessage: "Loaded 2 file entries.",
+      errorDetail: "",
+      motionDataCount: 0,
+    };
+    const fileRow = () => screen.getByRole("treeitem", { name: /MT_ST\.TXT/ });
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    }
+
+    it("refuses a file pick while the listing is in flight and takes it once the listing lands", async () => {
+      const listing = deferred<typeof LISTING>();
+      getFiles.mockReturnValue(listing.promise);
+      getFile.mockResolvedValue(read());
+      render(<FilesTab deviceId={3} />);
+      fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
+
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+      });
+      expect(screen.getByRole("status", { name: "파일 목록 불러오는 중" })).toBeInTheDocument();
+      expect(fileRow()).toHaveAttribute("aria-disabled", "true");
+      // Still a focusable button: keyboard users keep their place in the tree.
+      expect(fileRow()).toBeEnabled();
+      // Directories still fold — only picking a file waits.
+      expect(screen.getByRole("treeitem", { name: /Setting/ })).not.toHaveAttribute("aria-disabled");
+
+      await act(async () => {
+        fireEvent.click(fileRow());
+      });
+      expect(getFile).not.toHaveBeenCalled();
+      expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
+
+      await act(async () => listing.resolve(LISTING));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(fileRow()).not.toHaveAttribute("aria-disabled");
+
+      await act(async () => {
+        fireEvent.click(fileRow());
+      });
+      expect(getFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", 11);
+      expect(screen.getByLabelText("파일 내용")).toHaveValue("Value=1100");
+    });
+
+    it("shows the file-read spinner (not the listing one) while a file loads with no refresh running", async () => {
+      const file = deferred<GetFileDto>();
+      getFile.mockReturnValue(file.promise);
+      render(<FilesTab deviceId={3} />);
+      fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
+
+      act(() => {
+        fireEvent.click(fileRow());
+      });
+      expect(getFile).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("status", { name: "파일 불러오는 중" })).toBeInTheDocument();
+      expect(fileRow()).not.toHaveAttribute("aria-disabled");
+
+      await act(async () => file.resolve(read()));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("파일 내용")).toHaveValue("Value=1100");
     });
   });
 });

@@ -109,7 +109,7 @@ describe("deviceDetailStore — device switch", () => {
       params: { count: 1 },
     });
     expect(store().isLoading).toBe(false);
-    expect(store().isFileLoading).toBe(false);
+    expect(store().isListLoading).toBe(false);
   });
 
   it("drops device 1's late motor snapshot", async () => {
