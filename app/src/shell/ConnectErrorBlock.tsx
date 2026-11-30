@@ -31,7 +31,11 @@ export function ConnectErrorBlock({
   const refreshPorts = useConnectionStore((state) => state.refreshPorts);
   const retryConnect = useConnectionStore((state) => state.retryConnect);
   const [refreshing, setRefreshing] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  // Expansion is remembered per error identity, so a different failure starts collapsed while
+  // re-renders of the same one (busy flags, an equal new object) keep it open.
+  const identity = error ? `${error.kind}|${error.key}|${error.detail}` : null;
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  const expanded = identity !== null && expandedFor === identity;
   const hintRef = useRef<HTMLParagraphElement>(null);
   const hintId = useId();
   const hint = error ? connectErrorHint(error, t) : "";
@@ -81,7 +85,7 @@ export function ConnectErrorBlock({
             className="text-xs"
             aria-expanded={expanded}
             aria-controls={hintId}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() => setExpandedFor(expanded ? null : identity)}
           >
             {t(expanded ? "Toast_ShowLess" : "Toast_ShowMore")}
           </Button>

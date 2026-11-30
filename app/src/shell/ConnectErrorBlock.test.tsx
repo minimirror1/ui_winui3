@@ -300,6 +300,32 @@ describe("ConnectErrorBlock — clamped hint (t19-c21b)", () => {
     clampOverflowMock.mockReturnValue(false);
   });
 
+  it("a different error starts collapsed; unrelated re-renders keep it expanded", async () => {
+    clampOverflowMock.mockReturnValue(true);
+    connectResults.push(failWith(raw));
+    await connectFromPanel();
+
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "전체 보기" }));
+    const expandedToggle = () => within(screen.getByRole("alert")).getByRole("button", { name: /^(전체 보기|접기)$/ });
+    expect(expandedToggle()).toHaveAttribute("aria-expanded", "true");
+
+    // Unrelated store change (busy flag) and an equal-but-new error object: still expanded.
+    act(() => useConnectionStore.setState({ connecting: true }));
+    act(() => useConnectionStore.setState({ connecting: false }));
+    act(() => useConnectionStore.setState((state) => ({ error: state.error && { ...state.error } })));
+    expect(expandedToggle()).toHaveAttribute("aria-expanded", "true");
+
+    // Same kind, different raw detail → a new error: collapsed again.
+    act(() =>
+      useConnectionStore.setState((state) => ({
+        error: state.error && { ...state.error, detail: `${state.error.detail} (again)` },
+      })),
+    );
+    expect(expandedToggle()).toHaveAttribute("aria-expanded", "false");
+    expect(within(screen.getByRole("alert")).getByText(ko.ConnectError_Hint_AccessDenied)).toHaveClass("line-clamp-2");
+    clampOverflowMock.mockReturnValue(false);
+  });
+
   it("the troubleshooting link sits outside the clamped hint, after the toggle", async () => {
     clampOverflowMock.mockReturnValue(true);
     connectResults.push(failWith(raw));
