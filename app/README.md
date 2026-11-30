@@ -25,6 +25,15 @@ pnpm test
 cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
+**Time zones.** `pnpm test` must pass in any box time zone; nothing pins `TZ`. CI runs it on
+`ubuntu-latest` (`.github/workflows/app.yml`) and one file on `windows-latest`
+(`windows-build.yml`), both UTC by default; dev boxes may be Asia/Seoul or America/Los_Angeles.
+When a test fakes the clock, set a fixed instant (`vi.setSystemTime(new Date("…Z"))`) and build
+fixtures that the component reads in PC-local time relative to that instant
+(`new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18, 2)`), never as a fixed local
+calendar date. Store-zone values (operating hours) go through `Intl` with the store's `timeZone`,
+so they are the same everywhere. Check with e.g. `TZ=America/Los_Angeles pnpm test` and `TZ=UTC pnpm test`.
+
 ## Known gaps
 
 Tracked in `../docs/migration-status.md`; these are the ones a reader of this directory hits first.

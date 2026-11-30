@@ -48,8 +48,14 @@ function backend({ storeId = "store-1", load = FROM_SERVER as OperatingHoursLoad
   });
 }
 
-/** Yesterday 18:02 on the PC's clock — the system time below is Monday 2026-11-30. */
-const YESTERDAY_1802 = new Date(2026, 10, 29, 18, 2).getTime();
+/** Monday 2026-11-30, 12:00 in Seoul — a fixed instant, so the store-zone day/phase is the same in every box TZ. */
+const NOW = new Date("2026-11-30T03:00:00Z");
+
+/**
+ * Yesterday 18:02 on the PC's clock, relative to NOW in the box's own zone — the apply time is shown in PC-local
+ * time (unlike today's hours, which use the store zone), so a fixed calendar date would be "today" west of UTC.
+ */
+const YESTERDAY_1802 = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - 1, 18, 2).getTime();
 
 function record(overrides: Partial<OpsApplyRecord> = {}): OpsApplyRecord {
   return {
@@ -75,7 +81,7 @@ describe("OperatingHoursSummary", () => {
     useNavigationRequestStore.setState({ request: null });
     // Monday 2026-11-30, 12:00 in Seoul. Only `Date` is faked so Testing Library's waits still run.
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-30T03:00:00Z"));
+    vi.setSystemTime(NOW);
   });
 
   afterEach(() => {
