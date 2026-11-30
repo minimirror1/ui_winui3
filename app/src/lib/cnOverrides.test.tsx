@@ -1,14 +1,16 @@
 /**
- * `cn` only joins (no tailwind-merge), so when two utilities set the same property the one Tailwind
- * emits later in the stylesheet wins, not the one written last. A `className` on a ui component
- * that restates a property its size/variant already sets is therefore dead or random. This guard
- * renders every literal `<Button|Input|Progress … className="…">` in src with its literal
- * `variant`/`size` and fails when an override class shares a property group with a rendered base
- * class. A `!`-suffixed class (`h-8!`) is the explicit escape and is skipped.
+ * `cn` is tailwind-merge (t19-c19a), so a `className` override replaces the component's class for the
+ * same property at runtime — the "rendered overrides" tests pin that. The static scan predates the
+ * merge and stays as a guard: it renders every literal `<Button|Input|Progress … className="…">` in
+ * src with its literal `variant`/`size` and fails when an override shares a property group with a
+ * rendered base class, i.e. where a size/variant should have been picked instead (and where runtime
+ * and stylesheet order would disagree if the merge were ever dropped). A `!`-suffixed class (`h-8!`)
+ * is the explicit escape and is skipped.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ReactElement } from "react";
 import { cleanup, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -121,6 +123,55 @@ describe("ui component className overrides", () => {
     expect(propertyGroups("[&>button]:text-xs")).toEqual(["[&>button]:text-size"]);
     expect(conflicts(["h-9", "px-3"], ["h-7"])).toEqual(["h-7 vs h-9"]);
     expect(conflicts(["h-9"], ["h-8!"])).toEqual([]);
+  });
+
+  describe("rendered overrides keep only the override for that property", () => {
+    function classesOf(ui: ReactElement, selector: string): string[] {
+      const { container } = render(ui);
+      const classes = container.querySelector(selector)!.className.split(/\s+/).filter(Boolean);
+      cleanup();
+      return classes;
+    }
+
+    it("Button size=sm className=h-7 px-1 text-sm rounded-full", () => {
+      const classes = classesOf(
+        <Button size="sm" className="h-7 px-1 text-sm rounded-full">
+          x
+        </Button>,
+        "button",
+      );
+      expect(classes.filter((c) => /^h-/.test(c))).toEqual(["h-7"]);
+      expect(classes.filter((c) => /^px-/.test(c))).toEqual(["px-1"]);
+      expect(classes.filter((c) => /^text-(xs|sm)$/.test(c))).toEqual(["text-sm"]);
+      expect(classes.filter((c) => /^rounded/.test(c))).toEqual(["rounded-full"]);
+      // Colour is a separate group from size.
+      expect(classes).toContain("text-primary-foreground");
+    });
+
+    it("Button default className bg-[var(--danger)] replaces bg-primary", () => {
+      const classes = classesOf(<Button className="bg-[var(--danger)]">x</Button>, "button");
+      expect(classes.filter((c) => /^bg-/.test(c))).toEqual(["bg-[var(--danger)]"]);
+      expect(classes).toContain("disabled:bg-muted");
+    });
+
+    it("Input className=px-1 h-8 text-xs", () => {
+      const classes = classesOf(<Input className="px-1 h-8 text-xs" />, "input");
+      expect(classes.filter((c) => /^px-/.test(c))).toEqual(["px-1"]);
+      expect(classes.filter((c) => /^h-/.test(c))).toEqual(["h-8"]);
+      expect(classes.filter((c) => /^text-(xs|sm)$/.test(c))).toEqual(["text-xs"]);
+    });
+
+    it("Progress className=h-1 (md and xs)", () => {
+      for (const size of ["md", "xs"] as const) {
+        const classes = classesOf(<Progress value={50} size={size} className="h-1" />, "[role=progressbar]");
+        expect(classes.filter((c) => /^h-/.test(c)), size).toEqual(["h-1"]);
+      }
+    });
+
+    it("an important escape renders next to the base class (unchanged since c18a)", () => {
+      const classes = classesOf(<Input className="h-8!" />, "input");
+      expect(classes).toEqual(expect.arrayContaining(["h-9", "h-8!"]));
+    });
   });
 
   it("no literal className restates a property the component's variant/size already sets", () => {

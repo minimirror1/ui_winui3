@@ -11,8 +11,8 @@ import { cn } from "@/lib/cn";
  * - `inline` no box at all — a text action inside a sentence (`variant="link"`); inherits the font
  *   size, so pass `text-*` yourself. Inline targets in running text are exempt from 2.5.8.
  *
- * `cn` does not merge Tailwind classes, so `className` must not restate a property the size or
- * variant already sets (height, padding, font size, radius, background) — pick a size instead.
+ * `cn` merges Tailwind classes, so a `className` that restates a property the size or variant sets
+ * (height, padding, font size, radius, background) replaces it — still prefer picking a size.
  *
  * Async state (t19-c15b):
  * - `icon` is the leading icon (13–14px lucide, aria-hidden). Passing it gives the button a fixed icon slot, so
@@ -106,7 +106,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         pending && "pointer-events-none",
         // A busy primary mutes to --primary-subtle with a --primary label/spinner (>= 4.5:1 both themes, see
         // theme-contrast.test.ts) instead of staying full blue; the base fills (primary and danger) are left
-        // out above because `cn` has no twMerge, so two bg utilities would race on CSS order (t19-c17b, c18a).
+        // out above so each state renders one bg utility (cnOverrides.test.tsx checks internal conflicts).
         pending && variant === "default" && "bg-primary-subtle text-primary",
         // A busy danger mutes the same way: --danger label/spinner on the pale --danger-subtle (t19-c18b).
         pending && variant === "danger" && "bg-[var(--danger-subtle)] text-[color:var(--danger)]",
