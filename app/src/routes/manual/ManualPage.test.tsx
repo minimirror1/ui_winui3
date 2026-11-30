@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import ManualTopicPage from "./ManualTopicPage";
+import i18n from "@/i18n";
 import { getTopic } from "@/manual";
 
 class FakeIntersectionObserver {
@@ -270,5 +271,43 @@ describe("ManualTopicPage", () => {
     const figure = within(slot as HTMLElement).getByRole("figure");
     expect(within(figure).getByRole("img", { name: /연결 마법사 3단계/ })).toBeInTheDocument();
     expect(within(figure).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("in Chinese, says the fallback hits came from the English manual (the one zh falls back to)", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("zh");
+    });
+    try {
+      renderAt("/manual/getting-started");
+      const nav = screen.getByRole("navigation", { name: "使用手册" });
+
+      fireEvent.change(within(nav).getByRole("combobox"), { target: { value: "cut power" } });
+
+      expect(within(nav).getByText(/匹配自英文使用手册/)).toBeInTheDocument();
+      expect(within(nav).getAllByRole("option")[0]).toHaveTextContent(getTopic("zh", "device-power")!.title);
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
+  });
+
+  it("mounts the guide with its zh texts when the UI language is Chinese", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("zh");
+    });
+    try {
+      const { container } = renderAt("/manual/server-setup");
+
+      const slot = container.querySelector('[data-manual-guide="server-wizard-store"]')!;
+      const figure = within(slot as HTMLElement).getByRole("figure");
+      expect(within(figure).getByRole("img", { name: /连接向导第 3 步/ })).toBeInTheDocument();
+      expect(within(figure).getAllByRole("listitem")[3]).toHaveTextContent("点击“使用此门店继续”。");
+      expect(figure.querySelector(".manual-guide-label")).toHaveTextContent("只输入部分名称即可");
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
   });
 });

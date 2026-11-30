@@ -1,4 +1,4 @@
-import type { ManualLanguage } from "@/i18n";
+import { SUPPORTED_LANGUAGES, type ManualLanguage } from "@/i18n/languages";
 
 /**
  * Annotated screenshot guides for the manual: `guides/<id>.json` + an image in `guides/img/`,
@@ -6,14 +6,8 @@ import type { ManualLanguage } from "@/i18n";
  * natural pixels; `AnnotatedImage` draws them on an SVG overlay with the same viewBox.
  */
 
-/** Languages guide texts are written in; `zh` reads the English texts until it has its own (`toGuideLanguage`). */
-export type GuideLanguage = "ko" | "en";
-
-export function toGuideLanguage(lang: ManualLanguage): GuideLanguage {
-  return lang === "ko" ? "ko" : "en";
-}
-
-export type LocalizedText = Record<GuideLanguage, string>;
+/** Every guide text is written in every manual language. */
+export type LocalizedText = Record<ManualLanguage, string>;
 
 export type GuideAnnotation =
   | { type: "box"; x: number; y: number; w: number; h: number; n?: number; label?: LocalizedText }
@@ -38,7 +32,7 @@ export interface Guide {
   steps: GuideStep[];
 }
 
-const LANGS: GuideLanguage[] = ["ko", "en"];
+const LANGS: readonly ManualLanguage[] = SUPPORTED_LANGUAGES;
 
 const ALLOWED_KEYS: Record<GuideAnnotation["type"], string[]> = {
   box: ["type", "x", "y", "w", "h", "n", "label"],
@@ -54,7 +48,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function checkKeys(value: Record<string, unknown>, allowed: string[], where: string) {
+function checkKeys(value: Record<string, unknown>, allowed: readonly string[], where: string) {
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
   if (unknown.length > 0) {
     throw new GuideError(`${where}: unknown key(s) ${unknown.map((key) => `"${key}"`).join(", ")}`);
@@ -77,7 +71,7 @@ function stepNumber(value: unknown, where: string): number {
 
 function localized(value: unknown, where: string): LocalizedText {
   if (!isRecord(value)) {
-    throw new GuideError(`${where} must be an object { "ko": …, "en": … }`);
+    throw new GuideError(`${where} must be an object { "ko": …, "en": …, "zh": … }`);
   }
   checkKeys(value, LANGS, where);
   for (const lang of LANGS) {

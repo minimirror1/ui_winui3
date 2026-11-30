@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ReleaseNotesPage } from "./ReleaseNotesPage";
+import i18n from "@/i18n";
 import { releaseNotes } from "@/data/release-notes";
 
 const getAppVersion = vi.fn();
@@ -53,7 +54,7 @@ describe("ReleaseNotesPage", () => {
     renderPage();
     await flushIpc();
 
-    expect(screen.getByText(releaseNotes[0].headline)).toBeInTheDocument();
+    expect(screen.getByText(releaseNotes[0].headline.ko)).toBeInTheDocument();
     expect(screen.getByText("현재 설치됨")).toBeInTheDocument();
   });
 
@@ -62,7 +63,7 @@ describe("ReleaseNotesPage", () => {
     renderPage();
     await flushIpc();
 
-    expect(screen.getByText(releaseNotes[0].headline)).toBeInTheDocument();
+    expect(screen.getByText(releaseNotes[0].headline.ko)).toBeInTheDocument();
     expect(screen.queryByText("현재 설치됨")).not.toBeInTheDocument();
   });
 
@@ -74,7 +75,7 @@ describe("ReleaseNotesPage", () => {
     const olderVersion = releaseNotes[releaseNotes.length - 1];
     fireEvent.click(screen.getByText(olderVersion.displayVersion));
 
-    expect(screen.getByText(olderVersion.headline)).toBeInTheDocument();
+    expect(screen.getByText(olderVersion.headline.ko)).toBeInTheDocument();
     expect(screen.queryByText("현재 설치됨")).not.toBeInTheDocument();
   });
 
@@ -86,8 +87,51 @@ describe("ReleaseNotesPage", () => {
     const target = releaseNotes[2];
     fireEvent.click(screen.getByText(target.displayVersion));
 
-    expect(screen.getByText(target.headline)).toBeInTheDocument();
-    expect(screen.getByText(target.items[0].title)).toBeInTheDocument();
-    expect(screen.getByText(target.items[0].body)).toBeInTheDocument();
+    expect(screen.getByText(target.headline.ko)).toBeInTheDocument();
+    expect(screen.getByText(target.items[0].title.ko)).toBeInTheDocument();
+    expect(screen.getByText(target.items[0].body.ko)).toBeInTheDocument();
+  });
+
+  it.each(["en", "zh"] as const)("shows the %s text of the selected note when the UI language is %s", async (lang) => {
+    getAppVersion.mockResolvedValue("1.1.20");
+    await act(async () => {
+      await i18n.changeLanguage(lang);
+    });
+    try {
+      renderPage();
+      await flushIpc();
+
+      const target = releaseNotes[2];
+      fireEvent.click(screen.getByText(target.displayVersion));
+
+      expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(target.headline[lang]);
+      for (const item of target.items) {
+        expect(screen.getByText(item.title[lang])).toBeInTheDocument();
+        expect(screen.getByText(item.body[lang])).toBeInTheDocument();
+      }
+      expect(screen.queryByText(target.headline.ko)).not.toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
+  });
+
+  it("renders the 1.1.20 note in Chinese", async () => {
+    getAppVersion.mockResolvedValue("1.1.20");
+    await act(async () => {
+      await i18n.changeLanguage("zh");
+    });
+    try {
+      renderPage();
+      await flushIpc();
+
+      expect(screen.getByText("应用会自行检查并安装已签名的新版本。")).toBeInTheDocument();
+      expect(screen.getByText("远程自动更新")).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    }
   });
 });

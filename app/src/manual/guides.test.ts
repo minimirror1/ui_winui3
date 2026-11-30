@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { SUPPORTED_LANGUAGES } from "@/i18n/languages";
 import { getAllTopics } from "./loader";
 import { getGuide, getGuideIds, GUIDE_FENCE_RE, loadGuides, validateGuide } from "./guides";
 
@@ -12,17 +13,17 @@ function base(overrides: Record<string, unknown> = {}) {
     image: "shot.png",
     width: 200,
     height: 100,
-    alt: { ko: "화면", en: "Screen" },
+    alt: { ko: "화면", en: "Screen", zh: "界面" },
     annotations: [
-      { type: "box", x: 10, y: 10, w: 50, h: 20, n: 1, label: { ko: "여기", en: "Here" } },
+      { type: "box", x: 10, y: 10, w: 50, h: 20, n: 1, label: { ko: "여기", en: "Here", zh: "这里" } },
       { type: "arrow", from: [100, 90], to: [150, 50], n: 2 },
       { type: "underline", x: 10, y: 80, w: 40 },
       { type: "callout", x: 180, y: 20, n: 2 },
       { type: "highlight", x: 0, y: 0, w: 100, h: 50 },
     ],
     steps: [
-      { n: 1, text: { ko: "첫째", en: "First" } },
-      { n: 2, text: { ko: "둘째", en: "Second" } },
+      { n: 1, text: { ko: "첫째", en: "First", zh: "第一" } },
+      { n: 2, text: { ko: "둘째", en: "Second", zh: "第二" } },
     ],
     ...overrides,
   };
@@ -46,16 +47,20 @@ describe("validateGuide", () => {
   it.each([
     ["an unknown image", { image: "nope.png" }, /"image" must name a file in manual\/guides\/img\/ \(got "nope.png"\)/],
     ["a non-integer width", { width: 12.5 }, /"width" must be a positive integer/],
-    ["a missing en alt", { alt: { ko: "화면" } }, /"alt"\.en must be a non-empty string/],
+    ["a missing en alt", { alt: { ko: "화면", zh: "界面" } }, /"alt"\.en must be a non-empty string/],
+    ["a missing zh alt", { alt: { ko: "화면", en: "Screen" } }, /"alt"\.zh must be a non-empty string/],
+    ["a blank zh step text", { steps: [{ n: 1, text: { ko: "a", en: "a", zh: " " } }, base().steps[1]] }, /steps\[0\]\.text\.zh must be a non-empty string/],
+    ["a missing zh box label", { annotations: [{ type: "box", x: 1, y: 1, w: 5, h: 5, label: { ko: "a", en: "a" } }], steps: [] }, /annotations\[0\]\.label\.zh must be a non-empty string/],
+    ["an unknown label language", { alt: { ko: "화면", en: "Screen", zh: "界面", ja: "画面" } }, /"alt": unknown key\(s\) "ja"/],
     ["an unknown top-level key", { caption: "x" }, /guide: unknown key\(s\) "caption"/],
     ["an unknown annotation type", { annotations: [{ type: "circle", x: 1, y: 1 }] }, /annotations\[0\]\.type must be one of box, arrow/],
     ["a typo'd annotation key", { annotations: [{ type: "highlight", x: 0, y: 0, w: 10, hh: 10 }] }, /annotations\[0\]: unknown key\(s\) "hh"/],
     ["a box outside the image", { annotations: [{ type: "highlight", x: 150, y: 0, w: 100, h: 10 }] }, /bottom-right \(250, 10\) is outside the 200×100 image/],
     ["an arrow point that isn't [x, y]", { annotations: [{ type: "arrow", from: [1], to: [2, 2] }] }, /annotations\[0\]\.from must be \[x, y\]/],
     ["a callout without n", { annotations: [{ type: "callout", x: 1, y: 1 }], steps: [] }, /annotations\[0\]\.n must be a positive integer/],
-    ["a number with no step", { steps: [{ n: 1, text: { ko: "a", en: "a" } }] }, /annotation number 2 has no matching step/],
-    ["a step with no annotation", { steps: [...base().steps, { n: 3, text: { ko: "c", en: "c" } }] }, /step 3 has no annotation with n: 3/],
-    ["a repeated step number", { steps: [...base().steps, { n: 2, text: { ko: "c", en: "c" } }] }, /step number 2 is used twice/],
+    ["a number with no step", { steps: [{ n: 1, text: { ko: "a", en: "a", zh: "a" } }] }, /annotation number 2 has no matching step/],
+    ["a step with no annotation", { steps: [...base().steps, { n: 3, text: { ko: "c", en: "c", zh: "c" } }] }, /step 3 has no annotation with n: 3/],
+    ["a repeated step number", { steps: [...base().steps, { n: 2, text: { ko: "c", en: "c", zh: "c" } }] }, /step number 2 is used twice/],
   ])("rejects %s with a message naming the guide and field", (_name, overrides, message) => {
     expect(() => validateGuide("demo", base(overrides), IMAGES)).toThrow(/^manual guide "demo": /);
     expect(() => validateGuide("demo", base(overrides), IMAGES)).toThrow(message);
@@ -82,8 +87,8 @@ describe("bundled guides", () => {
     }
   });
 
-  it("are referenced only by ids that exist, in both languages", () => {
-    for (const lang of ["ko", "en"] as const) {
+  it("are referenced only by ids that exist, in every manual language", () => {
+    for (const lang of SUPPORTED_LANGUAGES) {
       for (const topic of getAllTopics(lang)) {
         for (const match of topic.body.matchAll(GUIDE_FENCE_RE)) {
           expect(getGuide(match[1]).guide, `${lang}/${topic.id} → ${match[1]}`).toBeDefined();
@@ -102,7 +107,7 @@ describe("bundled guide files", () => {
   const ids = readdirSync(dir)
     .filter((name) => name.endsWith(".json"))
     .map((name) => name.replace(/\.json$/, ""));
-  const referencedIds = (lang: "ko" | "en") =>
+  const referencedIds = (lang: (typeof SUPPORTED_LANGUAGES)[number]) =>
     new Map(getAllTopics(lang).map((topic) => [topic.id, [...topic.body.matchAll(GUIDE_FENCE_RE)].map((m) => m[1])]));
 
   it("each image exists, is at most 200 KB, and has the width/height its JSON declares", () => {
@@ -127,16 +132,43 @@ describe("bundled guide files", () => {
     expect(readdirSync(path.join(dir, "img")).filter((name) => !used.has(name))).toEqual([]);
   });
 
-  it("every guide is placed in some topic, and each topic places the same guides in ko and en", () => {
+  it("every guide is placed in some topic, and each topic places the same guides in ko, en and zh", () => {
     const ko = referencedIds("ko");
-    const en = referencedIds("en");
-    for (const [topicId, guides] of ko) {
-      expect(en.get(topicId), `en/${topicId} guides`).toEqual(guides);
-    }
-    for (const [topicId, guides] of en) {
-      expect(ko.get(topicId), `ko/${topicId} guides`).toEqual(guides);
+    for (const lang of ["en", "zh"] as const) {
+      const other = referencedIds(lang);
+      for (const [topicId, guides] of ko) {
+        expect(other.get(topicId), `${lang}/${topicId} guides`).toEqual(guides);
+      }
+      for (const [topicId, guides] of other) {
+        expect(ko.get(topicId), `ko/${topicId} guides (placed in ${lang})`).toEqual(guides);
+      }
     }
     const placed = new Set([...ko.values()].flat());
     expect(ids.filter((id) => !placed.has(id))).toEqual([]);
+  });
+
+  it("every localized text (alt, box labels, steps) has non-empty ko, en and zh, and nothing else", () => {
+    for (const id of ids) {
+      const raw = JSON.parse(readFileSync(path.join(dir, `${id}.json`), "utf8")) as {
+        alt: unknown;
+        annotations: { label?: unknown }[];
+        steps: { text: unknown }[];
+      };
+      const texts: [string, unknown][] = [
+        ["alt", raw.alt],
+        ...raw.annotations.flatMap((a, i): [string, unknown][] => (a.label ? [[`annotations[${i}].label`, a.label]] : [])),
+        ...raw.steps.map((s, i): [string, unknown] => [`steps[${i}].text`, s.text]),
+      ];
+      for (const [where, text] of texts) {
+        expect(Object.keys(text as object).sort(), `${id} ${where}`).toEqual([...SUPPORTED_LANGUAGES].sort());
+        for (const lang of SUPPORTED_LANGUAGES) {
+          expect((text as Record<string, string>)[lang].trim(), `${id} ${where}.${lang}`).not.toBe("");
+        }
+        // zh must be a translation, not a copy of the English or Korean text.
+        const { ko, en, zh } = text as Record<string, string>;
+        expect(zh, `${id} ${where}.zh`).not.toBe(en);
+        expect(zh, `${id} ${where}.zh`).not.toBe(ko);
+      }
+    }
   });
 });

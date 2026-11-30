@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ManualLanguage } from "@/i18n";
 import { validateGuide } from "@/manual/guides";
 import { AnnotatedImage } from "./AnnotatedImage";
 
@@ -9,25 +10,25 @@ const guide = validateGuide(
     image: "shot.png",
     width: 200,
     height: 100,
-    alt: { ko: "데모 화면", en: "Demo screen" },
+    alt: { ko: "데모 화면", en: "Demo screen", zh: "演示界面" },
     annotations: [
       { type: "highlight", x: 0, y: 0, w: 100, h: 50 },
-      { type: "box", x: 10, y: 30, w: 50, h: 20, n: 1, label: { ko: "여기", en: "Here" } },
+      { type: "box", x: 10, y: 30, w: 50, h: 20, n: 1, label: { ko: "여기", en: "Here", zh: "这里" } },
       { type: "arrow", from: [100, 90], to: [150, 50], n: 2 },
       { type: "underline", x: 10, y: 80, w: 40 },
       { type: "callout", x: 180, y: 20, n: 3 },
       { type: "box", x: 120, y: 10, w: 20, h: 20 },
     ],
     steps: [
-      { n: 1, text: { ko: "첫째 단계", en: "First step" } },
-      { n: 2, text: { ko: "둘째 단계", en: "Second step" } },
-      { n: 3, text: { ko: "셋째 단계", en: "Third step" } },
+      { n: 1, text: { ko: "첫째 단계", en: "First step", zh: "第一步" } },
+      { n: 2, text: { ko: "둘째 단계", en: "Second step", zh: "第二步" } },
+      { n: 3, text: { ko: "셋째 단계", en: "Third step", zh: "第三步" } },
     ],
   },
   { "shot.png": "/assets/shot.png" },
 );
 
-function setup(lang: "ko" | "en" = "ko") {
+function setup(lang: ManualLanguage = "ko") {
   const utils = render(<AnnotatedImage guide={guide} lang={lang} />);
   const svg = utils.container.querySelector("svg")!;
   return { ...utils, svg };
@@ -66,6 +67,15 @@ describe("AnnotatedImage", () => {
     expect(list.closest("figcaption")).not.toBeNull();
     expect(list).toHaveTextContent("Second step");
     expect(screen.getByRole("figure").querySelector(".manual-guide-label")).toHaveTextContent("Here");
+  });
+
+  it("renders the zh alt, step texts and box label for Chinese", () => {
+    setup("zh");
+
+    expect(screen.getByRole("img", { name: "演示界面" })).toBeInTheDocument();
+    expect(screen.getByRole("list")).toHaveTextContent("第二步");
+    expect(screen.getByRole("list")).not.toHaveTextContent("Second step");
+    expect(screen.getByRole("figure").querySelector(".manual-guide-label")).toHaveTextContent("这里");
   });
 
   it("hovering a step highlights its annotations and dims the rest", () => {

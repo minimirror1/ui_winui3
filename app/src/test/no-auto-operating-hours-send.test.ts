@@ -215,16 +215,22 @@ describe("the operating-hours manual", () => {
 
 describe("release notes", () => {
   it("never describe an automatic, startup or hourly push of operating hours", () => {
-    const mentionsOperatingHours = /운영 ?시간|스케줄|일정/;
-    const mentionsAutomaticTrigger = /자동|매시|정각|정시|시간마다|시작할 때|켤 때/;
+    const patterns = {
+      ko: [/운영 ?시간|스케줄|일정/, /자동|매시|정각|정시|시간마다|시작할 때|켤 때/],
+      en: [/operating[ -]hours|schedule/i, /automatic|hourly|every hour|on the hour|at startup|when the app starts/i],
+      zh: [/运营时间|日程|计划/, /自动|每小时|整点|启动时/],
+    } as const;
 
     const offending = releaseNotes.flatMap((note) =>
-      note.items
-        .filter((item) => {
-          const text = `${item.title} ${item.body}`;
-          return mentionsOperatingHours.test(text) && mentionsAutomaticTrigger.test(text);
-        })
-        .map((item) => `${note.version}: ${item.title}`),
+      note.items.flatMap((item) =>
+        (Object.keys(patterns) as (keyof typeof patterns)[])
+          .filter((lang) => {
+            const [mentionsOperatingHours, mentionsAutomaticTrigger] = patterns[lang];
+            const text = `${item.title[lang]} ${item.body[lang]}`;
+            return mentionsOperatingHours.test(text) && mentionsAutomaticTrigger.test(text);
+          })
+          .map((lang) => `${note.version} (${lang}): ${item.title[lang]}`),
+      ),
     );
 
     expect(offending).toEqual([]);
@@ -233,9 +239,9 @@ describe("release notes", () => {
   it("keep the hourly internet-clock sync, which is a different job from pushing a schedule", () => {
     const clockSync = releaseNotes
       .flatMap((note) => note.items)
-      .find((item) => item.title === "인터넷 표준시에 맞춥니다");
+      .find((item) => item.title.ko === "인터넷 표준시에 맞춥니다");
 
-    expect(clockSync?.body).toContain("한 시간마다");
+    expect(clockSync?.body.ko).toContain("한 시간마다");
   });
 });
 

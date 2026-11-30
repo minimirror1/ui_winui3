@@ -17,10 +17,7 @@ export function localeTag(language: string): string {
   return isSupportedLanguage(language) ? LOCALE_TAGS[language] : language;
 }
 
-/**
- * Languages the manual is written in — every UI language has its own manual. Guides still fall
- * back to English for `zh` (`toGuideLanguage` in `manual/guides.ts`).
- */
+/** Languages the manual (topics and annotated guides) is written in — every UI language. */
 export type ManualLanguage = SupportedLanguage;
 
 export function toManualLanguage(language: string): ManualLanguage {

@@ -2,13 +2,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { SUPPORTED_LANGUAGES } from "@/i18n/languages";
 import {
   isNewerVersion,
   findReleaseNote,
   findReleaseNoteForAppVersion,
   latestReleaseNote,
+  releaseNoteText,
   releaseNotes,
   versionsMatch,
+  type ReleaseNoteText,
 } from "./release-notes";
 
 /**
@@ -64,15 +67,57 @@ describe("release-notes catalog", () => {
 
   it("every note has a headline and non-empty items", () => {
     for (const note of releaseNotes) {
-      expect(note.headline.trim().length).toBeGreaterThan(0);
+      expect(note.headline.ko.trim().length).toBeGreaterThan(0);
       expect(note.items.length).toBeGreaterThan(0);
 
       for (const item of note.items) {
         expect(item.icon.trim().length).toBeGreaterThan(0);
-        expect(item.title.trim().length).toBeGreaterThan(0);
-        expect(item.body.trim().length).toBeGreaterThan(0);
+        expect(item.title.ko.trim().length).toBeGreaterThan(0);
+        expect(item.body.ko.trim().length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("every headline, item title and body is written in ko, en and zh — and only those", () => {
+    const texts = releaseNotes.flatMap((note): [string, ReleaseNoteText][] => [
+      [`${note.version} headline`, note.headline],
+      ...note.items.flatMap((item, i): [string, ReleaseNoteText][] => [
+        [`${note.version} items[${i}].title`, item.title],
+        [`${note.version} items[${i}].body`, item.body],
+      ]),
+    ]);
+    expect(texts.length).toBeGreaterThan(0);
+    for (const [where, text] of texts) {
+      expect(Object.keys(text).sort(), where).toEqual([...SUPPORTED_LANGUAGES].sort());
+      for (const lang of SUPPORTED_LANGUAGES) {
+        expect(text[lang].trim(), `${where}.${lang}`).not.toBe("");
+      }
+      // A translation, not a copy: en has no Hangul, zh has Han characters and differs from ko/en.
+      expect(text.en, `${where}.en`).not.toMatch(/[\uac00-\ud7a3]/);
+      expect(text.zh, `${where}.zh`).toMatch(/[\u4e00-\u9fff]/);
+      expect(text.zh, `${where}.zh`).not.toBe(text.ko);
+      expect(text.zh, `${where}.zh`).not.toBe(text.en);
+    }
+  });
+
+  it("keeps the numbers of the Korean original in every translation", () => {
+    for (const note of releaseNotes) {
+      for (const text of [note.headline, ...note.items.flatMap((item) => [item.title, item.body])]) {
+        const numbers = (value: string) => (value.match(/\d+(\.\d+)*/g) ?? []).sort();
+        expect(numbers(text.en), text.en).toEqual(numbers(text.ko));
+        expect(numbers(text.zh), text.zh).toEqual(numbers(text.ko));
+      }
+    }
+  });
+
+  it("releaseNoteText picks the UI language and falls back to the Korean original", () => {
+    const text = { ko: "한국어", en: "English", zh: "中文" };
+
+    expect(releaseNoteText(text, "ko")).toBe("한국어");
+    expect(releaseNoteText(text, "en")).toBe("English");
+    expect(releaseNoteText(text, "zh")).toBe("中文");
+    expect(releaseNoteText(text, "ja")).toBe("한국어");
+    expect(releaseNoteText(text, "cimode")).toBe("한국어");
   });
 
   it("covers every released version in history", () => {

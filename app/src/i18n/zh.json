@@ -869,7 +869,7 @@
   "Manual_SearchSuggestions": "时区|更新|API 密钥|全部停止|串口",
   "Manual_SearchResultCount": "结果：{{count}}",
   "Manual_SearchResultsLabel": "搜索结果",
-  "Manual_SearchOtherLangHint": "这些结果匹配自韩文使用手册 — 现显示对应的同主题内容。",
+  "Manual_SearchOtherLangHint": "这些结果匹配自英文使用手册 — 现显示对应的中文同主题内容。",
   "Manual_SearchKeyHint": "↑↓ 移动 · Enter 打开 · Esc 清除",
   "Manual_HighlightActive": "正在本主题中高亮显示“{{query}}”",
   "Manual_HighlightOff": "关闭高亮",

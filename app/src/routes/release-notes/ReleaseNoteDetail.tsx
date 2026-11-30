@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { ReleaseNote } from "@/data/release-notes";
+import { releaseNoteText, type ReleaseNote } from "@/data/release-notes";
 import { RELEASE_NOTE_ICONS } from "./icons";
 
 interface ReleaseNoteDetailProps {
@@ -9,7 +9,8 @@ interface ReleaseNoteDetailProps {
 
 /** Port of the detail `ScrollViewer` in `ReleaseNotesWindow.xaml`. */
 export function ReleaseNoteDetail({ release, isInstalled }: ReleaseNoteDetailProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const text = (value: ReleaseNote["headline"]) => releaseNoteText(value, i18n.language);
 
   return (
     <div className="max-w-[680px] space-y-0 overflow-y-auto p-8">
@@ -24,7 +25,7 @@ export function ReleaseNoteDetail({ release, isInstalled }: ReleaseNoteDetailPro
 
       <p className="mt-0.5 text-sm text-muted-foreground">{release.date}</p>
 
-      <h3 className="mt-7 text-xl font-semibold leading-snug">{release.headline}</h3>
+      <h3 className="mt-7 text-xl font-semibold leading-snug">{text(release.headline)}</h3>
 
       <hr className="my-5 border-border" />
 
@@ -37,8 +38,8 @@ export function ReleaseNoteDetail({ release, isInstalled }: ReleaseNoteDetailPro
                 <Icon size={19} />
               </span>
               <div className="space-y-1.5">
-                <div className="text-base font-semibold">{item.title}</div>
-                <p className="text-sm text-muted-foreground">{item.body}</p>
+                <div className="text-base font-semibold">{text(item.title)}</div>
+                <p className="text-sm text-muted-foreground">{text(item.body)}</p>
               </div>
             </li>
           );

@@ -149,6 +149,14 @@ describe("searchManual", () => {
 });
 
 describe("searchManual — Chinese (zh)", () => {
+  it("indexes the zh guide step texts (not the English ones) under the guide's section", () => {
+    const hits = searchManual("zh", "带下划线");
+
+    expect(hits.map((hit) => [hit.id, hit.anchor])).toEqual([["server-setup", "등록-마법사"]]);
+    expect(hits[0].snippet).toContain("带下划线的“找不到？创建新门店”");
+    expect(hits[0].viaOtherLang).toBeFalsy();
+  });
+
   it("'串口' finds the serial topics first, by substring inside unspaced Chinese text", () => {
     const hits = searchManual("zh", "串口");
 

@@ -1,5 +1,5 @@
 import type { ManualLanguage } from "@/i18n";
-import { getGuide, GUIDE_FENCE_RE, toGuideLanguage } from "./guides";
+import { getGuide, GUIDE_FENCE_RE } from "./guides";
 import { getAllTopics, type Topic } from "./loader";
 import { renderTopic } from "./render";
 import { foldText, makeSnippet } from "./highlight";
@@ -85,7 +85,7 @@ function splitSections(topic: Topic, lang: ManualLanguage): SectionEntry[] {
   const raw: { anchor?: string; heading?: string; lines: string[] }[] = [{ lines: [] }];
   // A ```guide block is indexed as its step texts, not as its `id:` line.
   const body = topic.body.replace(GUIDE_FENCE_RE, (_, id: string) =>
-    (getGuide(id).guide?.steps ?? []).map((step) => step.text[toGuideLanguage(lang)]).join("\n"),
+    (getGuide(id).guide?.steps ?? []).map((step) => step.text[lang]).join("\n"),
   );
   for (const line of body.split(/\r?\n/)) {
     const match = HEADING_LINE_RE.exec(line);
