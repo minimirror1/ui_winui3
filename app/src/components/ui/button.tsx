@@ -94,7 +94,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         size === "icon-lg" && "h-10 w-10 shrink-0 rounded-md",
         size === "chip" && "h-7 rounded-full px-2.5 text-xs",
         size === "inline" && "rounded-sm",
-        variant === "default" &&
+        variant === "default" && !pending &&
           "bg-primary text-primary-foreground hover:opacity-90",
         variant === "outline" &&
           "border border-border hover:bg-muted",
@@ -104,7 +104,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         variant === "link" && "underline underline-offset-2 hover:opacity-80",
         // Pending keeps focus (aria-disabled, not disabled) but looks and acts like the disabled state.
         pending && "pointer-events-none",
-        pending && (variant === "default" || variant === "danger") && "bg-muted text-muted-foreground",
+        // A busy primary mutes to --primary-subtle with a --primary label/spinner (>= 4.5:1 both themes, see
+        // theme-contrast.test.ts) instead of staying full blue; the base fill is left out above because
+        // `cn` has no twMerge, so two bg utilities would race on CSS order (t19-c17b).
+        pending && variant === "default" && "bg-primary-subtle text-primary",
+        pending && variant === "danger" && "bg-muted text-muted-foreground",
         pending && (variant === "outline" || variant === "ghost") && "text-muted-foreground",
         pending && !hasSlot && "relative",
         className,

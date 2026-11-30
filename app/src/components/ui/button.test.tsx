@@ -187,6 +187,26 @@ describe("components/ui — Button pending / succeeded (t19-c15b)", () => {
     expect(classesOf(button)).toContain("relative");
   });
 
+  it("a pending primary drops the full blue fill for the muted --primary-subtle pair, same box (t19-c17b)", () => {
+    const { rerender } = render(<Button icon={icon}>Play</Button>);
+    const button = screen.getByRole("button", { name: "Play" });
+    const idle = classesOf(button);
+    expect(idle).toEqual(expect.arrayContaining(["bg-primary", "text-primary-foreground"]));
+
+    rerender(
+      <Button icon={icon} pending>
+        Play
+      </Button>,
+    );
+    const busy = classesOf(button);
+    expect(busy).toEqual(expect.arrayContaining(["bg-primary-subtle", "text-primary"]));
+    expect(busy).not.toContain("bg-primary");
+    expect(busy).not.toContain("text-primary-foreground");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    // No layout shift: the size utilities are unchanged.
+    expect(busy).toEqual(expect.arrayContaining(["h-9", "px-3", "text-sm"]));
+  });
+
   it("succeeded shows a success-tinted check in the icon slot; pending wins over it", () => {
     const { rerender } = render(
       <Button icon={icon} variant="outline" succeeded>

@@ -227,16 +227,15 @@ export function ScanDialog({ open, onOpenChange }: ScanDialogProps) {
         {rangeErrorKey && <p className="text-sm text-[var(--danger)]">{t(rangeErrorKey)}</p>}
 
         {scanProgress && (
-          <div className="space-y-1">
-            <Progress value={scanProgress.progress} />
-            <span data-testid="scan-percent" className="text-xs text-muted-foreground">
-              {t("ScanDialog_ProgressText", {
-                percent: Math.round(scanProgress.progress),
-                scanned: scanProgress.scanned,
-                total: scanProgress.total,
-              })}
-            </span>
-          </div>
+          // The "38% (3/8)" line rides the shared Progress caption (label row above the bar, also its name).
+          <Progress
+            value={scanProgress.progress}
+            label={t("ScanDialog_ProgressText", {
+              percent: Math.round(scanProgress.progress),
+              scanned: scanProgress.scanned,
+              total: scanProgress.total,
+            })}
+          />
         )}
 
         <div ref={logRef} role="log" aria-live="polite" className="h-48 overflow-y-auto wrap-anywhere font-mono text-xs">

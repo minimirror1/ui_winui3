@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useToastStore, type ToastOptions } from "@/stores/toastStore";
-import { Toaster } from "./Toaster";
+import { COLLAPSED_DISMISS_MS, Toaster } from "./Toaster";
 
 function show(message: string, options?: ToastOptions) {
   act(() => {
@@ -51,11 +51,9 @@ describe("components — Toaster", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("오류: it broke");
     const statuses = screen.getAllByRole("status");
-    // Newest first, three at most: the oldest (info) waits behind "+1".
-    expect(statuses.map((el) => el.textContent)).toEqual([
-      "경고: check this",
-      "성공: saved",
-    ]);
+    // The info and success toasts have newer ones behind them, so they fold into "+2" (t19-c17b).
+    expect(statuses.map((el) => el.textContent)).toEqual(["경고: check this"]);
+    expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
   });
 
   it("auto-dismisses an info toast after 5 seconds", () => {
@@ -185,28 +183,76 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     useToastStore.setState({ toasts: [] });
   });
 
-  it("sits bottom right above the pinned bars, newest nearest the corner, at most three with a +N line (t19-c16b)", () => {
+  it("sits bottom right above the pinned bars, newest nearest the corner, at most two below xl with a +N line (t19-c17b)", () => {
     render(<Toaster />);
-    show("first", { variant: "info" });
-    show("second", { variant: "info" });
-    show("third", { variant: "info" });
-    show("fourth", { variant: "info" });
-    show("fifth", { variant: "info" });
+    show("first", { variant: "warning" });
+    show("second", { variant: "warning" });
+    show("third", { variant: "warning" });
+    show("fourth", { variant: "warning" });
     const stack = document.querySelector("[data-toaster]") as HTMLElement;
     // Clear of the pane headers (no top anchor) and of the pinned write/transport bars (lifted, not bottom-4).
-    expect(stack).toHaveClass("bottom-24", "right-4", "flex-col-reverse", "max-w-[calc(100vw-2rem)]");
+    expect(stack).toHaveClass("bottom-34", "right-4", "w-72", "xl:w-sm", "flex-col-reverse", "max-w-[calc(100vw-2rem)]");
+    expect(stack).toHaveClass("pointer-events-none");
     expect(stack).not.toHaveClass("top-14");
     expect(stack).not.toHaveClass("bottom-4");
+    // jsdom's matchMedia matches nothing, i.e. the narrow (< xl) window.
     const shown = screen.getAllByRole("status").map((node) => node.textContent ?? "");
-    expect(shown).toHaveLength(3);
-    expect(shown[0]).toContain("fifth");
-    expect(shown[2]).toContain("third");
-    expect(screen.queryByText("first")).not.toBeInTheDocument();
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toContain("fourth");
+    expect(shown[1]).toContain("third");
+    expect(screen.queryByText("second")).not.toBeInTheDocument();
     expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
 
     const close = screen.getAllByRole("button", { name: "알림 닫기" })[0];
     fireEvent.click(close);
     expect(screen.getByText("second")).toBeInTheDocument();
     expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+  });
+
+  it("shows three from xl up", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query === "(min-width: 1280px)" })) as typeof window.matchMedia;
+    try {
+      render(<Toaster />);
+      for (const name of ["a", "b", "c", "d"]) show(name, { variant: "warning" });
+      expect(screen.getAllByRole("status")).toHaveLength(3);
+      expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("folds an older info/success toast into +N and drops it shortly after; errors stay (t19-c17b)", () => {
+    vi.useFakeTimers();
+    render(<Toaster />);
+    show("saved", { variant: "success" });
+    show("port failed", { variant: "error" });
+    show("note", { variant: "info" });
+
+    // The newest info keeps its slot; the older success folds; the error stays visible.
+    expect(screen.queryByText("saved")).not.toBeInTheDocument();
+    expect(screen.getByText("note")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("port failed");
+    expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+
+    advance(2000);
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(["port failed", "note"]);
+    expect(screen.queryByText(/개 더 있어요/)).not.toBeInTheDocument();
+
+    advance(60_000);
+    expect(screen.getByRole("alert")).toHaveTextContent("port failed");
+  });
+
+  it("never folds a toast with an action (Undo) or a persistent one", () => {
+    vi.useFakeTimers();
+    render(<Toaster />);
+    show("cleared", { variant: "success", action: { label: "되돌리기", onClick: () => {} } });
+    show("kept", { variant: "info", persistent: true });
+    show("newest", { variant: "info" });
+    expect(screen.getByText("kept")).toBeInTheDocument();
+    expect(screen.getByText("newest")).toBeInTheDocument();
+    // Overflow, not folded: the Undo toast waits for a slot instead of being dropped.
+    advance(COLLAPSED_DISMISS_MS);
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("cleared");
   });
 });

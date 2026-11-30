@@ -973,3 +973,21 @@ describe("app-wide polish (t19-c11b): disabled Input / Textarea", () => {
     expect(contrast(APP_CSS, "light", FOREGROUND, CARD, { opacity: 0.5, behind: CARD })).toBeLessThan(TEXT_AA);
   });
 });
+
+/*
+ * Busy primary Button (t19-c17b): while `pending` a default Button mutes to --primary-subtle with its label and
+ * spinner in --primary instead of staying full blue. Same pair as the selected file row, held to AA here for
+ * the Button use; the old "full blue while busy" read as an enabled, clickable primary.
+ */
+const C17B_TEXT_PAIRS: Pair[] = [
+  { fg: PRIMARY, bg: "hsl(var(--primary-subtle))", use: "pending default Button label + spinner on its muted fill" },
+];
+
+describe("busy primary Button (t19-c17b)", () => {
+  it.each(THEMES.flatMap((theme) => C17B_TEXT_PAIRS.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` }))))(
+    "$name is at least 4.5:1",
+    ({ theme, pair }) => {
+      expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+    },
+  );
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, CircleX, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
@@ -7,8 +7,29 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { cn } from "@/lib/cn";
 import { useToastStore, type Toast, type ToastVariant } from "@/stores/toastStore";
 
-/** How many toasts show at once; the rest wait behind a "+N" line. */
+/** How many toasts show at once from xl up; the rest wait behind a "+N" line. */
 export const MAX_VISIBLE_TOASTS = 3;
+/** Below xl (the 960-wide window) the stack would cover the page's middle-right column: two at most (t19-c17b). */
+export const MAX_VISIBLE_TOASTS_NARROW = 2;
+/**
+ * A plain info/success toast (no action, not persistent) that a newer toast has arrived behind is folded into
+ * the "+N" line instead of keeping a slot, and is dropped this long after folding — a quick confirmation should
+ * not hold up an error or a warning. Errors, warnings, persistent and action toasts never fold.
+ */
+export const COLLAPSED_DISMISS_MS = 2000;
+
+const XL_QUERY = "(min-width: 1280px)";
+function subscribeXl(onChange: () => void) {
+  const list = window.matchMedia(XL_QUERY);
+  list.addEventListener("change", onChange);
+  return () => list.removeEventListener("change", onChange);
+}
+const isXl = () => window.matchMedia(XL_QUERY).matches;
+
+/** Folds into "+N" once a newer toast exists (see COLLAPSED_DISMISS_MS). */
+function isCollapsible(toast: Toast): boolean {
+  return (toast.variant === "info" || toast.variant === "success") && !toast.persistent && !toast.action;
+}
 
 /**
  * Auto-dismiss delay per variant. Warning gets longer than info/success because it usually asks
@@ -61,24 +82,44 @@ export function Toaster() {
   const { t } = useTranslation();
   const toasts = useToastStore((state) => state.toasts);
   const dismiss = useToastStore((state) => state.dismiss);
+  const max = useSyncExternalStore(subscribeXl, isXl) ? MAX_VISIBLE_TOASTS : MAX_VISIBLE_TOASTS_NARROW;
+
+  // Plain info/success toasts with a newer toast behind them: counted in "+N", dropped shortly after.
+  const newestId = toasts.length > 0 ? toasts[toasts.length - 1].id : -1;
+  const collapsedIds = toasts.filter((toast) => toast.id !== newestId && isCollapsible(toast)).map((toast) => toast.id);
+  const collapsedKey = collapsedIds.join(",");
+  useEffect(() => {
+    if (!collapsedKey) {
+      return;
+    }
+    const ids = collapsedKey.split(",").map(Number);
+    const timer = setTimeout(() => ids.forEach(dismiss), COLLAPSED_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [collapsedKey, dismiss]);
 
   if (toasts.length === 0) {
     return null;
   }
 
-  // Newest first, at most MAX_VISIBLE_TOASTS; the older ones wait (their countdown starts once shown) behind a
-  // "+N" line, so a burst cannot grow the stack down over the page.
-  const visible = toasts.slice(-MAX_VISIBLE_TOASTS).reverse();
+  // Newest first, at most `max` of the unfolded ones; the older ones wait (their countdown starts once shown)
+  // behind a "+N" line, so a burst cannot grow the stack over the page.
+  const visible = toasts
+    .filter((toast) => !collapsedIds.includes(toast.id))
+    .slice(-max)
+    .reverse();
   const hidden = toasts.length - visible.length;
 
   // Bottom right, lifted clear of the pages' pinned write/transport bars (t19-c16b): the top-right stack of
   // t19-c15b sat on the pane headers and their actions at 960×600, and a stack on the bottom edge covered the bars.
   // The band in between is scrollable page body. Newest sits nearest the corner (column-reverse), the "+N" line on
   // top; narrower below xl. The stack itself lets clicks through (only the toasts take them).
+  // t19-c17b: bottom-34 + w-72 below xl came out of a per-page box-intersection sweep at 960×600 (audit
+  // ux-audit-2026-12-01-c17b/overlap.md): no lift is overlap-free there, but this one leaves the card Stop, power
+  // Apply ON, the scan-range inputs and the file-info change-file button uncovered.
   return createPortal(
     <div
       data-toaster=""
-      className="pointer-events-none fixed bottom-24 right-4 z-[100] flex w-xs max-w-[calc(100vw-2rem)] flex-col-reverse items-end gap-2 xl:w-sm"
+      className="pointer-events-none fixed bottom-34 right-4 z-[100] flex w-72 max-w-[calc(100vw-2rem)] flex-col-reverse items-end gap-2 xl:w-sm"
     >
       {visible.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />

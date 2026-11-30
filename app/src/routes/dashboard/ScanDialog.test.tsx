@@ -64,7 +64,10 @@ describe("ScanDialog", () => {
     render(<ScanDialog open onOpenChange={() => {}} />);
     await flush();
 
-    expect(screen.getByTestId("scan-percent")).toHaveTextContent("30% (3/10)");
+    // On the shared Progress caption: visible above the bar and the bar's accessible name, one percent only.
+    const bar = screen.getByRole("progressbar", { name: "30% (3/10)" });
+    expect(bar).toHaveAttribute("aria-valuenow", "30");
+    expect(screen.getAllByText(/30%/)).toHaveLength(1);
   });
 
   it("while scanning, the primary action shows a spinner + 검색하는 중… and is disabled with aria-busy (t19-c16b)", async () => {
