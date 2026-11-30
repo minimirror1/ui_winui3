@@ -10,6 +10,7 @@ use std::time::Duration;
 use acc_backend::sse::{
     parse_power_command, BackendPowerSseService, SseEventParser, Utf8ChunkDecoder,
     DEFAULT_IDLE_TIMEOUT, DEFAULT_RECONNECT_DELAY, ERROR_BODY_CAP, ERROR_BODY_TRUNCATED_MARKER,
+    MAX_SSE_EVENT_BYTES, MAX_SSE_LINE_BYTES,
 };
 use acc_backend::traffic::BackendTrafficPhase;
 use acc_backend::{BackendTrafficTap, HttpMethod};
@@ -1249,4 +1250,83 @@ async fn a_short_rejection_body_is_logged_as_before() {
 
     assert_eq!(body, "service unavailable");
     assert_eq!(errors[0], "SSE disconnected; reconnecting");
+}
+
+/// t19-c14a: an over-long line is discarded as it streams in — the buffer never holds more than
+/// the cap — and the event it belonged to is dropped and counted; the next event still parses.
+#[test]
+fn parser_drops_an_event_with_an_over_long_line_and_keeps_going() {
+    let mut parser = SseEventParser::new();
+    let mut payloads = parser.push_chunk("data: ");
+    let filler = "x".repeat(64 * 1024);
+    for _ in 0..(MAX_SSE_LINE_BYTES / filler.len() + 2) {
+        payloads.extend(parser.push_chunk(&filler));
+    }
+    payloads.extend(parser.push_chunk("\n\ndata: ok\n\n"));
+
+    assert_eq!(payloads, vec!["ok".to_owned()]);
+    assert_eq!(parser.take_dropped(), 1);
+    assert_eq!(parser.take_dropped(), 0);
+}
+
+/// t19-c14a: many lines each under the line cap but together over the event cap drop the event.
+#[test]
+fn parser_drops_an_event_whose_data_exceeds_the_event_cap() {
+    let mut parser = SseEventParser::new();
+    let line = format!("data: {}\n", "y".repeat(MAX_SSE_EVENT_BYTES / 4));
+    let mut payloads = Vec::new();
+    for _ in 0..5 {
+        payloads.extend(parser.push_chunk(&line));
+    }
+    payloads.extend(parser.push_chunk("\ndata: next\n\n"));
+
+    assert_eq!(payloads, vec!["next".to_owned()]);
+    assert_eq!(parser.take_dropped(), 1);
+
+    // Exactly at the cap still passes.
+    let mut parser = SseEventParser::new();
+    let exact = format!("data: {}\n\n", "z".repeat(MAX_SSE_EVENT_BYTES));
+    assert_eq!(parser.push_chunk(&exact).len(), 1);
+    assert_eq!(parser.take_dropped(), 0);
+}
+
+/// t19-c14a: an oversized event is logged as a dropped-event error and the stream carries on —
+/// the command after it is still forwarded on the same connection.
+#[tokio::test]
+async fn oversized_event_is_logged_and_the_stream_continues() {
+    let huge = format!("data: {}\n\n", "q".repeat(MAX_SSE_EVENT_BYTES + 1));
+    let next = command_event("power_action", "ON");
+    let transport = Arc::new(ScriptedSseTransport::chunked_bytes(vec![
+        huge.into_bytes(),
+        next.into_bytes(),
+    ]));
+    let tap = Arc::new(BackendTrafficTap::new());
+    let sink = Arc::new(RecordingSink::new());
+    let service = Arc::new(
+        BackendPowerSseService::new(
+            Arc::clone(&transport),
+            test_config_with_mapping("https://example.invalid", 2, "obj-1"),
+            tap_handle(&tap),
+            Some(Arc::clone(&sink)),
+        )
+        .with_reconnect_delay(Duration::from_secs(60)),
+    );
+
+    let sink_probe = Arc::clone(&sink);
+    run_until(service, "the command after the oversized event", move || {
+        sink_probe.sent().len() == 1
+    })
+    .await;
+
+    let entries = tap.entries();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.message.starts_with("SSE event dropped")),
+        "{:?}",
+        entries.iter().map(|entry| &entry.message[..entry.message.len().min(80)]).collect::<Vec<_>>()
+    );
+    assert!(entries.iter().all(|entry| entry.message.len() < 4096));
+    assert_eq!(transport.request_count(), 1, "no reconnect for one bad event");
+    assert_eq!(sink.sent()[0].1, POWER_CTRL_ON);
 }

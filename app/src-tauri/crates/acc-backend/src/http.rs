@@ -40,6 +40,18 @@ pub const EVENT_STREAM_ACCEPT: &str = "text/event-stream";
 const INVALID_BASE_URL: &str = "Backend base URL is invalid.";
 const INVALID_REQUEST_URL: &str = "Backend request URL is invalid.";
 
+/// Why [`check_base_url_scheme`] refused a base URL. The UI maps this exact text
+/// (`backendErrors.ts`), so change both together.
+pub const INSECURE_BASE_URL: &str =
+    "Backend base URL must use https:// (http:// is allowed only for localhost).";
+
+/// The most of a REST response body [`ReqwestTransport`] reads. Backend JSON is a few KiB; a body
+/// past this is a misbehaving server or proxy and fails the request instead of growing memory.
+pub const MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
+
+/// How many same-origin redirects a [`ReqwestTransport`] follows (reqwest's own default).
+const MAX_REDIRECTS: usize = 10;
+
 /// A boxed future, so the transport traits stay object-safe without pulling in `async-trait`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -72,7 +84,7 @@ impl fmt::Display for HttpMethod {
 }
 
 /// One outbound request, already addressed and authenticated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HttpRequest {
     /// Method.
     pub method: HttpMethod,
@@ -82,6 +94,28 @@ pub struct HttpRequest {
     pub headers: Vec<(String, String)>,
     /// UTF-8 request body, if any.
     pub body: Option<String>,
+}
+
+/// Prints `Authorization` / `X-API-Key` values as `<redacted>`, so a logged request never leaks
+/// a credential.
+impl fmt::Debug for HttpRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let headers: Vec<(&str, &str)> = self
+            .headers
+            .iter()
+            .map(|(name, value)| {
+                let sensitive = name.eq_ignore_ascii_case(AUTHORIZATION_HEADER)
+                    || name.eq_ignore_ascii_case(API_KEY_HEADER);
+                (name.as_str(), if sensitive { "<redacted>" } else { value.as_str() })
+            })
+            .collect();
+        f.debug_struct("HttpRequest")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &headers)
+            .field("body", &self.body)
+            .finish()
+    }
 }
 
 impl HttpRequest {
@@ -146,6 +180,7 @@ pub struct BackendUri {
 pub fn try_create_uri(base_url: &str, path: &str) -> Result<BackendUri, String> {
     let base = base_url.trim();
     let base_uri = Url::parse(base).map_err(|_| INVALID_BASE_URL.to_owned())?;
+    check_base_url_scheme(&base_uri)?;
 
     let combined = format!(
         "{}/{}",
@@ -164,6 +199,45 @@ pub fn try_create_uri(base_url: &str, path: &str) -> Result<BackendUri, String> 
 ///
 /// .NET Core 2.1 moved this method to RFC 3986, so `!*'()` escape too; only `A-Za-z0-9-._~`
 /// survive. Every id the port interpolates into a path goes through here.
+/// The owner's scheme policy, shared by every backend client and the connection test: `https`
+/// always, `http` only for a loopback host (`localhost`, `127.0.0.0/8`, `::1`) so a local dev
+/// server still works. Anything else would send the API key in clear text (or nowhere useful).
+pub fn check_base_url_scheme(url: &Url) -> Result<(), String> {
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if is_loopback_host(url) => Ok(()),
+        _ => Err(INSECURE_BASE_URL.to_owned()),
+    }
+}
+
+fn is_loopback_host(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// Follows a redirect only while it stays on the original scheme, host and port. reqwest strips
+/// `Authorization` on a cross-host hop but forwards custom headers, so `X-API-Key` would reach
+/// whatever host a redirect names; stopping there hands the 3xx back as an ordinary rejection.
+fn same_origin_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let same_origin = attempt
+            .previous()
+            .first()
+            .is_some_and(|first| first.origin() == attempt.url().origin());
+        if !same_origin {
+            attempt.stop()
+        } else if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
 pub fn escape_data_string(value: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
@@ -489,9 +563,13 @@ pub struct ReqwestTransport {
 }
 
 impl ReqwestTransport {
-    /// A transport over a fresh client.
+    /// A streaming (SSE) transport: [`REST_CONNECT_TIMEOUT`] bounds connection setup, but there
+    /// is no total timeout — the SSE reader's own idle timeout detects a silent stream.
     pub fn new() -> Result<Self, TransportError> {
         reqwest::Client::builder()
+            .connect_timeout(REST_CONNECT_TIMEOUT)
+            .pool_idle_timeout(POOL_IDLE_TIMEOUT)
+            .redirect(same_origin_redirects())
             .build()
             .map(|client| Self { client })
             .map_err(|error| TransportError::new(error.to_string()))
@@ -510,6 +588,7 @@ impl ReqwestTransport {
             .connect_timeout(connect)
             .timeout(total)
             .pool_idle_timeout(POOL_IDLE_TIMEOUT)
+            .redirect(same_origin_redirects())
             .build()
             .map(|client| Self { client })
             .map_err(|error| TransportError::new(error.to_string()))
@@ -576,14 +655,36 @@ impl HttpTransport for ReqwestTransport {
                 .await
                 .map_err(transport_error)?;
             let status = response.status().as_u16();
-            let body = response
-                .text()
-                .await
-                .map_err(transport_error)?;
+            let body = read_body_capped(response, MAX_RESPONSE_BODY_BYTES).await?;
 
             Ok(HttpResponse { status, body })
         })
     }
+}
+
+/// The body as text, failing once it passes `cap` bytes instead of buffering it all — what
+/// `response.text()` would do. Decoded once at the end so a split multibyte character survives.
+async fn read_body_capped(
+    mut response: reqwest::Response,
+    cap: usize,
+) -> Result<String, TransportError> {
+    let too_large = || TransportError::new(format!("Backend response body exceeds {cap} bytes."));
+    if response
+        .content_length()
+        .is_some_and(|length| length > cap as u64)
+    {
+        return Err(too_large());
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if bytes.len() + chunk.len() > cap {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 impl SseTransport for ReqwestTransport {

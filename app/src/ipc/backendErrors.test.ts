@@ -54,6 +54,7 @@ const CASES: Case[] = [
   ["Backend store id is not selected.", "BackendError_StoreNotSelected", "notConfigured"],
   ["Backend base URL is invalid.", "BackendError_InvalidServerUrl", "notConfigured"],
   ["Backend request URL is invalid.", "BackendError_InvalidServerUrl", "notConfigured"],
+  ["Backend base URL must use https:// (http:// is allowed only for localhost).", "BackendError_InsecureServerUrl", "notConfigured"],
   ["Backend sync disabled.", "BackendError_SyncDisabled", "notConfigured"],
   ["No backend object mapping for device 12.", "BackendError_NoObjectMapping", "notConfigured", { deviceId: 12 }],
   [

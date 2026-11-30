@@ -114,7 +114,13 @@ fn parse_target_rejects_blank_relative_and_unknown_scheme() {
         Err((ConnectionTestCode::InvalidUrl, _))
     ));
 
-    let http = parse_target("http://h").expect("http:// parses");
+    // t19-c14a: plain http is refused off loopback — a `Config` failure, not a warning.
+    assert!(matches!(
+        parse_target("http://h"),
+        Err((ConnectionTestCode::InsecureScheme, _))
+    ));
+
+    let http = parse_target("http://127.0.0.1:8080").expect("loopback http:// parses");
     assert!(http.insecure);
 
     let https = parse_target("https://h:8443/api/").expect("https:// parses");

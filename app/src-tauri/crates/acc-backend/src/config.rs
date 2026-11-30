@@ -16,7 +16,7 @@ pub const MIN_SYNC_INTERVAL_SECONDS: u32 = 1;
 /// `device_object_mappings` is a `BTreeMap` where C# has a `Dictionary<int, string>`: the
 /// comparison messages and the SSE subscription list both iterate it, and C# orders the first by
 /// key, so ordering by key everywhere removes a source of non-determinism.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct BackendConfig {
     /// `IsBackendSyncEnabled`.
     pub is_backend_sync_enabled: bool,
@@ -30,6 +30,21 @@ pub struct BackendConfig {
     pub device_object_mappings: BTreeMap<i32, String>,
     /// `BackendSyncIntervalSeconds`.
     pub sync_interval_seconds: u32,
+}
+
+/// Never prints the secrets — only whether each is set.
+impl fmt::Debug for BackendConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redact = |value: &str| if value.is_empty() { "" } else { "<redacted>" };
+        f.debug_struct("BackendConfig")
+            .field("is_backend_sync_enabled", &self.is_backend_sync_enabled)
+            .field("base_url", &self.base_url)
+            .field("bearer_token", &redact(&self.bearer_token))
+            .field("api_key", &redact(&self.api_key))
+            .field("device_object_mappings", &self.device_object_mappings)
+            .field("sync_interval_seconds", &self.sync_interval_seconds)
+            .finish()
+    }
 }
 
 impl BackendConfig {
@@ -135,6 +150,20 @@ mod tests {
         assert_eq!(config.base_url, "");
         assert_eq!(config.bearer_token, "");
         assert_eq!(config.api_key, "");
+    }
+
+    #[test]
+    fn backend_config_debug_never_contains_the_secrets() {
+        let config = BackendConfig {
+            bearer_token: "TEST-KEY-DO-NOT-LOG-bearer".to_owned(),
+            api_key: "TEST-KEY-DO-NOT-LOG".to_owned(),
+            ..saved()
+        };
+
+        let printed = format!("{config:?} {config:#?}");
+        assert!(!printed.contains("TEST-KEY-DO-NOT-LOG"));
+        assert!(printed.contains("<redacted>"));
+        assert!(printed.contains("https://saved.example"));
     }
 
     #[test]

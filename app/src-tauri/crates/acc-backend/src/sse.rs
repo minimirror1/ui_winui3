@@ -40,6 +40,16 @@ pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// ever shown in the traffic log, so anything past this is dropped unread.
 pub const ERROR_BODY_CAP: usize = 64 * 1024;
 
+/// The longest single SSE line the parser buffers (the event cap plus room for the field name).
+/// A longer line is discarded as it arrives (so the buffer never grows past this) and poisons
+/// the event it belongs to.
+pub const MAX_SSE_LINE_BYTES: usize = MAX_SSE_EVENT_BYTES + 1024;
+
+/// The most `data:` text one event may carry. An event past this — or holding an over-long line —
+/// is dropped whole, counted in [`SseEventParser::take_dropped`], logged as a warning, and the
+/// stream carries on with the next event: one bad event is not worth a reconnect.
+pub const MAX_SSE_EVENT_BYTES: usize = 1024 * 1024;
+
 /// Appended to a logged rejection body that was cut at [`ERROR_BODY_CAP`].
 pub const ERROR_BODY_TRUNCATED_MARKER: &str = "\n[truncated at 65536 bytes]";
 
@@ -80,7 +90,11 @@ impl<T: PowerCommandSink + ?Sized> PowerCommandSink for Arc<T> {
 #[derive(Debug, Default)]
 pub struct SseEventParser {
     line: String,
+    line_too_long: bool,
     data_lines: Vec<String>,
+    data_len: usize,
+    event_too_large: bool,
+    dropped: usize,
     after_carriage_return: bool,
 }
 
@@ -105,7 +119,14 @@ impl SseEventParser {
                 }
                 _ => {
                     self.after_carriage_return = false;
-                    self.line.push(character);
+                    if self.line_too_long {
+                        // Already over the cap: discard until the line ends.
+                    } else if self.line.len() + character.len_utf8() > MAX_SSE_LINE_BYTES {
+                        self.line_too_long = true;
+                        self.line = String::new();
+                    } else {
+                        self.line.push(character);
+                    }
                 }
             }
         }
@@ -122,8 +143,18 @@ impl SseEventParser {
         payloads
     }
 
+    /// How many events were dropped for exceeding [`MAX_SSE_LINE_BYTES`] /
+    /// [`MAX_SSE_EVENT_BYTES`] since the last call.
+    pub fn take_dropped(&mut self) -> usize {
+        std::mem::take(&mut self.dropped)
+    }
+
     fn end_line(&mut self, payloads: &mut Vec<String>) {
         let line = std::mem::take(&mut self.line);
+        if std::mem::take(&mut self.line_too_long) {
+            self.discard_event();
+            return;
+        }
         if line.is_empty() {
             self.flush(payloads);
             return;
@@ -131,13 +162,34 @@ impl SseEventParser {
 
         if let Some(data) = line.strip_prefix("data:") {
             // `line[5..].TrimStart()` — `TrimStart()` with no argument trims all whitespace.
-            self.data_lines.push(data.trim_start().to_owned());
+            if self.event_too_large {
+                return;
+            }
+            let data = data.trim_start();
+            // `+ 1` for the `\n` the join puts between lines.
+            self.data_len += data.len() + usize::from(!self.data_lines.is_empty());
+            if self.data_len > MAX_SSE_EVENT_BYTES {
+                self.discard_event();
+                return;
+            }
+            self.data_lines.push(data.to_owned());
         }
+    }
+
+    fn discard_event(&mut self) {
+        self.event_too_large = true;
+        self.data_lines = Vec::new();
+        self.data_len = 0;
     }
 
     /// `RecordDataEvent` — a flush with no `data:` lines is a no-op, so comment-only or
     /// heartbeat-only events never reach the log.
     fn flush(&mut self, payloads: &mut Vec<String>) {
+        if std::mem::take(&mut self.event_too_large) {
+            self.dropped += 1;
+            return;
+        }
+        self.data_len = 0;
         if self.data_lines.is_empty() {
             return;
         }
@@ -488,7 +540,9 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
                 break;
             };
 
-            for payload in parser.push_chunk(&decoder.push(&chunk)) {
+            let payloads = parser.push_chunk(&decoder.push(&chunk));
+            self.record_dropped(path, parser.take_dropped());
+            for payload in payloads {
                 if cancel.is_cancelled() {
                     return Ok(());
                 }
@@ -498,11 +552,21 @@ impl<T: SseTransport, S: PowerCommandSink> BackendPowerSseService<T, S> {
 
         let mut payloads = parser.push_chunk(&decoder.finish());
         payloads.extend(parser.finish());
+        self.record_dropped(path, parser.take_dropped());
         for payload in payloads {
             self.handle_payload(path, &payload).await;
         }
 
         Ok(())
+    }
+
+    fn record_dropped(&self, path: &str, dropped: usize) {
+        for _ in 0..dropped {
+            self.record_error(
+                path,
+                &format!("SSE event dropped: larger than {MAX_SSE_EVENT_BYTES} bytes"),
+            );
+        }
     }
 
     async fn handle_payload(&self, path: &str, payload: &str) {

@@ -253,6 +253,10 @@ pub fn parse_target(base_url: &str) -> Result<Target, (ConnectionTestCode, Strin
         .host_str()
         .ok_or_else(|| (ConnectionTestCode::InvalidUrl, "missing host".to_owned()))?
         .to_owned();
+    // Same policy as every backend client: `http` only for loopback. `Config` fails with
+    // `InsecureScheme`, so the refusal reads as a step result, never a crash.
+    crate::http::check_base_url_scheme(&url)
+        .map_err(|message| (ConnectionTestCode::InsecureScheme, message))?;
     let port = url
         .port_or_known_default()
         .ok_or_else(|| (ConnectionTestCode::InvalidUrl, "missing port".to_owned()))?;

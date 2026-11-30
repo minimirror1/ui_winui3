@@ -185,6 +185,8 @@ const RULES: Rule[] = [
   { match: "Backend store id is not selected.", describe: fixed("BackendError_StoreNotSelected", "notConfigured") },
   // acc-backend http.rs `INVALID_BASE_URL` / `INVALID_REQUEST_URL`
   { match: /^backend (base|request) url is invalid\.?$/i, describe: fixed("BackendError_InvalidServerUrl", "notConfigured") },
+  // acc-backend http.rs `INSECURE_BASE_URL`
+  { match: /^backend base url must use https:\/\//i, describe: fixed("BackendError_InsecureServerUrl", "notConfigured") },
   // acc-backend monitoring.rs
   { match: "Backend sync disabled.", describe: fixed("BackendError_SyncDisabled", "notConfigured") },
   {
