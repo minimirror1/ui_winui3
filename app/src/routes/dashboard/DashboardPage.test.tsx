@@ -69,7 +69,7 @@ describe("DashboardPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "장치 검색" }));
 
     expect(screen.getByLabelText("시작 ID")).toHaveValue(1);
-    expect(screen.getByLabelText("종료 ID")).toHaveValue(10);
+    expect(screen.getByLabelText("끝 ID")).toHaveValue(10);
   });
 
   it("opens the scan dialog straight away when sent here with { openScan: true } (the connect toast's 장치 찾기)", async () => {

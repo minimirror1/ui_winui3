@@ -152,7 +152,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
           zh: "服务器连接测试",
         },
         body: {
-          ko: "진단 › 연결 상태에서 서버 연결을 10단계(URL, DNS, TCP, TLS, HTTP, 응답 지연, API 키, 스토어 조회, 서버 시각, 동기화)로 나눠 확인합니다. 실패하면 원인과 조치를 한국어로 알려 주고, 진단 로그는 복사하거나 파일로 저장할 수 있습니다.",
+          ko: "진단 › 연결 상태에서 서버 연결을 10단계(URL, DNS, TCP, TLS, HTTP, 응답 지연, API 키, 매장 조회, 서버 시각, 동기화)로 나눠 확인합니다. 실패하면 원인과 조치를 한국어로 알려 주고, 진단 로그는 복사하거나 파일로 저장할 수 있습니다.",
           en: "Diagnostics › Connection status checks the server connection in 10 steps (URL, DNS, TCP, TLS, HTTP, response latency, API key, store lookup, server time, sync). On failure it explains the cause and what to do in Korean, and the diagnostic log can be copied or saved to a file.",
           zh: "在诊断 › 连接状态中，将服务器连接分为 10 个步骤（URL、DNS、TCP、TLS、HTTP、响应延迟、API 密钥、门店查询、服务器时间、同步）进行检查。失败时会用韩语说明原因和处理方法，诊断日志可以复制或保存为文件。",
         },
@@ -299,7 +299,7 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
       {
         icon: "file",
         title: {
-          ko: "릴리즈 노트 보기",
+          ko: "릴리스 노트 보기",
           en: "Viewing the release notes",
           zh: "查看发行说明",
         },

@@ -96,7 +96,7 @@ describe("SetupPage", () => {
     await flushIpc();
 
     expect(screen.getByText("앱 설정")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "릴리즈 노트 · 업데이트 확인" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "릴리스 노트 · 업데이트 확인" })).toBeInTheDocument();
   });
 
   it("redirects an unknown section to /setup/connection", async () => {

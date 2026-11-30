@@ -203,7 +203,7 @@ and they work again.
 
 The result shows up like this.
 
-- **Send to this device** — one line under the action bar gives the result: **Applied to device 03 · 14:05**, with
+- **Send to this device** — one line under the action bar gives the result: **Applied to #03 · 14:05**, with
   the time it was sent, if it went in, **Could not send to #03** if the confirmation value (checksum) the device returned does
   not match what was sent or communication failed. Hover over the line to see the device's original
   reply (`OK`, `Checksum mismatch.` and so on). The device is then read back and the

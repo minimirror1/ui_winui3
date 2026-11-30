@@ -107,7 +107,7 @@ describe("backendSettingsStore — server-selection cascade", () => {
     expect(useBackendSettingsStore.getState().cascadeStatus).toBe("storesLoaded");
     const message = useBackendSettingsStore.getState().cascadeMessage;
     expect(message).toEqual({ key: "BackendSettings_Status_NoStoresInCountry" });
-    expect(rendered(message)).toBe("이 나라에 등록된 스토어가 없어요.");
+    expect(rendered(message)).toBe("이 나라에 등록된 매장이 없어요.");
     await i18n.changeLanguage("en");
     expect(rendered(message)).toBe("No stores are registered for this country.");
   });
@@ -226,7 +226,7 @@ describe("backendSettingsStore — save / API key", () => {
 
     useBackendSettingsStore.getState().applyServerValues();
     const loadFirst = useBackendSettingsStore.getState().localStatusMessage;
-    expect(rendered(loadFirst)).toBe("서버에서 스토어와 PC를 먼저 불러와야 적용할 수 있어요.");
+    expect(rendered(loadFirst)).toBe("서버에서 매장과 PC를 먼저 불러와야 적용할 수 있어요.");
 
     useBackendSettingsStore.setState({
       storeDetail: {

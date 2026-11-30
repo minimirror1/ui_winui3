@@ -69,7 +69,7 @@ describe("Backend Settings — ServerPanel", () => {
       await useBackendSettingsStore.getState().selectCountryCode("KR");
     });
 
-    expect(screen.getByText("이 나라에 등록된 스토어가 없어요.")).toBeInTheDocument();
+    expect(screen.getByText("이 나라에 등록된 매장이 없어요.")).toBeInTheDocument();
   });
 
   it("no longer carries the registration wizard or its country-code gate (§D.3)", () => {

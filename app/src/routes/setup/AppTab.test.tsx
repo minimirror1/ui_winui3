@@ -15,12 +15,12 @@ describe("AppTab", () => {
       <MemoryRouter>
         <Routes>
           <Route path="/" element={<AppTab />} />
-          <Route path="/release-notes" element={<div>릴리즈 노트 화면</div>} />
+          <Route path="/release-notes" element={<div>릴리스 노트 화면</div>} />
         </Routes>
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("link", { name: "릴리즈 노트 · 업데이트 확인" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "릴리스 노트 · 업데이트 확인" })).toHaveAttribute(
       "href",
       "/release-notes",
     );

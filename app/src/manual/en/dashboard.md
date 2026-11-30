@@ -87,7 +87,7 @@ The device list is built by sweeping a range of IDs.
 > [!NOTE]
 > While a scan runs, a **Cancel scan** button appears next to **Start scan**. Pressing it changes the
 > button to **Cancelling…**, and the scan stops before it queries the next ID. The log ends with a
-> line such as **Scan cancelled: 3 found so far (1520 ms) — the dashboard list is unchanged**, and the
+> line such as **Scan cancelled: 3 found so far (1520 ms) — the Overview list is unchanged**, and the
 > device list on the **Overview** screen stays as it was before the scan. Devices found before the
 > cancel are not added to it either.
 > A scan started from this dialog is also cancelled when you close the dialog (with **Close** or

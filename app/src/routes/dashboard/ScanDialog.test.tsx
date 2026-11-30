@@ -54,7 +54,7 @@ describe("ScanDialog", () => {
     await flush();
 
     expect(screen.getByLabelText("시작 ID")).toHaveValue(1);
-    expect(screen.getByLabelText("종료 ID")).toHaveValue(10);
+    expect(screen.getByLabelText("끝 ID")).toHaveValue(10);
     expect(screen.getByRole("checkbox")).toBeChecked();
   });
 
@@ -188,7 +188,7 @@ describe("ScanDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "저장 목록 범위로" }));
 
     expect(screen.getByLabelText("시작 ID")).toHaveValue(5);
-    expect(screen.getByLabelText("종료 ID")).toHaveValue(20);
+    expect(screen.getByLabelText("끝 ID")).toHaveValue(20);
   });
 
   it("shows the id-range message and disables 검색 시작 for an out-of-range id", async () => {
@@ -206,7 +206,7 @@ describe("ScanDialog", () => {
     render(<ScanDialog open onOpenChange={() => {}} />);
     await flush();
 
-    const endInput = screen.getByLabelText("종료 ID");
+    const endInput = screen.getByLabelText("끝 ID");
     expect(endInput).toHaveAttribute("min", "1");
     expect(endInput).toHaveAttribute("max", "254");
 
@@ -224,7 +224,7 @@ describe("ScanDialog", () => {
     await flush();
 
     fireEvent.change(screen.getByLabelText("시작 ID"), { target: { value: "10" } });
-    fireEvent.change(screen.getByLabelText("종료 ID"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("끝 ID"), { target: { value: "1" } });
 
     expect(screen.getByText("시작 ID는 끝 ID보다 클 수 없어요")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();

@@ -1328,7 +1328,7 @@ describe("ServerWizard", () => {
       fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
 
       const h2 = await heading("등록하는 중이에요");
-      expect(screen.getByText("6 / 6단계 · 확인")).toBeInTheDocument();
+      expect(screen.getByText("6 / 6단계 · 등록")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "나중에 하기" })).toBeNull();
       // The width placeholder stays out of the accessibility tree and the tab order.
       const placeholder = screen.getByText("나중에 하기").closest("button");

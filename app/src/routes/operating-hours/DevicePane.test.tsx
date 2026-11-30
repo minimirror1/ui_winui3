@@ -452,7 +452,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     fireEvent.click(screen.getByRole("button", { name: /이 장치에 보내기$/ }));
 
     // Said in the UI language; the device's own word is the hover text.
-    expect(await screen.findByText(/^장치 03에 적용했어요 · \d{2}:\d{2}$/)).toHaveAttribute("title", "OK");
+    expect(await screen.findByText(/^#03에 적용했어요 · \d{2}:\d{2}$/)).toHaveAttribute("title", "OK");
     expect(screen.queryByText("OK")).not.toBeInTheDocument();
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
     expect(opsSendToDevice).toHaveBeenCalledWith(3, SENT_DAYS);
@@ -637,7 +637,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
       pending.resolve({ deviceId: 3, success: true, checksum: 9, message: "OK" });
     });
 
-    expect(await screen.findByText(/^장치 03에 적용했어요 · \d{2}:\d{2}$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^#03에 적용했어요 · \d{2}:\d{2}$/)).toBeInTheDocument();
     await readBackSettled();
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
   });
