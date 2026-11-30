@@ -505,7 +505,7 @@ describe("ServerPane — a row that opens and closes at the same minute", () => 
     expect(
       screen.getByText("Mon: Open and close times are the same. Use the “Closed” switch to mark a closed day."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Push to Server" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Push to server" })).toBeDisabled();
   });
 });
 
@@ -921,7 +921,7 @@ describe("ServerPane — weekly timeline and the invalid-hours note", () => {
         "Sat: Open must be earlier than close, and both within 00:00–23:59. Hours that run past midnight cannot be sent.",
       ),
     ).toHaveAttribute("role", "alert");
-    expect(screen.getByRole("button", { name: /Push to Server$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Push to server$/ })).toBeDisabled();
   });
 
   it("gives every row a timeline, shown only in a wide column and hidden from assistive tech", () => {

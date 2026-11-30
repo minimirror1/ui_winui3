@@ -813,7 +813,7 @@ describe("DevicePane — send buttons wait for a loaded server schedule", () => 
     expect(note).toHaveTextContent("defaults");
     expect(screen.getByRole("button", { name: "Send to this device" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send to all" })).toBeDisabled();
-    expect(within(note.parentElement!).getByRole("button", { name: "Load from Server" })).toBeEnabled();
+    expect(within(note.parentElement!).getByRole("button", { name: "Load from server" })).toBeEnabled();
   });
 });
 
@@ -996,7 +996,7 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send to this device" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send to all" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Load from Server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load from server" })).not.toBeInTheDocument();
   });
 });
 

@@ -4,17 +4,17 @@ title: App settings, updates and release notes
 section: setup
 order: 40
 summary: Change the theme, language, country and time zone, check for and install updates, and read the version history.
-keywords: [app settings, theme#화면-모드, color mode#화면-모드, dark, light, language#언어, country code#국가시간대, country#지역-검색, 국가#지역-검색, time zone#지역-검색, 시간대#지역-검색, time zone search#지역-검색, city#지역-검색, Singapore#지역-검색, UTC#지역-검색, DST#국가시간대, store region#매장-기준, match the store#매장-기준, 매장 기준#매장-기준, time zone mismatch#매장-기준, update#업데이트, 업데이트#업데이트, check now#업데이트, channel#채널, 채널#채널, stable#채널, canary#채널, cancel check#확인-진행, automatic update#자동-확인, required update#필수-업데이트, updates not set up#설정-안-됨, safe mode#안전-모드, recovery page#안전-모드, settings backup#설정-백업, release notes#릴리즈-노트, version#릴리즈-노트]
+keywords: [app settings, theme#화면-모드, color mode#화면-모드, dark, light, language#언어, country code#국가시간대, country#지역-검색, country name#지역-검색, time zone#국가시간대, timezone#지역-검색, time zone search#지역-검색, city#지역-검색, Singapore#지역-검색, SG#지역-검색, UTC#지역-검색, DST#국가시간대, store-based default#매장-기준, match the store#매장-기준, store region#매장-기준, time zone mismatch#매장-기준, update#업데이트, updates#업데이트, check now#업데이트, channel#채널, update channel#채널, stable#채널, canary#채널, pre-release#채널, cancel check#확인-진행, automatic update#자동-확인, required update#필수-업데이트, updates not set up#설정-안-됨, safe mode#안전-모드, recovery page#안전-모드, settings backup#설정-백업, release notes#릴리즈-노트, version#릴리즈-노트]
 screens: [setup/app, release-notes]
 ---
 
 # App settings, updates and release notes
 
 **Setup › App** is the screen for the program's own settings.
-It has three cards, **App Settings**, **Country & time zone** and **Updates**, plus a link to the
+It has three cards, **App settings**, **Country & time zone** and **Updates**, plus a link to the
 release notes.
 
-## App Settings {#앱-설정}
+## App settings {#앱-설정}
 
 ### Theme {#화면-모드}
 
@@ -26,14 +26,14 @@ release notes.
 
 The colors change as soon as you pick one, and then the **Restart the app?** dialog appears.
 
-> **The theme has been saved. Restart the app to apply it completely to every window and
-> surface.**
+> **The theme has been saved. Restart the app to apply it fully to every window and
+> screen element.**
 
 **Restart now** restarts the program. **Later** keeps using it as it is.
 If the automatic restart fails you get the **Restart unavailable** dialog — restart by hand.
 
 > [!SINCE 1.1.9]
-> Choosing a theme exists from 1.1.9.
+> Theme selection is available from 1.1.9.
 
 ### Language {#언어}
 
@@ -44,12 +44,12 @@ Pick **한국어** or **English**. It changes immediately and is kept for the ne
 These values are used to build the time sent to the devices. Both fields are search boxes: typing
 opens a list of suggestions.
 
-- **Country Code** — *2-letter country code (e.g. KR) — type a code or name and pick from the list*.
+- **Country code** — *2-letter country code (e.g. KR) — type a code or name and pick from the list*.
   Every ISO 3166-1 country is listed; each suggestion shows both names and the code, such as
   **South Korea / 대한민국 / KR**. A code that is not on the list shows **Not an ISO 3166-1 country
   code. Pick one from the list.** and is not saved. Picking one also selects that country's first
-  time zone under **Time Zone**.
-- **Time Zone** — when closed it shows country · city · current offset, such as
+  time zone under **Time zone**.
+- **Time zone** — when closed it shows country · city · current offset, such as
   **South Korea · Seoul (UTC+9)** (a country with a single zone has no city: **Singapore (UTC+8)**).
   The offset is for today's date, so it shifts with daylight saving time. Picking one also changes the
   country code to match.
@@ -57,8 +57,8 @@ opens a list of suggestions.
 ### How to search {#지역-검색}
 
 Click a field and type; the suggestions narrow as you go. `↑` `↓` move, `Enter` picks, `Esc` closes
-only the list. **Country Code** also saves a listed code you typed when you leave the field;
-**Time Zone** keeps its old value if you leave without picking.
+only the list. **Country code** also saves a listed code you typed when you leave the field;
+**Time zone** keeps its old value if you leave without picking.
 
 | You type | It finds |
 |----------|----------|
@@ -79,7 +79,7 @@ the server) becomes the **default** for these fields.
 - Under the fields a line names the store's region, such as
   **Based on store '{store}': South Korea · UTC+09:00**.
 - When the current values differ from the store in country or offset, a yellow box
-  **The store's region and this time zone differ** shows the store region next to
+  **The time zone doesn't match the store's region** shows the store region next to
   **This PC's setting** (*Operating hours and displayed times may not line up.*).
   **Match the store** switches to the store's country and time zone. If the difference is
   intentional you can leave it; the warning never blocks saving.
@@ -91,12 +91,12 @@ id: time-zone-search
 ```
 
 > [!SINCE 1.1.16]
-> Picking by time zone instead of a fixed per-country offset is how it works from 1.1.16. The
+> Picking a time zone instead of a fixed per-country offset is available from 1.1.16. The
 > dates on which daylight saving time starts and ends are applied automatically.
 
 > [!TIP]
 > You can see which time is being sent to the devices right now on the
-> **Time Synchronization** card of
+> **Time sync status** card of
 > [Diagnostics › Connection status](manual:diagnostics-status#시간-동기화).
 
 ## Updates {#업데이트}
@@ -129,10 +129,10 @@ channel setting** · **the ACC_UPDATE_CHANNEL environment variable**). When the 
 pins the channel it cannot be changed here, and the card says so. It also cannot be changed while a
 check, download or install is running.
 
-### Check progress and Cancel {#확인-진행}
+### Check progress and canceling {#확인-진행}
 
 After **Check now** the card shows what is happening (**Contacting the update server… (1/2)**,
-**Trying fallback endpoint 2 of 2**, **Verifying the update manifest and its signature…**), the
+**Trying a fallback server (2/2)**, **Verifying the update manifest and its signature…**), the
 server being contacted (**Contacting:** …) and **Waiting for a reply: N s**. If the reply takes long,
 a note explains how long each request waits. While checking, a **Cancel** button stops that check.
 
@@ -167,8 +167,8 @@ program. The reason is shown right below:
 - **The update signing key is not in a valid format.**
 - **There is no usable update server address.**
 
-The program itself works normally. Install new versions from the installer yourself, and tell
-whoever distributes the program (a screenshot of this card helps).
+The program itself works normally. Install new versions from the installer yourself, and send a
+screenshot of this screen to whoever distributes the program.
 
 ### Safe mode and the recovery page {#안전-모드}
 
@@ -196,7 +196,7 @@ version mangles your settings, you can put the files from that folder back by ha
 ## Release notes {#릴리즈-노트}
 
 The **Release notes · Check for updates** link at the bottom of **Setup › App**, or the version
-badge in the title bar, opens the **Release Notes** screen.
+badge in the title bar, opens the **Release notes** screen.
 
 - The version list is on the left, and that version's changes on the right.
 - The version you are running has an **Installed** badge.

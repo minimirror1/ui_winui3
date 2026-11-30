@@ -14,25 +14,25 @@ screens: [setup/connection]
 devices. It has three areas.
 
 1. **Connection** — port, baud rate, auto-connect
-2. **Scan Range** — the ID range that Scan Devices on **Overview** uses
+2. **Scan range** — the ID range that the device scan on **Overview** uses
 3. **Saved device list** — the list of devices that should be there
 
 ## Connection settings {#연결-설정}
 
-- **COM Port** — pick a port from the list. Under the label the current state shows as
+- **COM port** — pick a port from the list. Under the label the current state shows as
   `COM3 connected · 115200bps` or **Disconnected**.
 - **Connect** button — opens the **Connection status** panel with the chosen port filled in.
   The connection itself is made in that panel.
-- **Baud Rate** — the communication speed. It has to match the device setting. Usually `115200`.
+- **Baud rate** — the communication speed. It has to match the device setting. Usually `115200`.
 - **Auto-connect previous port** — when this is on, the program attaches to the last port it
   connected to as it starts.
 
 > [!NOTE]
 > When **Auto-connect previous port** connects successfully, one device scan is also run
-> automatically with the saved **Scan Range**. Pressing **Connect** by hand does not scan.
+> automatically with the saved **Scan range**. Pressing **Connect** by hand does not scan.
 
 > [!SINCE 1.1.8]
-> Auto-connecting to the previous port exists from 1.1.8.
+> Auto-connecting to the previous port has been available since 1.1.8.
 
 ## Connection panel {#연결-패널}
 
@@ -41,33 +41,33 @@ when you press the connection chip in the title bar. The **Connect** button on
 **Setup › Connection** and the **Open connection panel** button on
 **Diagnostics › Connection status** all open the same panel.
 
-1. Pick a port under **COM Port**. If the list is empty, press ↻ (**Refresh Ports**).
+1. Pick a port under **COM port**. If the list is empty, press ↻ (**Refresh ports**).
 2. To use a path that is not in the list, type it in **Manual port path**.
    A value typed there takes priority.
 3. Recently used ports stay below as small buttons (up to 5). Press one to pick it right away.
-4. Check the **Baud Rate**.
+4. Check the **Baud rate**.
 5. Press **Connect**. Once connected the button turns into **Disconnect**.
 
 If the connection fails, the cause is shown verbatim in red at the bottom of the panel.
 → [Troubleshooting FAQ](manual:faq#포트-열기-실패)
 
-### Virtual Mode {#가상-모드}
+### Virtual mode {#가상-모드}
 
-Turn **Virtual Mode** on to exercise the program against virtual devices without any real
-hardware (*Enable virtual device simulation*). While it is on, the **COM Port** and
-**Baud Rate** pickers are disabled.
+Turn **Virtual mode** on to exercise the program against virtual devices without any real
+hardware (*Enable virtual device simulation*). While it is on, the **COM port** and
+**Baud rate** pickers are disabled.
 
 > [!WARNING]
-> In Virtual Mode nothing is sent to real devices. Leave it off while the store is operating.
+> In virtual mode nothing is sent to real devices. Leave it off while the store is operating.
 
-## Scan Range {#스캔-범위}
+## Scan range {#스캔-범위}
 
-This is the ID range that **Scan Devices** on **Overview** uses by default. Enter it in the two
+This is the ID range that **Scan devices** on **Overview** uses by default. Enter it in the two
 fields, **Start ID** and **End ID**. Values are clamped to 1–254, and if the start is greater
 than the end the two are swapped automatically. The values are saved when the field loses focus.
 
 > [!NOTE]
-> Device IDs are **1–254** everywhere — here, in the **Scan Devices** dialog and in the saved
+> Device IDs are **1–254** everywhere — here, in the **Scan devices** dialog and in the saved
 > list. 0 is this PC's own ID and 255 reaches every device at once, so neither can be a device's
 > ID. → [Overview dashboard](manual:dashboard#장치-검색)
 

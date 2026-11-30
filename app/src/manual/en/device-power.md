@@ -21,7 +21,7 @@ A **safety lock** guards it so a stray click cannot cut power to the device.
 
 ## What is on the screen {#화면-구성}
 
-The heading is **Power Relay**. The lock state is shown in two places with different wording, so
+The heading is **Power relay**. The lock state is shown in two places with different wording, so
 keep track of which one you are reading.
 
 **The badge at the right end of the heading** — the current lock state, in one phrase.
@@ -34,13 +34,13 @@ keep track of which one you are reading.
 **The title of the safety-control area on the right** — the same state next to a padlock icon,
 with an explanation.
 
-- While locked — **Safety Lock (default)** / *Disabled to prevent accidental clicks*
-- While open — **Relay Control Active** / *Re-locks automatically 15s after an action*
+- While locked — **Safety lock (default)** / *Disabled to prevent accidental clicks*
+- While open — **Relay control enabled** / *Re-locks automatically 15s after an action*
 
 The text inside the slider bar below it also changes: **▶ Slide to unlock relay** while locked,
-**Relay Control Active** once it is open.
+**Relay control enabled** once it is open.
 
-The status area on the left shows **Current status** and, under the **Main Power** label,
+The status area on the left shows **Current status** and, under the **Main power** label,
 **Power ON** or **Power OFF** in large text.
 
 > [!NOTE]
@@ -51,7 +51,7 @@ The status area on the left shows **Current status** and, under the **Main Power
 
 1. **Drag** the handle of the rounded bar labelled **▶ Slide to unlock relay** all the way to the end.
 2. Let go at the end and the lock opens. The heading badge changes to **● Control enabled**, and
-   the safety-control title and the text inside the bar change to **Relay Control Active**.
+   the safety-control title and the text inside the bar change to **Relay control enabled**.
 3. If you let go before the end, the handle snaps back and the lock stays closed.
 
 > [!NOTE]
@@ -72,10 +72,10 @@ Slide the lock open again and act within 15 seconds.
 
 ## Switching power on / off {#전원-조작}
 
-There are two buttons: **Cut Power (OFF)** on the left and **Apply Power (ON)** on the right.
+There are two buttons: **Cut power (OFF)** on the left and **Apply power (ON)** on the right.
 
-- **Cut Power (OFF)** — only available while the lock is open and the current state is `ON`.
-- **Apply Power (ON)** — only available while the lock is open and the current state is `OFF`.
+- **Cut power (OFF)** — only available while the lock is open and the current state is `ON`.
+- **Apply power (ON)** — only available while the lock is open and the current state is `OFF`.
 
 In other words, the button for the state you are already in is always disabled.
 If a command is rejected, the reason appears in red under the button.
@@ -90,7 +90,7 @@ The **Error status** box further down shows the current state.
 **Clear error** clears the error state on the device. It is disabled when there is no error.
 
 > [!SINCE 1.1.14]
-> The error state display and the **Clear error** button exist from 1.1.14.
+> The error state display and the **Clear error** button have been available since 1.1.14.
 
 > [!TIP]
 > The cause of the error may be on the motor side. Check which motor is `Error` first on the

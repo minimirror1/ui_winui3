@@ -17,7 +17,7 @@ how the screen is divided.
 
 | Where | Name | What it does |
 |-------|------|--------------|
-| Top | Title bar | On the left the program name, the version badge and the **Manual** button; on the right the state indicators and the **Stop All** button |
+| Top | Title bar | On the left the program name, the version badge and the **Manual** button; on the right the status indicators and the **Stop all** button |
 | Left | Menu | Moves between **Overview**, **Setup** and **Diagnostics** |
 | Middle | Body | The content of the selected screen |
 
@@ -31,10 +31,10 @@ end.
 
 The blue badge next to the program name shows the version you are running (for example
 `v1.1.19`). Press the badge to open the [release notes](manual:app-settings#릴리즈-노트).
-If the version cannot be read, it shows **dev build**.
+If the version cannot be read, it shows **Dev build**.
 
 > [!SINCE 1.1.17]
-> The version in the title bar and the release notes screen exist from 1.1.17.
+> The version in the title bar and the release notes screen have been available since 1.1.17.
 
 ### Manual button {#manual-button}
 
@@ -66,19 +66,19 @@ If you press it while **Offline**, the server connection test runs automatically
 Shows the time being sent to the devices. A grey dot means **Internet time synced**, a yellow
 warning icon means **Using PC clock** (that wording appears when you hover over the chip). Press it to go
 to [Diagnostics › Connection status](manual:diagnostics-status#시간-동기화); the
-**Time Synchronization** card at the bottom of that screen spells out the same thing in text.
+**Time sync status** card at the bottom of that screen spells out the same thing in text.
 
-### Stop All {#stop-all-chip}
+### Stop all {#stop-all-chip}
 
-The red **Stop All** button. It stops every device the last **Scan Devices** run found, at once.
-[Stop All](manual:stop-all) covers it in detail.
+The red **Stop all** button. It stops every device found by the last **Scan devices** run, all at once.
+[Stop all](manual:stop-all) covers it in detail.
 
 ## Left menu {#sidebar}
 
 - **Overview** — the grid of device cards. Most daily work happens on this screen.
   → [Overview dashboard](manual:dashboard)
 - **Setup** — four tabs: **Connection**, **Store & server**, **Operating hours** and **App**.
-- **Diagnostics** — three tabs: **Connection status**, **Serial Monitor** and **Server traffic**.
+- **Diagnostics** — three tabs: **Connection status**, **Serial monitor** and **Server traffic**.
 
 > [!NOTE]
 > **Overview** stays selected in the left menu even while you are looking at a device detail
@@ -97,7 +97,7 @@ There are three ways in.
   `F1` does nothing while another dialog is open.
 - **The ? (Help) button inside a screen** — raises the same dialog as `F1`. You will find it
   next to the heading on **Overview**, **Setup** and **Diagnostics**, at the right end of the tab
-  row on **device detail**, and next to the **Release Notes** heading. On **Setup**,
+  row on **device detail**, and next to the **Release notes** heading. On **Setup**,
   **Diagnostics** and **device detail** it opens the page for the tab that is currently open.
 
 The help dialog has **Open in manual** and **Close** buttons at the bottom.
@@ -113,10 +113,10 @@ After installing on a new store PC, work through the steps below.
    → [Store and server connection settings](manual:server-setup#api-키)
 2. On **Setup › Connection**, set the COM port and baud rate, then connect.
    → [Serial connection settings](manual:serial-connection)
-3. On **Overview**, run **Scan Devices** to find the devices, then save the result as the saved list.
+3. On **Overview**, run **Scan devices** to find the devices, then save the results to the saved list.
    → [Overview dashboard](manual:dashboard#장치-검색)
 4. On **Setup › Store & server**, press **Connect to the store server** and finish the connection wizard
-   (server → API key → store → this PC → devices → review → register). If the store does not exist
+   (server → API key → store → this PC → link devices → review → register). If the store does not exist
    yet, create it in the wizard.
    → [Connection wizard](manual:server-setup#등록-마법사)
    Once registered, **Setup › App**'s country and time zone follow the store.

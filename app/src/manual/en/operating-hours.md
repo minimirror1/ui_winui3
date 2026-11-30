@@ -4,15 +4,15 @@ title: Operating hours sync
 section: setup
 order: 30
 summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
-keywords: [operating hours, 운영시간, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, weekdays#서버-마스터-스케줄, undo#서버-마스터-스케줄, timeline#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교]
+keywords: [operating hours, opening hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, weekdays#서버-마스터-스케줄, undo#서버-마스터-스케줄, timeline#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교]
 screens: [setup/hours]
 ---
 
 # Operating hours sync
 
 **Setup › Operating hours** is the screen for business hours per day of the week.
-One table holds the **Server Master Schedule** in its left column and the **Device Stored Schedule**
-in its right column. The buttons that write (**Push to Server**, **Send to this device**, **Send to all**)
+One table holds the **Server master schedule** in its left column and the **Schedule stored on device**
+in its right column. The buttons that write (**Push to server**, **Send to this device**, **Send to all**)
 and the compare buttons sit in the action bar at the bottom, which stays in view as you scroll.
 Opening the screen loads the server schedule once automatically.
 
@@ -23,31 +23,31 @@ Opening the screen loads the server schedule once automatically.
 > [Sending to devices](manual:operating-hours#장치에-보내기).
 
 > [!SINCE 1.1.11]
-> Saving operating hours to the server exists from 1.1.11.
+> Saving operating hours to the server has been available since 1.1.11.
 
-## Server Master Schedule {#서버-마스터-스케줄}
+## Server master schedule {#서버-마스터-스케줄}
 
 The left column, with the **SERVER · UI** badge. These values are the reference.
 
-1. Press **Load from Server** to fetch the server values. If you have already edited some days,
+1. Press **Load from server** to fetch the server values. If you have already edited some days,
    **Replace with the server's hours?** asks first: **Load** replaces your edits with the server values,
    **Cancel** changes nothing.
-2. In the **Set several days** box right above the table, **enter the time first**: the **Open**
+2. In the **Set several days at once** box right above the table, **enter the time first**: the **Open**
    and **Close** time. To make days closed instead, turn on the **Apply as closed** switch, which
-   disables the time fields. If the box is folded, press **Set several days** to open it; folding it
+   disables the time fields. If the box is collapsed, press **Set several days at once** to expand it; collapsing it
    keeps what you entered. To reuse a day's hours from the table, open that row's **⋯** menu and
    press **Use these hours for other days**.
 3. Under **Apply to**, press every day that should get that time. Press a day again to deselect it.
    Under **Quick pick**, **Weekdays** · **Weekend** · **Every day** replace the picked days with that set.
 4. Press **Apply to selected days**. The rows of the days you picked change to the time you entered,
    and days you did not pick stay as they are.
-5. Press **Push to Server** to upload what you changed.
+5. Press **Push to server** to upload what you changed.
 
 If the days need different times, repeat steps 2–4 for each time. To change just one day you can
 also edit its **Open** and **Close** time, or its **Closed** switch, in the table directly.
 
 - **Apply to selected days** works once a time (or **Apply as closed**) is set and at least one day
-  is picked. It does not work while loading from the server or while **Push to Server** is running,
+  is picked. It does not work while loading from the server or while **Push to server** is running,
   and a line says why. What the server returns replaces the whole table, so a change made in that
   time would be lost; the **Open**, **Close** and **Closed** cells of the table are off for the same
   time. It works again when that ends.
@@ -57,14 +57,14 @@ also edit its **Open** and **Close** time, or its **Closed** switch, in the tabl
   it again.
 - If **Open** and **Close** are typed as the same time, **Apply to selected days** stays off. If the
   two times of a day in the table become the same, a message appears under that row, and
-  **Push to Server** and the two buttons in the Sending to devices section below stay off until you
+  **Push to server** and the two buttons in the Sending to devices section below stay off until you
   change a time or turn **Closed** on. A device reads 00:00–00:00 as closed, not as open 24 hours,
   so a closed day is set only with **Apply as closed** or the **Closed** switch in the table.
-- Applying changes only the table on screen. Saving to the server takes **Push to Server**, and
+- Applying changes only the table on screen. Saving to the server takes **Push to server**, and
   writing to the devices takes a press on a button in the Sending to devices section below.
 - If a day's **Close** time is earlier than its **Open** time (for example 10:00–02:00), a note under
   the table says **Close is earlier than open. Check that this is intended.** It only points this out:
-  **Push to Server** and sending to devices are not blocked, so check the value yourself.
+  **Push to server** and sending to devices are not blocked, so check the value yourself.
 
 What you have changed shows on a line above the table, such as **2 day(s) edited**, and each edited
 day gets a bar at the left of its row. Only days that differ from the server values last loaded or
@@ -72,13 +72,13 @@ saved are counted.
 
 - **Undo** (Ctrl+Z) — steps back one edit. Changes made one after another to the same time field go
   back in one step. Ctrl+Z only works while the cursor is in the left column.
-- **Discard edits** — puts every day back to the server values last loaded or saved. If you pressed it
+- **Revert all** — puts every day back to the server values last loaded or saved. If you pressed it
   by mistake, **Undo** brings the edits back.
 - **Revert this day** in a row's **⋯** menu — puts just that day back to its server value.
-- A successful load or **Push to Server** clears what can be undone. None of the three works while a
+- A successful load or **Push to server** clears what can be undone. None of the three works while a
   load or push is running.
 
-Edits are saved only when you press **Push to Server** in the action bar at the bottom
+Edits are saved only when you press **Push to server** in the action bar at the bottom
 (**Edits are saved only when you push them to the server**). If you try to leave the screen with
 unsaved edits — through another Setup tab, the menu on the left, or a link in the help sheet —
 **You have unsaved changes** asks first. **Leave** discards the edits, **Cancel** keeps them on screen.
@@ -88,20 +88,20 @@ first.
 When the window is wide enough, each day also gets a 0–24 h bar (the timeline) to the right of the
 table. The thick bar is the hours showing in the left column right now; the thin line under it is
 the hours read from the device (absent until the device has been read). Where the two differ, the
-thin line turns to the warning colour. A day whose **Close** is earlier than its **Open** shows its
-bar in two pieces, in the warning colour. It is a picture only — values are changed in the table's
+thin line turns to the warning color. A day whose **Close** is earlier than its **Open** shows its
+bar in two pieces, in the warning color. It is a picture only — values are changed in the table's
 fields. In a narrow window the timeline is not shown.
 
-One line under the title gives the store name · **Store ID** (read-only) · timezone ·
+One line under the title gives the store name · **Store ID** (read-only) · time zone ·
 **Modified {date}**, and ends with where the values came from.
 
 - **Loaded from server** — fetched straight from the server.
 - **Loaded from cache** — the server could not be reached, so values fetched earlier are
-  shown. They are marked with a grey box, so do check them.
+  shown. They are marked with a gray box, so do check them.
   The cache is kept per configured store (the store selected in server settings). If you switch
-  stores while the server is unreachable, you will see a load failure instead of another store's hours.
-- **Saved to server · 14:05** — when **Push to Server** last succeeded. It stays until the next load.
-- **Failed to load from server** — no values came from the server or the cache. The table keeps the
+  stores while the server is unreachable, that store has no cache, so **Couldn't load from the server** appears.
+- **Saved to server · 14:05** — when **Push to server** last succeeded. It stays until the next load.
+- **Couldn't load from the server** — no values came from the server or the cache. The table keeps the
   values it had, and hovering over the text shows the detailed reason.
 
 If no store has been picked yet you get this instead.
@@ -111,7 +111,7 @@ If no store has been picked yet you get this instead.
 In that case pick a store in
 [Store and server connection settings](manual:server-setup#서버-선택), press **Save**, and come back.
 
-## Device Stored Schedule {#장치-저장-스케줄}
+## Schedule stored on device {#장치-저장-스케줄}
 
 The right column, with the **DEVICE** badge.
 It holds the operating hours read from the selected device and is read-only, so values cannot be
@@ -175,19 +175,19 @@ operating hours to a device, and they send only when pressed.
   **Edits not yet pushed to the server are sent as well.** when there are unsaved edits. Only the
   button with the count on it, such as **Send to 10 device(s)**, sends; **Cancel** or Esc sends nothing.
 
-What gets sent is the values currently showing in the left **Server Master Schedule** column.
-Edits you have not saved with **Push to Server** are sent as they are.
+What gets sent is the values currently showing in the left **Server master schedule** column.
+Edits you have not saved with **Push to server** are sent as they are.
 
 Sending works **only after the operating hours have been loaded from the server**. Before the first
 load, while one is running, or when it failed, both buttons are off and a note under them gives the
-reason, with a **Load from Server** button (with edited days, that button also asks
+reason, with a **Load from server** button (with edited days, that button also asks
 **Replace with the server's hours?** first). The default hours (09:00–22:00) or earlier values on
 screen are never sent in that state. A schedule loaded from the server, or shown as
 **Loaded from cache**, counts as loaded, and edits you make after that are sent as they are. If
-loading again or **Push to Server** fails, the buttons go off again — press **Load from Server**
+loading again or **Push to server** fails, the buttons go off again — press **Load from server**
 to retry.
 
-The two buttons are also off while a day in the **Server Master Schedule** has the same **Open** and
+The two buttons are also off while a day in the **Server master schedule** has the same **Open** and
 **Close** time, and a note under them says so. Change that day's time or turn **Closed** on and they
 work again.
 
@@ -195,8 +195,8 @@ The result shows up like this.
 
 - **Send to this device** — one line under the action bar gives the result: **Sent to #003** if it
   went in, **Could not send to #003** if the confirmation value (checksum) the device returned does
-  not match what was sent or communication failed. Hover over the line to see the device's own
-  words (`OK`, `Checksum mismatch.` and so on). The device is then read back and the
+  not match what was sent or communication failed. Hover over the line to see the device's original
+  reply (`OK`, `Checksum mismatch.` and so on). The device is then read back and the
   badge next to the ID changes to **Match**, **Mismatch** or **No response**.
 - **Send to all** — while it runs you get a **Batch send in progress…** hint and a progress bar,
   and when it ends the number of devices that succeeded is shown, as in
@@ -218,7 +218,7 @@ nothing.
 
 - **Compare this device** — reads one device and matches it against the server values.
 - **Compare all** — reads every device in the range, one after another. While it runs you get a
-  **Batch compare in progress…** hint and a pulsing bar: how far along it is
+  **Batch compare in progress…** hint and a pulsing bar. Which device it has reached
   is not known, so the bar shows no percentage.
 
 The result appears in a dialog.
@@ -226,12 +226,12 @@ The result appears in a dialog.
 - One device: **Device #003 comparison result**
   - If everything matches: **Device schedule fully matches the server.**
   - If not: **Differences found in N day(s).** followed, per day, by **Server (UI)** ·
-    **Device** · **Diff fields** (**Closed status** / **Open time** / **Close time**).
+    **Device** · **Differences** (**Closed status** / **Open time** / **Close time**).
   - If it cannot be reached: **Failed to communicate with the device.**
 - All devices: **Device comparison results (batch)** — with a summary below it such as
   **3 / 5 match · 1 mismatch · 1 no response**.
 
-**Close** closes the dialog. After **Compare all**, a **Last compare-all · 21:03:15** line with one
+**Close** closes the dialog. After **Compare all**, a **Last full comparison · 21:03:15** line with one
 chip per device (✓ match · ≠ mismatch · ✕ no response) stays under the action bar once the dialog is
 closed. Press a chip to select and read that device, or **Show results** to open the dialog again.
 

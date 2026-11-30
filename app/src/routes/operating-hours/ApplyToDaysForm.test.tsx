@@ -559,7 +559,7 @@ describe("the equal-times strings", () => {
     ko: ["00:00–00:00을 24시간 영업이 아니라 휴무로", "**마감**이 같은 요일이 있어도 두 버튼이 꺼지고"],
     en: [
       "A device reads 00:00–00:00 as closed, not as open 24 hours",
-      "The two buttons are also off while a day in the **Server Master Schedule** has the same",
+      "The two buttons are also off while a day in the **Server master schedule** has the same",
     ],
   };
 
@@ -883,7 +883,7 @@ describe("the apply-lock strings", () => {
   const MANUAL_SAYS: Record<"ko" | "en", string[]> = {
     ko: ["서버에서 불러오는 중이거나 **서버로 전송**하는 중에는 눌리지 않고", "표의 **오픈** · **마감** · **휴무** 칸도 같은 동안 꺼집니다"],
     en: [
-      "It does not work while loading from the server or while **Push to Server** is running",
+      "It does not work while loading from the server or while **Push to server** is running",
       "the **Open**, **Close** and **Closed** cells of the table are off for the same",
     ],
   };

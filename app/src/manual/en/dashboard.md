@@ -11,7 +11,7 @@ screens: [dashboard]
 # Overview dashboard
 
 **Overview** in the left menu is the operating screen that shows the store devices as cards.
-The heading is **Overview**, followed by a **?** (**Help**) button, a **Scan Devices** button
+The heading is **Overview**, followed by a **?** (**Help**) button, a **Scan devices** button
 and a **⋯** (**List actions**) button.
 
 ## Summary row {#요약-줄}
@@ -30,14 +30,14 @@ When there is at least one card, chips above the grid show how many devices are 
 If you use a saved list and the scan does not match it, one more line appears below it.
 For example: **9 of 10 saved device(s) responded · 1 new device(s) found**
 When every saved device responded and nothing new was found, the line is hidden. Hover over
-the line to see the detailed counts (Saved · Scanned · Both · Missing · Extra).
+the line to see the detailed counts (Saved · Scanned · Matched · Missing · Extra).
 
 ## Reading a card {#카드-읽기}
 
 One card is one device. From the top: the name, the status in large text, and the 3-digit
 device ID on the right.
 
-The status text is one of the following, and the ones higher in the list win.
+The status text is one of the following, and the ones higher in the list take precedence.
 
 1. **No response** — the device is not answering.
 2. **Error** — the device reported an error state.
@@ -67,16 +67,16 @@ has focus, `Space` presses only that button — `Space` on **Stop**, for example
 > `Space` only works on the **Overview** screen. It does nothing while the cursor is in an
 > input field or a dialog is open.
 
-## Scan Devices {#장치-검색}
+## Scan devices {#장치-검색}
 
 The device list is built by sweeping a range of IDs.
 
-1. Press **Scan Devices**. The **Scan Devices** dialog opens.
-2. Enter a **Start ID** and an **End ID**. The defaults come from **Scan Range** on
+1. Press **Scan devices**. The **Scan devices** dialog opens.
+2. Enter a **Start ID** and an **End ID**. The defaults come from **Scan range** on
    **Setup › Connection**.
 3. If you have a saved list, press **Range from saved list** to set the range to the lowest and
    highest saved ID.
-4. Press **Start Scan**.
+4. Press **Start scan**.
 5. The progress (**45% (5/11)**) and a per-ID log appear live.
 6. When it finishes, a **Scan complete: N found** line is written at the end of the log.
 
@@ -88,14 +88,14 @@ The device list is built by sweeping a range of IDs.
 > Once a scan has started it cannot be stopped partway. Closing the dialog does not stop it —
 > the scan keeps running and stays visible on the progress bar of the **Overview** screen.
 
-If a value is wrong, **Start Scan** is disabled and the reason is shown.
+If a value is wrong, **Start scan** is disabled and the reason is shown.
 
-- **Enter a device number from 1 to 254.** — when either field is empty or outside 1–254
-- **Start ID cannot be greater than End ID**
+- **Enter a device ID from 1 to 254.** — when either field is empty or outside 1–254
+- **Start ID can't be greater than end ID**
 
 > [!NOTE]
-> Device IDs are **1–254** in the **Scan Devices** dialog, the [saved list](#저장-목록) and
-> **Scan Range** on **Setup › Connection** alike. 0 is this PC's own ID and 255 reaches every
+> Device IDs are **1–254** in the **Scan devices** dialog, the [saved list](#저장-목록) and
+> **Scan range** on **Setup › Connection** alike. 0 is this PC's own ID and 255 reaches every
 > device at once, so neither can be a device's ID.
 > → [Serial connection settings](manual:serial-connection#스캔-범위)
 
@@ -105,7 +105,7 @@ Save the scan result to a file and you can read the overview against the devices
 *should* be there, without scanning every time. The **⋯** (**List actions**) button next to the
 heading has two items.
 
-- **Save scan result as device list** — turns the devices found right now into the saved list.
+- **Save scan results to the saved list** — turns the devices found right now into the saved list.
   (Not available when there is no scan result or while a scan is running.)
 - **Edit saved list** — opens the **Edit saved device list** dialog.
 
@@ -115,15 +115,15 @@ In the editor you can edit the **ID** · **Name** · **Note** columns directly.
 2. **Fill from scan** overwrites everything with the devices found by the current scan. Notes are kept.
 3. Press **Save**. A **Saved device list (N)** notification appears.
 
-- If IDs collide, **Duplicate ids: …** appears and you cannot save.
-- If an ID falls outside 1–254, **Enter a device number from 1 to 254.** appears and you cannot save.
+- If IDs collide, **Duplicate IDs: …** appears and you cannot save.
+- If an ID falls outside 1–254, **Enter a device ID from 1 to 254.** appears and you cannot save.
 - Pressing a row's **Remove** shows **Removed row N** with **Undo** under the table. Press **Undo**
   before any other edit to put the row back in the same place.
 - To clear the whole list, press **Clear saved list**. The list is cleared at once and the editor
   closes; a **Saved device list cleared** notice with **Undo** stays for 10 seconds. **Undo** saves
   the cleared list again.
 - If you try to close with unsaved changes, the **You have unsaved changes** dialog appears.
-  Choose **Keep Editing** or **Discard**.
+  Choose **Keep editing** or **Discard**.
 
 The same editor can also be opened from the **Saved device list** card on **Setup › Connection**.
 
@@ -136,10 +136,10 @@ For example: **1 saved device(s) not found (ID 003)**
 
 - The program retries automatically up to 3 times, 10 seconds apart.
   The second line of the notice shows **Retry 1/3 in 7s** or **Retry 1/3 — pinging…**.
-- To check right away instead of waiting, press **Retry now**. It does not use up a retry.
+- To check right away instead of waiting, press **Rescan now**. It does not use up a retry.
 - When everything is found you get **All missing devices found**; if some are still missing at
   the end you get **Retries exhausted — N still missing**.
-- If a saved ID is outside the scan range, **Outside the scan range: …** appears as well. In
+- If a saved ID is outside the scan range, **IDs outside the scan range: …** appears as well. In
   that case widen the scan range or use **Range from saved list**.
 
 ## When there are no devices at all {#빈-화면}
@@ -149,7 +149,7 @@ For example: **1 saved device(s) not found (ID 003)**
   serial connection help.
 - When connected but you have not scanned yet, you get **Connected. Ready to find your devices?**
   with a **Find devices** button and a few short tips. **Find devices** opens the same scan dialog
-  as **Scan Devices**.
+  as **Scan devices**.
 - While a scan is running and nothing has been found yet, you get **Looking for devices… done/total**.
-- If the saved list file cannot be read, you get **Could not read the saved list: …** together
+- If the saved list file cannot be read, you get **Couldn't read the saved list: …** together
   with an **Edit saved list** button.

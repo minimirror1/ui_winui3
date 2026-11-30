@@ -6,7 +6,7 @@ order: 20
 parent: device-detail
 summary: Send motion files to and from the device, and open and edit the settings files stored on it.
 firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
-keywords: [files, motion files#모션-파일, motion transfer#전송-진행, 모션 전송#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
+keywords: [files, motion files#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
 
@@ -26,11 +26,11 @@ The **Files** tab has two parts.
 > transfers will work. Ask your installer about the firmware schedule.
 
 > [!SINCE 1.1.18]
-> Motion file transfer and the transfer progress display exist from 1.1.18.
+> Motion file transfer and the transfer progress display have been available since 1.1.18.
 
 ## Motion files {#모션-파일}
 
-### Receive from Device {#장치에서-받기}
+### Receive from device {#장치에서-받기}
 
 1. Press **Refresh** to re-read the list. Opening the tab reads it once automatically.
 2. Pick one file from the list. Its size in bytes appears on the right.
@@ -41,9 +41,9 @@ If the check does not match, the reason appears in red along with both CRC value
 (`host: 0x… / device: 0x…`). The file is not saved in that case. Nothing is saved if you
 cancel either.
 
-### Send to Device {#장치로-보내기}
+### Send to device {#장치로-보내기}
 
-1. Press **Choose File** and pick a file on the PC.
+1. Press **Choose file** and pick a file on the PC.
 2. Check the **File name**. The file is stored in the device's `Motion` folder under this name.
    You can change the name if you need to.
 3. Press **Send**.
@@ -51,10 +51,10 @@ cancel either.
 
 Two things are checked before sending.
 
-- **File exceeds the 2MB limit.** — 2MB is the most you can send at once.
+- **The file exceeds the 2 MB limit.** — 2 MB is the most you can send at once.
 - **Enter a valid file name.** — you cannot send if the name is empty or contains `/`, `\` or `..`.
 
-### Transfer {#전송-진행}
+### Transfer progress {#전송-진행}
 
 When a transfer starts, a progress box opens above the two sections.
 Its heading is **Receiving** or **Sending** followed by the file name (for example
@@ -80,15 +80,15 @@ small text files on the device (settings files and the like); it is not used in 
 2. The contents load into the **File content** box on the right.
 3. Edit the contents.
 4. **Verify** checks them against the contents on the device and shows the outcome in a
-   **Verification Result** dialog.
-5. **Save to Device** writes them to the device.
+   **Verification result** dialog.
+5. **Save to device** writes them to the device.
 
-With no file picked, the heading reads **No File Selected** and nothing can be pressed.
+With no file picked, the heading reads **No file selected** and nothing can be pressed.
 
 ### Save blocked {#저장-차단됨}
 
 If the contents were truncated while being read, or the read failed outright, a yellow warning
-box shows **Save blocked** and **Save to Device** is disabled.
+box shows **Save blocked** and **Save to device** is disabled.
 
 > [!WARNING]
 > This is a safety guard. Saving truncated contents would wipe the tail of the original file on
@@ -96,6 +96,6 @@ box shows **Save blocked** and **Save to Device** is disabled.
 > the warning is gone.
 
 > [!SINCE 1.1.17]
-> Blocking the save of a truncated file exists from 1.1.17. The same version also raised the
+> Blocking the save of a truncated file has been in place since 1.1.17. The same version also raised the
 > settings-file chunk size from 512 to 2048 bytes, but that part only takes effect once the
 > device firmware is updated as well.

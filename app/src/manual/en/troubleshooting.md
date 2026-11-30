@@ -17,7 +17,7 @@ message stands for the part that changes from case to case.
 To search by symptom (for example "a device shows No response"), see the
 [Troubleshooting FAQ](manual:faq). When you cannot find the cause, the details to pass on to whoever
 supports you can be taken from the [Diagnostic log](manual:diagnostics-status#진단-로그) and the
-[Serial Monitor](manual:serial-monitor).
+[Serial monitor](manual:serial-monitor).
 
 ## Quick index {#바로-가기}
 
@@ -25,7 +25,7 @@ supports you can be taken from the [Diagnostic log](manual:diagnostics-status#�
 - [Connection wizard errors](#마법사-오류): [The same name already exists on the server](#마법사-이름-중복) · [The server did not accept the input](#마법사-입력값-거부) · [The key could not be saved on this PC](#마법사-키-저장-실패) · [This PC is not connected to the internet](#마법사-오프라인) · [An unknown problem occurred](#마법사-알-수-없음)
 - [Serial connection errors](#시리얼-오류): [Another program is using the port](#시리얼-포트-사용-중) · [The port cannot be found](#시리얼-포트-없음) · [The port could not be opened or timed out](#시리얼-포트-열기-실패) · [Connection lost or not connected](#시리얼-연결-끊김)
 - [Device scan errors](#검색-오류): [No response from an ID](#검색-응답-없음) · [Scan failed](#검색-실패) · [Saved devices not found by the scan](#검색-누락-장치)
-- [Stop All partly failed](#전체-정지-실패)
+- [Stop all partly failed](#전체-정지-실패)
 - [Motion file transfer errors](#모션-전송-오류): [Could not confirm whether the file was stored](#모션-저장-미확인) · [Transfer failed — not stored](#모션-저장-안-됨) · [Transfer rejected — blocked before sending](#모션-전송-거부) · [The device answered with an error](#모션-장치-오류) · [Receive failed](#모션-수신-실패) · [Loading the list failed](#모션-목록-실패)
 - [Device files (advanced) errors](#장치-파일-오류): [The file list or contents could not be loaded](#파일-불러오기-실패) · [Save failed or save blocked](#파일-저장-실패) · [Verification failed](#파일-검증-실패)
 - [Power relay errors](#전원-오류): [The relay is not unlocked](#전원-잠금-거부) · [The power could not be switched on or off](#전원-실패) · [The error could not be cleared](#전원-에러-클리어-실패)
@@ -54,7 +54,7 @@ Messages shown: **The base URL is not a valid absolute URL** · **The address us
 
 ### Probable cause {#서버-url-원인}
 
-- The **Base URL** cannot be read as an address. `https://` is missing, the host name is empty, or
+- The **Server address (Base URL)** cannot be read as an address. `https://` is missing, the host name is empty, or
   there are spaces or typos in it.
 - The address starts with `http://`. The test carries on, but the connection is not encrypted, so it
   is marked **Warning**.
@@ -169,12 +169,12 @@ Messages shown: **The server did not respond within the time limit** · **No HTT
 
 - Look at the elapsed time to the right of that row and the status code in the **Copy diagnostic log** output.
 - For a redirect, the diagnostic log also records the address it redirected to.
-- Check that the **Base URL** does not end with a path such as `/v1/service`.
+- Check that the **Server address (Base URL)** does not end with a path such as `/v1/service`.
 
 ### Resolution {#서버-http-해결}
 
 1. For a timeout or 5xx, test again after a while. If it continues, pass the diagnostic log to the server administrator.
-2. For a redirect, enter the redirect address directly in the **Base URL** under
+2. For a redirect, enter the redirect address directly in **Server address (Base URL)** under
    [Connection info](manual:server-setup#서버-접속-정보).
 3. For 404 or no response, remove the path at the end of the address and check that it is the API address the server administrator gave you.
 4. For an unexpected status code, send what **Copy diagnostic log** gave you to the server administrator as-is.
@@ -192,13 +192,13 @@ Message shown: **The response is slow (over 1 second)** (Warning)
 
 - Look at the `tcp … ms · http … ms` values in the diagnostic log. If `tcp` is already large, the
   network path is the more likely cause; if only `http` is large, the server is.
-- Check that **Sync Interval Seconds** under **Local PC settings** is not very short. With slow
+- Check that **Sync interval (seconds)** under **Local PC settings** is not very short. With slow
   responses and a short interval, requests can overlap.
 
 ### Resolution {#서버-지연-해결}
 
 1. Test again at another time of day to see whether it is temporary.
-2. If it stays slow, consider raising **Sync Interval Seconds** in
+2. If it stays slow, consider raising **Sync interval (seconds)** in
    [Local PC settings](manual:server-setup#로컬-pc-설정) and ask whoever looks after the network about the line.
 
 ## API key authentication step {#서버-인증}
@@ -279,18 +279,18 @@ Messages shown: **The PC clock differs from the server time by N s** (Warning) �
 ### Checkpoints {#서버-시각-점검}
 
 - Check whether the clock chip in the title bar reads **Using PC clock**.
-- Look at [Time Synchronization](manual:diagnostics-status#시간-동기화) on **Diagnostics › Connection status**.
+- Look at [Time sync status](manual:diagnostics-status#시간-동기화) on **Diagnostics › Connection status**.
 
 ### Resolution {#서버-시각-해결}
 
-1. Press **Sync now** on the **Time Synchronization** card on **Diagnostics › Connection status** to
+1. Press **Sync now** on the **Time sync status** card on **Diagnostics › Connection status** to
    correct the time sent to devices. → [Time synchronization failed](#시간-동기화-실패-오류)
 2. To clear this step's **Warning**, set the Windows clock itself (**Sync now** does not change the Windows clock).
 3. For no Date header, there is nothing to do.
 
 ## Sync status step {#서버-동기화}
 
-Messages shown: **Sync Enabled is off** (Skipped) · **No API key is set** (Skipped) ·
+Messages shown: **Server sync is turned off** (Skipped) · **No API key is set** (Skipped) ·
 **The backend background services are not running** (Warning) · **No device-object mappings, so nothing would be uploaded** (Warning)
 
 ### Probable cause {#서버-동기화-원인}
@@ -344,7 +344,7 @@ server sent). Most have the same cause as a connection test step above.
 
 | Error box title | Entry with the same cause |
 |-----------------|---------------------------|
-| **The API key doesn't match** · **This key isn't allowed in** | [API key authentication](#서버-인증) |
+| **The API key doesn't match** · **This key doesn't have access** | [API key authentication](#서버-인증) |
 | **Can't reach the server** | [DNS lookup](#서버-dns) · [TCP connect](#서버-tcp) |
 | **The server is taking too long** | [HTTP response](#서버-http) · [TCP connect](#서버-tcp) |
 | **Couldn't set up a secure connection** | [TLS handshake](#서버-tls) |
@@ -483,7 +483,7 @@ Message shown: **Port {port} wasn't found. …**
 ### Resolution {#시리얼-포트-없음-해결}
 
 1. Plug the USB receiver back in.
-2. Press **Find ports again** (or ↻ **Refresh Ports** in the panel) and pick the new port from the list.
+2. Press **Find ports again** (or ↻ **Refresh ports** in the panel) and pick the new port from the list.
 3. Press **Connect**.
 
 ## The port could not be opened or timed out {#시리얼-포트-열기-실패}
@@ -496,7 +496,7 @@ Messages shown: **Couldn't open port {port}. …** · **Couldn't prepare the por
 - Windows refused to open the port for a reason other than the two cases above (in use, not found).
 - The port opened, but the preparation step that clears its buffers failed.
 - The operating system reported a timeout while opening the port. The program itself sets no separate time limit on connecting.
-- In **safe mode** the serial port is not opened at all (**Safe mode doesn't connect to serial ports.**).
+- In **safe mode** the serial port is not opened at all (**Serial ports aren't connected in safe mode.**).
 
 ### Checkpoints {#시리얼-포트-열기-실패-점검}
 
@@ -530,22 +530,22 @@ Messages shown: **Device connection lost** · **The connection to the device was
 ### Resolution {#시리얼-연결-끊김-해결}
 
 1. Check the receiver, then **Connect** again from the **Connection status** panel.
-2. If it happens often, reproduce it with the [Serial Monitor](manual:serial-monitor) and pass on the log.
+2. If it happens often, reproduce it with the [Serial monitor](manual:serial-monitor) and pass on the log.
    → [The connection suddenly drops](manual:faq#연결이-갑자기-끊김)
 3. If **Couldn't disconnect** keeps appearing, restart the program.
 
 ## Device scan errors {#검색-오류}
 
-These are the results shown in the **Scan Devices** window on **Overview** and in the yellow missing-devices notice.
-→ [Scan Devices](manual:dashboard#장치-검색)
+These are the results shown in the **Scan devices** window on **Overview** and in the yellow missing-devices notice.
+→ [Scan devices](manual:dashboard#장치-검색)
 
 ## No response from an ID {#검색-응답-없음}
 
-Message shown (scan log): **ID N no response (N ms)**
+Message shown (scan log): **ID N: no response (N ms)**
 
 ### Probable cause {#검색-응답-없음-원인}
 
-- The scan asks each ID in the range once. If there is no answer within the **Response Timeout**
+- The scan asks each ID in the range once. If there is no answer within the **Response timeout**
   (2 seconds by default), it writes this line and moves on to the next ID.
 - There is no device with that ID, it is switched off, or the wireless signal does not reach it. Unused numbers in the range always show like this.
 
@@ -556,13 +556,13 @@ Message shown (scan log): **ID N no response (N ms)**
 
 ### Resolution {#검색-응답-없음-해결}
 
-1. If the device should be there, check its power and distance and press **Start Scan** again.
-2. If the device is far away and answers slowly, try raising the **Response Timeout** on **Setup › Connection**.
+1. If the device should be there, check its power and distance and press **Start scan** again.
+2. If the device is far away and answers slowly, try raising the **Response timeout** on **Setup › Connection**.
    → [No response](manual:faq#응답-없음)
 
 ## Scan failed {#검색-실패}
 
-Messages shown: **ID N error — …** · **Scan failed: …** · **The device number isn't valid. Use a number from 1 to 254.**
+Messages shown: **ID N: error — …** · **Scan failed: …** · **The device ID isn't valid. Use a number from 1 to 254.**
 
 ### Probable cause {#검색-실패-원인}
 
@@ -577,53 +577,53 @@ Messages shown: **ID N error — …** · **Scan failed: …** · **The device n
 ### Resolution {#검색-실패-해결}
 
 1. If the connection was lost, follow [Connection lost](#시리얼-연결-끊김) to reconnect.
-2. Correct the range to within 1–254 and press **Start Scan**.
+2. Correct the range to within 1–254 and press **Start scan**.
 
 ## Saved devices not found by the scan {#검색-누락-장치}
 
-Messages shown: **N saved device(s) not found (ID …)** · **Outside the scan range: …** · **Retries exhausted — N still missing**
+Messages shown: **N saved device(s) not found (ID …)** · **IDs outside the scan range: …** · **Retries exhausted — N still missing**
 
 ### Probable cause {#검색-누락-장치-원인}
 
 - A device on the saved list did not answer in this scan. It is switched off or the wireless signal does not reach it.
-- **Outside the scan range** means the device's ID was outside this scan's range, so it was never asked.
+- **IDs outside the scan range** means the device's ID was outside this scan's range, so it was never asked.
 - When the notice appears, the program asks 3 more times at 10-second intervals. If there is still no answer, **Retries exhausted** appears.
 
 ### Checkpoints {#검색-누락-장치-점검}
 
 - Check the power of the devices with the IDs listed in the notice.
-- If **Outside the scan range** is shown, check that the **Scan Range** on **Setup › Connection** covers the whole saved list.
+- If **IDs outside the scan range** is shown, check that the **Scan range** on **Setup › Connection** covers the whole saved list.
 
 ### Resolution {#검색-누락-장치-해결}
 
-1. Check the devices and press **Retry now**.
-2. If there are IDs outside the range, press **Range from saved list** in the scan window or widen the **Scan Range**.
-   → [Scan Range](manual:serial-connection#스캔-범위)
+1. Check the devices and press **Rescan now**.
+2. If there are IDs outside the range, press **Range from saved list** in the scan window or widen the **Scan range**.
+   → [Scan range](manual:serial-connection#스캔-범위)
 3. If a device is no longer in use, remove it from the saved list. → [Missing devices](manual:dashboard#누락-장치)
 
-## Stop All partly failed {#전체-정지-실패}
+## Stop all partly failed {#전체-정지-실패}
 
-Message shown: **Stopped N, no response from N (device …)**
+Message shown: **Stopped N; N didn't respond (device …)**
 
 ### Probable cause {#전체-정지-실패-원인}
 
-**Stop All** sends a stop command to each device on the overview in turn. Because the stop command
+**Stop all** sends a stop command to each device on Overview in turn. Because the stop command
 gets no reply, it then asks each device for its state once more to confirm. Devices that do not answer
 that check are counted as **No response**. If one device fails, the others still get the command.
 
 ### Checkpoints {#전체-정지-실패-점검}
 
-- Check on site, with your own eyes, whether the devices with the numbers in the notice have actually
+- Check on site, with your own eyes, whether the devices whose IDs are listed in the notice have actually
   stopped. The stop command may have got through and only the check failed.
 
 ### Resolution {#전체-정지-실패-해결}
 
-1. If any device is still moving, press **Stop All** once more (Esc) or stop it from that device's card.
-2. If it still does not answer, check the device power on site. → [Stop All](manual:stop-all)
+1. If any device is still moving, press **Stop all** once more (Esc) or stop it from that device's card.
+2. If it still does not answer, check the device power on site. → [Stop all](manual:stop-all)
 
 ## Motion file transfer errors {#모션-전송-오류}
 
-These are the results from **Receive from Device** (**Receive**) · **Send to Device** (**Send**) and
+These are the results from **Receive from device** (**Receive**) · **Send to device** (**Send**) and
 the list's **Refresh** under **Files › Motion files** in device detail. → [Motion files](manual:device-files#모션-파일)
 
 > [!WARNING]
@@ -659,8 +659,8 @@ In other words, the file may or may not have been stored on the device.
 
 ## Transfer failed — not stored {#모션-저장-안-됨}
 
-Messages shown: **The device stopped responding and the transfer failed. The file was not stored.** ·
-**Transfer failed: the device's CRC32 did not match and the partial file was discarded.** ·
+Messages shown: **Transfer failed: the device stopped responding. The file was not stored.** ·
+**Transfer failed: CRC32 mismatch. The device deleted the incomplete file.** ·
 **Transfer cancelled. The file was not stored.**
 
 ### Probable cause {#모션-저장-안-됨-원인}
@@ -679,15 +679,15 @@ Messages shown: **The device stopped responding and the transfer failed. The fil
 ### Resolution {#모션-저장-안-됨-해결}
 
 1. Check the device side, then **Send** the same file again.
-2. If the CRC32 mismatch keeps happening, improve the wireless conditions; if it continues, pass on a [Serial Monitor](manual:serial-monitor) log.
+2. If the CRC32 mismatch keeps happening, improve the wireless conditions; if it continues, pass on a [Serial monitor](manual:serial-monitor) log.
 
 ## Transfer rejected — blocked before sending {#모션-전송-거부}
 
-Messages shown: **File exceeds the 2MB limit.** · **Enter a valid file name.** · **Transfer rejected: …**
+Messages shown: **The file exceeds the 2 MB limit.** · **Enter a valid file name.** · **Transfer rejected: …**
 
 ### Probable cause {#모션-전송-거부-원인}
 
-- The selected file is larger than 2MB (2,097,152 bytes), the maximum size of a single motion file.
+- The selected file is larger than 2 MB (2,097,152 bytes), the maximum size of a single motion file.
 - The **File name** is empty, or cannot be used as a file directly inside the `Motion/` folder (a subfolder, for example).
 
 Nothing is sent to the device in this case.
@@ -699,7 +699,7 @@ Nothing is sent to the device in this case.
 
 ### Resolution {#모션-전송-거부-해결}
 
-1. Pick a file remade to 2MB or less.
+1. Pick a file remade to 2 MB or less.
 2. Change the **File name** to just the file name with no path, then **Send**.
 
 ## The device answered with an error {#모션-장치-오류}
@@ -711,21 +711,21 @@ Messages shown: **Transfer failed: …** · **Receive failed: …**
 - The device returned an error or sent a response that could not be understood.
 - `Device did not recognize the command.` means that device's firmware has no chunked-transfer commands
   (currently true of every real board).
-- **Receive failed** also appears when a received chunk arrives at the wrong position or the file being received exceeds 2MB.
+- **Receive failed** also appears when a received chunk arrives at the wrong position or the file being received exceeds 2 MB.
 
 ### Checkpoints {#모션-장치-오류-점검}
 
 - Read the original text after the colon.
-- Check whether it is a virtual device or a real one. → [Virtual Mode](manual:serial-connection#가상-모드)
+- Check whether it is a virtual device or a real one. → [Virtual mode](manual:serial-connection#가상-모드)
 
 ### Resolution {#모션-장치-오류-해결}
 
 1. If the firmware does not support it, there is nothing the program can do. Ask your installer whether the firmware has been applied.
-2. For other errors, try once more; if it repeats, pass on the original text and a [Serial Monitor](manual:serial-monitor) log.
+2. For other errors, try once more; if it repeats, pass on the original text and a [Serial monitor](manual:serial-monitor) log.
 
 ## Receive failed {#모션-수신-실패}
 
-Messages shown: **The device stopped responding and the receive failed.** ·
+Messages shown: **Receive failed: the device stopped responding.** ·
 **Received, but CRC32 does not match the device's stored copy.** · **Transfer cancelled. Nothing was received.**
 
 ### Probable cause {#모션-수신-실패-원인}
@@ -804,9 +804,9 @@ Messages shown: **Couldn't save the file.** ·
 
 ### Resolution {#파일-저장-실패-해결}
 
-1. Reload the file, confirm the warning is gone, then make your edits and **Save to Device**.
+1. Reload the file, confirm the warning is gone, then make your edits and **Save to device**.
    → [Save blocked](manual:device-files#저장-차단됨)
-2. If it failed because of a response problem, check the connection and **Save to Device** again.
+2. If it failed because of a response problem, check the connection and **Save to device** again.
 
 ## Verification failed {#파일-검증-실패}
 
@@ -819,11 +819,11 @@ Messages shown: **Couldn't compare with the file on the device.** · **The conte
 
 ### Checkpoints {#파일-검증-실패-점검}
 
-- Check that you have not edited the contents further since the last **Save to Device**.
+- Check that you have not edited the contents further since the last **Save to device**.
 
 ### Resolution {#파일-검증-실패-해결}
 
-1. If the contents differ, **Save to Device** and then **Verify** again.
+1. If the contents differ, **Save to device** and then **Verify** again.
 2. If the comparison could not be made, check the connection and **Verify** again.
 
 ## Power relay errors {#전원-오류}
@@ -848,7 +848,7 @@ Messages shown: **Power wasn't switched: the relay isn't unlocked. Slide to unlo
 ### Resolution {#전원-잠금-거부-해결}
 
 1. Drag the **▶ Slide to unlock relay** slider all the way to unlock.
-2. Within 15 seconds, press **Cut Power (OFF)** or **Apply Power (ON)**.
+2. Within 15 seconds, press **Cut power (OFF)** or **Apply power (ON)**.
    → [The power buttons cannot be pressed](manual:faq#전원-버튼-비활성)
 
 ## The power could not be switched on or off {#전원-실패}
@@ -863,7 +863,7 @@ Message shown: **Couldn't switch the power.**
 ### Checkpoints {#전원-실패-점검}
 
 - Check the connection chip in the title bar and whether the device is answering.
-- Check whether the **Main Power** value under **Current status** changed. The command may have got through and only the check failed.
+- Check whether the **Main power** value under **Current status** changed. The command may have got through and only the check failed.
 
 ### Resolution {#전원-실패-해결}
 
@@ -893,7 +893,7 @@ These errors appear on **Setup › Operating hours**. → [Operating hours sync]
 
 ## Operating hours could not be loaded from the server {#운영시간-서버-로드}
 
-Messages shown: **Failed to load from server** · **No store is selected. Pick a store in Store & server settings and save.** ·
+Messages shown: **Couldn't load from the server** · **No store is selected. Pick a store in Store & server settings and save.** ·
 **The server's operating hours could not be confirmed, so nothing is sent to devices. …**
 
 ### Probable cause {#운영시간-서버-로드-원인}
@@ -911,7 +911,7 @@ Messages shown: **Failed to load from server** · **No store is selected. Pick a
 
 1. If there is no store, pick one with the connection wizard. → [Connection wizard](manual:server-setup#등록-마법사)
 2. For a server problem, find the cause with the [server connection test](#서버-연결-테스트-오류).
-3. Once fixed, press **Load from Server** again. Sending to devices only works after it succeeds.
+3. Once fixed, press **Load from server** again. Sending to devices only works after it succeeds.
 
 ## Invalid time values {#운영시간-잘못된-시간}
 
@@ -932,7 +932,7 @@ Messages shown: **Enter the time as HH:MM (00:00–23:59)** · **Open and close 
 
 1. Correct the times for those days. For days off, use the closed switch.
 2. Hours that run past midnight cannot be sent. Enter a close time of 23:59 or earlier.
-3. After correcting, **Push to Server** and then send to the devices. → [Server Master Schedule](manual:operating-hours#서버-마스터-스케줄)
+3. After correcting, **Push to server** and then send to the devices. → [Server master schedule](manual:operating-hours#서버-마스터-스케줄)
 
 ## Device not responding or device error {#운영시간-장치-오류}
 
@@ -947,7 +947,7 @@ Messages shown: **No response** — **The device did not respond. Check the conn
 
 ### Checkpoints {#운영시간-장치-오류-점검}
 
-- Check the serial connection and the state of the device cards on the dashboard.
+- Check the serial connection and the state of the device cards on Overview.
 
 ### Resolution {#운영시간-장치-오류-해결}
 
@@ -992,7 +992,7 @@ Messages shown: **DNS lookup — …** · **Server connection (TCP) — …** ·
 - Secure connection (TLS) — the encrypted connection could not be set up (proxy interception, wrong PC date, certificate problem).
 - Server response (HTTP) — the connection opened, but an error response came back, the response was cut off, or nothing came within 20 seconds.
 
-Several servers are tried in turn, so you may see something like **Endpoint N of M failed: …**.
+Several servers are tried in turn, so you may see something like **Server N/M failed: …**.
 
 ### Checkpoints {#업데이트-연결-점검}
 
@@ -1066,7 +1066,7 @@ It is not something that can be fixed on the PC.
 
 ## Version lookup failed {#버전-조회-실패}
 
-This is when **Firmware** · **XBee protocol** near the bottom of the **Inspect** tab in device detail show **—**.
+This is when **Firmware version** · **XBee protocol version** near the bottom of the **Inspect** tab in device detail show **—**.
 → [Device information](manual:device-inspect#장치-정보)
 
 ### Probable cause {#버전-조회-실패-원인}
@@ -1089,7 +1089,7 @@ This is when **Firmware** · **XBee protocol** near the bottom of the **Inspect*
 
 ## Time synchronization failed {#시간-동기화-실패-오류}
 
-Messages shown: **Could not reach the time server — using the PC clock** · **Using PC clock** in the title bar
+Messages shown: **Couldn't reach the time server — using the PC clock** · **Using PC clock** in the title bar
 
 ### Probable cause {#시간-동기화-실패-오류-원인}
 
@@ -1100,12 +1100,12 @@ Messages shown: **Could not reach the time server — using the PC clock** · **
 
 ### Checkpoints {#시간-동기화-실패-오류-점검}
 
-- On the **Time Synchronization** card on **Diagnostics › Connection status**, hover over the message to see the original error.
+- On the **Time sync status** card on **Diagnostics › Connection status**, hover over the message to see the original error.
 - Check that the internet works.
 
 ### Resolution {#시간-동기화-실패-오류-해결}
 
-1. Press **Sync now** on the **Time Synchronization** card.
+1. Press **Sync now** on the **Time sync status** card.
 2. If it keeps failing, ask whoever looks after the network to allow time server (UDP 123) traffic.
 3. In the meantime the PC clock is used as-is, so check that the Windows clock is right.
    → [Time synchronization fails](manual:faq#시간-동기화-실패)
@@ -1117,7 +1117,7 @@ Common errors that appear as notifications at the bottom of the screen or in red
 ## A setting is missing {#일반-설정-안-됨}
 
 Messages shown: **No store is selected. …** · **The server address isn't valid. …** · **Server sync is turned off. …** ·
-**Device N isn't linked to a server item. …** · **Safe mode doesn't connect to serial ports.**
+**Device N isn't linked to a server item. …** · **Serial ports aren't connected in safe mode.**
 
 ### Probable cause {#일반-설정-안-됨-원인}
 
@@ -1138,7 +1138,7 @@ Messages shown: **No store is selected. …** · **The server address isn't vali
 ## Server response errors {#일반-서버-응답}
 
 Messages shown: **The server ran into a problem. Please try again in a moment.** · **Couldn't read the server's response. …** ·
-**The server reported an error. Try again shortly.** · **The server has a temporary problem**
+**The server reported an error. Try again in a moment.** · **The server has a temporary problem**
 
 ### Probable cause {#일반-서버-응답-원인}
 
@@ -1182,7 +1182,7 @@ Messages shown: **The device isn't responding. …** · **The received data was 
 
 ### Checkpoints {#일반-장치-응답-점검}
 
-- Look at the traffic to and from that device in the [Serial Monitor](manual:serial-monitor).
+- Look at the traffic to and from that device in the [Serial monitor](manual:serial-monitor).
 
 ### Resolution {#일반-장치-응답-해결}
 
@@ -1248,12 +1248,12 @@ Messages shown: **The same task is already running. …** · **A connection test
 
 ## Input errors {#일반-입력값}
 
-Messages shown: **The device number isn't valid. Use a number from 1 to 254.** ·
+Messages shown: **The device ID isn't valid. Use a number from 1 to 254.** ·
 **That value can't be processed. …** · **The server didn't accept the request. Check the values you entered.**
 
 ### Probable cause {#일반-입력값-원인}
 
-- The device number is outside 1–254, or an input is outside the allowed range or format.
+- The device ID is outside 1–254, or an input is outside the allowed range or format.
 - The server rejected the values sent as a format error (`400` · `409` · `422`).
 
 ### Checkpoints {#일반-입력값-점검}

@@ -43,7 +43,7 @@ press `Enter` to send the value. Moving focus away without `Enter` discards the 
 ### Polling {#폴링}
 
 - Turn the **Polling** switch on to re-read the motor status periodically.
-- Pick the gap in **Interval (ms)**: 250 · 500 · 1000 · 2000 · 5000.
+- Pick the interval in **Interval (ms)**: 250 · 500 · 1000 · 2000 · 5000.
   It cannot be changed while polling is off.
 - **Refresh** re-reads once.
 
@@ -54,9 +54,9 @@ press `Enter` to send the value. Moving focus away without `Enter` discards the 
 
 A single line at the bottom of the tab holds the device identification.
 
-- **Addr** — the device's communication address (hexadecimal)
-- **Firmware** — `0.0.0.0` format
-- **XBee protocol** — `0.0.0.0` format
+- **Address** — the device's communication address (hexadecimal)
+- **Firmware version** — `0.0.0.0` format
+- **XBee protocol version** — `0.0.0.0` format
 - ↻ button (**Refresh versions**) — asks for the versions again.
 
 The versions are read once when you open device detail. They are not polled again.
@@ -69,5 +69,5 @@ Older boards without this command always show **—**.
 ## Jumping to the serial monitor {#시리얼-모니터-링크}
 
 The **View in serial monitor** link at the bottom of the tab takes you to the
-[Serial Monitor](manual:serial-monitor). Use it when you need to see which packets the device is
+[Serial monitor](manual:serial-monitor). Use it when you need to see which packets the device is
 actually exchanging.

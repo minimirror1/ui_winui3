@@ -4,7 +4,7 @@ title: Connection status and the server connection test
 section: troubleshoot
 order: 10
 summary: See the serial, server and time-sync state on one screen, and check the server connection step by step.
-keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, time sync#시간-동기화, 시간 동기화#시간-동기화, sync now#시간-동기화, correction#시간-동기화, internet time#시간-동기화, offline#서버, online#서버, pass, fail, warning]
+keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, time sync#시간-동기화, sync now#시간-동기화, correction#시간-동기화, internet time#시간-동기화, offline#서버, online#서버, pass, fail, warning]
 screens: [diagnostics/status]
 ---
 
@@ -12,7 +12,7 @@ screens: [diagnostics/status]
 
 **Diagnostics › Connection status** gathers "what works and what does not right now" onto one
 screen. Start here when something goes wrong. From the top it is laid out as **Serial** ·
-**Server** · **Time Synchronization**.
+**Server** · **Time sync status**.
 
 ## Serial {#시리얼}
 
@@ -44,8 +44,8 @@ with the server. The **Serial** card above orders them **Rx** · **Tx** and this
 
 ## Server connection test {#서버-연결-테스트}
 
-*Checks the server connection step by step using the connection info entered above. Only
-read-only requests are sent.*
+*Checks the server connection step by step using the server connection info currently entered.
+Only read-only requests are sent.*
 
 1. Press **Test connection**. While it runs it turns into **Testing…**.
 2. Ten steps fill in one after another.
@@ -63,7 +63,7 @@ Only reachability is checked.** appears first.
 
 | Step | What it checks |
 |------|----------------|
-| **URL check** | Whether the **Base URL** is in a valid format |
+| **URL check** | Whether the **Server address (Base URL)** is in a valid format |
 | **DNS lookup** | Whether the host name in the address resolves to an IP |
 | **TCP connect** | Whether a connection opens to that IP and port |
 | **TLS handshake** | Whether the encrypted connection is established |
@@ -79,7 +79,7 @@ Only reachability is checked.** appears first.
 Each row carries a status on the left.
 
 - **Pass** — nothing wrong.
-- **Warning** — it works, but it needs a look.
+- **Warning** — it works, but needs checking.
 - **Fail** — this is where it stopped.
 - **Skipped** — an earlier step failed, so this could not be checked.
 - **Pending** — its turn has not come yet.
@@ -116,14 +116,14 @@ Two buttons appear once the test finishes.
 > instead of writing a description. It contains the address, the time each step took and the
 > reason for every failure.
 
-## Time Synchronization {#시간-동기화}
+## Time sync status {#시간-동기화}
 
 *Source and status of the time sent to devices*
 
 - **Internet time server (…)** — the time is aligned to internet standard time.
   **Last sync** and **Correction** are shown below it.
 - **PC clock (not synchronized)** — the PC clock is being used as is. Below it you get
-  **Not synchronized yet** or **Could not reach the time server — using the PC clock**.
+  **Not synchronized yet** or **Couldn't reach the time server — using the PC clock**.
   Hover over the latter to see the original error.
 
 The line below that is the time being sent to the devices right now, and it updates every second. This
@@ -138,4 +138,4 @@ time zone matches the store ([Store-based default](manual:app-settings#매장-�
 > applies it when sending to devices.
 
 > [!SINCE 1.1.16]
-> Internet time synchronization exists from 1.1.16. It re-aligns at startup and once an hour.
+> Internet time synchronization has been available since 1.1.16. It re-aligns at startup and once an hour.

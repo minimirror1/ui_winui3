@@ -15,7 +15,7 @@
   ],
   "steps": [
     {"n": 1, "text": {"ko": "「서버에 등록만 하고 마치기」(기본값): 서버에 매장·PC만 만들고, 이 프로그램의 설정과 장치 연결은 그대로 둡니다. 다른 PC를 대신 등록할 때 고릅니다.", "en": "\"Only register on the server and finish\" (default): creates the store and PC on the server and leaves this program's settings and device links alone. Use it when registering on behalf of another PC.", "zh": "“仅在服务器上注册并结束”（默认）：只在服务器上创建门店和 PC，本程序的设置和设备关联保持不变。代为注册其他 PC 时选择此项。"}},
-    {"n": 2, "text": {"ko": "「방금 만든 매장·PC를 이 프로그램에 바로 연결하기」: 이 PC가 바로 새 매장·PC로 바뀌고 시간대 기본값도 적용됩니다.", "en": "\"Connect this program to the new store and PC right away\": this PC switches to the new store and PC at once, and the time-zone default is applied.", "zh": "“立即将本程序连接到新建的门店和 PC”：本机 PC 会立即切换到新的门店和 PC，并应用时区默认值。"}},
+    {"n": 2, "text": {"ko": "「방금 만든 매장·PC를 이 프로그램에 바로 연결하기」: 이 PC가 바로 새 매장·PC로 바뀌고 시간대 기본값도 적용됩니다.", "en": "\"Connect this program to the new store and PC right away\": this PC switches to the new store and PC at once, and the time-zone default is applied.", "zh": "“立即将本程序连接到新建的门店和 PC”：本机会立即切换到新的门店和 PC，并应用时区默认值。"}},
     {"n": 3, "text": {"ko": "「등록하기」를 누릅니다.", "en": "Press \"Register\".", "zh": "点击“注册”。"}}
   ]
 }
