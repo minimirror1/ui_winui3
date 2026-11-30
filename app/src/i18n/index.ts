@@ -2,6 +2,8 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./en.json";
 import ko from "./ko.json";
+import { isSupportedLanguage, localeTag, type SupportedLanguage } from "./languages";
+import zh from "./zh.json";
 
 /**
  * Port of `Infrastructure/LocalizationService.cs` + `Strings/*\/Resources.resw` (129 keys).
@@ -9,20 +11,26 @@ import ko from "./ko.json";
  * so later screens can port 1:1 without a renaming pass — `keySeparator`/`nsSeparator` are off so
  * i18next treats those dots literally instead of as nesting.
  */
-export const SUPPORTED_LANGUAGES = ["ko", "en"] as const;
-export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+export {
+  SUPPORTED_LANGUAGES,
+  isSupportedLanguage,
+  localeTag,
+  toManualLanguage,
+  type ManualLanguage,
+  type SupportedLanguage,
+} from "./languages";
 
 const LANGUAGE_STORAGE_KEY = "acc:language";
 
 export function readStoredLanguage(): SupportedLanguage {
   const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-  return stored === "en" ? "en" : "ko";
+  return stored !== null && isSupportedLanguage(stored) ? stored : "ko";
 }
 
 /** WCAG 3.1.1: screen readers (Narrator) pick the voice from `<html lang>`. */
-function setDocumentLanguage(lng: string) {
+function setDocumentLanguage(lng: SupportedLanguage) {
   if (typeof document !== "undefined") {
-    document.documentElement.lang = lng;
+    document.documentElement.lang = localeTag(lng);
   }
 }
 
@@ -33,6 +41,7 @@ void i18n.use(initReactI18next).init({
   resources: {
     ko: { translation: ko },
     en: { translation: en },
+    zh: { translation: zh },
   },
   lng: initialLanguage,
   fallbackLng: "ko",
@@ -42,7 +51,7 @@ void i18n.use(initReactI18next).init({
 });
 
 i18n.on("languageChanged", (lng) => {
-  if (lng === "ko" || lng === "en") {
+  if (isSupportedLanguage(lng)) {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
     setDocumentLanguage(lng);
   }

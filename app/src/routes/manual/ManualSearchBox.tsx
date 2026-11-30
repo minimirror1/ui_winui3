@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { highlightFragments } from "@/manual/highlight";
 import { searchHitPath, searchManual, type SearchHit } from "@/manual/search";
@@ -38,7 +38,7 @@ export function ManualSearchBox({
   query,
   onQueryChange,
 }: {
-  lang: SupportedLanguage;
+  lang: ManualLanguage;
   query: string;
   onQueryChange: (query: string) => void;
 }) {

@@ -1,3 +1,5 @@
+import { localeTag } from "@/i18n/languages";
+
 /**
  * Port of the numeric-formatting converters in `UI/Converters/ConnectionConverters.cs`:
  * `TimeSpanToShortStringConverter` and `IntToPaddedIdConverter`.
@@ -36,7 +38,7 @@ export function intToPaddedId(value: number): string {
  * language's own separators — the stamp on completion messages ("… · 14:05").
  */
 export function completedAtText(at: number | Date, language: string): string {
-  return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  return new Intl.DateTimeFormat(localeTag(language), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
 }
 
 /**
@@ -55,9 +57,9 @@ export function formatDateTime(date: number | Date, language: string, timeZone?:
     hourCycle: "h23",
   };
   try {
-    return new Intl.DateTimeFormat(language, { ...options, timeZone: timeZone || undefined }).format(date);
+    return new Intl.DateTimeFormat(localeTag(language), { ...options, timeZone: timeZone || undefined }).format(date);
   } catch {
-    return new Intl.DateTimeFormat(language, options).format(date);
+    return new Intl.DateTimeFormat(localeTag(language), options).format(date);
   }
 }
 

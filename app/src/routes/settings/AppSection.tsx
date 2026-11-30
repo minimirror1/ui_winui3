@@ -4,14 +4,16 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
+import type { SupportedLanguage } from "@/i18n";
 import { settingsPatch } from "@/ipc/settings";
 import { useThemeStore, type ThemeSetting } from "@/stores/themeStore";
 import { Field } from "./Field";
 
 /** `SettingsViewModel.Languages` — code is the full locale `app-settings.json` stores. */
-const LANGUAGE_OPTIONS: { code: string; shortCode: "ko" | "en"; nameKey: string }[] = [
+const LANGUAGE_OPTIONS: { code: string; shortCode: SupportedLanguage; nameKey: string }[] = [
   { code: "ko-KR", shortCode: "ko", nameKey: "Language_Korean" },
   { code: "en-US", shortCode: "en", nameKey: "Language_English" },
+  { code: "zh-CN", shortCode: "zh", nameKey: "Language_Chinese" },
 ];
 
 const THEME_OPTIONS: { value: ThemeSetting; labelKey: string }[] = [

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { getGuide } from "@/manual/guides";
 import { AnnotatedImage } from "./AnnotatedImage";
 
@@ -15,7 +15,7 @@ export function ManualGuideSlots({
 }: {
   containerRef: RefObject<HTMLElement | null>;
   html: string;
-  lang: SupportedLanguage;
+  lang: ManualLanguage;
 }) {
   const [slots, setSlots] = useState<HTMLElement[]>([]);
 

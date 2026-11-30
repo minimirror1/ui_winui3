@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import type { Guide, GuideAnnotation } from "@/manual/guides";
 
 /** Sizes in screen px — converted to image units so badges/labels look the same at any scale. */
@@ -53,7 +53,7 @@ function Shape({
 }: {
   annotation: GuideAnnotation;
   k: number;
-  lang: SupportedLanguage;
+  lang: ManualLanguage;
   height: number;
 }) {
   switch (annotation.type) {
@@ -112,7 +112,7 @@ function Shape({
 
 export interface AnnotatedImageProps {
   guide: Guide;
-  lang: SupportedLanguage;
+  lang: ManualLanguage;
 }
 
 /**

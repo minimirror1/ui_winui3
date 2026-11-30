@@ -15,6 +15,8 @@ describe("toSupportedLanguage", () => {
     ["en-US", "en"],
     ["EN", "en"],
     ["ko-KR", "ko"],
+    ["zh-CN", "zh"],
+    ["zh", "zh"],
     ["", "ko"],
     ["fr-FR", "ko"],
   ] as const)("maps %s to %s", (input, expected) => {

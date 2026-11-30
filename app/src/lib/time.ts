@@ -10,6 +10,7 @@
  * accepts any IANA id chrono-tz knows (`timezone::normalize_time_zone_id`).
  */
 
+import { localeTag } from "@/i18n/languages";
 import { formatDateTime } from "./format";
 import { TIME_ZONE_DATA } from "./timeZoneData";
 
@@ -88,7 +89,7 @@ export function localizedCountryName(option: TimeZoneOption, language: string): 
     return option.displayName;
   }
   try {
-    return new Intl.DisplayNames([language], { type: "region" }).of(option.countryCode) ?? option.displayName;
+    return new Intl.DisplayNames([localeTag(language)], { type: "region" }).of(option.countryCode) ?? option.displayName;
   } catch {
     return option.displayName;
   }

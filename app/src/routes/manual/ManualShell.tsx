@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { getAllTopics } from "@/manual/loader";
 import { buildManifest } from "@/manual/manifest";
@@ -47,7 +47,7 @@ export function ManualShell({
   contentRef,
   children,
 }: {
-  lang: SupportedLanguage;
+  lang: ManualLanguage;
   currentTopicId: string | null;
   headingToc?: ManualShellHeadingToc;
   /** Attached to the scrollable content pane, so a page (e.g. `ManualTopicPage`) can reset scroll on topic change. */

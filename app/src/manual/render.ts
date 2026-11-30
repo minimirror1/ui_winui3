@@ -1,6 +1,6 @@
 import { Marked, Renderer } from "marked";
 import type { Token, Tokens, TokenizerAndRendererExtension } from "marked";
-import i18n, { type SupportedLanguage } from "@/i18n";
+import i18n, { type ManualLanguage } from "@/i18n";
 import { getGuide } from "./guides";
 import { dedupeSlug, slugify } from "./slug";
 
@@ -130,7 +130,7 @@ const calloutExtension: TokenizerAndRendererExtension = {
 // Per-`renderTopic` call state. marked's renderer callbacks take no caller context, so the
 // current language and heading bookkeeping live here, reset at the top of every call — safe
 // because rendering is synchronous and never re-entrant.
-let currentLang: SupportedLanguage = "ko";
+let currentLang: ManualLanguage = "ko";
 let explicitIdQueue: (string | null)[] = [];
 let headingPointer = 0;
 let usedSlugCounts = new Map<string, number>();
@@ -224,7 +224,7 @@ marked.use({
   },
 });
 
-export function renderTopic(markdown: string, lang: SupportedLanguage, title?: string): RenderResult {
+export function renderTopic(markdown: string, lang: ManualLanguage, title?: string): RenderResult {
   const { markdown: stripped, explicitIds } = stripExplicitHeadingIds(stripLeadingTitleHeading(markdown, title));
   currentLang = lang;
   explicitIdQueue = explicitIds;

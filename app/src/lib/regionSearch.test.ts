@@ -94,6 +94,13 @@ describe("searchCountries", () => {
     expect(searchCountries("KR", "ko")[0]).toEqual({ code: "KR", name: "대한민국", label: "대한민국 / South Korea / KR" });
     expect(searchCountries("KR", "en")[0]).toEqual({ code: "KR", name: "South Korea", label: "South Korea / 대한민국 / KR" });
     expect(searchCountries("japan", "ko")[0].label).toBe("일본 / Japan / JP");
+    expect(searchCountries("KR", "zh")[0]).toEqual({ code: "KR", name: "韩国", label: "韩国 / South Korea / KR" });
+  });
+
+  it("finds a country by its Chinese name and labels zones in Chinese with English cities", () => {
+    expect(codes("日本", "zh")[0]).toBe("JP");
+    expect(codes("新加坡", "ko")[0]).toBe("SG");
+    expect(zones("美国", { language: "zh" })[0].label).toMatch(/^美国 · New York \(UTC-[45]\)$/);
   });
 
   it("matches nothing for text that names no country", () => {

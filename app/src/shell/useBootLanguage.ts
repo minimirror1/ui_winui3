@@ -7,8 +7,8 @@ import { getAppSettings } from "@/ipc/settings";
  * immediately after settings load so the persisted `app-settings.json` `language` field (not
  * `localStorage`) is the actual boot source of truth for the UI language.
  *
- * Maps the stored full locale (`"ko-KR"`, `"en-US"`, ...) onto one of the two supported short
- * codes by primary subtag; anything that is not recognizably English falls back to Korean, which
+ * Maps the stored full locale (`"ko-KR"`, `"en-US"`, `"zh-CN"`, ...) onto one of the supported short
+ * codes by primary subtag; anything that is not a supported language falls back to Korean, which
  * matches both `AppSettings::default().language` (`"ko-KR"`) and `i18n`'s `fallbackLng: "ko"`.
  *
  * No Tauri backend (tests / web preview) leaves the `localStorage`-seeded language from

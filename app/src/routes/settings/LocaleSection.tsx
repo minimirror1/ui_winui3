@@ -4,6 +4,7 @@ import { AlertTriangle } from "lucide-react";
 import { CountryCodeInput } from "@/components/CountryCodeInput";
 import { TimeZoneCombobox } from "@/components/TimeZoneCombobox";
 import { Button } from "@/components/ui/button";
+import { localeTag } from "@/i18n";
 import { backendGetSettings } from "@/ipc/backend";
 import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import { describeRegionMismatch, type StoreRegion } from "@/lib/storeRegion";
@@ -34,7 +35,7 @@ async function readAssignedStore(): Promise<{ storeId: string; storeName: string
 
 function countryName(countryCode: string, language: string): string {
   try {
-    return new Intl.DisplayNames([language], { type: "region" }).of(countryCode) ?? countryCode;
+    return new Intl.DisplayNames([localeTag(language)], { type: "region" }).of(countryCode) ?? countryCode;
   } catch {
     return countryCode;
   }

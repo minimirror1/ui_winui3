@@ -5,7 +5,7 @@
  * runs of whitespace collapsed to one space — so "SAO-PAULO", "são paulo" and "Sao_Paulo" are the
  * same, and "New_York" matches "new york". Hangul is compared as composed syllables.
  *
- * A country is found by its ISO code, its Korean and English names (both, whatever the UI
+ * A country is found by its ISO code, its Korean, English and Chinese names (all, whatever the UI
  * language), its ISO English name and a few everyday aliases (`COUNTRY_ALIASES`). A time zone is
  * found by its country (so typing just "미국" lists every US zone), its city in Korean
  * (`timeZoneCityKo.ts`) or English, its IANA id, or its current offset ("UTC+9", "+5:30").
@@ -74,14 +74,17 @@ function displayNames(language: string): Intl.DisplayNames | undefined {
   }
 }
 
-function isEnglish(language: string): boolean {
-  return language.toLowerCase().startsWith("en");
+/** The UI language whose country names a label shows first; Korean for anything not English or Chinese. */
+function nameLanguage(language: string): "ko" | "en" | "zh" {
+  const lower = language.toLowerCase();
+  return lower.startsWith("en") ? "en" : lower.startsWith("zh") ? "zh" : "ko";
 }
 
 interface CountryEntry {
   country: Country;
   ko: string;
   en: string;
+  zh: string;
   /** Folded names and aliases (not the code). */
   terms: string[];
   order: number;
@@ -94,6 +97,7 @@ interface CountryEntry {
 function buildCountryIndex(): Map<string, CountryEntry> {
   const ko = displayNames("ko");
   const en = displayNames("en");
+  const zh = displayNames("zh-CN");
   const nameOf = (names: Intl.DisplayNames | undefined, country: Country) => {
     const name = names?.of(country.code);
     return name && name !== country.code ? name : country.name;
@@ -102,12 +106,14 @@ function buildCountryIndex(): Map<string, CountryEntry> {
   COUNTRIES.forEach((country, position) => {
     const koName = nameOf(ko, country);
     const enName = nameOf(en, country);
+    const zhName = nameOf(zh, country);
     const popular = POPULAR_COUNTRIES.indexOf(country.code);
     index.set(country.code, {
       country,
       ko: koName,
       en: enName,
-      terms: [koName, enName, country.name, ...(COUNTRY_ALIASES[country.code] ?? [])].map(foldSearchText),
+      zh: zhName,
+      terms: [koName, enName, zhName, country.name, ...(COUNTRY_ALIASES[country.code] ?? [])].map(foldSearchText),
       order: popular >= 0 ? popular : POPULAR_COUNTRIES.length + position,
     });
   });
@@ -123,15 +129,16 @@ function countryRank(needle: string, entry: CountryEntry): number | null {
   return code.startsWith(needle) ? Math.min(rank ?? PREFIX, PREFIX) : rank;
 }
 
-/** UI-language name first, then the other of Korean/English (dropped when identical). */
+/** UI-language name first, then English (Korean for an English UI); the second is dropped when identical. */
 function countryNames(entry: CountryEntry, language: string): string[] {
-  const [first, second] = isEnglish(language) ? [entry.en, entry.ko] : [entry.ko, entry.en];
+  const ui = nameLanguage(language);
+  const [first, second] = ui === "en" ? [entry.en, entry.ko] : [entry[ui], entry.en];
   return first === second ? [first] : [first, second];
 }
 
 export interface CountrySuggestion {
   code: string;
-  /** The name in the UI language (Korean unless the UI is English). */
+  /** The name in the UI language (Korean unless the UI is English or Chinese). */
   name: string;
   /** `"대한민국 / South Korea / KR"` — English first for an English UI. */
   label: string;
@@ -200,9 +207,10 @@ export interface TimeZoneSuggestion {
 }
 
 function zoneLabel(option: TimeZoneOption, country: CountryEntry | undefined, language: string, now: Date): string {
-  const english = isEnglish(language);
-  const countryName = country ? (english ? country.en : country.ko) : option.countryCode;
-  const city = english ? englishCity(option.timeZoneId) : (TIME_ZONE_CITY_KO[option.timeZoneId] ?? englishCity(option.timeZoneId));
+  const ui = nameLanguage(language);
+  const countryName = country ? country[ui] : option.countryCode;
+  // Cities are only translated to Korean; English and Chinese labels use the English city.
+  const city = ui === "ko" ? (TIME_ZONE_CITY_KO[option.timeZoneId] ?? englishCity(option.timeZoneId)) : englishCity(option.timeZoneId);
   const offset = formatCompactOffset(getOffsetMinutes(option.timeZoneId, now));
   const showCity = (ZONE_COUNT_BY_COUNTRY.get(option.countryCode) ?? 0) > 1 && foldSearchText(city) !== foldSearchText(countryName);
   return showCity ? `${countryName} · ${city} (${offset})` : `${countryName} (${offset})`;

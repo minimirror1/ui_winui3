@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { getGuide, GUIDE_FENCE_RE } from "./guides";
 import { getAllTopics, type Topic } from "./loader";
 import { renderTopic } from "./render";
@@ -78,7 +78,7 @@ interface LangIndex {
 const HEADING_LINE_RE = /^#{2,3}[ \t]+(.*?)(?:[ \t]*\{#([^}]+)\})?[ \t]*$/;
 
 /** Splits the body at its h2/h3 lines, resolving each to the anchor `renderTopic` gives it. */
-function splitSections(topic: Topic, lang: SupportedLanguage): SectionEntry[] {
+function splitSections(topic: Topic, lang: ManualLanguage): SectionEntry[] {
   const unusedRendered = [...renderTopic(topic.body, lang, topic.title).headings];
   const raw: { anchor?: string; heading?: string; lines: string[] }[] = [{ lines: [] }];
   // A ```guide block is indexed as its step texts, not as its `id:` line.
@@ -104,7 +104,7 @@ function splitSections(topic: Topic, lang: SupportedLanguage): SectionEntry[] {
   });
 }
 
-function buildIndex(lang: SupportedLanguage): LangIndex {
+function buildIndex(lang: ManualLanguage): LangIndex {
   const topics = getAllTopics(lang).map((topic): TopicEntry => {
     const sections = splitSections(topic, lang);
     const keywords = topic.keywords.map((keyword) => ({ folded: foldText(keyword.word), anchor: keyword.anchor }));
@@ -121,9 +121,9 @@ function buildIndex(lang: SupportedLanguage): LangIndex {
   return { topics, byId: new Map(topics.map((entry) => [entry.topic.id, entry])), foldedAll, vocabulary };
 }
 
-const indexByLang = new Map<SupportedLanguage, LangIndex>();
+const indexByLang = new Map<ManualLanguage, LangIndex>();
 
-function getIndex(lang: SupportedLanguage): LangIndex {
+function getIndex(lang: ManualLanguage): LangIndex {
   let index = indexByLang.get(lang);
   if (!index) {
     index = buildIndex(lang);
@@ -311,7 +311,7 @@ function leadingText(text: string, maxLength = 110): string {
   return text.length > maxLength ? `${text.slice(0, maxLength).trimEnd()}…` : text;
 }
 
-export function searchManual(lang: SupportedLanguage, query: string): SearchHit[] {
+export function searchManual(lang: ManualLanguage, query: string): SearchHit[] {
   const index = getIndex(lang);
   const hits = searchIndex(index, query);
   if (hits.length > 0 || !query.trim()) {
@@ -349,6 +349,6 @@ export function searchHitPath(hit: SearchHit, query: string): string {
 }
 
 /** What to highlight inside topic `topicId` for a search `query` (the `?q=` the result link carried). */
-export function highlightTermsForTopic(lang: SupportedLanguage, query: string, topicId: string): string[] {
+export function highlightTermsForTopic(lang: ManualLanguage, query: string, topicId: string): string[] {
   return searchManual(lang, query).find((hit) => hit.id === topicId)?.terms ?? [];
 }

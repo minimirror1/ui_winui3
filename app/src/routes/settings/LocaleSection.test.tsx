@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import i18n from "@/i18n";
 import { backendGetSettings, backendGetStoreDetail } from "@/ipc/backend";
 import { getAppSettings, settingsPatch } from "@/ipc/settings";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
@@ -410,6 +411,45 @@ describe("Settings — LocaleSection", () => {
       expect(screen.getByLabelText("국가 코드")).toHaveValue("US");
       expect(settingsPatchMock).not.toHaveBeenCalled();
       expect(localStorage.getItem(STORE_REGION_MARKER_KEY)).toBeNull();
+    });
+  });
+
+  describe("Chinese UI", () => {
+    beforeEach(async () => {
+      await act(async () => {
+        await i18n.changeLanguage("zh");
+      });
+    });
+
+    afterEach(async () => {
+      await act(async () => {
+        await i18n.changeLanguage("ko");
+      });
+    });
+
+    it("names the store's region and labels zones in Chinese", async () => {
+      backendSettingsMock.mockResolvedValue(assignedStore());
+      render(<LocaleSection />);
+
+      expect(await screen.findByText("根据门店“LAB_4F”：韩国 · UTC+09:00")).toBeInTheDocument();
+      expect(screen.getByLabelText("国家/地区代码")).toHaveValue("KR");
+      expect(screen.getByRole("combobox", { name: "时区" })).toHaveValue(timeZoneLabel("Asia/Seoul", "zh", new Date()));
+      expect(timeZoneLabel("Asia/Seoul", "zh", new Date())).toBe("韩国 (UTC+9)");
+    });
+
+    it("finds a zone by its Chinese country name and persists it", async () => {
+      render(<LocaleSection />);
+      const combobox = await screen.findByRole("combobox", { name: "时区" });
+
+      await act(async () => {
+        fireEvent.change(combobox, { target: { value: "新加坡" } });
+      });
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole("listbox", { name: "时区候选" })).getByRole("option", { name: "新加坡 (UTC+8)" }));
+      });
+
+      expect(combobox).toHaveValue("新加坡 (UTC+8)");
+      expect(settingsPatchMock).toHaveBeenCalledWith({ pingTimeZoneId: "Asia/Singapore", pingCountryCode: "SG" });
     });
   });
 });

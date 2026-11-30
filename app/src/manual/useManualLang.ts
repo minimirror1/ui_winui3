@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
-import type { SupportedLanguage } from "@/i18n";
+import { toManualLanguage, type ManualLanguage } from "@/i18n";
 
-/** `i18n.language` is `ko`/`en` in this app, but narrows defensively to `ko` for anything else. */
-export function useManualLang(): SupportedLanguage {
+/** The manual's language for the current UI language — English for a UI language with no manual yet (zh). */
+export function useManualLang(): ManualLanguage {
   const { i18n } = useTranslation();
-  return i18n.language === "en" ? "en" : "ko";
+  return toManualLanguage(i18n.language);
 }

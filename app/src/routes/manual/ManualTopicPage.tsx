@@ -12,7 +12,7 @@ import { followSamePageAnchor } from "@/manual/samePageAnchor";
 import { highlightTermsForTopic } from "@/manual/search";
 import { buildToc } from "@/manual/toc";
 import { useManualLang } from "@/manual/useManualLang";
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { ManualShell } from "./ManualShell";
 
 export default function ManualTopicPage() {
@@ -26,7 +26,7 @@ export default function ManualTopicPage() {
   return <ManualTopicView topic={topic} lang={lang} />;
 }
 
-function ManualTopicView({ topic, lang }: { topic: Topic; lang: SupportedLanguage }) {
+function ManualTopicView({ topic, lang }: { topic: Topic; lang: ManualLanguage }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

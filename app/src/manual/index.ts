@@ -47,11 +47,11 @@ export { slugify, dedupeSlug } from "./slug";
 
 export { parseFrontmatter, type Frontmatter } from "./frontmatter";
 
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { getAllTopics } from "./loader";
 import { buildManifest, flattenManifest } from "./manifest";
 
 /** First topic in manifest order — `/manual` (no topic id) redirects here. */
-export function getFirstTopicId(lang: SupportedLanguage): string | undefined {
+export function getFirstTopicId(lang: ManualLanguage): string | undefined {
   return flattenManifest(buildManifest(getAllTopics(lang)))[0]?.id;
 }

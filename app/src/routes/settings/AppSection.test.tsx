@@ -62,6 +62,20 @@ describe("Settings — App section", () => {
     expect(settingsPatchMock).toHaveBeenCalledWith({ language: "en-US" });
   });
 
+  it("offers Simplified Chinese and persists zh-CN", async () => {
+    renderAppSection();
+    const select = screen.getByLabelText("언어") as HTMLSelectElement;
+    expect([...select.options].map((option) => option.textContent)).toEqual(["한국어", "English", "中文 (简体)"]);
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "zh-CN" } });
+    });
+
+    expect(i18n.language).toBe("zh");
+    expect(settingsPatchMock).toHaveBeenCalledWith({ language: "zh-CN" });
+    expect(screen.getByLabelText("语言")).toHaveValue("zh-CN");
+  });
+
   it("no longer renders the virtual-traffic toggle (moved to AdvancedSection)", () => {
     renderAppSection();
 

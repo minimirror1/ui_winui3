@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { parseFrontmatter, type Frontmatter } from "./frontmatter";
 import { renderTopic } from "./render";
 
@@ -151,7 +151,7 @@ export function parseTopic({ data, body }: Frontmatter, filename: string): Topic
   };
 }
 
-function loadLanguage(modules: Record<string, string>, lang: SupportedLanguage): Map<string, Topic> {
+function loadLanguage(modules: Record<string, string>, lang: ManualLanguage): Map<string, Topic> {
   const topics = new Map<string, Topic>();
   for (const [path, raw] of Object.entries(modules)) {
     const filename = path.replace(/^.*\//, "").replace(/\.md$/, "");
@@ -188,7 +188,7 @@ const SAME_TOPIC_ANCHOR_RE = /\]\(#([^\s)]+)\)/g;
 export function validateAnchors(
   topics: Map<string, Topic>,
   headingsByTopic: Map<string, Set<string>>,
-  lang: SupportedLanguage,
+  lang: ManualLanguage,
 ): void {
   for (const topic of topics.values()) {
     for (const keyword of topic.keywords) {
@@ -240,7 +240,7 @@ export function validateHeadingParity(
   }
 }
 
-function buildHeadingsByTopic(topics: Map<string, Topic>, lang: SupportedLanguage): Map<string, Set<string>> {
+function buildHeadingsByTopic(topics: Map<string, Topic>, lang: ManualLanguage): Map<string, Set<string>> {
   const headings = new Map<string, Set<string>>();
   for (const topic of topics.values()) {
     headings.set(
@@ -283,14 +283,14 @@ const enModules = import.meta.glob("./en/*.md", { query: "?raw", import: "defaul
   string
 >;
 
-const TOPICS_BY_LANG: Record<SupportedLanguage, Map<string, Topic>> = {
+const TOPICS_BY_LANG: Record<ManualLanguage, Map<string, Topic>> = {
   ko: loadLanguage(koModules, "ko"),
   en: loadLanguage(enModules, "en"),
 };
 
 validateParity(TOPICS_BY_LANG.ko, TOPICS_BY_LANG.en);
 
-const HEADINGS_BY_LANG: Record<SupportedLanguage, Map<string, Set<string>>> = {
+const HEADINGS_BY_LANG: Record<ManualLanguage, Map<string, Set<string>>> = {
   ko: buildHeadingsByTopic(TOPICS_BY_LANG.ko, "ko"),
   en: buildHeadingsByTopic(TOPICS_BY_LANG.en, "en"),
 };
@@ -299,16 +299,16 @@ validateAnchors(TOPICS_BY_LANG.ko, HEADINGS_BY_LANG.ko, "ko");
 validateAnchors(TOPICS_BY_LANG.en, HEADINGS_BY_LANG.en, "en");
 validateHeadingParity(HEADINGS_BY_LANG.ko, HEADINGS_BY_LANG.en, TOPICS_BY_LANG.ko.keys());
 
-export function getAllTopics(lang: SupportedLanguage): Topic[] {
+export function getAllTopics(lang: ManualLanguage): Topic[] {
   return [...TOPICS_BY_LANG[lang].values()];
 }
 
-export function getTopic(lang: SupportedLanguage, id: string): Topic | undefined {
+export function getTopic(lang: ManualLanguage, id: string): Topic | undefined {
   return TOPICS_BY_LANG[lang].get(id);
 }
 
 /** M2's F1 / `?` entry point — lowest `order` wins when several topics claim the same screen. */
-export function getTopicForScreen(lang: SupportedLanguage, screenKey: ScreenKey): Topic | undefined {
+export function getTopicForScreen(lang: ManualLanguage, screenKey: ScreenKey): Topic | undefined {
   const candidates = getAllTopics(lang).filter((topic) => topic.screens.includes(screenKey));
   candidates.sort((a, b) => a.order - b.order);
   return candidates[0];

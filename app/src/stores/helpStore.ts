@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import i18n from "@/i18n";
+import i18n, { toManualLanguage } from "@/i18n";
 import { getTopicForScreen, type ScreenKey } from "@/manual";
 
 /** `anchor` is a heading id inside the topic; the sheet scrolls to and flashes it on open. */
@@ -31,8 +31,7 @@ export const useHelpStore = create<HelpState>((set) => ({
       set((state) => ({ topicId: target.topicId, anchor, requestId: state.requestId + 1 }));
       return;
     }
-    const lang = i18n.language === "en" ? "en" : "ko";
-    const topic = getTopicForScreen(lang, target.screenKey);
+    const topic = getTopicForScreen(toManualLanguage(i18n.language), target.screenKey);
     if (topic) {
       set((state) => ({ topicId: topic.id, anchor, requestId: state.requestId + 1 }));
     }

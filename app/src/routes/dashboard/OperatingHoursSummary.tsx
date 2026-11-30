@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { CalendarClock, Clock, Cpu, Database, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { localeTag } from "@/i18n";
 import { backendGetSettings } from "@/ipc/backend";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import { opsLoadFromServer } from "@/ipc/operatingHours";
@@ -108,7 +109,7 @@ function whenText(at: number, now: Date, language: string, t: TFunction): string
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   if (at >= startOfToday) return t("Dashboard_Ops_When_Today", { time });
   if (at >= startOfToday - 86_400_000) return t("Dashboard_Ops_When_Yesterday", { time });
-  const date = new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }).format(at);
+  const date = new Intl.DateTimeFormat(localeTag(language), { month: "short", day: "numeric" }).format(at);
   return t("Dashboard_Ops_When_Date", { date, time });
 }
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { getTopic } from "./loader";
 import { renderTopic } from "./render";
 import {
@@ -19,7 +19,7 @@ import {
   troubleshootingForUpdate,
 } from "./troubleshootingLinks";
 
-function headingIds(lang: SupportedLanguage): Set<string> {
+function headingIds(lang: ManualLanguage): Set<string> {
   const topic = getTopic(lang, "troubleshooting");
   if (!topic) throw new Error(`no troubleshooting topic in ${lang}`);
   return new Set(renderTopic(topic.body, lang, topic.title).headings.map((heading) => heading.id));

@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from "@/i18n";
+import type { ManualLanguage } from "@/i18n";
 import { getAllTopics } from "./loader";
 
 export interface KeywordEntry {
@@ -43,7 +43,7 @@ function groupPriority(label: string): number {
 }
 
 /** Collates entries 가나다 (ko) / alphabetically (en), then buckets them by `groupLabel`. */
-export function groupKeywords(entries: KeywordEntry[], lang: SupportedLanguage): KeywordGroup[] {
+export function groupKeywords(entries: KeywordEntry[], lang: ManualLanguage): KeywordGroup[] {
   const collator = new Intl.Collator(lang === "en" ? "en" : "ko");
   const sorted = [...entries].sort((a, b) => collator.compare(a.keyword, b.keyword));
 
@@ -63,7 +63,7 @@ export function groupKeywords(entries: KeywordEntry[], lang: SupportedLanguage):
     .map(([label, groupEntries]) => ({ label, entries: groupEntries }));
 }
 
-export function buildKeywordEntries(lang: SupportedLanguage): KeywordEntry[] {
+export function buildKeywordEntries(lang: ManualLanguage): KeywordEntry[] {
   return getAllTopics(lang).flatMap((topic) =>
     topic.keywords.map((keyword) => ({
       keyword: keyword.word,
