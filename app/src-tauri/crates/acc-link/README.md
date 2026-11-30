@@ -70,6 +70,20 @@ become values:
   than bytes for a non-empty message). An empty message is `frag_cnt = 1, total_len = 0` and still
   passes. Later fragments of an open session are matched against its stored values as before. The
   clamp lives here rather than in `acc-xbee`, which forwards RF payloads untouched.
+- **A completed message is delivered once.** C#'s `CompleteMessage` removes the RX session and
+  nothing remembers the id, so a late duplicate fragment or a replayed full set rebuilt the
+  message and delivered it again. `SessionManager` now remembers each completed
+  `(source_address, msg_id)` for `COMPLETED_TTL_MS` (= `SESSION_TIMEOUT_MS`, 30 s: as long as
+  the sender's TX session can still retransmit it), at most `COMPLETED_CAPACITY` (256) entries,
+  oldest evicted first (HashMap + VecDeque, O(1) per fragment). Entries expire on the
+  `cleanup_expired_sessions` tick and lazily on lookup; `clear_all_sessions` forgets them. A data
+  fragment for a remembered pair, with no live session, is not stored: the receiver answers it
+  with `RxEvent::SendDone` alone (no `MessageReceived`) so a sender that missed the first DONE
+  stops waiting — the spec defines no DONE retry, and on the sender an extra DONE finds no TX
+  session and is ignored. `FragmentReceiver::duplicates_suppressed` counts these. Another
+  source's same `msg_id` is unaffected; after the window (or eviction) a reused id is a new
+  message. `RxEvent`/`DropReason` are unchanged. Pinned by `tests/completed_dedup.rs` and
+  `tests/loopback.rs::duplicates_and_a_replay_of_a_completed_message_deliver_once`.
 
 ## C# behaviour reproduced on purpose
 
@@ -99,10 +113,6 @@ become values:
 
 ## Known gaps, deferred
 
-- **A completed message can be delivered twice.** `CompleteMessage` removes the RX session and
-  nothing remembers the id, so a replayed full fragment set rebuilds and re-delivers it. Pinned
-  by `tests/loopback.rs::duplicates_within_a_session_are_ignored_but_a_replay_redelivers`.
-  De-duplication belongs with the response correlator in `acc-xbee`.
 - **Pacing, the cleanup tick, and the DONE wait are not driven here.** `acc-xbee` must send the
   plan with its delays, tick `cleanup_expired_sessions`, route `RxEvent`s between the two halves,
   and time out a send after `SESSION_TIMEOUT_MS`. `tests/loopback.rs` shows the wiring.

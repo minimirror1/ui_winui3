@@ -436,8 +436,8 @@ async fn a_lost_response_fragment_is_recovered_by_a_nack() {
 // `0x24`-`0x28`, and what is under test here is the correlation layer, not the device.
 
 /// A `0x27` ack frame — `[SrcId][TarId][Cmd][Status][PayloadLen LE]` + `path_len(2) + path +
-/// offset(4)` — already fragmented and wrapped as an RX Packet from the peer.
-fn chunk_ack_read(device_id: u8, path: &str, offset: u32) -> Vec<u8> {
+/// offset(4)` — already fragmented as the peer's `msg_id`-th message and wrapped as an RX Packet.
+fn chunk_ack_read(device_id: u8, msg_id: u16, path: &str, offset: u32) -> Vec<u8> {
     let mut payload = Vec::new();
     payload.extend_from_slice(&(path.len() as u16).to_le_bytes());
     payload.extend_from_slice(path.as_bytes());
@@ -452,7 +452,7 @@ fn chunk_ack_read(device_id: u8, path: &str, offset: u32) -> Vec<u8> {
     frame.extend_from_slice(&(payload.len() as u16).to_le_bytes());
     frame.extend_from_slice(&payload);
 
-    let fragments = support::fragments_of(&frame);
+    let fragments = support::fragments_with_msg_id(&frame, msg_id);
     assert_eq!(fragments.len(), 1, "an ack has to stay one fragment here");
     support::rx_packet_frame(&fragments[0], PEER_ADDRESS)
 }
@@ -465,8 +465,8 @@ fn stale_then_fresh_link(clock: &ManualClock, path: &str) -> ScriptedLink {
         [
             // The DONE for the request this test sends, so the send itself succeeds.
             (0, support::done_frame(1)),
-            (0, chunk_ack_read(DEVICE_ID, path, 0)),
-            (0, chunk_ack_read(DEVICE_ID, path, 4_083)),
+            (0, chunk_ack_read(DEVICE_ID, 1, path, 0)),
+            (0, chunk_ack_read(DEVICE_ID, 2, path, 4_083)),
         ],
     )
 }
@@ -540,7 +540,7 @@ async fn a_rejected_answer_does_not_end_the_query_as_a_silence() {
         clock.clone(),
         [
             (0, support::done_frame(1)),
-            (0, chunk_ack_read(DEVICE_ID, path, 0)),
+            (0, chunk_ack_read(DEVICE_ID, 1, path, 0)),
         ],
     );
     let mut service = SerialService::new(

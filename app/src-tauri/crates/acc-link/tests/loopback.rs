@@ -245,7 +245,7 @@ fn a_fragment_corrupted_on_the_air_is_retransmitted() {
 }
 
 #[test]
-fn duplicates_within_a_session_are_ignored_but_a_replay_redelivers() {
+fn duplicates_and_a_replay_of_a_completed_message_deliver_once() {
     let data = message(60);
     let mut sender = Node::new();
     let mut receiver = Node::new();
@@ -273,20 +273,66 @@ fn duplicates_within_a_session_are_ignored_but_a_replay_redelivers() {
         "the duplicate still counts"
     );
 
-    // Known gap, faithful to C#: `CompleteMessage` removes the RX session and nothing remembers
-    // it, so a full replay of the same msg_id builds a fresh session and delivers again.
-    for frame in &plan.fragments {
+    // A late duplicate and then a full replay of the completed msg_id: the receiver remembers
+    // it, answers each frame with DONE again and delivers nothing more.
+    let mut dones = 0;
+    for frame in std::iter::once(&plan.fragments[1]).chain(&plan.fragments) {
         let events = receiver
             .rx
             .process_rf_data(&mut receiver.sessions, frame, SENDER, 100);
+        dones += events
+            .iter()
+            .filter(|e| matches!(e, RxEvent::SendDone { .. }))
+            .count();
         pump(&mut sender, events, 100, &mut out);
     }
-    assert_eq!(out.messages, vec![data.clone(), data]);
+    assert_eq!(out.messages, vec![data]);
+    assert_eq!(dones, 1 + plan.fragments.len());
+    assert_eq!(receiver.rx.duplicates_suppressed(), 3);
     assert_eq!(
         out.done,
         vec![true],
-        "the second DONE finds no TX session, so the sender is unaffected"
+        "the extra DONEs find no TX session, so the sender is unaffected"
     );
+}
+
+#[test]
+fn a_sender_that_missed_done_is_released_by_a_re_sent_done() {
+    let data = message(60);
+    let mut sender = Node::new();
+    let mut receiver = Node::new();
+    let plan = sender
+        .tx
+        .begin_send(&mut sender.sessions, &data, 0)
+        .expect("60 bytes is within the limit");
+
+    // The message lands but its DONE is lost on the air.
+    let mut messages = 0;
+    for frame in &plan.fragments {
+        let events = receiver
+            .rx
+            .process_rf_data(&mut receiver.sessions, frame, SENDER, 0);
+        messages += events
+            .iter()
+            .filter(|e| matches!(e, RxEvent::MessageReceived { .. }))
+            .count();
+    }
+    assert_eq!(messages, 1);
+    assert_eq!(sender.sessions.session_counts(), (1, 0));
+
+    // The sender's last fragment shows up again (a retransmission or a radio-level retry): the
+    // receiver answers with DONE, which completes the sender's TX session.
+    let mut out = Outcome::default();
+    let events = receiver.rx.process_rf_data(
+        &mut receiver.sessions,
+        plan.fragments.last().unwrap(),
+        SENDER,
+        50,
+    );
+    pump(&mut sender, events, 50, &mut out);
+    assert!(out.messages.is_empty());
+    assert_eq!(out.done, vec![true]);
+    assert_eq!(sender.sessions.session_counts(), (0, 0));
 }
 
 #[test]

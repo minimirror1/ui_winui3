@@ -370,7 +370,17 @@ pub fn rx_packet_frame(rf_data: &[u8], source: u64) -> Vec<u8> {
 /// Fragment `message` the way a peer's transmitter would, with `msg_id` 1.
 #[must_use]
 pub fn fragments_of(message: &[u8]) -> Vec<Vec<u8>> {
+    fragments_with_msg_id(message, 1)
+}
+
+/// [`fragments_of`] as the peer's `msg_id`-th message. A peer numbers its messages, and the
+/// receiver treats a second message under a recently completed id as a replay.
+#[must_use]
+pub fn fragments_with_msg_id(message: &[u8], msg_id: u16) -> Vec<Vec<u8>> {
     let mut sessions = SessionManager::new();
+    for _ in 1..msg_id {
+        sessions.next_msg_id();
+    }
     let mut transmitter = FragmentTransmitter::new();
     transmitter
         .begin_send(&mut sessions, message, 0)

@@ -1,5 +1,5 @@
 //! Bounded, seeded stress tests for the fragment link: lossy/reordered/duplicated delivery with
-//! NACK recovery, two interleaved sources, msg_id wrap-around, and CRC-valid junk headers.
+//! NACK recovery and exactly-once delivery, two interleaved sources, msg_id wrap-around, and CRC-valid junk headers.
 //! Deterministic: a fixed splitmix64 seed per test, so any failure replays exactly.
 
 use acc_link::fragment::{
@@ -73,6 +73,7 @@ fn lossy_reordered_delivery_recovers_via_nack() {
         let mut rx = FragmentReceiver::new();
         let mut now = 0u64;
         let mut got = Vec::new();
+        let mut acked = 0;
 
         let mut air: Vec<Vec<u8>> = Vec::new();
         for f in &plan.fragments {
@@ -99,17 +100,27 @@ fn lossy_reordered_delivery_recovers_via_nack() {
                         assert!(missing.windows(2).all(|w| w[0] < w[1]), "lowest-first");
                     }
                     if let RxEvent::SendDone { msg_id, .. } = e {
-                        assert_eq!(tx.handle_done(&mut tx_sessions, *msg_id), Some(true));
+                        // The first DONE completes the TX session; re-sent ones find none.
+                        if tx.handle_done(&mut tx_sessions, *msg_id) == Some(true) {
+                            acked += 1;
+                        }
                     }
                 }
+                // Frames still in flight after completion are delivered to the receiver too:
+                // its completed-message memory must keep delivery exactly-once.
                 got.extend(delivered(&events));
-                if !got.is_empty() {
-                    // Frames still in flight after completion would be a replay, which the
-                    // README lists as a known gap (re-delivery; dedup lives in acc-xbee).
-                    break;
-                }
             }
             if !got.is_empty() {
+                // Then replay the whole set once more, as a confused radio might.
+                for f in &plan.fragments {
+                    let events = rx.process_rf_data(&mut rx_sessions, f, A, now);
+                    assert!(
+                        events
+                            .iter()
+                            .all(|e| matches!(e, RxEvent::SendDone { .. })),
+                        "iter {iter}: a replay only re-acknowledges"
+                    );
+                }
                 break;
             }
             rounds += 1;
@@ -140,8 +151,10 @@ fn lossy_reordered_delivery_recovers_via_nack() {
                 other => panic!("iter {iter}: unexpected {other:?}"),
             }
         }
-        assert_eq!(got, vec![(A, data)], "iter {iter}");
+        assert_eq!(got, vec![(A, data)], "iter {iter}: exactly once");
+        assert_eq!(acked, 1, "iter {iter}");
         assert_eq!(rx_sessions.session_counts(), (0, 0));
+        assert_eq!(rx_sessions.completed_count(), 1);
         assert_eq!(tx_sessions.session_counts(), (0, 0));
     }
 }
@@ -245,6 +258,7 @@ fn junk_frames_never_panic_and_sessions_expire() {
         let src = if rng.below(2) == 0 { A } else { B };
         let _ = rx.process_rf_data(&mut sessions, &frame, src, i / 100);
         opened_max = opened_max.max(sessions.session_counts().1);
+        assert!(sessions.completed_count() <= acc_link::session::COMPLETED_CAPACITY);
     }
     assert!(
         opened_max > 0,
@@ -254,6 +268,7 @@ fn junk_frames_never_panic_and_sessions_expire() {
     let late = 20_000 / 100 + SESSION_TIMEOUT_MS + 1;
     sessions.cleanup_expired_sessions(late);
     assert_eq!(sessions.session_counts(), (0, 0));
+    assert_eq!(sessions.completed_count(), 0);
 }
 
 /// A NACK naming arbitrary indices (out of range, duplicated) only resends real fragments.

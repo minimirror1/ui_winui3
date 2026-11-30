@@ -6,8 +6,12 @@
 //! * The 500 ms `System.Threading.Timer` and its two events become
 //!   [`SessionManager::cleanup_expired_sessions`], which the caller ticks and which returns the
 //!   timeouts that fired instead of invoking them.
+//!
+//! One addition C# lacks: a bounded memory of completed `(source_address, msg_id)` pairs, so a
+//! late duplicate or a replayed fragment set is not reassembled and delivered a second time.
+//! Entries live [`COMPLETED_TTL_MS`], at most [`COMPLETED_CAPACITY`] at once (oldest evicted).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::fragment::{FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 
@@ -16,6 +20,13 @@ pub type Millis = u64;
 
 /// How often C# runs its cleanup timer; callers should tick at the same cadence.
 pub const CLEANUP_INTERVAL_MS: u64 = 500;
+
+/// How long a completed `(source_address, msg_id)` is remembered: as long as the sender keeps
+/// the TX session that could still be retransmitting it.
+pub const COMPLETED_TTL_MS: u64 = SESSION_TIMEOUT_MS;
+
+/// Most completed messages remembered at once; the oldest is evicted to make room.
+pub const COMPLETED_CAPACITY: usize = 256;
 
 /// Sender-side session (`TxSession`).
 #[derive(Debug, Clone)]
@@ -87,6 +98,11 @@ pub struct SessionManager {
     tx_sessions: BTreeMap<u16, TxSession>,
     rx_sessions: BTreeMap<(u64, u16), RxSession>,
     next_msg_id: u16,
+    /// Completion time per `(source_address, msg_id)`; the latest one when a key recurs.
+    completed: HashMap<(u64, u16), Millis>,
+    /// Completion order, oldest first. Every `completed` entry has a matching element here;
+    /// an element whose time no longer matches the map is a superseded leftover.
+    completed_order: VecDeque<((u64, u16), Millis)>,
 }
 
 impl Default for SessionManager {
@@ -103,6 +119,8 @@ impl SessionManager {
             tx_sessions: BTreeMap::new(),
             rx_sessions: BTreeMap::new(),
             next_msg_id: 1,
+            completed: HashMap::new(),
+            completed_order: VecDeque::new(),
         }
     }
 
@@ -291,6 +309,8 @@ impl SessionManager {
             }
         }
 
+        self.prune_completed(now);
+
         let tx_keys: Vec<u16> = self.tx_sessions.keys().copied().collect();
         for msg_id in tx_keys {
             let Some(session) = self.tx_sessions.get(&msg_id) else {
@@ -305,10 +325,57 @@ impl SessionManager {
         timeouts
     }
 
-    /// `ClearAllSessions` — completes every TX session with `false` and drops every RX session.
+    /// `ClearAllSessions` — completes every TX session with `false` and drops every RX session,
+    /// along with the memory of completed messages.
     pub fn clear_all_sessions(&mut self) {
         self.tx_sessions.clear();
         self.rx_sessions.clear();
+        self.completed.clear();
+        self.completed_order.clear();
+    }
+
+    /// Remember that `(source_address, msg_id)` was just delivered.
+    pub fn mark_rx_completed(&mut self, msg_id: u16, source_address: u64, now: Millis) {
+        self.prune_completed(now);
+        while self.completed_order.len() >= COMPLETED_CAPACITY {
+            self.pop_oldest_completed();
+        }
+        let key = (source_address, msg_id);
+        self.completed.insert(key, now);
+        self.completed_order.push_back((key, now));
+    }
+
+    /// Whether `(source_address, msg_id)` completed within the last [`COMPLETED_TTL_MS`].
+    #[must_use]
+    pub fn is_recently_completed(&self, msg_id: u16, source_address: u64, now: Millis) -> bool {
+        self.completed
+            .get(&(source_address, msg_id))
+            .is_some_and(|at| now.saturating_sub(*at) <= COMPLETED_TTL_MS)
+    }
+
+    /// Completed messages currently remembered.
+    #[must_use]
+    pub fn completed_count(&self) -> usize {
+        self.completed.len()
+    }
+
+    /// Drop remembered completions older than [`COMPLETED_TTL_MS`].
+    fn prune_completed(&mut self, now: Millis) {
+        while self
+            .completed_order
+            .front()
+            .is_some_and(|(_, at)| now.saturating_sub(*at) > COMPLETED_TTL_MS)
+        {
+            self.pop_oldest_completed();
+        }
+    }
+
+    fn pop_oldest_completed(&mut self) {
+        if let Some((key, at)) = self.completed_order.pop_front() {
+            if self.completed.get(&key) == Some(&at) {
+                self.completed.remove(&key);
+            }
+        }
     }
 
     /// `GetSessionCounts` — `(tx, rx)`.

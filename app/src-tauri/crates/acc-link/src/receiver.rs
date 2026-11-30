@@ -138,8 +138,10 @@ pub enum RxEvent {
         /// Encoded NACK frame.
         frame: Vec<u8>,
     },
-    /// Send `frame` to acknowledge a fully received message. Always immediately followed by
-    /// [`RxEvent::MessageReceived`].
+    /// Send `frame` to acknowledge a fully received message. Followed immediately by
+    /// [`RxEvent::MessageReceived`] when the message has just completed; on its own when a
+    /// fragment of an already delivered message arrives again (the sender may have missed the
+    /// first DONE).
     SendDone {
         /// Where to send it.
         dest_address: u64,
@@ -166,6 +168,7 @@ pub struct FragmentReceiver {
     crc_failures: u32,
     nacks_sent: u32,
     messages_completed: u32,
+    duplicates_suppressed: u32,
 }
 
 impl FragmentReceiver {
@@ -199,12 +202,20 @@ impl FragmentReceiver {
         self.messages_completed
     }
 
+    /// Fragments of an already completed message that were answered with DONE again instead
+    /// of being reassembled.
+    #[must_use]
+    pub fn duplicates_suppressed(&self) -> u32 {
+        self.duplicates_suppressed
+    }
+
     /// `ResetStats`.
     pub fn reset_stats(&mut self) {
         self.total_fragments_received = 0;
         self.crc_failures = 0;
         self.nacks_sent = 0;
         self.messages_completed = 0;
+        self.duplicates_suppressed = 0;
     }
 
     /// `ProcessRfData` — dispatch one RF payload on its type byte.
@@ -294,6 +305,21 @@ impl FragmentReceiver {
             return events;
         }
 
+        // A fragment of a message this source already delivered within the window: a late
+        // duplicate or a replay. Acknowledge again so a sender that missed the first DONE stops,
+        // but never reassemble or deliver it twice.
+        if sessions.rx_session(header.msg_id, source_address).is_none()
+            && sessions.is_recently_completed(header.msg_id, source_address, now)
+        {
+            self.duplicates_suppressed += 1;
+            events.push(RxEvent::SendDone {
+                dest_address: source_address,
+                msg_id: header.msg_id,
+                frame: done::to_bytes(header.msg_id),
+            });
+            return events;
+        }
+
         // The header is untrusted wire input and the first fragment fixes the session's shape,
         // so vet it before a session (and later a `total_len` buffer) exists. Fragments for an
         // existing session are still matched against the stored, already vetted values.
@@ -337,7 +363,7 @@ impl FragmentReceiver {
         }
 
         if sessions.is_rx_complete(header.msg_id, source_address) {
-            self.complete_message(sessions, header.msg_id, source_address, &mut events);
+            self.complete_message(sessions, header.msg_id, source_address, now, &mut events);
         } else if i32::from(header.frag_idx) == i32::from(header.frag_cnt) - 1 {
             // Last fragment arrived with holes behind it — NACK without waiting for the timeout.
             self.send_nack(sessions, header.msg_id, source_address, &mut events);
@@ -352,6 +378,7 @@ impl FragmentReceiver {
         sessions: &mut SessionManager,
         msg_id: u16,
         source_address: u64,
+        now: Millis,
         events: &mut Vec<RxEvent>,
     ) {
         let Some(data) = sessions.reassemble_message(msg_id, source_address) else {
@@ -368,6 +395,7 @@ impl FragmentReceiver {
         });
 
         sessions.remove_rx_session(msg_id, source_address);
+        sessions.mark_rx_completed(msg_id, source_address, now);
 
         events.push(RxEvent::MessageReceived {
             data,
