@@ -87,7 +87,7 @@ function hslToRgba(h: number, s: number, l: number): Rgba {
   return { r: f(0) * 255, g: f(8) * 255, b: f(4) * 255, a: 1 };
 }
 
-/** The color forms `app.css` uses: `hsl(h s% l%)`, `#rrggbb`, `rgb[a](r, g, b[, a])`. */
+/** The color forms `app.css` uses: `hsl(h s% l%)`, `#rrggbb`, `rgb[a](r, g, b[, a])`, `rgb(r g b / a)`. */
 function parseColor(value: string, vars: Map<string, string>): Rgba {
   const text = substituteVars(value, vars).trim();
   const hsl = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)$/.exec(text);
@@ -102,6 +102,10 @@ function parseColor(value: string, vars: Map<string, string>): Rgba {
   const rgb = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(text);
   if (rgb) {
     return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]), a: rgb[4] === undefined ? 1 : Number(rgb[4]) };
+  }
+  const rgbSlash = /^rgb\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\/\s*([\d.]+)\s*\)$/.exec(text);
+  if (rgbSlash) {
+    return { r: Number(rgbSlash[1]), g: Number(rgbSlash[2]), b: Number(rgbSlash[3]), a: Number(rgbSlash[4]) };
   }
   throw new Error(`"${value}" is not a color form app.css uses (got "${text}")`);
 }
@@ -795,18 +799,44 @@ describe("theme tokens: surface hierarchy, title-bar pill, selected nav row (t19
     expect(stripComments(APP_CSS)).toMatch(/\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
   });
 
-  it("gives a scrolling dialog body CSS-only edge shadows in both themes (t19-c14b)", () => {
+  it("gives dialog bodies, the toast strip and the wizard body one CSS-only scroll-edge recipe (t19-c14b, c24b)", () => {
     for (const theme of THEMES) {
       expect(themeVars(APP_CSS, theme).get("--scroll-shadow"), theme).toMatch(/rgb\(/);
     }
-    const body = ruleBody(APP_CSS, "[data-dialog-body]") ?? "";
+    const body = ruleBody(APP_CSS, "[data-dialog-body],\n  [data-toast-scroll],\n  [data-wizard-body]") ?? "";
     const background = declarations(body).get("background") ?? "";
-    // Covers in the panel colour scroll with the content; the fades stay on the box edges.
-    expect(background.match(/hsl\(var\(--background\)\)/g)).toHaveLength(2);
+    // Covers in the surface colour scroll with the content; the hairlines and fades stay on the box edges.
+    expect(background.match(/hsl\(var\(--scroll-surface\)\)/g)).toHaveLength(2);
     expect(background.match(/no-repeat local/g)).toHaveLength(2);
     expect(background.match(/var\(--scroll-shadow\)/g)).toHaveLength(2);
-    expect(background.match(/no-repeat scroll/g)).toHaveLength(2);
-    expect(declarations(body).get("background-color")).toBe("hsl(var(--background))");
+    expect(background.match(/100% 1px no-repeat scroll/g)).toHaveLength(2);
+    expect(background.match(/no-repeat scroll/g)).toHaveLength(4);
+    expect(declarations(body).get("background-color")).toBe("hsl(var(--scroll-surface))");
+    for (const [selector, surface] of [
+      ["data-dialog-body", "background"],
+      ["data-toast-scroll", "canvas"],
+      ["data-wizard-body", "card"],
+    ]) {
+      expect(stripComments(APP_CSS)).toMatch(new RegExp(`\\[${selector}\\]\\s*\\{\\s*--scroll-surface:\\s*var\\(--${surface}\\);\\s*\\}`));
+    }
+  });
+
+  // At the fade's darkest point (the box edge) the first row's text sits on --scroll-shadow over the surface. Text,
+  // muted text included, keeps AA there, and the fade stays a hint (≤ 1.2:1 against the bare surface), not a band.
+  it.each(THEMES)("keeps first-row text readable under the scroll fade's darkest point (%s, t19-c24b)", (theme) => {
+    for (const surface of [CARD, BACKGROUND, PAGE_CANVAS]) {
+      for (const text of [FOREGROUND, MUTED_FOREGROUND]) {
+        const ratio = contrast(APP_CSS, theme, text, "var(--scroll-shadow)", { under: surface });
+        expect(ratio, `${text} on ${surface}`).toBeGreaterThanOrEqual(TEXT_AA);
+      }
+      expect(contrast(APP_CSS, theme, "var(--scroll-shadow)", surface), surface).toBeLessThanOrEqual(1.2);
+    }
+  });
+
+  it("rejects the pre-c24b light fade (0.12): muted text drops to 4.2:1 and the edge reads as a 1.29:1 band", () => {
+    const light = APP_CSS.replace("--scroll-shadow: rgb(16 16 24 / 0.04)", "--scroll-shadow: rgb(16 16 24 / 0.12)");
+    expect(contrast(light, "light", MUTED_FOREGROUND, "var(--scroll-shadow)", { under: CARD })).toBeLessThan(TEXT_AA);
+    expect(contrast(light, "light", "var(--scroll-shadow)", CARD)).toBeGreaterThan(1.2);
   });
 
   it("is rejected for the pre-fix flat surfaces (--card equal to the page in both themes)", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check as CheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -176,7 +176,6 @@ export function WizardFrame({
               ref={bodyRef}
               data-wizard-body=""
               className="-mx-6 -my-1 min-h-0 space-y-4 overflow-y-auto px-6 py-1"
-              style={SCROLL_SHADOWS}
             >
               {children}
             </div>
@@ -207,19 +206,6 @@ export function WizardFrame({
     </div>
   );
 }
-
-/**
- * Scroll shadows on the step body (same recipe and `--scroll-shadow` token as `[data-dialog-body]`, over `--card`):
- * `local` covers move with the content and hide the `scroll` fades at an edge that has nothing past it.
- */
-const SCROLL_SHADOWS: CSSProperties = {
-  background: [
-    "linear-gradient(hsl(var(--card)) 40%, transparent) top / 100% 1.25rem no-repeat local",
-    "linear-gradient(transparent, hsl(var(--card)) 60%) bottom / 100% 1.25rem no-repeat local",
-    "linear-gradient(var(--scroll-shadow), transparent) top / 100% 0.5rem no-repeat scroll",
-    "linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll",
-  ].join(", "),
-};
 
 /**
  * Keeps a newly shown error in sight inside the scrolling step body: a `role="alert"` block that

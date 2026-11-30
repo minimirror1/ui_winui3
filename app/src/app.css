@@ -119,8 +119,11 @@
   /* Surface elevation (`shadow-surface` / `shadow-surface-hover` via @theme inline). */
   --elevation-surface: 0 1px 2px 0 rgb(16 16 24 / 0.06), 0 1px 3px 0 rgb(16 16 24 / 0.05);
   --elevation-surface-hover: 0 4px 10px -2px rgb(16 16 24 / 0.1), 0 2px 4px -2px rgb(16 16 24 / 0.06);
-  /* Edge fade on a scrolling dialog body (`[data-dialog-body]` below). */
-  --scroll-shadow: rgb(16 16 24 / 0.12);
+  /*
+   * Edge fade on a scrolling body (dialog, toast strip, wizard step — the shared rule below): a soft 8 px fade plus a
+   * 1 px `--border` hairline. Muted text at the fade's darkest point stays ≥ 4.5:1 (theme-contrast test).
+   */
+  --scroll-shadow: rgb(16 16 24 / 0.04);
 
   /*
    * MainWindow.xaml.cs RxActiveTrafficBrush / TxActiveTrafficBrush / ServerOnlineBrush /
@@ -331,7 +334,7 @@
   --serial-rx: 155 42% 60%;
   --elevation-surface: 0 1px 2px 0 rgb(0 0 0 / 0.5);
   --elevation-surface-hover: 0 4px 12px -2px rgb(0 0 0 / 0.6);
-  --scroll-shadow: rgb(0 0 0 / 0.7);
+  --scroll-shadow: rgb(0 0 0 / 0.3);
   /* MainWindow.xaml.cs DarkInactiveTrafficBrush; the active dots follow --tone-active. */
   --traffic-idle: #737373;
   /* ThemeAwareBrushes.NeutralBrush — dark. WinUI alpha 92/255 white was 3.3:1 as badge/PowerTab
@@ -487,27 +490,33 @@ body {
   }
 
   /*
-   * Scroll shadows on a dialog body (t19-c14b), CSS only: two `--background` covers scroll with the
-   * content (`local`) and two `--scroll-shadow` fades stay on the box edges (`scroll`). At the top the
-   * cover sits on the top fade, at the bottom on the bottom one, so a fade shows only on a side with
+   * Scroll shadows (t19-c14b; one recipe since t19-c24b), CSS only: two `--scroll-surface` covers scroll with the
+   * content (`local`); a 1 px `--border` hairline and a `--scroll-shadow` fade stay on each box edge (`scroll`). At
+   * the top the cover sits on the top edge, at the bottom on the bottom one, so an edge shows only on a side with
    * more content past it, and a body that does not overflow shows none. Backgrounds only: no layout shift.
    */
-  [data-dialog-body] {
+  [data-dialog-body],
+  [data-toast-scroll],
+  [data-wizard-body] {
     background:
-      linear-gradient(hsl(var(--background)) 40%, transparent) top / 100% 1.25rem no-repeat local,
-      linear-gradient(transparent, hsl(var(--background)) 60%) bottom / 100% 1.25rem no-repeat local,
+      linear-gradient(hsl(var(--scroll-surface)) 40%, transparent) top / 100% 1.25rem no-repeat local,
+      linear-gradient(transparent, hsl(var(--scroll-surface)) 60%) bottom / 100% 1.25rem no-repeat local,
+      linear-gradient(hsl(var(--border)), hsl(var(--border))) top / 100% 1px no-repeat scroll,
+      linear-gradient(hsl(var(--border)), hsl(var(--border))) bottom / 100% 1px no-repeat scroll,
       linear-gradient(var(--scroll-shadow), transparent) top / 100% 0.5rem no-repeat scroll,
       linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll;
-    background-color: hsl(var(--background));
+    background-color: hsl(var(--scroll-surface));
   }
-  /* The same fades on the docked toast strip once it hits its 96 px cap (t19-c19b), over --canvas. */
+  [data-dialog-body] {
+    --scroll-surface: var(--background);
+  }
+  /* The docked toast strip once it hits its 96 px cap (t19-c19b), over --canvas. */
   [data-toast-scroll] {
-    background:
-      linear-gradient(hsl(var(--canvas)) 40%, transparent) top / 100% 1.25rem no-repeat local,
-      linear-gradient(transparent, hsl(var(--canvas)) 60%) bottom / 100% 1.25rem no-repeat local,
-      linear-gradient(var(--scroll-shadow), transparent) top / 100% 0.5rem no-repeat scroll,
-      linear-gradient(transparent, var(--scroll-shadow)) bottom / 100% 0.5rem no-repeat scroll;
-    background-color: hsl(var(--canvas));
+    --scroll-surface: var(--canvas);
+  }
+  /* The server wizard's step body (t19-c23b), inside its --card. */
+  [data-wizard-body] {
+    --scroll-surface: var(--card);
   }
   /* A focusable raised surface itself (a device card root) sits on its parent: take the parent's halo. */
   .bg-card:focus-visible,
