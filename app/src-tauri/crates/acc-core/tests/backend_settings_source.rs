@@ -106,7 +106,7 @@ fn backend_settings_save_and_load_round_trips_server_object_catalog() {
 fn backend_settings_save_does_not_write_an_api_key_to_json() {
     let (_directory, paths) = temp_paths();
     let settings = BackendSettings {
-        bearer_token: "bearer-token-is-persisted".to_owned(),
+        bearer_token: "bearer-token-is-not-in-the-json".to_owned(),
         ..BackendSettings::default()
     };
 
@@ -116,7 +116,8 @@ fn backend_settings_save_does_not_write_an_api_key_to_json() {
 
     let json = fs::read_to_string(paths.backend_settings_file()).expect("the written file");
     assert!(!json.to_lowercase().contains("apikey"), "{json}");
-    assert!(json.contains("bearer-token-is-persisted"));
+    // Audit I7: the bearer token goes to the secret store too (tests/backend_bearer_token_store.rs).
+    assert!(!json.contains("bearer-token-is-not-in-the-json"), "{json}");
 }
 
 /// `BackendSettings_SaveAndLoad_UsesCredentialStoreForApiKey`, with the credential store the

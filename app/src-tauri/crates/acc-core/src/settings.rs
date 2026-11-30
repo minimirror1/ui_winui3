@@ -13,7 +13,9 @@
 //! thing, and both mean 115200.
 //!
 //! The API key is absent from both models on purpose: it lives in [`crate::secret`], so it is
-//! structurally impossible to write it into either file.
+//! structurally impossible to write it into either file. The bearer token is in
+//! [`BackendSettings`] (the app edits it with the other backend fields) but is persisted to the
+//! same encrypted store under [`BEARER_TOKEN_SECRET`]; the DTO always writes it as `""`.
 //!
 //! A full load, as `SettingsService.Load` does it:
 //!
@@ -37,6 +39,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::secret::{ApiKeyError, ApiKeyStore, KeyringApiKeyStore, BEARER_TOKEN_SECRET};
 use crate::timezone;
 
 /// `SettingsService.ThemeDefault` — also what any unrecognised theme normalises to.
@@ -82,6 +85,10 @@ pub enum SettingsError {
     /// The settings could not be turned into JSON.
     #[error("failed to serialize settings: {0}")]
     Serialize(#[from] serde_json::Error),
+    /// The bearer token could not be stored in (or deleted from) the secret store. Nothing was
+    /// written to the settings file: the token is never written there in clear text instead.
+    #[error("failed to write the backend bearer token to the secret store: {0}")]
+    Secret(#[source] ApiKeyError),
 }
 
 /// Why [`AppSettings::load_reporting`] / [`BackendSettings::load_reporting`] fell back to the
@@ -357,7 +364,9 @@ pub struct BackendSettings {
     pub is_sync_enabled: bool,
     /// `BackendBaseUrl`.
     pub base_url: String,
-    /// `BackendBearerToken`. Persisted in clear text, as in WinUI.
+    /// `BackendBearerToken`. Held in clear text in memory only: [`BackendSettings::save`] puts it
+    /// in the secret store under [`BEARER_TOKEN_SECRET`] (WinUI kept it in the JSON file; a file
+    /// still carrying it is migrated on load).
     pub bearer_token: String,
     /// `BackendStoreId`.
     pub store_id: String,
@@ -404,37 +413,126 @@ impl Default for BackendSettings {
 
 impl BackendSettings {
     /// `SettingsService.LoadBackendSettings` — a missing, unreadable or corrupt file yields the
-    /// defaults.
+    /// defaults. The bearer token comes from the secret store next to `path`
+    /// ([`BackendSettings::bearer_token_store`]); see [`BackendSettings::load_with`].
     pub fn load(path: &Path) -> Self {
-        let mut settings = Self::default();
-        let Ok(json) = fs::read_to_string(path) else {
-            return settings;
-        };
-        let Ok(file) = serde_json::from_str::<BackendSettingsFile>(&json) else {
-            return settings;
-        };
+        Self::load_with(path, &Self::bearer_token_store(path))
+    }
 
-        settings.apply(file);
-        settings
+    /// [`BackendSettings::load`] with an explicit bearer token store.
+    ///
+    /// A file that still holds a clear-text `backendBearerToken` (WinUI, or a build before audit
+    /// I7) is migrated: the token is saved to `store` and, only once that succeeded, the file is
+    /// rewritten without it. If the store refuses it, the file is left untouched (so the token is
+    /// not lost), the token is still used for this session, and a warning is logged; the next
+    /// load retries. A store that cannot be read yields an empty token and a warning.
+    pub fn load_with(path: &Path, store: &dyn ApiKeyStore) -> Self {
+        let file = fs::read_to_string(path)
+            .ok()
+            .and_then(|json| serde_json::from_str::<BackendSettingsFile>(&json).ok());
+        Self::from_file(path, file, store)
     }
 
     /// [`BackendSettings::load`] with the corrupt-file handling of [`AppSettings::load_reporting`].
     pub fn load_reporting(path: &Path) -> (Self, Option<SettingsRecovery>) {
-        let mut settings = Self::default();
+        Self::load_reporting_with(path, &Self::bearer_token_store(path))
+    }
+
+    /// [`BackendSettings::load_reporting`] with an explicit bearer token store, as
+    /// [`BackendSettings::load_with`].
+    pub fn load_reporting_with(
+        path: &Path,
+        store: &dyn ApiKeyStore,
+    ) -> (Self, Option<SettingsRecovery>) {
         match read_json_file::<BackendSettingsFile>(path) {
-            Ok(Some(file)) => {
-                settings.apply(file);
-                (settings, None)
+            Ok(file) => (Self::from_file(path, file, store), None),
+            Err(failure) => {
+                let recovery = recover(path, failure);
+                (Self::from_file(path, None, store), Some(recovery))
             }
-            Ok(None) => (settings, None),
-            Err(failure) => (settings, Some(recover(path, failure))),
         }
     }
 
     /// `SettingsService.SaveBackendSettings`, creating the directory first. Atomic, as
-    /// [`AppSettings::save`].
+    /// [`AppSettings::save`]. The bearer token goes to the secret store next to `path`; see
+    /// [`BackendSettings::save_with`].
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        self.save_with(path, &Self::bearer_token_store(path))
+    }
+
+    /// [`BackendSettings::save`] with an explicit bearer token store.
+    ///
+    /// The token is stored first (a blank one deletes the stored secret) and the JSON — which
+    /// always carries `"backendBearerToken": ""` — only afterwards. If the store fails, nothing is
+    /// written and [`SettingsError::Secret`] is returned: there is no clear-text fallback, and a
+    /// legacy file whose migration failed keeps its token. If the store succeeds but the JSON
+    /// write fails, the store already holds the new token while the file keeps the old fields.
+    pub fn save_with(&self, path: &Path, store: &dyn ApiKeyStore) -> Result<(), SettingsError> {
+        store
+            .save(&self.bearer_token)
+            .map_err(SettingsError::Secret)?;
         write_json_atomic(path, &BackendSettingsFile::from(self))
+    }
+
+    /// The platform secret store for the bearer token of the settings file at `path`: the
+    /// Windows Credential Manager, or the encrypted file store under `path`'s directory (the data
+    /// root, where the API key's store lives too).
+    pub fn bearer_token_store(path: &Path) -> KeyringApiKeyStore {
+        KeyringApiKeyStore::for_secret(
+            BEARER_TOKEN_SECRET,
+            path.parent().unwrap_or_else(|| Path::new("")),
+        )
+    }
+
+    /// The defaults with `file` applied, and the bearer token resolved: a legacy clear-text
+    /// token from the file (migrated), else the one in `store`.
+    fn from_file(path: &Path, file: Option<BackendSettingsFile>, store: &dyn ApiKeyStore) -> Self {
+        let mut settings = Self::default();
+        let mut legacy_token = None;
+        if let Some(mut file) = file {
+            legacy_token = file
+                .backend_bearer_token
+                .take()
+                .filter(|token| !token.trim().is_empty());
+            settings.apply(file);
+        }
+
+        settings.bearer_token = match legacy_token {
+            Some(token) => {
+                settings.migrate_legacy_bearer_token(path, &token, store);
+                token
+            }
+            None => store.load().unwrap_or_else(|error| {
+                tracing::warn!(
+                    error = %error,
+                    "settings: backend bearer token could not be read from the secret store"
+                );
+                String::new()
+            }),
+        };
+        settings
+    }
+
+    /// Moves a clear-text token from the file into `store`, then rewrites the file without it.
+    /// The file is touched only after the store accepted the token.
+    fn migrate_legacy_bearer_token(&self, path: &Path, token: &str, store: &dyn ApiKeyStore) {
+        if let Err(error) = store.save(token) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %error,
+                "settings: legacy backend bearer token could not be moved to the secret store; \
+                 the settings file keeps it until the next attempt"
+            );
+            return;
+        }
+        if let Err(error) = write_json_atomic(path, &BackendSettingsFile::from(self)) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %error,
+                "settings: legacy backend bearer token is in the secret store, but the settings \
+                 file could not be rewritten without it"
+            );
+        }
     }
 
     /// Writes a loaded file over the defaults, in the C# assignment order.
@@ -443,7 +541,7 @@ impl BackendSettings {
         // *off* and drops the interval to 0 rather than keeping the defaults. Reproduced.
         self.is_sync_enabled = file.is_backend_sync_enabled;
         keep_default(&mut self.base_url, file.backend_base_url);
-        keep_default(&mut self.bearer_token, file.backend_bearer_token);
+        // `bearer_token` is resolved by `from_file`: legacy file value or the secret store.
         keep_default(&mut self.store_id, file.backend_store_id);
         keep_default(&mut self.store_name, file.backend_store_name);
         keep_default(
@@ -482,7 +580,9 @@ impl From<&BackendSettings> for BackendSettingsFile {
         Self {
             is_backend_sync_enabled: settings.is_sync_enabled,
             backend_base_url: Some(settings.base_url.clone()),
-            backend_bearer_token: Some(settings.bearer_token.clone()),
+            // Never the token: it lives in the secret store. The key stays (empty) so the file
+            // keeps the WinUI shape.
+            backend_bearer_token: Some(String::new()),
             backend_store_id: Some(settings.store_id.clone()),
             backend_store_name: Some(settings.store_name.clone()),
             backend_store_country_code: Some(settings.store_country_code.clone()),
@@ -609,7 +709,7 @@ pub fn corrupt_backup_path(path: &Path) -> PathBuf {
 /// file, and the defaults the app now runs on can never be saved over the original.
 ///
 /// The log carries the path and the error *kind* only — a serde message can quote file content,
-/// and backend-settings.json holds the bearer token.
+/// and a legacy backend-settings.json can still hold the bearer token.
 fn recover(path: &Path, failure: ReadFailure) -> SettingsRecovery {
     let (reason, error_kind) = match &failure {
         ReadFailure::Corrupt(error) => (SettingsRecoveryReason::Corrupt, format!("{:?}", error.classify())),

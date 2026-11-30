@@ -1,4 +1,8 @@
-//! The backend API key, kept out of the settings JSON.
+//! The backend API key and bearer token, kept out of the settings JSON.
+//!
+//! Both secrets use the same machinery, each under its own [`SecretIdentity`]:
+//! [`API_KEY_SECRET`] (unchanged since WinUI) and [`BEARER_TOKEN_SECRET`] (audit I7 — the token
+//! used to sit in `backend-settings.json` in clear text; see `settings.rs` for the migration).
 //!
 //! Port of `legacy-winui/.../Infrastructure/BackendApiKeyStore.cs`. WinUI uses the WinRT
 //! `PasswordVault`, which writes into the Windows Credential Manager; `keyring` with the
@@ -24,13 +28,54 @@ use std::sync::Mutex;
 #[cfg(unix)]
 mod file;
 #[cfg(unix)]
-pub use file::{FileApiKeyStore, API_KEY_FILE, INSTALL_KEY_FILE, SECRETS_DIR};
+pub use file::{FileApiKeyStore, API_KEY_FILE, BEARER_TOKEN_FILE, INSTALL_KEY_FILE, SECRETS_DIR};
 
 /// `BackendApiKeyStore.ResourceName` — must not change, or saved keys become unreachable.
 pub const API_KEY_SERVICE: &str = "AnimatronicsControlCenter.BackendApi";
 
 /// `BackendApiKeyStore.UserName`.
 pub const API_KEY_ACCOUNT: &str = "X-API-Key";
+
+/// Where one secret lives: its Credential Manager coordinates on Windows, its encrypted file
+/// (name, header, HKDF info) under `<data_dir>/.secrets` elsewhere. Distinct identities never share
+/// a credential or a file, and a file of one identity does not decrypt as another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecretIdentity {
+    /// Windows credential service.
+    pub service: &'static str,
+    /// Windows credential account (target name is `{account}.{service}`).
+    pub account: &'static str,
+    /// File name under `<data_dir>/.secrets` (Unix).
+    pub file_name: &'static str,
+    /// File header and AEAD associated data (Unix).
+    pub magic: &'static [u8],
+    /// HKDF `info`, so each secret is encrypted under its own derived key (Unix).
+    pub hkdf_info: &'static [u8],
+    /// Windows: store the UTF-8 bytes instead of the UTF-16 password `keyring` writes by default.
+    /// UTF-16 is what WinUI's `PasswordVault` wrote for the API key, so that one must keep it;
+    /// UTF-8 doubles the room a long bearer token (JWT) gets in the 2560-byte credential blob.
+    pub windows_utf8: bool,
+}
+
+/// The API key — storage location and format unchanged (no migration).
+pub const API_KEY_SECRET: SecretIdentity = SecretIdentity {
+    service: API_KEY_SERVICE,
+    account: API_KEY_ACCOUNT,
+    file_name: "api-key.enc",
+    magic: b"ACC-APIKEY\x01",
+    hkdf_info: b"acc-core backend api key v1",
+    windows_utf8: false,
+};
+
+/// The backend bearer token (`BackendBearerToken`).
+pub const BEARER_TOKEN_SECRET: SecretIdentity = SecretIdentity {
+    service: API_KEY_SERVICE,
+    account: "BackendBearerToken",
+    file_name: "bearer-token.enc",
+    magic: b"ACC-BEARER\x01",
+    hkdf_info: b"acc-core backend bearer token v1",
+    windows_utf8: true,
+};
 
 /// What went wrong talking to the credential store.
 #[derive(Debug, thiserror::Error)]
@@ -65,12 +110,21 @@ pub trait ApiKeyStore {
 }
 
 /// The real store: Windows Credential Manager via `keyring` on Windows, [`FileApiKeyStore`]
-/// under the app data directory on other Unix platforms.
-#[derive(Debug, Clone, Default)]
+/// under the app data directory on other Unix platforms. Holds the API key unless built with
+/// [`KeyringApiKeyStore::for_secret`].
+#[derive(Debug, Clone)]
 pub struct KeyringApiKeyStore {
     /// `None` only from [`KeyringApiKeyStore::new`] off Windows, which then has nowhere to persist.
     #[cfg(unix)]
     file: Option<FileApiKeyStore>,
+    #[cfg(not(unix))]
+    secret: SecretIdentity,
+}
+
+impl Default for KeyringApiKeyStore {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl KeyringApiKeyStore {
@@ -82,6 +136,8 @@ impl KeyringApiKeyStore {
         Self {
             #[cfg(unix)]
             file: None,
+            #[cfg(not(unix))]
+            secret: API_KEY_SECRET,
         }
     }
 
@@ -89,16 +145,21 @@ impl KeyringApiKeyStore {
     /// `backend-settings.json`) is `data_dir`. Windows ignores the directory: the key stays in
     /// the Credential Manager exactly as before.
     pub fn with_data_dir(data_dir: impl Into<PathBuf>) -> Self {
+        Self::for_secret(API_KEY_SECRET, data_dir)
+    }
+
+    /// [`KeyringApiKeyStore::with_data_dir`] for any secret, e.g. [`BEARER_TOKEN_SECRET`].
+    pub fn for_secret(secret: SecretIdentity, data_dir: impl Into<PathBuf>) -> Self {
         #[cfg(unix)]
         {
             Self {
-                file: Some(FileApiKeyStore::new(data_dir)),
+                file: Some(FileApiKeyStore::new(data_dir).with_secret(secret)),
             }
         }
         #[cfg(not(unix))]
         {
             let _: PathBuf = data_dir.into();
-            Self::new()
+            Self { secret }
         }
     }
 
@@ -108,8 +169,11 @@ impl KeyringApiKeyStore {
     }
 
     #[cfg(not(unix))]
-    fn entry() -> Result<keyring::Entry, ApiKeyError> {
-        Ok(keyring::Entry::new(API_KEY_SERVICE, API_KEY_ACCOUNT)?)
+    fn entry(&self) -> Result<keyring::Entry, ApiKeyError> {
+        Ok(keyring::Entry::new(
+            self.secret.service,
+            self.secret.account,
+        )?)
     }
 }
 
@@ -127,7 +191,16 @@ impl ApiKeyStore for KeyringApiKeyStore {
 #[cfg(not(unix))]
 impl ApiKeyStore for KeyringApiKeyStore {
     fn load(&self) -> Result<String, ApiKeyError> {
-        match Self::entry()?.get_password() {
+        let entry = self.entry()?;
+        let loaded = if self.secret.windows_utf8 {
+            // The bytes are dropped, not carried in the error, so its Debug never shows them.
+            entry.get_secret().and_then(|bytes| {
+                String::from_utf8(bytes).map_err(|_| keyring::Error::BadEncoding(Vec::new()))
+            })
+        } else {
+            entry.get_password()
+        };
+        match loaded {
             Ok(password) => Ok(password),
             // `RetrieveAll()` + filter in C#; "no such credential" is not an error there either.
             Err(keyring::Error::NoEntry) => Ok(String::new()),
@@ -136,7 +209,7 @@ impl ApiKeyStore for KeyringApiKeyStore {
     }
 
     fn save(&self, api_key: &str) -> Result<(), ApiKeyError> {
-        let entry = Self::entry()?;
+        let entry = self.entry()?;
         let normalized = api_key.trim();
 
         if normalized.is_empty() {
@@ -147,7 +220,11 @@ impl ApiKeyStore for KeyringApiKeyStore {
             };
         }
 
-        entry.set_password(normalized)?;
+        if self.secret.windows_utf8 {
+            entry.set_secret(normalized.as_bytes())?;
+        } else {
+            entry.set_password(normalized)?;
+        }
         Ok(())
     }
 }
