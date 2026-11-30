@@ -49,6 +49,21 @@ async function flush() {
   }
 }
 
+/**
+ * The one write button with this name (서버로 전송 or a device send) in the two columns' sticky write bars, where every
+ * write lives (v2 R2). Scoped to the bars because a named role query computes jsdom styles and names for every
+ * candidate: ~40 buttons and ~15 ms a query on this page after a DOM change, ~1.5 ms in the bars. Repeated page-wide,
+ * that cost made these tests slow down sharply under CPU load. The write-bar test still checks page-wide that each name
+ * is a single button in a bar.
+ */
+function writeButton(name: RegExp): HTMLElement {
+  const found = Array.from(document.querySelectorAll<HTMLElement>(".sticky")).flatMap((bar) =>
+    within(bar).queryAllByRole("button", { name }),
+  );
+  if (found.length !== 1) throw new Error(`expected one ${name} button in the write bars, found ${found.length}`);
+  return found[0];
+}
+
 // The "여러 요일 한 번에" panel remembers being folded; every test starts from the default (open).
 beforeEach(() => localStorage.removeItem(OPS_BULK_OPEN_KEY));
 
@@ -211,8 +226,8 @@ describe("Operating Hours — a failed server load never reaches a device", () =
   }
 
   async function pressBothSendButtons() {
-    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
-    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    fireEvent.click(writeButton(SEND_ONE));
+    fireEvent.click(writeButton(SEND_ALL));
     await flush();
   }
 
@@ -240,8 +255,8 @@ describe("Operating Hours — a failed server load never reaches a device", () =
       "서버에서 로드 실패 · Backend is unreachable.",
     );
     // …so the buttons that would write them to a device are off, with the reason beside them.
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
+    expect(writeButton(SEND_ALL)).toBeDisabled();
     expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
 
     await pressBothSendButtons();
@@ -256,8 +271,8 @@ describe("Operating Hours — a failed server load never reaches a device", () =
     render(<OperatingHoursRoute />);
     await flush();
 
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
+    expect(writeButton(SEND_ALL)).toBeDisabled();
     expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
 
     await pressBothSendButtons();
@@ -274,23 +289,23 @@ describe("Operating Hours — a failed server load never reaches a device", () =
     fireEvent.change(screen.getAllByDisplayValue("09:00")[0], { target: { value: "10:00" } });
     await flush();
 
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
+    expect(writeButton(SEND_ALL)).toBeDisabled();
   });
 
   it("retrying from the note beside the send buttons loads again, and success turns them on", async () => {
     vi.mocked(opsLoadFromServer).mockResolvedValueOnce(LOAD_FAILED).mockResolvedValueOnce(LOADED_MONDAY_AT_TEN);
     render(<OperatingHoursRoute />);
     await flush();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
 
     fireEvent.click(deviceRetryButton());
     await flush();
 
     expect(opsLoadFromServer).toHaveBeenCalledTimes(2);
     expect(screen.getByDisplayValue("10:00")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(writeButton(SEND_ONE)).toBeEnabled();
+    expect(writeButton(SEND_ALL)).toBeEnabled();
     expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
   });
 
@@ -300,11 +315,11 @@ describe("Operating Hours — a failed server load never reaches a device", () =
     render(<OperatingHoursRoute />);
     await flush();
 
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(writeButton(SEND_ONE)).toBeEnabled();
+    expect(writeButton(SEND_ALL)).toBeEnabled();
     expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(writeButton(SEND_ONE));
     await flush();
 
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
@@ -327,8 +342,8 @@ describe("Operating Hours — a failed server load never reaches a device", () =
     await flush();
 
     expect(screen.getByText(/캐시에서 로드됨/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(writeButton(SEND_ONE)).toBeEnabled();
+    expect(writeButton(SEND_ALL)).toBeEnabled();
     expect(screen.queryByText(LOAD_FAILED_NOTE)).not.toBeInTheDocument();
   });
 
@@ -336,15 +351,15 @@ describe("Operating Hours — a failed server load never reaches a device", () =
     vi.mocked(opsLoadFromServer).mockResolvedValueOnce(LOADED_MONDAY_AT_TEN).mockResolvedValueOnce(LOAD_FAILED);
     render(<OperatingHoursRoute />);
     await flush();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(writeButton(SEND_ONE)).toBeEnabled();
 
     // "서버에서 불러오기" in the server pane — the only load button while the buttons are on.
     fireEvent.click(screen.getByRole("button", { name: LOAD_AGAIN }));
     await flush();
 
     expect(screen.getByDisplayValue("10:00")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
+    expect(writeButton(SEND_ALL)).toBeDisabled();
     expect(screen.getByText(LOAD_FAILED_NOTE)).toBeInTheDocument();
 
     await pressBothSendButtons();
@@ -400,7 +415,7 @@ describe("Operating Hours — entering a time, then picking the days", () => {
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
     expect(opsPushToServer).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(writeButton(SEND_ONE));
     await flush();
 
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
@@ -422,11 +437,11 @@ describe("Operating Hours — entering a time, then picking the days", () => {
     applyTimeToDays("10:00", "20:00", ["월", "화", "수"]);
     await flush();
 
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
+    expect(writeButton(SEND_ALL)).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
-    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    fireEvent.click(writeButton(SEND_ONE));
+    fireEvent.click(writeButton(SEND_ALL));
     await flush();
 
     expect(opsSendToDevice).not.toHaveBeenCalled();
@@ -623,7 +638,7 @@ describe("Operating Hours — the help sheet does not drop unsaved edits", () =>
     renderPageWithSheet();
     await flush();
     fireEvent.change(mondayOpen(), { target: { value: "07:00" } });
-    fireEvent.click(screen.getByRole("button", { name: /서버로 전송$/ }));
+    fireEvent.click(writeButton(/서버로 전송$/));
     await flush();
     expect(opsPushToServer).toHaveBeenCalledTimes(1);
     expect(screen.getByDisplayValue("07:00")).toBeInTheDocument();
@@ -664,9 +679,9 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
   }
 
   function expectAllWritesOn() {
-    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeEnabled();
+    expect(writeButton(PUSH)).toBeEnabled();
+    expect(writeButton(SEND_ONE)).toBeEnabled();
+    expect(writeButton(SEND_ALL)).toBeEnabled();
     expect(screen.queryByText(anyRowMessage)).not.toBeInTheDocument();
     expect(screen.queryByText(DEVICE_NOTE)).not.toBeInTheDocument();
   }
@@ -703,14 +718,14 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     // The device column keeps level with it: one spacer under its Monday row, none elsewhere.
     expect(screen.getAllByTestId("ops-device-bad-field-spacer")).toHaveLength(1);
     expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("button", { name: PUSH })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeDisabled();
-    expect(screen.getByRole("button", { name: SEND_ALL })).toBeDisabled();
+    expect(writeButton(PUSH)).toBeDisabled();
+    expect(writeButton(SEND_ONE)).toBeDisabled();
+    expect(writeButton(SEND_ALL)).toBeDisabled();
     expect(screen.getByText(INVALID_DEVICE_NOTE)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: PUSH }));
-    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
-    fireEvent.click(screen.getByRole("button", { name: SEND_ALL }));
+    fireEvent.click(writeButton(PUSH));
+    fireEvent.click(writeButton(SEND_ONE));
+    fireEvent.click(writeButton(SEND_ALL));
     await flush();
 
     expect(opsPushToServer).not.toHaveBeenCalled();
@@ -722,7 +737,7 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     await flush();
 
     expectAllWritesOn();
-    fireEvent.click(screen.getByRole("button", { name: SEND_ONE }));
+    fireEvent.click(writeButton(SEND_ONE));
     await flush();
 
     expect(opsSendToDevice).toHaveBeenCalledTimes(1);
@@ -748,8 +763,8 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     expect(form.getByText(/여는 시간과 닫는 시간이 같아요/)).toBeInTheDocument();
     // The form refuses before any row changes: Monday is as loaded, the writes stay on.
     expect(mondayFields().map((field) => field.value)).toEqual(["09:00", "22:00"]);
-    expect(screen.getByRole("button", { name: PUSH })).toBeEnabled();
-    expect(screen.getByRole("button", { name: SEND_ONE })).toBeEnabled();
+    expect(writeButton(PUSH)).toBeEnabled();
+    expect(writeButton(SEND_ONE)).toBeEnabled();
   });
 });
 
@@ -823,7 +838,7 @@ describe("Operating Hours — one card, live device marks, write bar (v2 R2)", (
     // Equal times still hold every write off.
     fireEvent.change(within(editRow("월")).getByLabelText("월 마감"), { target: { value: "09:00" } });
     for (const name of [/서버로 전송$/, /이 장치에 보내기$/, /전체 전송$/]) {
-      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(writeButton(name)).toBeDisabled();
     }
   });
 });

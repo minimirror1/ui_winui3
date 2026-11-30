@@ -1661,9 +1661,11 @@ describe("DevicePane — device ID select", () => {
       fireEvent.change(rangeInput("to"), { target: { value: "99999999" } });
 
       // A device ID is 1–254 (the range inputs' own max; the backend refuses 0 and 255).
-      expect(optionLabels()).toHaveLength(253);
-      expect(optionLabels()[0]).toBe("#02");
-      expect(optionLabels()[252]).toBe("#254");
+      // Read once: each read runs the role query over all 253 options.
+      const labels = optionLabels();
+      expect(labels).toHaveLength(253);
+      expect(labels[0]).toBe("#02");
+      expect(labels[252]).toBe("#254");
       expect(idSelect()).toHaveValue("3");
     });
 
