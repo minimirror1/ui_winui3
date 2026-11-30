@@ -1,4 +1,5 @@
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 /**
@@ -12,14 +13,60 @@ import { cn } from "@/lib/cn";
  *
  * `cn` does not merge Tailwind classes, so `className` must not restate a property the size or
  * variant already sets (height, padding, font size, radius, background) — pick a size instead.
+ *
+ * Async state (t19-c15b):
+ * - `icon` is the leading icon (13–14px lucide, aria-hidden). Passing it gives the button a fixed icon slot, so
+ *   `pending` / `succeeded` swap the glyph in place with no layout shift.
+ * - `pending` shows a turning `Loader2` in the icon slot (or centred over the label when there is no `icon`; the
+ *   label goes transparent, not hidden, so the width and the accessible name stay). It sets `aria-busy` and
+ *   `aria-disabled` and swallows clicks, but keeps the button focusable: a keyboard user who pressed it is not
+ *   thrown to `<body>` while it runs. A caller that must also block it while *other* work runs still passes
+ *   `disabled` as before.
+ * - `succeeded` briefly shows a `Check` in the icon slot (success-tinted on outline/ghost, label colour on filled) (drive it with `useTransientSuccess`).
+ *   It is visual only — the toast / status line that already reports the result is what screen readers hear.
  */
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "default" | "outline" | "ghost" | "danger" | "link";
   size?: "xs" | "sm" | "md" | "lg" | "icon" | "icon-sm" | "icon-lg" | "chip" | "inline";
+  icon?: ReactNode;
+  pending?: boolean;
+  succeeded?: boolean;
 }
 
+const ICON_SLOT = "inline-flex size-3.5 shrink-0 items-center justify-center";
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = "default", size = "md", type = "button", ...props }, ref) => (
+  (
+    { className, variant = "default", size = "md", type = "button", icon, pending, succeeded, children, onClick, ...props },
+    ref,
+  ) => {
+    const spinner = <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" data-pending-spinner="" />;
+    // On a filled button the check keeps the label colour: green on --primary was under 3:1.
+    const filled = variant === "default" || variant === "danger";
+    const check = (
+      <Check
+        size={14}
+        strokeWidth={2.75}
+        className={filled ? undefined : "text-[var(--conn-success-fg)]"}
+        aria-hidden="true"
+        data-succeeded-check=""
+      />
+    );
+    const hasSlot = icon !== undefined;
+    const content = hasSlot ? (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <span className={ICON_SLOT}>{pending ? spinner : succeeded ? check : icon}</span>
+        {children}
+      </span>
+    ) : pending ? (
+      <>
+        <span className="opacity-0">{children}</span>
+        <span className="absolute inset-0 flex items-center justify-center">{spinner}</span>
+      </>
+    ) : (
+      children
+    );
+    return (
     <button
       ref={ref}
       type={type}
@@ -55,10 +102,27 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         variant === "danger" &&
           "bg-[var(--danger)] text-danger-foreground hover:opacity-90",
         variant === "link" && "underline underline-offset-2 hover:opacity-80",
+        // Pending keeps focus (aria-disabled, not disabled) but looks and acts like the disabled state.
+        pending && "pointer-events-none",
+        pending && (variant === "default" || variant === "danger") && "bg-muted text-muted-foreground",
+        pending && (variant === "outline" || variant === "ghost") && "text-muted-foreground",
+        pending && !hasSlot && "relative",
         className,
       )}
       {...props}
-    />
-  ),
+      aria-busy={pending ? true : props["aria-busy"]}
+      aria-disabled={pending ? true : props["aria-disabled"]}
+      onClick={(event: MouseEvent<HTMLButtonElement>) => {
+        if (pending) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+    >
+      {content}
+    </button>
+    );
+  },
 );
 Button.displayName = "Button";

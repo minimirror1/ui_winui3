@@ -111,7 +111,12 @@ export default function DashboardRoute() {
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-lg font-semibold">{t("Dashboard_Devices.Text")}</h1>
         <HelpButton screenKey="dashboard" />
-        <Button disabled={isScanning} onClick={() => setScanDialogOpen(true)}>
+        <Button
+          disabled={isScanning}
+          pending={isScanning}
+          icon={<Search size={14} aria-hidden="true" />}
+          onClick={() => setScanDialogOpen(true)}
+        >
           {t("Dashboard_Scan.Label")}
         </Button>
         <Menu

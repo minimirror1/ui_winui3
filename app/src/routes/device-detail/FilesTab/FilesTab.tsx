@@ -54,13 +54,13 @@ export function FilesTab({ deviceId }: { deviceId: number }) {
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5"
             disabled={refreshBlockedReason !== null}
             title={refreshBlockedReason ?? undefined}
             aria-describedby={refreshBlockedReason ? refreshReasonId : undefined}
             onClick={() => void fetchFiles(deviceId, true)}
+            pending={isListLoading}
+            icon={<RefreshCw size={14} aria-hidden="true" />}
           >
-            <RefreshCw size={14} aria-hidden="true" />
             {t("DeviceDetail_Refresh")}
           </Button>
           {refreshBlockedReason && (

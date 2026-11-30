@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Progress } from "@/components/ui/progress";
@@ -279,7 +279,13 @@ export function UpdateCard() {
       )}
 
       <div className="flex gap-2">
-        <Button variant="outline" disabled={busy || !canCheck} onClick={() => void checkNow()}>
+        <Button
+          variant="outline"
+          disabled={busy || !canCheck}
+          pending={checking}
+          icon={<RefreshCw size={14} aria-hidden="true" />}
+          onClick={() => void checkNow()}
+        >
           {t("Update_CheckNow")}
         </Button>
         {checking && (

@@ -712,6 +712,7 @@
   "Toast_Severity_Warning": "Warning",
   "Toast_Severity_Error": "Error",
   "Toast_Details": "Details",
+  "Toast_MoreHidden": "+{{count}} more",
   "BackendError_Unknown": "Couldn't finish the task. Please try again in a moment.",
   "BackendError_Raw": "{{text}}",
   "MessageCode_compare.noServerValues": "Load the server values first to compare.",

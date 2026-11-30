@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
 import { opsDeviceStatusBadgeBrush, opsDeviceStatusBadgeTextBrush } from "@/lib/color";
 import {
@@ -76,6 +77,13 @@ export function DevicePane() {
   const compareCurrentDevice = useOperatingHoursStore((state) => state.compareCurrentDevice);
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
   const busy = useDevicePaneBusy();
+  // Which of the pane's async actions is the running one, for its button's spinner (t19-c15b).
+  const deviceSending = useOperatingHoursStore((state) => state.deviceSending);
+  const compareBusy = useOperatingHoursStore((state) => state.compareBusy);
+  const isBatchInProgress = useOperatingHoursStore((state) => state.isBatchInProgress);
+  const batchLabel = useOperatingHoursStore((state) => state.batchLabel);
+  const deviceSendResult = useOperatingHoursStore((state) => state.deviceSendResult);
+  const sendOneSucceeded = useTransientSuccess(deviceSendResult?.success ? deviceSendResult.at : null);
   // "전체 전송" only asks; the dialog's confirm button is what sends.
   const [confirmingSendAll, setConfirmingSendAll] = useState(false);
   const sendAllButtonRef = useRef<HTMLButtonElement>(null);
@@ -193,11 +201,10 @@ export function DevicePane() {
           aria-label={t("OperatingHours_Device_Reread")}
           aria-describedby={notRead ? notReadHintId : undefined}
           onClick={() => void loadCurrentDevice()}
+          pending={deviceReading}
+          icon={<RefreshCw size={13} aria-hidden="true" />}
         >
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <RefreshCw size={13} className={busy ? "animate-spin" : undefined} aria-hidden="true" />
-            {t("OperatingHours_Device_RereadShort")}
-          </span>
+          {t("OperatingHours_Device_RereadShort")}
         </Button>
         {rangeInvalid && (
           <p id={rangeErrorId} role="alert" className="basis-full text-sm text-[var(--danger)]">
@@ -218,11 +225,11 @@ export function DevicePane() {
               aria-describedby={sendBlockedReasonId}
               onClick={() => void sendToCurrentDevice()}
               className="grow"
+              pending={deviceSending}
+              succeeded={sendOneSucceeded}
+              icon={<Upload size={13} aria-hidden="true" />}
             >
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Upload size={13} aria-hidden="true" />
-                {t("OperatingHours_Device_SendOne")}
-              </span>
+              {t("OperatingHours_Device_SendOne")}
             </Button>
             <Button
               ref={sendAllButtonRef}
@@ -233,19 +240,23 @@ export function DevicePane() {
               aria-haspopup="dialog"
               onClick={() => setConfirmingSendAll(true)}
               className="grow"
+              pending={isBatchInProgress && batchLabel === "send"}
+              icon={<Send size={13} aria-hidden="true" />}
             >
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Send size={13} aria-hidden="true" />
-                {t("OperatingHours_Device_SendAll")}
-              </span>
+              {t("OperatingHours_Device_SendAll")}
             </Button>
           </div>
           <div role="group" aria-label={t("OperatingHours_Device_CompareGroup")} className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void compareCurrentDevice()} className="grow">
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <GitCompare size={13} aria-hidden="true" />
-                {t("OperatingHours_Device_CompareOne")}
-              </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void compareCurrentDevice()}
+              className="grow"
+              pending={compareBusy}
+              icon={<GitCompare size={13} aria-hidden="true" />}
+            >
+              {t("OperatingHours_Device_CompareOne")}
             </Button>
             <Button
               variant="outline"
@@ -253,11 +264,10 @@ export function DevicePane() {
               disabled={busy || rangeInvalid}
               onClick={() => void compareAllDevices()}
               className="grow"
+              pending={isBatchInProgress && batchLabel === "compare"}
+              icon={<GitCompare size={13} aria-hidden="true" />}
             >
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <GitCompare size={13} aria-hidden="true" />
-                {t("OperatingHours_Device_CompareAll")}
-              </span>
+              {t("OperatingHours_Device_CompareAll")}
             </Button>
           </div>
         </div>

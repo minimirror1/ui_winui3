@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, Loader2, OctagonAlert, Pause, Play, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
 import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
@@ -215,15 +216,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
           <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
         </div>
-        <div className="h-[3px] w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full"
-            style={{
-              width: `${Math.round(device.motionProgress * 100)}%`,
-              backgroundColor: colors.fill,
-            }}
-          />
-        </div>
+        <Progress size="xs" value={Math.round(device.motionProgress * 100)} color={colors.fill} />
         {device.motionDataCount === 0 && (
           <div className="flex items-center gap-1.5 text-xs text-[var(--conn-caution-fg)]">
             <AlertTriangle size={14} aria-hidden="true" />

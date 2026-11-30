@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleX, Download, RefreshCw } from "lucide-react";
+import { CircleX, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { TONE } from "@/lib/statusTone";
@@ -70,16 +70,10 @@ export function ServerPaneHeader({ onLoad }: { onLoad: () => void }) {
           size="sm"
           disabled={isLoading} onClick={onLoad}
           className="shrink-0"
+          pending={isLoading}
+          icon={<Download size={13} aria-hidden="true" />}
         >
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            {/* The arrow gives way to a turning one while the load runs. */}
-            {isLoading ? (
-              <RefreshCw size={13} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Download size={13} aria-hidden="true" />
-            )}
-            {t("OperatingHours_Server_LoadButton")}
-          </span>
+          {t("OperatingHours_Server_LoadButton")}
         </Button>
       </div>
       {/* One meta line: store name, ID, time zone, last change, and how the rows got here. The ID is plain text, not a

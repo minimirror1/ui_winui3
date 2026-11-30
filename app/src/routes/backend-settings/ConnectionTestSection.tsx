@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Activity } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -193,6 +194,8 @@ export function ConnectionTestSection() {
         <Button
           type="button"
           disabled={running}
+          pending={running}
+          icon={<Activity size={14} aria-hidden="true" />}
           onClick={() => void run({ baseUrl, bearerToken })}
         >
           {running ? t("BackendTest_Running_Button") : t("BackendTest_Run_Button")}

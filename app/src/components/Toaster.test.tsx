@@ -51,10 +51,10 @@ describe("components — Toaster", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("오류: it broke");
     const statuses = screen.getAllByRole("status");
+    // Newest first, three at most: the oldest (info) waits behind "+1".
     expect(statuses.map((el) => el.textContent)).toEqual([
-      "정보: plain info",
-      "성공: saved",
       "경고: check this",
+      "성공: saved",
     ]);
   });
 
@@ -177,5 +177,34 @@ describe("components — Toaster", () => {
 
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("upload failed")).not.toBeInTheDocument();
+  });
+});
+
+describe("components — Toaster stacking (t19-c15b)", () => {
+  beforeEach(() => {
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("sits top right under the title bar, newest first, at most three with a +N line", () => {
+    render(<Toaster />);
+    show("first", { variant: "info" });
+    show("second", { variant: "info" });
+    show("third", { variant: "info" });
+    show("fourth", { variant: "info" });
+    show("fifth", { variant: "info" });
+    const stack = document.querySelector("[data-toaster]") as HTMLElement;
+    expect(stack).toHaveClass("top-14", "right-4", "max-w-[calc(100vw-2rem)]");
+    expect(stack).not.toHaveClass("bottom-4");
+    const shown = screen.getAllByRole("status").map((node) => node.textContent ?? "");
+    expect(shown).toHaveLength(3);
+    expect(shown[0]).toContain("fifth");
+    expect(shown[2]).toContain("third");
+    expect(screen.queryByText("first")).not.toBeInTheDocument();
+    expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
+
+    const close = screen.getAllByRole("button", { name: "알림 닫기" })[0];
+    fireEvent.click(close);
+    expect(screen.getByText("second")).toBeInTheDocument();
+    expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
   });
 });

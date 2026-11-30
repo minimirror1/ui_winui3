@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { OPS_ACTION_BAR } from "../dayMeta";
 
@@ -13,6 +14,9 @@ export function ServerWriteBar({ isDirty, pushBlockedBy }: { isDirty: boolean; p
   const { t } = useTranslation();
   const pushing = useOperatingHoursStore((state) => state.pushing);
   const pushToServer = useOperatingHoursStore((state) => state.pushToServer);
+  // Set only by a successful push (or the load clears it), so a new value is a save that just landed.
+  const serverSavedAt = useOperatingHoursStore((state) => state.serverSavedAt);
+  const pushSucceeded = useTransientSuccess(serverSavedAt);
 
   return (
     <div className={OPS_ACTION_BAR}>
@@ -31,11 +35,11 @@ export function ServerWriteBar({ isDirty, pushBlockedBy }: { isDirty: boolean; p
           aria-describedby={pushBlockedBy}
           onClick={() => void pushToServer()}
           className="shrink-0"
+          pending={pushing}
+          succeeded={pushSucceeded}
+          icon={<Upload size={13} aria-hidden="true" />}
         >
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <Upload size={13} aria-hidden="true" />
-            {t("OperatingHours_Server_PushButton")}
-          </span>
+          {t("OperatingHours_Server_PushButton")}
         </Button>
       </div>
     </div>

@@ -7,6 +7,9 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { cn } from "@/lib/cn";
 import { useToastStore, type Toast, type ToastVariant } from "@/stores/toastStore";
 
+/** How many toasts show at once; the rest wait behind a "+N" line. */
+export const MAX_VISIBLE_TOASTS = 3;
+
 /**
  * Auto-dismiss delay per variant. Warning gets longer than info/success because it usually asks
  * the operator to check something; error has none (persistent by default).
@@ -55,6 +58,7 @@ const VARIANT_STYLE: Record<ToastVariant, { icon: LucideIcon; border: string; ic
  * focus (WCAG 2.2.1).
  */
 export function Toaster() {
+  const { t } = useTranslation();
   const toasts = useToastStore((state) => state.toasts);
   const dismiss = useToastStore((state) => state.dismiss);
 
@@ -62,11 +66,27 @@ export function Toaster() {
     return null;
   }
 
+  // Newest first, at most MAX_VISIBLE_TOASTS; the older ones wait (their countdown starts once shown) behind a
+  // "+N" line, so a burst cannot grow the stack down over the page.
+  const visible = toasts.slice(-MAX_VISIBLE_TOASTS).reverse();
+  const hidden = toasts.length - visible.length;
+
+  // Top right under the title bar (t19-c15b): the bottom edge holds the pages' pinned write bars, which a
+  // bottom stack covered at 960×600. Width never exceeds the window less its margins; long text wraps. The stack
+  // itself lets clicks through (only the toasts take them), so the gaps and the "+N" line never block the page.
   return createPortal(
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2">
-      {toasts.map((toast) => (
+    <div
+      data-toaster=""
+      className="pointer-events-none fixed right-4 top-14 z-[100] flex w-sm max-w-[calc(100vw-2rem)] flex-col items-end gap-2"
+    >
+      {visible.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
       ))}
+      {hidden > 0 && (
+        <p className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground shadow-surface">
+          {t("Toast_MoreHidden", { count: hidden })}
+        </p>
+      )}
     </div>,
     document.body,
   );
@@ -109,7 +129,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
       onFocus={() => setFocused(true)}
       onBlur={handleBlur}
       className={cn(
-        "flex min-w-[240px] max-w-sm items-start gap-2 rounded-lg border border-l-4 border-border bg-background p-3 text-sm text-foreground shadow-lg",
+        "pointer-events-auto flex w-full items-start gap-2 rounded-lg border border-l-4 border-border bg-background p-3 text-sm text-foreground shadow-lg",
         style.border,
       )}
     >

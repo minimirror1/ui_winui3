@@ -707,6 +707,7 @@
   "Toast_Severity_Warning": "警告",
   "Toast_Severity_Error": "错误",
   "Toast_Details": "详情",
+  "Toast_MoreHidden": "还有 {{count}} 条",
   "BackendError_Unknown": "无法完成操作。请稍后重试。",
   "BackendError_Raw": "{{text}}",
   "MessageCode_compare.noServerValues": "请先加载服务器值再进行比较。",

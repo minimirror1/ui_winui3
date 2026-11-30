@@ -554,6 +554,17 @@ select optgroup {
   animation: slide-unlock-shimmer 2.4s linear infinite;
 }
 
+/* `Progress` indeterminate (t19-c15b): a third of the track sliding across. Applied only under
+ * `motion-safe:`, so with reduced motion the third stands still at the start instead. */
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
 /*
  * ux-renewal P0: honor the OS-level motion preference. Covers the shimmer keyframe animation
  * above plus every Tailwind `transition-*` utility used across the app (e.g. `transition-colors`)

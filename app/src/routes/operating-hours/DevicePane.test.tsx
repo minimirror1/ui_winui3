@@ -1040,6 +1040,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
 
   const rereadButton = () => screen.getByRole("button", { name: REREAD });
   const spinner = () => rereadButton().querySelector("svg.lucide-refresh-cw");
+  const pendingSpinner = () => rereadButton().querySelector("[data-pending-spinner]");
   const badge = (container: HTMLElement) => container.querySelector(".rounded-full");
 
   beforeEach(() => {
@@ -1120,7 +1121,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
 
     await waitFor(() => expect(rereadButton()).toBeDisabled());
     expect(rereadButton()).toHaveAttribute("aria-busy", "true");
-    expect(spinner()).toHaveClass("animate-spin");
+    expect(pendingSpinner()).not.toBeNull();
     fireEvent.click(rereadButton());
     expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
 
@@ -1148,7 +1149,8 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
 
       expect(rereadButton()).toBeDisabled();
       expect(rereadButton()).toHaveAttribute("aria-busy", "true");
-      expect(spinner()).toHaveClass("animate-spin");
+      // Only the button whose action runs spins (t19-c15b); this one is just blocked.
+      expect(pendingSpinner()).toBeNull();
       fireEvent.click(rereadButton());
       expect(deviceGetOperatingHours).not.toHaveBeenCalled();
 

@@ -127,3 +127,93 @@ describe("Button", () => {
     expect(classesOf(screen.getByRole("button", { name: "Link" }))).toContain("disabled:opacity-50");
   });
 });
+
+describe("components/ui — Button pending / succeeded (t19-c15b)", () => {
+  const icon = <svg data-testid="lead-icon" aria-hidden="true" />;
+
+  it("pending swaps the icon slot for a spinner, keeps the label and focus, and swallows clicks", () => {
+    const onClick = vi.fn();
+    const { rerender } = render(
+      <Button icon={icon} onClick={onClick}>
+        Send
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Send" });
+    expect(screen.getByTestId("lead-icon")).toBeInTheDocument();
+    expect(button).not.toHaveAttribute("aria-busy");
+
+    rerender(
+      <Button icon={icon} onClick={onClick} pending>
+        Send
+      </Button>,
+    );
+    expect(screen.queryByTestId("lead-icon")).not.toBeInTheDocument();
+    expect(button.querySelector("[data-pending-spinner]")).not.toBeNull();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    // aria-disabled, not disabled: still focusable, so a keyboard user is not dropped to <body>.
+    expect(button).not.toBeDisabled();
+    button.focus();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    // The spinner only turns with motion allowed.
+    expect(button.querySelector("[data-pending-spinner]")?.getAttribute("class")).toContain("motion-safe:animate-spin");
+  });
+
+  it("keeps the same icon slot box in every state (no layout shift)", () => {
+    const slotOf = (pending: boolean, succeeded: boolean) => {
+      const { unmount } = render(
+        <Button icon={icon} pending={pending} succeeded={succeeded}>
+          Save
+        </Button>,
+      );
+      const slot = screen.getByRole("button", { name: "Save" }).firstElementChild?.firstElementChild as HTMLElement;
+      const classes = slot.className;
+      unmount();
+      return classes;
+    };
+    const idle = slotOf(false, false);
+    expect(idle).toContain("size-3.5");
+    expect(slotOf(true, false)).toBe(idle);
+    expect(slotOf(false, true)).toBe(idle);
+  });
+
+  it("pending without an icon centres the spinner over a transparent label, keeping the name", () => {
+    render(<Button pending>Stop</Button>);
+    const button = screen.getByRole("button", { name: "Stop" });
+    expect(button.querySelector("[data-pending-spinner]")).not.toBeNull();
+    expect(screen.getByText("Stop")).toHaveClass("opacity-0");
+    expect(classesOf(button)).toContain("relative");
+  });
+
+  it("succeeded shows a success-tinted check in the icon slot; pending wins over it", () => {
+    const { rerender } = render(
+      <Button icon={icon} variant="outline" succeeded>
+        Push
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Push" });
+    const check = button.querySelector("[data-succeeded-check]") as HTMLElement;
+    expect(check).not.toBeNull();
+    expect(check.getAttribute("class")).toContain("text-[var(--conn-success-fg)]");
+    expect(screen.queryByTestId("lead-icon")).not.toBeInTheDocument();
+    rerender(
+      <Button icon={icon} variant="outline" succeeded pending>
+        Push
+      </Button>,
+    );
+    expect(button.querySelector("[data-succeeded-check]")).toBeNull();
+    expect(button.querySelector("[data-pending-spinner]")).not.toBeNull();
+  });
+
+  it("on a filled button the check keeps the label colour (contrast on --primary)", () => {
+    render(
+      <Button icon={icon} succeeded>
+        Push
+      </Button>,
+    );
+    const check = screen.getByRole("button", { name: "Push" }).querySelector("[data-succeeded-check]") as Element;
+    expect(check.getAttribute("class")).not.toContain("conn-success-fg");
+  });
+});
