@@ -207,7 +207,7 @@ export function OperatingHoursSummary() {
   return (
     <section
       aria-label={t("Dashboard_Ops_Label")}
-      className="flex items-center gap-x-4 rounded-lg border border-border px-3 py-1.5 text-sm"
+      className="flex items-center gap-x-4 rounded-lg border border-border bg-card px-3 py-1.5 text-sm shadow-surface"
     >
       {/* Items wrap whole onto further lines (no ellipsis hides their text); the buttons stay
           on the right, vertically centred against however many lines that takes. */}

@@ -174,7 +174,7 @@ export function ConnectionPanel() {
       <Button
         ref={triggerRef}
         variant="ghost"
-        size="xs"
+        size="chip"
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"
         aria-expanded={open}

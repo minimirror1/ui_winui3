@@ -38,7 +38,7 @@ export function TimeSyncBadge() {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="chip"
       onClick={() => navigate("/diagnostics/status")}
       aria-label={title}

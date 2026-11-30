@@ -7,7 +7,7 @@ function Chip({ critical, children }: { critical?: boolean; children: ReactNode 
   return (
     <span
       className={cn(
-        "shrink-0 rounded-full border px-2.5 py-1 text-xs",
+        "shrink-0 rounded-full border bg-card px-2.5 py-1 text-xs",
         critical
           ? "border-[var(--conn-critical)] text-[var(--conn-critical)]"
           : "border-border text-muted-foreground",

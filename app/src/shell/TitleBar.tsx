@@ -14,6 +14,11 @@ import { ServerChip } from "./ServerChip";
 import { StopAllButton } from "./StopAllButton";
 import { TimeSyncBadge } from "./TimeSyncBadge";
 
+/** Hairline between status segments — decorative, so it drags with the bar like the plain text does. */
+function StatusDivider() {
+  return <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />;
+}
+
 /**
  * Custom titlebar required because `tauri.conf.json` sets `decorations: false`.
  *
@@ -68,7 +73,13 @@ export function TitleBar({ guardLeave }: { guardLeave: (leave: () => void) => vo
           <span className="hidden xl:inline">{t("TitleBar_DragLabel")}</span>
         </span>
         <span className="font-medium">{t("App_Title")}</span>
-        <Button size="xs" onClick={() => guardLeave(() => navigate("/release-notes"))}>
+        {/* Subdued (t19-c7a): a solid primary pill here competed with the page's real primary actions. */}
+        <Button
+          variant="ghost"
+          size="xs"
+          className="text-muted-foreground tabular-nums"
+          onClick={() => guardLeave(() => navigate("/release-notes"))}
+        >
           {version ? `v${version}` : t("TitleBar_DevBuild")}
         </Button>
         <Button variant="outline" size="xs" onClick={() => guardLeave(() => navigate("/manual"))}>
@@ -78,25 +89,36 @@ export function TitleBar({ guardLeave }: { guardLeave: (leave: () => void) => vo
 
       <div
         data-testid="operator-status-bar"
-        className={cn("flex flex-1 items-center justify-end gap-3 text-xs", !status.connected && "status-offline")}
+        className={cn("flex min-w-0 flex-1 items-center justify-end gap-2 text-xs", !status.connected && "status-offline")}
         style={!status.connected ? { color: "var(--status-offline)" } : undefined}
       >
-        <ConnectionPanel />
-        {error && (
-          <span
-            data-testid="connection-error"
-            title={connectErrorHint(error, t)}
-            className="text-[var(--conn-critical)]"
-          >
-            {connectErrorTitle(error, lastConnect, t)}
+        {/* One segmented pill for the whole status read-out (t19-c7a): connection · devices · errors · server
+            · clock, each segment the same weight, separated by hairlines. ISA-101: everything stays in the bar's
+            neutral text colour; only an abnormal value (connect error, errors > 0) turns --conn-critical. Segment
+            padding tightens below `xl` so the stop-all label keeps its room at 960px in en/zh. */}
+        <div className="flex h-8 min-w-0 items-center rounded-full border border-border bg-card px-0.5 shadow-surface">
+          <ConnectionPanel />
+          {error && (
+            <span
+              data-testid="connection-error"
+              title={connectErrorHint(error, t)}
+              className="min-w-0 truncate px-1.5 font-medium text-[var(--conn-critical)] xl:px-2"
+            >
+              {connectErrorTitle(error, lastConnect, t)}
+            </span>
+          )}
+          <StatusDivider />
+          <span className="whitespace-nowrap px-1.5 font-medium xl:px-2">
+            {t("StatusBar_Devices", { responding, total: order.length })}
           </span>
-        )}
-        <span>{t("StatusBar_Devices", { responding, total: order.length })}</span>
-        <span className={cn(errorCount > 0 && "text-[var(--conn-critical)]")}>
-          {t("StatusBar_Errors", { count: errorCount })}
-        </span>
-        <ServerChip />
-        <TimeSyncBadge />
+          <StatusDivider />
+          <span className={cn("whitespace-nowrap px-1.5 font-medium xl:px-2", errorCount > 0 && "text-[var(--conn-critical)]")}>
+            {t("StatusBar_Errors", { count: errorCount })}
+          </span>
+          <StatusDivider />
+          <ServerChip />
+          <TimeSyncBadge />
+        </div>
         <StopAllButton />
       </div>
 

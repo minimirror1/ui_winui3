@@ -687,3 +687,81 @@ describe("app.css: one global :focus-visible ring (q10-c4-3)", () => {
     expect(focusRule(preFix)).toBeUndefined();
   });
 });
+
+/**
+ * t19-c7a surface hierarchy: --canvas (body: title bar, sidebar, page) under --card / --background
+ * surfaces. Text that sits straight on the canvas, the title-bar status pill (a card surface), the
+ * tinted selected nav row, and the indicators that now meet the canvas instead of white / near-black.
+ */
+const CANVAS = "hsl(var(--canvas))";
+const PRIMARY_SUBTLE = "hsl(var(--primary-subtle))";
+const C7A_TEXT_PAIRS: Pair[] = [
+  { fg: FOREGROUND, bg: CANVAS, use: "page headings, sidebar rows, body text on the canvas" },
+  { fg: MUTED_FOREGROUND, bg: CANVAS, use: "secondary text on the canvas (saved-vs-found line, version badge)" },
+  { fg: PRIMARY, bg: CANVAS, use: "link text on the canvas" },
+  { fg: "var(--conn-critical)", bg: CANVAS, use: "error text on the canvas" },
+  { fg: "var(--conn-caution-fg)", bg: CANVAS, use: "caution text on the canvas" },
+  { fg: STATUS_OFFLINE, bg: CARD, use: "title-bar status pill text while disconnected" },
+  { fg: "var(--conn-critical)", bg: CARD, use: "title-bar status pill: connect error / error count > 0, critical chip" },
+  { fg: PRIMARY, bg: PRIMARY_SUBTLE, use: "selected sidebar row (tint + primary text)" },
+  { fg: PRIMARY_FOREGROUND, bg: PRIMARY, use: "default Button label, also on a canvas page" },
+];
+const C7A_INDICATOR_PAIRS: Pair[] = [
+  { fg: RING, bg: CANVAS, use: "focus ring outer edge on the canvas (a DeviceCard's shadow replaces its halo)" },
+  { fg: RING, bg: PRIMARY_SUBTLE, use: "focus ring next to the selected sidebar row's tint" },
+  { fg: INPUT_BORDER, bg: CANVAS, use: "field outline straight on the canvas" },
+  { fg: SWITCH_OFF, bg: CANVAS, use: "Switch off track straight on the canvas" },
+];
+
+describe("theme tokens: surface hierarchy, title-bar pill, selected nav row (t19-c7a)", () => {
+  const cases = (pairs: Pair[]) =>
+    THEMES.flatMap((theme) => pairs.map((pair) => ({ theme, pair, name: `${theme}: ${pair.use}` })));
+
+  it.each(cases(C7A_TEXT_PAIRS))("$name is at least 4.5:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(TEXT_AA);
+  });
+
+  it.each(cases(C7A_INDICATOR_PAIRS))("$name is at least 3:1", ({ theme, pair }) => {
+    expect(contrast(APP_CSS, theme, pair.fg, pair.bg), `${pair.fg} on ${pair.bg}`).toBeGreaterThanOrEqual(UI_AA);
+  });
+
+  /** Surfaces step away from the canvas: darker canvas under white in light, lighter surfaces in dark. */
+  function surfaceStep(css: string, theme: Theme): { card: number; popup: number } {
+    const vars = themeVars(css, theme);
+    const canvas = luminance(parseColor(CANVAS, vars));
+    return {
+      card: luminance(parseColor(CARD, vars)) - canvas,
+      popup: luminance(parseColor(BACKGROUND, vars)) - canvas,
+    };
+  }
+
+  it("raises cards and popups above the canvas in both themes, and paints the body with the canvas", () => {
+    for (const theme of THEMES) {
+      const step = surfaceStep(APP_CSS, theme);
+      expect(step.card, theme).toBeGreaterThan(0);
+      expect(step.popup, theme).toBeGreaterThan(0);
+    }
+    expect(declarations(ruleBody(APP_CSS, "body") ?? "").get("background-color")).toBe(CANVAS);
+  });
+
+  it("defines both elevation shadows per theme and maps them to shadow-surface utilities", () => {
+    for (const theme of THEMES) {
+      const vars = themeVars(APP_CSS, theme);
+      expect(vars.get("--elevation-surface"), theme).toMatch(/rgb\(/);
+      expect(vars.get("--elevation-surface-hover"), theme).toMatch(/rgb\(/);
+    }
+    const dark = declarations(ruleBody(APP_CSS, ".dark") ?? "");
+    expect(dark.has("--elevation-surface") && dark.has("--canvas") && dark.has("--primary-subtle")).toBe(true);
+    expect(stripComments(APP_CSS)).toMatch(/--shadow-surface:\s*var\(--elevation-surface\)/);
+  });
+
+  it("is rejected for the pre-fix flat surfaces (--card equal to the page in both themes)", () => {
+    const preFix = `
+      :root { --canvas: 0 0% 100%; --background: 0 0% 100%; --card: 0 0% 100%; }
+      .dark { --canvas: 240 10% 4%; --background: 240 10% 4%; --card: 240 10% 4%; }
+    `;
+    for (const theme of THEMES) {
+      expect(surfaceStep(preFix, theme).card, theme).toBe(0);
+    }
+  });
+});

@@ -161,7 +161,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       onBlur={() => setRootFocused(false)}
       className={cn(
         "group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border py-3 pl-4 pr-3",
-        "border-border bg-card",
+        // Raised on the canvas; hover lifts it and darkens the edge (the edge carries it in dark, where
+        // shadows barely read). The shadow utility replaces the global focus halo's box-shadow, so focus
+        // shows the bare --ring outline over the canvas gap (`test/theme-contrast.test.ts`).
+        "border-border bg-card shadow-surface transition-[box-shadow,border-color]",
+        "hover:border-border-strong hover:shadow-surface-hover",
         // De-emphasized without `opacity-*`, which would fade the muted text below 4.5:1.
         isDisconnected && "border-dashed",
       )}

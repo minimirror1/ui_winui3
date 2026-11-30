@@ -24,7 +24,7 @@ export function ServerChip() {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="chip"
       title={tooltip}
       aria-label={tooltip}

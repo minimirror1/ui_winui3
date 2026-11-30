@@ -57,7 +57,8 @@ export function MissingDeviceCard({
     <article
       data-testid="missing-device-card"
       onClick={handleCardClick}
-      className="group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border border-dashed border-border bg-card py-3 pl-4 pr-3"
+      // No resting shadow: the dashed, flat card is the "not here" look. Hover still answers the click target.
+      className="group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-lg border border-dashed border-border bg-card py-3 pl-4 pr-3 transition-colors hover:border-border-strong"
     >
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${saved.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>

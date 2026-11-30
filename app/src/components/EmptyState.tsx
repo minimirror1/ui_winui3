@@ -33,7 +33,7 @@ export function EmptyState({
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-col items-center gap-3 rounded-lg border border-border p-6 text-center"
+      className="flex flex-col items-center gap-3 rounded-lg border border-border bg-card p-6 text-center"
     >
       <Icon size={32} aria-hidden="true" className="text-muted-foreground" />
       <h2 id={titleId} className="text-base font-semibold">

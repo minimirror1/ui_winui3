@@ -33,19 +33,26 @@
  * Only tokens used as utilities are mapped; add one here before using a new `[hsl(var(--x))]`.
  */
 @theme inline {
+  --color-canvas: hsl(var(--canvas));
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
   --color-card: hsl(var(--card));
   --color-muted: hsl(var(--muted));
   --color-muted-foreground: hsl(var(--muted-foreground));
   --color-border: hsl(var(--border));
+  --color-border-strong: hsl(var(--border-strong));
   --color-input-border: hsl(var(--input-border));
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-primary-subtle: hsl(var(--primary-subtle));
   --color-danger-foreground: hsl(var(--danger-foreground));
   --color-switch-off: hsl(var(--switch-off));
   --color-serial-tx: hsl(var(--serial-tx));
   --color-serial-rx: hsl(var(--serial-rx));
+  /* Elevation (t19-c7a): `shadow-surface` on cards/strips, `hover:shadow-surface-hover` on clickable ones.
+     Not `shadow-card` — `card` is also a colour name, so that would read as a shadow colour. */
+  --shadow-surface: var(--elevation-surface);
+  --shadow-surface-hover: var(--elevation-surface-hover);
 }
 
 /*
@@ -61,13 +68,23 @@
    * `shell/useApplyTheme.ts` toggles that class for Light/Dark/Default alike.
    */
   color-scheme: light;
+  /*
+   * Surface hierarchy (t19-c7a): --canvas is the app's base (body: title bar, sidebar, page); --card
+   * panels and --background popups / dialogs / fields are the surface raised on it. They used to be
+   * one white (one near-black in dark), so a card only separated from the page by its 1px border.
+   * Light: zinc-100 canvas under white surfaces + a soft --elevation-surface shadow; dark: the old
+   * near-black stays the canvas and surfaces step up to 9% lightness (shadows barely read there).
+   */
+  --canvas: 240 5% 96%;
   --background: 0 0% 100%;
   /* Surface for `bg-card` panels — equal to --background (shadcn convention). */
   --card: 0 0% 100%;
   --foreground: 240 10% 4%;
   --border: 240 6% 90%;
+  /* Hover edge of a clickable card (dashboard DeviceCard / MissingDeviceCard): one step darker than --border. */
+  --border-strong: 240 5% 78%;
   /* Outline of text fields, selects and textareas (q10-c9-C): --border is 1.27:1, too faint to find a
-     control by (WCAG 1.4.11). 3.98:1 on the page/card, 3.46:1 on --muted. Cards keep --border. */
+     control by (WCAG 1.4.11). 3.98:1 on a card / popup, 3.63:1 on the canvas, 3.46:1 on --muted. Cards keep --border. */
   --input-border: 240 5% 52%;
   /*
    * 50% (was 60%): white on 217 91% 60% was 3.63:1 for the Button/chip/selected-row label and for
@@ -76,12 +93,15 @@
    */
   --primary: 221 83% 50%;
   --primary-foreground: 0 0% 100%;
+  /* Selected nav row fill (t19-c7a: tint + --primary text instead of a solid --primary block); --primary
+     on it is 4.99:1 light / 4.90:1 dark. */
+  --primary-subtle: 221 83% 95%;
   --muted: 240 6% 94%;
   /* 43% (was 46%): 4.22:1 on --muted failed AA for the secondary text on hovered/selected rows. */
   --muted-foreground: 240 4% 43%;
   /*
    * Focus ring (global `:focus-visible` rule below): a --ring outline outside a --ring-halo band in
-   * the page color, so the ring always sits on the halo (5.78:1 light / 6.29:1 dark) and the halo
+   * the page color, so the ring always sits on the halo (5.78:1 light / 5.74:1 dark) and the halo
    * separates it from a filled --primary/--danger control. Indirection, so `.dark` needs no restating.
    */
   --ring: var(--primary);
@@ -92,6 +112,9 @@
   /* SerialDirectionToBrushConverter's LightTxBrush / LightRxBrush: TX blue, RX green. */
   --serial-tx: 221 83% 53%;
   --serial-rx: 163 94% 24%;
+  /* Surface elevation (`shadow-surface` / `shadow-surface-hover` via @theme inline). */
+  --elevation-surface: 0 1px 2px 0 rgb(16 16 24 / 0.06), 0 1px 3px 0 rgb(16 16 24 / 0.05);
+  --elevation-surface-hover: 0 4px 10px -2px rgb(16 16 24 / 0.1), 0 2px 4px -2px rgb(16 16 24 / 0.06);
 
   /*
    * MainWindow.xaml.cs RxActiveTrafficBrush / TxActiveTrafficBrush / ServerOnlineBrush /
@@ -277,22 +300,28 @@
    * (--status-offline, --danger, --danger-foreground, and the status/ops colors), whose light
    * values had to move.
    */
-  --background: 240 10% 4%;
-  --card: 240 10% 4%;
+  --canvas: 240 10% 4%;
+  --background: 240 6% 9%;
+  --card: 240 6% 9%;
   --foreground: 0 0% 98%;
-  --border: 240 4% 16%;
-  --input-border: 240 5% 45%; /* 3.89:1 on the page/card */
+  /* 18% (was 16%): keeps the card edge visible on the lighter 9% surface (1.30:1, was 1.19:1 at 16%). */
+  --border: 240 4% 18%;
+  --border-strong: 240 4% 28%;
+  --input-border: 240 5% 45%; /* 3.55:1 on a card / popup, 3.89:1 on the canvas */
   /* 64% (was 60%): link text on --muted (callouts, table heads) was 4.09:1. The label flips to the
      page's near-black — white on this blue would be 3.2:1 — which is 5.26:1 even under opacity hover. */
   --primary: 217 91% 64%;
   --primary-foreground: 240 10% 4%;
+  --primary-subtle: 217 45% 16%;
   --muted: 240 4% 16%;
   --muted-foreground: 240 5% 65%;
-  /* 4.99:1 on the page, 3.73:1 on --muted; the white thumb is 3.98:1 on it (3.16:1 on --primary). */
+  /* 4.55:1 on a card, 3.73:1 on --muted; the white thumb is 3.98:1 on it (3.16:1 on --primary). */
   --switch-off: 240 5% 52%;
   /* DarkTxBrush / DarkRxBrush. */
   --serial-tx: 209 57% 63%;
   --serial-rx: 155 42% 60%;
+  --elevation-surface: 0 1px 2px 0 rgb(0 0 0 / 0.5);
+  --elevation-surface-hover: 0 4px 12px -2px rgb(0 0 0 / 0.6);
   /* MainWindow.xaml.cs DarkInactiveTrafficBrush; the active dots follow --tone-active. */
   --traffic-idle: #737373;
   /* ThemeAwareBrushes.NeutralBrush — dark. WinUI alpha 92/255 white was 3.3:1 as badge/PowerTab
@@ -393,7 +422,7 @@
 }
 
 body {
-  background-color: hsl(var(--background));
+  background-color: hsl(var(--canvas));
   color: hsl(var(--foreground));
   transition:
     background-color 150ms ease,

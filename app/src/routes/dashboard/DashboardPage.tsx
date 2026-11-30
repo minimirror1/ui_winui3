@@ -137,7 +137,7 @@ export default function DashboardRoute() {
       <SavedDevicesEditor open={editorOpen} onOpenChange={setEditorOpen} />
 
       {loadError && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--conn-caution-fg)] px-3 py-2 text-sm text-[var(--conn-caution-fg)]">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--conn-caution-fg)] bg-card px-3 py-2 text-sm text-[var(--conn-caution-fg)]">
           <div className="min-w-0 space-y-1">
             <p>{t("SavedDevices_LoadError", { message: localizeRawErrorMessage(loadError) })}</p>
             <Disclosure summary={t("SavedDevices_LoadErrorDetails")} className="text-xs [&>button]:text-xs">
@@ -150,9 +150,12 @@ export default function DashboardRoute() {
         </div>
       )}
 
-      {rows.length > 0 && <SummaryStrip summary={deviceSummary} />}
-
-      {hasSavedList && <DeviceSourceSummary summary={summary} />}
+      {/* Status chips and the saved-vs-found line read as one row (t19-c7a); `empty:hidden` drops the wrapper —
+          and its slot in the space-y rhythm — when neither renders (DeviceSourceSummary can return null). */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
+        {rows.length > 0 && <SummaryStrip summary={deviceSummary} />}
+        {hasSavedList && <DeviceSourceSummary summary={summary} />}
+      </div>
       {summary.missingIds.length > 0 && (
         <MissingDevicesBanner summary={summary} retry={retryState} />
       )}

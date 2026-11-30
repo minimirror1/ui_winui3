@@ -17,11 +17,13 @@ import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 import { useStatusAnnouncements } from "./useStatusAnnouncements";
 
+// Selected: a --primary-subtle tint with --primary text (t19-c7a) — a solid --primary block outweighed
+// the page's real primary actions. Hover stays the neutral --muted, so the two never look alike.
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
     "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
     isActive
-      ? "bg-primary text-primary-foreground"
+      ? "bg-primary-subtle font-medium text-primary"
       : "text-foreground hover:bg-muted",
   );
 

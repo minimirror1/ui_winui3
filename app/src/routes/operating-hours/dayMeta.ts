@@ -36,4 +36,4 @@ export const OPS_DEVICE_GRID =
  * `-bottom-4` cancels) and reaching across its column's padding so the two bars read as one strip. Kept tight
  * (`py-1`) so the bar and all seven rows fit a 1024x640 window together. */
 export const OPS_ACTION_BAR =
-  "sticky -bottom-4 z-10 -mx-4 border-t border-border bg-background px-4 py-1";
+  "sticky -bottom-4 z-10 -mx-4 border-t border-border bg-canvas px-4 py-1";
