@@ -472,6 +472,7 @@ These errors appear in the **Connection status** panel, opened by pressing the c
 title bar, and on **Setup › Connection**. If connecting fails, the panel shows a
 **Couldn't connect to port {port}.** box with the cause, the **Find ports again** · **Connect again**
 buttons, and **Details** for the original text.
+If the cause is longer than two lines, **Show more** expands it and **Show less** folds it; when a different error appears, it starts folded again.
 → [Connection panel](manual:serial-connection#연결-패널)
 
 ## Another program is using the port {#시리얼-포트-사용-중}
