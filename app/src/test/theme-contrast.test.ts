@@ -21,10 +21,11 @@ import { describe, expect, it } from "vitest";
 type Theme = "light" | "dark";
 const THEMES: Theme[] = ["light", "dark"];
 
+// Windows checkouts (core.autocrlf=true) give CRLF; the helpers below match LF-only selectors.
 const APP_CSS = readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../app.css"),
   "utf-8",
-);
+).replace(/\r\n?/g, "\n");
 
 interface Rgba {
   r: number;
