@@ -103,10 +103,17 @@ changes, use the [connection wizard](#등록-마법사).
 ## Connection wizard {#등록-마법사}
 
 Walks you through attaching this PC to the store server, one question per card; about 3–5 minutes.
-The top of the card shows the current step and a progress bar (e.g. **Step 3 of 6 · Store**) with the step
-names (**Server → API key → Store → This PC → Link devices → Review**); finished steps get a ✓.
+One line at the top of the card shows the current step (e.g. **Step 3 of 6 · Store**), the step
+names (**Server → API key → Store → This PC → Link devices → Review**) and, at the right end,
+**Do it later**; the line's bottom edge is the progress bar. Finished steps get a ✓. In a narrow window
+the step names don't wrap: the line shifts sideways so the current step stays in view.
 The first time, a **Before you start** screen (what you need and the order) comes first; **Start**
 moves on.
+
+The card fits the window height. The step line and the title at the top and the button row at the
+bottom (**Back**, **Next** and so on) always stay in view; when a step is long, only the content between
+them scrolls. While the wizard is open, the **Setup** title and tabs above it share one line and line up
+with the wizard card's column.
 
 ```guide
 id: server-wizard-start
@@ -144,6 +151,12 @@ is applied once as the default under **Setup › App** › **Country & time zone
 Errors show **one-line cause + how to fix + action button** (e.g. **The API key doesn't match** →
 **Enter the key again**) instead of the raw server text, which stays under **Details**; **Copy
 details for support** copies what support needs.
+
+When an error block appears, the content scrolls so the block is in view. If the error is about an
+input (**Server address**, **API key**, the store list, a new store's **Store name**), that input is kept
+in view as well; when both don't fit, the block's buttons come first. If you had pressed a button and were
+waiting for the result, keyboard focus moves to the block's first button (e.g. **Enter the key again**,
+**Try again**); if you were typing in an input, focus stays there.
 
 If the server accepts the connection but then goes silent, the request is cut off after about
 30 seconds and **The server is taking too long** appears. Check the server and network, then try again.

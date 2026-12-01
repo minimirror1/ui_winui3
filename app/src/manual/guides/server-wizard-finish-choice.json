@@ -1,7 +1,7 @@
 {
   "image": "server-wizard-finish-choice.png",
   "width": 766,
-  "height": 256,
+  "height": 242,
   "alt": {
     "ko": "연결 마법사 6단계(검토)의 등록 후 선택: 서버에 등록만 하고 마치기, 바로 연결하기, 등록하기 버튼",
     "en": "Connection wizard step 6 (Review), the after-registering choice: Only register on the server and finish, Connect this program to the new store and PC right away, and the Register button",
@@ -10,8 +10,8 @@
   "annotations": [
     {"type": "box", "x": 25, "y": 41, "w": 716, "h": 53, "n": 1},
     {"type": "box", "x": 25, "y": 94, "w": 716, "h": 52, "n": 2},
-    {"type": "box", "x": 662, "y": 200, "w": 84, "h": 44, "n": 3},
-    {"type": "arrow", "from": [578, 222], "to": [658, 222]}
+    {"type": "box", "x": 662, "y": 186, "w": 84, "h": 44, "n": 3},
+    {"type": "arrow", "from": [578, 208], "to": [658, 208]}
   ],
   "steps": [
     {"n": 1, "text": {"ko": "「서버에 등록만 하고 마치기」(기본값): 서버에 매장·PC만 만들고, 이 프로그램의 설정과 장치 연결은 그대로 둡니다. 다른 PC를 대신 등록할 때 고릅니다.", "en": "\"Only register on the server and finish\" (default): creates the store and PC on the server and leaves this program's settings and device links alone. Use it when registering on behalf of another PC.", "zh": "“仅在服务器上注册并结束”（默认）：只在服务器上创建门店和 PC，本程序的设置和设备关联保持不变。代为注册其他 PC 时选择此项。"}},

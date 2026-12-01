@@ -1,23 +1,23 @@
 {
   "image": "server-wizard-start.png",
   "width": 800,
-  "height": 702,
+  "height": 589,
   "alt": {
     "ko": "설정 › 매장/서버의 미연결 상태 카드(「매장 서버 연결 시작」 버튼)와 연결 마법사 1단계 화면(진행 표시, 나중에 하기)",
     "en": "The not-connected status card on Setup › Store & server (Connect to the store server button) and wizard step 1 (progress, Do it later)",
     "zh": "“设置 › 门店/服务器”中的未连接状态卡片（“连接到门店服务器”按钮）和连接向导第 1 步界面（进度显示、稍后再说）"
   },
   "annotations": [
-    {"type": "highlight", "x": 150, "y": 16, "w": 500, "h": 170},
-    {"type": "highlight", "x": 16, "y": 234, "w": 768, "h": 452},
-    {"type": "box", "x": 167, "y": 121, "w": 170, "h": 48, "n": 1},
-    {"type": "arrow", "from": [431, 145], "to": [341, 145]},
-    {"type": "box", "x": 35, "y": 245, "w": 636, "h": 66, "n": 2, "label": {"ko": "지금 몇 단계인지", "en": "Where you are", "zh": "当前是第几步"}},
-    {"type": "box", "x": 677, "y": 247, "w": 86, "h": 40, "n": 3}
+    {"type": "highlight", "x": 142, "y": 16, "w": 516, "h": 162},
+    {"type": "highlight", "x": 16, "y": 216, "w": 768, "h": 357},
+    {"type": "box", "x": 155, "y": 117, "w": 170, "h": 48, "n": 1},
+    {"type": "arrow", "from": [419, 141], "to": [329, 141]},
+    {"type": "box", "x": 35, "y": 223, "w": 636, "h": 28, "n": 2},
+    {"type": "box", "x": 677, "y": 217, "w": 86, "h": 40, "n": 3}
   ],
   "steps": [
     {"n": 1, "text": {"ko": "설정 › 매장/서버의 상태 카드에서 「매장 서버 연결 시작」을 누릅니다.", "en": "On Setup › Store & server, press \"Connect to the store server\" on the status card.", "zh": "在“设置 › 门店/服务器”的状态卡片上点击“连接到门店服务器”。"}},
-    {"n": 2, "text": {"ko": "마법사 위쪽에 지금 단계와 전체 6단계(서버 → API 키 → 매장 → 이 PC → 장치 연결 → 검토)가 보입니다.", "en": "The top of the wizard shows the current step out of six (Server → API key → Store → This PC → Link devices → Review).", "zh": "向导上方显示当前步骤和全部 6 个步骤（服务器 → API 密钥 → 门店 → 本机 → 关联设备 → 确认）。"}},
-    {"n": 3, "text": {"ko": "지금 끝내기 어렵다면 「나중에 하기」를 누릅니다. 입력한 내용은 남아서 다음에 「이어서 하기」로 계속할 수 있습니다.", "en": "If you can't finish now, press \"Do it later\". What you entered is kept, and \"Continue\" picks it up next time.", "zh": "如果现在无法完成，请点击“稍后再说”。已输入的内容会保留，下次可通过“继续”接着进行。"}}
+    {"n": 2, "text": {"ko": "마법사 맨 위 한 줄에 지금 단계와 전체 6단계(서버 → API 키 → 매장 → 이 PC → 장치 연결 → 검토)가 보입니다.", "en": "One line at the top of the wizard shows the current step out of six (Server → API key → Store → This PC → Link devices → Review).", "zh": "向导顶部的一行显示当前步骤和全部 6 个步骤（服务器 → API 密钥 → 门店 → 本机 → 关联设备 → 确认）。"}},
+    {"n": 3, "text": {"ko": "지금 끝내기 어렵다면 같은 줄 오른쪽 끝의 「나중에 하기」를 누릅니다. 입력한 내용은 남아서 다음에 「이어서 하기」로 계속할 수 있습니다.", "en": "If you can't finish now, press \"Do it later\" at the right end of the same line. What you entered is kept, and \"Continue\" picks it up next time.", "zh": "如果现在无法完成，请点击同一行最右侧的“稍后再说”。已输入的内容会保留，下次可通过“继续”接着进行。"}}
   ]
 }

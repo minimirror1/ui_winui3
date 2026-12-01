@@ -1,7 +1,7 @@
 {
   "image": "server-wizard-new-store.png",
   "width": 766,
-  "height": 929,
+  "height": 915,
   "alt": {
     "ko": "새 매장 정보 입력 화면(나라, 매장 이름, 주소, 더 입력하기, 새 매장으로 계속)과 같은 이름 확인 창(다른 이름으로 바꾸기, 그래도 만들기)",
     "en": "The new-store form (Country, Store name, Address, More details, Continue with the new store) and the same-name check (Use a different name, Create anyway)",
@@ -12,10 +12,10 @@
     {"type": "box", "x": 21, "y": 139, "w": 724, "h": 42, "n": 2},
     {"type": "box", "x": 21, "y": 239, "w": 724, "h": 42, "n": 3},
     {"type": "box", "x": 18, "y": 291, "w": 730, "h": 26, "n": 4},
-    {"type": "box", "x": 617, "y": 575, "w": 129, "h": 44, "n": 5},
-    {"type": "arrow", "from": [533, 597], "to": [613, 597]},
-    {"type": "box", "x": 38, "y": 861, "w": 153, "h": 42, "n": 6},
-    {"type": "box", "x": 193, "y": 861, "w": 113, "h": 42, "n": 7}
+    {"type": "box", "x": 617, "y": 561, "w": 129, "h": 44, "n": 5},
+    {"type": "arrow", "from": [533, 583], "to": [613, 583]},
+    {"type": "box", "x": 38, "y": 847, "w": 153, "h": 42, "n": 6},
+    {"type": "box", "x": 193, "y": 847, "w": 113, "h": 42, "n": 7}
   ],
   "steps": [
     {"n": 1, "text": {"ko": "나라를 확인합니다. 「일본」, 「japan」처럼 나라 이름이나 코드로 검색해 고를 수 있습니다.", "en": "Check the Country. You can search by name or code, e.g. \"japan\" or \"JP\".", "zh": "确认国家/地区。可以按名称或代码搜索并选择，例如“japan”或“JP”。"}},
