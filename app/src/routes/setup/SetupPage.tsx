@@ -10,7 +10,7 @@ import { AppTab } from "./AppTab";
 import { ConnectionTab } from "./ConnectionTab";
 import { HoursTab } from "./HoursTab";
 import { ServerTab } from "./ServerTab";
-import { WIZARD_PATH } from "@/routes/backend-settings/ServerWizard/format";
+import { WIZARD_COLUMN, WIZARD_PATH } from "@/routes/backend-settings/ServerWizard/format";
 
 const SECTIONS = ["connection", "server", "hours", "app"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -65,12 +65,13 @@ export function SetupPage() {
           inside main's `p-4`, so `-top-4` lifts it to the scroll edge and `-mt-4 pt-4` lets its opaque background fill that
           padding — otherwise scrolled content shows through a 16px strip above the title. */}
       {/* On the wizard route title and tabs share one row (wrapping if they must) to leave the wizard's step body more
-          height in a 960×600 window with the toast strip docked (t19-c26b). */}
+          height in a 960×600 window with the toast strip docked (t19-c26b), in the wizard card's centred column so the tab
+          underline ends where the card does (t19-c27b). */}
       <div
         data-sticky-header
         className={cn(
           "sticky shrink-0 -top-4 z-10 -mt-4 bg-canvas pt-4",
-          fill ? "flex flex-wrap items-end gap-x-6 gap-y-1 [&>nav]:flex-1" : "space-y-4",
+          fill ? cn(WIZARD_COLUMN, "flex flex-wrap items-end gap-x-6 gap-y-1 [&>nav]:flex-1") : "space-y-4",
         )}
       >
         <div className={cn("flex items-center gap-2", fill && "pb-1.5")}>

@@ -4,6 +4,7 @@ import { Check as CheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
+import { WIZARD_COLUMN } from "./format";
 import { NUMBERED_STEPS, stepNumber, type Mode, type StepId } from "./machine";
 
 export interface PrimaryAction {
@@ -106,7 +107,7 @@ export function WizardFrame({
     // `<main>`, which already gives way to the docked toast strip), so the progress row, title and footer stay on screen
     // and only the step body scrolls — `<main>` itself never scrolls here. The 16rem floor keeps a usable body in a tiny
     // window; below it `<main>` scrolls instead.
-    <div className="mx-auto flex min-h-64 w-full max-w-3xl flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div className={cn(WIZARD_COLUMN, "flex min-h-64 flex-1 flex-col")} onKeyDown={onKeyDown}>
       <div data-wizard-card="" className="flex min-h-0 flex-col rounded-xl border border-border bg-card shadow-sm">
         {number !== null && (
           // One row: counter (always names the current step) · rail (scrolls sideways if it must) · 나중에 하기; the thin

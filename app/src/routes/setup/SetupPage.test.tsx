@@ -68,6 +68,12 @@ describe("SetupPage", () => {
     expect(card.parentElement).toHaveClass("flex-1", "flex-col", "min-h-64");
     expect(card).toHaveClass("min-h-0", "flex-col");
     expect(card.className).not.toMatch(/dvh/);
+    // Title + tabs sit in the card's centred column, so the tab underline is exactly as wide as the card (t19-c27b).
+    const header = container.querySelector("[data-sticky-header]")!;
+    for (const cls of ["mx-auto", "w-full", "max-w-3xl"]) {
+      expect(header).toHaveClass(cls);
+      expect(card.parentElement).toHaveClass(cls);
+    }
     unmount();
 
     // Other tabs keep normal flow (they may scroll main, and the sticky header needs an unbounded parent).
@@ -76,6 +82,7 @@ describe("SetupPage", () => {
     const flow = other.container.querySelector("[data-sticky-header]")!.parentElement!;
     expect(flow).toHaveClass("space-y-4");
     expect(flow).not.toHaveClass("h-full");
+    expect(other.container.querySelector("[data-sticky-header]")).not.toHaveClass("max-w-3xl");
   });
 
   it("mounts the Hours tab at /setup/hours", async () => {

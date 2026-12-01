@@ -7,6 +7,9 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 /** Where the setup wizard lives (`?step=edit|key|devices` picks a mode). */
 export const WIZARD_PATH = "/setup/server/connect";
 
+/** The wizard's centred column; the 설정 page puts its title and tabs in the same column on the wizard route (t19-c27b). */
+export const WIZARD_COLUMN = "mx-auto w-full max-w-3xl";
+
 /** A saved-progress timestamp for "{{date}}에 … 단계까지". */
 export function formatSavedAt(savedAt: number, language: string): string {
   return formatDateTime(savedAt, language);

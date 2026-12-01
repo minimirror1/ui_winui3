@@ -136,7 +136,11 @@ export function Toaster() {
               // not read out as part of the toast.
               index === visible.length - 1 && hidden > 0 ? (
                 <div key={toast.id} className="flex shrink-0 items-start gap-2">
-                  <ToastItem toast={toast} onDismiss={dismiss} />
+                  {/* The toast is `w-full shrink-0` (for the column); this box lets it give way so the chip stays in the
+                      strip instead of past its right edge (t19-c27b). */}
+                  <div className="min-w-0 flex-1">
+                    <ToastItem toast={toast} onDismiss={dismiss} />
+                  </div>
                   <span className="mt-2 shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                     {t("Toast_MoreHidden", { count: hidden })}
                   </span>

@@ -313,6 +313,10 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     const lastAlert = screen.getAllByRole("alert").at(-1)!;
     expect(lastAlert).not.toContainElement(chip);
     expect(chip.parentElement).toContainElement(lastAlert);
+    // The toast sits in a shrinkable box beside the chip, so its `w-full shrink-0` cannot push the chip off the strip.
+    expect(chip).toHaveClass("shrink-0");
+    expect(chip.previousElementSibling).toHaveClass("min-w-0", "flex-1");
+    expect(chip.previousElementSibling).toContainElement(lastAlert);
   });
 
   it("renders a warning on one line with the full text in title, and a Show more toggle once it overflows", () => {
