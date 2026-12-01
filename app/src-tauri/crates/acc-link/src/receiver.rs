@@ -170,6 +170,7 @@ pub struct FragmentReceiver {
     messages_completed: u32,
     duplicates_suppressed: u32,
     reboots_detected: u32,
+    stale_sessions_dropped: u32,
 }
 
 impl FragmentReceiver {
@@ -217,6 +218,13 @@ impl FragmentReceiver {
         self.reboots_detected
     }
 
+    /// Half-received RX sessions abandoned because they could only collect fragments of a
+    /// different message: their source rebooted, or a fragment 0 with another shape arrived.
+    #[must_use]
+    pub fn stale_sessions_dropped(&self) -> u32 {
+        self.stale_sessions_dropped
+    }
+
     /// `ResetStats`.
     pub fn reset_stats(&mut self) {
         self.total_fragments_received = 0;
@@ -225,6 +233,7 @@ impl FragmentReceiver {
         self.messages_completed = 0;
         self.duplicates_suppressed = 0;
         self.reboots_detected = 0;
+        self.stale_sessions_dropped = 0;
     }
 
     /// `ProcessRfData` — dispatch one RF payload on its type byte.
@@ -318,7 +327,12 @@ impl FragmentReceiver {
         // duplicate or a replay. Acknowledge again so a sender that missed the first DONE stops,
         // but never reassemble or deliver it twice. Exception: the first fragment of a low id
         // from a source that went quiet far ahead of it is a rebooted sender starting over, so
-        // its memory is forgotten and the fragment opens a new session.
+        // its memory is forgotten and the fragment opens a new session. Its half-received
+        // pre-reboot sessions are dropped too: the rebooted sender will reuse those ids for new
+        // messages, which must not be spliced onto the old fragments (C# keeps them for
+        // SESSION_TIMEOUT_MS). This fragment's own key has no session (`remembered` requires
+        // that), so it still opens a fresh one below. TX sessions toward the source are left
+        // alone: they are keyed by our own ids and time out on their own.
         let remembered = sessions.rx_session(header.msg_id, source_address).is_none()
             && sessions.is_recently_completed(header.msg_id, source_address, now);
         let rebooted = remembered
@@ -326,6 +340,8 @@ impl FragmentReceiver {
             && sessions.looks_like_reboot(header.msg_id, source_address, now);
         if rebooted {
             sessions.forget_completed_from(source_address);
+            let dropped = sessions.drop_rx_sessions_from(source_address);
+            self.stale_sessions_dropped += dropped as u32;
             self.reboots_detected += 1;
         }
         if remembered && !rebooted {
@@ -336,6 +352,20 @@ impl FragmentReceiver {
                 frame: done::to_bytes(header.msg_id),
             });
             return events;
+        }
+
+        // A fragment 0 whose total_len or frag_cnt differs from the open session's starts a
+        // different message under the same id (e.g. the sender restarted it), so the stale
+        // session is abandoned and this fragment opens a new one. C# never revises the shape
+        // and would splice the two. A same-shape fragment 0 is a retransmit and keeps progress;
+        // a same-shape new message under a reused id is only caught by the reboot rule above.
+        if header.frag_idx == 0
+            && sessions
+                .rx_session(header.msg_id, source_address)
+                .is_some_and(|s| s.total_len != header.total_len || s.frag_cnt != header.frag_cnt)
+        {
+            sessions.remove_rx_session(header.msg_id, source_address);
+            self.stale_sessions_dropped += 1;
         }
 
         // The header is untrusted wire input and the first fragment fixes the session's shape,

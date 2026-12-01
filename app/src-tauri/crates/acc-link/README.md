@@ -99,6 +99,19 @@ become values:
   and a replay of a low id captured within the last 30 s is delivered once if the source then
   sent more than 16 further messages and went quiet for 2 s. Pinned by `tests/reboot_restart.rs`
   and VD's `replay_cross.rs`.
+- **A stale half-received RX session is abandoned (owner-approved departure from C#).** C#
+  fixes a session's `total_len`/`frag_cnt` from the first fragment seen and keeps it for
+  `SESSION_TIMEOUT_MS`, so a sender that died mid-transfer and reused that `msg_id` after a
+  restart had its new message spliced onto the old fragments (delivered corrupt, DONE sent,
+  nothing resent). Now (a) when the reboot rule above fires, every open RX session from that
+  source is dropped before the triggering fragment opens its own; and (b) a fragment 0 whose
+  `total_len` or `frag_cnt` differs from the open session's replaces that session. A same-shape
+  fragment 0 is a retransmit and keeps the collected fragments; non-zero fragments are still
+  matched against the stored shape; completed-message dedup runs first and is unchanged. TX
+  sessions are untouched. `FragmentReceiver::stale_sessions_dropped` counts both cases.
+  Residual: a same-shape new message under a reused id, when no reboot was detected (e.g. a
+  reboot after 17 or fewer messages), still merges. Pinned by `tests/stale_rx_session.rs` and
+  VD's `soak_cross.rs`.
 
 ## C# behaviour reproduced on purpose
 
@@ -109,7 +122,8 @@ become values:
 - **Fragments are counted before the version check**, so duplicates and foreign-version frames
   both land in `total_fragments_received`.
 - **The first fragment fixes `total_len` and `frag_cnt`.** `GetOrCreateRxSession` never revises
-  them, so a later fragment claiming a different count is reassembled against the original.
+  them, so a later non-zero fragment claiming a different count is reassembled against the
+  original. (A differing fragment 0 replaces the session — see above.)
 - **`(FragmentType)byte` keeps undefined values**, so `FragmentHeader::frame_type` is a raw `u8`
   with `fragment_type()` for the typed view.
 - **A short `total_len` leaves a zero tail**, because C# allocates `new byte[TotalLen]` and never

@@ -193,8 +193,10 @@ impl SessionManager {
     }
 
     /// `GetOrCreateRxSession` — `total_len`/`frag_cnt` come from whichever fragment of this
-    /// `(source_address, msg_id)` arrives first and are never revised, exactly as in C#. Unlike
-    /// C#, which keys on `msg_id` alone, a second source never joins another source's session.
+    /// `(source_address, msg_id)` arrives first and are never revised here, as in C#. Unlike
+    /// C#, which keys on `msg_id` alone, a second source never joins another source's session,
+    /// and the receiver replaces a session outright when a fragment 0 with another shape arrives
+    /// (see [`crate::FragmentReceiver::stale_sessions_dropped`]).
     pub fn get_or_create_rx_session(
         &mut self,
         msg_id: u16,
@@ -400,6 +402,15 @@ impl SessionManager {
             .retain(|(source, _), _| *source != source_address);
         self.completed_order
             .retain(|((source, _), _)| *source != source_address);
+    }
+
+    /// Drop every open RX session from `source_address` (it rebooted, so they can only ever
+    /// collect fragments of its new messages); returns how many were dropped. C# has no such step.
+    pub fn drop_rx_sessions_from(&mut self, source_address: u64) -> usize {
+        let before = self.rx_sessions.len();
+        self.rx_sessions
+            .retain(|(source, _), _| *source != source_address);
+        before - self.rx_sessions.len()
     }
 
     /// Completed messages currently remembered.
