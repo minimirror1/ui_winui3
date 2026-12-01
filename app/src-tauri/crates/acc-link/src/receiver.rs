@@ -9,7 +9,7 @@ use crate::fragment::{
     done, FragmentHeader, FragmentType, NackMessage, CRC_SIZE, HEADER_SIZE, MAX_MESSAGE_SIZE,
     MAX_NACK_INDICES, MAX_NACK_ROUNDS, VERSION,
 };
-use crate::session::{Millis, SessionManager};
+use crate::session::{Fingerprint, Millis, SessionManager};
 
 /// Why a frame or a session was discarded.
 ///
@@ -344,7 +344,31 @@ impl FragmentReceiver {
             self.stale_sessions_dropped += dropped as u32;
             self.reboots_detected += 1;
         }
-        if remembered && !rebooted {
+        // Otherwise a fragment 0 that is well-formed but not byte-identical to the remembered
+        // message's (shape or payload differ) is provably a different message reusing the id,
+        // e.g. a sender that rebooted after too few messages for the rule above. Only that
+        // entry is forgotten and the fragment opens a new session. Later fragments cannot be
+        // checked this way, so before their fragment 0 they stay duplicates and are not stored:
+        // nothing of the old message can end up in the new one.
+        let reused = remembered
+            && !rebooted
+            && header.frag_idx == 0
+            && reject_new_session(&header).is_none()
+            && data
+                .get(HEADER_SIZE..HEADER_SIZE + usize::from(header.payload_len))
+                .is_some_and(|payload| {
+                    sessions
+                        .completed_fingerprint(header.msg_id, source_address, now)
+                        .is_some_and(|f| {
+                            f.total_len != header.total_len
+                                || f.frag_cnt != header.frag_cnt
+                                || f.first_payload != payload
+                        })
+                });
+        if reused {
+            sessions.forget_completed(header.msg_id, source_address);
+        }
+        if remembered && !rebooted && !reused {
             self.duplicates_suppressed += 1;
             events.push(RxEvent::SendDone {
                 dest_address: source_address,
@@ -429,7 +453,17 @@ impl FragmentReceiver {
         now: Millis,
         events: &mut Vec<RxEvent>,
     ) {
-        let Some(data) = sessions.reassemble_message(msg_id, source_address) else {
+        let fingerprint = sessions
+            .rx_session(msg_id, source_address)
+            .map(|s| Fingerprint {
+                total_len: s.total_len,
+                frag_cnt: s.frag_cnt,
+                first_payload: s.fragment_payloads.first().cloned().flatten().unwrap_or_default(),
+            });
+        let (Some(data), Some(fingerprint)) = (
+            sessions.reassemble_message(msg_id, source_address),
+            fingerprint,
+        ) else {
             events.push(RxEvent::Dropped(DropReason::ReassemblyFailed { msg_id }));
             return;
         };
@@ -443,7 +477,7 @@ impl FragmentReceiver {
         });
 
         sessions.remove_rx_session(msg_id, source_address);
-        sessions.mark_rx_completed(msg_id, source_address, now);
+        sessions.mark_rx_completed(msg_id, source_address, fingerprint, now);
 
         events.push(RxEvent::MessageReceived {
             data,

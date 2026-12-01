@@ -167,19 +167,26 @@ fn only_fragment_0_can_restart_a_session() {
 }
 
 #[test]
-fn a_completed_message_stays_suppressed_whatever_its_fragment_0_claims() {
+fn a_completed_id_stays_suppressed_for_replays_but_not_for_another_shape() {
     let mut r = Rx::default();
     let data = message(0x50, 70);
+    let set = frames(3, &data);
     let mut got = Vec::new();
-    for (i, f) in frames(3, &data).iter().enumerate() {
+    for (i, f) in set.iter().enumerate() {
         got.extend(r.feed(A, f, i as u64));
     }
     assert_eq!(got, vec![data]);
-    // A replay under the same id with another shape is a duplicate, not a restart.
-    let replay = frames(3, &message(0x60, 40));
-    assert!(r.feed(A, &replay[0], 100).is_empty());
-    assert!(r.feed(A, &replay[1], 110).is_empty());
-    assert_eq!(r.rx.duplicates_suppressed(), 2);
+    // A byte-identical replay is a duplicate.
+    for f in &set {
+        assert!(r.feed(A, f, 50).is_empty());
+    }
+    assert_eq!(r.rx.duplicates_suppressed(), 3);
+    // Another shape under the same id cannot be a replay: it is a new message.
+    let other = message(0x60, 40);
+    let mut got = r.feed(A, &frames(3, &other)[0], 100);
+    got.extend(r.feed(A, &frames(3, &other)[1], 110));
+    assert_eq!(got, vec![other]);
+    assert_eq!(r.rx.duplicates_suppressed(), 3);
     assert_eq!(r.rx.stale_sessions_dropped(), 0);
     assert_eq!(r.sessions.session_counts(), (0, 0));
 }

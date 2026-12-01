@@ -95,10 +95,26 @@ become values:
   `REBOOT_MIN_SILENCE_MS` (2 s) old. `FragmentReceiver::reboots_detected` counts these. Replays
   of the newest message, of a message a few ids back, of a low id right after it completed, and
   of just-wrapped ids stay suppressed. Residual risk: a reboot after 17 or fewer messages from
-  that source is still missed (first message swallowed until the 30 s TTL lapses, as before),
-  and a replay of a low id captured within the last 30 s is delivered once if the source then
-  sent more than 16 further messages and went quiet for 2 s. Pinned by `tests/reboot_restart.rs`
-  and VD's `replay_cross.rs`.
+  that source is not detected (its reused ids are still delivered by the fingerprint rule
+  below), and a replay of a low id captured within the last 30 s is delivered once if the source
+  then sent more than 16 further messages and went quiet for 2 s. Pinned by
+  `tests/reboot_restart.rs` and VD's `replay_cross.rs`.
+- **A reused id with a different fragment 0 is a new message.** Each completed entry also keeps
+  a `Fingerprint`: `total_len`, `frag_cnt` and fragment 0's payload (≤ 255 B; ≤ 34 B at ACC's
+  MTU, so 256 entries cost a few KiB). Replays and late duplicates are byte-identical (senders
+  only retransmit stored frames, and only on NACK), so a well-formed fragment 0 for a remembered
+  `(source_address, msg_id)` that differs in shape or payload is provably another message: that
+  one entry is forgotten and the fragment opens a fresh session. This delivers the reused ids of
+  a sender that rebooted too early for the reboot rule, and equally after `COMPLETED_CAPACITY`
+  evicted its id 1 (its open RX sessions are then not dropped, but a differently shaped fragment
+  0 still replaces one). No counter is bumped. Still swallowed until the TTL lapses: a new
+  message whose fragment 0 is byte-identical to the remembered one (same content, or a multi-
+  fragment message differing only after fragment 0), and any non-zero fragment that arrives
+  before its fragment 0 — it cannot be checked, so it is answered with DONE and not stored,
+  which means a sender whose fragment 0 was lost sees success. Nothing of the old message is
+  ever stored into the new session. The protocol has no boot/session nonce to do better
+  (none in acc-protocol or the C# link layer). Pinned by `tests/reused_id_fingerprint.rs` and
+  VD's `soak_cross.rs::a_reboot_after_16_or_fewer_messages_still_delivers_the_reused_ids`.
 - **A stale half-received RX session is abandoned (owner-approved departure from C#).** C#
   fixes a session's `total_len`/`frag_cnt` from the first fragment seen and keeps it for
   `SESSION_TIMEOUT_MS`, so a sender that died mid-transfer and reused that `msg_id` after a

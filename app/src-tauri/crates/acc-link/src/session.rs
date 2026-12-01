@@ -10,6 +10,7 @@
 //! One addition C# lacks: a bounded memory of completed `(source_address, msg_id)` pairs, so a
 //! late duplicate or a replayed fragment set is not reassembled and delivered a second time.
 //! Entries live [`COMPLETED_TTL_MS`], at most [`COMPLETED_CAPACITY`] at once (oldest evicted).
+//! Each keeps the message's [`Fingerprint`] so a different message reusing the id is told apart.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -82,6 +83,20 @@ pub struct RxSession {
     pub source_address: u64,
 }
 
+/// What a completed message's fragment 0 looked like: its shape and payload. A replay or late
+/// duplicate is byte-identical, so a fragment 0 under the same `(source_address, msg_id)` that
+/// does not match is provably another message. Payloads are at most 255 bytes, so 256 entries
+/// stay under 70 KiB even at the largest payload (ACC's MTU caps it at 34).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fingerprint {
+    /// `total_len` of the message.
+    pub total_len: u32,
+    /// `frag_cnt` of the message.
+    pub frag_cnt: u16,
+    /// Fragment 0's payload.
+    pub first_payload: Vec<u8>,
+}
+
 /// A timeout that fired during [`SessionManager::cleanup_expired_sessions`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionTimeout {
@@ -113,8 +128,9 @@ pub struct SessionManager {
     tx_sessions: BTreeMap<u16, TxSession>,
     rx_sessions: BTreeMap<(u64, u16), RxSession>,
     next_msg_id: u16,
-    /// Completion time per `(source_address, msg_id)`; the latest one when a key recurs.
-    completed: HashMap<(u64, u16), Millis>,
+    /// Completion time and fingerprint per `(source_address, msg_id)`; the latest one when a
+    /// key recurs.
+    completed: HashMap<(u64, u16), (Millis, Fingerprint)>,
     /// Completion order, oldest first. Every `completed` entry has a matching element here;
     /// an element whose time no longer matches the map is a superseded leftover.
     completed_order: VecDeque<((u64, u16), Millis)>,
@@ -351,14 +367,20 @@ impl SessionManager {
         self.completed_order.clear();
     }
 
-    /// Remember that `(source_address, msg_id)` was just delivered.
-    pub fn mark_rx_completed(&mut self, msg_id: u16, source_address: u64, now: Millis) {
+    /// Remember that `(source_address, msg_id)` was just delivered, and what it looked like.
+    pub fn mark_rx_completed(
+        &mut self,
+        msg_id: u16,
+        source_address: u64,
+        fingerprint: Fingerprint,
+        now: Millis,
+    ) {
         self.prune_completed(now);
         while self.completed_order.len() >= COMPLETED_CAPACITY {
             self.pop_oldest_completed();
         }
         let key = (source_address, msg_id);
-        self.completed.insert(key, now);
+        self.completed.insert(key, (now, fingerprint));
         self.completed_order.push_back((key, now));
     }
 
@@ -367,7 +389,28 @@ impl SessionManager {
     pub fn is_recently_completed(&self, msg_id: u16, source_address: u64, now: Millis) -> bool {
         self.completed
             .get(&(source_address, msg_id))
-            .is_some_and(|at| now.saturating_sub(*at) <= COMPLETED_TTL_MS)
+            .is_some_and(|(at, _)| now.saturating_sub(*at) <= COMPLETED_TTL_MS)
+    }
+
+    /// The fingerprint of `(source_address, msg_id)` while it is remembered.
+    #[must_use]
+    pub fn completed_fingerprint(
+        &self,
+        msg_id: u16,
+        source_address: u64,
+        now: Millis,
+    ) -> Option<&Fingerprint> {
+        self.completed
+            .get(&(source_address, msg_id))
+            .filter(|(at, _)| now.saturating_sub(*at) <= COMPLETED_TTL_MS)
+            .map(|(_, fingerprint)| fingerprint)
+    }
+
+    /// Forget one remembered completion (a different message now uses its id).
+    pub fn forget_completed(&mut self, msg_id: u16, source_address: u64) {
+        let key = (source_address, msg_id);
+        self.completed.remove(&key);
+        self.completed_order.retain(|(k, _)| *k != key);
     }
 
     /// Whether a new message `msg_id` from `source_address`, which is still in completed memory,
@@ -375,8 +418,9 @@ impl SessionManager {
     /// must hold: `msg_id <= REBOOT_LOW_MSG_ID`, the source's newest completed id is more than
     /// [`REBOOT_MIN_BACKWARD_JUMP`] ahead of it, and that newest completion is at least
     /// [`REBOOT_MIN_SILENCE_MS`] old. Conservative on purpose: a reboot after only a few messages
-    /// is still missed (its first message is swallowed until the TTL ends, as before), but no
-    /// plain replay of a recent message is ever let through.
+    /// is not detected here, but no plain replay of a recent message is ever let through. Its
+    /// reused ids are still delivered when their fragment 0 differs from the remembered
+    /// [`Fingerprint`] (see the receiver).
     #[must_use]
     pub fn looks_like_reboot(&self, msg_id: u16, source_address: u64, now: Millis) -> bool {
         if msg_id == 0 || msg_id > REBOOT_LOW_MSG_ID {
@@ -432,7 +476,7 @@ impl SessionManager {
 
     fn pop_oldest_completed(&mut self) {
         if let Some((key, at)) = self.completed_order.pop_front() {
-            if self.completed.get(&key) == Some(&at) {
+            if self.completed.get(&key).map(|(t, _)| *t) == Some(at) {
                 self.completed.remove(&key);
             }
         }
