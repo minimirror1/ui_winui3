@@ -4,7 +4,7 @@ title: Getting started — the screen layout
 section: operate
 order: 10
 summary: How to read the title bar indicators and the left menu, plus the order to follow when installing.
-keywords: [getting started, screen layout, title bar#titlebar, titlebar#titlebar, status indicators, left menu#sidebar, sidebar#sidebar, manual#manual, version#version-badge, install order#first-run]
+keywords: [getting started, screen layout, title bar#titlebar, titlebar#titlebar, status indicators, left menu#sidebar, sidebar#sidebar, notifications#toasts, toasts#toasts, manual#manual, version#version-badge, install order#first-run]
 ---
 
 # Getting started — the screen layout
@@ -83,6 +83,21 @@ The red **Stop all** button. It stops every device found by the last **Scan devi
 > [!NOTE]
 > **Overview** stays selected in the left menu even while you are looking at a device detail
 > screen. That is because device detail is a sub-screen you enter from **Overview**.
+
+## Notifications at the bottom {#toasts}
+
+Results and errors appear as notifications in a strip docked at the very bottom of the body. The strip does not
+float over the page: while it shows, the body above shrinks to make room.
+
+- A coloured bar on the left and an icon tell Info, Success, Warning and Error apart. Error notifications stay until
+  you close them with the X button; the others disappear after a few seconds. They wait while the mouse is over them
+  or focus is inside them.
+- A notification with a button lets you take the next step straight from it.
+- At most 3 notifications show at once when the window is 1280 px wide or more, 2 when it is narrower. Errors and
+  warnings get a place first; the rest are counted in a **+N more** chip to the right of the last notification. The
+  chip always stays inside the strip.
+- The strip is at most 96 px high, or 160 px when the window is 1280×760 or larger. Anything beyond that scrolls
+  inside the strip.
 
 ## How to open the manual {#manual}
 
