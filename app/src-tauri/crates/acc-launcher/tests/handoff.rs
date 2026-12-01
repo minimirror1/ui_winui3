@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::Command;
 use std::time::Duration;
 
@@ -167,14 +167,17 @@ impl Case {
     /// The installer runs from a private copy `updates/.exec/<unique>/<name>` (audit I9); shown
     /// here as `updates/<name>`, the cached file it was copied from.
     fn runs(&self) -> Vec<String> {
-        let exec = format!("{}/", self.updates().join(EXEC_DIR).display());
-        let updates = format!("{}/", self.updates().display());
+        let exec = format!(
+            "{}{MAIN_SEPARATOR}",
+            self.updates().join(EXEC_DIR).display()
+        );
+        let updates = format!("{}{MAIN_SEPARATOR}", self.updates().display());
         fs::read_to_string(self.d().join("runs.txt"))
             .unwrap_or_default()
             .lines()
             .map(|line| match line.strip_prefix(&exec) {
                 Some(rest) => {
-                    let (_unique, rest) = rest.split_once('/').expect("a private copy");
+                    let (_unique, rest) = rest.split_once(MAIN_SEPARATOR).expect("a private copy");
                     format!("{updates}{rest}")
                 }
                 None => line.to_owned(),
