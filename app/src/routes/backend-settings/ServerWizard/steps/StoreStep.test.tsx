@@ -259,6 +259,10 @@ describe("StoreStep — selection and detail", () => {
     fireEvent.click(primary());
 
     expect(screen.getByRole("alert")).toHaveTextContent("목록에서 매장을 골라 주세요.");
+    // The hint is about the list: revealing it keeps the list in sight (data-wizard-error-anchor, t19-c26b).
+    const list = screen.getByRole("listbox");
+    expect(list).toHaveAttribute("data-wizard-error-anchor");
+    expect(list.compareDocumentPosition(screen.getByRole("alert")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(getStoreDetail).not.toHaveBeenCalled();
     // Picking a store clears the hint.
     getStoreDetail.mockResolvedValue(detail("s1"));

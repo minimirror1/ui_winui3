@@ -123,9 +123,14 @@ export function Toaster() {
     >
       <div className="min-h-0 overflow-hidden">
         {/* Capped at 96 px (t19-c19b): beyond that the strip scrolls inside itself, with edge fades, instead of
-            taking more page height. Tabbing into a scrolled-off toast scrolls it into view. */}
+            taking more page height. Tabbing into a scrolled-off toast scrolls it into view. A large window (≥1280×760,
+            where three toasts may show) gets 160 px — an error with details plus a warning whole — so the second toast is
+            not cut while the page keeps ≥ 4/5 of its height (t19-c26b). */}
         {visible.length > 0 && (
-          <div data-toast-scroll="" className="flex max-h-24 flex-col gap-1.5 overflow-y-auto px-4 py-2">
+          <div
+            data-toast-scroll=""
+            className="flex max-h-24 flex-col gap-1.5 overflow-y-auto px-4 py-2 [@media(min-width:1280px)_and_(min-height:760px)]:max-h-40"
+          >
             {visible.map((toast, index) =>
               // "+N" rides on the last visible row's line (t19-c19b), outside that toast's live region so it is
               // not read out as part of the toast.

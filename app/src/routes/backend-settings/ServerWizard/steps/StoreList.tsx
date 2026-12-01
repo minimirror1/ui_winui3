@@ -72,6 +72,8 @@ export function StoreList(props: StoreListProps) {
       {visible.length > 0 && (
         <div
           role="listbox"
+          // `목록에서 매장을 골라 주세요` below is about this list (WizardFrame keeps it in sight with the hint).
+          data-wizard-error-anchor=""
           tabIndex={0}
           aria-label={t("RegWizard_Store_ListLabel")}
           aria-activedescendant={selectedId ? `wizard-store-${selectedId}` : undefined}

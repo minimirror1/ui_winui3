@@ -295,10 +295,13 @@ describe("components — Toaster stacking (t19-c15b)", () => {
   });
 
   // t19-c19b — compact strip.
-  it("caps the strip at 96 px with internal scroll", () => {
+  it("caps the strip at 96 px with internal scroll, 160 px only in a large (≥1280×760) window (t19-c26b)", () => {
     render(<Toaster />);
     show("one", { variant: "error" });
-    expect(document.querySelector("[data-toast-scroll]")).toHaveClass("max-h-24", "overflow-y-auto");
+    const strip = document.querySelector("[data-toast-scroll]")!;
+    expect(strip).toHaveClass("max-h-24", "overflow-y-auto", "[@media(min-width:1280px)_and_(min-height:760px)]:max-h-40");
+    // No other cap: a width-only `xl:` variant would also grow it in a short 1280×600 window.
+    expect(strip.className.split(" ").filter((c) => c.includes("max-h-"))).toHaveLength(2);
   });
 
   it("puts +N on the last visible row's line, outside that toast's live region", () => {

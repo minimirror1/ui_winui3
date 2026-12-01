@@ -2,6 +2,7 @@ import type { MouseEvent } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { SectionTabs } from "@/components/SectionTabs";
+import { cn } from "@/lib/cn";
 import { HelpButton } from "@/components/HelpButton";
 import { useLeaveGuard } from "@/components/useLeaveGuard";
 import type { ScreenKey } from "@/manual";
@@ -59,12 +60,20 @@ export function SetupPage() {
   const fill = pathname === WIZARD_PATH;
 
   return (
-    <div className={fill ? "flex h-full flex-col gap-4" : "space-y-4"}>
+    <div className={fill ? "flex h-full flex-col gap-2" : "space-y-4"}>
       {/* Title and tabs stay put while the tab's content scrolls under them inside the shell's `<main>`. A sticky box sticks
           inside main's `p-4`, so `-top-4` lifts it to the scroll edge and `-mt-4 pt-4` lets its opaque background fill that
           padding — otherwise scrolled content shows through a 16px strip above the title. */}
-      <div data-sticky-header className="sticky shrink-0 -top-4 z-10 -mt-4 space-y-4 bg-canvas pt-4">
-        <div className="flex items-center gap-2">
+      {/* On the wizard route title and tabs share one row (wrapping if they must) to leave the wizard's step body more
+          height in a 960×600 window with the toast strip docked (t19-c26b). */}
+      <div
+        data-sticky-header
+        className={cn(
+          "sticky shrink-0 -top-4 z-10 -mt-4 bg-canvas pt-4",
+          fill ? "flex flex-wrap items-end gap-x-6 gap-y-1 [&>nav]:flex-1" : "space-y-4",
+        )}
+      >
+        <div className={cn("flex items-center gap-2", fill && "pb-1.5")}>
           <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
           <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
         </div>

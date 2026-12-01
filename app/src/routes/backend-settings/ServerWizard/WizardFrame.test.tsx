@@ -218,6 +218,69 @@ describe("WizardFrame error reveal", () => {
       expect(scrollTo).not.toHaveBeenCalled();
       expect(scrolled()).toEqual([screen.getByRole("button", { name: "Retry" })]);
     });
+
+    it("treats an inline confirmation (role=alertdialog) under an anchored field the same way (store dup-name, t19-c26b)", async () => {
+      function Confirm() {
+        const [ask, setAsk] = useState(false);
+        return (
+          <WizardFrame mode="full" step="store" title="Step" primary={{ label: "Next", onClick: () => setAsk(true) }}>
+            <WizardField id="n" label="Name" errorAnchor>
+              {(field) => <input {...field} />}
+            </WizardField>
+            {ask && (
+              <div role="alertdialog" aria-label="Same name">
+                <button>Rename</button>
+              </div>
+            )}
+          </WizardFrame>
+        );
+      }
+      render(<Confirm />);
+      const body = document.querySelector<HTMLElement>("[data-wizard-body]")!;
+      const scrollTo = vi.fn();
+      body.scrollTo = scrollTo as unknown as typeof body.scrollTo;
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 200 });
+      const original = Element.prototype.getBoundingClientRect;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        if (this === body) return rect(100, 300);
+        if (this.hasAttribute("data-wizard-error-anchor")) return rect(40, 100);
+        if (this.getAttribute("role") === "alertdialog") return rect(110, 220);
+        return original.call(this);
+      });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 40 - 100 - 4, behavior: "smooth" });
+    });
+
+    it("uses the anchor nearest above the alert when a step has several (store list + its pick error)", async () => {
+      function Two() {
+        const [alert, setAlert] = useState(false);
+        return (
+          <WizardFrame mode="full" step="store" title="Step" primary={{ label: "Next", onClick: () => setAlert(true) }}>
+            <WizardField id="a" label="First" errorAnchor>
+              {(field) => <input {...field} />}
+            </WizardField>
+            <div data-wizard-error-anchor="" data-testid="second" />
+            {alert && <p role="alert">Pick one</p>}
+          </WizardFrame>
+        );
+      }
+      render(<Two />);
+      const body = document.querySelector<HTMLElement>("[data-wizard-body]")!;
+      const scrollTo = vi.fn();
+      body.scrollTo = scrollTo as unknown as typeof body.scrollTo;
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 200 });
+      const second = screen.getByTestId("second");
+      const original = Element.prototype.getBoundingClientRect;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        if (this === body) return rect(100, 300);
+        if (this === second) return rect(250, 290);
+        if (this.hasAttribute("data-wizard-error-anchor")) return rect(10, 60);
+        if (this.getAttribute("role") === "alert") return rect(300, 330);
+        return original.call(this);
+      });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next" })));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 250 - 100 - 4, behavior: "smooth" });
+    });
   });
 
   it("does not move focus or scroll for an alert already there on first render", () => {

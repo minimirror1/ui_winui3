@@ -52,6 +52,8 @@ export function NewStoreFields({ form, onShowInList }: { form: NewStoreFormApi; 
         id="wizard-store-name"
         label={t("RegWizard_Store_NewName")}
         required
+        // The same-name question below is about this field.
+        errorAnchor
         help={t("RegWizard_Store_NewNameHelp")}
         error={errors.name}
         warning={

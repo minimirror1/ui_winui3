@@ -106,12 +106,12 @@ export function WizardFrame({
     // `<main>`, which already gives way to the docked toast strip), so the progress row, title and footer stay on screen
     // and only the step body scrolls — `<main>` itself never scrolls here. The 16rem floor keeps a usable body in a tiny
     // window; below it `<main>` scrolls instead.
-    <div className="mx-auto flex min-h-64 w-full max-w-3xl flex-1 flex-col pt-2" onKeyDown={onKeyDown}>
+    <div className="mx-auto flex min-h-64 w-full max-w-3xl flex-1 flex-col" onKeyDown={onKeyDown}>
       <div data-wizard-card="" className="flex min-h-0 flex-col rounded-xl border border-border bg-card shadow-sm">
         {number !== null && (
-          // One row: counter (always names the current step) · rail (scrolls sideways if it must) · 나중에 하기;
-          // the thin bar underneath.
-          <div className="shrink-0 space-y-1.5 rounded-t-xl border-b border-border bg-[hsl(var(--muted)/0.4)] px-6 pt-1.5 pb-2.5">
+          // One row: counter (always names the current step) · rail (scrolls sideways if it must) · 나중에 하기; the thin
+          // progress bar is the row's bottom edge (in place of a border), so it costs no height of its own (t19-c26b).
+          <div className="relative shrink-0 rounded-t-xl bg-[hsl(var(--muted)/0.4)] px-6 py-1">
             <div className="flex items-center gap-4">
               <p className="shrink-0 text-xs font-medium text-muted-foreground">
                 {t("RegWizard_ProgressText", {
@@ -150,11 +150,13 @@ export function WizardFrame({
                 </Button>
               )}
             </div>
-            <Progress size="xs" value={(number / NUMBERED_STEPS.length) * 100} />
+            <div className="absolute inset-x-0 bottom-0">
+              <Progress size="xs" value={(number / NUMBERED_STEPS.length) * 100} />
+            </div>
           </div>
         )}
 
-        <div className="flex min-h-0 flex-col gap-4 px-6 pt-4 pb-4">
+        <div className="flex min-h-0 flex-col gap-3 px-6 pt-3 pb-3">
           <div className="flex shrink-0 items-start justify-between gap-4">
             <div className="min-w-0 flex-1 space-y-0.5">
               <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold" aria-describedby={description ? descriptionId : undefined}>
@@ -183,7 +185,7 @@ export function WizardFrame({
           )}
 
           {(primary || onBack || secondary) && (
-            <div className="flex shrink-0 items-center gap-2 border-t border-border pt-3">
+            <div className="flex shrink-0 items-center gap-2 border-t border-border pt-2.5">
               {onBack && (
                 <Button variant="outline" onClick={onBack}>
                   {t("RegWizard_Back")}
@@ -233,12 +235,15 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
     const behavior: ScrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
     // jsdom has no `scrollIntoView`.
     const reveal = (el: Element) => (el.closest("[data-wizard-field]") ?? el).scrollIntoView?.({ block: "nearest", behavior });
-    // An alert about a field (the API key, the server address) also keeps that field in sight: the step marks it with
-    // `data-wizard-error-anchor`. When field + alert (or at least field + the alert's first action) fit, scroll the body so
+    // An alert about a field (API key, server address, store list, new store name) also keeps that field in sight: the
+    // step marks it with `data-wizard-error-anchor`. When field + alert (or at least field + the alert's first action) fit, scroll the body so
     // the field's top sits at the body's top (only if either is cut off); otherwise the action wins — the user's next step.
     const revealAlert = (alert: Element) => {
-      const anchor = body.querySelector("[data-wizard-error-anchor]");
-      if (!anchor || !(anchor.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      // The nearest marked field above the alert (a step may mark more than one, e.g. the store list and the new-store name).
+      const anchor = [...body.querySelectorAll("[data-wizard-error-anchor]")]
+        .filter((el) => el.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .at(-1);
+      if (!anchor) {
         reveal(alert);
         return;
       }
@@ -266,7 +271,9 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
       }
       alert.querySelector<HTMLElement>(ACTION)?.focus({ preventScroll: true });
     };
-    const isAlert = (node: Node): node is Element => node instanceof Element && node.getAttribute("role") === "alert";
+    // An inline confirmation (`role="alertdialog"`, e.g. the store's same-name question) is revealed like an alert.
+    const ALERT = '[role="alert"], [role="alertdialog"]';
+    const isAlert = (node: Node): node is Element => node instanceof Element && node.matches(ALERT);
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === "attributes") {
@@ -278,7 +285,7 @@ function useRevealErrors(bodyRef: RefObject<HTMLDivElement | null>, hasBody: boo
           continue;
         }
         for (const node of record.addedNodes) {
-          const alert = isAlert(node) ? node : node instanceof Element ? node.querySelector('[role="alert"]') : null;
+          const alert = isAlert(node) ? node : node instanceof Element ? node.querySelector(ALERT) : null;
           if (alert) {
             revealAlert(alert);
             focusFirstAction(alert);

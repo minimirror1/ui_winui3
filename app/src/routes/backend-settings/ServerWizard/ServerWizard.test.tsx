@@ -641,6 +641,16 @@ describe("ServerWizard", () => {
         expect(createStore).not.toHaveBeenCalled();
       });
 
+      it("marks the name field as the block's error anchor, so revealing the block keeps the name in sight (t19-c26b)", async () => {
+        await openFormWith("Dosan");
+        pressPrimary();
+
+        const field = screen.getByLabelText(/매장 이름/).closest("[data-wizard-field]")!;
+        expect(field).toHaveAttribute("data-wizard-error-anchor");
+        expect(document.querySelectorAll("[data-wizard-error-anchor]")).toHaveLength(1);
+        expect(field.compareDocumentPosition(ask()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      });
+
       it("다른 이름으로 바꾸기 closes the block and puts focus on the name", async () => {
         await openFormWith("Dosan");
         pressPrimary();

@@ -194,9 +194,9 @@ export function useNewStoreForm({
 
   useEffect(() => {
     if (duplicateAsk) {
-      // Keep the name field (and its warning) in sight above the block it is asking about.
+      // WizardFrame scrolls the name field (its error anchor) and this block into sight together, or the block's buttons
+      // when both do not fit.
       keepNameRef.current?.focus({ preventScroll: true });
-      nameRef.current?.closest("[data-wizard-field]")?.scrollIntoView?.({ block: "start" }); // jsdom has none
     }
   }, [duplicateAsk]);
 
