@@ -115,6 +115,20 @@ become values:
   ever stored into the new session. The protocol has no boot/session nonce to do better
   (none in acc-protocol or the C# link layer). Pinned by `tests/reused_id_fingerprint.rs` and
   VD's `soak_cross.rs::a_reboot_after_16_or_fewer_messages_still_delivers_the_reused_ids`.
+- **Capacity eviction shortens the window but does not deliver twice in practice (bf3).** With
+  ~24+ busy sources the 256 entries go before 30 s (24 devices × 1 msg/s ≈ 10.7 s). A late
+  copy can only rebuild a message if (a) it is a one-fragment message's frame repeated by the
+  radio, or (b) a multi-fragment retransmit the host asked for before completion lands after
+  eviction, opens a partial session (it carries only the holes) and the host's NACK for the
+  rest is answered. Senders retransmit only on NACK, and firmware/VD drop the TX session
+  `DONE_TIMEOUT_MS` (1 s) after their last send, so (b) needs the late copy *and* the NACK round
+  trip inside that 1 s. Eviction needs 256 other completions first: at least 688 ms even at the
+  115200-baud UART line rate (31-byte minimum RX frame, 2.69 ms), and far longer over the air,
+  where each completion is a data unicast plus a DONE unicast. Both paths therefore need radio
+  delays near 0.7 s on a host link saturated at line rate. Reboot hiding (old id 1 evicted, so
+  the reboot rule does not fire) is covered by the fingerprint rule above: VD's soak now
+  passes with 30 post-reboot messages (was 12). No product change; pinned by
+  `tests/completed_cap_eviction.rs` (including the live-TX-session case that would redeliver).
 - **A stale half-received RX session is abandoned (owner-approved departure from C#).** C#
   fixes a session's `total_len`/`frag_cnt` from the first fragment seen and keeps it for
   `SESSION_TIMEOUT_MS`, so a sender that died mid-transfer and reused that `msg_id` after a
