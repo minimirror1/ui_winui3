@@ -69,6 +69,16 @@ pub fn run() {
                 return Ok(());
             }
 
+            // Launch at Windows startup: first-run default ON, then the user's choice, with the
+            // path healed (`commands/startup.rs`). Release builds only — `tauri dev` must not
+            // register a `target\debug` exe — and off the main thread so it never delays the window.
+            if !cfg!(debug_assertions) {
+                let startup_handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    commands::startup::reconcile_at_launch(&startup_handle);
+                });
+            }
+
             let handle = app.handle().clone();
             let flush_taps = taps.clone();
             tauri::async_runtime::spawn(async move {
@@ -187,6 +197,8 @@ pub fn run() {
             commands::settings::settings_patch,
             commands::settings::settings_take_startup_notices,
             commands::settings::time_sync_now,
+            commands::startup::get_startup_status,
+            commands::startup::set_startup_enabled,
             updater::updater_cancel_check,
             updater::updater_channel_status,
             updater::updater_check_now,

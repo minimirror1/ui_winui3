@@ -353,6 +353,19 @@ describe("NSIS installer hooks (Phase 5b)", () => {
       '!insertmacro IsShortcutTarget "${shortcut}" "$INSTDIR\\acc-launcher.exe"',
     );
   });
+
+  it("POSTUNINSTALL removes the launch-at-startup Run value, but not on /UPDATE", () => {
+    const body = macro("NSIS_HOOK_POSTUNINSTALL");
+    const coreSource = readFileSync(path.join(TAURI_DIR, "crates", "acc-core", "src", "startup.rs"), "utf-8");
+    const name = rustStr(coreSource, "RUN_VALUE_NAME");
+    expect(name).toBe("AnimatronicsControlCenter");
+    const del = body.indexOf(
+      `DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${name}"`,
+    );
+    expect(del).toBeGreaterThan(body.indexOf("${If} $UpdateMode <> 1"));
+    expect(del).toBeLessThan(body.indexOf("${EndIf}", del));
+    expect(body.indexOf("${EndIf}", del)).toBe(body.lastIndexOf("${EndIf}"));
+  });
 });
 
 /** `scripts/build-launcher.mjs` against fake `cargo` / `rustc` (no real build). */

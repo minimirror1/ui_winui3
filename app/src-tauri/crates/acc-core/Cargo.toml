@@ -27,6 +27,9 @@ zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+# The per-user Run key behind "launch at Windows startup" (`startup.rs`). Already in Cargo.lock
+# (embed-resource, under tauri-build on Windows), so no new crate.
+winreg = "0.55"
 
 [dev-dependencies]
 tempfile = "3"

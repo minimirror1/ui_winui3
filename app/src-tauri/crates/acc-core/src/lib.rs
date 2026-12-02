@@ -28,6 +28,7 @@ pub mod saved_devices;
 pub mod scan_cancel;
 pub mod secret;
 pub mod settings;
+pub mod startup;
 pub mod status;
 pub mod time_sync;
 pub mod timezone;

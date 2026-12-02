@@ -551,6 +551,29 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
   **Windows 에서 확인할 것**: 앱의 "지금 설치" → 종료 코드 75 → 런처 설치 → 새 버전 실행, `launcher.log`·`update-history.json`,
   최소화·절전 후에도 앱이 죽지 않는지.
 
+### 시작프로그램 등록 (Windows 로그인 시 자동 실행)
+
+설정 › 앱 탭의 "Windows 시작 시 자동 실행" 스위치. 규칙은 `acc-core` `src/startup.rs`, 명령은 앱 `src/commands/startup.rs`.
+
+- **위치**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, 값 이름 `AnimatronicsControlCenter`(고정 — 다시 써도 항목이
+  늘지 않는다). 현재 사용자만, 관리자 권한 없음(NSIS `installMode` currentUser 와 같다).
+- **값**: 따옴표로 감싼 절대 경로 하나, 인자 없음 — 예: `"C:\Users\<user>\AppData\Local\Animatronics Control Center\acc-launcher.exe"`.
+  앱 exe 옆에 `acc-launcher.exe` 가 있으면 **런처**(바로 가기와 같은 진입점이라 복구·자가 진단·업데이트 교체를 거친다), 없으면
+  앱 exe. 자동 실행이어도 평소 창으로 열린다. 런처는 설치 중 `.old` 로 잠깐 바뀌었다가 같은 경로로 돌아오므로 경로는 업데이트
+  뒤에도 같다. `tauri-plugin-autostart` 는 앱 exe(`current_exe`)를 등록해 런처를 건너뛰므로 쓰지 않는다.
+- **기본값과 사용자 선택**: `app-settings.json` 의 `launchAtStartup`(없음 = 아직 정하지 않음). 정하지 않았으면 첫 실행에서 켜고,
+  레지스트리 쓰기가 성공한 뒤에만 `true` 를 저장한다(실패하면 다음 실행에 다시 시도). 사용자가 끄면 `false` 를 저장하고 다시는
+  스스로 켜지 않는다. 스위치는 레지스트리를 먼저 바꾸고 설정을 저장하며, 저장이 실패하면 레지스트리를 원래대로 되돌린다.
+  `app-settings.json` 이 손상되어 기본값으로 초기화되면 선택도 "정하지 않음"으로 돌아가 다시 켜진다.
+- **자가 복구**: 릴리스 빌드는 실행할 때마다(안전 모드 제외, 백그라운드 스레드) 한 번 맞춘다 — 켜져 있는데 값이 다른 경로를
+  가리키면(설치 폴더 이동 등) 지금 경로로 다시 쓰고, 꺼져 있는데 값이 남아 있으면 지운다. `tauri dev`(debug)는 맞추지 않는다.
+- **작업 관리자**: 시작 앱에서 "사용 안 함"을 하면 Run 값은 남고 `...\Explorer\StartupApproved\Run` 에 꺼짐 표시만 생긴다.
+  스위치 아래에 그 안내가 나오고, 사용자가 스위치를 켜면 그 표시를 지운다. 실행 시 자가 복구는 그 표시를 건드리지 않는다.
+- **제거**: `hooks.nsh` 의 `NSIS_HOOK_POSTUNINSTALL` 이 `$UpdateMode <> 1` 일 때만(진짜 제거) Run 값을 지운다. 업데이트 중
+  제거 단계에서는 남겨 둔다.
+- **Windows 에서 확인할 것**: 첫 설치 후 Run 값·로그인 시 런처 실행, 끄기 → 재시작해도 꺼진 채, 작업 관리자 "사용 안 함" 안내,
+  제거 후 값 삭제, 업데이트 후 값 유지. (Linux 에서는 `cfg(windows)` 레지스트리 코드가 컴파일되지 않았다.)
+
 ### 런처 CLI 정리
 
 | 인자 | 하는 일 |

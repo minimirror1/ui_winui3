@@ -23,7 +23,7 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
 | `status` | `Core/Models/FirmwareStatusProjection.cs` — PONG → `Device`, including the `" (Virtual)"` suffix |
 | `virtual_device` | `Infrastructure/VirtualDeviceManager.cs` — request frame in, response frame out |
 | `virtual_fs` (private) | the `Dictionary<string, string>` file system and `BuildGetFilesPayload` from the same file |
-| `settings` | `Infrastructure/SettingsService.cs` + `Core/Interfaces/ISettingsService.cs` — `app-settings.json` (14 keys) and `backend-settings.json` (12 keys) |
+| `settings` | `Infrastructure/SettingsService.cs` + `Core/Interfaces/ISettingsService.cs` — `app-settings.json` (14 keys + `launchAtStartup`) and `backend-settings.json` (12 keys) |
 | `paths` | `Infrastructure/BackendSettingsPathProvider.cs` — the settings directory and its three files |
 | `migrate` | new — the one-shot copy out of the WinUI locations |
 | `secret` | `Infrastructure/BackendApiKeyStore.cs` — `PasswordVault` → `keyring` (Windows); encrypted owner-only file `secret/file.rs` (Linux/Unix) |
@@ -32,6 +32,7 @@ the credential store is a trait (`ApiKeyStore`), so the whole layer is testable 
 | `time_sync` | `Core/Utilities/SntpPacket.cs` + `Infrastructure/NetworkTimeService.cs` |
 | `ops_cache` | `Infrastructure/OperatingHoursCache.cs` — `operating-hours-cache.json` |
 | `traffic` | `Infrastructure/SerialTrafficTap.cs` + `Infrastructure/ComRawTrafficTap.cs` — both taps as one `TrafficTap` |
+| `startup` | new — "launch at Windows startup": the HKCU Run value (launcher path, first-run default ON, user-off never re-enabled, path self-heal) behind a `RunKey` trait; see `docs/remote-update.md` §10 "시작프로그램 등록" |
 
 ## .NET behaviour reproduced on purpose
 

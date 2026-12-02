@@ -153,6 +153,9 @@ pub struct AppSettings {
     pub scan_start_id: i32,
     /// `ScanEndId`.
     pub scan_end_id: i32,
+    /// "Launch at Windows startup" (no WinUI equivalent): `None` until decided — the first
+    /// launch turns it on — then the user's choice. See [`crate::startup`].
+    pub launch_at_startup: Option<bool>,
 }
 
 impl Default for AppSettings {
@@ -173,6 +176,7 @@ impl Default for AppSettings {
             ping_time_zone_id: timezone::DEFAULT_TIME_ZONE_ID.to_owned(),
             scan_start_id: 1,
             scan_end_id: 10,
+            launch_at_startup: None,
         }
     }
 }
@@ -263,6 +267,7 @@ impl AppSettings {
         let (start, end) = self.normalized_scan_range();
         self.scan_start_id = start;
         self.scan_end_id = end;
+        self.launch_at_startup = file.launch_at_startup;
     }
 
     /// `MigrateLegacyPingTimeZoneId` — a file written before `pingTimeZoneId` existed only had
@@ -301,6 +306,10 @@ struct AppSettingsFile {
     scan_start_id: i32,
     scan_end_id: i32,
     ping_time_zone_id: Option<String>,
+    /// Not in the C# record. Left out of the file while undecided, so a file this app never
+    /// asked about keeps the WinUI shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launch_at_startup: Option<bool>,
 }
 
 fn default_true() -> bool {
@@ -325,6 +334,7 @@ impl From<&AppSettings> for AppSettingsFile {
             scan_start_id,
             scan_end_id,
             ping_time_zone_id: Some(settings.ping_time_zone_id.clone()),
+            launch_at_startup: settings.launch_at_startup,
         }
     }
 }
@@ -919,5 +929,40 @@ mod tests {
         assert!(!path.with_extension("json.tmp").exists());
         let json = fs::read_to_string(&path).expect("the written file");
         assert!(json.contains("\"a\": 1"));
+    }
+
+    #[test]
+    fn launch_at_startup_round_trips_and_is_absent_while_undecided() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = directory.path().join("app-settings.json");
+
+        AppSettings::default().save(&path).expect("a save");
+        assert!(!fs::read_to_string(&path).unwrap().contains("launchAtStartup"));
+        assert_eq!(AppSettings::load(&path).launch_at_startup, None);
+
+        for choice in [true, false] {
+            let settings = AppSettings {
+                launch_at_startup: Some(choice),
+                ..AppSettings::default()
+            };
+            settings.save(&path).expect("a save");
+            assert!(fs::read_to_string(&path)
+                .unwrap()
+                .contains(&format!("\"launchAtStartup\": {choice}")));
+            assert_eq!(AppSettings::load(&path).launch_at_startup, Some(choice));
+        }
+    }
+
+    #[test]
+    fn a_file_from_before_launch_at_startup_still_loads_as_undecided() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = directory.path().join("app-settings.json");
+        fs::write(&path, r#"{ "theme": "Dark", "lastBaudRate": 9600 }"#).unwrap();
+
+        let (settings, recovery) = AppSettings::load_reporting(&path);
+
+        assert!(recovery.is_none());
+        assert_eq!(settings.theme, "Dark");
+        assert_eq!(settings.launch_at_startup, None);
     }
 }

@@ -4,6 +4,7 @@ import type { AppSettingsDto } from "./AppSettingsDto";
 import type { PingPreviewDto } from "./PingPreviewDto";
 import type { SettingsRecoveryDto } from "./SettingsRecoveryDto";
 import type { SettingsPatch } from "./SettingsPatch";
+import type { StartupStatusDto } from "./StartupStatusDto";
 import type { TimeSyncStatusDto } from "./TimeSyncStatusDto";
 
 /** All `invoke()` calls live under `src/ipc/*` — never call `invoke` directly from UI code. */
@@ -62,4 +63,17 @@ export function settingsOpenFolder(): Promise<void> {
  */
 export function settingsTakeStartupNotices(): Promise<SettingsRecoveryDto[]> {
   return invoke<SettingsRecoveryDto[]>("settings_take_startup_notices");
+}
+
+/** "Launch at Windows startup": the Run value as it is now (`supported` is false off Windows). */
+export function getStartupStatus(): Promise<StartupStatusDto> {
+  return invoke<StartupStatusDto>("get_startup_status");
+}
+
+/**
+ * Writes (or removes) the Run value, then stores the choice. Bare `invoke`: the startup card shows
+ * a failure inline next to its switch instead of a toast.
+ */
+export function setStartupEnabled(enabled: boolean): Promise<StartupStatusDto> {
+  return invoke<StartupStatusDto>("set_startup_enabled", { enabled });
 }

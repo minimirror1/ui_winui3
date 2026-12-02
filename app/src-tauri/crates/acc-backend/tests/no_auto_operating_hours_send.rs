@@ -619,7 +619,7 @@ const WATCHED: [&str; 8] = [
 /// nobody pressing a button. `commands/ops.rs` is deliberately not in it. Adding a place is fine;
 /// it has to be a conscious change here, after checking the new code cannot reach
 /// `commands::ops` (the rules above already refuse it a way to name the module).
-const CENSUS: [&str; 15] = [
+const CENSUS: [&str; 16] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -642,6 +642,9 @@ const CENSUS: [&str; 15] = [
     "src/launch.rs spawn x2",
     // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop.
     "src/lib.rs spawn x4",
+    // `setup` (release builds): the one launch-at-startup reconcile (`commands/startup.rs`), which
+    // touches the HKCU Run value and `app-settings.json` only.
+    "src/lib.rs spawn_blocking x1",
     // The self-updater (`updater.rs`): the check loop (initial delay, interval, and the wait for an
     // idle moment before an install restarts the app), the two `updater_*` commands that run an
     // install in the background, the re-check after `updater_set_channel`, and the blocking

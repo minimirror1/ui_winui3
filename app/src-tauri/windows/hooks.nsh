@@ -123,5 +123,8 @@ FunctionEnd
     ${EndIf}
     !insertmacro AccDeleteShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk"
     !insertmacro AccDeleteShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
+    ; "Launch at Windows startup" (acc-core src/startup.rs RUN_VALUE_NAME). Kept on /UPDATE: the
+    ; same launcher path stays installed, and the user's choice must survive an update.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AnimatronicsControlCenter"
   ${EndIf}
 !macroend

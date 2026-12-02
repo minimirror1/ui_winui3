@@ -66,6 +66,10 @@ const ALLOWLIST: Record<string, string> = {
     "acc-core SavedDevicesError Display; commands send ui_message() ([savedDevices.invalid] …) instead.",
   "the stored API key could not be decrypted (corrupted, or copied from another machine); save the key again":
     "acc-core secret/file.rs UNREADABLE, only sent inside ApiKeyError::Crypto's classified 'API key file store: …'.",
+  "launch at startup is not supported on this platform":
+    "acc-core startup.rs StartupError → set_startup_enabled; StartupCard shows its own Startup_Error_SetFailed, raw text only as detail.",
+  "the startup registry entry could not be changed: 1":
+    "acc-core startup.rs StartupError → get/set_startup_enabled; StartupCard shows its own Startup_Error_* sentence, raw text only as detail.",
   "Message too large: 1 bytes (max 1)":
     "acc-link LinkError; acc-xbee service.rs send_message drops it (`let Ok(plan) = … else return Ok(false)`).",
 };
