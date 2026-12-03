@@ -1,18 +1,19 @@
 ---
 id: app-settings
-title: App settings, updates and release notes
+title: App settings, updates, startup and release notes
 section: setup
 order: 40
-summary: Change the theme, language, country and time zone, check for and install updates, and read the version history.
-keywords: [app settings, theme#화면-모드, color mode#화면-모드, dark, light, language#언어, country code#국가시간대, country#지역-검색, country name#지역-검색, time zone#국가시간대, timezone#지역-검색, time zone search#지역-검색, city#지역-검색, Singapore#지역-검색, SG#지역-검색, UTC#지역-검색, DST#국가시간대, store-based default#매장-기준, match the store#매장-기준, store region#매장-기준, time zone mismatch#매장-기준, update#업데이트, updates#업데이트, check now#업데이트, channel#채널, update channel#채널, stable#채널, canary#채널, pre-release#채널, cancel check#확인-진행, automatic update#자동-확인, required update#필수-업데이트, updates not set up#설정-안-됨, safe mode#안전-모드, recovery page#안전-모드, settings backup#설정-백업, release notes#릴리즈-노트, version#릴리즈-노트]
+summary: Change the theme, language, country and time zone, check for and install updates, choose whether the app opens at Windows sign-in, and read the version history.
+keywords: [app settings, theme#화면-모드, color mode#화면-모드, dark, light, language#언어, country code#국가시간대, country#지역-검색, country name#지역-검색, time zone#국가시간대, timezone#지역-검색, time zone search#지역-검색, city#지역-검색, Singapore#지역-검색, SG#지역-검색, UTC#지역-검색, DST#국가시간대, store-based default#매장-기준, match the store#매장-기준, store region#매장-기준, time zone mismatch#매장-기준, update#업데이트, updates#업데이트, check now#업데이트, channel#채널, update channel#채널, stable#채널, canary#채널, pre-release#채널, cancel check#확인-진행, automatic update#자동-확인, required update#필수-업데이트, updates not set up#설정-안-됨, safe mode#안전-모드, recovery page#안전-모드, settings backup#설정-백업, startup#시작프로그램, launch at startup#시작프로그램, startup apps#시작프로그램, open at sign-in#시작프로그램, auto start#시작프로그램, run at login#시작프로그램, Task Manager#시작프로그램, release notes#릴리즈-노트, version#릴리즈-노트]
 screens: [setup/app, release-notes]
 ---
 
-# App settings, updates and release notes
+# App settings, updates, startup and release notes
 
 **Setup › App** is the screen for the program's own settings.
 It has three cards, **App settings**, **Country & time zone** and **Updates**, plus a link to the
-release notes.
+release notes. On Windows there is a fourth card, **Startup**, in the same column as **Updates**,
+below the release notes link.
 
 ## App settings {#앱-설정}
 
@@ -193,9 +194,33 @@ version mangles your settings, you can put the files from that folder back by ha
 → **Open settings folder** in
 [Advanced items › Settings file](manual:advanced-settings#설정-파일)
 
+## Startup {#시작프로그램}
+
+The **Startup** card is shown on Windows only; on other systems the card does not appear.
+
+With the **Open at Windows sign-in** switch on, the program opens automatically when you sign in to
+Windows (*The app opens automatically when you sign in to this PC. It's on after installing.*). It
+opens as a normal window, not minimized and not hidden in the notification area.
+
+- It is on the first time the program runs after installing. Once you turn it off, that choice is
+  kept; the program never turns it back on by itself.
+- If the switch is on but the app is turned off under **Startup apps** in Windows **Task Manager**,
+  a line under the switch says **It's turned off in Task Manager's Startup apps, so it won't open
+  automatically. Turn the switch off and on again to allow it.**
+- If the setting cannot be read, **Couldn't read the startup setting.** appears and the switch
+  cannot be used.
+- If it cannot be changed, **Couldn't change the startup setting. The switch shows the actual state
+  again.** appears, and the switch goes back to what is really registered.
+
+Uninstalling the program removes the startup registration too. Installing an update inside the app
+keeps your choice, on or off.
+
+> [!SINCE 1.1.20]
+> Opening at Windows sign-in is available from 1.1.20.
+
 ## Release notes {#릴리즈-노트}
 
-The **Release notes · Check for updates** link at the bottom of **Setup › App**, or the version
+The **Release notes · Check for updates** link under the **Updates** card on **Setup › App**, or the version
 badge in the title bar, opens the **Release notes** screen.
 
 - The version list is on the left, and that version's changes on the right.
