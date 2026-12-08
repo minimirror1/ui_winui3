@@ -212,7 +212,7 @@ fn missing_app_exe_is_a_clear_error_not_a_panic() {
     assert!(log.contains("recovery 1/3"), "{log}");
     assert!(log.contains("no update from the server and no usable cached installer"), "{log}");
     assert!(!log.contains("update check failed"), "the network was tried: {log}");
-    assert!(log.contains(" alert: Animatronics Control Center: app executable not found"), "{log}");
+    assert!(log.contains(" alert: Animatronics Control Center 2: app executable not found"), "{log}");
     assert!(stderr.contains("acc-launcher: alert: "), "{stderr}");
 }
 

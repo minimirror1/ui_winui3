@@ -470,6 +470,8 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
     바로가기는 생기지 않으며, 이미 런처를 가리키면 아무것도 하지 않는다(반복해도 같음). `/UPDATE` 에서 Tauri 는 바로가기를
     건드리지 않으므로, 1.1.19 처럼 앱을 가리키던 바로가기도 첫 업데이트 때 런처로 바뀐다. 대화형 설치의 완료 페이지
     "바탕화면 바로가기" 상자는 이 훅 **뒤에** 앱을 가리키는 바로가기를 만들므로 `.onGUIEnd`(설치 창이 닫힐 때)에서 한 번 더 고친다.
+  - 그보다 먼저, rc 빌드가 옛 이름으로 만든 `$SMPROGRAMS\Animatronics Control Center.lnk`·`$DESKTOP\…` 를 새 이름으로
+    옮긴다(아래 "제품 이름 변경(…2)과 설치 식별자 고정").
   - 예약 작업: `schtasks /Create /SC HOURLY /MO 4 /TN "ACC Update Check" /TR "\"$INSTDIR\acc-launcher.exe\" --check-only" /F`
     (`nsExec`, 창 없음). `currentUser` 설치라 관리자 권한 없이 사용자 작업으로 만들어지고, `/F` 라 재설치·업데이트 때 덮어쓴다.
     결과 코드는 설치 로그(DetailPrint)에만 남기고 실패해도 설치는 계속한다.
@@ -477,14 +479,18 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
   대기), `schtasks /Delete /TN "ACC Update Check" /F`. 둘 다 결과 무시, 그리고 업데이트용 제거(`/UPDATE`)일 때는 하지 않는다
   (런처가 그 설치를 기다리는 중일 수 있고, 이어지는 설치가 작업을 다시 만든다). 이어서 `.old`·`.bad`·bootstrapper 삭제.
 - **`NSIS_HOOK_POSTUNINSTALL`**: Tauri 의 제거는 앱 exe 를 가리키는 바로가기만 지우므로, 같은 세 경로에서 런처를 가리키는
-  바로가기를 고정 해제 후 지운다(`/UPDATE` 가 아닐 때만, Tauri 와 같은 조건).
+  바로가기를 고정 해제 후 지운다(`/UPDATE` 가 아닐 때만, Tauri 와 같은 조건). 옛 이름(`${ACC_OLD_PRODUCTNAME}.lnk`)의 시작
+  메뉴·바탕화면 런처 바로가기도 같은 방식으로 지운다(안전망).
 - **설치 후 실행 → 런처**(커스텀 템플릿 `app/src-tauri/windows/installer.nsi`, `tauri.windows.conf.json` 의
   `bundle.windows.nsis.template`): 완료 페이지의 "실행"(`RunMainBinary`)과 passive/silent 의 `/R`(`.onInstSuccess`)은 Tauri
   템플릿에서 `${MAINBINARYNAME}.exe` 를 직접 실행한다. NSIS 는 같은 이름의 함수를 다시 정의할 수 없어 훅으로는 바꿀 수 없으므로
   tauri-cli **2.12.0** 의 `installer.nsi` 를 그대로 복사하고 두 줄만 `nsis_tauri_utils::RunAsUser "$INSTDIR\acc-launcher.exe"`
   로 바꿨다(인자는 그대로: 완료 페이지는 `""`, `/R` 은 `/ARGS` 의 `$R0`). 사용자 권한 실행(`RunAsUser`)도 그대로다. 런처는
   `--launcher-*`·`--check-only`·`--self-test`·`--version` 이 아닌 인자를 순서대로 앱에 넘기므로(`args::partition`) 앱은 전과
-  같은 인자를 받는다. 바뀐 줄과 맨 위 출처 설명은 모두 `; ACC:` 주석으로 표시했다. `.onGUIEnd`·훅 `!include` 등 나머지는
+  같은 인자를 받는다. 두 번째 변경은 설치 식별자 고정이다: `!define ACCINSTALLKEY "Animatronics Control Center"`(바로 위에
+  `; ACC:` 설명) 한 줄을 넣고, `UNINSTKEY`·`MANUPRODUCTKEY`·`PLACEHOLDER_INSTALL_DIR`·`MULTIUSER_INSTALLMODE_INSTDIR`·기본
+  `$INSTDIR` 5줄(`$PROGRAMFILES64` 2, `$PROGRAMFILES` 2, `$LOCALAPPDATA` 1)의 `${PRODUCTNAME}` 을 `${ACCINSTALLKEY}` 로 바꿨다
+  (모두 9곳, 아래 "제품 이름 변경"). 바뀐 줄의 설명과 맨 위 출처 설명은 모두 `; ACC:` 주석으로 표시했다. `.onGUIEnd`·훅 `!include` 등 나머지는
   upstream 과 같다. 대상 앱 exe 의 Restart Manager 종료(`CheckIfAppIsRunning`), 파일 연결·URL 프로토콜, 레지스트리의
   `MainBinaryName` 은 바꾸지 않았다.
   - 설치 경로별로 확인한 결과 — **두 번 뜨는 경우는 없다**:
@@ -502,11 +508,13 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
       동안이면 새 런처는 잠금 없이(`another launcher holds the supervisor lock`) 앱을 띄운다 — 전에 앱이 직접 뜨던 것과 같은
       개수다(앱에 single-instance 처리는 없다).
   - **Tauri CLI 를 올릴 때 다시 맞추기**: `crates/acc-launcher/tests/nsis_template.rs` 가 (1) 설정 연결, (2) 두 실행 줄과
-    `/ARGS`, 훅 `!include`·`NSIS_HOOK_*` 삽입, 앱 exe 를 직접 실행하는 줄이 없음, (3) `; ACC:` 줄을 지우고 런처 경로를
-    `${MAINBINARYNAME}.exe` 로 되돌리면 upstream 2.12.0 템플릿의 SHA-256 과 같음, (4) `app/pnpm-lock.yaml` 의
-    `@tauri-apps/cli` 가 2.12.0 인지 검사한다. CLI 를 올리면 (4) 가 실패한다. 그때: 새 버전의 tauri 저장소
+    `/ARGS`, 훅 `!include`·`NSIS_HOOK_*` 삽입, 앱 exe 를 직접 실행하는 줄이 없음, (3) `; ACC:` 줄과
+    `!define ACCINSTALLKEY` 줄을 지우고 런처 경로를 `${MAINBINARYNAME}.exe` 로, `${ACCINSTALLKEY}` 를 `${PRODUCTNAME}` 으로
+    되돌리면 upstream 2.12.0 템플릿의 SHA-256 과 같음, (4) `app/pnpm-lock.yaml` 의 `@tauri-apps/cli` 가 2.12.0 인지,
+    (5) 설치 식별자 9곳·표시용 `${PRODUCTNAME}`(DisplayName·Name·바로가기)과 `hooks.nsh` 의 옛 이름 바로가기 이전을 검사한다. CLI 를 올리면 (4) 가 실패한다. 그때: 새 버전의 tauri 저장소
     `crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi` 를 받아(태그 `tauri-cli-v<버전>`) 그대로 덮어쓰고, 맨 위
-    `; ACC:` 출처 설명과 두 `RunAsUser` 줄 교체를 다시 적용한 뒤, 테스트의 `UPSTREAM_CLI` 와 `UPSTREAM_SHA256`
+    `; ACC:` 출처 설명, 두 `RunAsUser` 줄 교체, `ACCINSTALLKEY` 정의와 9곳 교체를 다시 적용한 뒤(upstream 에
+    `${PRODUCTNAME}` 으로 설치 경로·레지스트리 키를 만드는 줄이 새로 생겼으면 그것도 `${ACCINSTALLKEY}` 로), 테스트의 `UPSTREAM_CLI` 와 `UPSTREAM_SHA256`
     (받은 원본 파일, LF 기준 `sha256sum`)을 고친다. upstream 이 `RunMainBinary`·`.onInstSuccess`·훅 매크로 이름을 바꿨으면
     `hooks.nsh` 와 이 항목도 같이 본다.
 - 확인: NSIS 는 이 호스트에서 컴파일되지 않는다. `release-config.test.ts` 가 훅 파일의 매크로·명령·경로와 설정 연결을,
@@ -550,6 +558,50 @@ NSIS 훅(5b, `app/src-tauri/windows/hooks.nsh`, `tauri.windows.conf.json` 의 `b
   상한 다 쓴 실행 → `direct`, 잠금 없는 런처 → `direct`). 앱 crate 는 여기서 컴파일되지 않으므로 Windows CI 가 첫 컴파일이다.
   **Windows 에서 확인할 것**: 앱의 "지금 설치" → 종료 코드 75 → 런처 설치 → 새 버전 실행, `launcher.log`·`update-history.json`,
   최소화·절전 후에도 앱이 죽지 않는지.
+
+### 제품 이름 변경(…2)과 설치 식별자 고정
+
+매장 PC 에는 옛 WinUI3 MSIX 앱(Identity `AnimatronicsControlCenter`, 표시 이름 "Animatronics Control Center", 게시자
+"Development")도 깔려 있어, 같은 표시 이름이면 설치된 앱·시작 메뉴에 똑같은 항목이 두 개 보인다. 그래서 새 ACC 의 표시
+이름을 **"Animatronics Control Center 2"** 로 바꿨다(`tauri.conf.json` `productName`·창 제목, 제목 표시줄 `App_Title`
+ko/en/zh, `index.html` `<title>`, 런처 알림 캡션 `PRODUCT_NAME`).
+
+- **왜 그냥 바꾸면 안 되나**: Tauri 템플릿은 Uninstall 키, `HKCU\Software\Development\<productName>`(설치 폴더 기억),
+  기본 설치 폴더를 모두 `${PRODUCTNAME}` 으로 만든다. 런처는 업데이트를 `/P /UPDATE` 로 `/D` 없이 실행하므로 설치 폴더는
+  그 레지스트리 값에서만 온다. 이름만 바꾸면 업데이트가 `%LOCALAPPDATA%\Animatronics Control Center 2` 에 두 번째 사본과 두 번째
+  제거 항목을 만들고, 옛 폴더의 런처는 옛 앱을 다시 띄우며, Run 값·예약 작업도 옛 폴더를 가리킨다.
+- **고정한 것(설치 식별자)**: `installer.nsi` 의 `ACCINSTALLKEY = "Animatronics Control Center"`(rc 빌드의 productName) —
+  Uninstall 키 이름, `HKCU\Software\Development\Animatronics Control Center`, 기본 설치 폴더
+  `%LOCALAPPDATA%\Animatronics Control Center`(perMachine·both 모드 경로도). 그 밖에 그대로인 것: `identifier`(데이터 폴더
+  `%LOCALAPPDATA%\com.animatronics.controlcenter`, 로그), `mainBinaryName`(`animatronics-control-center.exe`), Run 값
+  `AnimatronicsControlCenter`, 예약 작업 `ACC Update Check`, AppUserModelID, 업데이트 엔드포인트, 런처의
+  `LEGACY_APP_EXE_NAME`(`Animatronics Control Center.exe`, 이름 변경과 무관한 옛 exe 이름). 런처·앱·acc-core 는 경로를
+  제품 이름으로 만들지 않는다(자기 exe 폴더만 쓴다).
+- **바뀐 것(표시)**: 템플릿이 `${PRODUCTNAME}` 으로 쓰는 표시 문자열 — 제거 항목 `DisplayName`(설치된 앱 목록), 설치 창
+  `Name`, 설치 파일 버전 정보, `CheckIfAppIsRunning` 안내, 새로 만드는 바로가기 이름(`Animatronics Control Center 2.lnk`),
+  설치 파일 이름(`Animatronics Control Center 2_<버전>_x64-setup.exe`; release.yml 은 `*_<버전>_x64-setup.exe` 로 찾아
+  `ACC_<버전>_x64-setup.exe` 로 올리므로 영향 없음). 결과: 새 설치와 rc 에서의 업데이트가 같은 폴더·같은 제거 항목을 쓰고,
+  목록에는 새 이름 하나만 보인다.
+- **바로가기 이전**(`hooks.nsh` `NSIS_HOOK_POSTINSTALL`, `AccRetargetShortcuts` 앞): `/UPDATE` 는 바로가기를 만들지 않아
+  rc 가 만든 `$SMPROGRAMS\Animatronics Control Center.lnk`·`$DESKTOP\Animatronics Control Center.lnk` 가 남는다. 이 둘이
+  **이 설치의** `acc-launcher.exe` 나 앱 exe 를 가리킬 때만, 새 이름이 없으면 이름을 바꾸고(아이콘·AppUserModelID 유지) 새 이름이
+  이미 있으면 고정 해제 후 지운다. 다른 곳을 가리키는 같은 이름(사용자가 만든 것, 옛 WinUI 앱)은 건드리지 않는다. 시작 메뉴
+  폴더는 만들지 않는다. 진짜 제거(`NSIS_HOOK_POSTUNINSTALL`)는 옛 이름의 런처 바로가기도 지운다.
+- **MSI**(배포하지 않음, `targets` 에만 있음): 기본 WiX upgradeCode 는 `<productName>.exe.app.x64` 의 UUID v5(DNS
+  namespace)다. tauri-cli 2.12.0 `tauri inspect wix-upgrade-code` 와 직접 계산이 모두 옛 이름에서
+  `0a2764e0-f881-5976-9122-888b96c04352` 를 내므로 `bundle.windows.wix.upgradeCode` 에 그 값을 고정했다(새 이름이면
+  `e14bff2b-…` 로 바뀌어 MSI 가 별개 앱이 된다). MSI 의 설치 폴더(`ProgramFiles\<productName>`)는 고정하지 않았다.
+- **위험·주의**:
+  - `ACCINSTALLKEY` 는 **다시는 바꾸면 안 된다**. 바꾸면 위의 "두 번째 사본" 문제가 그대로 생긴다(`nsis_template.rs` 가 값을 검사).
+    설치 폴더 이름이 표시 이름과 다른 것은 의도다.
+  - 작업 관리자의 프로세스 이름은 exe 의 FileDescription 이다. Tauri 가 앱 exe 의 버전 정보에 productName 을 넣는지는 이
+    호스트에서 확인하지 못했다(tauri-build 소스 없음) — 바뀌면 작업 관리자에 "… 2" 로, 아니면 그대로 보인다. exe 파일 이름은 같다.
+  - 작업 표시줄에 고정한 아이콘은 대상 exe 기준이라 그대로 동작하지만 이름은 고정할 때의 이름으로 남을 수 있다. Windows 10
+    시작 메뉴 타일처럼 .lnk 경로를 기억하는 고정은 이름을 바꾼 뒤 풀릴 수 있다.
+  - 옛 WinUI3 앱과 이름은 갈라졌지만 둘 다 남는다(설정 가져오기는 별도 항목).
+  - **Windows 에서 확인할 것**: rc(옛 이름) 설치 → 새 빌드 `/P /UPDATE` 뒤 `%LOCALAPPDATA%\Animatronics Control Center` 하나만
+    있고 "… 2" 폴더가 없는지, 설치된 앱에 "Animatronics Control Center 2" 한 줄, Uninstall 키 이름은 옛 이름, 시작 메뉴·바탕화면
+    바로가기가 새 이름으로 런처를 가리키는지, Run 값·예약 작업 경로 유지, 새 설치·제거 뒤 남는 바로가기·키가 없는지.
 
 ### 시작프로그램 등록 (Windows 로그인 시 자동 실행)
 

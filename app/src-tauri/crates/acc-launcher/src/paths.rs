@@ -12,8 +12,10 @@ pub const DATA_DIR_ENV: &str = "ACC_LAUNCHER_DATA_DIR";
 /// `tauri.conf.json` `identifier`: Tauri's `app_local_data_dir()` is `<local data root>/<this>`.
 pub const APP_IDENTIFIER: &str = "com.animatronics.controlcenter";
 
-/// `tauri.conf.json` `productName`: display strings and the install folder, not the exe name.
-pub const PRODUCT_NAME: &str = "Animatronics Control Center";
+/// `tauri.conf.json` `productName`: display strings only. Not the exe name, and no longer the
+/// install folder: the installer keeps the rc builds' name for that (`ACCINSTALLKEY` in
+/// `windows/installer.nsi`), and the launcher only uses its own directory.
+pub const PRODUCT_NAME: &str = "Animatronics Control Center 2";
 
 /// `ACC_VERSION` or else `tauri.conf.json` `version`, compiled in by `build.rs`: the version of the
 /// app installed next to this launcher (both ship in one installer), as the app writes it into
@@ -27,12 +29,13 @@ pub const APP_EXE_NAME: &str = "animatronics-control-center.exe";
 #[cfg(not(windows))]
 pub const APP_EXE_NAME: &str = "animatronics-control-center";
 
-/// What the launcher used to look for (`<productName>.exe`). No released installer has used this
-/// name, but a copy that does is started rather than "repaired".
+/// What the launcher used to look for (`<productName>.exe` while the productName was still
+/// "Animatronics Control Center"; fixed, not renamed with [`PRODUCT_NAME`]). No released installer
+/// has used this name, but a copy that does is started rather than "repaired".
 #[cfg(windows)]
 pub const LEGACY_APP_EXE_NAME: &str = "Animatronics Control Center.exe";
 #[cfg(not(windows))]
-pub const LEGACY_APP_EXE_NAME: &str = PRODUCT_NAME;
+pub const LEGACY_APP_EXE_NAME: &str = "Animatronics Control Center";
 
 /// The app executable: `override_exe` when set and non-empty; else [`APP_EXE_NAME`] in the
 /// launcher's own directory, unless only [`LEGACY_APP_EXE_NAME`] is there (logged). A missing
@@ -135,6 +138,13 @@ mod tests {
 
         std::fs::write(&primary, b"app").unwrap();
         assert_eq!(resolve(&launcher, None), (primary, vec![]));
+    }
+
+    /// The rename to "... 2" changes the display name only; the legacy exe keeps its old name.
+    #[test]
+    fn legacy_exe_name_is_the_old_product_name() {
+        assert!(LEGACY_APP_EXE_NAME.starts_with("Animatronics Control Center"));
+        assert!(!LEGACY_APP_EXE_NAME.contains(PRODUCT_NAME), "{LEGACY_APP_EXE_NAME}");
     }
 
     #[test]

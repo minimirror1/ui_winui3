@@ -10,6 +10,11 @@
 ; (acc-launcher.exe) and, from POSTINSTALL, the WebView2 bootstrapper. Shortcuts and the scheduled
 ; task start the launcher, which starts and supervises the app.
 
+; The productName of the rc builds (1.1.x up to the rename to "... 2"), which named their shortcuts.
+; The install identity keeps this string too, as installer.nsi's ACCINSTALLKEY (docs/remote-update.md
+; section 10, "제품 이름 변경"); this one only names the old .lnk files to migrate or remove.
+!define ACC_OLD_PRODUCTNAME "Animatronics Control Center"
+
 ; Set by NSIS_HOOK_POSTINSTALL for AccRetargetShortcuts (empty until then).
 Var AccMainExe
 Var AccStartMenuLnk
@@ -66,6 +71,29 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Gives a shortcut an rc build made as "${ACC_OLD_PRODUCTNAME}.lnk" the current name: an /UPDATE
+; creates no shortcuts, so the old name would stay. Only a shortcut into this install (the launcher,
+; or the main binary before AccRetargetShortcut) is touched; one with that name pointing anywhere
+; else (the user's, the legacy WinUI app's) is left alone. Rename keeps the .lnk's icon and
+; AppUserModelID; when the new name already exists the old one is a duplicate and is removed.
+; Uses $0-$4.
+!macro AccMigrateShortcut old new
+  !insertmacro IsShortcutTarget "${old}" "$INSTDIR\acc-launcher.exe"
+  Pop $4
+  ${If} $4 <> 1
+    !insertmacro IsShortcutTarget "${old}" "$INSTDIR\${MAINBINARYNAME}.exe"
+    Pop $4
+  ${EndIf}
+  ${If} $4 = 1
+    ${If} ${FileExists} "${new}"
+      !insertmacro UnpinShortcut "${old}"
+      Delete "${old}"
+    ${Else}
+      Rename "${old}" "${new}"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; A running launcher cannot be overwritten but can be renamed. It is not stopped: it may be the
   ; launcher that started this installer and waits for it (Tauri's CheckIfAppIsRunning only stops
@@ -82,6 +110,11 @@ FunctionEnd
   ; Tauri's WebView2 section only extracts it to $TEMP, and skips even that on /UPDATE.
   !if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
     File "/oname=$INSTDIR\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2BOOTSTRAPPERPATH}"
+  !endif
+
+  !if "${PRODUCTNAME}" != "${ACC_OLD_PRODUCTNAME}"
+    !insertmacro AccMigrateShortcut "$SMPROGRAMS\${ACC_OLD_PRODUCTNAME}.lnk" "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    !insertmacro AccMigrateShortcut "$DESKTOP\${ACC_OLD_PRODUCTNAME}.lnk" "$DESKTOP\${PRODUCTNAME}.lnk"
   !endif
 
   StrCpy $AccMainExe "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -123,6 +156,11 @@ FunctionEnd
     ${EndIf}
     !insertmacro AccDeleteShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk"
     !insertmacro AccDeleteShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
+    ; An rc build's shortcut that NSIS_HOOK_POSTINSTALL did not migrate (e.g. restored by the user).
+    !if "${PRODUCTNAME}" != "${ACC_OLD_PRODUCTNAME}"
+      !insertmacro AccDeleteShortcut "$SMPROGRAMS\${ACC_OLD_PRODUCTNAME}.lnk"
+      !insertmacro AccDeleteShortcut "$DESKTOP\${ACC_OLD_PRODUCTNAME}.lnk"
+    !endif
     ; "Launch at Windows startup" (acc-core src/startup.rs RUN_VALUE_NAME). Kept on /UPDATE: the
     ; same launcher path stays installed, and the user's choice must survive an update.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AnimatronicsControlCenter"

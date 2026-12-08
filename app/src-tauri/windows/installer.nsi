@@ -1,6 +1,8 @@
 ; ACC: copy of tauri-cli 2.12.0's NSIS template (crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi),
 ; ACC: wired by `bundle.windows.nsis.template` in tauri.windows.conf.json. The only edits are the lines
-; ACC: marked `; ACC:`: "run after install" (finish page, `/R`) starts acc-launcher.exe, not the app.
+; ACC: marked `; ACC:`: "run after install" (finish page, `/R`) starts acc-launcher.exe, not the app;
+; ACC: and the install identity (UNINSTKEY, MANUPRODUCTKEY, install folder) is the frozen
+; ACC: ACCINSTALLKEY, not PRODUCTNAME (its !define follows PRODUCTNAME's).
 ; ACC: Re-sync on a Tauri CLI upgrade: docs/remote-update.md section 10; checked by
 ; ACC: crates/acc-launcher/tests/nsis_template.rs.
 Unicode true
@@ -45,6 +47,10 @@ ${StrLoc}
 
 !define MANUFACTURER "{{manufacturer}}"
 !define PRODUCTNAME "{{product_name}}"
+; ACC: the install identity: the rc builds' productName, frozen. The Uninstall key, ${MANUKEY}\<it>
+; ACC: (the install folder an /UPDATE reuses) and the default install folder use it, so a renamed
+; ACC: productName updates the existing install in place. Never change it (docs/remote-update.md 10).
+!define ACCINSTALLKEY "Animatronics Control Center"
 !define VERSION "{{version}}"
 !define VERSIONWITHBUILD "{{version_with_build}}"
 !define HOMEPAGE "{{homepage}}"
@@ -69,9 +75,9 @@ ${StrLoc}
 !define WEBVIEW2BOOTSTRAPPERPATH "{{webview2_bootstrapper_path}}"
 !define WEBVIEW2INSTALLERPATH "{{webview2_installer_path}}"
 !define MINIMUMWEBVIEW2VERSION "{{minimum_webview2_version}}"
-!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ACCINSTALLKEY}"
 !define MANUKEY "Software\${MANUFACTURER}"
-!define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
+!define MANUPRODUCTKEY "${MANUKEY}\${ACCINSTALLKEY}"
 !define UNINSTALLERSIGNCOMMAND "{{uninstaller_sign_cmd}}"
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
@@ -89,7 +95,7 @@ OutFile "${OUTFILE}"
 ; We don't actually use this value as default install path,
 ; it's just for nsis to append the product name folder in the directory selector
 ; https://nsis.sourceforge.io/Reference/InstallDir
-!define PLACEHOLDER_INSTALL_DIR "placeholder\${PRODUCTNAME}"
+!define PLACEHOLDER_INSTALL_DIR "placeholder\${ACCINSTALLKEY}"
 InstallDir "${PLACEHOLDER_INSTALL_DIR}"
 
 VIProductVersion "${VERSIONWITHBUILD}"
@@ -118,7 +124,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !if "${INSTALLMODE}" == "both"
   !define MULTIUSER_MUI
-  !define MULTIUSER_INSTALLMODE_INSTDIR "${PRODUCTNAME}"
+  !define MULTIUSER_INSTALLMODE_INSTDIR "${ACCINSTALLKEY}"
   !define MULTIUSER_INSTALLMODE_COMMANDLINE
   !if "${ARCH}" == "x64"
     !define MULTIUSER_USE_PROGRAMFILES64
@@ -508,17 +514,17 @@ Function .onInit
     !if "${INSTALLMODE}" == "perMachine"
       ${If} ${RunningX64}
         !if "${ARCH}" == "x64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+          StrCpy $INSTDIR "$PROGRAMFILES64\${ACCINSTALLKEY}"
         !else if "${ARCH}" == "arm64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+          StrCpy $INSTDIR "$PROGRAMFILES64\${ACCINSTALLKEY}"
         !else
-          StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
+          StrCpy $INSTDIR "$PROGRAMFILES\${ACCINSTALLKEY}"
         !endif
       ${Else}
-        StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
+        StrCpy $INSTDIR "$PROGRAMFILES\${ACCINSTALLKEY}"
       ${EndIf}
     !else if "${INSTALLMODE}" == "currentUser"
-      StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"
+      StrCpy $INSTDIR "$LOCALAPPDATA\${ACCINSTALLKEY}"
     !endif
 
     Call RestorePreviousInstallLocation

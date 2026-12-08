@@ -151,7 +151,7 @@ describe("TitleBar drag region", () => {
     const { header } = await renderBar();
 
     const grip = screen.getByTestId("titlebar-grip");
-    const title = screen.getByText("애니메트로닉스 제어 센터");
+    const title = screen.getByText("애니메트로닉스 제어 센터 2");
     const statusBar = screen.getByTestId("operator-status-bar");
 
     expect(startsWindowDrag(header)).toBe(true);
@@ -203,7 +203,7 @@ describe("TitleBar drag region", () => {
     expect(startsWindowDrag(handle)).toBe(true);
     expect(startsWindowDrag(screen.getByText("창 이동"))).toBe(true);
 
-    const title = screen.getByText("애니메트로닉스 제어 센터");
+    const title = screen.getByText("애니메트로닉스 제어 센터 2");
     const version = screen.getByRole("button", { name: "v1.1.17" });
     const manual = screen.getByRole("button", { name: "매뉴얼" });
     expect(handle.nextElementSibling).toBe(title);
