@@ -77,4 +77,9 @@ impl SettingsPaths {
     pub fn saved_devices_file(&self) -> PathBuf {
         self.root.join(SAVED_DEVICES_FILE_NAME)
     }
+
+    /// The once-only record of the legacy settings import ([`crate::legacy_import`]).
+    pub fn legacy_import_state_file(&self) -> PathBuf {
+        self.root.join(crate::legacy_import::STATE_FILE_NAME)
+    }
 }

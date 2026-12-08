@@ -619,7 +619,7 @@ const WATCHED: [&str; 8] = [
 /// nobody pressing a button. `commands/ops.rs` is deliberately not in it. Adding a place is fine;
 /// it has to be a conscious change here, after checking the new code cannot reach
 /// `commands::ops` (the rules above already refuse it a way to name the module).
-const CENSUS: [&str; 16] = [
+const CENSUS: [&str; 17] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -628,6 +628,11 @@ const CENSUS: [&str; 16] = [
     // The traffic flush loop and the demo-traffic loop.
     "src/commands/diagnostics.rs interval x1",
     "src/commands/diagnostics.rs sleep x2",
+    // The legacy settings import (`legacy_import_status`/`_apply`/`legacy_removal_run`): the
+    // `Get-AppxPackage`/`Remove-AppxPackage` PowerShell call and the startup decision, on the
+    // blocking pool. They touch the legacy MSIX package, the two settings files (apply only, on the
+    // user's click) and `legacy-import-state.json`; never `commands::ops` or a serial link.
+    "src/commands/legacy_import.rs spawn_blocking x1",
     // The retry delay between attempts at one motion-file transfer command.
     "src/commands/motion_files.rs sleep x1",
     // The Server Monitor's traffic emit loop.

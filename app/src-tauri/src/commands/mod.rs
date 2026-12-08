@@ -6,6 +6,7 @@ pub mod connection_test;
 pub mod device;
 pub mod diagnostics;
 pub mod files;
+pub mod legacy_import;
 pub mod motion_files;
 pub mod ops;
 pub mod power;

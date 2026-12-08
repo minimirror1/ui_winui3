@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./shell/AppShell";
+import { LegacyImportDialog } from "./shell/LegacyImportDialog";
 import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
 import { useBackendServices } from "./shell/useBackendServices";
@@ -42,7 +43,7 @@ export default function App() {
   useBootLanguage();
   useGlobalErrorHooks();
   useConnectionEvents();
-  const { promptOpen, dismiss } = useBackendApiKeyBoot();
+  const { promptOpen, checked: apiKeyChecked, dismiss } = useBackendApiKeyBoot();
   useBackendServices();
   useLastPortAutoConnect();
   useUpdaterEvents();
@@ -85,6 +86,8 @@ export default function App() {
         </Routes>
       </HashRouter>
       <ApiKeyPromptDialog open={promptOpen} onClose={dismiss} />
+      {/* After the boot API-key prompt is decided, never on top of it. */}
+      <LegacyImportDialog enabled={apiKeyChecked && !promptOpen} />
     </>
   );
 }

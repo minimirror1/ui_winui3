@@ -348,3 +348,32 @@ fn one_unreadable_file_is_reported_without_blocking_the_rest() {
         .iter()
         .any(|(name, _)| *name == "backend-settings.json"));
 }
+
+/// The startup copy is limited to the operating-hours cache: the two settings files are left for
+/// the opt-in import (`acc_core::legacy_import`), so declining it really leaves them behind.
+#[test]
+fn migrate_files_copies_only_the_named_files() {
+    let directory = TempDir::new().expect("a temp directory");
+    let legacy = directory.path().join("legacy");
+    let target = SettingsPaths::new(directory.path().join("app-local-data"));
+    write_legacy(
+        &legacy,
+        &[
+            ("app-settings.json", "{}"),
+            ("backend-settings.json", "{}"),
+            ("operating-hours-cache.json", "{}"),
+        ],
+    );
+
+    let report = migrate::migrate_files(
+        &target,
+        &[legacy],
+        &[acc_core::paths::OPERATING_HOURS_CACHE_FILE_NAME],
+    );
+
+    assert_eq!(report.files.len(), 1);
+    assert!(report.copied_any());
+    assert!(target.operating_hours_cache_file().is_file());
+    assert!(!target.app_settings_file().exists());
+    assert!(!target.backend_settings_file().exists());
+}

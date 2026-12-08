@@ -92,7 +92,19 @@ impl MigrationReport {
 /// Never fails as a whole: one unreadable file is reported as
 /// [`MigrationOutcome::Failed`] and the rest are still attempted.
 pub fn migrate_settings(target: &SettingsPaths, legacy_roots: &[PathBuf]) -> MigrationReport {
-    let files = MIGRATED_FILE_NAMES
+    migrate_files(target, legacy_roots, &MIGRATED_FILE_NAMES)
+}
+
+/// [`migrate_settings`] for a chosen subset of files. The app only copies
+/// `operating-hours-cache.json` this way at startup: the two settings files go through the
+/// opt-in, previewed import in [`crate::legacy_import`] instead, so declining it really leaves
+/// them behind.
+pub fn migrate_files(
+    target: &SettingsPaths,
+    legacy_roots: &[PathBuf],
+    file_names: &[&'static str],
+) -> MigrationReport {
+    let files = file_names
         .iter()
         .map(|name| (*name, migrate_one(target.root(), name, legacy_roots)))
         .collect();

@@ -367,6 +367,61 @@ NSIS + MSI 번들, 코드 서명(기존 thumbprint), `tauri-plugin-updater` + mi
 - 완화: Phase 8 에서 **실기 검증**. 이관 실패 시 사용자에게 명시적으로 알리고
   수동 재입력 경로를 제공한다. 이관 전 백업 파일 생성.
 
+#### R4 후속 — 구 버전(WinUI3 MSIX) 설정 1회 가져오기 (앱 안, 사용자 확인)
+
+시작 시 자동 복사(`acc_core::migrate`)는 이제 `operating-hours-cache.json` 만 옮긴다.
+`app-settings.json`·`backend-settings.json` 은 앱 안의 1회 대화상자에서 미리보기를 보고
+사용자가 고른 경우에만 가져온다 (`acc_core::legacy_import`, `commands/legacy_import.rs`,
+`shell/LegacyImportDialog.tsx`). Windows 에서만 동작하고, 웹 미리보기·Windows 외에서는 숨는다.
+
+- **찾는 위치**: `%LOCALAPPDATA%\Packages\AnimatronicsControlCenter_*\LocalState`(여러 개면 설정
+  파일이 가장 최근에 수정된 곳) 와 비패키지 경로 `%LOCALAPPDATA%\AnimatronicsControlCenter`.
+  JSON 은 camelCase·대소문자 무시·BOM/CRLF 허용으로 읽고, 값 하나가 틀리면 그 행만 건너뛴다.
+- **settings.dat**(`LocalSettings` 하이브)는 읽지 않는다. JSON 없이 그것만 있으면 "없음" 으로
+  기록하고 묻지 않으며, `app-settings.json` 만 없으면 앱 설정 행이 "오래된 설정 형식" 으로 표시된다.
+- **덮어쓰기 규칙**: 설정 모델에 "사용자가 저장함" 표시가 없으므로 **새 앱 값이 기본값과 같을 때만**
+  가져온다. 이미 다른 값이면 "현재 값 유지", 같으면 "이미 같아요". 구 버전 값이 구 버전 기본값이면
+  (예: 자동 연결 꺼짐 — 새 기본값은 켜짐) 가져오지 않는다. 적용 시점에 파일·현재 설정으로 다시 계획한다.
+
+| 구 버전 키 | 새 필드 | 비고 |
+|---|---|---|
+| `lastComPort` | `last_com_port` | 빈 값·제어문자·200자 초과 무효 |
+| `lastBaudRate` | `last_baud_rate` | 9600/14400/19200/38400/57600/115200 만, `0` = 없음 |
+| `theme` | `theme` | Default/Light/Dark (대소문자 무시) |
+| `isVirtualModeEnabled` | `is_virtual_mode_enabled` | 가져오면 "재시작 후 적용" 안내 |
+| `isLastPortAutoConnectEnabled` | `is_last_port_auto_connect_enabled` | |
+| `language` | `language` | ko-KR / en-US / zh-CN (언어 부분만 봄) |
+| `responseTimeoutSeconds` | `response_timeout_seconds` | 0.1 단위, 0.1–60, `0` = 없음 |
+| `isPeriodicPingEnabled` | `is_periodic_ping_enabled` | |
+| `pingIntervalSeconds` | `ping_interval_seconds` | 0.1–60, 0.1 미만 = 없음 |
+| `pingCountryCode` | `ping_country_code` | ISO 3166-1 목록만 |
+| `pingTimeZoneId` | `ping_time_zone_id` | IANA, 없으면 국가+`pingUtcOffsetMinutes` 로 이관(구 버전과 같음) |
+| `scanStartId`/`scanEndId` | `scan_start_id`/`scan_end_id` | 각 1–254, 순서 정렬 |
+| `isBackendSyncEnabled` | `is_sync_enabled` | |
+| `backendBaseUrl` | `base_url` | `http://`·`https://` + 호스트 |
+| `backendBearerToken` | `bearer_token` (비밀 저장소) | 값은 어디에도 표시·기록하지 않음(`••••`) |
+| `backendStoreId`/`backendStoreName` | `store_id`/`store_name` | |
+| `backendStoreCountryCode` | `store_country_code` | 빈 값 또는 ISO 코드 |
+| `backendPcId`/`backendPcName` | `pc_id`/`pc_name` | |
+| `backendDeviceObjectMappings` | `device_object_mappings` | 키 1–254, 값 비어 있지 않음 — 하나라도 틀리면 전체 건너뜀 |
+| `backendServerObjects` | `server_objects` | `objectId` 필수 |
+| `backendSyncIntervalSeconds` | `sync_interval_seconds` | 1–3600 |
+| **가져오지 않음** `pingUtcOffsetMinutes` | — | 시간대가 대신함 |
+| **가져오지 않음** `backendSoftwareVersion` | — | 이제 실행 중인 빌드 버전을 보고함 |
+| **가져오지 않음** API 키 (PasswordVault) | — | 패키지 전용 저장소라 읽지 않음 → "설정에서 다시 입력"(이미 키가 있으면 "현재 값 유지") |
+
+- **1회 기록**: `%LOCALAPPDATA%\com.animatronics.controlcenter\legacy-import-state.json`
+  (앱 데이터 폴더, 설치 폴더 아님). `legacy_import {asked, answer: imported|declined|nothing_found, at}`,
+  `legacy_removal {asked, answer: removed|declined|failed|not_installed, at}`. 처음 확인 때 데이터가
+  없으면 `nothing_found` 로 기록하고 다시 묻지 않는다. 가져오기 질문은 답(가져오기/가져오지 않기,
+  Esc·닫기 = 가져오지 않기)이 기록될 때까지만 나온다. 기록 파일이 깨졌으면 새로 시작한다(한 번 더 묻는다).
+- **제거**: 가져오기 성공 뒤, 구 버전 패키지가 아직 설치돼 있을 때만 1회 제안한다. 현재 사용자·관리자
+  권한 없이 `powershell.exe -NoProfile -NonInteractive -Command`(`%SystemRoot%` 절대 경로,
+  `CREATE_NO_WINDOW`)로 `Get-AppxPackage -Name AnimatronicsControlCenter` 중 게시자 `CN=Development`
+  인 것만 `Remove-AppxPackage` 한다. 패키지를 지우면 구 버전 LocalState(설정)도 지워진다고 대화상자에
+  적는다. 실패하면 오류를 보여 주고 같은 대화상자에서 다시 시도할 수 있으며, `failed` 가 기록돼 다음
+  시작 때는 묻지 않는다. 제안 시점에 이미 없으면 `not_installed` 로 기록한다.
+
 ### R5. 시리얼 모니터 성능 — **높음 / 높음**
 
 - 10,000행 × 3리스트 + 패킷 디코딩. IPC 직렬화 비용이 추가된다.

@@ -74,6 +74,9 @@ pub struct AppState {
     /// (`docs/scan-saved-devices-plan.md` §2). Not cached here: `commands::saved_devices` reads
     /// and writes the file directly on every call, the frontend store caches it for rendering.
     pub saved_devices_file: PathBuf,
+    /// `legacy-import-state.json` — the once-only record of the legacy settings import and the
+    /// legacy-app removal offer (`commands::legacy_import`).
+    pub legacy_import_state_file: PathBuf,
     pub serial: Mutex<SerialConnectionState>,
     /// **상시 연결 유지** (Phase 27) — C# 의 `AddSingleton<ISerialService, SerialService>()`
     /// 수명. `serial_connect` 가 포트를 열어 여기에 넣고, `serial_disconnect` 가 꺼내 버린다.
@@ -160,17 +163,19 @@ impl AppState {
     pub fn new(data_dir: PathBuf) -> Self {
         let paths = SettingsPaths::new(data_dir);
 
-        // `migration-plan.md` R4 — the Tauri bundle's data directory is not WinUI's, so the
-        // three JSON files are carried over before anything reads them. `%LOCALAPPDATA%` is
-        // absent off Windows, which is the only place WinUI ever ran: no variable, no legacy
-        // root, and `migrate_settings` reports every file as `NotFound`.
+        // `migration-plan.md` R4 — the Tauri bundle's data directory is not WinUI's. Only the
+        // operating-hours cache is still carried over silently here: `app-settings.json` and
+        // `backend-settings.json` go through the opt-in, previewed import the shell offers once
+        // (`commands::legacy_import`, `acc_core::legacy_import`), so declining it leaves them
+        // behind. `%LOCALAPPDATA%` is absent off Windows, which is the only place WinUI ever ran.
         if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-            let report = migrate::migrate_settings(
+            let report = migrate::migrate_files(
                 &paths,
                 &migrate::legacy_roots_in(Path::new(&local_app_data)),
+                &[acc_core::paths::OPERATING_HOURS_CACHE_FILE_NAME],
             );
             if report.copied_any() {
-                tracing::info!("settings: imported from the legacy WinUI data directory");
+                tracing::info!("settings: operating-hours cache copied from the legacy WinUI data directory");
             }
             for (name, error) in report.failures() {
                 tracing::warn!(file = name, error, "settings: legacy copy could not be imported");
@@ -187,6 +192,7 @@ impl AppState {
         let api_key_store = KeyringApiKeyStore::with_data_dir(paths.root());
         let operating_hours_cache_file = paths.operating_hours_cache_file();
         let saved_devices_file = paths.saved_devices_file();
+        let legacy_import_state_file = paths.legacy_import_state_file();
         let serial = SerialConnectionState {
             virtual_mode: settings.is_virtual_mode_enabled,
             ..Default::default()
@@ -201,6 +207,7 @@ impl AppState {
             api_key_store,
             operating_hours_cache_file,
             saved_devices_file,
+            legacy_import_state_file,
             serial: Mutex::new(serial),
             live_serial: AsyncMutex::new(SerialSession::new()),
             traffic: TrafficHandles {

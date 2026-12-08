@@ -10,10 +10,13 @@ import { isApiKeyPromptSkipped } from "./apiKeyPromptSkip";
  * needed here — the dialog already renders through a portal once mounted.
  *
  * Returns whether the prompt should currently be shown; the caller renders
- * `ApiKeyPromptDialog` with it and passes `dismiss` as its close handler.
+ * `ApiKeyPromptDialog` with it and passes `dismiss` as its close handler. `checked` turns true once
+ * the key check settled, so the legacy-import dialog can wait until this prompt is decided.
  */
 export function useBackendApiKeyBoot() {
   const [promptOpen, setPromptOpen] = useState(false);
+  // Whether the key check has settled (either way), so later startup dialogs can wait for this one.
+  const [checked, setChecked] = useState(false);
   const setBackendTasksAllowed = useBackendSettingsStore((state) => state.setBackendTasksAllowed);
 
   useEffect(() => {
@@ -27,14 +30,18 @@ export function useBackendApiKeyBoot() {
         if (!present && !isApiKeyPromptSkipped()) {
           setPromptOpen(true);
         }
+        setChecked(true);
       })
       .catch(() => {
         // No Tauri backend (tests / web preview) — skip the boot prompt, gate stays closed.
+        if (active) {
+          setChecked(true);
+        }
       });
     return () => {
       active = false;
     };
   }, [setBackendTasksAllowed]);
 
-  return { promptOpen, dismiss: () => setPromptOpen(false) };
+  return { promptOpen, checked, dismiss: () => setPromptOpen(false) };
 }
