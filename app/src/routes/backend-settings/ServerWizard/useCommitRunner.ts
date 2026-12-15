@@ -10,6 +10,7 @@ import {
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import { applyStoreRegionDefault } from "@/lib/storeRegionDefault";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { classifyIpcError, isOffline, OFFLINE_ERROR, type WizardError } from "./classifyWizardError";
 import {
   buildCommitPlan,
@@ -20,6 +21,8 @@ import {
   effectivePcId,
   effectivePcName,
   effectiveStoreId,
+  linkedObjetNames,
+  objectsOfChosenPc,
   type CommitAction,
   type CommitItem,
 } from "./commitPlan";
@@ -174,6 +177,8 @@ export function useCommitRunner(state: WizardState, dispatch: Dispatch<WizardEve
           case "save": {
             const result = await backendSaveSettingsQuiet(buildSettingsDto(currentSettingsDto(), working));
             applySettingsToStore(result.settings);
+            // Never rejects: a saved-list failure is toasted and does not fail the registration.
+            await useSavedDevicesStore.getState().applyObjetNames(linkedObjetNames(working, objectsOfChosenPc(working)));
             break;
           }
           case "verify": {

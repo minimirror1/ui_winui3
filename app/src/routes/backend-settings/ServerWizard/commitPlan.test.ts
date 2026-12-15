@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
-import { buildCommitPlan, buildMappingsOnlyDto, buildObjectRequest, buildSettingsDto, buildStoreRequest } from "./commitPlan";
+import {
+  buildCommitPlan,
+  buildMappingsOnlyDto,
+  buildObjectRequest,
+  buildSettingsDto,
+  buildStoreRequest,
+  linkedObjetNames,
+} from "./commitPlan";
 import { initialState, type WizardState } from "./machine";
 
 const base = initialState({ mode: "full", baseUrl: "https://a.example", country: "KR", syncEnabled: true, apiKeyPresent: true });
@@ -146,5 +153,27 @@ describe("buildSettingsDto", () => {
       devices: { rows: { "5": { name: "A", target: { kind: "object", objectId: "x" } , touched: true }, "6": { name: "B", target: { kind: "none" }, touched: false } }, suggested: true, released: null },
     };
     expect(buildMappingsOnlyDto(savedSettings, state)).toEqual({ ...savedSettings, deviceObjectMappings: [{ deviceId: 5, objectId: "x" }] });
+  });
+});
+
+describe("linkedObjetNames", () => {
+  it("lists only devices linked to an existing objet, with that objet's name", () => {
+    const state: WizardState = {
+      ...base,
+      devices: {
+        rows: {
+          "1": { name: "Arm", target: { kind: "object", objectId: "o1" }, touched: false },
+          "2": { name: "Head", target: { kind: "create" }, touched: false },
+          "3": { name: "Tail", target: { kind: "none" }, touched: false },
+          "4": { name: "Leg", target: { kind: "object", objectId: "o-unknown" }, touched: true },
+        },
+        suggested: true,
+        released: null,
+      },
+    };
+    expect(linkedObjetNames(state, [{ objectId: "o1", objectName: "글로시헤드 LLM" }])).toEqual([
+      { deviceId: 1, objetName: "글로시헤드 LLM" },
+      { deviceId: 4, objetName: undefined },
+    ]);
   });
 });

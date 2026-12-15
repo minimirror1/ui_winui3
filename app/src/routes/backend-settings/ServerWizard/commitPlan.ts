@@ -2,6 +2,7 @@ import type { BackendObjectCreateRequestDto } from "@/ipc/BackendObjectCreateReq
 import type { BackendObjectSummaryDto } from "@/ipc/BackendObjectSummaryDto";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import type { BackendStoreCreateRequestDto } from "@/ipc/BackendStoreCreateRequestDto";
+import type { ObjetNameEntry } from "@/lib/savedDeviceNames";
 import { parseInvariantFloat } from "./invariantFloat";
 import { isRegisterOnly, type NewStoreDraft, type WizardState } from "./machine";
 import { uniqueObjects } from "./suggestMappings";
@@ -159,6 +160,22 @@ export function buildSettingsDto(base: BackendSettingsDto, state: WizardState): 
     deviceObjectMappings,
     serverObjects: uniqueObjects([...objectsOfChosenPc(state), ...createdObjects]),
   };
+}
+
+/**
+ * Devices the wizard links to an *existing* server objet, with that objet's name (from `objects`,
+ * the PC's objects as offered on the Devices step) — what gets written into the saved-devices list.
+ */
+export function linkedObjetNames(state: WizardState, objects: readonly BackendObjectSummaryDto[]): ObjetNameEntry[] {
+  const entries: ObjetNameEntry[] = [];
+  for (const [id, row] of Object.entries(state.devices.rows)) {
+    const target = row.target;
+    if (target.kind === "object") {
+      const objetName = objects.find((object) => object.objectId === target.objectId)?.objectName;
+      entries.push({ deviceId: Number(id), objetName });
+    }
+  }
+  return entries;
 }
 
 /** Devices-only mode: just the mappings change; everything else stays as saved. */

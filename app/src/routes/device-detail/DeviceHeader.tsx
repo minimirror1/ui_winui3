@@ -4,8 +4,8 @@ import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
-import { displayDeviceName } from "@/lib/deviceName";
 import { intToPaddedId } from "@/lib/format";
+import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { TONE, connectionTone, deviceTone, motionTone, powerTone } from "@/lib/statusTone";
 import { useAdjacentDeviceIds } from "./useDeviceDetailHotkeys";
 
@@ -68,6 +68,7 @@ export function DeviceHeader({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { prevId, nextId } = useAdjacentDeviceIds(device?.id);
+  const displayName = useDeviceDisplayName(device?.id ?? 0, device?.name);
   // Same tone as the dashboard card's stripe (`lib/statusTone.ts`): none while healthy.
   const tone = device ? deviceTone(device) : "offline";
   const statusKey = statusWordKey(device);
@@ -121,7 +122,7 @@ export function DeviceHeader({
               {intToPaddedId(device?.id ?? 0)}
             </span>
             <span className="truncate text-xl font-semibold leading-none">
-              {device ? displayDeviceName(device.name, device.id, t) : "—"}
+              {device ? displayName : "—"}
             </span>
             <span className="whitespace-nowrap text-2xl font-bold leading-none">{t(statusKey)}</span>
           </div>

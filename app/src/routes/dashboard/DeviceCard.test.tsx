@@ -3,6 +3,7 @@ import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { DeviceCard } from "./DeviceCard";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { makeDevice } from "@/test/fixtures";
 
@@ -43,6 +44,7 @@ describe("DeviceCard", () => {
     mockMotionCtrl.mockReset();
     navigateMock.mockReset();
     useDeviceStore.setState({ playMotion, stopMotion, lastSeenAt: {}, motionPending: {} });
+    useSavedDevicesStore.setState(savedDevicesInitialState);
   });
 
   it("renders the padded id and the zero-padded current/total time (TimeSpanToShortStringConverter D2:D2 parity)", () => {
@@ -88,6 +90,36 @@ describe("DeviceCard", () => {
 
     expect(screen.getByText("장치 3")).toBeInTheDocument();
     expect(screen.queryByText("Device 3")).not.toBeInTheDocument();
+  });
+
+  it("a real saved-list name wins over the live (objet) name, in the title and the card's accessible name", () => {
+    useSavedDevicesStore.setState({
+      list: { version: 1, savedAt: "", devices: [{ id: 3, name: "Lobby Dino", note: null }] },
+      loaded: true,
+    });
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Lobby Dino")).toBeInTheDocument();
+    expect(screen.queryByText("Dino")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /^Lobby Dino \(03번\)/ })).toBeInTheDocument();
+  });
+
+  it("a placeholder saved name falls through to the live (objet) name", () => {
+    useSavedDevicesStore.setState({
+      list: { version: 1, savedAt: "", devices: [{ id: 3, name: "Device 3", note: null }] },
+      loaded: true,
+    });
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Dino")).toBeInTheDocument();
   });
 
   it("clicking the card body navigates to /devices/:id", () => {

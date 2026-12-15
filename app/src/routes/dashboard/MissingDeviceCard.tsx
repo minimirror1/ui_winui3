@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { WifiOff } from "lucide-react";
-import { displayDeviceName } from "@/lib/deviceName";
+import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { intToPaddedId } from "@/lib/format";
 import type { RetryState } from "@/lib/missingDevicesRetry";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
@@ -37,6 +37,8 @@ export function MissingDeviceCard({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // `saved` is the store entry itself; its name also backs tests that render the card without the store.
+  const displayName = useDeviceDisplayName(saved.id, saved.name);
   const isRetrying = retry.missingIds.includes(saved.id);
   const lineKey = isRetrying ? retryLineKey(retry) : null;
   const seconds = retry.nextAttemptAt
@@ -63,7 +65,7 @@ export function MissingDeviceCard({
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${saved.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
           <p className="truncate text-xs text-muted-foreground group-hover:underline">
-            {displayDeviceName(saved.name, saved.id, t)}
+            {displayName}
           </p>
           <p className="flex items-center gap-1.5 text-lg font-semibold leading-tight text-muted-foreground">
             <WifiOff size={16} aria-hidden="true" className="shrink-0" />

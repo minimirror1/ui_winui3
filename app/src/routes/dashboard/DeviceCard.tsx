@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
-import { displayDeviceName } from "@/lib/deviceName";
+import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { TONE, deviceTone } from "@/lib/statusTone";
 import { deviceMotionCtrl } from "@/ipc/device";
@@ -77,6 +77,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   const [lastDone, setLastDone] = useState<{ button: "play" | "stop"; at: number } | null>(null);
   const showDone = useTransientSuccess(lastDone);
 
+  const displayName = useDeviceDisplayName(device.id, device.name);
   const isDisconnected = device.isConnected === false;
   const isPlaying = device.motionState === "Playing";
   const isPaused = device.motionState === "Paused";
@@ -168,7 +169,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       role="group"
       tabIndex={0}
       aria-label={t("DeviceCard_AriaLabel", {
-        name: displayDeviceName(device.name, device.id, t),
+        name: displayName,
         id: intToPaddedId(device.id),
         status: t(statusKey),
       })}
@@ -203,7 +204,7 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${device.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
           <p className="truncate text-xs text-muted-foreground group-hover:underline">
-            {displayDeviceName(device.name, device.id, t)}
+            {displayName}
           </p>
           <p
             className={cn(

@@ -71,6 +71,53 @@ describe("savedDevicesStore", () => {
     });
   });
 
+  describe("applyObjetNames", () => {
+    it("loads the file first when needed, then writes the merged list without a toast", async () => {
+      mockLoad.mockResolvedValue(list({ devices: [{ id: 1, name: "Device 1", note: "memo" }] }));
+      const written = list({ devices: [{ id: 1, name: "Objet", note: "memo" }] });
+      mockSave.mockResolvedValue(written);
+
+      await useSavedDevicesStore.getState().applyObjetNames([{ deviceId: 1, objetName: "Objet" }]);
+
+      expect(mockLoad).toHaveBeenCalledTimes(1);
+      expect(mockSave).toHaveBeenCalledWith([{ id: 1, name: "Objet", note: "memo" }]);
+      expect(useSavedDevicesStore.getState().list).toEqual(written);
+      expect(useSavedDevicesStore.getState().saving).toBe(false);
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+    });
+
+    it("creates the list when there is no file yet", async () => {
+      useSavedDevicesStore.setState({ list: null, loaded: true });
+      mockSave.mockResolvedValue(list({ devices: [{ id: 2, name: "Head", note: null }] }));
+
+      await useSavedDevicesStore.getState().applyObjetNames([{ deviceId: 2, objetName: "Head" }]);
+
+      expect(mockLoad).not.toHaveBeenCalled();
+      expect(mockSave).toHaveBeenCalledWith([{ id: 2, name: "Head", note: null }]);
+    });
+
+    it("writes nothing when no name changes or the file could not be read", async () => {
+      useSavedDevicesStore.setState({ list: list(), loaded: true });
+      await useSavedDevicesStore.getState().applyObjetNames([{ deviceId: 1, objetName: "" }]);
+
+      useSavedDevicesStore.setState({ list: null, loaded: true, loadError: "corrupt" });
+      await useSavedDevicesStore.getState().applyObjetNames([{ deviceId: 1, objetName: "Objet" }]);
+
+      expect(mockSave).not.toHaveBeenCalled();
+    });
+
+    it("never rejects when the write fails and keeps the list", async () => {
+      const before = list();
+      useSavedDevicesStore.setState({ list: before, loaded: true });
+      mockSave.mockRejectedValue(new Error("disk full"));
+
+      await expect(useSavedDevicesStore.getState().applyObjetNames([{ deviceId: 1, objetName: "Objet" }])).resolves.toBeUndefined();
+
+      expect(useSavedDevicesStore.getState().list).toBe(before);
+      expect(useSavedDevicesStore.getState().saving).toBe(false);
+    });
+  });
+
   describe("saveFromScan", () => {
     it("keeps notes for ids already saved and sends the grid's ids/names", async () => {
       useSavedDevicesStore.setState({

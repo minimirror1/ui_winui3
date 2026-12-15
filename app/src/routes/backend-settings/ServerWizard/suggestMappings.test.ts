@@ -84,6 +84,15 @@ describe("mergeDevices / uniqueObjects", () => {
     ]);
   });
 
+  it("a blank found name never overrides a saved name, but still adds an unknown device", () => {
+    expect(
+      mergeDevices([{ id: 1, name: "Arm" }], [{ id: 1, name: "" }, { id: 2, name: " " }], [], (id) => `장치 ${id}`),
+    ).toEqual([
+      { id: 1, name: "Arm" },
+      { id: 2, name: " " },
+    ]);
+  });
+
   it("dedupes objects by id and drops blank ids", () => {
     expect(uniqueObjects([{ objectId: "a", objectName: "A" }, { objectId: "a", objectName: "dup" }, { objectId: " ", objectName: "blank" }])).toEqual([
       { objectId: "a", objectName: "A" },

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { savedDevicesClear, savedDevicesLoad, savedDevicesSave } from "@/ipc/savedDevices";
 import { useToastStore } from "@/stores/toastStore";
 import i18n from "@/i18n";
+import { applyObjetNamesToSavedDevices, type ObjetNameEntry } from "@/lib/savedDeviceNames";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
@@ -24,6 +25,12 @@ interface SavedDevicesState {
   saveFromScan: (devices: DeviceDto[]) => Promise<void>;
   /** Editor submit. */
   saveEdited: (devices: SavedDeviceDto[]) => Promise<void>;
+  /**
+   * Server wizard: write linked objet names into the list (`applyObjetNamesToSavedDevices`). Loads
+   * the file first when needed and skips an unreadable one rather than overwrite it. Never
+   * rejects — a failed write is already toasted by `ipc/invoke.ts` and must not fail the wizard.
+   */
+  applyObjetNames: (entries: readonly ObjetNameEntry[]) => Promise<void>;
   /**
    * Deletes the file. Never rejects: on failure `ipc/invoke.ts` has already shown the one error
    * toast, the list is kept and `{ ok: false }` comes back.
@@ -94,6 +101,30 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
       useToastStore
         .getState()
         .show(i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length }), { variant: "success" });
+    } finally {
+      set({ saving: false });
+    }
+  },
+
+  applyObjetNames: async (entries) => {
+    if (!get().loaded) {
+      await get().load();
+    }
+    const { list, loadError } = get();
+    if (loadError !== null) {
+      return;
+    }
+    const next = applyObjetNamesToSavedDevices(list?.devices ?? [], entries);
+    if (!next) {
+      return;
+    }
+    invalidateUndo();
+    set({ saving: true });
+    try {
+      const saved = await savedDevicesSave(next);
+      set({ list: saved, loadError: null });
+    } catch {
+      // `ipc/invoke.ts` already showed the error toast; the wizard's own result stands.
     } finally {
       set({ saving: false });
     }

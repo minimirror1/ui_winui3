@@ -6,11 +6,12 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Select } from "@/components/ui/select";
 import { backendSaveSettingsQuiet } from "@/ipc/backend";
 import { cn } from "@/lib/cn";
+import { linkedObjetName, resolveDeviceDisplayName } from "@/lib/deviceName";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { classifyIpcError, isOffline, OFFLINE_ERROR, type WizardError } from "../classifyWizardError";
-import { buildMappingsOnlyDto, objectsOfChosenPc } from "../commitPlan";
+import { buildMappingsOnlyDto, linkedObjetNames, objectsOfChosenPc } from "../commitPlan";
 import { hostOf, type StepProps } from "../constants";
 import { ErrorBlock } from "../ErrorBlock";
 import type { DeviceTarget } from "../machine";
@@ -68,7 +69,7 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
         ],
         liveOrder.filter((id) => liveDevices[id]).map((id) => ({ id, name: liveDevices[id].name })),
         mappings,
-        (id) => t("RegWizard_Devices_DeviceFallback", { id }),
+        (id) => t("Device_DefaultName", { id }),
       ),
     [rows, savedList, liveOrder, liveDevices, mappings, t],
   );
@@ -119,6 +120,8 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
     try {
       const result = await backendSaveSettingsQuiet(buildMappingsOnlyDto(currentSettingsDto(), state));
       applySettingsToStore(result.settings);
+      // Never rejects: a saved-list failure is toasted and does not fail the save.
+      await useSavedDevicesStore.getState().applyObjetNames(linkedObjetNames(state, objects));
       onDone();
     } catch (err) {
       setSaveError(classifyIpcError(err));
@@ -171,11 +174,20 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
               const row = state.devices.rows[String(device.id)];
               const live = liveDevices[device.id];
               const connected = Boolean(live?.isConnected);
-              const label = t("RegWizard_Devices_SelectLabel", { name: device.name });
+              const displayName = resolveDeviceDisplayName(
+                {
+                  id: device.id,
+                  savedName: savedList?.devices.find((saved) => saved.id === device.id)?.name,
+                  objetName: linkedObjetName(device.id, mappings, cachedObjects),
+                  liveName: device.name,
+                },
+                t,
+              );
+              const label = t("RegWizard_Devices_SelectLabel", { name: displayName });
               return (
                 <li key={device.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                   <span className="min-w-0 flex-1 text-sm">
-                    {t("RegWizard_Devices_Row", { id: device.id, name: device.name })}
+                    {t("RegWizard_Devices_RowLabel", { id: device.id, name: displayName })}
                     <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
                       <span
                         aria-hidden="true"

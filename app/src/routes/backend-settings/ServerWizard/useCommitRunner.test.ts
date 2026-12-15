@@ -13,6 +13,7 @@ import type { BackendConnectionTestReportDto } from "@/ipc/BackendConnectionTest
 import type { BackendStoreCreateResponseDto } from "@/ipc/BackendStoreCreateResponseDto";
 import { applyStoreRegionDefault } from "@/lib/storeRegionDefault";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { deferred } from "@/test/fixtures";
 import { DEFAULT_BASE_URL } from "./constants";
 import { initialState, reducer, type WizardEvent, type WizardState } from "./machine";
@@ -72,6 +73,7 @@ function renameRun(): WizardState {
 }
 
 let events: WizardEvent[];
+let applyObjetNames: ReturnType<typeof vi.fn>;
 
 /** The hook behind the real reducer, as `ServerWizard` mounts it, with every dispatch recorded. */
 function renderRunner(seed: WizardState) {
@@ -92,6 +94,8 @@ beforeEach(() => {
   events = [];
   localStorage.clear();
   vi.clearAllMocks();
+  applyObjetNames = vi.fn(async () => {});
+  useSavedDevicesStore.setState({ applyObjetNames });
   useBackendSettingsStore.setState({ ...backendSettingsInitialState, softwareVersion: "1.1.20" });
   createStore.mockResolvedValue({ id: "store-new", storeName: "Seongsu" });
   createPc.mockResolvedValue({ storeId: "store-new", pcId: "pc-new" });
@@ -301,6 +305,40 @@ describe("useCommitRunner", () => {
     expect(second.result.current.runner.verify).toBe("warn");
   });
 
+  it("the save step writes linked existing objets' names into the saved-devices list", async () => {
+    const base = renameRun();
+    const { result } = renderRunner({
+      ...base,
+      store: {
+        ...base.store,
+        detail: {
+          storeId: "s1",
+          storeName: "Dosan",
+          countryCode: "KR",
+          address: null,
+          latitude: null,
+          longitude: null,
+          timezone: null,
+          pcs: [{ pcId: "p1", pcName: "Old", swVersion: null, objects: [{ objectId: "o-head", objectName: "글로시헤드 LLM" }] }],
+        },
+      },
+      devices: {
+        rows: {
+          "1": { name: "", target: { kind: "object", objectId: "o-head" }, touched: false },
+          "2": { name: "Tail", target: { kind: "none" }, touched: false },
+        },
+        suggested: true,
+        released: null,
+      },
+    });
+
+    await act(() => result.current.run());
+
+    expect(applyObjetNames).toHaveBeenCalledWith([{ deviceId: 1, objetName: "글로시헤드 LLM" }]);
+    expect(saveQuiet.mock.invocationCallOrder[0]).toBeLessThan(applyObjetNames.mock.invocationCallOrder[0]);
+    expect(result.current.state.step).toBe("done");
+  });
+
   it("register-only (new store default) creates the store and PC, then stops: no objects, save, check or region default", async () => {
     const { result } = renderRunner(newStoreRun({ finish: "registerOnly" }));
 
@@ -311,6 +349,7 @@ describe("useCommitRunner", () => {
     expect(saveQuiet).not.toHaveBeenCalled();
     expect(connTest).not.toHaveBeenCalled();
     expect(regionDefault).not.toHaveBeenCalled();
+    expect(applyObjetNames).not.toHaveBeenCalled();
     expect(types().at(-1)).toBe("COMMIT_DONE");
     expect(useBackendSettingsStore.getState().storeId).toBe("");
   });

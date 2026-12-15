@@ -31,7 +31,8 @@ export function uniqueObjects(objects: readonly BackendObjectSummaryDto[]): Back
 
 /**
  * Saved devices ∪ devices found now ∪ devices that only appear in a saved mapping (so saving the
- * wizard never silently drops a mapping), by id ascending. A found device's name wins.
+ * wizard never silently drops a mapping), by id ascending. A found device's name wins unless it is
+ * blank — an unnamed scan result never overwrites a saved name.
  */
 export function mergeDevices(
   saved: readonly WizardDevice[],
@@ -44,7 +45,9 @@ export function mergeDevices(
     byId.set(device.id, device);
   }
   for (const device of found) {
-    byId.set(device.id, device);
+    if (device.name.trim() !== "" || !byId.has(device.id)) {
+      byId.set(device.id, device);
+    }
   }
   for (const mapping of mappings) {
     if (!byId.has(mapping.deviceId)) {

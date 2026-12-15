@@ -23,6 +23,8 @@ import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
 import { ServerTab } from "@/routes/setup/ServerTab";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { savedDevicesSave } from "@/ipc/savedDevices";
+import { makeDevice } from "@/test/fixtures";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { useToastStore } from "@/stores/toastStore";
 import { DEFAULT_BASE_URL } from "./constants";
@@ -48,7 +50,7 @@ vi.mock("@/ipc/backend", () => ({
 vi.mock("@/ipc/app", () => ({ systemHostname: vi.fn() }));
 vi.mock("@/lib/storeRegionDefault", () => ({ applyStoreRegionDefault: vi.fn(async () => null) }));
 vi.mock("@/ipc/settings", () => ({ getAppSettings: vi.fn().mockRejectedValue(new Error("no tauri")) }));
-vi.mock("@/ipc/savedDevices", () => ({ savedDevicesLoad: vi.fn().mockResolvedValue(null) }));
+vi.mock("@/ipc/savedDevices", () => ({ savedDevicesLoad: vi.fn().mockResolvedValue(null), savedDevicesSave: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   readText: vi.fn().mockRejectedValue(new Error("no clipboard")),
   writeText: vi.fn().mockResolvedValue(undefined),
@@ -1444,6 +1446,69 @@ describe("ServerWizard", () => {
       await waitFor(() => expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/));
       expect(saveQuiet).toHaveBeenCalledWith(expect.objectContaining({ storeId: "s1", deviceObjectMappings: [{ deviceId: 3, objectId: "o1" }] }));
       expect(createObject).not.toHaveBeenCalled();
+    });
+
+    it("rows read \"<name> (ID n)\" by the display rule, and saving writes the linked objet name into the saved list", async () => {
+      getSettings.mockResolvedValue(
+        settings({
+          storeId: "s1",
+          pcId: "p1",
+          serverObjects: [{ objectId: "o1", objectName: "글로시헤드 LLM" }],
+          deviceObjectMappings: [{ deviceId: 1, objectId: "o1" }],
+        }),
+      );
+      useSavedDevicesStore.setState({
+        list: {
+          version: 1,
+          savedAt: "",
+          devices: [
+            { id: 1, name: "Device 1", note: "memo" },
+            { id: 2, name: "Device 2", note: null },
+          ],
+        },
+        loaded: true,
+      });
+      // A scan that found device 2 unnamed must not hide its saved entry's fallback.
+      useDeviceStore.setState({ devices: { 2: makeDevice({ id: 2, name: "" }) }, order: [2] });
+      const written = {
+        version: 1,
+        savedAt: "",
+        devices: [
+          { id: 1, name: "글로시헤드 LLM", note: "memo" },
+          { id: 2, name: "Device 2", note: null },
+        ],
+      };
+      vi.mocked(savedDevicesSave).mockResolvedValue(written);
+      renderWizard("/setup/server/connect?step=devices");
+
+      expect(await heading("매장 장치를 서버에 연결할게요")).toBeInTheDocument();
+      expect(screen.getByText("글로시헤드 LLM (ID 1)")).toBeInTheDocument();
+      expect(screen.getByText("장치 2 (ID 2)")).toBeInTheDocument();
+      expect(screen.queryByText(/ · /)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("글로시헤드 LLM의 서버 오브제")).toHaveValue("obj:o1");
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+      await waitFor(() => expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/));
+      expect(savedDevicesSave).toHaveBeenCalledWith([
+        { id: 1, name: "글로시헤드 LLM", note: "memo" },
+        { id: 2, name: "Device 2", note: null },
+      ]);
+      expect(useSavedDevicesStore.getState().list).toEqual(written);
+    });
+
+    it("a failed saved-list write does not fail the save", async () => {
+      getSettings.mockResolvedValue(
+        settings({ storeId: "s1", pcId: "p1", serverObjects: [{ objectId: "o1", objectName: "Objet" }], deviceObjectMappings: [{ deviceId: 3, objectId: "o1" }] }),
+      );
+      useSavedDevicesStore.setState({ list: { version: 1, savedAt: "", devices: [{ id: 3, name: "Arm", note: null }] }, loaded: true });
+      vi.mocked(savedDevicesSave).mockRejectedValue(new Error("disk full"));
+      renderWizard("/setup/server/connect?step=devices");
+
+      await heading("매장 장치를 서버에 연결할게요");
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+      await waitFor(() => expect(screen.getByLabelText("path")).toHaveTextContent(/^\/setup\/server$/));
+      expect(savedDevicesSave).toHaveBeenCalledWith([{ id: 3, name: "Objet", note: null }]);
     });
   });
 
