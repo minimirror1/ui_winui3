@@ -31,7 +31,7 @@ function listing(files: MotionFileDto[]): MotionFileListingDto {
 function GoToDevice2() {
   const navigate = useNavigate();
   return (
-    <button type="button" onClick={() => navigate("/devices/2?tab=files")}>
+    <button type="button" onClick={() => navigate("/devices/2?tab=motion-files")}>
       go-device-2
     </button>
   );
@@ -39,7 +39,7 @@ function GoToDevice2() {
 
 function renderRoute() {
   return render(
-    <MemoryRouter initialEntries={["/devices/1?tab=files"]}>
+    <MemoryRouter initialEntries={["/devices/1?tab=motion-files"]}>
       <GoToDevice2 />
       <Routes>
         <Route path="/devices/:deviceId" element={<DeviceDetailRoute />} />
@@ -81,8 +81,8 @@ describe("DeviceDetailRoute — device switch", () => {
     fireEvent.click(screen.getByRole("button", { name: "go-device-2" }));
     await flush();
 
-    // Still on the 파일 관리 tab — it lives in `?tab=`, not in the remounted page.
-    expect(screen.getByRole("tab", { name: "파일 관리" })).toHaveAttribute("aria-selected", "true");
+    // Still on the 모션 파일 tab — it lives in `?tab=`, not in the remounted page.
+    expect(screen.getByRole("tab", { name: "모션 파일" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("ONE_ONLY.BIN")).not.toBeInTheDocument();
     const receive = screen.getByRole("button", { name: "수신" });
     expect(receive).toBeDisabled();

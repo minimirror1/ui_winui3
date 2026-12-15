@@ -56,6 +56,18 @@ describe("useHelpHotkey", () => {
     expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "device/power")?.id);
   });
 
+  it.each([
+    ["motion-files", "모션-파일"],
+    ["files", "장치-파일-고급"],
+  ])("F1 on /devices/3?tab=%s opens the device-files topic at #%s, like the tab's ? button", (tab, anchor) => {
+    renderAt(`/devices/3?tab=${tab}`);
+
+    fireEvent.keyDown(document, { key: "F1" });
+
+    expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "device/files")?.id);
+    expect(useHelpStore.getState().anchor).toBe(anchor);
+  });
+
   it("F1 on /manual does nothing harmful — no topic opens and it stays on /manual", () => {
     renderAt("/manual");
 

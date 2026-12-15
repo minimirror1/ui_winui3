@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import type { ScreenKey } from "@/manual";
 import { useHelpStore } from "@/stores/helpStore";
 
-/** Per-page `?` button next to a page/tab header — opens `HelpSheet` for that screen's topic. */
-export function HelpButton({ screenKey }: { screenKey: ScreenKey }) {
+/** Per-page `?` button next to a page/tab header — opens `HelpSheet` for that screen's topic (at `anchor`, if given). */
+export function HelpButton({ screenKey, anchor }: { screenKey: ScreenKey; anchor?: string }) {
   const { t } = useTranslation();
   const open = useHelpStore((state) => state.open);
   const label = t("Help_ButtonLabel");
@@ -16,7 +16,7 @@ export function HelpButton({ screenKey }: { screenKey: ScreenKey }) {
       size="icon"
       aria-label={label}
       title={label}
-      onClick={() => open({ screenKey })}
+      onClick={() => open({ screenKey, anchor })}
     >
       <CircleHelp size={16} aria-hidden="true" />
     </Button>

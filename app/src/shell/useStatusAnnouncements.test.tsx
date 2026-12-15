@@ -348,7 +348,7 @@ describe("useStatusAnnouncements — motion transfer", () => {
       lastFinished: { direction: "push", name: "clip.bin", outcome: "failed" },
     });
     settle();
-    expect(spoken[1]).toBe("모션 파일 'clip.bin' 작업을 끝내지 못했어요. 파일 관리 탭에서 원인을 확인하세요.");
+    expect(spoken[1]).toBe("모션 파일 'clip.bin' 작업을 끝내지 못했어요. 모션 파일 탭에서 원인을 확인하세요.");
   });
 
   it("announces a quick second transfer of the same file that started and finished inside the window", () => {
@@ -361,6 +361,6 @@ describe("useStatusAnnouncements — motion transfer", () => {
       lastFinished: { direction: "push", name: "clip.bin", outcome: "ok" },
     });
     settle();
-    expect(spoken).toEqual(["모션 파일 'clip.bin' 작업이 끝났어요. 파일 관리 탭에서 결과를 확인하세요."]);
+    expect(spoken).toEqual(["모션 파일 'clip.bin' 작업이 끝났어요. 모션 파일 탭에서 결과를 확인하세요."]);
   });
 });

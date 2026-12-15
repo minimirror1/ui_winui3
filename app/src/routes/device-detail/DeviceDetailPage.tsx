@@ -7,7 +7,6 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { HelpButton } from "@/components/HelpButton";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
-import type { ScreenKey } from "@/manual";
 import { troubleshootingForFileMessage, type TroubleshootingLink } from "@/manual/troubleshootingLinks";
 import { DeviceHeader } from "./DeviceHeader";
 import { MotionControlCard } from "./MotionControlCard";
@@ -15,26 +14,22 @@ import { FileInfoCard } from "./FileInfoCard";
 import { DeviceInfoCard } from "./DeviceInfoCard";
 import { MotorGrid } from "./MotorGrid";
 import { FileManagementTab } from "./FileManagementTab";
+import { MotionTab } from "./MotionTab";
+import { DEVICE_TAB_HELP } from "./deviceTabHelp";
 import { PowerTab } from "./PowerTab";
 import { useMotorPolling } from "./useMotorPolling";
 import { useDeviceVersion } from "./useDeviceVersion";
 import { useDeviceDetailHotkeys } from "./useDeviceDetailHotkeys";
 
-const TABS = ["overview", "power", "files", "inspect"] as const;
-type DetailTab = (typeof TABS)[number];
+const TABS = ["overview", "power", "files", "motion-files", "inspect"] as const;
+export type DetailTab = (typeof TABS)[number];
 
 const TAB_LABEL_KEY: Record<DetailTab, string> = {
   overview: "DeviceDetail_Tab_Overview",
   power: "DeviceDetail_Tab_Power",
   files: "DeviceDetail_Tab_FileManagement",
+  "motion-files": "DeviceDetail_Tab_Motion",
   inspect: "DeviceDetail_Tab_Inspect",
-};
-
-const TAB_SCREEN_KEY: Record<DetailTab, ScreenKey> = {
-  overview: "device/overview",
-  power: "device/power",
-  files: "device/files",
-  inspect: "device/inspect",
 };
 
 function isDetailTab(value: string | null): value is DetailTab {
@@ -43,9 +38,9 @@ function isDetailTab(value: string | null): value is DetailTab {
 
 /**
  * Port of `DeviceDetailPage.xaml` + `DeviceDetailViewModel`: header, tab scaffold, the Overview
- * (재생) tab (motion control + file info + a shortcut into 파일 관리), the Power tab (relay
- * safety lock), the 파일 관리 tab (motion transfer, with the 장치 파일 (고급) editor folded
- * underneath), and the Inspect (점검) tab (motor grid + device identity — moved here from the
+ * (재생) tab (motion control + file info + a shortcut into 모션 파일), the Power tab (relay
+ * safety lock), the 파일 관리 tab (the device file browser/editor), the 모션 파일 tab (motion
+ * transfer), and the Inspect (점검) tab (motor grid + device identity — moved here from the
  * header so Overview is playback-only and the header stays a one-line summary).
  */
 export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
@@ -102,7 +97,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
   return (
     <div className="space-y-4">
       <Tabs value={tab} onValueChange={setTab} idBase="device-detail">
-        {/* Header + tabs stay pinned while a long tab (파일 관리) scrolls: `-top-4`/`pt-4` cancel the
+        {/* Header + tabs stay pinned while a long tab (파일 관리, 모션 파일) scrolls: `-top-4`/`pt-4` cancel the
             shell <main>'s p-4 so nothing shows through above it, and `data-sticky-header` keeps
             keyboard focus from scrolling a control under it (app.css). */}
         <div data-sticky-header className="sticky -top-4 z-20 -mt-4 bg-canvas pt-4">
@@ -117,7 +112,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
                   </Tab>
                 ))}
               </TabList>
-              <HelpButton screenKey={TAB_SCREEN_KEY[tab]} />
+              <HelpButton {...DEVICE_TAB_HELP[tab]} />
             </div>
           </DeviceHeader>
         </div>
@@ -141,7 +136,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
           <FileInfoCard
             device={device}
             action={
-              <Button variant="outline" size="sm" onClick={() => setTab("files")}>
+              <Button variant="outline" size="sm" onClick={() => setTab("motion-files")}>
                 {t("DeviceDetail_ChangeFile")}
               </Button>
             }
@@ -155,6 +150,10 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
 
         <TabPanel value="files">
           <FileManagementTab deviceId={deviceId} />
+        </TabPanel>
+
+        <TabPanel value="motion-files">
+          <MotionTab deviceId={deviceId} />
         </TabPanel>
 
         <TabPanel value="inspect" className="space-y-4">

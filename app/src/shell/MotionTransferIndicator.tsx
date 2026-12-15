@@ -4,7 +4,7 @@ import { transferPercent } from "@/routes/device-detail/MotionTab/transferProgre
 
 /**
  * Sidebar row shown while a motion file transfer runs anywhere in the app: direction + percent,
- * and a click back to that device's 파일 관리 tab. `onNavigate` is `AppShell`'s guarded navigation.
+ * and a click back to that device's 모션 파일 tab. `onNavigate` is `AppShell`'s guarded navigation.
  *
  * No live region here: "started"/"finished" are read out by the shell's `StatusAnnouncer`
  * (`useStatusAnnouncements`), never the percent.
@@ -22,7 +22,7 @@ export function MotionTransferIndicator({ onNavigate }: { onNavigate: (to: strin
       <button
         type="button"
         title={t("MotionIndicator_Tooltip", { name: active.name })}
-        onClick={() => onNavigate(`/devices/${active.deviceId}?tab=files`)}
+        onClick={() => onNavigate(`/devices/${active.deviceId}?tab=motion-files`)}
         className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors hover:bg-muted"
       >
         <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" />

@@ -1,17 +1,21 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useCurrentScreenKey } from "@/manual";
 import { useHelpStore } from "@/stores/helpStore";
+import { deviceTabHelpTarget } from "@/routes/device-detail/deviceTabHelp";
 
 /**
  * Global F1 — opens `HelpSheet` for the current screen (`useCurrentScreenKey`), or `/manual` on a
  * screen with no topic of its own (including `/manual*` itself). Same `[role="dialog"]` presence
  * check as `StopAllButton`/`useSpacePlayPause`, so F1 is a no-op while any dialog — including the
  * help sheet itself — is already open, instead of swapping its topic out from under the user.
+ * On device detail it opens the same target as the tab's `?` (`deviceTabHelpTarget`).
  */
 export function useHelpHotkey() {
   const navigate = useNavigate();
   const screenKey = useCurrentScreenKey();
+  const { pathname, search } = useLocation();
+  const deviceTarget = deviceTabHelpTarget(pathname, search);
   const open = useHelpStore((state) => state.open);
 
   useEffect(() => {
@@ -23,7 +27,9 @@ export function useHelpHotkey() {
       if (document.querySelector('[role="dialog"]')) {
         return;
       }
-      if (screenKey) {
+      if (deviceTarget) {
+        open(deviceTarget);
+      } else if (screenKey) {
         open({ screenKey });
       } else {
         navigate("/manual");
@@ -32,5 +38,5 @@ export function useHelpHotkey() {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [screenKey, open, navigate]);
+  }, [screenKey, deviceTarget, open, navigate]);
 }

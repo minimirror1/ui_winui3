@@ -17,7 +17,7 @@ export function useAdjacentDeviceIds(deviceId: number | undefined): { prevId?: n
 }
 
 /**
- * Device detail shortcuts: 1–4 open the tabs in tab order, `[` / `]` go to the previous / next
+ * Device detail shortcuts: 1–5 open the tabs in tab order, `[` / `]` go to the previous / next
  * device exactly like the header's ‹ › (nothing at the ends). Matched on `event.code`, so they
  * work with a Korean/Chinese input mode active, and only without modifiers; skipped while typing,
  * on auto-repeat and while a dialog is open (`hotkeyBlocked`).

@@ -6,7 +6,7 @@ import { useDeviceDetailHotkeys } from "./useDeviceDetailHotkeys";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";
 
-const TABS = ["overview", "power", "files", "inspect"] as const;
+const TABS = ["overview", "power", "files", "motion-files", "inspect"] as const;
 type DetailTab = (typeof TABS)[number];
 
 function Harness({ deviceId, onTab }: { deviceId: number | undefined; onTab?: (tab: DetailTab) => void }) {
@@ -46,17 +46,19 @@ describe("useDeviceDetailHotkeys", () => {
     act(() => useDeviceStore.setState({ order: [1, 2, 3] }));
   });
 
-  it("1–4 switch the tabs in tab order; other digits do nothing", () => {
+  it("1–5 switch the tabs in tab order; other digits do nothing", () => {
     renderAt(2);
     key("Digit2");
     expect(screen.getByTestId("tab")).toHaveTextContent("power");
-    key("Digit4");
+    key("Digit5");
     expect(screen.getByTestId("tab")).toHaveTextContent("inspect");
+    key("Digit4");
+    expect(screen.getByTestId("tab")).toHaveTextContent("motion-files");
     key("Digit3");
     expect(screen.getByTestId("tab")).toHaveTextContent("files");
     key("Digit1");
     expect(screen.getByTestId("tab")).toHaveTextContent("overview");
-    key("Digit5");
+    key("Digit6");
     expect(screen.getByTestId("tab")).toHaveTextContent("overview");
   });
 

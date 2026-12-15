@@ -18,7 +18,7 @@ export function dialogOpen(): boolean {
 }
 
 /**
- * The common gate for the screen-level single-key shortcuts (`?`, device detail 1–4 / [ ],
+ * The common gate for the screen-level single-key shortcuts (`?`, device detail 1–5 / [ ],
  * serial monitor P / Alt+L): not already handled, not auto-repeat, not while typing, not while a
  * dialog is open. Modifier checks stay with each shortcut, since each allows a different set.
  */

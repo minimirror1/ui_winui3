@@ -300,7 +300,7 @@ describe("Motion transfer survives leaving the tab", () => {
 
 describe("MotionTransferIndicator", () => {
   // Started/finished announcements moved to the shell's StatusAnnouncer (useStatusAnnouncements.test.tsx).
-  it("shows direction + percent while active, links to the device's files tab, and disappears after", async () => {
+  it("shows direction + percent while active, links to the device's 모션 파일 tab, and disappears after", async () => {
     await mount();
     expect(screen.queryByText(/모션 전송 중/)).not.toBeInTheDocument();
 
@@ -312,7 +312,7 @@ describe("MotionTransferIndicator", () => {
     expect(screen.getByRole("button", { name: "모션 전송 중 42%" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "모션 전송 중 42%" }));
-    expect(onNavigate).toHaveBeenCalledWith("/devices/3?tab=files");
+    expect(onNavigate).toHaveBeenCalledWith("/devices/3?tab=motion-files");
 
     await act(async () => {
       push.resolve(pushDto());

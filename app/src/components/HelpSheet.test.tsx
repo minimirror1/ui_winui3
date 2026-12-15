@@ -122,7 +122,7 @@ describe("HelpSheet", () => {
     // `shell/shortcuts.ts` order: global, device detail, serial monitor, operating hours, wizard.
     expect(keys).toEqual([
       "F1", "?", "Esc", "Space",
-      "1–4", "[+]",
+      "1–5", "[+]",
       "Ctrl+F", "Enter", "F3", "P", "Alt+L",
       "Ctrl+Z",
       "Alt+←", "Esc",

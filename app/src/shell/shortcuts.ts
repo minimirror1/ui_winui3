@@ -36,7 +36,7 @@ export const SHORTCUTS: ReadonlyArray<Shortcut> = [
   // `useDeviceDetailHotkeys`.
   {
     group: "deviceDetail",
-    keys: ["1–4"],
+    keys: ["1–5"],
     labelKey: "Help_Shortcuts_DeviceTabs",
     shortLabelKey: "Help_Shortcuts_DeviceTabs_Short",
   },
