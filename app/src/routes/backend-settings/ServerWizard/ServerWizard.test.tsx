@@ -1061,6 +1061,77 @@ describe("ServerWizard", () => {
       expect(screen.queryByText(/0대/)).not.toBeInTheDocument();
     });
 
+    describe("새로 만들기 objet name", () => {
+      it("labels the option 새로 만들기… and prefills the name: the saved name, else 장치 {id} for an unnamed device", async () => {
+        atDevices([], [{ id: 2, name: "Glossy Head" }]);
+        useDeviceStore.setState({ devices: { 1: makeDevice({ id: 1, name: "" }) }, order: [1] });
+        renderWizard();
+        await resume();
+
+        const select = await screen.findByLabelText("장치 1의 서버 오브제");
+        expect(select).toHaveValue("create");
+        expect(within(select).getByRole("option", { name: "새로 만들기…" })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: /"/ })).not.toBeInTheDocument();
+        expect(await screen.findByLabelText("장치 1의 새 오브제 이름")).toHaveValue("장치 1");
+        expect(screen.getByLabelText("Glossy Head의 새 오브제 이름")).toHaveValue("Glossy Head");
+
+        // 연결 안 함 hides the box; 새로 만들기 brings it back with the same name.
+        fireEvent.change(screen.getByLabelText("Glossy Head의 서버 오브제"), { target: { value: "none" } });
+        expect(screen.queryByLabelText("Glossy Head의 새 오브제 이름")).not.toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("Glossy Head의 서버 오브제"), { target: { value: "create" } });
+        expect(screen.getByLabelText("Glossy Head의 새 오브제 이름")).toHaveValue("Glossy Head");
+      });
+
+      it("a blank name is flagged under the box and blocks 다음; a real name moves on and review lists it", async () => {
+        atDevices([], [{ id: 1, name: "" }, { id: 2, name: "Head" }]);
+        renderWizard();
+        await resume();
+
+        const box = await screen.findByLabelText("장치 1의 새 오브제 이름");
+        expect(box).toHaveValue("장치 1");
+        expect(box).toHaveAttribute("aria-invalid", "false");
+        fireEvent.change(box, { target: { value: "   " } });
+        expect(box).toHaveAttribute("aria-invalid", "true");
+        expect(box).toHaveAccessibleDescription("오브제 이름을 입력해 주세요.");
+        const next = screen.getByRole("button", { name: "다음" });
+        expect(next).toBeDisabled();
+        fireEvent.click(next);
+        fireEvent.keyDown(box, { key: "Enter" });
+        expect(screen.getByRole("heading", { level: 2, name: "매장 장치를 서버에 연결할게요" })).toBeInTheDocument();
+
+        fireEvent.change(box, { target: { value: "  Left arm " } });
+        expect(box).toHaveAttribute("aria-invalid", "false");
+        expect(screen.queryByText("오브제 이름을 입력해 주세요.")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "다음" }));
+        expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+        expect(screen.getByText("새로 만들 오브제: Left arm, Head")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "등록하기" })).toBeEnabled();
+      });
+
+      it("a name an objet on this PC already has, or another row's new name, is flagged and blocks 다음", async () => {
+        atDevices([{ objectId: "o-arm", objectName: "Arm 01" }], [{ id: 1, name: "Head" }, { id: 2, name: "Tail" }]);
+        renderWizard();
+        await resume();
+
+        fireEvent.change(await screen.findByLabelText("Head의 서버 오브제"), { target: { value: "create" } });
+        const head = await screen.findByLabelText("Head의 새 오브제 이름");
+        fireEvent.change(head, { target: { value: "arm-01" } });
+        expect(head).toHaveAccessibleDescription("이 PC에 같은 이름의 오브제가 이미 있어요. 그 오브제와 연결하거나 다른 이름을 입력해 주세요.");
+        expect(screen.getByRole("button", { name: "다음" })).toBeDisabled();
+
+        fireEvent.change(head, { target: { value: "Glossy" } });
+        fireEvent.change(screen.getByLabelText("Tail의 서버 오브제"), { target: { value: "create" } });
+        const tail = await screen.findByLabelText("Tail의 새 오브제 이름");
+        fireEvent.change(tail, { target: { value: " GLOSSY" } });
+        expect(tail).toHaveAccessibleDescription("다른 장치에 같은 새 오브제 이름을 쓰고 있어요. 다른 이름을 입력해 주세요.");
+        expect(head).toHaveAttribute("aria-invalid", "false");
+        expect(screen.getByRole("button", { name: "다음" })).toBeDisabled();
+
+        fireEvent.change(tail, { target: { value: "Glossy 2" } });
+        expect(screen.getByRole("button", { name: "다음" })).toBeEnabled();
+      });
+    });
+
     it("summary: no line at all when every device is 연결 안 함", async () => {
       atDevices([{ objectId: "o-spare", objectName: "Spare" }], [{ id: 1, name: "Arm" }]);
       renderWizard();
@@ -1138,6 +1209,64 @@ describe("ServerWizard", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "현황 보러 가기" }));
       expect(screen.getByLabelText("path")).toHaveTextContent("/dashboard");
+    });
+
+    it("progress saved before the name box existed registers with default names, never an empty one", async () => {
+      seedProgress(readyToRegister());
+      renderWizard();
+      await resume();
+      expect(await screen.findByText("새로 만들 오브제: 장치 1, 장치 2")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      expect(createObject.mock.calls.map((call) => call[2].objectName)).toEqual(["장치 1", "장치 2"]);
+      expect(saveQuiet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          serverObjects: [
+            { objectId: "obj-1", objectName: "장치 1" },
+            { objectId: "obj-2", objectName: "장치 2" },
+          ],
+        }),
+      );
+    });
+
+    it("a rejected objet (HTTP 400) explains it, goes back to the devices step to fix the name, and the retry creates only the missing one", async () => {
+      createObject.mockReset();
+      createObject
+        .mockResolvedValueOnce({ objectId: "obj-1" })
+        .mockRejectedValueOnce('HTTP 400: {"message":"object_name rejected"}')
+        .mockResolvedValueOnce({ objectId: "obj-2" });
+      const state = readyToRegister();
+      seedProgress({
+        ...state,
+        devices: {
+          ...state.devices,
+          rows: {
+            "1": { ...state.devices.rows["1"], newName: "Arm" },
+            "2": { ...state.devices.rows["2"], newName: "Head" },
+          },
+        },
+      });
+      renderWizard();
+      await resume();
+      fireEvent.click(await screen.findByRole("button", { name: "등록하기" }));
+
+      expect(await heading("등록을 마치지 못했어요")).toBeInTheDocument();
+      expect(screen.getByText("서버가 입력값을 받아들이지 않았어요")).toBeInTheDocument();
+      expect(screen.getByText(/장치 연결 단계에서 오브제 이름을 확인한 뒤 다시 시도해 주세요/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "자세히 보기" }));
+      expect(screen.getByText(/object_name rejected/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "해당 단계로 가기" }));
+      expect(await heading("매장 장치를 서버에 연결할게요")).toBeInTheDocument();
+      fireEvent.change(await screen.findByLabelText("Head의 새 오브제 이름"), { target: { value: "Glossy Head" } });
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      expect(await heading("이대로 등록할까요?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+      expect(await heading("연결이 끝났어요")).toBeInTheDocument();
+      expect(createObject).toHaveBeenCalledTimes(3);
+      expect(createObject.mock.calls[2][2]).toMatchObject({ objectName: "Glossy Head" });
     });
 
     describe("new-store finish choice", () => {

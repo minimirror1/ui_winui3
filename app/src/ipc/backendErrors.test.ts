@@ -98,6 +98,8 @@ const CASES: Case[] = [
   ["device id must be 1–254 (got 255)", "BackendError_InvalidDeviceId", "invalidInput"],
   ["device id must be 1–254 (got 0)", "BackendError_InvalidDeviceId", "invalidInput"],
   ["device id must be 1–254 (got -1)", "BackendError_InvalidDeviceId", "invalidInput"],
+  // acc-backend catalog.rs `BLANK_OBJECT_NAME`: create_object refuses a blank name before any request.
+  ["Object name must not be empty.", "BackendError_BlankObjectName", "invalidInput"],
   ["invalid args `request` for command `serial_connect`: missing field `port`", "BackendError_InvalidInput", "invalidInput"],
   ["Unknown motion action: dance", "BackendError_InvalidInput", "invalidInput"],
   ["year value 70000 does not fit its wire field.", "BackendError_InvalidInput", "invalidInput"],

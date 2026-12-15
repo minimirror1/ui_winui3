@@ -18,6 +18,20 @@ use crate::dto::{
 use crate::error::{BackendFetchResult, BackendSendResult};
 use crate::http::{escape_data_string, json_body, BackendHttpClient, HttpMethod, HttpTransport};
 
+/// Why a new object's name was refused before any request was sent.
+pub const BLANK_OBJECT_NAME: &str = "Object name must not be empty.";
+
+/// A new object's name, trimmed; blank (empty or whitespace only) is an error the server would
+/// otherwise reject with an opaque 4xx.
+pub fn trimmed_object_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        Err(BLANK_OBJECT_NAME.to_owned())
+    } else {
+        Ok(trimmed.to_owned())
+    }
+}
+
 /// `BackendServerCatalogClient` — the store / PC / object CRUD the backend-settings page drives.
 pub struct BackendServerCatalogClient<T> {
     http: BackendHttpClient<T>,
@@ -109,19 +123,28 @@ impl<T: HttpTransport> BackendServerCatalogClient<T> {
         self.put(&path, request).await
     }
 
-    /// `POST /v1/service/stores/{store_id}/pcs/{pc_id}/objects`.
+    /// `POST /v1/service/stores/{store_id}/pcs/{pc_id}/objects`. The name is sent trimmed; a
+    /// blank one fails locally without a request ([`trimmed_object_name`]).
     pub async fn create_object(
         &self,
         store_id: &str,
         pc_id: &str,
         request: &BackendObjectCreateRequest,
     ) -> BackendFetchResult<BackendObjectCreateResponse> {
+        let object_name = match trimmed_object_name(&request.object_name) {
+            Ok(name) => name,
+            Err(message) => return BackendFetchResult::failed(message),
+        };
+        let request = BackendObjectCreateRequest {
+            object_name,
+            ..request.clone()
+        };
         let path = format!(
             "/v1/service/stores/{}/pcs/{}/objects",
             escape_data_string(store_id),
             escape_data_string(pc_id)
         );
-        match json_body(request) {
+        match json_body(&request) {
             Ok(body) => self.http.fetch(HttpMethod::Post, &path, Some(body)).await,
             Err(message) => BackendFetchResult::failed(message),
         }

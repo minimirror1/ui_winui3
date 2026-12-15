@@ -1,5 +1,6 @@
 import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
 import type { WizardError } from "./classifyWizardError";
+import { normalizeName, uniqueObjects } from "./suggestMappings";
 
 /**
  * The setup wizard's state machine (`docs/wizard-ux-redesign.md` §E.5) — a pure reducer, so step
@@ -41,8 +42,53 @@ export type DeviceTarget = { kind: "object"; objectId: string } | { kind: "creat
 export interface DeviceRow {
   name: string;
   target: DeviceTarget;
+  /**
+   * The objet name typed for "새로 만들기" (untrimmed, as in the box). Absent until the default is
+   * filled in (`DEVICE_NEW_NAME_DEFAULTS`) — also in progress saved before this field existed.
+   */
+  newName?: string;
   /** Set once the user picks a target by hand — auto-suggest never overwrites it. */
   touched: boolean;
+}
+
+/** The name a "새로 만들기" row's objet is created with: the typed name, trimmed ("" when unset). */
+export function newObjectName(row: DeviceRow): string {
+  return (row.newName ?? "").trim();
+}
+
+/**
+ * Why a "새로 만들기" row's name cannot be sent: `pending` (default not filled in yet — no message),
+ * `blank`, `duplicate` (an objet on the chosen PC already has it) or `duplicateRow` (an earlier row
+ * creates the same name). Names compare by [`normalizeName`].
+ */
+export type NewNameIssue = "pending" | "blank" | "duplicate" | "duplicateRow";
+
+export function newNameIssues(state: WizardState): Record<string, NewNameIssue> {
+  const choice = state.pc.choice;
+  const pcObjects =
+    choice?.kind === "existing" ? (state.store.detail?.pcs.find((pc) => pc.pcId === choice.pcId)?.objects ?? []) : [];
+  const existing = new Set(uniqueObjects(pcObjects).map((object) => normalizeName(object.objectName ?? "")));
+  const taken = new Set<string>();
+  const issues: Record<string, NewNameIssue> = {};
+  const ids = Object.keys(state.devices.rows).sort((a, b) => Number(a) - Number(b));
+  for (const id of ids) {
+    const row = state.devices.rows[id];
+    if (row.target.kind !== "create") {
+      continue;
+    }
+    const name = normalizeName(newObjectName(row));
+    if (row.newName === undefined) {
+      issues[id] = "pending";
+    } else if (name === "") {
+      issues[id] = "blank";
+    } else if (existing.has(name)) {
+      issues[id] = "duplicate";
+    } else if (taken.has(name)) {
+      issues[id] = "duplicateRow";
+    }
+    taken.add(name);
+  }
+  return issues;
 }
 
 export interface Created {
@@ -159,7 +205,7 @@ export function canAdvance(state: WizardState, step: StepId = state.step): boole
     case "pc":
       return state.pc.choice !== null;
     case "devices":
-      return state.devices.suggested;
+      return state.devices.suggested && Object.keys(newNameIssues(state)).length === 0;
     default:
       return false;
   }
@@ -196,6 +242,9 @@ export type WizardEvent =
   | { type: "PC_CHOICE"; choice: PcChoice }
   | { type: "DEVICES_SUGGESTED"; rows: Record<string, DeviceRow> }
   | { type: "DEVICE_TARGET"; deviceId: number; target: DeviceTarget }
+  | { type: "DEVICE_NEW_NAME"; deviceId: number; name: string }
+  /** Fills `newName` for rows that have none yet; a row that has one keeps it. */
+  | { type: "DEVICE_NEW_NAME_DEFAULTS"; names: Record<string, string> }
   | { type: "SYNC"; enabled: boolean }
   | { type: "FINISH"; finish: Finish }
   | { type: "CREATED"; patch: Partial<Created> }
@@ -302,6 +351,26 @@ export function reducer(state: WizardState, event: WizardEvent): WizardState {
     case "DEVICE_TARGET": {
       const { rows, released } = assignTarget(state.devices.rows, event.deviceId, event.target);
       return { ...state, devices: { ...state.devices, rows, released } };
+    }
+    case "DEVICE_NEW_NAME": {
+      const key = String(event.deviceId);
+      const row = state.devices.rows[key];
+      if (!row) {
+        return state;
+      }
+      // Touched, so a re-suggest keeps the row (and its typed name) as it is.
+      const rows = { ...state.devices.rows, [key]: { ...row, newName: event.name, touched: true } };
+      return { ...state, devices: { ...state.devices, rows } };
+    }
+    case "DEVICE_NEW_NAME_DEFAULTS": {
+      let rows = state.devices.rows;
+      for (const [key, name] of Object.entries(event.names)) {
+        const row = rows[key];
+        if (row && row.newName === undefined) {
+          rows = { ...rows, [key]: { ...row, newName: name } };
+        }
+      }
+      return rows === state.devices.rows ? state : { ...state, devices: { ...state.devices, rows } };
     }
     case "SYNC":
       return { ...state, sync: { enabled: event.enabled } };

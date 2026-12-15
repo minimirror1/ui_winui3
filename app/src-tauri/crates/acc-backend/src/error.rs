@@ -123,6 +123,15 @@ impl<T> BackendFetchResult<T> {
         self.data
             .ok_or_else(|| "Backend response body is empty.".to_owned())
     }
+
+    /// [`Self::into_data`], but a rejected response's message starts with `HTTP {status}: `, so
+    /// the UI can still tell a 400 from a 500 when the body itself names no status.
+    pub fn into_data_with_status(self) -> Result<T, String> {
+        match self.status_code {
+            Some(status) if !self.success => Err(format!("HTTP {status}: {}", self.message)),
+            _ => self.into_data(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +152,23 @@ mod tests {
         assert_eq!(
             BackendFetchResult::<i32>::failed("connection refused").into_data(),
             Err("connection refused".to_owned())
+        );
+    }
+
+    #[test]
+    fn into_data_with_status_prefixes_only_rejections() {
+        assert_eq!(
+            BackendFetchResult::<i32>::rejected(400, r#"{"message":"bad name"}"#)
+                .into_data_with_status(),
+            Err(r#"HTTP 400: {"message":"bad name"}"#.to_owned())
+        );
+        assert_eq!(
+            BackendFetchResult::<i32>::failed("connection refused").into_data_with_status(),
+            Err("connection refused".to_owned())
+        );
+        assert_eq!(
+            BackendFetchResult::ok(201, 7).into_data_with_status(),
+            Ok(7)
         );
     }
 

@@ -30,7 +30,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use acc_backend::catalog::BackendServerCatalogClient;
+use acc_backend::catalog::{trimmed_object_name, BackendServerCatalogClient};
 use acc_backend::compare::compare;
 use acc_backend::config::BackendConfig;
 use acc_backend::dto::{
@@ -776,7 +776,10 @@ pub async fn backend_create_store(
 ) -> Result<BackendStoreCreateResponseDto, String> {
     let payload = store_create_payload(request)?;
     let client = catalog_client(&state)?;
-    let data = client.create_store(&payload).await.into_data()?;
+    let data = client
+        .create_store(&payload)
+        .await
+        .into_data_with_status()?;
     Ok(BackendStoreCreateResponseDto {
         id: data.id,
         store_name: data.store_name,
@@ -812,7 +815,10 @@ pub async fn backend_create_pc(
         pc_name: request.pc_name,
         sw_version: build_sw_version(&app, &request.sw_version),
     };
-    let data = client.create_pc(&store_id, &payload).await.into_data()?;
+    let data = client
+        .create_pc(&store_id, &payload)
+        .await
+        .into_data_with_status()?;
     Ok(BackendPcAddResponseDto {
         store_id: data.store_id,
         pc_id: data.pc_id,
@@ -850,9 +856,11 @@ pub async fn backend_create_object(
     pc_id: String,
     request: BackendObjectCreateRequestDto,
 ) -> Result<BackendObjectCreateResponseDto, String> {
+    // Before any client or request: a blank name is the wizard's bug, not a server answer.
+    let object_name = trimmed_object_name(&request.object_name)?;
     let client = catalog_client(&state)?;
     let payload = BackendObjectCreateRequest {
-        object_name: request.object_name,
+        object_name,
         object_operation_time: request.object_operation_time.into(),
         schedule_flag: request.schedule_flag,
         firmware_version: request.firmware_version.into(),
@@ -861,7 +869,7 @@ pub async fn backend_create_object(
     let data = client
         .create_object(&store_id, &pc_id, &payload)
         .await
-        .into_data()?;
+        .into_data_with_status()?;
     Ok(BackendObjectCreateResponseDto {
         object_id: data.object_id,
     })

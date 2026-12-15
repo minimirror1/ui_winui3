@@ -64,6 +64,24 @@ describe("wizard persistence", () => {
     expect(restoreState(loaded!).finish).toBe("registerOnly");
   });
 
+  it("round-trips a typed new objet name; older rows without one load with none (the default is filled in later)", () => {
+    const named = reducer(sample(), { type: "DEVICE_NEW_NAME", deviceId: 3, name: " Left arm " });
+    saveProgress(named, 1000);
+    expect(restoreState(loadProgress(2000)!).devices.rows["3"]).toEqual({
+      name: "Arm",
+      target: { kind: "create" },
+      newName: " Left arm ",
+      touched: true,
+    });
+
+    const old = serialize(sample(), 1000);
+    expect(old.rows["3"]).not.toHaveProperty("newName");
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(old));
+    const restored = restoreState(loadProgress(2000)!);
+    expect(restored.devices.rows["3"]).toEqual({ name: "Arm", target: { kind: "create" }, touched: true });
+    expect(restored.devices.rows["3"].newName).toBeUndefined();
+  });
+
   it("a run cut off mid-commit resumes at review", () => {
     expect(serialize({ ...sample(), step: "commit" }).step).toBe("review");
   });

@@ -327,3 +327,75 @@ async fn every_write_endpoint_uses_its_documented_method_and_path() {
         "https://example.invalid/v1/service/objects/obj-1"
     );
 }
+
+fn object_request(name: &str) -> BackendObjectCreateRequest {
+    BackendObjectCreateRequest {
+        object_name: name.to_owned(),
+        object_operation_time: BackendTimeRange {
+            start_time: "09:00".to_owned(),
+            end_time: "18:00".to_owned(),
+        },
+        schedule_flag: false,
+        firmware_version: BackendFirmwareVersion {
+            board_id: "1".to_owned(),
+            board_type: "ACC".to_owned(),
+            version: "unknown".to_owned(),
+        },
+        operation_status: "PLAY".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn create_object_refuses_a_blank_name_without_a_request() {
+    for name in ["", "   ", "\t\n"] {
+        let transport = Arc::new(RecordingTransport::new(
+            r#"{"object_id":"obj-1","created_at":"2026-12-16T00:00:00Z"}"#,
+        ));
+        let client = BackendServerCatalogClient::new(
+            Arc::clone(&transport),
+            test_config("https://example.invalid"),
+            None,
+        );
+
+        let result = client
+            .create_object("store-1", "pc-1", &object_request(name))
+            .await;
+
+        assert!(!result.success, "{name:?} was accepted");
+        assert_eq!(result.status_code, None);
+        assert_eq!(result.message, acc_backend::catalog::BLANK_OBJECT_NAME);
+        assert!(transport.request().is_none(), "{name:?} reached the server");
+    }
+}
+
+#[tokio::test]
+async fn create_object_sends_the_trimmed_name() {
+    let transport = Arc::new(RecordingTransport::new(
+        r#"{"object_id":"obj-1","created_at":"2026-12-16T00:00:00Z"}"#,
+    ));
+    let client = BackendServerCatalogClient::new(
+        Arc::clone(&transport),
+        test_config("https://example.invalid"),
+        None,
+    );
+
+    let result = client
+        .create_object("store-1", "pc-1", &object_request("  장치 1 "))
+        .await;
+
+    assert!(result.success, "{}", result.message);
+    let body = transport
+        .request()
+        .expect("a request was sent")
+        .body
+        .expect("a body");
+    assert!(body.contains(r#""object_name":"장치 1""#), "{body}");
+}
+
+#[test]
+fn trimmed_object_name_trims_and_rejects_blank() {
+    use acc_backend::catalog::trimmed_object_name;
+    assert_eq!(trimmed_object_name("  Arm 01 "), Ok("Arm 01".to_owned()));
+    assert!(trimmed_object_name("").is_err());
+    assert!(trimmed_object_name(" \u{3000}").is_err());
+}

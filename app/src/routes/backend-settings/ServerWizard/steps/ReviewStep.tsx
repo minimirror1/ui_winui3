@@ -4,11 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
-import { DEFAULT_CLOSE, DEFAULT_OPEN, effectivePcName, effectiveStoreName, pcNeedsRename } from "../commitPlan";
+import { DEFAULT_CLOSE, DEFAULT_OPEN, devicesToCreate, effectivePcName, effectiveStoreName, pcNeedsRename } from "../commitPlan";
 import { DEFAULT_BASE_URL, hostOf, type StepProps } from "../constants";
 import { countryName, keptList } from "../format";
 import { parseInvariantFloat } from "../invariantFloat";
-import { isRegisterOnly, type Finish, type StepId } from "../machine";
+import { isRegisterOnly, newNameIssues, newObjectName, type Finish, type StepId } from "../machine";
 import { summarizeRows } from "../suggestMappings";
 import { WizardFrame } from "../WizardFrame";
 
@@ -29,9 +29,15 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
   ]
     .filter(Boolean)
     .join(" · ");
+  const newNames = devicesToCreate(state)
+    .map((id) => newObjectName(state.devices.rows[String(id)]))
+    .filter((name) => name !== "");
   const kept = keptList(state.created, t);
   const askFinish = state.store.choice?.kind === "new";
   const registerOnly = isRegisterOnly(state);
+  // Objets are only created when the run connects; a bad name must be fixed on the Devices step.
+  const nameIssues = registerOnly ? [] : Object.values(newNameIssues(state));
+  const namesInvalid = nameIssues.some((issue) => issue !== "pending");
   const host = hostOf(state.server.baseUrl);
   const serverValue = state.server.baseUrl === DEFAULT_BASE_URL ? t("RegWizard_Review_ServerDefault", { host }) : host;
   const serverPassed = state.server.check.status === "ok" || state.server.check.status === "warn";
@@ -101,7 +107,7 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
       step="review"
       title={t("RegWizard_Review_Title")}
       description={registerOnly ? t("RegWizard_Review_DescRegisterOnly") : t("RegWizard_Review_Desc")}
-      primary={{ label: t("RegWizard_Review_Primary"), onClick: onRegister }}
+      primary={{ label: t("RegWizard_Review_Primary"), onClick: onRegister, disabled: nameIssues.length > 0 }}
       onBack={onBack}
       onLater={onLater}
     >
@@ -120,10 +126,27 @@ export function ReviewStep({ state, dispatch, onBack, onLater, onRegister }: Ste
         {row(t("RegWizard_Review_Pc"), <>{effectivePcName(state)} — {pcState}</>, "pc")}
         {row(
           t("RegWizard_Review_Devices"),
-          registerOnly ? t("RegWizard_Review_DevicesNotApplied") : devicesValue || t("RegWizard_Review_DevicesNone"),
+          registerOnly ? (
+            t("RegWizard_Review_DevicesNotApplied")
+          ) : (
+            <>
+              {devicesValue || t("RegWizard_Review_DevicesNone")}
+              {newNames.length > 0 && (
+                <span className="block text-xs text-muted-foreground">
+                  {t("RegWizard_Review_DevicesCreateNames", { names: newNames.join(", ") })}
+                </span>
+              )}
+            </>
+          ),
           "devices",
         )}
       </dl>
+
+      {namesInvalid && (
+        <p role="alert" className="text-sm text-[var(--conn-critical)]">
+          {t("RegWizard_Review_NewNamesInvalid")}
+        </p>
+      )}
 
       {/* The sync switch is part of the local save, which register-only skips. */}
       {!registerOnly && (

@@ -17,6 +17,7 @@ import {
   buildObjectRequest,
   buildSettingsDto,
   buildStoreRequest,
+  createdObjetNames,
   devicesToCreate,
   effectivePcId,
   effectivePcName,
@@ -26,7 +27,7 @@ import {
   type CommitAction,
   type CommitItem,
 } from "./commitPlan";
-import { isRegisterOnly, reducer, type WizardEvent, type WizardState } from "./machine";
+import { isRegisterOnly, newObjectName, reducer, type WizardEvent, type WizardState } from "./machine";
 import { clearProgress, saveProgress } from "./persistence";
 
 export type ItemStatus = "pending" | "running" | "done" | "error";
@@ -167,7 +168,7 @@ export function useCommitRunner(state: WizardState, dispatch: Dispatch<WizardEve
               const created = await backendCreateObject(
                 effectiveStoreId(working) ?? "",
                 effectivePcId(working) ?? "",
-                buildObjectRequest(deviceId, row.name),
+                buildObjectRequest(deviceId, newObjectName(row)),
               );
               apply({ type: "CREATED", patch: { objectIds: { [key]: created.objectId } } });
               update({ objectsDone: Object.keys(working.created.objectIds).length });
@@ -178,7 +179,9 @@ export function useCommitRunner(state: WizardState, dispatch: Dispatch<WizardEve
             const result = await backendSaveSettingsQuiet(buildSettingsDto(currentSettingsDto(), working));
             applySettingsToStore(result.settings);
             // Never rejects: a saved-list failure is toasted and does not fail the registration.
-            await useSavedDevicesStore.getState().applyObjetNames(linkedObjetNames(working, objectsOfChosenPc(working)));
+            await useSavedDevicesStore
+              .getState()
+              .applyObjetNames([...linkedObjetNames(working, objectsOfChosenPc(working)), ...createdObjetNames(working)]);
             break;
           }
           case "verify": {

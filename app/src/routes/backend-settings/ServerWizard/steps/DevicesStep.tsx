@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { backendSaveSettingsQuiet } from "@/ipc/backend";
 import { cn } from "@/lib/cn";
@@ -14,10 +15,16 @@ import { classifyIpcError, isOffline, OFFLINE_ERROR, type WizardError } from "..
 import { buildMappingsOnlyDto, linkedObjetNames, objectsOfChosenPc } from "../commitPlan";
 import { hostOf, type StepProps } from "../constants";
 import { ErrorBlock } from "../ErrorBlock";
-import type { DeviceTarget } from "../machine";
+import { newNameIssues, type DeviceTarget, type NewNameIssue } from "../machine";
 import { mergeDevices, suggestMappings, summarizeRows, summaryKey, uniqueObjects } from "../suggestMappings";
 import { applySettingsToStore, currentSettingsDto } from "../useCommitRunner";
-import { StatusLine, WizardFrame } from "../WizardFrame";
+import { StatusLine, WizardField, WizardFrame } from "../WizardFrame";
+
+const ISSUE_TEXT: Record<Exclude<NewNameIssue, "pending">, string> = {
+  blank: "RegWizard_Devices_NewNameBlank",
+  duplicate: "RegWizard_Devices_NewNameDuplicate",
+  duplicateRow: "RegWizard_Devices_NewNameDuplicateRow",
+};
 
 const encode = (target: DeviceTarget) => (target.kind === "object" ? `obj:${target.objectId}` : target.kind);
 
@@ -109,6 +116,8 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
     }
   }
   const serverOnly = objects.filter((object) => !usedBy.has(object.objectId));
+  const issues = newNameIssues(state);
+  const namesInvalid = Object.keys(issues).length > 0;
 
   const save = async () => {
     if (isOffline()) {
@@ -137,6 +146,8 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
         label: allNone ? t("RegWizard_Devices_Later") : t("RegWizard_Next"),
         onClick: () => dispatch({ type: "NEXT" }),
         busy: waitingForObjects,
+        // A blank or duplicate new objet name would only come back as a server error.
+        disabled: namesInvalid,
       };
 
   return (
@@ -184,6 +195,7 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
                 t,
               );
               const label = t("RegWizard_Devices_SelectLabel", { name: displayName });
+              const issue = issues[String(device.id)];
               return (
                 <li key={device.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                   <span className="min-w-0 flex-1 text-sm">
@@ -204,7 +216,7 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
                       dispatch({ type: "DEVICE_TARGET", deviceId: device.id, target: decode(event.target.value) })
                     }
                   >
-                    {!devicesOnly && <option value="create">{t("RegWizard_Devices_OptCreate", { name: device.name })}</option>}
+                    {!devicesOnly && <option value="create">{t("RegWizard_Devices_OptCreateNew")}</option>}
                     {objects.map((object) => {
                       const other = usedBy.get(object.objectId);
                       const suffix = other !== undefined && other !== device.id ? ` ${t("RegWizard_Devices_UsedBy", { id: other })}` : "";
@@ -216,6 +228,26 @@ export function DevicesStep({ state, dispatch, onBack, onLater, onDone }: StepPr
                     })}
                     <option value="none">{t("RegWizard_Devices_OptNone")}</option>
                   </Select>
+                  {!devicesOnly && row?.target.kind === "create" && (
+                    <div className="basis-full">
+                      <WizardField
+                        id={`wizard-device-${device.id}-new-name`}
+                        label={t("RegWizard_Devices_NewNameLabel", { name: displayName })}
+                        error={issue && issue !== "pending" ? t(ISSUE_TEXT[issue]) : null}
+                      >
+                        {(field) => (
+                          <Input
+                            {...field}
+                            className="w-full"
+                            value={row.newName ?? ""}
+                            onChange={(event) =>
+                              dispatch({ type: "DEVICE_NEW_NAME", deviceId: device.id, name: event.target.value })
+                            }
+                          />
+                        )}
+                      </WizardField>
+                    </div>
+                  )}
                 </li>
               );
             })}

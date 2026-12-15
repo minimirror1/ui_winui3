@@ -51,6 +51,22 @@ describe("suggestMappings", () => {
     expect(rows["2"].target).toEqual({ kind: "none" });
   });
 
+  it("a re-suggest keeps each row's typed new objet name", () => {
+    const rows = suggestMappings({
+      devices,
+      objects: [],
+      savedMappings: [],
+      existing: {
+        "1": { name: "Arm", target: { kind: "create" }, newName: "Left arm", touched: true },
+        "2": { name: "Head", target: { kind: "create" }, newName: "장치 2", touched: false },
+      },
+      allowCreate: true,
+    });
+    expect(rows["1"]).toEqual({ name: "Arm-01", target: { kind: "create" }, newName: "Left arm", touched: true });
+    expect(rows["2"]).toEqual({ name: "Head", target: { kind: "create" }, newName: "장치 2", touched: false });
+    expect(rows["3"].newName).toBeUndefined();
+  });
+
   it("suggests each object for one device only", () => {
     const rows = suggestMappings({
       devices: [{ id: 1, name: "Head" }, { id: 2, name: "head" }],

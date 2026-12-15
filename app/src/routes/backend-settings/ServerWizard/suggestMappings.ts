@@ -67,6 +67,11 @@ export interface SuggestInput {
   allowCreate: boolean;
 }
 
+/** A re-suggested row keeps the "새로 만들기" name it already had. */
+function keptNewName(row: DeviceRow | undefined): Pick<DeviceRow, "newName"> {
+  return row?.newName !== undefined ? { newName: row.newName } : {};
+}
+
 /**
  * §B.7 auto-suggest: (1) a saved mapping whose object is on this PC, (2) an exact normalized name
  * match, (3) otherwise "새로 만들기" when the PC has no objects at all (a new PC/store), else
@@ -83,7 +88,7 @@ export function suggestMappings(input: SuggestInput): Record<string, DeviceRow> 
     const row = input.existing[String(device.id)];
     if (row?.touched) {
       const target = row.target.kind === "object" && !objectIds.has(row.target.objectId) ? { kind: "none" as const } : row.target;
-      rows[String(device.id)] = { name: device.name, target, touched: true };
+      rows[String(device.id)] = { name: device.name, target, touched: true, ...keptNewName(row) };
       if (target.kind === "object") {
         used.add(target.objectId);
       }
@@ -98,7 +103,7 @@ export function suggestMappings(input: SuggestInput): Record<string, DeviceRow> 
     const saved = input.savedMappings.find((mapping) => mapping.deviceId === device.id);
     if (saved && objectIds.has(saved.objectId) && !used.has(saved.objectId)) {
       used.add(saved.objectId);
-      rows[key] = { name: device.name, target: { kind: "object", objectId: saved.objectId }, touched: false };
+      rows[key] = { name: device.name, target: { kind: "object", objectId: saved.objectId }, touched: false, ...keptNewName(input.existing[key]) };
     }
   }
 
@@ -113,13 +118,14 @@ export function suggestMappings(input: SuggestInput): Record<string, DeviceRow> 
     );
     if (match) {
       used.add(match.objectId);
-      rows[key] = { name: device.name, target: { kind: "object", objectId: match.objectId }, touched: false };
+      rows[key] = { name: device.name, target: { kind: "object", objectId: match.objectId }, touched: false, ...keptNewName(input.existing[key]) };
       continue;
     }
     rows[key] = {
       name: device.name,
       target: input.allowCreate && objects.length === 0 ? { kind: "create" } : { kind: "none" },
       touched: false,
+      ...keptNewName(input.existing[key]),
     };
   }
 

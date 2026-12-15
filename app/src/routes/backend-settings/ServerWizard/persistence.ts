@@ -72,7 +72,7 @@ export function serialize(state: WizardState, now: number = Date.now()): SavedPr
   for (const [id, row] of Object.entries(state.devices.rows)) {
     const target =
       row.target.kind === "object" ? { kind: "object" as const, objectId: row.target.objectId } : { kind: row.target.kind };
-    rows[id] = { name: row.name, target, touched: row.touched };
+    rows[id] = { name: row.name, target, touched: row.touched, ...(row.newName !== undefined ? { newName: row.newName } : {}) };
   }
   return {
     v: SCHEMA_VERSION,

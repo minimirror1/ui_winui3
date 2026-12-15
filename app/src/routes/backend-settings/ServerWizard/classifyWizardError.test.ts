@@ -66,6 +66,11 @@ describe("classifyWizardError", () => {
     ["503 Service Unavailable", "Server"],
     ["404 Not Found", "NotFound"],
     ["something else", "Unknown"],
+    // acc-backend `into_data_with_status`: a rejected create keeps its HTTP status in front.
+    ['HTTP 400: {"message":"object_name is invalid"}', "BadRequest"],
+    ["HTTP 422: Unprocessable Entity", "BadRequest"],
+    ['HTTP 409: {"message":"object already exists"}', "Conflict"],
+    ['HTTP 400: {"board_id":"409"}', "BadRequest"],
   ])("classifies the IPC error %j as %s", (raw, key) => {
     expect(classifyIpcError(raw)).toEqual({ key, raw });
     expect(classifyIpcError(new Error(raw)).key).toBe(key);

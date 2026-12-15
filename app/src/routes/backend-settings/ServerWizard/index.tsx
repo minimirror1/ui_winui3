@@ -8,6 +8,7 @@ import { DEFAULT_BASE_URL, type WizardEnv } from "./constants";
 import { initialState, reducer, stepOrder, type Mode, type StepId, type WizardState } from "./machine";
 import { clearProgress, loadProgress, restoreState, saveProgress, type SavedProgress } from "./persistence";
 import { useCommitRunner } from "./useCommitRunner";
+import { useNewNameDefaults } from "./useNewNameDefaults";
 import { ApiKeyStep } from "./steps/ApiKeyStep";
 import { CommitStep } from "./steps/CommitStep";
 import { DevicesStep } from "./steps/DevicesStep";
@@ -90,6 +91,7 @@ function WizardBody({
   const [state, dispatch] = useReducer(reducer, initial);
   const [saved, setSaved] = useState(initialSaved);
   const { runner, run } = useCommitRunner(state, dispatch);
+  useNewNameDefaults(state, dispatch);
   const detailGeneration = useRef(0);
 
   useEffect(() => {

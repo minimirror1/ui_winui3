@@ -50,8 +50,9 @@ function newStoreRun(overrides: Partial<WizardState> = {}): WizardState {
     pc: { choice: { kind: "new", name: "Counter" } },
     devices: {
       rows: {
-        "1": { name: "Arm", target: { kind: "create" }, touched: false },
-        "2": { name: "Head", target: { kind: "create" }, touched: false },
+        // Unmapped scanned devices have no name; the objet name is the one typed on the Devices step.
+        "1": { name: "", target: { kind: "create" }, newName: "Arm", touched: false },
+        "2": { name: "", target: { kind: "create" }, newName: "  Head ", touched: true },
       },
       suggested: true,
       released: null,
@@ -264,6 +265,45 @@ describe("useCommitRunner", () => {
         ],
       }),
     );
+  });
+
+  it("creates objets with the typed names (trimmed), caches them under those names, and writes them into the saved list", async () => {
+    const { result } = renderRunner(newStoreRun());
+    await act(() => result.current.run());
+
+    expect(createObject.mock.calls.map((call) => call[2].objectName)).toEqual(["Arm", "Head"]);
+    expect(saveQuiet).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serverObjects: [
+          { objectId: "obj-1", objectName: "Arm" },
+          { objectId: "obj-2", objectName: "Head" },
+        ],
+      }),
+    );
+    expect(applyObjetNames).toHaveBeenCalledWith([
+      { deviceId: 1, objetName: "Arm" },
+      { deviceId: 2, objetName: "Head" },
+    ]);
+    expect(saveQuiet.mock.invocationCallOrder[0]).toBeLessThan(applyObjetNames.mock.invocationCallOrder[0]);
+  });
+
+  it("a 400 on an objet stops with BadRequest (raw text kept); the retry creates only the missing one", async () => {
+    createObject.mockReset();
+    createObject
+      .mockResolvedValueOnce({ objectId: "obj-1" })
+      .mockRejectedValueOnce('HTTP 400: {"message":"object_name rejected"}')
+      .mockResolvedValueOnce({ objectId: "obj-2" });
+    const { result } = renderRunner(newStoreRun());
+    await act(() => result.current.run());
+    expect(result.current.runner.failure).toEqual({
+      action: "createObjects",
+      error: { key: "BadRequest", raw: 'HTTP 400: {"message":"object_name rejected"}' },
+    });
+
+    await act(() => result.current.run());
+    expect(createObject).toHaveBeenCalledTimes(3);
+    expect(createObject.mock.calls[2][2]).toMatchObject({ objectName: "Head", firmwareVersion: { boardId: "2" } });
+    expect(result.current.state.step).toBe("done");
   });
 
   it("offline: fails on the first step without calling the server", async () => {

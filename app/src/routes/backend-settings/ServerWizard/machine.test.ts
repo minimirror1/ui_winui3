@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { BackendStoreDetailDto } from "@/ipc/BackendStoreDetailDto";
-import { assignTarget, canAdvance, initialState, isRegisterOnly, reducer, stepOrder, type WizardEvent, type WizardState } from "./machine";
+import {
+  assignTarget,
+  canAdvance,
+  initialState,
+  isRegisterOnly,
+  newNameIssues,
+  newObjectName,
+  reducer,
+  stepOrder,
+  type DeviceRow,
+  type WizardEvent,
+  type WizardState,
+} from "./machine";
 
 const seed = { mode: "full" as const, baseUrl: "https://a.example", country: "KR", syncEnabled: true, apiKeyPresent: false };
 
@@ -177,5 +189,73 @@ describe("assignTarget", () => {
 
   it("releases nothing for create/none", () => {
     expect(assignTarget(rows, 2, { kind: "create" }).released).toBeNull();
+  });
+});
+
+describe("new objet names (새로 만들기)", () => {
+  const create = (newName?: string): DeviceRow => ({
+    name: "",
+    target: { kind: "create" },
+    touched: false,
+    ...(newName !== undefined ? { newName } : {}),
+  });
+
+  /** On the devices step of an existing PC that already has objet "Arm 01". */
+  function atDevices(rows: Record<string, DeviceRow>): WizardState {
+    const base = initialState(seed);
+    return {
+      ...base,
+      step: "devices",
+      store: {
+        ...base.store,
+        choice: { kind: "existing", storeId: "s1", storeName: "S1" },
+        detail: { ...detail("s1"), pcs: [{ pcId: "p1", pcName: "PC", swVersion: null, objects: [{ objectId: "o1", objectName: "Arm 01" }] }] },
+      },
+      pc: { choice: { kind: "existing", pcId: "p1", pcName: "PC", rename: "PC" } },
+      devices: { rows, suggested: true, released: null },
+    };
+  }
+
+  it("newObjectName trims, and is empty while unset", () => {
+    expect(newObjectName(create("  장치 1 "))).toBe("장치 1");
+    expect(newObjectName(create())).toBe("");
+  });
+
+  it("flags unset, blank, an objet already on the PC, and a repeat of an earlier row (normalized)", () => {
+    const state = atDevices({
+      "1": create(),
+      "2": create("   "),
+      "3": create("arm-01"),
+      "4": create("Head"),
+      "5": create(" head "),
+      "6": { name: "", target: { kind: "none" }, newName: "", touched: false },
+    });
+    expect(newNameIssues(state)).toEqual({ "1": "pending", "2": "blank", "3": "duplicate", "5": "duplicateRow" });
+    expect(canAdvance(state)).toBe(false);
+    expect(run(state, { type: "NEXT" }).step).toBe("devices");
+  });
+
+  it("valid unique names advance; a new PC has no existing objets to clash with", () => {
+    const state = atDevices({ "1": create("Arm 02"), "2": create("Head") });
+    expect(newNameIssues(state)).toEqual({});
+    expect(run(state, { type: "NEXT" }).step).toBe("review");
+
+    const newPc = { ...atDevices({ "1": create("Arm 01") }), pc: { choice: { kind: "new" as const, name: "PC 2" } } };
+    expect(newNameIssues(newPc)).toEqual({});
+  });
+
+  it("DEVICE_NEW_NAME stores the typed text and marks the row touched; defaults fill only rows without a name", () => {
+    const state = atDevices({ "1": create(), "2": create("Kept") });
+    const filled = run(state, { type: "DEVICE_NEW_NAME_DEFAULTS", names: { "1": "장치 1", "2": "장치 2", "9": "nobody" } });
+    expect(filled.devices.rows["1"]).toEqual({ ...create("장치 1") });
+    expect(filled.devices.rows["2"].newName).toBe("Kept");
+    expect(filled.devices.rows["9"]).toBeUndefined();
+
+    const typed = run(filled, { type: "DEVICE_NEW_NAME", deviceId: 1, name: " " });
+    expect(typed.devices.rows["1"]).toMatchObject({ newName: " ", touched: true });
+    expect(newNameIssues(typed)).toEqual({ "1": "blank" });
+    // Switching away and back keeps the typed name.
+    const back = run(typed, { type: "DEVICE_TARGET", deviceId: 1, target: { kind: "none" } }, { type: "DEVICE_TARGET", deviceId: 1, target: { kind: "create" } });
+    expect(back.devices.rows["1"].newName).toBe(" ");
   });
 });

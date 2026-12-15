@@ -6,6 +6,7 @@ import {
   buildObjectRequest,
   buildSettingsDto,
   buildStoreRequest,
+  createdObjetNames,
   linkedObjetNames,
 } from "./commitPlan";
 import { initialState, type WizardState } from "./machine";
@@ -19,8 +20,8 @@ function newEverything(): WizardState {
     pc: { choice: { kind: "new", name: "PC 1" } },
     devices: {
       rows: {
-        "2": { name: "Head", target: { kind: "create" }, touched: false },
-        "1": { name: "Arm", target: { kind: "create" }, touched: false },
+        "2": { name: "", target: { kind: "create" }, newName: " Head ", touched: true },
+        "1": { name: "Arm", target: { kind: "create" }, newName: "Arm", touched: false },
         "3": { name: "Tail", target: { kind: "none" }, touched: false },
       },
       suggested: true,
@@ -112,6 +113,10 @@ describe("request builders", () => {
     expect(request.operateTimes[0]).toEqual({ dayOfWeek: "MON", openTime: "09:00", closeTime: "18:00" });
   });
 
+  it("a new object's name is sent trimmed", () => {
+    expect(buildObjectRequest(1, "  장치 1 ").objectName).toBe("장치 1");
+  });
+
   it("a new object uses the device number as board id", () => {
     expect(buildObjectRequest(4, "Arm")).toEqual({
       objectName: "Arm",
@@ -153,6 +158,13 @@ describe("buildSettingsDto", () => {
       devices: { rows: { "5": { name: "A", target: { kind: "object", objectId: "x" } , touched: true }, "6": { name: "B", target: { kind: "none" }, touched: false } }, suggested: true, released: null },
     };
     expect(buildMappingsOnlyDto(savedSettings, state)).toEqual({ ...savedSettings, deviceObjectMappings: [{ deviceId: 5, objectId: "x" }] });
+  });
+});
+
+describe("createdObjetNames", () => {
+  it("lists created objets with their trimmed typed names, skipping ones not created yet", () => {
+    const state = { ...newEverything(), created: { objectIds: { "2": "o2" } } };
+    expect(createdObjetNames(state)).toEqual([{ deviceId: 2, objetName: "Head" }]);
   });
 });
 

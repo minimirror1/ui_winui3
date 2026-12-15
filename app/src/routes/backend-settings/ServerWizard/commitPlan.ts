@@ -4,7 +4,7 @@ import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import type { BackendStoreCreateRequestDto } from "@/ipc/BackendStoreCreateRequestDto";
 import type { ObjetNameEntry } from "@/lib/savedDeviceNames";
 import { parseInvariantFloat } from "./invariantFloat";
-import { isRegisterOnly, type NewStoreDraft, type WizardState } from "./machine";
+import { isRegisterOnly, newObjectName, type NewStoreDraft, type WizardState } from "./machine";
 import { uniqueObjects } from "./suggestMappings";
 
 /**
@@ -117,10 +117,10 @@ export function buildStoreRequest(choice: NewStoreDraft, country: string): Backe
   };
 }
 
-/** A new object for device `deviceId` — the fixed server fields of §B.7 / §F Q3. */
+/** A new object for device `deviceId` — the fixed server fields of §B.7 / §F Q3; `name` is sent trimmed. */
 export function buildObjectRequest(deviceId: number, name: string): BackendObjectCreateRequestDto {
   return {
-    objectName: name,
+    objectName: name.trim(),
     objectOperationTime: { startTime: DEFAULT_OPEN, endTime: DEFAULT_CLOSE },
     scheduleFlag: false,
     firmwareVersion: { boardId: String(deviceId), boardType: "ACC", version: "unknown" },
@@ -143,7 +143,7 @@ export function buildSettingsDto(base: BackendSettingsDto, state: WizardState): 
       const objectId = state.created.objectIds[String(id)];
       if (objectId) {
         deviceObjectMappings.push({ deviceId: id, objectId });
-        createdObjects.push({ objectId, objectName: row.name });
+        createdObjects.push({ objectId, objectName: newObjectName(row) });
       }
     }
   }
@@ -176,6 +176,13 @@ export function linkedObjetNames(state: WizardState, objects: readonly BackendOb
     }
   }
   return entries;
+}
+
+/** Devices whose "새로 만들기" objet already exists on the server, with the name it was created with. */
+export function createdObjetNames(state: WizardState): ObjetNameEntry[] {
+  return devicesToCreate(state)
+    .filter((id) => state.created.objectIds[String(id)])
+    .map((id) => ({ deviceId: id, objetName: newObjectName(state.devices.rows[String(id)]) }));
 }
 
 /** Devices-only mode: just the mappings change; everything else stays as saved. */

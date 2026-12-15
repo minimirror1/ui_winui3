@@ -154,6 +154,8 @@ const RULES: Rule[] = [
 
   // acc-protocol proto.rs `InvalidDeviceId` — every unicast device command refuses 0 (host) and 255 (broadcast).
   { match: /^device id must be 1–254 \(got -?\d+\)$/, describe: fixed("BackendError_InvalidDeviceId", "invalidInput") },
+  // acc-backend catalog.rs `BLANK_OBJECT_NAME` — creating an objet with a blank name is refused before any request.
+  { match: "Object name must not be empty.", describe: fixed("BackendError_BlankObjectName", "invalidInput") },
 
   // --- Serial link ---
   // commands/device.rs `NOT_CONNECTED`
