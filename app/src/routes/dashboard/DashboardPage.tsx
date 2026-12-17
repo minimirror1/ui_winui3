@@ -62,15 +62,22 @@ export default function DashboardRoute() {
     () => mergeDashboardDevices(savedList?.devices ?? null, devices, order),
     [savedList, devices, order],
   );
+  // A saved device the running scan has not reached yet is not "missing" — the roster is only
+  // replaced when the scan finishes. Until then show only rows with a device, so the banner,
+  // placeholder cards and 응답 없음 count wait for the scan's verdict.
+  const visibleRows = useMemo(
+    () => (isScanning ? rows.filter((row) => row.device) : rows),
+    [rows, isScanning],
+  );
   const summary = useMemo(
     () =>
       summarizeMerge(
-        rows,
+        visibleRows,
         lastScan ? { startId: lastScan.startId, endId: lastScan.endId } : null,
       ),
-    [rows, lastScan],
+    [visibleRows, lastScan],
   );
-  const deviceSummary = useMemo(() => summarizeDevices(rows), [rows]);
+  const deviceSummary = useMemo(() => summarizeDevices(visibleRows), [visibleRows]);
 
   useDeviceStatusEvents();
   useMissingDevicesRetry();
@@ -158,8 +165,8 @@ export default function DashboardRoute() {
       {/* Status chips and the saved-vs-found line read as one row (t19-c7a); `empty:hidden` drops the wrapper —
           and its slot in the space-y rhythm — when neither renders (DeviceSourceSummary can return null). */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
-        {rows.length > 0 && <SummaryStrip summary={deviceSummary} />}
-        {hasSavedList && <DeviceSourceSummary summary={summary} />}
+        {visibleRows.length > 0 && <SummaryStrip summary={deviceSummary} />}
+        {hasSavedList && !isScanning && <DeviceSourceSummary summary={summary} />}
       </div>
       {summary.missingIds.length > 0 && (
         <MissingDevicesBanner summary={summary} retry={retryState} />
@@ -167,7 +174,7 @@ export default function DashboardRoute() {
 
       {isScanning && <Progress value={scanProgress?.progress ?? 0} />}
 
-      {!connected && !isScanning && rows.length === 0 && (
+      {!connected && !isScanning && visibleRows.length === 0 && (
         <EmptyState
           icon={Usb}
           title={t("Dashboard_Empty_NotConnected_Title")}
@@ -183,7 +190,7 @@ export default function DashboardRoute() {
         />
       )}
 
-      {connected && rows.length === 0 && !isScanning && (
+      {connected && visibleRows.length === 0 && !isScanning && (
         <EmptyState
           icon={Search}
           title={t("Dashboard_Empty_Scan_Title")}
@@ -199,7 +206,7 @@ export default function DashboardRoute() {
         />
       )}
 
-      {isScanning && rows.length === 0 && scanProgress && (
+      {isScanning && visibleRows.length === 0 && scanProgress && (
         <EmptyState
           icon={Search}
           title={t("Dashboard_Empty_Scanning", {
@@ -215,7 +222,7 @@ export default function DashboardRoute() {
         aria-busy={isScanning || undefined}
         className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
       >
-        {rows.map((row) =>
+        {visibleRows.map((row) =>
           row.device ? (
             <DeviceCard key={row.id} device={row.device} />
           ) : (

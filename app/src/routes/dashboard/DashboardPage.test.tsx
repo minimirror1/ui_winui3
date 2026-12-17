@@ -306,6 +306,101 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았어요");
   });
 
+  describe("saved devices while a scan is running (scan-miss)", () => {
+    const savedId1 = {
+      loaded: true,
+      list: {
+        version: 1,
+        savedAt: "2026-10-09T03:12:45Z",
+        devices: [{ id: 1, name: "Front Door", note: null }],
+      },
+    };
+
+    function renderDashboard() {
+      render(
+        <MemoryRouter>
+          <DashboardRoute />
+        </MemoryRouter>,
+      );
+    }
+
+    it("does not call a saved device missing before the scan reached a verdict", async () => {
+      useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+      useSavedDevicesStore.setState(savedId1);
+      useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 0, total: 10, progress: 0 } });
+
+      renderDashboard();
+      await flushIpc();
+
+      expect(screen.queryByText(/검색되지 않았어요/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("missing-device-card")).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답 없음/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답했어요/)).not.toBeInTheDocument();
+      expect(screen.getByRole("progressbar")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중이에요… 0/10" })).toBeInTheDocument();
+      expect(screen.getAllByTestId("device-card-skeleton")).toHaveLength(10);
+    });
+
+    it("shows the banner and placeholder once the scan finished without the saved device", async () => {
+      useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+      useSavedDevicesStore.setState(savedId1);
+      useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 0, total: 10, progress: 0 } });
+
+      renderDashboard();
+      await flushIpc();
+      act(() => useDeviceStore.setState({ isScanning: false, scanProgress: null }));
+
+      expect(screen.getByText(/저장된 장치 1대가 검색되지 않았어요/)).toBeInTheDocument();
+      expect(screen.getByTestId("missing-device-card")).toHaveTextContent("Front Door");
+    });
+
+    it("shows a normal device card and no banner once the scan found the saved device", async () => {
+      useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+      useSavedDevicesStore.setState(savedId1);
+      useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 0, total: 10, progress: 0 } });
+
+      renderDashboard();
+      await flushIpc();
+      act(() =>
+        useDeviceStore.setState({
+          isScanning: false,
+          scanProgress: null,
+          devices: { 1: makeDevice({ id: 1, name: "Front Door" }) },
+          order: [1],
+        }),
+      );
+
+      expect(screen.queryByText(/검색되지 않았어요/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("missing-device-card")).not.toBeInTheDocument();
+      expect(screen.getByText("Front Door")).toBeInTheDocument();
+    });
+
+    it("keeps an already-found device's card on screen during a rescan", async () => {
+      useConnectionStore.setState({ status: { ...connectionInitialState.status, connected: true } });
+      useSavedDevicesStore.setState({
+        ...savedId1,
+        list: {
+          ...savedId1.list,
+          devices: [...savedId1.list.devices, { id: 2, name: "Back Door", note: null }],
+        },
+      });
+      useDeviceStore.setState({
+        isScanning: true,
+        scanProgress: { scanned: 0, total: 10, progress: 0 },
+        devices: { 1: makeDevice({ id: 1, name: "Front Door" }) },
+        order: [1],
+      });
+
+      renderDashboard();
+      await flushIpc();
+
+      expect(screen.getByText("Front Door")).toBeInTheDocument();
+      expect(screen.queryByTestId("missing-device-card")).not.toBeInTheDocument();
+      expect(screen.queryByText(/검색되지 않았어요/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Back Door")).not.toBeInTheDocument();
+    });
+  });
+
   it("⋯ menu opens the saved list editor", async () => {
     render(
       <MemoryRouter>
