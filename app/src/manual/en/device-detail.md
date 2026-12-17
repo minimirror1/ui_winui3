@@ -3,8 +3,8 @@ id: device-detail
 title: Device detail — Playback
 section: operate
 order: 30
-summary: The header of a single device, its four tabs, and the motion playback controls.
-keywords: [device detail, play, pause, stop, repeat playback#반복-재생, motion control#모션-제어, timeline#모션-제어, file information#파일-정보, tabs#탭, comms, relay]
+summary: The header of a single device, its five tabs, and the motion playback controls.
+keywords: [device detail, device name#머리글, play, pause, stop, repeat playback#반복-재생, motion control#모션-제어, timeline#모션-제어, file information#파일-정보, tabs#탭, comms, relay]
 screens: [device/overview]
 ---
 
@@ -22,24 +22,29 @@ A single line at the top of the screen gathers the summary for that device.
   Disabled at either end.
 - The 3-digit ID, the device name, and the status in large text (**No response** / **Error** /
   **Playing** / **Paused** / **Stopped** / **Unknown**)
+  - The device name follows the same rule as the **Overview** cards: the saved-list name first,
+    then the name of the server object linked to the device, and otherwise "Device …"
+    (for example **Device 3**). → [Reading a card](manual:dashboard#카드-읽기)
 - Three badges on the right
   - **Comms** — **Connected** or **Disconnected**
   - **Relay** — `ON` or `OFF`
   - **Play** — **Playing** / **Paused** / **Stopped**
 
-## The four tabs {#탭}
+## The five tabs {#탭}
 
 | Tab | What it does |
 |-----|--------------|
 | **Playback** | Motion playback controls and file information (this page) |
 | **Power** | Power relay ON/OFF → [Power tab](manual:device-power) |
-| **Files** | Sending and receiving motion files, editing device files → [Files tab](manual:device-files) |
+| **Files** | Opening and editing the settings files on the device → [Files tab](manual:device-files#장치-파일-고급) |
+| **Motion files** | Sending and receiving motion files, transfer progress → [Motion files tab](manual:device-files#모션-파일) |
 | **Inspect** | Motor status and device information → [Inspect tab](manual:device-inspect) |
 
 The **?** (**Help**) button at the right end of the tab row opens the help for the tab that is
-currently open, and so does `F1`. Switch tabs and the help switches with it.
+currently open, and so does `F1`. Switch tabs and the help switches with it. **Files** and
+**Motion files** open their own part of the same page.
 
-From the keyboard, `1`–`4` open the **Playback** · **Power** · **Files** · **Inspect** tabs in
+From the keyboard, `1`–`5` open the **Playback** · **Power** · **Files** · **Motion files** · **Inspect** tabs in
 order, and `[` / `]` move to the previous / next device like the header's **‹** / **›** (nothing
 happens at either end). They do nothing while the cursor is in an input field or a dialog is open.
 
@@ -52,7 +57,7 @@ A summary of the motion file currently on the device.
 - **Created** — `yyyy-MM-dd HH:mm:ss`
 
 A value that could not be read shows as **Unknown**.
-The **Change file** button takes you to the **Files** tab.
+The **Change file** button takes you to the **Motion files** tab.
 
 ## Motion control {#모션-제어}
 

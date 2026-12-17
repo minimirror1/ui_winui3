@@ -5,7 +5,7 @@ section: setup
 order: 20
 summary: The connection wizard walks you through server → API key → store → this PC → link devices → review → register, and can create a new store.
 since: 1.1.7
-keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, connection wizard#등록-마법사, setup wizard#등록-마법사, do it later#이어서-하기, continue#이어서-하기, resume#이어서-하기, registration status#등록-상태-카드, edit registration#등록-상태-카드, open connection diagnostics#등록-상태-카드, new store#새-매장, add a store#새-매장, create store#새-매장, country#새-매장, region#새-매장, address#새-매장, latitude#새-매장, longitude#새-매장, time zone#새-매장, duplicate name#새-매장, default hours#새-매장, PC matching#pc-매칭, which PC is this#pc-매칭, register as a new PC#pc-매칭, rename PC#pc-매칭, reinstall#pc-매칭, replaced PC#pc-매칭, register only#등록-마무리, register on the server only#등록-마무리, connect now#등록-마무리, connect right away#등록-마무리, object#오브제-매핑, mapping#오브제-매핑, fix device links#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
+keywords: [store, server, API key#api-키, X-API-Key#api-키, authentication#api-키, Base URL#서버-접속-정보, Bearer token#서버-접속-정보, server selection#서버-선택, registration wizard#등록-마법사, connection wizard#등록-마법사, setup wizard#등록-마법사, do it later#이어서-하기, continue#이어서-하기, resume#이어서-하기, registration status#등록-상태-카드, edit registration#등록-상태-카드, open connection diagnostics#등록-상태-카드, new store#새-매장, add a store#새-매장, create store#새-매장, country#새-매장, region#새-매장, address#새-매장, latitude#새-매장, longitude#새-매장, time zone#새-매장, duplicate name#새-매장, default hours#새-매장, PC matching#pc-매칭, which PC is this#pc-매칭, register as a new PC#pc-매칭, rename PC#pc-매칭, reinstall#pc-매칭, replaced PC#pc-매칭, create new#새-오브제, new object#새-오브제, object name#새-오브제, register only#등록-마무리, register on the server only#등록-마무리, connect now#등록-마무리, connect right away#등록-마무리, object#오브제-매핑, mapping#오브제-매핑, fix device links#오브제-매핑, sync#서버-접속-정보, Store ID#로컬-pc-설정, PC ID#로컬-pc-설정]
 screens: [setup/server]
 ---
 
@@ -128,8 +128,11 @@ id: server-wizard-start
    **N PC(s) registered**, and the one this program uses now is marked **Current store**. Missing?
    Go to **Create a new store** → [Creating a new store](#새-매장)
 4. **This PC** — pick which of the store's PCs this is, or register a new PC → [Picking the PC](#pc-매칭)
-5. **Link devices** — pick a server object for each device you found. Same names are paired up front, and
-   a new PC defaults to **Create new: "…"**. No devices? **Link later and continue**.
+5. **Link devices** — pick a server object for each device you found. Each device is shown as
+   "… (ID …)", and its name follows [the same rule as the Overview cards](manual:dashboard#카드-읽기).
+   Same names are paired up front, and a new PC defaults to **Create new…**. Picking **Create new…**
+   adds a box for the new object's name under that row → [New object name](#새-오브제)
+   No devices? **Link later and continue**.
 6. **Review** — check the summary and press **Register**. Each line's **Change** takes you to that step.
    The **Turn on server sync** switch is here too. For a new store you also choose
    [what happens afterwards](#등록-마무리).
@@ -219,6 +222,39 @@ id: server-wizard-pc-match
 
 For a new store there is no PC list — just the name.
 
+### New object name {#새-오브제}
+
+When you pick **Create new…** as a device's object on the **Link devices** step, a
+"New object name for …" box appears under that row (for example **New object name for Device 3**).
+
+- It starts out with the device's name from the [saved list](manual:dashboard#저장-목록), or
+  "Device …" (for example **Device 3**) if there is none. Keep it or change it. Leading and trailing
+  spaces are dropped.
+- In these cases the reason appears under the box and **Next** cannot be pressed.
+  - The box is empty — "Enter an object name."
+  - The chosen PC already has an object with this name — "This PC already has an object with this
+    name." Pick that object from the list to link to it, or enter a different name.
+  - Another device's new object name is the same — "Another device already uses this new object
+    name." (shown on the row of the device with the higher ID)
+- Names are compared ignoring case, spaces, `_` and `-`. `Lobby Dino` and `lobby-dino`, for
+  example, count as the same name.
+- On the **Review** step, the names to be created appear under the **Device links** line as
+  "New objects: …". If a name still has a problem, "Fix the new object names before registering."
+  appears and **Register** is off. Use **Change** on the **Device links** line to go back and fix it.
+- An empty name is never sent to the server. If an object were about to be created with an empty
+  name, the program stops before sending the request and shows "The object name is empty. Enter a
+  name and try again."
+- If the server does not accept a new object, the **Create objects** step shows "The server did not
+  accept the new object." Check the name on the **Link devices** step and try again. Objects that
+  were already created are not created again.
+
+> [!NOTE]
+> In the **Save on this PC** step of the registration, every device linked to an existing object
+> and every device a new object was created for gets that object's name as its name in the saved
+> device list. Devices not yet on the list are added, and notes are kept. If the saved list cannot
+> be written, the registration still carries on. That is why the **Overview** cards and device
+> detail then show the object name.
+
 ### After registering a new store {#등록-마무리}
 
 When you create a new store, **What should happen after registering?** appears at the bottom of the
@@ -285,7 +321,8 @@ The columns are **Server object** (the object name, with its ID in small text be
 are marked **Not in current server list**.
 
 To change them press **Fix device links** at the right of the card header (shown only once registered). The wizard's device-link screen opens: pick a server object
-for each device and **Save** — it is written straight away. Picking one object for two devices
+for each device and **Save** — it is written straight away, and the saved device list takes the
+linked object names as the device names. Picking one object for two devices
 unlinks the first one, with a notice. This screen never creates objects on the server (use
 **Edit registration** for that).
 

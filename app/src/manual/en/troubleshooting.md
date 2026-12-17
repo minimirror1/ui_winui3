@@ -27,7 +27,7 @@ supports you can be taken from the [Diagnostic log](manual:diagnostics-status#�
 - [Device scan errors](#검색-오류): [No response from an ID](#검색-응답-없음) · [Scan failed](#검색-실패) · [Saved devices not found by the scan](#검색-누락-장치)
 - [Stop all partly failed](#전체-정지-실패)
 - [Motion file transfer errors](#모션-전송-오류): [Could not confirm whether the file was stored](#모션-저장-미확인) · [Transfer failed — not stored](#모션-저장-안-됨) · [Transfer rejected — blocked before sending](#모션-전송-거부) · [The device answered with an error](#모션-장치-오류) · [Receive failed](#모션-수신-실패) · [Loading the list failed](#모션-목록-실패)
-- [Device files (advanced) errors](#장치-파일-오류): [The file list or contents could not be loaded](#파일-불러오기-실패) · [Save failed or save blocked](#파일-저장-실패) · [Verification failed](#파일-검증-실패)
+- [Device files errors](#장치-파일-오류): [The file list or contents could not be loaded](#파일-불러오기-실패) · [Save failed or save blocked](#파일-저장-실패) · [Verification failed](#파일-검증-실패)
 - [Power relay errors](#전원-오류): [The relay is not unlocked](#전원-잠금-거부) · [The power could not be switched on or off](#전원-실패) · [The error could not be cleared](#전원-에러-클리어-실패)
 - [Operating hours errors](#운영시간-오류): [Operating hours could not be loaded from the server](#운영시간-서버-로드) · [Invalid time values](#운영시간-잘못된-시간) · [Device not responding or device error](#운영시간-장치-오류) · [Mismatch or batch send/compare failed](#운영시간-불일치)
 - [Update errors](#업데이트-오류): [Could not connect to the update server](#업데이트-연결) · [Update manifest or signature errors](#업데이트-서명) · [Download or install failed](#업데이트-설치) · [Updates not set up](#업데이트-설정)
@@ -643,6 +643,8 @@ Messages shown:
 - A device on the saved list did not answer in this scan. It is switched off or the wireless signal does not reach it.
 - **IDs outside the scan range** means the device's ID was outside this scan's range, so it was never asked.
 - When the notice appears, the program asks 3 more times at 10-second intervals. If there is still no answer, **Retries exhausted** appears.
+- This notice only appears after a scan finishes. While a scan is running, saved devices that have not been
+  checked yet are not treated as not found or as not responding. → [Missing devices](manual:dashboard#누락-장치)
 
 ### Checkpoints {#검색-누락-장치-점검}
 
@@ -679,7 +681,7 @@ that check are counted as **No response**. If one device fails, the others still
 ## Motion file transfer errors {#모션-전송-오류}
 
 These are the results from **Receive from device** (**Receive**) · **Send to device** (**Send**) and
-the list's **Refresh** under **Files › Motion files** in device detail. → [Motion files](manual:device-files#모션-파일)
+the list's **Refresh** on the **Motion files** tab in device detail. → [Motion files tab](manual:device-files#모션-파일)
 
 > [!WARNING]
 > **Receive** and **Send** use dedicated chunked-transfer commands, which currently exist only on the
@@ -831,10 +833,10 @@ Messages shown:
 1. Check the connection and press **Refresh** again.
 2. If there is no answer, follow the steps under [No response](manual:faq#응답-없음).
 
-## Device files (advanced) errors {#장치-파일-오류}
+## Device files errors {#장치-파일-오류}
 
-These are the results shown under **Files › Device files (advanced)** in device detail.
-→ [Device files (advanced)](manual:device-files#장치-파일-고급)
+These are the results shown under **Device files** on the **Files** tab in device detail.
+→ [Files tab — Device files](manual:device-files#장치-파일-고급)
 
 ## The file list or contents could not be loaded {#파일-불러오기-실패}
 

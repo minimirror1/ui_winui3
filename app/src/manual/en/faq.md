@@ -20,7 +20,7 @@ To look up an error message you see on screen, use [Troubleshooting](manual:trou
 2. Check that the device has power. If the badge on its **Overview** card says **Power OFF**,
    start with the power.
 3. Run **Scan devices** again from **Overview**.
-4. If you see a dashed card and the yellow notice (**N saved device(s) not found (ID …)**), try
+4. If, after the scan finishes, you see a dashed card and the yellow notice (**N saved device(s) not found (ID …)**), try
    **Rescan now**.
    → [Overview dashboard](manual:dashboard#누락-장치)
 5. If **IDs outside the scan range: …** appeared with it, widen the **Scan range** on
@@ -118,7 +118,7 @@ time could not be fetched.
 ## Save blocked {#저장-차단됨}
 
 This is when **Save to device** is disabled, with a yellow warning, under
-**Files › Device files (advanced)** in device detail.
+the **Files** tab (**Device files**) in device detail.
 
 It means the contents were truncated while being read, or the read failed outright.
 Saving in that state would wipe the tail of the original file on the device, so the program blocks it.
@@ -127,17 +127,17 @@ Saving in that state would wipe the tail of the original file on the device, so 
 2. Only edit and save once you have confirmed the warning is gone.
 3. If it keeps getting truncated, either the wireless conditions are poor or the device firmware
    is out of date.
-   → [Files tab](manual:device-files#저장-차단됨)
+   → [Save blocked](manual:device-files#저장-차단됨)
 
 ## Motion files cannot be transferred {#모션-파일-전송-불가}
 
-This is when **Receive** or **Send** fails under **Files › Motion files**. Seeing the list while
+This is when **Receive** or **Send** fails on the **Motion files** tab in device detail. Seeing the list while
 only the transfer fails is the expected state today.
 
 **Receive** and **Send** only work if the board firmware supports the dedicated chunked-transfer
 commands, and those commands are not in the real board firmware yet. Listing uses an older
 command and does work on a real device. Ask your installer whether the firmware has been applied.
-→ [Files tab](manual:device-files#모션-파일)
+→ [Motion files tab](manual:device-files#모션-파일)
 
 ## The power buttons cannot be pressed {#전원-버튼-비활성}
 

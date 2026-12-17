@@ -4,7 +4,7 @@ title: Overview dashboard
 section: operate
 order: 20
 summary: Read the device cards, scan for devices and manage the saved list.
-keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키]
+keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키]
 screens: [dashboard]
 ---
 
@@ -32,10 +32,23 @@ For example: **9 of 10 saved device(s) responded · 1 new device(s) found**
 When every saved device responded and nothing new was found, the line is hidden. Hover over
 the line to see the detailed counts (Saved · Scanned · Matched · Missing · Extra).
 
+While a device scan is running this line is hidden, and the chips count only the devices that
+currently have a card. The comparison with the saved list happens after the scan finishes
+→ [Missing devices](#누락-장치)
+
 ## Reading a card {#카드-읽기}
 
 One card is one device. From the top: the name, the status in large text, and the 3-digit
 device ID on the right.
+
+The name is chosen in this order. The device detail header uses the same rule.
+
+1. The name written in the [saved list](#저장-목록)
+2. If the saved list has no name, the name of the server object linked to that device
+   → [Object mapping](manual:server-setup#오브제-매핑)
+3. If neither exists, "Device …" (for example **Device 3**)
+
+An empty name or an automatic default such as **Device 3** is skipped even if it is in the saved list.
 
 The status text is one of the following, and the ones higher in the list take precedence.
 
@@ -143,6 +156,11 @@ The same editor can also be opened from the **Saved device list** card on **Setu
 A device that is in the saved list but was not found by the last scan stays as a card with a
 dashed border, and a yellow notice appears above the grid.
 
+This is decided **only after a scan finishes**. While a scan is running (including the one that
+starts by itself when the program opens), saved devices that have not been checked yet are not
+shown as dashed cards or in the yellow notice, and are not counted in the **No response** chip.
+When the scan ends, only the devices it did not find are marked as missing.
+
 For example: **1 saved device(s) not found (ID 003)**
 
 - The program retries automatically up to 3 times, 10 seconds apart.
@@ -162,5 +180,6 @@ For example: **1 saved device(s) not found (ID 003)**
   with a **Find devices** button and a few short tips. **Find devices** opens the same scan dialog
   as **Scan devices**.
 - While a scan is running and nothing has been found yet, you get **Looking for devices… done/total**.
+  This is the same when you have a saved list.
 - If the saved list file cannot be read, you get **Couldn't read the saved list: …** together
   with an **Edit saved list** button.
