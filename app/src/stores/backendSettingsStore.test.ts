@@ -107,7 +107,7 @@ describe("backendSettingsStore — server-selection cascade", () => {
     expect(useBackendSettingsStore.getState().cascadeStatus).toBe("storesLoaded");
     const message = useBackendSettingsStore.getState().cascadeMessage;
     expect(message).toEqual({ key: "BackendSettings_Status_NoStoresInCountry" });
-    expect(rendered(message)).toBe("이 나라에 등록된 매장이 없어요.");
+    expect(rendered(message)).toBe("이 나라에 등록된 매장이 없습니다.");
     await i18n.changeLanguage("en");
     expect(rendered(message)).toBe("No stores are registered for this country.");
   });
@@ -121,7 +121,7 @@ describe("backendSettingsStore — server-selection cascade", () => {
     const state = useBackendSettingsStore.getState();
     expect(state.cascadeStatus).toBe("error");
     expect(state.cascadeMessage).toEqual({ key: "BackendError_ServerUnreachable", detail: raw });
-    expect(rendered(state.cascadeMessage)).toBe("서버에 연결할 수 없어요. 인터넷 연결과 서버 주소를 확인해 주세요.");
+    expect(rendered(state.cascadeMessage)).toBe("서버에 연결할 수 없습니다. 인터넷 연결과 서버 주소를 확인해 주십시오.");
     await i18n.changeLanguage("en");
     expect(rendered(state.cascadeMessage)).toBe(
       "Can't reach the server. Check the internet connection and the server address.",
@@ -208,7 +208,7 @@ describe("backendSettingsStore — save / API key", () => {
 
     const state = useBackendSettingsStore.getState();
     expect(rendered(state.localStatusMessage)).toBe(
-      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.",
+      "저장했지만 PC 정보를 서버에 보고하지 못했습니다. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하십시오.",
     );
     expect(state.localStatusMessage?.detail).toBe('{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
     expect(state.saving).toBe(false);
@@ -222,11 +222,11 @@ describe("backendSettingsStore — save / API key", () => {
     saveSettings.mockResolvedValueOnce({ settings: settingsDto({}), pcSyncOk: true, pcSyncMessage: null });
     await useBackendSettingsStore.getState().save();
     const saved = useBackendSettingsStore.getState().localStatusMessage;
-    expect(rendered(saved)).toBe("저장했어요.");
+    expect(rendered(saved)).toBe("저장했습니다.");
 
     useBackendSettingsStore.getState().applyServerValues();
     const loadFirst = useBackendSettingsStore.getState().localStatusMessage;
-    expect(rendered(loadFirst)).toBe("서버에서 매장과 PC를 먼저 불러와야 적용할 수 있어요.");
+    expect(rendered(loadFirst)).toBe("서버에서 매장과 PC를 먼저 불러와야 적용할 수 있습니다.");
 
     useBackendSettingsStore.setState({
       storeDetail: {
@@ -244,7 +244,7 @@ describe("backendSettingsStore — save / API key", () => {
     });
     useBackendSettingsStore.getState().applyServerValues();
     const applied = useBackendSettingsStore.getState().localStatusMessage;
-    expect(rendered(applied)).toBe("서버 값을 로컬 설정에 적용했어요.");
+    expect(rendered(applied)).toBe("서버 값을 로컬 설정에 적용했습니다.");
 
     await i18n.changeLanguage("en");
     expect([rendered(saved), rendered(loadFirst), rendered(applied)]).toEqual([

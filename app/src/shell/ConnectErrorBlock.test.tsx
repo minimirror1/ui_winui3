@@ -82,8 +82,8 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     await connectFromPanel();
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
-    expect(alert).toHaveTextContent("포트 접근이 거부됐어요.");
+    expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했습니다.");
+    expect(alert).toHaveTextContent("포트 접근이 거부됐습니다.");
     expect(within(alert).getByRole("button", { name: "포트 다시 찾기" })).toBeEnabled();
     expect(within(alert).getByRole("button", { name: "다시 연결" })).toBeEnabled();
     // Raw text only behind 자세히.
@@ -103,7 +103,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     await connectFromPanel();
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "다른 프로그램이 이 포트를 쓰고 있어요. 이 프로그램의 다른 실행본, 시리얼 터미널, 장치 설정 도구처럼 포트를 잡고 있는 프로그램을 닫고 다시 연결해 보세요.",
+      "다른 프로그램이 이 포트를 쓰고 있습니다. 이 프로그램의 다른 실행본, 시리얼 터미널, 장치 설정 도구처럼 포트를 잡고 있는 프로그램을 닫고 다시 연결해 보십시오.",
     );
   });
 
@@ -117,7 +117,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     await connectFromPanel();
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "이 포트가 PC에 없어요. USB 수신기가 빠졌거나 다시 꽂으면서 포트 이름이 바뀌었을 수 있어요.",
+      "이 포트가 PC에 없습니다. USB 수신기가 빠졌거나 다시 꽂으면서 포트 이름이 바뀌었을 수 있습니다.",
     );
   });
 
@@ -192,7 +192,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     await flush();
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
+    expect(alert).toHaveTextContent("COM3 포트에 연결하지 못했습니다.");
     expect(within(alert).getByRole("button", { name: "다시 연결" })).toBeInTheDocument();
     expect(useToastStore.getState().toasts).toHaveLength(0);
 

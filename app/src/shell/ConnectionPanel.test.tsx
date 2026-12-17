@@ -210,7 +210,7 @@ describe("shell — ConnectionPanel", () => {
     });
     // The chip reads 「COM3 연결됨」; the baud rate moves to its tooltip (N-3).
     const chip = screen.getByRole("button", { name: "COM3 연결됨" });
-    expect(chip).toHaveAttribute("title", "COM3에 115200bps로 연결돼 있어요");
+    expect(chip).toHaveAttribute("title", "COM3에 115200bps로 연결돼 있습니다");
     fireEvent.click(chip);
     await act(async () => {
       await Promise.resolve();
@@ -316,7 +316,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    const errorParagraph = screen.getByText("COM3 포트에 연결하지 못했어요.");
+    const errorParagraph = screen.getByText("COM3 포트에 연결하지 못했습니다.");
     expect(errorParagraph.className).toContain("text-[var(--conn-critical)]");
     expect(errorParagraph.className).not.toContain("text-red-500");
   });

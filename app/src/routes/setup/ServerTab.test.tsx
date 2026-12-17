@@ -46,7 +46,7 @@ describe("ServerTab", () => {
     renderAt("/setup/server");
     await flush();
 
-    expect(screen.getByText("아직 매장 서버에 연결되지 않았어요")).toBeInTheDocument();
+    expect(screen.getByText("아직 매장 서버에 연결되지 않았습니다")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "매장 서버 연결 시작" })).toBeInTheDocument();
     expect(screen.getByText("오브제 매핑")).toBeInTheDocument();
     // Nothing registered yet → nothing to fix.
@@ -62,9 +62,9 @@ describe("ServerTab", () => {
     expect(screen.getByText("로컬 PC 설정")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "저장" })).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "서버 연결 테스트는 진단 › 연결 상태에서 실행해요" }),
+      screen.getByRole("link", { name: "서버 연결 테스트는 진단 › 연결 상태에서 실행합니다" }),
     ).toHaveAttribute("href", "/diagnostics/status");
-    expect(screen.getByText("직접 바꾸면 서버 연결이 끊길 수 있어요. 보통은 위의 '등록 수정'을 쓰세요.")).toBeInTheDocument();
+    expect(screen.getByText("직접 바꾸면 서버 연결이 끊길 수 있습니다. 보통은 위의 '등록 수정'을 쓰십시오.")).toBeInTheDocument();
   });
 
   it("registered: exactly one 장치 연결 고치기 on the page, opening the devices-only wizard", async () => {
@@ -92,7 +92,7 @@ describe("ServerTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "고급 설정 (지원 담당자용)" }));
 
     const status = screen.getByText(
-      "저장했지만 PC 정보를 서버에 보고하지 못했어요. 인증에 실패했어요. API 키 또는 Bearer 토큰을 확인하세요.",
+      "저장했지만 PC 정보를 서버에 보고하지 못했습니다. 인증에 실패했습니다. API 키 또는 Bearer 토큰을 확인하십시오.",
     );
     expect(status).toHaveAttribute("title", '{"errorCode":"UNAUTHORIZED","message":"missing bearer token"}');
   });
@@ -100,7 +100,7 @@ describe("ServerTab", () => {
   it("renders the setup wizard instead at /setup/server/connect", async () => {
     renderAt("/setup/server/connect");
 
-    expect(await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결해요" })).toBeInTheDocument();
-    expect(screen.queryByText("아직 매장 서버에 연결되지 않았어요")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결합니다" })).toBeInTheDocument();
+    expect(screen.queryByText("아직 매장 서버에 연결되지 않았습니다")).not.toBeInTheDocument();
   });
 });

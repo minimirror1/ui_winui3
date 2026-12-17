@@ -230,7 +230,7 @@ describe("Motion transfer survives leaving the tab", () => {
       push.resolve(pushDto({ success: false, matched: false, cancelled: true, outcome: "pushCancelled" }));
     });
     expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
-    expect(screen.getByText("전송이 취소됐어요. 파일은 저장되지 않았어요.")).toBeInTheDocument();
+    expect(screen.getByText("전송이 취소되었습니다. 파일은 저장되지 않았습니다.")).toBeInTheDocument();
   });
 
   it("keeps advancing from progress events while the tab is unmounted", async () => {
@@ -274,7 +274,7 @@ describe("Motion transfer survives leaving the tab", () => {
     expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
 
     await setTab(true);
-    expect(screen.getByText("'big.bin' 수신 완료 · PC에 저장했어요 · 14:05")).toBeInTheDocument();
+    expect(screen.getByText("'big.bin' 수신 완료 · PC에 저장했습니다 · 14:05")).toBeInTheDocument();
   });
 
   it("refuses a second transfer while one is running, even from another device's tab", async () => {
@@ -284,7 +284,7 @@ describe("Motion transfer survives leaving the tab", () => {
     await setTab(true, 4);
     expect(screen.queryByRole("region", { name: "전송 진행" })).not.toBeInTheDocument();
     expect(
-      screen.getByText("다른 장치에서 모션 파일을 주고받는 중이에요. 끝난 뒤에 보내거나 받을 수 있어요."),
+      screen.getByText("다른 장치에서 모션 파일을 주고받는 중입니다. 끝난 뒤에 보내거나 받을 수 있습니다."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByText("big.bin"));
     expect(screen.getByRole("button", { name: "수신" })).toBeDisabled();

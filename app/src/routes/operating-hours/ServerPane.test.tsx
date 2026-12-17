@@ -89,7 +89,7 @@ describe("ServerPane — cache fallback is visible (architecture.md §10-9)", ()
     render(<ServerPane />);
 
     expect(
-      screen.getByText("매장 ID가 선택되지 않았어요. 매장·서버 설정에서 매장을 선택하고 저장하세요."),
+      screen.getByText("매장 ID가 선택되지 않았습니다. 매장·서버 설정에서 매장을 선택하고 저장하십시오."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Backend store id is not selected.")).not.toBeInTheDocument();
     expect(screen.queryByText(/캐시에서 로드됨/)).not.toBeInTheDocument();
@@ -288,7 +288,7 @@ describe("ServerPane — action icons (OperatingHoursSyncPage.xaml:170/:178 Font
  * same rows (`DevicePane.test.tsx`, `operatingHoursStore.test.ts`).
  */
 describe("ServerPane — a row that opens and closes at the same minute", () => {
-  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
+  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하십시오.";
   const PUSH = /서버로 전송$/;
   /** The message under the table names its day first. */
   const rowMessage = (day: string) => `${day}: ${ROW_MESSAGE}`;
@@ -766,7 +766,7 @@ describe("ServerPane — edit safeguards (spec R3)", () => {
 
     fireEvent.click(load);
 
-    const dialog = screen.getByRole("dialog", { name: "서버 값으로 바꿀까요?" });
+    const dialog = screen.getByRole("dialog", { name: "서버 값으로 바꾸시겠습니까?" });
     expect(dialog).toHaveTextContent("수정한 1개 요일이 서버에 저장된 값으로 바뀝니다.");
     expect(within(dialog).getByRole("button", { name: "취소" })).toHaveFocus();
 
@@ -831,7 +831,7 @@ describe("ServerPane — edit safeguards (spec R3)", () => {
 
 describe("ServerPane — weekly timeline and the invalid-hours note", () => {
   const PUSH = /서버로 전송$/;
-  const RULE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.";
+  const RULE = "여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.";
 
   function row(day: string): HTMLElement {
     return screen.getByLabelText(`${day} 오픈`).parentElement!.parentElement!.parentElement!;
@@ -1019,10 +1019,10 @@ describe("ServerPane — 24-hour time fields and the meta line (q10-c7-1)", () =
     expect(open).toHaveAttribute("aria-invalid", "true");
     // The field's message (not the time-order note), linked to the field and to "서버로 전송". It is a line of its own
     // in the flow right after the row — never floated over the next row's inputs.
-    const message = screen.getByText("오픈: HH:MM 형식(00:00–23:59)으로 입력해 주세요");
+    const message = screen.getByText("오픈: HH:MM 형식(00:00–23:59)으로 입력해 주십시오");
     expect(message.previousElementSibling).toContainElement(open);
     expect(message).not.toHaveClass("absolute");
-    expect(message).toHaveTextContent("화 오픈: HH:MM 형식(00:00–23:59)으로 입력해 주세요");
+    expect(message).toHaveTextContent("화 오픈: HH:MM 형식(00:00–23:59)으로 입력해 주십시오");
     expect(describedByIds(open)).toEqual([message.id]);
     expect(describedByIds(screen.getByLabelText("화 마감"))).toEqual([]);
     expect(screen.queryByText(`화: ${INVALID_HOURS}`)).not.toBeInTheDocument();

@@ -213,7 +213,7 @@ describe("DeviceDetailPage", () => {
 
     const alert = screen
       .getAllByRole("alert")
-      .find((el) => el.textContent?.includes("장치 상태를 불러오지 못했어요."));
+      .find((el) => el.textContent?.includes("장치 상태를 불러오지 못했습니다."));
     expect(alert).toBeDefined();
     expect(alert!.className).toMatch(/border-\[var\(--conn-critical\)\]/);
     expect(alert!.className).not.toMatch(/text-red-500/);

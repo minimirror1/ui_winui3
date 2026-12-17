@@ -174,7 +174,7 @@ describe("describeBackendError — table", () => {
       detail: "device not found",
     });
     expect(localizeRawErrorMessage("device not found")).toBe(
-      "작업을 완료하지 못했어요. 잠시 후 다시 시도해 보세요.",
+      "작업을 완료하지 못했습니다. 잠시 후 다시 시도해 보십시오.",
     );
   });
 
@@ -276,32 +276,32 @@ describe("describeBackendError — Korean / English text", () => {
 
   it("renders friendly 해요체 Korean with the port name filled in", () => {
     expect(localizeRawErrorMessage("Not connected to a serial port")).toBe(
-      "장치와 연결돼 있지 않아요. 연결 화면에서 포트를 골라 먼저 연결해 주세요.",
+      "장치와 연결돼 있지 않습니다. 연결 화면에서 포트를 골라 먼저 연결해 주십시오.",
     );
     expect(localizeRawErrorMessage("failed to open serial port COM3: Access is denied.")).toBe(
-      "COM3 포트를 열 수 없어요. 다른 프로그램이 이 포트를 쓰고 있지 않은지 확인하고 다시 연결해 보세요.",
+      "COM3 포트를 열 수 없습니다. 다른 프로그램이 이 포트를 쓰고 있지 않은지 확인하고 다시 연결해 보십시오.",
     );
     expect(localizeRawErrorMessage("serial read failed: gone")).toBe(
-      "장치와의 연결이 끊겼어요. USB 수신기가 연결돼 있는지 확인하고 다시 연결해 보세요.",
+      "장치와의 연결이 끊겼습니다. USB 수신기가 연결돼 있는지 확인하고 다시 연결해 보십시오.",
     );
     expect(localizeRawErrorMessage("Backend store id is not selected.")).toBe(
-      "매장이 선택되지 않았어요. 매장·서버 설정에서 매장을 고르고 저장해 주세요.",
+      "매장이 선택되지 않았습니다. 매장·서버 설정에서 매장을 고르고 저장해 주십시오.",
     );
     expect(localizeRawErrorMessage("device id must be 1–254 (got 255)")).toBe(
-      "장치 번호가 올바르지 않아요. 1~254 사이의 번호인지 확인해 주세요.",
+      "장치 번호가 올바르지 않습니다. 1~254 사이의 번호인지 확인해 주십시오.",
     );
   });
 
   it("renders the T17-1 texts as sentences, the raw text only in detail", async () => {
     const osRaw = "C:\\Users\\op\\traffic.log: 액세스가 거부되었습니다. (os error 5)";
     expect(localizeRawErrorMessage(osRaw)).toBe(
-      "파일이나 폴더 작업을 마치지 못했어요. 폴더 권한과 디스크 공간을 확인하고 다시 시도해 보세요.",
+      "파일이나 폴더 작업을 마치지 못했습니다. 폴더 권한과 디스크 공간을 확인하고 다시 시도해 보십시오.",
     );
     expect(describeBackendError(osRaw).detail).toBe(osRaw);
     expect(localizeRawErrorMessage('"ZZ" is not an ISO 3166-1 alpha-2 country code.')).toBe(
-      "입력한 값을 처리할 수 없어요. 값을 확인하고 다시 시도해 주세요.",
+      "입력한 값을 처리할 수 없습니다. 값을 확인하고 다시 시도해 주십시오.",
     );
-    expect(localizeRawErrorMessage("builder error")).toBe("서버에 연결할 수 없어요. 인터넷 연결과 서버 주소를 확인해 주세요.");
+    expect(localizeRawErrorMessage("builder error")).toBe("서버에 연결할 수 없습니다. 인터넷 연결과 서버 주소를 확인해 주십시오.");
     await i18n.changeLanguage("en");
     expect(localizeRawErrorMessage(osRaw)).toBe(
       "Couldn't finish the file or folder operation. Check folder permissions and disk space, then try again.",
@@ -312,7 +312,7 @@ describe("describeBackendError — Korean / English text", () => {
     const raw =
       "Operating hours must open before they close, between 00:00 and 23:59, on every open day. Invalid: TUE, SAT";
     expect(localizeRawErrorMessage(raw)).toBe(
-      "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.",
+      "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.",
     );
     await i18n.changeLanguage("en");
     expect(localizeRawErrorMessage(raw)).toMatch(/^Tue, Sat: /);
@@ -321,10 +321,10 @@ describe("describeBackendError — Korean / English text", () => {
   it("renders MessageCode errors with their params in both languages", async () => {
     const raw = "[savedDevices.newerVersion] The saved device list file version 3 is newer than this app.";
     expect(localizeRawErrorMessage(raw)).toBe(
-      "저장 장치 목록 파일(버전 3)이 이 앱보다 새 버전에서 만들어졌어요. 앱을 업데이트해 주세요.",
+      "저장 장치 목록 파일(버전 3)이 이 앱보다 새 버전에서 만들어졌습니다. 앱을 업데이트해 주십시오.",
     );
     expect(localizeRawErrorMessage("[serial.safeMode] Safe mode does not open serial ports.")).toBe(
-      "안전 모드에서는 시리얼 포트에 연결하지 않아요.",
+      "안전 모드에서는 시리얼 포트에 연결하지 않습니다.",
     );
     await i18n.changeLanguage("en");
     expect(localizeRawErrorMessage(raw)).toBe(

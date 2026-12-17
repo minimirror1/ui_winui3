@@ -143,7 +143,7 @@ describe("OperatingHoursSummary", () => {
     backend({ load });
     render(<OperatingHoursSummary />);
 
-    expect(await itemWith("운영시간을 불러오지 못했어요")).toHaveAttribute("data-tone", "fault");
+    expect(await itemWith("운영시간을 불러오지 못했습니다")).toHaveAttribute("data-tone", "fault");
     expect(screen.queryByText(/^오늘 /)).toBeNull();
   });
 
@@ -172,7 +172,7 @@ describe("OperatingHoursSummary", () => {
     writeApplyRecord(record({ scheduleFingerprint: "00000000" }));
     render(<OperatingHoursSummary />);
 
-    expect(await itemWith("서버 시간이 바뀌었어요 · 장치에 다시 적용이 필요해요")).toHaveAttribute("data-tone", "caution");
+    expect(await itemWith("서버 시간이 바뀌었습니다 · 장치에 다시 적용이 필요합니다")).toHaveAttribute("data-tone", "caution");
   });
 
   it.each([
@@ -183,7 +183,7 @@ describe("OperatingHoursSummary", () => {
     if (saved) writeApplyRecord(saved);
     render(<OperatingHoursSummary />);
 
-    expect(await itemWith("아직 장치에 적용한 기록이 없어요")).toHaveAttribute("data-tone", "neutral");
+    expect(await itemWith("아직 장치에 적용한 기록이 없습니다")).toHaveAttribute("data-tone", "neutral");
   });
 
   it("sends no serial command — only the settings and server-schedule reads", async () => {

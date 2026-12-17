@@ -242,7 +242,7 @@ describe("MotionControlCard", () => {
       const { slider } = timeline();
 
       expect(slider).toHaveAttribute("aria-disabled", "true");
-      expect(slider).toHaveAttribute("title", "재생 길이를 아직 받지 못해서 위치를 옮길 수 없어요.");
+      expect(slider).toHaveAttribute("title", "재생 길이를 아직 받지 못해서 위치를 옮길 수 없습니다.");
       expect(slider).not.toHaveAttribute("max", "0");
 
       // The press and the arrow keys are refused (`fireEvent` returns false when prevented)…

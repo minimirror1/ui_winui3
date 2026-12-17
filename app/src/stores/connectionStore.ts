@@ -33,7 +33,7 @@ interface ConnectionData {
   baudRate: number;
   /**
    * The link went down because the user pressed 연결 해제 (`disconnect()`), not because the device
-   * dropped — `useStatusAnnouncements` reads it to say 「연결을 해제했어요」 instead of "lost".
+   * dropped — `useStatusAnnouncements` reads it to say 「연결을 해제했습니다」 instead of "lost".
    * Cleared by any other connected→disconnected change and by the next successful connect.
    */
   userDisconnect: boolean;

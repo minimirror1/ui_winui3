@@ -78,8 +78,8 @@ describe("PacketsTab", () => {
   it("empty buffer: the empty line and the select prompt, no decode", () => {
     render(<Harness />);
 
-    expect(within(list()).getByText("기록된 트래픽이 없어요.")).toBeInTheDocument();
-    expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시돼요.")).toBeInTheDocument();
+    expect(within(list()).getByText("기록된 트래픽이 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시됩니다.")).toBeInTheDocument();
     expect(decode).not.toHaveBeenCalled();
   });
 
@@ -114,7 +114,7 @@ describe("PacketsTab", () => {
     expect(screen.getByRole("heading", { name: "디코딩 결과" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "원시 바이트" })).toBeInTheDocument();
     expect(screen.getByText(`RAW ${PONG.line}`)).toBeInTheDocument();
-    expect(screen.queryByText("패킷을 선택하면 디코딩 결과가 표시돼요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("패킷을 선택하면 디코딩 결과가 표시됩니다.")).not.toBeInTheDocument();
   });
 
   it("shows the line itself until the decode answers, and keeps it if the decode fails", async () => {
@@ -247,7 +247,7 @@ describe("PacketsTab", () => {
 
     fireEvent.change(screen.getByRole("combobox", { name: "방향" }), { target: { value: "rx" } });
 
-    expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시돼요.")).toBeInTheDocument();
+    expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시됩니다.")).toBeInTheDocument();
     expect(screen.queryByText("cmd=PING details")).not.toBeInTheDocument();
   });
 

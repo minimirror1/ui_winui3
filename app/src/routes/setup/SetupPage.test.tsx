@@ -47,19 +47,19 @@ describe("SetupPage", () => {
     renderAt("/setup/server");
     await flushIpc();
 
-    expect(await screen.findByText("아직 매장 서버에 연결되지 않았어요")).toBeInTheDocument();
+    expect(await screen.findByText("아직 매장 서버에 연결되지 않았습니다")).toBeInTheDocument();
   });
 
   it("mounts the setup wizard at /setup/server/connect under the 매장/서버 tab", async () => {
     renderAt("/setup/server/connect");
 
-    expect(await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결해요" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결합니다" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "매장/서버" })).toHaveAttribute("aria-current", "page");
   });
 
   it("passes main's height down to the wizard only on the wizard route, so only the wizard body scrolls", async () => {
     const { container, unmount } = renderAt("/setup/server/connect");
-    const heading = await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결해요" });
+    const heading = await screen.findByRole("heading", { name: "이 PC를 매장 서버에 연결합니다" });
     const page = container.querySelector("[data-sticky-header]")!.parentElement!;
     expect(page).toHaveClass("flex", "h-full", "flex-col");
     // page → wizard wrapper (fills the rest) → card (hugs content, may shrink).
@@ -101,7 +101,7 @@ describe("SetupPage", () => {
     // `test/no-auto-operating-hours-send.test.ts`. There is no Tauri backend here, so the server
     // load fails and the buttons stay off: all the editor has to offer is the default rows.
     await waitFor(() =>
-      expect(screen.getByText(/서버 운영시간을 확인하지 못해 장치로 보내지 않아요/)).toBeInTheDocument(),
+      expect(screen.getByText(/서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/)).toBeInTheDocument(),
     );
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeDisabled();
@@ -178,7 +178,7 @@ describe("SetupPage", () => {
     fireEvent.change(screen.getByLabelText("월 오픈"), { target: { value: "10:30" } });
     fireEvent.click(screen.getByRole("link", { name: "연결" }));
 
-    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있어요" });
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(screen.getByLabelText("path")).toHaveTextContent("/setup/hours");
     expect(screen.getByLabelText("월 오픈")).toHaveValue("10:30");

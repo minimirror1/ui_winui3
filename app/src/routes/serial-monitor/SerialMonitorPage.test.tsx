@@ -78,7 +78,7 @@ describe("SerialMonitorPage", () => {
     await flushIpc();
 
     expect(screen.getByRole("tab", { name: "시리얼" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("기록된 트래픽이 없어요.")).toBeInTheDocument();
+    expect(screen.getByText("기록된 트래픽이 없습니다.")).toBeInTheDocument();
     const liveBadge = screen.getByText("실시간");
     expect(liveBadge.className).toContain("text-[var(--conn-success-fg)]");
     expect(liveBadge.className).not.toContain("142_71");
@@ -154,7 +154,7 @@ describe("SerialMonitorPage", () => {
         "title",
         ">[09:15:00.828] cmd=PING src=0 tar=1 status=-",
       );
-      expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시돼요.")).toBeInTheDocument();
+      expect(screen.getByText("패킷을 선택하면 디코딩 결과가 표시됩니다.")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

@@ -86,7 +86,7 @@ describe("DeviceDetailPage — per-section load errors (ko)", () => {
       await useDeviceDetailStore.getState().fetchMotors(DEVICE_ID);
     });
 
-    const alert = alertWith("모터 정보를 불러오지 못했어요.");
+    const alert = alertWith("모터 정보를 불러오지 못했습니다.");
     // No English sentence in the Korean alert, and the raw text stays folded away.
     expect(alert.textContent).not.toMatch(/[A-Za-z]/);
     expect(screen.queryByText("serial port closed")).not.toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("DeviceDetailPage — per-section load errors (ko)", () => {
 
     expect(getMotors).toHaveBeenCalledTimes(2);
     expect(getMotors).toHaveBeenLastCalledWith(DEVICE_ID);
-    expect(screen.queryByText("모터 정보를 불러오지 못했어요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("모터 정보를 불러오지 못했습니다.")).not.toBeInTheDocument();
   });
 
   it("shows a files failure as its own alert whose retry reloads the file list", async () => {
@@ -115,7 +115,7 @@ describe("DeviceDetailPage — per-section load errors (ko)", () => {
     });
 
     expect(screen.getAllByRole("alert")).toHaveLength(2);
-    const files = alertWith("파일 목록을 불러오지 못했어요.");
+    const files = alertWith("파일 목록을 불러오지 못했습니다.");
     expect(files.textContent).not.toContain("모터");
     expect(files.textContent).not.toMatch(/[A-Za-z]/);
 
@@ -126,9 +126,9 @@ describe("DeviceDetailPage — per-section load errors (ko)", () => {
 
     expect(getFiles).toHaveBeenCalledTimes(2);
     expect(getMotors).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("파일 목록을 불러오지 못했어요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("파일 목록을 불러오지 못했습니다.")).not.toBeInTheDocument();
     // The motors alert is untouched by the files retry.
-    expect(alertWith("모터 정보를 불러오지 못했어요.")).toBeInTheDocument();
+    expect(alertWith("모터 정보를 불러오지 못했습니다.")).toBeInTheDocument();
   });
 
   it("renders the motor count in Korean on the 점검 tab", async () => {
@@ -136,7 +136,7 @@ describe("DeviceDetailPage — per-section load errors (ko)", () => {
     renderPage("?tab=inspect");
     await flush();
 
-    expect(screen.getByText("모터 2개를 불러왔어요.")).toBeInTheDocument();
+    expect(screen.getByText("모터 2개를 불러왔습니다.")).toBeInTheDocument();
     expect(screen.queryByText(/Loaded/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

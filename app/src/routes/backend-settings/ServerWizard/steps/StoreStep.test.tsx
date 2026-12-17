@@ -130,7 +130,7 @@ describe("StoreStep — list", () => {
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Hongdae"]);
 
     fireEvent.change(search, { target: { value: "Busan" } });
-    expect(screen.getByText('"Busan" 검색 결과가 없어요.')).toBeInTheDocument();
+    expect(screen.getByText('"Busan" 검색 결과가 없습니다.')).toBeInTheDocument();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(primary()).toHaveTextContent("새 매장 만들기");
   });
@@ -139,7 +139,7 @@ describe("StoreStep — list", () => {
     getStoreList.mockResolvedValue([]);
     renderStep();
 
-    expect(await screen.findByText("대한민국에는 아직 등록된 매장이 없어요")).toBeInTheDocument();
+    expect(await screen.findByText("대한민국에는 아직 등록된 매장이 없습니다")).toBeInTheDocument();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(primary()).toHaveTextContent("새 매장 만들기");
   });
@@ -149,7 +149,7 @@ describe("StoreStep — list", () => {
     renderStep();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("서버에 일시적인 문제가 있어요");
+    expect(alert).toHaveTextContent("서버에 일시적인 문제가 있습니다");
     fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
 
     expect(await option(/Dosan/)).toBeInTheDocument();
@@ -161,7 +161,7 @@ describe("StoreStep — list", () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     renderStep();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("이 PC가 인터넷에 연결돼 있지 않아요");
+    expect(await screen.findByRole("alert")).toHaveTextContent("이 PC가 인터넷에 연결돼 있지 않습니다");
     expect(getStoreList).not.toHaveBeenCalled();
   });
 
@@ -170,7 +170,7 @@ describe("StoreStep — list", () => {
     renderStep();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("API 키가 맞지 않아요");
+    expect(alert).toHaveTextContent("API 키가 맞지 않습니다");
     fireEvent.click(within(alert).getByRole("button", { name: "키 다시 입력" }));
 
     expect(step()).toBe("key");
@@ -258,7 +258,7 @@ describe("StoreStep — selection and detail", () => {
 
     fireEvent.click(primary());
 
-    expect(screen.getByRole("alert")).toHaveTextContent("목록에서 매장을 골라 주세요.");
+    expect(screen.getByRole("alert")).toHaveTextContent("목록에서 매장을 골라 주십시오.");
     // The hint is about the list: revealing it keeps the list in sight (data-wizard-error-anchor, t19-c26b).
     const list = screen.getByRole("listbox");
     expect(list).toHaveAttribute("data-wizard-error-anchor");
@@ -267,7 +267,7 @@ describe("StoreStep — selection and detail", () => {
     // Picking a store clears the hint.
     getStoreDetail.mockResolvedValue(detail("s1"));
     fireEvent.click(screen.getByRole("option", { name: /Dosan/ }));
-    expect(screen.queryByText("목록에서 매장을 골라 주세요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("목록에서 매장을 골라 주십시오.")).not.toBeInTheDocument();
     expect(await screen.findByText("PC 0대 등록됨")).toBeInTheDocument();
   });
 
@@ -277,7 +277,7 @@ describe("StoreStep — selection and detail", () => {
     fireEvent.click(await option(/Dosan/));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("서버에 일시적인 문제가 있어요");
+    expect(alert).toHaveTextContent("서버에 일시적인 문제가 있습니다");
     fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
 
     await waitFor(() => expect(step()).toBe("pc"));
@@ -290,7 +290,7 @@ describe("StoreStep — selection and detail", () => {
     fireEvent.click(await option(/Dosan/));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("매장이 서버에서 지워졌을 수 있어요");
+    expect(alert).toHaveTextContent("매장이 서버에서 지워졌을 수 있습니다");
     expect(within(alert).queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
     getStoreList.mockResolvedValueOnce(STORES.slice(1));
     fireEvent.click(within(alert).getByRole("button", { name: "목록 새로고침" }));
@@ -364,24 +364,24 @@ describe("StoreStep — new store form", () => {
     fireEvent.change(screen.getByLabelText("매장 검색"), { target: { value: "Busan" } });
     fireEvent.click(primary());
 
-    expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주세요" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "새 매장 정보를 입력해 주십시오" })).toBeInTheDocument();
     expect(screen.getByLabelText(/매장 이름/)).toHaveValue("Busan");
     expect(primary()).toHaveTextContent("새 매장으로 계속");
 
     fireEvent.click(screen.getByRole("button", { name: "이전" }));
-    expect(screen.getByRole("heading", { level: 2, name: "이 PC가 놓인 매장을 골라 주세요" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "이 PC가 놓인 매장을 골라 주십시오" })).toBeInTheDocument();
     expect(onBack).not.toHaveBeenCalled();
   });
 
   it("an incomplete draft is flagged and goes nowhere; a complete one becomes the store choice and moves on", async () => {
     getStoreList.mockResolvedValue([]);
     renderStep();
-    await screen.findByText("대한민국에는 아직 등록된 매장이 없어요");
+    await screen.findByText("대한민국에는 아직 등록된 매장이 없습니다");
     fireEvent.click(primary());
 
     fireEvent.click(primary());
-    expect(screen.getAllByText("매장 이름을 넣어 주세요.").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("주소를 넣어 주세요.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("매장 이름을 넣어 주십시오.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("주소를 넣어 주십시오.").length).toBeGreaterThan(0);
     expect(events).toEqual([]);
 
     fireEvent.change(screen.getByLabelText(/매장 이름/), { target: { value: " Busan " } });
@@ -414,8 +414,8 @@ describe("StoreStep — changing a store already created on the server", () => {
     fireEvent.click(screen.getByRole("option", { name: /Hongdae/ }));
     fireEvent.click(primary());
 
-    const dialog = await screen.findByRole("dialog", { name: "다른 매장으로 바꿀까요?" });
-    expect(dialog).toHaveTextContent("'Dosan' 매장은 이미 서버에 만들어졌고, 바꿔도 그대로 남아요.");
+    const dialog = await screen.findByRole("dialog", { name: "다른 매장으로 바꾸시겠습니까?" });
+    expect(dialog).toHaveTextContent("'Dosan' 매장은 이미 서버에 만들어졌고, 바꿔도 그대로 남습니다.");
     fireEvent.click(within(dialog).getByRole("button", { name: "그대로 두기" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

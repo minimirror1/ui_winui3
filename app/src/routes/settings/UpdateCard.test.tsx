@@ -88,13 +88,13 @@ const KINDS: {
     canCheck: false,
     canInstall: false,
   },
-  { kind: "idle", status: { state: "idle" }, headline: "아직 확인하지 않았어요", canCheck: true, canInstall: false },
+  { kind: "idle", status: { state: "idle" }, headline: "아직 확인하지 않았습니다", canCheck: true, canInstall: false },
   { kind: "checking", status: { state: "checking" }, headline: "확인 중…", canCheck: false, canInstall: false },
-  { kind: "upToDate", status: { state: "upToDate" }, headline: "최신 버전이에요", canCheck: true, canInstall: false },
+  { kind: "upToDate", status: { state: "upToDate" }, headline: "최신 버전입니다", canCheck: true, canInstall: false },
   {
     kind: "available",
     status: { state: "available", available: OFFER },
-    headline: "새 버전(1.1.20)을 설치할 수 있어요",
+    headline: "새 버전(1.1.20)을 설치할 수 있습니다",
     canCheck: true,
     canInstall: true,
   },
@@ -122,7 +122,7 @@ const KINDS: {
   {
     kind: "required",
     status: { state: "idle", required: true },
-    headline: "아직 확인하지 않았어요",
+    headline: "아직 확인하지 않았습니다",
     canCheck: true,
     canInstall: true,
   },
@@ -175,7 +175,7 @@ describe("Settings — UpdateCard", () => {
 
     expect(screen.getAllByText("—")).toHaveLength(1);
     expect(screen.getByText("확인한 적 없음")).toBeInTheDocument();
-    expect(headline()).toHaveTextContent("아직 확인하지 않았어요");
+    expect(headline()).toHaveTextContent("아직 확인하지 않았습니다");
     expect(checkButton()).toBeEnabled();
     expect(installButton()).toBeDisabled();
   });
@@ -200,7 +200,7 @@ describe("Settings — UpdateCard", () => {
     render(<UpdateCard />);
 
     show({ state: "notConfigured", notConfiguredReason: "emptyPubkey" });
-    expect(screen.getByText("이 빌드에는 업데이트 서명 키가 들어 있지 않아요.")).toBeInTheDocument();
+    expect(screen.getByText("이 빌드에는 업데이트 서명 키가 들어 있지 않습니다.")).toBeInTheDocument();
 
     show({ state: "notConfigured", notConfiguredReason: "invalidPubkey" });
     expect(screen.getByText("업데이트 서명 키가 올바른 형식이 아닙니다.")).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("Settings — UpdateCard", () => {
 
     show({ state: "available", available: { ...OFFER, version: "1.1.18", kind: "rollback" } });
 
-    expect(headline()).toHaveTextContent("이전 버전(1.1.18)으로 되돌릴 수 있어요");
+    expect(headline()).toHaveTextContent("이전 버전(1.1.18)으로 되돌릴 수 있습니다");
   });
 
   it("downloading: a progress bar and the byte count", () => {
@@ -332,7 +332,7 @@ describe("Settings — UpdateCard", () => {
 
     show({ state: "upToDate", required: true });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("필수 업데이트가 있어요. 지금 설치해 주세요.");
+    expect(screen.getByRole("alert")).toHaveTextContent("필수 업데이트가 있습니다. 지금 설치해 주십시오.");
     expect(installButton()).toBeEnabled();
   });
 
@@ -340,11 +340,11 @@ describe("Settings — UpdateCard", () => {
     render(<UpdateCard />);
 
     show({ ...KINDS[5].status, required: true });
-    expect(screen.queryByText(/필수 업데이트가 있어요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/필수 업데이트가 있습니다/)).not.toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
 
     show({ state: "installing", required: true });
-    expect(screen.queryByText(/필수 업데이트가 있어요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/필수 업데이트가 있습니다/)).not.toBeInTheDocument();
   });
 
   it("safe mode: a notice with the reason; none otherwise", () => {
@@ -352,11 +352,11 @@ describe("Settings — UpdateCard", () => {
 
     show({ safeMode: "crashLoop" });
     expect(
-      screen.getByText("안전 모드로 실행 중이에요 — 이전 실행이 연속으로 비정상 종료되어 자동으로 들어왔어요"),
+      screen.getByText("안전 모드로 실행 중입니다 — 이전 실행이 연속으로 비정상 종료되어 자동으로 들어왔습니다"),
     ).toBeInTheDocument();
 
     show({ safeMode: "cliFlag" });
-    expect(screen.getByText(/--safe-mode 옵션으로 시작했어요/)).toBeInTheDocument();
+    expect(screen.getByText(/--safe-mode 옵션으로 시작했습니다/)).toBeInTheDocument();
 
     show({ safeMode: null });
     expect(screen.queryByText(/안전 모드/)).not.toBeInTheDocument();
@@ -372,7 +372,7 @@ describe("Settings — UpdateCard", () => {
     });
     expect(checkNowMock).toHaveBeenCalledTimes(1);
     expect(installNowMock).not.toHaveBeenCalled();
-    expect(headline()).toHaveTextContent("새 버전(1.1.20)을 설치할 수 있어요");
+    expect(headline()).toHaveTextContent("새 버전(1.1.20)을 설치할 수 있습니다");
 
     await act(async () => {
       fireEvent.click(installButton());
@@ -434,7 +434,7 @@ describe("Settings — UpdateCard", () => {
 
     expect(channelSelect()).toBeDisabled();
     expect(screen.getByText("적용 기준: 환경 변수 ACC_UPDATE_CHANNEL")).toBeInTheDocument();
-    expect(screen.getByText(/채널을 stable\(으\)로 고정하고 있어 여기서 바꿀 수 없어요/)).toBeInTheDocument();
+    expect(screen.getByText(/채널을 stable\(으\)로 고정하고 있어 여기서 바꿀 수 없습니다/)).toBeInTheDocument();
   });
 
   it("channel: choosing canary calls the set command and shows what Rust answered", async () => {
@@ -562,7 +562,7 @@ describe("Settings — UpdateCard check progress", () => {
       vi.advanceTimersByTime(3_000);
     });
     expect(screen.getByText("응답 대기 3초")).toBeInTheDocument();
-    expect(screen.queryByText(/서버 응답이 느려요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/서버 응답이 느립니다/)).not.toBeInTheDocument();
   });
 
   it("after 5 s on one endpoint: says the server is slow and when a request gives up", () => {
@@ -577,7 +577,7 @@ describe("Settings — UpdateCard check progress", () => {
     expect(screen.getByText("응답 대기 5초")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "서버 응답이 느려요. 요청마다 최대 20초까지 기다린 뒤 다음 서버를 시도하거나 실패로 표시해요.",
+        "서버 응답이 느립니다. 요청마다 최대 20초까지 기다린 뒤 다음 서버를 시도하거나 실패로 표시합니다.",
       ),
     ).toBeInTheDocument();
   });
@@ -600,7 +600,7 @@ describe("Settings — UpdateCard check progress", () => {
       vi.advanceTimersByTime(1_000);
     });
     expect(screen.getByText("응답 대기 1초")).toBeInTheDocument();
-    expect(screen.queryByText(/서버 응답이 느려요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/서버 응답이 느립니다/)).not.toBeInTheDocument();
 
     emit(step({ phase: "verifying", index: 2 }));
     expect(progressPanel()).toHaveTextContent("업데이트 정보와 서명을 확인하는 중…");
@@ -649,7 +649,7 @@ describe("Settings — UpdateCard check progress", () => {
     });
 
     expect(cancelCheckMock).toHaveBeenCalledTimes(1);
-    expect(headline()).toHaveTextContent("아직 확인하지 않았어요");
+    expect(headline()).toHaveTextContent("아직 확인하지 않았습니다");
     expect(progressPanel()).not.toBeInTheDocument();
     expect(cancelButton()).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

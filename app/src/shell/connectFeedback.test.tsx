@@ -54,7 +54,7 @@ describe("shell — connect success feedback", () => {
 
     const toasts = useToastStore.getState().toasts;
     expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: "COM3에 연결됐어요", variant: "success" });
+    expect(toasts[0]).toMatchObject({ message: "COM3에 연결됐습니다", variant: "success" });
     expect(toasts[0].action?.label).toBe("장치 찾기");
 
     toasts[0].action?.onClick();
@@ -67,7 +67,7 @@ describe("shell — connect success feedback", () => {
 
     const toasts = useToastStore.getState().toasts;
     expect(toasts).toHaveLength(1);
-    expect(toasts[0].message).toBe("COM3에 연결됐어요");
+    expect(toasts[0].message).toBe("COM3에 연결됐습니다");
     expect(toasts[0].action).toBeUndefined();
   });
 

@@ -161,7 +161,7 @@ describe("savedDevicesStore", () => {
       const toasts = useToastStore.getState().toasts;
       expect(toasts).toHaveLength(1);
       expect(toasts[0]).toMatchObject({
-        message: "저장 목록을 지웠어요",
+        message: "저장 목록을 지웠습니다",
         variant: "success",
         persistent: false,
         durationMs: CLEAR_UNDO_TOAST_MS,
@@ -170,7 +170,7 @@ describe("savedDevicesStore", () => {
       expect(CLEAR_UNDO_TOAST_MS).toBeGreaterThanOrEqual(10_000);
     });
 
-    it("되돌리기 re-saves the previous devices, restores the list and toasts 되돌렸어요", async () => {
+    it("되돌리기 re-saves the previous devices, restores the list and toasts 되돌렸습니다", async () => {
       const previous = list({ devices: [{ id: 3, name: "Lobby", note: "1F" }, { id: 7, name: "Door", note: null }] });
       mockClear.mockResolvedValue(undefined);
       mockSave.mockResolvedValue(previous);
@@ -181,7 +181,7 @@ describe("savedDevicesStore", () => {
       await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toEqual(previous));
 
       expect(mockSave).toHaveBeenCalledWith(previous.devices);
-      expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸어요");
+      expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸습니다");
       expect(useSavedDevicesStore.getState().lastCleared).toBeNull();
     });
 
@@ -201,7 +201,7 @@ describe("savedDevicesStore", () => {
     it("on failure keeps the list, resolves { ok: false } and adds no toast of its own", async () => {
       // The real `ipc/invoke.ts` wrapper toasts and rethrows — mimic both halves.
       mockClear.mockImplementation(async () => {
-        useToastStore.getState().show("저장 목록을 지우지 못했어요", { variant: "error" });
+        useToastStore.getState().show("저장 목록을 지우지 못했습니다", { variant: "error" });
         throw new Error("permission denied");
       });
       useSavedDevicesStore.setState({ list: list() });

@@ -5,7 +5,7 @@ import { formatSavedAt } from "../format";
 import type { SavedProgress } from "../persistence";
 import { WizardFrame } from "../WizardFrame";
 
-/** Screen 0 (§B.2): what to have ready — or, with saved progress, "이어서 할까요?". */
+/** Screen 0 (§B.2): what to have ready — or, with saved progress, "이어서 하시겠습니까?". */
 export function IntroStep({
   state,
   onLater,

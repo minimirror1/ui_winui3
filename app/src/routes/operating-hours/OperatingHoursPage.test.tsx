@@ -87,7 +87,7 @@ describe("Operating Hours — page composition", () => {
     // sits beside the edit row), and once more as a chip in the "enter the time, then pick the days" form.
     expect(screen.getAllByText("월")).toHaveLength(3);
     expect(screen.getAllByText("일")).toHaveLength(3);
-    expect(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르십시오" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "월" })).toBeInTheDocument();
 
     // Flushes the rejected hydrate()/loadFromServer() IPC calls (no Tauri backend in tests).
@@ -217,7 +217,7 @@ describe("Operating Hours — a failed server load never reaches a device", () =
   const SEND_ONE = /이 장치에 보내기$/;
   const SEND_ALL = /전체 전송$/;
   const LOAD_AGAIN = /서버에서 불러오기$/;
-  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않아요/;
+  const LOAD_FAILED_NOTE = /서버 운영시간을 확인하지 못해 장치로 보내지 않습니다/;
 
   /** The device pane's retry — the note and the button share one box under the send buttons. */
   function deviceRetryButton() {
@@ -380,7 +380,7 @@ describe("Operating Hours — entering a time, then picking the days", () => {
 
   function applyTimeToDays(open: string, close: string, days: string[]) {
     const form = within(
-      screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" }),
+      screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르십시오" }),
     );
     fireEvent.change(form.getByLabelText("오픈"), { target: { value: open } });
     fireEvent.change(form.getByLabelText("마감"), { target: { value: close } });
@@ -457,7 +457,7 @@ describe("Operating Hours — entering a time, then picking the days", () => {
  * apply made after it stays.
  */
 describe("Operating Hours — nothing applied while the page is still loading is lost", () => {
-  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없어요.";
+  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없습니다.";
 
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
@@ -476,7 +476,7 @@ describe("Operating Hours — nothing applied while the page is still loading is
     await flush();
     expect(opsLoadFromServer).toHaveBeenCalledTimes(1);
 
-    const form = within(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" }));
+    const form = within(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르십시오" }));
     fireEvent.change(form.getByLabelText("오픈"), { target: { value: "07:00" } });
     fireEvent.change(form.getByLabelText("마감"), { target: { value: "19:00" } });
     fireEvent.click(form.getByRole("button", { name: "월" }));
@@ -514,7 +514,7 @@ describe("Operating Hours — nothing applied while the page is still loading is
  * was, and nothing in either answer saves or sends anything.
  */
 describe("Operating Hours — the help sheet does not drop unsaved edits", () => {
-  const QUESTION = "저장하지 않은 변경이 있어요";
+  const QUESTION = "저장하지 않은 변경이 있습니다";
   const MANUAL_PAGE = "매뉴얼 화면";
 
   function renderPageWithSheet() {
@@ -660,10 +660,10 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
   const SEND_ONE = /이 장치에 보내기$/;
   const SEND_ALL = /전체 전송$/;
   const PUSH = /서버로 전송$/;
-  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무' 스위치를 사용하세요.";
+  const ROW_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무' 스위치를 사용하십시오.";
   /** The server pane's message, under its table, for any day: matched on an element's own text. */
   const anyRowMessage = (content: string) => content.endsWith(ROW_MESSAGE);
-  const DEVICE_NOTE = /서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않아요/;
+  const DEVICE_NOTE = /서버 마스터 스케줄에 여는 시간과 닫는 시간이 같은 요일이 있어 장치로 보내지 않습니다/;
   const INVALID_DEVICE_NOTE = /서버 마스터 스케줄에 시간이 잘못된 요일/;
 
   /** Monday's row in the server pane — the one `월` label whose row holds time fields. */
@@ -714,7 +714,7 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     // Not 00:00–00:00 any more: the fields stay empty, flagged on one line right under the row, still an open day —
     // and every button that would write the row's last good hours is off.
     expect(mondayFields().map((field) => field.value)).toEqual(["", ""]);
-    expect(screen.getByText("오픈·마감: HH:MM 형식(00:00–23:59)으로 입력해 주세요")).toBeInTheDocument();
+    expect(screen.getByText("오픈·마감: HH:MM 형식(00:00–23:59)으로 입력해 주십시오")).toBeInTheDocument();
     // The device column keeps level with it: one spacer under its Monday row, none elsewhere.
     expect(screen.getAllByTestId("ops-device-bad-field-spacer")).toHaveLength(1);
     expect(within(mondayRow()).getByRole("switch")).toHaveAttribute("aria-checked", "false");
@@ -752,7 +752,7 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
   it("an equal pair typed into the weekday form never reaches the rows, so nothing is blocked", async () => {
     render(<OperatingHoursRoute />);
     await flush();
-    const form = within(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르세요" }));
+    const form = within(screen.getByRole("group", { name: "시간을 먼저 입력하고, 적용할 요일을 고르십시오" }));
 
     fireEvent.change(form.getByLabelText("오픈"), { target: { value: "00:00" } });
     fireEvent.change(form.getByLabelText("마감"), { target: { value: "00:00" } });
@@ -760,7 +760,7 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     await flush();
 
     expect(form.getByRole("button", { name: "선택한 요일에 적용" })).toBeDisabled();
-    expect(form.getByText(/여는 시간과 닫는 시간이 같아요/)).toBeInTheDocument();
+    expect(form.getByText(/여는 시간과 닫는 시간이 같습니다/)).toBeInTheDocument();
     // The form refuses before any row changes: Monday is as loaded, the writes stay on.
     expect(mondayFields().map((field) => field.value)).toEqual(["09:00", "22:00"]);
     expect(writeButton(PUSH)).toBeEnabled();

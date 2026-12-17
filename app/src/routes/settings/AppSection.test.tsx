@@ -96,7 +96,7 @@ describe("Settings — App section", () => {
       fireEvent.change(select, { target: { value: "Dark" } });
     });
 
-    expect(screen.getByText("프로그램을 다시 시작할까요?")).toBeInTheDocument();
+    expect(screen.getByText("프로그램을 다시 시작하시겠습니까?")).toBeInTheDocument();
   });
 
   it("the restart prompt says the mode was saved only while the save has not failed", async () => {
@@ -105,14 +105,14 @@ describe("Settings — App section", () => {
     await act(async () => {
       fireEvent.change(screen.getByLabelText("화면 모드"), { target: { value: "Dark" } });
     });
-    expect(screen.getByText(/화면 모드가 저장됐어요/)).toBeInTheDocument();
+    expect(screen.getByText(/화면 모드가 저장되었습니다/)).toBeInTheDocument();
 
     // The store reports the real save failure after the prompt opened (the IPC answers later).
     act(() => useThemeStore.setState({ lastSaveFailed: true }));
 
-    expect(screen.queryByText(/저장됐어요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/저장됐습니다/)).not.toBeInTheDocument();
     expect(screen.getByText(i18n.t("ThemeRestart_Content_SaveFailed"))).toBeInTheDocument();
-    expect(i18n.t("ThemeRestart_Content_SaveFailed")).toContain("저장하지 못했어요");
+    expect(i18n.t("ThemeRestart_Content_SaveFailed")).toContain("저장하지 못했습니다");
   });
 
   it("나중에 closes the restart prompt without restarting", async () => {
@@ -127,7 +127,7 @@ describe("Settings — App section", () => {
       fireEvent.click(screen.getByRole("button", { name: "나중에" }));
     });
 
-    expect(screen.queryByText("프로그램을 다시 시작할까요?")).not.toBeInTheDocument();
+    expect(screen.queryByText("프로그램을 다시 시작하시겠습니까?")).not.toBeInTheDocument();
     expect(relaunchMock).not.toHaveBeenCalled();
   });
 

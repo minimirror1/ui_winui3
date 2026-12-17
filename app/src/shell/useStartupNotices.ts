@@ -11,7 +11,7 @@ import { requestNavigation } from "./navigationRequest";
 export const LAST_SEEN_VERSION_KEY = "acc.lastSeenAppVersion";
 
 /**
- * After an update, one "v1.2.0로 업데이트했어요" toast whose 새 기능 보기 opens the release notes.
+ * After an update, one "v1.2.0로 업데이트했습니다" toast whose 새 기능 보기 opens the release notes.
  * The running version is then remembered, so the toast shows once per version; a first install
  * (nothing remembered yet) and a downgrade only remember it.
  */

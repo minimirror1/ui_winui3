@@ -59,8 +59,8 @@ describe("components — ErrorBoundary", () => {
     );
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByText("문제가 발생했어요")).toBeInTheDocument();
-    expect(screen.getByText("다른 메뉴로 이동하거나 다시 시도해 보세요.")).toBeInTheDocument();
+    expect(screen.getByText("문제가 발생했습니다")).toBeInTheDocument();
+    expect(screen.getByText("다른 메뉴로 이동하거나 다시 시도해 보십시오.")).toBeInTheDocument();
     expect(screen.queryByText("kaboom")).not.toBeInTheDocument();
 
     const details = screen.getByRole("button", { name: "자세히" });

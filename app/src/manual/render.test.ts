@@ -163,7 +163,7 @@ describe("renderTopic — guide blocks", () => {
     const ko = renderTopic("```guide\nid: no-such-guide\n```", "ko").html;
     const en = renderTopic("```guide\nid: no-such-guide\n```", "en").html;
 
-    expect(ko).toContain('<p class="manual-guide-missing" role="note">이 자리의 그림 안내를 불러오지 못했어요.');
+    expect(ko).toContain('<p class="manual-guide-missing" role="note">이 자리의 그림 안내를 불러오지 못했습니다.');
     expect(en).toContain("The illustrated guide for this spot could not be loaded.");
     expect(ko).toContain("no file manual/guides/no-such-guide.json");
     expect(ko).not.toContain("data-manual-guide");

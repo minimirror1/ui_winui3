@@ -221,7 +221,7 @@ describe("StopAllButton — nothing to stop", () => {
 
     const button = screen.getByRole("button", { name: /정지/ });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "연결된 장치가 없어요");
+    expect(button).toHaveAttribute("title", "연결된 장치가 없습니다");
 
     fireEvent.keyDown(document.body, { key: "Escape" });
     fireEvent.click(button);
@@ -369,7 +369,7 @@ describe("StopAllButton — count label and shortcut hint", () => {
 
     const dialog = screen.getByRole("dialog", { name: "전체 정지 확인" });
     expect(within(dialog).getByRole("button", { name: "3대 장치 정지" })).toBeInTheDocument();
-    expect(within(dialog).getByText("연결된 장치 3대의 동작을 바로 멈춰요. 계속할까요?")).toBeInTheDocument();
+    expect(within(dialog).getByText("연결된 장치 3대의 동작을 바로 멈춥니다. 계속하시겠습니까?")).toBeInTheDocument();
   });
 
   it("falls back to 전체 정지 with no devices", () => {
@@ -445,7 +445,7 @@ describe("StopAllButton — compact label below xl (t19-c11b)", () => {
 
     const button = screen.getByRole("button", { name: "전체 정지" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "연결된 장치가 없어요");
+    expect(button).toHaveAttribute("title", "연결된 장치가 없습니다");
     expect(within(button).getByTestId("stop-all-compact")).toHaveTextContent(/^$/);
   });
 });

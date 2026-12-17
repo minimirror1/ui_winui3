@@ -61,18 +61,18 @@ describe("Backend Settings — LocalPanel", () => {
 
     expect(compareMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("비교 결과")).toBeInTheDocument();
-    expect(screen.getByText("서버 값과 다른 로컬 설정이 있어요.")).toBeInTheDocument();
+    expect(screen.getByText("서버 값과 다른 로컬 설정이 있습니다.")).toBeInTheDocument();
     const matchRow = screen.getByText("StoreId: OK");
     expect(matchRow).toBeInTheDocument();
     expect(matchRow.className).toContain("text-muted-foreground");
     expect(matchRow.className).not.toContain("text-red-500");
 
-    const mismatchRow = screen.getByText("PcId: PC ID 값이 서버와 달라요. 서버: 'p1', 로컬: 'p2'");
+    const mismatchRow = screen.getByText("PcId: PC ID 값이 서버와 다릅니다. 서버: 'p1', 로컬: 'p2'");
     expect(mismatchRow).toBeInTheDocument();
     expect(mismatchRow.className).toContain("text-[var(--conn-critical)]");
     expect(mismatchRow.className).not.toContain("text-red-500");
     // The same translated sentence sits under the PC ID input; the English log text is never shown.
-    expect(screen.getByText("PC ID 값이 서버와 달라요. 서버: 'p1', 로컬: 'p2'")).toBeInTheDocument();
+    expect(screen.getByText("PC ID 값이 서버와 다릅니다. 서버: 'p1', 로컬: 'p2'")).toBeInTheDocument();
     expect(screen.queryByText(/differs from/)).not.toBeInTheDocument();
   });
 

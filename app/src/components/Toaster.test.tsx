@@ -53,7 +53,7 @@ describe("components — Toaster", () => {
     const statuses = screen.getAllByRole("status");
     // The info and success toasts have newer ones behind them, so they fold into "+2" (t19-c17b).
     expect(statuses.map((el) => el.textContent)).toEqual(["경고: check this"]);
-    expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
+    expect(screen.getByText("+2개 더 있습니다")).toBeInTheDocument();
   });
 
   it("auto-dismisses an info toast after 5 seconds", () => {
@@ -145,7 +145,7 @@ describe("components — Toaster", () => {
 
   it("folds the raw detail under a 자세히 disclosure, shown only once opened", () => {
     render(<Toaster />);
-    show("COM3 포트를 열 수 없어요.", {
+    show("COM3 포트를 열 수 없습니다.", {
       variant: "error",
       detail: "failed to open serial port COM3: Access is denied.",
     });
@@ -217,12 +217,12 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     expect(shown[0]).toContain("fourth");
     expect(shown[1]).toContain("third");
     expect(screen.queryByText("second")).not.toBeInTheDocument();
-    expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
+    expect(screen.getByText("+2개 더 있습니다")).toBeInTheDocument();
 
     const close = screen.getAllByRole("button", { name: "알림 닫기" })[0];
     fireEvent.click(close);
     expect(screen.getByText("second")).toBeInTheDocument();
-    expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+    expect(screen.getByText("+1개 더 있습니다")).toBeInTheDocument();
   });
 
   it("gives an older error a slot ahead of newer warnings and info: priority, then recency (t19-c18b)", () => {
@@ -240,7 +240,7 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("오류: port failed");
     // "warn one" waits; "fyi" is the newest, so it does not fold, but it ranks below both warnings.
     expect(screen.queryByText("fyi")).not.toBeInTheDocument();
-    expect(screen.getByText("+2개 더 있어요")).toBeInTheDocument();
+    expect(screen.getByText("+2개 더 있습니다")).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "알림 닫기" })[1]);
     expect(screen.getByText("warn one")).toBeInTheDocument();
@@ -254,7 +254,7 @@ describe("components — Toaster stacking (t19-c15b)", () => {
       render(<Toaster />);
       for (const name of ["a", "b", "c", "d"]) show(name, { variant: "warning" });
       expect(screen.getAllByRole("status")).toHaveLength(3);
-      expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+      expect(screen.getByText("+1개 더 있습니다")).toBeInTheDocument();
     } finally {
       window.matchMedia = original;
     }
@@ -271,11 +271,11 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     expect(screen.queryByText("saved")).not.toBeInTheDocument();
     expect(screen.getByText("note")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("port failed");
-    expect(screen.getByText("+1개 더 있어요")).toBeInTheDocument();
+    expect(screen.getByText("+1개 더 있습니다")).toBeInTheDocument();
 
     advance(2000);
     expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(["port failed", "note"]);
-    expect(screen.queryByText(/개 더 있어요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/개 더 있습니다/)).not.toBeInTheDocument();
 
     advance(60_000);
     expect(screen.getByRole("alert")).toHaveTextContent("port failed");
@@ -309,7 +309,7 @@ describe("components — Toaster stacking (t19-c15b)", () => {
     show("a", { variant: "error" });
     show("b", { variant: "error" });
     show("c", { variant: "error" });
-    const chip = screen.getByText("+1개 더 있어요");
+    const chip = screen.getByText("+1개 더 있습니다");
     const lastAlert = screen.getAllByRole("alert").at(-1)!;
     expect(lastAlert).not.toContainElement(chip);
     expect(chip.parentElement).toContainElement(lastAlert);

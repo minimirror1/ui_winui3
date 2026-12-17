@@ -41,7 +41,7 @@ describe("stores/toastStore", () => {
 
   it("keeps a detail that differs from the message and drops one that repeats it", () => {
     const { show } = useToastStore.getState();
-    show("포트를 열 수 없어요", { variant: "error", detail: "failed to open serial port COM3: Access is denied." });
+    show("포트를 열 수 없습니다", { variant: "error", detail: "failed to open serial port COM3: Access is denied." });
     show("same", { variant: "error", detail: "same" });
 
     expect(useToastStore.getState().toasts.map((t) => t.detail)).toEqual([
@@ -52,8 +52,8 @@ describe("stores/toastStore", () => {
 
   it("still de-duplicates a sticky toast by message + variant when it carries a detail", () => {
     const { show } = useToastStore.getState();
-    const first = show("장치가 응답하지 않아요", { variant: "error", detail: "No response from device." });
-    const second = show("장치가 응답하지 않아요", { variant: "error", detail: "No response from device." });
+    const first = show("장치가 응답하지 않습니다", { variant: "error", detail: "No response from device." });
+    const second = show("장치가 응답하지 않습니다", { variant: "error", detail: "No response from device." });
 
     expect(second).toBe(first);
     expect(useToastStore.getState().toasts).toHaveLength(1);
@@ -61,8 +61,8 @@ describe("stores/toastStore", () => {
 
   it("keeps two sticky toasts that share a friendly message but differ in detail", () => {
     const { show } = useToastStore.getState();
-    show("작업을 완료하지 못했어요", { variant: "error", detail: "check failed" });
-    show("작업을 완료하지 못했어요", { variant: "error", detail: "install failed" });
+    show("작업을 완료하지 못했습니다", { variant: "error", detail: "check failed" });
+    show("작업을 완료하지 못했습니다", { variant: "error", detail: "install failed" });
 
     expect(useToastStore.getState().toasts.map((t) => t.detail)).toEqual(["check failed", "install failed"]);
   });

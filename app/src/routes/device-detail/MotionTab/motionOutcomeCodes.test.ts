@@ -130,21 +130,21 @@ describe("motion outcome codes — drift guard", () => {
 
       // Must express that storage could not be confirmed.
       expect(koText, "ko pushUnconfirmed must say storage could not be confirmed").toMatch(
-        /확인하지 못했어요|확인 불가|확인되지 않/
+        /확인하지 못했습니다|확인 불가|확인되지 않/
       );
       expect(enText, "en pushUnconfirmed must say storage could not be confirmed").toMatch(
         /could not be confirmed|may or may not/i
       );
 
       // Must NOT flatly say "was not stored" (the file may or may not have been stored).
-      expect(koText, "ko pushUnconfirmed must not flatly say 저장되지 않았어요").not.toContain(
-        "저장되지 않았어요"
+      expect(koText, "ko pushUnconfirmed must not flatly say 저장되지 않았습니다").not.toContain(
+        "저장되지 않았습니다"
       );
       expect(enText, "en pushUnconfirmed must not flatly say 'not stored'").not.toMatch(/\bnot stored\b/i);
 
       // Must NOT claim the file was definitely saved.
       expect(koText, "ko pushUnconfirmed must not claim the file was saved").not.toMatch(
-        /저장되었어요|저장됐어요/
+        /저장되었습니다|저장됐습니다/
       );
       expect(enText, "en pushUnconfirmed must not claim the file was saved").not.toMatch(
         /\bwas\s+stored\b|\bwas\s+saved\b/i
@@ -158,7 +158,7 @@ describe("motion outcome codes — drift guard", () => {
       expect(koText, "DeviceDetail_Motion_pushNotStored missing from ko.json").toBeDefined();
       expect(enText, "DeviceDetail_Motion_pushNotStored missing from en.json").toBeDefined();
 
-      expect(koText, "ko pushNotStored must not claim the file was saved").not.toMatch(/저장되었어요|저장됐어요/);
+      expect(koText, "ko pushNotStored must not claim the file was saved").not.toMatch(/저장되었습니다|저장됐습니다/);
       expect(enText, "en pushNotStored must not claim the file was saved").not.toMatch(
         /\bwas\s+stored\b|\bwas\s+saved\b/i
       );

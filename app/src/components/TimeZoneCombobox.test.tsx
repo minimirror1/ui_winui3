@@ -64,7 +64,7 @@ describe("TimeZoneCombobox", () => {
     expect(options[0]).toHaveTextContent("미국 · 뉴욕 (UTC-5)");
     expect(options[0]).toHaveAttribute("aria-selected", "true");
     expect(input).toHaveAttribute("aria-activedescendant", options[0].id);
-    expect(screen.getByText(/개 더 있어요\. 계속 입력해 좁혀 보세요\./)).toBeInTheDocument();
+    expect(screen.getByText(/개 더 있습니다\. 계속 입력해 좁혀 보십시오\./)).toBeInTheDocument();
   });
 
   it("typing only a country lists that country's zones with their cities", () => {
@@ -149,8 +149,8 @@ describe("TimeZoneCombobox", () => {
     type(input, "qqqzzz");
 
     expect(screen.queryAllByRole("option")).toEqual([]);
-    expect(screen.getByText("일치하는 항목이 없어요")).toBeInTheDocument();
-    expect(input).toHaveAccessibleDescription("일치하는 항목이 없어요");
+    expect(screen.getByText("일치하는 항목이 없습니다")).toBeInTheDocument();
+    expect(input).toHaveAccessibleDescription("일치하는 항목이 없습니다");
   });
 
   it("Escape closes the list and restores the label without picking; blur does the same", () => {

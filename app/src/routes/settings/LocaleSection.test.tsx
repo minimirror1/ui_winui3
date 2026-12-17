@@ -310,7 +310,7 @@ describe("Settings — LocaleSection", () => {
       render(<LocaleSection />);
 
       const warning = await screen.findByRole("status");
-      expect(warning).toHaveTextContent("매장 지역과 시간대가 달라요");
+      expect(warning).toHaveTextContent("매장 지역과 시간대가 다릅니다");
       expect(warning).toHaveTextContent("매장 'LAB_4F' 지역: 대한민국 · UTC+09:00");
       expect(warning).toHaveTextContent(/이 PC 설정: 미국 · UTC-0[45]:00/);
       expect(screen.getByLabelText("국가 코드")).toHaveValue("US");
@@ -328,7 +328,7 @@ describe("Settings — LocaleSection", () => {
         fireEvent.blur(countryCode);
       });
 
-      expect(screen.getByRole("status")).toHaveTextContent("매장 지역과 시간대가 달라요");
+      expect(screen.getByRole("status")).toHaveTextContent("매장 지역과 시간대가 다릅니다");
       expect(useTimeSyncStore.getState().timeZoneId).toBe("America/New_York");
       settingsPatchMock.mockClear();
       getAppSettingsMock.mockResolvedValue(settings({ pingCountryCode: "US", pingTimeZoneId: "America/New_York" }));

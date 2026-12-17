@@ -143,7 +143,7 @@ describe("searchManual", () => {
     const hits = searchManual("ko", "밑줄 친");
 
     expect(hits.map((hit) => [hit.id, hit.anchor])).toEqual([["server-setup", "등록-마법사"]]);
-    expect(hits[0].snippet).toContain("밑줄 친 「찾는 매장이 없나요? 새 매장 만들기」");
+    expect(hits[0].snippet).toContain("밑줄 친 「찾는 매장이 없습니까? 새 매장 만들기」");
     expect(hits[0].snippet).not.toContain("server-wizard-store");
   });
 });

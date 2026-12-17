@@ -434,7 +434,7 @@ describe("HelpSheet", () => {
  * edits on screen the sheet asks first, and stays open underneath the question.
  */
 describe("HelpSheet — unsaved operating-hours edits", () => {
-  const CONFIRM_TITLE = "저장하지 않은 변경이 있어요";
+  const CONFIRM_TITLE = "저장하지 않은 변경이 있습니다";
   /** The NOTE at the top of the operating-hours topic: a `manual:` link to its own send section. */
   const NOTE_LINK = '[data-manual-link="operating-hours"][data-manual-anchor="장치에-보내기"]';
 
@@ -488,7 +488,7 @@ describe("HelpSheet — unsaved operating-hours edits", () => {
 
     const dialog = screen.getByRole("dialog", { name: CONFIRM_TITLE });
     expect(
-      within(dialog).getByText("이동하면 서버로 전송하지 않은 운영시간 수정 내용이 사라져요. 이동할까요?"),
+      within(dialog).getByText("이동하면 서버로 전송하지 않은 운영시간 수정 내용이 사라집니다. 이동하시겠습니까?"),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "이동" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "취소" })).toBeInTheDocument();

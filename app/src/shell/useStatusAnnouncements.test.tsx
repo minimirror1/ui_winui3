@@ -117,9 +117,9 @@ describe("StatusAnnouncer / announce()", () => {
   it("skips a message a toast already shows", () => {
     render(<Harness />);
     act(() => {
-      useToastStore.getState().show("COM3에 연결됐어요", { variant: "success" });
+      useToastStore.getState().show("COM3에 연결됐습니다", { variant: "success" });
     });
-    act(() => announce("COM3에 연결됐어요"));
+    act(() => announce("COM3에 연결됐습니다"));
     advance(ANNOUNCE_CLEAR_MS);
     expect(spoken).toEqual([]);
   });
@@ -151,14 +151,14 @@ describe("useStatusAnnouncements — serial link", () => {
       set(useConnectionStore, { status: disconnected() });
     }
     settle();
-    expect(spoken).toEqual(["장치 연결이 끊겼어요"]);
+    expect(spoken).toEqual(["장치 연결이 끊겼습니다"]);
   });
 
   it("announces a connect with the port name (no toast, e.g. the startup auto-connect)", () => {
     render(<Harness />);
     set(useConnectionStore, { status: connected("COM7") });
     settle();
-    expect(spoken).toEqual(["COM7에 연결됐어요"]);
+    expect(spoken).toEqual(["COM7에 연결됐습니다"]);
   });
 
   it("names the requested port, like the connect toast, when the status carries no port name", () => {
@@ -168,7 +168,7 @@ describe("useStatusAnnouncements — serial link", () => {
       lastConnect: { port: "COM5", baudRate: 115_200, virtualMode: false },
     });
     settle();
-    expect(spoken).toEqual(["COM5에 연결됐어요"]);
+    expect(spoken).toEqual(["COM5에 연결됐습니다"]);
   });
 
   it("says the user disconnected, not that the link was lost, after 연결 해제", async () => {
@@ -181,7 +181,7 @@ describe("useStatusAnnouncements — serial link", () => {
     });
     settle();
 
-    expect(spoken).toEqual(["연결을 해제했어요"]);
+    expect(spoken).toEqual(["연결을 해제했습니다"]);
     expect(useToastStore.getState().toasts).toEqual([]);
   });
 
@@ -205,19 +205,19 @@ describe("useStatusAnnouncements — serial link", () => {
     });
     settle();
 
-    expect(spoken).toEqual(["연결을 해제했어요", "COM3에 연결됐어요", "장치 연결이 끊겼어요"]);
+    expect(spoken).toEqual(["연결을 해제했습니다", "COM3에 연결됐습니다", "장치 연결이 끊겼습니다"]);
   });
 
   it("does not repeat a connect or an unexpected drop that already raised a toast", () => {
     render(<Harness />);
     act(() => {
       useConnectionStore.setState({ status: connected("COM3") });
-      useToastStore.getState().show("COM3에 연결됐어요", { variant: "success" });
+      useToastStore.getState().show("COM3에 연결됐습니다", { variant: "success" });
     });
     settle();
     act(() => useConnectionStore.getState().applyConnectionChanged(disconnected()));
     settle();
-    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain("장치 연결이 끊겼어요");
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain("장치 연결이 끊겼습니다");
     expect(spoken).toEqual([]);
   });
 
@@ -227,7 +227,7 @@ describe("useStatusAnnouncements — serial link", () => {
     set(useConnectionStore, { error: connectError("Access is denied."), lastConnect });
     settle();
     expect(spoken).toHaveLength(1);
-    expect(spoken[0]).toMatch(/^COM3 포트에 연결하지 못했어요\. /);
+    expect(spoken[0]).toMatch(/^COM3 포트에 연결하지 못했습니다\. /);
 
     // A retry that fails the same way is a new event.
     set(useConnectionStore, { connecting: true });
@@ -257,7 +257,7 @@ describe("useStatusAnnouncements — serial link", () => {
     advance(400);
     set(useConnectionStore, { status: disconnected() });
     settle();
-    expect(spoken).toEqual(["장치 연결이 끊겼어요"]);
+    expect(spoken).toEqual(["장치 연결이 끊겼습니다"]);
   });
 
   it("never announces serial or server traffic activity", () => {
@@ -292,11 +292,11 @@ describe("useStatusAnnouncements — server", () => {
     settle();
     online(false);
     settle();
-    expect(spoken).toEqual(["서버 연결이 끊겼어요"]);
+    expect(spoken).toEqual(["서버 연결이 끊겼습니다"]);
 
     for (let i = 0; i < 5; i += 1) online(true);
     settle();
-    expect(spoken).toEqual(["서버 연결이 끊겼어요", "서버에 다시 연결됐어요"]);
+    expect(spoken).toEqual(["서버 연결이 끊겼습니다", "서버에 다시 연결됐습니다"]);
   });
 });
 
@@ -311,11 +311,11 @@ describe("useStatusAnnouncements — time sync", () => {
     settle();
     set(useTimeSyncStore, { status: timeSync(false, "dns") }); // still failed
     settle();
-    expect(spoken).toEqual(["시간 동기화에 실패했어요"]);
+    expect(spoken).toEqual(["시간 동기화에 실패했습니다"]);
 
     set(useTimeSyncStore, { status: timeSync(true) });
     settle();
-    expect(spoken).toEqual(["시간 동기화에 실패했어요", "시간 동기화가 다시 됐어요"]);
+    expect(spoken).toEqual(["시간 동기화에 실패했습니다", "시간 동기화가 다시 됐습니다"]);
 
     act(() => {
       for (let i = 0; i < 10; i += 1) useTimeSyncStore.getState().tick();
@@ -330,7 +330,7 @@ describe("useStatusAnnouncements — motion transfer", () => {
     render(<Harness />);
     set(useMotionTransferStore, { active: activeTransfer(), lastFinished: null });
     settle();
-    expect(spoken).toEqual(["모션 파일 'clip.bin' 전송을 시작했어요."]);
+    expect(spoken).toEqual(["모션 파일 'clip.bin' 전송을 시작했습니다."]);
 
     for (let i = 1; i <= 10; i += 1) {
       act(() =>
@@ -348,7 +348,7 @@ describe("useStatusAnnouncements — motion transfer", () => {
       lastFinished: { direction: "push", name: "clip.bin", outcome: "failed" },
     });
     settle();
-    expect(spoken[1]).toBe("모션 파일 'clip.bin' 작업을 끝내지 못했어요. 모션 파일 탭에서 원인을 확인하세요.");
+    expect(spoken[1]).toBe("모션 파일 'clip.bin' 작업을 끝내지 못했습니다. 모션 파일 탭에서 원인을 확인하십시오.");
   });
 
   it("announces a quick second transfer of the same file that started and finished inside the window", () => {
@@ -361,6 +361,6 @@ describe("useStatusAnnouncements — motion transfer", () => {
       lastFinished: { direction: "push", name: "clip.bin", outcome: "ok" },
     });
     settle();
-    expect(spoken).toEqual(["모션 파일 'clip.bin' 작업이 끝났어요. 모션 파일 탭에서 결과를 확인하세요."]);
+    expect(spoken).toEqual(["모션 파일 'clip.bin' 작업이 끝났습니다. 모션 파일 탭에서 결과를 확인하십시오."]);
   });
 });

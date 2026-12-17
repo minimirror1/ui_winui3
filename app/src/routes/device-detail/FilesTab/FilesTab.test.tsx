@@ -78,7 +78,7 @@ describe("FilesTab", () => {
   it("shows the restored tree and the listing's status line, directories collapsed", () => {
     render(<FilesTab deviceId={3} />);
 
-    expect(screen.getByText("파일 2개를 불러왔어요.")).toBeInTheDocument();
+    expect(screen.getByText("파일 2개를 불러왔습니다.")).toBeInTheDocument();
     expect(screen.getByRole("treeitem", { name: /Setting/ })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -140,7 +140,7 @@ describe("FilesTab", () => {
     await openTheFile();
 
     expect(screen.getByRole("alert")).toHaveTextContent("저장 차단됨");
-    expect(screen.getByRole("alert")).toHaveTextContent("11바이트 중 3바이트만 받았어요");
+    expect(screen.getByRole("alert")).toHaveTextContent("11바이트 중 3바이트만 받았습니다");
     expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
     // 내용은 보여준다 — 막는 것은 쓰기뿐이다.
     expect(screen.getByLabelText("파일 내용")).toHaveValue("Val");
@@ -206,7 +206,7 @@ describe("FilesTab", () => {
     saveFile.mockResolvedValue({
       success: false,
       statusMessage: "Failed to save file: 이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다.",
-      errorDetail: "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하세요.",
+      errorDetail: "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하십시오.",
       confirmedPath: "",
       outcome: "refusedTruncated",
     });
@@ -219,7 +219,7 @@ describe("FilesTab", () => {
 
     expect(
       screen.getByText(
-        "Setting/MT_ST.TXT 파일을 온전히 읽은 기록이 없어 저장하지 않았어요. 파일을 다시 불러온 뒤 저장해 주세요.",
+        "Setting/MT_ST.TXT 파일을 온전히 읽은 기록이 없어 저장하지 않았습니다. 파일을 다시 불러온 뒤 저장해 주십시오.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/저장을 거부했습니다/)).not.toBeInTheDocument();
@@ -243,7 +243,7 @@ describe("FilesTab", () => {
 
     await openTheFile();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("온전한지 확인할 수 없어요. 저장을 막았어요.");
+    expect(screen.getByRole("alert")).toHaveTextContent("온전한지 확인할 수 없습니다. 저장을 막았습니다.");
     expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "검증" })).toBeEnabled();
   });
@@ -259,7 +259,7 @@ describe("FilesTab", () => {
     });
 
     expect(saveFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", "Value=1200", "token");
-    expect(screen.getByText("Setting/MT_ST.TXT 파일을 저장했어요.")).toBeInTheDocument();
+    expect(screen.getByText("Setting/MT_ST.TXT 파일을 저장했습니다.")).toBeInTheDocument();
   });
 
   it("opens the verification dialog with the device's verdict and closes it again", async () => {
@@ -279,7 +279,7 @@ describe("FilesTab", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("검증 결과");
-    expect(dialog).toHaveTextContent("장치에 있는 파일과 내용이 같아요.");
+    expect(dialog).toHaveTextContent("장치에 있는 파일과 내용이 같습니다.");
 
     fireEvent.click(screen.getByRole("button", { name: "확인" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -314,7 +314,7 @@ describe("FilesTab", () => {
       errorDetail: "",
       motionDataCount: 0,
     };
-    const BUSY = "파일을 불러오거나 저장·검증하는 중이에요. 끝나면 새로고침할 수 있어요.";
+    const BUSY = "파일을 불러오거나 저장·검증하는 중입니다. 끝나면 새로고침할 수 있습니다.";
     const refresh = () => screen.getByRole("button", { name: "새로고침" });
 
     /** A promise the test settles by hand, to hold an IPC call in flight. */
@@ -486,7 +486,7 @@ describe("FilesTab", () => {
       useConnectionStore.setState(connectionInitialState);
       render(<FilesTab deviceId={3} />);
 
-      const reason = "장치와 연결돼 있지 않아요. 연결 화면에서 포트를 골라 먼저 연결해 주세요.";
+      const reason = "장치와 연결돼 있지 않습니다. 연결 화면에서 포트를 골라 먼저 연결해 주십시오.";
       expect(refresh()).toBeDisabled();
       expect(refresh()).toHaveAttribute("title", reason);
       expect(refresh()).toHaveAccessibleDescription(reason);

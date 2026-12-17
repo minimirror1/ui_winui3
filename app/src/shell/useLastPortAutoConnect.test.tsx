@@ -97,7 +97,7 @@ describe("useLastPortAutoConnect", () => {
     expect(deviceScanMock).toHaveBeenCalledWith(1, 10);
   });
 
-  it("connects silently — the startup auto-connect shows no 연결됐어요 toast", async () => {
+  it("connects silently — the startup auto-connect shows no 연결됐습니다 toast", async () => {
     useToastStore.setState({ toasts: [] });
     getAppSettingsMock.mockResolvedValue(settings({}));
     listSerialPortsMock.mockResolvedValue(["COM3"]);
@@ -110,7 +110,7 @@ describe("useLastPortAutoConnect", () => {
     });
 
     expect(serialConnectMock).toHaveBeenCalledTimes(1);
-    expect(useToastStore.getState().toasts.map((toast) => toast.message)).not.toContain("COM3에 연결됐어요");
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).not.toContain("COM3에 연결됐습니다");
     expect(useToastStore.getState().toasts.filter((toast) => toast.variant === "success")).toEqual([]);
   });
 

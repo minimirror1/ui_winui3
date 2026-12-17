@@ -220,7 +220,7 @@ describe("ManualTopicPage", () => {
     const marks = prose.querySelectorAll("mark.manual-search-mark");
     expect(marks.length).toBeGreaterThan(3);
     expect(Array.from(marks).every((mark) => mark.textContent === "시간대")).toBe(true);
-    expect(screen.getByText("본문에서 「시간대」 검색어를 강조하고 있어요")).toBeInTheDocument();
+    expect(screen.getByText("본문에서 「시간대」 검색어를 강조하고 있습니다")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "검색어 강조 끄기" }));
 
@@ -238,14 +238,14 @@ describe("ManualTopicPage", () => {
     expect(document.querySelector(".manual-prose mark")).toBeNull();
   });
 
-  it("no results shows 「검색 결과가 없어요」 with suggestions that search", () => {
+  it("no results shows 「검색 결과가 없습니다」 with suggestions that search", () => {
     renderAt("/manual/getting-started");
     const nav = screen.getByRole("navigation", { name: "매뉴얼" });
     const input = within(nav).getByRole("combobox");
 
     fireEvent.change(input, { target: { value: "xyzzyq" } });
 
-    expect(within(nav).getByText("검색 결과가 없어요")).toBeInTheDocument();
+    expect(within(nav).getByText("검색 결과가 없습니다")).toBeInTheDocument();
     expect(within(nav).queryByRole("listbox")).not.toBeInTheDocument();
     fireEvent.click(within(nav).getByRole("button", { name: "업데이트" }));
 
@@ -259,7 +259,7 @@ describe("ManualTopicPage", () => {
 
     fireEvent.change(within(nav).getByRole("combobox"), { target: { value: "cut power" } });
 
-    expect(within(nav).getByText(/영어 매뉴얼에서 찾은 결과예요/)).toBeInTheDocument();
+    expect(within(nav).getByText(/영어 매뉴얼에서 찾은 결과입니다/)).toBeInTheDocument();
     expect(within(nav).getAllByRole("option")[0]).toHaveTextContent(getTopic("ko", "device-power")!.title);
   });
 

@@ -69,14 +69,14 @@ describe("Backend Settings — ServerPanel", () => {
       await useBackendSettingsStore.getState().selectCountryCode("KR");
     });
 
-    expect(screen.getByText("이 나라에 등록된 매장이 없어요.")).toBeInTheDocument();
+    expect(screen.getByText("이 나라에 등록된 매장이 없습니다.")).toBeInTheDocument();
   });
 
   it("no longer carries the registration wizard or its country-code gate (§D.3)", () => {
     render(<ServerPanel />);
 
     expect(screen.queryByRole("button", { name: "등록 마법사 열기" })).not.toBeInTheDocument();
-    expect(screen.queryByText("등록하려면 먼저 국가 코드를 선택하세요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("등록하려면 먼저 국가 코드를 선택하십시오.")).not.toBeInTheDocument();
   });
 
   async function typeCountry(text: string, andLeave = true) {

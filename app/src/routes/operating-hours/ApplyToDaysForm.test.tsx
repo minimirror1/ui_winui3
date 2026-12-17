@@ -35,7 +35,7 @@ const WEEK: OpsServerDay[] = [
   { dayKey: "SUN", openMinutes: 540, closeMinutes: 1320, isClosed: true },
 ];
 
-const FORM_TITLE = "시간을 먼저 입력하고, 적용할 요일을 고르세요";
+const FORM_TITLE = "시간을 먼저 입력하고, 적용할 요일을 고르십시오";
 const CLOSED_SWITCH = "휴무로 적용";
 
 function form() {
@@ -261,7 +261,7 @@ describe("ApplyToDaysForm — enter the time first, then pick the days", () => {
  * a message points at the "휴무로 적용" switch, and nothing closes the days on the operator's behalf.
  */
 describe("ApplyToDaysForm — two equal times are not a time", () => {
-  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하십시오.";
 
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
@@ -387,7 +387,7 @@ describe("ApplyToDaysForm — two equal times are not a time", () => {
  */
 describe("ApplyToDaysForm — refuses hours that cannot be sent (T17-2)", () => {
   const INVALID_HOURS = koJson.OperatingHours_Error_InvalidHours;
-  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하십시오.";
 
   beforeEach(() => {
     useOperatingHoursStore.getState().reset();
@@ -592,9 +592,9 @@ describe("the equal-times strings", () => {
  * chips are its own state, not rows a landing load would replace, so they stay open.
  */
 describe("ApplyToDaysForm — held off while a load or a save is replacing the rows", () => {
-  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없어요.";
-  const PUSHING_REASON = "서버로 전송하는 중에는 적용할 수 없어요.";
-  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같아요. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하세요.";
+  const LOADING_REASON = "서버에서 불러오는 중에는 적용할 수 없습니다.";
+  const PUSHING_REASON = "서버로 전송하는 중에는 적용할 수 없습니다.";
+  const EQUAL_TIMES_MESSAGE = "여는 시간과 닫는 시간이 같습니다. 휴무로 지정하려면 '휴무로 적용' 스위치를 사용하십시오.";
   const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
   const IN_FLIGHT = [
     ["a load", { loadStatus: "loading" }, LOADING_REASON],
@@ -1138,7 +1138,7 @@ describe("ApplyToDaysForm — per-field message for text that is not a time (q10
     fireEvent.change(open, { target: { value: "2500" } });
     fireEvent.blur(open);
 
-    const message = form().getByText("HH:MM 형식(00:00–23:59)으로 입력해 주세요");
+    const message = form().getByText("HH:MM 형식(00:00–23:59)으로 입력해 주십시오");
     expect(describedByIds(open)).toEqual([message.id]);
     expect(open.closest("div")!.parentElement).toContainElement(message);
     expect(describedByIds(form().getByLabelText("마감"))).toEqual([]);

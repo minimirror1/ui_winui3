@@ -73,13 +73,13 @@ describe("motionResultText — Korean (default)", () => {
 
     it("pushUnconfirmed → Korean storage-not-confirmed warning", () => {
       const text = pushResultText(push("pushUnconfirmed"), i18n.t);
-      expect(text).toContain("확인하지 못했어요");
-      expect(text).not.toContain("저장되지 않았어요");
+      expect(text).toContain("확인하지 못했습니다");
+      expect(text).not.toContain("저장되지 않았습니다");
     });
 
     it("pushNotStored → Korean not-stored", () => {
       const text = pushResultText(push("pushNotStored"), i18n.t);
-      expect(text).toContain("저장되지 않았어요");
+      expect(text).toContain("저장되지 않았습니다");
     });
 
     it("pushCrcMismatch → Korean CRC mismatch failure", () => {
@@ -90,7 +90,7 @@ describe("motionResultText — Korean (default)", () => {
     it("pushCancelled → Korean cancelled not-stored", () => {
       const text = pushResultText(push("pushCancelled"), i18n.t);
       expect(text).toContain("취소");
-      expect(text).toContain("저장되지 않았어요");
+      expect(text).toContain("저장되지 않았습니다");
     });
 
     it("pushValidationFailed → interpolates errorDetail", () => {
@@ -159,12 +159,12 @@ describe("motionResultText — Korean (default)", () => {
       const dto = listing("listingOk", { files: [{ name: "a.bin", size: 1, path: "Motion/a.bin" }, { name: "b.bin", size: 2, path: "Motion/b.bin" }] });
       const text = listingStatusText(dto, i18n.t);
       expect(text).toContain("2");
-      expect(text).toContain("불러왔어요");
+      expect(text).toContain("불러왔습니다");
     });
 
     it("listingEmpty → Korean no-files", () => {
       const text = listingStatusText(listing("listingEmpty"), i18n.t);
-      expect(text).toContain("없어요");
+      expect(text).toContain("없습니다");
     });
 
     it("listingFailed → Korean failure with detail", () => {

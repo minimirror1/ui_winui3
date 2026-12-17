@@ -179,7 +179,7 @@ describe("ScanDialog", () => {
     expect(mockWriteText).toHaveBeenCalledTimes(1);
     expect(mockWriteText.mock.calls[0][0]).toContain("ID 3 조회 중…");
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "로그를 복사했어요" }),
+      expect.objectContaining({ message: "로그를 복사했습니다" }),
     ]);
   });
 
@@ -217,7 +217,7 @@ describe("ScanDialog", () => {
 
     fireEvent.change(screen.getByLabelText("시작 ID"), { target: { value: "0" } });
 
-    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주세요.")).toBeInTheDocument();
+    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주십시오.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();
   });
 
@@ -231,11 +231,11 @@ describe("ScanDialog", () => {
     expect(endInput).toHaveAttribute("max", "254");
 
     fireEvent.change(endInput, { target: { value: "255" } });
-    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주세요.")).toBeInTheDocument();
+    expect(screen.getByText("장치 번호는 1~254 사이로 입력해 주십시오.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();
 
     fireEvent.change(endInput, { target: { value: "254" } });
-    expect(screen.queryByText("장치 번호는 1~254 사이로 입력해 주세요.")).not.toBeInTheDocument();
+    expect(screen.queryByText("장치 번호는 1~254 사이로 입력해 주십시오.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeEnabled();
   });
 
@@ -246,7 +246,7 @@ describe("ScanDialog", () => {
     fireEvent.change(screen.getByLabelText("시작 ID"), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText("끝 ID"), { target: { value: "1" } });
 
-    expect(screen.getByText("시작 ID는 끝 ID보다 클 수 없어요")).toBeInTheDocument();
+    expect(screen.getByText("시작 ID는 끝 ID보다 클 수 없습니다")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "검색 시작" })).toBeDisabled();
   });
 
@@ -396,7 +396,7 @@ describe("ScanDialog", () => {
   it("shows a Start failure as an inline alert while open, and keeps the strip toast silent", async () => {
     mockDeviceScan.mockImplementation(async () => {
       // What `ipc/invoke.ts` does on a failed command: toast, then rethrow.
-      useToastStore.getState().show("포트를 열 수 없어요", { variant: "error", detail: "raw port error" });
+      useToastStore.getState().show("포트를 열 수 없습니다", { variant: "error", detail: "raw port error" });
       throw new Error("raw port error");
     });
     render(
@@ -412,11 +412,11 @@ describe("ScanDialog", () => {
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent("포트를 열 수 없어요");
+    expect(alerts[0]).toHaveTextContent("포트를 열 수 없습니다");
     expect(alerts[0].closest("[data-dialog-body]")).not.toBeNull();
     // The toast is still listed in the strip (for after the dialog closes) but not as a live region.
     expect(useToastStore.getState().toasts).toMatchObject([{ variant: "error", silent: true }]);
-    expect(document.querySelector("[data-toaster] [data-silent]")).toHaveTextContent("포트를 열 수 없어요");
+    expect(document.querySelector("[data-toaster] [data-silent]")).toHaveTextContent("포트를 열 수 없습니다");
 
     // Dismissible; a retry clears it first and a repeat failure shows it again (even though the toast dedupes).
     fireEvent.click(screen.getByRole("button", { name: "오류 닫기" }));

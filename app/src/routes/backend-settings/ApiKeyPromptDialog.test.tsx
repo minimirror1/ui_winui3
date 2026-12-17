@@ -135,7 +135,7 @@ describe("ApiKeyPromptDialog", () => {
 
     expect(onClose).not.toHaveBeenCalled();
     const errorText = screen.getByText(
-      "API 키를 안전하게 저장하거나 읽지 못했어요. 앱을 다시 시작한 뒤 다시 시도해 보세요.",
+      "API 키를 안전하게 저장하거나 읽지 못했습니다. 앱을 다시 시작한 뒤 다시 시도해 보십시오.",
     );
     expect(errorText).toBeInTheDocument();
     expect(errorText.className).toContain("text-[var(--conn-critical)]");

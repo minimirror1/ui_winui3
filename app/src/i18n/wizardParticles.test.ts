@@ -21,19 +21,19 @@ describe("wizard copy keeps user names away from consonant-dependent particles",
     expect(
       offenders({
         RegWizard_A: "{{store}} 매장에 {{pc}}라는 이름으로",
-        RegWizard_B: "'{{name}}'은 그대로 남아요",
+        RegWizard_B: "'{{name}}'은 그대로 남습니다",
         RegWizard_C: "{{pc}}(으)로 등록",
-        RegStatus_D: "\"{{query}}\"를 찾았어요",
+        RegStatus_D: "\"{{query}}\"를 찾았습니다",
         RegWizard_E: "{{name}}의 서버 오브제",
-        RegWizard_F: "'{{name}}' 매장이 이미 있어요",
+        RegWizard_F: "'{{name}}' 매장이 이미 있습니다",
         RegWizard_G: "매장: '{{store}}' · PC 이름: '{{pc}}'",
         Other_H: "{{name}}을",
       }),
     ).toEqual([
       "RegWizard_A: {{store}} 매장에 {{pc}}라는 이름으로",
-      "RegWizard_B: '{{name}}'은 그대로 남아요",
+      "RegWizard_B: '{{name}}'은 그대로 남습니다",
       "RegWizard_C: {{pc}}(으)로 등록",
-      "RegStatus_D: \"{{query}}\"를 찾았어요",
+      "RegStatus_D: \"{{query}}\"를 찾았습니다",
     ]);
   });
 

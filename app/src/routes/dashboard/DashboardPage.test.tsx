@@ -95,7 +95,7 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(
-      screen.getByRole("heading", { level: 2, name: "아직 USB 수신기에 연결하지 않았어요" }),
+      screen.getByRole("heading", { level: 2, name: "아직 USB 수신기에 연결하지 않았습니다" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "장치 찾기" })).not.toBeInTheDocument();
 
@@ -118,10 +118,10 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(
-      screen.getByRole("heading", { level: 2, name: "연결됐어요. 이제 장치를 찾아볼까요?" }),
+      screen.getByRole("heading", { level: 2, name: "연결됐습니다. 이제 장치를 찾아보시겠습니까?" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/1~254/)).toBeInTheDocument();
-    expect(screen.queryByText("아직 USB 수신기에 연결하지 않았어요")).not.toBeInTheDocument();
+    expect(screen.queryByText("아직 USB 수신기에 연결하지 않았습니다")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("시작 ID")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "장치 찾기" }));
@@ -157,7 +157,7 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.getAllByTestId("device-card-skeleton")).toHaveLength(3);
-    expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중이에요… 1/3" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중입니다… 1/3" })).toBeInTheDocument();
     // The toolbar scan button carries the busy state too (t19-c16b).
     const scanButton = screen.getByRole("button", { name: "장치 검색" });
     expect(scanButton).toBeDisabled();
@@ -182,7 +182,7 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    expect(screen.queryByText(/장치를 찾는 중이에요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/장치를 찾는 중입니다/)).not.toBeInTheDocument();
   });
 
   it("opens the dialog and starts a scan from '검색 시작' without throwing when device_scan rejects", async () => {
@@ -244,7 +244,7 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.getByTestId("missing-device-card")).toHaveTextContent("Left Arm");
-    const line = screen.getByText("저장된 장치 1대 중 0대가 응답했어요");
+    const line = screen.getByText("저장된 장치 1대 중 0대가 응답했습니다");
     expect(line).toHaveAttribute("title", "저장 1 · 검색 0 · 일치 0 · 누락 1 · 추가 0");
     expect(screen.queryByText(/저장 1 · 검색 0/)).not.toBeInTheDocument();
   });
@@ -283,7 +283,7 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     expect(screen.queryByText(/저장 1 · 검색/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/응답했어요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/응답했습니다/)).not.toBeInTheDocument();
   });
 
   it("shows the missing-devices banner when a saved device is not on the grid", async () => {
@@ -303,7 +303,7 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았어요");
+    expect(screen.getByRole("status")).toHaveTextContent("저장된 장치 1대가 검색되지 않았습니다");
   });
 
   describe("saved devices while a scan is running (scan-miss)", () => {
@@ -332,12 +332,12 @@ describe("DashboardPage", () => {
       renderDashboard();
       await flushIpc();
 
-      expect(screen.queryByText(/검색되지 않았어요/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/검색되지 않았습니다/)).not.toBeInTheDocument();
       expect(screen.queryByTestId("missing-device-card")).not.toBeInTheDocument();
       expect(screen.queryByText(/응답 없음/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/응답했어요/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/응답했습니다/)).not.toBeInTheDocument();
       expect(screen.getByRole("progressbar")).toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중이에요… 0/10" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "장치를 찾는 중입니다… 0/10" })).toBeInTheDocument();
       expect(screen.getAllByTestId("device-card-skeleton")).toHaveLength(10);
     });
 
@@ -350,7 +350,7 @@ describe("DashboardPage", () => {
       await flushIpc();
       act(() => useDeviceStore.setState({ isScanning: false, scanProgress: null }));
 
-      expect(screen.getByText(/저장된 장치 1대가 검색되지 않았어요/)).toBeInTheDocument();
+      expect(screen.getByText(/저장된 장치 1대가 검색되지 않았습니다/)).toBeInTheDocument();
       expect(screen.getByTestId("missing-device-card")).toHaveTextContent("Front Door");
     });
 
@@ -370,7 +370,7 @@ describe("DashboardPage", () => {
         }),
       );
 
-      expect(screen.queryByText(/검색되지 않았어요/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/검색되지 않았습니다/)).not.toBeInTheDocument();
       expect(screen.queryByTestId("missing-device-card")).not.toBeInTheDocument();
       expect(screen.getByText("Front Door")).toBeInTheDocument();
     });
@@ -396,7 +396,7 @@ describe("DashboardPage", () => {
 
       expect(screen.getByText("Front Door")).toBeInTheDocument();
       expect(screen.queryByTestId("missing-device-card")).not.toBeInTheDocument();
-      expect(screen.queryByText(/검색되지 않았어요/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/검색되지 않았습니다/)).not.toBeInTheDocument();
       expect(screen.queryByText("Back Door")).not.toBeInTheDocument();
     });
   });
@@ -528,7 +528,7 @@ describe("DashboardPage", () => {
 
     expect(
       screen.getByText(
-        "저장 목록을 읽을 수 없어요: 저장 장치 목록 파일이 손상됐어요. 목록을 다시 편집해 저장해 주세요.",
+        "저장 목록을 읽을 수 없습니다: 저장 장치 목록 파일이 손상됐습니다. 목록을 다시 편집해 저장해 주십시오.",
       ),
     ).toBeInTheDocument();
     // The raw backend text stays one click away, not in the sentence.

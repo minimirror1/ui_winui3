@@ -99,15 +99,15 @@ describe("LegacyImportDialog", () => {
     render(<LegacyImportDialog enabled />);
     const dialog = await findDialog();
 
-    expect(within(dialog).getByText(/설정을 찾았어요\. 가져올까요\?/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/설정을 찾았습니다\. 가져오시겠습니까\?/)).toBeInTheDocument();
     const rows = within(dialog).getAllByRole("row");
     expect(rows).toHaveLength(ENTRIES.length + 1);
-    expect(within(dialog).getByRole("row", { name: /COM 포트 COM7 가져와요/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("row", { name: /COM 포트 COM7 가져옵니다/ })).toBeInTheDocument();
     expect(within(dialog).getByRole("row", { name: /테마 Dark 현재 값 유지/ })).toBeInTheDocument();
-    expect(within(dialog).getByRole("row", { name: /가상 모드 꺼짐 이미 같아요/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("row", { name: /가상 모드 꺼짐 이미 같습니다/ })).toBeInTheDocument();
     expect(within(dialog).getByText("••••")).toBeInTheDocument();
     expect(within(dialog).getByRole("row", { name: /API 키 .*다시 입력/ })).toBeInTheDocument();
-    expect(within(dialog).getByText(/설정에서 직접 입력할 수 있어요/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/설정에서 직접 입력할 수 있습니다/)).toBeInTheDocument();
   });
 
   it("waits until enabled (the boot API-key prompt goes first)", async () => {
@@ -162,11 +162,11 @@ describe("LegacyImportDialog", () => {
     applyMock.mockResolvedValue(result());
     render(<LegacyImportDialog enabled />);
     const dialog = await findDialog();
-    expect(within(dialog).queryByText(/구 버전 앱을 이 PC에서 제거할까요\?/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/구 버전 앱을 이 PC에서 제거하시겠습니까\?/)).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "가져오기" }));
 
-    expect(await screen.findByText("설정을 가져왔어요")).toBeInTheDocument();
+    expect(await screen.findByText("설정을 가져왔습니다")).toBeInTheDocument();
     expect(applyMock).toHaveBeenCalledTimes(1);
     expect(declineMock).not.toHaveBeenCalled();
     expect(hydrates.theme).toHaveBeenCalled();
@@ -174,8 +174,8 @@ describe("LegacyImportDialog", () => {
     expect(hydrates.time).toHaveBeenCalled();
     expect(screen.getByText("가져옴 2개 · 현재 값 유지 1개 · 이미 같음 1개")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /API 키 .*다시 입력/ })).toBeInTheDocument();
-    expect(screen.getByText("구 버전 앱을 이 PC에서 제거할까요?")).toBeInTheDocument();
-    expect(screen.getByText(/구 버전 설정도 함께 지워져요/)).toBeInTheDocument();
+    expect(screen.getByText("구 버전 앱을 이 PC에서 제거하시겠습니까?")).toBeInTheDocument();
+    expect(screen.getByText(/구 버전 설정도 함께 지워집니다/)).toBeInTheDocument();
   });
 
   it("offers no removal when the old app is no longer installed", async () => {
@@ -183,9 +183,9 @@ describe("LegacyImportDialog", () => {
     render(<LegacyImportDialog enabled />);
     fireEvent.click(within(await findDialog()).getByRole("button", { name: "가져오기" }));
 
-    await screen.findByText("설정을 가져왔어요");
+    await screen.findByText("설정을 가져왔습니다");
     expect(screen.queryByRole("button", { name: "제거" })).not.toBeInTheDocument();
-    expect(screen.getByText(/다시 시작하면 적용돼요/)).toBeInTheDocument();
+    expect(screen.getByText(/다시 시작하면 적용됩니다/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(removalDeclineMock).not.toHaveBeenCalled();
@@ -197,10 +197,10 @@ describe("LegacyImportDialog", () => {
     const dialog = await findDialog();
     fireEvent.click(within(dialog).getByRole("button", { name: "가져오기" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("설정을 가져오지 못했어요");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("설정을 가져오지 못했습니다");
     expect(declineMock).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "가져오기" }));
-    expect(await screen.findByText("설정을 가져왔어요")).toBeInTheDocument();
+    expect(await screen.findByText("설정을 가져왔습니다")).toBeInTheDocument();
   });
 
   it("removes after an import and shows the result", async () => {
@@ -210,7 +210,7 @@ describe("LegacyImportDialog", () => {
     fireEvent.click(within(await findDialog()).getByRole("button", { name: "가져오기" }));
     fireEvent.click(await screen.findByRole("button", { name: "제거" }));
 
-    expect(await screen.findByText("구 버전 앱을 제거했어요.")).toBeInTheDocument();
+    expect(await screen.findByText("구 버전 앱을 제거했습니다.")).toBeInTheDocument();
     expect(removeMock).toHaveBeenCalledTimes(1);
     expect(removalDeclineMock).not.toHaveBeenCalled();
   });
@@ -223,11 +223,11 @@ describe("LegacyImportDialog", () => {
     render(<LegacyImportDialog enabled />);
     const dialog = await findDialog();
     expect(previewMock).not.toHaveBeenCalled();
-    expect(within(dialog).getByText("구 버전 앱을 이 PC에서 제거할까요?")).toBeInTheDocument();
+    expect(within(dialog).getByText("구 버전 앱을 이 PC에서 제거하시겠습니까?")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "제거" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("제거하지 못했어요");
+    expect(alert).toHaveTextContent("제거하지 못했습니다");
     fireEvent.click(within(alert).getByRole("button", { name: "자세히" }));
     expect(alert).toHaveTextContent("0x80073D02");
 

@@ -153,11 +153,11 @@ describe("CompareDialog", () => {
 
     expect(
       screen.getByText(
-        "장치 시간대 오프셋이 달라요 (장치 UTC+08:00 / 기대 UTC+09:00) — '이 장치에 보내기'로 다시 보내 맞추세요.",
+        "장치 시간대 오프셋이 다릅니다 (장치 UTC+08:00 / 기대 UTC+09:00) — '이 장치에 보내기'로 다시 보내 맞추십시오.",
       ),
     ).toBeInTheDocument();
     // Row summary and single-device footer both say "offset only", never "0개 요일 차이".
-    expect(screen.getAllByText("요일은 같지만 시간대 오프셋이 달라요")).toHaveLength(2);
+    expect(screen.getAllByText("요일은 같지만 시간대 오프셋이 다릅니다")).toHaveLength(2);
     expect(screen.queryByText(/0개 요일/)).not.toBeInTheDocument();
   });
 

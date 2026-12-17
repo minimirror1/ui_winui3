@@ -20,7 +20,7 @@ import { isFormControl } from "./isFormControl";
  * generic 「전체 정지」 when that list is empty.
  *
  * With no serial connection or no device on the grid there is nothing to stop: the button is
- * disabled with a 「연결된 장치가 없어요」 title and the Escape shortcut does nothing. A press while a
+ * disabled with a 「연결된 장치가 없습니다」 title and the Escape shortcut does nothing. A press while a
  * stop-all is already running toasts nothing, and a run that stopped no device never toasts success.
  *
  * The Escape shortcut is deliberately narrow: it stays out of the way while the user is typing

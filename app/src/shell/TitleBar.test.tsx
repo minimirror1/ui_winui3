@@ -196,7 +196,7 @@ describe("TitleBar drag region", () => {
     expect(handle.className).toContain("cursor-move");
     expect(handle).toHaveAttribute(
       "title",
-      "상단 바를 끌어 창을 이동하고, 더블클릭하면 최대화/복원해요",
+      "상단 바를 끌어 창을 이동하고, 더블클릭하면 최대화/복원합니다",
     );
     expect(handle).toContainElement(screen.getByTestId("titlebar-grip"));
     expect(handle).toHaveTextContent("창 이동");
@@ -384,8 +384,8 @@ describe("TitleBar", () => {
     await flushIpc();
 
     const errorText = screen.getByTestId("connection-error");
-    expect(errorText).toHaveTextContent("COM3 포트에 연결하지 못했어요.");
-    expect(errorText).toHaveAttribute("title", expect.stringContaining("다른 프로그램이 이 포트를 쓰고 있어요."));
+    expect(errorText).toHaveTextContent("COM3 포트에 연결하지 못했습니다.");
+    expect(errorText).toHaveAttribute("title", expect.stringContaining("다른 프로그램이 이 포트를 쓰고 있습니다."));
     expect(errorText.className).toContain("text-[var(--conn-critical)]");
   });
 
@@ -427,7 +427,7 @@ describe("TitleBar", () => {
 
     const button = screen.getByRole("button", { name: "전체 정지" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "연결된 장치가 없어요");
+    expect(button).toHaveAttribute("title", "연결된 장치가 없습니다");
   });
 
   /** Stop-all is armed only with a serial link and at least one device on the grid. */

@@ -14,7 +14,7 @@
     {"type": "box", "x": 21, "y": 224, "w": 724, "h": 42, "n": 4}
   ],
   "steps": [
-    {"n": 1, "text": {"ko": "「이 PC는 어느 PC인가요?」 목록에 이 매장에 이미 등록된 PC가 나옵니다. 다시 설치했거나 교체한 PC라면 예전 PC를 고릅니다.", "en": "The \"Which PC is this?\" list shows the PCs already registered for this store. After a reinstall or replacement, pick the old PC.", "zh": "“这是哪台 PC？”列表中会显示该门店已注册的 PC。如果本机经过重装或更换，请选择以前的 PC。"}},
+    {"n": 1, "text": {"ko": "「이 PC는 어느 PC입니까?」 목록에 이 매장에 이미 등록된 PC가 나옵니다. 다시 설치했거나 교체한 PC라면 예전 PC를 고릅니다.", "en": "The \"Which PC is this?\" list shows the PCs already registered for this store. After a reinstall or replacement, pick the old PC.", "zh": "“这是哪台 PC？”列表中会显示该门店已注册的 PC。如果本机经过重装或更换，请选择以前的 PC。"}},
     {"n": 2, "text": {"ko": "이 컴퓨터로 전에 등록한 PC에는 「이 컴퓨터로 이미 등록된 PC」 표시가 붙고 미리 골라져 있습니다.", "en": "The PC registered from this computer before is marked \"Already registered from this computer\" and pre-selected.", "zh": "以前从本计算机注册的 PC 带有“本机已注册的 PC”标记，并已预先选中。"}},
     {"n": 3, "text": {"ko": "처음 등록하는 PC라면 「새 PC로 등록」을 고릅니다. 「등록하기」를 누를 때 서버에 새로 만들어집니다.", "en": "For a PC that was never registered, choose \"Register as a new PC\". It is created on the server when you press \"Register\".", "zh": "如果是首次注册的 PC，请选择“注册为新 PC”。点击“注册”时会在服务器上新建。"}},
     {"n": 4, "text": {"ko": "PC 이름을 확인합니다. 매장 안 위치를 붙이면(예: 2F 키오스크) 서버 화면에서 찾기 쉽습니다.", "en": "Check the PC name. Adding its location in the store (e.g. 2F kiosk) makes it easier to find on the server.", "zh": "确认 PC 名称。加上在门店中的位置（例如 2F 自助机），在服务器界面上更容易找到。"}}

@@ -568,7 +568,7 @@ describe("recovery.html: what it shows", () => {
     );
     const ko = await show({ ...IDLE, required: true }, "ko");
     expect(ko.text("required")).toBe(
-      "이 버전은 업데이트가 필요합니다. 최신 버전으로 업데이트해 주세요.",
+      "이 버전은 업데이트가 필요합니다. 최신 버전으로 업데이트해 주십시오.",
     );
 
     const notRequired = await show(IDLE);

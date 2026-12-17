@@ -176,7 +176,7 @@ pub fn ensure(gate: &Gate, log: &mut dyn FnMut(&str)) -> Result<Ready, String> {
 pub fn missing_message(why: &str, log_file: Option<&Path>) -> String {
     let mut text = format!(
         "Microsoft Edge WebView2 런타임이 없어 {PRODUCT_NAME} 을(를) 시작할 수 없습니다.\n\
-         아래 주소에서 WebView2 런타임을 설치한 뒤 다시 실행하세요.\n\n\
+         아래 주소에서 WebView2 런타임을 설치한 뒤 다시 실행하십시오.\n\n\
          The Microsoft Edge WebView2 Runtime is missing, so {PRODUCT_NAME} cannot start.\n\
          Install it from this address, then start the app again.\n\n\
          {DOWNLOAD_URL}\n\n({why})"

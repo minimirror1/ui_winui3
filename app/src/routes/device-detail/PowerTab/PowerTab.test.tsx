@@ -204,7 +204,7 @@ describe("PowerTab", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent(
-      "릴레이 잠금이 풀려 있지 않아 전원을 바꾸지 않았어요. 슬라이드로 잠금을 푼 뒤 15초 안에 눌러 주세요.",
+      "릴레이 잠금이 풀려 있지 않아 전원을 바꾸지 않았습니다. 슬라이드로 잠금을 푼 뒤 15초 안에 눌러 주십시오.",
     );
     // The backend's fixed English refusal sentence is not repeated next to the Korean one.
     expect(alert.textContent).not.toMatch(/relay window closed|Power control|refused/);
@@ -367,7 +367,7 @@ describe("PowerTab", () => {
   it("colors the RelayWarning banner with --conn-caution tokens (SystemFillColorCaution parity)", () => {
     render(<PowerTab deviceId={DEVICE_ID} />);
 
-    const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급해요/).closest("p") as HTMLElement;
+    const warning = screen.getByText(/릴레이는 장치 전원을 직접 차단·공급합니다/).closest("p") as HTMLElement;
     expect(warning.className).toMatch(/conn-caution/);
     expect(warning.className).not.toMatch(/amber-/);
     expect(warning.querySelector("svg.lucide-triangle-alert")).not.toBeNull();

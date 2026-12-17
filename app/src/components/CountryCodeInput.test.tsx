@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { Dialog } from "@/components/ui/dialog";
 import { CountryCodeInput } from "./CountryCodeInput";
 
-const INVALID_TEXT = "ISO 3166-1 국가 코드가 아닙니다. 목록에서 선택하세요.";
+const INVALID_TEXT = "ISO 3166-1 국가 코드가 아닙니다. 목록에서 선택하십시오.";
 const THAILAND_KO = new Intl.DisplayNames(["ko"], { type: "region" }).of("TH")!;
 
 function Harness({

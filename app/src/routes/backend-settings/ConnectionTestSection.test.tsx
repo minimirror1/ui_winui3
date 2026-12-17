@@ -160,9 +160,9 @@ describe("ConnectionTestSection", () => {
     const authRow = screen.getByTestId("connection-test-row-Auth");
     expect(authRow).toHaveAttribute("data-status", "Fail");
     expect(authRow.textContent).toContain("85 ms");
-    expect(authRow.textContent).toContain("API 키가 거부됐어요 (HTTP 401)");
+    expect(authRow.textContent).toContain("API 키가 거부되었습니다 (HTTP 401)");
     expect(authRow.textContent).toContain(
-      "X-API-Key를 다시 설정하세요. 키가 만료됐거나 다른 서버의 키일 수 있어요",
+      "X-API-Key를 다시 설정하십시오. 키가 만료되었거나 다른 서버의 키일 수 있습니다",
     );
     expect(screen.getByText(/서버 연결 실패/)).toBeInTheDocument();
   });
@@ -186,7 +186,7 @@ describe("ConnectionTestSection", () => {
     const expectedLog = formatConnectionTestLog(FAILED_REPORT, i18n.getFixedT("ko"));
     expect(writeTextMock).toHaveBeenCalledWith(expectedLog);
     expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain(
-      "진단 로그를 복사했어요",
+      "진단 로그를 복사했습니다",
     );
   });
 
@@ -195,7 +195,7 @@ describe("ConnectionTestSection", () => {
     renderSection();
 
     expect(
-      screen.getByText("API 키가 없어 인증 단계는 건너뛰어요. 서버 도달 여부만 확인해요."),
+      screen.getByText("API 키가 없어 인증 단계는 건너뜁니다. 서버 도달 여부만 확인합니다."),
     ).toBeInTheDocument();
   });
 
@@ -296,7 +296,7 @@ describe("ConnectionTestSection", () => {
     expect(runTest).toHaveBeenCalledTimes(1);
   });
 
-  it("shows '테스트가 취소됐어요' when the overall result is Cancelled", async () => {
+  it("shows '테스트가 취소되었습니다' when the overall result is Cancelled", async () => {
     runTest.mockResolvedValue({ ...FAILED_REPORT, overall: "Cancelled" });
     renderSection();
 
@@ -306,7 +306,7 @@ describe("ConnectionTestSection", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText("테스트가 취소됐어요")).toBeInTheDocument();
+    expect(screen.getByText("테스트가 취소되었습니다")).toBeInTheDocument();
   });
 
   it("normalizes a GTK-duplicated '.txt.txt' save path to a single '.txt' before exporting", async () => {

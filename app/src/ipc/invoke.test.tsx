@@ -33,7 +33,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
 
     expect(useToastStore.getState().toasts).toEqual([
       expect.objectContaining({
-        message: "작업을 완료하지 못했어요. 잠시 후 다시 시도해 보세요.",
+        message: "작업을 완료하지 못했습니다. 잠시 후 다시 시도해 보십시오.",
         detail: "device not found",
         variant: "error",
         persistent: true,
@@ -60,7 +60,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      "COM3 포트를 열 수 없어요. 다른 프로그램이 이 포트를 쓰고 있지 않은지 확인하고 다시 연결해 보세요.",
+      "COM3 포트를 열 수 없습니다. 다른 프로그램이 이 포트를 쓰고 있지 않은지 확인하고 다시 연결해 보십시오.",
     );
     expect(screen.queryByText(raw)).not.toBeInTheDocument();
 
@@ -100,7 +100,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     );
 
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "연결 테스트가 이미 진행 중이에요" }),
+      expect.objectContaining({ message: "연결 테스트가 이미 진행 중입니다" }),
     ]);
   });
 
@@ -112,7 +112,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     );
 
     expect(useToastStore.getState().toasts).toEqual([
-      expect.objectContaining({ message: "운영시간은 월~일 7일이 모두 있어야 장치로 보낼 수 있어요." }),
+      expect.objectContaining({ message: "운영시간은 월~일 7일이 모두 있어야 장치로 보낼 수 있습니다." }),
     ]);
   });
 
@@ -126,7 +126,7 @@ describe("ipc/invoke — toast-surfacing wrapper", () => {
     expect(useToastStore.getState().toasts).toEqual([
       expect.objectContaining({
         message:
-          "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 해요. 자정을 넘기는 영업시간은 보낼 수 없어요.",
+          "화, 토: 여는 시간이 닫는 시간보다 빨라야 하고, 두 시간 모두 00:00~23:59 사이여야 합니다. 자정을 넘기는 영업시간은 보낼 수 없습니다.",
       }),
     ]);
   });

@@ -59,7 +59,7 @@ describe("shell — useStartupNotices", () => {
     expect(toasts[0].persistent).toBe(true);
     expect(toasts[0].message).toContain("app-settings.json");
     expect(toasts[0].message).toContain(CORRUPT_APP_SETTINGS.backupPath);
-    expect(toasts[0].message).toContain("기본값으로 시작했어요");
+    expect(toasts[0].message).toContain("기본값으로 시작했습니다");
   });
 
   it("says the original is still in place when it could not be backed up", async () => {
@@ -133,7 +133,7 @@ describe("shell — useStartupNotices", () => {
 
       const toasts = useToastStore.getState().toasts;
       expect(toasts).toHaveLength(1);
-      expect(toasts[0]).toMatchObject({ message: "v1.1.20로 업데이트했어요", variant: "success" });
+      expect(toasts[0]).toMatchObject({ message: "v1.1.20로 업데이트했습니다", variant: "success" });
       expect(toasts[0].action?.label).toBe("새 기능 보기");
       toasts[0].action?.onClick();
       expect(useNavigationRequestStore.getState().request).toEqual({ to: "/release-notes", state: undefined });

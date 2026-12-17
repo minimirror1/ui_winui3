@@ -127,7 +127,7 @@ describe("Settings — Connection section", () => {
       });
     });
 
-    const errorParagraph = screen.getByText("COM3 포트에 연결하지 못했어요.");
+    const errorParagraph = screen.getByText("COM3 포트에 연결하지 못했습니다.");
     expect(errorParagraph.className).toContain("text-[var(--conn-critical)]");
     expect(errorParagraph.className).not.toContain("text-red-500");
   });
@@ -138,7 +138,7 @@ describe("Settings — Connection section", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText("포트가 없어요. USB 수신기를 꽂았는지 확인하세요.")).toBeInTheDocument();
+    expect(screen.getByText("포트가 없습니다. USB 수신기를 꽂았는지 확인하십시오.")).toBeInTheDocument();
     expect(listPortsMock).toHaveBeenCalledTimes(1);
 
     listPortsMock.mockResolvedValue(["COM5"]);
@@ -150,7 +150,7 @@ describe("Settings — Connection section", () => {
     expect(listPortsMock).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("option", { name: "COM5" })).toBeInTheDocument();
     expect(screen.getByLabelText("COM 포트")).toHaveValue("COM5");
-    expect(screen.queryByText("포트가 없어요. USB 수신기를 꽂았는지 확인하세요.")).toBeNull();
+    expect(screen.queryByText("포트가 없습니다. USB 수신기를 꽂았는지 확인하십시오.")).toBeNull();
   });
 
   it("shows the port selector populated from the shared connection store", async () => {

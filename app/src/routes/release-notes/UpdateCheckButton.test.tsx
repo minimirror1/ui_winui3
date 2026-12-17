@@ -47,7 +47,7 @@ describe("UpdateCheckButton", () => {
     await flush();
 
     expect(checkNowMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "최신 버전이에요" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "최신 버전입니다" })).toBeEnabled();
   });
 
   it("offers the new version, then installs it on the second click", async () => {
@@ -95,7 +95,7 @@ describe("UpdateCheckButton", () => {
 
     const button = screen.getByRole("button", { name: "업데이트 설정 안 됨" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "이 빌드에는 업데이트 서명 키가 들어 있지 않아요.");
+    expect(button).toHaveAttribute("title", "이 빌드에는 업데이트 서명 키가 들어 있지 않습니다.");
   });
 
   it("offers a retry check after the updater reports a failed check, with the failure as its tooltip", async () => {

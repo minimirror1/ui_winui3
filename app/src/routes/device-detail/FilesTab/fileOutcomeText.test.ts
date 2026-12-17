@@ -104,13 +104,13 @@ afterEach(async () => {
 describe("fileOutcomeText — list", () => {
   it("ok: the entry count", () => {
     const message = listingStatus(listing({ outcome: "ok" }));
-    expect(text(message, "ko")).toBe("파일 1개를 불러왔어요.");
+    expect(text(message, "ko")).toBe("파일 1개를 불러왔습니다.");
     expect(text(message, "en")).toBe("Loaded 1 file(s).");
   });
 
   it("empty", () => {
     const message = listingStatus(listing({ outcome: "empty", entries: [] }));
-    expect(text(message, "ko")).toBe("장치에 파일이 없어요.");
+    expect(text(message, "ko")).toBe("장치에 파일이 없습니다.");
     expect(text(message, "en")).toBe("No files on the device.");
   });
 
@@ -119,7 +119,7 @@ describe("fileOutcomeText — list", () => {
       listing({ outcome: "failed", success: false, entries: [], errorDetail: "No response from device." }),
     );
     expect(message.detail).toBe("No response from device.");
-    expect(text(message, "ko")).toBe("파일 목록을 불러오지 못했어요.");
+    expect(text(message, "ko")).toBe("파일 목록을 불러오지 못했습니다.");
     expect(text(message, "en")).toBe("Couldn't load the file list.");
   });
 });
@@ -127,18 +127,18 @@ describe("fileOutcomeText — list", () => {
 describe("fileOutcomeText — load", () => {
   it("loaded: the path, no warning", () => {
     const dto = read({ outcome: "loaded" });
-    expect(text(loadStatus(dto, PATH), "ko")).toBe(`${PATH} 파일을 열었어요.`);
+    expect(text(loadStatus(dto, PATH), "ko")).toBe(`${PATH} 파일을 열었습니다.`);
     expect(text(loadStatus(dto, PATH), "en")).toBe(`Opened ${PATH}.`);
     expect(loadSaveBlockWarning(dto)).toBeNull();
   });
 
   it("truncated: the warning carries both byte counts in either language", () => {
-    expect(text(loadStatus(TRUNCATED, PATH), "ko")).toBe(`${PATH} 파일의 일부만 받았어요. 저장은 막혀 있어요.`);
+    expect(text(loadStatus(TRUNCATED, PATH), "ko")).toBe(`${PATH} 파일의 일부만 받았습니다. 저장은 막혀 있습니다.`);
     expect(text(loadStatus(TRUNCATED, PATH), "en")).toBe(`Only part of ${PATH} arrived. Saving is blocked.`);
 
     const warning = loadSaveBlockWarning(TRUNCATED);
     expect(text(warning, "ko")).toBe(
-      "장치가 파일을 잘라서 보냈어요. 1120바이트 중 511바이트만 받았어요. 저장하면 받지 못한 뒷부분이 장치에서 사라지므로 저장을 막았어요.",
+      "장치가 파일을 잘라서 보냈습니다. 1120바이트 중 511바이트만 받았습니다. 저장하면 받지 못한 뒷부분이 장치에서 사라지므로 저장을 막았습니다.",
     );
     const en = text(warning, "en");
     expect(en).toBe(
@@ -150,11 +150,11 @@ describe("fileOutcomeText — load", () => {
   it("failed: read-failure warning, raw detail kept aside", () => {
     const status = loadStatus(FAILED_READ, PATH);
     expect(status.detail).toBe("No response from device.");
-    expect(text(status, "ko")).toBe("파일 내용을 불러오지 못했어요.");
+    expect(text(status, "ko")).toBe("파일 내용을 불러오지 못했습니다.");
     expect(text(status, "en")).toBe("Couldn't load the file content.");
 
     const warning = loadSaveBlockWarning(FAILED_READ);
-    expect(text(warning, "ko")).toBe("파일 내용을 읽지 못해 온전한지 확인할 수 없어요. 저장을 막았어요.");
+    expect(text(warning, "ko")).toBe("파일 내용을 읽지 못해 온전한지 확인할 수 없습니다. 저장을 막았습니다.");
     expect(text(warning, "en")).toBe(
       "The file content couldn't be read, so there's no way to tell whether it's intact. Saving is blocked.",
     );
@@ -175,7 +175,7 @@ describe("fileOutcomeText — load", () => {
 describe("fileOutcomeText — save", () => {
   it("saved: the confirmed path", () => {
     const message = saveStatus(save({ outcome: "saved" }), PATH);
-    expect(text(message, "ko")).toBe(`${PATH} 파일을 저장했어요.`);
+    expect(text(message, "ko")).toBe(`${PATH} 파일을 저장했습니다.`);
     expect(text(message, "en")).toBe(`Saved ${PATH}.`);
   });
 
@@ -190,7 +190,7 @@ describe("fileOutcomeText — save", () => {
       PATH,
     );
     expect(message.detail).toBe("file content exceeds the supported limit (2047 UTF-8 bytes).");
-    expect(text(message, "ko")).toBe("파일을 저장하지 못했어요.");
+    expect(text(message, "ko")).toBe("파일을 저장하지 못했습니다.");
     expect(text(message, "en")).toBe("Couldn't save the file.");
   });
 
@@ -200,13 +200,13 @@ describe("fileOutcomeText — save", () => {
         outcome: "refusedTruncated",
         success: false,
         confirmedPath: "",
-        errorDetail: "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하세요.",
+        errorDetail: "이 파일을 온전히 읽은 기록이 없어 저장을 거부했습니다. 파일을 다시 불러온 뒤 저장하십시오.",
       }),
       PATH,
     );
     expect(message.detail).toBeUndefined();
     expect(text(message, "ko")).toBe(
-      `${PATH} 파일을 온전히 읽은 기록이 없어 저장하지 않았어요. 파일을 다시 불러온 뒤 저장해 주세요.`,
+      `${PATH} 파일을 온전히 읽은 기록이 없어 저장하지 않았습니다. 파일을 다시 불러온 뒤 저장해 주십시오.`,
     );
     expect(text(message, "en")).toBe(`Didn't save ${PATH}: it hasn't been read intact. Reload the file, then save.`);
   });
@@ -215,11 +215,11 @@ describe("fileOutcomeText — save", () => {
 describe("fileOutcomeText — verify", () => {
   it("matched / mismatched", () => {
     const matched = verifyResult(verify({ outcome: "matched" }));
-    expect(text(matched, "ko")).toBe("장치에 있는 파일과 내용이 같아요.");
+    expect(text(matched, "ko")).toBe("장치에 있는 파일과 내용이 같습니다.");
     expect(text(matched, "en")).toBe("The content matches the file on the device.");
 
     const mismatched = verifyResult(verify({ outcome: "mismatched", matched: false }));
-    expect(text(mismatched, "ko")).toBe("장치에 있는 파일과 내용이 달라요.");
+    expect(text(mismatched, "ko")).toBe("장치에 있는 파일과 내용이 다릅니다.");
     expect(text(mismatched, "en")).toBe("The content differs from the file on the device.");
   });
 
@@ -228,7 +228,7 @@ describe("fileOutcomeText — verify", () => {
       verify({ outcome: "failed", success: false, matched: false, errorDetail: "invalid device response." }),
     );
     expect(message.detail).toBe("invalid device response.");
-    expect(text(message, "ko")).toBe("장치에 있는 파일과 비교하지 못했어요.");
+    expect(text(message, "ko")).toBe("장치에 있는 파일과 비교하지 못했습니다.");
     expect(text(message, "en")).toBe("Couldn't compare with the file on the device.");
   });
 });

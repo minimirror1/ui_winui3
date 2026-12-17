@@ -61,7 +61,7 @@ describe("connectionTestStore", () => {
     expect(useConnectionTestStore.getState().running).toBe(false);
     // Unknown backend text is shown as the generic friendly message (the toast keeps the raw text).
     expect(useConnectionTestStore.getState().errorMessage).toBe(
-      "작업을 완료하지 못했어요. 잠시 후 다시 시도해 보세요.",
+      "작업을 완료하지 못했습니다. 잠시 후 다시 시도해 보십시오.",
     );
     expect(useConnectionTestStore.getState().report).toBeNull();
   });
@@ -71,7 +71,7 @@ describe("connectionTestStore", () => {
 
     await useConnectionTestStore.getState().run(null);
 
-    expect(useConnectionTestStore.getState().errorMessage).toBe("연결 테스트가 이미 진행 중이에요");
+    expect(useConnectionTestStore.getState().errorMessage).toBe("연결 테스트가 이미 진행 중입니다");
   });
 
   it("run() is a synchronous no-op while a run is already in progress, so a duplicate trigger never reaches the backend", async () => {

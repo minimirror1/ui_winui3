@@ -164,7 +164,7 @@ describe("MotorGrid", () => {
 
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(slider).toBeDisabled();
-    expect(screen.getByText("켜면 슬라이더로 모터를 움직일 수 있어요.")).toBeInTheDocument();
+    expect(screen.getByText("켜면 슬라이더로 모터를 움직일 수 있습니다.")).toBeInTheDocument();
 
     fireEvent.change(slider, { target: { value: "90" } });
     fireEvent.pointerUp(slider, { target: { value: "90" } });

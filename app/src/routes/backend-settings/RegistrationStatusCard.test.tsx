@@ -63,7 +63,7 @@ describe("RegistrationStatusCard", () => {
   it("unregistered: one big button into the wizard", () => {
     renderCard();
 
-    expect(screen.getByRole("heading", { name: "아직 매장 서버에 연결되지 않았어요" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "아직 매장 서버에 연결되지 않았습니다" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "매장 서버 연결 시작" }));
     expect(screen.getByLabelText("path")).toHaveTextContent("/setup/server/connect");
     expect(screen.queryByRole("button", { name: "장치 연결 고치기" })).not.toBeInTheDocument();
@@ -74,7 +74,7 @@ describe("RegistrationStatusCard", () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(serialize(state)));
     renderCard();
 
-    expect(screen.getByText(/매장 단계까지 했어요/)).toBeInTheDocument();
+    expect(screen.getByText(/매장 단계까지 했습니다/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "이어서 하기" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "처음부터" }));
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -89,12 +89,12 @@ describe("RegistrationStatusCard", () => {
     });
     renderCard();
 
-    expect(screen.getByRole("heading", { name: "매장 서버에 연결돼 있어요" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "매장 서버에 연결돼 있습니다" })).toBeInTheDocument();
     expect(screen.getByText("robot-monitor-api.innergm.com (기본)")).toBeInTheDocument();
     expect(screen.getByText("Dosan · 대한민국")).toBeInTheDocument();
     expect(screen.getByText("Counter")).toBeInTheDocument();
     expect(screen.getByText("2대")).toBeInTheDocument();
-    expect(screen.getByText("⚠ 1대는 서버에서 찾을 수 없어요")).toBeInTheDocument();
+    expect(screen.getByText("⚠ 1대는 서버에서 찾을 수 없습니다")).toBeInTheDocument();
     expect(screen.getByText("3분 전")).toBeInTheDocument();
     expect(screen.getByText(/1분 전 실패/)).toBeInTheDocument();
     expect(screen.getByText("저장됨")).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe("RegistrationStatusCard", () => {
       fireEvent.click(screen.getByRole("switch", { name: "서버 동기화" }));
     });
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ isSyncEnabled: false, storeId: "s1" }));
-    expect(screen.getByRole("heading", { name: "등록돼 있어요 · 동기화 꺼짐" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "등록돼 있습니다 · 동기화 꺼짐" })).toBeInTheDocument();
 
     save.mockRejectedValueOnce(new Error("disk full"));
     await act(async () => {

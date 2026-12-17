@@ -88,7 +88,7 @@ describe("Settings — StartupCard", () => {
     fireEvent.click(await findSwitch());
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("시작프로그램 설정을 바꾸지 못했어요.");
+    expect(alert).toHaveTextContent("시작프로그램 설정을 바꾸지 못했습니다.");
     expect(getMock).toHaveBeenCalledTimes(2);
     expect(await findSwitch()).toHaveAttribute("aria-checked", "false");
     expect(await findSwitch()).toBeEnabled();
@@ -123,7 +123,7 @@ describe("Settings — StartupCard", () => {
     getMock.mockRejectedValue(new Error("registry unavailable"));
     render(<StartupCard />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("시작프로그램 설정을 읽지 못했어요.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("시작프로그램 설정을 읽지 못했습니다.");
     expect(await findSwitch()).toBeDisabled();
   });
 });

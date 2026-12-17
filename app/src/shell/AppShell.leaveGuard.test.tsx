@@ -70,7 +70,7 @@ describe("AppShell — title-bar buttons ask before dropping operating-hours edi
 
     fireEvent.click(await screen.findByRole("button", { name: buttonName }));
 
-    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있어요" });
+    const dialog = screen.getByRole("dialog", { name: "저장하지 않은 변경이 있습니다" });
     expect(screen.getByTestId("where")).toHaveTextContent("/setup/hours");
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
