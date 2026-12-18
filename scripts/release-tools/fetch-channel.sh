@@ -9,7 +9,8 @@ set -euo pipefail
 
 channel=$1
 dir=$2
-url=$(node scripts/release-tools/make-manifest.mjs endpoints "$channel" | jq -er '.[0]')
+# `tr`: jq.exe on Windows (Git Bash) ends lines with CRLF, which `$(...)` would keep.
+url=$(node scripts/release-tools/make-manifest.mjs endpoints "$channel" | jq -er '.[0]' | tr -d '\r')
 mkdir -p "$dir"
 
 code=$(curl -sSL --retry 3 -o "$dir/latest.json" -w '%{http_code}' "$url")

@@ -59,10 +59,15 @@ function staged(): string {
   return dir;
 }
 
-function relay(remote: string, branch: string, dir: string) {
+function relay(remote: string, branch: string, dir: string, env: Record<string, string> = {}) {
   const result = spawnSync("bash", [SCRIPT, branch, dir], {
     encoding: "utf-8",
-    env: { ...process.env, ACC_RELEASES_REMOTE: remote, ACC_RELEASES_DEPLOY_KEY: "TEST-ONLY dummy key" },
+    env: {
+      ...process.env,
+      ACC_RELEASES_REMOTE: remote,
+      ACC_RELEASES_DEPLOY_KEY: "TEST-ONLY dummy key",
+      ...env,
+    },
   });
   return { status: result.status, stderr: result.stderr };
 }
@@ -99,6 +104,24 @@ describe("relay.sh", () => {
 
     expect(git(bare, "rev-parse", `refs/heads/${branch}^`)).toBe(main);
     expect(git(bare, "show", `refs/heads/${branch}:channel/latest.json`)).toBe('{"retry":true}');
+  });
+
+  it("commits the staged bytes verbatim under core.autocrlf=true (the Windows runner default)", () => {
+    const { bare, remote } = accReleases();
+    const dir = staged();
+    const crlf = '{\r\n  "tag": "v1.1.20-rc.1"\r\n}\r\n';
+    write(path.join(dir, "publish.json"), crlf);
+    const gitconfig = path.join(mkdtempSync(path.join(tmpdir(), "acc-relay-cfg-")), "gitconfig");
+    writeFileSync(gitconfig, "[core]\n\tautocrlf = true\n");
+
+    const result = relay(remote, "publish/v1.1.20-rc.1", dir, { GIT_CONFIG_GLOBAL: gitconfig });
+
+    expect(result).toMatchObject({ status: 0 });
+    const blob = spawnSync("git", ["cat-file", "blob", "refs/heads/publish/v1.1.20-rc.1:publish.json"], {
+      cwd: bare,
+      encoding: "utf-8",
+    });
+    expect(blob.stdout).toBe(crlf);
   });
 
   it("refuses a staged dir that would change .github/", () => {

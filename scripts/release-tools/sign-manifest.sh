@@ -10,6 +10,8 @@
 set -euo pipefail
 
 manifest=$(realpath "$1")
+# Git Bash (Windows CI): give node and the Tauri CLI a `D:/a/...` path instead of `/d/a/...`.
+if command -v cygpath >/dev/null 2>&1; then manifest=$(cygpath -m "$manifest"); fi
 : "${TAURI_SIGNING_PRIVATE_KEY:?the primary signing key is not set}"
 
 (cd app && pnpm tauri signer sign "$manifest" >/dev/null)

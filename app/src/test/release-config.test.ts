@@ -472,10 +472,54 @@ describe("release workflows", () => {
     }
     expect(users).toEqual([
       "promote.yml:promote secrets.ACC_RELEASES_DEPLOY_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
-      // The Windows build job signs the installer; only the Linux publish job holds the deploy key.
-      "release.yml:build secrets.TAURI_SIGNING_PRIVATE_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
-      "release.yml:publish secrets.ACC_RELEASES_DEPLOY_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+      // One Windows job builds, signs and relays (no artifact hand-off to a second job).
+      "release.yml:build secrets.ACC_RELEASES_DEPLOY_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
     ]);
+  });
+
+  it("releases in one job without Actions artifacts (the artifact storage quota failed rc.13)", () => {
+    const release = workflow("release.yml");
+    expect([...jobs(release).keys()]).toEqual(["build"]);
+    expect(release).not.toMatch(/upload-artifact|download-artifact/);
+    expect(release).not.toContain("needs.");
+  });
+
+  it("runs every release-tools script at the repo root in bash, with secrets per step", () => {
+    const steps = jobs(workflow("release.yml"))
+      .get("build")!
+      .split(/^ {6}- name: /m)
+      .slice(1);
+    const step = (name: string) => {
+      const found = steps.find((text) => text.startsWith(`${name}\n`));
+      if (!found) throw new Error(`step ${name} not found`);
+      return found;
+    };
+    const scripted = steps.filter((text) => text.includes("scripts/release-tools/"));
+    expect(scripted.length).toBe(5); // tag info, fetch, write, sign, relay
+    for (const text of scripted) {
+      expect(text).toContain("working-directory: .\n");
+      expect(text).toContain("shell: bash\n");
+    }
+    for (const text of steps) {
+      const secrets = [...new Set(text.match(SECRET))].sort().join(",");
+      if (text.startsWith("Relay to acc-releases\n")) {
+        expect(secrets).toBe("secrets.ACC_RELEASES_DEPLOY_KEY");
+      } else if (/^(Build signed NSIS installer|Sign latest\.json)\n/.test(text)) {
+        expect(secrets).toBe(
+          "secrets.TAURI_SIGNING_PRIVATE_KEY,secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+        );
+      } else {
+        expect(secrets, text.split("\n")[0]).toBe("");
+      }
+    }
+    expect(step("Stage installer")).toContain(
+      'cp -R "$RUNNER_TEMP/release"/. "$RUNNER_TEMP/stage/release/"',
+    );
+  });
+
+  it("checks the release-tools shell scripts out with LF on the Windows runner", () => {
+    const attributes = readFileSync(path.join(REPO_DIR, ".gitattributes"), "utf-8");
+    expect(attributes).toMatch(/^scripts\/release-tools\/\*\.sh text eol=lf$/m);
   });
 
   it("runs the signed release on v* tags only, and promote by hand only", () => {

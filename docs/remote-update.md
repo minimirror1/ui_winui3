@@ -15,8 +15,8 @@ promote / 일시정지 / 롤백 / kill switch / 키 보관을 다룬다.
 acc-desktop (private)                                  acc-releases (public)
 ─────────────────────                                  ──────────────────────────────────────────
 git tag v1.1.20-rc.1 ─► release.yml
-   build   (windows)   NSIS 빌드 + updater 서명(.sig)
-   publish (ubuntu)    latest.json 생성·서명 ──push──► branch publish/v1.1.20-rc.1
+   build (windows, job 1개)  NSIS 빌드 + updater 서명(.sig)
+                       latest.json 생성·서명 ──push──► branch publish/v1.1.20-rc.1
                        (deploy key, ssh)                   │ publish.yml (acc-releases GITHUB_TOKEN)
                                                            ├─► release  v1.1.20-rc.1   설치 파일 + .sig
                                                            ├─► release  canary         latest.json(.minisig) 교체
@@ -92,8 +92,9 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
 붙인다; 체크인 버전은 3자리 semver 그대로 — `release-config.test.ts`).
 
 1. `git tag v1.1.20-rc.1 && git push origin v1.1.20-rc.1` → `release.yml` (태그 `v*` 에서만 실행,
-   각 job 에 `if: startsWith(github.ref, 'refs/tags/v')`).
-2. **build (windows-latest)**
+   job 에 `if: startsWith(github.ref, 'refs/tags/v')`). windows-latest job **하나**가 빌드부터 릴레이까지
+   모두 한다 — Actions artifact 를 쓰지 않는다(rc.13 에서 artifact 저장 용량 초과로 실패했었다).
+2. **빌드 단계 (pwsh, `app/`)**
    - `make-manifest.mjs tag-info`: version `1.1.20-rc.1`, channel `canary`. 체크인 버전이 1.1.20 이
      아니거나, `-rc`/`-canary` 가 아닌 prerelease(`-beta` 등)거나, `+build` 가 붙으면 **실패**.
    - `pnpm tauri build --ci --bundles nsis --config <임시 파일>`: 임시 설정은
@@ -101,8 +102,10 @@ Actions ▸ Promote ─► promote.yml  canary 매니페스트 재서명 ──p
      `createUpdaterArtifacts: true` 와 `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` 로 설치 파일 옆에
      `.sig` 가 생긴다(trusted comment 에 `version:1.1.20-rc.1`). Tauri 는 개인 키가
      `plugins.updater.pubkey` 와 짝인지 확인한다.
-   - `ACC_1.1.20-rc.1_x64-setup.exe` + `.sig` 로 이름을 바꿔 artifact 로 올린다(MSI 는 만들지 않는다).
-3. **publish (ubuntu-latest)**
+   - `ACC_1.1.20-rc.1_x64-setup.exe` + `.sig` 로 이름을 바꿔 `$RUNNER_TEMP/release` 에 모으고
+     `$RUNNER_TEMP/stage/release` 로 복사한다(MSI 는 만들지 않는다).
+3. **게시 단계 (같은 job, Git Bash, 저장소 루트)** — `scripts/release-tools/*.sh` 는 `.gitattributes` 로
+   LF 체크아웃(러너의 `core.autocrlf=true` 대비). promote.yml 은 같은 스크립트를 ubuntu 에서 돌린다.
    - `fetch-channel.sh canary`: 현재 canary 매니페스트를 받는다. 404 = 처음(previous 없음),
      200 이 아니면 **실패**(네트워크 오류로 previous 가 조용히 빠지지 않게).
    - `make-manifest.mjs release`: 설치 파일 `.sig` 를 컴파일된 키로 검증하고 서명된 버전이 1.1.20-rc.1

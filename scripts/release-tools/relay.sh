@@ -35,9 +35,16 @@ printf '%s\n' "$ACC_RELEASES_DEPLOY_KEY" > "$work/deploy_key"
 # (SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU), pinned instead of trusting first use.
 printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
   > "$work/known_hosts"
-export GIT_SSH_COMMAND="ssh -i $work/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519"
+# Git Bash (Windows CI): use Git's own MSYS ssh, which reads these /tmp paths and does not reject the
+# key file's ACLs the way Windows OpenSSH (System32, possibly first on PATH) does.
+ssh=ssh
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) if [ -x /usr/bin/ssh ]; then ssh=/usr/bin/ssh; fi ;;
+esac
+export GIT_SSH_COMMAND="$ssh -i $work/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519"
 
-git clone -q --depth 1 --single-branch "$remote" "$work/repo"
+# core.autocrlf=false: commit the staged bytes verbatim (the Windows runner sets it to true).
+git clone -q -c core.autocrlf=false --depth 1 --single-branch "$remote" "$work/repo"
 git -C "$work/repo" checkout -q -b "$branch"
 cp -R "$dir"/. "$work/repo/"
 git -C "$work/repo" add -A
