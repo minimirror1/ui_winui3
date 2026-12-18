@@ -29,6 +29,9 @@ function deviceStatusKey(device: DeviceDto | null | undefined): string {
   return PONG_STATUS_KEY[state] ?? "DeviceCard_Status_Unknown";
 }
 
+/** Past this many seconds without an answer the age line turns red (30 itself stays muted). */
+const STALE_AFTER_SECONDS = 30;
+
 /** Keys that move a range input's thumb — the slider commits a seek on these, not on every tick. */
 const COMMIT_KEYS = new Set([
   "ArrowLeft",
@@ -87,6 +90,21 @@ export function MotionControlCard({
 
   const isPlaying = motionState === "Playing";
 
+  // "N초 전" under the status word: seconds since this device last *answered* (failed polls do not
+  // stamp `lastResponseAt`, so the count keeps climbing while it is silent). The interval restarts
+  // on each new answer so the ticks line up with it.
+  const lastResponseAt = useDeviceStore((state) => state.lastResponseAt[deviceId]);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (lastResponseAt === undefined) return;
+    const interval = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(interval);
+  }, [lastResponseAt]);
+  const ageSeconds =
+    lastResponseAt === undefined
+      ? undefined
+      : Math.max(0, Math.floor((Date.now() - lastResponseAt) / 1000));
+
   const handleRepeatToggle = () => {
     if (!isRepeat) {
       setIsRepeat(true);
@@ -102,9 +120,19 @@ export function MotionControlCard({
   // for what needs attention). Times sit either side of the slider, tabular so they don't jitter.
   return (
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-border bg-card px-4 py-3 shadow-surface">
-      <div className="min-w-[5.5rem]">
+      <div className="min-w-[6rem]">
         <h2 className="text-xs font-medium text-muted-foreground">{t("DeviceDetail_DeviceStatus")}</h2>
         <p className="text-base font-semibold">{t(deviceStatusKey(source))}</p>
+        <p
+          data-testid="status-age"
+          className={`text-2xs tabular-nums ${
+            ageSeconds !== undefined && ageSeconds > STALE_AFTER_SECONDS
+              ? "text-[var(--danger)]"
+              : "text-muted-foreground"
+          }`}
+        >
+          {ageSeconds === undefined ? "-" : t("MotionControl_StatusAge", { seconds: ageSeconds })}
+        </p>
       </div>
 
       <div className="flex items-center gap-2">

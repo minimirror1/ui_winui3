@@ -8,6 +8,7 @@ import {
 import type { MotorDto } from "@/ipc/MotorDto";
 import { detailMessage as message, type DetailMessage } from "@/lib/detailMessage";
 import { formatPositionDisplay, rawToAngle } from "@/lib/motor";
+import { useDeviceStore } from "@/stores/deviceStore";
 import { capture, toMessage } from "./helpers";
 import type { DeviceDetailSlice, MotionSlice } from "./types";
 
@@ -26,6 +27,7 @@ export const createMotionSlice: DeviceDetailSlice<MotionSlice> = (set, get) => {
     const isCurrent = capture();
     try {
       const device = await deviceMotionCtrl(deviceId, action, timeSeconds);
+      if (device) useDeviceStore.getState().noteResponse(device);
       if (device && isCurrent()) set({ device });
     } catch {
       // `ipc/invoke.ts` already toasted this (Phase 18) — just keep the fire-and-forget command

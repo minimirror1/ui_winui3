@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deviceGetFiles, deviceGetMotors, devicePing, deviceRelayUnlock } from "@/ipc/device";
+import {
+  deviceGetFiles,
+  deviceGetMotors,
+  deviceMotionCtrl,
+  devicePing,
+  deviceRelayUnlock,
+} from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { FileListingDto } from "@/ipc/FileListingDto";
@@ -7,6 +13,7 @@ import type { MotorDto } from "@/ipc/MotorDto";
 import type { RelayLockDto } from "@/ipc/RelayLockDto";
 import { deferred, makeDevice } from "@/test/fixtures";
 import { useDeviceDetailStore } from "./deviceDetailStore";
+import { useDeviceStore } from "./deviceStore";
 
 vi.mock("@/ipc/device");
 
@@ -155,5 +162,38 @@ describe("deviceDetailStore — device switch", () => {
     expect(store().files).toHaveLength(2);
     expect(store().deviceLoadError).toBeNull();
     expect(store().filesLoadError).toBeNull();
+  });
+});
+
+/** The transport bar's "N초 전" counts from any real answer, including the detail page's own pings. */
+describe("deviceDetailStore — detail pings stamp deviceStore.lastResponseAt", () => {
+  const motionCtrl = vi.mocked(deviceMotionCtrl);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store().reset();
+    useDeviceStore.setState({ lastResponseAt: {} });
+  });
+
+  it("loadDevice and a motion re-ping stamp a connected answer, even after the user moved on", async () => {
+    const ping1 = deferred<DeviceDto | null>();
+    ping.mockReturnValueOnce(ping1.promise);
+    const load = store().loadDevice(1);
+    switchDevice();
+    ping1.resolve(makeDevice({ id: 1, isConnected: true }));
+    await load;
+    expect(useDeviceStore.getState().lastResponseAt[1]).toBeTypeOf("number");
+
+    motionCtrl.mockResolvedValueOnce(makeDevice({ id: 4, isConnected: true }));
+    await store().playMotion(4);
+    expect(useDeviceStore.getState().lastResponseAt[4]).toBeTypeOf("number");
+  });
+
+  it("ignores a disconnected or missing answer", async () => {
+    ping.mockResolvedValueOnce(makeDevice({ id: 1, isConnected: false }));
+    await store().loadDevice(1);
+    ping.mockResolvedValueOnce(null);
+    await store().loadDevice(2);
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({});
   });
 });

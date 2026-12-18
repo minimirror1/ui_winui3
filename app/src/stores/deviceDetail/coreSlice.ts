@@ -1,6 +1,7 @@
 import { devicePing } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { detailMessage as message, type DetailMessage } from "@/lib/detailMessage";
+import { useDeviceStore } from "@/stores/deviceStore";
 import { FILES_INITIAL } from "./filesSlice";
 import { capture, nextGeneration, toMessage } from "./helpers";
 import { MOTION_INITIAL } from "./motionSlice";
@@ -36,6 +37,8 @@ export const createCoreSlice: DeviceDetailSlice<CoreSlice> = (set) => ({
     set({ isLoading: true, deviceLoadError: null });
     try {
       const device = await devicePing(deviceId);
+      // A real answer even if the user has since left this device — the transport bar's age reads it.
+      if (device) useDeviceStore.getState().noteResponse(device);
       if (!isCurrent()) return;
       set({
         device,

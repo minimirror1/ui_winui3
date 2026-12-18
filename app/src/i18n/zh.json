@@ -1407,6 +1407,7 @@
   "ActivityDot_Idle": "空闲",
   "MotionControl_PositionLabel": "动作位置",
   "MotionControl_SeekUnavailable": "设备报告动作时长前，无法调整播放位置。",
+  "MotionControl_StatusAge": "{{seconds}} 秒前",
   "MotorGrid_Position": "位置",
   "MotorGrid_PositionLabel": "{{motor}} 位置",
   "MotorGrid_ManualControl": "电机手动控制",

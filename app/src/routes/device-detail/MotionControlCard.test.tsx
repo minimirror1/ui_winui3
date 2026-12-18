@@ -40,7 +40,7 @@ describe("MotionControlCard", () => {
       repeatPlayMotion,
       seekMotion,
     });
-    useDeviceStore.setState({ devices: {}, order: [], lastSeenAt: {} });
+    useDeviceStore.setState({ devices: {}, order: [], lastSeenAt: {}, lastResponseAt: {} });
   });
 
   it("shows the formatted current/total time and motion state", () => {
@@ -141,6 +141,93 @@ describe("MotionControlCard", () => {
 
       rerender(<MotionControlCard deviceId={3} device={null} />);
       expect(statusBlock().word).toBe("알 수 없음");
+    });
+  });
+
+  describe("status age (N초 전)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ now: 100_000 });
+      return () => vi.useRealTimers();
+    });
+
+    const age = () => screen.getByTestId("status-age");
+    const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    it("shows - when this device has never answered", () => {
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      expect(age()).toHaveTextContent(/^-$/);
+      tick(5000);
+      expect(age()).toHaveTextContent(/^-$/);
+    });
+
+    it("sits directly under the status word in small tabular text", () => {
+      useDeviceStore.getState().addFoundDevice(DEVICE);
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      const word = screen.getByRole("heading", { level: 2 }).nextElementSibling;
+      expect(word?.nextElementSibling).toBe(age());
+      expect(age()).toHaveClass("text-2xs", "tabular-nums", "text-muted-foreground");
+    });
+
+    it("counts up every second from 0초 전 and resets on a new connected status", () => {
+      useDeviceStore.getState().addFoundDevice(DEVICE);
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      expect(age()).toHaveTextContent("0초 전");
+      tick(1000);
+      expect(age()).toHaveTextContent("1초 전");
+      tick(1000);
+      expect(age()).toHaveTextContent("2초 전");
+      tick(2000);
+      expect(age()).toHaveTextContent("4초 전");
+
+      act(() => useDeviceStore.getState().applyDeviceStatus(DEVICE));
+      expect(age()).toHaveTextContent("0초 전");
+      tick(1000);
+      expect(age()).toHaveTextContent("1초 전");
+    });
+
+    it("keeps counting through disconnected status events", () => {
+      useDeviceStore.getState().addFoundDevice(DEVICE);
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      tick(5000);
+      act(() =>
+        useDeviceStore
+          .getState()
+          .applyDeviceStatus({ ...DEVICE, isConnected: false, statusMessage: "Disconnected" }),
+      );
+      expect(screen.getByText("응답 없음")).toBeInTheDocument();
+      expect(age()).toHaveTextContent("5초 전");
+      tick(1000);
+      expect(age()).toHaveTextContent("6초 전");
+      tick(4000);
+      act(() =>
+        useDeviceStore
+          .getState()
+          .applyDeviceStatus({ ...DEVICE, isConnected: false, statusMessage: "Disconnected" }),
+      );
+      expect(age()).toHaveTextContent("10초 전");
+    });
+
+    it("stays muted at 30초 전 and turns danger red from 31초 전", () => {
+      useDeviceStore.getState().addFoundDevice(DEVICE);
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      tick(30_000);
+      expect(age()).toHaveTextContent("30초 전");
+      expect(age()).toHaveClass("text-muted-foreground");
+      expect(age()).not.toHaveClass("text-[var(--danger)]");
+      tick(1000);
+      expect(age()).toHaveTextContent("31초 전");
+      expect(age()).toHaveClass("text-[var(--danger)]");
+      expect(age()).not.toHaveClass("text-muted-foreground");
+      tick(60_000);
+      expect(age()).toHaveTextContent("91초 전");
+    });
+
+    it("stops its timer on unmount", () => {
+      useDeviceStore.getState().addFoundDevice(DEVICE);
+      const { unmount } = render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 

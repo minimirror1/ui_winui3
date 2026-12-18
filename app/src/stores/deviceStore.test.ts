@@ -61,6 +61,50 @@ describe("deviceStore.applyDeviceStatus", () => {
   });
 });
 
+describe("deviceStore.lastResponseAt", () => {
+  const mockScan = vi.mocked(deviceScan);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 10_000 });
+    mockScan.mockReset();
+    useDeviceStore.setState({
+      devices: { 2: device({}) },
+      order: [2],
+      lastSeenAt: {},
+      lastResponseAt: {},
+      isScanning: false,
+    });
+    return () => vi.useRealTimers();
+  });
+
+  it("stamps a connected status event but not a failed poll, which still stamps lastSeenAt", () => {
+    useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true }));
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({ 2: 10_000 });
+
+    vi.setSystemTime(15_000);
+    useDeviceStore.getState().applyDeviceStatus(device({ isConnected: false }));
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({ 2: 10_000 });
+    expect(useDeviceStore.getState().lastSeenAt[2]).toBe(15_000);
+  });
+
+  it("noteResponse stamps any connected DTO, even off the grid, and ignores a disconnected one", () => {
+    useDeviceStore.getState().noteResponse(device({ id: 9, isConnected: true }));
+    useDeviceStore.getState().noteResponse(device({ id: 2, isConnected: false }));
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({ 9: 10_000 });
+  });
+
+  it("addFoundDevice and a completed scan stamp the devices that answered, keeping older entries", async () => {
+    useDeviceStore.setState({ lastResponseAt: { 4: 1 } });
+    useDeviceStore.getState().addFoundDevice(device({ id: 6, isConnected: true }));
+    vi.setSystemTime(20_000);
+    mockScan.mockResolvedValue({ devices: [device({ id: 5, isConnected: true })], cancelled: false });
+
+    await useDeviceStore.getState().scan(1, 10);
+
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({ 4: 1, 5: 20_000, 6: 10_000 });
+  });
+});
+
 describe("deviceStore.playMotion/stopMotion", () => {
   const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
 

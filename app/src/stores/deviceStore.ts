@@ -55,6 +55,13 @@ interface DeviceState {
    * to render "마지막 응답 n초 전" while `isConnected` is false.
    */
   lastSeenAt: Record<number, number>;
+  /**
+   * Frontend-only. `Date.now()` of the last *successful* answer per id (an applied status DTO with
+   * `isConnected`, a scan reply, a recovered device, or `noteResponse` from the detail page's own
+   * pings). Unlike `lastSeenAt`, failed polls never touch it, so the transport bar's "N초 전" keeps
+   * climbing while a device is silent. Kept across scans — a past answer stays true.
+   */
+  lastResponseAt: Record<number, number>;
   isScanning: boolean;
   scanProgress: ScanProgressPayload | null;
   /** Cleared at the start of every `scan()`; `ScanDialog`'s log reads this. */
@@ -91,6 +98,8 @@ interface DeviceState {
    * back a device a scan missed.
    */
   addFoundDevice: (device: DeviceDto) => void;
+  /** Stamps `lastResponseAt` for a connected DTO from any ping (grid or not); else a no-op. */
+  noteResponse: (device: DeviceDto) => void;
   /**
    * Dashboard card Play/Stop — the same MOTION_CTRL Play/Stop path
    * `deviceDetailStore.playMotion`/`stopMotion` use, with the re-pinged DTO merged back onto the
@@ -134,6 +143,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     devices: {},
     order: [],
     lastSeenAt: {},
+    lastResponseAt: {},
     isScanning: false,
     scanProgress: null,
     scanLog: [],
@@ -156,16 +166,26 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
         devices: { ...state.devices, [device.id]: device },
         lastSeenAt: { ...state.lastSeenAt, [device.id]: Date.now() },
       }));
+      get().noteResponse(device);
     },
 
-    addFoundDevice: (device) =>
+    addFoundDevice: (device) => {
       set((state) => ({
         devices: { ...state.devices, [device.id]: device },
         order: state.order.includes(device.id)
           ? state.order
           : [...state.order, device.id].sort((a, b) => a - b),
         lastSeenAt: { ...state.lastSeenAt, [device.id]: Date.now() },
-      })),
+      }));
+      get().noteResponse(device);
+    },
+
+    noteResponse: (device) => {
+      if (!device.isConnected) return;
+      set((state) => ({
+        lastResponseAt: { ...state.lastResponseAt, [device.id]: Date.now() },
+      }));
+    },
 
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),
@@ -263,7 +283,12 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
             lastSeenAt[id] = previousLastSeenAt[id];
           }
         }
-        set({ devices, order, lastSeenAt });
+        const lastResponseAt = { ...get().lastResponseAt };
+        const now = Date.now();
+        for (const device of found) {
+          if (device.isConnected) lastResponseAt[device.id] = now;
+        }
+        set({ devices, order, lastSeenAt, lastResponseAt });
         get().appendScanLog({
           id: null,
           phase: "completed",
