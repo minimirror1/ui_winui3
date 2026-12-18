@@ -128,7 +128,8 @@ describe("i18n key parity", () => {
 
   it("translates every ko value that is not just proper nouns, units or placeholders", () => {
     // Terms Korean operators read as-is; anything else identical to en.json is an untranslated label.
-    const KEEP = /\b(?:COM|CRC|ID|PC|MB|ms|HH|MM|XBee|DigiMesh|English|X-API-Key|Bearer)\b/g;
+    // min / ref_position / max are MT_ST.TXT's own column names (the value fields' labels).
+    const KEEP = /\b(?:COM|CRC|ID|PC|MB|ms|HH|MM|XBee|DigiMesh|English|X-API-Key|Bearer|min|ref_position|max)\b/g;
     const ko = koJson as Record<string, string>;
     const en = enJson as Record<string, string>;
     const untranslated = Object.keys(ko).filter(
