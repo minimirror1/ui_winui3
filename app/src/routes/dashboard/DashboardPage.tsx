@@ -28,7 +28,6 @@ import { OperatingHoursSummary } from "./OperatingHoursSummary";
 import { SavedDevicesEditor } from "./SavedDevicesEditor";
 import { ScanDialog } from "./ScanDialog";
 import { SummaryStrip } from "./SummaryStrip";
-import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
 import { useMissingDevicesRetry } from "./useMissingDevicesRetry";
 
 /**
@@ -79,7 +78,6 @@ export default function DashboardRoute() {
   );
   const deviceSummary = useMemo(() => summarizeDevices(visibleRows), [visibleRows]);
 
-  useDeviceStatusEvents();
   useMissingDevicesRetry();
 
   useEffect(() => {

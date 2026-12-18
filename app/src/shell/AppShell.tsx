@@ -12,6 +12,7 @@ import { MotionTransferIndicator } from "./MotionTransferIndicator";
 import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
 import { StatusAnnouncer } from "./StatusAnnouncer";
 import { TitleBar } from "./TitleBar";
+import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
 import { useMotionTransferEvents } from "./useMotionTransferEvents";
 import { useNavigationRequestStore } from "./navigationRequest";
 import { useHelpHotkey } from "./useHelpHotkey";
@@ -36,6 +37,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const { guardLeave, leaveDialog } = useLeaveGuard();
   useTimeSyncEvents();
+  useDeviceStatusEvents();
   useMotionTransferEvents();
   useSpacePlayPause();
   useHelpHotkey();

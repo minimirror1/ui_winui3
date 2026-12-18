@@ -40,7 +40,8 @@ const COMMIT_KEYS = new Set([
  * thumb locally, and the committed `SeekMotionAsync` call fires on pointer-up or key-up.
  *
  * Time, total and motion state come from the live dashboard copy (`deviceStore`, kept current by
- * `device://status-changed`, the same source as `DeviceCard`), falling back to the detail page's
+ * `device://status-changed` through `AppShell`'s `useDeviceStatusEvents` on every route, the same
+ * source as `DeviceCard`), falling back to the detail page's
  * own snapshot when the grid has no entry for this id.
  */
 export function MotionControlCard({
