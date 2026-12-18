@@ -6,7 +6,7 @@ import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
-import { FilesTab } from "./FilesTab";
+import { FileManagementTab } from "../FileManagementTab";
 
 vi.mock("@/ipc/device");
 
@@ -76,7 +76,7 @@ describe("FilesTab", () => {
   });
 
   it("shows the restored tree and the listing's status line, directories collapsed", () => {
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     expect(screen.getByText("파일 2개를 불러왔습니다.")).toBeInTheDocument();
     expect(screen.getByRole("treeitem", { name: /Setting/ })).toHaveAttribute(
@@ -87,7 +87,7 @@ describe("FilesTab", () => {
   });
 
   it("starts with no file selected and the editor disabled", () => {
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
     expect(screen.getByLabelText("파일 내용")).toBeDisabled();
@@ -96,7 +96,7 @@ describe("FilesTab", () => {
 
   it("loads the clicked file's content into the editor", async () => {
     getFile.mockResolvedValue(read());
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     await openTheFile();
 
@@ -110,7 +110,7 @@ describe("FilesTab", () => {
   });
 
   it("does not read a directory — clicking one only expands it", async () => {
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     await act(async () => {
       fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
@@ -135,7 +135,7 @@ describe("FilesTab", () => {
         saveToken: null,
       }),
     );
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     await openTheFile();
 
@@ -158,7 +158,7 @@ describe("FilesTab", () => {
         saveToken: null,
       }),
     );
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     await openTheFile();
 
@@ -185,7 +185,7 @@ describe("FilesTab", () => {
           saveToken: null,
         }),
       );
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
 
       await openTheFile();
 
@@ -210,7 +210,7 @@ describe("FilesTab", () => {
       confirmedPath: "",
       outcome: "refusedTruncated",
     });
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
     await openTheFile();
 
     await act(async () => {
@@ -239,7 +239,7 @@ describe("FilesTab", () => {
         saveToken: null,
       }),
     );
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
 
     await openTheFile();
 
@@ -250,7 +250,7 @@ describe("FilesTab", () => {
 
   it("saves the edited content and shows the device's confirmation", async () => {
     getFile.mockResolvedValue(read());
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
     await openTheFile();
 
     fireEvent.change(screen.getByLabelText("파일 내용"), { target: { value: "Value=1200" } });
@@ -270,7 +270,7 @@ describe("FilesTab", () => {
       resultMessage: "Content Matches Device",
       errorDetail: "",
     });
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
     await openTheFile();
 
     await act(async () => {
@@ -294,7 +294,7 @@ describe("FilesTab", () => {
       errorDetail: "",
       motionDataCount: 0,
     });
-    render(<FilesTab deviceId={3} />);
+    render(<FileManagementTab deviceId={3} />);
     await openTheFile();
 
     await act(async () => {
@@ -328,7 +328,7 @@ describe("FilesTab", () => {
 
     it("is enabled when connected and idle, and refreshes the current device", async () => {
       getFiles.mockResolvedValue(LISTING);
-      render(<FilesTab deviceId={7} />);
+      render(<FileManagementTab deviceId={7} />);
 
       expect(refresh()).toBeEnabled();
       expect(refresh()).not.toHaveAttribute("title");
@@ -344,7 +344,7 @@ describe("FilesTab", () => {
     it("is off while the listing loads and comes back when it arrives", async () => {
       const listing = deferred<typeof LISTING>();
       getFiles.mockReturnValue(listing.promise);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
 
       act(() => {
         fireEvent.click(refresh());
@@ -362,7 +362,7 @@ describe("FilesTab", () => {
     it("is off while a file is loading", async () => {
       const file = deferred<GetFileDto>();
       getFile.mockReturnValue(file.promise);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
 
       fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
       act(() => {
@@ -378,7 +378,7 @@ describe("FilesTab", () => {
       getFile.mockResolvedValue(read());
       const save = deferred<Awaited<ReturnType<typeof deviceSaveFile>>>();
       saveFile.mockReturnValue(save.promise);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
       await openTheFile();
 
       act(() => {
@@ -402,7 +402,7 @@ describe("FilesTab", () => {
       getFile.mockResolvedValue(read());
       const verify = deferred<Awaited<ReturnType<typeof deviceVerifyFile>>>();
       verifyFile.mockReturnValue(verify.promise);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
       await openTheFile();
 
       act(() => {
@@ -425,7 +425,7 @@ describe("FilesTab", () => {
         const verify = deferred<Awaited<ReturnType<typeof deviceVerifyFile>>>();
         saveFile.mockReturnValue(save.promise);
         verifyFile.mockReturnValue(verify.promise);
-        render(<FilesTab deviceId={3} />);
+        render(<FileManagementTab deviceId={3} />);
         await openTheFile();
         // Held as a node: the verification dialog that opens later hides the page from role queries.
         const button = refresh();
@@ -459,7 +459,7 @@ describe("FilesTab", () => {
       getFile.mockResolvedValue(read());
       const save = deferred<Awaited<ReturnType<typeof deviceSaveFile>>>();
       saveFile.mockReturnValue(save.promise);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
       await openTheFile();
 
       act(() => {
@@ -484,7 +484,7 @@ describe("FilesTab", () => {
 
     it("is off with a not-connected reason when the link is down, and back on when it returns", () => {
       useConnectionStore.setState(connectionInitialState);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
 
       const reason = "장치와 연결돼 있지 않습니다. 연결 화면에서 포트를 골라 먼저 연결해 주십시오.";
       expect(refresh()).toBeDisabled();
@@ -523,7 +523,7 @@ describe("FilesTab", () => {
       const listing = deferred<typeof LISTING>();
       getFiles.mockReturnValue(listing.promise);
       getFile.mockResolvedValue(read());
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
       fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
 
       act(() => {
@@ -556,7 +556,7 @@ describe("FilesTab", () => {
     it("shows the file-read spinner (not the listing one) while a file loads with no refresh running", async () => {
       const file = deferred<GetFileDto>();
       getFile.mockReturnValue(file.promise);
-      render(<FilesTab deviceId={3} />);
+      render(<FileManagementTab deviceId={3} />);
       fireEvent.click(screen.getByRole("treeitem", { name: /Setting/ }));
 
       act(() => {
@@ -569,6 +569,133 @@ describe("FilesTab", () => {
       await act(async () => file.resolve(read()));
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(screen.getByLabelText("파일 내용")).toHaveValue("Value=1100");
+    });
+  });
+
+  describe("heading row and favorites", () => {
+    const SC_ENTRIES: FileEntryDto[] = [
+      ...ENTRIES,
+      { name: "MT_SC.TXT", path: "Setting/MT_SC.TXT", isDirectory: false, parentIndex: 0, size: 7 },
+    ];
+    const motor = () => screen.getByRole("button", { name: "모터설정 MT_ST" });
+    const schedule = () => screen.getByRole("button", { name: "스케쥴 MT_SC" });
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    }
+
+    it("puts 새로고침 in the heading row right after 「장치 파일」, not in the file panel", () => {
+      render(<FileManagementTab deviceId={3} />);
+
+      const heading = screen.getByRole("heading", { level: 2, name: "장치 파일" });
+      const refresh = screen.getByRole("button", { name: "새로고침" });
+      expect(heading.nextElementSibling).toBe(refresh);
+      expect(heading.parentElement).toHaveClass("flex", "items-center");
+      expect(screen.getByRole("tree").parentElement).not.toContainElement(refresh);
+    });
+
+    it("shows the two favorites with two-line labels at the top of the file panel", () => {
+      useDeviceDetailStore.setState({ files: SC_ENTRIES });
+      render(<FileManagementTab deviceId={3} />);
+
+      const panel = screen.getByRole("tree").parentElement!;
+      expect(panel).toContainElement(motor());
+      expect(panel).toContainElement(schedule());
+      expect([...motor().children].map((line) => line.textContent)).toEqual(["모터설정", "MT_ST"]);
+      expect([...schedule().children].map((line) => line.textContent)).toEqual(["스케쥴", "MT_SC"]);
+      expect(motor()).toBeEnabled();
+      expect(schedule()).toBeEnabled();
+    });
+
+    it.each([
+      ["모터설정 MT_ST", "Setting/MT_ST.TXT", 11, "Value=1100"],
+      ["스케쥴 MT_SC", "Setting/MT_SC.TXT", 7, "Mon=0900"],
+    ])("%s opens %s in the editor while Setting/ stays collapsed", async (name, path, size, content) => {
+      useDeviceDetailStore.setState({ files: SC_ENTRIES });
+      getFile.mockResolvedValue(read({ path, content, deviceFileSize: size }));
+      render(<FileManagementTab deviceId={3} />);
+      expect(screen.getByRole("treeitem", { name: /Setting/ })).toHaveAttribute("aria-expanded", "false");
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+
+      expect(getFile).toHaveBeenCalledTimes(1);
+      expect(getFile).toHaveBeenCalledWith(3, path, size);
+      expect(screen.getByRole("heading", { level: 3, name: path.split("/")[1] })).toBeInTheDocument();
+      expect(screen.getByLabelText("파일 내용")).toHaveValue(content);
+      expect(screen.getByRole("button", { name: "장치에 저장" })).toBeEnabled();
+    });
+
+    it("opens the device's own path when it reports another case", async () => {
+      useDeviceDetailStore.setState({
+        files: [
+          { name: "SETTING", path: "SETTING", isDirectory: true, parentIndex: -1, size: 0 },
+          { name: "mt_st.txt", path: "SETTING/mt_st.txt", isDirectory: false, parentIndex: 0, size: 11 },
+        ],
+      });
+      getFile.mockResolvedValue(read({ path: "SETTING/mt_st.txt" }));
+      render(<FileManagementTab deviceId={3} />);
+
+      await act(async () => {
+        fireEvent.click(motor());
+      });
+
+      expect(getFile).toHaveBeenCalledWith(3, "SETTING/mt_st.txt", 11);
+    });
+
+    it("disables a favorite whose file is not on the device, with the reason as its tooltip", () => {
+      render(<FileManagementTab deviceId={3} />);
+
+      expect(motor()).toBeEnabled();
+      expect(schedule()).toBeDisabled();
+      expect(schedule()).toHaveAttribute("title", "장치에 Setting/MT_SC.TXT 파일이 없습니다.");
+      fireEvent.click(schedule());
+      expect(getFile).not.toHaveBeenCalled();
+      expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
+    });
+
+    it("renders with an empty listing without crashing", () => {
+      useDeviceDetailStore.setState({ files: [] });
+      render(<FileManagementTab deviceId={3} />);
+
+      expect(motor()).toBeDisabled();
+      expect(schedule()).toBeDisabled();
+    });
+
+    it("refuses a favorite while the listing is in flight and takes it once the listing lands", async () => {
+      const listing = deferred<Awaited<ReturnType<typeof deviceGetFiles>>>();
+      getFiles.mockReturnValue(listing.promise);
+      getFile.mockResolvedValue(read());
+      render(<FileManagementTab deviceId={3} />);
+
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+      });
+      expect(motor()).toBeDisabled();
+      await act(async () => {
+        fireEvent.click(motor());
+      });
+      expect(getFile).not.toHaveBeenCalled();
+
+      await act(async () =>
+        listing.resolve({
+          success: true,
+          entries: ENTRIES,
+          statusMessage: "Loaded 2 file entries.",
+          errorDetail: "",
+          motionDataCount: 0,
+        }),
+      );
+      expect(motor()).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(motor());
+      });
+      expect(getFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", 11);
     });
   });
 });

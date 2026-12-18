@@ -45,3 +45,17 @@ export function buildFileTree(entries: FileEntryDto[]): FileTreeNode[] {
 
   return rootIndices.map(materialize);
 }
+
+/**
+ * The file node at `path` in `nodes`, or `undefined` when the listing has no such file. An exact
+ * path wins; otherwise the match ignores case, a leading `/` and `\` separators, in case the device
+ * reports the path in another form.
+ */
+export function findFileNode(nodes: FileTreeNode[], path: string): FileTreeNode | undefined {
+  const files: FileTreeNode[] = [];
+  const collect = (list: FileTreeNode[]) =>
+    list.forEach((node) => (node.isDirectory ? collect(node.children) : files.push(node)));
+  collect(nodes);
+  const loose = (p: string) => p.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
+  return files.find((node) => node.path === path) ?? files.find((node) => loose(node.path) === loose(path));
+}

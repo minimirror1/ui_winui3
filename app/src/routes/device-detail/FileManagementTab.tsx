@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { FilesTab } from "./FilesTab";
+import { FilesRefreshButton, FilesTab } from "./FilesTab";
 
 /**
  * 파일 관리 tab: the device file browser (tree + editor), always shown. Motion file transfer has
@@ -12,9 +12,12 @@ export function FileManagementTab({ deviceId }: { deviceId: number }) {
 
   return (
     <section aria-labelledby={headingId} className="space-y-3">
-      <h2 id={headingId} className="text-base font-semibold">
-        {t("DeviceDetail_Tab_Files")}
-      </h2>
+      <div className="flex items-center gap-3">
+        <h2 id={headingId} className="text-base font-semibold">
+          {t("DeviceDetail_Tab_Files")}
+        </h2>
+        <FilesRefreshButton deviceId={deviceId} />
+      </div>
       <FilesTab deviceId={deviceId} />
     </section>
   );
