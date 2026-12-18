@@ -61,7 +61,7 @@ function TreeRow({ node, selectedPath, onSelect, selectionDisabled }: TreeRowPro
           else if (!isDisabled) onSelect(node);
         }}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
+          "flex w-full items-center gap-2 rounded-md px-2 py-px text-left",
           isSelected ? "bg-primary-subtle font-medium text-primary" : !isDisabled && "hover:bg-muted",
           // A selected row keeps its --primary label while disabled (what CSS order already rendered).
           isDisabled && "cursor-not-allowed",
