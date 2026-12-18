@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 /**
  * `scripts/release-tools/relay.sh` against a local bare stand-in for acc-releases
- * (`ACC_RELEASES_REMOTE`, a `file://` URL so the shallow clone is really shallow; ssh is never used).
+ * (`ACC_RELEASES_REMOTE`, a `file://` URL so the shallow clone is really shallow; ssh is not used
+ * except in the ssh-quoting test, which runs a fake ssh that execs the git command locally).
  * GitHub runs a push-triggered workflow from the pushed commit's own tree, so the relay branch must
  * sit on top of the default branch that carries `publish.yml`, not be an orphan.
  */
@@ -122,6 +123,51 @@ describe("relay.sh", () => {
       encoding: "utf-8",
     });
     expect(blob.stdout).toBe(crlf);
+  });
+
+  // Windows Git Bash hands git an ssh path like "C:/Program Files/Git/usr/bin/ssh"; git runs
+  // GIT_SSH_COMMAND through `sh -c`, which once split it at the space (canary run on v1.1.20-rc.14).
+  it("clones and pushes over ssh when the ssh, key and known_hosts paths have spaces and quotes", () => {
+    const { bare, main } = accReleases();
+    const root = mkdtempSync(path.join(tmpdir(), "acc-relay-ssh-"));
+    const fakeSsh = path.join(root, "Program Files", "Git", "usr", "bin", "ssh");
+    // Records each invocation's argv (one per line, then "--") and the key it was given, then runs
+    // the remote git command locally in place of the ssh hop.
+    write(
+      fakeSsh,
+      [
+        "#!/bin/sh",
+        'printf "%s\\n" "$@" -- >> "$FAKE_SSH_LOG"',
+        'while [ "$1" != "-i" ]; do shift; done; cat "$2" >> "$FAKE_SSH_LOG.keys"',
+        'for last; do :; done; exec sh -c "$last"',
+        "",
+      ].join("\n"),
+    );
+    chmodSync(fakeSsh, 0o755);
+    const tmp = path.join(root, "tmp dir it's \\ here");
+    mkdirSync(tmp);
+    const log = path.join(root, "ssh.log");
+    const branch = "publish/v1.1.20-rc.14";
+
+    const result = relay(`git@acc-releases.invalid:${bare}`, branch, staged(), {
+      ACC_RELEASES_SSH: fakeSsh,
+      TMPDIR: tmp,
+      FAKE_SSH_LOG: log,
+    });
+
+    expect(result).toMatchObject({ status: 0 });
+    expect(git(bare, "rev-parse", `refs/heads/${branch}^`)).toBe(main);
+    const calls = readFileSync(log, "utf-8").split("--\n").filter(Boolean).map((call) => call.trimEnd().split("\n"));
+    expect(calls.map((argv) => argv.at(-1)?.split(" ")[0])).toEqual(["git-upload-pack", "git-receive-pack"]);
+    for (const argv of calls) {
+      const key = argv[argv.indexOf("-i") + 1];
+      const work = path.dirname(key);
+      expect(path.dirname(work)).toBe(tmp);
+      expect(path.basename(key)).toBe("deploy_key");
+      expect(argv).toContain(`UserKnownHostsFile=${work}/known_hosts`);
+      expect(argv).toContain("git@acc-releases.invalid");
+    }
+    expect(readFileSync(`${log}.keys`, "utf-8")).toBe("TEST-ONLY dummy key\n".repeat(2));
   });
 
   it("refuses a staged dir that would change .github/", () => {

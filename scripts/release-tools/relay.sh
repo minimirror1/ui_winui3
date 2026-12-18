@@ -12,6 +12,7 @@
 #   relay.sh <branch> <dir>
 #   ACC_RELEASES_DEPLOY_KEY: SSH private key of the write deploy key on acc-releases (CI secret).
 #   ACC_RELEASES_REMOTE: tests only; overrides the acc-releases remote.
+#   ACC_RELEASES_SSH: tests only; overrides the ssh binary.
 set -euo pipefail
 
 branch=$1
@@ -41,7 +42,18 @@ ssh=ssh
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) if [ -x /usr/bin/ssh ]; then ssh=/usr/bin/ssh; fi ;;
 esac
-export GIT_SSH_COMMAND="$ssh -i $work/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519"
+ssh=${ACC_RELEASES_SSH:-$ssh}
+# git runs GIT_SSH_COMMAND through `sh -c`, so every word is single-quoted for POSIX sh. Unquoted,
+# MSYS rewrote the whole value as one path when handing it to the native git.exe
+# ("C:/Program Files/Git/usr/bin/ssh -i ...") and sh split it at the space. A value that starts
+# with a quote is not converted, and if it ever were, the quoted words would still stay whole.
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+GIT_SSH_COMMAND=$(quote "$ssh")
+for arg in -i "$work/deploy_key" -o IdentitiesOnly=yes -o "UserKnownHostsFile=$work/known_hosts" \
+  -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519; do
+  GIT_SSH_COMMAND="$GIT_SSH_COMMAND $(quote "$arg")"
+done
+export GIT_SSH_COMMAND
 
 # core.autocrlf=false: commit the staged bytes verbatim (the Windows runner sets it to true).
 git clone -q -c core.autocrlf=false --depth 1 --single-branch "$remote" "$work/repo"
