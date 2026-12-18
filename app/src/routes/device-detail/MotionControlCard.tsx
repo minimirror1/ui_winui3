@@ -7,18 +7,26 @@ import { timeSpanToShortString } from "@/lib/format";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 
-/** Status word for the transport bar — same priority as `DeviceCard_Status_*`, but keyed only off `motionState` (no connectivity/error check here, unlike `DeviceHeader`'s big status word). */
-function motionStateStatusKey(state: string | undefined): string {
-  switch (state) {
-    case "Playing":
-      return "DeviceCard_Status_Playing";
-    case "Paused":
-      return "DeviceCard_Status_Paused";
-    case "Stopped":
-      return "DeviceCard_Status_Stopped";
-    default:
-      return "DeviceCard_Status_Unknown";
-  }
+/**
+ * The firmware PONG state (0x00–0x04) as `acc-core`'s `build_status_message` writes it into
+ * `statusMessage` — `motionState` alone folds 0x02–0x04 into "Idle".
+ */
+const PONG_STATUS_KEY: Record<string, string> = {
+  Stopped: "DeviceCard_Status_Stopped",
+  Playing: "DeviceCard_Status_Playing",
+  Initializing: "DeviceCard_Status_InitBusy",
+  Ready: "DeviceCard_Status_InitDone",
+  Error: "DeviceCard_Status_Error",
+};
+
+/** Status word for the transport bar: no response (as on `DeviceCard`), else the PONG state. */
+function deviceStatusKey(device: DeviceDto | null | undefined): string {
+  if (!device) return "DeviceCard_Status_Unknown";
+  if (!device.isConnected) return "DeviceCard_Status_NoResponse";
+  // Firmware reports a paused motion as Stopped, so this never arrives today; kept harmless.
+  if (device.motionState === "Paused") return "DeviceCard_Status_Paused";
+  const state = device.statusMessage.replace(/ \(Virtual\)$/, "");
+  return PONG_STATUS_KEY[state] ?? "DeviceCard_Status_Unknown";
 }
 
 /** Keys that move a range input's thumb — the slider commits a seek on these, not on every tick. */
@@ -95,8 +103,8 @@ export function MotionControlCard({
   return (
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-border bg-card px-4 py-3 shadow-surface">
       <div className="min-w-[5.5rem]">
-        <h2 className="text-xs font-medium text-muted-foreground">{t("DeviceDetail_MotionControl")}</h2>
-        <p className="text-base font-semibold">{t(motionStateStatusKey(motionState))}</p>
+        <h2 className="text-xs font-medium text-muted-foreground">{t("DeviceDetail_DeviceStatus")}</h2>
+        <p className="text-base font-semibold">{t(deviceStatusKey(source))}</p>
       </div>
 
       <div className="flex items-center gap-2">

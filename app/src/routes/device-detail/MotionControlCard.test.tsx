@@ -11,7 +11,7 @@ vi.mock("@/ipc/device");
 const DEVICE = makeDevice({
   id: 3,
   name: "Dino",
-  statusMessage: "Ready",
+  statusMessage: "Stopped",
   motionTotalTimeMs: 120_000,
   motionCurrentTimeMs: 30_000,
   motionState: "Stopped",
@@ -49,6 +49,99 @@ describe("MotionControlCard", () => {
     expect(screen.getByText("00:30")).toBeInTheDocument();
     expect(screen.getByText("02:00")).toBeInTheDocument();
     expect(screen.getByText("정지")).toBeInTheDocument();
+  });
+
+  describe("장치상태 block", () => {
+    /** The label and the status word under it — the bar's first block. */
+    function statusBlock() {
+      const label = screen.getByRole("heading", { level: 2 });
+      return { label: label.textContent, word: label.nextElementSibling?.textContent };
+    }
+
+    it("labels the block 「장치상태」", () => {
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      expect(statusBlock().label).toBe("장치상태");
+    });
+
+    // acc-core `build_status_message` text per firmware PONG state 0x00..0x04.
+    it.each([
+      ["0x00", "Stopped", "Stopped", "정지"],
+      ["0x01", "Playing", "Playing", "재생 중"],
+      ["0x02", "Initializing", "Idle", "초기화 중"],
+      ["0x03", "Ready", "Idle", "초기화 완료"],
+      ["0x04", "Error", "Idle", "오류"],
+    ])(
+      "shows PONG %s (%s) as its own word, also with the (Virtual) suffix",
+      (_code, message, motionState, word) => {
+        const { rerender } = render(
+          <MotionControlCard
+            deviceId={3}
+            device={{ ...DEVICE, statusMessage: message, motionState }}
+          />,
+        );
+        expect(statusBlock().word).toBe(word);
+
+        rerender(
+          <MotionControlCard
+            deviceId={3}
+            device={{ ...DEVICE, statusMessage: `${message} (Virtual)`, motionState }}
+          />,
+        );
+        expect(statusBlock().word).toBe(word);
+      },
+    );
+
+    it("prefers the live device store's state over the detail snapshot", () => {
+      useDeviceStore
+        .getState()
+        .addFoundDevice({ ...DEVICE, statusMessage: "Initializing", motionState: "Idle" });
+      render(<MotionControlCard deviceId={3} device={DEVICE} />);
+      expect(statusBlock().word).toBe("초기화 중");
+    });
+
+    it("shows 응답 없음 for a failed ping or a never-pinged device", () => {
+      const { rerender } = render(
+        <MotionControlCard
+          deviceId={3}
+          device={{
+            ...DEVICE,
+            isConnected: false,
+            statusMessage: "Disconnected",
+            motionState: "Stopped",
+          }}
+        />,
+      );
+      expect(statusBlock().word).toBe("응답 없음");
+
+      rerender(
+        <MotionControlCard
+          deviceId={3}
+          device={{ ...DEVICE, isConnected: false, statusMessage: "Unknown", motionState: "Idle" }}
+        />,
+      );
+      expect(statusBlock().word).toBe("응답 없음");
+    });
+
+    it("shows 알 수 없음 for an unknown PONG state, an unrelated message, or no device yet", () => {
+      const { rerender } = render(
+        <MotionControlCard
+          deviceId={3}
+          device={{ ...DEVICE, statusMessage: "Unknown (Virtual)", motionState: "Idle" }}
+        />,
+      );
+      expect(statusBlock().word).toBe("알 수 없음");
+
+      rerender(
+        <MotionControlCard
+          deviceId={3}
+          device={{ ...DEVICE, statusMessage: "Loaded 2 file entries." }}
+        />,
+      );
+      expect(statusBlock().word).toBe("알 수 없음");
+
+      rerender(<MotionControlCard deviceId={3} device={null} />);
+      expect(statusBlock().word).toBe("알 수 없음");
+    });
   });
 
   it("draws Stop / Play / Repeat as equal 40px icon buttons with only Play/Pause filled", () => {

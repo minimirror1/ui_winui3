@@ -44,12 +44,12 @@ describe("DeviceDetailPage", () => {
     await flushIpc();
 
     expect(screen.getByRole("tab", { name: "재생" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("모션 제어")).toBeInTheDocument();
+    expect(screen.getByText("장치상태")).toBeInTheDocument();
     expect(screen.getByText("파일 정보")).toBeInTheDocument();
     expect(screen.queryByText("모터")).not.toBeInTheDocument();
   });
 
-  it("puts 모션 제어 above 파일 정보 on the 재생 tab", async () => {
+  it("puts 장치상태 above 파일 정보 on the 재생 tab", async () => {
     render(
       <MemoryRouter>
         <DeviceDetailPage deviceId={3} />
@@ -57,7 +57,7 @@ describe("DeviceDetailPage", () => {
     );
     await flushIpc();
 
-    const motion = screen.getByRole("heading", { name: "모션 제어" });
+    const motion = screen.getByRole("heading", { name: "장치상태" });
     const fileInfo = screen.getByRole("heading", { name: "파일 정보" });
     expect(motion.compareDocumentPosition(fileInfo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -93,7 +93,7 @@ describe("DeviceDetailPage", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
+    expect(screen.queryByText("장치상태")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "장치 파일" })).toBeInTheDocument();
     expect(screen.getByText("선택된 파일 없음")).toBeInTheDocument();
     const panel = screen.getByRole("tabpanel", { name: "파일 관리" });
@@ -184,7 +184,7 @@ describe("DeviceDetailPage", () => {
 
     expect(screen.getByRole("tab", { name: "점검" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("모터")).toBeInTheDocument();
-    expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
+    expect(screen.queryByText("장치상태")).not.toBeInTheDocument();
   });
 
   it("switches to the Power tab, which opens with the relay locked", async () => {
@@ -200,7 +200,7 @@ describe("DeviceDetailPage", () => {
     expect(screen.getByRole("heading", { name: /전원 릴레이/ })).toBeInTheDocument();
     expect(screen.getByText("● 안전 잠금")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "전원 인가 (ON)" })).toBeDisabled();
-    expect(screen.queryByText("모션 제어")).not.toBeInTheDocument();
+    expect(screen.queryByText("장치상태")).not.toBeInTheDocument();
   });
 
   it("shows the load error when the device cannot be reached (no Tauri backend)", async () => {
