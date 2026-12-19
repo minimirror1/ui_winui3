@@ -32,6 +32,24 @@ const POPUP_SHADOW = /\bshadow-(?:md|lg|xl|2xl)\b/;
 const OWN_FOREGROUND = /\btext-foreground(?![\w-])/;
 const OUTLINE_REMOVED = /(?:^|\s)(?:[\w-]+:)*outline-(?:none|hidden|0)(?=\s|$)/;
 const REPLACEMENT_RING = /\bfocus-visible:(?:ring|outline)-(?!none\b|hidden\b|0\b)/;
+/** A box that draws the ring for a focused descendant (e.g. a textarea inside an `overflow-hidden` frame). */
+const CONTAINER_RING = /\bfocus-within:(?:ring|outline)-(?!none\b|hidden\b|0\b)/;
+
+/** All class-string text in an element's own `className`, so a ring on the box covers its children. */
+function classNameText(node: ts.JsxOpeningLikeElement): string {
+  const parts: string[] = [];
+  for (const attribute of node.attributes.properties) {
+    if (ts.isJsxAttribute(attribute) && attribute.name.getText() === "className" && attribute.initializer) {
+      const collect = (child: ts.Node) => {
+        const text = literalText(child);
+        if (text !== undefined) parts.push(text);
+        ts.forEachChild(child, collect);
+      };
+      collect(attribute.initializer);
+    }
+  }
+  return parts.join(" ");
+}
 
 function tagName(node: ts.JsxOpeningLikeElement): string {
   return node.tagName.getText();
@@ -57,7 +75,13 @@ function findViolations(relativePath: string, source: string): string[] {
     violations.push(`${relativePath}:${line + 1} ${message}`);
   };
 
-  const visit = (node: ts.Node) => {
+  const visit = (node: ts.Node, ringedByContainer = false) => {
+    if (ts.isJsxElement(node)) {
+      visit(node.openingElement, ringedByContainer);
+      const ringed = ringedByContainer || CONTAINER_RING.test(classNameText(node.openingElement));
+      node.children.forEach((child) => visit(child, ringed));
+      return;
+    }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const name = tagName(node);
       if (NATIVE_POPUP_TAGS.has(name) && !(name === "select" && relativePath === SELECT_PRIMITIVE)) {
@@ -81,12 +105,12 @@ function findViolations(relativePath: string, source: string): string[] {
       if (POPUP_BACKGROUND.test(text) && POPUP_SHADOW.test(text) && !OWN_FOREGROUND.test(text)) {
         report(node, "popup surface paints its own background but not its text color — add text-foreground");
       }
-      if (OUTLINE_REMOVED.test(text) && !REPLACEMENT_RING.test(text)) {
+      if (OUTLINE_REMOVED.test(text) && !REPLACEMENT_RING.test(text) && !ringedByContainer) {
         report(node, "removes the focus outline without a focus-visible:ring-*/outline-* replacement");
       }
     }
 
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => visit(child, ringedByContainer));
   };
   visit(file);
 
@@ -181,5 +205,25 @@ describe("findViolations rejects the pre-fix markup and accepts the fixed one", 
 
     const replaced = `export const B = () => <button className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />;`;
     expect(findViolations("b.tsx", replaced)).toEqual([]);
+  });
+
+  it("accepts an outline removal inside a box that draws a focus-within ring, and only there", () => {
+    const framed = `export const F = () => (
+      <div className="overflow-hidden focus-within:outline-2 focus-within:outline-[hsl(var(--ring))]">
+        <textarea className="focus:outline-none" />
+      </div>
+    );`;
+    expect(findViolations("f.tsx", framed)).toEqual([]);
+
+    const unframed = framed.replace(" focus-within:outline-2 focus-within:outline-[hsl(var(--ring))]", "");
+    expect(findViolations("f.tsx", unframed)).toEqual([expect.stringContaining("f.tsx:3 removes the focus outline")]);
+
+    const sibling = `export const S = () => (
+      <>
+        <div className="focus-within:outline-2" />
+        <textarea className="focus:outline-none" />
+      </>
+    );`;
+    expect(findViolations("s.tsx", sibling)).toHaveLength(1);
   });
 });

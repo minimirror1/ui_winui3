@@ -21,7 +21,7 @@ export function isMtStPath(path: string | null | undefined): boolean {
 }
 
 /** Each line's text and the break that ends it (`""` for the last line). */
-function splitLines(content: string): { text: string; end: string }[] {
+export function splitLines(content: string): { text: string; end: string }[] {
   const lines: { text: string; end: string }[] = [];
   const breaks = /\r\n|\r|\n/g;
   let start = 0;

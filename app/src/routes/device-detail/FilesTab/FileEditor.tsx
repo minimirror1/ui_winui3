@@ -3,11 +3,13 @@ import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { EditorHeader, SaveBlockAlert } from "./FileEditorParts";
 import { isMtStPath } from "./mtSt";
 import { MtStEditor } from "./MtStEditor";
+import { isMtScPath } from "./mtSc";
+import { MtScEditor } from "./MtScEditor";
 
 /**
  * Port of the Files tab's editor column (`DeviceDetailPage.xaml:885-921`): the selected file's
  * name with Verify / Save to Device beside it, the save-block warning, and the content box.
- * `Setting/MT_ST.TXT` gets its own editor (`MtStEditor`).
+ * `Setting/MT_ST.TXT` and `Setting/MT_SC.TXT` get their own editors (`MtStEditor`, `MtScEditor`).
  *
  * **안전 로직 — 회귀 금지.** Save is disabled whenever `isFileSaveBlocked` is set, which covers
  * both a truncated read and a failed one. That is only the visible half: `device_save_file`
@@ -26,6 +28,9 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
 
   if (selectedFile && isMtStPath(selectedFile.path)) {
     return <MtStEditor deviceId={deviceId} />;
+  }
+  if (selectedFile && isMtScPath(selectedFile.path)) {
+    return <MtScEditor deviceId={deviceId} />;
   }
 
   return (

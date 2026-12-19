@@ -8,11 +8,19 @@ import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 
 /**
  * The editor's top row: the file name, any file-specific tools (`children`), and Verify / Save to
- * Device pushed to the right.
+ * Device pushed to the right. `onSave` replaces Save's default (save at once) for an editor that asks first.
  *
  * **안전 로직 — 회귀 금지.** Save is disabled whenever `isFileSaveBlocked` is set (see `FileEditor`).
  */
-export function EditorHeader({ deviceId, children }: { deviceId: number; children?: ReactNode }) {
+export function EditorHeader({
+  deviceId,
+  children,
+  onSave,
+}: {
+  deviceId: number;
+  children?: ReactNode;
+  onSave?: () => void;
+}) {
   const { t } = useTranslation();
   const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
   const isSaveBlocked = useDeviceDetailStore((state) => state.isFileSaveBlocked);
@@ -37,7 +45,7 @@ export function EditorHeader({ deviceId, children }: { deviceId: number; childre
         <Button
           size="sm"
           disabled={!selectedFile || isSaveBlocked}
-          onClick={() => void saveFile(deviceId)}
+          onClick={onSave ?? (() => void saveFile(deviceId))}
         >
           {t("DeviceDetail_SaveToDevice")}
         </Button>

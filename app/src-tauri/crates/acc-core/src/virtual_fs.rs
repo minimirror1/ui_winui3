@@ -55,6 +55,10 @@ impl VirtualFileSystem {
             ("Setting/MT_PL.TXT", "Value=900"),
             ("Setting/MT_RP.TXT", "Value=1000"),
             ("Setting/MT_ST.TXT", "Value=1100"),
+            (
+                "Setting/MT_SC.TXT",
+                "10:00,22:00,1\n10:00,22:00,1\n10:00,22:00,1\n10:00,22:00,1\n10:00,22:00,1\n10:00,22:00,1\n10:00,22:00,1",
+            ),
             ("Setting/RE_TI.TXT", "Value=1200"),
         ] {
             files.set(path, content);
@@ -214,5 +218,19 @@ fn flatten(arena: &[Node], ids: &[usize], parent_index: i32, out: &mut Vec<FlatN
         if node.is_directory && !node.children.is_empty() {
             flatten(arena, &node.children, my_index, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VirtualFileSystem;
+
+    #[test]
+    fn serves_a_seven_day_schedule_file_next_to_the_motor_settings() {
+        let files = VirtualFileSystem::default_for(1);
+        let schedule = files.get("Setting/MT_SC.TXT").expect("MT_SC.TXT");
+        let lines: Vec<&str> = schedule.split('\n').collect();
+        assert_eq!(lines, vec!["10:00,22:00,1"; 7]);
+        assert!(files.get("Setting/MT_ST.TXT").is_some());
     }
 }

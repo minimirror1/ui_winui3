@@ -124,7 +124,13 @@ describe("FileEditor", () => {
       }
       expect(screen.getByRole("group", { name: "1번째 줄 값" })).toBeInTheDocument();
 
+      // MT_SC.TXT has its own editor (MtScEditor.test.tsx): no motor-settings fields there.
       open("Setting/MT_SC.TXT", SAMPLE);
+      expect(screen.queryByRole("group", { name: "1번째 줄 값" })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("보드타입")).not.toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "1번째 줄 값 (월)" })).toBeInTheDocument();
+
+      open("Motion/NOTE.TXT", SAMPLE);
       expect(screen.queryByRole("button", { name: "pc에 저장" })).not.toBeInTheDocument();
     });
 
