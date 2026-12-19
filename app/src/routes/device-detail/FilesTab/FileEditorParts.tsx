@@ -1,27 +1,31 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
+import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { troubleshootingForFileMessage } from "@/manual/troubleshootingLinks";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { FileCompareDialog, type SaveWarning } from "./FileCompareDialog";
 import { FileToolbar } from "./FileToolbar";
 import type { FileTools } from "./useFileTools";
 
 /**
  * The editor's title row: the file name (with its folder muted after it), and Verify / Save to
  * Device at the right. A long name is cut with an ellipsis instead of wrapping or pushing the
- * buttons. `onSave` replaces Save's default (save at once) for an editor that asks first.
+ * buttons. Save never writes by itself: it opens the compare dialog (`onSave`), whose send button
+ * does; `saved` flashes its check after a send went through.
  *
- * **안전 로직 — 회귀 금지.** Save is disabled whenever `isFileSaveBlocked` is set (see `FileEditor`).
- * Verify waits for the read too: during it the editor is empty, not the file.
+ * **안전 로직 — 회귀 금지.** Save is disabled whenever `isFileSaveBlocked` is set (see `FileEditor`),
+ * and while there is no device copy to compare with. Verify waits for the read too: during it the
+ * editor is empty, not the file.
  */
-export function EditorHeader({ deviceId, onSave }: { deviceId: number; onSave?: () => void }) {
+export function EditorHeader({ deviceId, onSave, saved }: { deviceId: number; onSave: () => void; saved: boolean }) {
   const { t } = useTranslation();
   const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
   const isFileLoading = useDeviceDetailStore((state) => state.isFileLoading);
   const isSaveBlocked = useDeviceDetailStore((state) => state.isFileSaveBlocked);
-  const saveFile = useDeviceDetailStore((state) => state.saveFile);
+  const hasOriginal = useDeviceDetailStore((state) => state.fileOriginalContent !== null);
   const verifyFile = useDeviceDetailStore((state) => state.verifyFile);
   const folder = selectedFile ? folderOf(selectedFile.path, selectedFile.name) : "";
 
@@ -44,8 +48,10 @@ export function EditorHeader({ deviceId, onSave }: { deviceId: number; onSave?: 
         </Button>
         <Button
           size="sm"
-          disabled={!selectedFile || isFileLoading || isSaveBlocked}
-          onClick={onSave ?? (() => void saveFile(deviceId))}
+          disabled={!selectedFile || isFileLoading || isSaveBlocked || !hasOriginal}
+          onClick={onSave}
+          succeeded={saved}
+          icon={saved ? null : undefined}
         >
           {t("DeviceDetail_SaveToDevice")}
         </Button>
@@ -64,27 +70,72 @@ function folderOf(path: string, name: string): string {
  * The frame every file editor draws in: the title row, the shared `FileToolbar`, the save-block
  * alert, then the editor's own body. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z are handled on the whole frame,
  * so they still work after a toolbar button took the focus.
+ *
+ * It owns the save compare dialog (`FileCompareDialog`), the one confirmation every editor's Save
+ * goes through. An editor only adds what is its own: the gutter labels (`getLineLabel`) and lines
+ * the device may not read (`saveWarning`). The dialog exists only while the file is saveable and its
+ * device copy is known, and closes if that stops being so (another file, a refresh).
  */
 export function FileEditorFrame({
   deviceId,
   tools,
-  onSave,
+  getLineLabel,
+  saveWarning,
   children,
 }: {
   deviceId: number;
   tools: FileTools;
-  onSave?: () => void;
+  getLineLabel?: (index: number) => string;
+  saveWarning?: SaveWarning | null;
   children: ReactNode;
 }) {
+  const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
+  const content = useDeviceDetailStore((state) => state.fileContent);
+  const original = useDeviceDetailStore((state) => state.fileOriginalContent);
+  const readAt = useDeviceDetailStore((state) => state.fileReadAt);
+  const canSave = useDeviceDetailStore(
+    (state) => !state.isFileLoading && !state.isFileSaveBlocked && state.fileSaveToken !== null,
+  );
+  const saveFile = useDeviceDetailStore((state) => state.saveFile);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const saved = useTransientSuccess(savedAt);
+  const canCompare = selectedFile !== null && canSave && original !== null;
+
+  useEffect(() => {
+    if (!canCompare) setCompareOpen(false);
+  }, [canCompare]);
+
+  // The dialog is a sibling of the frame, not inside it: React events bubble through the portal, and
+  // the frame's Ctrl+Z must not edit the text behind an open dialog.
   return (
-    <div className="flex min-h-[400px] flex-col gap-3" onKeyDown={tools.onKeyDown}>
-      <div className="flex flex-col gap-2">
-        <EditorHeader deviceId={deviceId} onSave={onSave} />
-        <FileToolbar tools={tools} />
+    <>
+      <div className="flex min-h-[400px] flex-col gap-3" onKeyDown={tools.onKeyDown}>
+        <div className="flex flex-col gap-2">
+          <EditorHeader deviceId={deviceId} onSave={() => canCompare && setCompareOpen(true)} saved={saved} />
+          <FileToolbar tools={tools} />
+        </div>
+        <SaveBlockAlert />
+        {children}
       </div>
-      <SaveBlockAlert />
-      {children}
-    </div>
+      {canCompare && (
+        <FileCompareDialog
+          open={compareOpen}
+          onOpenChange={setCompareOpen}
+          fileName={selectedFile.name}
+          original={original}
+          content={content}
+          readAt={readAt}
+          getLineLabel={getLineLabel}
+          saveWarning={saveWarning}
+          onSend={() => saveFile(deviceId)}
+          onSent={() => {
+            setCompareOpen(false);
+            setSavedAt(Date.now());
+          }}
+        />
+      )}
+    </>
   );
 }
 

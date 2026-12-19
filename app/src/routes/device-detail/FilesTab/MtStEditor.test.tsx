@@ -28,6 +28,7 @@ function open(path: string, content: string) {
     useDeviceDetailStore.setState({
       selectedFile: { name, path, isDirectory: false, size: content.length, children: [] },
       fileContent: content,
+      fileOriginalContent: content,
       fileSaveToken: "token",
       isFileSaveBlocked: false,
     });

@@ -24,6 +24,8 @@ const CLEARED_FILE_SELECTION = {
   fileSaveToken: null as string | null,
   isFileSaveBlocked: false,
   fileSaveBlockWarning: null as DetailMessage | null,
+  fileOriginalContent: null as string | null,
+  fileReadAt: null as number | null,
 };
 
 export const FILES_INITIAL = {
@@ -112,6 +114,9 @@ export const createFilesSlice: DeviceDetailSlice<FilesSlice> = (set, get) => ({
         // byte counts rebuild it in the UI language.
         fileSaveBlockWarning: loadSaveBlockWarning(result),
         fileSaveToken: result.saveToken,
+        // The compare dialog's baseline: only an intact read says what the device holds.
+        fileOriginalContent: result.isSaveBlocked ? null : result.content,
+        fileReadAt: result.isSaveBlocked ? null : Date.now(),
         filesStatusMessage: loadStatus(result, node.path),
       });
     } catch (err) {
@@ -138,23 +143,29 @@ export const createFilesSlice: DeviceDetailSlice<FilesSlice> = (set, get) => ({
     // `CanSaveFile`. The token check is the same gate the backend applies; failing here just
     // avoids a round trip that would be refused anyway.
     if (!selectedFile || isFileSaveBlocked || fileSaveToken === null) {
-      return;
+      return { ok: false, message: null };
     }
 
     const isCurrent = capture();
     set((state) => ({ fileOperationsInFlight: state.fileOperationsInFlight + 1 }));
     try {
       const result = await deviceSaveFile(deviceId, selectedFile.path, fileContent, fileSaveToken);
-      if (!isCurrent()) return;
+      const status = saveStatus(result, selectedFile.path);
+      const saved = status.key === "DeviceDetail_Files_Saved";
+      if (!isCurrent()) return saved ? { ok: true } : { ok: false, message: status };
       // 이 응답은 상태 문구만 바꾼다. 선택이 바뀐 뒤에 늦게 도착해도 새로 고른 파일의
       // 내용·저장 허가를 건드리지 않는다 — 문구에는 경로가 들어 있어 어느 파일의 결과인지
-      // 읽을 수 있다.
-      set({ filesStatusMessage: saveStatus(result, selectedFile.path) });
+      // 읽을 수 있다. 비교 기준(원본)은 같은 파일이 아직 열려 있을 때만 보낸 내용으로 바꾼다.
+      set(
+        saved && get().selectedFile?.path === selectedFile.path
+          ? { filesStatusMessage: status, fileOriginalContent: fileContent, fileReadAt: Date.now() }
+          : { filesStatusMessage: status },
+      );
+      return saved ? { ok: true } : { ok: false, message: status };
     } catch (err) {
-      if (!isCurrent()) return;
-      set({
-        filesStatusMessage: message("DeviceDetail_Files_SaveFailed", undefined, toMessage(err)),
-      });
+      const failure = message("DeviceDetail_Files_SaveFailed", undefined, toMessage(err));
+      if (isCurrent()) set({ filesStatusMessage: failure });
+      return { ok: false, message: failure };
     } finally {
       // `reset()` already zeroed the count for the next device; only this device's own
       // operation may take itself off it.

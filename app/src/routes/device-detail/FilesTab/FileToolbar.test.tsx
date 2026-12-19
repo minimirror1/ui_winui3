@@ -35,6 +35,7 @@ function open(path: string, content: string, extra: Record<string, unknown> = {}
     useDeviceDetailStore.setState({
       selectedFile: node(path, content.length),
       fileContent: content,
+      fileOriginalContent: content,
       fileSaveToken: "token",
       isFileSaveBlocked: false,
       fileSaveBlockWarning: null,
@@ -353,6 +354,21 @@ describe("FileToolbar", () => {
       expect(useToastStore.getState().toasts.at(-1)?.variant).toBe("success");
       fireEvent.click(button("실행 취소"));
       expect(content()).toBe("old");
+    });
+
+    it("keeps the device copy as the compare baseline after a PC load, so the dialog shows the whole difference", async () => {
+      render(<FileEditor deviceId={3} />);
+      open("Error/E.ini", "old");
+
+      await act(async () => {
+        fireEvent.change(fileInput(), { target: { files: [textFile("x=1\r\n", "E.ini")] } });
+      });
+      expect(useDeviceDetailStore.getState().fileOriginalContent).toBe("old");
+
+      fireEvent.click(button("장치에 저장"));
+      const dialog = screen.getByRole("dialog", { name: "E.ini 변경 내용 확인" });
+      expect(dialog.querySelector('tr[data-kind="modified"], tr[data-kind="removed"]')).toHaveTextContent("old");
+      expect(dialog).toHaveTextContent("x=1");
     });
 
     it("drops a PC file whose read finished after another file was opened", async () => {

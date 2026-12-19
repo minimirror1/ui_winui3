@@ -624,4 +624,89 @@ describe("deviceDetailStore — files", () => {
       expect(store().isListLoading).toBe(false);
     });
   });
+
+  describe("compare baseline and save result", () => {
+    it("keeps an intact read as the baseline with its read time", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(42);
+      await loadIntact(FILE_A, "Value=1100");
+      expect(store()).toMatchObject({ fileOriginalContent: "Value=1100", fileReadAt: 42 });
+      vi.restoreAllMocks();
+    });
+
+    it("has no baseline after a truncated or failed read", async () => {
+      getFile.mockResolvedValueOnce(truncatedRead(FILE_A.path));
+      await store().selectFile(DEVICE_ID, FILE_A);
+      expect(store()).toMatchObject({ fileOriginalContent: null, fileReadAt: null });
+
+      await loadIntact(FILE_A);
+      getFile.mockResolvedValueOnce(failedRead());
+      await store().selectFile(DEVICE_ID, FILE_A);
+      expect(store()).toMatchObject({ fileOriginalContent: null, fileReadAt: null });
+
+      await loadIntact(FILE_A);
+      getFile.mockRejectedValueOnce(new Error("boom"));
+      await store().selectFile(DEVICE_ID, FILE_A);
+      expect(store()).toMatchObject({ fileOriginalContent: null, fileReadAt: null });
+    });
+
+    it("drops the baseline on a new listing", async () => {
+      await loadIntact(FILE_A);
+      getFiles.mockResolvedValueOnce(listing([FILE_ENTRY]));
+      await store().fetchFiles(DEVICE_ID);
+      expect(store()).toMatchObject({ fileOriginalContent: null, fileReadAt: null });
+    });
+
+    it("moves the baseline to the saved text and reports ok, leaving the editor text alone", async () => {
+      await loadIntact(FILE_A, "Value=1100");
+      store().setFileContent("Value=1200");
+      vi.spyOn(Date, "now").mockReturnValue(99);
+
+      await expect(store().saveFile(DEVICE_ID)).resolves.toEqual({ ok: true });
+      expect(store()).toMatchObject({ fileContent: "Value=1200", fileOriginalContent: "Value=1200", fileReadAt: 99 });
+      vi.restoreAllMocks();
+    });
+
+    it("reports a refused or failed save with its message and keeps the baseline", async () => {
+      await loadIntact(FILE_A, "Value=1100");
+      store().setFileContent("Value=1200");
+
+      saveFile.mockResolvedValueOnce({
+        success: false,
+        statusMessage: "",
+        errorDetail: "x",
+        confirmedPath: "",
+        outcome: "refusedTruncated",
+      });
+      await expect(store().saveFile(DEVICE_ID)).resolves.toEqual({
+        ok: false,
+        message: { key: "DeviceDetail_Files_SaveRefusedNotIntact", params: { path: FILE_A.path } },
+      });
+
+      saveFile.mockRejectedValueOnce(new Error("No response from device."));
+      await expect(store().saveFile(DEVICE_ID)).resolves.toEqual({
+        ok: false,
+        message: { key: "DeviceDetail_Files_SaveFailed", detail: "No response from device." },
+      });
+      expect(store().fileOriginalContent).toBe("Value=1100");
+    });
+
+    it("does not attempt a blocked save", async () => {
+      getFile.mockResolvedValueOnce(truncatedRead(FILE_A.path));
+      await store().selectFile(DEVICE_ID, FILE_A);
+      await expect(store().saveFile(DEVICE_ID)).resolves.toEqual({ ok: false, message: null });
+    });
+
+    it("leaves another file's baseline alone when a save answers after the selection moved", async () => {
+      await loadIntact(FILE_A, "Value=1100");
+      store().setFileContent("Value=1200");
+      const save = deferred<Awaited<ReturnType<typeof deviceSaveFile>>>();
+      saveFile.mockReturnValueOnce(save.promise);
+      const saving = store().saveFile(DEVICE_ID);
+
+      await loadIntact(FILE_B, "Other=1");
+      save.resolve({ success: true, statusMessage: "", errorDetail: "", confirmedPath: FILE_A.path });
+      await expect(saving).resolves.toEqual({ ok: true });
+      expect(store()).toMatchObject({ fileContent: "Other=1", fileOriginalContent: "Other=1" });
+    });
+  });
 });

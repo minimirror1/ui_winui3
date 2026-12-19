@@ -59,6 +59,8 @@ export interface MotionSlice {
   moveMotor: (deviceId: number, motorId: number, position: number) => Promise<void>;
 }
 
+export type SaveFileResult = { ok: true } | { ok: false; message: DetailMessage | null };
+
 /** Files tab. */
 export interface FilesSlice {
   filesLoadError: DetailMessage | null;
@@ -90,6 +92,14 @@ export interface FilesSlice {
    * guard the UI cannot talk its way past — see `commands/files.rs`.
    */
   fileSaveToken: string | null;
+  /**
+   * What the device holds for the open file, as the last intact read (or successful save) left it —
+   * the baseline the save compare dialog diffs against. `null` without such a read; a PC load does
+   * not touch it.
+   */
+  fileOriginalContent: string | null;
+  /** When `fileOriginalContent` was read (or saved), as `Date.now()` milliseconds. */
+  fileReadAt: number | null;
   /** `VerificationResult`. */
   verificationResult: DetailMessage | null;
   /** `IsVerificationDialogOpen`. */
@@ -100,8 +110,11 @@ export interface FilesSlice {
   /** `OnSelectedFileChanged` → `LoadFileContentAsync`. */
   selectFile: (deviceId: number, node: FileTreeNode) => Promise<void>;
   setFileContent: (content: string) => void;
-  /** `SaveFileAsync`. */
-  saveFile: (deviceId: number) => Promise<void>;
+  /**
+   * `SaveFileAsync`. Also returns the outcome so the compare dialog can close on success or show
+   * the failure inline; `message` is `null` when the save was not attempted (no file / blocked).
+   */
+  saveFile: (deviceId: number) => Promise<SaveFileResult>;
   /** `VerifyFileAsync`. */
   verifyFile: (deviceId: number) => Promise<void>;
   closeVerificationDialog: () => void;

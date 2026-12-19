@@ -23,11 +23,14 @@ export interface DialogProps {
    * heading, so a screen reader announces the dialog's subject before any content inside it.
    */
   initialFocusRef?: RefObject<HTMLElement | null>;
-  /** Panel width cap: `sm` confirms/prompts (default), `md` small forms/logs, `lg` reports/the help sheet. */
+  /**
+   * Panel width cap: `sm` confirms/prompts (default), `md` small forms/logs, `lg` reports/the help sheet,
+   * `xl` side-by-side comparisons (the file save compare).
+   */
   size?: DialogSize;
 }
 
-export type DialogSize = "sm" | "md" | "lg";
+export type DialogSize = "sm" | "md" | "lg" | "xl";
 
 /**
  * Every size is also capped at the viewport minus 1rem a side, so no dialog is wider than the window
@@ -37,6 +40,7 @@ const SIZE_CLASS: Record<DialogSize, string> = {
   sm: "max-w-[min(calc(100vw-2rem),28rem)]",
   md: "max-w-[min(calc(100vw-2rem),36rem)]",
   lg: "max-w-[min(calc(100vw-2rem),48rem)]",
+  xl: "max-w-[min(calc(100vw-2rem),64rem)]",
 };
 
 /** Threads the `DialogTitle` id to `Dialog` so the panel can set `aria-labelledby`. */

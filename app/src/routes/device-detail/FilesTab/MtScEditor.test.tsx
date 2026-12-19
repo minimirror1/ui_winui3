@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { trafficExportLog } from "@/ipc/diagnostics";
+import type { SaveFileResult } from "@/stores/deviceDetail/types";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { useToastStore } from "@/stores/toastStore";
 import { FileEditor } from "./FileEditor";
@@ -20,14 +21,17 @@ const PATH = "Setting/MT_SC.TXT";
 
 let now = 1_000_000;
 const originalSaveFile = useDeviceDetailStore.getState().saveFile;
-const saveFile = vi.fn(async () => {});
+const saveFile = vi.fn(async (): Promise<SaveFileResult> => ({ ok: true }));
 
-function open(content: string, path = PATH) {
+/** `original` is what the device holds — the compare dialog's left side; by default the same text. */
+function open(content: string, path = PATH, original = content) {
   const name = path.split(/[\\/]/).pop() ?? path;
   act(() => {
     useDeviceDetailStore.setState({
       selectedFile: { name, path, isDirectory: false, size: content.length, children: [] },
       fileContent: content,
+      fileOriginalContent: original,
+      fileReadAt: now,
       fileSaveToken: "token",
       isFileSaveBlocked: false,
     });
@@ -259,36 +263,60 @@ describe("MtScEditor", () => {
     expect(textarea()).toHaveValue("Mon=0900");
   });
 
-  it("saves a clean file at once", () => {
+  it("opens the compare dialog on Save, with the days in the gutter, and sends only from it", async () => {
+    const edited = CLEAN.replace(/^(.*\n)10:00,22:00,1/, "$110:00,22:00,0");
     render(<FileEditor deviceId={3} />);
-    open(CLEAN);
+    open(edited, PATH, CLEAN);
+
     fireEvent.click(saveButton());
+    expect(saveFile).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "MT_SC.TXT 변경 내용 확인" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(within(dialog).queryByTestId("file-compare-error-banner")).not.toBeInTheDocument();
+    const changed = dialog.querySelector<HTMLElement>('tr[data-kind="modified"]');
+    expect(changed).not.toBeNull();
+    expect(within(changed!).getAllByTestId("gutter-left")[0]).toHaveTextContent("화~");
+    expect(within(changed!).getAllByTestId("gutter-right")[0]).toHaveTextContent("화~");
+    expect(dialog.querySelector('tr[data-kind="same"]')).toHaveTextContent("월");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "보내기" }));
     expect(saveFile).toHaveBeenCalledWith(3);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("saves a file that is not a schedule at once", () => {
+  it("does not warn for a file that is not a schedule", () => {
     render(<FileEditor deviceId={3} />);
-    open("Mon=0900");
+    open("Mon=0900", PATH, "Mon=0800");
     fireEvent.click(saveButton());
-    expect(saveFile).toHaveBeenCalledWith(3);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByTestId("file-compare-error-banner")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "보내기" })).toBeInTheDocument();
   });
 
-  it("asks before saving a file with errors, and saves only on confirm", () => {
+  it("warns about lines in error in the one compare dialog, marks them and sends only on confirm", async () => {
     render(<FileEditor deviceId={3} />);
-    open(SAMPLE);
+    open(SAMPLE, PATH, CLEAN);
 
     fireEvent.click(saveButton());
-    const dialog = screen.getByRole("dialog", { name: "해석할 수 없는 줄이 있습니다" });
-    expect(dialog).toHaveTextContent("1개 줄을 요일별 운영시간으로 읽을 수 없습니다. 그대로 장치에 저장하시겠습니까?");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const dialog = screen.getByRole("dialog", { name: "MT_SC.TXT 변경 내용 확인" });
+    expect(within(dialog).getByTestId("file-compare-error-banner")).toHaveTextContent(
+      "해석할 수 없는 줄이 1개 있습니다. 장치는 이 줄을 운영시간으로 읽지 못할 수 있습니다.",
+    );
+    // Saturday (line 6) is the bad line: its to-send gutter carries the ✕.
+    const marks = Array.from(dialog.querySelectorAll<HTMLElement>("[data-error-mark]"));
+    expect(marks).toHaveLength(1);
+    expect(marks[0].closest("td")).toHaveTextContent("토✕");
+    expect(within(dialog).queryByRole("button", { name: "보내기" })).not.toBeInTheDocument();
+
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(saveFile).not.toHaveBeenCalled();
 
     fireEvent.click(saveButton());
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "그대로 저장" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "오류 포함 보내기" }));
     expect(saveFile).toHaveBeenCalledWith(3);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("keeps Save off while the read is save-blocked", () => {

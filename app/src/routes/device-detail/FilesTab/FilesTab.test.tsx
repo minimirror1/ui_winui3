@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import i18n from "@/i18n";
 import { deviceGetFile, deviceGetFiles, deviceSaveFile, deviceVerifyFile } from "@/ipc/device";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
@@ -43,6 +43,15 @@ async function openTheFile() {
   await act(async () => {
     fireEvent.click(screen.getByRole("treeitem", { name: /MT_ST\.TXT/ }));
   });
+}
+
+/** 장치에 저장 only opens the compare dialog… */
+function openCompare() {
+  fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+}
+/** …and its 보내기 is what sends. */
+function clickSend() {
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /보내기/ }));
 }
 
 describe("FilesTab", () => {
@@ -213,15 +222,14 @@ describe("FilesTab", () => {
     render(<FileManagementTab deviceId={3} />);
     await openTheFile();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
-    });
+    openCompare();
+    await act(async () => clickSend());
 
-    expect(
-      screen.getByText(
-        "Setting/MT_ST.TXT 파일을 온전히 읽은 기록이 없어 저장하지 않았습니다. 파일을 다시 불러온 뒤 저장해 주십시오.",
-      ),
-    ).toBeInTheDocument();
+    // The dialog stays open with the refusal inline; the status line behind it says the same.
+    const refusal =
+      "Setting/MT_ST.TXT 파일을 온전히 읽은 기록이 없어 저장하지 않았습니다. 파일을 다시 불러온 뒤 저장해 주십시오.";
+    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent(refusal);
+    expect(screen.getAllByText(refusal)).toHaveLength(2);
     expect(screen.queryByText(/저장을 거부했습니다/)).not.toBeInTheDocument();
   });
 
@@ -254,12 +262,57 @@ describe("FilesTab", () => {
     await openTheFile();
 
     fireEvent.change(screen.getByLabelText("파일 내용"), { target: { value: "Value=1200" } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
-    });
+    openCompare();
+    await act(async () => clickSend());
 
     expect(saveFile).toHaveBeenCalledWith(3, "Setting/MT_ST.TXT", "Value=1200", "token");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("Setting/MT_ST.TXT 파일을 저장했습니다.")).toBeInTheDocument();
+  });
+
+  it("compares against what the device holds, then makes the sent text the new baseline and flashes ✓", async () => {
+    getFile.mockResolvedValue(read());
+    render(<FileManagementTab deviceId={3} />);
+    await openTheFile();
+    const saveButton = screen.getByRole("button", { name: "장치에 저장" });
+
+    fireEvent.change(screen.getByLabelText("파일 내용"), { target: { value: "Value=1200" } });
+    saveButton.focus(); // what a real click does
+    openCompare();
+    const dialog = screen.getByRole("dialog", { name: "MT_ST.TXT 변경 내용 확인" });
+    expect(saveFile).not.toHaveBeenCalled();
+    const modified = dialog.querySelector<HTMLElement>('tr[data-kind="modified"]')!;
+    expect(modified.querySelector("del")).toHaveTextContent("1100");
+    expect(modified.querySelector("ins")).toHaveTextContent("1200");
+
+    await act(async () => clickSend());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(useDeviceDetailStore.getState().fileOriginalContent).toBe("Value=1200");
+    expect(saveButton.querySelector("[data-succeeded-check]")).not.toBeNull();
+    expect(saveButton).toHaveFocus();
+
+    // The next compare starts from what was sent.
+    openCompare();
+    expect(screen.getByRole("dialog")).toHaveTextContent("변경된 내용이 없습니다.");
+  });
+
+  it("keeps the dialog open with the failure inline when the save throws", async () => {
+    getFile.mockResolvedValue(read());
+    saveFile.mockRejectedValue(new Error("No response from device."));
+    render(<FileManagementTab deviceId={3} />);
+    await openTheFile();
+    fireEvent.change(screen.getByLabelText("파일 내용"), { target: { value: "Value=1200" } });
+
+    openCompare();
+    await act(async () => clickSend());
+
+    const dialog = screen.getByRole("dialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent("파일을 저장하지 못했습니다.");
+    fireEvent.click(within(alert).getByRole("button", { name: "자세히" }));
+    expect(alert).toHaveTextContent("No response from device.");
+    expect(useDeviceDetailStore.getState().fileOriginalContent).toBe("Value=1100");
+    expect(within(dialog).getByRole("button", { name: "보내기" })).toBeEnabled();
   });
 
   it("opens the verification dialog with the device's verdict and closes it again", async () => {
@@ -380,12 +433,13 @@ describe("FilesTab", () => {
       saveFile.mockReturnValue(save.promise);
       render(<FileManagementTab deviceId={3} />);
       await openTheFile();
+      // Held as a node: the compare dialog hides the page from role queries.
+      const button = refresh();
 
-      act(() => {
-        fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
-      });
-      expect(refresh()).toBeDisabled();
-      expect(refresh()).toHaveAccessibleDescription(BUSY);
+      openCompare();
+      act(() => clickSend());
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(BUSY);
 
       await act(async () =>
         save.resolve({
@@ -395,7 +449,7 @@ describe("FilesTab", () => {
           confirmedPath: "Setting/MT_ST.TXT",
         }),
       );
-      expect(refresh()).toBeEnabled();
+      expect(button).toBeEnabled();
     });
 
     it("is off while a verify is in flight, even if it fails", async () => {
@@ -430,9 +484,12 @@ describe("FilesTab", () => {
         // Held as a node: the verification dialog that opens later hides the page from role queries.
         const button = refresh();
 
+        const verifyButton = screen.getByRole("button", { name: "검증" });
+
+        openCompare();
         act(() => {
-          fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
-          fireEvent.click(screen.getByRole("button", { name: "검증" }));
+          clickSend();
+          fireEvent.click(verifyButton);
         });
         expect(button).toBeDisabled();
 
@@ -462,12 +519,15 @@ describe("FilesTab", () => {
       render(<FileManagementTab deviceId={3} />);
       await openTheFile();
 
-      act(() => {
-        fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
-      });
-      expect(refresh()).toBeDisabled();
+      const button = refresh();
 
+      openCompare();
+      act(() => clickSend());
+      expect(button).toBeDisabled();
+
+      // The reset clears the file, which also takes the compare dialog down.
       act(() => useDeviceDetailStore.getState().reset());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(refresh()).toBeEnabled();
 
       await act(async () =>
