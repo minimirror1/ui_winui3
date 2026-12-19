@@ -1,15 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { save } from "@tauri-apps/plugin-dialog";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Info, Redo2, Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Info } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { trafficExportLog } from "@/ipc/diagnostics";
 import { cn } from "@/lib/cn";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
-import { useToastStore } from "@/stores/toastStore";
-import { EditorHeader, SaveBlockAlert } from "./FileEditorParts";
+import { FileEditorFrame } from "./FileEditorParts";
 import {
   ANGLE_FIELD,
   MT_ST_FIELD_COUNT,
@@ -24,7 +19,7 @@ import {
   splitFields,
   toLf,
 } from "./mtSt";
-import { useEditHistory } from "./useEditHistory";
+import { useFileTools } from "./useFileTools";
 
 const FIELD_LABEL_KEYS = [
   "DeviceDetail_MtSt_Field_Board",
@@ -43,13 +38,10 @@ const FIELD_LABEL_KEYS = [
 const LINE_PX = 20;
 const PAD_PX = 12;
 
-const notify = (message: string, variant: "success" | "error") =>
-  useToastStore.getState().show(message, { variant });
-
 /**
  * Editor for the motor settings file (`Setting/MT_ST.TXT`): the plain text box, with the line
- * holding the caret highlighted and split into labelled value fields below it, PC save/load,
- * copy-all, and one undo history shared by typing, field edits and loads.
+ * holding the caret highlighted and split into labelled value fields below it. The undo history
+ * (shared by typing, field edits and loads) and the PC / clipboard tools come from `useFileTools`.
  *
  * The text box does not wrap (`wrap="off"`), so line N is always visual row N and the highlight
  * bar behind the transparent textarea is just `N × line height − scrollTop`.
@@ -58,12 +50,8 @@ export function MtStEditor({ deviceId }: { deviceId: number }) {
   const { t } = useTranslation();
   const idPrefix = useId();
   const content = useDeviceDetailStore((state) => state.fileContent);
-  const path = useDeviceDetailStore((state) => state.selectedFile?.path ?? "");
-  const setFileContent = useDeviceDetailStore((state) => state.setFileContent);
-  const history = useEditHistory(content, path, setFileContent);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   /** Where to put the textarea caret once a programmatic change has rendered. */
   const pendingCaretRef = useRef<number | null>(null);
   const [caretLine, setCaretLine] = useState(0);
@@ -96,128 +84,16 @@ export function MtStEditor({ deviceId }: { deviceId: number }) {
     pendingCaretRef.current = at;
     setCaretLine(lineIndexAt(lf, at));
   };
-
-  const undo = () => {
-    const before = content;
-    const after = history.undo();
-    if (after !== null) placeCaretAtChange(before, after);
-  };
-  const redo = () => {
-    const before = content;
-    const after = history.redo();
-    if (after !== null) placeCaretAtChange(before, after);
-  };
-
-  const handleHistoryKeys = (event: KeyboardEvent) => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.nativeEvent.isComposing) return;
-    const key = event.key.toLowerCase();
-    if (key === "z" && !event.shiftKey) {
-      event.preventDefault();
-      undo();
-    } else if (key === "y" || (key === "z" && event.shiftKey)) {
-      event.preventDefault();
-      redo();
-    }
-  };
+  const tools = useFileTools({ onReplace: placeCaretAtChange });
 
   const editField = (field: number, value: string) => {
-    history.commit(replaceField(content, line, field, value), `field:${line}:${field}`);
-  };
-
-  const saveToPc = async () => {
-    let target: string | null;
-    try {
-      target = await save({
-        defaultPath: "MT_ST.TXT",
-        filters: [{ name: "Text", extensions: ["TXT", "txt"] }],
-      });
-    } catch {
-      notify(t("DeviceDetail_MtSt_SaveToPcFailed"), "error");
-      return;
-    }
-    if (target === null) return;
-    try {
-      // The device's own line endings: this is the file a device would hold.
-      await trafficExportLog(target, toLf(content).replace(/\n/g, "\r\n"));
-      notify(t("DeviceDetail_MtSt_SavedToPc", { path: target }), "success");
-    } catch {
-      notify(t("DeviceDetail_MtSt_SaveToPcFailed"), "error");
-    }
-  };
-
-  const loadFromPc = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    // Cleared so picking the same file again still fires `change`.
-    event.target.value = "";
-    if (!file) return;
-    try {
-      // LF like the textarea shows it; the backend writes CRLF on Save to the device.
-      const text = toLf(await file.text());
-      const before = content;
-      history.commit(text, "load");
-      placeCaretAtChange(before, text);
-      notify(t("DeviceDetail_MtSt_LoadedFromPc", { name: file.name }), "success");
-    } catch {
-      notify(t("DeviceDetail_MtSt_LoadFromPcFailed"), "error");
-    }
-  };
-
-  const copyAll = async () => {
-    try {
-      await writeText(toLf(content));
-      notify(t("DeviceDetail_MtSt_CopiedAll"), "success");
-    } catch {
-      notify(t("DeviceDetail_MtSt_CopyAllFailed"), "error");
-    }
+    tools.commit(replaceField(content, line, field, value), `field:${line}:${field}`);
   };
 
   const shownCount = fields.length === 0 ? MT_ST_FIELD_COUNT : fields.length;
 
   return (
-    <div className="flex min-h-[400px] flex-col gap-3">
-      <EditorHeader deviceId={deviceId}>
-        <Button variant="outline" size="sm" onClick={() => void saveToPc()}>
-          {t("DeviceDetail_MtSt_SaveToPc")}
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".txt,.TXT,text/plain"
-          className="sr-only"
-          tabIndex={-1}
-          aria-label={t("DeviceDetail_MtSt_LoadFromPc")}
-          onChange={(event) => void loadFromPc(event)}
-        />
-        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-          {t("DeviceDetail_MtSt_LoadFromPc")}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => void copyAll()}>
-          {t("DeviceDetail_MtSt_CopyAll")}
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={t("DeviceDetail_MtSt_Undo")}
-          title={`${t("DeviceDetail_MtSt_Undo")} (Ctrl+Z)`}
-          disabled={!history.canUndo}
-          onClick={undo}
-        >
-          <Undo2 size={16} aria-hidden="true" />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={t("DeviceDetail_MtSt_Redo")}
-          title={`${t("DeviceDetail_MtSt_Redo")} (Ctrl+Y)`}
-          disabled={!history.canRedo}
-          onClick={redo}
-        >
-          <Redo2 size={16} aria-hidden="true" />
-        </Button>
-      </EditorHeader>
-
-      <SaveBlockAlert />
-
+    <FileEditorFrame deviceId={deviceId} tools={tools}>
       <div className="relative flex min-h-[260px] flex-1 rounded-md bg-background">
         <div aria-hidden="true" className="pointer-events-none absolute inset-px overflow-hidden rounded-md">
           <div
@@ -233,11 +109,10 @@ export function MtStEditor({ deviceId }: { deviceId: number }) {
           value={content}
           wrap="off"
           spellCheck={false}
-          onChange={(event) => history.commit(event.target.value, "type")}
+          onChange={(event) => tools.commit(event.target.value, "type")}
           onSelect={trackCaret}
           onClick={trackCaret}
           onKeyUp={trackCaret}
-          onKeyDown={handleHistoryKeys}
           onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
           style={{ lineHeight: `${LINE_PX}px`, padding: PAD_PX }}
           className="relative flex-1 resize-none rounded-md border border-input-border bg-transparent font-mono text-sm"
@@ -268,8 +143,7 @@ export function MtStEditor({ deviceId }: { deviceId: number }) {
                 title={unused ? t("DeviceDetail_MtSt_FieldUnusedDxl2") : undefined}
                 spellCheck={false}
                 onChange={(event) => editField(field, event.target.value)}
-                onKeyDown={handleHistoryKeys}
-                className="h-8! w-full px-1.5! font-mono"
+                      className="h-8! w-full px-1.5! font-mono"
               />
               <label
                 htmlFor={id}
@@ -292,6 +166,6 @@ export function MtStEditor({ deviceId }: { deviceId: number }) {
           {t("DeviceDetail_MtSt_Dxl2Mode3Note")}
         </p>
       )}
-    </div>
+    </FileEditorFrame>
   );
 }

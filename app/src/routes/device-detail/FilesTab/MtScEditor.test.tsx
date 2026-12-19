@@ -80,10 +80,10 @@ describe("MtScEditor", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens for Setting/MT_SC.TXT case- and separator-insensitively, with the MT_ST toolbar", () => {
+  it("opens for Setting/MT_SC.TXT case- and separator-insensitively, with the shared file toolbar", () => {
     render(<FileEditor deviceId={3} />);
     open(SAMPLE, "setting\\mt_sc.txt");
-    for (const name of ["pc에 저장", "Pc에서 불러오기", "전체복사", "실행 취소", "다시 실행", "검증", "장치에 저장"]) {
+    for (const name of ["PC에 저장", "PC에서 불러오기", "전체 복사", "실행 취소", "다시 실행", "검증", "장치에 저장"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(textarea()).toHaveAttribute("wrap", "off");
@@ -166,7 +166,7 @@ describe("MtScEditor", () => {
   it("shares one undo history between typing and strip edits, with the keyboard shortcuts", () => {
     render(<FileEditor deviceId={3} />);
     open(SAMPLE);
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute("aria-disabled", "true");
 
     const typed = `${SAMPLE}\n`;
     fireEvent.change(textarea(), { target: { value: typed } });
@@ -179,7 +179,7 @@ describe("MtScEditor", () => {
     expect(content()).toBe(typed);
     fireEvent.click(undoButton());
     expect(content()).toBe(SAMPLE);
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(redoButton());
     fireEvent.click(redoButton());
     expect(content()).toBe(edited);
@@ -190,6 +190,49 @@ describe("MtScEditor", () => {
     expect(content()).toBe(edited);
     fireEvent.keyDown(textarea(), { key: "z", ctrlKey: true });
     fireEvent.keyDown(closedSwitch(), { key: "Z", ctrlKey: true, shiftKey: true });
+    expect(content()).toBe(edited);
+  });
+
+  it("keeps the keyboard shortcuts after ↶ / ↷ turned themselves off, and not inside the save dialog", () => {
+    /** A real click, then the browser's focus fixup: a focused control that turned `disabled` drops focus to <body>. */
+    const press = (element: HTMLElement) => {
+      act(() => element.focus());
+      fireEvent.click(element);
+      if ((document.activeElement as HTMLButtonElement | null)?.disabled) act(() => (document.activeElement as HTMLElement).blur());
+    };
+    const keyOnFocus = (init: KeyboardEventInit) => fireEvent.keyDown(document.activeElement ?? document.body, init);
+    render(<FileEditor deviceId={3} />);
+    open(SAMPLE);
+    caretOnLine(1);
+    fireEvent.change(closeInput(), { target: { value: "21:30" } });
+    const edited = content();
+    expect(edited.split("\n")[1]).toBe("10:00,21:30,1");
+
+    press(undoButton());
+    expect(content()).toBe(SAMPLE);
+    expect(undoButton()).toHaveAttribute("aria-disabled", "true");
+    expect(undoButton()).toHaveFocus();
+    keyOnFocus({ key: "y", ctrlKey: true });
+    expect(content()).toBe(edited);
+
+    press(undoButton());
+    keyOnFocus({ key: "Z", ctrlKey: true, shiftKey: true });
+    expect(content()).toBe(edited);
+    expect(redoButton()).toHaveAttribute("aria-disabled", "true");
+
+    press(undoButton());
+    press(redoButton());
+    expect(content()).toBe(edited);
+    expect(redoButton()).toHaveFocus();
+    keyOnFocus({ key: "z", ctrlKey: true });
+    expect(content()).toBe(SAMPLE);
+    keyOnFocus({ key: "y", ctrlKey: true });
+    expect(content()).toBe(edited);
+
+    // The error-save dialog sits outside the editor frame: Ctrl+Z there leaves the file alone.
+    fireEvent.click(saveButton());
+    const cancel = within(screen.getByRole("dialog")).getByRole("button", { name: "취소" });
+    fireEvent.keyDown(cancel, { key: "z", ctrlKey: true });
     expect(content()).toBe(edited);
   });
 
@@ -262,7 +305,7 @@ describe("MtScEditor", () => {
     open("10:00,22:00,1\n10:00,22:00,0\n");
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "pc에 저장" }));
+      fireEvent.click(screen.getByRole("button", { name: "PC에 저장" }));
     });
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "MT_SC.TXT" }));
     expect(trafficExportLog).toHaveBeenCalledWith("C:\\work\\MT_SC.TXT", "10:00,22:00,1\r\n10:00,22:00,0\r\n");
@@ -273,7 +316,7 @@ describe("MtScEditor", () => {
     vi.mocked(writeText).mockResolvedValue(undefined);
     render(<FileEditor deviceId={3} />);
     open(SAMPLE);
-    const input = screen.getByLabelText<HTMLInputElement>("Pc에서 불러오기", { selector: "input" });
+    const input = screen.getByLabelText<HTMLInputElement>("PC에서 불러오기", { selector: "input" });
 
     await act(async () => {
       fireEvent.change(input, { target: { files: [textFile(CLEAN.replace(/\n/g, "\r\n"), "MT_SC.TXT")] } });
@@ -282,7 +325,7 @@ describe("MtScEditor", () => {
     expect(screen.queryByText(/^오류/)).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "전체복사" }));
+      fireEvent.click(screen.getByRole("button", { name: "전체 복사" }));
     });
     expect(writeText).toHaveBeenCalledWith(CLEAN);
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { trafficExportLog } from "@/ipc/diagnostics";
@@ -39,6 +39,7 @@ const textarea = () => screen.getByLabelText<HTMLTextAreaElement>("파일 내용
 const field = (label: string | RegExp) => screen.getByLabelText<HTMLInputElement>(label);
 const undoButton = () => screen.getByRole("button", { name: "실행 취소" });
 const redoButton = () => screen.getByRole("button", { name: "다시 실행" });
+const valuesGroup = () => screen.getByRole("group", { name: /번째 줄 값/ });
 
 /** Puts the caret at `offset` in the textarea, as a click would. */
 function caretAt(offset: number) {
@@ -76,21 +77,25 @@ describe("FileEditor", () => {
   });
 
   describe("any file", () => {
-    it("puts 검증 and 장치에 저장 in the top row with the file name, above the content", () => {
+    it("puts 검증 and 장치에 저장 in the title row with the file name, the file toolbar under it, above the content", () => {
       render(<FileEditor deviceId={3} />);
       open("Motion/NOTE.TXT", "hello");
 
       const heading = screen.getByRole("heading", { name: "NOTE.TXT" });
       const verify = screen.getByRole("button", { name: "검증" });
       const saveToDevice = screen.getByRole("button", { name: "장치에 저장" });
-      const row = heading.parentElement;
-      expect(row).toContainElement(verify);
+      const row = verify.parentElement?.parentElement;
+      expect(row).toContainElement(heading);
       expect(row).toContainElement(saveToDevice);
-      expect(saveToDevice.compareDocumentPosition(textarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(row).toHaveTextContent("Motion/");
+      const toolbar = screen.getByRole("toolbar", { name: "파일 도구" });
+      expect(row).not.toContainElement(toolbar);
+      expect(saveToDevice.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(toolbar.compareDocumentPosition(textarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(saveToDevice).toBeEnabled();
-      // A plain file gets none of the MT_ST tools.
-      expect(screen.queryByRole("button", { name: "pc에 저장" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("group")).not.toBeInTheDocument();
+      // A plain file gets the same tools, but none of the MT_ST value fields.
+      expect(within(toolbar).getByRole("button", { name: "PC에 저장" })).toBeEnabled();
+      expect(screen.queryByRole("group", { name: /번째 줄 값/ })).not.toBeInTheDocument();
     });
 
     it("keeps Save off while the read is save-blocked, and both off with no file", () => {
@@ -104,14 +109,16 @@ describe("FileEditor", () => {
       expect(screen.getByRole("button", { name: "장치에 저장" })).toBeDisabled();
     });
 
-    it("leaves Ctrl+Z to the browser in a plain file", () => {
+    it("takes Ctrl+Z from the browser in a plain file too", () => {
       render(<FileEditor deviceId={3} />);
       open("Motion/NOTE.TXT", "hello");
+      fireEvent.change(textarea(), { target: { value: "hello!" } });
       const event = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
       act(() => {
         textarea().dispatchEvent(event);
       });
-      expect(event.defaultPrevented).toBe(false);
+      expect(event.defaultPrevented).toBe(true);
+      expect(content()).toBe("hello");
     });
   });
 
@@ -119,7 +126,7 @@ describe("FileEditor", () => {
     it("shows the MT_ST tools for the motor settings file only, matched case- and separator-insensitively", () => {
       render(<FileEditor deviceId={3} />);
       open("setting\\mt_st.txt", SAMPLE);
-      for (const name of ["pc에 저장", "Pc에서 불러오기", "전체복사", "실행 취소", "다시 실행", "검증", "장치에 저장"]) {
+      for (const name of ["PC에 저장", "PC에서 불러오기", "전체 복사", "실행 취소", "다시 실행", "검증", "장치에 저장"]) {
         expect(screen.getByRole("button", { name })).toBeInTheDocument();
       }
       expect(screen.getByRole("group", { name: "1번째 줄 값" })).toBeInTheDocument();
@@ -131,7 +138,7 @@ describe("FileEditor", () => {
       expect(screen.getByRole("group", { name: "1번째 줄 값 (월)" })).toBeInTheDocument();
 
       open("Motion/NOTE.TXT", SAMPLE);
-      expect(screen.queryByRole("button", { name: "pc에 저장" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: /번째 줄 값/ })).not.toBeInTheDocument();
     });
 
     it("splits the caret line into labelled fields and highlights it", () => {
@@ -189,7 +196,7 @@ describe("FileEditor", () => {
       }
 
       caretAt(0);
-      for (const input of screen.getByRole("group").querySelectorAll("input")) {
+      for (const input of valuesGroup().querySelectorAll("input")) {
         expect(input).toBeEnabled();
       }
     });
@@ -213,7 +220,7 @@ describe("FileEditor", () => {
       open("Setting/MT_ST.TXT", odd);
 
       caretAt(0);
-      expect(screen.getByRole("group").querySelectorAll("input")).toHaveLength(2);
+      expect(valuesGroup().querySelectorAll("input")).toHaveLength(2);
       expect(field("보드타입")).toHaveValue("DXL2");
 
       caretAt(odd.indexOf("A,B"));
@@ -222,12 +229,12 @@ describe("FileEditor", () => {
       expect(content()).toBe("DXL2,4.7\nA,B,C,D,E,F,G,H,I,J,K,LL\n\n,,,");
 
       caretAt(textarea().value.indexOf("\n\n") + 1);
-      const empties = screen.getByRole("group").querySelectorAll("input");
+      const empties = valuesGroup().querySelectorAll("input");
       expect(empties).toHaveLength(10);
       for (const input of empties) expect(input).toBeDisabled();
 
       caretAt(textarea().value.length);
-      expect(screen.getByRole("group").querySelectorAll("input")).toHaveLength(4);
+      expect(valuesGroup().querySelectorAll("input")).toHaveLength(4);
       expect(screen.queryByLabelText("min")).not.toBeInTheDocument();
       fireEvent.change(field("회전방향"), { target: { value: "CW" } });
       expect(content()).toBe("DXL2,4.7\nA,B,C,D,E,F,G,H,I,J,K,LL\n\n,,CW,");
@@ -236,8 +243,8 @@ describe("FileEditor", () => {
     it("shares one undo history between typing and field edits", () => {
       render(<FileEditor deviceId={3} />);
       open("Setting/MT_ST.TXT", SAMPLE);
-      expect(undoButton()).toBeDisabled();
-      expect(redoButton()).toBeDisabled();
+      expect(undoButton()).toHaveAttribute("aria-disabled", "true");
+      expect(redoButton()).toHaveAttribute("aria-disabled", "true");
 
       const typed = `X${SAMPLE}`;
       fireEvent.change(textarea(), { target: { value: typed } });
@@ -245,19 +252,19 @@ describe("FileEditor", () => {
       caretAt(typed.indexOf("DXL2,4.7"));
       fireEvent.change(field("모드"), { target: { value: "1" } });
       const edited = content();
-      expect(undoButton()).toBeEnabled();
+      expect(undoButton()).not.toHaveAttribute("aria-disabled");
 
       fireEvent.click(undoButton());
       expect(content()).toBe(typed);
-      expect(redoButton()).toBeEnabled();
+      expect(redoButton()).not.toHaveAttribute("aria-disabled");
       fireEvent.click(undoButton());
       expect(content()).toBe(SAMPLE);
-      expect(undoButton()).toBeDisabled();
+      expect(undoButton()).toHaveAttribute("aria-disabled", "true");
 
       fireEvent.click(redoButton());
       fireEvent.click(redoButton());
       expect(content()).toBe(edited);
-      expect(redoButton()).toBeDisabled();
+      expect(redoButton()).toHaveAttribute("aria-disabled", "true");
     });
 
     it("groups quick typing into one step and splits after a pause", () => {
@@ -300,21 +307,21 @@ describe("FileEditor", () => {
       render(<FileEditor deviceId={3} />);
       open("Setting/MT_ST.TXT", SAMPLE);
       fireEvent.change(textarea(), { target: { value: "changed" } });
-      expect(undoButton()).toBeEnabled();
+      expect(undoButton()).not.toHaveAttribute("aria-disabled");
 
       act(() => useDeviceDetailStore.setState({ fileContent: "fresh from the device" }));
-      expect(undoButton()).toBeDisabled();
+      expect(undoButton()).toHaveAttribute("aria-disabled", "true");
 
       fireEvent.change(textarea(), { target: { value: "changed again" } });
       open("Motion/NOTE.TXT", "x");
       open("Setting/MT_ST.TXT", "changed again");
-      expect(undoButton()).toBeDisabled();
+      expect(undoButton()).toHaveAttribute("aria-disabled", "true");
     });
 
     it("loads a PC file into the editor as one undoable step", async () => {
       render(<FileEditor deviceId={3} />);
       open("Setting/MT_ST.TXT", SAMPLE);
-      const input = screen.getByLabelText<HTMLInputElement>("Pc에서 불러오기", { selector: "input" });
+      const input = screen.getByLabelText<HTMLInputElement>("PC에서 불러오기", { selector: "input" });
 
       await act(async () => {
         fireEvent.change(input, { target: { files: [textFile("DXL2,1,CW,0,0,3\n", "mine.txt")] } });
@@ -335,7 +342,7 @@ describe("FileEditor", () => {
       const loaded = lines.join("\n") + "\n";
       render(<FileEditor deviceId={3} />);
       open("Setting/MT_ST.TXT", "old");
-      const input = screen.getByLabelText<HTMLInputElement>("Pc에서 불러오기", { selector: "input" });
+      const input = screen.getByLabelText<HTMLInputElement>("PC에서 불러오기", { selector: "input" });
 
       await act(async () => {
         fireEvent.change(input, { target: { files: [textFile(lines.join(eol) + eol, "MT_ST.TXT")] } });
@@ -359,16 +366,17 @@ describe("FileEditor", () => {
       expect(content()).toBe("old");
     });
 
-    it("copies the whole content to the clipboard", async () => {
+    it("copies the whole content to the clipboard and shows a check instead of a toast", async () => {
       vi.mocked(writeText).mockResolvedValue(undefined);
       render(<FileEditor deviceId={3} />);
       open("Setting/MT_ST.TXT", "a,b\r\nc,d");
 
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "전체복사" }));
+        fireEvent.click(screen.getByRole("button", { name: "전체 복사" }));
       });
       expect(writeText).toHaveBeenCalledWith("a,b\nc,d");
-      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ message: "전체 내용을 복사했습니다.", variant: "success" });
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "전체 복사" }).querySelector("[data-succeeded-check]")).not.toBeNull();
     });
 
     it("saves to a PC file through the save dialog, and does nothing when it is cancelled", async () => {
@@ -377,7 +385,7 @@ describe("FileEditor", () => {
       open("Setting/MT_ST.TXT", "a,b\nc,d\n");
 
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "pc에 저장" }));
+        fireEvent.click(screen.getByRole("button", { name: "PC에 저장" }));
       });
       expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "MT_ST.TXT" }));
       expect(trafficExportLog).not.toHaveBeenCalled();
@@ -385,7 +393,7 @@ describe("FileEditor", () => {
       vi.mocked(save).mockResolvedValueOnce("C:\\work\\MT_ST.TXT");
       vi.mocked(trafficExportLog).mockResolvedValueOnce(undefined);
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "pc에 저장" }));
+        fireEvent.click(screen.getByRole("button", { name: "PC에 저장" }));
       });
       expect(trafficExportLog).toHaveBeenCalledWith("C:\\work\\MT_ST.TXT", "a,b\r\nc,d\r\n");
       expect(useToastStore.getState().toasts.at(-1)?.variant).toBe("success");
@@ -393,7 +401,7 @@ describe("FileEditor", () => {
       vi.mocked(save).mockResolvedValueOnce("C:\\work\\MT_ST.TXT");
       vi.mocked(trafficExportLog).mockRejectedValueOnce(new Error("denied"));
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "pc에 저장" }));
+        fireEvent.click(screen.getByRole("button", { name: "PC에 저장" }));
       });
       expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ message: "PC에 저장하지 못했습니다.", variant: "error" });
     });

@@ -5,51 +5,85 @@ import { Button } from "@/components/ui/button";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { troubleshootingForFileMessage } from "@/manual/troubleshootingLinks";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { FileToolbar } from "./FileToolbar";
+import type { FileTools } from "./useFileTools";
 
 /**
- * The editor's top row: the file name, any file-specific tools (`children`), and Verify / Save to
- * Device pushed to the right. `onSave` replaces Save's default (save at once) for an editor that asks first.
+ * The editor's title row: the file name (with its folder muted after it), and Verify / Save to
+ * Device at the right. A long name is cut with an ellipsis instead of wrapping or pushing the
+ * buttons. `onSave` replaces Save's default (save at once) for an editor that asks first.
  *
  * **안전 로직 — 회귀 금지.** Save is disabled whenever `isFileSaveBlocked` is set (see `FileEditor`).
+ * Verify waits for the read too: during it the editor is empty, not the file.
  */
-export function EditorHeader({
-  deviceId,
-  children,
-  onSave,
-}: {
-  deviceId: number;
-  children?: ReactNode;
-  onSave?: () => void;
-}) {
+export function EditorHeader({ deviceId, onSave }: { deviceId: number; onSave?: () => void }) {
   const { t } = useTranslation();
   const selectedFile = useDeviceDetailStore((state) => state.selectedFile);
+  const isFileLoading = useDeviceDetailStore((state) => state.isFileLoading);
   const isSaveBlocked = useDeviceDetailStore((state) => state.isFileSaveBlocked);
   const saveFile = useDeviceDetailStore((state) => state.saveFile);
   const verifyFile = useDeviceDetailStore((state) => state.verifyFile);
+  const folder = selectedFile ? folderOf(selectedFile.path, selectedFile.name) : "";
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <h3 className="mr-1 text-base font-semibold">
-        {selectedFile?.name ?? t("DeviceDetail_NoFileSelected")}
-      </h3>
-      {children}
-      <div className="ml-auto flex gap-2">
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-baseline gap-2" title={selectedFile?.path}>
+        <h3 className="truncate text-base font-semibold">
+          {selectedFile?.name ?? t("DeviceDetail_NoFileSelected")}
+        </h3>
+        {folder && <span className="min-w-0 shrink-[2] truncate font-mono text-xs text-muted-foreground">{folder}</span>}
+      </div>
+      <div className="flex shrink-0 gap-2">
         <Button
           variant="outline"
           size="sm"
-          disabled={!selectedFile}
+          disabled={!selectedFile || isFileLoading}
           onClick={() => void verifyFile(deviceId)}
         >
           {t("DeviceDetail_Verify")}
         </Button>
         <Button
           size="sm"
-          disabled={!selectedFile || isSaveBlocked}
+          disabled={!selectedFile || isFileLoading || isSaveBlocked}
           onClick={onSave ?? (() => void saveFile(deviceId))}
         >
           {t("DeviceDetail_SaveToDevice")}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** `Setting/MT_SC.TXT` → `Setting/`; a file at the root has none. */
+function folderOf(path: string, name: string): string {
+  const normalized = path.replace(/\\/g, "/");
+  return normalized.endsWith(name) ? normalized.slice(0, normalized.length - name.length) : "";
+}
+
+/**
+ * The frame every file editor draws in: the title row, the shared `FileToolbar`, the save-block
+ * alert, then the editor's own body. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z are handled on the whole frame,
+ * so they still work after a toolbar button took the focus.
+ */
+export function FileEditorFrame({
+  deviceId,
+  tools,
+  onSave,
+  children,
+}: {
+  deviceId: number;
+  tools: FileTools;
+  onSave?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-[400px] flex-col gap-3" onKeyDown={tools.onKeyDown}>
+      <div className="flex flex-col gap-2">
+        <EditorHeader deviceId={deviceId} onSave={onSave} />
+        <FileToolbar tools={tools} />
+      </div>
+      <SaveBlockAlert />
+      {children}
     </div>
   );
 }
