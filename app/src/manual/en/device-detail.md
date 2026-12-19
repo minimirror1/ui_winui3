@@ -4,7 +4,7 @@ title: Device detail — Playback
 section: operate
 order: 30
 summary: The header of a single device, its five tabs, and the motion playback controls.
-keywords: [device detail, device name#머리글, play, pause, stop, repeat playback#반복-재생, motion control#모션-제어, timeline#모션-제어, file information#파일-정보, tabs#탭, comms, relay]
+keywords: [device detail, device name#머리글, play, pause, stop, repeat playback#반복-재생, device status#모션-제어, motion control#모션-제어, response age#모션-제어, initializing#모션-제어, timeline#모션-제어, file information#파일-정보, tabs#탭, comms, relay]
 screens: [device/overview]
 ---
 
@@ -59,12 +59,32 @@ A summary of the motion file currently on the device.
 A value that could not be read shows as **Unknown**.
 The **Change file** button takes you to the **Motion files** tab.
 
-## Motion control {#모션-제어}
+## Device status {#모션-제어}
 
-The horizontal bar docked at the bottom of the screen holds the playback controls. Its heading
-is **Motion control**, and the small text under it is the current playback state.
+The horizontal bar docked at the bottom of the screen holds the playback controls. At its far left
+is the small heading **Device status**, and under it, in bold, the state the device last reported.
 
-From left to right:
+| Shown | Meaning |
+|-------|---------|
+| **Stopped** | The motion is stopped. |
+| **Playing** | The motion is playing. |
+| **Initializing** | The device is initializing its motors. |
+| **Initialized** | Initialization has finished. |
+| **Error** | The device reported an error state. |
+| **No response** | The device is not answering (disconnected). |
+| **Unknown** | There is no device information, or the state value is not recognised. |
+
+The small text under the state is the time since the device last answered (for example
+**12s ago**). It counts up every second and starts again from 0 when an answer arrives, so it
+keeps growing while the device is silent. It stays grey up to 30 seconds and turns red once it is
+past 30 seconds (from 31 seconds). If the device has not answered once since the program started,
+it shows `-`.
+
+> [!SINCE 1.1.20]
+> Since 1.1.20 the heading reads **Device status** instead of **Motion control**, and the
+> initialization states and the time since the last answer are shown.
+
+To the right of the state, the controls run from left to right:
 
 1. Red ■ button — **Stop**
 2. Large ▶ button — **Play**. While playing it turns into ⏸ **Pause**.

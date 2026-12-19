@@ -6,7 +6,7 @@ order: 20
 parent: device-detail
 summary: Open and edit the settings files stored on the device in the Files tab, and send motion files to and from the device in the Motion files tab.
 firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
-keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, save blocked#저장-차단됨, verify, CRC, 2MB]
+keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#즐겨찾기, undo#모터설정-편집기, save to PC#모터설정-편집기, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
 
@@ -30,15 +30,60 @@ The **Files** tab holds just one area, **Device files**, shown as soon as you op
 where you open and edit the small text files on the device (settings files and the like); it is
 not used in normal operation.
 
-1. Pick a file from the tree on the left. If the list is stale, press **Refresh**.
-   **Refresh** is off while you are not connected or a file is loading, saving or verifying.
+1. Pick a file from the tree on the left. If the list is stale, press **Refresh** to the right of
+   the **Device files** heading at the top of the tab. **Refresh** is off while you are not
+   connected or a file is loading, saving or verifying.
 2. The contents load into the **File content** box on the right.
 3. Edit the contents.
-4. **Verify** checks them against the contents on the device and shows the outcome in a
-   **Verification result** dialog.
-5. **Save to device** writes them to the device.
+4. **Verify**, on the file name row at the top right, checks them against the contents on the
+   device and shows the outcome in a **Verification result** dialog.
+5. **Save to device**, on the same row, writes them to the device.
 
 With no file picked, the heading reads **No file selected** and nothing can be pressed.
+
+### Favorites {#즐겨찾기}
+
+Above the tree on the left are shortcut buttons for two files you open often. Each button shows
+its name and file code on two lines.
+
+- **Motor settings** / `MT_ST` — opens `Setting/MT_ST.TXT`. → [Motor settings editor](#모터설정-편집기)
+- **Schedule** / `MT_SC` — opens `Setting/MT_SC.TXT`.
+
+Pressing a button is the same as clicking that file in the tree, and it works even while the
+`Setting` folder is collapsed. If the file is not in the device file list the button is off, and
+hovering over it shows "… is not on the device." It is also off while the list is reloading.
+
+### Motor settings editor (MT_ST) {#모터설정-편집기}
+
+Opening `Setting/MT_ST.TXT` brings up a dedicated motor settings editor instead of the plain one.
+The file has one motor per line, with ten comma-separated values (for example
+`DXL2,4.7,CW,9000,715,3,2283,2053,1928,1`).
+
+- The line holding the cursor is highlighted in the text, and its ten values appear in fields on
+  one row below the text. From left to right the fields are **Board type**, **ID**, **Direction**,
+  **Angle**, **Initial position (ADC)**, **Mode**, **min**, **ref_position**, **max** and
+  **Init order**. Editing a field changes that line in the text right away. Commas and line breaks
+  typed into a field are dropped, so the other fields never shift.
+- Next to the **Angle** label is the value divided by 100 as an angle (for example `9000` → `90.00°`).
+- On a line whose **Board type** is `DXL2`, the **Direction** and **Angle** fields are off; hovering
+  over them shows "Not used by a DXL2 board."
+- When a `DXL2` line has **Mode** `3`, a note under the fields reads "DXL2 mode 3 takes three ROBOTIS
+  motor position values. They map to Min=ADC'0', ref_position=ADC'2048' and max=ADC'4095'."
+
+The file name row has these extra buttons before **Verify** and **Save to device**:
+
+- **Save to PC** — saves the current contents to a text file on the PC. The default name is
+  `MT_ST.TXT`.
+- **Load from PC** — loads a text file from the PC into the editor. Nothing is written to the device
+  yet; press **Save to device** to apply it.
+- **Copy all** — copies the whole contents to the clipboard.
+- **Undo** / **Redo** (arrow icons) — step back or forward through one history of typing, field
+  edits and loads from the PC. From the keyboard, `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z`
+  redoes. Opening another file, or reading the same file again, clears the history.
+
+> [!SINCE 1.1.20]
+> The favorite buttons and the motor settings editor are available since 1.1.20. In the same
+> version **Verify** and **Save to device** moved to the file name row in every file editor.
 
 ### Save blocked {#저장-차단됨}
 

@@ -123,7 +123,7 @@ the **Files** tab (**Device files**) in device detail.
 It means the contents were truncated while being read, or the read failed outright.
 Saving in that state would wipe the tail of the original file on the device, so the program blocks it.
 
-1. Press **Refresh** in the list on the left to re-read the file.
+1. Press **Refresh** to the right of the **Device files** heading to re-read the file.
 2. Only edit and save once you have confirmed the warning is gone.
 3. If it keeps getting truncated, either the wireless conditions are poor or the device firmware
    is out of date.
