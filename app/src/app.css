@@ -157,6 +157,10 @@
   --ops-diff-muted: #6b7280; /* OpsDiffDayTextBrushConverter: else (muted) */
   --ops-diff-highlight: rgba(251, 191, 36, 0.1765); /* OpsDiffHighlightConverter: alpha 45/255 */
   --ops-idle: rgba(156, 163, 175, 0.4706); /* OpsDeviceStatusBadge: idle, alpha 120/255 */
+  /* A line under a date override (「날짜별 예외」): the calm active blue, never the amber of a mismatch. */
+  --ops-override: var(--tone-active);
+  --ops-override-highlight: rgba(0, 95, 184, 0.09); /* row tint, info box */
+  --ops-override-subtle: rgba(0, 95, 184, 0.12); /* chip fill */
   /*
    * Label on the solid ok/diff/err badges (`opsDeviceStatusBadgeTextBrush`, CompareDialog). Light:
    * white on the darker light fills (5.3 / 5.3 / 6.5:1); `.dark` keeps the bright fills with black
@@ -429,6 +433,8 @@
   --status-fault: #ff99a4;
   --conn-connected: #4cc980;
   --ops-diff: #fbbf24;
+  --ops-override-highlight: rgba(96, 205, 255, 0.1);
+  --ops-override-subtle: rgba(96, 205, 255, 0.16);
   --ops-error: #ef4444;
   --ops-diff-muted: #9ca3af;
   --ops-status-badge-fg: #000000;

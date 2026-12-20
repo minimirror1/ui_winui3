@@ -3,13 +3,31 @@ import { cn } from "@/lib/cn";
 import { deviceIdText } from "./model";
 
 /** A device value; one that differs from the edit column is marked with a `≠` in the diff color (as a chip with the
- * badge text color, so it reads in both themes). The value keeps a node of its
+ * badge text color, so it reads in both themes) — in the override color when a date override means it to differ. The value keeps a node of its
  * own so it reads (and is found) as the bare time. */
-export function DeviceValue({ diff, className, children }: { diff: boolean; className?: string; children: string }) {
+export function DeviceValue({
+  diff,
+  override = false,
+  className,
+  children,
+}: {
+  diff: boolean;
+  override?: boolean;
+  className?: string;
+  children: string;
+}) {
   return (
     <span className={cn(className, diff && "font-semibold")}>
       {diff && (
-        <span aria-hidden="true" className="mr-1 rounded-sm bg-[var(--ops-diff)] px-0.5 text-[var(--ops-status-badge-fg)]">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "mr-1 rounded-sm px-0.5",
+            override
+              ? "bg-[var(--ops-override-subtle)] text-[var(--ops-override)]"
+              : "bg-[var(--ops-diff)] text-[var(--ops-status-badge-fg)]",
+          )}
+        >
           ≠
         </span>
       )}

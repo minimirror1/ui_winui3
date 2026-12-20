@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { AppShell } from "./AppShell";
 import { requestNavigation, useNavigationRequestStore } from "./navigationRequest";
 
@@ -33,5 +34,28 @@ describe("shell — navigation requests from outside the router", () => {
 
     expect(await screen.findByText('/dashboard {"openScan":true}')).toBeInTheDocument();
     expect(useNavigationRequestStore.getState().request).toBeNull();
+  });
+
+  it("goes to another view of the open page without the unsaved-edits question, which still guards leaving it", async () => {
+    render(
+      <MemoryRouter initialEntries={["/setup/hours"]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="*" element={<Where />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    act(() => {
+      useOperatingHoursStore.getState().setServerDay("MON", { openMinutes: 615 });
+    });
+
+    act(() => requestNavigation("/setup/hours?view=overrides", { seen: true }));
+    expect(await screen.findByText('/setup/hours {"seen":true}')).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    act(() => requestNavigation("/dashboard"));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    act(() => useOperatingHoursStore.getState().reset());
   });
 });

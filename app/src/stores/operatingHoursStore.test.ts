@@ -1759,6 +1759,7 @@ describe("useOperatingHoursStore", () => {
         opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
         const next = state().sendToAllDevices();
         expect(state().batchSendResults).toEqual([]);
+        await vi.waitFor(() => expect(opsSendToDeviceRange).toHaveBeenCalledTimes(2));
         pending.reject(new Error("Not connected to a serial port"));
         await next;
         expect(state().batchSendResults).toEqual([]);
@@ -1847,6 +1848,8 @@ describe("useOperatingHoursStore", () => {
       opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
       const sending = state().sendToAllDevices();
       expect(state().isBatchInProgress).toBe(true);
+      // It looks for date overrides first; the page is left once the send itself is out.
+      await vi.waitFor(() => expect(opsSendToDeviceRange).toHaveBeenCalled());
 
       leavePage();
       pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
@@ -1863,6 +1866,7 @@ describe("useOperatingHoursStore", () => {
       const pending = deferred<OperatingHoursWriteResultDto[]>();
       opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
       const sending = state().sendToAllDevices();
+      await vi.waitFor(() => expect(opsSendToDeviceRange).toHaveBeenCalled());
 
       leavePage();
       pending.reject(new Error("Not connected to a serial port"));
@@ -1877,6 +1881,7 @@ describe("useOperatingHoursStore", () => {
       opsSendToDevice.mockReturnValueOnce(pending.promise);
       const sending = state().sendToCurrentDevice();
       expect(state().deviceSending).toBe(true);
+      await vi.waitFor(() => expect(opsSendToDevice).toHaveBeenCalled());
 
       leavePage();
       pending.resolve({ deviceId: 1, success: true, checksum: 1, message: "OK" });
@@ -2058,6 +2063,8 @@ describe("the dashboard's last-applied record (q10-c5-5)", () => {
     opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
 
     const sendAll = useOperatingHoursStore.getState().sendToAllDevices();
+    // It looks for date overrides first; leaving during that look sends nothing at all.
+    await vi.waitFor(() => expect(opsSendToDeviceRange).toHaveBeenCalled());
     useOperatingHoursStore.getState().reset();
     pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
     await sendAll;

@@ -3,6 +3,8 @@
  * v2 screen (per-field mismatch marks, the weekly timeline, the invalid-hours note).
  */
 
+import type { OpsDayKey } from "./dayMeta";
+
 /** One day's hours as both panes hold them: minutes since midnight, and the "휴무" flag. */
 export interface OpsDayHours {
   openMinutes: number;
@@ -30,6 +32,20 @@ export function deviceDiffFields(server: OpsDayHours, device: OpsDayHours): OpsD
   if (server.openMinutes !== device.openMinutes) fields.push("open");
   if (server.closeMinutes !== device.closeMinutes) fields.push("close");
   return fields;
+}
+
+/**
+ * How a device row reads beside the edit column: `"override"` while a date override owns the day — it is meant to
+ * differ — else `"diff"` or `"match"`. A device's two counts never share a day.
+ */
+export type OpsDayKind = "override" | "diff" | "match";
+
+export function opsDayKind(
+  day: { dayKey: OpsDayKey; hasData: boolean; isDiff: boolean },
+  overrideDays: ReadonlySet<OpsDayKey>,
+): OpsDayKind {
+  if (overrideDays.has(day.dayKey)) return "override";
+  return day.hasData && day.isDiff ? "diff" : "match";
 }
 
 /** 23:59 — the latest minute a schedule may name; there is no 24:00. */

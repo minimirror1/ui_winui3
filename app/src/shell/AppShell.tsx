@@ -12,6 +12,7 @@ import { MotionTransferIndicator } from "./MotionTransferIndicator";
 import { SidebarTrafficIndicators } from "./SidebarTrafficIndicators";
 import { StatusAnnouncer } from "./StatusAnnouncer";
 import { TitleBar } from "./TitleBar";
+import { useDateOverrideEvents } from "./useDateOverrideEvents";
 import { useDeviceStatusEvents } from "./useDeviceStatusEvents";
 import { useMotionTransferEvents } from "./useMotionTransferEvents";
 import { useNavigationRequestStore } from "./navigationRequest";
@@ -38,6 +39,7 @@ export function AppShell() {
   const { guardLeave, leaveDialog } = useLeaveGuard();
   useTimeSyncEvents();
   useDeviceStatusEvents();
+  useDateOverrideEvents();
   useMotionTransferEvents();
   useSpacePlayPause();
   useHelpHotkey();
@@ -52,9 +54,12 @@ export function AppShell() {
   useEffect(() => {
     const request = navigationRequest && useNavigationRequestStore.getState().take();
     if (request) {
-      guardLeave(() => navigate(request.to, { state: request.state }));
+      const go = () => navigate(request.to, { state: request.state });
+      // Another view of the page that is open leaves nothing behind (the two on 운영시간).
+      if (request.to.split("?")[0] === pathname) go();
+      else guardLeave(go);
     }
-  }, [navigationRequest, guardLeave, navigate]);
+  }, [navigationRequest, guardLeave, navigate, pathname]);
 
   // A sidebar link that leaves the operating-hours page drops its unpushed edits, so it asks first (`useLeaveGuard`).
   // Every other page keeps that store reset — clean — so there the click just navigates.

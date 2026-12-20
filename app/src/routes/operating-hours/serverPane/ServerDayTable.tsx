@@ -15,6 +15,7 @@ import {
 import { dayLabelKey, OPS_DAY_GRID, OPS_DAY_META } from "../dayMeta";
 import { OPS_TIMELINE_TICKS } from "../DayTimeline";
 import { isInvalidDay } from "../diff";
+import { useCurrentOverrideLines } from "../devicePane/model";
 import type { ServerRowIds } from "./model";
 import { ServerDayRow } from "./ServerDayRow";
 
@@ -47,6 +48,7 @@ export function ServerDayTable({
   const deviceDays = useOperatingHoursStore((state) => state.deviceDays);
   const serverBadTimeFields = useOperatingHoursStore((state) => state.serverBadTimeFields);
   const dirtyDayKeys = useOperatingHoursStore(useShallow(selectDirtyDayKeys));
+  const overrideLines = useCurrentOverrideLines();
   const { equalTimeDayMessageId, invalidHoursId, badFieldErrorId } = ids;
 
   return (
@@ -83,6 +85,7 @@ export function ServerDayTable({
               key={meta.key}
               day={day}
               deviceDay={deviceDays.find((d) => d.dayKey === meta.key)}
+              override={overrideLines.some((line) => line.day === meta.key)}
               edited={dirtyDayKeys.includes(meta.key)}
               invalid={isInvalidDay(day) || hasBadTimeField({ serverBadTimeFields }, day)}
               openBad={badFieldKeys.includes(`${meta.key}-open`)}

@@ -1,8 +1,11 @@
 import { deviceReadScheduleFile, opsCompareDevice, opsSendToDevice } from "@/ipc/operatingHours";
 import { OPS_DAY_META } from "@/routes/operating-hours/dayMeta";
 import { classifyDeviceReadFailure } from "@/routes/operating-hours/opsErrorKey";
+import { useDateOverrideStore } from "@/stores/dateOverride";
 import { forgetDeviceRead, isLatestDeviceRead, leftSince, nextDeviceReadSeq } from "./guards";
 import { recordApply } from "./lastApply";
+import { mergeWeeklyWithOverrides } from "./overrideMerge";
+import { freshConflict, settleConflict } from "./overrideSlice";
 import { computeIsDiff, emptyDeviceDays, messageOf, toDayDtos } from "./rows";
 import { selectCanSendToDevices } from "./selectors";
 import type { OpsDeviceDay, OpsSlice } from "./types";
@@ -168,7 +171,7 @@ export const createDeviceSlice: OpsSlice<
     }
   },
 
-  sendToCurrentDevice: async () => {
+  sendToCurrentDevice: async (answer) => {
     // The same gate as the disabled buttons: with no loaded schedule there is nothing to send but
     // the initial 09:00–22:00 rows, and a row with equal open and close times would go out as a
     // closed day — so a call that gets past the UI still reaches no device.
@@ -176,12 +179,28 @@ export const createDeviceSlice: OpsSlice<
       return;
     }
     const deviceId = get().currentDeviceId;
-    const { storeId } = get();
-    const days = toDayDtos(get().serverDays);
+    const { storeId, serverDays } = get();
     const left = leftSince();
     set({ deviceSending: true });
+    if (!answer) {
+      const overrideConflict = await freshConflict("one", [deviceId]);
+      if (left()) {
+        return;
+      }
+      if (overrideConflict) {
+        set({ deviceSending: false, overrideConflict });
+        return;
+      }
+    }
+    const lines = useDateOverrideStore.getState().snapshot?.lineView.filter((line) => line.deviceId === deviceId);
+    const days = toDayDtos(serverDays);
+    const sentDays =
+      answer?.choice === "keepOverrides" ? toDayDtos(mergeWeeklyWithOverrides(serverDays, lines ?? [])) : days;
     try {
-      const result = await opsSendToDevice(deviceId, days);
+      const result = await opsSendToDevice(deviceId, sentDays);
+      if (answer && result.success) {
+        await settleConflict(answer, [deviceId], serverDays);
+      }
       if (left()) {
         return;
       }

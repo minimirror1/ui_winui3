@@ -1,6 +1,8 @@
 import { DEVICE_ID_MAX, DEVICE_ID_MIN } from "@/lib/deviceId";
 import { intToPaddedId } from "@/lib/format";
 import { useOperatingHoursStore, type OpsSendBlockedReason } from "@/stores/operatingHoursStore";
+import { useDateOverrideStore } from "@/stores/dateOverride";
+import { deviceOverrideLines, type DeviceOverrideLine } from "@/stores/operatingHours/overrideMerge";
 import type { OpsDiffField } from "../diff";
 import type { OpsDeviceReadError } from "../opsErrorKey";
 
@@ -62,6 +64,15 @@ export function deviceIdOptions(from: number, to: number, selected: number): num
     ids.push(id);
   }
   return ids.includes(selected) ? ids : [...ids, selected].sort((a, b) => a - b);
+}
+
+/** The days a date override owns on the device the pane shows, Monday first. */
+export function useCurrentOverrideLines(): DeviceOverrideLine[] {
+  const deviceId = useOperatingHoursStore((state) => state.currentDeviceId);
+  return deviceOverrideLines(
+    useDateOverrideStore((state) => state.snapshot),
+    deviceId,
+  );
 }
 
 /** A read, a send, a batch or a compare is running: the pane's device buttons and chips wait for it. */

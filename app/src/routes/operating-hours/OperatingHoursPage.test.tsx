@@ -151,14 +151,14 @@ describe("Operating Hours — nothing sends a schedule on its own", () => {
   });
 
   it("listens only for batch progress — no countdown event to arm anything", async () => {
-    render(<HoursTab />);
+    render(<HoursTab />, { wrapper: MemoryRouter });
     await flush();
 
     expect(vi.mocked(listen).mock.calls.map(([event]) => event)).toEqual(["ops://batch-progress"]);
   });
 
   it("shows no auto-sync countdown after a successful server load, nor two hours of front-end timers later", async () => {
-    render(<HoursTab />);
+    render(<HoursTab />, { wrapper: MemoryRouter });
     await flush();
 
     // The load did succeed — this is the state the badge used to appear in. The page registers no
@@ -177,7 +177,7 @@ describe("Operating Hours — nothing sends a schedule on its own", () => {
   // tokio task, which no jsdom test can advance — that half is guarded by acc-backend's
   // `tests/no_auto_operating_hours_send.rs`.
   it("writes to no device on mount, on a successful load, or while front-end timers run for two hours", async () => {
-    render(<HoursTab />);
+    render(<HoursTab />, { wrapper: MemoryRouter });
     await flush();
 
     await act(async () => {

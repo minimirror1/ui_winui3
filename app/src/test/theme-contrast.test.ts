@@ -1039,3 +1039,17 @@ describe("busy danger Button (t19-c18b)", () => {
     },
   );
 });
+
+/* 「날짜별 예외」: the override blue as text on its own tints, over the card the panes and the list sit on. */
+describe("date overrides: the override blue", () => {
+  const OVERRIDE = "var(--ops-override)";
+  const surfaces = ["var(--ops-override-highlight)", "var(--ops-override-subtle)"];
+
+  it.each(THEMES.flatMap((theme) => surfaces.map((surface) => ({ theme, surface }))))(
+    "$theme: chip and text on $surface are at least 4.5:1",
+    ({ theme, surface }) => {
+      expect(contrast(APP_CSS, theme, OVERRIDE, surface, { under: CARD })).toBeGreaterThanOrEqual(TEXT_AA);
+      expect(contrast(APP_CSS, theme, FOREGROUND, surface, { under: CARD })).toBeGreaterThanOrEqual(TEXT_AA);
+    },
+  );
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daySpans, deviceDiffFields, diffSpans, isInvalidDay } from "./diff";
+import { daySpans, deviceDiffFields, diffSpans, isInvalidDay, opsDayKind } from "./diff";
 
 const open = (openMinutes: number, closeMinutes: number) => ({ openMinutes, closeMinutes, isClosed: false });
 const closed = (openMinutes = 540, closeMinutes = 1320) => ({ openMinutes, closeMinutes, isClosed: true });
@@ -96,5 +96,21 @@ describe("diffSpans", () => {
       [1320, 1440],
     ]);
     expect(diffSpans([[600, 900], [900, 1200]], [])).toEqual([[600, 1200]]);
+  });
+});
+
+describe("opsDayKind", () => {
+  const day = (dayKey: "FRI" | "SAT", isDiff: boolean, hasData = true) => ({ dayKey, isDiff, hasData });
+
+  it("gives a day a date override owns to the override, differing or not", () => {
+    const overrideDays = new Set(["FRI"] as const);
+    expect(opsDayKind(day("FRI", true), overrideDays)).toBe("override");
+    expect(opsDayKind(day("FRI", false), overrideDays)).toBe("override");
+    expect(opsDayKind(day("SAT", true), overrideDays)).toBe("diff");
+  });
+
+  it("is a match without data, and where nothing differs", () => {
+    expect(opsDayKind(day("SAT", true, false), new Set())).toBe("match");
+    expect(opsDayKind(day("SAT", false), new Set())).toBe("match");
   });
 });

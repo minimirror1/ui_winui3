@@ -16,9 +16,17 @@ function spanStyle([start, end]: [number, number]) {
  * (warning-coloured when the hours are invalid — two pieces for an overnight day — none for a closed one), the device's stored hours as a thin line
  * under it, and the stretches where the two disagree drawn over that line in the diff colour. `device` is `null`
  * until the device has been read. Hidden from assistive tech: the same values are in the row's inputs and the device
- * column beside it.
+ * column beside it. `override`: a date override owns the day, so a difference is meant and takes its blue.
  */
-export function DayTimeline({ server, device }: { server: OpsDayHours; device: OpsDayHours | null }) {
+export function DayTimeline({
+  server,
+  device,
+  override = false,
+}: {
+  server: OpsDayHours;
+  device: OpsDayHours | null;
+  override?: boolean;
+}) {
   const serverSpans = daySpans(server.openMinutes, server.closeMinutes, server.isClosed);
   const deviceSpans = device ? daySpans(device.openMinutes, device.closeMinutes, device.isClosed) : [];
   const differing = device ? diffSpans(serverSpans, deviceSpans) : [];
@@ -54,7 +62,10 @@ export function DayTimeline({ server, device }: { server: OpsDayHours; device: O
       {differing.map((span) => (
         <div
           key={`diff-${span[0]}`}
-          className="absolute bottom-0 h-[3px] rounded-full bg-[var(--ops-diff)]"
+          className={cn(
+            "absolute bottom-0 h-[3px] rounded-full",
+            override ? "bg-[var(--ops-override)]" : "bg-[var(--ops-diff)]",
+          )}
           style={spanStyle(span)}
         />
       ))}

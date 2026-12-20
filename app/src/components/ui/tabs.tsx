@@ -16,8 +16,18 @@ const TAB_BASE =
 export const tabSelectedClassName = `${TAB_BASE} border-primary font-semibold text-foreground`;
 export const tabUnselectedClassName = `${TAB_BASE} border-transparent font-medium text-muted-foreground hover:text-foreground`;
 
+/** `segmented`: a pill track instead of the underlined strip — a second level of tabs under a `SectionTabs`. */
+type TabsVariant = "underline" | "segmented";
+
+const SEGMENT_LIST = "inline-flex gap-0.5 rounded-lg bg-muted p-[3px]";
+const SEGMENT_BASE =
+  "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+const SEGMENT_SELECTED = `${SEGMENT_BASE} bg-card font-semibold text-foreground shadow-surface`;
+const SEGMENT_UNSELECTED = `${SEGMENT_BASE} font-medium text-muted-foreground hover:text-foreground`;
+
 interface TabsContextValue {
   value: string;
+  variant: TabsVariant;
   onValueChange: (value: string) => void;
   idBase: string;
 }
@@ -39,19 +49,21 @@ const panelId = (idBase: string, value: string) => `${idBase}-panel-${value}`;
  * Left/Right wrap; disabled tabs are skipped (native `disabled`, so they cannot be clicked either).
  * Roving tabindex: only the selected tab is in the Tab order; Tab from it goes to the panel.
  *
- * Only the selected `TabPanel` is rendered, so only the selected tab carries `aria-controls`:
+ * Only the selected `TabPanel` is rendered (unless it is `keepMounted`), so only the selected tab carries `aria-controls`:
  * it is an IDREF, and pointing unselected tabs at panels that are not in the DOM would be invalid.
  */
 export function Tabs<T extends string>({
   value,
   onValueChange,
   idBase,
+  variant = "underline",
   children,
 }: {
   value: T;
   onValueChange: (value: T) => void;
   /** Prefix for the tab/panel ids; a generated one is used when omitted. */
   idBase?: string;
+  variant?: TabsVariant;
   children: ReactNode;
 }) {
   const generated = useId();
@@ -61,6 +73,7 @@ export function Tabs<T extends string>({
         value,
         onValueChange: onValueChange as (value: string) => void,
         idBase: idBase ?? generated,
+        variant,
       }}
     >
       {children}
@@ -77,7 +90,7 @@ export function TabList({
   className?: string;
   children: ReactNode;
 }) {
-  const { onValueChange } = useTabs();
+  const { onValueChange, variant } = useTabs();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const tabs = Array.from(
@@ -112,7 +125,7 @@ export function TabList({
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={cn(tabListClassName, className)}
+      className={cn(variant === "segmented" ? SEGMENT_LIST : tabListClassName, className)}
     >
       {children}
     </div>
@@ -128,8 +141,10 @@ export function Tab({
   disabled?: boolean;
   children: ReactNode;
 }) {
-  const { value: selectedValue, onValueChange, idBase } = useTabs();
+  const { value: selectedValue, onValueChange, idBase, variant } = useTabs();
   const selected = value === selectedValue;
+  const [selectedClass, unselectedClass] =
+    variant === "segmented" ? [SEGMENT_SELECTED, SEGMENT_UNSELECTED] : [tabSelectedClassName, tabUnselectedClassName];
   return (
     <button
       type="button"
@@ -141,30 +156,34 @@ export function Tab({
       disabled={disabled}
       data-value={value}
       onClick={() => onValueChange(value)}
-      className={selected ? tabSelectedClassName : tabUnselectedClassName}
+      className={selected ? selectedClass : unselectedClass}
     >
       {children}
     </button>
   );
 }
 
-/** Rendered only while its tab is selected. */
+/** Rendered only while its tab is selected; `keepMounted` hides it instead, for a panel that holds unsaved input. */
 export function TabPanel({
   value,
+  keepMounted = false,
   className,
   children,
 }: {
   value: string;
+  keepMounted?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const { value: selectedValue, idBase } = useTabs();
-  if (value !== selectedValue) return null;
+  const selected = value === selectedValue;
+  if (!selected && !keepMounted) return null;
   return (
     <div
       role="tabpanel"
       id={panelId(idBase, value)}
       aria-labelledby={tabId(idBase, value)}
+      hidden={!selected}
       tabIndex={0}
       className={className}
     >

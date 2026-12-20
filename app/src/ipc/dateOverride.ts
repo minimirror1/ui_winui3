@@ -1,3 +1,4 @@
+import { invoke as invokeQuietly } from "@tauri-apps/api/core";
 import { invoke } from "./invoke";
 
 /**
@@ -244,8 +245,9 @@ export interface DateOverrideAuditEntry {
   [field: string]: unknown;
 }
 
+/** No error toast: pages load it by themselves, and `DATE_OVERRIDE_STATE_EVENT` brings the next one. */
 export function dateOverrideList(): Promise<DateOverrideSnapshot> {
-  return invoke<DateOverrideSnapshot>("date_override_list");
+  return invokeQuietly<DateOverrideSnapshot>("date_override_list");
 }
 
 /** The newest 500 entries, newest first. */

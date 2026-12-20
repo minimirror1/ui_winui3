@@ -1,8 +1,10 @@
+import type { ConflictChoice } from "@/ipc/dateOverride";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OpsBatchProgressPayload } from "@/ipc/OpsBatchProgressPayload";
 import type { OpsDayKey } from "@/routes/operating-hours/dayMeta";
 import type { OpsDeviceReadError } from "@/routes/operating-hours/opsErrorKey";
+import type { DeviceOverrideConflict } from "./overrideMerge";
 
 /** `OpsHoursDayEditVm` — the server pane's editable row. */
 export interface OpsServerDay {
@@ -43,6 +45,20 @@ export interface OpsDeviceSendResult {
   message: string;
   /** When the answer came in (`Date.now()`) — the result line's time stamp. */
   at: number;
+}
+
+/** A weekly send held back because it would meet date overrides; the operator chooses what happens to them. */
+export interface OpsOverrideConflict {
+  target: "one" | "all";
+  /** Every device the send is for. */
+  deviceIds: number[];
+  /** The ones under a date override; never empty. */
+  devices: DeviceOverrideConflict[];
+}
+
+export interface OpsConflictAnswer {
+  choice: ConflictChoice;
+  conflict: OpsOverrideConflict;
 }
 
 export interface OperatingHoursState {
@@ -96,8 +112,13 @@ export interface OperatingHoursState {
   batchDone: number;
   /** `BatchTotal` — devices targeted by the current batch send. */
   batchTotal: number;
+  /** Devices the current batch send finished in its earlier range commands (it takes several when overrides are kept). */
+  batchOffset: number;
   /** Per-device outcome of the last batch send; emptied when another starts or when it is rejected. */
   batchSendResults: OpsBatchSendResult[];
+
+  /** The send waiting for the conflict dialog's answer. */
+  overrideConflict: OpsOverrideConflict | null;
 
   // compare
   compareOpen: boolean;
@@ -134,8 +155,16 @@ export interface OperatingHoursState {
   navigatePrevDevice: () => void;
   navigateNextDevice: () => void;
   loadCurrentDevice: () => Promise<void>;
-  sendToCurrentDevice: () => Promise<void>;
-  sendToAllDevices: () => Promise<void>;
+  /** Without an `answer`, a device under a date override is not written: `overrideConflict` asks first. */
+  sendToCurrentDevice: (answer?: OpsConflictAnswer) => Promise<void>;
+  /** The same for every device in the range. */
+  sendToAllDevices: (answer?: OpsConflictAnswer) => Promise<void>;
+  /** Opens the conflict dialog when a send-all would meet a date override; `false` when it would not. */
+  askSendAllConflict: () => boolean;
+  /** Sends nothing. */
+  cancelOverrideConflict: () => void;
+  /** The held-back send, the way the operator chose. */
+  sendWithConflictChoice: (choice: ConflictChoice) => Promise<void>;
   /** Applies an `ops://batch-progress` event — see `selectBatchProgressValue` for the bar value. */
   applyBatchProgress: (payload: OpsBatchProgressPayload) => void;
 

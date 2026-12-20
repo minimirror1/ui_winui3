@@ -1,12 +1,13 @@
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GitCompare, RefreshCw, Send, Upload } from "lucide-react";
+import { GitCompare, Info, RefreshCw, Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { DEVICE_ID_MAX, DEVICE_ID_MIN, isUnicastDeviceId } from "@/lib/deviceId";
+import { requestNavigation } from "@/shell/navigationRequest";
 import { opsDeviceStatusBadgeBrush, opsDeviceStatusBadgeTextBrush } from "@/lib/color";
 import {
   selectHasUnsavedEdits,
@@ -14,6 +15,7 @@ import {
   useOperatingHoursStore,
 } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_ACTION_BAR, OPS_DAY_META } from "./dayMeta";
+import { daysText } from "./dateOverride/text";
 import { DeviceDaysTable } from "./devicePane/DeviceDaysTable";
 import { DeviceSendStatus } from "./devicePane/DeviceSendStatus";
 import {
@@ -22,8 +24,11 @@ import {
   deviceIdText,
   ERR_BADGE_LABEL_KEY,
   SEND_BLOCKED_REASON_ID,
+  useCurrentOverrideLines,
   useDevicePaneBusy,
 } from "./devicePane/model";
+import { OverrideConflictDialog } from "./devicePane/OverrideConflictDialog";
+import { opsDayKind } from "./diff";
 import { minutesToTimeInputValue } from "./time";
 
 /**
@@ -48,6 +53,9 @@ import { minutesToTimeInputValue } from "./time";
  * seen only while the panes stack (below `lg`); beside the edit column it is `sr-only`. A field that differs from the edit column's value — what a send would write — is
  * marked `≠` in the diff color, and the 휴무 cell names the fields (a closed day keeps its 휴무 chip there, marked `≠`).
  *
+ * A day a date override owns is blue and counted apart from the mismatches. While the target of a send has such a
+ * day, the send asks first which schedule should win (`OverrideConflictDialog`).
+ *
  * Five direct children, one per row of the grid the section shares with `ServerPane`
  * (`grid-rows-subgrid`): header (‹ ID › and the read status), toolbar (ID range and the re-read),
  * day table, the write bar (sticky to the bottom of the view: both sends, both compares), and the
@@ -62,6 +70,7 @@ export function DevicePane() {
   const deviceRangeTo = useOperatingHoursStore((state) => state.deviceRangeTo);
   const currentDeviceId = useOperatingHoursStore((state) => state.currentDeviceId);
   const serverDays = useOperatingHoursStore((state) => state.serverDays);
+  const deviceDays = useOperatingHoursStore((state) => state.deviceDays);
   const deviceReading = useOperatingHoursStore((state) => state.deviceReading);
   const deviceStatusBadge = useOperatingHoursStore((state) => state.deviceStatusBadge);
   const deviceReadError = useOperatingHoursStore((state) => state.deviceReadError);
@@ -74,6 +83,10 @@ export function DevicePane() {
   const loadCurrentDevice = useOperatingHoursStore((state) => state.loadCurrentDevice);
   const sendToCurrentDevice = useOperatingHoursStore((state) => state.sendToCurrentDevice);
   const sendToAllDevices = useOperatingHoursStore((state) => state.sendToAllDevices);
+  const overrideConflict = useOperatingHoursStore((state) => state.overrideConflict);
+  const askSendAllConflict = useOperatingHoursStore((state) => state.askSendAllConflict);
+  const cancelOverrideConflict = useOperatingHoursStore((state) => state.cancelOverrideConflict);
+  const sendWithConflictChoice = useOperatingHoursStore((state) => state.sendWithConflictChoice);
   const compareCurrentDevice = useOperatingHoursStore((state) => state.compareCurrentDevice);
   const compareAllDevices = useOperatingHoursStore((state) => state.compareAllDevices);
   const busy = useDevicePaneBusy();
@@ -86,6 +99,7 @@ export function DevicePane() {
   const sendOneSucceeded = useTransientSuccess(deviceSendResult?.success ? deviceSendResult.at : null);
   // "전체 전송" only asks; the dialog's confirm button is what sends.
   const [confirmingSendAll, setConfirmingSendAll] = useState(false);
+  const sendOneButtonRef = useRef<HTMLButtonElement>(null);
   const sendAllButtonRef = useRef<HTMLButtonElement>(null);
   const sendAllCancelRef = useRef<HTMLButtonElement>(null);
   const closeSendAllConfirm = () => {
@@ -98,10 +112,13 @@ export function DevicePane() {
   const canSend = sendBlockedReason === null;
   const deviceIds = deviceIdOptions(deviceRangeFrom, deviceRangeTo, currentDeviceId);
   const sendBlockedReasonId = canSend ? undefined : SEND_BLOCKED_REASON_ID;
+  const overrideDays = new Set(useCurrentOverrideLines().map((line) => line.day));
+  const diffCount = deviceDays.filter((day) => opsDayKind(day, overrideDays) === "diff").length;
+  // A device that differs only where an override means it to is not a mismatch.
+  const badge =
+    deviceStatusBadge === "diff" && overrideDays.size > 0 && diffCount === 0 ? "ok" : deviceStatusBadge;
   const badgeLabelKey =
-    deviceStatusBadge === "err" && deviceReadError
-      ? ERR_BADGE_LABEL_KEY[deviceReadError]
-      : BADGE_LABEL_KEY[deviceStatusBadge];
+    badge === "err" && deviceReadError ? ERR_BADGE_LABEL_KEY[deviceReadError] : BADGE_LABEL_KEY[badge];
   // The range a send-all walks, low to high however it was typed — and how many devices that is (as the store counts).
   const sendAllFrom = Math.min(deviceRangeFrom, deviceRangeTo);
   const sendAllTo = Math.max(deviceRangeFrom, deviceRangeTo);
@@ -151,14 +168,22 @@ export function DevicePane() {
           >
             ›
           </Button>
-          <span
-            className="ml-auto whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-            style={{
-              backgroundColor: opsDeviceStatusBadgeBrush(deviceStatusBadge),
-              color: opsDeviceStatusBadgeTextBrush(deviceStatusBadge),
-            }}
-          >
-            {t(badgeLabelKey)}
+          <span className="ml-auto flex flex-wrap justify-end gap-1">
+            {overrideDays.size > 0 && (
+              <span className="whitespace-nowrap rounded-full border border-[var(--ops-override)] px-2 py-0.5 text-xs font-medium text-[var(--ops-override)]">
+                {t("OperatingHours_Device_OverrideActive", { count: overrideDays.size })}
+              </span>
+            )}
+            <span
+              className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
+              style={{
+                backgroundColor: opsDeviceStatusBadgeBrush(badge),
+                color: opsDeviceStatusBadgeTextBrush(badge),
+              }}
+            >
+              {t(badgeLabelKey)}
+              {badge === "diff" && diffCount > 0 && <span className="ml-1 tabular-nums">{diffCount}</span>}
+            </span>
           </span>
         </div>
       </div>
@@ -211,6 +236,22 @@ export function DevicePane() {
             {t("DeviceId_Invalid_Range")}
           </p>
         )}
+        {overrideDays.size > 0 && (
+          <p className="flex basis-full items-start gap-1.5 rounded-md bg-[var(--ops-override-highlight)] px-2.5 py-1.5 text-xs">
+            <Info size={13} aria-hidden="true" className="mt-px shrink-0 text-[var(--ops-override)]" />
+            <span>
+              {t("OperatingHours_Device_OverrideNote", { days: daysText([...overrideDays], t) })}{" "}
+              <Button
+                variant="link"
+                size="inline"
+                className="text-xs font-medium text-[var(--ops-override)]"
+                onClick={() => requestNavigation("/setup/hours?view=overrides")}
+              >
+                {t("OperatingHours_Device_OverrideNote_Link")}
+              </Button>
+            </span>
+          </p>
+        )}
       </div>
 
       <DeviceDaysTable notReadHintId={notReadHintId} />
@@ -220,6 +261,7 @@ export function DevicePane() {
         <div className="flex flex-col gap-1.5">
           <div role="group" aria-label={t("OperatingHours_Device_SendGroup")} className="flex gap-2">
             <Button
+              ref={sendOneButtonRef}
               size="sm"
               disabled={busy || !canSend}
               aria-describedby={sendBlockedReasonId}
@@ -238,7 +280,10 @@ export function DevicePane() {
               disabled={busy || !canSend || rangeInvalid}
               aria-describedby={sendBlockedReasonId}
               aria-haspopup="dialog"
-              onClick={() => setConfirmingSendAll(true)}
+              onClick={() => {
+                // Devices under a date override are asked about instead: that dialog says who gets what, too.
+                if (!askSendAllConflict()) setConfirmingSendAll(true);
+              }}
               className="grow"
               pending={isBatchInProgress && batchLabel === "send"}
               icon={<Send size={13} aria-hidden="true" />}
@@ -321,6 +366,17 @@ export function DevicePane() {
           </span>
         </DialogFooter>
       </Dialog>
+
+      {overrideConflict && (
+        <OverrideConflictDialog
+          conflict={overrideConflict}
+          onChoose={(choice) => void sendWithConflictChoice(choice)}
+          onCancel={() => {
+            cancelOverrideConflict();
+            (overrideConflict.target === "one" ? sendOneButtonRef : sendAllButtonRef).current?.focus();
+          }}
+        />
+      )}
     </section>
   );
 }

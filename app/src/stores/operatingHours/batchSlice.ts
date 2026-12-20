@@ -1,6 +1,10 @@
 import { opsCompareDeviceRange, opsSendToDeviceRange } from "@/ipc/operatingHours";
+import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
+import { useDateOverrideStore } from "@/stores/dateOverride";
 import { leftSince } from "./guards";
 import { recordApply } from "./lastApply";
+import { mergeWeeklyWithOverrides, planSendRuns } from "./overrideMerge";
+import { freshConflict, rangeIds, settleConflict } from "./overrideSlice";
 import { messageOf, toDayDtos } from "./rows";
 import { selectCanSendToDevices } from "./selectors";
 import type { OpsSlice } from "./types";
@@ -10,12 +14,12 @@ export const createBatchSlice: OpsSlice<"sendToAllDevices" | "applyBatchProgress
   set,
   get,
 ) => ({
-  sendToAllDevices: async () => {
+  sendToAllDevices: async (answer) => {
     if (!selectCanSendToDevices(get())) {
       return;
     }
-    const { deviceRangeFrom, deviceRangeTo, storeId } = get();
-    const days = toDayDtos(get().serverDays);
+    const { deviceRangeFrom, deviceRangeTo, storeId, serverDays } = get();
+    const days = toDayDtos(serverDays);
     // `SendToAllDevicesAsync` — `BatchTotal = total; BatchDone = 0;` before the write, so the
     // bar starts empty and the `ops://batch-progress` events fill it.
     const total = Math.abs(deviceRangeTo - deviceRangeFrom) + 1;
@@ -27,10 +31,49 @@ export const createBatchSlice: OpsSlice<"sendToAllDevices" | "applyBatchProgress
       batchError: "",
       batchDone: 0,
       batchTotal: total,
+      batchOffset: 0,
       batchSendResults: [],
     });
+    if (!answer) {
+      const overrideConflict = await freshConflict("all", rangeIds(deviceRangeFrom, deviceRangeTo));
+      if (left()) {
+        return;
+      }
+      if (overrideConflict) {
+        set({ isBatchInProgress: false, batchLabel: null, overrideConflict });
+        return;
+      }
+    }
+    // Devices that keep their overrides get their own week, so the range goes out in runs of equal weeks.
+    const lineView = useDateOverrideStore.getState().snapshot?.lineView ?? [];
+    const merged = new Map(
+      answer?.choice === "keepOverrides"
+        ? answer.conflict.devices.map(({ deviceId }) => [
+            deviceId,
+            mergeWeeklyWithOverrides(serverDays, lineView.filter((line) => line.deviceId === deviceId)),
+          ])
+        : [],
+    );
+    const runs = merged.size > 0 ? planSendRuns(deviceRangeFrom, deviceRangeTo, serverDays, merged) : null;
+    const results: OperatingHoursWriteResultDto[] = [];
+    const settle = () =>
+      answer &&
+      settleConflict(
+        answer,
+        results.filter((result) => result.success).map((result) => result.deviceId),
+        serverDays,
+      );
     try {
-      const results = await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, days);
+      if (runs) {
+        for (const run of runs) {
+          set({ batchOffset: results.length });
+          results.push(...(await opsSendToDeviceRange(run.from, run.to, toDayDtos(run.days))));
+          if (left()) break;
+        }
+      } else {
+        results.push(...(await opsSendToDeviceRange(deviceRangeFrom, deviceRangeTo, days)));
+      }
+      await settle();
       if (left()) {
         return;
       }
@@ -46,6 +89,8 @@ export const createBatchSlice: OpsSlice<"sendToAllDevices" | "applyBatchProgress
       });
       recordApply(storeId, days, at, batchSendResults);
     } catch (error) {
+      // An earlier run may have gone out before this one failed.
+      await settle();
       if (left()) {
         return;
       }
@@ -56,7 +101,12 @@ export const createBatchSlice: OpsSlice<"sendToAllDevices" | "applyBatchProgress
 
   // `payload.progress` is ignored here — `selectBatchProgressValue` recomputes it from
   // `batchDone`/`batchTotal` so there is one formula, not two.
-  applyBatchProgress: (payload) => set({ batchDone: payload.done, batchTotal: payload.total }),
+  // A send in several runs reports each run from zero, with the run's own total.
+  applyBatchProgress: (payload) =>
+    set((state) => ({
+      batchDone: state.batchOffset + payload.done,
+      batchTotal: Math.max(state.batchTotal, payload.total),
+    })),
 
   compareAllDevices: async () => {
     const { deviceRangeFrom, deviceRangeTo } = get();

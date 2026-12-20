@@ -7,15 +7,17 @@ import { opsDiffHighlight } from "@/lib/color";
 import { OPS_DEVICE_READ_LINKS } from "@/manual/troubleshootingLinks";
 import { hasBadTimeField, useOperatingHoursStore } from "@/stores/operatingHoursStore";
 import { dayLabelKey, OPS_DAY_META, OPS_DEVICE_GRID } from "../dayMeta";
-import { deviceDiffFields } from "../diff";
+import { shortDate } from "../dateOverride/text";
+import { deviceDiffFields, opsDayKind } from "../diff";
 import { opsDeviceReadErrorDetail, opsDeviceReadErrorKey } from "../opsErrorKey";
 import { clockTimeText, minutesToTimeInputValue } from "../time";
-import { DIFF_FIELD_KEY } from "./model";
+import { DIFF_FIELD_KEY, useCurrentOverrideLines } from "./model";
 import { DeviceValue } from "./parts";
 
 /**
  * The device pane's day table: the column header, one read-only row per day (a group named by its day), the
  * "not read yet" hint over the placeholder rows, when the device was last read, and why a read left them empty.
+ * A day a date override owns is blue with the override's date: it is meant to differ from the edit column.
  * `notReadHintId` is the hint's id, which the pane's re-read button points at.
  */
 export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
@@ -29,6 +31,8 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
   const deviceStatusMessage = useOperatingHoursStore((state) => state.deviceStatusMessage);
   const deviceReadError = useOperatingHoursStore((state) => state.deviceReadError);
   const deviceReadAt = useOperatingHoursStore((state) => state.deviceReadAt);
+  const overrideLines = useCurrentOverrideLines();
+  const overrideDays = new Set(overrideLines.map((line) => line.day));
 
   // Nothing read from this device yet (and no read on its way): the rows are only placeholders, so say what to do.
   const notRead = deviceStatusBadge === "idle" && !deviceReading;
@@ -65,6 +69,9 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
             // Which fields differ from what is on screen (what a send would write), for the rows the store flags.
             const fields = day.hasData && day.isDiff && serverDay ? deviceDiffFields(serverDay, day) : [];
             const closedDiff = fields.includes("closed");
+            const kind = opsDayKind(day, overrideDays);
+            const override = kind === "override";
+            const overrideDate = overrideLines.find((line) => line.day === meta.key)?.date;
             const diffText = fields.length > 0
               ? t("OperatingHours_Device_DiffFields", {
                   fields: fields.map((field) => t(DIFF_FIELD_KEY[field])).join("·"),
@@ -77,7 +84,10 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
                   role="group"
                   aria-labelledby={dayLabelId}
                   className={cn(OPS_DEVICE_GRID, "h-8 rounded")}
-                  style={{ backgroundColor: opsDiffHighlight(day.isDiff) }}
+                  data-day-kind={kind}
+                  style={{
+                    backgroundColor: override ? "var(--ops-override-highlight)" : opsDiffHighlight(day.isDiff),
+                  }}
                 >
                   {/* Seen while the panes stack (below `lg`); beside the edit column only a screen reader needs it. */}
                   <span id={dayLabelId} className="text-sm lg:sr-only">
@@ -91,12 +101,12 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
                   ) : (
                     <>
                       <span className="truncate text-sm">
-                        <DeviceValue diff={closedDiff || fields.includes("open")}>
+                        <DeviceValue override={override} diff={closedDiff || fields.includes("open")}>
                           {day.hasData ? minutesToTimeInputValue(day.openMinutes) : "--:--"}
                         </DeviceValue>
                       </span>
                       <span className="truncate text-sm">
-                        <DeviceValue diff={closedDiff || fields.includes("close")}>
+                        <DeviceValue override={override} diff={closedDiff || fields.includes("close")}>
                           {day.hasData ? minutesToTimeInputValue(day.closeMinutes) : "--:--"}
                         </DeviceValue>
                       </span>
@@ -106,7 +116,18 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
                       field names in the hover and for a screen reader — so the row never leaves the closed state to
                       be guessed from its dashes. Otherwise the diff chip names the differing fields; an open, matching
                       day is a muted dash; a day not read is left empty. */}
-                  {day.hasData && day.isClosed ? (
+                  {day.hasData && overrideDate ? (
+                    <span
+                      title={diffText || undefined}
+                      className="max-w-full justify-self-start truncate rounded bg-[var(--ops-override-subtle)] px-1.5 py-0.5 text-2xs font-medium text-[var(--ops-override)]"
+                    >
+                      {t(
+                        day.isClosed ? "OperatingHours_Device_OverrideChip_Closed" : "OperatingHours_Device_OverrideChip",
+                        { date: shortDate(overrideDate) },
+                      )}
+                      {diffText && <span className="sr-only">{` ${diffText}`}</span>}
+                    </span>
+                  ) : day.hasData && day.isClosed ? (
                     <span title={diffText || undefined} className="justify-self-start">
                       <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
                         {t("OperatingHours_ClosedValue")}
@@ -146,7 +167,7 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
       </div>
       {deviceReadAt !== null && (
         <p className="px-1 text-xs text-muted-foreground">
-          {t("OperatingHours_Device_LastRead", { time: clockTimeText(deviceReadAt) })}
+          {t("OperatingHours_Device_LastRead_Source", { time: clockTimeText(deviceReadAt) })}
         </p>
       )}
       {deviceReadError && (

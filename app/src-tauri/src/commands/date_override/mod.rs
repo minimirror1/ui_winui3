@@ -167,6 +167,13 @@ pub fn date_override_resolve_conflict(
     override_ids: Vec<String>,
     weekly: Option<Week>,
 ) -> DateOverrideEditDto {
+    if is_virtual(&state) {
+        // The simulated send reached no device, so nothing about the real ones changes.
+        return DateOverrideEditDto {
+            id: None,
+            error: None,
+        };
+    }
     let result = state.date_overrides.book().resolve_conflict(
         choice,
         &device_ids,

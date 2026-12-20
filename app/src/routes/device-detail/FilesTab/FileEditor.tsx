@@ -1,5 +1,8 @@
 import { useTranslation } from "react-i18next";
+import { TriangleAlert } from "lucide-react";
+import { useDateOverrideStore } from "@/stores/dateOverride";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { deviceOverrideLines } from "@/stores/operatingHours/overrideMerge";
 import { FileEditorFrame } from "./FileEditorParts";
 import { isMtStPath } from "./mtSt";
 import { MtStEditor } from "./MtStEditor";
@@ -29,9 +32,30 @@ export function FileEditor({ deviceId }: { deviceId: number }) {
     return <MtStEditor deviceId={deviceId} />;
   }
   if (path && isMtScPath(path)) {
-    return <MtScEditor deviceId={deviceId} />;
+    return (
+      <>
+        <MtScOverrideNote deviceId={deviceId} />
+        <MtScEditor deviceId={deviceId} />
+      </>
+    );
   }
   return <PlainFileEditor deviceId={deviceId} />;
+}
+
+/** A device under a date override: what is saved here goes back to the override at the next re-check. */
+function MtScOverrideNote({ deviceId }: { deviceId: number }) {
+  const { t } = useTranslation();
+  const overridden = useDateOverrideStore((state) => deviceOverrideLines(state.snapshot, deviceId).length > 0);
+  if (!overridden) return null;
+  return (
+    <p
+      role="status"
+      className="flex items-start gap-2 rounded-md border-l-2 border-[var(--callout-caution-border)] bg-[var(--conn-caution-bg)] px-3 py-2 text-sm"
+    >
+      <TriangleAlert size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--conn-caution-fg)]" />
+      {t("DateOverride_Toast_ExternalMtScWrite")}
+    </p>
+  );
 }
 
 /**

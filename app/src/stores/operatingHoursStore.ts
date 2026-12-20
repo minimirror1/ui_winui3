@@ -7,6 +7,7 @@ import type { OpsDeviceReadError } from "@/routes/operating-hours/opsErrorKey";
 import { createBatchSlice } from "./operatingHours/batchSlice";
 import { createDeviceSlice } from "./operatingHours/deviceSlice";
 import { leaveStore, leftSince } from "./operatingHours/guards";
+import { createOverrideSlice } from "./operatingHours/overrideSlice";
 import { defaultServerDays, emptyDeviceDays } from "./operatingHours/rows";
 import { createServerSlice } from "./operatingHours/serverSlice";
 import type {
@@ -16,6 +17,7 @@ import type {
   OpsDeviceSendResult,
   OpsDeviceStatusBadge,
   OpsLoadStatus,
+  OpsOverrideConflict,
   OpsServerDay,
   OpsServerTimeField,
 } from "./operatingHours/types";
@@ -30,6 +32,7 @@ export type {
   OpsDeviceSendResult,
   OpsDeviceStatusBadge,
   OpsLoadStatus,
+  OpsOverrideConflict,
   OpsServerDay,
   OpsServerTimeField,
 } from "./operatingHours/types";
@@ -85,7 +88,10 @@ const initialState = {
   // `BatchTotal = 1` — the C# field initialiser; keeps BatchProgressValue at 0 rather than
   // undefined before a batch has set a real total.
   batchTotal: 1,
+  batchOffset: 0,
   batchSendResults: [] as OpsBatchSendResult[],
+
+  overrideConflict: null as OpsOverrideConflict | null,
 
   compareOpen: false,
   compareBusy: false,
@@ -99,6 +105,7 @@ export const useOperatingHoursStore = create<OperatingHoursState>((set, get) => 
   ...createServerSlice(set, get),
   ...createDeviceSlice(set, get),
   ...createBatchSlice(set, get),
+  ...createOverrideSlice(set, get),
 
   hydrate: async () => {
     const left = leftSince();

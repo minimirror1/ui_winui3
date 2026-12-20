@@ -1302,12 +1302,12 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
 
       fireEvent.click(rereadButton());
-      expect(await screen.findByText("마지막 읽기 14:03:07")).toBeInTheDocument();
+      expect(await screen.findByText("마지막 읽기 14:03:07 · MT_SC.TXT")).toBeInTheDocument();
 
       vi.setSystemTime(new Date(2026, 10, 9, 14, 5, 9));
       fireEvent.click(rereadButton());
-      expect(await screen.findByText("마지막 읽기 14:05:09")).toBeInTheDocument();
-      expect(screen.queryByText("마지막 읽기 14:03:07")).not.toBeInTheDocument();
+      expect(await screen.findByText("마지막 읽기 14:05:09 · MT_SC.TXT")).toBeInTheDocument();
+      expect(screen.queryByText("마지막 읽기 14:03:07 · MT_SC.TXT")).not.toBeInTheDocument();
     });
 
     it("says it in English too", async () => {
@@ -1321,7 +1321,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Re-read device" }));
 
-      expect(await screen.findByText("Last read 09:08:07")).toBeInTheDocument();
+      expect(await screen.findByText("Last read 09:08:07 · MT_SC.TXT")).toBeInTheDocument();
     });
 
     it("is forgotten, with the rows and the badge, when another device is selected — before its read lands", async () => {
@@ -1389,7 +1389,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
         strings.OperatingHours_Device_ReadError_DeviceError,
         strings.OperatingHours_Device_ReadError_NotStored,
         // The stamp carries the time as a placeholder; the manual shows an example time after it.
-        strings.OperatingHours_Device_LastRead.replace(" {{time}}", ""),
+        strings.OperatingHours_Device_LastRead_Source.replace(" {{time}} · MT_SC.TXT", ""),
       ];
       expect(labels.filter((label) => !body.includes(label))).toEqual([]);
     },
@@ -2019,7 +2019,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     confirmSendAll();
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(opsSendToDeviceRange).toHaveBeenCalledTimes(1));
     expect(opsSendToDeviceRange).toHaveBeenCalledWith(2, 4, expect.any(Array));
     await readBackSettled();
   });

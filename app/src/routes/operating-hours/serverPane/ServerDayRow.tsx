@@ -19,6 +19,8 @@ import { TIME_FIELDS } from "./model";
 interface ServerDayRowProps {
   day: OpsServerDay;
   deviceDay: OpsDeviceDay | undefined;
+  /** A date override owns this day on the device shown beside. */
+  override: boolean;
   edited: boolean;
   /** `isInvalidDay` or a field holding text that is not a time. */
   invalid: boolean;
@@ -43,6 +45,7 @@ interface ServerDayRowProps {
 export const ServerDayRow = memo(function ServerDayRow({
   day,
   deviceDay,
+  override,
   edited,
   invalid,
   openBad,
@@ -111,7 +114,7 @@ export const ServerDayRow = memo(function ServerDayRow({
           aria-describedby={editLockedBy}
         />
         <div className="hidden @min-[40rem]:block">
-          <DayTimeline server={day} device={deviceDay?.hasData ? deviceDay : null} />
+          <DayTimeline server={day} device={deviceDay?.hasData ? deviceDay : null} override={override} />
         </div>
         <Menu
           label={t("OperatingHours_Row_Menu", { day: dayLabel })}
