@@ -77,6 +77,16 @@ pub const BEARER_TOKEN_SECRET: SecretIdentity = SecretIdentity {
     windows_utf8: true,
 };
 
+/// The store Wi-Fi password behind the Wi-Fi QR (설정 › 바탕화면), with the network it is for.
+pub const WIFI_PASSWORD_SECRET: SecretIdentity = SecretIdentity {
+    service: API_KEY_SERVICE,
+    account: "WallpaperWifi",
+    file_name: "wallpaper-wifi.enc",
+    magic: b"ACC-WIFIPW\x01",
+    hkdf_info: b"acc-core wallpaper wifi v1",
+    windows_utf8: true,
+};
+
 /// What went wrong talking to the credential store.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiKeyError {

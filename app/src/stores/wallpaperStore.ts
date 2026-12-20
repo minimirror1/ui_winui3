@@ -8,6 +8,7 @@ import {
   setWallpaperFromFile,
   wallpaperErrorCode,
 } from "@/ipc/wallpaper";
+import type { WallpaperApplied } from "@/ipc/wallpaperPhone";
 import type { WallpaperFitModeDto } from "@/ipc/WallpaperFitModeDto";
 import type { WallpaperStatusDto } from "@/ipc/WallpaperStatusDto";
 import { useToastStore } from "@/stores/toastStore";
@@ -42,6 +43,8 @@ interface WallpaperState {
   previewFile: (file: File) => Promise<void>;
   setFit: (fit: WallpaperFitModeDto) => Promise<void>;
   restore: () => Promise<void>;
+  /** A phone's collage became the wallpaper (Rust did it): takes the new status and says so, with Undo. */
+  collageApplied: (applied: WallpaperApplied) => void;
   clearError: () => void;
 }
 
@@ -74,14 +77,18 @@ export const useWallpaperStore = create<WallpaperState>((set, get) => {
     if (!(await run("apply", () => setWallpaperFromFile(path, fit)))) {
       return;
     }
-    // Undo goes back to the photo this one replaced, or to the wallpaper from before the app.
     const previous = before?.current;
+    showApplied(i18n.t("Wallpaper_Applied_Toast"), previous ? { path: previous.path, fit: before.fitMode } : null);
+  };
+
+  /** Undo goes back to the photo this one replaced, or to the wallpaper from before the app. */
+  const showApplied = (message: string, previous: WallpaperApplied["undo"]) => {
     const undo = previous
-      ? () => void apply(previous.path, before.fitMode)
+      ? () => void apply(previous.path, previous.fit)
       : get().status?.hasBackup
         ? () => void get().restore()
         : undefined;
-    useToastStore.getState().show(i18n.t("Wallpaper_Applied_Toast"), {
+    useToastStore.getState().show(message, {
       variant: "success",
       ...(undo && { action: { label: i18n.t("Wallpaper_Undo"), onClick: undo }, durationMs: 10_000 }),
     });
@@ -105,6 +112,10 @@ export const useWallpaperStore = create<WallpaperState>((set, get) => {
       if (await run("restore", restorePreviousWallpaper)) {
         useToastStore.getState().show(i18n.t("Wallpaper_Restored_Toast"), { variant: "success" });
       }
+    },
+    collageApplied: ({ status, count, undo }) => {
+      set({ status, error: null });
+      showApplied(i18n.t("Wallpaper_Applied_Toast_Collage", { count }), undo);
     },
     clearError: () => set({ error: null }),
   };

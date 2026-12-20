@@ -34,3 +34,9 @@ pub const UPDATER_PROGRESS: &str = "updater://progress";
 /// Emitted at each step of an update check (endpoint attempt, failure, fallback, verifying, done);
 /// payload `acc_update::status::CheckProgress`.
 pub const UPDATER_CHECK_PROGRESS: &str = "updater://check-progress";
+/// Emitted when the phone upload session moves on; no payload, the panel reads
+/// `wallpaper_phone_session`.
+pub const WALLPAPER_PHONE_SESSION: &str = "wallpaper://phone-session";
+/// Emitted when a collage from the phone became the wallpaper; payload
+/// `commands::wallpaper_phone::WallpaperAppliedDto`.
+pub const WALLPAPER_APPLIED: &str = "wallpaper://applied";

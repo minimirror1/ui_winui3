@@ -63,11 +63,12 @@ jobs:
           src/test/native-controls.test.ts
           src/test/theme-contrast.test.ts
 
-      # Compiles and runs the launcher's Win32 code (job object, kill) on Windows.
-      - name: Test launcher and update core
+      # Compiles and runs the Win32 code of the launcher (job object, kill) and of the wallpaper
+      # feature (firewall, Wi-Fi and UAC calls) on Windows.
+      - name: Test launcher, update core and wallpaper
         working-directory: app/src-tauri
-        timeout-minutes: 10
-        run: cargo test -p acc-update -p acc-launcher
+        timeout-minutes: 15
+        run: cargo test -p acc-update -p acc-launcher -p acc-winperm -p acc-wallpaper
 
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.
@@ -89,6 +90,16 @@ jobs:
           $actual = (& src-tauri/binaries/acc-launcher-x86_64-pc-windows-msvc.exe --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {
             Write-Error "bundled launcher reports '$actual' (exit $LASTEXITCODE), expected '$expected'"
+            exit 1
+          }
+
+      # The UAC helper packed next to the app (firewall rule, Wi-Fi password): it must at least start.
+      - name: Check the bundled UAC helper
+        timeout-minutes: 2
+        run: |
+          $actual = (& src-tauri/binaries/acc-elevate-x86_64-pc-windows-msvc.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -notmatch '^acc-elevate \d+\.\d+\.\d+$') {
+            Write-Error "bundled acc-elevate reports '$actual' (exit $LASTEXITCODE)"
             exit 1
           }
 

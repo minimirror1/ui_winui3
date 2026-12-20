@@ -94,6 +94,16 @@ jobs:
             exit 1
           }
 
+      # The UAC helper packed next to the app (firewall rule, Wi-Fi password): it must at least start.
+      - name: Check the bundled UAC helper
+        timeout-minutes: 2
+        run: |
+          $actual = (& src-tauri/binaries/acc-elevate-x86_64-pc-windows-msvc.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -notmatch '^acc-elevate \d+\.\d+\.\d+$') {
+            Write-Error "bundled acc-elevate reports '$actual' (exit $LASTEXITCODE)"
+            exit 1
+          }
+
       - name: Collect installer and signature
         shell: bash
         env:

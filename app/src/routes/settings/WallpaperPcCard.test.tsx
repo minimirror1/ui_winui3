@@ -51,6 +51,7 @@ const photo = (fileName: string, appliedAt = new Date().toISOString()) => ({
   appliedAt,
   width: 4000,
   height: 3000,
+  collageCount: null,
   preview: "data:image/jpeg;base64,AAAA",
 });
 
@@ -215,6 +216,13 @@ describe("Settings — WallpaperPcCard", () => {
     render(<WallpaperPcCard />);
     expect(await screen.findByRole("alert")).toHaveTextContent("바탕화면 정보를 읽지 못했습니다.");
     expect(pickButton()).toBeDisabled();
+  });
+
+  it("names a phone collage by its photos and layout instead of its file", async () => {
+    await renderWith(status({ current: { ...photo("wallpaper-1.jpg"), collageCount: 5 } }));
+    expect(screen.getByRole("img", { name: "현재 바탕화면 미리보기: 휴대폰 콜라주 5장 (3+2)" })).toBeInTheDocument();
+    expect(screen.getByText("휴대폰 콜라주 5장 (3+2)")).toBeInTheDocument();
+    expect(screen.queryByText(/wallpaper-1/)).not.toBeInTheDocument();
   });
 
   it("in a browser, previews a file from the file input without the dialog, the command or a toast", async () => {

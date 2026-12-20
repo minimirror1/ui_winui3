@@ -444,6 +444,8 @@ primary 개인 키를 잃으면 **설치된 모든 PC 가 업데이트를 받지
   `pnpm tauri build` 의 자식 프로세스라 **같은 env(`ACC_VERSION`)** 를 본다. 대상은 Tauri CLI 의 `TAURI_ENV_TARGET_TRIPLE`
   (없으면 호스트)이고 `binaries/` 는 git 에 넣지 않는다. 두 워크플로는 빌드 후 그 파일의 `--version` 이 `tauri.conf.json`
   버전(release 는 태그의 `ACC_VERSION`)과 같은지 확인한다. `--config` override 에 `build` 를 넣으면 이 단계가 빠지므로 넣지 않는다.
+- **`acc-elevate.exe`**(crate `acc-winperm`, 설정 › 바탕화면의 방화벽·Wi‑Fi UAC 도우미): 같은 방식의 두 번째 sidecar 다.
+  같은 스크립트가 함께 빌드하고 두 워크플로가 `--version` 실행을 확인한다.
 - **Windows 개발**: `tauri dev`·앱 crate 의 `cargo build/test/clippy` 전에 `app/` 에서 `pnpm build:launcher` 를 한 번 실행한다
   (`beforeDevCommand` 는 그대로 `pnpm dev`). 런처 소스를 고친 뒤 dev 빌드에 반영하려면 다시 실행한다.
 - **WebView2**: `bundle.windows.webviewInstallMode = { "type": "embedBootstrapper", "silent": true }`(설치 파일 약 +1.8 MB,

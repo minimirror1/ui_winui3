@@ -32,3 +32,7 @@ export const UPDATER_STATUS_EVENT = "updater://status";
 export const UPDATER_PROGRESS_EVENT = "updater://progress";
 /** `UpdateCheckProgress` at each step of an update check — see `updaterStore`. */
 export const UPDATER_CHECK_PROGRESS_EVENT = "updater://check-progress";
+/** The phone upload session moved on (no payload) — see `useWallpaperEvents`. */
+export const WALLPAPER_PHONE_SESSION_EVENT = "wallpaper://phone-session";
+/** A `WallpaperApplied`: a collage from the phone is now the wallpaper — see `useWallpaperEvents`. */
+export const WALLPAPER_APPLIED_EVENT = "wallpaper://applied";

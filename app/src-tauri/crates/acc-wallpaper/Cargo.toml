@@ -4,13 +4,23 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+acc-core = { path = "../acc-core" }
+acc-winperm = { path = "../acc-winperm" }
 base64 = "0.22"
+bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
+getrandom = "0.3"
+# The phone upload page is a handful of routes; hyper is already in the tree (reqwest).
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 # Pure-Rust decoders only. JPEG is also the encoder for previews and converted photos.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
+qrcodegen = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tracing = "0.1"
 
 [target.'cfg(windows)'.dependencies]
@@ -19,3 +29,4 @@ winreg = "0.55"
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["io-util", "rt-multi-thread"] }

@@ -17,6 +17,10 @@ fileName: string,
  */
 appliedAt: string, width: number, height: number, 
 /**
+ * How many phone photos it is made of; `null` for a file picked on this PC.
+ */
+collageCount: number | null, 
+/**
  * A small `data:image/jpeg` URL; `null` when the preview file is gone.
  */
 preview: string | null, };

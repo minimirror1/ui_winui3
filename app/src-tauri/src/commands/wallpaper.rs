@@ -85,6 +85,8 @@ pub struct CurrentWallpaperDto {
     pub applied_at: String,
     pub width: u32,
     pub height: u32,
+    /// How many phone photos it is made of; `null` for a file picked on this PC.
+    pub collage_count: Option<u32>,
     /// A small `data:image/jpeg` URL; `null` when the preview file is gone.
     pub preview: Option<String>,
 }
@@ -99,6 +101,7 @@ impl From<CurrentWallpaper> for CurrentWallpaperDto {
                 .to_rfc3339_opts(SecondsFormat::Secs, true),
             width: current.width,
             height: current.height,
+            collage_count: current.collage.map(|count| count as u32),
             preview: current.preview,
         }
     }
@@ -144,25 +147,33 @@ fn storage_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| err.to_string())
 }
 
-/// Runs `action` and reads the new status off the main thread (decoding a photo and the Windows
-/// broadcast take a while), one call at a time.
+/// Runs `action` on the wallpaper kept in `dir`, one call at a time. Blocking.
+pub fn with_service<T>(
+    dir: PathBuf,
+    action: impl FnOnce(&WallpaperService<SystemDesktop>) -> T,
+) -> T {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    // Nothing is kept in memory, so a panic in an earlier call leaves nothing half-changed here.
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let desktop = SystemDesktop::new(&dir);
+    action(&WallpaperService::new(dir, desktop))
+}
+
+/// Runs `action` and reads the new status off the main thread: decoding a photo and the Windows
+/// broadcast take a while.
 async fn run<F>(app: AppHandle, action: F) -> Result<WallpaperStatusDto, String>
 where
     F: FnOnce(&WallpaperService<SystemDesktop>) -> Result<(), WallpaperError> + Send + 'static,
 {
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-
     let dir = storage_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        // Nothing is kept in memory, so a panic in an earlier call leaves nothing half-changed here.
-        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        let desktop = SystemDesktop::new(&dir);
-        let service = WallpaperService::new(dir, desktop);
-        action(&service).map_err(|err| {
-            tracing::warn!(error = %err, "wallpaper: change failed");
-            err.to_string()
-        })?;
-        Ok(service.status().into())
+        with_service(dir, |service| {
+            action(service).map_err(|err| {
+                tracing::warn!(error = %err, "wallpaper: change failed");
+                err.to_string()
+            })?;
+            Ok(service.status().into())
+        })
     })
     .await
     .map_err(|err| err.to_string())?

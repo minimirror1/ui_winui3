@@ -195,8 +195,8 @@ describe("launcher sidecar and WebView2 (Phase 5a)", () => {
   const rustStr = (source: string, name: string) =>
     new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(source)?.[1];
 
-  it("bundles binaries/acc-launcher on Windows only", () => {
-    expect(windowsConf.bundle?.externalBin).toEqual(["binaries/acc-launcher"]);
+  it("bundles the launcher and the UAC helper on Windows only", () => {
+    expect(windowsConf.bundle?.externalBin).toEqual(["binaries/acc-launcher", "binaries/acc-elevate"]);
     expect(conf.bundle.externalBin).toBeUndefined();
   });
 
@@ -237,6 +237,7 @@ describe("launcher sidecar and WebView2 (Phase 5a)", () => {
       const text = readFileSync(path.join(REPO_DIR, ".github", "workflows", name), "utf-8");
       expect(text, name).toContain(SIDECAR);
       expect(text, name).toContain('ACC_LAUNCHER_NO_UI: "1"');
+      expect(text, name).toContain("src-tauri/binaries/acc-elevate-x86_64-pc-windows-msvc.exe --version");
     }
     const release = readFileSync(path.join(REPO_DIR, ".github", "workflows", "release.yml"), "utf-8");
     expect(release).toContain('$actual -ne "acc-launcher $env:ACC_VERSION"');
@@ -381,17 +382,19 @@ describe.skipIf(process.platform === "win32")("build-launcher.mjs", () => {
 
   function run(env: Record<string, string>, cargoExit = 0) {
     const dir = mkdtempSync(path.join(tmpdir(), "acc-build-launcher-"));
-    const artifact = path.join(dir, "acc-launcher.exe");
     const rustc = fakeTool(dir, "rustc", 'console.log("rustc 1.0.0\\nhost: x86_64-pc-windows-msvc");');
     const cargo = fakeTool(
       dir,
       "cargo",
       `const fs = require("node:fs");
-fs.writeFileSync(${JSON.stringify(path.join(dir, "args.json"))}, JSON.stringify(process.argv.slice(2)));
-fs.writeFileSync(${JSON.stringify(artifact)}, "LAUNCHER");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(path.join(dir, "args.jsonl"))}, JSON.stringify(args) + "\\n");
+const name = args[args.indexOf("--bin") + 1];
+const executable = ${JSON.stringify(dir)} + "/" + name;
+fs.writeFileSync(executable, "BUILT " + name);
 console.log("   Compiling noise");
 console.log(JSON.stringify({ reason: "compiler-artifact", target: { name: "acc-update" }, executable: null }));
-console.log(JSON.stringify({ reason: "compiler-artifact", target: { name: "acc-launcher" }, executable: ${JSON.stringify(artifact)} }));
+console.log(JSON.stringify({ reason: "compiler-artifact", target: { name }, executable }));
 process.exit(${cargoExit});`,
     );
     const out = path.join(dir, "binaries");
@@ -401,25 +404,33 @@ process.exit(${cargoExit});`,
       encoding: "utf-8",
       env: { ...base, CARGO: cargo, RUSTC: rustc, ...env },
     });
-    const args = existsSync(path.join(dir, "args.json"))
-      ? (JSON.parse(readFileSync(path.join(dir, "args.json"), "utf-8")) as string[])
-      : [];
-    return { result, args, out };
+    const builds = readFileSync(path.join(dir, "args.jsonl"), "utf-8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    return { result, builds, out };
   }
 
-  it("copies the release build to binaries/acc-launcher-<host triple>.exe", () => {
-    const { result, args, out } = run({});
+  it("copies the release builds to binaries/<name>-<host triple>.exe", () => {
+    const { result, builds, out } = run({});
     expect(result.status, result.stderr).toBe(0);
-    expect(args).toEqual(expect.arrayContaining(["build", "--release", "-p", "acc-launcher"]));
-    expect(args).not.toContain("--target");
-    const dest = path.join(out, "acc-launcher-x86_64-pc-windows-msvc.exe");
-    expect(readFileSync(dest, "utf-8")).toBe("LAUNCHER");
+    expect(builds.map((args) => args.slice(0, 6))).toEqual([
+      ["build", "--release", "-p", "acc-launcher", "--bin", "acc-launcher"],
+      ["build", "--release", "-p", "acc-winperm", "--bin", "acc-elevate"],
+    ]);
+    expect(builds.flat()).not.toContain("--target");
+    for (const name of ["acc-launcher", "acc-elevate"]) {
+      const dest = path.join(out, `${name}-x86_64-pc-windows-msvc.exe`);
+      expect(readFileSync(dest, "utf-8")).toBe(`BUILT ${name}`);
+    }
   });
 
   it("follows the Tauri CLI's target triple (cross build, no .exe off Windows)", () => {
-    const { result, args, out } = run({ TAURI_ENV_TARGET_TRIPLE: "aarch64-pc-windows-msvc" });
+    const { result, builds, out } = run({ TAURI_ENV_TARGET_TRIPLE: "aarch64-pc-windows-msvc" });
     expect(result.status, result.stderr).toBe(0);
-    expect(args.slice(-2)).toEqual(["--target", "aarch64-pc-windows-msvc"]);
+    for (const args of builds) {
+      expect(args.slice(-2)).toEqual(["--target", "aarch64-pc-windows-msvc"]);
+    }
     expect(existsSync(path.join(out, "acc-launcher-aarch64-pc-windows-msvc.exe"))).toBe(true);
 
     const linux = run({ TAURI_ENV_TARGET_TRIPLE: "x86_64-unknown-linux-gnu" });

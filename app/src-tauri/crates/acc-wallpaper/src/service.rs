@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use chrono::{DateTime, Local, Utc};
+use image::RgbImage;
 
 use crate::store::{Entry, Meta, Store};
 use crate::{backup, photo, Desktop, DesktopState, FitMode, Monitor, WallpaperError};
@@ -16,6 +17,8 @@ pub struct CurrentWallpaper {
     pub applied_at: DateTime<Utc>,
     pub width: u32,
     pub height: u32,
+    /// Photos in the collage from the phone; `None` for a file picked on the PC.
+    pub collage: Option<usize>,
     /// `data:image/jpeg;base64,…`, at most 1280×720.
     pub preview: Option<String>,
 }
@@ -57,6 +60,7 @@ impl<D: Desktop> WallpaperService<D> {
                 applied_at: entry.applied_at,
                 width: entry.width,
                 height: entry.height,
+                collage: entry.collage,
                 preview: self
                     .store
                     .preview(entry)
@@ -95,7 +99,42 @@ impl<D: Desktop> WallpaperService<D> {
                 .add(&photo::load(path)?, path, now)
                 .map_err(WallpaperError::Storage)?,
         };
+        self.activate(&mut meta, entry, is_new, fit, now)
+    }
 
+    /// Applies a collage of `count` phone photos. It is exactly the monitor's size, so "fill" shows
+    /// it untouched there.
+    pub fn set_collage(
+        &self,
+        collage: RgbImage,
+        count: usize,
+        now: DateTime<Local>,
+    ) -> Result<(), WallpaperError> {
+        self.check_allowed()?;
+        let mut meta = self.store.load_meta();
+        let entry = Entry {
+            collage: Some(count),
+            ..self
+                .store
+                .add(
+                    &photo::from_collage(collage)?,
+                    Path::new("collage.jpg"),
+                    now,
+                )
+                .map_err(WallpaperError::Storage)?
+        };
+        self.activate(&mut meta, entry, true, FitMode::Fill, now)
+    }
+
+    /// Puts a stored photo on the desktop and records it; a new one that fails is deleted again.
+    fn activate(
+        &self,
+        meta: &mut Meta,
+        entry: Entry,
+        is_new: bool,
+        fit: FitMode,
+        now: DateTime<Local>,
+    ) -> Result<(), WallpaperError> {
         let applied = self.back_up_and_apply(&entry, fit, now);
         if applied.is_err() && is_new {
             self.store.remove(&entry);
@@ -105,9 +144,9 @@ impl<D: Desktop> WallpaperService<D> {
         meta.fit = fit;
         meta.activate(entry);
         self.store
-            .save_meta(&meta)
+            .save_meta(meta)
             .map_err(WallpaperError::Storage)?;
-        self.store.prune(&meta);
+        self.store.prune(meta);
         Ok(())
     }
 
@@ -316,6 +355,57 @@ mod tests {
 
         assert_eq!(rig.shown().path, current.path.to_string_lossy());
         assert_eq!(rig.shown().style, FitMode::Fit.registry_style());
+    }
+
+    #[test]
+    fn a_collage_is_backed_up_filled_and_can_be_undone_like_a_photo() {
+        let rig = Rig::new();
+        let original = rig.shown();
+        rig.service
+            .set_from_file(&rig.photo("a.jpg"), FitMode::Center, at(0))
+            .unwrap();
+        let photo = rig.service.status().current.unwrap();
+
+        rig.service
+            .set_collage(RgbImage::new(1920, 1080), 6, at(1))
+            .unwrap();
+        let status = rig.service.status();
+        let collage = status.current.unwrap();
+        assert_eq!(collage.collage, Some(6));
+        assert_eq!((collage.width, collage.height), (1920, 1080));
+        assert!(collage.preview.is_some());
+        assert_eq!(status.fit, FitMode::Fill);
+        assert_eq!(rig.shown().style, FitMode::Fill.registry_style());
+
+        // Undo, and back again: the stored collage is still known as one.
+        rig.service
+            .set_from_file(&photo.path, FitMode::Center, at(2))
+            .unwrap();
+        assert_eq!(rig.service.status().current.unwrap().collage, None);
+        rig.service
+            .set_from_file(&collage.path, FitMode::Fill, at(3))
+            .unwrap();
+        assert_eq!(rig.service.status().current.unwrap().collage, Some(6));
+        rig.service.restore_previous().unwrap();
+        assert_eq!(rig.shown(), original);
+    }
+
+    #[test]
+    fn a_first_collage_takes_the_backup_and_a_refused_one_leaves_nothing() {
+        let rig = Rig::new();
+        rig.desktop.fail_apply.set(true);
+        let collage = || RgbImage::new(64, 36);
+        assert!(matches!(
+            rig.service.set_collage(collage(), 2, at(0)),
+            Err(WallpaperError::Apply(_))
+        ));
+        assert_eq!(rig.stored_files(), 0);
+        rig.desktop.fail_apply.set(false);
+        rig.service.set_collage(collage(), 2, at(1)).unwrap();
+        assert_eq!(
+            rig.service.status().backup_taken_at,
+            Some(at(1).with_timezone(&Utc))
+        );
     }
 
     #[test]

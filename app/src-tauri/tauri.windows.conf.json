@@ -4,7 +4,7 @@
     "beforeBuildCommand": "pnpm build && pnpm build:launcher"
   },
   "bundle": {
-    "externalBin": ["binaries/acc-launcher"],
+    "externalBin": ["binaries/acc-launcher", "binaries/acc-elevate"],
     "windows": {
       "nsis": {
         "installerHooks": "windows/hooks.nsh",

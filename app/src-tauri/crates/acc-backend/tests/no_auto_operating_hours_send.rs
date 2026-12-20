@@ -837,7 +837,7 @@ const WATCHED: [&str; 8] = [
 /// `commands::ops` (the rules above already refuse it a way to name the module; only
 /// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
 /// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
-const CENSUS: [&str; 18] = [
+const CENSUS: [&str; 19] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -862,6 +862,9 @@ const CENSUS: [&str; 18] = [
     // the Windows wallpaper call, on the blocking pool. They touch `<data_dir>/wallpaper` and the
     // HKCU desktop values only; never `commands::ops` or a serial link.
     "src/commands/wallpaper.rs spawn_blocking x1",
+    // The `wallpaper_phone_*` commands (the panel's clicks and status reads): firewall and Wi-Fi
+    // calls, a UAC prompt, starting and stopping the photo upload server, on the blocking pool.
+    "src/commands/wallpaper_phone.rs spawn_blocking x1",
     // What `app_frontend_ready` starts: the "healthy after 60 s" watcher, which only writes
     // `launch-state.json`, and the 30 s heartbeat, which only touches `<data_dir>/heartbeat`.
     "src/launch.rs interval x1",

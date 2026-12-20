@@ -20,6 +20,7 @@ import { useHelpHotkey } from "./useHelpHotkey";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 import { ShortcutsOverlay } from "./ShortcutsOverlay";
 import { useStatusAnnouncements } from "./useStatusAnnouncements";
+import { useWallpaperEvents } from "./useWallpaperEvents";
 
 // Selected: a --primary-subtle tint with --primary text (t19-c7a) — a solid --primary block outweighed
 // the page's real primary actions. Hover stays the neutral --muted, so the two never look alike.
@@ -41,6 +42,7 @@ export function AppShell() {
   useDeviceStatusEvents();
   useDateOverrideEvents();
   useMotionTransferEvents();
+  useWallpaperEvents();
   useSpacePlayPause();
   useHelpHotkey();
   useStatusAnnouncements();

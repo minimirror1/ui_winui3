@@ -19,6 +19,8 @@ pub const MAX_SIDE: u32 = 30_000;
 pub const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 
 const JPEG_QUALITY: u8 = 92;
+/// High, so that the hard edges between photos stay clean.
+const COLLAGE_QUALITY: u8 = 95;
 const PREVIEW_QUALITY: u8 = 82;
 const PREVIEW_SIZE: (u32, u32) = (1280, 720);
 
@@ -51,12 +53,7 @@ pub fn load(path: &Path) -> Result<Photo, WallpaperError> {
 
     let (image, orientation) = decode(&bytes, format)?;
     let (width, height) = (image.width(), image.height());
-    let preview_source = if width > PREVIEW_SIZE.0 || height > PREVIEW_SIZE.1 {
-        &image.thumbnail(PREVIEW_SIZE.0, PREVIEW_SIZE.1)
-    } else {
-        &image
-    };
-    let preview = encode_jpeg(preview_source, PREVIEW_QUALITY)?;
+    let preview = preview_of(&image)?;
 
     let keep = format != ImageFormat::WebP && orientation == Orientation::NoTransforms;
     let (bytes, extension) = if keep {
@@ -71,6 +68,47 @@ pub fn load(path: &Path) -> Result<Photo, WallpaperError> {
         height,
         preview,
     })
+}
+
+/// A composed collage, ready to store.
+pub fn from_collage(collage: RgbImage) -> Result<Photo, WallpaperError> {
+    let image = DynamicImage::from(collage);
+    Ok(Photo {
+        bytes: encode_jpeg(&image, COLLAGE_QUALITY)?,
+        extension: "jpg",
+        width: image.width(),
+        height: image.height(),
+        preview: preview_of(&image)?,
+    })
+}
+
+/// A photo from the phone, upright. The page sends JPEG; the others are for older browsers.
+pub fn decode_any(bytes: &[u8]) -> Result<RgbImage, WallpaperError> {
+    Ok(flatten(&decode(bytes, phone_format(bytes)?)?.0))
+}
+
+/// The format of an uploaded photo, by its content.
+pub fn phone_format(bytes: &[u8]) -> Result<ImageFormat, WallpaperError> {
+    image::guess_format(bytes)
+        .ok()
+        .filter(|format| {
+            matches!(
+                format,
+                ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
+            )
+        })
+        .ok_or(WallpaperError::UnsupportedFormat)
+}
+
+fn preview_of(image: &DynamicImage) -> Result<Vec<u8>, WallpaperError> {
+    if image.width() > PREVIEW_SIZE.0 || image.height() > PREVIEW_SIZE.1 {
+        encode_jpeg(
+            &image.thumbnail(PREVIEW_SIZE.0, PREVIEW_SIZE.1),
+            PREVIEW_QUALITY,
+        )
+    } else {
+        encode_jpeg(image, PREVIEW_QUALITY)
+    }
 }
 
 fn read_limited(path: &Path) -> Result<Vec<u8>, WallpaperError> {

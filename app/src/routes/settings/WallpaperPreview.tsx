@@ -4,6 +4,7 @@ import { ImageIcon, ImageOff } from "lucide-react";
 import type { CurrentWallpaperDto } from "@/ipc/CurrentWallpaperDto";
 import type { WallpaperFitModeDto } from "@/ipc/WallpaperFitModeDto";
 import type { WallpaperStatusDto } from "@/ipc/WallpaperStatusDto";
+import { wallpaperName } from "@/lib/collageLayout";
 import { cn } from "@/lib/cn";
 
 const FRAME = "aspect-video w-full overflow-hidden rounded-md border border-border-strong shadow-surface";
@@ -57,7 +58,7 @@ export function WallpaperPreview({ status }: { status: WallpaperStatusDto | null
     <div className={cn(FRAME, "flex items-center justify-center bg-black")}>
       <div
         role="img"
-        aria-label={t("Wallpaper_Pc_PreviewAlt", { name: current.fileName })}
+        aria-label={t("Wallpaper_Pc_PreviewAlt", { name: wallpaperName(current, t) })}
         className={cn("bg-black bg-no-repeat", wide ? "w-full" : "h-full")}
         style={{
           aspectRatio: `${monitor.width} / ${monitor.height}`,

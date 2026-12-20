@@ -10,8 +10,8 @@ function QrSlot({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   );
 }
 
-/** Where the two QR codes will be. */
-export function PhoneUploadComingSoon() {
+/** Where the two QR codes will be, as long as the firewall keeps phones out. */
+export function QrLockedPlaceholder() {
   const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-start gap-3 rounded-lg border border-dashed border-border-strong bg-muted p-4">
@@ -22,9 +22,10 @@ export function PhoneUploadComingSoon() {
       <div className="min-w-48 flex-1 space-y-1.5 text-xs">
         <p className="flex items-start gap-1.5 font-semibold">
           <Lock size={14} aria-hidden="true" className="mt-px shrink-0 text-muted-foreground" />
-          {t("Wallpaper_Phone_SoonTitle")}
+          {t("Wallpaper_QrLocked_Title")}
         </p>
-        <p className="text-muted-foreground">{t("Wallpaper_Phone_SoonDesc")}</p>
+        <p className="text-muted-foreground">{t("Wallpaper_QrLocked_Desc")}</p>
+        <p className="text-muted-foreground">{t("Wallpaper_QrLocked_Live")}</p>
       </div>
     </div>
   );

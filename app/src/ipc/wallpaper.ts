@@ -70,6 +70,7 @@ export async function previewWallpaperInBrowser(file: File): Promise<WallpaperSt
       appliedAt: new Date().toISOString(),
       width: image.naturalWidth,
       height: image.naturalHeight,
+      collageCount: null,
       preview: url,
     },
   };

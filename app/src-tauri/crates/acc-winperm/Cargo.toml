@@ -1,0 +1,39 @@
+[package]
+name = "acc-winperm"
+version = "0.1.0"
+edition = "2021"
+
+# The UAC helper, bundled next to the app as `acc-elevate.exe` (`scripts/build-launcher.mjs`).
+[[bin]]
+name = "acc-elevate"
+path = "src/bin/acc-elevate.rs"
+
+[dependencies]
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+tracing = "0.1"
+# The helper's reply comes back over a named pipe.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# COM (the firewall API) needs `windows`; tauri already brings this version in.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

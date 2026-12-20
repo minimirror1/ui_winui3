@@ -29,6 +29,9 @@ pub struct Entry {
     pub applied_at: DateTime<Utc>,
     pub width: u32,
     pub height: u32,
+    /// Photos in the collage from the phone; `None` for a file picked on the PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collage: Option<usize>,
 }
 
 impl Entry {
@@ -112,6 +115,7 @@ impl Store {
             applied_at: now.with_timezone(&Utc),
             width: photo.width,
             height: photo.height,
+            collage: None,
         };
         let written = fs::write(self.path_of(&entry), &photo.bytes)
             .and_then(|()| fs::write(self.dir.join(entry.preview_file()), &photo.preview));

@@ -10,6 +10,7 @@ import { openWallpaperFolder } from "@/ipc/wallpaper";
 import type { WallpaperFitModeDto } from "@/ipc/WallpaperFitModeDto";
 import type { WallpaperStatusDto } from "@/ipc/WallpaperStatusDto";
 import { cn } from "@/lib/cn";
+import { wallpaperName } from "@/lib/collageLayout";
 import { completedAtText } from "@/lib/format";
 import { useWallpaperStore } from "@/stores/wallpaperStore";
 import { Field } from "./Field";
@@ -76,7 +77,7 @@ function Caption({ status }: { status: WallpaperStatusDto }) {
       {current && (
         <>
           {" · "}
-          <Trans i18nKey="Wallpaper_Current_Line" values={{ name: current.fileName }} components={{ b }} />
+          <Trans i18nKey="Wallpaper_Current_Line" values={{ name: wallpaperName(current, t) }} components={{ b }} />
         </>
       )}
       {/* Span stretches one picture across the monitors instead. */}

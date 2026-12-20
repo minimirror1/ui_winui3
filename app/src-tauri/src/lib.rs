@@ -60,6 +60,11 @@ pub fn run() {
             // `State<AppState>` on every tick.
             let taps = state.traffic.clone();
             app.manage(state);
+            // Here, not in the screen: an upload session goes on while the user is on another tab.
+            app.manage(commands::wallpaper_phone::WallpaperPhone::new(
+                app.handle(),
+                &data_dir,
+            ));
 
             // Also in safe mode: the recovery page's "지금 업데이트" needs it.
             updater::start(app.handle(), data_dir);
@@ -221,6 +226,16 @@ pub fn run() {
             commands::wallpaper::wallpaper_restore_previous,
             commands::wallpaper::wallpaper_set_fit_mode,
             commands::wallpaper::wallpaper_set_from_file,
+            commands::wallpaper_phone::wallpaper_phone_allow_firewall,
+            commands::wallpaper_phone::wallpaper_phone_change_settings,
+            commands::wallpaper_phone::wallpaper_phone_enter_wifi,
+            commands::wallpaper_phone::wallpaper_phone_forget_wifi,
+            commands::wallpaper_phone::wallpaper_phone_read_wifi,
+            commands::wallpaper_phone::wallpaper_phone_reveal_wifi,
+            commands::wallpaper_phone::wallpaper_phone_session,
+            commands::wallpaper_phone::wallpaper_phone_start,
+            commands::wallpaper_phone::wallpaper_phone_status,
+            commands::wallpaper_phone::wallpaper_phone_stop,
             updater::updater_cancel_check,
             updater::updater_channel_status,
             updater::updater_check_now,
