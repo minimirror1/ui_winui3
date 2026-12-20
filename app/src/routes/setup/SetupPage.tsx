@@ -10,24 +10,27 @@ import { AppTab } from "./AppTab";
 import { ConnectionTab } from "./ConnectionTab";
 import { HoursTab } from "./HoursTab";
 import { ServerTab } from "./ServerTab";
+import { WallpaperTab } from "./WallpaperTab";
 import { WIZARD_COLUMN, WIZARD_PATH } from "@/routes/backend-settings/ServerWizard/format";
 
-const SECTIONS = ["connection", "server", "hours", "app"] as const;
+const SECTIONS = ["connection", "server", "hours", "app", "wallpaper"] as const;
 type Section = (typeof SECTIONS)[number];
 
 function isSection(value: string | undefined): value is Section {
   return SECTIONS.includes(value as Section);
 }
 
-const SECTION_SCREEN_KEY: Record<Section, ScreenKey> = {
+/** `null`: no manual topic yet, so no `?` (F1 opens the manual home there, `useHelpHotkey`). */
+const SECTION_SCREEN_KEY: Record<Section, ScreenKey | null> = {
   connection: "setup/connection",
   server: "setup/server",
   hours: "setup/hours",
   app: "setup/app",
+  wallpaper: null,
 };
 
 /**
- * `/setup/:section` — 연결 · 매장/서버 · 운영시간 · 앱 under a shared tab bar (§A2). Each tab's own
+ * `/setup/:section` — 연결 · 매장/서버 · 운영시간 · 앱 · 바탕화면 under a shared tab bar (§A2). Each tab's own
  * duplicate `<h1>` from §A1 is gone; this page's `<h1>` is the only title.
  *
  * Leaving 운영시간 by another tab unmounts it and throws away edits never pushed to the server, so a
@@ -58,6 +61,7 @@ export function SetupPage() {
   // own body, so the page is a flex column filling `<main>` there. Other tabs keep normal flow: they may scroll `<main>`,
   // and a fixed-height box would end the sticky header's range at its own bottom.
   const fill = pathname === WIZARD_PATH;
+  const screenKey = SECTION_SCREEN_KEY[section];
 
   return (
     <div className={fill ? "flex h-full flex-col gap-2" : "space-y-4"}>
@@ -74,9 +78,9 @@ export function SetupPage() {
           fill ? cn(WIZARD_COLUMN, "flex flex-wrap items-end gap-x-6 gap-y-1 [&>nav]:flex-1") : "space-y-4",
         )}
       >
-        <div className={cn("flex items-center gap-2", fill && "pb-1.5")}>
+        <div className={cn("flex min-h-8 items-center gap-2", fill && "pb-1.5")}>
           <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
-          <HelpButton screenKey={SECTION_SCREEN_KEY[section]} />
+          {screenKey && <HelpButton screenKey={screenKey} />}
         </div>
         <SectionTabs
           label={t("Setup_Tabs_Label")}
@@ -86,6 +90,7 @@ export function SetupPage() {
             { to: "/setup/server", label: t("Setup_Tab_Server") },
             { to: "/setup/hours", label: t("Setup_Tab_Hours") },
             { to: "/setup/app", label: t("Setup_Tab_App") },
+            { to: "/setup/wallpaper", label: t("Setup_Tab_Wallpaper") },
           ]}
         />
       </div>
@@ -93,6 +98,7 @@ export function SetupPage() {
       {section === "server" && <ServerTab />}
       {section === "hours" && <HoursTab />}
       {section === "app" && <AppTab />}
+      {section === "wallpaper" && <WallpaperTab />}
       {leaveDialog}
     </div>
   );

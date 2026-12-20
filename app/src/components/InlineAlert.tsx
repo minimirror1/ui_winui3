@@ -9,6 +9,7 @@ import type { InlineError } from "@/stores/toastStore";
 /**
  * A dialog action's error, shown inside the dialog next to the action (t19-c19b): `role="alert"` (announced
  * once — the matching strip toast is `silent`), danger accent, raw text folded under "Details", dismissible.
+ * Without `onDismiss` there is no close button: the alert describes a state that lasts (a policy lock).
  * `link` adds "View troubleshooting" for the error's manual item.
  */
 export function InlineAlert({
@@ -18,7 +19,7 @@ export function InlineAlert({
 }: {
   error: InlineError;
   link?: TroubleshootingLink;
-  onDismiss: () => void;
+  onDismiss?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -36,15 +37,17 @@ export function InlineAlert({
           </Disclosure>
         )}
       </div>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={onDismiss}
-        aria-label={t("InlineAlert_Dismiss")}
-        className="text-muted-foreground hover:text-foreground"
-      >
-        <X aria-hidden="true" className="h-4 w-4" />
-      </Button>
+      {onDismiss && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onDismiss}
+          aria-label={t("InlineAlert_Dismiss")}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X aria-hidden="true" className="h-4 w-4" />
+        </Button>
+      )}
     </div>
   );
 }

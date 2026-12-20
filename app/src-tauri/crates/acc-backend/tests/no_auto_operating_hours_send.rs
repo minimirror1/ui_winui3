@@ -837,7 +837,7 @@ const WATCHED: [&str; 8] = [
 /// `commands::ops` (the rules above already refuse it a way to name the module; only
 /// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
 /// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
-const CENSUS: [&str; 17] = [
+const CENSUS: [&str; 18] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -858,6 +858,10 @@ const CENSUS: [&str; 17] = [
     // `time_sync_now`: the one SNTP round trip the "지금 동기화" button asks for, on the blocking
     // pool. It touches `AppState::time` only.
     "src/commands/settings.rs spawn_blocking x1",
+    // The `wallpaper_*` commands (the user's clicks and the card's status read): decoding a photo and
+    // the Windows wallpaper call, on the blocking pool. They touch `<data_dir>/wallpaper` and the
+    // HKCU desktop values only; never `commands::ops` or a serial link.
+    "src/commands/wallpaper.rs spawn_blocking x1",
     // What `app_frontend_ready` starts: the "healthy after 60 s" watcher, which only writes
     // `launch-state.json`, and the 30 s heartbeat, which only touches `<data_dir>/heartbeat`.
     "src/launch.rs interval x1",

@@ -17,6 +17,7 @@ pub mod serial;
 pub mod server_monitor;
 pub mod settings;
 pub mod startup;
+pub mod wallpaper;
 
 /// Sample DTO proving the Rust -> `src/ipc/*.ts` type-generation pipeline. Each `#[ts(export)]`
 /// DTO gets its own file (named after the type) under `src/ipc/` — see `docs/architecture.md`

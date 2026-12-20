@@ -16,7 +16,7 @@ export function Field({
 }: {
   label: string;
   children: ReactNode;
-  description?: string;
+  description?: ReactNode;
   htmlFor?: string;
 }) {
   const generatedId = useId();

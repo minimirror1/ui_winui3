@@ -39,7 +39,15 @@ pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 ///
 /// `.secrets` is `acc_core::secret::SECRETS_DIR` — the encrypted API key and its install key
 /// (non-Windows builds). Key material must never be duplicated into a backup.
-pub const EXCLUDED_DIRS: &[&str] = &["backups", "updates", "logs", "EBWebView", ".secrets"];
+/// `wallpaper` is `acc_wallpaper::STORAGE_DIR` — photos up to 100 MB each, not settings.
+pub const EXCLUDED_DIRS: &[&str] = &[
+    "backups",
+    "updates",
+    "logs",
+    "EBWebView",
+    ".secrets",
+    "wallpaper",
+];
 
 /// Files never copied: the update machinery's own state, which must not travel back in a restore.
 pub const EXCLUDED_FILES: &[&str] = &[
@@ -368,6 +376,7 @@ mod tests {
             listed("backups", Dir),
             listed("updates", Dir),
             listed("EBWebView", Dir),
+            listed("wallpaper", Dir),
             listed("motion-files", Dir),
             listed("link", Other),
         ];

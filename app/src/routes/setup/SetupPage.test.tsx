@@ -127,6 +127,19 @@ describe("SetupPage", () => {
     expect(screen.getByRole("link", { name: "릴리스 노트 · 업데이트 확인" })).toBeInTheDocument();
   });
 
+  it("mounts the Wallpaper tab as the fifth tab at /setup/wallpaper", async () => {
+    renderAt("/setup/wallpaper");
+    await flushIpc();
+
+    const tabs = within(screen.getByRole("navigation", { name: "설정 구역" })).getAllByRole("link");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["연결", "매장/서버", "운영시간", "앱", "바탕화면"]);
+    expect(tabs[4]).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "PC 바탕화면" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "휴대폰에서 사진 올리기" })).toBeInTheDocument();
+    // No manual topic covers this tab yet, so there is no ? that would open another tab's.
+    expect(screen.queryByRole("button", { name: "도움말" })).not.toBeInTheDocument();
+  });
+
   it("redirects an unknown section to /setup/connection", async () => {
     renderAt("/setup/bogus");
     await flushIpc();
@@ -145,7 +158,7 @@ describe("SetupPage", () => {
     expect(screen.getByRole("link", { name: "연결" })).not.toHaveAttribute("aria-current");
   });
 
-  it.each(["connection", "server", "hours", "app"])(
+  it.each(["connection", "server", "hours", "app", "wallpaper"])(
     "keeps the title and tab bar in one sticky, opaque header above the %s tab's content (sched-audit S3)",
     async (section) => {
       renderAt(`/setup/${section}`);
