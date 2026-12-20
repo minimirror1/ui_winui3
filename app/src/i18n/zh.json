@@ -687,7 +687,6 @@
   "OperatingHours_Device_BatchCompareFailed": "批量比较失败 · {{error}}",
   "OperatingHours_Device_Reread": "重新读取设备",
   "OperatingHours_Device_RereadShort": "重新读取",
-  "OperatingHours_Device_Column_Status": "状态",
   "OperatingHours_Device_DiffFields": "{{fields}}不同",
   "OperatingHours_Device_NotReadHint": "尚未读取 · 请按“{{button}}”",
   "OperatingHours_Device_LastRead": "上次读取 {{time}}",

@@ -691,7 +691,6 @@
   "OperatingHours_Device_BatchCompareFailed": "Batch compare failed · {{error}}",
   "OperatingHours_Device_Reread": "Re-read device",
   "OperatingHours_Device_RereadShort": "Re-read",
-  "OperatingHours_Device_Column_Status": "Status",
   "OperatingHours_Device_DiffFields": "{{fields}} differ",
   "OperatingHours_Device_NotReadHint": "Not read yet · press “{{button}}”",
   "OperatingHours_Device_LastRead": "Last read {{time}}",

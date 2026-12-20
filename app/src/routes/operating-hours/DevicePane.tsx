@@ -44,9 +44,9 @@ import { minutesToTimeInputValue } from "./time";
  * written. Under the rows it shows when that last happened, and if the read left them empty, why:
  * no response, an error from the device, or nothing stored yet.
  *
- * Each row shows its day, open, close and a status cell, and is a group named by its day. The day is
+ * Each row shows its day, open, close and a 휴무 cell, and is a group named by its day. The day is
  * seen only while the panes stack (below `lg`); beside the edit column it is `sr-only`. A field that differs from the edit column's value — what a send would write — is
- * marked `≠` in the diff color, and the status cell names the fields.
+ * marked `≠` in the diff color, and the 휴무 cell names the fields (a closed day keeps its 휴무 chip there, marked `≠`).
  *
  * Five direct children, one per row of the grid the section shares with `ServerPane`
  * (`grid-rows-subgrid`): header (‹ ID › and the read status), toolbar (ID range and the re-read),

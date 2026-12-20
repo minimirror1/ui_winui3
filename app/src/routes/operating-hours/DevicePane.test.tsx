@@ -1744,7 +1744,7 @@ describe("DevicePane — device ID select", () => {
 
 /**
  * v2 R2 — the device column marks *which* field differs from the edit column (what a send would
- * write), not just the row: a `≠` on the differing value and the field names in the status cell.
+ * write), not just the row: a `≠` on the differing value and the field names in the 휴무 cell.
  */
 describe("DevicePane — per-field mismatch marks (v2 R2)", () => {
   /** Edit column: every day 09:00–22:00 except a closed Sunday. */
@@ -1791,25 +1791,55 @@ describe("DevicePane — per-field mismatch marks (v2 R2)", () => {
     expect(within(sunday).getByText("휴무여부 다름")).toBeInTheDocument();
   });
 
-  it("shows a closed device day as one 휴무 chip in place of its two times", () => {
+  /** A row's cells after the (`lg:sr-only`) day label: open, close, 휴무. */
+  const cells = (row: HTMLElement) => Array.from(row.children).slice(1).map((cell) => cell.textContent);
+
+  it("shows a closed device day as 휴무 in the 휴무 column, with dashes for its times", () => {
     useOperatingHoursStore.setState({
       deviceDays: DEVICE_DAYS.map((day) => (day.dayKey === "SUN" ? { ...day, isClosed: true, isDiff: false } : day)),
     });
     const { container } = render(<DevicePane />);
     const sunday = rows(container)[6];
 
-    expect(within(sunday).getByText("휴무")).toBeInTheDocument();
+    expect(cells(sunday)).toEqual(["—", "—", "휴무"]);
+    expect(within(sunday).getByText("휴무").closest(".bg-muted")).not.toBeNull();
     expect(within(sunday).queryByText("--:--")).not.toBeInTheDocument();
     expect(within(sunday).queryByText("≠")).not.toBeInTheDocument();
   });
 
-  it("leaves matching rows unmarked, with no status text", () => {
+  it("keeps a closed device day's 휴무 when the edit column is open, marked ≠ and naming the field", () => {
+    useOperatingHoursStore.setState({
+      serverDays: SERVER_DAYS.map((day) => ({ ...day, isClosed: false })),
+      deviceDays: DEVICE_DAYS.map((day) => (day.dayKey === "SUN" ? { ...day, isClosed: true, isDiff: true } : day)),
+    });
+    const { container } = render(<DevicePane />);
+    const sunday = rows(container)[6];
+
+    expect(sunday.style.backgroundColor).toBe("var(--ops-diff-highlight)");
+    expect(within(sunday).getAllByText("≠")).toHaveLength(1);
+    expect(within(sunday).getByText("휴무").parentElement).toHaveTextContent("≠휴무");
+    // The field names stay in the hover and for a screen reader.
+    expect(within(sunday).getByText("휴무여부 다름")).toHaveClass("sr-only");
+    expect(within(sunday).getByText("휴무").closest("[title]")).toHaveAttribute("title", "휴무여부 다름");
+  });
+
+  it("shows a matching open day's 휴무 cell as a muted dash, never a check", () => {
     const { container } = render(<DevicePane />);
     const monday = rows(container)[0];
 
     expect(monday.style.backgroundColor).toBe("transparent");
     expect(within(monday).queryByText("≠")).not.toBeInTheDocument();
     expect(within(monday).queryByText(/다름$/)).not.toBeInTheDocument();
+    expect(cells(monday)).toEqual(["09:00", "22:00", "—"]);
+    expect(within(monday).getByText("—")).toHaveClass("text-muted-foreground");
+    expect(container.querySelector("svg.lucide-check")).toBeNull();
+  });
+
+  it("keeps the diff chip, not a dash, in the 휴무 column of a mismatched open day", () => {
+    const { container } = render(<DevicePane />);
+    const saturday = rows(container)[5];
+
+    expect(cells(saturday)).toEqual(["09:00", "≠21:30", "마감 다름"]);
   });
 
   it("names the fields in English too", async () => {

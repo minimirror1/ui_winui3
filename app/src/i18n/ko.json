@@ -691,7 +691,6 @@
   "OperatingHours_Device_BatchCompareFailed": "일괄 비교 실패 · {{error}}",
   "OperatingHours_Device_Reread": "장치 값 다시 읽기",
   "OperatingHours_Device_RereadShort": "다시 읽기",
-  "OperatingHours_Device_Column_Status": "상태",
   "OperatingHours_Device_DiffFields": "{{fields}} 다름",
   "OperatingHours_Device_NotReadHint": "아직 읽지 않았습니다 · ‘{{button}}’를 누르십시오",
   "OperatingHours_Device_LastRead": "마지막 읽기 {{time}}",

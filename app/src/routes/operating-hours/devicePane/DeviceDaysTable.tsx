@@ -1,6 +1,6 @@
 import { Fragment, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, CircleDashed } from "lucide-react";
+import { CircleDashed } from "lucide-react";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { cn } from "@/lib/cn";
 import { opsDiffHighlight } from "@/lib/color";
@@ -50,7 +50,7 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
         <span className="lg:hidden">{t("OperatingHours_Column_Day")}</span>
         <span>{t("OperatingHours_Column_Open")}</span>
         <span>{t("OperatingHours_Column_Close")}</span>
-        <span>{t("OperatingHours_Device_Column_Status")}</span>
+        <span>{t("OperatingHours_Column_Closed")}</span>
       </div>
       {/* The placeholder rows stay so both tables keep the same row heights; until a read, an empty state covers them
           (inside the table's own box, so it never floats over the rows' edges). */}
@@ -84,11 +84,10 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
                     {t(dayLabelKey(meta.key))}
                   </span>
                   {day.hasData && day.isClosed ? (
-                    <span className="col-span-2">
-                      <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {t("OperatingHours_ClosedValue")}
-                      </DeviceValue>
-                    </span>
+                    <>
+                      <span className="text-sm text-muted-foreground">—</span>
+                      <span className="text-sm text-muted-foreground">—</span>
+                    </>
                   ) : (
                     <>
                       <span className="truncate text-sm">
@@ -103,15 +102,26 @@ export function DeviceDaysTable({ notReadHintId }: { notReadHintId: string }) {
                       </span>
                     </>
                   )}
-                  {diffText ? (
+                  {/* The 휴무 column. A closed device day always reads 휴무 here — `≠` when the edit column is open, the
+                      field names in the hover and for a screen reader — so the row never leaves the closed state to
+                      be guessed from its dashes. Otherwise the diff chip names the differing fields; an open, matching
+                      day is a muted dash; a day not read is left empty. */}
+                  {day.hasData && day.isClosed ? (
+                    <span title={diffText || undefined} className="justify-self-start">
+                      <DeviceValue diff={closedDiff} className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                        {t("OperatingHours_ClosedValue")}
+                      </DeviceValue>
+                      {diffText && <span className="sr-only">{diffText}</span>}
+                    </span>
+                  ) : diffText ? (
                     <span
                       title={diffText}
                       className="max-w-full justify-self-start truncate rounded px-1.5 py-0.5 text-2xs font-medium bg-[var(--ops-diff)] text-[var(--ops-status-badge-fg)]"
                     >
                       {diffText}
                     </span>
-                  ) : day.hasData && !day.isDiff ? (
-                    <Check size={14} aria-hidden="true" className="text-[var(--ops-match)]" />
+                  ) : day.hasData ? (
+                    <span className="text-sm text-muted-foreground">—</span>
                   ) : (
                     <span />
                   )}
