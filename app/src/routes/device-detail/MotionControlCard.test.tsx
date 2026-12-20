@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MotionControlCard } from "./MotionControlCard";
 import { deviceGetFiles } from "@/ipc/device";
+import { useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { makeDevice } from "@/test/fixtures";
@@ -279,6 +280,20 @@ describe("MotionControlCard", () => {
 
     expect(screen.queryByRole("button", { name: "재생" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "일시정지" }));
+    expect(pauseMotion).toHaveBeenCalledWith(3);
+  });
+
+  it("the dashboard card lock does not touch the detail transport bar", () => {
+    useDashboardLockStore.getState().lock();
+    const { rerender } = render(<MotionControlCard deviceId={3} device={DEVICE} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "재생" }));
+    fireEvent.click(screen.getByRole("button", { name: "정지" }));
+    rerender(<MotionControlCard deviceId={3} device={{ ...DEVICE, motionState: "Playing" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "일시정지" }));
+
+    expect(playMotion).toHaveBeenCalledWith(3);
+    expect(stopMotion).toHaveBeenCalledWith(3);
     expect(pauseMotion).toHaveBeenCalledWith(3);
   });
 

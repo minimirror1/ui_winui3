@@ -1,7 +1,7 @@
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { AlertTriangle, OctagonAlert, Pause, Play, Square, WifiOff } from "lucide-react";
+import { AlertTriangle, Lock, OctagonAlert, Pause, Play, Square, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { Progress } from "@/components/ui/progress";
@@ -10,6 +10,8 @@ import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { TONE, deviceTone } from "@/lib/statusTone";
 import { deviceMotionCtrl } from "@/ipc/device";
+import { announce } from "@/shell/announcer";
+import { isDashboardLocked, useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
@@ -55,7 +57,9 @@ const CARD_MOVES: Record<string, (index: number, count: number) => number> = {
  * Clicks anywhere on the card delegate to the device detail route via `handleCardClick` (guarded
  * so Play/Pause/Stop and text selection don't navigate). Play/Pause
  * and Stop are separate buttons sharing one `pending` guard (`deviceStore.withMotionPending`, also
- * used by the Space shortcut). Pausing fires the same MOTION_CTRL
+ * used by the Space shortcut). Both are locked until the header's `DashboardLockButton` is pressed:
+ * `aria-disabled`, never native `disabled`, so the tooltip shows and an auto-relock does not drop
+ * focus. Pausing fires the same MOTION_CTRL
  * Pause path `useSpacePlayPause` uses, re-merging the returned DTO via `applyDeviceStatus`. Power
  * is a plain ON/OFF text badge — WinUI's Com/Relay/Play indicator dots and the nested Details
  * button are gone.
@@ -70,6 +74,8 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   const lastSeenAt: number | undefined = useDeviceStore((state) => state.lastSeenAt[device.id]);
   const pending = useDeviceStore((state) => state.motionPending[device.id] === true);
   const withMotionPending = useDeviceStore((state) => state.withMotionPending);
+  const locked = useDashboardLockStore((state) => state.locked);
+  const lockHintId = useId();
   const [, setTick] = useState(0);
   // Which transport button started the in-flight command (it shows the spinner, the other is disabled), and the
   // last one that finished, for the brief check (t19-c16b). A pending started elsewhere (Space) shows on Play.
@@ -106,6 +112,11 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
   }, [isDisconnected, lastSeenAt]);
 
   const runMotion = (button: "play" | "stop", command: () => Promise<unknown>) => {
+    if (isDashboardLocked()) {
+      useDashboardLockStore.getState().requestAttention();
+      announce(t("DeviceCard_LockedHint"));
+      return;
+    }
     if (pending) {
       return;
     }
@@ -129,6 +140,12 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
     });
 
   const handleStop = () => runMotion("stop", () => stopMotion(device.id));
+
+  const playPending = pending && activeButton === "play";
+  const stopPending = pending && activeButton === "stop";
+  const lockedProps = locked
+    ? { "aria-disabled": true, "aria-describedby": lockHintId, title: t("DeviceCard_LockedHint") }
+    : undefined;
 
   const secondsAgo =
     lastSeenAt === undefined ? undefined : Math.max(0, Math.round((Date.now() - lastSeenAt) / 1000));
@@ -250,14 +267,29 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
 
       <div className="mt-auto flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
+          {locked && (
+            <>
+              <Lock size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+              <span id={lockHintId} className="sr-only">
+                {t("DeviceCard_LockedHint")}
+              </span>
+            </>
+          )}
           <Button
             size="sm"
             title={t("DeviceCard_PlayPauseShortcutHint")}
             icon={isPlaying ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-            pending={pending && activeButton === "play"}
+            pending={playPending}
             succeeded={showDone && lastDone?.button === "play"}
-            disabled={pending && activeButton !== "play"}
+            disabled={!locked && stopPending}
             onClick={handlePlayPause}
+            // A still-pending button keeps its own busy colours.
+            className={cn(
+              locked &&
+                !playPending &&
+                "aria-disabled:cursor-not-allowed aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:hover:opacity-100",
+            )}
+            {...lockedProps}
           >
             {isPlaying ? t("DeviceCard_Pause") : t("DeviceCard_Play")}
           </Button>
@@ -266,10 +298,14 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             size="sm"
             variant="outline"
             icon={<Square size={12} aria-hidden="true" />}
-            pending={pending && activeButton === "stop"}
+            pending={stopPending}
             succeeded={showDone && lastDone?.button === "stop"}
-            disabled={pending && activeButton !== "stop"}
+            disabled={!locked && playPending}
             onClick={handleStop}
+            className={cn(
+              locked && !stopPending && "aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground",
+            )}
+            {...lockedProps}
           >
             {t("DeviceCard_Stop")}
           </Button>

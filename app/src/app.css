@@ -587,6 +587,21 @@ select optgroup {
   }
 }
 
+/* Dashboard lock toggle: points at 「잠금 해제」 when a locked card button is pressed. Same colour as the focus ring. */
+@keyframes dashboard-lock-attention {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 hsl(var(--ring) / 0);
+  }
+  35% {
+    box-shadow: 0 0 0 4px hsl(var(--ring) / 0.55);
+  }
+}
+
+.dashboard-lock-attention {
+  animation: dashboard-lock-attention 700ms ease-out 2;
+}
+
 /*
  * ux-renewal P0: honor the OS-level motion preference. Covers the shimmer keyframe animation
  * above plus every Tailwind `transition-*` utility used across the app (e.g. `transition-colors`)

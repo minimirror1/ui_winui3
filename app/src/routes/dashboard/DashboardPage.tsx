@@ -20,6 +20,7 @@ import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { useMissingDevicesStore } from "@/stores/missingDevicesStore";
 import { useSavedDevicesStore } from "@/stores/savedDevicesStore";
+import { DashboardLockButton } from "./DashboardLockButton";
 import { DeviceCard } from "./DeviceCard";
 import { DeviceSourceSummary } from "./DeviceSourceSummary";
 import { MissingDeviceCard } from "./MissingDeviceCard";
@@ -139,6 +140,7 @@ export default function DashboardRoute() {
             },
           ]}
         />
+        <DashboardLockButton className="ml-auto" />
       </div>
 
       <OperatingHoursSummary />
@@ -218,7 +220,7 @@ export default function DashboardRoute() {
           skeletons show the scan; aria-busy tells assistive tech the list is still filling. */}
       <div
         aria-busy={isScanning || undefined}
-        className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
+        className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4"
       >
         {visibleRows.map((row) =>
           row.device ? (

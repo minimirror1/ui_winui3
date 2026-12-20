@@ -2,15 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { DeviceCard } from "./DeviceCard";
+import { useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { deviceMotionCtrl } from "@/ipc/device";
+import { announce } from "@/shell/announcer";
 import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
   deviceScan: vi.fn(),
 }));
+
+vi.mock("@/shell/announcer", () => ({ announce: vi.fn() }));
 
 const navigateMock = vi.fn();
 vi.mock("react-router", async (importOriginal) => {
@@ -45,6 +49,7 @@ describe("DeviceCard", () => {
     navigateMock.mockReset();
     useDeviceStore.setState({ playMotion, stopMotion, lastSeenAt: {}, motionPending: {} });
     useSavedDevicesStore.setState(savedDevicesInitialState);
+    useDashboardLockStore.getState().unlock();
   });
 
   it("renders the padded id and the zero-padded current/total time (TimeSpanToShortStringConverter D2:D2 parity)", () => {
@@ -526,5 +531,114 @@ describe("DeviceCard", () => {
     );
 
     expect(screen.queryByTestId("device-source-badge")).not.toBeInTheDocument();
+  });
+
+  describe("dashboard lock", () => {
+    const HINT = "잠겨 있습니다. 제목 줄의 잠금 해제를 누른 뒤 사용할 수 있습니다.";
+    const renderCard = (patch = {}) =>
+      render(
+        <MemoryRouter>
+          <DeviceCard device={{ ...device, ...patch }} />
+        </MemoryRouter>,
+      );
+
+    beforeEach(() => {
+      vi.mocked(announce).mockClear();
+      useDashboardLockStore.getState().lock();
+      useDashboardLockStore.setState({ attentionSeq: 0 });
+    });
+
+    it.each([
+      ["Stopped", "재생"],
+      ["Stopped", "정지"],
+      ["Playing", "일시정지"],
+    ])("locked while %s: 「%s」 is aria-disabled but focusable, and says how to unlock", (motionState, name) => {
+      const { container } = renderCard({ motionState });
+      const button = screen.getByRole("button", { name });
+
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toHaveAttribute("disabled");
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      expect(button).toHaveAttribute("title", HINT);
+      expect(button).toHaveAccessibleDescription(HINT);
+      expect(container.querySelectorAll(".lucide-lock")).toHaveLength(1);
+    });
+
+    it.each([
+      ["Stopped", "재생"],
+      ["Stopped", "정지"],
+      ["Playing", "일시정지"],
+    ])("locked while %s: pressing 「%s」 sends nothing, points at the toggle and stays put", (motionState, name) => {
+      renderCard({ motionState });
+      const button = screen.getByRole("button", { name });
+      button.focus();
+
+      fireEvent.keyDown(button, { key: "Enter" });
+      fireEvent.click(button);
+
+      expect(playMotion).not.toHaveBeenCalled();
+      expect(stopMotion).not.toHaveBeenCalled();
+      expect(mockMotionCtrl).not.toHaveBeenCalled();
+      expect(useDashboardLockStore.getState().attentionSeq).toBe(1);
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith(HINT);
+      expect(navigateMock).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it("locked: the card itself still opens the detail page by click and Enter", () => {
+      renderCard();
+      const card = screen.getByRole("group");
+
+      fireEvent.click(card);
+      fireEvent.keyDown(card, { key: "Enter" });
+
+      expect(navigateMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/devices/3");
+    });
+
+    it("unlocked: no aria-disabled, no lock glyph, and the Space tooltip is back", () => {
+      useDashboardLockStore.getState().unlock();
+      const { container } = renderCard();
+
+      for (const name of ["재생", "정지"]) {
+        const button = screen.getByRole("button", { name });
+        expect(button).not.toHaveAttribute("aria-disabled");
+        expect(button).not.toHaveAttribute("aria-describedby");
+      }
+      expect(container.querySelector(".lucide-lock")).toBeNull();
+      expect(screen.getByRole("button", { name: "재생" })).toHaveAttribute(
+        "title",
+        "카드를 선택(Tab)한 뒤 Space 키로 재생/일시정지",
+      );
+    });
+
+    it.each(["재생", "정지"])("a 「%s」 command refills the unlock window", (name) => {
+      const almostOver = Date.now() + 5_000;
+      useDashboardLockStore.setState({ locked: false, unlockDeadlineMs: almostOver, secondsRemaining: 5 });
+      renderCard();
+
+      fireEvent.click(screen.getByRole("button", { name }));
+
+      expect(useDashboardLockStore.getState().unlockDeadlineMs).toBeGreaterThan(almostOver + 50_000);
+      expect(useDashboardLockStore.getState().secondsRemaining).toBe(60);
+    });
+
+    it("relocking while a command is in flight keeps its spinner and leaves the other button focusable", () => {
+      useDashboardLockStore.getState().unlock();
+      playMotion.mockReturnValue(new Promise(() => {}));
+      renderCard();
+      fireEvent.click(screen.getByRole("button", { name: "재생" }));
+
+      act(() => useDashboardLockStore.getState().lock());
+
+      expect(screen.getByRole("button", { name: "재생" })).toHaveAttribute("aria-busy", "true");
+      const stop = screen.getByRole("button", { name: "정지" });
+      expect(stop).toHaveAttribute("aria-disabled", "true");
+      expect(stop).not.toHaveAttribute("disabled");
+      fireEvent.click(stop);
+      expect(stopMotion).not.toHaveBeenCalled();
+    });
   });
 });

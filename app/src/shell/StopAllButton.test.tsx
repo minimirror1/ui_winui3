@@ -6,6 +6,7 @@ import { HelpSheet } from "@/components/HelpSheet";
 import i18n from "@/i18n";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
+import { useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -96,6 +97,20 @@ describe("StopAllButton — Escape shortcut", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "취소" })).toHaveFocus();
     expect(stopAll).not.toHaveBeenCalled();
+  });
+
+  it("Escape and the button open the confirm dialog while the dashboard cards are locked (safety)", () => {
+    useDashboardLockStore.getState().lock();
+    renderButton();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /전체 정지|대 장치 정지/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /정지/ }));
+    expect(stopAll).toHaveBeenCalledTimes(1);
   });
 
   it.each([

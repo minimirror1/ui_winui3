@@ -3,6 +3,7 @@ import { deviceMotionCtrl, deviceScan, deviceScanCancel } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { ScanLogPhase } from "@/ipc/ScanLogPhase";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
+import { isDashboardLocked, useDashboardLockStore } from "./dashboardLockStore";
 
 /** `scanLog` is capped at this many entries (oldest dropped) — see `appendScanLog`. */
 const SCAN_LOG_MAX = 1000;
@@ -112,7 +113,10 @@ interface DeviceState {
    * buttons and the Space shortcut (`shell/useSpacePlayPause.ts`) share, so a double press sends once.
    */
   motionPending: Record<number, true>;
-  /** Runs `command` unless one is already pending for `deviceId` (then a no-op); rejections pass through. */
+  /**
+   * Runs `command` unless the dashboard cards are locked (`dashboardLockStore`) or one is already
+   * pending for `deviceId` (then a no-op); rejections pass through.
+   */
   withMotionPending: (deviceId: number, command: () => Promise<unknown>) => Promise<void>;
   /**
    * 전체 정지 — sequentially calls `device_motion_ctrl` Stop for every id in `order`, continuing
@@ -191,9 +195,15 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),
 
     withMotionPending: async (deviceId, command) => {
+      // The authoritative dashboard lock: card buttons and Space both pass here. `stopAll` and
+      // `deviceDetailStore` do not, so they stay usable while locked.
+      if (isDashboardLocked()) {
+        return;
+      }
       if (get().motionPending[deviceId]) {
         return;
       }
+      useDashboardLockStore.getState().touch();
       set((state) => ({ motionPending: { ...state.motionPending, [deviceId]: true } }));
       try {
         await command();

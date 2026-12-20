@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import { announce } from "./announcer";
 import { useSpacePlayPause } from "./useSpacePlayPause";
 import { ConnectionPanel } from "./ConnectionPanel";
+import { useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { deviceMotionCtrl } from "@/ipc/device";
@@ -16,6 +18,8 @@ vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
   deviceScan: vi.fn(),
 }));
+
+vi.mock("./announcer", () => ({ announce: vi.fn() }));
 
 vi.mock("@/ipc/serial", () => ({
   listSerialPorts: vi.fn(),
@@ -81,6 +85,35 @@ describe("useSpacePlayPause", () => {
   beforeEach(() => {
     mockMotionCtrl.mockReset().mockResolvedValue(null);
     useDeviceStore.setState({ devices: { 2: device({}) }, order: [2], lastSeenAt: {}, motionPending: {} });
+    useDashboardLockStore.getState().unlock();
+  });
+
+  it("while the cards are locked, Space sends nothing, still blocks scrolling, and points at the unlock toggle", async () => {
+    useDashboardLockStore.getState().lock();
+    useDashboardLockStore.setState({ attentionSeq: 0 });
+    vi.mocked(announce).mockClear();
+    renderAt("/dashboard");
+
+    const card = focusCard();
+    expect(fireEvent.keyDown(card, { key: " " })).toBe(false);
+    expect(fireEvent.keyDown(card, { key: " ", repeat: true })).toBe(false);
+    await flushIpc();
+
+    expect(mockMotionCtrl).not.toHaveBeenCalled();
+    expect(useDashboardLockStore.getState().attentionSeq).toBe(1);
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith("잠겨 있습니다. 제목 줄의 잠금 해제를 누른 뒤 사용할 수 있습니다.");
+  });
+
+  it("a Space command refills the unlock window", async () => {
+    useDashboardLockStore.setState({ unlockDeadlineMs: Date.now() + 5_000, secondsRemaining: 5 });
+    renderAt("/dashboard");
+
+    fireEvent.keyDown(focusCard(), { key: " " });
+    await flushIpc();
+
+    expect(mockMotionCtrl).toHaveBeenCalledWith(2, "Play");
+    expect(useDashboardLockStore.getState().secondsRemaining).toBe(60);
   });
 
   it("ignores Space while focus is in an input, so typing a space does not play a motion", async () => {

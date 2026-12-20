@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useDashboardLockStore } from "./dashboardLockStore";
 import { useDeviceStore } from "./deviceStore";
 import { deviceMotionCtrl, deviceScan, deviceScanCancel } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
@@ -157,6 +158,36 @@ describe("deviceStore.playMotion/stopMotion", () => {
   });
 });
 
+describe("deviceStore.withMotionPending — dashboard lock", () => {
+  beforeEach(() => {
+    useDeviceStore.setState({ motionPending: {} });
+    return () => useDashboardLockStore.getState().lock();
+  });
+
+  it("drops the command while locked and runs it once unlocked", async () => {
+    const command = vi.fn().mockResolvedValue(undefined);
+    useDashboardLockStore.getState().lock();
+
+    await expect(useDeviceStore.getState().withMotionPending(2, command)).resolves.toBeUndefined();
+    expect(command).not.toHaveBeenCalled();
+    expect(useDeviceStore.getState().motionPending).toEqual({});
+
+    useDashboardLockStore.getState().unlock();
+    await useDeviceStore.getState().withMotionPending(2, command);
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a command after the deadline even if no tick has run since (suspended timer)", async () => {
+    const command = vi.fn().mockResolvedValue(undefined);
+    useDashboardLockStore.setState({ locked: false, unlockDeadlineMs: Date.now() - 1, secondsRemaining: 12 });
+
+    await useDeviceStore.getState().withMotionPending(2, command);
+
+    expect(command).not.toHaveBeenCalled();
+    expect(useDashboardLockStore.getState().locked).toBe(true);
+  });
+});
+
 describe("deviceStore.stopAll", () => {
   const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
 
@@ -185,6 +216,20 @@ describe("deviceStore.stopAll", () => {
     expect(mockMotionCtrl).toHaveBeenNthCalledWith(2, 2, "Stop");
     expect(mockMotionCtrl).toHaveBeenNthCalledWith(3, 3, "Stop");
     expect(result).toEqual({ succeeded: 2, failedIds: [2] });
+  });
+
+  it("stops every device while the dashboard cards are locked (safety)", async () => {
+    useDashboardLockStore.getState().lock();
+    mockMotionCtrl.mockImplementation(async (id) => device({ id, motionState: "Stopped" }));
+
+    const result = await useDeviceStore.getState().stopAll();
+
+    expect(mockMotionCtrl.mock.calls).toEqual([
+      [1, "Stop"],
+      [2, "Stop"],
+      [3, "Stop"],
+    ]);
+    expect(result).toEqual({ succeeded: 3, failedIds: [] });
   });
 
   it("counts a device whose re-ping got no response (null DTO) as failed, not succeeded", async () => {

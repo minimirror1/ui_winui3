@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import DashboardRoute from "./DashboardPage";
 import { DEVICE_SCAN_LOG_EVENT } from "@/ipc/events";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
+import { useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { missingDevicesInitialState, useMissingDevicesStore } from "@/stores/missingDevicesStore";
 import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDevicesStore";
 import { getTopicForScreen } from "@/manual";
+import { resetAnnouncer, useAnnouncerStore } from "@/shell/announcer";
 import { makeDevice } from "@/test/fixtures";
 
 type ListenCallback = (event: { payload: unknown }) => void;
@@ -551,5 +553,46 @@ describe("DashboardPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "도움말" }));
 
     expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "dashboard")?.id);
+  });
+
+  it("the unlock toggle is the last header control, after ⋯, also on the empty disconnected screen", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    const toggle = screen.getByRole("button", { name: "카드 조작 잠금 해제" });
+    const more = screen.getByRole("button", { name: "목록 관리" });
+    const header = toggle.parentElement!;
+    expect(header).toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(header.lastElementChild).toBe(toggle);
+    expect(more.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle).toBeEnabled();
+  });
+
+  it("leaving the dashboard relocks the cards at once and says so", async () => {
+    resetAnnouncer();
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Link to="/setup/connection">leave</Link>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardRoute />} />
+          <Route path="/setup/connection" element={<div>connection page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await flushIpc();
+    fireEvent.click(screen.getByRole("button", { name: "카드 조작 잠금 해제" }));
+    expect(useDashboardLockStore.getState().locked).toBe(false);
+
+    fireEvent.click(screen.getByText("leave"));
+
+    expect(screen.getByText("connection page")).toBeInTheDocument();
+    expect(useDashboardLockStore.getState().locked).toBe(true);
+    await vi.waitFor(() =>
+      expect(useAnnouncerStore.getState().message).toBe("카드 조작을 다시 잠갔습니다."),
+    );
   });
 });

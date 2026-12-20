@@ -1,7 +1,10 @@
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { deviceMotionCtrl } from "@/ipc/device";
+import { isDashboardLocked, useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { announce } from "./announcer";
 import { isFormControl } from "./isFormControl";
 
 /**
@@ -42,10 +45,12 @@ const INTERACTIVE_SELECTOR = [
  * keydown someone already `preventDefault`ed are left alone. Key auto-repeat is swallowed so a
  * held Space does not flood MOTION_CTRL, a press while the card's Play/Pause/Stop is still in
  * flight is dropped (`deviceStore.withMotionPending`, the guard the card's buttons use), and a
- * device that stopped answering (`isConnected === false`) gets nothing. Mounted once from
- * `AppShell`, not per card.
+ * device that stopped answering (`isConnected === false`) gets nothing. While the cards are locked
+ * (`dashboardLockStore`) Space sends nothing and points at the header's unlock toggle, like the
+ * card's own buttons. Mounted once from `AppShell`, not per card.
  */
 export function useSpacePlayPause() {
+  const { t } = useTranslation();
   const { pathname } = useLocation();
   const isDashboard = pathname === "/dashboard";
 
@@ -79,6 +84,11 @@ export function useSpacePlayPause() {
       if (event.repeat) {
         return;
       }
+      if (isDashboardLocked()) {
+        useDashboardLockStore.getState().requestAttention();
+        announce(t("DeviceCard_LockedHint"));
+        return;
+      }
 
       const store = useDeviceStore.getState();
       const device = store.devices[deviceId];
@@ -101,5 +111,5 @@ export function useSpacePlayPause() {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isDashboard]);
+  }, [isDashboard, t]);
 }
