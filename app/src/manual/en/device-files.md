@@ -6,7 +6,7 @@ order: 20
 parent: device-detail
 summary: Open and edit the settings files stored on the device in the Files tab, and send motion files to and from the device in the Motion files tab.
 firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
-keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#즐겨찾기, undo#모터설정-편집기, save to PC#모터설정-편집기, save blocked#저장-차단됨, verify, CRC, 2MB]
+keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#스케쥴-편집기, schedule editor#스케쥴-편집기, undo#파일-도구, save to PC#파일-도구, load from PC#파일-도구, file tools#파일-도구, review changes#변경-내용-확인, compare#변경-내용-확인, send with errors#변경-내용-확인, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
 
@@ -37,9 +37,35 @@ not used in normal operation.
 3. Edit the contents.
 4. **Verify**, on the file name row at the top right, checks them against the contents on the
    device and shows the outcome in a **Verification result** dialog.
-5. **Save to device**, on the same row, writes them to the device.
+5. **Save to device**, on the same row, does not write right away: it opens the
+   [Review changes](#변경-내용-확인) dialog. Only its **Send** button writes to the device, after you
+   have checked the changed lines.
 
 With no file picked, the heading reads **No file selected** and nothing can be pressed.
+
+### File editor toolbar {#파일-도구}
+
+Whichever file you open, the top of the editor is the same two rows.
+
+- **Title row** — the file name with its folder path dimmed after it (for example `MT_ST.TXT`
+  `Setting/`) on the left, and **Verify** and **Save to device** on the right.
+- **Tool row** — a command bar right under the title row. From the left it holds:
+  - **Undo** / **Redo** (arrow icons) — step back or forward through one history of typing, field
+    edits and loads from the PC. From the keyboard, `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z`
+    redoes. Opening another file, or reading the same file again, clears the history.
+  - **Save to PC** — saves the current contents to a text file on the PC. The default name is the
+    open file's name.
+  - **Load from PC** — loads a text file from the PC into the editor. Nothing is written to the
+    device yet; press **Save to device** to apply it.
+  - **Copy all** — copies the whole contents to the clipboard. The button briefly shows a check
+    mark once it is copied.
+
+While a file is being read, every button in the tool row is off. If the read failed, **Save to PC**
+and **Copy all** are off as well, and **Copy all** is off while the contents are empty.
+
+> [!SINCE 1.1.20]
+> Since 1.1.20 every file editor, plain text files included, has the tool row, and plain text
+> files keep an undo/redo history too.
 
 ### Favorites {#즐겨찾기}
 
@@ -47,7 +73,7 @@ Above the tree on the left are shortcut buttons for two files you open often. Ea
 its name and file code on two lines.
 
 - **Motor settings** / `MT_ST` — opens `Setting/MT_ST.TXT`. → [Motor settings editor](#모터설정-편집기)
-- **Schedule** / `MT_SC` — opens `Setting/MT_SC.TXT`.
+- **Schedule** / `MT_SC` — opens `Setting/MT_SC.TXT`. → [Schedule editor](#스케쥴-편집기)
 
 Pressing a button is the same as clicking that file in the tree, and it works even while the
 `Setting` folder is collapsed. If the file is not in the device file list the button is off, and
@@ -70,20 +96,77 @@ The file has one motor per line, with ten comma-separated values (for example
 - When a `DXL2` line has **Mode** `3`, a note under the fields reads "DXL2 mode 3 takes three ROBOTIS
   motor position values. They map to Min=ADC'0', ref_position=ADC'2048' and max=ADC'4095'."
 
-The file name row has these extra buttons before **Verify** and **Save to device**:
+Saving to and loading from the PC, Copy all and Undo are in the [tool row](#파일-도구).
 
-- **Save to PC** — saves the current contents to a text file on the PC. The default name is
-  `MT_ST.TXT`.
-- **Load from PC** — loads a text file from the PC into the editor. Nothing is written to the device
-  yet; press **Save to device** to apply it.
-- **Copy all** — copies the whole contents to the clipboard.
-- **Undo** / **Redo** (arrow icons) — step back or forward through one history of typing, field
-  edits and loads from the PC. From the keyboard, `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z`
-  redoes. Opening another file, or reading the same file again, clears the history.
+### Schedule editor (MT_SC) {#스케쥴-편집기}
+
+Opening `Setting/MT_SC.TXT` brings up a dedicated schedule editor. This file is the operating hours
+stored on the device: lines 1–7 are Monday to Sunday, and each line holds three values,
+`open,close,open flag` (for example `10:00,22:00,1`). The open flag is `1` for open and `0` for
+closed.
+
+- **Day gutter** — left of the text, each line shows its day (**Mon** to **Sun**). From line 8 on
+  it shows the line number instead.
+- **Reading of each line** — right of the text, on the same row, is how the line was read: for
+  example `10:00 ~ 22:00` with **Open**, or **Closed**. A closed line that still carries times gets
+  a "(… ~ … kept)" mark, meaning those times are left as they are. A line in the wrong format shows a
+  red ✕ and the reason (for example "Close is earlier than open. Hours past midnight are not
+  allowed."), and a line that is safer to fix gets an orange warning (for example a one-digit time,
+  spaces around a comma, or `00:00~00:00`). A day missing from lines 1–7 shows **Missing**, and
+  lines from line 8 on show "Unused line".
+- **Values row** — below the text, "Values on line … (…)" shows the line holding the cursor, with
+  **Open** and **Close** fields (24-hour `HH:MM`) and a **Closed** switch. They rewrite only that
+  value on that line and leave every other character (spaces, line breaks and so on) alone. The row
+  is off when the cursor is on line 8 or later, or on a line without three values.
+- **Summary** — under the values row is a summary with the days grouped (for example
+  `Mon~Fri open 10:00 ~ 22:00 · Sat~Sun closed`). Errors and warnings add "… errors" and
+  "… warnings" next to it.
+- **File-wide notes** — a BOM character at the start of the file, lines past line 7, or an empty
+  file are reported separately under the summary. A file that cannot be read as a schedule shows
+  "This cannot be read as weekly operating hours. Only the raw text can be edited." and the values
+  row is off.
+
+> [!NOTE]
+> This editor only edits the file; it never sends the operating hours command. To change the
+> store's hours, send them to the device from the [Operating hours](manual:operating-hours) screen.
+> The bottom of the editor says the same.
+
+Lines in the wrong format do not block saving. Instead the [Review changes](#변경-내용-확인) dialog
+marks them and asks once more.
+
+### Review changes {#변경-내용-확인}
+
+**Save to device** opens a "Review changes to …" dialog. It is the same dialog in every file
+editor, and nothing is written to the device until you press its send button. Closing it with
+**Cancel**, the ✕ at the top right or `Esc` sends nothing.
+
+- **Side by side** — the left side is **On the device** (with the time it was read, "read at …"),
+  the right side is **To send**. Changed lines are tinted on both sides, and the changed characters
+  inside them are marked. A line that exists on one side only leaves a hatched gap on the other. The
+  schedule file (`MT_SC`) shows days instead of line numbers.
+- **Change counts** — at the top are the numbers of `~` changed, `+` added and `−` removed lines (for
+  example "~… changed"). A line where only whitespace changed is marked "Whitespace only", with spaces
+  shown as `·` and tabs as `→`. A change to just the final line break or the BOM is marked too.
+- **Moving between changes** — the up and down arrows (**Previous change** / **Next change**) next to
+  "Change … of …" step through the changes.
+
+The dialog changes with the situation:
+
+- **The schedule file has format errors** — an orange warning "… lines cannot be read." appears, and
+  a red ✕ marks the day of each such line. The send button becomes **Send with errors**.
+- **Nothing changed** — the dialog says "Nothing has changed." and the focus starts on **Close**. To
+  write the file anyway, press **Send again anyway**.
+- **Over 2,047 bytes** — a red warning appears and the file cannot be sent. Shorten the contents and
+  open the dialog again.
+- **While sending** — the button reads **Sending…** and the dialog cannot be closed.
+- **On success** — the dialog closes and the **Save to device** button briefly shows a check mark.
+- **On failure** — the dialog stays open with the error (**Details** shows more). Check the cause,
+  then send again or **Cancel**. → [Save failed or save blocked](manual:troubleshooting#파일-저장-실패)
 
 > [!SINCE 1.1.20]
-> The favorite buttons and the motor settings editor are available since 1.1.20. In the same
-> version **Verify** and **Save to device** moved to the file name row in every file editor.
+> The favorite buttons, the motor settings and schedule editors and the Review changes dialog are
+> available since 1.1.20. In the same version **Verify** and **Save to device** moved to the file
+> name row in every file editor.
 
 ### Save blocked {#저장-차단됨}
 
