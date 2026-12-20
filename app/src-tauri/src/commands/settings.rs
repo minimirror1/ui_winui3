@@ -260,14 +260,23 @@ pub fn settings_patch(
     state: State<AppState>,
     patch: SettingsPatch,
 ) -> Result<AppSettingsDto, String> {
-    let mut settings = state.settings.lock().expect("settings mutex poisoned");
+    let (saved, time_zone_changed) = {
+        let mut settings = state.settings.lock().expect("settings mutex poisoned");
+        let time_zone_before = settings.ping_time_zone_id.clone();
 
-    // Patched and saved as a copy: a refused patch or a failed save leaves memory as it was.
-    update_and_save(&mut *settings, &state.settings_file, |s| {
-        apply_settings_patch(s, patch)
-    })
-    .map_err(|err| err.to_string())?;
-    Ok(AppSettingsDto::from(&*settings))
+        // Patched and saved as a copy: a refused patch or a failed save leaves memory as it was.
+        update_and_save(&mut *settings, &state.settings_file, |s| {
+            apply_settings_patch(s, patch)
+        })
+        .map_err(|err| err.to_string())?;
+        let changed = settings.ping_time_zone_id != time_zone_before;
+        (AppSettingsDto::from(&*settings), changed)
+    };
+    if time_zone_changed {
+        // Another zone can mean another date for the date overrides.
+        crate::commands::date_override::request_reconcile(&state);
+    }
+    Ok(saved)
 }
 
 /// The field-by-field half of [`settings_patch`], split out so a refused patch is testable without

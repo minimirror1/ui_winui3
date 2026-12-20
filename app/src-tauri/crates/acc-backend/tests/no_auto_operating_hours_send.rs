@@ -1,9 +1,12 @@
-//! Guard for "operating hours reach a device only when the operator presses a send button".
+//! Guard for "a weekly schedule reaches a device only when the operator presses a send button, and
+//! the only background write applies or restores a date override the operator registered".
 //!
 //! WinUI's `OperatingHoursAutoSyncService` pushed the store's schedule to the whole scan range at
 //! startup and again at every top of the hour. That behaviour was removed on purpose: a background
 //! SET_OPERATE_TIME write can overwrite a schedule an installer set on site, with nobody watching.
-//! The Operating Hours page's send buttons are the only way a schedule reaches a device now.
+//! The Operating Hours page's send buttons are the only way a weekly schedule reaches a device now.
+//! The one exception is the date-override worker (「날짜별 예외」), which writes without a click but only
+//! for an override the operator registered, down one audited chain of functions.
 //!
 //! The app crate cannot be built or tested on a host without the GUI system libraries, so these
 //! checks read the workspace sources from here, where they run wherever `cargo test -p acc-backend`
@@ -13,7 +16,11 @@
 //! * the auto-sync module, its countdown event and its wiring are gone, and nothing re-adds them;
 //! * only the protocol encoder and `commands/ops.rs` build a SET_OPERATE_TIME request, and no other
 //!   file names the `ops` module — `lib.rs` only inside the `generate_handler!` list that registers
-//!   its commands, `commands/mod.rs` only in `pub mod ops;`;
+//!   its commands, `commands/mod.rs` only in `pub mod ops;` — except
+//!   `commands/date_override/job.rs`, and that only inside `send_week`;
+//! * the date-override chain has one link at each step, each named by exactly one function:
+//!   `drain_queue` → `run_device_job` → `send_week` → `ops::send_one_device`, with an audit entry
+//!   before the send, after the answer and after the read-back, and a reason that names overrides;
 //! * inside `commands/ops.rs`, the send path — the two send commands, the range helper,
 //!   `send_one_device`, the encoder call and the command byte — is named only by the functions
 //!   listed in [`SEND_SITES`], never by the load, push, compare or read commands, so a send added
@@ -22,7 +29,7 @@
 //!   in [`CENSUS`], none of them in `commands/ops.rs`;
 //! * a device write carries all seven days or nothing: both send commands build their schedule
 //!   through the one builder that refuses an incomplete week, before they use the serial link;
-//! * the backend supervisor starts exactly the SSE and dashboard-sync services;
+//! * the backend supervisor starts exactly the SSE, dashboard-sync and date-override services;
 //! * the explicit send commands are still registered with Tauri, and no other `commands::ops`
 //!   command is;
 //! * the hourly SNTP clock sync is untouched.
@@ -40,6 +47,11 @@ use std::path::{Path, PathBuf};
 const SELF_PATH: &str = "crates/acc-backend/tests/no_auto_operating_hours_send.rs";
 
 const OPS: &str = "src/commands/ops.rs";
+const DATE_OVERRIDE: &str = "src/commands/date_override/mod.rs";
+const DATE_OVERRIDE_JOB: &str = "src/commands/date_override/job.rs";
+const DATE_OVERRIDE_HOST: &str = "src/commands/date_override/scheduler.rs";
+const DATE_OVERRIDE_WORKER: &str = "crates/acc-backend/src/date_override.rs";
+const DATE_OVERRIDE_MODEL: &str = "crates/acc-core/src/date_override/model.rs";
 const SERIALIZER: &str = "crates/acc-protocol/src/serializer.rs";
 const VIRTUAL_DEVICE: &str = "crates/acc-core/src/virtual_device.rs";
 
@@ -225,6 +237,11 @@ fn sources(include_tests: bool) -> Vec<Source> {
         "src/commands/mod.rs",
         OPS,
         "src/lib.rs",
+        DATE_OVERRIDE,
+        DATE_OVERRIDE_JOB,
+        DATE_OVERRIDE_HOST,
+        DATE_OVERRIDE_WORKER,
+        DATE_OVERRIDE_MODEL,
     ] {
         assert!(
             out.iter().any(|source| source.path == expected),
@@ -346,8 +363,10 @@ fn without_registration(sources: &[Source]) -> Vec<Source> {
 }
 
 /// Every way, file by file, the production sources let something other than the operator's two
-/// send commands reach a SET_OPERATE_TIME write. Empty means none. `commands/ops.rs` is allowed to
-/// hold the writers; which of its functions may call them is [`send_site_findings`]'s job.
+/// send commands and the date-override job reach a SET_OPERATE_TIME write. Empty means none.
+/// `commands/ops.rs` is allowed to hold the writers; which of its functions may call them is
+/// [`send_site_findings`]'s job. `date_override/job.rs` may call one of them; from where is
+/// [`date_override_findings`]'s.
 fn unattended_send_findings(production: &[Source]) -> Vec<String> {
     let reachable = without_registration(production);
     let mut findings = Vec::new();
@@ -374,20 +393,22 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
 
     // The write path inside `commands/ops.rs`, by name (`ops_send_to_device` also covers
     // `ops_send_to_device_range`, `send_schedule_to_device_range` its `_reporting` helper).
-    for entry_point in [
-        "ops_send_to_device",
-        "send_schedule_to_device_range",
-        "send_one_device",
-        "schedule_for_device_push",
+    for (entry_point, allowed) in [
+        ("ops_send_to_device", &[OPS][..]),
+        ("send_schedule_to_device_range", &[OPS][..]),
+        ("send_one_device", &[OPS, DATE_OVERRIDE_JOB][..]),
+        ("schedule_for_device_push", &[OPS][..]),
     ] {
-        for path in offenders(&reachable, entry_point, &[OPS]) {
+        for path in offenders(&reachable, entry_point, allowed) {
             findings.push(format!("{path} reaches `{entry_point}`"));
         }
     }
 
     // Whatever the path or alias, nothing else can call into `commands/ops.rs` without naming it.
     for source in &reachable {
-        if source.path != OPS && ops_module_mentions(&source.bare) > 0 {
+        if ![OPS, DATE_OVERRIDE_JOB].contains(&source.path.as_str())
+            && ops_module_mentions(&source.bare) > 0
+        {
             findings.push(format!("{} names the `ops` module", source.path));
         }
     }
@@ -419,14 +440,30 @@ const SEND_SITES: [(&str, &[&str]); 6] = [
     ("SetOperateTime", &["send_one_device"]),
 ];
 
-/// The commands that load, save to the server, compare or read, and so never write to a device.
-/// None of them may become a [`SEND_SITES`] entry, whatever else changes there.
-const READ_ONLY_COMMANDS: [&str; 5] = [
-    "ops_load_from_server",
-    "ops_push_to_server",
-    "ops_compare_device",
-    "ops_compare_device_range",
-    "device_get_operating_hours",
+/// The commands that load, save to the server, compare or read, and so never write to a device, and
+/// the file each is in. None of them may become a [`SEND_SITES`] entry, whatever else changes there.
+const READ_ONLY_COMMANDS: [(&str, &str); 8] = [
+    (OPS, "ops_load_from_server"),
+    (OPS, "ops_push_to_server"),
+    (OPS, "ops_compare_device"),
+    (OPS, "ops_compare_device_range"),
+    (OPS, "device_get_operating_hours"),
+    (OPS, "device_read_schedule_file"),
+    (DATE_OVERRIDE, "date_override_list"),
+    (DATE_OVERRIDE, "date_override_get_audit"),
+];
+
+/// The commands that edit the date overrides or ask the worker to look again. They change the book
+/// and wake the worker; none of them may touch the link itself.
+const DATE_OVERRIDE_TRIGGER_COMMANDS: [&str; 8] = [
+    "date_override_delete",
+    "date_override_reconcile_now",
+    "date_override_reinclude_device",
+    "date_override_resolve_conflict",
+    "date_override_retry_device",
+    "date_override_retry_failed",
+    "date_override_set_enabled",
+    "date_override_upsert",
 ];
 
 /// Offset of the `{` that opens the item whose head starts at `from` — a function signature, a
@@ -592,11 +629,190 @@ fn send_site_findings(production: &[Source]) -> Vec<String> {
             }
         }
     }
-    for command in READ_ONLY_COMMANDS {
-        if !functions.iter().any(|function| function.name == command) {
+    for (_, command) in READ_ONLY_COMMANDS.iter().filter(|(path, _)| *path == OPS) {
+        if !functions.iter().any(|function| function.name == *command) {
             findings.push(format!(
                 "{OPS}: `{command}` is gone — update READ_ONLY_COMMANDS"
             ));
+        }
+    }
+    findings
+}
+
+/// The date-override chain, from the worker's loop to the one send: who may name each step, and
+/// where. `run_device_job` is the step that audits.
+const DATE_OVERRIDE_CHAIN: [(&str, &[(&str, &str)]); 4] = [
+    ("drain_queue", &[(DATE_OVERRIDE_WORKER, "run")]),
+    ("run_device_job", &[(DATE_OVERRIDE_WORKER, "drain_queue")]),
+    (
+        "send_week",
+        &[
+            (DATE_OVERRIDE_WORKER, "run_device_job"),
+            (DATE_OVERRIDE_HOST, "send_week"),
+        ],
+    ),
+    ("send_one_device", &[(DATE_OVERRIDE_JOB, "send_week")]),
+];
+
+/// What a command or hook in `commands/date_override/mod.rs` would need in order to use the link.
+const LINK_NAMES: [&str; 4] = [
+    "live_service",
+    "live_serial",
+    "send_binary_query",
+    "send_binary_command",
+];
+
+fn source<'a>(production: &'a [Source], path: &str) -> &'a Source {
+    production
+        .iter()
+        .find(|source| source.path == path)
+        .unwrap_or_else(|| panic!("{path} was not found"))
+}
+
+/// Every way the date-override feature could write without going down its one audited chain, or for
+/// a reason that is not an override. Empty means none.
+fn date_override_findings(production: &[Source]) -> Vec<String> {
+    let mut findings = Vec::new();
+
+    // Each step is named once by each place that may, and nowhere else.
+    for (step, allowed) in DATE_OVERRIDE_CHAIN {
+        let mut named = Vec::new();
+        for source in production.iter().filter(|source| source.path != OPS) {
+            let code = without_test_blocks(&source.bare);
+            let functions = functions_in(&code);
+            for at in identifier_offsets(&code, step) {
+                // A definition, or a bodiless declaration in a trait, calls nothing.
+                if code[..at].trim_end().ends_with("fn") {
+                    continue;
+                }
+                let place = enclosing(&functions, at).unwrap_or("code outside any function");
+                let is_allowed = allowed.contains(&(source.path.as_str(), place));
+                let place = format!("{}: `{place}`", source.path);
+                if !is_allowed || named.contains(&place) {
+                    findings.push(format!("{place} names `{step}`"));
+                }
+                named.push(place);
+            }
+        }
+        for (path, function) in allowed {
+            if !named.contains(&format!("{path}: `{function}`")) {
+                findings.push(format!("{path}: `{function}` no longer names `{step}`"));
+            }
+        }
+    }
+
+    // `job.rs` takes the sender and the clock offset from `commands::ops`, inside `send_week`.
+    let job = without_test_blocks(&source(production, DATE_OVERRIDE_JOB).bare);
+    let functions = functions_in(&job);
+    let import = "use crate::commands::ops;";
+    for at in identifier_offsets(&job, "ops") {
+        let imported = job[..at + "ops;".len()].ends_with(import);
+        let call = job[at..].trim_start_matches("ops::");
+        let known = ["send_one_device(", "current_utc_offset_minutes("];
+        let allowed = enclosing(&functions, at) == Some("send_week")
+            && known.iter().any(|name| call.starts_with(name));
+        if !imported && !allowed {
+            findings.push(format!(
+                "{DATE_OVERRIDE_JOB} uses `ops` outside `send_week`"
+            ));
+        }
+    }
+
+    // Audited before the send, after its answer and after the read-back.
+    let worker = without_test_blocks(&source(production, DATE_OVERRIDE_WORKER).bare);
+    let job_body = functions_in(&worker)
+        .into_iter()
+        .find(|function| function.name == "run_device_job")
+        .map(|function| worker[function.body].to_owned())
+        .unwrap_or_default();
+    let order = [
+        "audit::record(",
+        "send_week(",
+        "audit::record(",
+        "read_schedule(",
+        "audit::record(",
+    ];
+    let mut rest = job_body.as_str();
+    for step in order {
+        match rest.find(step) {
+            Some(at) => rest = &rest[at + step.len()..],
+            None => {
+                findings.push(format!(
+                    "{DATE_OVERRIDE_WORKER}: `run_device_job` lost `{step}…)`"
+                ));
+                break;
+            }
+        }
+    }
+
+    // Every reason names the overrides behind the write.
+    let model = &source(production, DATE_OVERRIDE_MODEL).bare;
+    let reasons = model
+        .find("pub enum JobReason")
+        .and_then(|at| block_start(model, at))
+        .map(|open| &model[open + 1..block_end(model, open) - 1])
+        .unwrap_or_default();
+    let variants: Vec<String> = reasons.split_inclusive('}').map(compact).collect();
+    let mut names = Vec::new();
+    for variant in variants.iter().map(|v| v.trim_start_matches(',')) {
+        if variant.is_empty() {
+            continue;
+        }
+        let name: String = variant
+            .chars()
+            .take_while(|c| c.is_alphanumeric())
+            .collect();
+        if !variant.starts_with(&format!("{name}{{override_ids:Vec<String>")) {
+            findings.push(format!("`JobReason::{name}` does not name its overrides"));
+        }
+        names.push(name);
+    }
+    if names != ["Apply", "Restore", "Catchup", "ManualRetry", "Reconcile"] {
+        findings.push(format!("`JobReason` is now {names:?}"));
+    }
+
+    // The commands and hooks only change the book and wake the worker.
+    let commands = without_test_blocks(&source(production, DATE_OVERRIDE).bare);
+    for name in LINK_NAMES {
+        if !identifier_offsets(&commands, name).is_empty() {
+            findings.push(format!("{DATE_OVERRIDE} names `{name}`"));
+        }
+    }
+    let functions = functions_in(&commands);
+    let body = |name: &str| {
+        functions
+            .iter()
+            .find(|function| function.name == name)
+            .map(|function| &commands[function.body.clone()])
+    };
+    for command in DATE_OVERRIDE_TRIGGER_COMMANDS {
+        let wakes = |body: &str| {
+            ["edited(", "request_reconcile(", ".wake()"]
+                .iter()
+                .any(|call| body.contains(call))
+        };
+        match body(command) {
+            None => findings.push(format!("{DATE_OVERRIDE}: `{command}` is gone")),
+            Some(body) if !wakes(body) => {
+                findings.push(format!(
+                    "{DATE_OVERRIDE}: `{command}` never wakes the worker"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for (_, command) in READ_ONLY_COMMANDS
+        .iter()
+        .filter(|(path, _)| *path == DATE_OVERRIDE)
+    {
+        match body(command) {
+            None => findings.push(format!("{DATE_OVERRIDE}: `{command}` is gone")),
+            Some(body) if body.contains("book(") => {
+                findings.push(format!(
+                    "{DATE_OVERRIDE}: read-only `{command}` changes the book"
+                ));
+            }
+            Some(_) => {}
         }
     }
     findings
@@ -618,7 +834,9 @@ const WATCHED: [&str; 8] = [
 /// Where the app crate starts a task, a timer or a listener — the places a send could run with
 /// nobody pressing a button. `commands/ops.rs` is deliberately not in it. Adding a place is fine;
 /// it has to be a conscious change here, after checking the new code cannot reach
-/// `commands::ops` (the rules above already refuse it a way to name the module).
+/// `commands::ops` (the rules above already refuse it a way to name the module; only
+/// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
+/// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
 const CENSUS: [&str; 17] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
@@ -752,7 +970,7 @@ fn the_send_path_in_commands_ops_is_named_only_by_the_send_functions() {
 
     // However SEND_SITES changes, none of the commands that only load, save to the server,
     // compare or read may become one of its entries.
-    for command in READ_ONLY_COMMANDS {
+    for (_, command) in READ_ONLY_COMMANDS {
         for (identifier, allowed) in SEND_SITES {
             assert!(
                 !allowed.contains(&command),
@@ -760,6 +978,140 @@ fn the_send_path_in_commands_ops_is_named_only_by_the_send_functions() {
             );
         }
     }
+}
+
+/// The date-override job is the one thing that writes operating hours in the background: the steps
+/// from the worker's loop to the send are named only by each other, the send is audited before and
+/// after, and no command or hook of the feature touches the link.
+#[test]
+fn the_date_override_job_is_the_only_background_sender() {
+    assert_eq!(
+        date_override_findings(&sources(false)),
+        Vec::<String>::new(),
+        "the date-override feature can write outside its one audited chain"
+    );
+}
+
+/// `JobReason` has exactly the five reasons of the design, each naming the overrides behind it, and
+/// the mutants of it — a reason without overrides, one more reason — are caught.
+#[test]
+fn every_background_send_has_an_override_reason() {
+    let production = sources(false);
+    let mutate = |from: &str, to: &str| {
+        date_override_findings(&mutant(&production, DATE_OVERRIDE_MODEL, |code| {
+            // One spelling, whatever way rustfmt wraps the variants.
+            let code = code.split_whitespace().collect::<Vec<_>>().join(" ");
+            let code = code.replace(", }", " }");
+            let at = code.find("pub enum JobReason").expect("JobReason");
+            format!("{}{}", &code[..at], replacing(&code[at..], from, to))
+        }))
+    };
+    for (from, to) in [
+        ("Apply {", "Other { note: String }, Apply {"),
+        ("Apply {", "Other { override_ids: Vec<String> }, Apply {"),
+        (
+            "Catchup { override_ids: Vec<String> }",
+            "Catchup { note: String }",
+        ),
+        (
+            "Reconcile { override_ids: Vec<String> }",
+            "Reconcile { override_ids: Vec<String> }, Other",
+        ),
+    ] {
+        assert!(!mutate(from, to).is_empty(), "{to} is not caught");
+    }
+}
+
+/// The date-override commands `lib.rs` registers: the triggers and the two reads, nothing else.
+#[test]
+fn the_date_override_commands_are_registered() {
+    let mut registered: Vec<String> =
+        registered_commands(&split_handler_list(&read_code("src/lib.rs")).1)
+            .iter()
+            .filter_map(|entry| entry.strip_prefix("commands::date_override::"))
+            .map(str::to_owned)
+            .collect();
+    registered.sort();
+    let mut expected: Vec<&str> = DATE_OVERRIDE_TRIGGER_COMMANDS.to_vec();
+    expected.extend(
+        READ_ONLY_COMMANDS
+            .iter()
+            .filter(|(path, _)| *path == DATE_OVERRIDE)
+            .map(|(_, c)| *c),
+    );
+    expected.sort_unstable();
+    assert_eq!(registered, expected);
+}
+
+/// A send slipped into the date-override feature outside its chain is caught, whoever makes it.
+#[test]
+fn the_date_override_rules_fail_on_a_send_outside_the_chain() {
+    let production = sources(false);
+    const SEND: &str = "let _ = ops::send_one_device(&mut service, 1, &schedule, 0).await;";
+    type Edit = fn(&str) -> String;
+    let cases: [(&str, &str, Edit); 9] = [
+        (
+            "the scheduler calls the writer itself",
+            DATE_OVERRIDE_HOST,
+            |code| at_top_of(code, "run", SEND),
+        ),
+        ("a second send in the job", DATE_OVERRIDE_JOB, |code| {
+            at_top_of(code, "send_week", SEND)
+        }),
+        ("another function in job.rs", DATE_OVERRIDE_JOB, |code| {
+            format!("{code}\nasync fn extra() {{ {SEND} }}\n")
+        }),
+        (
+            "job.rs uses another ops function",
+            DATE_OVERRIDE_JOB,
+            |code| at_top_of(code, "send_week", "ops::ops_load_from_server(state).await;"),
+        ),
+        ("a command sends", DATE_OVERRIDE, |code| {
+            at_top_of(
+                code,
+                "date_override_upsert",
+                "job::send_week(&state, 1, &schedule).await;",
+            )
+        }),
+        (
+            "a read command asks for a pass through the book",
+            DATE_OVERRIDE,
+            |code| {
+                at_top_of(
+                    code,
+                    "date_override_list",
+                    "state.date_overrides.book().request(t, &at, 0);",
+                )
+            },
+        ),
+        ("a second caller of the job", DATE_OVERRIDE_WORKER, |code| {
+            at_top_of(
+                code,
+                "reconcile",
+                "self.run_device_job(host, 1, cancel).await;",
+            )
+        }),
+        ("the pass sends directly", DATE_OVERRIDE_WORKER, |code| {
+            at_top_of(code, "reconcile", "host.send_week(1, schedule).await;")
+        }),
+        (
+            "the send is no longer audited",
+            DATE_OVERRIDE_WORKER,
+            |code| replacing(code, "audit::record(", "drop(("),
+        ),
+    ];
+    for (name, path, edit) in cases {
+        let mutated = mutant(&production, path, edit);
+        assert!(
+            !date_override_findings(&mutated).is_empty(),
+            "{name}: no rule flags it"
+        );
+    }
+    // A device or background module that reaches for the feature's sender is caught too.
+    let mutated = mutant(&production, "src/background.rs", |code| {
+        format!("{code}\nfn extra() {{ date_override::job::send_week(); }}\n")
+    });
+    assert!(!date_override_findings(&mutated).is_empty());
 }
 
 /// The function table the rule above stands on: braces in a closure or a parameter pattern, and a
@@ -900,10 +1252,10 @@ fn every_operating_hours_write_validates_the_days_first() {
     );
 }
 
-/// The supervisor is handed exactly the SSE and dashboard-sync tasks. A third service has to be a
-/// conscious change to this test, not a side effect.
+/// The supervisor is handed exactly the SSE, dashboard-sync and date-override tasks. Another service
+/// has to be a conscious change to this test, not a side effect.
 #[test]
-fn the_backend_supervisor_starts_exactly_the_sse_and_dashboard_services() {
+fn the_backend_supervisor_starts_exactly_the_sse_dashboard_and_date_override_services() {
     let background = compact(&read_code("src/background.rs"));
 
     assert_eq!(
@@ -916,15 +1268,16 @@ fn the_backend_supervisor_starts_exactly_the_sse_and_dashboard_services() {
 
     assert_eq!(
         background[start..end].trim_end_matches(','),
-        "sse_task,dashboard_task"
+        "sse_task,dashboard_task,date_override_task"
     );
 }
 
 /// The `commands::ops` commands `lib.rs` registers. The send buttons call the two `ops_send_*`;
 /// unregistering either would leave the page with no way to write a schedule. A new entry is a new
 /// thing the page can call, which no rule above knows by name, so it has to be a conscious change.
-const OPS_COMMANDS: [&str; 7] = [
+const OPS_COMMANDS: [&str; 8] = [
     "device_get_operating_hours",
+    "device_read_schedule_file",
     "ops_compare_device",
     "ops_compare_device_range",
     "ops_load_from_server",
@@ -1177,13 +1530,14 @@ fn the_send_site_rule_names_the_function_a_send_was_added_to() {
     );
 
     // Each command that only loads, saves to the server, compares or reads, made to write a device.
-    for command in READ_ONLY_COMMANDS {
-        let mutated = mutant(&production, OPS, |code| at_top_of(code, command, SEND_ONE));
+    for (path, command) in READ_ONLY_COMMANDS {
+        let mutated = mutant(&production, path, |code| at_top_of(code, command, SEND_ONE));
         let expected = format!("`{command}` names `send_one_device`");
 
         assert!(
             send_site_findings(&mutated)
                 .iter()
+                .chain(&date_override_findings(&mutated))
                 .any(|finding| finding.contains(&expected)),
             "{command} writes a schedule and no finding says {expected}"
         );

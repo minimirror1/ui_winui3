@@ -62,12 +62,33 @@ pub fn compare_device_schedule(
     device: &OperatingHoursDeviceSchedule,
     expected_offset_minutes: i32,
 ) -> CompareResult {
+    let (day_status, days) = compare_device_days(server_days, &device.days);
+    let timezone_offset_mismatch = device.timezone_offset_minutes != expected_offset_minutes;
+
+    CompareResult {
+        status: if timezone_offset_mismatch {
+            CompareStatus::Diff
+        } else {
+            day_status
+        },
+        days,
+        device_timezone_offset_minutes: device.timezone_offset_minutes,
+        expected_timezone_offset_minutes: expected_offset_minutes,
+        timezone_offset_mismatch,
+    }
+}
+
+/// The per-day half of [`compare_device_schedule`], for a device schedule that carries no UTC
+/// offset — one read from `Setting/MT_SC.TXT` ([`crate::mt_sc`]).
+pub fn compare_device_days(
+    server_days: &[OperatingHoursDay],
+    device_days: &[OperatingHoursDay],
+) -> (CompareStatus, Vec<CompareDay>) {
     let days: Vec<CompareDay> = server_days
         .iter()
         .map(|server| {
             let key = normalize_day(&server.day_of_week);
-            let device_day = device
-                .days
+            let device_day = device_days
                 .iter()
                 .find(|day| normalize_day(&day.day_of_week) == key);
             let diff_fields = device_day.map_or_else(
@@ -90,20 +111,12 @@ pub fn compare_device_schedule(
         })
         .collect();
 
-    let timezone_offset_mismatch = device.timezone_offset_minutes != expected_offset_minutes;
-    let status = if timezone_offset_mismatch || days.iter().any(|day| day.is_diff) {
+    let status = if days.iter().any(|day| day.is_diff) {
         CompareStatus::Diff
     } else {
         CompareStatus::Match
     };
-
-    CompareResult {
-        status,
-        days,
-        device_timezone_offset_minutes: device.timezone_offset_minutes,
-        expected_timezone_offset_minutes: expected_offset_minutes,
-        timezone_offset_mismatch,
-    }
+    (status, days)
 }
 
 /// One minute-based comparison (`docs/migration-status.md` row 231). A closed-flag mismatch is

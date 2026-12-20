@@ -18,7 +18,7 @@ describe("CompareDialog", () => {
     const results: OperatingHoursCompareResultDto[] = [
       { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
       { deviceId: 2, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
-      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 3, status: "error", days: [], message: "MT_SC.TXT failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
 
@@ -32,7 +32,7 @@ describe("CompareDialog", () => {
     const results: OperatingHoursCompareResultDto[] = [
       { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
       { deviceId: 2, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
-      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 3, status: "error", days: [], message: "MT_SC.TXT failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
 
@@ -64,7 +64,7 @@ describe("CompareDialog", () => {
     const results: OperatingHoursCompareResultDto[] = [
       { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
       { deviceId: 2, status: "diff", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
-      { deviceId: 3, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 3, status: "error", days: [], message: "MT_SC.TXT failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     useOperatingHoursStore.setState({ compareOpen: true, compareIsBatch: true, compareResults: results });
 

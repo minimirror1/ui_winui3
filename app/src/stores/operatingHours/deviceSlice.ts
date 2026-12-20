@@ -1,4 +1,4 @@
-import { deviceGetOperatingHours, opsCompareDevice, opsSendToDevice } from "@/ipc/operatingHours";
+import { deviceReadScheduleFile, opsCompareDevice, opsSendToDevice } from "@/ipc/operatingHours";
 import { OPS_DAY_META } from "@/routes/operating-hours/dayMeta";
 import { classifyDeviceReadFailure } from "@/routes/operating-hours/opsErrorKey";
 import { forgetDeviceRead, isLatestDeviceRead, leftSince, nextDeviceReadSeq } from "./guards";
@@ -74,7 +74,7 @@ export const createDeviceSlice: OpsSlice<
   },
 
   /**
-   * GET_OPERATE_TIME for the selected device — a read, never a write; what the "Re-read device"
+   * Reads the selected device's `Setting/MT_SC.TXT` — a read, never a write; what the "Re-read device"
    * button and the read-back after a send both run.
    */
   loadCurrentDevice: async () => {
@@ -95,11 +95,11 @@ export const createDeviceSlice: OpsSlice<
       return true;
     };
     try {
-      const result = await deviceGetOperatingHours(deviceId);
+      const result = await deviceReadScheduleFile(deviceId);
       if (isStale()) {
         return;
       }
-      if (!result.success || !result.schedule) {
+      if (!result.success) {
         set({
           deviceReading: false,
           deviceReadAt: Date.now(),
@@ -111,7 +111,7 @@ export const createDeviceSlice: OpsSlice<
         return;
       }
 
-      const byKey = new Map(result.schedule.days.map((day) => [day.dayOfWeek, day]));
+      const byKey = new Map(result.days.map((day) => [day.dayOfWeek, day]));
       const serverDays = get().serverDays;
       let anyDiff = false;
       let anyData = false;

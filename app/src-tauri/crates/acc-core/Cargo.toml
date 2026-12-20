@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 acc-protocol = { path = "../acc-protocol" }
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 # No credential-store feature, so `keyring` falls back to its platform-independent *mock* store.
 # That keeps Linux CI building and lets `secret.rs` tests run, while the Windows target below

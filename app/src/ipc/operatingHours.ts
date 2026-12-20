@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { invoke as invokeWithToast } from "./invoke";
+import type { DeviceScheduleFileDto } from "./DeviceScheduleFileDto";
 import type { OperatingHoursCompareResultDto } from "./OperatingHoursCompareResultDto";
 import type { OperatingHoursDayDto } from "./OperatingHoursDayDto";
 import type { OperatingHoursDeviceReadDto } from "./OperatingHoursDeviceReadDto";
@@ -18,7 +19,15 @@ export function opsPushToServer(days: OperatingHoursDayDto[]): Promise<Operating
   return invokeWithToast<OperatingHoursLoadResultDto>("ops_push_to_server", { days });
 }
 
-/** `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME. */
+/** The schedule a device has stored — GetFile on `Setting/MT_SC.TXT`. A read, never a write. */
+export function deviceReadScheduleFile(deviceId: number): Promise<DeviceScheduleFileDto> {
+  return invoke<DeviceScheduleFileDto>("device_read_schedule_file", { deviceId });
+}
+
+/**
+ * `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME, for diagnostics only: the first call
+ * after a device boots always fails. Use {@link deviceReadScheduleFile} to learn what is stored.
+ */
 export function deviceGetOperatingHours(deviceId: number): Promise<OperatingHoursDeviceReadDto> {
   return invoke<OperatingHoursDeviceReadDto>("device_get_operating_hours", { deviceId });
 }

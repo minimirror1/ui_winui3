@@ -4,14 +4,14 @@ import i18n from "@/i18n";
 import enJson from "@/i18n/en.json";
 import koJson from "@/i18n/ko.json";
 import {
-  deviceGetOperatingHours,
+  deviceReadScheduleFile,
   opsCompareDevice,
   opsCompareDeviceRange,
   opsLoadFromServer,
   opsSendToDevice,
   opsSendToDeviceRange,
 } from "@/ipc/operatingHours";
-import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceReadDto";
+import type { DeviceScheduleFileDto } from "@/ipc/DeviceScheduleFileDto";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
@@ -25,7 +25,7 @@ import { DevicePane } from "./DevicePane";
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn(),
   opsPushToServer: vi.fn(),
-  deviceGetOperatingHours: vi.fn(),
+  deviceReadScheduleFile: vi.fn(),
   opsSendToDevice: vi.fn(),
   opsSendToDeviceRange: vi.fn(),
   opsCompareDevice: vi.fn(),
@@ -402,7 +402,7 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
 
   /** The read-back after a send finishes, so no store update lands after the test ends. */
   async function readBackSettled() {
-    await waitFor(() => expect(deviceGetOperatingHours).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(deviceReadScheduleFile).toHaveBeenCalledWith(3));
     await waitFor(() => expect(useOperatingHoursStore.getState().deviceReading).toBe(false));
   }
 
@@ -410,11 +410,11 @@ describe("DevicePane — explicit manual schedule send (the only way a schedule 
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
     vi.mocked(opsCompareDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockReset();
     // The device does not answer the read-back, which keeps the badge logic out of these tests.
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({
       success: false,
-      schedule: null,
+      days: [],
       message: "no response",
     });
     useOperatingHoursStore.getState().reset();
@@ -667,7 +667,7 @@ describe("DevicePane — send buttons wait for a loaded server schedule", () => 
     vi.mocked(opsLoadFromServer).mockReset();
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockReset();
     useOperatingHoursStore.getState().reset();
   });
 
@@ -732,7 +732,7 @@ describe("DevicePane — send buttons wait for a loaded server schedule", () => 
 
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
-    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(deviceReadScheduleFile).not.toHaveBeenCalled();
   });
 
   it("leaves the compare buttons alone — they only read from devices", () => {
@@ -854,8 +854,8 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
     vi.mocked(opsLoadFromServer).mockReset();
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
     useOperatingHoursStore.getState().reset();
   });
 
@@ -908,7 +908,7 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
 
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
-    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(deviceReadScheduleFile).not.toHaveBeenCalled();
   });
 
   it("leaves the compare buttons and the re-read alone — they only read from devices", () => {
@@ -1001,7 +1001,7 @@ describe("DevicePane — send buttons wait for rows that mean what they show", (
 });
 
 /**
- * "장치 값 다시 읽기" — an on-demand GET_OPERATE_TIME of the selected device. It reads and nothing
+ * "장치 값 다시 읽기" — an on-demand MT_SC.TXT of the selected device. It reads and nothing
  * else: no send command is reachable from it, even while the send buttons are on.
  */
 describe("DevicePane — re-reading the device's stored schedule", () => {
@@ -1009,33 +1009,29 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
   const LAST_READ = /마지막 읽기/;
 
   /** A device open 09:00–22:00 all week — the store's initial server rows, so it reads as a match. */
-  const STORED: OperatingHoursDeviceReadDto = {
+  const STORED: DeviceScheduleFileDto = {
     success: true,
     message: "OK",
-    schedule: {
-      timezoneOffsetMinutes: 540,
-      checksum: 1,
-      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
-        dayOfWeek,
-        openMinutes: 540,
-        closeMinutes: 1320,
-      })),
-    },
+    days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+      dayOfWeek,
+      openMinutes: 540,
+      closeMinutes: 1320,
+    })),
   };
-  const NO_RESPONSE: OperatingHoursDeviceReadDto = {
+  const NO_RESPONSE: DeviceScheduleFileDto = {
     success: false,
-    schedule: null,
+    days: [],
     message: "No response from device.",
   };
-  const DEVICE_ERROR: OperatingHoursDeviceReadDto = {
+  const DEVICE_ERROR: DeviceScheduleFileDto = {
     success: false,
-    schedule: null,
+    days: [],
     message: "Device did not recognize the command.",
   };
-  const NOT_STORED: OperatingHoursDeviceReadDto = {
+  const NOT_STORED: DeviceScheduleFileDto = {
     success: true,
     message: "OK",
-    schedule: { timezoneOffsetMinutes: 540, checksum: 0, days: [] },
+    days: [],
   };
 
   const rereadButton = () => screen.getByRole("button", { name: REREAD });
@@ -1044,7 +1040,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
   const badge = (container: HTMLElement) => container.querySelector(".rounded-full");
 
   beforeEach(() => {
-    vi.mocked(deviceGetOperatingHours).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockReset();
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
     useOperatingHoursStore.getState().reset();
@@ -1073,13 +1069,13 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     expect(spinner()).toBeInTheDocument();
     expect(spinner()).not.toHaveClass("animate-spin");
     // Opening the pane reads nothing, and there is no time to show yet.
-    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(deviceReadScheduleFile).not.toHaveBeenCalled();
     expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("reads the selected device once, by its ID, and sends nothing — with the send buttons on", async () => {
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue(STORED);
     render(<DevicePane />);
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /전체 전송$/ })).toBeEnabled();
@@ -1087,8 +1083,8 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     fireEvent.click(rereadButton());
 
     expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
-    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
-    expect(deviceGetOperatingHours).toHaveBeenCalledWith(3);
+    expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
+    expect(deviceReadScheduleFile).toHaveBeenCalledWith(3);
     expect(opsSendToDevice).not.toHaveBeenCalled();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
     // What the device returned is on screen.
@@ -1098,7 +1094,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
 
   it("is not tied to the send gate: it reads even though the server schedule failed to load", async () => {
     useOperatingHoursStore.setState({ loadStatus: "error", schedule: null });
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue(STORED);
     render(<DevicePane />);
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
 
@@ -1106,15 +1102,15 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     fireEvent.click(rereadButton());
 
     expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
-    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
     // The read did not unlock the send buttons.
     expect(screen.getByRole("button", { name: /이 장치에 보내기$/ })).toBeDisabled();
     expect(opsSendToDevice).not.toHaveBeenCalled();
   });
 
   it("while the read is under way: disabled, busy and spinning, and a second press starts nothing", async () => {
-    const pending = deferred<OperatingHoursDeviceReadDto>();
-    vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+    const pending = deferred<DeviceScheduleFileDto>();
+    vi.mocked(deviceReadScheduleFile).mockReturnValueOnce(pending.promise);
     render(<DevicePane />);
 
     fireEvent.click(rereadButton());
@@ -1123,7 +1119,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     expect(rereadButton()).toHaveAttribute("aria-busy", "true");
     expect(pendingSpinner()).not.toBeNull();
     fireEvent.click(rereadButton());
-    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       pending.resolve(STORED);
@@ -1152,7 +1148,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       // Only the button whose action runs spins (t19-c15b); this one is just blocked.
       expect(pendingSpinner()).toBeNull();
       fireEvent.click(rereadButton());
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
 
       act(() => {
         useOperatingHoursStore.setState({
@@ -1203,9 +1199,9 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       },
     ])("$reason", async ({ answer, text, title, badgeText, role }) => {
       if (answer instanceof Error) {
-        vi.mocked(deviceGetOperatingHours).mockRejectedValue(answer);
+        vi.mocked(deviceReadScheduleFile).mockRejectedValue(answer);
       } else {
-        vi.mocked(deviceGetOperatingHours).mockResolvedValue(answer);
+        vi.mocked(deviceReadScheduleFile).mockResolvedValue(answer);
       }
       const { container } = render(<DevicePane />);
 
@@ -1228,7 +1224,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     });
 
     it("never calls nothing-stored 'no response', and never calls an answer 'no response'", async () => {
-      vi.mocked(deviceGetOperatingHours)
+      vi.mocked(deviceReadScheduleFile)
         .mockResolvedValueOnce(NOT_STORED)
         .mockResolvedValueOnce(DEVICE_ERROR);
       render(<DevicePane />);
@@ -1248,7 +1244,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       await act(async () => {
         await i18n.changeLanguage("en");
       });
-      vi.mocked(deviceGetOperatingHours)
+      vi.mocked(deviceReadScheduleFile)
         .mockResolvedValueOnce(NO_RESPONSE)
         .mockResolvedValueOnce(DEVICE_ERROR)
         .mockResolvedValueOnce(NOT_STORED);
@@ -1279,7 +1275,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     });
 
     it("replaces the error with the schedule once a later read finds one", async () => {
-      vi.mocked(deviceGetOperatingHours)
+      vi.mocked(deviceReadScheduleFile)
         .mockResolvedValueOnce(NO_RESPONSE)
         .mockResolvedValueOnce(STORED);
       const { container } = render(<DevicePane />);
@@ -1299,7 +1295,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     it("shows when the last read finished, in local time — for a read that failed as well", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(2026, 10, 9, 14, 3, 7));
-      vi.mocked(deviceGetOperatingHours)
+      vi.mocked(deviceReadScheduleFile)
         .mockResolvedValueOnce(STORED)
         .mockResolvedValueOnce(NO_RESPONSE);
       render(<DevicePane />);
@@ -1320,7 +1316,7 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
       });
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(2026, 10, 9, 9, 8, 7));
-      vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+      vi.mocked(deviceReadScheduleFile).mockResolvedValue(STORED);
       render(<DevicePane />);
 
       fireEvent.click(screen.getByRole("button", { name: "Re-read device" }));
@@ -1329,17 +1325,17 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
     });
 
     it("is forgotten, with the rows and the badge, when another device is selected — before its read lands", async () => {
-      vi.mocked(deviceGetOperatingHours).mockResolvedValueOnce(STORED);
+      vi.mocked(deviceReadScheduleFile).mockResolvedValueOnce(STORED);
       render(<DevicePane />);
       fireEvent.click(rereadButton());
       expect(await screen.findByText(LAST_READ)).toBeInTheDocument();
       expect(screen.getAllByText("09:00")).toHaveLength(7);
-      const pending = deferred<OperatingHoursDeviceReadDto>();
-      vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+      const pending = deferred<DeviceScheduleFileDto>();
+      vi.mocked(deviceReadScheduleFile).mockReturnValueOnce(pending.promise);
 
       fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
 
-      expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(4);
+      expect(deviceReadScheduleFile).toHaveBeenLastCalledWith(4);
       expect(screen.getByLabelText("읽을 장치 ID")).toHaveValue("4");
       expect(screen.queryByText(LAST_READ)).not.toBeInTheDocument();
       expect(screen.queryByText("09:00")).not.toBeInTheDocument();
@@ -1355,8 +1351,8 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
   });
 
   it("ignores an answer that comes back after the range moved the selection to another device", async () => {
-    const pending = deferred<OperatingHoursDeviceReadDto>();
-    vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+    const pending = deferred<DeviceScheduleFileDto>();
+    vi.mocked(deviceReadScheduleFile).mockReturnValueOnce(pending.promise);
     render(<DevicePane />);
     fireEvent.click(rereadButton());
     await waitFor(() => expect(rereadButton()).toBeDisabled());
@@ -1403,24 +1399,20 @@ describe("DevicePane — re-reading the device's stored schedule", () => {
 /**
  * The device to read is picked from a native select of the ID range this pane shows — the range
  * "Send to all" and "Compare all" walk — and ‹ › step through the same list. Picking an ID is a
- * read (GET_OPERATE_TIME) and nothing else, whatever state the send buttons are in. The select
+ * read (MT_SC.TXT) and nothing else, whatever state the send buttons are in. The select
  * goes through the shared `<Select>`, so `test/native-controls.test.ts` and
  * `test/theme-contrast.test.ts` already hold its popup colors in both themes.
  */
 describe("DevicePane — device ID select", () => {
   /** A device open 09:00–22:00 all week — the store's initial server rows, so it reads as a match. */
-  const STORED: OperatingHoursDeviceReadDto = {
+  const STORED: DeviceScheduleFileDto = {
     success: true,
     message: "OK",
-    schedule: {
-      timezoneOffsetMinutes: 540,
-      checksum: 1,
-      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
-        dayOfWeek,
-        openMinutes: 540,
-        closeMinutes: 1320,
-      })),
-    },
+    days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+      dayOfWeek,
+      openMinutes: 540,
+      closeMinutes: 1320,
+    })),
   };
   /** Every IPC that is not the read — none of them may be reached from the select. */
   const NOT_THE_READ = [opsSendToDevice, opsSendToDeviceRange, opsCompareDevice, opsCompareDeviceRange];
@@ -1434,8 +1426,8 @@ describe("DevicePane — device ID select", () => {
     waitFor(() => expect(useOperatingHoursStore.getState().deviceReading).toBe(false));
 
   beforeEach(() => {
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue(STORED);
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue(STORED);
     for (const ipc of NOT_THE_READ) {
       vi.mocked(ipc).mockReset();
     }
@@ -1465,7 +1457,7 @@ describe("DevicePane — device ID select", () => {
     expect(idSelect()).toHaveValue("3");
     expect(idSelect()).toBeEnabled();
     // Opening the pane reads nothing.
-    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(deviceReadScheduleFile).not.toHaveBeenCalled();
   });
 
   it("pads every ID to three digits and lists all 254 a device can have", () => {
@@ -1512,15 +1504,15 @@ describe("DevicePane — device ID select", () => {
 
     fireEvent.change(idSelect(), { target: { value: "4" } });
 
-    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
-    expect(deviceGetOperatingHours).toHaveBeenCalledWith(4);
+    expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
+    expect(deviceReadScheduleFile).toHaveBeenCalledWith(4);
     expect(useOperatingHoursStore.getState().currentDeviceId).toBe(4);
     expect(idSelect()).toHaveValue("4");
     expect(await screen.findByText(/마지막 읽기/)).toBeInTheDocument();
     // What the device returned is on screen, under the ID that was picked.
     expect(screen.getAllByText("09:00")).toHaveLength(7);
     expect(screen.getByText("일치")).toBeInTheDocument();
-    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
+    expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
     for (const ipc of NOT_THE_READ) {
       expect(ipc).not.toHaveBeenCalled();
     }
@@ -1530,24 +1522,24 @@ describe("DevicePane — device ID select", () => {
     render(<DevicePane />);
 
     expect(idSelect()).toHaveValue("3");
-    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(deviceReadScheduleFile).not.toHaveBeenCalled();
     for (const ipc of NOT_THE_READ) {
       expect(ipc).not.toHaveBeenCalled();
     }
   });
 
   it("drops the previous device's rows at once, is off while the read runs, then frees up", async () => {
-    vi.mocked(deviceGetOperatingHours).mockResolvedValueOnce(STORED);
+    vi.mocked(deviceReadScheduleFile).mockResolvedValueOnce(STORED);
     render(<DevicePane />);
     fireEvent.click(screen.getByRole("button", { name: /장치 값 다시 읽기$/ }));
     expect(await screen.findByText(/마지막 읽기/)).toBeInTheDocument();
     expect(screen.getAllByText("09:00")).toHaveLength(7);
-    const pending = deferred<OperatingHoursDeviceReadDto>();
-    vi.mocked(deviceGetOperatingHours).mockReturnValueOnce(pending.promise);
+    const pending = deferred<DeviceScheduleFileDto>();
+    vi.mocked(deviceReadScheduleFile).mockReturnValueOnce(pending.promise);
 
     fireEvent.change(idSelect(), { target: { value: "2" } });
 
-    expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(2);
+    expect(deviceReadScheduleFile).toHaveBeenLastCalledWith(2);
     expect(idSelect()).toHaveValue("2");
     expect(idSelect()).toBeDisabled();
     expect(screen.queryByText("09:00")).not.toBeInTheDocument();
@@ -1560,7 +1552,7 @@ describe("DevicePane — device ID select", () => {
 
     await waitFor(() => expect(idSelect()).toBeEnabled());
     expect(screen.getAllByText("09:00")).toHaveLength(7);
-    expect(deviceGetOperatingHours).toHaveBeenCalledTimes(2);
+    expect(deviceReadScheduleFile).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -1611,7 +1603,7 @@ describe("DevicePane — device ID select", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "다음 장치" }));
     expect(idSelect()).toHaveValue("3");
-    expect(deviceGetOperatingHours).toHaveBeenLastCalledWith(3);
+    expect(deviceReadScheduleFile).toHaveBeenLastCalledWith(3);
     await readSettled();
   });
 
@@ -1626,7 +1618,7 @@ describe("DevicePane — device ID select", () => {
       fireEvent.change(rangeInput("from"), { target: { value: "3" } });
       expect(optionLabels()).toEqual(["#03", "#04", "#05", "#06"]);
       expect(idSelect()).toHaveValue("3");
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
     });
 
     it("a range that leaves the selected device out moves the selection into it — and reads nothing", () => {
@@ -1638,7 +1630,7 @@ describe("DevicePane — device ID select", () => {
       expect(optionLabels()).toEqual(["#05", "#06", "#07", "#08"]);
       expect(useOperatingHoursStore.getState().currentDeviceId).toBe(5);
       expect(idSelect()).toHaveValue("5");
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
     });
 
     it("never shows another device than the selected one while the range is half-typed", () => {
@@ -1924,7 +1916,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
   );
 
   async function readBackSettled(deviceId = 3) {
-    await waitFor(() => expect(deviceGetOperatingHours).toHaveBeenCalledWith(deviceId));
+    await waitFor(() => expect(deviceReadScheduleFile).toHaveBeenCalledWith(deviceId));
     await waitFor(() => expect(useOperatingHoursStore.getState().deviceReading).toBe(false));
   }
 
@@ -1932,8 +1924,8 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
     vi.mocked(opsCompareDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
     useOperatingHoursStore.getState().reset();
     useOperatingHoursStore.setState({
       loadStatus: "loaded",
@@ -2006,7 +1998,7 @@ describe("DevicePane — device write safety and results (v2 R5)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(button).toHaveFocus();
     expect(opsSendToDeviceRange).not.toHaveBeenCalled();
-    expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+    expect(deviceReadScheduleFile).not.toHaveBeenCalled();
   });
 
   it("treats Escape as 취소", () => {

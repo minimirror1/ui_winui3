@@ -635,6 +635,7 @@ pub async fn device_scan(
     // the device-status polling loop (re)starts against it.
     state.device_roster.replace(found);
     crate::polling::ensure_status_polling(&app);
+    crate::commands::date_override::request_reconcile(&state);
 
     Ok(DeviceScanResultDto {
         devices,
@@ -744,9 +745,13 @@ pub async fn device_motion_ctrl(
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
     let device_id = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
-
     let action = parse_motion_action(&action)?;
+    if action == BinaryMotionAction::Stop {
+        // "전체 정지" is one Stop per device. Ahead of the port lock, so the date-override worker
+        // lets go after the command it has on the wire.
+        state.date_overrides.hold();
+    }
+    let mut service = live_service(&state).await?;
 
     service
         .motion_ctrl(device_id, action, time_seconds)

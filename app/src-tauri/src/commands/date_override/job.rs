@@ -1,0 +1,46 @@
+//! The date-override worker's SET_OPERATE_TIME.
+//!
+//! **The only place outside `commands::ops` that sends operating hours to a device.** The worker
+//! calls it from one function (`acc_backend::date_override::DateOverrideService::run_device_job`),
+//! which writes an audit entry before the send, after the answer and after the read-back; the retry
+//! rules live there too. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` pins the chain.
+
+use std::time::Instant;
+
+use acc_core::date_override::SetOutcome;
+use acc_protocol::operating_hours::OperatingHoursSchedule;
+
+use crate::commands::device::live_service;
+use crate::commands::ops;
+use crate::state::AppState;
+
+/// One send over the connection the Connection section holds. The port is borrowed for this one
+/// command only.
+pub(crate) async fn send_week(
+    state: &AppState,
+    device_id: u8,
+    schedule: &OperatingHoursSchedule,
+) -> SetOutcome {
+    let mut service = match live_service(state).await {
+        Ok(service) => service,
+        Err(message) => {
+            return SetOutcome {
+                ok: false,
+                checksum: 0,
+                message,
+                rtt_ms: 0,
+                at: state.time.utc_now(),
+            }
+        }
+    };
+    let utc_offset_minutes = ops::current_utc_offset_minutes(state);
+    let started = Instant::now();
+    let result = ops::send_one_device(&mut service, device_id, schedule, utc_offset_minutes).await;
+    SetOutcome {
+        ok: result.success,
+        checksum: result.checksum,
+        message: result.message,
+        rtt_ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
+        at: state.time.utc_now(),
+    }
+}

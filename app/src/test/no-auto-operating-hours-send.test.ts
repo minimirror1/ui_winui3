@@ -18,6 +18,9 @@ import { searchManual } from "@/manual/search";
  * The UI half of that removal lives here; the Rust half is
  * `acc-backend/tests/no_auto_operating_hours_send.rs`.
  *
+ * The one background write is a date override the operator registered (「날짜별 예외」), and it is the
+ * Rust worker's: the UI only edits the list, from a click, through one store.
+ *
  * Source files are read from disk so the checks cover everything under `src/` — events, CSS, i18n,
  * the manual — not just the modules a component test happens to import.
  */
@@ -60,21 +63,48 @@ const OPERATING_HOURS_IPC = "ipc/operatingHours.ts";
 /** Both device-write command names: `ops_send_to_device` is also the start of `ops_send_to_device_range`. */
 const SEND_COMMAND = /ops_send_to_device/;
 
+/** The IPC module that holds the only `invoke` of the date-override commands. */
+const DATE_OVERRIDE_IPC = "ipc/dateOverride.ts";
+
 /**
- * Every string literal in `source` that names a device-write command. Parsed rather than grepped,
- * so a command named in a comment (`ipc/events.ts` documents one) does not count while an
- * `invoke("ops_send_to_device_range", …)` anywhere does.
+ * Every string literal in `source` that names a device-write command — or one `pattern` matches.
+ * Parsed rather than grepped, so a command named in a comment (`ipc/events.ts` documents one) does
+ * not count while an `invoke("ops_send_to_device_range", …)` anywhere does.
  */
-function sendCommandLiterals(relativePath: string, source: string): string[] {
+function sendCommandLiterals(
+  relativePath: string,
+  source: string,
+  pattern: RegExp = SEND_COMMAND,
+): string[] {
   const file = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: string[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isStringLiteralLike(node) && SEND_COMMAND.test(node.text)) {
+    if (ts.isStringLiteralLike(node) && pattern.test(node.text)) {
       found.push(node.text);
     }
     ts.forEachChild(node, visit);
   };
   visit(file);
+  return found;
+}
+
+/**
+ * The date-override wrappers named anywhere inside a `useEffect`/`setInterval`/`setTimeout` call in
+ * `source` — code that runs without a click. The two reads are left out: a page loads its list.
+ */
+function unattendedOverrideCalls(relativePath: string, source: string): string[] {
+  const file = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node, unattended: boolean) => {
+    const callee = ts.isCallExpression(node) ? node.expression : null;
+    const name = callee && (ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.getText(file));
+    const inside = unattended || /^(useEffect|useLayoutEffect|setInterval|setTimeout)$/.test(name ?? "");
+    if (inside && ts.isIdentifier(node) && /^dateOverride(?!List$|GetAudit$)[A-Z]/.test(node.text)) {
+      found.push(node.text);
+    }
+    ts.forEachChild(node, (child) => visit(child, inside));
+  };
+  visit(file, false);
   return found;
 }
 
@@ -298,5 +328,43 @@ describe("the device-write IPC has one way in", () => {
       expect({ action, calls: calls.length }).toEqual({ action, calls: 1 });
       expect({ action, clickHandlers: clickHandlers.length }).toEqual({ action, clickHandlers: 1 });
     }
+  });
+});
+
+describe("the date-override IPC has one way in", () => {
+  const wrappers = [
+    ...FILES.find((file) => file.path === DATE_OVERRIDE_IPC)!.text.matchAll(/export function (\w+)/g),
+  ].map(([, name]) => name);
+
+  it("names its commands only in ipc/dateOverride.ts", () => {
+    const naming = APP_SOURCES.filter(
+      (file) => sendCommandLiterals(file.path, file.text, /^date_override_/).length > 0,
+    ).map((file) => file.path);
+    expect(naming).toEqual([DATE_OVERRIDE_IPC]);
+    expect(wrappers.length).toBeGreaterThan(5);
+  });
+
+  it("is called only by the date-override store", () => {
+    const callers = pathsMatching(APP_SOURCES, new RegExp(`\\b(${wrappers.join("|")})\\b`)).filter(
+      (file) => file !== DATE_OVERRIDE_IPC && !file.startsWith("stores/dateOverride/"),
+    );
+    expect(callers).toEqual([]);
+  });
+
+  it("is never edited or retried from an effect or a timer", () => {
+    const offending = APP_SOURCES.filter(
+      (file) => unattendedOverrideCalls(file.path, file.text).length > 0,
+    ).map((file) => file.path);
+    expect(offending).toEqual([]);
+  });
+
+  it.each([
+    ["useEffect(() => { void dateOverrideRetryFailed(); }, []);", ["dateOverrideRetryFailed"]],
+    ["React.useEffect(() => { void dateOverrideReconcileNow(); }, []);", ["dateOverrideReconcileNow"]],
+    ["setInterval(dateOverrideReconcileNow, 900_000);", ["dateOverrideReconcileNow"]],
+    ["useEffect(() => { void dateOverrideList().then(apply); }, []);", []],
+    ["const onClick = () => void dateOverrideRetryFailed();", []],
+  ])("finds an unattended call in %s", (source, expected) => {
+    expect(unattendedOverrideCalls("routes/x.tsx", source)).toEqual(expected);
   });
 });

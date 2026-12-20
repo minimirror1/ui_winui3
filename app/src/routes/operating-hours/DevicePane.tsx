@@ -33,14 +33,14 @@ import { minutesToTimeInputValue } from "./time";
  *
  * The device to read is picked from a select of the ID range shown in this pane — the range
  * "Send to all" and "Compare all" walk — and ‹ › step through the same list. Picking an ID reads
- * that device (GET_OPERATE_TIME only); nothing is written.
+ * that device's `MT_SC.TXT`; nothing is written.
  *
  * The two send buttons stay off until the server schedule has loaded and no row of it opens and
  * closes at the same minute (`selectSendBlockedReason`), and the note under them says which, and
  * offers the load again when the load is what is missing. The compare buttons only read from
  * devices and are not gated.
  *
- * "장치 값 다시 읽기" reads the selected device again on demand — GET_OPERATE_TIME only, nothing is
+ * "장치 값 다시 읽기" reads the selected device's `MT_SC.TXT` again on demand, nothing is
  * written. Under the rows it shows when that last happened, and if the read left them empty, why:
  * no response, an error from the device, or nothing stored yet.
  *

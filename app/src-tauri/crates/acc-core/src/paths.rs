@@ -34,6 +34,15 @@ pub const OPERATING_HOURS_CACHE_FILE_NAME: &str = "operating-hours-cache.json";
 /// [`MIGRATED_FILE_NAMES`] — WinUI never had this file.
 pub const SAVED_DEVICES_FILE_NAME: &str = "saved-devices.json";
 
+/// The operator's date overrides, their per-device jobs and line views ([`crate::date_override`]).
+pub const DATE_OVERRIDES_FILE_NAME: &str = "date-overrides.json";
+
+/// Each device's weekly baseline — what an ended date override is restored to.
+pub const WEEKLY_BASELINE_FILE_NAME: &str = "weekly-baseline.json";
+
+/// Append-only record of every date-override send and check, one JSON object per line.
+pub const DATE_OVERRIDE_AUDIT_FILE_NAME: &str = "date-override-audit.jsonl";
+
 /// Every file [`crate::migrate`] carries over, in the order it reports them.
 pub const MIGRATED_FILE_NAMES: [&str; 3] = [
     APP_SETTINGS_FILE_NAME,

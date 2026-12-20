@@ -13,7 +13,7 @@ import {
   useOperatingHoursStore,
 } from "./operatingHoursStore";
 import type { OperatingHoursCompareResultDto } from "@/ipc/OperatingHoursCompareResultDto";
-import type { OperatingHoursDeviceReadDto } from "@/ipc/OperatingHoursDeviceReadDto";
+import type { DeviceScheduleFileDto } from "@/ipc/DeviceScheduleFileDto";
 import type { OperatingHoursLoadResultDto } from "@/ipc/OperatingHoursLoadResultDto";
 import type { OperatingHoursScheduleDto } from "@/ipc/OperatingHoursScheduleDto";
 import type { OperatingHoursWriteResultDto } from "@/ipc/OperatingHoursWriteResultDto";
@@ -22,7 +22,7 @@ import { deferred } from "@/test/fixtures";
 
 const opsLoadFromServer = vi.fn();
 const opsPushToServer = vi.fn();
-const deviceGetOperatingHours = vi.fn();
+const deviceReadScheduleFile = vi.fn();
 const opsSendToDevice = vi.fn();
 const opsSendToDeviceRange = vi.fn();
 const opsCompareDevice = vi.fn();
@@ -31,7 +31,7 @@ const opsCompareDeviceRange = vi.fn();
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: (...args: unknown[]) => opsLoadFromServer(...args),
   opsPushToServer: (...args: unknown[]) => opsPushToServer(...args),
-  deviceGetOperatingHours: (...args: unknown[]) => deviceGetOperatingHours(...args),
+  deviceReadScheduleFile: (...args: unknown[]) => deviceReadScheduleFile(...args),
   opsSendToDevice: (...args: unknown[]) => opsSendToDevice(...args),
   opsSendToDeviceRange: (...args: unknown[]) => opsSendToDeviceRange(...args),
   opsCompareDevice: (...args: unknown[]) => opsCompareDevice(...args),
@@ -90,7 +90,7 @@ describe("useOperatingHoursStore", () => {
   beforeEach(() => {
     opsLoadFromServer.mockReset();
     opsPushToServer.mockReset();
-    deviceGetOperatingHours.mockReset();
+    deviceReadScheduleFile.mockReset();
     opsSendToDevice.mockReset();
     opsSendToDeviceRange.mockReset();
     opsCompareDevice.mockReset();
@@ -272,19 +272,15 @@ describe("useOperatingHoursStore", () => {
 
   it("loadCurrentDevice flags a day as diff only when minutes or closed-status differ", async () => {
     // Server: Monday 09:00-22:00 (default), Tuesday 09:00-22:00 (default).
-    const read: OperatingHoursDeviceReadDto = {
+    const read: DeviceScheduleFileDto = {
       success: true,
       message: "OK",
-      schedule: {
-        timezoneOffsetMinutes: 540,
-        checksum: 1,
-        days: [
-          { dayOfWeek: "MON", openMinutes: 540, closeMinutes: 1320 }, // matches
-          { dayOfWeek: "TUE", openMinutes: 600, closeMinutes: 1320 }, // open time differs
-        ],
-      },
+      days: [
+        { dayOfWeek: "MON", openMinutes: 540, closeMinutes: 1320 }, // matches
+        { dayOfWeek: "TUE", openMinutes: 600, closeMinutes: 1320 }, // open time differs
+      ],
     };
-    deviceGetOperatingHours.mockResolvedValue(read);
+    deviceReadScheduleFile.mockResolvedValue(read);
 
     await useOperatingHoursStore.getState().loadCurrentDevice();
 
@@ -297,9 +293,9 @@ describe("useOperatingHoursStore", () => {
   });
 
   it("loadCurrentDevice reports no response as the err badge and clears day data", async () => {
-    deviceGetOperatingHours.mockResolvedValue({
+    deviceReadScheduleFile.mockResolvedValue({
       success: false,
-      schedule: null,
+      days: [],
       message: "No response from device.",
     });
 
@@ -313,22 +309,18 @@ describe("useOperatingHoursStore", () => {
 
   describe("re-reading the current device", () => {
     /** A device open 09:00–22:00 all week — the same as the store's initial server rows, so it reads as a match. */
-    const STORED: OperatingHoursDeviceReadDto = {
+    const STORED: DeviceScheduleFileDto = {
       success: true,
       message: "OK",
-      schedule: {
-        timezoneOffsetMinutes: 540,
-        checksum: 1,
-        days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
-          dayOfWeek,
-          openMinutes: 540,
-          closeMinutes: 1320,
-        })),
-      },
+      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+        dayOfWeek,
+        openMinutes: 540,
+        closeMinutes: 1320,
+      })),
     };
-    const NO_RESPONSE: OperatingHoursDeviceReadDto = {
+    const NO_RESPONSE: DeviceScheduleFileDto = {
       success: false,
-      schedule: null,
+      days: [],
       message: "No response from device.",
     };
     const NOW = new Date(2026, 10, 9, 14, 3, 7);
@@ -354,12 +346,12 @@ describe("useOperatingHoursStore", () => {
 
     it("reads the selected device once, by its ID, and writes nothing", async () => {
       useOperatingHoursStore.setState({ currentDeviceId: 3 });
-      deviceGetOperatingHours.mockResolvedValue(STORED);
+      deviceReadScheduleFile.mockResolvedValue(STORED);
 
       await state().loadCurrentDevice();
 
-      expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
-      expect(deviceGetOperatingHours).toHaveBeenCalledWith(3);
+      expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
+      expect(deviceReadScheduleFile).toHaveBeenCalledWith(3);
       expect(opsSendToDevice).not.toHaveBeenCalled();
       expect(opsSendToDeviceRange).not.toHaveBeenCalled();
       expect(opsPushToServer).not.toHaveBeenCalled();
@@ -367,7 +359,7 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("stamps the finish time of a read that found a schedule, and has no error", async () => {
-      deviceGetOperatingHours.mockResolvedValue(STORED);
+      deviceReadScheduleFile.mockResolvedValue(STORED);
 
       await state().loadCurrentDevice();
 
@@ -378,7 +370,7 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("tells no response apart: the backend's no-response sentence, with the badge and a time", async () => {
-      deviceGetOperatingHours.mockResolvedValue(NO_RESPONSE);
+      deviceReadScheduleFile.mockResolvedValue(NO_RESPONSE);
 
       await state().loadCurrentDevice();
 
@@ -389,7 +381,7 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("tells a call that is rejected apart as no response, and keeps its reason", async () => {
-      deviceGetOperatingHours.mockRejectedValue(new Error("Not connected to a serial port"));
+      deviceReadScheduleFile.mockRejectedValue(new Error("Not connected to a serial port"));
 
       await state().loadCurrentDevice();
 
@@ -401,9 +393,9 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("tells an error from the device apart, and keeps the device's words", async () => {
-      deviceGetOperatingHours.mockResolvedValue({
+      deviceReadScheduleFile.mockResolvedValue({
         success: false,
-        schedule: null,
+        days: [],
         message: "Device did not recognize the command.",
       });
 
@@ -416,11 +408,11 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("tells a device that answers with no day data apart: nothing stored, not no response", async () => {
-      deviceGetOperatingHours.mockResolvedValue({
+      deviceReadScheduleFile.mockResolvedValue({
         success: true,
         message: "OK",
-        schedule: { timezoneOffsetMinutes: 540, checksum: 0, days: [] },
-      } satisfies OperatingHoursDeviceReadDto);
+        days: [],
+      } satisfies DeviceScheduleFileDto);
 
       await state().loadCurrentDevice();
 
@@ -431,7 +423,7 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("moves the time on with every read and drops an earlier error once a read finds a schedule", async () => {
-      deviceGetOperatingHours.mockResolvedValueOnce(NO_RESPONSE).mockResolvedValueOnce(STORED);
+      deviceReadScheduleFile.mockResolvedValueOnce(NO_RESPONSE).mockResolvedValueOnce(STORED);
 
       await state().loadCurrentDevice();
       expect(state().deviceReadError).toBe("noResponse");
@@ -445,10 +437,10 @@ describe("useOperatingHoursStore", () => {
     });
 
     it("keeps the previous rows and time while a re-read of the same device is under way", async () => {
-      deviceGetOperatingHours.mockResolvedValueOnce(STORED);
+      deviceReadScheduleFile.mockResolvedValueOnce(STORED);
       await state().loadCurrentDevice();
-      const pending = deferred<OperatingHoursDeviceReadDto>();
-      deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+      const pending = deferred<DeviceScheduleFileDto>();
+      deviceReadScheduleFile.mockReturnValueOnce(pending.promise);
 
       const reading = state().loadCurrentDevice();
 
@@ -464,16 +456,16 @@ describe("useOperatingHoursStore", () => {
 
     describe("an answer that arrives after the pane has moved on", () => {
       it("is dropped when another device was selected: the new device's own read decides", async () => {
-        const first = deferred<OperatingHoursDeviceReadDto>();
-        const second = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours
+        const first = deferred<DeviceScheduleFileDto>();
+        const second = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile
           .mockReturnValueOnce(first.promise)
           .mockReturnValueOnce(second.promise);
         const readingFirst = state().loadCurrentDevice();
 
         state().setCurrentDeviceId(2);
-        expect(deviceGetOperatingHours).toHaveBeenNthCalledWith(1, 1);
-        expect(deviceGetOperatingHours).toHaveBeenNthCalledWith(2, 2);
+        expect(deviceReadScheduleFile).toHaveBeenNthCalledWith(1, 1);
+        expect(deviceReadScheduleFile).toHaveBeenNthCalledWith(2, 2);
 
         first.resolve(STORED);
         await readingFirst;
@@ -492,9 +484,9 @@ describe("useOperatingHoursStore", () => {
       });
 
       it("is dropped, failure or not, and does not leave the pane reading", async () => {
-        const first = deferred<OperatingHoursDeviceReadDto>();
-        const second = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours
+        const first = deferred<DeviceScheduleFileDto>();
+        const second = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile
           .mockReturnValueOnce(first.promise)
           .mockReturnValueOnce(second.promise);
         const readingFirst = state().loadCurrentDevice();
@@ -513,8 +505,8 @@ describe("useOperatingHoursStore", () => {
       });
 
       it("is dropped when the range moved the current device — and the pane stops reading", async () => {
-        const pending = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+        const pending = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile.mockReturnValueOnce(pending.promise);
         const reading = state().loadCurrentDevice();
         expect(state().deviceReading).toBe(true);
 
@@ -535,8 +527,8 @@ describe("useOperatingHoursStore", () => {
       });
 
       it("is dropped when the selection moved with no one telling the store, and the pane stops reading", async () => {
-        const pending = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+        const pending = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile.mockReturnValueOnce(pending.promise);
         const reading = state().loadCurrentDevice();
 
         useOperatingHoursStore.setState({ currentDeviceId: 4 });
@@ -549,9 +541,9 @@ describe("useOperatingHoursStore", () => {
       });
 
       it("is dropped when a newer read of the same device took over — in either order", async () => {
-        const older = deferred<OperatingHoursDeviceReadDto>();
-        const newer = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours
+        const older = deferred<DeviceScheduleFileDto>();
+        const newer = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile
           .mockReturnValueOnce(older.promise)
           .mockReturnValueOnce(newer.promise);
         const readingOlder = state().loadCurrentDevice();
@@ -569,9 +561,9 @@ describe("useOperatingHoursStore", () => {
         expect(state().deviceStatusBadge).toBe("ok");
 
         // And the other way round: the newer read's answer is not overwritten by a late older one.
-        const late = deferred<OperatingHoursDeviceReadDto>();
-        const quick = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours
+        const late = deferred<DeviceScheduleFileDto>();
+        const quick = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile
           .mockReturnValueOnce(late.promise)
           .mockReturnValueOnce(quick.promise);
         const readingLate = state().loadCurrentDevice();
@@ -586,8 +578,8 @@ describe("useOperatingHoursStore", () => {
       });
 
       it("is dropped when the page was reset — the next visit starts from nothing read", async () => {
-        const pending = deferred<OperatingHoursDeviceReadDto>();
-        deviceGetOperatingHours.mockReturnValueOnce(pending.promise);
+        const pending = deferred<DeviceScheduleFileDto>();
+        deviceReadScheduleFile.mockReturnValueOnce(pending.promise);
         const reading = state().loadCurrentDevice();
 
         state().reset();
@@ -604,7 +596,7 @@ describe("useOperatingHoursStore", () => {
     describe("selecting another device", () => {
       /** What a finished read of the first device leaves on screen. */
       async function readDeviceOne() {
-        deviceGetOperatingHours.mockResolvedValueOnce(STORED);
+        deviceReadScheduleFile.mockResolvedValueOnce(STORED);
         await state().loadCurrentDevice();
         expect(state().deviceReadAt).toBe(NOW.getTime());
         expect(hasNoRows()).toBe(false);
@@ -612,7 +604,7 @@ describe("useOperatingHoursStore", () => {
 
       it("forgets the previous device's rows, badge, error and time before the new read completes", async () => {
         await readDeviceOne();
-        deviceGetOperatingHours.mockReturnValueOnce(new Promise(() => {}));
+        deviceReadScheduleFile.mockReturnValueOnce(new Promise(() => {}));
 
         state().setCurrentDeviceId(2);
 
@@ -646,10 +638,10 @@ describe("useOperatingHoursStore", () => {
       });
 
       it("forgets a failure too: no error line or time carries over to the next device", async () => {
-        deviceGetOperatingHours.mockResolvedValueOnce(NO_RESPONSE);
+        deviceReadScheduleFile.mockResolvedValueOnce(NO_RESPONSE);
         await state().loadCurrentDevice();
         expect(state().deviceReadError).toBe("noResponse");
-        deviceGetOperatingHours.mockReturnValueOnce(new Promise(() => {}));
+        deviceReadScheduleFile.mockReturnValueOnce(new Promise(() => {}));
 
         state().navigateNextDevice();
 
@@ -663,7 +655,7 @@ describe("useOperatingHoursStore", () => {
 
   it("navigatePrevDevice/navigateNextDevice stay within the configured range", () => {
     useOperatingHoursStore.getState().setDeviceRange(5, 7);
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
 
     useOperatingHoursStore.getState().navigatePrevDevice();
     expect(useOperatingHoursStore.getState().currentDeviceId).toBe(5);
@@ -683,13 +675,13 @@ describe("useOperatingHoursStore", () => {
       { deviceId: 3, success: true, checksum: 1, message: "OK" },
     ];
     opsSendToDeviceRange.mockResolvedValue(results);
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
 
     await useOperatingHoursStore.getState().sendToAllDevices();
 
     expect(useOperatingHoursStore.getState().batchResultMessage).toBe("2/3");
     expect(useOperatingHoursStore.getState().isBatchInProgress).toBe(false);
-    expect(deviceGetOperatingHours).toHaveBeenCalled();
+    expect(deviceReadScheduleFile).toHaveBeenCalled();
   });
 
   it("sendToAllDevices keeps a rejected batch's error out of the success tally", async () => {
@@ -697,7 +689,7 @@ describe("useOperatingHoursStore", () => {
     await useOperatingHoursStore.getState().loadFromServer();
     useOperatingHoursStore.getState().setDeviceRange(1, 3);
     opsSendToDeviceRange.mockRejectedValue(new Error("Not connected to a serial port"));
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
 
     await useOperatingHoursStore.getState().sendToAllDevices();
 
@@ -714,7 +706,7 @@ describe("useOperatingHoursStore", () => {
     useOperatingHoursStore.setState({ batchError: "Not connected to a serial port", batchResultMessage: "1/3" });
     const pending = deferred<OperatingHoursWriteResultDto[]>();
     opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
 
     const sendAll = useOperatingHoursStore.getState().sendToAllDevices();
 
@@ -733,7 +725,7 @@ describe("useOperatingHoursStore", () => {
     useOperatingHoursStore.getState().setDeviceRange(5, 8); // inclusive range of 4 devices
     const pending = deferred<OperatingHoursWriteResultDto[]>();
     opsSendToDeviceRange.mockReturnValueOnce(pending.promise);
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
 
     const sendAll = useOperatingHoursStore.getState().sendToAllDevices();
 
@@ -796,21 +788,21 @@ describe("useOperatingHoursStore", () => {
 
     // ‹ › / the selector moved on while the compare ran (not a page leave, so the result still opens).
     useOperatingHoursStore.setState({ currentDeviceId: 6 });
-    pending.reject(new Error("GET_OPERATE_TIME timed out"));
+    pending.reject(new Error("MT_SC.TXT timed out"));
     await comparing;
 
     expect(opsCompareDevice).toHaveBeenCalledWith(5, expect.any(Array));
     const state = useOperatingHoursStore.getState();
     expect(state.compareOpen).toBe(true);
     expect(state.compareResults).toHaveLength(1);
-    expect(state.compareResults[0]).toMatchObject({ deviceId: 5, status: "error", message: "GET_OPERATE_TIME timed out" });
+    expect(state.compareResults[0]).toMatchObject({ deviceId: 5, status: "error", message: "MT_SC.TXT timed out" });
   });
 
   it("compareAllDevices opens the dialog in batch mode", async () => {
     useOperatingHoursStore.getState().setDeviceRange(1, 2);
     const results: OperatingHoursCompareResultDto[] = [
       { deviceId: 1, status: "match", days: [], message: "OK", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
-      { deviceId: 2, status: "error", days: [], message: "GET_OPERATE_TIME failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
+      { deviceId: 2, status: "error", days: [], message: "MT_SC.TXT failed.", deviceTimezoneOffsetMinutes: null, expectedTimezoneOffsetMinutes: null, timezoneOffsetMismatch: false },
     ];
     opsCompareDeviceRange.mockResolvedValue(results);
 
@@ -875,14 +867,14 @@ describe("useOperatingHoursStore", () => {
       expect(opsSendToDevice).not.toHaveBeenCalled();
       expect(opsSendToDeviceRange).not.toHaveBeenCalled();
       // No read-back either: the send actions returned before doing anything.
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
       const state = useOperatingHoursStore.getState();
       expect(state.deviceSending).toBe(false);
       expect(state.isBatchInProgress).toBe(false);
     }
 
     beforeEach(() => {
-      deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+      deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
     });
 
     it("selectCanSendToDevices needs a successful status and a schedule", () => {
@@ -1551,18 +1543,14 @@ describe("useOperatingHoursStore", () => {
 
     /** Device rows as the loaded schedule, except Sunday open 11:00–20:00 where the server is closed. */
     async function readDeviceWithSundayOpen() {
-      deviceGetOperatingHours.mockResolvedValue({
+      deviceReadScheduleFile.mockResolvedValue({
         success: true,
         message: "OK",
-        schedule: {
-          timezoneOffsetMinutes: 540,
-          checksum: 1,
-          days: [
-            ...schedule().days.filter((d) => d.dayOfWeek !== "SUN"),
-            { dayOfWeek: "SUN", openMinutes: 660, closeMinutes: 1200 },
-          ],
-        },
-      } satisfies OperatingHoursDeviceReadDto);
+        days: [
+          ...schedule().days.filter((d) => d.dayOfWeek !== "SUN"),
+          { dayOfWeek: "SUN", openMinutes: 660, closeMinutes: 1200 },
+        ],
+      } satisfies DeviceScheduleFileDto);
       await state().loadCurrentDevice();
     }
     const deviceDiff = (key: string) => state().deviceDays.find((d) => d.dayKey === key)?.isDiff;
@@ -1756,7 +1744,7 @@ describe("useOperatingHoursStore", () => {
       it("keeps each device's outcome of a batch send, and drops it when the next one starts or is rejected", async () => {
         await load();
         state().setDeviceRange(1, 2);
-        deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+        deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
         opsSendToDeviceRange.mockResolvedValueOnce([
           { deviceId: 1, success: true, checksum: 1, message: "OK" },
           { deviceId: 2, success: false, checksum: 0, message: "Checksum mismatch." },
@@ -1779,7 +1767,7 @@ describe("useOperatingHoursStore", () => {
       it("keeps the outcome of a single send with the device it went to", async () => {
         await load();
         state().setCurrentDeviceId(3);
-        deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+        deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
         opsSendToDevice.mockResolvedValueOnce({ deviceId: 3, success: true, checksum: 1, message: "OK" });
         await state().sendToCurrentDevice();
         expect(state().deviceSendResult).toEqual({ deviceId: 3, success: true, message: "OK", at: expect.any(Number) });
@@ -1851,7 +1839,7 @@ describe("useOperatingHoursStore", () => {
     beforeEach(async () => {
       opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
       await state().loadFromServer();
-      deviceGetOperatingHours.mockResolvedValue({ success: true, schedule: schedule(), message: "OK" });
+      deviceReadScheduleFile.mockResolvedValue({ success: true, days: schedule().days, message: "OK" });
     });
 
     it("a send to every device writes nothing and reads no device back", async () => {
@@ -1864,7 +1852,7 @@ describe("useOperatingHoursStore", () => {
       pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
       await sending;
 
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
       expect(state()).toStrictEqual(fresh);
       expect(state().isBatchInProgress).toBe(false);
       expect(state().batchSendResults).toEqual([]);
@@ -1880,7 +1868,7 @@ describe("useOperatingHoursStore", () => {
       pending.reject(new Error("Not connected to a serial port"));
       await sending;
 
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
       expect(state()).toStrictEqual(fresh);
     });
 
@@ -1894,7 +1882,7 @@ describe("useOperatingHoursStore", () => {
       pending.resolve({ deviceId: 1, success: true, checksum: 1, message: "OK" });
       await sending;
 
-      expect(deviceGetOperatingHours).not.toHaveBeenCalled();
+      expect(deviceReadScheduleFile).not.toHaveBeenCalled();
       expect(state()).toStrictEqual(fresh);
       expect(state().deviceSendResult).toBeNull();
     });
@@ -1961,8 +1949,8 @@ describe("useOperatingHoursStore", () => {
       pending.resolve([{ deviceId: 1, success: true, checksum: 1, message: "OK" }]);
       await sending;
 
-      expect(deviceGetOperatingHours).toHaveBeenCalledTimes(1);
-      expect(deviceGetOperatingHours).toHaveBeenCalledWith(1);
+      expect(deviceReadScheduleFile).toHaveBeenCalledTimes(1);
+      expect(deviceReadScheduleFile).toHaveBeenCalledWith(1);
       expect(state().batchResultMessage).toBe("1/1");
       expect(state().deviceStatusBadge).toBe("ok");
     });
@@ -2025,7 +2013,7 @@ describe("the dashboard's last-applied record (q10-c5-5)", () => {
     localStorage.clear();
     useOperatingHoursStore.getState().reset();
     opsLoadFromServer.mockResolvedValue(LOADED_FROM_SERVER);
-    deviceGetOperatingHours.mockResolvedValue({ success: false, schedule: null, message: "x" });
+    deviceReadScheduleFile.mockResolvedValue({ success: false, days: [], message: "x" });
   });
 
   afterEach(() => {

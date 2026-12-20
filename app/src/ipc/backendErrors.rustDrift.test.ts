@@ -55,6 +55,11 @@ const ALLOWLIST: Record<string, string> = {
   "Invalid stratum 1 (kiss-of-death or unsynchronized).":
     "acc-core time_sync.rs SntpError → TimeSyncStatusDto.lastError; time_sync_now never rejects.",
   "Transmit timestamp is zero.": "acc-core time_sync.rs SntpError → TimeSyncStatusDto.lastError; time_sync_now never rejects.",
+  "blank line": "acc-protocol mt_sc.rs line detail, inside the read failure of device_read_schedule_file / compare / a date-override job (a DTO field), not a rejection.",
+  "1 of 3 fields": "acc-protocol mt_sc.rs line detail, inside the read failure of device_read_schedule_file / compare / a date-override job (a DTO field), not a rejection.",
+  "bad flag '1'": "acc-protocol mt_sc.rs line detail, inside the read failure of device_read_schedule_file / compare / a date-override job (a DTO field), not a rejection.",
+  "The 1 line is not a valid window.":
+    "acc-core date_override device_schedule → a failed job's lastSet.message (DateOverrideSnapshot), not a rejection.",
   // --- Display texts the commands never send: they reject with a wrapper instead ---
   "saved device list could not be read: 1":
     "acc-core SavedDevicesError Display; commands send ui_message() ([savedDevices.readFailed] …) instead.",

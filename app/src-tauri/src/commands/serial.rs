@@ -130,13 +130,17 @@ pub async fn serial_connect(
         }
     }
 
-    let mut serial = state.serial.lock().expect("serial mutex poisoned");
-    serial.connected = true;
-    serial.port = Some(request.port);
-    serial.baud_rate = Some(request.baud_rate);
-    serial.virtual_mode = request.virtual_mode;
+    let status = {
+        let mut serial = state.serial.lock().expect("serial mutex poisoned");
+        serial.connected = true;
+        serial.port = Some(request.port);
+        serial.baud_rate = Some(request.baud_rate);
+        serial.virtual_mode = request.virtual_mode;
+        status_from(&serial)
+    };
+    crate::commands::date_override::request_reconcile(&state);
 
-    Ok(status_from(&serial))
+    Ok(status)
 }
 
 /// `Disconnect` — stand the held service down and close the port.

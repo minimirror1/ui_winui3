@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { listen } from "@tauri-apps/api/event";
 import { HelpSheet } from "@/components/HelpSheet";
 import {
-  deviceGetOperatingHours,
+  deviceReadScheduleFile,
   opsLoadFromServer,
   opsPushToServer,
   opsSendToDevice,
@@ -25,7 +25,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn().mockRejectedValue(new Error("no tauri backend")),
   opsPushToServer: vi.fn(),
-  deviceGetOperatingHours: vi.fn().mockRejectedValue(new Error("no tauri backend")),
+  deviceReadScheduleFile: vi.fn().mockRejectedValue(new Error("no tauri backend")),
   opsSendToDevice: vi.fn(),
   opsSendToDeviceRange: vi.fn(),
   opsCompareDevice: vi.fn(),
@@ -238,8 +238,8 @@ describe("Operating Hours — a failed server load never reaches a device", () =
     vi.mocked(opsLoadFromServer).mockReset();
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
   });
 
   it("a load that fails leaves the default rows on screen but the send buttons off, and nothing is sent", async () => {
@@ -398,8 +398,8 @@ describe("Operating Hours — entering a time, then picking the days", () => {
     vi.mocked(opsPushToServer).mockReset();
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
   });
 
   it("applying sends and saves nothing; the send button then carries exactly the applied days", async () => {
@@ -465,8 +465,8 @@ describe("Operating Hours — nothing applied while the page is still loading is
     vi.mocked(listen).mockResolvedValue(() => {});
     vi.mocked(opsLoadFromServer).mockReset();
     vi.mocked(opsPushToServer).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
   });
 
   it("keeps apply and the table's fields off until the opening load lands, and an apply after that stays", async () => {
@@ -561,8 +561,8 @@ describe("Operating Hours — the help sheet does not drop unsaved edits", () =>
     vi.mocked(opsPushToServer).mockReset();
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
   });
 
   afterEach(() => {
@@ -696,8 +696,8 @@ describe("Operating Hours — a day that opens and closes at the same minute blo
     vi.mocked(opsSendToDevice).mockReset();
     vi.mocked(opsSendToDevice).mockResolvedValue({ deviceId: 1, success: true, checksum: 1, message: "OK" });
     vi.mocked(opsSendToDeviceRange).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue({ success: false, schedule: null, message: "no response" });
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue({ success: false, days: [], message: "no response" });
   });
 
   it("clearing a row's two fields leaves them empty: flagged, every write off, and the 휴무 switch is the way out", async () => {
@@ -777,15 +777,11 @@ describe("Operating Hours — one card, live device marks, write bar (v2 R2)", (
   const DEVICE_ALL_WEEK = {
     success: true,
     message: "OK",
-    schedule: {
-      timezoneOffsetMinutes: 540,
-      checksum: 1,
-      days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
-        dayOfWeek,
-        openMinutes: 540,
-        closeMinutes: 1320,
-      })),
-    },
+    days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((dayOfWeek) => ({
+      dayOfWeek,
+      openMinutes: 540,
+      closeMinutes: 1320,
+    })),
   };
 
   /** The edit column's row for a day — the one label of that day whose row holds time fields. */
@@ -802,8 +798,8 @@ describe("Operating Hours — one card, live device marks, write bar (v2 R2)", (
     vi.mocked(listen).mockResolvedValue(() => {});
     vi.mocked(opsLoadFromServer).mockReset();
     vi.mocked(opsLoadFromServer).mockResolvedValue(LOADED);
-    vi.mocked(deviceGetOperatingHours).mockReset();
-    vi.mocked(deviceGetOperatingHours).mockResolvedValue(DEVICE_ALL_WEEK);
+    vi.mocked(deviceReadScheduleFile).mockReset();
+    vi.mocked(deviceReadScheduleFile).mockResolvedValue(DEVICE_ALL_WEEK);
   });
 
   it("re-marks the device fields as soon as a row is edited", async () => {

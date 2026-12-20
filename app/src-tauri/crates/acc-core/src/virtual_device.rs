@@ -16,6 +16,8 @@ use acc_protocol::deserializer::{
     encode_motor_status, encode_motor_type, parse_operating_hours_payload, try_parse_request_header,
 };
 use acc_protocol::motors::MotorState;
+use acc_protocol::mt_sc::MT_SC_PATH;
+use acc_protocol::operating_hours::{OperatingHoursDay, ORDERED_DAYS};
 use acc_protocol::{
     BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPingState, BinaryPowerAction,
     PongStatus, PowerStatus, RequestHeader, ResponseStatus, BROADCAST_ID,
@@ -489,7 +491,8 @@ impl VirtualDeviceManager {
         )
     }
 
-    /// SET_OPERATE_TIME — stores the payload verbatim and echoes the checksum it carried.
+    /// SET_OPERATE_TIME — stores the payload verbatim, rewrites `Setting/MT_SC.TXT` as the firmware
+    /// does, and echoes the checksum it carried.
     fn handle_set_operate_time(&mut self, header: &RequestHeader, payload: &[u8]) -> Vec<u8> {
         if payload.len() != OPERATING_HOURS_PAYLOAD_SIZE {
             return self.invalid_param(header, "SET_OPERATE_TIME: invalid payload");
@@ -513,6 +516,8 @@ impl VirtualDeviceManager {
 
         self.operating_hours_payloads
             .insert(header.tar_id, payload.to_vec());
+        self.file_system(header.tar_id)
+            .set(MT_SC_PATH, &schedule_file_text(&parsed.days));
 
         build_ok_response(
             header.tar_id,
@@ -596,6 +601,25 @@ fn build_response(
 }
 
 // ── 페이로드 헬퍼 ────────────────────────────────────────────────────
+
+/// The seven `open,close,flag` lines of `Setting/MT_SC.TXT`, Monday first, CRLF.
+fn schedule_file_text(days: &[OperatingHoursDay]) -> String {
+    let line = |code: &&str| {
+        let (open, close) = days
+            .iter()
+            .find(|day| day.day_of_week == **code)
+            .map_or((0, 0), |day| (day.open_minutes, day.close_minutes));
+        let flag = u8::from((open, close) != (0, 0));
+        format!(
+            "{:02}:{:02},{:02}:{:02},{flag}\r\n",
+            open / 60,
+            open % 60,
+            close / 60,
+            close % 60
+        )
+    };
+    ORDERED_DAYS.iter().map(line).collect()
+}
 
 /// `len(2) + bytes`.
 fn encode_length_prefixed(text: &str) -> Vec<u8> {

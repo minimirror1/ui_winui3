@@ -15,6 +15,12 @@ pub const BACKEND_TRAFFIC_CHANGED: &str = "backend://traffic-changed";
 pub const BACKEND_POWER_COMMAND: &str = "backend://power-command";
 pub const TIME_SYNC_STATUS: &str = "time://sync-status";
 pub const OPS_BATCH_PROGRESS: &str = "ops://batch-progress";
+/// Emitted whenever a date override, a device's job or its stored schedule changes; payload
+/// `acc_core::date_override::DateOverrideSnapshot`.
+pub const DATE_OVERRIDE_STATE: &str = "date-override://state";
+/// What the date-override worker did without being asked (a late restore or apply at startup, …);
+/// payload `acc_core::date_override::DateOverrideToast`.
+pub const DATE_OVERRIDE_TOAST: &str = "date-override://toast";
 /// Emitted per acknowledged chunk by `device_pull_motion_file`/`device_push_motion_file` —
 /// see the Motion tab's transfer panel. Carries real transferred bytes, never a timer.
 pub const MOTION_TRANSFER_PROGRESS: &str = "motion://transfer-progress";

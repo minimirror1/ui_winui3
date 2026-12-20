@@ -18,11 +18,18 @@
 //! intentionally uses the null-metadata one. See `docs/migration-plan.md` R6 and
 //! `acc-backend/src/operating_hours.rs`'s pin tests.
 //!
-//! **Every SET_OPERATE_TIME write is operator-triggered.** [`ops_send_to_device`] and
-//! [`ops_send_to_device_range`] are the only writers, and the frontend calls them only from the
-//! Operating Hours page's send buttons — no background task, startup hook or timer sends a
-//! schedule. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that with text scans
-//! of the sources, not a call graph: which files may build a SET_OPERATE_TIME packet or name this
+//! **Device schedules are read from `Setting/MT_SC.TXT`, not with GET_OPERATE_TIME.** The firmware
+//! answers the first GET_OPERATE_TIME after a boot with an error, so the Operating Hours page's
+//! reads and compares go through [`device_read_schedule_file`]/`commands::schedule_file`.
+//! [`device_get_operating_hours`] stays for diagnostics only.
+//!
+//! **A weekly schedule is sent only by the operator.** [`ops_send_to_device`] and
+//! [`ops_send_to_device_range`] are called only from the Operating Hours page's send buttons — no
+//! startup hook or timer sends the server schedule. The one background writer is the date-override
+//! worker, which calls [`send_one_device`] through `commands::date_override::job::send_week` to
+//! apply or restore an override the operator registered, and records every send. `acc-backend`'s
+//! `tests/no_auto_operating_hours_send.rs` guards that with text scans of the sources, not a call
+//! graph: which files may build a SET_OPERATE_TIME packet or name this
 //! module, which functions in this file may call the send path, where the app starts tasks,
 //! timers and listeners, and which commands are registered. The scans do not see every route (a
 //! macro, an `include!`d file), so review a change to the send path as well.
@@ -30,8 +37,10 @@
 //! **Diff detection is minute-based**, not a string round trip: both the device panel's per-day
 //! highlight and the compare dialog's diff fields come from
 //! `acc_protocol::operating_hours::compare`, which compares `OperatingHoursDay`'s typed
-//! `open_minutes`/`close_minutes`/`is_closed()` directly — plus the device's UTC offset against
-//! [`current_utc_offset_minutes`] and a missing device day as a diff (audit I8).
+//! `open_minutes`/`close_minutes`/`is_closed()` directly, with a missing device day as a diff
+//! (audit I8). `MT_SC.TXT` holds no UTC offset, so a compare no longer judges one.
+
+use std::sync::atomic::Ordering;
 
 use acc_backend::dto::BackendStoreUpdateRequest;
 use acc_backend::operating_hours::{operate_times_from_days, schedule_from_store_detail};
@@ -39,7 +48,8 @@ use acc_core::ops_cache;
 use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
 use acc_protocol::firmware;
-use acc_protocol::operating_hours::compare::{compare_device_schedule, CompareStatus};
+use acc_protocol::mt_sc::ScheduleFile;
+use acc_protocol::operating_hours::compare::{compare_device_days, CompareStatus};
 use acc_protocol::operating_hours::{
     is_complete_week, validate_days, OperatingHoursDay, OperatingHoursDeviceSchedule,
     OperatingHoursSchedule,
@@ -52,7 +62,9 @@ use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use crate::commands::backend::catalog_client;
+use crate::commands::date_override;
 use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
+use crate::commands::schedule_file::read_schedule_file;
 use crate::commands::unicast_target;
 use crate::events::OPS_BATCH_PROGRESS;
 use crate::state::AppState;
@@ -165,6 +177,19 @@ pub struct OperatingHoursDeviceReadDto {
     pub message: String,
 }
 
+/// `device_read_schedule_file`'s result — the week stored in the device's `Setting/MT_SC.TXT`.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/DeviceScheduleFileDto.ts")]
+pub struct DeviceScheduleFileDto {
+    /// `false` for no response, a device error, a truncated file or an unreadable one.
+    pub success: bool,
+    /// Monday first, closed as 0/0. Empty when the read failed or nothing is stored yet; an open
+    /// line whose two times are equal is left out.
+    pub days: Vec<OperatingHoursDayDto>,
+    pub message: String,
+}
+
 /// `OperatingHoursDeviceWriteResult` — one device's SET_OPERATE_TIME outcome.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -209,11 +234,12 @@ pub struct OperatingHoursCompareResultDto {
     pub status: String,
     pub days: Vec<OperatingHoursCompareDayDto>,
     pub message: String,
-    /// What GET_OPERATE_TIME reported; `None` when the read failed.
+    /// Always `None` since compares read `MT_SC.TXT`, which holds no UTC offset. The three offset
+    /// fields stay so the compare dialog's shape does not change.
     pub device_timezone_offset_minutes: Option<i32>,
-    /// What a send would write now ([`current_utc_offset_minutes`]); `None` when the read failed.
+    /// Always `None`, as above.
     pub expected_timezone_offset_minutes: Option<i32>,
-    /// The two offsets differ (e.g. DST changed since the last send) — `status` is then `"diff"`.
+    /// Always `false`, as above.
     pub timezone_offset_mismatch: bool,
 }
 
@@ -440,7 +466,7 @@ fn schedule_for_device_push(
 /// snapshot — see `commands::device::ping_time_source`. (Until Phase 25 they were only *meant* to
 /// agree: the service builder sent PING with no time payload at all, so this was the only offset
 /// that ever reached a device.)
-fn current_utc_offset_minutes(state: &AppState) -> i32 {
+pub(crate) fn current_utc_offset_minutes(state: &AppState) -> i32 {
     let time_zone_id = ping_time_inputs(&state.settings).time_zone_id;
     timezone::zone_offset_minutes(Some(&time_zone_id), state.time.utc_now())
 }
@@ -459,7 +485,11 @@ pub async fn ops_send_to_device(
 
     let timezone_offset_minutes = current_utc_offset_minutes(&state);
 
-    Ok(send_one_device(&mut service, target, &schedule, timezone_offset_minutes).await)
+    let result = send_one_device(&mut service, target, &schedule, timezone_offset_minutes).await;
+    if result.success {
+        date_override::note_manual_send(&state, target, &schedule);
+    }
+    Ok(result)
 }
 
 /// `OperatingHoursDeviceSyncService.SyncRangeAsync` — sequential, inclusive, range auto-normalized
@@ -513,6 +543,7 @@ async fn send_schedule_to_device_range_reporting(
     on_progress: impl Fn(i32, i32),
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
     let (start, end) = unicast_range(start_device_id, end_device_id)?;
+    let _batch = BatchRunning::start(state);
     let mut service = live_service(state).await?;
 
     let timezone_offset_minutes = current_utc_offset_minutes(state);
@@ -520,15 +551,37 @@ async fn send_schedule_to_device_range_reporting(
 
     let mut results = Vec::new();
     for (step, device_id) in (start..=end).enumerate() {
-        results.push(
-            send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await,
-        );
+        let result =
+            send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await;
+        if result.success {
+            date_override::note_manual_send(state, device_id, schedule);
+        }
+        results.push(result);
         on_progress(step as i32 + 1, total);
     }
     Ok(results)
 }
 
-async fn send_one_device(
+/// Holds the date-override worker back while a range is being sent, however the send ends.
+struct BatchRunning<'a>(&'a AppState);
+
+impl<'a> BatchRunning<'a> {
+    fn start(state: &'a AppState) -> Self {
+        state.ops_batch_running.store(true, Ordering::SeqCst);
+        Self(state)
+    }
+}
+
+impl Drop for BatchRunning<'_> {
+    fn drop(&mut self) {
+        self.0.ops_batch_running.store(false, Ordering::SeqCst);
+        date_override::after_manual_batch(self.0);
+    }
+}
+
+/// One SET_OPERATE_TIME and its checksum echo. Besides the two send commands, only
+/// `commands::date_override::job::send_week` calls it.
+pub(crate) async fn send_one_device(
     service: &mut SerialService<AnyLink, SystemClock>,
     device_id: u8,
     schedule: &OperatingHoursSchedule,
@@ -579,7 +632,9 @@ async fn send_one_device(
 
 // ── device read ─────────────────────────────────────────────────────────
 
-/// `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME as a command.
+/// `SerialService.GetOperatingHoursAsync` — GET_OPERATE_TIME as a command, for diagnostics only:
+/// the first call after a device boots always fails (firmware bug), so nothing may judge a device
+/// by it. The Operating Hours page uses [`device_read_schedule_file`].
 #[tauri::command]
 pub async fn device_get_operating_hours(
     state: State<'_, AppState>,
@@ -589,6 +644,43 @@ pub async fn device_get_operating_hours(
     let mut service = live_service(&state).await?;
 
     Ok(read_one_device(&mut service, target).await)
+}
+
+/// GET_FILE on `Setting/MT_SC.TXT` — the schedule the device has stored, for the Operating Hours
+/// page's re-read and the read-back after a send. Reads only.
+#[tauri::command]
+pub async fn device_read_schedule_file(
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<DeviceScheduleFileDto, String> {
+    let target = unicast_target(device_id)?;
+    let mut service = live_service(&state).await?;
+
+    Ok(match read_schedule_file(&mut service, target).await {
+        Ok(file) => DeviceScheduleFileDto {
+            success: true,
+            days: stored_days(&file)
+                .iter()
+                .map(OperatingHoursDayDto::from)
+                .collect(),
+            message: "OK".to_owned(),
+        },
+        Err(error) => DeviceScheduleFileDto {
+            success: false,
+            days: Vec::new(),
+            message: error.message,
+        },
+    })
+}
+
+/// The file's lines as the page's day values; empty when nothing is stored.
+fn stored_days(file: &ScheduleFile) -> Vec<OperatingHoursDay> {
+    file.week
+        .iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, line)| line.to_day(index))
+        .collect()
 }
 
 async fn read_one_device(
@@ -619,7 +711,7 @@ async fn read_one_device(
 
 // ── compare ─────────────────────────────────────────────────────────────
 
-/// `OperatingHoursSyncViewModel.CompareCurrentDeviceAsync` — read the device, diff against `days`.
+/// `OperatingHoursSyncViewModel.CompareCurrentDeviceAsync` — read the device's `MT_SC.TXT`, diff against `days`.
 #[tauri::command]
 pub async fn ops_compare_device(
     state: State<'_, AppState>,
@@ -630,8 +722,7 @@ pub async fn ops_compare_device(
     let mut service = live_service(&state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
-    let expected_offset = current_utc_offset_minutes(&state);
-    Ok(compare_one_device(&mut service, target, &server_days, expected_offset).await)
+    Ok(compare_one_device(&mut service, target, &server_days).await)
 }
 
 /// `OperatingHoursSyncViewModel.CompareAllDevicesAsync` — sequential over the range, same
@@ -647,12 +738,10 @@ pub async fn ops_compare_device_range(
     let mut service = live_service(&state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
-    let expected_offset = current_utc_offset_minutes(&state);
 
     let mut results = Vec::new();
     for device_id in start..=end {
-        results
-            .push(compare_one_device(&mut service, device_id, &server_days, expected_offset).await);
+        results.push(compare_one_device(&mut service, device_id, &server_days).await);
     }
     Ok(results)
 }
@@ -661,36 +750,20 @@ async fn compare_one_device(
     service: &mut SerialService<AnyLink, SystemClock>,
     device_id: u8,
     server_days: &[OperatingHoursDay],
-    expected_offset_minutes: i32,
 ) -> OperatingHoursCompareResultDto {
-    let packet = encode_get_operate_time(HOST_ID, device_id);
-    let outcome = service
-        .send_binary_query(device_id, BinaryCommand::GetOperateTime, &packet)
-        .await
-        .map_err(|err| err.to_string())
-        .and_then(|response| firmware::try_ok_payload(response.as_deref()))
-        .and_then(|payload| parse_operating_hours_payload(&payload).map_err(|err| err.to_string()));
-
-    match outcome {
-        Ok(device_schedule) => build_compare_match_or_diff(
-            device_id,
-            server_days,
-            &device_schedule,
-            expected_offset_minutes,
-        ),
-        Err(message) => build_compare_error(device_id, server_days, message),
+    match read_schedule_file(service, device_id).await {
+        Ok(file) => build_compare_match_or_diff(device_id, server_days, &stored_days(&file)),
+        Err(error) => build_compare_error(device_id, server_days, error.message),
     }
 }
 
 fn build_compare_match_or_diff(
     device_id: u8,
     server_days: &[OperatingHoursDay],
-    device_schedule: &OperatingHoursDeviceSchedule,
-    expected_offset_minutes: i32,
+    device_days: &[OperatingHoursDay],
 ) -> OperatingHoursCompareResultDto {
-    let result = compare_device_schedule(server_days, device_schedule, expected_offset_minutes);
-    let days = result
-        .days
+    let (status, days) = compare_device_days(server_days, device_days);
+    let days = days
         .into_iter()
         .map(|day| OperatingHoursCompareDayDto {
             day_of_week: day.day_of_week,
@@ -708,16 +781,16 @@ fn build_compare_match_or_diff(
 
     OperatingHoursCompareResultDto {
         device_id: i32::from(device_id),
-        status: match result.status {
+        status: match status {
             CompareStatus::Match => "match",
             CompareStatus::Diff => "diff",
         }
         .to_owned(),
         days,
         message: "OK".to_owned(),
-        device_timezone_offset_minutes: Some(result.device_timezone_offset_minutes),
-        expected_timezone_offset_minutes: Some(result.expected_timezone_offset_minutes),
-        timezone_offset_mismatch: result.timezone_offset_mismatch,
+        device_timezone_offset_minutes: None,
+        expected_timezone_offset_minutes: None,
+        timezone_offset_mismatch: false,
     }
 }
 

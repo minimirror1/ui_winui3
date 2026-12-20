@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use acc_backend::dashboard_sync::DeviceRoster;
-use acc_backend::{BackendServiceSupervisor, BackendTrafficTap};
+use acc_backend::{BackendServiceSupervisor, BackendTrafficTap, DateOverrideService};
+use acc_core::date_override::OverridePaths;
 use acc_core::migrate;
 use acc_core::paths::SettingsPaths;
 use acc_core::scan_cancel::ScanCancel;
@@ -96,7 +97,7 @@ pub struct AppState {
     /// `commands/backend.rs`, and read by `commands/server_monitor.rs`'s snapshot/clear commands
     /// and emit loop (Phase 9j).
     pub backend_traffic: Arc<BackendTrafficTap>,
-    /// Phase 10 — the two backend background services' (SSE, dashboard sync) shared lifetime (`src/background.rs`).
+    /// The backend background services' (SSE, dashboard sync, date overrides) shared lifetime (`src/background.rs`).
     /// Starts empty: nothing runs until `backend_tasks_set_allowed(true)` passes the
     /// "no API key, no backend task" gate of `docs/architecture.md` §10 item 10.
     pub backend_services: Mutex<BackendServiceSupervisor>,
@@ -146,6 +147,12 @@ pub struct AppState {
     /// 때까지 그 잠금을 쥐고 있으므로, 같은 잠금을 잡아야 하는 취소는 전송이 도는 동안
     /// 영원히 도달하지 못한다. 원자 플래그라 잠금이 아예 필요 없다.
     pub motion_transfer: MotionTransferControl,
+    /// 「날짜별 예외」 — the registered overrides, every device's weekly baseline and the queue of
+    /// device writes (`commands::date_override`). The worker runs as a third backend service.
+    pub date_overrides: Arc<DateOverrideService>,
+    /// The operator's own schedule send is running: the date-override worker waits
+    /// (`commands::ops::send_schedule_to_device_range_reporting` sets it).
+    pub ops_batch_running: AtomicBool,
     /// The running `device_scan`'s cancel flag (`commands::device::device_scan_cancel`). Outside
     /// [`AppState::live_serial`] for the same reason as [`AppState::motion_transfer`]: the scan
     /// holds that lock until it finishes.
@@ -228,6 +235,8 @@ impl AppState {
             time: Arc::new(NetworkTimeService::with_default_servers()),
             command_gate: Arc::new(DeviceCommandGate::new()),
             motion_transfer: MotionTransferControl::default(),
+            date_overrides: Arc::new(DateOverrideService::load(OverridePaths::from(&paths))),
+            ops_batch_running: AtomicBool::new(false),
             scan_cancel: ScanCancel::default(),
             started_at: Instant::now(),
         }

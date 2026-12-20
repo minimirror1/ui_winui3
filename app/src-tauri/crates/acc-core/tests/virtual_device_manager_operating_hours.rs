@@ -5,6 +5,7 @@ use acc_protocol::deserializer::{
     parse_error_response, parse_operating_hours_payload, parse_set_operate_time_response,
     try_parse_response_header,
 };
+use acc_protocol::mt_sc::{evaluate_schedule_file_response, LineValue, MT_SC_PATH};
 use acc_protocol::operating_hours::{OperatingHoursDay, OperatingHoursSchedule};
 use acc_protocol::serializer;
 use acc_protocol::{
@@ -55,6 +56,32 @@ fn process_binary_command_stores_and_reads_operating_hours() {
     assert_eq!(schedule.checksum, parsed.checksum);
     assert_eq!(540, parsed.timezone_offset_minutes);
     assert_eq!(schedule.days, parsed.days);
+}
+
+/// SET_OPERATE_TIME is what the firmware saves to `Setting/MT_SC.TXT`, so the file read that
+/// verifies a send sees it — and answers before any SET, unlike GET_OPERATE_TIME.
+#[test]
+fn set_operate_time_rewrites_the_schedule_file() {
+    let mut manager = VirtualDeviceManager::new();
+    let mut read = |request: Option<Vec<u8>>| {
+        if let Some(request) = request {
+            manager.process_binary_command(&request);
+        }
+        let response =
+            manager.process_binary_command(&serializer::encode_get_file(0, DEVICE, MT_SC_PATH));
+        evaluate_schedule_file_response(response.as_deref(), 0)
+            .expect("a readable schedule file")
+            .week
+            .expect("seven days")
+    };
+
+    assert_eq!(read(None), [LineValue::open(600, 1320); 7]);
+
+    let set = serializer::encode_set_operate_time(0, DEVICE, &test_schedule(), 540).expect("encoded");
+    let mut expected = [LineValue::open(540, 1080); 7];
+    expected[5] = LineValue::CLOSED;
+    expected[6] = LineValue::CLOSED;
+    assert_eq!(read(Some(set)), expected);
 }
 
 #[test]

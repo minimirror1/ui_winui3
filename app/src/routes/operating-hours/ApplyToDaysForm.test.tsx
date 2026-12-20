@@ -13,7 +13,7 @@ import { OPS_BULK_OPEN_KEY, ServerPane } from "./ServerPane";
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn(),
   opsPushToServer: vi.fn(),
-  deviceGetOperatingHours: vi.fn(),
+  deviceReadScheduleFile: vi.fn(),
   opsSendToDevice: vi.fn(),
   opsSendToDeviceRange: vi.fn(),
   opsCompareDevice: vi.fn(),

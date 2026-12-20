@@ -13,6 +13,10 @@ export const DEVICE_STATUS_CHANGED_EVENT = "device://status-changed";
 export const DEVICE_MOTOR_STATE_EVENT = "device://motor-state";
 /** Emitted per device by `ops_send_to_device_range` — see `DevicePane`'s batch progress bar. */
 export const OPS_BATCH_PROGRESS_EVENT = "ops://batch-progress";
+/** A `DateOverrideSnapshot` after every change of an override, a job or a device's schedule. */
+export const DATE_OVERRIDE_STATE_EVENT = "date-override://state";
+/** A `DateOverrideToast`: what the date-override worker did without being asked. */
+export const DATE_OVERRIDE_TOAST_EVENT = "date-override://toast";
 /** Emitted by `time_sync_now` and the hourly SNTP background loop — see `useTimeSyncEvents`. */
 export const TIME_SYNC_STATUS_EVENT = "time://sync-status";
 /**

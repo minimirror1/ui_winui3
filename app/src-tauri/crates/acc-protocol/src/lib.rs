@@ -23,6 +23,7 @@ pub mod firmware;
 pub mod message_code;
 pub mod motion;
 pub mod motors;
+pub mod mt_sc;
 pub mod operating_hours;
 pub mod packet_decoder;
 pub mod proto;

@@ -13,6 +13,7 @@ use ts_rs::TS;
 
 use acc_core::saved_devices::{self, SavedDevice, SavedDeviceList, SavedDevicesError};
 
+use crate::commands::date_override;
 use crate::commands::settings::open_path;
 use crate::state::AppState;
 
@@ -85,9 +86,11 @@ pub fn saved_devices_save(
     devices: Vec<SavedDeviceDto>,
 ) -> Result<SavedDeviceListDto, String> {
     let devices = devices.into_iter().map(SavedDevice::from).collect();
-    saved_devices::save(&state.saved_devices_file, devices, chrono::Utc::now())
+    let saved = saved_devices::save(&state.saved_devices_file, devices, chrono::Utc::now())
         .map(SavedDeviceListDto::from)
-        .map_err(map_error)
+        .map_err(map_error)?;
+    date_override::request_reconcile(&state);
+    Ok(saved)
 }
 
 /// Deletes the file. Idempotent.

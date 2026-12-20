@@ -3,6 +3,7 @@ use ts_rs::TS;
 
 pub mod backend;
 pub mod connection_test;
+pub mod date_override;
 pub mod device;
 pub mod diagnostics;
 pub mod files;
@@ -11,6 +12,7 @@ pub mod motion_files;
 pub mod ops;
 pub mod power;
 pub mod saved_devices;
+pub(crate) mod schedule_file;
 pub mod serial;
 pub mod server_monitor;
 pub mod settings;

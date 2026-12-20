@@ -22,11 +22,12 @@
 //! on every start, so the frontend cannot talk the two services into existence without a key;
 //! see `acc_backend::services`' module doc. Each service re-checks its own half too.
 //!
-//! **No operating-hours write starts from here.** SET_OPERATE_TIME goes out only when the operator
-//! presses a send button on the Operating Hours page (`commands::ops`) — never at startup and
-//! never on a timer. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that with text
+//! **No weekly schedule is sent from here.** It goes out only when the operator presses a send button
+//! on the Operating Hours page (`commands::ops`) — never at startup and never on a timer. The third
+//! service is the date-override worker (`commands::date_override`), the one background writer: it
+//! applies and restores the overrides the operator registered, nothing else. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` guards that with text
 //! scans, not a call graph: this module may not name the `ops` module, the supervisor may start
-//! only the SSE and dashboard services, and the app's places that start tasks, timers and
+//! only the SSE, dashboard and date-override services, and the app's places that start tasks, timers and
 //! listeners are an exact list. The scans do not see every route (a macro, an `include!`d file).
 //! The one hourly timer in this module is the SNTP clock sync ([`run_network_time_loop`]), which
 //! never writes to a device.
@@ -47,6 +48,7 @@ use acc_backend::{TrafficTap, TransportError};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::backend::{build_config, traffic_tap};
+use crate::commands::date_override;
 use crate::commands::device::live_service;
 use crate::commands::settings::TimeSyncStatusDto;
 use crate::events::TIME_SYNC_STATUS;
@@ -119,9 +121,9 @@ impl PowerCommandSink for SerialPowerSink {
     }
 }
 
-/// `StartBackendServices()` — builds the two services and hands them to the supervisor.
+/// `StartBackendServices()` — builds the three services and hands them to the supervisor.
 ///
-/// Returns how many tasks actually started: `2` when the gate is open, `0` when it is shut
+/// Returns how many tasks actually started: `3` when the gate is open, `0` when it is shut
 /// (§10-10) or when a start is already in effect. `Err` only when the HTTP client itself cannot
 /// be constructed, in which case nothing started — the supervisor is never left half-up.
 pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Result<usize, String> {
@@ -166,15 +168,24 @@ pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Resul
         Box::new(move |cancel: CancellationToken| -> BoxFuture<'static, ()> {
             Box::pin(async move { dashboard.run(cancel).await })
         });
+    let date_override_app = app.clone();
+    let date_override_task: ServiceTask =
+        Box::new(move |cancel: CancellationToken| -> BoxFuture<'static, ()> {
+            Box::pin(async move { date_override::scheduler::run(date_override_app, cancel).await })
+        });
 
     let mut supervisor = state
         .backend_services
         .lock()
         .expect("backend services mutex poisoned");
-    Ok(supervisor.start(boot_gate_allowed, &config, vec![sse_task, dashboard_task]))
+    Ok(supervisor.start(
+        boot_gate_allowed,
+        &config,
+        vec![sse_task, dashboard_task, date_override_task],
+    ))
 }
 
-/// `MainWindow_Closed`'s `Stop()` calls — one cancellation for both services. Idempotent, so
+/// `MainWindow_Closed`'s `Stop()` calls — one cancellation for all services. Idempotent, so
 /// `WindowEvent::CloseRequested` and `RunEvent::ExitRequested` can both fire for one shutdown.
 pub fn stop_backend_services(app: &AppHandle) {
     app.state::<AppState>()
@@ -184,7 +195,7 @@ pub fn stop_backend_services(app: &AppHandle) {
         .stop();
 }
 
-/// Rebuilds the two backend loops from the settings on disk, if they are currently running.
+/// Rebuilds the backend loops from the settings on disk, if they are currently running.
 ///
 /// C#'s `ISettingsService` is a singleton every loop reads live — `BackendDashboardSyncService
 /// .RunAsync` re-reads `BackendSyncIntervalSeconds` every iteration, and `BackendPowerSseService`

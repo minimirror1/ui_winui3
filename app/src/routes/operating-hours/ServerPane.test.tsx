@@ -11,7 +11,7 @@ import { describedByIds } from "@/test/fixtures";
 vi.mock("@/ipc/operatingHours", () => ({
   opsLoadFromServer: vi.fn(),
   opsPushToServer: vi.fn(),
-  deviceGetOperatingHours: vi.fn(),
+  deviceReadScheduleFile: vi.fn(),
   opsSendToDevice: vi.fn(),
   opsSendToDeviceRange: vi.fn(),
   opsCompareDevice: vi.fn(),

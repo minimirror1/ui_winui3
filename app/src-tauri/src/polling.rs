@@ -96,12 +96,20 @@ impl DeviceStatusSink for AppDeviceStatusSink {
 
     fn apply(&self, device_id: u8, pong: Option<Device>) {
         let state = self.app.state::<AppState>();
+        let mut came_online = false;
         state
             .device_roster
             .update(i32::from(device_id), |device| match &pong {
-                Some(source) => device.apply_status_from(source),
+                Some(source) => {
+                    let was_connected = device.is_connected;
+                    device.apply_status_from(source);
+                    came_online = !was_connected && device.is_connected;
+                }
                 None => device.apply_disconnected_status(),
             });
+        if came_online {
+            crate::commands::date_override::note_device_online(&state, device_id);
+        }
 
         // Read the merged result back out rather than threading it through `update`'s closure,
         // so the roster's lock is never held across the `emit` call.

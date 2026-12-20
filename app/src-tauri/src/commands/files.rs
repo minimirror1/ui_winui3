@@ -25,11 +25,13 @@ use ts_rs::TS;
 
 use acc_protocol::deserializer;
 use acc_protocol::firmware::{self, FileListOutcome, FileSaveGuard};
+use acc_protocol::mt_sc::is_mt_sc_path;
 use acc_protocol::serializer::{
     encode_get_file, encode_get_files, encode_save_file, encode_verify_file,
 };
 use acc_protocol::{BinaryCommand, HOST_ID};
 
+use crate::commands::date_override;
 use crate::commands::device::live_service;
 use crate::commands::unicast_target;
 use crate::state::AppState;
@@ -279,9 +281,14 @@ pub async fn device_save_file(
         .await
         .map_err(|err| err.to_string())?;
 
-    let result = firmware::evaluate_save_file_response(response.as_deref(), &path);
-
-    Ok(SaveFileDto::from(result))
+    let result = SaveFileDto::from(firmware::evaluate_save_file_response(
+        response.as_deref(),
+        &path,
+    ));
+    if result.success && is_mt_sc_path(&path) {
+        date_override::note_mt_sc_saved(&state, target);
+    }
+    Ok(result)
 }
 
 /// `VerifyFileAsync` — VERIFY_FILE against the editor's content.
