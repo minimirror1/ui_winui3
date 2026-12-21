@@ -884,7 +884,6 @@ impl LanWeb {
             Arc::new(AppHost(app.clone())),
             Arc::new(acc_winperm::os()),
         ));
-        service.start_network_watcher(tauri::async_runtime::handle().inner());
         Self(service)
     }
 }
@@ -1029,6 +1028,20 @@ mod tests {
             })
         );
         assert_eq!(transfer_event("{}"), None);
+    }
+
+    /// The watcher starts the server on an adapter change, so safe mode must not start it.
+    /// `setup` needs a whole app, so this reads the source.
+    #[test]
+    fn the_network_watcher_is_started_only_outside_safe_mode() {
+        const CALL: &str = "start_network_watcher(";
+        let module = include_str!("lan_web.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(!module.contains(CALL));
+        let setup = include_str!("lib.rs").replace("\r\n", "\n");
+        assert_eq!(setup.matches(CALL).count(), 1);
+        let (_, gated) = setup.split_once("if safe_mode.is_none() {").unwrap();
+        let (gated, _) = gated.split_once("\n            }\n").unwrap();
+        assert!(gated.contains(CALL));
     }
 
     #[tokio::test]

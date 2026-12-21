@@ -71,6 +71,8 @@ pub fn run() {
             let lan_service = lan_web.0.clone();
             app.manage(lan_web);
             if safe_mode.is_none() {
+                // Restarts the server on a network change, so it is off in safe mode too.
+                lan_service.start_network_watcher(tauri::async_runtime::handle().inner());
                 tauri::async_runtime::spawn(async move {
                     if let Err(error) = lan_service.configure(lan_service.settings()).await {
                         tracing::warn!(%error, "LAN web startup failed");
