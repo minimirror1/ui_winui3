@@ -17,6 +17,9 @@ keywords: [wallpaper, desktop background, background, choose photo#pc-사진, fi
 - The **Upload photos from a phone** card: scan a QR code with a phone on the same store Wi-Fi, choose
   1–6 photos on the phone, build a collage and apply it. → [Uploading photos from a phone](#휴대폰-업로드)
 
+If [LAN web control](manual:lan-web) is on, the admin web can change the wallpaper too.
+→ [Wallpaper in the admin web](manual:lan-web#웹-바탕화면)
+
 > [!NOTE]
 > Photos stay on this PC. Phone photos travel over the store network straight to this PC and never
 > pass through an external server.

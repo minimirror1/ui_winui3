@@ -143,6 +143,17 @@ describe("SetupPage", () => {
     expect(topicId).toBe(getTopicForScreen("ko", "setup/wallpaper")?.id);
   });
 
+  it("opens the LAN web topic from the ? button at /setup/lan-web", async () => {
+    renderAt("/setup/lan-web");
+    await flushIpc();
+
+    fireEvent.click(screen.getByRole("button", { name: "도움말" }));
+
+    const topicId = useHelpStore.getState().topicId;
+    expect(topicId).toBe("lan-web");
+    expect(topicId).toBe(getTopicForScreen("ko", "setup/lan-web")?.id);
+  });
+
   it("redirects an unknown section to /setup/connection", async () => {
     renderAt("/setup/bogus");
     await flushIpc();

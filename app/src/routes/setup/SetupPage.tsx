@@ -21,14 +21,13 @@ function isSection(value: string | undefined): value is Section {
   return SECTIONS.includes(value as Section);
 }
 
-/** `null`: no manual topic yet, so no `?` (F1 opens the manual home there, `useHelpHotkey`). */
-const SECTION_SCREEN_KEY: Record<Section, ScreenKey | null> = {
+const SECTION_SCREEN_KEY: Record<Section, ScreenKey> = {
   connection: "setup/connection",
   server: "setup/server",
   hours: "setup/hours",
   app: "setup/app",
   wallpaper: "setup/wallpaper",
-  "lan-web": null,
+  "lan-web": "setup/lan-web",
 };
 
 /**
@@ -82,7 +81,7 @@ export function SetupPage() {
       >
         <div className={cn("flex min-h-8 items-center gap-2", fill && "pb-1.5")}>
           <h1 className="text-lg font-semibold">{t("Nav_Setup")}</h1>
-          {screenKey && <HelpButton screenKey={screenKey} />}
+          <HelpButton screenKey={screenKey} />
         </div>
         <SectionTabs
           label={t("Setup_Tabs_Label")}

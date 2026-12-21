@@ -13,6 +13,7 @@ export const SCREEN_KEYS = [
   "setup/hours",
   "setup/app",
   "setup/wallpaper",
+  "setup/lan-web",
   "diagnostics/status",
   "diagnostics/serial",
   "diagnostics/server",

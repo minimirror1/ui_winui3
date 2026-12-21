@@ -31,7 +31,7 @@ screens: [setup/server]          # optional; screen keys this topic is the help 
 
 ## Screen keys (F1 / `?` mapping)
 
-`dashboard`, `setup/connection`, `setup/server`, `setup/hours`, `setup/app`, `setup/wallpaper`,
+`dashboard`, `setup/connection`, `setup/server`, `setup/hours`, `setup/app`, `setup/wallpaper`, `setup/lan-web`,
 `diagnostics/status`, `diagnostics/serial`, `diagnostics/server`,
 `device/overview`, `device/power`, `device/files`, `device/inspect`, `release-notes`.
 Every key must be claimed by at least one topic (lowest `order` wins when several claim it).
