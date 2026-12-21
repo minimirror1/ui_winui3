@@ -3,6 +3,7 @@ use crate::{
     accounts::{close, Accounts},
     host::Host,
     mdns::Advertisement,
+    peers::PeerTable,
     server::{self, Identity, Options, Server},
     Settings, SystemClock,
 };
@@ -105,14 +106,15 @@ impl Service {
             .and_then(|server| server.as_ref().map(Server::peers))
             .unwrap_or_default()
     }
-    /// Probes with the server unlocked, so a slow peer never holds up [`Self::configure`].
-    pub async fn refresh_peers(&self) {
-        let table = self
-            .server
+    fn peer_table(&self) -> Option<Arc<PeerTable>> {
+        self.server
             .try_lock()
             .ok()
-            .and_then(|server| server.as_ref().map(Server::peer_table));
-        if let Some(table) = table {
+            .and_then(|server| server.as_ref().map(Server::peer_table))
+    }
+    /// Probes with the server unlocked, so a slow peer never holds up [`Self::configure`].
+    pub async fn refresh_peers(&self) {
+        if let Some(table) = self.peer_table() {
             table.refresh().await;
         }
     }
@@ -123,15 +125,16 @@ impl Service {
         number: u8,
     ) -> (bool, Option<crate::peers::Peer>, Option<u8>) {
         self.refresh_peers().await;
-        let peers = self.peers();
+        let peers = self
+            .peer_table()
+            .map(|table| table.verified())
+            .unwrap_or_default();
         let ours = self.settings().instance_id;
         let conflict = peers
             .iter()
-            .find(|p| {
-                p.online && p.pc == number && p.id != ours && !crate::peers::wins_tie(&ours, &p.id)
-            })
+            .find(|p| p.pc == number && p.id != ours && !crate::peers::wins_tie(&ours, &p.id))
             .cloned();
-        let suggested = crate::peers::suggest_next(peers.iter().filter(|p| p.online).map(|p| p.pc));
+        let suggested = crate::peers::suggest_next(peers.iter().map(|p| p.pc));
         (conflict.is_none(), conflict, suggested)
     }
     pub fn qr_svg(url: &str) -> Option<String> {
@@ -259,6 +262,7 @@ impl Service {
                             serde_json::json!({"port": server.port, "from": server.fallback_from}),
                         ));
                 }
+                let peers = server.peer_table();
                 *running = Some(server);
                 // mDNS is deliberately best-effort: an IP URL remains usable if multicast is
                 // unavailable on a restrictive adapter.
@@ -282,21 +286,26 @@ impl Service {
                         }
                     }
                 }
+                // Waiting and probing are slow, so a disable or a new number must not queue behind them.
+                drop(running);
                 // DNS-SD delivers answers asynchronously. Give the initial browse window the
                 // RFC-sized two seconds, then withdraw our advertisement if we lost the stable
                 // instance-id tie break. The HTTP listener stays available through its IP QR.
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 // A beacon/mDNS announcement is only a lead: the duplicate decision uses the
                 // identity probe too, just as the PC-number button does.
-                self.refresh_peers().await;
-                if let Some(peer) = running.as_ref().and_then(|s| {
-                    s.peers().into_iter().find(|p| {
-                        p.online
-                            && p.pc == settings.pc_number
-                            && p.id != settings.instance_id
-                            && !crate::peers::wins_tie(&settings.instance_id, &p.id)
-                    })
-                }) {
+                peers.refresh().await;
+                let running = self.server.lock().await;
+                // A configure that ran meanwhile has replaced the server this check belongs to.
+                let current = running
+                    .as_ref()
+                    .is_some_and(|server| Arc::ptr_eq(&server.peer_table(), &peers));
+                let winner = peers.verified().into_iter().find(|p| {
+                    p.pc == settings.pc_number
+                        && p.id != settings.instance_id
+                        && !crate::peers::wins_tie(&settings.instance_id, &p.id)
+                });
+                if let Some(peer) = winner.filter(|_| current) {
                     self.mdns.lock().unwrap().take();
                     let mut status = self.status.lock().unwrap();
                     status.error = Some(format!("mdns_conflict:{}", peer.ip));
@@ -325,18 +334,28 @@ mod tests {
     use crate::{dev::SimHost, peers::Peer};
     use std::net::{Ipv4Addr, TcpListener};
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn disable_completes_while_a_slow_peer_is_being_probed() {
-        let dir = tempfile::tempdir().unwrap();
+    /// A service on a port of its own: tests running side by side would use up the built-in ones.
+    fn service_on_free_port(dir: &Path) -> Arc<Service> {
+        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut settings = Settings::load(dir);
+        settings.custom_port = Some(free.local_addr().unwrap().port());
+        settings.save(dir).unwrap();
         let service = Arc::new(Service::new(
-            dir.path(),
+            dir,
             Arc::new(SimHost::default()),
             Arc::new(acc_winperm::SimulatedSystem::default()),
         ));
         service.allow_firewall().unwrap();
+        service
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn disable_completes_while_a_slow_peer_is_being_probed() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = service_on_free_port(dir.path());
         let settings = Settings {
             enabled: true,
-            ..Default::default()
+            ..service.settings()
         };
         let status = service.configure(settings.clone()).await.unwrap();
         assert_eq!(status.phase, "running");
@@ -364,5 +383,87 @@ mod tests {
         assert_eq!(status.phase, "disabled");
         assert!(!probing.is_finished(), "disable waited for the probe");
         probing.await.unwrap();
+    }
+
+    /// Starts a server on `pc`, lets `announced` arrive during the duplicate check, and returns the
+    /// check's status error and whether the mDNS advertisement is still up.
+    async fn start_hearing(pc: u8, announced: Peer) -> (Option<String>, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let service = service_on_free_port(dir.path());
+        let settings = Settings {
+            enabled: true,
+            pc_number: pc,
+            ..service.settings()
+        };
+        let configuring = tokio::spawn({
+            let service = service.clone();
+            async move { service.configure(settings).await.unwrap() }
+        });
+        let table = loop {
+            if let Some(server) = service.server.lock().await.as_ref() {
+                break server.peer_table();
+            }
+            assert!(!configuring.is_finished(), "no server was started");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        // The simulated adapter is loopback only, which `configure` does not advertise.
+        let advertisement =
+            Advertisement::register(pc, "test", Ipv4Addr::LOCALHOST, 9, "1", "test", 0).unwrap();
+        *service.mdns.lock().unwrap() = Some(advertisement);
+        table.upsert(announced);
+        assert!(!configuring.is_finished(), "announced too late to count");
+        let status = configuring.await.unwrap();
+        let advertised = service.mdns.lock().unwrap().is_some();
+        (status.error, advertised)
+    }
+
+    /// Another ACC instance, with an id that wins every tie break against a random one.
+    fn other_pc(pc: u8, dir: &Path) -> (Server, String) {
+        let id = "0".repeat(32);
+        let server = Server::start(
+            &tokio::runtime::Handle::current(),
+            server::bind(&[Ipv4Addr::LOCALHOST], &[0]).unwrap(),
+            Arc::new(SimHost::default()),
+            Arc::new(Accounts::open(dir, Arc::new(SystemClock))),
+            Arc::new(SystemClock),
+            Options::default(),
+            Identity {
+                pc_number: pc,
+                address: Some(Ipv4Addr::LOCALHOST),
+                instance_id: id.clone(),
+            },
+        )
+        .unwrap();
+        (server, id)
+    }
+
+    // Each test has its own PC number, so tests running side by side do not see a duplicate.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_beacon_with_an_empty_id_does_not_withdraw_mdns() {
+        let dir = tempfile::tempdir().unwrap();
+        let (other, _) = other_pc(41, dir.path());
+        let forged = Peer::new(41, Ipv4Addr::LOCALHOST, other.port, "");
+        assert_eq!(start_hearing(41, forged).await, (None, true));
+        other.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_beacon_the_identity_answer_contradicts_does_not_withdraw_mdns() {
+        let dir = tempfile::tempdir().unwrap();
+        let (other, _) = other_pc(42, dir.path());
+        let forged = Peer::new(42, Ipv4Addr::LOCALHOST, other.port, "0");
+        assert_eq!(start_hearing(42, forged).await, (None, true));
+        other.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_real_duplicate_with_a_lower_id_withdraws_mdns() {
+        let dir = tempfile::tempdir().unwrap();
+        let (other, id) = other_pc(43, dir.path());
+        let real = Peer::new(43, Ipv4Addr::LOCALHOST, other.port, id);
+        let (error, advertised) = start_hearing(43, real).await;
+        assert_eq!(error.as_deref(), Some("mdns_conflict:127.0.0.1"));
+        assert!(!advertised);
+        other.shutdown().await;
     }
 }

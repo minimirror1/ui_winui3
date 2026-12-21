@@ -62,7 +62,7 @@ impl Peer {
 
 struct Entry {
     peer: Peer,
-    /// Has answered the identity probe at its current address.
+    /// Has answered the identity probe as the announced PC at its current address.
     verified: bool,
 }
 
@@ -73,6 +73,8 @@ impl PeerTable {
     /// table is full of verified online peers.
     pub fn upsert(&self, mut peer: Peer) {
         if !PC_NUMBERS.contains(&peer.pc)
+            // An empty id would win every tie break.
+            || peer.id.is_empty()
             || peer.id.len() > MAX_ID_BYTES
             || peer.host.len() > MAX_HOST_BYTES
             || peer.ver.len() > MAX_VER_BYTES
@@ -85,7 +87,8 @@ impl PeerTable {
         }
         let mut peers = self.0.lock().unwrap();
         if let Some(old) = peers.iter_mut().find(|e| e.peer.id == peer.id) {
-            old.verified &= old.peer.ip == peer.ip && old.peer.port == peer.port;
+            old.verified &=
+                old.peer.ip == peer.ip && old.peer.port == peer.port && old.peer.pc == peer.pc;
             old.peer = peer;
             return;
         }
@@ -115,6 +118,16 @@ impl PeerTable {
             .map(|e| e.peer.clone())
             .collect()
     }
+    /// Online peers that proved their id and PC number: all a duplicate-number decision may use.
+    pub fn verified(&self) -> Vec<Peer> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e.verified && e.peer.online)
+            .map(|e| e.peer.clone())
+            .collect()
+    }
     pub fn seen_numbers(&self) -> BTreeSet<u8> {
         self.0
             .lock()
@@ -140,17 +153,19 @@ impl PeerTable {
         // Probed from a snapshot: the table stays unlocked while a peer is slow.
         let mut probes = stream::iter(self.list())
             .map(|peer| async move {
-                let alive = answers(SocketAddr::from((peer.ip, peer.port))).await;
+                let alive = answers(&peer).await;
                 (peer, alive)
             })
             .buffer_unordered(PROBE_CONCURRENCY);
         while let Some((peer, alive)) = probes.next().await {
             let mut peers = self.0.lock().unwrap();
-            // A peer that announced a new address meanwhile is not judged by the old one.
-            if let Some(entry) = peers
-                .iter_mut()
-                .find(|e| e.peer.id == peer.id && e.peer.ip == peer.ip && e.peer.port == peer.port)
-            {
+            // A peer that announced a new address or number meanwhile is not judged by the old one.
+            if let Some(entry) = peers.iter_mut().find(|e| {
+                e.peer.id == peer.id
+                    && e.peer.ip == peer.ip
+                    && e.peer.port == peer.port
+                    && e.peer.pc == peer.pc
+            }) {
                 entry.peer.online = alive;
                 if alive {
                     entry.verified = true;
@@ -162,10 +177,11 @@ impl PeerTable {
     }
 }
 
-/// Whether the identity route answers 200, complete and within the probe bounds.
-async fn answers(address: SocketAddr) -> bool {
+/// Whether the identity route answers 200, complete and within the probe bounds, with the announced
+/// id and PC number.
+async fn answers(peer: &Peer) -> bool {
     let probe = async {
-        let mut stream = TcpStream::connect(address).await?;
+        let mut stream = TcpStream::connect(SocketAddr::from((peer.ip, peer.port))).await?;
         stream
             .write_all(b"GET /api/peer/identity HTTP/1.1\r\nHost: acc\r\nConnection: close\r\n\r\n")
             .await?;
@@ -176,13 +192,28 @@ async fn answers(address: SocketAddr) -> bool {
             .read_to_end(&mut response)
             .await?;
         Ok::<_, io::Error>(
-            response.len() as u64 <= PROBE_MAX_BYTES && response.starts_with(b"HTTP/1.1 200"),
+            response.len() as u64 <= PROBE_MAX_BYTES
+                && response.starts_with(b"HTTP/1.1 200")
+                && is_identity_of(&response, peer),
         )
     };
     matches!(
         tokio::time::timeout(PROBE_DEADLINE, probe).await,
         Ok(Ok(true))
     )
+}
+
+fn is_identity_of(response: &[u8], peer: &Peer) -> bool {
+    #[derive(Deserialize)]
+    struct Identity {
+        pc: String,
+        id: String,
+    }
+    let Some(end) = response.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    serde_json::from_slice::<Identity>(&response[end + 4..])
+        .is_ok_and(|found| found.id == peer.id && found.pc.parse() == Ok(peer.pc))
 }
 
 pub fn suggest_next(taken: impl IntoIterator<Item = u8>) -> Option<u8> {
@@ -250,14 +281,18 @@ mod tests {
     fn junk(n: usize) -> Peer {
         Peer::new(3, Ipv4Addr::LOCALHOST, 9, format!("junk-{n}"))
     }
-    /// A peer that answers the identity probe with 200, once.
-    fn healthy() -> u16 {
+    /// A server that answers one request with 200 and `body`.
+    fn serving(body: &'static str) -> u16 {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let _ = std::io::Read::read(&mut stream, &mut [0; 1024]);
-            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
         });
         port
     }
@@ -289,7 +324,8 @@ mod tests {
     #[tokio::test]
     async fn a_flood_does_not_evict_a_verified_online_peer() {
         let table = PeerTable::default();
-        table.upsert(Peer::new(2, Ipv4Addr::LOCALHOST, healthy(), "real"));
+        let port = serving(r#"{"pc":"02","id":"real"}"#);
+        table.upsert(Peer::new(2, Ipv4Addr::LOCALHOST, port, "real"));
         table.refresh().await;
         for n in 0..1000 {
             table.upsert(junk(n));
@@ -306,6 +342,10 @@ mod tests {
                 ..valid.clone()
             });
         }
+        table.upsert(Peer {
+            id: String::new(),
+            ..valid.clone()
+        });
         table.upsert(Peer {
             id: "i".repeat(MAX_ID_BYTES + 1),
             ..valid.clone()
@@ -325,6 +365,36 @@ mod tests {
             ..valid
         });
         assert_eq!(table.list()[0].name, "매".repeat(MAX_NAME_CHARS));
+    }
+    #[tokio::test]
+    async fn a_200_that_is_not_the_announced_identity_is_not_online() {
+        for body in [
+            "",
+            "<html>router login</html>",
+            r#"{"pc":"02","id":"someone-else"}"#,
+            r#"{"pc":"03","id":"announced"}"#,
+        ] {
+            let table = PeerTable::default();
+            table.upsert(Peer::new(
+                2,
+                Ipv4Addr::LOCALHOST,
+                serving(body),
+                "announced",
+            ));
+            table.refresh().await;
+            assert!(!table.list()[0].online, "{body}");
+            assert!(table.verified().is_empty(), "{body}");
+        }
+    }
+    #[tokio::test]
+    async fn a_changed_number_has_to_be_proved_again() {
+        let port = serving(r#"{"pc":"02","id":"real"}"#);
+        let table = PeerTable::default();
+        table.upsert(Peer::new(2, Ipv4Addr::LOCALHOST, port, "real"));
+        table.refresh().await;
+        assert_eq!(table.verified().len(), 1);
+        table.upsert(Peer::new(3, Ipv4Addr::LOCALHOST, port, "real"));
+        assert!(table.verified().is_empty());
     }
     #[tokio::test]
     async fn many_silent_peers_are_probed_side_by_side() {

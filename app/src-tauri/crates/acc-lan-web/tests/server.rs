@@ -588,7 +588,8 @@ async fn websocket_limit_and_session_end() {
 async fn a_real_identity_answer_passes_the_peer_probe() {
     let rig = Rig::new().await;
     let table = acc_lan_web::peers::PeerTable::default();
-    let mut peer = Peer::new(3, Ipv4Addr::LOCALHOST, rig.server.port, "peer-03");
+    let id = "00000000000000000000000000000001";
+    let mut peer = Peer::new(1, Ipv4Addr::LOCALHOST, rig.server.port, id);
     peer.online = false;
     table.upsert(peer);
     table.refresh().await;
