@@ -17,7 +17,6 @@ use super::http::{
 };
 use super::{admin, assets, bus, files, wallpaper, ws, Shared};
 use crate::accounts::Guess;
-use crate::audit::AuditEntry;
 use crate::auth::session::{clear_cookie, set_cookie, token_from_cookie_header, Client, Lookup};
 use crate::host::{ConnectionAction, MotionAction, OverrideEdit};
 use crate::{Attempt, Role, Session};
@@ -655,30 +654,28 @@ async fn check_login(
 ) -> Reply {
     let LoginBody { role, secret } = body;
     let accounts = &shared.accounts;
-    let label = client_label(ip);
+    let client = Client {
+        ip,
+        user_agent,
+        label: client_label(ip),
+    };
     let guess = {
-        let (accounts, label) = (accounts.clone(), label.clone());
-        tokio::task::spawn_blocking(move || accounts.guess(ip, role, &label, &secret)).await
+        let accounts = accounts.clone();
+        tokio::task::spawn_blocking(move || accounts.guess(client, role, &secret)).await
     };
     let Ok(guess) = guess else {
         return failure(StatusCode::INTERNAL_SERVER_ERROR, "badRequest");
     };
     match guess {
         Guess::Refused(refused) => refusal(refused),
-        Guess::Valid => {
+        Guess::Valid(issued) => {
             // Logging in as the other role (역할 전환) ends the session this phone had.
             if let Some(Lookup::Valid(old)) = previous.as_deref().map(|t| accounts.lookup(t)) {
                 accounts.end_session(&old.id, None);
             }
-            let client = Client {
-                ip,
-                user_agent,
-                label: label.clone(),
-            };
-            let Some((token, session)) = accounts.create_session(role, client) else {
+            let Some((token, session)) = issued else {
                 return failure(StatusCode::INTERNAL_SERVER_ERROR, "badRequest");
             };
-            accounts.audit(AuditEntry::new("login_ok").session(&session));
             with_cookie(
                 ok(&session_json(&session, shared)),
                 &set_cookie(&token, role),

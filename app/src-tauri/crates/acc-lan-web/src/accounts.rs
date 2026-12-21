@@ -29,11 +29,12 @@ pub mod close {
 }
 
 /// What became of one login answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Guess {
     /// Locked out or slowed down; the answer was not looked at.
     Refused(Attempt),
-    Valid,
+    /// The session issued for it; `None` when there was no randomness for one.
+    Valid(Option<(Token, Session)>),
     NotSet,
     /// Counted: `Allowed` with the tries left, or `Locked` when this was the last one.
     Wrong(Attempt),
@@ -127,13 +128,15 @@ impl Accounts {
 
     // ── Login ──
 
-    /// One login answer: lockout check, verification and bookkeeping as a single step. The password
-    /// lock is held throughout, so logins sent at once are judged one after another and none gets
-    /// past a lockout the others are about to cause. Wrong answers are audited here, so they count
-    /// even if the phone has hung up.
+    /// One login answer: lockout check, verification, bookkeeping and the new session as a single
+    /// step. The password lock is held throughout, so logins sent at once are judged one after
+    /// another and none gets past a lockout the others are about to cause, and a password change
+    /// cannot slip in between verifying the old secret and issuing its session. Answers are audited
+    /// here, so they count even if the phone has hung up.
     ///
     /// Blocking (Argon2id): call from a blocking thread.
-    pub fn guess(&self, ip: IpAddr, role: Role, label: &str, secret: &str) -> Guess {
+    pub fn guess(&self, client: Client, role: Role, secret: &str) -> Guess {
+        let ip = client.ip;
         let passwords = lock(&self.passwords);
         match lock(&self.limiter).check(ip, role) {
             Attempt::Allowed { .. } => {}
@@ -142,7 +145,11 @@ impl Accounts {
         match passwords.verify(role, secret) {
             Verification::Valid => {
                 lock(&self.limiter).record_success(ip, role);
-                Guess::Valid
+                let issued = self.create_session(role, client);
+                if let Some((_, session)) = &issued {
+                    self.audit(AuditEntry::new("login_ok").session(session));
+                }
+                Guess::Valid(issued)
             }
             Verification::NotSet => Guess::NotSet,
             Verification::Invalid => {
@@ -159,7 +166,7 @@ impl Accounts {
                 self.audit(
                     AuditEntry::new(event)
                         .role(role)
-                        .client(ip, label)
+                        .client(ip, &client.label)
                         .detail(detail),
                 );
                 Guess::Wrong(after)
@@ -246,5 +253,60 @@ impl Accounts {
         }
         self.announce(&ended, code);
         ended.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::SystemClock;
+
+    #[test]
+    fn a_password_change_during_a_login_ends_that_logins_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let cost = Params::new(32, 1, 1, None).unwrap();
+        let accounts = Accounts::open_with_cost(dir.path(), Arc::new(SystemClock), cost);
+        accounts.set_password(Role::Staff, "1234").unwrap();
+        let client = Client {
+            ip: Ipv4Addr::LOCALHOST.into(),
+            user_agent: "test".into(),
+            label: "test".into(),
+        };
+        let attempts_left = || match lock(&accounts.limiter).check(client.ip, Role::Staff) {
+            Attempt::Allowed { attempts_left } => attempts_left,
+            refused => panic!("{refused:?}"),
+        };
+        // One wrong answer, so the right one is seen when it resets the count.
+        accounts.guess(client.clone(), Role::Staff, "0000");
+        assert_eq!(attempts_left(), 4);
+
+        thread::scope(|scope| {
+            // Holds the login between verifying the old PIN and issuing its session.
+            let sessions = lock(&accounts.sessions);
+            let login = scope.spawn(|| accounts.guess(client.clone(), Role::Staff, "1234"));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while attempts_left() != 5 {
+                assert!(Instant::now() < deadline, "the PIN was never verified");
+                thread::yield_now();
+            }
+            thread::sleep(Duration::from_millis(50));
+            let held = accounts.passwords.try_lock().is_err();
+            let change = scope.spawn(|| accounts.set_password(Role::Staff, "4321"));
+            drop(sessions);
+
+            change.join().unwrap().unwrap();
+            let Guess::Valid(Some((token, _))) = login.join().unwrap() else {
+                panic!("the old PIN was right when it was checked");
+            };
+            assert!(
+                held,
+                "the password could change before the session was issued"
+            );
+            assert_eq!(accounts.lookup(token.as_str()), Lookup::Unknown);
+        });
     }
 }
