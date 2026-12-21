@@ -11,7 +11,10 @@ use hyper::{Method, Request, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::http::{csrf_ok, csrf_ok_for, failure, json_reply, no_content, ok, read_json, with_cookie, Reply};
+use super::http::{
+    csrf_ok, csrf_ok_for, failure, host_ok, json_reply, no_content, ok, read_json, with_cookie,
+    Reply,
+};
 use super::{admin, assets, bus, files, wallpaper, ws, Shared};
 use crate::audit::AuditEntry;
 use crate::auth::password::Verification;
@@ -228,6 +231,147 @@ impl Route {
     pub fn is_upload(&self) -> bool {
         matches!(self, Self::MotionUpload(_) | Self::WallpaperPhoto(_))
     }
+
+    /// A distinct number per variant. No wildcard arm: a new route does not compile until it is
+    /// numbered here, and [`ROUTE_COUNT`] then makes the census test ask for its sample.
+    #[cfg(test)]
+    fn ordinal(&self) -> usize {
+        match self {
+            Self::Info => 0,
+            Self::Login => 1,
+            Self::SessionGet => 2,
+            Self::Logout => 3,
+            Self::State => 4,
+            Self::StopAll => 5,
+            Self::Motion(_) => 6,
+            Self::Motions(_) => 7,
+            Self::Device(_) => 8,
+            Self::Inspect(_) => 9,
+            Self::Relay(_) => 10,
+            Self::Power(_) => 11,
+            Self::Scan => 12,
+            Self::ScanCancel => 13,
+            Self::Schedule => 14,
+            Self::ScheduleCompare => 15,
+            Self::ScheduleSync => 16,
+            Self::Overrides => 17,
+            Self::OverridesReconcile => 18,
+            Self::OverrideDelete(_) => 19,
+            Self::OverrideEnabled(_) => 20,
+            Self::Audit => 21,
+            Self::Store => 22,
+            Self::StoreTest => 23,
+            Self::Reconnect => 24,
+            Self::Disconnect => 25,
+            Self::Sessions => 26,
+            Self::Peers => 27,
+            Self::PeerIdentity => 28,
+            Self::EndSession(_) => 29,
+            Self::Files(_) => 30,
+            Self::FileContent(_) => 31,
+            Self::MotionUpload(_) => 32,
+            Self::MotionCancel(_) => 33,
+            Self::Wallpaper => 34,
+            Self::WallpaperPhoto(_) => 35,
+            Self::WallpaperCompose => 36,
+            Self::WallpaperFit => 37,
+            Self::WallpaperRestore => 38,
+            Self::Ws => 39,
+            Self::MethodNotAllowed => 40,
+            Self::NotFound => 41,
+        }
+    }
+}
+
+/// Variants of [`Route`], including `MethodNotAllowed` and `NotFound`.
+#[cfg(test)]
+const ROUTE_COUNT: usize = 42;
+
+/// One request per real route (method + path, every method a path accepts), so tests can walk
+/// the whole API: the Staff 403 matrix, the CSRF checks on every state change, … The unit test
+/// below proves every [`Route`] variant appears.
+const CENSUS: [(&str, &str); 45] = [
+    ("GET", "/api/info"),
+    ("POST", "/api/auth/login"),
+    ("GET", "/api/auth/session"),
+    ("DELETE", "/api/auth/session"),
+    ("GET", "/api/state"),
+    ("POST", "/api/stop-all"),
+    ("POST", "/api/devices/1/motion"),
+    ("GET", "/api/devices/1/motions"),
+    ("GET", "/api/devices/1"),
+    ("GET", "/api/devices/1/inspect"),
+    ("POST", "/api/devices/1/relay"),
+    ("POST", "/api/devices/1/power"),
+    ("POST", "/api/devices/scan"),
+    ("POST", "/api/devices/scan/cancel"),
+    ("GET", "/api/schedule"),
+    ("PUT", "/api/schedule"),
+    ("POST", "/api/schedule/compare"),
+    ("POST", "/api/schedule/sync"),
+    ("GET", "/api/schedule/overrides"),
+    ("POST", "/api/schedule/overrides"),
+    ("POST", "/api/schedule/overrides/reconcile"),
+    ("DELETE", "/api/schedule/overrides/ovr-1"),
+    ("POST", "/api/schedule/overrides/ovr-1/enabled"),
+    ("GET", "/api/audit"),
+    ("GET", "/api/store"),
+    ("POST", "/api/store/test"),
+    ("POST", "/api/connection/reconnect"),
+    ("POST", "/api/connection/disconnect"),
+    ("GET", "/api/sessions"),
+    ("GET", "/api/peers"),
+    ("GET", "/api/peer/identity"),
+    ("DELETE", "/api/sessions/some-id"),
+    ("GET", "/api/devices/1/files"),
+    ("GET", "/api/devices/1/files/content?path=Setting/MT_SC.TXT"),
+    ("PUT", "/api/devices/1/files/content?path=Setting/MT_SC.TXT"),
+    ("PUT", "/api/devices/1/motions?name=census.bin"),
+    ("POST", "/api/devices/1/motions/cancel"),
+    ("GET", "/api/wallpaper"),
+    ("PUT", "/api/wallpaper/photos/0"),
+    ("POST", "/api/wallpaper/compose"),
+    ("POST", "/api/wallpaper/fit"),
+    ("POST", "/api/wallpaper/restore"),
+    ("GET", "/ws"),
+    // Not routes: what the router answers for a known path with the wrong method or no path.
+    ("PATCH", "/api/state"),
+    ("GET", "/api/nothing-here"),
+];
+
+/// One entry of [`census`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteSample {
+    pub method: &'static str,
+    /// Path and query.
+    pub path: &'static str,
+    pub access: Access,
+    /// POST/PUT/DELETE: needs `X-ACC-Request: 1`, a same-origin request and the right body type.
+    pub changes_state: bool,
+    /// The body is a raw file (`application/octet-stream` / `image/*`) instead of JSON.
+    pub upload: bool,
+}
+
+/// Every route of the API with its access rule (see [`CENSUS`]); `MethodNotAllowed`/`NotFound`
+/// samples are left out.
+pub fn census() -> Vec<RouteSample> {
+    CENSUS
+        .iter()
+        .filter_map(|&(method, path)| {
+            let parsed = Method::from_bytes(method.as_bytes()).ok()?;
+            let route = Route::parse(&parsed, path.split('?').next().unwrap_or(path));
+            if matches!(route, Route::MethodNotAllowed | Route::NotFound) {
+                return None;
+            }
+            Some(RouteSample {
+                method,
+                path,
+                access: route.access(),
+                changes_state: matches!(parsed, Method::POST | Method::PUT | Method::DELETE),
+                upload: route.is_upload(),
+            })
+        })
+        .collect()
 }
 
 pub(crate) async fn respond(
@@ -235,6 +379,9 @@ pub(crate) async fn respond(
     peer: SocketAddr,
     shared: Arc<Shared>,
 ) -> Reply {
+    if !host_ok(request.headers()) {
+        return failure(StatusCode::MISDIRECTED_REQUEST, "badHost");
+    }
     let path = request.uri().path().to_owned();
     let is_api = path == "/ws" || path == "/api" || path.starts_with("/api/");
     if !is_api {
@@ -256,7 +403,7 @@ pub(crate) async fn respond(
     match route {
         Route::NotFound => return failure(StatusCode::NOT_FOUND, "notFound"),
         Route::MethodNotAllowed => return failure(StatusCode::METHOD_NOT_ALLOWED, "badRequest"),
-        Route::Info => return info(&shared),
+        Route::Info => return info(&request, &shared),
         Route::PeerIdentity => return peer_identity(&shared),
         Route::Login => {
             if !csrf_ok(&request) {
@@ -282,7 +429,15 @@ pub(crate) async fn respond(
                 &clear_cookie(),
             )
         }
-        Some(Lookup::Unknown) | None => return failure(StatusCode::UNAUTHORIZED, "unauthorized"),
+        // A cookie the server no longer knows (ended, expired and already swept, from before a
+        // restart) is cleared too, so the phone stops sending it.
+        Some(Lookup::Unknown) => {
+            return with_cookie(
+                failure(StatusCode::UNAUTHORIZED, "unauthorized"),
+                &clear_cookie(),
+            )
+        }
+        None => return failure(StatusCode::UNAUTHORIZED, "unauthorized"),
     };
     if route.access() == Access::Admin && session.role != Role::Admin {
         return failure(StatusCode::FORBIDDEN, "forbidden");
@@ -398,8 +553,16 @@ fn peer_identity(shared: &Shared) -> Reply {
     )
 }
 
-fn info(shared: &Shared) -> Reply {
+fn info(request: &Request<Incoming>, shared: &Shared) -> Reply {
     let (_, state) = shared.hub.snapshot();
+    // Whether this phone's own cookie is a live session, so the page only asks for the session
+    // when there is one (an anonymous first visit then logs no 401 in the browser console).
+    let signed_in = request
+        .headers()
+        .get(COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(token_from_cookie_header)
+        .is_some_and(|token| matches!(shared.accounts.lookup(token), Lookup::Valid(_)));
     let role = |role: Role| {
         let info = shared.accounts.secret_info(role);
         json!({ "set": info.is_some(), "kind": info.map(|i| i.kind) })
@@ -418,6 +581,7 @@ fn info(shared: &Shared) -> Reply {
         "roles": { "staff": role(Role::Staff), "admin": role(Role::Admin) },
         "deviceCount": state.devices.iter().filter(|d| d.is_connected).count(),
         "connected": state.connection.connected,
+        "signedIn": signed_in,
     }))
 }
 
@@ -632,5 +796,58 @@ async fn motions(shared: &Shared, id: i32) -> Reply {
             StatusCode::BAD_GATEWAY,
             &json!({ "error": "deviceError", "detail": detail }),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn the_census_names_every_route() {
+        let mut seen = BTreeSet::new();
+        for (method, path) in CENSUS {
+            let method = Method::from_bytes(method.as_bytes()).unwrap();
+            let route = Route::parse(&method, path.split('?').next().unwrap());
+            seen.insert(route.ordinal());
+        }
+        let missing: Vec<usize> = (0..ROUTE_COUNT).filter(|n| !seen.contains(n)).collect();
+        assert_eq!(missing, Vec::<usize>::new(), "routes without a census sample");
+        // Each real sample is a different route, except paths that take two methods.
+        assert_eq!(census().len(), CENSUS.len() - 2);
+    }
+
+    #[test]
+    fn every_route_outside_login_and_identity_needs_a_session() {
+        let public: Vec<_> = census()
+            .into_iter()
+            .filter(|sample| sample.access == Access::Public)
+            .map(|sample| (sample.method, sample.path))
+            .collect();
+        assert_eq!(
+            public,
+            [("GET", "/api/info"), ("POST", "/api/auth/login"), ("GET", "/api/peer/identity")]
+        );
+        let staff: Vec<_> = census()
+            .into_iter()
+            .filter(|sample| sample.access == Access::Session)
+            .map(|sample| sample.path)
+            .collect();
+        // What spec §3 lets Staff do: status, 전체 정지, playback, the motion list, peers, logout.
+        assert_eq!(
+            staff,
+            [
+                "/api/auth/session",
+                "/api/auth/session",
+                "/api/state",
+                "/api/stop-all",
+                "/api/devices/1/motion",
+                "/api/devices/1/motions",
+                "/api/peers",
+                "/ws",
+            ]
+        );
     }
 }

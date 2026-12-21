@@ -101,3 +101,27 @@ fn serve(asset: &Asset, etag: &str, request: &HeaderMap) -> Reply {
 fn embedded_bundle_stays_small() {
     assert!(total_size() < 256 * 1024);
 }
+
+#[test]
+fn the_page_names_no_outside_address() {
+    // The phone must never reach past the PC: no CDN, web font, analytics or remote image.
+    // Allowed: the SVG namespace (an identifier, never fetched), LAN addresses the page builds
+    // from what the user typed (`http://${…}`), and the `192.168.0.` hint of the IP field.
+    let bodies = std::iter::once(INDEX.body).chain(ASSETS.iter().map(|asset| asset.body));
+    for body in bodies {
+        for (at, _) in body.match_indices("//") {
+            let before = &body[..at];
+            let after = &body[at + 2..];
+            let is_url = before.ends_with("http:") || before.ends_with("https:") || before.ends_with("url(")
+                || before.ends_with("\"") || before.ends_with('\'') || before.ends_with('`');
+            if !is_url {
+                continue;
+            }
+            let allowed = after.starts_with("www.w3.org/2000/svg")
+                || after.starts_with("${")
+                || after.starts_with("192.168.0.");
+            assert!(allowed, "outside address: {}", &body[at.saturating_sub(10)..(at + 40).min(body.len())]);
+        }
+        assert!(!body.contains("@import"));
+    }
+}

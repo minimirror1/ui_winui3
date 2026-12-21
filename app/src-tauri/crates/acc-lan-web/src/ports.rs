@@ -174,6 +174,47 @@ mod tests {
     }
 
     #[test]
+    fn eighty_and_8080_taken_lands_on_48120_then_the_custom_port() {
+        // IIS holds 80 exclusively (Windows: access denied), another program has 8080.
+        let mut tried = Vec::new();
+        let store_pc = |busy: &'static [u16]| {
+            move |address: SocketAddr| -> io::Result<SocketAddr> {
+                match address.port() {
+                    80 => Err(io::ErrorKind::PermissionDenied.into()),
+                    port if busy.contains(&port) => Err(io::ErrorKind::AddrInUse.into()),
+                    _ => Ok(address),
+                }
+            }
+        };
+        let both = [LAN, Ipv4Addr::LOCALHOST];
+        let bound = bind_first(&both, &candidates(Some(50080)), |address| {
+            tried.push(address.port());
+            store_pc(&[8080])(address)
+        })
+        .unwrap();
+        assert_eq!(bound.port, 48120);
+        assert_eq!(bound.fallback_from(), Some(80));
+        assert_eq!(
+            bound.skipped,
+            vec![(80, io::ErrorKind::PermissionDenied), (8080, io::ErrorKind::AddrInUse)]
+        );
+        assert_eq!(tried, vec![80, 8080, 48120, 48120]);
+        assert!(bound.listeners.iter().all(|address| address.port() == 48120));
+
+        let bound = bind_first(&both, &candidates(Some(50080)), store_pc(&[8080, 48120])).unwrap();
+        assert_eq!(bound.port, 50080);
+        assert_eq!(bound.fallback_from(), Some(80));
+        assert_eq!(bound.skipped.len(), 3);
+
+        // No custom port configured and all three taken: a clear "ports busy", nothing open.
+        let error = bind_first(&both, &candidates(None), store_pc(&[8080, 48120])).unwrap_err();
+        assert!(
+            matches!(error, BindError::PortsBusy(ref skipped) if skipped.iter().map(|(p, _)| *p).eq([80, 8080, 48120])),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn a_port_busy_on_one_address_is_released_on_all() {
         let mut opened = Vec::new();
         let bound = bind_first(&[LAN, Ipv4Addr::LOCALHOST], &[80, 8080], |address| {

@@ -871,7 +871,7 @@
   dialog.addEventListener("close", () => { if (confirmResolve) { confirmResolve(false); confirmResolve = null; } });
   setInterval(tick, 1000);
   async function boot() {
-    try { info = await api("/info"); try { session = await api("/auth/session"); } catch { session = null; } if (session) await dashboard(); else { render(); const r = new URLSearchParams(location.search).get("role"); if (["staff", "admin"].includes(r) && info.roles[r].set) { role = r; pin = info.roles[r].kind === "pin"; page = "login"; render(); } const from = new URLSearchParams(location.search).get("from"); if (from) toast(t("pc.arrived", { host: from })); } }
+    try { info = await api("/info"); try { session = info.signedIn ? await api("/auth/session") : null; } catch { session = null; } if (session) await dashboard(); else { render(); const r = new URLSearchParams(location.search).get("role"); if (["staff", "admin"].includes(r) && info.roles[r].set) { role = r; pin = info.roles[r].kind === "pin"; page = "login"; render(); } const from = new URLSearchParams(location.search).get("from"); if (from) toast(t("pc.arrived", { host: from })); } }
     catch { root.innerHTML = `<main class="notice-screen"><p>${t("error.network")}</p>${b("reload", t("common.retry"))}</main>`; root.querySelector("button").onclick = boot; }
   }
   boot();

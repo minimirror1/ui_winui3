@@ -46,6 +46,18 @@ describe("LAN web mobile strings", () => {
   it("keeps Korean in 합니다체", () => {
     const casual = /(해요|세요|돼요|예요|이에요|어요|아요)(?=[\s.!?,)]|$)/;
     expect(Object.entries(STRINGS.ko).filter(([, text]) => casual.test(text))).toEqual([]);
+    // Same rule as ko.json (ko-speech-level.test.ts): any syllable + 요/죠 at a sentence end is 해요체
+    // (catches irregular forms such as 멈춰요 / 달라요), except nouns like 필요 / 중요.
+    const end = String.raw`(?=$|[\s.,!?)\]"'”’:;…])`;
+    const informal = new RegExp(String.raw`([가-힣][요죠])${end}`, "gu");
+    const nouns = new Set(["필요", "중요", "소요", "주요", "개요", "수요", "강요", "동요"]);
+    const offenders = Object.entries(STRINGS.ko).filter(([, text]) =>
+      [...text.matchAll(informal)].some((m) => !nouns.has(m[1])),
+    );
+    expect(offenders).toEqual([]);
+    // Not vacuous: the page really speaks 합니다체.
+    const formal = new RegExp(String.raw`(습니다|습니까|십시오|니다|니까)${end}`, "u");
+    expect(Object.values(STRINGS.ko).filter((text) => formal.test(text)).length).toBeGreaterThan(100);
   });
 
   it("has no hard-coded Korean or outside URLs in the script", () => {

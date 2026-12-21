@@ -116,6 +116,12 @@ fn close_frame(code: u16) -> CloseFrame {
     }
 }
 
+fn until_expiry(shared: &Shared, session: &Session) -> std::time::Duration {
+    (session.expires_at - shared.clock.now())
+        .to_std()
+        .unwrap_or_default()
+}
+
 async fn run(
     socket: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>>,
     shared: Arc<Shared>,
@@ -159,8 +165,20 @@ async fn run(
         options.ping_interval,
     );
     let mut heard = Instant::now();
+    // Expiry is enforced on time, not only at the next ping: a 30-minute admin socket closes with
+    // `4401` the moment its session runs out.
+    let expiry = tokio::time::sleep(until_expiry(&shared, &session));
+    tokio::pin!(expiry);
     let code = loop {
         tokio::select! {
+            () = &mut expiry => match shared.accounts.lookup(&token) {
+                Lookup::Valid(current) => {
+                    let wait = until_expiry(&shared, &current).max(std::time::Duration::from_secs(1));
+                    expiry.as_mut().reset(tokio::time::Instant::now() + wait);
+                }
+                Lookup::Expired(_) => break close::SESSION_EXPIRED,
+                Lookup::Unknown => break close::SESSION_ENDED,
+            },
             message = messages.recv() => match message {
                 Ok(message) => {
                     if sink.send(Frame::text(message.text.clone())).await.is_err() {

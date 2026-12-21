@@ -1,5 +1,7 @@
 //! `lan-web-audit.jsonl`: one JSON object per line for every login, lockout and command from a
-//! phone, kept for 30 days (older lines are dropped once a day and when the log is opened).
+//! phone, kept for 30 days (older lines are dropped once a day and when the log is opened). A flood
+//! inside those 30 days (a script guessing PINs) cannot grow the file past [`MAX_BYTES`]: the
+//! oldest lines go first, down to half of it.
 //!
 //! Callers pass structured facts only. Nothing here may ever carry a password, a session token
 //! or a cookie: sessions appear by their public id.
@@ -20,6 +22,8 @@ use crate::Role;
 
 pub const AUDIT_FILE: &str = "lan-web-audit.jsonl";
 pub const RETENTION_DAYS: i64 = 30;
+/// Months of normal store use are a few hundred KB.
+pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +87,7 @@ pub struct AuditLog {
     path: PathBuf,
     clock: Arc<dyn Clock>,
     pruned_on: Option<chrono::NaiveDate>,
+    max_bytes: u64,
 }
 
 impl AuditLog {
@@ -91,6 +96,7 @@ impl AuditLog {
             path: dir.join(AUDIT_FILE),
             clock,
             pruned_on: None,
+            max_bytes: MAX_BYTES,
         };
         log.prune_daily();
         log
@@ -116,7 +122,28 @@ impl AuditLog {
             options.mode(0o600);
         }
         // One `write` call per line, so concurrent appends never interleave mid-line.
-        options.open(&self.path)?.write_all(&line)
+        let mut file = options.open(&self.path)?;
+        file.write_all(&line)?;
+        if file.metadata()?.len() > self.max_bytes {
+            drop(file);
+            self.shrink()?;
+        }
+        Ok(())
+    }
+
+    /// Keeps the newest whole lines that fit in half of `max_bytes`.
+    fn shrink(&self) -> io::Result<()> {
+        let text = fs::read_to_string(&self.path)?;
+        let budget = usize::try_from(self.max_bytes / 2).unwrap_or(usize::MAX);
+        let mut start = text.len();
+        for line in text.split_inclusive('\n').rev() {
+            let size = line.len();
+            if text.len() - start + size > budget {
+                break;
+            }
+            start -= size;
+        }
+        write_atomic(&self.path, &text.as_bytes()[start..])
     }
 
     /// The newest `limit` entries, oldest first (the admin web shows the latest 50).
@@ -291,6 +318,28 @@ mod tests {
             text,
             "{\"ts\":\"2026-11-30T00:00:00Z\",\"event\":\"recent\"}\n"
         );
+    }
+
+    #[test]
+    fn a_flood_cannot_grow_the_file_without_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let (clock, mut log) = rig(dir.path());
+        log.max_bytes = 4096;
+        for n in 0..400 {
+            log.append(AuditEntry::new("login_fail").detail(json!({ "n": n })))
+                .unwrap();
+            clock.advance(Duration::milliseconds(10));
+            let size = fs::metadata(log.path()).unwrap().len();
+            assert!(size <= 4096, "{size} bytes after line {n}");
+        }
+        let kept = log.tail(1000);
+        // Whole lines only, newest kept, in order.
+        assert!(kept.len() > 20, "{}", kept.len());
+        assert_eq!(kept.last().unwrap().detail, json!({ "n": 399 }));
+        let numbers: Vec<i64> = kept.iter().map(|e| e.detail["n"].as_i64().unwrap()).collect();
+        assert!(numbers.windows(2).all(|w| w[1] == w[0] + 1), "{numbers:?}");
+        let text = fs::read_to_string(log.path()).unwrap();
+        assert_eq!(text.lines().count(), kept.len());
     }
 
     #[test]

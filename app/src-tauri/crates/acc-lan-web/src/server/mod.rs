@@ -34,6 +34,7 @@ use crate::peers::{Peer, PeerTable};
 use crate::ports::{self, BindError, Bound};
 
 pub use bus::CommandBus;
+pub use router::{census, Access, RouteSample};
 
 /// A browser opens about six connections; 16 phones plus the PC's own browser.
 const MAX_CONNECTIONS: usize = 128;
