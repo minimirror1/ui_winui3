@@ -103,6 +103,15 @@ jobs:
             exit 1
           }
 
+      # Static CRT (.cargo/config.toml): the shipped executables must not need the VC++ Redistributable.
+      - name: Check the executables do not import the VC++ runtime
+        timeout-minutes: 2
+        run: >-
+          ../scripts/check-static-crt.ps1
+          src-tauri/target/release/animatronics-control-center.exe
+          src-tauri/binaries/acc-launcher-x86_64-pc-windows-msvc.exe
+          src-tauri/binaries/acc-elevate-x86_64-pc-windows-msvc.exe
+
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v4
         with:

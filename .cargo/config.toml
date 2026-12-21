@@ -1,0 +1,10 @@
+# Windows MSVC builds link the C runtime statically (/MT), so the shipped executables
+# (animatronics-control-center.exe, acc-launcher.exe, acc-elevate.exe) do not need the
+# Visual C++ Redistributable (VCRUNTIME140.dll / VCRUNTIME140_1.dll / MSVCP140.dll).
+# The `cc` crate (ring) follows this feature and compiles C with /MT too.
+#
+# At the repository root so every cargo run below it picks it up: `pnpm tauri build` (app/),
+# scripts/build-launcher.mjs and CI `cargo test` (app/src-tauri). Ignored when RUSTFLAGS or
+# CARGO_ENCODED_RUSTFLAGS is set; CI checks the result (scripts/check-static-crt.ps1).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
