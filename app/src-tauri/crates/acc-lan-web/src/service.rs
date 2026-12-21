@@ -3,6 +3,7 @@ use crate::{
     accounts::{close, Accounts},
     host::Host,
     server::{self, Identity, Options, Server},
+    mdns::Advertisement,
     Settings, SystemClock,
 };
 use acc_winperm::{Firewall, LanWebFirewall, MultiRuleSpec, Outcome, System, Task};
@@ -38,6 +39,7 @@ pub struct Service {
     settings: Mutex<Settings>,
     status: Mutex<Status>,
     server: tokio::sync::Mutex<Option<Server>>,
+    mdns: Mutex<Option<Advertisement>>,
     host: Arc<dyn Host>,
     system: Arc<dyn System>,
 }
@@ -49,6 +51,7 @@ impl Service {
             settings: Mutex::new(Settings::load(dir)),
             status: Mutex::new(Status::default()),
             server: tokio::sync::Mutex::new(None),
+            mdns: Mutex::new(None),
             host,
             system,
         }
@@ -85,6 +88,7 @@ impl Service {
         settings.save(&self.dir).map_err(|e| e.to_string())?;
         *self.settings.lock().unwrap() = settings.clone();
         if let Some(server) = running.take() {
+            self.mdns.lock().unwrap().take();
             self.status.lock().unwrap().phase = "stopping".into();
             self.accounts.end_all_sessions(close::SERVER_STOPPING);
             server.shutdown().await;
@@ -136,6 +140,7 @@ impl Service {
                     Identity {
                         pc_number: settings.pc_number,
                         address: addresses.first().copied(),
+                        instance_id: settings.instance_id.clone(),
                     },
                 )
                 .map_err(|e| e.to_string())
@@ -164,6 +169,14 @@ impl Service {
                         ));
                 }
                 *running = Some(server);
+                // mDNS is deliberately best-effort: an IP URL remains usable if multicast is
+                // unavailable on a restrictive adapter.
+                if let Some(address) = addresses.iter().copied().find(|a| *a != std::net::Ipv4Addr::LOCALHOST) {
+                    match Advertisement::register(settings.pc_number, &settings.instance_id, address, self.status().port.unwrap_or(80), &self.host.app_version(), &self.host.pc_name(), self.host.state().devices.len()) {
+                        Ok(advertisement) => *self.mdns.lock().unwrap() = Some(advertisement),
+                        Err(error) => tracing::warn!(%error, "lan-web: mDNS advertisement unavailable"),
+                    }
+                }
                 Ok(self.status())
             }
             Err(error) => {

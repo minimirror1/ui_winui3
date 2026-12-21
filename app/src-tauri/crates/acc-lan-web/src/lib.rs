@@ -59,3 +59,5 @@ pub mod hub;
 pub mod server;
 pub mod dev;
 pub mod service;
+pub mod peers;
+pub mod mdns;

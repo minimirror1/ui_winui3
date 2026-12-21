@@ -3,6 +3,7 @@ use acc_lan_web::{
     dev::SimHost,
     host::{Actor, Host, MotionAction},
     hub::{CatchUp, Hub},
+    peers::Peer,
     server::{self, Identity, Options, Server},
     ManualClock, Role,
 };
@@ -43,11 +44,13 @@ impl Rig {
             Options {
                 min_login_time: Duration::ZERO,
                 ping_interval: Duration::from_millis(30),
+                initial_peers: vec![Peer::new(2, Ipv4Addr::new(127, 0, 0, 2), 48122, "peer-02")],
                 ..Options::default()
             },
             Identity {
                 pc_number: 1,
                 address: Some(Ipv4Addr::LOCALHOST),
+                instance_id: "00000000000000000000000000000001".into(),
             },
         )
         .unwrap();
@@ -115,6 +118,16 @@ impl Rig {
             .unwrap()
             .0
     }
+}
+#[tokio::test]
+async fn peers_api_requires_a_session_and_exposes_discovery_fields() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.client.get(rig.url("/api/peers")).send().await.unwrap().status(), 401);
+    let cookie = rig.cookie("staff").await;
+    let body: Value = rig.request(Method::GET, "/api/peers", &cookie, json!({})).await.json().await.unwrap();
+    assert_eq!(body["peers"][0]["pc"], 2);
+    assert_eq!(body["peers"][0]["port"], 48122);
+    assert!(body["peers"][0].get("id").is_some());
 }
 async fn message(ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>) -> Value {
     loop {

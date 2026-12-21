@@ -132,7 +132,7 @@ describe("SetupPage", () => {
     await flushIpc();
 
     const tabs = within(screen.getByRole("navigation", { name: "설정 구역" })).getAllByRole("link");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["연결", "매장/서버", "운영시간", "앱", "바탕화면"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["연결", "매장/서버", "운영시간", "앱", "바탕화면", "로컬 웹 제어"]);
     expect(tabs[4]).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "PC 바탕화면" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "휴대폰에서 사진 올리기" })).toBeInTheDocument();

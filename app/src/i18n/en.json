@@ -97,6 +97,7 @@
   "Setup_Tab_Hours": "Operating hours",
   "Setup_Tab_App": "App",
   "Setup_Tab_Wallpaper": "Wallpaper",
+  "Setup_Tab_LanWeb": "LAN web control",
   "Setup_SavedList_Header": "Saved device list",
   "Setup_SavedList_Count": "{{count}} devices",
   "Setup_SavedList_None": "No saved list",

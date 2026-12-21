@@ -97,6 +97,7 @@
   "Setup_Tab_Hours": "운영시간",
   "Setup_Tab_App": "앱",
   "Setup_Tab_Wallpaper": "바탕화면",
+  "Setup_Tab_LanWeb": "로컬 웹 제어",
   "Setup_SavedList_Header": "저장 장치 목록",
   "Setup_SavedList_Count": "{{count}}대",
   "Setup_SavedList_None": "저장된 목록이 없습니다",

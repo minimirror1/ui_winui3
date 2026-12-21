@@ -1,7 +1,7 @@
 use acc_lan_web::{
     accounts::Accounts,
     dev::SimHost,
-    server::{self, Identity, Options, Server},
+    peers::Peer, server::{self, Identity, Options, Server},
     Role, SystemClock,
 };
 use std::{net::Ipv4Addr, path::PathBuf, sync::Arc};
@@ -12,11 +12,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut bind = Ipv4Addr::LOCALHOST;
     let mut dir = PathBuf::from("/tmp/acc-lan-web-dev");
     let mut args = std::env::args().skip(1);
+    let mut peers = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--port" => port = args.next().ok_or("missing port")?.parse()?,
             "--bind" => bind = args.next().ok_or("missing address")?.parse()?,
             "--data-dir" => dir = args.next().ok_or("missing directory")?.into(),
+            "--peer" => {
+                let value = args.next().ok_or("missing peer")?;
+                let mut parts = value.split(',');
+                let pc = parts.next().ok_or("peer must be PC,IP,PORT")?.parse()?;
+                let ip = parts.next().ok_or("peer must be PC,IP,PORT")?.parse()?;
+                let peer_port = parts.next().ok_or("peer must be PC,IP,PORT")?.parse()?;
+                if parts.next().is_some() { return Err("peer must be PC,IP,PORT".into()); }
+                peers.push(Peer::new(pc, ip, peer_port, format!("simulated-{pc:02}")));
+            }
             _ => return Err(format!("unknown argument: {arg}").into()),
         }
     }
@@ -39,10 +49,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(SimHost::default()),
         accounts,
         clock,
-        Options::default(),
+        Options { initial_peers: peers, ..Options::default() },
         Identity {
             pc_number: 1,
             address: Some(bind),
+            instance_id: "00000000000000000000000000000001".into(),
         },
     )?;
     println!(

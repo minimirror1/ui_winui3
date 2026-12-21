@@ -39,6 +39,8 @@ pub enum Route {
     Motion(i32),
     Motions(i32),
     Sessions,
+    Peers,
+    PeerIdentity,
     EndSession(String),
     Ws,
     /// Known path, wrong method.
@@ -65,9 +67,12 @@ impl Route {
                 id.parse().map_or(Self::NotFound, Self::Motions)
             }
             ["api", "sessions"] if m == Method::GET => Self::Sessions,
+            ["api", "peers"] if m == Method::GET => Self::Peers,
+            ["api", "peer", "identity"] if m == Method::GET => Self::PeerIdentity,
             ["api", "sessions", id] if m == Method::DELETE => Self::EndSession((*id).to_owned()),
             ["ws"]
-            | ["api", "info" | "state" | "stop-all" | "sessions"]
+            | ["api", "info" | "state" | "stop-all" | "sessions" | "peers"]
+            | ["api", "peer", "identity"]
             | ["api", "auth", "login" | "session"]
             | ["api", "devices", _, "motion" | "motions"]
             | ["api", "sessions", _] => Self::MethodNotAllowed,
@@ -77,13 +82,14 @@ impl Route {
 
     pub fn access(&self) -> Access {
         match self {
-            Self::Info | Self::Login | Self::MethodNotAllowed | Self::NotFound => Access::Public,
+            Self::Info | Self::Login | Self::PeerIdentity | Self::MethodNotAllowed | Self::NotFound => Access::Public,
             Self::SessionGet
             | Self::Logout
             | Self::State
             | Self::StopAll
             | Self::Motion(_)
             | Self::Motions(_)
+            | Self::Peers
             | Self::Ws => Access::Session,
             Self::Sessions | Self::EndSession(_) => Access::Admin,
         }
@@ -117,6 +123,7 @@ pub(crate) async fn respond(
         Route::NotFound => return failure(StatusCode::NOT_FOUND, "notFound"),
         Route::MethodNotAllowed => return failure(StatusCode::METHOD_NOT_ALLOWED, "badRequest"),
         Route::Info => return info(&shared),
+        Route::PeerIdentity => return peer_identity(&shared),
         Route::Login => {
             if !csrf_ok(&request) {
                 return failure(StatusCode::FORBIDDEN, "forbidden");
@@ -186,6 +193,7 @@ pub(crate) async fn respond(
                 .collect();
             ok(&json!({ "sessions": sessions }))
         }
+        Route::Peers => ok(&json!({"peers": shared.peers.list()})),
         Route::EndSession(id) => {
             let by = format!("admin {}", session.label);
             match shared.accounts.end_session(&id, Some(&by)) {
@@ -194,10 +202,15 @@ pub(crate) async fn respond(
             }
         }
         Route::Ws => ws::upgrade(request, shared, session, token.unwrap_or_default()),
-        Route::Info | Route::Login | Route::MethodNotAllowed | Route::NotFound => {
+        Route::Info | Route::Login | Route::PeerIdentity | Route::MethodNotAllowed | Route::NotFound => {
             failure(StatusCode::NOT_FOUND, "notFound")
         }
     }
+}
+
+fn peer_identity(shared: &Shared) -> Reply {
+    let (_, state) = shared.hub.snapshot();
+    ok(&json!({"pc": format!("{:02}", shared.identity.pc_number), "host": format!("acc-{:02}.local", shared.identity.pc_number), "port": shared.port, "id": shared.identity.instance_id, "ver": shared.host.app_version(), "name": shared.host.pc_name(), "devices": state.devices.iter().filter(|d| d.is_connected).count()}))
 }
 
 fn info(shared: &Shared) -> Reply {

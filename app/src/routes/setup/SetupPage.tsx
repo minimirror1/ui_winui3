@@ -11,9 +11,10 @@ import { ConnectionTab } from "./ConnectionTab";
 import { HoursTab } from "./HoursTab";
 import { ServerTab } from "./ServerTab";
 import { WallpaperTab } from "./WallpaperTab";
+import { LanWebTab } from "./LanWebTab";
 import { WIZARD_COLUMN, WIZARD_PATH } from "@/routes/backend-settings/ServerWizard/format";
 
-const SECTIONS = ["connection", "server", "hours", "app", "wallpaper"] as const;
+const SECTIONS = ["connection", "server", "hours", "app", "wallpaper", "lan-web"] as const;
 type Section = (typeof SECTIONS)[number];
 
 function isSection(value: string | undefined): value is Section {
@@ -27,6 +28,7 @@ const SECTION_SCREEN_KEY: Record<Section, ScreenKey | null> = {
   hours: "setup/hours",
   app: "setup/app",
   wallpaper: "setup/wallpaper",
+  "lan-web": null,
 };
 
 /**
@@ -91,6 +93,7 @@ export function SetupPage() {
             { to: "/setup/hours", label: t("Setup_Tab_Hours") },
             { to: "/setup/app", label: t("Setup_Tab_App") },
             { to: "/setup/wallpaper", label: t("Setup_Tab_Wallpaper") },
+            { to: "/setup/lan-web", label: t("Setup_Tab_LanWeb") },
           ]}
         />
       </div>
@@ -99,6 +102,7 @@ export function SetupPage() {
       {section === "hours" && <HoursTab />}
       {section === "app" && <AppTab />}
       {section === "wallpaper" && <WallpaperTab />}
+      {section === "lan-web" && <LanWebTab />}
       {leaveDialog}
     </div>
   );

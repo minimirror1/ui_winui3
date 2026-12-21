@@ -26,6 +26,7 @@ use crate::config::MAX_WS_CLIENTS;
 use crate::host::Host;
 use crate::hub::Hub;
 use crate::ports::{self, BindError, Bound};
+use crate::peers::{Peer, PeerTable};
 
 pub use bus::CommandBus;
 
@@ -43,6 +44,8 @@ pub struct Options {
     /// No message from the phone for this long closes the socket (two missed pongs).
     pub idle_timeout: Duration,
     pub max_ws_clients: usize,
+    /// Test/harness discovery announcements. Production discovery fills the same table.
+    pub initial_peers: Vec<Peer>,
 }
 
 impl Default for Options {
@@ -52,6 +55,7 @@ impl Default for Options {
             ping_interval: Duration::from_secs(15),
             idle_timeout: Duration::from_secs(45),
             max_ws_clients: MAX_WS_CLIENTS,
+            initial_peers: vec![],
         }
     }
 }
@@ -62,6 +66,8 @@ pub struct Identity {
     pub pc_number: u8,
     /// The LAN address phones use (the first non-loopback one listened on).
     pub address: Option<Ipv4Addr>,
+    /// Per-install id used for discovery tie-breaks.
+    pub instance_id: String,
 }
 
 /// Everything a request handler can reach.
@@ -74,6 +80,7 @@ pub(crate) struct Shared {
     pub options: Options,
     pub identity: Identity,
     pub port: u16,
+    pub peers: Arc<PeerTable>,
     pub ws_slots: Arc<Semaphore>,
     pub stopping: watch::Receiver<bool>,
 }
@@ -120,6 +127,8 @@ impl Server {
         let port = addresses.first().map_or(bound.port, SocketAddr::port);
         let hub = Arc::new(Hub::new(host.state(), clock.clone()));
         let (stopping_tx, stopping) = watch::channel(false);
+        let peers = Arc::new(PeerTable::default());
+        for peer in &options.initial_peers { peers.upsert(peer.clone()); }
         let shared = Arc::new(Shared {
             bus: host.command_bus(),
             ws_slots: Arc::new(Semaphore::new(options.max_ws_clients)),
@@ -130,6 +139,7 @@ impl Server {
             options,
             identity,
             port,
+            peers,
             stopping,
         });
         let (stop, stopped) = oneshot::channel();

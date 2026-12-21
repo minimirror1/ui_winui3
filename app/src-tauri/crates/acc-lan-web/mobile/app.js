@@ -5,7 +5,7 @@
   let lang = localStorage.getItem("acc.lang") || (navigator.language.startsWith("zh") ? "zh" : navigator.language.startsWith("ko") ? "ko" : "en");
   if (!window.ACC_STRINGS[lang]) lang = "en";
   let theme = localStorage.getItem("acc.theme") || "auto";
-  let info, session, state = { connection: {}, devices: [] }, page = "landing", role = "staff", pin = true;
+  let info, session, state = { connection: {}, devices: [] }, page = "landing", role = "staff", pin = true, peers = [];
   let socket, reconnect, retry = 0, live = false, seq = 0, start = "", heard = 0, unlocked = 0;
   let lockUntil = 0, lockMinutes = 5, loginBusy = false, busy = false, offset = 0, serial = 0;
   const pending = new Set();
@@ -54,6 +54,14 @@
   }
   function modal(title, body, confirm) {
     dialog.innerHTML = `<h2>${esc(title)}</h2><p>${esc(body)}</p><div class="row gap2">${b("close", t("pc.close"))}${confirm ? b("confirm-stop", t("stopAll.confirmAll"), "danger") : ""}</div>`;
+    dialog.showModal();
+  }
+  async function showPeers() {
+    if (!session) { modal(t("pc.title"), t("pc.loginNeeded")); return; }
+    try { peers = (await api("/peers")).peers || []; } catch { peers = []; }
+    const current = `<p class="note info">${esc(info.mdnsHost || info.host)} · ${t("pc.current")}</p>`;
+    const rows = peers.map(peer => `<button class="btn wide ${peer.online ? "outline" : ""}" data-action="peer:${esc(peer.ip)}:${peer.port}" ${peer.online ? "" : "disabled"}>${esc(peer.host)} · ${peer.online ? t("pc.loginNeeded", { port: peer.port }) : t("pc.offline")}</button>`).join("");
+    dialog.innerHTML = `<h2>${esc(t("pc.title"))}</h2>${current}${rows || `<p>${esc(t("pc.none"))}</p>`}<div class="row gap2">${b("peer-ip", t("pc.openIp"))}${b("peer-refresh", t("pc.rescan"))}${b("close", t("pc.close"))}</div>`;
     dialog.showModal();
   }
   async function login(event) {
@@ -135,7 +143,10 @@
       if (action === "show") { const input = document.getElementById("secret"); input.type = input.type === "password" ? "text" : "password"; }
       if (action === "digit") { const input = document.getElementById("secret"); if (input.value.length < 8) input.value += value; }
       if (action === "delete") { const input = document.getElementById("secret"); input.value = input.value.slice(0, -1); }
-      if (action === "pc") modal(t("pc.title"), t("pc.later"));
+      if (action === "pc") await showPeers();
+      if (action === "peer-refresh") await showPeers();
+      if (action === "peer" && value) location.href = `http://${value}:${motion}/?from=${encodeURIComponent(info.host)}&role=${encodeURIComponent(session.role)}`;
+      if (action === "peer-ip") { const ip = prompt(t("pc.ipPrompt")); if (ip) location.href = /^https?:\/\//.test(ip) ? ip : `http://${ip}`; }
       if (action === "close") dialog.close();
       if (action === "unlock") { unlocked = Date.now() < unlocked ? 0 : Date.now() + 60000; tick(); }
       if (action === "stop") modal(t("stopAll.confirmTitle"), t("stopAll.confirmBody", { count: state.devices.length }), true);
@@ -154,7 +165,7 @@
   root.addEventListener("click", click); dialog.addEventListener("click", click);
   setInterval(tick, 1000);
   async function boot() {
-    try { info = await api("/info"); try { session = await api("/auth/session"); } catch { session = null; } if (session) await dashboard(); else { render(); const r = new URLSearchParams(location.search).get("role"); if (["staff", "admin"].includes(r) && info.roles[r].set) { role = r; pin = info.roles[r].kind === "pin"; page = "login"; render(); } } }
+    try { info = await api("/info"); try { session = await api("/auth/session"); } catch { session = null; } if (session) await dashboard(); else { render(); const r = new URLSearchParams(location.search).get("role"); if (["staff", "admin"].includes(r) && info.roles[r].set) { role = r; pin = info.roles[r].kind === "pin"; page = "login"; render(); } const from = new URLSearchParams(location.search).get("from"); if (from) toast(t("pc.arrived", { host: from })); } }
     catch { root.innerHTML = `<main class="notice-screen"><p>${t("error.network")}</p>${b("reload", t("common.retry"))}</main>`; root.querySelector("button").onclick = boot; }
   }
   boot();

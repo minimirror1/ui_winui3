@@ -28,6 +28,8 @@ tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time", "sig
 # WebSocket framing over the hyper upgrade; `handshake` for the accept key (and the test client).
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing = "0.1"
+# Cross-platform, in-process DNS-SD.  It does not require Bonjour to be installed.
+mdns-sd = "0.11"
 # Text passwords are compared after NFC, so the same word typed on iOS and Android matches.
 unicode-normalization = "0.1"
 

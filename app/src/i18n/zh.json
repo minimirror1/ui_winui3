@@ -97,6 +97,7 @@
   "Setup_Tab_Hours": "运营时间",
   "Setup_Tab_App": "应用",
   "Setup_Tab_Wallpaper": "桌面背景",
+  "Setup_Tab_LanWeb": "局域网网页控制",
   "Setup_SavedList_Header": "已保存设备列表",
   "Setup_SavedList_Count": "{{count}} 台设备",
   "Setup_SavedList_None": "没有已保存列表",
