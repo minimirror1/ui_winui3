@@ -168,6 +168,19 @@ async fn router_auth_matrix_and_security_headers() {
         (Method::POST, "/api/stop-all", 200, 200),
         (Method::GET, "/api/sessions", 403, 200),
         (Method::DELETE, "/api/sessions/missing", 403, 404),
+        (Method::GET, "/api/devices/1", 403, 200),
+        (Method::POST, "/api/devices/1/power", 403, 200),
+        (Method::POST, "/api/devices/scan", 403, 200),
+        (Method::GET, "/api/schedule", 403, 200),
+        (Method::PUT, "/api/schedule", 403, 200),
+        (Method::GET, "/api/schedule/overrides", 403, 200),
+        (Method::PUT, "/api/schedule/overrides", 403, 200),
+        (Method::POST, "/api/schedule/compare", 403, 200),
+        (Method::POST, "/api/schedule/sync", 403, 200),
+        (Method::GET, "/api/audit", 403, 200),
+        (Method::GET, "/api/store", 403, 200),
+        (Method::POST, "/api/store/test", 403, 200),
+        (Method::POST, "/api/connection/reconnect", 403, 200),
     ] {
         for (cookie, expected) in [
             ("", 401),
@@ -223,6 +236,20 @@ async fn router_auth_matrix_and_security_headers() {
         304
     );
     rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn admin_schedule_and_date_overrides_round_trip() {
+    let rig = Rig::new().await;
+    let admin = rig.cookie("admin").await;
+    let schedule = json!({"weekly":[{"day":"mon","open":"09:00","close":"18:00","closed":false}]});
+    assert_eq!(rig.request(Method::PUT, "/api/schedule", &admin, schedule).await.status(), 200);
+    let got: Value = rig.request(Method::GET, "/api/schedule", &admin, json!({})).await.json().await.unwrap();
+    assert_eq!(got["weekly"][0]["open"], "09:00");
+    let overrides = json!({"overrides":[{"date":"2027-12-25","closed":true,"reason":"holiday"}]});
+    assert_eq!(rig.request(Method::PUT, "/api/schedule/overrides", &admin, overrides).await.status(), 200);
+    let got: Value = rig.request(Method::GET, "/api/schedule/overrides", &admin, json!({})).await.json().await.unwrap();
+    assert_eq!(got["overrides"][0]["date"], "2027-12-25");
 }
 #[tokio::test]
 async fn login_lockout_and_absolute_ttl() {

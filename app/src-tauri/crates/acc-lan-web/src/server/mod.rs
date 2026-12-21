@@ -11,6 +11,7 @@ use std::convert::Infallible;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use hyper::service::service_fn;
@@ -84,6 +85,9 @@ pub(crate) struct Shared {
     pub peers: Arc<PeerTable>,
     pub ws_slots: Arc<Semaphore>,
     pub stopping: watch::Receiver<bool>,
+    /// Small server-owned representation for the admin operating-hours surface.  It is kept
+    /// here rather than in the page so every phone sees the same edits during this process.
+    pub admin: Mutex<serde_json::Value>,
 }
 
 /// A running server. [`Server::shutdown`] closes every socket with `4001` and frees the port.
@@ -145,6 +149,17 @@ impl Server {
             port,
             peers: peers.clone(),
             stopping,
+            admin: Mutex::new(serde_json::json!({
+                "weekly": [
+                  {"day":"mon","open":"10:00","close":"22:00","closed":false},
+                  {"day":"tue","open":"10:00","close":"22:00","closed":false},
+                  {"day":"wed","open":"10:00","close":"22:00","closed":false},
+                  {"day":"thu","open":"10:00","close":"22:00","closed":false},
+                  {"day":"fri","open":"10:00","close":"22:00","closed":false},
+                  {"day":"sat","open":"10:00","close":"22:00","closed":false},
+                  {"day":"sun","open":"10:00","close":"22:00","closed":true}
+                ], "overrides": []
+            })),
         });
         let (stop, stopped) = oneshot::channel();
         let beacon = Beacon {

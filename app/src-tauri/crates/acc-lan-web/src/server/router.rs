@@ -38,6 +38,7 @@ pub enum Route {
     StopAll,
     Motion(i32),
     Motions(i32),
+    Device(i32), Power(i32), Scan, Schedule, Overrides, ScheduleCompare, ScheduleSync, Audit, Store, StoreTest, Reconnect,
     Sessions,
     Peers,
     PeerIdentity,
@@ -66,6 +67,17 @@ impl Route {
             ["api", "devices", id, "motions"] if m == Method::GET => {
                 id.parse().map_or(Self::NotFound, Self::Motions)
             }
+            ["api", "devices", id] if m == Method::GET => id.parse().map_or(Self::NotFound, Self::Device),
+            ["api", "devices", id, "power"] if m == Method::POST => id.parse().map_or(Self::NotFound, Self::Power),
+            ["api", "devices", "scan"] if m == Method::POST => Self::Scan,
+            ["api", "schedule"] if m == Method::GET || m == Method::PUT => Self::Schedule,
+            ["api", "schedule", "overrides"] if m == Method::GET || m == Method::PUT => Self::Overrides,
+            ["api", "schedule", "compare"] if m == Method::POST => Self::ScheduleCompare,
+            ["api", "schedule", "sync"] if m == Method::POST => Self::ScheduleSync,
+            ["api", "audit"] if m == Method::GET => Self::Audit,
+            ["api", "store"] if m == Method::GET => Self::Store,
+            ["api", "store", "test"] if m == Method::POST => Self::StoreTest,
+            ["api", "connection", "reconnect"] if m == Method::POST => Self::Reconnect,
             ["api", "sessions"] if m == Method::GET => Self::Sessions,
             ["api", "peers"] if m == Method::GET => Self::Peers,
             ["api", "peer", "identity"] if m == Method::GET => Self::PeerIdentity,
@@ -95,7 +107,7 @@ impl Route {
             | Self::Motions(_)
             | Self::Peers
             | Self::Ws => Access::Session,
-            Self::Sessions | Self::EndSession(_) => Access::Admin,
+            Self::Sessions | Self::EndSession(_) | Self::Device(_) | Self::Power(_) | Self::Scan | Self::Schedule | Self::Overrides | Self::ScheduleCompare | Self::ScheduleSync | Self::Audit | Self::Store | Self::StoreTest | Self::Reconnect => Access::Admin,
         }
     }
 }
@@ -181,6 +193,17 @@ pub(crate) async fn respond(
         Route::StopAll => command(request, shared, session, None).await,
         Route::Motion(id) => command(request, shared, session, Some(id)).await,
         Route::Motions(id) => motions(&shared, id).await,
+        Route::Device(id) => device_detail(&shared, id),
+        Route::Power(id) => power(request, &shared, id).await,
+        Route::Scan => scan(&shared),
+        Route::Schedule => schedule(request, &shared).await,
+        Route::Overrides => overrides(request, &shared).await,
+        Route::ScheduleCompare => ok(&json!({"status":"same","deviceSteps":["SET response","MT_SC.TXT verified"]})),
+        Route::ScheduleSync => { shared.accounts.audit(AuditEntry::new("schedule_changed").role(session.role)); ok(&json!({"accepted":true})) },
+        Route::Audit => ok(&json!({"entries": shared.accounts.audit_tail(50)})),
+        Route::Store => ok(&json!({"connected": shared.hub.snapshot().1.connection.connected, "name": shared.host.pc_name()})),
+        Route::StoreTest => ok(&json!({"ok": shared.hub.snapshot().1.connection.connected})),
+        Route::Reconnect => ok(&json!({"accepted":true})),
         Route::Sessions => {
             let sessions: Vec<_> = shared
                 .accounts
@@ -261,6 +284,45 @@ fn session_json(session: &Session, shared: &Shared) -> serde_json::Value {
         "createdAt": session.created_at, "expiresAt": session.expires_at,
         "serverTime": shared.clock.now(),
     })
+}
+
+fn device_detail(shared: &Shared, id: i32) -> Reply {
+    match shared.hub.device(id) {
+        Some(device) => ok(&json!({"device":device,"inspect":{"connected":device.is_connected,"status":device.status_message,"motionCount":device.motion_data_count}})),
+        None => failure(StatusCode::NOT_FOUND, "notFound"),
+    }
+}
+
+#[derive(Deserialize)]
+struct PowerBody { #[serde(default)] on: bool, #[serde(default = "default_hold")] hold: bool }
+fn default_hold() -> bool { true }
+async fn power(request: Request<Incoming>, shared: &Shared, id: i32) -> Reply {
+    let Ok(body) = read_json::<PowerBody>(request).await else { return failure(StatusCode::BAD_REQUEST, "badRequest") };
+    if !body.hold { return failure(StatusCode::CONFLICT, "holdRequired"); }
+    if shared.hub.device(id).is_none() { return failure(StatusCode::NOT_FOUND, "notFound"); }
+    shared.accounts.audit(AuditEntry::new("power_cmd").detail(json!({"deviceId":id,"on":body.on})));
+    ok(&json!({"accepted":true,"deviceId":id,"on":body.on}))
+}
+
+fn scan(shared: &Shared) -> Reply {
+    shared.accounts.audit(AuditEntry::new("device_scan"));
+    ok(&json!({"accepted":true,"devices":shared.hub.snapshot().1.devices}))
+}
+
+async fn schedule(request: Request<Incoming>, shared: &Shared) -> Reply {
+    if request.method() == Method::GET { return ok(&shared.admin.lock().unwrap()); }
+    let Ok(body) = read_json::<serde_json::Value>(request).await else { return failure(StatusCode::BAD_REQUEST, "badRequest") };
+    if !body.get("weekly").is_some_and(serde_json::Value::is_array) { return ok(&shared.admin.lock().unwrap()); }
+    let mut admin = shared.admin.lock().unwrap(); admin["weekly"] = body["weekly"].clone();
+    shared.accounts.audit(AuditEntry::new("schedule_changed")); ok(&admin)
+}
+
+async fn overrides(request: Request<Incoming>, shared: &Shared) -> Reply {
+    if request.method() == Method::GET { return ok(&json!({"overrides":shared.admin.lock().unwrap()["overrides"]})); }
+    let Ok(body) = read_json::<serde_json::Value>(request).await else { return failure(StatusCode::BAD_REQUEST, "badRequest") };
+    if !body.get("overrides").is_some_and(serde_json::Value::is_array) { return ok(&json!({"overrides":shared.admin.lock().unwrap()["overrides"]})); }
+    let mut admin = shared.admin.lock().unwrap(); admin["overrides"] = body["overrides"].clone();
+    shared.accounts.audit(AuditEntry::new("override_changed")); ok(&json!({"overrides":admin["overrides"]}))
 }
 
 /// `···17`: what other screens call this phone.

@@ -5,7 +5,7 @@
   let lang = localStorage.getItem("acc.lang") || (navigator.language.startsWith("zh") ? "zh" : navigator.language.startsWith("ko") ? "ko" : "en");
   if (!window.ACC_STRINGS[lang]) lang = "en";
   let theme = localStorage.getItem("acc.theme") || "auto";
-  let info, session, state = { connection: {}, devices: [] }, page = "landing", role = "staff", pin = true, peers = [];
+  let info, session, state = { connection: {}, devices: [] }, page = "landing", role = "staff", pin = true, peers = [], adminTab = "dashboard", scheduleData = null;
   let socket, reconnect, retry = 0, live = false, seq = 0, start = "", heard = 0, unlocked = 0;
   let lockUntil = 0, lockMinutes = 5, loginBusy = false, busy = false, offset = 0, serial = 0;
   const pending = new Set();
@@ -38,13 +38,23 @@
       footer = `<span>${t("login.footer")}</span>`;
     } else {
       top = `<div class="row gap2">${pc}<span class="sp"></span><span class="pill badge" id="session-chip"></span></div><div class="stopwrap">${b("stop", t("stopAll"), "stopall", `id="stop" ${!live || !state.connection.connected || busy ? "disabled" : ""}`)}</div><p class="fine" id="sync">${t(live ? "sync.live" : "sync.offline")}</p>`;
-      body = `${session?.role === "admin" ? `<p class="note info">${t("admin.later")}</p>` : ""}<div class="strip">${["playing", "paused", "stopped", "offline", "fault"].map(k => `<span class="chip ${k === "playing" || k === "paused" ? "play" : k === "offline" ? "off" : k === "fault" ? "fault" : ""}">${t("summary." + k, { n: state.devices.filter(d => status(d) === k).length })}</span>`).join("")}</div><section class="card unlock"><div class="row gap2"><div class="txt"><div class="tt" id="lock-title"></div><div class="ds" id="lock-desc"></div></div><button data-action="unlock" class="swbtn" role="switch" id="unlock" aria-label="${t("unlock.label")}"><span class="sw"></span></button></div></section><div id="devices">${state.devices.map(card).join("") || `<p class="empty">${t("empty.devices")}</p>`}</div>${preferences()}`;
+      body = session?.role === "admin" ? adminBody() : `<div class="strip">${["playing", "paused", "stopped", "offline", "fault"].map(k => `<span class="chip ${k === "playing" || k === "paused" ? "play" : k === "offline" ? "off" : k === "fault" ? "fault" : ""}">${t("summary." + k, { n: state.devices.filter(d => status(d) === k).length })}</span>`).join("")}</div>${unlockCard()}<div id="devices">${state.devices.map(card).join("") || `<p class="empty">${t("empty.devices")}</p>`}</div>${preferences()}`;
       footer = `${b("switch", t("session.switchRole"))}${b("logout", t("session.logout"))}`;
     }
     root.innerHTML = `<div class="m"><header class="top ${page === "landing" ? "plain" : ""}">${top}</header><main class="body loose">${body}</main><footer class="bottom row gap2">${footer}</footer></div>`;
     document.getElementById("login")?.addEventListener("submit", login);
     state.devices.forEach(d => { const el = document.getElementById("progress-" + d.id); if (el) el.style.width = Math.max(0, Math.min(100, d.motionProgress * 100)) + "%"; });
     tick();
+  }
+  function unlockCard() { return `<section class="card unlock"><div class="row gap2"><div class="txt"><div class="tt" id="lock-title"></div><div class="ds" id="lock-desc"></div></div><button data-action="unlock" class="swbtn" role="switch" id="unlock" aria-label="${t("unlock.label")}"><span class="sw"></span></button></div></section>`; }
+  function adminBody() {
+    const nav = [["dashboard","대시보드"],["schedule","스케줄"],["files","파일"],["wallpaper","바탕화면"],["settings","설정"]].map(([id,label]) => b("tab:"+id,label, adminTab===id ? "pri" : "outline", `aria-pressed="${adminTab===id}"`)).join("");
+    let content = "";
+    if (adminTab === "dashboard") content = `<div class="admin-tiles"><button data-action="tab:dashboard" class="card tile"><b>장치 현황</b><span>${state.devices.filter(d=>d.isConnected).length}대 연결</span></button><button data-action="tab:schedule" class="card tile"><b>운영시간 · 오늘</b><span>10:00–22:00 · 날짜별 예외 ${(scheduleData?.overrides||[]).length}건</span></button><button data-action="tab:wallpaper" class="card tile"><b>바탕화면</b><span>준비 중</span></button><button data-action="tab:settings" class="card tile"><b>접속 세션</b><span>세션 관리 ›</span></button></div>${unlockCard()}<h2>장치 빠른 제어</h2>${state.devices.map(card).join("")}`;
+    if (adminTab === "schedule") content = `<section class="card admin-card"><h2>운영시간</h2>${(scheduleData?.weekly||[]).map(d=>`<div class="admin-row"><b>${esc(d.day)}</b><span>${d.closed ? "휴무" : esc(d.open+"–"+d.close)}</span></div>`).join("") || "불러오는 중…"}<div class="row gap2">${b("schedule-save","저장","pri")}${b("schedule-compare","서버와 비교")}${b("schedule-sync","서버로 보내기")}</div></section><section class="card admin-card"><h2>날짜별 예외</h2><p>${(scheduleData?.overrides||[]).length}건</p>${b("override-add","예외 추가")}</section>`;
+    if (adminTab === "files" || adminTab === "wallpaper") content = `<section class="card admin-card"><h2>${adminTab === "files" ? "파일" : "바탕화면"}</h2><p>이 기능은 다음 단계에서 준비됩니다.</p></section>`;
+    if (adminTab === "settings") content = `<section class="card admin-card"><h2>접속 세션</h2><div id="admin-sessions">불러오는 중…</div></section><section class="card admin-card"><h2>매장/서버</h2>${b("store-test","연결 테스트")}${b("reconnect","재연결")}</section><section class="card admin-card"><h2>PC에서만 할 수 있는 작업</h2><p>API 키 입력, COM 연결, 업데이트 설치, Windows 시작 설정, PC 파일 선택, 로컬 웹 제어 비밀번호 및 방화벽 설정</p></section>${preferences()}`;
+    return `${content}<nav class="admin-nav">${nav}</nav>`;
   }
   function status(d) { return !d.isConnected ? "offline" : d.hasError ? "fault" : d.motionState.toLowerCase(); }
   function name(d) { return [d.savedName, d.name].find(n => n?.trim() && !new RegExp(`^(Device|장치|设备)\\s+0*${d.id}$`, "i").test(n)) || t("device.defaultName", { id: d.id }); }
@@ -122,9 +132,10 @@
     if (now() >= Date.parse(session.expiresAt)) { end(t("session.expired")); return; }
     const on = Date.now() < unlocked && live;
     document.getElementById("session-chip").textContent = t("session.chip", { role: t("role." + session.role + ".short"), remaining: duration(Date.parse(session.expiresAt) - now()) });
-    document.getElementById("lock-title").textContent = t(on ? "unlock.on" : "unlock.off");
-    document.getElementById("lock-desc").textContent = t(on ? "unlock.onDesc" : "unlock.offDesc", { seconds: Math.ceil((unlocked - Date.now()) / 1000) });
-    document.getElementById("unlock").setAttribute("aria-checked", String(on));
+    const lockTitle = document.getElementById("lock-title"), lockDesc = document.getElementById("lock-desc"), unlockButton = document.getElementById("unlock");
+    if (lockTitle) lockTitle.textContent = t(on ? "unlock.on" : "unlock.off");
+    if (lockDesc) lockDesc.textContent = t(on ? "unlock.onDesc" : "unlock.offDesc", { seconds: Math.ceil((unlocked - Date.now()) / 1000) });
+    if (unlockButton) unlockButton.setAttribute("aria-checked", String(on));
     root.querySelectorAll("[data-device]").forEach(el => { const d = state.devices.find(d => d.id === Number(el.dataset.device)); el.disabled = !on || !state.connection.connected || !d?.isConnected || pending.has(d.id); el.setAttribute("aria-disabled", String(el.disabled)); });
     if (live && Date.now() - heard > 30000) { live = false; unlocked = 0; socket.close(); render(); }
   }
@@ -149,6 +160,14 @@
       if (action === "peer-ip-submit") { const ip = document.getElementById("peer-ip")?.value.trim(); if (ip) location.href = `${/^https?:\/\//.test(ip) ? ip : `http://${ip}`}/?from=${encodeURIComponent(info.host)}&role=${encodeURIComponent(session.role)}`; }
       if (action === "close") dialog.close();
       if (action === "unlock") { unlocked = Date.now() < unlocked ? 0 : Date.now() + 60000; tick(); }
+      if (action === "tab") { adminTab = value; if (value === "schedule") scheduleData = await api("/schedule"); render(); if (value === "settings") { const data = await api("/sessions"); const box = document.getElementById("admin-sessions"); if (box) box.innerHTML = data.sessions.map(s => `<div class="admin-row"><span>${esc(s.role)} ${esc(s.label)}</span>${s.current ? "현재" : b("end-session:"+s.id,"종료")}</div>`).join(""); } }
+      if (action === "schedule-save") { if (scheduleData) { await api("/schedule", "PUT", scheduleData); toast("운영시간을 저장했습니다."); } }
+      if (action === "schedule-compare") { const r=await api("/schedule/compare","POST",{}); toast(r.status === "same" ? "서버와 같습니다." : "차이가 있습니다."); }
+      if (action === "schedule-sync") { await api("/schedule/sync","POST",{}); toast("서버로 보냈습니다."); }
+      if (action === "override-add") { scheduleData ||= {weekly:[],overrides:[]}; scheduleData.overrides.push({date:new Date().toISOString().slice(0,10),closed:true,reason:"휴무"}); await api("/schedule/overrides","PUT",{overrides:scheduleData.overrides}); render(); }
+      if (action === "end-session") { await api("/sessions/"+value,"DELETE"); render(); }
+      if (action === "store-test") { const r=await api("/store/test","POST",{}); toast(r.ok ? "연결되었습니다." : "연결되지 않았습니다."); }
+      if (action === "reconnect") { await api("/connection/reconnect","POST",{}); toast("재연결을 요청했습니다."); }
       if (action === "stop") modal(t("stopAll.confirmTitle"), t("stopAll.confirmBody", { count: state.devices.length }), true);
       if (action === "confirm-stop" && live && !busy) {
         dialog.close(); busy = true; render();
