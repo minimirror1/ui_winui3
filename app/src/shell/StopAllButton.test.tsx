@@ -10,11 +10,11 @@ import { useDashboardLockStore } from "@/stores/dashboardLockStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useHelpStore } from "@/stores/helpStore";
 import { useToastStore } from "@/stores/toastStore";
-import { deviceMotionCtrl } from "@/ipc/device";
+import { deviceStopAll } from "@/ipc/device";
 import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
-  deviceMotionCtrl: vi.fn(),
+  deviceStopAll: vi.fn(),
 }));
 
 const originalStopAll = useDeviceStore.getState().stopAll;
@@ -259,10 +259,10 @@ describe("StopAllButton — nothing to stop", () => {
 });
 
 describe("StopAllButton — result toast", () => {
-  const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
+  const mockStopAll = vi.mocked(deviceStopAll);
 
   beforeEach(() => {
-    mockMotionCtrl.mockReset();
+    mockStopAll.mockReset();
     useToastStore.setState({ toasts: [] });
     useDeviceStore.setState({ stopAll: originalStopAll });
     arm([1, 2, 3]);
@@ -273,7 +273,7 @@ describe("StopAllButton — result toast", () => {
   });
 
   it("reports devices whose re-ping got no response as not stopped, listing their ids", async () => {
-    mockMotionCtrl.mockImplementation(async (id) => (id === 2 ? null : makeDevice({ id })));
+    mockStopAll.mockResolvedValue({ succeeded: [1, 3], failed: [2] });
     renderButton();
 
     fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
@@ -281,7 +281,7 @@ describe("StopAllButton — result toast", () => {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "3대 장치 정지" }));
     });
 
-    expect(mockMotionCtrl).toHaveBeenCalledTimes(3);
+    expect(mockStopAll).toHaveBeenCalledTimes(1);
     expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
       "2대 정지, 1대 응답 없음 (장치 02)",
     ]);
@@ -289,7 +289,7 @@ describe("StopAllButton — result toast", () => {
 
   it("the failure toast's 오류 해결 보기 opens the stop-all item (T-16)", async () => {
     useHelpStore.setState({ topicId: null, anchor: null, requestId: 0 });
-    mockMotionCtrl.mockImplementation(async (id) => (id === 2 ? null : makeDevice({ id })));
+    mockStopAll.mockResolvedValue({ succeeded: [1, 3], failed: [2] });
     renderButton();
 
     fireEvent.click(screen.getByRole("button", { name: "3대 장치 정지" }));
@@ -332,13 +332,13 @@ describe("StopAllButton — result toast", () => {
 
   it("the real stopAll() called while one is in flight resolves null and sends nothing more", async () => {
     let release = () => {};
-    mockMotionCtrl.mockImplementation(
-      (id) => new Promise((resolve) => (release = () => resolve(makeDevice({ id })))),
+    mockStopAll.mockImplementation(
+      () => new Promise((resolve) => (release = () => resolve({ succeeded: [1, 2, 3], failed: [] }))),
     );
     const first = useDeviceStore.getState().stopAll();
 
     await expect(useDeviceStore.getState().stopAll()).resolves.toBeNull();
-    expect(mockMotionCtrl).toHaveBeenCalledTimes(1);
+    expect(mockStopAll).toHaveBeenCalledTimes(1);
 
     for (let i = 0; i < 3; i += 1) {
       await act(async () => {
@@ -358,7 +358,7 @@ describe("StopAllButton — result toast", () => {
   });
 
   it("all devices silent: an error toast, not success", async () => {
-    mockMotionCtrl.mockResolvedValue(null);
+    mockStopAll.mockResolvedValue({ succeeded: [], failed: [1, 2, 3] });
 
     await confirm();
 

@@ -2,6 +2,7 @@ pub mod background;
 pub mod commands;
 pub mod events;
 pub mod launch;
+mod lan_web;
 mod logging;
 mod panic_hook;
 pub mod polling;
@@ -65,6 +66,17 @@ pub fn run() {
                 app.handle(),
                 &data_dir,
             ));
+
+            let lan_web = lan_web::LanWeb::new(app.handle(), &data_dir);
+            let lan_service = lan_web.0.clone();
+            app.manage(lan_web);
+            if safe_mode.is_none() {
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = lan_service.configure(lan_service.settings()).await {
+                        tracing::warn!(%error, "LAN web startup failed");
+                    }
+                });
+            }
 
             // Also in safe mode: the recovery page's "지금 업데이트" needs it.
             updater::start(app.handle(), data_dir);
@@ -151,6 +163,14 @@ pub fn run() {
             commands::device::device_get_motors,
             commands::device::device_get_version,
             commands::device::device_motion_ctrl,
+            lan_web::device_stop_all,
+            lan_web::lan_web_status,
+            lan_web::lan_web_set_enabled,
+            lan_web::lan_web_configure,
+            lan_web::lan_web_set_password,
+            lan_web::lan_web_sessions,
+            lan_web::lan_web_end_session,
+            lan_web::lan_web_firewall,
             commands::device::device_move_motor,
             commands::device::device_ping,
             commands::device::device_roster_adopt,

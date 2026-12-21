@@ -4,24 +4,40 @@ version = "0.1.0"
 edition = "2021"
 
 # 로컬 웹 제어 (LAN Web Control): phones on the store LAN control ACC2 through a small HTTP server.
-# Phase 0 holds the parts with no network in them: settings, passwords, sessions, lockouts, the
-# audit log and the port fallback order. The server, mDNS and the mobile page come next.
+# Phase 0: settings, passwords, sessions, lockouts, the audit log and the port fallback order.
+# Phase 1: the HTTP/WebSocket server, the embedded phone page and the state hub.
 
 [dependencies]
+acc-winperm = { path = "../acc-winperm" }
 # Argon2id password hashes (PHC strings). `std` for `Error: std::error::Error`.
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"
+bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3"
+# Same HTTP stack as the wallpaper's phone upload server.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time", "signal"] }
+# WebSocket framing over the hyper upgrade; `handshake` for the accept key (and the test client).
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing = "0.1"
 # Text passwords are compared after NFC, so the same word typed on iOS and Android matches.
 unicode-normalization = "0.1"
 
 [dev-dependencies]
-# Only to check that the ports here are the ones the firewall helper opens.
-acc-winperm = { path = "../acc-winperm" }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# The wallpaper's 10-minute QR upload server must keep working next to this one.
+acc-wallpaper = { path = "../acc-wallpaper" }
 tempfile = "3"
+tokio = { version = "1", features = ["io-util", "rt-multi-thread"] }
+
+[[example]]
+name = "lan-web-dev"
+path = "examples/lan-web-dev.rs"

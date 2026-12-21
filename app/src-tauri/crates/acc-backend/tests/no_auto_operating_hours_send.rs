@@ -837,7 +837,7 @@ const WATCHED: [&str; 8] = [
 /// `commands::ops` (the rules above already refuse it a way to name the module; only
 /// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
 /// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
-const CENSUS: [&str; 19] = [
+const CENSUS: [&str; 21] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -865,13 +865,17 @@ const CENSUS: [&str; 19] = [
     // The `wallpaper_phone_*` commands (the panel's clicks and status reads): firewall and Wi-Fi
     // calls, a UAC prompt, starting and stopping the photo upload server, on the blocking pool.
     "src/commands/wallpaper_phone.rs spawn_blocking x1",
+    // LAN status invalidations plus explicit password/firewall work. The staff server can
+    // only issue playback/stop commands; it has no operating-hours send route.
+    "src/lan_web.rs listen x1",
+    "src/lan_web.rs spawn_blocking x2",
     // What `app_frontend_ready` starts: the "healthy after 60 s" watcher, which only writes
     // `launch-state.json`, and the 30 s heartbeat, which only touches `<data_dir>/heartbeat`.
     "src/launch.rs interval x1",
     "src/launch.rs sleep x1",
     "src/launch.rs spawn x2",
-    // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop.
-    "src/lib.rs spawn x4",
+    // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop, LAN server.
+    "src/lib.rs spawn x5",
     // `setup` (release builds): the one launch-at-startup reconcile (`commands/startup.rs`), which
     // touches the HKCU Run value and `app-settings.json` only.
     "src/lib.rs spawn_blocking x1",

@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDashboardLockStore } from "./dashboardLockStore";
 import { useDeviceStore } from "./deviceStore";
-import { deviceMotionCtrl, deviceScan, deviceScanCancel } from "@/ipc/device";
+import { deviceMotionCtrl, deviceScan, deviceScanCancel, deviceStopAll } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { makeDevice } from "@/test/fixtures";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
+  deviceStopAll: vi.fn(),
   deviceScan: vi.fn(),
   deviceScanCancel: vi.fn(),
 }));
@@ -189,60 +190,25 @@ describe("deviceStore.withMotionPending — dashboard lock", () => {
 });
 
 describe("deviceStore.stopAll", () => {
-  const mockMotionCtrl = vi.mocked(deviceMotionCtrl);
+  const stop = vi.mocked(deviceStopAll);
+  beforeEach(() => stop.mockReset());
 
-  beforeEach(() => {
-    mockMotionCtrl.mockReset();
-    useDeviceStore.setState({
-      devices: { 1: device({ id: 1 }), 2: device({ id: 2 }), 3: device({ id: 3 }) },
-      order: [1, 2, 3],
-    });
-  });
-
-  it("calls deviceMotionCtrl Stop for every id in order, continuing past a rejected id and counting it as failed", async () => {
-    const calledIds: number[] = [];
-    mockMotionCtrl.mockImplementation(async (id) => {
-      calledIds.push(id);
-      if (id === 2) {
-        throw new Error("serial timeout");
-      }
-      return device({ id, motionState: "Stopped" });
-    });
-
-    const result = await useDeviceStore.getState().stopAll();
-
-    expect(calledIds).toEqual([1, 2, 3]);
-    expect(mockMotionCtrl).toHaveBeenNthCalledWith(1, 1, "Stop");
-    expect(mockMotionCtrl).toHaveBeenNthCalledWith(2, 2, "Stop");
-    expect(mockMotionCtrl).toHaveBeenNthCalledWith(3, 3, "Stop");
-    expect(result).toEqual({ succeeded: 2, failedIds: [2] });
-  });
-
-  it("stops every device while the dashboard cards are locked (safety)", async () => {
+  it("returns the shared Rust outcome while dashboard playback is locked", async () => {
     useDashboardLockStore.getState().lock();
-    mockMotionCtrl.mockImplementation(async (id) => device({ id, motionState: "Stopped" }));
-
-    const result = await useDeviceStore.getState().stopAll();
-
-    expect(mockMotionCtrl.mock.calls).toEqual([
-      [1, "Stop"],
-      [2, "Stop"],
-      [3, "Stop"],
-    ]);
-    expect(result).toEqual({ succeeded: 3, failedIds: [] });
+    stop.mockResolvedValue({ succeeded: [1, 3], failed: [2] });
+    expect(await useDeviceStore.getState().stopAll()).toEqual({ succeeded: 2, failedIds: [2] });
+    expect(stop).toHaveBeenCalledOnce();
   });
 
-  it("counts a device whose re-ping got no response (null DTO) as failed, not succeeded", async () => {
-    mockMotionCtrl.mockImplementation(async (id) => {
-      if (id === 1) return null;
-      if (id === 3) throw new Error("serial timeout");
-      return device({ id, motionState: "Stopped" });
-    });
-
-    const result = await useDeviceStore.getState().stopAll();
-
-    expect(mockMotionCtrl).toHaveBeenCalledTimes(3);
-    expect(result).toEqual({ succeeded: 1, failedIds: [1, 3] });
+  it("prevents overlapping stop-all requests and releases the guard after failure", async () => {
+    let reject!: (error: Error) => void;
+    stop.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    const first = useDeviceStore.getState().stopAll();
+    expect(await useDeviceStore.getState().stopAll()).toBeNull();
+    reject(new Error("disconnected"));
+    await expect(first).resolves.toEqual({ succeeded: 0, failedIds: useDeviceStore.getState().order });
+    stop.mockResolvedValue({ succeeded: [1], failed: [] });
+    expect(await useDeviceStore.getState().stopAll()).toEqual({ succeeded: 1, failedIds: [] });
   });
 });
 

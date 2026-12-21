@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { deviceMotionCtrl, deviceScan, deviceScanCancel } from "@/ipc/device";
+import { deviceMotionCtrl, deviceScan, deviceScanCancel, deviceStopAll } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { ScanLogPhase } from "@/ipc/ScanLogPhase";
 import type { ScanProgressPayload } from "@/ipc/ScanProgressPayload";
@@ -119,14 +119,10 @@ interface DeviceState {
    */
   withMotionPending: (deviceId: number, command: () => Promise<unknown>) => Promise<void>;
   /**
-   * 전체 정지 — sequentially calls `device_motion_ctrl` Stop for every id in `order`, continuing
-   * past a rejected call so one unreachable device does not block the rest. Calls
-   * `deviceMotionCtrl` directly rather than `stopMotion`, which swallows IPC errors and so could
-   * not report which ids failed. Stop itself is sent without an ACK, so the only confirmation is
-   * the re-ping: a `null` DTO (the device did not answer) counts as failed just like a rejected
-   * call, and only a returned DTO counts as succeeded (merged via `applyDeviceStatus`, same as
-   * `stopMotion`). Guarded against overlap by a closure flag (not store state) — a call while one
-   * is already in flight is a no-op that resolves `null`.
+   * 전체 정지 — runs the shared Rust loop over roster order, continuing past failures.
+   * A missing re-ping counts as failed; Rust broadcasts resulting device statuses to both UIs.
+   * A receiver disconnect reports every current device as failed. Guarded against overlap:
+   * another call while one is in flight is a no-op that resolves `null`.
    */
   stopAll: () => Promise<{ succeeded: number; failedIds: number[] } | null>;
 }
@@ -222,22 +218,10 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       }
       stopAllInFlight = true;
       try {
-        let succeeded = 0;
-        const failedIds: number[] = [];
-        for (const id of get().order) {
-          try {
-            const device = await deviceMotionCtrl(id, "Stop");
-            if (device) {
-              get().applyDeviceStatus(device);
-              succeeded += 1;
-            } else {
-              failedIds.push(id);
-            }
-          } catch {
-            failedIds.push(id);
-          }
-        }
-        return { succeeded, failedIds };
+        const result = await deviceStopAll();
+        return { succeeded: result.succeeded.length, failedIds: result.failed };
+      } catch {
+        return { succeeded: 0, failedIds: [...get().order] };
       } finally {
         stopAllInFlight = false;
       }

@@ -1919,5 +1919,14 @@
   "Wallpaper_Net_PortInvalid": "Enter a number from 1024 to 65535.",
   "Wallpaper_Net_PortApply": "Apply",
   "Wallpaper_Net_PortInUse": "Port {{port}} is used by another program. Change the port under “Advanced” below.",
-  "Wallpaper_Net_None": "This PC has no network address. Check the wired or Wi‑Fi connection."
+  "Wallpaper_Net_None": "This PC has no network address. Check the wired or Wi‑Fi connection.",
+  "LanWeb_CommandToast": "{{actor}} · Device {{id}} · {{action}} command completed.",
+  "LanWeb_StopToast": "{{actor}} stopped all devices.",
+  "LanWeb_Staff": "Staff",
+  "LanWeb_Admin": "Admin",
+  "LanWeb_play": "Play",
+  "LanWeb_pause": "Pause",
+  "LanWeb_stop": "Stop",
+  "LanWeb_repeat": "Repeat",
+  "LanWeb_seek": "Seek"
 }

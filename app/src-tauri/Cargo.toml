@@ -34,6 +34,8 @@ acc-core = { path = "crates/acc-core" }
 acc-protocol = { path = "crates/acc-protocol" }
 acc-update = { path = "crates/acc-update", features = ["http"] }
 acc-wallpaper = { path = "crates/acc-wallpaper" }
+acc-lan-web = { path = "crates/acc-lan-web" }
+acc-winperm = { path = "crates/acc-winperm" }
 acc-xbee = { path = "crates/acc-xbee" }
 chrono = "0.4"
 tauri = { version = "2", features = [] }

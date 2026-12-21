@@ -140,6 +140,7 @@ pub async fn serial_connect(
     };
     crate::commands::date_override::request_reconcile(&state);
 
+    crate::lan_web::connection_changed(&state);
     Ok(status)
 }
 
@@ -156,7 +157,10 @@ pub async fn serial_disconnect(
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
     serial.connected = false;
-    Ok(status_from(&serial))
+    let status = status_from(&serial);
+    drop(serial);
+    crate::lan_web::connection_changed(&state);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -197,6 +201,7 @@ pub(crate) fn handle_link_lost(
         status_from(&serial)
     };
 
+    crate::lan_web::connection_changed(state);
     let _ = app.emit(SERIAL_CONNECTION_CHANGED, status.clone());
     status
 }

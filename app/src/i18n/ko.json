@@ -1919,5 +1919,14 @@
   "Wallpaper_Net_PortInvalid": "1024~65535 사이의 숫자를 입력하십시오.",
   "Wallpaper_Net_PortApply": "적용",
   "Wallpaper_Net_PortInUse": "포트 {{port}}을(를) 다른 프로그램이 사용하고 있습니다. 아래 ‘고급’에서 포트를 바꾸십시오.",
-  "Wallpaper_Net_None": "이 PC의 네트워크 주소를 찾지 못했습니다. 유선 또는 Wi‑Fi 연결을 확인하십시오."
+  "Wallpaper_Net_None": "이 PC의 네트워크 주소를 찾지 못했습니다. 유선 또는 Wi‑Fi 연결을 확인하십시오.",
+  "LanWeb_CommandToast": "{{actor}} · 장치 {{id}} · {{action}} 명령을 실행했습니다.",
+  "LanWeb_StopToast": "{{actor}} 전체 정지를 실행했습니다.",
+  "LanWeb_Staff": "직원",
+  "LanWeb_Admin": "관리자",
+  "LanWeb_play": "재생",
+  "LanWeb_pause": "일시정지",
+  "LanWeb_stop": "정지",
+  "LanWeb_repeat": "반복 재생",
+  "LanWeb_seek": "재생 위치 변경"
 }

@@ -210,3 +210,9 @@ export function devicePowerCtrl(deviceId: number, action: PowerAction): Promise<
 export function deviceErrorClear(deviceId: number): Promise<DeviceDto | null> {
   return invokeWithToast<DeviceDto | null>("device_error_clear", { deviceId });
 }
+
+/** Shared Rust stop-all loop; continues past per-device failures. */
+export function deviceStopAll(): Promise<{ succeeded: number[]; failed: number[] }> {
+  // StopAllButton shows the aggregate result, including a receiver disconnect.
+  return invoke("device_stop_all");
+}

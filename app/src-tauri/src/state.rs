@@ -110,6 +110,9 @@ pub struct AppState {
     /// `device_scan` (WinUI's `ReplaceDashboardDevices` does the same), read by both loops. Empty
     /// until the first scan, so a launch with no scan uploads or pings nothing.
     pub device_roster: Arc<DeviceRoster>,
+    pub lan_events: tokio::sync::broadcast::Sender<acc_lan_web::host::HostEvent>,
+    pub lan_commands: Arc<acc_lan_web::server::CommandBus>,
+    pub lan_stop_all: tokio::sync::Mutex<()>,
     /// Phase 15 — the dashboard's device-status polling loop (`polling::ensure_status_polling`).
     /// `EnsureStatusPolling`/`StopStatusPolling`'s `CancellationTokenSource` field, collapsed into
     /// one supervisor the way [`BackendServiceSupervisor`] collapses the two Phase 10 services.
@@ -228,6 +231,9 @@ impl AppState {
             connection_test_cancel: Mutex::new(None),
             backend_services: Mutex::new(BackendServiceSupervisor::new(Arc::new(TauriSpawner))),
             device_roster: Arc::new(DeviceRoster::new()),
+            lan_events: tokio::sync::broadcast::channel(256).0,
+            lan_commands: Arc::default(),
+            lan_stop_all: tokio::sync::Mutex::new(()),
             status_polling: Mutex::new(acc_xbee::polling::LoopSupervisor::new()),
             motor_polling: Mutex::new(acc_xbee::polling::LoopSupervisor::new()),
             file_save_guard: Mutex::new(FileSaveGuard::new()),

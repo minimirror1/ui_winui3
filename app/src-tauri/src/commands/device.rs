@@ -23,6 +23,8 @@ use tauri::{AppHandle, Emitter, State};
 use tokio::sync::MutexGuard;
 use ts_rs::TS;
 
+use acc_lan_web::host::{Actor, HostEvent, MotionAction, PcCommand};
+
 use acc_core::device::{apply_backend_names, Device as CoreDevice, DeviceCardStatus, MotionState};
 use acc_core::settings::AppSettings;
 use acc_core::timezone;
@@ -522,6 +524,7 @@ pub async fn device_roster_adopt(
 
     if let Some(found) = &device {
         state.device_roster.upsert(found.clone());
+        crate::lan_web::roster_changed(&state);
         // Released before restarting polling, same as `device_scan` — the first tick should not
         // wait on this command's return.
         drop(service);
@@ -634,6 +637,7 @@ pub async fn device_scan(
     // `EnsureStatusPolling` (Phase 15): the Phase 10 dashboard sync loop uploads this list, and
     // the device-status polling loop (re)starts against it.
     state.device_roster.replace(found);
+    crate::lan_web::roster_changed(&state);
     crate::polling::ensure_status_polling(&app);
     crate::commands::date_override::request_reconcile(&state);
 
@@ -744,14 +748,50 @@ pub async fn device_motion_ctrl(
     action: String,
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
+    let (number, queue) = state.lan_commands.enqueue(device_id, &Actor::Pc);
+    let _turn = queue.lock().await;
+    if state.lan_commands.still_latest(device_id, number).is_err() {
+        return Ok(state.device_roster.snapshot().iter()
+            .find(|d| d.id == device_id).map(DeviceDto::from));
+    }
+    let result = motion_control(&state, device_id, &action, time_seconds).await;
+    let web_action = match action.as_str() {
+        "Play" => "play",
+        "Pause" => "pause",
+        "Stop" => "stop",
+        "RepeatPlay" => "repeat",
+        "Seek" => "seek",
+        _ => "",
+    };
+    if let Some(action) = MotionAction::parse(web_action, time_seconds) {
+        if result.is_ok() {
+            if let Some(loser) = state.lan_commands.ran(device_id, &Actor::Pc) {
+                let _ = state.lan_events.send(HostEvent::Superseded {
+                    actor: Actor::Pc, device_id, action, loser: loser.session_key().to_owned(),
+                });
+            }
+        }
+        let _ = state.lan_events.send(HostEvent::Pc(PcCommand::Motion {
+            device_id, action, ok: result.is_ok(),
+        }));
+    }
+    result
+}
+
+pub(crate) async fn motion_control(
+    state: &AppState,
+    device_id: i32,
+    action: &str,
+    time_seconds: Option<f64>,
+) -> Result<Option<DeviceDto>, String> {
     let device_id = unicast_target(device_id)?;
-    let action = parse_motion_action(&action)?;
+    let action = parse_motion_action(action)?;
     if action == BinaryMotionAction::Stop {
         // "전체 정지" is one Stop per device. Ahead of the port lock, so the date-override worker
         // lets go after the command it has on the wire.
         state.date_overrides.hold();
     }
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     service
         .motion_ctrl(device_id, action, time_seconds)
@@ -763,7 +803,15 @@ pub async fn device_motion_ctrl(
         .await
         .map_err(|err| err.to_string())?;
 
-    Ok(device.as_ref().map(DeviceDto::from))
+    let device = device.map(|device| {
+        state.device_roster.update(device.id, |slot| slot.apply_status_from(&device));
+        let merged = state.device_roster.snapshot().into_iter()
+            .find(|d| d.id == device.id).unwrap_or(device);
+        let dto = DeviceDto::from(&merged);
+        crate::lan_web::device_changed(state, dto.clone());
+        dto
+    });
+    Ok(device)
 }
 
 /// `MoveMotorAsync` — MOVE, fire-and-forget like `SendBinaryCommandAsync`: no response to wait

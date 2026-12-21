@@ -6,6 +6,7 @@ import { useApplyTheme } from "./shell/useApplyTheme";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
 import { useBackendServices } from "./shell/useBackendServices";
 import { useBootLanguage } from "./shell/useBootLanguage";
+import { useLanWebEvents } from "./shell/useLanWebEvents";
 import { useConnectionEvents } from "./shell/useConnectionEvents";
 import { useFrontendReady } from "./shell/useFrontendReady";
 import { useGlobalErrorHooks } from "./shell/useGlobalErrorHooks";
@@ -43,6 +44,7 @@ export default function App() {
   useBootLanguage();
   useGlobalErrorHooks();
   useConnectionEvents();
+  useLanWebEvents();
   const { promptOpen, checked: apiKeyChecked, dismiss } = useBackendApiKeyBoot();
   useBackendServices();
   useLastPortAutoConnect();

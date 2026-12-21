@@ -219,6 +219,7 @@ pub async fn set_virtual_mode(
     serial.connected = matches!(connected, Ok(true));
     drop(serial);
     drop(session);
+    crate::lan_web::connection_changed(&state);
 
     connected?;
     Ok(dto)

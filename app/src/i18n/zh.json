@@ -1907,5 +1907,14 @@
   "Wallpaper_Net_PortInvalid": "请输入 1024 到 65535 之间的数字。",
   "Wallpaper_Net_PortApply": "应用",
   "Wallpaper_Net_PortInUse": "端口 {{port}} 已被其他程序占用。请在下方“高级”中更改端口。",
-  "Wallpaper_Net_None": "未找到此电脑的网络地址。请检查有线或 Wi‑Fi 连接。"
+  "Wallpaper_Net_None": "未找到此电脑的网络地址。请检查有线或 Wi‑Fi 连接。",
+  "LanWeb_CommandToast": "{{actor}} · 设备 {{id}} · 已执行{{action}}命令。",
+  "LanWeb_StopToast": "{{actor}}执行了全部停止。",
+  "LanWeb_Staff": "员工",
+  "LanWeb_Admin": "管理员",
+  "LanWeb_play": "播放",
+  "LanWeb_pause": "暂停",
+  "LanWeb_stop": "停止",
+  "LanWeb_repeat": "循环播放",
+  "LanWeb_seek": "跳转"
 }

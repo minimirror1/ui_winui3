@@ -119,6 +119,7 @@ impl DeviceStatusSink for AppDeviceStatusSink {
             .into_iter()
             .find(|device| device.id == i32::from(device_id))
         {
+            crate::lan_web::device_changed(&state, DeviceDto::from(&updated));
             let _ = self.app.emit(DEVICE_STATUS_CHANGED, DeviceDto::from(&updated));
         }
     }
