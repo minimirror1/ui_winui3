@@ -206,7 +206,7 @@ describe("savedDevicesStore", () => {
       undoAction().onClick();
       await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toEqual(curated));
 
-      expect(mockSave).toHaveBeenLastCalledWith(curated.devices);
+      expect(mockSave).toHaveBeenLastCalledWith(curated.devices, "undo");
       expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸습니다");
       expect(useSavedDevicesStore.getState().pendingUndo).toBeNull();
     });
@@ -221,6 +221,7 @@ describe("savedDevicesStore", () => {
       await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toBeNull());
 
       expect(mockClear).toHaveBeenCalledTimes(1);
+      expect(mockClear).toHaveBeenCalledWith("undo");
       expect(mockSave).toHaveBeenCalledTimes(1);
     });
 
@@ -269,7 +270,7 @@ describe("savedDevicesStore", () => {
       mockSave.mockClear();
 
       undoAction().onClick();
-      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices));
+      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices, "undo"));
     });
 
     it("a failed repeat save that would change nothing leaves the earlier 되돌리기 usable", async () => {
@@ -286,7 +287,7 @@ describe("savedDevicesStore", () => {
       mockSave.mockResolvedValue(curated);
 
       undoAction().onClick();
-      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices));
+      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices, "undo"));
     });
 
     it("two saves in flight leave one 되돌리기, which restores the list from before both", async () => {
@@ -301,7 +302,7 @@ describe("savedDevicesStore", () => {
       mockSave.mockClear();
 
       undoAction().onClick();
-      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices));
+      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices, "undo"));
     });
   });
 
@@ -341,7 +342,7 @@ describe("savedDevicesStore", () => {
       undoAction()!.onClick();
       await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toEqual(previous));
 
-      expect(mockSave).toHaveBeenCalledWith(previous.devices);
+      expect(mockSave).toHaveBeenCalledWith(previous.devices, "undo");
       expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸습니다");
       expect(useSavedDevicesStore.getState().pendingUndo).toBeNull();
     });

@@ -46,7 +46,7 @@ export function DashboardLockButton({ className }: { className?: string }) {
       }
     });
     return () => {
-      useDashboardLockStore.getState().lock();
+      useDashboardLockStore.getState().lock(true);
       unsubscribe();
     };
   }, []);

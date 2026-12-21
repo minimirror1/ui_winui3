@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { logUiAction } from "@/ipc/opLog";
 import { DASHBOARD_UNLOCK_SECONDS, isDashboardLocked, useDashboardLockStore } from "./dashboardLockStore";
+
+vi.mock("@/ipc/opLog", () => ({ logUiAction: vi.fn() }));
+
+const logged = vi.mocked(logUiAction);
 
 const initialState = useDashboardLockStore.getInitialState();
 const state = () => useDashboardLockStore.getState();
@@ -8,6 +13,7 @@ describe("dashboardLockStore", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: 1_000_000 });
     useDashboardLockStore.setState(initialState, true);
+    logged.mockClear();
   });
 
   afterEach(() => {
@@ -68,6 +74,30 @@ describe("dashboardLockStore", () => {
     state().requestAttention();
     expect(state().attentionSeq).toBe(2);
     expect(state().locked).toBe(true);
+  });
+
+  it("records a press of the toggle once per real change", () => {
+    state().lock();
+    expect(logged).not.toHaveBeenCalled();
+
+    state().unlock();
+    state().unlock();
+    state().touch();
+    state().lock();
+    state().lock();
+
+    expect(logged.mock.calls).toEqual([["ui.dashboard.unlock"], ["ui.dashboard.lock", undefined, undefined]]);
+  });
+
+  it("records an expired window as the app's own lock, once", () => {
+    state().unlock();
+    logged.mockClear();
+
+    vi.setSystemTime(1_060_000);
+    expect(isDashboardLocked()).toBe(true);
+    state().tick();
+
+    expect(logged.mock.calls).toEqual([["ui.dashboard.lock", undefined, "auto"]]);
   });
 
   it("isDashboardLocked() settles an expired window without waiting for a tick", () => {

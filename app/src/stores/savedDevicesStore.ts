@@ -213,9 +213,9 @@ async function undo(slot: UndoSlot) {
   try {
     let list: SavedDeviceListDto | null = null;
     if (slot.devices) {
-      list = await savedDevicesSave(slot.devices);
+      list = await savedDevicesSave(slot.devices, "undo");
     } else {
-      await savedDevicesClear();
+      await savedDevicesClear("undo");
     }
     useSavedDevicesStore.setState({ list, loadError: null });
     useToastStore.getState().show(i18n.t("SavedDevices_Toast_Restored"), { variant: "success" });

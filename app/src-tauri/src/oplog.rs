@@ -306,6 +306,47 @@ pub fn lan_actor(actor: &Actor, ip: Option<String>) -> OpActor {
     }
 }
 
+// ── the front end's own clicks ───────────────────────────────────────────
+
+/// The clicks that reach no other command (decision 6-A). Everything else is recorded by the command
+/// it calls: saved-list 되돌리기 by `saved_devices_save` / `saved_devices_clear` (`origin`), the
+/// language switch by `settings_patch`. `app/src/ipc/opLog.ts` lists the same names.
+const UI_ACTIONS: [OpAction; 2] = [OpAction::UiDashboardUnlock, OpAction::UiDashboardLock];
+
+/// `op_log_ui_action`: records one of [`UI_ACTIONS`] and refuses any other name. `detail: "auto"`
+/// marks a lock the app did by itself (the window ran out, or the dashboard was left), written as
+/// actor `system`.
+#[tauri::command]
+pub fn op_log_ui_action(
+    state: State<AppState>,
+    action: String,
+    target: Option<i32>,
+    detail: Option<String>,
+) -> Result<(), String> {
+    record_ui_action(&state, &action, target, detail.as_deref())
+}
+
+/// [`op_log_ui_action`]'s body.
+fn record_ui_action(
+    state: &AppState,
+    action: &str,
+    device_id: Option<i32>,
+    detail: Option<&str>,
+) -> Result<(), String> {
+    let action = UI_ACTIONS
+        .into_iter()
+        .find(|allowed| allowed.as_str() == action)
+        .ok_or("unknown UI action")?;
+    let actor = match (action, detail) {
+        (_, None) => OpActor::Desktop,
+        (OpAction::UiDashboardLock, Some("auto")) => OpActor::System,
+        _ => return Err("unknown UI action detail".to_owned()),
+    };
+    let devices = targets(device_id.as_slice());
+    track_sync(state, actor, || (), |()| OpEntry::bare(action, &devices));
+    Ok(())
+}
+
 // ── the viewer's command ─────────────────────────────────────────────────
 
 /// `op_log_recent`: the newest history entries that match, newest first, at most 500 (`limit` is
@@ -637,6 +678,47 @@ mod tests {
             OpActor::LanWeb(client) => assert_eq!(client.ip, "unknown"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_front_end_click_is_recorded_only_when_allowlisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+
+        record_ui_action(&state, "ui.dashboard.unlock", None, None).unwrap();
+        record_ui_action(&state, "ui.dashboard.lock", None, None).unwrap();
+        record_ui_action(&state, "ui.dashboard.lock", None, Some("auto")).unwrap();
+        for (action, detail) in [
+            ("power.on", None),
+            ("saved_devices.undo", None),
+            ("ui.language", None),
+            ("", None),
+            ("ui.dashboard.unlock", Some("auto")),
+            ("ui.dashboard.lock", Some("anything")),
+        ] {
+            assert!(
+                record_ui_action(&state, action, None, detail).is_err(),
+                "{action} {detail:?}"
+            );
+        }
+
+        let recorded: Vec<(String, String)> = history(&state)
+            .iter()
+            .rev()
+            .map(|entry| {
+                (
+                    entry["action"].as_str().unwrap().to_owned(),
+                    entry["actor"]["kind"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let expected = [
+            ("ui.dashboard.unlock", "desktop"),
+            ("ui.dashboard.lock", "desktop"),
+            ("ui.dashboard.lock", "system"),
+        ]
+        .map(|(action, actor)| (action.to_owned(), actor.to_owned()));
+        assert_eq!(recorded, expected);
     }
 
     #[test]

@@ -7,11 +7,11 @@
 //!     `oplog::code_only`, and neither it nor its body may log or `Debug`-format anything;
 //!   - `ReadOnly` — a query (decision 4-A: read commands are not in the history); must not record;
 //!   - `Internal` — plumbing with no operator-level effect (screen lifecycle, the traffic monitor's
-//!     own buffers, "open this folder", a diagnostics cancel); must not record.
+//!     own buffers, "open this folder", a diagnostics cancel); must not record;
+//!   - `Recorder` — `op_log_ui_action`: a front-end-only click has no other command to record it, so
+//!     this one only records (through `record_ui_action`, which holds the allowlist).
 //!
 //!   A new command that is not in the table, or a table entry whose command is gone, fails the test.
-//!   (`op_log_ui_action` of P3 will be `Internal`: it *is* the recorder, and a front-end-only click has
-//!   no other command to record it.)
 //! * Every method of `AppHost` (the LAN-web side) is `Logged` or `ReadOnly` the same way, and the
 //!   table must cover the whole `Host` trait.
 //! * Outer layers only: the functions both layers share must not record, or 전체 정지 would be one
@@ -26,6 +26,7 @@ enum Class {
     SecretLogged,
     ReadOnly,
     Internal,
+    Recorder,
 }
 
 /// Every `#[tauri::command]` in the handler list.
@@ -166,6 +167,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("settings_open_folder", Class::Internal),
     ("settings_take_startup_notices", Class::Internal),
     ("wallpaper_open_folder", Class::Internal),
+    ("op_log_ui_action", Class::Recorder),
 ];
 
 /// Every method of `impl Host for AppHost`.
@@ -410,6 +412,11 @@ fn problems_with(name: &str, class: Class, text: &str, inner: Option<&str>) -> V
                 "{name} is classified as not recorded but it records"
             ));
         }
+        Class::Recorder if !text.contains("record_ui_action(") => {
+            problems.push(format!(
+                "{name} records front-end clicks but does not record"
+            ));
+        }
         _ => {}
     }
     if class == Class::SecretLogged {
@@ -526,6 +533,7 @@ fn the_checks_catch_a_missing_record_a_stray_record_and_a_leaky_secret_command()
     assert!(!problems_with("f", Class::SecretLogged, clean, Some(leaky_inner)).is_empty());
     assert!(problems_with("g", Class::SecretLogged, clean, Some("store.save(&key)")).is_empty());
     assert!(problems_with("h", Class::Logged, "oplog::track_sync(s, a, f, e)", None).is_empty());
+    assert!(!problems_with("i", Class::Recorder, "Ok(())", None).is_empty());
 }
 
 fn host_methods_of_app_host() -> Vec<String> {

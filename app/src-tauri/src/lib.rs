@@ -143,6 +143,7 @@ pub fn run() {
             background::backend_tasks_set_allowed,
             commands::app_version,
             oplog::op_log_recent,
+            oplog::op_log_ui_action,
             commands::system_hostname,
             launch::app_frontend_ready,
             commands::backend::api_key_get_presence,

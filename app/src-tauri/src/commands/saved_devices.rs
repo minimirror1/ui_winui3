@@ -80,6 +80,16 @@ pub fn saved_devices_load(state: State<AppState>) -> Result<Option<SavedDeviceLi
         .map_err(map_error)
 }
 
+/// The history action of a write: `origin: "undo"` is the 되돌리기 toast putting the previous list
+/// back, whichever command that takes.
+fn history_action(origin: Option<&str>, otherwise: OpAction) -> OpAction {
+    if origin == Some("undo") {
+        OpAction::SavedDevicesUndo
+    } else {
+        otherwise
+    }
+}
+
 /// Validates, normalizes, stamps `savedAt`, writes atomically. Returns the stored list.
 #[tauri::command]
 pub fn saved_devices_save(
@@ -88,11 +98,7 @@ pub fn saved_devices_save(
     origin: Option<String>,
 ) -> Result<SavedDeviceListDto, String> {
     let ids = oplog::targets(&devices.iter().map(|device| device.id).collect::<Vec<_>>());
-    let action = if origin.as_deref() == Some("undo") {
-        OpAction::SavedDevicesUndo
-    } else {
-        OpAction::SavedDevicesSave
-    };
+    let action = history_action(origin.as_deref(), OpAction::SavedDevicesSave);
     oplog::track_sync(
         &state,
         OpActor::Desktop,
@@ -116,12 +122,16 @@ fn saved_devices_save_inner(
 
 /// Deletes the file. Idempotent.
 #[tauri::command]
-pub fn saved_devices_clear(state: State<AppState>) -> Result<(), String> {
+pub fn saved_devices_clear(
+    state: State<AppState>,
+    origin: Option<String>,
+) -> Result<(), String> {
+    let action = history_action(origin.as_deref(), OpAction::SavedDevicesClear);
     oplog::track_sync(
         &state,
         OpActor::Desktop,
         || saved_devices_clear_inner(state.clone()),
-        |r| OpEntry::bare(OpAction::SavedDevicesClear, &[]).outcome(oplog::plain(r)),
+        |r| OpEntry::bare(action, &[]).outcome(oplog::plain(r)),
     )
 }
 
@@ -179,6 +189,15 @@ mod tests {
 
         let unique: std::collections::HashSet<_> = messages.iter().collect();
         assert_eq!(unique.len(), messages.len(), "{messages:?}");
+    }
+
+    #[test]
+    fn an_undo_is_recorded_as_undo_whichever_command_carries_it() {
+        for otherwise in [OpAction::SavedDevicesSave, OpAction::SavedDevicesClear] {
+            assert_eq!(history_action(Some("undo"), otherwise), OpAction::SavedDevicesUndo);
+            assert_eq!(history_action(None, otherwise), otherwise);
+            assert_eq!(history_action(Some("other"), otherwise), otherwise);
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { logUiAction } from "@/ipc/opLog";
 
 /** How long one unlock of the dashboard cards' Play/Pause/Stop lasts; every card command refills it. */
 export const DASHBOARD_UNLOCK_SECONDS = 60;
@@ -13,7 +14,8 @@ interface DashboardLockState {
   /** +1 whenever a locked card button / Space is pressed — `DashboardLockButton` pulses on it. */
   attentionSeq: number;
   unlock: () => void;
-  lock: () => void;
+  /** `auto`: the app locks by itself (expiry, leaving the dashboard), not a press of the toggle. */
+  lock: (auto?: boolean) => void;
   /** A card command went out: push the deadline back to the full window. No-op while locked. */
   touch: () => void;
   /** Once a second while unlocked: refresh `secondsRemaining`, or lock once the deadline has passed. */
@@ -36,8 +38,14 @@ export const useDashboardLockStore = create<DashboardLockState>((set, get) => ({
   unlockDeadlineMs: null,
   secondsRemaining: 0,
   attentionSeq: 0,
-  unlock: () => set({ locked: false, ...fullWindow() }),
-  lock: () => set({ locked: true, unlockDeadlineMs: null, secondsRemaining: 0 }),
+  unlock: () => {
+    if (get().locked) void logUiAction("ui.dashboard.unlock");
+    set({ locked: false, ...fullWindow() });
+  },
+  lock: (auto) => {
+    if (!get().locked) void logUiAction("ui.dashboard.lock", undefined, auto ? "auto" : undefined);
+    set({ locked: true, unlockDeadlineMs: null, secondsRemaining: 0 });
+  },
   touch: () => {
     if (!get().locked) set(fullWindow());
   },
@@ -45,7 +53,7 @@ export const useDashboardLockStore = create<DashboardLockState>((set, get) => ({
     const { locked, unlockDeadlineMs, lock } = get();
     if (locked || unlockDeadlineMs === null) return;
     const remaining = Math.ceil((unlockDeadlineMs - Date.now()) / 1000);
-    if (remaining <= 0) lock();
+    if (remaining <= 0) lock(true);
     else set({ secondsRemaining: remaining });
   },
   requestAttention: () => set((state) => ({ attentionSeq: state.attentionSeq + 1 })),

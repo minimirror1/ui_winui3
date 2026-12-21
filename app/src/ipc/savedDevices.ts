@@ -12,14 +12,17 @@ export function savedDevicesLoad(): Promise<SavedDeviceListDto | null> {
   return invoke<SavedDeviceListDto | null>("saved_devices_load");
 }
 
-/** `saved_devices_save` — validates, normalizes and atomically writes the list. */
-export function savedDevicesSave(devices: SavedDeviceDto[]): Promise<SavedDeviceListDto> {
-  return invokeWithToast<SavedDeviceListDto>("saved_devices_save", { devices });
+/**
+ * `saved_devices_save` — validates, normalizes and atomically writes the list. `origin: "undo"`
+ * records the write as 되돌리기 in the operation history.
+ */
+export function savedDevicesSave(devices: SavedDeviceDto[], origin?: "undo"): Promise<SavedDeviceListDto> {
+  return invokeWithToast<SavedDeviceListDto>("saved_devices_save", { devices, origin });
 }
 
-/** `saved_devices_clear` — deletes the file. Idempotent. */
-export function savedDevicesClear(): Promise<void> {
-  return invokeWithToast<void>("saved_devices_clear");
+/** `saved_devices_clear` — deletes the file. Idempotent. `origin` as in `savedDevicesSave`. */
+export function savedDevicesClear(origin?: "undo"): Promise<void> {
+  return invokeWithToast<void>("saved_devices_clear", origin ? { origin } : undefined);
 }
 
 /**

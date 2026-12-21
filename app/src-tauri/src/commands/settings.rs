@@ -365,7 +365,7 @@ fn patch_changes(patch: &SettingsPatch) -> Vec<SettingChange> {
         push("scan_end_id", SettingValue::Int(i64::from(value)));
     }
     if let Some(value) = &patch.language {
-        let language = oplog::known(value, &["ko", "en", "zh"]);
+        let language = oplog::known(value, &["ko-KR", "en-US", "zh-CN", "ko", "en", "zh"]);
         push("language", language.map_or(SettingValue::Unlisted, SettingValue::Choice));
     }
     changes
@@ -592,6 +592,18 @@ mod tests {
         assert_eq!(value("language"), Some(SettingValue::Choice("zh")));
         assert_eq!(changes.len(), 6, "only the fields the patch sets: {changes:?}");
         assert!(patch_changes(&SettingsPatch::default()).is_empty());
+    }
+
+    // The settings screen sends full locales (`AppSection.tsx` `LANGUAGE_OPTIONS`).
+    #[test]
+    fn a_language_switch_is_recorded_with_the_locale_chosen() {
+        for locale in ["ko-KR", "en-US", "zh-CN"] {
+            let patch = SettingsPatch {
+                language: Some(locale.to_owned()),
+                ..SettingsPatch::default()
+            };
+            assert_eq!(patch_changes(&patch)[0].value, SettingValue::Choice(locale));
+        }
     }
 
     // `OnIsVirtualModeEnabledChanged` / `ConnectCoreAsync`'s net effect.
