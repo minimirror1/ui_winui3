@@ -176,9 +176,32 @@ impl Service {
         }
         Ok(self.firewall())
     }
+    /// The PC tab's 방화벽 허용: adds the rule, then starts an enabled server that was waiting for it.
+    pub async fn allow_firewall_and_start(self: &Arc<Self>) -> Result<Firewall, String> {
+        let service = Arc::clone(self);
+        // Elevation blocks until the UAC prompt is answered.
+        let firewall = tokio::task::spawn_blocking(move || service.allow_firewall())
+            .await
+            .map_err(|e| e.to_string())??;
+        let running = self.server.lock().await;
+        // Read under the lock, so a disable that ran meanwhile is not undone.
+        let settings = self.settings();
+        if settings.enabled && self.status().phase == "needsFirewall" {
+            // A start failure is recorded in the status, which the PC tab reads.
+            let _ = self.apply(running, settings).await;
+        }
+        Ok(firewall)
+    }
     pub async fn configure(&self, settings: Settings) -> Result<Status, String> {
         settings.validate().map_err(|e| e.to_string())?;
-        let mut running = self.server.lock().await;
+        let running = self.server.lock().await;
+        self.apply(running, settings).await
+    }
+    async fn apply(
+        &self,
+        mut running: tokio::sync::MutexGuard<'_, Option<Server>>,
+        settings: Settings,
+    ) -> Result<Status, String> {
         settings.save(&self.dir).map_err(|e| e.to_string())?;
         *self.settings.lock().unwrap() = settings.clone();
         if let Some(server) = running.take() {
@@ -336,17 +359,49 @@ mod tests {
 
     /// A service on a port of its own: tests running side by side would use up the built-in ones.
     fn service_on_free_port(dir: &Path) -> Arc<Service> {
+        let service = unallowed_service_on_free_port(dir);
+        service.allow_firewall().unwrap();
+        service
+    }
+
+    /// The same, before the firewall rule exists.
+    fn unallowed_service_on_free_port(dir: &Path) -> Arc<Service> {
         let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let mut settings = Settings::load(dir);
         settings.custom_port = Some(free.local_addr().unwrap().port());
         settings.save(dir).unwrap();
-        let service = Arc::new(Service::new(
+        Arc::new(Service::new(
             dir,
             Arc::new(SimHost::default()),
             Arc::new(acc_winperm::SimulatedSystem::default()),
-        ));
-        service.allow_firewall().unwrap();
-        service
+        ))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn allowing_the_firewall_starts_the_server_that_waited_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = unallowed_service_on_free_port(dir.path());
+        let settings = Settings {
+            enabled: true,
+            ..service.settings()
+        };
+        let status = service.configure(settings).await.unwrap();
+        assert_eq!(status.phase, "needsFirewall");
+        assert!(service
+            .allow_firewall_and_start()
+            .await
+            .unwrap()
+            .lets_the_phone_in());
+        assert_eq!(service.status().phase, "running");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn allowing_the_firewall_leaves_a_disabled_server_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = unallowed_service_on_free_port(dir.path());
+        service.allow_firewall_and_start().await.unwrap();
+        assert_eq!(service.status().phase, "disabled");
+        assert!(service.server.lock().await.is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]

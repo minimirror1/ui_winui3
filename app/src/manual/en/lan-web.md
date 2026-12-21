@@ -82,9 +82,9 @@ separate from the firewall rule of the wallpaper QR upload.
 The card shows one of **Allowed**, **No allow rule**, **Outdated rule**, **Block rule present** or
 **Firewall off**. The server starts only when it is **Allowed** or the firewall is off.
 
-> [!TIP]
-> If the status still says **Firewall rule needed** after allowing, turn **Enable local web control** off and
-> on again.
+> [!NOTE]
+> If **Enable local web control** is on, the server starts as soon as you allow it. You do not need to turn the
+> switch off and on.
 
 ## Connecting from a phone {#접속}
 

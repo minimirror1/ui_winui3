@@ -964,16 +964,13 @@ pub async fn lan_web_firewall(
     web: State<'_, LanWeb>,
     allow: bool,
 ) -> Result<acc_winperm::Firewall, String> {
+    if allow {
+        return web.0.allow_firewall_and_start().await;
+    }
     let service = web.0.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if allow {
-            service.allow_firewall()
-        } else {
-            Ok(service.firewall())
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || service.firewall())
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub async fn lan_web_probe_pc_number(
