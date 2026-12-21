@@ -126,6 +126,15 @@ describe("Settings — LanWebTab", () => {
     await waitFor(() => expect(lanWebConfigure).toHaveBeenCalledWith({ ...saved.settings, customPort: null }));
   });
 
+  it("says the firewall state could not be read instead of calling the firewall off", async () => {
+    const unread = { ...snapshot, firewall: { state: "unknown" as const, detail: "COM error" } };
+    vi.mocked(lanWebStatus).mockResolvedValue(unread as unknown as typeof snapshot);
+    render(<LanWebTab />);
+    expect(await screen.findByText("방화벽 상태를 읽지 못했습니다.")).toBeInTheDocument();
+    expect(screen.queryByText(ko.LanWeb_Firewall_Off)).not.toBeInTheDocument();
+    expect([en, zh].map((table) => table.LanWeb_Firewall_Unknown)).toEqual(["Could not read the firewall status.", "无法读取防火墙状态。"]);
+  });
+
   it("labels the unset-password button with a verb in ko/en/zh", () => {
     expect([ko, en, zh].map((table) => table.LanWeb_Password_Set)).toEqual(["설정", "Set", "设置"]);
   });
