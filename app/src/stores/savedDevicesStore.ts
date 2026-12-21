@@ -3,6 +3,7 @@ import { savedDevicesClear, savedDevicesLoad, savedDevicesSave } from "@/ipc/sav
 import { useToastStore } from "@/stores/toastStore";
 import i18n from "@/i18n";
 import { applyObjetNamesToSavedDevices, type ObjetNameEntry } from "@/lib/savedDeviceNames";
+import { isStructuredName } from "@/lib/savedDeviceNameFormat";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { SavedDeviceDto } from "@/ipc/SavedDeviceDto";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
@@ -15,13 +16,16 @@ interface SavedDevicesState {
   loadError: string | null;
   saving: boolean;
   /**
-   * The list the most recent `clear()` removed, while its 되돌리기 toast is still valid. Any newer
-   * save or clear replaces it with `null` (and dismisses that toast), so Undo never resurrects a
-   * list over something the operator saved afterwards.
+   * What the most recent `clear()` or `saveFromScan()` replaced, while its 되돌리기 toast is still
+   * valid. Any newer save or clear replaces it with `null` (and dismisses that toast), so Undo never
+   * resurrects a list over something the operator saved afterwards.
    */
-  lastCleared: ClearedSlot | null;
+  pendingUndo: UndoSlot | null;
   load: () => Promise<void>;
-  /** 검색 결과를 저장 목록으로 저장 — ids/names from the grid; notes for ids already saved are kept. */
+  /**
+   * 검색 결과를 저장 목록으로 저장 — ids/names from the grid; for ids already saved, notes are kept, and
+   * so is a name that follows the three-part rule (`isStructuredName`). Offers 되돌리기.
+   */
   saveFromScan: (devices: DeviceDto[]) => Promise<void>;
   /** Editor submit. */
   saveEdited: (devices: SavedDeviceDto[]) => Promise<void>;
@@ -38,13 +42,15 @@ interface SavedDevicesState {
   clear: () => Promise<{ ok: boolean }>;
 }
 
-interface ClearedSlot {
-  devices: SavedDeviceDto[];
+interface UndoSlot {
+  /** `null` = there was no list, so Undo deletes the file again. */
+  devices: SavedDeviceDto[] | null;
   toastId: number;
 }
 
 /** Long enough to notice the toast and reach 되돌리기, short of sticky (ux-research-2026-11-30 §5). */
 export const CLEAR_UNDO_TOAST_MS = 10_000;
+export const SAVE_FROM_SCAN_UNDO_TOAST_MS = 10_000;
 
 /** For tests: `useSavedDevicesStore.setState(savedDevicesInitialState)` between cases. */
 export const savedDevicesInitialState = {
@@ -52,7 +58,7 @@ export const savedDevicesInitialState = {
   loaded: false,
   loadError: null as string | null,
   saving: false,
-  lastCleared: null as ClearedSlot | null,
+  pendingUndo: null as UndoSlot | null,
 };
 
 export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
@@ -72,21 +78,32 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
   },
 
   saveFromScan: async (devices) => {
-    const existingNotes = new Map((get().list?.devices ?? []).map((device) => [device.id, device.note]));
-    const next: SavedDeviceDto[] = devices.map((device) => ({
-      id: device.id,
-      name: device.name,
-      note: existingNotes.get(device.id) ?? null,
-    }));
+    if (!get().loaded) {
+      await get().load();
+    }
+    const { list: previous, loadError } = get();
+    const saved = new Map((previous?.devices ?? []).map((device) => [device.id, device]));
+    const next: SavedDeviceDto[] = devices.map((device) => {
+      const existing = saved.get(device.id);
+      return {
+        id: device.id,
+        name: existing && isStructuredName(existing.name) ? existing.name : device.name,
+        note: existing?.note ?? null,
+      };
+    });
 
     invalidateUndo();
     set({ saving: true });
     try {
       const list = await savedDevicesSave(next);
       set({ list, loadError: null });
-      useToastStore
-        .getState()
-        .show(i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length }), { variant: "success" });
+      const message = i18n.t("SavedDevices_Toast_Saved", { count: list.devices.length });
+      // An unreadable file has no known previous content to go back to.
+      if (loadError !== null) {
+        useToastStore.getState().show(message, { variant: "success" });
+      } else {
+        showUndoToast(message, previous?.devices ?? null, SAVE_FROM_SCAN_UNDO_TOAST_MS);
+      }
     } finally {
       set({ saving: false });
     }
@@ -140,42 +157,53 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
       return { ok: false };
     }
     set({ list: null, loadError: null });
-    const toasts = useToastStore.getState();
     if (!previous) {
-      toasts.show(i18n.t("SavedDevices_Toast_Cleared"), { variant: "success" });
+      useToastStore.getState().show(i18n.t("SavedDevices_Toast_Cleared"), { variant: "success" });
       return { ok: true };
     }
-    const slot: ClearedSlot = { devices: previous.devices, toastId: -1 };
-    slot.toastId = toasts.show(i18n.t("SavedDevices_Toast_Cleared"), {
-      variant: "success",
-      durationMs: CLEAR_UNDO_TOAST_MS,
-      action: { label: i18n.t("SavedDevices_Undo"), onClick: () => void undoClear(slot) },
-    });
-    set({ lastCleared: slot });
+    showUndoToast(i18n.t("SavedDevices_Toast_Cleared"), previous.devices, CLEAR_UNDO_TOAST_MS);
     return { ok: true };
   },
 }));
 
+/** A success toast with 되돌리기, which puts `devices` back (`null` = back to no list). */
+function showUndoToast(message: string, devices: SavedDeviceDto[] | null, durationMs: number) {
+  // Two writes in flight at once: drop the slot the earlier one left before adding this one.
+  invalidateUndo();
+  const slot: UndoSlot = { devices, toastId: -1 };
+  slot.toastId = useToastStore.getState().show(message, {
+    variant: "success",
+    durationMs,
+    action: { label: i18n.t("SavedDevices_Undo"), onClick: () => void undo(slot) },
+  });
+  useSavedDevicesStore.setState({ pendingUndo: slot });
+}
+
 /** A newer write makes the pending Undo stale — drop the slot and its toast. */
 function invalidateUndo() {
-  const slot = useSavedDevicesStore.getState().lastCleared;
+  const slot = useSavedDevicesStore.getState().pendingUndo;
   if (slot) {
     useToastStore.getState().dismiss(slot.toastId);
-    useSavedDevicesStore.setState({ lastCleared: null });
+    useSavedDevicesStore.setState({ pendingUndo: null });
   }
 }
 
-async function undoClear(slot: ClearedSlot) {
-  if (useSavedDevicesStore.getState().lastCleared !== slot) {
+async function undo(slot: UndoSlot) {
+  if (useSavedDevicesStore.getState().pendingUndo !== slot) {
     return;
   }
-  useSavedDevicesStore.setState({ lastCleared: null, saving: true });
+  useSavedDevicesStore.setState({ pendingUndo: null, saving: true });
   try {
-    const list = await savedDevicesSave(slot.devices);
+    let list: SavedDeviceListDto | null = null;
+    if (slot.devices) {
+      list = await savedDevicesSave(slot.devices);
+    } else {
+      await savedDevicesClear();
+    }
     useSavedDevicesStore.setState({ list, loadError: null });
     useToastStore.getState().show(i18n.t("SavedDevices_Toast_Restored"), { variant: "success" });
   } catch {
-    // `ipc/invoke.ts` already showed the error toast; the list stays cleared.
+    // `ipc/invoke.ts` already showed the error toast; the list stays as it is.
   } finally {
     useSavedDevicesStore.setState({ saving: false });
   }

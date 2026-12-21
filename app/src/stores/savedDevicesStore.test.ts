@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { savedDevicesClear, savedDevicesLoad, savedDevicesSave } from "@/ipc/savedDevices";
 import { useToastStore } from "@/stores/toastStore";
-import { CLEAR_UNDO_TOAST_MS, savedDevicesInitialState, useSavedDevicesStore } from "./savedDevicesStore";
+import {
+  CLEAR_UNDO_TOAST_MS,
+  SAVE_FROM_SCAN_UNDO_TOAST_MS,
+  savedDevicesInitialState,
+  useSavedDevicesStore,
+} from "./savedDevicesStore";
 import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
 import { makeDevice as device } from "@/test/fixtures";
 
@@ -122,6 +127,7 @@ describe("savedDevicesStore", () => {
     it("keeps notes for ids already saved and sends the grid's ids/names", async () => {
       useSavedDevicesStore.setState({
         list: list({ devices: [{ id: 1, name: "Old Name", note: "2F 쇼윈도" }] }),
+        loaded: true,
       });
       mockSave.mockResolvedValue(list());
 
@@ -135,12 +141,129 @@ describe("savedDevicesStore", () => {
       ]);
     });
 
-    it("toasts on success", async () => {
+    function undoAction() {
+      return useToastStore.getState().toasts.find((t) => t.action)!.action!;
+    }
+
+    const curated = list({
+      devices: [
+        { id: 1, name: "곰_01_A", note: "1F" },
+        { id: 2, name: "Lobby", note: null },
+        { id: 5, name: "여우_02_B", note: "not scanned" },
+      ],
+    });
+    const scanned = [
+      device({ id: 1, name: "Device 1" }),
+      device({ id: 2, name: "Head" }),
+      device({ id: 3, name: "Device 3" }),
+    ];
+
+    it("keeps a saved three-part name for the same id and takes the scan name otherwise", async () => {
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValue(list());
+
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+
+      expect(mockSave).toHaveBeenCalledWith([
+        { id: 1, name: "곰_01_A", note: "1F" },
+        { id: 2, name: "Head", note: null },
+        { id: 3, name: "Device 3", note: null },
+      ]);
+    });
+
+    it("loads the file first so curated names survive a save made before the load", async () => {
+      mockLoad.mockResolvedValue(curated);
+      mockSave.mockResolvedValue(list());
+
+      await useSavedDevicesStore.getState().saveFromScan([device({ id: 1, name: "Device 1" })]);
+
+      expect(mockSave).toHaveBeenCalledWith([{ id: 1, name: "곰_01_A", note: "1F" }]);
+    });
+
+    it("shows the saved toast for 10 s with 되돌리기", async () => {
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValue(list());
+
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatchObject({
+        message: "저장 목록을 저장했습니다 (1대)",
+        variant: "success",
+        persistent: false,
+        durationMs: SAVE_FROM_SCAN_UNDO_TOAST_MS,
+      });
+      expect(SAVE_FROM_SCAN_UNDO_TOAST_MS).toBe(10_000);
+      expect(toasts[0].action?.label).toBe("되돌리기");
+    });
+
+    it("되돌리기 writes the complete previous list back, including devices the scan missed", async () => {
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValueOnce(list()).mockResolvedValueOnce(curated);
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+
+      undoAction().onClick();
+      await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toEqual(curated));
+
+      expect(mockSave).toHaveBeenLastCalledWith(curated.devices);
+      expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸습니다");
+      expect(useSavedDevicesStore.getState().pendingUndo).toBeNull();
+    });
+
+    it("되돌리기 deletes the file again when there was no list before", async () => {
+      useSavedDevicesStore.setState({ list: null, loaded: true });
+      mockSave.mockResolvedValue(list());
+      mockClear.mockResolvedValue(undefined);
+      await useSavedDevicesStore.getState().saveFromScan([device({})]);
+
+      undoAction().onClick();
+      await vi.waitFor(() => expect(useSavedDevicesStore.getState().list).toBeNull());
+
+      expect(mockClear).toHaveBeenCalledTimes(1);
+      expect(mockSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers no 되돌리기 when the existing file could not be read", async () => {
+      useSavedDevicesStore.setState({ list: null, loaded: true, loadError: "corrupt" });
       mockSave.mockResolvedValue(list());
 
       await useSavedDevicesStore.getState().saveFromScan([device({})]);
 
-      expect(useToastStore.getState().toasts).toHaveLength(1);
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0].action).toBeUndefined();
+    });
+
+    it("a newer write invalidates the undo: its toast goes and a stale click does nothing", async () => {
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValue(list());
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+      const staleUndo = undoAction();
+
+      await useSavedDevicesStore.getState().saveEdited([{ id: 9, name: "New", note: null }]);
+      expect(useToastStore.getState().toasts.some((t) => t.action)).toBe(false);
+      mockSave.mockClear();
+
+      staleUndo.onClick();
+      await Promise.resolve();
+
+      expect(mockSave).not.toHaveBeenCalled();
+    });
+
+    it("two saves in flight leave one 되돌리기, which restores the list from before both", async () => {
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValue(list());
+
+      await Promise.all([
+        useSavedDevicesStore.getState().saveFromScan(scanned),
+        useSavedDevicesStore.getState().saveFromScan(scanned),
+      ]);
+      expect(useToastStore.getState().toasts.filter((t) => t.action)).toHaveLength(1);
+      mockSave.mockClear();
+
+      undoAction().onClick();
+      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices));
     });
   });
 
@@ -182,7 +305,7 @@ describe("savedDevicesStore", () => {
 
       expect(mockSave).toHaveBeenCalledWith(previous.devices);
       expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("되돌렸습니다");
-      expect(useSavedDevicesStore.getState().lastCleared).toBeNull();
+      expect(useSavedDevicesStore.getState().pendingUndo).toBeNull();
     });
 
     it("keeps the list cleared without an unhandled rejection when the undo save fails", async () => {
@@ -210,7 +333,7 @@ describe("savedDevicesStore", () => {
 
       expect(result).toEqual({ ok: false });
       expect(useSavedDevicesStore.getState().list).toEqual(list());
-      expect(useSavedDevicesStore.getState().lastCleared).toBeNull();
+      expect(useSavedDevicesStore.getState().pendingUndo).toBeNull();
       const toasts = useToastStore.getState().toasts;
       expect(toasts).toHaveLength(1);
       expect(toasts[0].variant).toBe("error");
