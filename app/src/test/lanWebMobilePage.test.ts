@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 /**
  * The LAN web page a phone gets from the PC (`acc-lan-web/mobile/`, compiled into the app). Routes and permissions
@@ -73,5 +73,51 @@ describe("LAN web mobile strings", () => {
     for (const file of ["app.js", "app.css", "index.html", "strings.js"]) {
       expect(read(file).match(/https?:\/\/(?!\$\{|192\.168\.)[\w.-]+/g) ?? [], file).toEqual([]);
     }
+  });
+});
+
+describe("LAN web mobile PC switcher", () => {
+  it("names a PC by IP:port until the server reports it verified", async () => {
+    document.body.innerHTML = '<div id="root"></div><div id="toasts"></div><dialog id="dialog"></dialog>';
+    const dialog = document.getElementById("dialog") as HTMLDialogElement;
+    dialog.showModal = () => {}; // jsdom has no modal dialogs.
+    const peers = [
+      { pc: 2, host: "acc-02.local", ip: "192.168.0.12", port: 80, online: true },
+      { pc: 3, host: "acc-03.local", ip: "192.168.0.66", port: 8080, online: false },
+    ];
+    const replies: Record<string, unknown> = {
+      "/api/info": { signedIn: true, host: "acc-01.local" },
+      "/api/auth/session": { role: "staff", expiresAt: "2999-01-01T00:00:00Z" },
+      "/api/state": { state: { connection: {}, devices: [] }, seq: 0, serverStartId: "s" },
+      "/api/peers": { peers },
+    };
+    const location = { href: "", host: "acc-01.local", search: "" };
+    const globals = {
+      window: { ACC_STRINGS: STRINGS },
+      location,
+      fetch: async (url: string) => ({ ok: true, status: 200, json: async () => replies[url] }),
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      WebSocket: class {},
+      setInterval: () => 0,
+    };
+    new Function(...Object.keys(globals), APP)(...Object.values(globals));
+
+    const pill = await vi.waitFor(() => {
+      expect(document.querySelector("#devices")).not.toBeNull();
+      return document.querySelector<HTMLButtonElement>('[data-action="pc"]')!;
+    });
+    pill.click();
+    const rows = await vi.waitFor(() => {
+      const found = [...dialog.querySelectorAll<HTMLButtonElement>('[data-action^="peer:"]')];
+      expect(found).toHaveLength(2);
+      return found;
+    });
+
+    expect(rows[0].textContent).toContain("acc-02.local");
+    expect(rows[1].textContent).toContain("192.168.0.66:8080");
+    expect(rows[1].textContent).not.toContain("acc-03.local");
+    expect(rows[1].disabled).toBe(true);
+    rows[0].click();
+    expect(location.href).toBe("http://192.168.0.12:80/?from=acc-01.local&role=staff");
   });
 });

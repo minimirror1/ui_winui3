@@ -537,7 +537,8 @@
     if (!session) { modal(t("pc.title"), t("pc.loginNeeded")); return; }
     try { peers = (await api("/peers")).peers || []; } catch { peers = []; }
     const current = `<p class="note info">${esc(info.mdnsHost || info.host)} · ${t("pc.current")}</p>`;
-    const rows = peers.map(peer => `<button class="btn wide ${peer.online ? "outline" : ""}" data-action="peer:${esc(peer.ip)}:${peer.port}" ${peer.online ? "" : "disabled"}>${esc(peer.host)} · ${peer.online ? t("pc.loginNeeded", { port: peer.port }) : t("pc.offline")}</button>`).join("");
+    // `online` means the PC passed the identity probe. Until then the announced name is anyone's claim, so only the address is shown.
+    const rows = peers.map(peer => `<button class="btn wide ${peer.online ? "outline" : ""}" data-action="peer:${esc(peer.ip)}:${peer.port}" ${peer.online ? "" : "disabled"}>${esc(peer.online ? peer.host : `${peer.ip}:${peer.port}`)} · ${peer.online ? t("pc.loginNeeded", { port: peer.port }) : t("pc.offline")}</button>`).join("");
     dialog.innerHTML = `<h2>${esc(t("pc.title"))}</h2><p>${esc(t("pc.desc"))}</p>${current}${rows || `<p>${esc(t("pc.none"))}</p>`}<label class="sr-only" for="peer-ip">${esc(t("pc.openIp"))}</label><input id="peer-ip" class="input" inputmode="url" placeholder="http://192.168.0."/><div class="row gap2">${b("peer-ip-submit", t("pc.openIp"))}${b("peer-refresh", t("pc.rescan"))}${b("close", t("pc.close"))}</div>`;
     dialog.showModal();
   }

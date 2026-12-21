@@ -70,7 +70,8 @@ struct Entry {
 pub struct PeerTable(Mutex<Vec<Entry>>);
 impl PeerTable {
     /// Every announcement comes in here. An invalid one is ignored, and so is a new one while the
-    /// table is full of verified online peers.
+    /// table is full of verified online peers. An announcement never puts a peer online: only
+    /// [`Self::refresh`] does.
     pub fn upsert(&self, mut peer: Peer) {
         if !PC_NUMBERS.contains(&peer.pc)
             // An empty id would win every tie break.
@@ -89,6 +90,7 @@ impl PeerTable {
         if let Some(old) = peers.iter_mut().find(|e| e.peer.id == peer.id) {
             old.verified &=
                 old.peer.ip == peer.ip && old.peer.port == peer.port && old.peer.pc == peer.pc;
+            peer.online = old.verified && old.peer.online;
             old.peer = peer;
             return;
         }
@@ -105,6 +107,7 @@ impl PeerTable {
                 None => return,
             };
         }
+        peer.online = false;
         peers.push(Entry {
             peer,
             verified: false,
@@ -316,6 +319,7 @@ mod tests {
         }
         let mut update = junk(0);
         update.pc = 7;
+        update.online = false;
         table.upsert(update.clone());
         let peers = table.list();
         assert_eq!(peers.len(), MAX_PEERS);
@@ -395,6 +399,40 @@ mod tests {
         assert_eq!(table.verified().len(), 1);
         table.upsert(Peer::new(3, Ipv4Addr::LOCALHOST, port, "real"));
         assert!(table.verified().is_empty());
+    }
+    #[tokio::test]
+    async fn an_announcement_is_not_online_until_the_probe_confirms_it() {
+        let table = PeerTable::default();
+        let port = serving(r#"{"pc":"02","id":"real"}"#);
+        let announced = Peer::new(2, Ipv4Addr::LOCALHOST, port, "real");
+        table.upsert(announced.clone());
+        assert!(!table.list()[0].online);
+        table.refresh().await;
+        assert!(table.list()[0].online);
+        // The same PC announcing again keeps what it proved.
+        table.upsert(announced.clone());
+        assert!(table.list()[0].online);
+        // At another address it has proved nothing yet.
+        table.upsert(Peer {
+            port: 9,
+            ..announced
+        });
+        assert!(!table.list()[0].online);
+    }
+    #[tokio::test]
+    async fn a_repeat_announcement_does_not_bring_a_failed_peer_back() {
+        // One good answer, then nobody listens on the port.
+        let port = serving(r#"{"pc":"02","id":"real"}"#);
+        let announced = Peer::new(2, Ipv4Addr::LOCALHOST, port, "real");
+        let never = Peer::new(2, Ipv4Addr::LOCALHOST, serving(""), "never");
+        let table = PeerTable::default();
+        table.upsert(announced.clone());
+        table.upsert(never.clone());
+        table.refresh().await;
+        table.refresh().await;
+        table.upsert(announced);
+        table.upsert(never);
+        assert!(table.list().iter().all(|p| !p.online));
     }
     #[tokio::test]
     async fn many_silent_peers_are_probed_side_by_side() {
