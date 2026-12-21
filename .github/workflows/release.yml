@@ -21,7 +21,7 @@ jobs:
   build:
     name: Signed NSIS installer, manifest and relay to acc-releases
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64, acc-desktop-builder]
     timeout-minutes: 80
     defaults:
       run:

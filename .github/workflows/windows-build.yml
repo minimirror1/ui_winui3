@@ -17,7 +17,7 @@ concurrency:
 jobs:
   windows:
     name: Windows x64 installers
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64, acc-desktop-builder]
     timeout-minutes: 60
     defaults:
       run:
