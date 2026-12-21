@@ -74,25 +74,36 @@ impl Host for AppHost {
     }
 
     fn apply(&self, collage: RgbImage, count: usize) -> Result<(), WallpaperError> {
-        let applied = with_service(self.dir.clone(), |service| {
-            let before = service.status();
-            service.set_collage(collage, count, Local::now())?;
-            Ok::<_, WallpaperError>(WallpaperAppliedDto {
-                undo: before.current.map(|current| UndoDto {
-                    path: current.path.to_string_lossy().into_owned(),
-                    fit: before.fit.into(),
-                }),
-                status: service.status().into(),
-                count,
-            })
-        })?;
-        let _ = self.app.emit(events::WALLPAPER_APPLIED, applied);
-        Ok(())
+        apply_collage(&self.app, self.dir.clone(), collage, count)
     }
 
     fn session_changed(&self) {
         let _ = self.app.emit(events::WALLPAPER_PHONE_SESSION, ());
     }
+}
+
+/// Makes a phone collage the wallpaper and tells the PC window (its toast with Undo). Blocking.
+/// The 10-minute QR upload and the LAN web admin's 바탕화면 tab both end here.
+pub(crate) fn apply_collage(
+    app: &AppHandle,
+    dir: PathBuf,
+    collage: RgbImage,
+    count: usize,
+) -> Result<(), WallpaperError> {
+    let applied = with_service(dir, |service| {
+        let before = service.status();
+        service.set_collage(collage, count, Local::now())?;
+        Ok::<_, WallpaperError>(WallpaperAppliedDto {
+            undo: before.current.map(|current| UndoDto {
+                path: current.path.to_string_lossy().into_owned(),
+                fit: before.fit.into(),
+            }),
+            status: service.status().into(),
+            count,
+        })
+    })?;
+    let _ = app.emit(events::WALLPAPER_APPLIED, applied);
+    Ok(())
 }
 
 /// What a UAC prompt came to, with the status read after it.

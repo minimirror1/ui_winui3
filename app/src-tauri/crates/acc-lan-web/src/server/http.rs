@@ -11,6 +11,8 @@ pub type Reply = Response<Full<Bytes>>;
 
 const MAX_JSON_BYTES: usize = 16 * 1024;
 const BODY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// A 16 MB photo over a slow store Wi-Fi.
+const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 pub const JSON: &str = "application/json; charset=utf-8";
 
@@ -23,7 +25,7 @@ const SECURITY_HEADERS: [(&str, &str); 4] = [
     (
         "content-security-policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws:; \
-         img-src 'self' data:; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+         img-src 'self' data: blob:; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
     ),
 ];
 
@@ -71,6 +73,12 @@ pub fn with_cookie(mut reply: Reply, cookie: &str) -> Reply {
 /// browser sends one) an `Origin` naming this very host. A form or a page elsewhere on the LAN
 /// cannot set the header without a CORS preflight this server never answers.
 pub fn csrf_ok(request: &Request<Incoming>) -> bool {
+    csrf_ok_for(request, false)
+}
+
+/// [`csrf_ok`] for an upload route, whose body is the raw file (`application/octet-stream` or an
+/// `image/…` type) instead of JSON. The custom header still needs a preflight nobody answers.
+pub fn csrf_ok_for(request: &Request<Incoming>, upload: bool) -> bool {
     let headers = request.headers();
     if headers.get("x-acc-request").and_then(|v| v.to_str().ok()) != Some("1") {
         return false;
@@ -81,9 +89,14 @@ pub fn csrf_ok(request: &Request<Incoming>) -> bool {
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| {
-                v.split(';')
-                    .next()
-                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
+                v.split(';').next().is_some_and(|t| {
+                    let t = t.trim().to_ascii_lowercase();
+                    if upload {
+                        t == "application/octet-stream" || t.starts_with("image/")
+                    } else {
+                        t == "application/json"
+                    }
+                })
             });
         if !json {
             return false;
@@ -118,4 +131,41 @@ pub async fn read_json<T: serde::de::DeserializeOwned>(
         Err(_) => return Err((StatusCode::REQUEST_TIMEOUT, "badRequest")),
     };
     serde_json::from_slice(&body).map_err(|_| (StatusCode::BAD_REQUEST, "badRequest"))
+}
+
+/// [`read_json`] with a larger body (a text file the phone edited).
+pub async fn read_json_limited<T: serde::de::DeserializeOwned>(
+    request: Request<Incoming>,
+    limit: usize,
+) -> Result<T, Refused> {
+    let body = read_bytes(request, limit).await?;
+    serde_json::from_slice(&body).map_err(|_| (StatusCode::BAD_REQUEST, "badRequest"))
+}
+
+/// The whole body, at most `limit` bytes: a declared `Content-Length` over it is refused before
+/// anything is read, and a body that grows past it is cut off (`413 tooLarge`).
+pub async fn read_bytes(request: Request<Incoming>, limit: usize) -> Result<Bytes, Refused> {
+    let declared = request
+        .headers()
+        .get(hyper::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if let Some(length) = declared.filter(|length| *length > limit as u64) {
+        // A file a little too large is read to the end and dropped, so the browser gets the
+        // answer instead of a broken connection; anything far larger is cut off at once.
+        if length <= 2 * limit as u64 {
+            let drain = Limited::new(request.into_body(), 2 * limit).collect();
+            let _ = tokio::time::timeout(UPLOAD_TIMEOUT, drain).await;
+        }
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "tooLarge"));
+    }
+    let body = Limited::new(request.into_body(), limit).collect();
+    match tokio::time::timeout(UPLOAD_TIMEOUT, body).await {
+        Ok(Ok(body)) => Ok(body.to_bytes()),
+        Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => {
+            Err((StatusCode::PAYLOAD_TOO_LARGE, "tooLarge"))
+        }
+        Ok(Err(_)) => Err((StatusCode::BAD_REQUEST, "badRequest")),
+        Err(_) => Err((StatusCode::REQUEST_TIMEOUT, "badRequest")),
+    }
 }

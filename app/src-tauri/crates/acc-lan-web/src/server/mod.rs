@@ -4,8 +4,10 @@
 mod admin;
 mod assets;
 mod bus;
+mod files;
 mod http;
 mod router;
+mod wallpaper;
 mod ws;
 
 use std::convert::Infallible;
@@ -88,6 +90,12 @@ pub(crate) struct Shared {
     pub stopping: watch::Receiver<bool>,
     /// A device scan is running (one at a time, like the PC's dialog).
     pub scanning: AtomicBool,
+    /// A phone's motion upload holds the transfer slot (the PC's is `Host::transfer_active`).
+    pub transferring: AtomicBool,
+    /// A wallpaper collage is being made and applied.
+    pub composing: AtomicBool,
+    /// Wallpaper photos per admin session.
+    pub photos: wallpaper::PhotoSets,
 }
 
 /// A running server. [`Server::shutdown`] closes every socket with `4001` and frees the port.
@@ -150,6 +158,9 @@ impl Server {
             peers: peers.clone(),
             stopping,
             scanning: AtomicBool::new(false),
+            transferring: AtomicBool::new(false),
+            composing: AtomicBool::new(false),
+            photos: wallpaper::PhotoSets::default(),
         });
         let (stop, stopped) = oneshot::channel();
         let beacon = Beacon {

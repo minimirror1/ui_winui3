@@ -12,6 +12,9 @@ use tokio::sync::broadcast;
 
 use crate::Role;
 
+/// Photo bytes as the server holds them (re-exported for implementors).
+pub use bytes::Bytes;
+
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// One dashboard card, as the phone draws it.
@@ -190,6 +193,14 @@ pub enum HostEvent {
         done: i32,
         total: i32,
     },
+    /// A motion file transfer moved on (`motion://transfer-progress`, PC or phone started):
+    /// bytes the wire really moved. `total` is `None` while a pull does not know it yet.
+    Transfer {
+        device_id: i32,
+        path: String,
+        done: u32,
+        total: Option<u32>,
+    },
 }
 
 // ── Admin (spec §3: Admin column) ───────────────────────────────────────
@@ -267,6 +278,65 @@ pub enum OverrideEdit {
     SetEnabled { id: String, enabled: bool },
     /// 「지금 다시 확인」.
     Reconcile,
+}
+
+// ── Admin files and wallpaper (spec §3: 장치 파일 · 모션 파일 · 파일 관리 · 바탕화면) ─────────
+
+/// One entry of a device's flat `GET_FILES` listing (`FileEntryDto`); `parent_index` points into
+/// the same list (negative: root), so the phone rebuilds the tree like the PC's `FileTree`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntryView {
+    pub is_directory: bool,
+    pub parent_index: i32,
+    pub size: i32,
+    pub name: String,
+    pub path: String,
+}
+
+/// A text file as `device_get_file` read it, judged by the same truncation check as on the PC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileText {
+    pub content: String,
+    /// The size the listing reports (looked up by the host, never taken from the phone).
+    pub device_file_size: i32,
+    pub received_bytes: i32,
+    pub is_truncated: bool,
+    /// Truncated or unreadable: the PC refuses to save such a file, and so does the phone.
+    pub save_blocked: bool,
+    /// `loaded | truncated | failed` (`fileOutcomeText.ts`).
+    pub outcome: String,
+    pub detail: String,
+}
+
+/// What a hash-guarded save came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileSaveOutcome {
+    /// `SAVE_FILE` went out; `outcome` is `saved | failed | refusedTruncated`.
+    Done {
+        success: bool,
+        outcome: String,
+        detail: String,
+    },
+    /// The device's copy is no longer the one the phone read (a PC edit, another phone): nothing
+    /// was sent. `current_hash` is [`crate::device_files::content_hash`] of the device's copy.
+    Conflict { current_hash: String },
+    /// The fresh read before the save was truncated or failed, so nothing was sent.
+    Blocked { outcome: String },
+}
+
+/// `MotionPushDto`, as far as a phone needs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionUploadOutcome {
+    pub success: bool,
+    pub cancelled: bool,
+    /// The device's CRC32 matched what was sent.
+    pub matched: bool,
+    /// `pushOk`, `pushCrcMismatch`, `pushCancelled`, `pushGaveUp`, … (`motionResultText.ts`).
+    pub outcome: String,
+    pub detail: String,
+    pub path: String,
 }
 
 /// Implemented by the app (and by [`crate::dev::SimHost`] for tests and the dev harness).
@@ -354,4 +424,57 @@ pub trait Host: Send + Sync + 'static {
     fn store_status(&self) -> Value;
     /// `backend_connection_test`: `BackendConnectionTestReportDto`.
     fn store_test(&self) -> BoxFuture<'_, Result<Value, CommandError>>;
+
+    // ── Files (the PC's 파일 관리 / 모션 파일 tabs, same commands and safety checks) ──
+
+    /// `device_get_files`.
+    fn files(&self, device_id: i32) -> BoxFuture<'_, Result<Vec<FileEntryView>, CommandError>>;
+    /// `device_get_files` (for the size) then `device_get_file`. A path that is not in the
+    /// device's listing is [`CommandError::NotFound`].
+    fn file_read(&self, device_id: i32, path: String)
+        -> BoxFuture<'_, Result<FileText, CommandError>>;
+    /// Reads the file again exactly like [`Self::file_read`]; only when that read is whole and its
+    /// [`crate::device_files::content_hash`] is `expected_hash` does `device_save_file` run (with
+    /// the save token that read earned).
+    fn file_save(
+        &self,
+        device_id: i32,
+        path: String,
+        content: String,
+        expected_hash: String,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<FileSaveOutcome, CommandError>>;
+    /// A motion file transfer (pull or push, PC or phone) is running right now.
+    fn transfer_active(&self) -> bool;
+    /// `device_push_motion_file` to `path` (`Motion/<name>`); progress goes out as
+    /// [`HostEvent::Transfer`].
+    fn motion_upload(
+        &self,
+        device_id: i32,
+        path: String,
+        bytes: Vec<u8>,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>>;
+    /// `device_cancel_motion_transfer`: whether a transfer was running.
+    fn motion_cancel(&self) -> bool;
+
+    // ── 바탕화면 (`WallpaperService`; errors are the `WALLPAPER_…: detail` text) ──
+
+    /// [`crate::device_files::wallpaper_json`] of the current status.
+    fn wallpaper(&self) -> BoxFuture<'_, Result<Value, String>>;
+    /// `collage::compose` of the photos (cell order) at the monitor's size, then the same apply
+    /// as the 10-minute QR upload (`set_collage`, the PC's toast with Undo). Answers the status.
+    fn wallpaper_apply(
+        &self,
+        photos: Vec<(Bytes, acc_wallpaper::collage::Crop)>,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<Value, String>>;
+    /// `wallpaper_set_fit_mode`.
+    fn wallpaper_fit(
+        &self,
+        fit: acc_wallpaper::FitMode,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<Value, String>>;
+    /// `wallpaper_restore_previous`.
+    fn wallpaper_restore(&self, actor: Actor) -> BoxFuture<'_, Result<Value, String>>;
 }

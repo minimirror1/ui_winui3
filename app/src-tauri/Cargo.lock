@@ -54,6 +54,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "image",
  "mdns-sd",
  "qrcodegen",
  "reqwest 0.12.28",

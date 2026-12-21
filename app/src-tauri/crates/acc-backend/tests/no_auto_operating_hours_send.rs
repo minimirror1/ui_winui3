@@ -886,11 +886,12 @@ const CENSUS: [&str; 21] = [
     // The `wallpaper_phone_*` commands (the panel's clicks and status reads): firewall and Wi-Fi
     // calls, a UAC prompt, starting and stopping the photo upload server, on the blocking pool.
     "src/commands/wallpaper_phone.rs spawn_blocking x1",
-    // LAN status invalidations plus explicit password/firewall work. Its one operating-hours send
-    // is the admin phone's 「장치로 보내기」 button (`schedule_send`, pinned above); none of these
-    // listeners or blocking calls reaches it.
+    // LAN status invalidations plus explicit password/firewall work, and the admin phone's
+    // 바탕화면 (collage, fit, restore through `wallpaper::with_service`). Its one operating-hours
+    // send is the admin phone's 「장치로 보내기」 button (`schedule_send`, pinned above); none of
+    // these listeners or blocking calls reaches it.
     "src/lan_web.rs listen x1",
-    "src/lan_web.rs spawn_blocking x2",
+    "src/lan_web.rs spawn_blocking x3",
     // What `app_frontend_ready` starts: the "healthy after 60 s" watcher, which only writes
     // `launch-state.json`, and the 30 s heartbeat, which only touches `<data_dir>/heartbeat`.
     "src/launch.rs interval x1",

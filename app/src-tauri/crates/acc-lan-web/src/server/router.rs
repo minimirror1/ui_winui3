@@ -11,8 +11,8 @@ use hyper::{Method, Request, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::http::{csrf_ok, failure, json_reply, no_content, ok, read_json, with_cookie, Reply};
-use super::{admin, assets, bus, ws, Shared};
+use super::http::{csrf_ok, csrf_ok_for, failure, json_reply, no_content, ok, read_json, with_cookie, Reply};
+use super::{admin, assets, bus, files, wallpaper, ws, Shared};
 use crate::audit::AuditEntry;
 use crate::auth::password::Verification;
 use crate::auth::session::{clear_cookie, set_cookie, token_from_cookie_header, Client, Lookup};
@@ -64,6 +64,18 @@ pub enum Route {
     Peers,
     PeerIdentity,
     EndSession(String),
+    /// `GET`: the device's file listing.
+    Files(i32),
+    /// `GET` (read) / `PUT` (hash-guarded save) `?path=`.
+    FileContent(i32),
+    /// `PUT ?name=`: a motion file from the phone.
+    MotionUpload(i32),
+    MotionCancel(i32),
+    Wallpaper,
+    WallpaperPhoto(usize),
+    WallpaperCompose,
+    WallpaperFit,
+    WallpaperRestore,
     Ws,
     /// Known path, wrong method.
     MethodNotAllowed,
@@ -88,6 +100,25 @@ impl Route {
             ["api", "devices", id, "motions"] if m == Method::GET => {
                 id.parse().map_or(Self::NotFound, Self::Motions)
             }
+            ["api", "devices", id, "motions"] if m == Method::PUT => {
+                id.parse().map_or(Self::NotFound, Self::MotionUpload)
+            }
+            ["api", "devices", id, "motions", "cancel"] if m == Method::POST => {
+                id.parse().map_or(Self::NotFound, Self::MotionCancel)
+            }
+            ["api", "devices", id, "files"] if m == Method::GET => {
+                id.parse().map_or(Self::NotFound, Self::Files)
+            }
+            ["api", "devices", id, "files", "content"] if m == Method::GET || m == Method::PUT => {
+                id.parse().map_or(Self::NotFound, Self::FileContent)
+            }
+            ["api", "wallpaper"] if m == Method::GET => Self::Wallpaper,
+            ["api", "wallpaper", "photos", slot] if m == Method::PUT => {
+                slot.parse().map_or(Self::NotFound, Self::WallpaperPhoto)
+            }
+            ["api", "wallpaper", "compose"] if m == Method::POST => Self::WallpaperCompose,
+            ["api", "wallpaper", "fit"] if m == Method::POST => Self::WallpaperFit,
+            ["api", "wallpaper", "restore"] if m == Method::POST => Self::WallpaperRestore,
             ["api", "devices", "scan"] if m == Method::POST => Self::Scan,
             ["api", "devices", "scan", "cancel"] if m == Method::POST => Self::ScanCancel,
             ["api", "devices", id] if m == Method::GET => {
@@ -130,7 +161,12 @@ impl Route {
             | ["api", "info" | "state" | "stop-all" | "sessions" | "peers"]
             | ["api", "peer", "identity"]
             | ["api", "auth", "login" | "session"]
-            | ["api", "devices", _, "motion" | "motions" | "inspect" | "relay" | "power"]
+            | ["api", "devices", _, "motion" | "motions" | "inspect" | "relay" | "power" | "files"]
+            | ["api", "devices", _, "files", "content"]
+            | ["api", "devices", _, "motions", "cancel"]
+            | ["api", "wallpaper"]
+            | ["api", "wallpaper", "photos", _]
+            | ["api", "wallpaper", "compose" | "fit" | "restore"]
             | ["api", "devices", _]
             | ["api", "schedule" | "audit" | "store"]
             | ["api", "schedule", "compare" | "sync" | "overrides"]
@@ -175,8 +211,22 @@ impl Route {
             | Self::Store
             | Self::StoreTest
             | Self::Reconnect
-            | Self::Disconnect => Access::Admin,
+            | Self::Disconnect
+            | Self::Files(_)
+            | Self::FileContent(_)
+            | Self::MotionUpload(_)
+            | Self::MotionCancel(_)
+            | Self::Wallpaper
+            | Self::WallpaperPhoto(_)
+            | Self::WallpaperCompose
+            | Self::WallpaperFit
+            | Self::WallpaperRestore => Access::Admin,
         }
+    }
+
+    /// The body is a raw file instead of JSON.
+    pub fn is_upload(&self) -> bool {
+        matches!(self, Self::MotionUpload(_) | Self::WallpaperPhoto(_))
     }
 }
 
@@ -241,7 +291,7 @@ pub(crate) async fn respond(
         *request.method(),
         Method::POST | Method::PUT | Method::DELETE
     );
-    if changes_state && !csrf_ok(&request) {
+    if changes_state && !csrf_ok_for(&request, route.is_upload()) {
         return failure(StatusCode::FORBIDDEN, "forbidden");
     }
 
@@ -323,6 +373,15 @@ pub(crate) async fn respond(
                 None => failure(StatusCode::NOT_FOUND, "notFound"),
             }
         }
+        Route::Files(id) => files::list(&shared, id).await,
+        Route::FileContent(id) => files::content(request, shared, session, id).await,
+        Route::MotionUpload(id) => files::upload(request, shared, session, id).await,
+        Route::MotionCancel(_) => files::cancel(&shared, &session),
+        Route::Wallpaper => wallpaper::status(&shared, &session).await,
+        Route::WallpaperPhoto(slot) => wallpaper::photo(request, &shared, &session, slot).await,
+        Route::WallpaperCompose => wallpaper::compose(request, shared, session).await,
+        Route::WallpaperFit => wallpaper::fit(request, &shared, &session).await,
+        Route::WallpaperRestore => wallpaper::restore(&shared, &session).await,
         Route::Ws => ws::upgrade(request, shared, session, token.unwrap_or_default()),
         Route::Info
         | Route::Login

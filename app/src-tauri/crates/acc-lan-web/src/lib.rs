@@ -17,6 +17,7 @@ pub mod audit;
 pub mod auth;
 pub mod clock;
 pub mod config;
+pub mod device_files;
 mod files;
 pub mod ports;
 

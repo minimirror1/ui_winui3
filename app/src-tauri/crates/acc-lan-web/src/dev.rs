@@ -7,11 +7,16 @@
 use crate::host::*;
 use chrono::{Datelike, Duration as Days, NaiveDate, Utc};
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
+
+use acc_wallpaper::{Desktop, DesktopState, Monitor, WallpaperService};
+
+use crate::device_files::{content_hash, wallpaper_json};
 
 /// The relay window `device_relay_unlock` opens (`acc_protocol::relay`).
 const RELAY_WINDOW: Duration = Duration::from_secs(15);
@@ -26,6 +31,134 @@ struct Admin {
     next_id: u32,
 }
 
+/// What a simulated `GET_FILE` carries at most: longer files read back truncated, like the
+/// firmware's fixed content buffer, so the phone's save-blocked path can be seen.
+pub const SIM_CONTENT_MAX: usize = 4000;
+/// Bytes per simulated `CMD_WRITE_FILE_CHUNK`.
+const SIM_CHUNK: usize = 4000;
+
+/// The device's files: path → bytes (a directory is implied by its files).
+type DeviceFiles = BTreeMap<String, Vec<u8>>;
+
+fn seed_files() -> DeviceFiles {
+    let mt_sc: String = (0..7)
+        .map(|day| if day == 6 { "10:00,22:00,0\r\n" } else { "10:00,22:00,1\r\n" })
+        .collect();
+    BTreeMap::from([
+        ("Setting/MT_SC.TXT".to_owned(), mt_sc.into_bytes()),
+        (
+            "Setting/MT_ST.TXT".to_owned(),
+            b"AC2,2.5,CCW,1200\r\nDXL2,4.7,CW,9000,715,3,2283,2053,1928,1\r\n".to_vec(),
+        ),
+        ("Setting/NAME.TXT".to_owned(), b"Device\r\n".to_vec()),
+        (
+            "Media/LOG.TXT".to_owned(),
+            "line of log text\r\n".repeat(300).into_bytes(),
+        ),
+        ("Motion/demo.bin".to_owned(), vec![7; 1024]),
+    ])
+}
+
+/// The flat `GET_FILES` listing of `files`: every folder before its contents, `parent_index` into
+/// the same list.
+fn listing(files: &DeviceFiles) -> Vec<FileEntryView> {
+    let mut entries: Vec<FileEntryView> = Vec::new();
+    let mut index: HashMap<String, i32> = HashMap::new();
+    for (path, bytes) in files {
+        let parts: Vec<&str> = path.split('/').collect();
+        let mut parent = -1;
+        for depth in 1..parts.len() {
+            let folder = parts[..depth].join("/");
+            parent = *index.entry(folder.clone()).or_insert_with(|| {
+                entries.push(FileEntryView {
+                    is_directory: true,
+                    parent_index: parent,
+                    size: 0,
+                    name: parts[depth - 1].to_owned(),
+                    path: folder,
+                });
+                entries.len() as i32 - 1
+            });
+        }
+        entries.push(FileEntryView {
+            is_directory: false,
+            parent_index: parent,
+            size: bytes.len() as i32,
+            name: parts[parts.len() - 1].to_owned(),
+            path: path.clone(),
+        });
+    }
+    entries
+}
+
+/// LF or CRLF → CRLF (`firmware::normalize_line_endings_for_device`).
+fn crlf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
+/// Stands in for the Windows desktop: "applying" records the path and style in a JSON file. Works
+/// on every OS (unlike `acc_wallpaper`'s own simulation, which is not built into Windows releases).
+#[derive(Debug, Clone)]
+pub struct RecordingDesktop {
+    record: PathBuf,
+    monitor: Monitor,
+}
+
+impl RecordingDesktop {
+    pub fn new(dir: &Path, monitor: Monitor) -> Self {
+        Self {
+            record: dir.join("simulated-desktop.json"),
+            monitor,
+        }
+    }
+}
+
+impl Desktop for RecordingDesktop {
+    fn supported(&self) -> bool {
+        true
+    }
+    fn policy_locked(&self) -> bool {
+        false
+    }
+    fn primary_monitor(&self) -> Monitor {
+        self.monitor
+    }
+    fn read(&self) -> std::io::Result<DesktopState> {
+        match std::fs::read(&self.record) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(DesktopState::default()),
+            Err(error) => Err(error),
+        }
+    }
+    fn apply(&self, state: &DesktopState) -> std::io::Result<()> {
+        if let Some(dir) = self.record.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&self.record, serde_json::to_vec(state).map_err(std::io::Error::other)?)
+    }
+    fn cached_picture(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// The simulated PC's wallpaper folder and monitor.
+struct SimWallpaper {
+    dir: PathBuf,
+    monitor: Monitor,
+    /// One call at a time, like the app's `with_service`.
+    one_at_a_time: Mutex<()>,
+}
+
+impl SimWallpaper {
+    fn run<T>(&self, action: impl FnOnce(&WallpaperService<RecordingDesktop>) -> T) -> T {
+        let _guard = self.one_at_a_time.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        action(&WallpaperService::new(
+            self.dir.clone(),
+            RecordingDesktop::new(&self.dir, self.monitor),
+        ))
+    }
+}
+
 pub struct SimHost {
     state: Mutex<StateSnapshot>,
     events: broadcast::Sender<HostEvent>,
@@ -35,6 +168,12 @@ pub struct SimHost {
     scan_cancel: AtomicBool,
     /// Wall-clock delay per scanned id, so a test or the harness can watch progress.
     pub scan_step: Duration,
+    files: Mutex<HashMap<i32, DeviceFiles>>,
+    transfer_active: AtomicBool,
+    transfer_cancel: AtomicBool,
+    /// Wall-clock delay per motion file chunk.
+    pub transfer_step: Duration,
+    wallpaper: std::sync::Arc<SimWallpaper>,
 }
 
 fn week(open: u16, close: u16) -> Vec<WeekDay> {
@@ -109,11 +248,82 @@ impl Default for SimHost {
             }),
             scan_cancel: AtomicBool::new(false),
             scan_step: Duration::from_millis(5),
+            files: Mutex::new((1..=3).map(|id| (id, seed_files())).collect()),
+            transfer_active: AtomicBool::new(false),
+            transfer_cancel: AtomicBool::new(false),
+            transfer_step: Duration::from_millis(5),
+            wallpaper: std::sync::Arc::new(SimWallpaper {
+                dir: Self::scratch_dir(),
+                monitor: acc_wallpaper::platform::FALLBACK_MONITOR,
+                one_at_a_time: Mutex::new(()),
+            }),
         }
     }
 }
 
 impl SimHost {
+    /// A simulated PC whose wallpaper lives in `dir` on a `monitor`-sized desktop.
+    pub fn with_wallpaper(dir: PathBuf, monitor: Monitor) -> Self {
+        Self {
+            wallpaper: std::sync::Arc::new(SimWallpaper {
+                dir,
+                monitor,
+                one_at_a_time: Mutex::new(()),
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// A fresh folder name under the temp dir; nothing is created until a wallpaper is applied.
+    fn scratch_dir() -> PathBuf {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "acc-lan-web-sim-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    /// Where the simulated desktop records what was applied.
+    pub fn wallpaper_dir(&self) -> &Path {
+        &self.wallpaper.dir
+    }
+
+    /// The device's copy of `path` changed behind the phone's back (an edit on the PC).
+    pub fn pc_edit_file(&self, id: i32, path: &str, content: &str) {
+        if let Some(files) = self.files.lock().unwrap().get_mut(&id) {
+            files.insert(path.to_owned(), content.as_bytes().to_vec());
+        }
+    }
+
+    /// The device's bytes of `path`, if any.
+    pub fn device_file(&self, id: i32, path: &str) -> Option<Vec<u8>> {
+        self.files.lock().unwrap().get(&id)?.get(path).cloned()
+    }
+
+    /// A transfer started on the PC (or ended), as `MotionTransferControl` would report it.
+    pub fn set_pc_transfer(&self, active: bool) {
+        self.transfer_active.store(active, Ordering::SeqCst);
+    }
+
+    /// `device_get_files` + `device_get_file` on the simulated card.
+    fn read_text(&self, id: i32, path: &str) -> Result<FileText, CommandError> {
+        self.connected(id)?;
+        let files = self.files.lock().unwrap();
+        let bytes = files.get(&id).and_then(|f| f.get(path)).ok_or(CommandError::NotFound)?;
+        let received = bytes.len().min(SIM_CONTENT_MAX);
+        let truncated = received < bytes.len();
+        Ok(FileText {
+            content: String::from_utf8_lossy(&bytes[..received]).into_owned(),
+            device_file_size: bytes.len() as i32,
+            received_bytes: received as i32,
+            is_truncated: truncated,
+            save_blocked: truncated,
+            outcome: if truncated { "truncated" } else { "loaded" }.into(),
+            detail: String::new(),
+        })
+    }
+
     /// The device lines date overrides own this week: `[{deviceId, lines: [...]}]` for `ids`.
     fn override_lines(admin: &Admin, ids: &[i32]) -> Vec<Value> {
         let today = Utc::now().date_naive();
@@ -265,11 +475,20 @@ impl Host for SimHost {
             if !self.state().devices.iter().any(|d| d.id == id) {
                 return Err(CommandError::NotFound);
             }
-            Ok(vec![MotionFileView {
-                name: "demo.bin".into(),
-                path: "Motion/demo.bin".into(),
-                size: 1024,
-            }])
+            let files = self.files.lock().unwrap();
+            Ok(files
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .filter_map(|(path, bytes)| {
+                    let name = path.strip_prefix(crate::device_files::MOTION_DIR)?;
+                    Some(MotionFileView {
+                        name: name.to_owned(),
+                        path: path.clone(),
+                        size: bytes.len() as i64,
+                    })
+                })
+                .collect())
         })
     }
 
@@ -572,6 +791,150 @@ impl Host for SimHost {
             Ok(json!({"overall": "pass", "totalMs": 42, "steps": [
                 {"id": "baseUrl", "status": "pass", "elapsedMs": 1},
                 {"id": "storeLookup", "status": "pass", "elapsedMs": 41}]}))
+        })
+    }
+
+    fn files(&self, id: i32) -> BoxFuture<'_, Result<Vec<FileEntryView>, CommandError>> {
+        Box::pin(async move {
+            self.connected(id)?;
+            let files = self.files.lock().unwrap();
+            Ok(files.get(&id).map(listing).unwrap_or_default())
+        })
+    }
+    fn file_read(&self, id: i32, path: String) -> BoxFuture<'_, Result<FileText, CommandError>> {
+        Box::pin(async move { self.read_text(id, &path) })
+    }
+    fn file_save(
+        &self,
+        id: i32,
+        path: String,
+        content: String,
+        expected_hash: String,
+        _actor: Actor,
+    ) -> BoxFuture<'_, Result<FileSaveOutcome, CommandError>> {
+        Box::pin(async move {
+            let fresh = self.read_text(id, &path)?;
+            if fresh.save_blocked {
+                return Ok(FileSaveOutcome::Blocked { outcome: fresh.outcome });
+            }
+            let current_hash = content_hash(&fresh.content);
+            if current_hash != expected_hash {
+                return Ok(FileSaveOutcome::Conflict { current_hash });
+            }
+            let content = crlf(&content);
+            if content.len() >= SIM_CONTENT_MAX {
+                return Ok(FileSaveOutcome::Done {
+                    success: false,
+                    outcome: "failed".into(),
+                    detail: "file content exceeds the supported limit.".into(),
+                });
+            }
+            self.pc_edit_file(id, &path, &content);
+            Ok(FileSaveOutcome::Done { success: true, outcome: "saved".into(), detail: String::new() })
+        })
+    }
+    fn transfer_active(&self) -> bool {
+        self.transfer_active.load(Ordering::SeqCst)
+    }
+    fn motion_upload(
+        &self,
+        id: i32,
+        path: String,
+        bytes: Vec<u8>,
+        _actor: Actor,
+    ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>> {
+        Box::pin(async move {
+            let outcome = |success: bool, cancelled: bool, code: &str, detail: &str| MotionUploadOutcome {
+                success, cancelled, matched: success, outcome: code.into(), detail: detail.into(), path: path.clone(),
+            };
+            let name = path.strip_prefix(crate::device_files::MOTION_DIR).unwrap_or_default();
+            if bytes.len() > crate::device_files::MAX_MOTION_BYTES || crate::device_files::motion_path(name).as_deref() != Some(path.as_str()) {
+                return Ok(outcome(false, false, "pushValidationFailed", "invalid"));
+            }
+            if self.connected(id).is_err() {
+                return Ok(outcome(false, false, "pushGaveUp", "no answer"));
+            }
+            self.transfer_cancel.store(false, Ordering::SeqCst);
+            self.transfer_active.store(true, Ordering::SeqCst);
+            let total = bytes.len() as u32;
+            let send = |done: u32| {
+                let _ = self.events.send(HostEvent::Transfer { device_id: id, path: path.clone(), done, total: Some(total) });
+            };
+            send(0);
+            let mut done = 0u32;
+            for chunk in bytes.chunks(SIM_CHUNK) {
+                if self.transfer_cancel.swap(false, Ordering::SeqCst) {
+                    self.transfer_active.store(false, Ordering::SeqCst);
+                    return Ok(outcome(false, true, "pushCancelled", ""));
+                }
+                tokio::time::sleep(self.transfer_step).await;
+                done += chunk.len() as u32;
+                send(done);
+            }
+            self.files.lock().unwrap().entry(id).or_default().insert(path.clone(), bytes);
+            self.transfer_active.store(false, Ordering::SeqCst);
+            Ok(outcome(true, false, "pushOk", ""))
+        })
+    }
+    fn motion_cancel(&self) -> bool {
+        let active = self.transfer_active.load(Ordering::SeqCst);
+        if active {
+            self.transfer_cancel.store(true, Ordering::SeqCst);
+        }
+        active
+    }
+    fn wallpaper(&self) -> BoxFuture<'_, Result<Value, String>> {
+        let wallpaper = self.wallpaper.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || wallpaper.run(|service| wallpaper_json(&service.status())))
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+    fn wallpaper_apply(
+        &self,
+        photos: Vec<(bytes::Bytes, acc_wallpaper::collage::Crop)>,
+        _actor: Actor,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        let wallpaper = self.wallpaper.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                let slots: Vec<(&[u8], acc_wallpaper::collage::Crop)> =
+                    photos.iter().map(|(bytes, crop)| (&bytes[..], *crop)).collect();
+                let collage = acc_wallpaper::collage::compose(&slots, wallpaper.monitor).map_err(|e| e.to_string())?;
+                wallpaper.run(|service| {
+                    service.set_collage(collage, slots.len(), chrono::Local::now()).map_err(|e| e.to_string())?;
+                    Ok(wallpaper_json(&service.status()))
+                })
+            })
+            .await
+            .map_err(|error| error.to_string())?
+        })
+    }
+    fn wallpaper_fit(&self, fit: acc_wallpaper::FitMode, _actor: Actor) -> BoxFuture<'_, Result<Value, String>> {
+        let wallpaper = self.wallpaper.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                wallpaper.run(|service| {
+                    service.set_fit_mode(fit).map_err(|e| e.to_string())?;
+                    Ok(wallpaper_json(&service.status()))
+                })
+            })
+            .await
+            .map_err(|error| error.to_string())?
+        })
+    }
+    fn wallpaper_restore(&self, _actor: Actor) -> BoxFuture<'_, Result<Value, String>> {
+        let wallpaper = self.wallpaper.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                wallpaper.run(|service| {
+                    service.restore_previous().map_err(|e| e.to_string())?;
+                    Ok(wallpaper_json(&service.status()))
+                })
+            })
+            .await
+            .map_err(|error| error.to_string())?
         })
     }
 }

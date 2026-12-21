@@ -9,6 +9,9 @@ edition = "2021"
 
 [dependencies]
 acc-winperm = { path = "../acc-winperm" }
+# Admin 바탕화면 (Phase 4): the same `WallpaperService` and `collage::compose` as 설정 › 바탕화면. Only
+# the service, the collage and the `Desktop` trait are used; the 48123 upload server is not touched.
+acc-wallpaper = { path = "../acc-wallpaper" }
 # Argon2id password hashes (PHC strings). `std` for `Error: std::error::Error`.
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"
@@ -35,9 +38,9 @@ qrcodegen = "1.8"
 unicode-normalization = "0.1"
 
 [dev-dependencies]
+# Test photos for the admin wallpaper collage (already in the tree through acc-wallpaper).
+image = { version = "0.25", default-features = false, features = ["png"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
-# The wallpaper's 10-minute QR upload server must keep working next to this one.
-acc-wallpaper = { path = "../acc-wallpaper" }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "rt-multi-thread"] }
 

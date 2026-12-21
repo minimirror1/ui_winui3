@@ -433,3 +433,21 @@ legend { font-size: 13px; color: var(--muted-foreground); margin-bottom: 4px; }
 .opts { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 input[type="range"] { width: 100%; min-height: 44px; }
 dialog .flist { margin: 8px 0; }
+/* Admin › 파일 / 바탕화면 (Phase 4). */
+.ftitle { font-size: 17px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.ftree li { padding: 0; }
+.frow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 10px; text-align: left; font-size: 14px; }
+.frow .fi { width: 14px; color: var(--muted-foreground); flex: none; }
+.fpath { font-size: 15px; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.editor { display: flex; flex-direction: column; gap: 10px; }
+.input.code { min-height: 300px; padding: 8px 10px; font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre; overflow: auto; resize: vertical; }
+.filepick { cursor: pointer; align-self: flex-start; }
+.filepick.off { opacity: 0.5; pointer-events: none; }
+.admin-card > .filepick, .admin-card > .btn.md { margin: 8px 0; }
+.wp-prev { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 8px; }
+.collage { display: flex; flex-direction: column; width: 100%; margin: 10px 0; border-radius: 8px; overflow: hidden; background: var(--muted); }
+.collage .crow { display: flex; flex: 1; min-height: 0; }
+.collage .cell { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.collage .cell img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.collage .cn { position: absolute; left: 4px; top: 4px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 12px; text-align: center; }
+.collage + .flist .btn.sm { min-width: 44px; }

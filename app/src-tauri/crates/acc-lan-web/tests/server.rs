@@ -190,6 +190,14 @@ async fn router_auth_matrix_and_security_headers() {
         (Method::POST, "/api/store/test", json!({}), 403, 200),
         (Method::POST, "/api/connection/disconnect", json!({}), 403, 200),
         (Method::POST, "/api/connection/reconnect", json!({}), 403, 200),
+        // Phase 4 (the raw-body upload routes are in tests/files_wallpaper.rs).
+        (Method::GET, "/api/devices/1/files", json!({}), 403, 200),
+        (Method::GET, "/api/devices/1/files/content?path=Setting/MT_SC.TXT", json!({}), 403, 200),
+        (Method::PUT, "/api/devices/1/files/content?path=Setting/MT_SC.TXT", json!({"content": "x", "expectedHash": "0".repeat(64)}), 403, 409),
+        (Method::POST, "/api/devices/1/motions/cancel", json!({}), 403, 200),
+        (Method::GET, "/api/wallpaper", json!({}), 403, 200),
+        (Method::POST, "/api/wallpaper/compose", json!({"slots": [{"photo": 0, "crop": {"x": 0, "y": 0, "w": 1, "h": 1}}]}), 403, 409),
+        (Method::POST, "/api/wallpaper/restore", json!({}), 403, 409),
     ] {
         for (cookie, expected) in [
             ("", 401),

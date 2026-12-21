@@ -140,7 +140,7 @@ impl From<Status> for WallpaperStatusDto {
     }
 }
 
-fn storage_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn storage_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_local_data_dir()
         .map(|dir| dir.join(acc_wallpaper::STORAGE_DIR))

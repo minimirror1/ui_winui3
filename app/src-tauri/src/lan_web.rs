@@ -1,7 +1,9 @@
 //! The LAN server owns no WebView dependency: commands reach the same live Rust services.
 use crate::commands::{
-    connection_test, date_override, device, ops, ops::OperatingHoursDayDto, power, serial,
+    connection_test, date_override, device, files, motion_files, ops, ops::OperatingHoursDayDto,
+    power, serial, wallpaper, wallpaper_phone,
 };
+use acc_wallpaper::Desktop;
 use crate::{commands::device::DeviceDto, state::AppState};
 use acc_core::date_override::{
     week_from_days, ConflictChoice as CoreChoice, DateOverrideSnapshot, DesiredSource, LineValue,
@@ -595,6 +597,224 @@ impl Host for AppHost {
             Ok(serde_json::to_value(report).unwrap_or_default())
         })
     }
+
+    fn files(&self, id: i32) -> BoxFuture<'_, Result<Vec<FileEntryView>, CommandError>> {
+        Box::pin(async move {
+            if !connection(&self.0.state::<AppState>()).connected {
+                return Err(CommandError::NotConnected);
+            }
+            let listing = files::device_get_files(self.0.state(), id)
+                .await
+                .map_err(CommandError::Device)?;
+            if !listing.success {
+                return Err(CommandError::Device(listing.error_detail));
+            }
+            Ok(listing
+                .entries
+                .into_iter()
+                .map(|e| FileEntryView {
+                    is_directory: e.is_directory,
+                    parent_index: e.parent_index,
+                    size: e.size,
+                    name: e.name,
+                    path: e.path,
+                })
+                .collect())
+        })
+    }
+    fn file_read(&self, id: i32, path: String) -> BoxFuture<'_, Result<FileText, CommandError>> {
+        Box::pin(async move { self.read_text(id, path).await.map(|(text, _)| text) })
+    }
+    fn file_save(
+        &self,
+        id: i32,
+        path: String,
+        content: String,
+        expected_hash: String,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<FileSaveOutcome, CommandError>> {
+        Box::pin(async move {
+            // A fresh read: the version check and the save token the PC's guard demands.
+            let (fresh, token) = self.read_text(id, path.clone()).await?;
+            let Some(token) = token.filter(|_| !fresh.save_blocked) else {
+                return Ok(FileSaveOutcome::Blocked { outcome: fresh.outcome });
+            };
+            let current_hash = acc_lan_web::device_files::content_hash(&fresh.content);
+            if current_hash != expected_hash {
+                return Ok(FileSaveOutcome::Conflict { current_hash });
+            }
+            let saved = files::device_save_file(self.0.state(), id, path, content, token)
+                .await
+                .map_err(CommandError::Device)?;
+            self.tell_pc(&actor, "fileSave", Some(id), saved.success);
+            Ok(FileSaveOutcome::Done {
+                success: saved.success,
+                outcome: saved.outcome.unwrap_or_default(),
+                detail: saved.error_detail,
+            })
+        })
+    }
+    fn transfer_active(&self) -> bool {
+        self.0.state::<AppState>().motion_transfer.is_active()
+    }
+    fn motion_upload(
+        &self,
+        id: i32,
+        path: String,
+        bytes: Vec<u8>,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>> {
+        Box::pin(async move {
+            if !connection(&self.0.state::<AppState>()).connected {
+                return Err(CommandError::NotConnected);
+            }
+            // The PC's own push: pre-flight checks, chunks, CRC32, abort COMMIT on give-up/cancel,
+            // and `motion://transfer-progress` (relayed to phones as `transfer`).
+            let pushed = motion_files::device_push_motion_file(self.0.clone(), self.0.state(), id, path, bytes)
+                .await
+                .map_err(CommandError::Device)?;
+            self.tell_pc(&actor, "motionUpload", Some(id), pushed.success);
+            Ok(MotionUploadOutcome {
+                success: pushed.success,
+                cancelled: pushed.cancelled,
+                matched: pushed.matched,
+                outcome: pushed.outcome.unwrap_or_default(),
+                detail: pushed.error_detail,
+                path: pushed.path,
+            })
+        })
+    }
+    fn motion_cancel(&self) -> bool {
+        motion_files::device_cancel_motion_transfer(self.0.state()).cancelled
+    }
+    fn wallpaper(&self) -> BoxFuture<'_, Result<serde_json::Value, String>> {
+        Box::pin(self.wallpaper_run(|_, service| Ok(service.status())))
+    }
+    fn wallpaper_apply(
+        &self,
+        photos: Vec<(Bytes, acc_wallpaper::collage::Crop)>,
+        _actor: Actor,
+    ) -> BoxFuture<'_, Result<serde_json::Value, String>> {
+        let app = self.0.clone();
+        Box::pin(async move {
+            let dir = wallpaper::storage_dir(&app)?;
+            blocking(move || {
+                let slots: Vec<(&[u8], acc_wallpaper::collage::Crop)> =
+                    photos.iter().map(|(bytes, crop)| (&bytes[..], *crop)).collect();
+                let monitor = acc_wallpaper::SystemDesktop::new(&dir).primary_monitor();
+                let collage = acc_wallpaper::collage::compose(&slots, monitor).map_err(|e| e.to_string())?;
+                // The 10-minute QR upload's apply: the PC shows its toast with Undo.
+                wallpaper_phone::apply_collage(&app, dir.clone(), collage, slots.len())
+                    .map_err(|e| e.to_string())?;
+                Ok(wallpaper::with_service(dir, |service| {
+                    acc_lan_web::device_files::wallpaper_json(&service.status())
+                }))
+            })
+            .await
+        })
+    }
+    fn wallpaper_fit(
+        &self,
+        fit: acc_wallpaper::FitMode,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<serde_json::Value, String>> {
+        Box::pin(async move {
+            let result = self
+                .wallpaper_run(move |_, service| service.set_fit_mode(fit).map(|()| service.status()))
+                .await;
+            self.tell_pc(&actor, "wallpaperFit", None, result.is_ok());
+            result
+        })
+    }
+    fn wallpaper_restore(&self, actor: Actor) -> BoxFuture<'_, Result<serde_json::Value, String>> {
+        Box::pin(async move {
+            let result = self
+                .wallpaper_run(|_, service| service.restore_previous().map(|()| service.status()))
+                .await;
+            self.tell_pc(&actor, "wallpaperRestore", None, result.is_ok());
+            result
+        })
+    }
+}
+
+/// Runs `work` on the blocking pool (decoding photos, the Windows wallpaper call).
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+impl AppHost {
+    /// `device_get_files` for the size, then `device_get_file`: the content, the PC's truncation
+    /// verdict and the save token (`None` when saving is blocked).
+    async fn read_text(&self, id: i32, path: String) -> Result<(FileText, Option<String>), CommandError> {
+        let state = self.0.state::<AppState>();
+        if !connection(&state).connected {
+            return Err(CommandError::NotConnected);
+        }
+        let listing = files::device_get_files(self.0.state(), id)
+            .await
+            .map_err(CommandError::Device)?;
+        if !listing.success {
+            return Err(CommandError::Device(listing.error_detail));
+        }
+        let size = listing
+            .entries
+            .iter()
+            .find(|e| !e.is_directory && e.path == path)
+            .map(|e| e.size)
+            .ok_or(CommandError::NotFound)?;
+        let read = files::device_get_file(self.0.state(), id, path, size)
+            .await
+            .map_err(CommandError::Device)?;
+        let blocked = read.is_save_blocked || !read.success;
+        Ok((
+            FileText {
+                content: read.content,
+                device_file_size: size,
+                received_bytes: read.received_bytes,
+                is_truncated: read.is_truncated,
+                save_blocked: blocked,
+                outcome: read.outcome.unwrap_or_default(),
+                detail: read.error_detail,
+            },
+            read.save_token.filter(|_| !blocked),
+        ))
+    }
+
+    /// `action` on the PC's wallpaper folder, one call at a time (`wallpaper::with_service`), off
+    /// the async runtime; answers the phone's view of the status.
+    fn wallpaper_run<F>(&self, action: F) -> impl std::future::Future<Output = Result<serde_json::Value, String>> + Send + 'static
+    where
+        F: FnOnce(&AppHandle, &acc_wallpaper::WallpaperService<acc_wallpaper::SystemDesktop>) -> Result<acc_wallpaper::Status, acc_wallpaper::WallpaperError>
+            + Send
+            + 'static,
+    {
+        let app = self.0.clone();
+        async move {
+            let dir = wallpaper::storage_dir(&app)?;
+            blocking(move || {
+                wallpaper::with_service(dir, |service| {
+                    action(&app, service)
+                        .map(|status| acc_lan_web::device_files::wallpaper_json(&status))
+                        .map_err(|e| e.to_string())
+                })
+            })
+            .await
+        }
+    }
+}
+/// `motion://transfer-progress`'s payload (`MotionTransferProgressPayload`) as a phone event.
+fn transfer_event(payload: &str) -> Option<HostEvent> {
+    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
+    Some(HostEvent::Transfer {
+        device_id: i32::try_from(value["deviceId"].as_i64()?).ok()?,
+        path: value["path"].as_str()?.to_owned(),
+        done: u32::try_from(value["transferredBytes"].as_u64()?).ok()?,
+        total: value["totalBytes"].as_u64().and_then(|t| u32::try_from(t).ok()),
+    })
 }
 fn emit_roster(app: &AppHandle, state: &AppState) {
     for device in state.device_roster.snapshot() {
@@ -657,8 +877,12 @@ impl LanWeb {
             crate::events::WALLPAPER_APPLIED,
         ] {
             let events = app.state::<AppState>().lan_events.clone();
-            app.listen(topic, move |_| {
-                let _ = events.send(HostEvent::Activity(topic.into()));
+            app.listen(topic, move |event| {
+                // Motion transfers carry their real byte counts to the phones' progress bars.
+                let transfer = (topic == crate::events::MOTION_TRANSFER_PROGRESS)
+                    .then(|| transfer_event(event.payload()))
+                    .flatten();
+                let _ = events.send(transfer.unwrap_or_else(|| HostEvent::Activity(topic.into())));
             });
         }
         let service = Arc::new(Service::new(
@@ -774,6 +998,44 @@ pub fn lan_web_audit(web: State<LanWeb>) -> Vec<acc_lan_web::AuditEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_limits_are_the_device_and_wallpaper_limits() {
+        assert_eq!(
+            acc_lan_web::device_files::MAX_MOTION_BYTES,
+            acc_protocol::motion::MAX_MOTION_FILE_BYTES as usize
+        );
+        assert_eq!(acc_lan_web::device_files::MOTION_DIR, acc_protocol::motion::MOTION_DIR);
+        assert_eq!(
+            acc_lan_web::device_files::MAX_PHOTO_BYTES,
+            acc_wallpaper::upload::MAX_PHOTO_BYTES
+        );
+        // Every name the phone may upload is one the PC's push accepts.
+        let path = acc_lan_web::device_files::motion_path("wave.bin").unwrap();
+        assert!(acc_protocol::motion::is_motion_file_path(&path));
+    }
+
+    #[test]
+    fn transfer_progress_reaches_phones_with_its_bytes() {
+        let payload = serde_json::to_string(&motion_files::MotionTransferProgressPayload {
+            device_id: 4,
+            path: "Motion/a.bin".into(),
+            transferred_bytes: 4083,
+            total_bytes: Some(9000),
+            retries: 1,
+        })
+        .unwrap();
+        assert_eq!(
+            transfer_event(&payload),
+            Some(HostEvent::Transfer {
+                device_id: 4,
+                path: "Motion/a.bin".into(),
+                done: 4083,
+                total: Some(9000),
+            })
+        );
+        assert_eq!(transfer_event("{}"), None);
+    }
 
     #[tokio::test]
     async fn stop_all_requires_a_receiver_and_virtual_mode_reuses_live_services() {

@@ -16,6 +16,10 @@
   let testReport = null, testing = false, inspecting = false, scanning = false;
   const inspected = {}, relayUntil = {}, progress = {};
   let hold = null, confirmResolve = null, conflictAsk = null;
+  // Admin 파일 / 바탕화면.
+  let fdev = null, fview = "tree", ftree = null, fbusy = false, editor = null, mlist = null, mfile = null, mname = "", transfer = null, other = null;
+  const fopen = new Set();
+  let wp = null, wpPhotos = [], wpBusy = null;
 
   const now = () => Date.now() + offset;
   const t = (key, vars = {}) => (window.ACC_STRINGS[lang]["web." + key] || window.ACC_STRINGS.en["web." + key] || key).replace(/{{(\w+)}}/g, (_, k) => vars[k] ?? "");
@@ -47,6 +51,9 @@
       case "holdRequired": return ta("power.hold");
       case "relayLocked": return ta("power.locked");
       case "deviceError": return ta("error.deviceDetail", { detail: e.detail || "" });
+      case "badPath": case "badName": return ta("files.err.badName");
+      case "tooLarge": return ta("files.err.tooLarge");
+      case "empty": return ta("files.err.empty");
       default: return t("error.generic");
     }
   }
@@ -73,12 +80,14 @@
     document.getElementById("login")?.addEventListener("submit", login);
     state.devices.forEach(d => root.querySelectorAll(`[data-progress="${d.id}"]`).forEach(el => { el.style.width = Math.max(0, Math.min(100, d.motionProgress * 100)) + "%"; }));
     root.querySelectorAll("[data-bar]").forEach(el => { el.style.width = el.dataset.bar + "%"; });
+    root.querySelectorAll("[data-depth]").forEach(el => { el.style.paddingLeft = 10 + Number(el.dataset.depth) * 18 + "px"; });
+    const grid = document.getElementById("collage"); if (grid && wp) grid.style.aspectRatio = `${wp.status.monitor.width} / ${wp.status.monitor.height}`;
     tick();
   }
   /** A delta must not wipe a field the admin is typing in, nor a press-and-hold in progress. */
   function liveRender() {
     const typing = root.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName);
-    const formTab = isAdmin() && !view && ["schedule", "settings"].includes(adminTab);
+    const formTab = isAdmin() && !view && ["schedule", "settings", "files", "wallpaper"].includes(adminTab);
     if (hold || typing || formTab) { refreshTop(); return; }
     render();
   }
@@ -99,8 +108,8 @@
     if (view?.kind === "devices") return devicesView();
     if (adminTab === "schedule") return scheduleTab();
     if (adminTab === "settings") return settingsTab();
-    if (adminTab === "files") return `<section class="card admin-card"><h2>${esc(ta("nav.files"))}</h2><p>${esc(ta("later.files"))}</p></section>`;
-    if (adminTab === "wallpaper") return `<section class="card admin-card"><h2>${esc(ta("nav.wallpaper"))}</h2><p>${esc(ta("later.wallpaper"))}</p><p class="note info">${esc(ta("later.wallpaperQr"))}</p></section>`;
+    if (adminTab === "files") return filesTab();
+    if (adminTab === "wallpaper") return wallpaperTab();
     return dashboardTab();
   }
   const statusCounts = () => ["playing", "paused", "offline"].map(k => t("summary." + k, { n: state.devices.filter(d => status(d) === k).length })).join(" · ");
@@ -125,7 +134,7 @@
     const tiles = `<div class="tiles">${
       tile("view:devices", "▦", ta("tile.devices"), ta("tile.devicesValue", { count: state.devices.filter(d => d.isConnected).length }), statusCounts(), ta("tile.devicesGo"))}${
       tile("tab:schedule", "▤", ta("tile.hours"), hoursTile.value, hoursTile.sub, ta("tile.hoursGo"))}${
-      tile("tab:wallpaper", "▨", ta("tile.wallpaper"), "—", ta("tile.wallpaperLater"), ta("tile.wallpaperGo"))}${
+      tile("tab:wallpaper", "▨", ta("tile.wallpaper"), wpTile().value, wpTile().sub, ta("tile.wallpaperGo"))}${
       tile("tab:settings", "◎", ta("tile.sessions"), ta("tile.sessionsValue", { count: list.length }), ta("tile.sessionsDetail", { staff: list.filter(s => s.role === "staff").length, admin: list.filter(s => s.role === "admin").length }), ta("tile.sessionsGo"))}</div>`;
     return `${unlockCard()}${tiles}<section class="card qlist"><div class="qhead"><h2>${esc(ta("quick.title"))}</h2>${b("view:devices", ta("quick.all") + " ›", "link")}</div>${state.devices.map(quickRow).join("") || `<p class="empty">${t("empty.devices")}</p>`}</section>`;
   }
@@ -310,14 +319,207 @@
     sessions = s.sessions; store = st;
   }
   async function loadDashboard() {
-    const [s, o, h] = await Promise.all([api("/sessions"), api("/schedule/overrides"), hours ? Promise.resolve(hours) : api("/schedule")]);
-    sessions = s.sessions; ovr = o; if (!dirty) { hours = h; draft = h.success ? draftFrom(h) : null; }
+    const [s, o, h, w] = await Promise.all([api("/sessions"), api("/schedule/overrides"), hours ? Promise.resolve(hours) : api("/schedule"), api("/wallpaper").catch(() => null)]);
+    sessions = s.sessions; ovr = o; if (!dirty) { hours = h; draft = h.success ? draftFrom(h) : null; } if (w) wp = w;
   }
   /** A yes/no sheet; resolves `true` on 계속. */
   function ask(body, okLabel = ta("confirm.ok"), danger = false) {
     dialog.innerHTML = `<h2>${esc(ta("confirm.title"))}</h2><p>${esc(body)}</p><div class="row gap2">${b("ask-no", ta("confirm.cancel"))}${b("ask-yes", okLabel, danger ? "danger" : "pri")}</div>`;
     dialog.showModal();
     return new Promise(resolve => { confirmResolve = resolve; });
+  }
+
+
+  // ── Files (spec §6.3 Admin › 파일: device picker → 장치 파일 · 모션 파일) ─────────
+  const MAX_MOTION = 2 * 1024 * 1024;
+  const size = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
+  const when = iso => new Date(iso).toLocaleString(lang === "zh" ? "zh-CN" : lang, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const filePath = path => `/devices/${fdev}/files/content?path=${encodeURIComponent(path)}`;
+  function filesTab() {
+    if (fdev == null) {
+      const rows = state.devices.map(d => `<div class="qrow ${status(d)}"><i class="stripe"></i><button class="qtx" data-action="fdev:${d.id}"><span class="nm">${esc(name(d))} <span class="id">${d.id}</span></span><span class="st"><b>${t("device.status." + status(d))}</b></span></button><span aria-hidden="true">›</span></div>`).join("");
+      return `<section class="card qlist"><div class="qhead"><h2>${esc(ta("files.pick"))}</h2></div>${rows || `<p class="empty">${t("empty.devices")}</p>`}</section><p class="muted">${esc(ta("files.pickHint"))}</p>`;
+    }
+    const d = state.devices.find(x => x.id === fdev);
+    const head = `${b("fdev-back", "‹ " + ta("files.otherDevice"), "back")}<h2 class="ftitle">${esc(d ? name(d) : t("device.defaultName", { id: fdev }))}</h2>`;
+    if (editor) return head + editorView();
+    const segs = `<div class="segs" role="tablist" aria-label="${esc(ta("files.tabs"))}">${["tree", "motions"].map(k => b("fview:" + k, ta("files.tab." + k), "", `role="tab" aria-selected="${fview === k}" aria-pressed="${fview === k}"`)).join("")}</div>`;
+    return head + segs + (fview === "tree" ? treeView() : motionsView());
+  }
+  function treeView() {
+    let rows = "";
+    const walk = (parent, depth) => (ftree || []).map((e, i) => [e, i]).filter(([e]) => parent < 0 ? e.parentIndex < 0 : e.parentIndex === parent)
+      .sort(([a], [z]) => (z.isDirectory - a.isDirectory) || a.name.localeCompare(z.name))
+      .forEach(([e, i]) => {
+        const open = fopen.has(e.path);
+        rows += `<li><button class="frow" data-depth="${depth}" data-action="${e.isDirectory ? "fdir" : "fopen"}:${i}" ${e.isDirectory ? `aria-expanded="${open}"` : ""}><span class="fi" aria-hidden="true">${e.isDirectory ? (open ? "▾" : "▸") : "▤"}</span><span class="fn">${esc(e.name)}</span>${e.isDirectory ? "" : `<span class="sz">${esc(size(e.size))}</span>`}</button></li>`;
+        if (e.isDirectory && open) walk(i, depth + 1);
+      });
+    walk(-1, 0);
+    const body = ftree ? (rows ? `<ul class="flist ftree">${rows}</ul>` : `<p class="empty">${esc(ta("files.empty"))}</p>`) : `<p>${esc(t("common.loading"))}</p>`;
+    return `<section class="card admin-card"><div class="qhead"><h2>${esc(ta("files.tree"))}</h2>${b("ftree-reload", ta("files.reload"), "sm", fbusy ? "disabled" : "")}</div>${body}<p class="muted">${esc(ta("files.treeHint"))}</p></section>`;
+  }
+  function editorView() {
+    const e = editor;
+    const warn = e.blocked ? `<p class="note danger">${esc(ta(e.truncated ? "files.truncated" : "files.unreadable", { received: e.received, size: e.size }))}</p>` : "";
+    return `<section class="card admin-card editor"><h2 class="fpath">${esc(e.path)}</h2>${warn}<label class="sr-only" for="editor">${esc(ta("files.editorLabel", { path: e.path }))}</label><textarea id="editor" class="input code" spellcheck="false" autocapitalize="off" autocomplete="off" ${e.blocked ? "readonly" : ""}>${esc(e.draft)}</textarea>
+      ${b("fsave", ta("files.save"), "pri md wide", e.blocked ? "disabled" : "data-live")}<div class="row gap2">${b("fclose", ta("files.close"), "outline md")}${b("freread", ta("files.reread"), "outline md")}</div><p class="muted">${esc(ta("files.saveHint"))}</p></section>`;
+  }
+  function motionsView() {
+    const list = mlist ? (mlist.length ? `<ul class="flist">${mlist.map(f => `<li><span class="fn">${esc(f.name)}</span><span class="sz">${esc(size(f.size))}</span></li>`).join("")}</ul>` : `<p>${esc(t("motions.empty"))}</p>`) : `<p>${esc(t("common.loading"))}</p>`;
+    const mine = transfer && transfer.deviceId === fdev;
+    const othersBusy = other && Date.now() - other.at < 5000 && (other.total == null || other.done < other.total);
+    const pct = mine && transfer.total ? Math.round(transfer.done / transfer.total * 100) : 0;
+    const prog = mine ? `<p class="muted" id="mprog">${esc(transferText())}</p><div class="prog"><i id="mbar" data-bar="${pct}"></i></div>${transfer.stage === "device" ? b("mcancel", ta("motion.cancel"), "outline md") : ""}` : othersBusy ? `<p class="note caution">${esc(ta("motion.otherBusy"))}</p>` : "";
+    return `<section class="card admin-card"><div class="qhead"><h2>${esc(ta("motion.list"))}</h2>${b("mreload", ta("files.reload"), "sm")}</div>${list}</section>
+      <section class="card admin-card"><h2>${esc(ta("motion.upload"))}</h2><label class="btn outline md filepick">${esc(ta("motion.pick"))}<input type="file" id="mfile" hidden></label><p class="muted">${esc(mfile ? ta("motion.chosen", { name: mfile.name, size: size(mfile.size) }) : ta("motion.none"))}</p>
+      <label class="fld">${esc(ta("motion.name"))}<input id="mname" class="input" maxlength="64" autocapitalize="off" value="${esc(mname)}"></label>
+      ${b("mupload", ta("motion.send"), "pri md", !mfile || transfer ? "disabled" : "data-live")}${prog}<p class="muted">${esc(ta("motion.busyNote"))}</p><p class="muted">${esc(ta("motion.limit", { size: size(MAX_MOTION) }))}</p></section>`;
+  }
+  function transferText() {
+    return transfer.stage === "upload" ? ta("motion.toPc", { done: size(transfer.done), total: size(transfer.total) }) : ta("motion.toDevice", { done: size(transfer.done), total: size(transfer.total || 0) });
+  }
+  function showTransfer() {
+    const text = document.getElementById("mprog"), bar = document.getElementById("mbar");
+    if (text) text.textContent = transferText();
+    if (bar) bar.style.width = (transfer.total ? Math.round(transfer.done / transfer.total * 100) : 0) + "%";
+  }
+  async function loadTree() {
+    if (fdev == null) return;
+    fbusy = true;
+    try { ftree = (await api(`/devices/${fdev}/files`)).entries; } catch (e) { ftree = ftree || []; toast(e.error === "busy" ? ta("files.busy") : errText(e), "error"); } finally { fbusy = false; }
+  }
+  async function loadMotions() {
+    if (fdev == null) return;
+    try { mlist = (await api(`/devices/${fdev}/motions`)).files; } catch (e) { mlist = mlist || []; toast(errText(e), "error"); }
+  }
+  async function openFile(path) {
+    fbusy = true;
+    try {
+      const r = await api(filePath(path));
+      editor = { path, hash: r.hash, original: r.content.replace(/\r\n/g, "\n"), draft: r.content.replace(/\r\n/g, "\n"), blocked: r.saveBlocked, truncated: r.isTruncated, size: r.deviceFileSize, received: r.receivedBytes };
+    } catch (e) { toast(e.error === "busy" ? ta("files.busy") : errText(e), "error"); } finally { fbusy = false; }
+  }
+  /** Changed lines, `-` old / `+` new, by the longest common subsequence of lines. */
+  function lineDiff(a, z) {
+    const x = a.split("\n"), y = z.split("\n"), n = x.length, m = y.length, out = [];
+    if (n * m > 400000) return x.join() === y.join() ? [] : [["±", ta("files.bigDiff")]];
+    const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) { if (x[i] === y[j]) { i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(["-", x[i++]]); else out.push(["+", y[j++]]); }
+    while (i < n) out.push(["-", x[i++]]); while (j < m) out.push(["+", y[j++]]);
+    return out;
+  }
+  async function saveFile() {
+    const e = editor, draftText = document.getElementById("editor")?.value ?? e.draft; e.draft = draftText;
+    const diff = lineDiff(e.original, draftText);
+    if (!diff.length) { toast(ta("files.noChanges")); return; }
+    const lines = diff.slice(0, 12).map(([k, line]) => `${k} ${line}`).join("\n") + (diff.length > 12 ? "\n…" : "");
+    if (!await ask(ta("files.saveConfirm", { path: e.path, count: diff.length }) + "\n\n" + lines, ta("files.save"))) return;
+    try {
+      const r = await api(filePath(e.path), "PUT", { content: draftText, expectedHash: e.hash });
+      if (r.saved) { toast(ta("files.saved", { path: e.path }), "ok"); await openFile(e.path); }
+      else toast(ta("files.saveFailed", { detail: r.detail || r.outcome || "" }), "error");
+    } catch (err) {
+      if (err.error === "conflict") { if (await ask(ta("files.conflict"), ta("files.reread"))) await openFile(e.path); }
+      else if (err.error === "saveBlocked") { toast(ta("files.blocked"), "error"); await openFile(e.path); }
+      else toast(err.error === "busy" ? ta("files.busy") : errText(err), "error");
+    }
+    render();
+  }
+  /** `PUT` of a raw file with upload progress (fetch has none). */
+  function upload(path, blob, type, onProgress) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", "/api" + path); x.setRequestHeader("X-ACC-Request", "1"); x.setRequestHeader("Content-Type", type);
+      x.upload.onprogress = ev => { if (ev.lengthComputable) onProgress?.(ev.loaded, ev.total); };
+      x.onload = () => {
+        let data = null; try { data = JSON.parse(x.responseText || "null"); } catch { data = null; }
+        if (x.status >= 200 && x.status < 300) resolve(data);
+        else { if (x.status === 401 && session) end(t("session.expired")); reject({ status: x.status, ...(data || {}) }); }
+      };
+      x.onerror = () => reject({ status: 0 });
+      x.send(blob);
+    });
+  }
+  async function sendMotion() {
+    const file = mfile, target = (document.getElementById("mname")?.value || mname).trim(); mname = target;
+    if (!file) return;
+    if (file.size > MAX_MOTION) { toast(ta("files.err.tooLarge"), "error"); return; }
+    if (!file.size) { toast(ta("files.err.empty"), "error"); return; }
+    if (!target || target.startsWith(".") || /[\/\\\u0000-\u001f]/.test(target)) { toast(ta("files.err.badName"), "error"); return; }
+    if ((mlist || []).some(f => f.name === target) && !await ask(ta("motion.overwrite", { name: target }), ta("motion.send"), true)) return;
+    const id = fdev;
+    transfer = { deviceId: id, path: "Motion/" + target, stage: "upload", done: 0, total: file.size }; render();
+    try {
+      await upload(`/devices/${id}/motions?name=${encodeURIComponent(target)}`, file, "application/octet-stream", (done, total) => { if (transfer) { transfer.done = done; transfer.total = total; showTransfer(); } });
+      if (transfer) { transfer.stage = "device"; transfer.done = 0; transfer.total = file.size; }
+    } catch (e) { transfer = null; toast(e.error === "busy" ? ta("motion.busy") : errText(e), "error"); }
+    render();
+  }
+
+  // ── Wallpaper (spec §6.3 Admin › 바탕화면) ───────────────────────────────
+  const FITS = ["fill", "fit", "stretch", "center", "tile", "span"];
+  function wpTile() {
+    const c = wp?.status?.current;
+    if (!wp) return { value: "—", sub: t("common.loading") };
+    return c ? { value: c.collageCount ? ta("tile.wpCollage", { count: c.collageCount }) : ta("tile.wpPhoto"), sub: ta("tile.wpApplied", { time: when(c.appliedAt) }) } : { value: ta("tile.wpNone"), sub: ta("tile.wpHint") };
+  }
+  function wallpaperTab() {
+    if (!wp) return `<section class="card admin-card"><h2>${esc(ta("nav.wallpaper"))}</h2><p>${esc(t("common.loading"))}</p></section>`;
+    const s = wp.status, c = s.current, blocked = !s.supported || s.policyLocked;
+    const notes = !s.supported ? `<p class="note danger">${esc(ta("wp.err.unsupported"))}</p>` : s.policyLocked ? `<p class="note danger">${esc(ta("wp.err.locked"))}</p>` : "";
+    const current = `<section class="card admin-card"><h2>${esc(ta("wp.current"))}</h2>${c?.preview ? `<img class="wp-prev" src="${esc(c.preview)}" alt="${esc(ta("wp.previewAlt"))}">` : ""}<p>${esc(!c ? ta("wp.none") : c.collageCount ? ta("wp.appliedCollage", { time: when(c.appliedAt), count: c.collageCount }) : ta("wp.appliedFile", { time: when(c.appliedAt), name: c.fileName }))}</p></section>`;
+    let k = 0;
+    const grid = wpPhotos.length ? `<div class="collage" id="collage">${s.layouts[wpPhotos.length - 1].map(cols => `<div class="crow">${Array.from({ length: cols }, () => { const i = k++; return `<div class="cell"><img src="${esc(wpPhotos[i].url)}" alt="${esc(ta("wp.photoAlt", { n: i + 1 }))}"><span class="cn">${i + 1}</span></div>`; }).join("")}</div>`).join("")}</div>
+      <ul class="flist">${wpPhotos.map((p, i) => `<li><span class="fn">${i + 1}. ${esc(p.file.name)}</span>${b("wp-up:" + i, "↑", "sm", `aria-label="${esc(ta("wp.up", { n: i + 1 }))}" ${i === 0 || wpBusy ? "disabled" : ""}`)}${b("wp-down:" + i, "↓", "sm", `aria-label="${esc(ta("wp.down", { n: i + 1 }))}" ${i === wpPhotos.length - 1 || wpBusy ? "disabled" : ""}`)}${b("wp-del:" + i, "✕", "sm", `aria-label="${esc(ta("wp.remove", { n: i + 1 }))}" ${wpBusy ? "disabled" : ""}`)}</li>`).join("")}</ul>` : "";
+    const pick = `<section class="card admin-card"><h2>${esc(ta("wp.pick"))}</h2><p>${esc(ta("wp.pickHint"))}</p><label class="btn outline md filepick ${blocked || wpBusy || wpPhotos.length >= s.maxPhotos ? "off" : ""}">${esc(ta("wp.choose", { count: wpPhotos.length, max: s.maxPhotos }))}<input type="file" id="wpfile" accept="image/*" multiple hidden ${blocked || wpBusy ? "disabled" : ""}></label>${grid}
+      <p class="muted" id="wp-step">${esc(wpBusy === "upload" || wpBusy === "apply" ? ta(wpBusy === "apply" ? "wp.applying" : "wp.uploading", { n: 1, count: wpPhotos.length }) : "")}</p>${b("wp-apply", ta("wp.apply"), "pri md", !wpPhotos.length || blocked || wpBusy ? "disabled" : "")}<p class="muted">${esc(ta("wp.applyHint"))}</p></section>`;
+    const fit = `<section class="card admin-card"><label class="fld">${esc(ta("wp.fit"))}<select id="wpfit" class="input" ${blocked || wpBusy ? "disabled" : ""}>${FITS.map(f => `<option value="${f}" ${s.fitMode === f ? "selected" : ""}>${esc(ta("wp.fit." + f))}</option>`).join("")}</select></label><p class="muted">${esc(ta("wp.fitHint"))}</p></section>`;
+    const restore = `<section class="card admin-card"><h2>${esc(ta("wp.restoreTitle"))}</h2><p>${esc(s.hasBackup ? ta("wp.backupAt", { time: when(s.backupAt) }) : ta("wp.noBackup"))}</p>${b("wp-restore", ta("wp.restore"), "outline md", !s.hasBackup || blocked || wpBusy ? "disabled" : "")}</section>`;
+    return `${notes}${current}${pick}${fit}${restore}<p class="note info">${esc(ta("wp.qrNote"))}</p>`;
+  }
+  async function loadWallpaper() { try { wp = await api("/wallpaper"); } catch (e) { toast(wpError(e), "error"); } }
+  function wpError(e) {
+    const codes = { WALLPAPER_UNSUPPORTED: "unsupported", WALLPAPER_POLICY_LOCKED: "locked", WALLPAPER_NO_BACKUP: "noBackup", WALLPAPER_BACKUP_MISSING: "backupMissing", WALLPAPER_UNSUPPORTED_FORMAT: "format", WALLPAPER_DECODE: "format", WALLPAPER_TOO_LARGE: "tooLarge" };
+    if (e?.error === "wallpaper") return ta("wp.err." + (codes[e.code] || "failed"));
+    if (["format", "tooLarge", "missing", "busy"].includes(e?.error)) return ta("wp.err." + e.error);
+    return errText(e);
+  }
+  function addPhotos(files) {
+    const room = (wp?.status.maxPhotos || 6) - wpPhotos.length, list = [...files].filter(f => f.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
+    if (list.length > room) toast(ta("wp.tooMany", { max: wp?.status.maxPhotos || 6 }), "warn");
+    list.slice(0, Math.max(0, room)).forEach(file => wpPhotos.push({ file, url: URL.createObjectURL(file) }));
+    render();
+  }
+  function clearPhotos() { wpPhotos.forEach(p => URL.revokeObjectURL(p.url)); wpPhotos = []; }
+  /** Scales a photo down to 2560 px on its long side, as a JPEG (the QR page does the same). */
+  async function shrink(file) {
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const scale = Math.min(1, 2560 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+      return await new Promise((resolve, reject) => c.toBlob(blob => blob ? resolve(blob) : reject({ error: "format" }), "image/jpeg", 0.9));
+    } catch { return file; }
+  }
+  async function applyWallpaper() {
+    const count = wpPhotos.length;
+    if (!count || !await ask(ta("wp.applyConfirm", { count }), ta("wp.apply"))) return;
+    wpBusy = "upload"; render();
+    const step = text => { const el = document.getElementById("wp-step"); if (el) el.textContent = text; };
+    try {
+      for (let i = 0; i < count; i++) {
+        step(ta("wp.uploading", { n: i + 1, count }));
+        const blob = await shrink(wpPhotos[i].file);
+        await upload(`/wallpaper/photos/${i}`, blob, blob.type || "image/jpeg");
+      }
+      wpBusy = "apply"; step(ta("wp.applying"));
+      wp = await api("/wallpaper/compose", "POST", { slots: wpPhotos.map((_, i) => ({ photo: i, crop: { x: 0, y: 0, w: 1, h: 1 } })) });
+      clearPhotos(); toast(ta("wp.applied", { count }), "ok");
+    } catch (e) { toast(wpError(e), "error"); }
+    finally { wpBusy = null; render(); }
   }
 
   // ── Staff card (also the admin quick list's source of truth) ─────────────
@@ -357,6 +559,7 @@
   async function dashboard() {
     const data = await api("/state"); state = data.state; seq = data.seq; start = data.serverStartId; page = "dashboard"; unlocked = 0; warned = false;
     adminTab = "dashboard"; view = null; hours = draft = ovr = sessions = store = audit = compareResults = testReport = null; dirty = false; range = null;
+    fdev = ftree = editor = mlist = mfile = transfer = other = wp = null; mname = ""; fopen.clear(); clearPhotos();
     history.replaceState(null, "", isAdmin() ? "/a/dashboard" : "/s"); render(); connect();
     if (isAdmin()) loadDashboard().then(render, () => {});
   }
@@ -374,6 +577,7 @@
       if (!mine && p.ok) toast(ta("toast.admin", { actor, action: ta("action." + p.action, { id: p.deviceId ?? "" }) }));
       if (/^(override|schedule)/.test(p.action) && !mine) api("/schedule/overrides").then(o => { ovr = o; liveRender(); }, () => {});
       if (p.action === "sessionEnd" && sessions) api("/sessions").then(s => { sessions = s.sessions; liveRender(); }, () => {});
+      if (p.action === "fileSave" && !mine && editor && fdev === p.deviceId) toast(ta("files.changedElsewhere"), "warn");
     }
     if (m.kind === "progress") {
       progress[p.kind] = p;
@@ -387,6 +591,19 @@
       liveRender();
     }
     if (m.kind === "statusChanged" && String(p.topic).startsWith("date-override")) api("/schedule/overrides").then(o => { ovr = o; if (!view && adminTab === "dashboard") liveRender(); }, () => {});
+    if (m.kind === "statusChanged" && p.topic === "wallpaper://applied" && !wpBusy) api("/wallpaper").then(w => { wp = w; if (!view && adminTab === "wallpaper") render(); else if (!view && adminTab === "dashboard") liveRender(); }, () => {});
+    if (m.kind === "transfer") {
+      if (transfer && transfer.deviceId === p.deviceId && transfer.path === p.path) { transfer.stage = "device"; transfer.done = p.done; if (p.total) transfer.total = p.total; showTransfer(); }
+      else { other = { ...p, at: Date.now() }; }
+    }
+    if (m.kind === "transferDone") {
+      other = null;
+      if (transfer && transfer.deviceId === p.deviceId && transfer.path === p.path) {
+        transfer = null; mfile = null; mname = "";
+        toast(p.ok ? ta("motion.done", { path: p.path }) : p.cancelled ? ta("motion.cancelled") : ta("motion.failed", { code: p.outcome || "" }), p.ok ? "ok" : "error");
+        if (adminTab === "files" && fdev === p.deviceId) loadMotions().then(() => { if (!editor && !view) render(); });
+      }
+    }
   }
   function connect() {
     if (!session) return;
@@ -482,12 +699,23 @@
   root.addEventListener("input", e => {
     const el = e.target;
     if (el.id === "seek") { const label = document.getElementById("seek-label"); if (label) label.textContent = duration(Number(el.value) * 1000); }
+    if (el.id === "editor" && editor) editor.draft = el.value;
+    if (el.id === "mname") mname = el.value;
     const h = el.dataset?.h; if (!h || !draft) return;
     const [field, index] = h.split(":"), row = draft[Number(index)];
     if (field === "closed") row.closed = el.checked; else row[field] = el.value;
     dirty = true;
   });
-  root.addEventListener("change", e => { if (e.target.dataset?.h) render(); });
+  root.addEventListener("change", async e => {
+    const el = e.target;
+    if (el.dataset?.h) render();
+    if (el.id === "mfile") { mfile = el.files?.[0] || null; if (mfile) mname = mfile.name; render(); }
+    if (el.id === "wpfile") { addPhotos(el.files || []); }
+    if (el.id === "wpfit") {
+      wpBusy = "fit";
+      try { wp = await api("/wallpaper/fit", "POST", { fit: el.value }); toast(ta("wp.fitDone", { fit: ta("wp.fit." + el.value) }), "ok"); } catch (err) { toast(wpError(err), "error"); } finally { wpBusy = null; render(); }
+    }
+  });
 
   async function openTab(tab) {
     adminTab = tab; view = null; compareResults = null; history.replaceState(null, "", "/a/" + tab); render(); window.scrollTo(0, 0);
@@ -495,6 +723,8 @@
       if (tab === "schedule") await loadSchedule(false);
       if (tab === "settings") await loadSettings();
       if (tab === "dashboard") await loadDashboard();
+      if (tab === "files" && fdev != null && !editor) await (fview === "tree" ? loadTree() : loadMotions());
+      if (tab === "wallpaper") await loadWallpaper();
     } catch (e) { toast(errText(e), "error"); }
     if (adminTab === tab && !view) render();
   }
@@ -609,6 +839,32 @@
         render();
       }
       if (action === "audit-load") { audit = (await api("/audit")).entries; render(); }
+      // Files.
+      if (action === "fdev") { fdev = Number(value); fview = "tree"; ftree = mlist = editor = null; fopen.clear(); render(); await loadTree(); render(); }
+      if (action === "fdev-back") { if (editor && editor.draft !== editor.original && !await ask(ta("files.discard"))) return; fdev = ftree = mlist = editor = null; render(); }
+      if (action === "fview") { fview = value; render(); await (value === "tree" ? loadTree() : loadMotions()); render(); }
+      if (action === "ftree-reload") { await loadTree(); render(); }
+      if (action === "mreload") { await loadMotions(); render(); }
+      if (action === "fdir") { const e = ftree?.[Number(value)]; if (e) { if (fopen.has(e.path)) fopen.delete(e.path); else fopen.add(e.path); render(); } }
+      if (action === "fopen") {
+        const e = ftree?.[Number(value)]; if (!e) return;
+        if (e.path.startsWith("Motion/")) { toast(ta("files.motionHint")); fview = "motions"; render(); await loadMotions(); render(); return; }
+        await openFile(e.path); render(); window.scrollTo(0, 0);
+      }
+      if (action === "fclose") { if (editor.draft !== editor.original && !await ask(ta("files.discard"))) return; editor = null; render(); }
+      if (action === "freread") { if (editor.draft !== editor.original && !await ask(ta("files.discard"))) return; await openFile(editor.path); render(); }
+      if (action === "fsave" && live) await saveFile();
+      if (action === "mupload" && live) await sendMotion();
+      if (action === "mcancel") { const r = await api(`/devices/${fdev}/motions/cancel`, "POST", {}); if (!r.cancelled) toast(ta("motion.nothing")); }
+      // Wallpaper.
+      if (action === "wp-up" || action === "wp-down") { const i = Number(value), j = action === "wp-up" ? i - 1 : i + 1; if (wpPhotos[j]) { [wpPhotos[i], wpPhotos[j]] = [wpPhotos[j], wpPhotos[i]]; render(); } }
+      if (action === "wp-del") { const [p] = wpPhotos.splice(Number(value), 1); if (p) URL.revokeObjectURL(p.url); render(); }
+      if (action === "wp-apply") await applyWallpaper();
+      if (action === "wp-restore") {
+        if (!await ask(ta("wp.restoreConfirm"), ta("wp.restore"), true)) return;
+        wpBusy = "restore"; render();
+        try { wp = await api("/wallpaper/restore", "POST", {}); toast(ta("wp.restored"), "ok"); } catch (e) { toast(wpError(e), "error"); } finally { wpBusy = null; render(); }
+      }
     } catch (e) { toast(errText(e), "error"); }
   }
   root.addEventListener("click", click); dialog.addEventListener("click", click);

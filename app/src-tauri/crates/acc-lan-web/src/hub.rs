@@ -201,6 +201,19 @@ impl Hub {
                     json!({"kind": kind, "done": done, "total": total}),
                 );
             }
+            HostEvent::Transfer {
+                device_id,
+                path,
+                done,
+                total,
+            } => {
+                drop(state);
+                self.event(
+                    "transfer",
+                    &Actor::Pc,
+                    json!({"deviceId": device_id, "path": path, "done": done, "total": total}),
+                );
+            }
             HostEvent::Pc(command) => {
                 drop(state);
                 match command {
