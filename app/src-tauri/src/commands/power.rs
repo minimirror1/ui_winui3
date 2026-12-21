@@ -27,6 +27,7 @@ use ts_rs::TS;
 
 use acc_protocol::relay::RelayUnlockGuard;
 use acc_protocol::BinaryPowerAction;
+use acc_xbee::comm_log::CommScope;
 
 use crate::commands::device::{live_service, DeviceDto};
 use crate::commands::unicast_target;
@@ -144,6 +145,7 @@ pub(crate) async fn power_ctrl(
         .map_err(|err| err.to_string())?;
 
     let device = service
+        .scoped(CommScope::Reping)
         .ping_device(target)
         .await
         .map_err(|err| err.to_string())?;
@@ -185,6 +187,7 @@ pub async fn device_error_clear(
         .map_err(|err| err.to_string())?;
 
     let device = service
+        .scoped(CommScope::Reping)
         .ping_device(target)
         .await
         .map_err(|err| err.to_string())?;

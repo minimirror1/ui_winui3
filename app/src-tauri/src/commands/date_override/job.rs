@@ -36,11 +36,29 @@ pub(crate) async fn send_week(
     let utc_offset_minutes = ops::current_utc_offset_minutes(state);
     let started = Instant::now();
     let result = ops::send_one_device(&mut service, device_id, schedule, utc_offset_minutes).await;
+    let rtt_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    // The scheduler's send, as one line (its SET_OPERATE_TIME frame has its own).
+    if result.success {
+        tracing::info!(
+            target: "acc::comm",
+            dev = device_id,
+            ms = rtt_ms,
+            "date override schedule sent"
+        );
+    } else {
+        tracing::warn!(
+            target: "acc::comm",
+            dev = device_id,
+            ms = rtt_ms,
+            message = %result.message,
+            "date override schedule send failed"
+        );
+    }
     SetOutcome {
         ok: result.success,
         checksum: result.checksum,
         message: result.message,
-        rtt_ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
+        rtt_ms,
         at: state.time.utc_now(),
     }
 }

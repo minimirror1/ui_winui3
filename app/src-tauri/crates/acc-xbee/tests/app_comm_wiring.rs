@@ -1,0 +1,125 @@
+//! Source guards for the communication-log wiring in the app crate (P1). The app crate cannot be
+//! built on a host without the GUI libraries in every environment, so — like
+//! `acc-core/tests/app_crate_stability.rs` — this reads its sources as text and pins the shapes the
+//! log depends on: which scope each caller talks under, and that every transfer ends in one
+//! summary line.
+
+use std::path::{Path, PathBuf};
+
+fn tauri_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("acc-xbee sits at src-tauri/crates/acc-xbee")
+        .to_path_buf()
+}
+
+/// The file's production code: `//` comment lines and the inline test module removed.
+fn code(relative: &str) -> String {
+    let text = std::fs::read_to_string(tauri_dir().join(relative))
+        .unwrap_or_else(|err| panic!("{relative}: {err}"));
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    code.split("\n#[cfg(test)]").next().unwrap_or("").to_owned()
+}
+
+/// From the first `needle` (a signature) to the function's closing brace at column 0.
+fn function(code: &str, needle: &str) -> String {
+    let at = code
+        .find(needle)
+        .unwrap_or_else(|| panic!("`{needle}` not found"));
+    let end = at
+        + code[at..]
+            .find("\n}\n")
+            .expect("a closing brace at column 0");
+    code[at..end + 2].to_owned()
+}
+
+#[test]
+fn the_pollers_talk_under_their_own_scope() {
+    let polling = code("src/polling.rs");
+    assert!(polling.contains("service\n                .scoped(CommScope::StatusPoll)\n                .ping_device(device_id)"));
+    assert!(polling.contains(".scoped(CommScope::MotorPoll)"));
+}
+
+#[test]
+fn the_scan_probes_under_scan_and_ends_with_one_summary() {
+    let scan = function(&code("src/commands/device.rs"), "pub(crate) async fn scan(");
+    assert!(scan.contains("service.scoped(CommScope::Scan).ping_device(target)"));
+    assert!(scan.contains("\"scan finished\""), "the success summary");
+    assert!(scan.contains("\"scan failed\""), "the port-error summary");
+    assert!(
+        scan.contains("cancelled,"),
+        "the summary says whether it was cancelled"
+    );
+}
+
+#[test]
+fn the_re_ping_after_a_command_is_a_reping() {
+    let device = code("src/commands/device.rs");
+    let motion = function(&device, "pub(crate) async fn motion_control(");
+    assert!(motion.contains(".scoped(CommScope::Reping)\n        .ping_device(device_id)"));
+
+    let power = code("src/commands/power.rs");
+    let power_ctrl = function(&power, "pub(crate) async fn power_ctrl(");
+    assert!(power_ctrl.contains(".scoped(CommScope::Reping)\n        .ping_device(target)"));
+    let error_clear = function(&power, "pub async fn device_error_clear(");
+    assert!(error_clear.contains(".scoped(CommScope::Reping)\n        .ping_device(target)"));
+}
+
+#[test]
+fn both_motion_transfers_end_in_one_summary_through_the_command() {
+    let files = code("src/commands/motion_files.rs");
+    let pull = function(&files, "pub async fn device_pull_motion_file(");
+    let push = function(&files, "pub async fn device_push_motion_file(");
+    for (body, kind, start) in [
+        (&pull, "pull", "\"motion pull started\""),
+        (&push, "push", "\"motion push started\""),
+    ] {
+        assert!(body.contains(start), "{kind}: start line");
+        assert!(
+            body.contains(&format!("log_transfer_end(\"{kind}\"")),
+            "{kind}: summary line"
+        );
+    }
+
+    // The bodies return from many places; none of them may write the summary itself, or a path
+    // would be reported twice.
+    for inner in ["async fn pull_motion_file(", "async fn push_motion_file("] {
+        assert!(
+            !function(&files, inner).contains("log_transfer_end("),
+            "{inner} must leave the summary to its command"
+        );
+    }
+}
+
+#[test]
+fn the_server_power_sink_tags_its_span_with_the_server_actor() {
+    let sink = function(&code("src/background.rs"), "fn send_power_ctrl(");
+    assert!(sink.contains("info_span!(\"op\", actor = \"server_sse\")"));
+    assert!(sink.contains(".instrument(span)"));
+}
+
+#[test]
+fn connect_disconnect_and_link_loss_are_logged() {
+    let serial = code("src/commands/serial.rs");
+    let connect = function(&serial, "pub(crate) async fn connect(");
+    assert!(connect.contains("\"serial connected\""));
+    assert!(connect.contains("\"serial connect failed\""));
+    let disconnect = function(&serial, "pub(crate) async fn disconnect(");
+    assert!(disconnect.contains("\"serial disconnected\""));
+    let lost = function(&serial, "pub(crate) fn handle_link_lost(");
+    assert!(lost.contains("tracing::warn!") && lost.contains("link lost"));
+}
+
+#[test]
+fn the_operating_hours_range_send_and_the_scheduler_send_are_summarised() {
+    let ops = code("src/commands/ops.rs");
+    let range = function(&ops, "async fn send_schedule_to_device_range_reporting(");
+    assert!(range.contains("\"operating hours range sent\""));
+    let job = code("src/commands/date_override/job.rs");
+    assert!(job.contains("\"date override schedule sent\""));
+}

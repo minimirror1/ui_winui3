@@ -22,8 +22,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acc_core::Device;
+use acc_protocol::BinaryCommand;
 use tokio_util::sync::CancellationToken;
 
+use crate::clock::{Clock, SystemClock};
+use crate::comm_log::{CommScope, FailureKey, FailureTracker, Outcome};
 use crate::error::SerialError;
 use crate::polling::{BoxFuture, LoopSupervisor, TaskSpawner};
 use crate::status_policy;
@@ -68,6 +71,21 @@ pub async fn run(
     settings: &dyn StatusPollingSettings,
     cancel: &CancellationToken,
 ) {
+    run_with_clock(ping, sink, settings, cancel, &SystemClock::new()).await;
+}
+
+/// [`run`] over an explicit clock — the one the failure summaries are timed by.
+///
+/// The failure tracker lives and dies with this call, so a poller restart (the roster was
+/// replaced, the link dropped and came back) starts every device's streak afresh.
+pub async fn run_with_clock<C: Clock>(
+    ping: &dyn DeviceStatusPingSink,
+    sink: &dyn DeviceStatusSink,
+    settings: &dyn StatusPollingSettings,
+    cancel: &CancellationToken,
+    clock: &C,
+) {
+    let mut failures = FailureTracker::new();
     while !cancel.is_cancelled() {
         let delay = Duration::from_millis(u64::from(status_policy::get_interval_ms(
             settings.ping_interval_seconds(),
@@ -91,10 +109,31 @@ pub async fn run(
                 return;
             }
 
-            let pong = ping.ping(device_id).await.ok().flatten();
+            let pong = ping_logged(ping, device_id, &mut failures, clock.now_ms()).await;
             sink.apply(device_id, pong);
         }
     }
+}
+
+/// One status ping, with its result fed to the failure tracker (`acc::comm`: the first miss, a
+/// summary every 10 minutes while it lasts, the recovery).
+///
+/// Returns what [`run`] has always used: the PONG, or `None` for both "no PONG" and a transport
+/// error. A device that is simply off would otherwise cost one line per sweep.
+pub async fn ping_logged(
+    ping: &dyn DeviceStatusPingSink,
+    device_id: u8,
+    failures: &mut FailureTracker,
+    now_ms: u64,
+) -> Option<Device> {
+    let (pong, failure) = match ping.ping(device_id).await {
+        Ok(Some(device)) => (Some(device), None),
+        Ok(None) => (None, Some(Outcome::NoResponse)),
+        Err(_) => (None, Some(Outcome::PortError)),
+    };
+    let key = FailureKey::new(device_id, BinaryCommand::Ping.as_u8());
+    failures.observe(key, failure, CommScope::StatusPoll, now_ms);
+    pong
 }
 
 /// `EnsureStatusPolling`/`StopStatusPolling`'s owner — one loop, started against the current

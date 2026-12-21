@@ -27,6 +27,7 @@
 //! `NotConnected`.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use acc_link::session::Millis;
 use acc_protocol::BinaryCommand;
@@ -118,32 +119,40 @@ impl Outcome {
 
 /// The command's wire name for the `cmd` log field (`POWER_CTRL`, `GET_FILES` ...), or
 /// `UNKNOWN` for a byte the protocol does not define.
+///
+/// Derived from `BinaryCommand::name` (`GetMotorState` → `GET_MOTOR_STATE`) instead of a table
+/// that names each variant. That keeps this module from naming `SetOperateTime`: the
+/// "no unattended operating-hours send" source guard (`acc-backend/tests/
+/// no_auto_operating_hours_send.rs`) allows only the encoder, the virtual device and `commands/
+/// ops.rs` to do so, and a log label is not a reason to widen it. The 21 names are built once and
+/// kept for the life of the process.
 #[must_use]
 pub fn command_name(cmd: u8) -> &'static str {
-    match BinaryCommand::from_u8(cmd) {
-        Some(BinaryCommand::Ping) => "PING",
-        Some(BinaryCommand::Pong) => "PONG",
-        Some(BinaryCommand::Move) => "MOVE",
-        Some(BinaryCommand::MotionCtrl) => "MOTION_CTRL",
-        Some(BinaryCommand::PowerCtrl) => "POWER_CTRL",
-        Some(BinaryCommand::ErrorClear) => "ERROR_CLEAR",
-        Some(BinaryCommand::GetVersion) => "GET_VERSION",
-        Some(BinaryCommand::GetMotors) => "GET_MOTORS",
-        Some(BinaryCommand::GetMotorState) => "GET_MOTOR_STATE",
-        Some(BinaryCommand::GetFiles) => "GET_FILES",
-        Some(BinaryCommand::GetFile) => "GET_FILE",
-        Some(BinaryCommand::SaveFile) => "SAVE_FILE",
-        Some(BinaryCommand::VerifyFile) => "VERIFY_FILE",
-        Some(BinaryCommand::ReadFileChunk) => "READ_FILE_CHUNK",
-        Some(BinaryCommand::FileCrc32) => "FILE_CRC32",
-        Some(BinaryCommand::WriteFileBegin) => "WRITE_FILE_BEGIN",
-        Some(BinaryCommand::WriteFileChunk) => "WRITE_FILE_CHUNK",
-        Some(BinaryCommand::WriteFileCommit) => "WRITE_FILE_COMMIT",
-        Some(BinaryCommand::SetOperateTime) => "SET_OPERATE_TIME",
-        Some(BinaryCommand::GetOperateTime) => "GET_OPERATE_TIME",
-        Some(BinaryCommand::Error) => "ERROR",
-        None => "UNKNOWN",
+    static NAMES: OnceLock<HashMap<u8, &'static str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        (0..=u8::MAX)
+            .filter_map(BinaryCommand::from_u8)
+            .map(|command| {
+                let name: &'static str =
+                    Box::leak(screaming_snake(command.name()).into_boxed_str());
+                (command.as_u8(), name)
+            })
+            .collect()
+    });
+    names.get(&cmd).copied().unwrap_or("UNKNOWN")
+}
+
+/// `GetMotorState` → `GET_MOTOR_STATE`. Digits stay attached to the word before them
+/// (`FileCrc32` → `FILE_CRC32`).
+fn screaming_snake(pascal: &str) -> String {
+    let mut out = String::with_capacity(pascal.len() + 4);
+    for (index, ch) in pascal.chars().enumerate() {
+        if ch.is_ascii_uppercase() && index > 0 {
+            out.push('_');
+        }
+        out.push(ch.to_ascii_uppercase());
     }
+    out
 }
 
 /// The five chunked motion-file-transfer opcodes (`0x24`-`0x28`). Same set as the private
@@ -187,6 +196,71 @@ pub fn classify(cmd: u8, outcome: Outcome, scope: CommScope) -> Level {
         _ if is_file_chunk_family(command) => Level::DEBUG,
         _ => Level::WARN,
     }
+}
+
+/// The level an exchange is actually logged at: [`classify`], with one exception.
+///
+/// A board whose firmware predates `GET_VERSION` refuses it with `ERR_UNKNOWN_CMD`, which is the
+/// documented answer for such a board (`docs/device-version.md` §4), not a fault. Logging it at
+/// `warn` would flag every version probe of an old device, so an error *status* on
+/// `GET_VERSION` is `info`. Silence (`NoResponse`) and port errors on it stay `warn`.
+#[must_use]
+pub fn exchange_level(cmd: u8, outcome: Outcome, scope: CommScope) -> Level {
+    if matches!(outcome, Outcome::ErrorStatus(_))
+        && BinaryCommand::from_u8(cmd) == Some(BinaryCommand::GetVersion)
+    {
+        return Level::INFO;
+    }
+    classify(cmd, outcome, scope)
+}
+
+macro_rules! event_at {
+    ($level:expr, $($rest:tt)+) => {
+        match $level {
+            Level::ERROR => tracing::error!(target: "acc::comm", $($rest)+),
+            Level::WARN => tracing::warn!(target: "acc::comm", $($rest)+),
+            Level::INFO => tracing::info!(target: "acc::comm", $($rest)+),
+            Level::DEBUG => tracing::debug!(target: "acc::comm", $($rest)+),
+            _ => tracing::trace!(target: "acc::comm", $($rest)+),
+        }
+    };
+}
+
+/// Writes the one `acc::comm` line for a finished exchange, at [`exchange_level`].
+///
+/// `POWER_CTRL dev=12 outcome=ok scope=manual ms=640`. No payload bytes (the Serial Monitor
+/// has those). `error` is the port error text for [`Outcome::PortError`]. A frame the radio
+/// never confirmed ([`Outcome::NotDelivered`]) carries a `note`, because fire-and-forget
+/// commands report success to their caller regardless and the follow-up ping decides the real
+/// state.
+pub fn emit_exchange(
+    dev: u8,
+    cmd: u8,
+    outcome: Outcome,
+    scope: CommScope,
+    ms: Millis,
+    error: Option<&str>,
+) {
+    let level = exchange_level(cmd, outcome, scope);
+    let name = command_name(cmd);
+    let status = match outcome {
+        Outcome::ErrorStatus(status) => Some(status),
+        _ => None,
+    };
+    let note = (outcome == Outcome::NotDelivered)
+        .then_some("no DONE from the radio; the follow-up ping shows the real state");
+    event_at!(
+        level,
+        dev,
+        outcome = %outcome.label(),
+        scope = %scope.label(),
+        ms,
+        status,
+        error,
+        note,
+        "{}",
+        name
+    );
 }
 
 /// True when a failed exchange must be fed to a [`FailureTracker`] instead of being reported on
@@ -307,10 +381,18 @@ struct Streak {
 /// drive time by hand. Summaries are only evaluated when a failure arrives, so a stopped poller
 /// says nothing. State is dropped on recovery; [`FailureTracker::clear`] forgets open streaks (use it
 /// when the link or the poller restarts).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct FailureTracker {
     interval_ms: Millis,
     streaks: HashMap<FailureKey, Streak>,
+}
+
+/// `Default` is [`FailureTracker::new`]: a derived one would have a summary interval of 0 and
+/// report every failure after the first as a summary.
+impl Default for FailureTracker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl FailureTracker {
@@ -375,6 +457,24 @@ impl FailureTracker {
             for_ms: now_ms.saturating_sub(streak.started_ms),
             scope: streak.scope,
         })
+    }
+
+    /// Feeds one attempt and writes whatever line it earns: `Some(outcome)` is a failure,
+    /// `None` a success. The pollers call this once per attempt.
+    pub fn observe(
+        &mut self,
+        key: FailureKey,
+        failure: Option<Outcome>,
+        scope: CommScope,
+        now_ms: Millis,
+    ) {
+        let event = match failure {
+            Some(outcome) => self.record_failure(key, outcome, scope, now_ms),
+            None => self.record_success(key, now_ms),
+        };
+        if let Some(event) = event {
+            event.emit();
+        }
     }
 
     /// Whether `key` is currently in a failure streak.

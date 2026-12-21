@@ -38,6 +38,7 @@ use acc_protocol::{
 
 use crate::blocking::run_blocking;
 use crate::clock::Clock;
+use crate::comm_log::{emit_exchange, CommScope, Outcome};
 use crate::correlation::{
     command_from_packet, done_timeout_ms, session_timeout_ms, ResponseKey, SlidingDeadline,
 };
@@ -111,6 +112,40 @@ pub struct SerialService<L: SerialLink, C: Clock> {
     /// builds a service with nothing recording. Every outbound/inbound protocol frame is fed
     /// through it when present; see [`SerialService::with_traffic_tap`].
     traffic_tap: Option<Arc<TrafficTap>>,
+    /// Who is asking, for the communication log (`acc::comm`): it decides how loudly a failed
+    /// PING is reported. `Manual` unless a caller says otherwise; see [`SerialService::scoped`].
+    scope: CommScope,
+}
+
+/// RAII handle from [`SerialService::scoped`]: derefs to the service, and puts the previous
+/// [`CommScope`] back when dropped.
+///
+/// The Tauri layer keeps one long-lived service behind a lock and lends it to every command and
+/// both polling loops, so a scope set for one caller must not leak to the next. Holding the guard
+/// is what keeps that true — the service cannot be used except through it until it is dropped.
+pub struct ScopeGuard<'a, L: SerialLink, C: Clock> {
+    service: &'a mut SerialService<L, C>,
+    previous: CommScope,
+}
+
+impl<L: SerialLink, C: Clock> std::ops::Deref for ScopeGuard<'_, L, C> {
+    type Target = SerialService<L, C>;
+
+    fn deref(&self) -> &Self::Target {
+        self.service
+    }
+}
+
+impl<L: SerialLink, C: Clock> std::ops::DerefMut for ScopeGuard<'_, L, C> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.service
+    }
+}
+
+impl<L: SerialLink, C: Clock> Drop for ScopeGuard<'_, L, C> {
+    fn drop(&mut self) {
+        self.service.scope = self.previous;
+    }
 }
 
 impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
@@ -130,7 +165,52 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             ping_time,
             virtual_connected: false,
             traffic_tap: None,
+            scope: CommScope::Manual,
         }
+    }
+
+    /// Starts the service in another communication-log scope. For a service built for one
+    /// purpose; to change the scope for a while, use [`SerialService::scoped`].
+    #[must_use]
+    pub fn with_scope(mut self, scope: CommScope) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// The scope frames are logged under right now.
+    #[must_use]
+    pub fn scope(&self) -> CommScope {
+        self.scope
+    }
+
+    /// Runs the following calls under `scope` until the guard is dropped, then restores the
+    /// previous one. Use it for the scan loop (`Scan`), the re-ping after a command (`Reping`)
+    /// and the pollers (`StatusPoll`, `MotorPoll`); everything else is `Manual`.
+    #[must_use = "the scope is restored as soon as the guard is dropped"]
+    pub fn scoped(&mut self, scope: CommScope) -> ScopeGuard<'_, L, C> {
+        let previous = std::mem::replace(&mut self.scope, scope);
+        ScopeGuard {
+            service: self,
+            previous,
+        }
+    }
+
+    /// One `acc::comm` line for an exchange that started at `started_ms`.
+    fn log_exchange(
+        &self,
+        device_id: u8,
+        cmd: u8,
+        outcome: Outcome,
+        started_ms: u64,
+        error: Option<&str>,
+    ) {
+        let ms = self.clock.now_ms().saturating_sub(started_ms);
+        emit_exchange(device_id, cmd, outcome, self.scope, ms, error);
+    }
+
+    /// The line for a request that was never sent because nothing is connected.
+    fn log_not_connected(&self, device_id: u8, cmd: u8) {
+        emit_exchange(device_id, cmd, Outcome::NotConnected, self.scope, 0, None);
     }
 
     /// `_settingsService.ResponseTimeoutSeconds`, pushed in rather than read live.
@@ -246,28 +326,44 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         packet: &[u8],
     ) -> Result<(), SerialError> {
         if !self.is_connected() {
+            self.log_not_connected(device_id, command_from_packet(packet));
             return Ok(());
         }
 
         let _permit = self.gate.acquire(device_id).await;
         run_blocking(|| {
             self.record_tx(packet);
+            let cmd = command_from_packet(packet);
+            let started = self.clock.now_ms();
 
             if self.config.virtual_mode {
                 // C# discards the response the simulator produces, exactly as a broadcast with
                 // no listener would.
                 self.virtual_devices.process_binary_command(packet);
+                self.log_exchange(device_id, cmd, Outcome::Virtual, started, None);
                 return Ok(());
             }
 
-            let cmd = command_from_packet(packet);
-            self.xbee.send_message(
+            let sent = self.xbee.send_message(
                 packet,
                 BROADCAST_ADDRESS_64,
                 session_timeout_ms(cmd),
                 done_timeout_ms(cmd),
-            )?;
-            Ok(())
+            );
+            // `Ok(false)` — the radio never confirmed the frame — has always been folded into
+            // `Ok(())`; the callers' re-ping decides what happened. It is logged here and the
+            // return value stays as it was.
+            match &sent {
+                Ok(true) => self.log_exchange(device_id, cmd, Outcome::Ok, started, None),
+                Ok(false) => {
+                    self.log_exchange(device_id, cmd, Outcome::NotDelivered, started, None)
+                }
+                Err(err) => {
+                    let text = err.to_string();
+                    self.log_exchange(device_id, cmd, Outcome::PortError, started, Some(&text));
+                }
+            }
+            sent.map(|_| ())
         })
     }
 
@@ -304,6 +400,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         accept: impl Fn(&[u8]) -> bool,
     ) -> Result<Option<Vec<u8>>, SerialError> {
         if !self.is_connected() {
+            self.log_not_connected(device_id, cmd.as_u8());
             return Ok(None);
         }
 
@@ -321,6 +418,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         packet: &[u8],
     ) -> Result<Option<ReceivedResponse>, SerialError> {
         if !self.is_connected() {
+            self.log_not_connected(device_id, cmd.as_u8());
             return Ok(None);
         }
 
@@ -335,6 +433,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     /// C#'s blanket `catch (Exception)` folded it into `null`.
     pub async fn ping_device(&mut self, device_id: u8) -> Result<Option<Device>, SerialError> {
         if !self.is_connected() {
+            self.log_not_connected(device_id, BinaryCommand::Ping.as_u8());
             return Ok(None);
         }
 
@@ -512,6 +611,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
         self.record_tx(packet);
+        let started = self.clock.now_ms();
 
         if self.config.virtual_mode {
             self.clock.sleep_ms(VIRTUAL_RESPONSE_DELAY_MS);
@@ -519,10 +619,12 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             if let Some(data) = &response {
                 self.record_rx(data);
             }
-            return Ok(response.map(|data| ReceivedResponse {
+            let result = Ok(response.map(|data| ReceivedResponse {
                 data,
                 source_address: 0,
             }));
+            self.log_response(device_id, cmd, &result, started);
+            return result;
         }
 
         let key = ResponseKey::for_request(device_id, cmd.as_u8());
@@ -540,17 +642,52 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             Ok(true) => {}
             Ok(false) => {
                 self.correlator.cancel(key);
+                self.log_exchange(device_id, cmd.as_u8(), Outcome::NotDelivered, started, None);
                 return Ok(None);
             }
             // C# wraps the whole body in `catch { TryRemove(...); return null; }`; the error is
             // kept here because a failed write is worth reporting, not just a missing response.
             Err(err) => {
                 self.correlator.cancel(key);
+                let text = err.to_string();
+                self.log_exchange(
+                    device_id,
+                    cmd.as_u8(),
+                    Outcome::PortError,
+                    started,
+                    Some(&text),
+                );
                 return Err(err);
             }
         }
 
-        self.await_response(key, accept)
+        // `await_response` ends every way a query can end after the send (answer, silence,
+        // port error), so its result is the one place the exchange is logged from.
+        let result = self.await_response(key, accept);
+        self.log_response(device_id, cmd, &result, started);
+        result
+    }
+
+    /// Logs the end of a query from what [`SerialService::exchange_locked`] is about to return.
+    fn log_response(
+        &self,
+        device_id: u8,
+        cmd: BinaryCommand,
+        result: &Result<Option<ReceivedResponse>, SerialError>,
+        started_ms: u64,
+    ) {
+        let (outcome, error) = match result {
+            Ok(Some(response)) => (response_outcome(response, self.config.virtual_mode), None),
+            Ok(None) => (Outcome::NoResponse, None),
+            Err(err) => (Outcome::PortError, Some(err.to_string())),
+        };
+        self.log_exchange(
+            device_id,
+            cmd.as_u8(),
+            outcome,
+            started_ms,
+            error.as_deref(),
+        );
     }
 
     /// The `timeoutCts` wait, with `OnFragmentActivity` re-arming it.
@@ -607,6 +744,25 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 }
             }
         }
+    }
+}
+
+/// How a response frame counts in the communication log: its status byte decides.
+///
+/// A header that does not parse cannot happen on the radio path (the correlator matched on it)
+/// and would be a bug in the virtual device; it is reported as status `0xFF` rather than as a
+/// success.
+fn response_outcome(response: &ReceivedResponse, is_virtual: bool) -> Outcome {
+    match try_parse_response_header(&response.data) {
+        Some(header) if header.status == ResponseStatus::Ok.as_u8() => {
+            if is_virtual {
+                Outcome::Virtual
+            } else {
+                Outcome::Ok
+            }
+        }
+        Some(header) => Outcome::ErrorStatus(header.status),
+        None => Outcome::ErrorStatus(0xFF),
     }
 }
 

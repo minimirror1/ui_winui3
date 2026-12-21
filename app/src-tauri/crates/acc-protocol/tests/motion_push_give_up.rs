@@ -242,13 +242,16 @@ fn push_command_source() -> String {
         .expect("acc-protocol sits at src-tauri/crates/acc-protocol")
         .join("src/commands/motion_files.rs");
     let text = std::fs::read_to_string(&path).expect("motion_files.rs is readable");
+    // The command is a thin wrapper that logs the transfer's summary line; the protocol steps
+    // (and the give-up arms pinned below) are in `push_motion_file`, which it calls.
+    assert!(text.contains("pub async fn device_push_motion_file("));
     let start = text
-        .find("pub async fn device_push_motion_file(")
-        .expect("device_push_motion_file exists");
+        .find("async fn push_motion_file(")
+        .expect("push_motion_file exists");
     let end = start
         + text[start..]
             .find("\n}\n")
-            .expect("device_push_motion_file has a closing brace");
+            .expect("push_motion_file has a closing brace");
     text[start..end].to_owned()
 }
 

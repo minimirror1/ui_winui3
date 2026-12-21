@@ -36,6 +36,7 @@ use acc_protocol::{
     serializer::{encode_get_version, encode_move},
     BinaryCommand, BinaryMotionAction, HOST_ID,
 };
+use acc_xbee::comm_log::CommScope;
 use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
@@ -583,8 +584,10 @@ pub(crate) async fn scan(
     let scan_run = state.scan_cancel.begin();
     let mut service = live_service(state).await?;
 
+    let scan_started = Instant::now();
     let mut found = Vec::new();
     let mut cancelled = false;
+    let mut ids_scanned = 0_usize;
     for (step, target) in (start..=end).enumerate() {
         if scan_run.is_cancelled() {
             cancelled = true;
@@ -593,12 +596,24 @@ pub(crate) async fn scan(
         let id = i32::from(target);
         scan_log(app, id, ScanLogPhase::Probing, "", 0);
         let started = Instant::now();
-        let pinged = service.ping_device(target).await;
+        // `Scan` scope: most ids are legitimately empty, so a missed PING is not a warning; the
+        // one summary line below stands in for the per-id lines.
+        let pinged = service.scoped(CommScope::Scan).ping_device(target).await;
         let elapsed_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let device = match pinged {
             Ok(device) => device,
             Err(err) => {
                 scan_log(app, id, ScanLogPhase::Error, err.to_string(), elapsed_ms);
+                tracing::warn!(
+                    target: "acc::comm",
+                    start,
+                    end,
+                    scanned = ids_scanned,
+                    found = found.len(),
+                    ms = elapsed_ms_of(scan_started),
+                    error = %err,
+                    "scan failed"
+                );
                 return Err(err.to_string());
             }
         };
@@ -612,6 +627,7 @@ pub(crate) async fn scan(
             found.push(device);
         }
 
+        ids_scanned = step + 1;
         let scanned = step as i32 + 1;
         let _ = app.emit(
             DEVICE_SCAN_PROGRESS,
@@ -623,6 +639,17 @@ pub(crate) async fn scan(
         );
         crate::lan_web::progress(state, "scan", scanned, total);
     }
+
+    tracing::info!(
+        target: "acc::comm",
+        start,
+        end,
+        scanned = ids_scanned,
+        found = found.len(),
+        cancelled,
+        ms = elapsed_ms_of(scan_started),
+        "scan finished"
+    );
 
     // 스캔이 끝났으면 포트를 바로 놓아 준다 — 바로 아래 `ensure_status_polling` 이 띄우는
     // 상태 폴링 루프의 첫 틱이 이 커맨드가 반환될 때까지 기다리지 않도록.
@@ -664,6 +691,11 @@ pub(crate) async fn scan(
         devices,
         cancelled: false,
     })
+}
+
+/// Milliseconds since `since`, for the log lines.
+fn elapsed_ms_of(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Asks the running `device_scan` to stop before its next ping, and reports whether one was
@@ -834,6 +866,7 @@ pub(crate) async fn motion_control(
         .map_err(|err| err.to_string())?;
 
     let device = service
+        .scoped(CommScope::Reping)
         .ping_device(device_id)
         .await
         .map_err(|err| err.to_string())?;

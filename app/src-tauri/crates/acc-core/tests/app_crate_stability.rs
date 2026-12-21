@@ -122,7 +122,12 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
 
     let looped = index_of(&body, "for (step, target) in", "device_scan");
     let checked = index_of(&body, "scan_run.is_cancelled()", "device_scan");
-    let pinged = index_of(&body, "service.ping_device(target)", "device_scan");
+    // The probe runs under the `Scan` log scope: an empty id is normal, not a warning.
+    let pinged = index_of(
+        &body,
+        "service.scoped(CommScope::Scan).ping_device(target)",
+        "device_scan",
+    );
     assert!(looped < checked && checked < pinged, "checked before every ping");
 
     let early = index_of(&body, "if cancelled {", "device_scan");

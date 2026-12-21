@@ -587,6 +587,7 @@ async fn send_schedule_to_device_range_reporting(
     let timezone_offset_minutes = current_utc_offset_minutes(state);
     let total = i32::from(end) - i32::from(start) + 1;
 
+    let batch_started = std::time::Instant::now();
     let mut results = Vec::new();
     for (step, device_id) in (start..=end).enumerate() {
         let result =
@@ -596,6 +597,32 @@ async fn send_schedule_to_device_range_reporting(
         }
         results.push(result);
         on_progress(step as i32 + 1, total);
+    }
+
+    // One summary for the range; each device's own SET_OPERATE_TIME has its line already.
+    let succeeded = results.iter().filter(|result| result.success).count();
+    let summary_ms = u64::try_from(batch_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if succeeded == results.len() {
+        tracing::info!(
+            target: "acc::comm",
+            start,
+            end,
+            sent = results.len(),
+            succeeded,
+            ms = summary_ms,
+            "operating hours range sent"
+        );
+    } else {
+        tracing::warn!(
+            target: "acc::comm",
+            start,
+            end,
+            sent = results.len(),
+            succeeded,
+            failed = results.len() - succeeded,
+            ms = summary_ms,
+            "operating hours range sent with failures"
+        );
     }
     Ok(results)
 }

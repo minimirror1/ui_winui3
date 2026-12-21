@@ -33,6 +33,7 @@ use acc_core::Device;
 use acc_protocol::motors::{apply_patches, MotorState as CoreMotorState, MotorStatePatch};
 use acc_protocol::parse_unicast_device_id;
 use acc_xbee::motor_poll::{self, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
+use acc_xbee::comm_log::CommScope;
 use acc_xbee::polling::BoxFuture;
 use acc_xbee::status_poll::{self, DeviceStatusPingSink, DeviceStatusSink, StatusPollingSettings};
 use acc_xbee::{is_link_lost, SerialError};
@@ -61,7 +62,13 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
                 return Ok(None);
             };
 
-            match service.ping_device(device_id).await {
+            // Failed pings are the status tracker's business (`status_poll::run`); a plain `Manual`
+            // scope would report every missed sweep of an unplugged device as a warning.
+            let pinged = service
+                .scoped(CommScope::StatusPoll)
+                .ping_device(device_id)
+                .await;
+            match pinged {
                 Err(err) if is_link_lost(&err) => {
                     // The peer is gone (Issue #7): nothing was tearing the held session down or
                     // telling the frontend, so ACC kept showing "connected" forever. `ping`'s own
@@ -199,7 +206,11 @@ impl MotorStatusSink for AppMotorStatusSink {
                 return Ok(Vec::new());
             };
 
-            service.get_motor_state(device_id).await
+            let patches = service
+                .scoped(CommScope::MotorPoll)
+                .get_motor_state(device_id)
+                .await;
+            patches
         })
     }
 }

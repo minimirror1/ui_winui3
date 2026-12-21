@@ -19,8 +19,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acc_protocol::motors::MotorStatePatch;
+use acc_protocol::BinaryCommand;
 use tokio_util::sync::CancellationToken;
 
+use crate::clock::{Clock, SystemClock};
+use crate::comm_log::{CommScope, FailureKey, FailureTracker, MotorStatusTracker, Outcome};
 use crate::error::SerialError;
 use crate::polling::{BoxFuture, LoopSupervisor, TaskSpawner};
 
@@ -68,11 +71,25 @@ pub async fn run(
     settings: &dyn MotorPollingSettings,
     cancel: &CancellationToken,
 ) {
+    run_with_clock(sink, target, settings, cancel, &SystemClock::new()).await;
+}
+
+/// [`run`] over an explicit clock — the one the failure summaries are timed by.
+pub async fn run_with_clock<C: Clock>(
+    sink: &dyn MotorStatusSink,
+    target: &dyn MotorPollingTarget,
+    settings: &dyn MotorPollingSettings,
+    cancel: &CancellationToken,
+    clock: &C,
+) {
     let Some(device_id) = target.device_id() else {
         return;
     };
 
-    poll_once(sink, target, device_id).await;
+    // Dropped with this call, so a restarted loop starts with no open streak and no remembered
+    // fault.
+    let mut log = MotorPollLog::new();
+    poll_once(sink, target, device_id, &mut log, clock.now_ms()).await;
 
     while !cancel.is_cancelled() {
         let interval = Duration::from_millis(u64::from(settings.motor_polling_interval_ms().max(100)));
@@ -83,13 +100,65 @@ pub async fn run(
             return;
         }
 
-        poll_once(sink, target, device_id).await;
+        poll_once(sink, target, device_id, &mut log, clock.now_ms()).await;
     }
 }
 
-async fn poll_once(sink: &dyn MotorStatusSink, target: &dyn MotorPollingTarget, device_id: u8) {
-    if let Ok(patches) = sink.get_motor_state(device_id).await {
-        target.apply(device_id, patches);
+/// What one running motor loop remembers for the communication log: whether GET_MOTOR_STATE is
+/// currently failing, and which motors are not `Normal`.
+#[derive(Debug, Default)]
+pub struct MotorPollLog {
+    failures: FailureTracker,
+    status: MotorStatusTracker,
+}
+
+impl MotorPollLog {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Forgets open streaks and remembered faults (link or poller restart).
+    pub fn clear(&mut self) {
+        self.failures.clear();
+        self.status.clear();
+    }
+}
+
+/// One poll: GET_MOTOR_STATE, merged into the target, with the outcome and every motor's status
+/// fed to `log` (`acc::comm`). Success is silent; a failing device is reported when it starts,
+/// every 10 minutes while it lasts and when it recovers; a motor is reported only when its status
+/// leaves or returns to `Normal`.
+///
+/// `Ok` with no patches is the service's "no response / not an OK answer" (see
+/// [`MotorStatusSink::get_motor_state`]), so it counts as a failed poll. It is still handed to
+/// the target, exactly as before.
+pub async fn poll_once(
+    sink: &dyn MotorStatusSink,
+    target: &dyn MotorPollingTarget,
+    device_id: u8,
+    log: &mut MotorPollLog,
+    now_ms: u64,
+) {
+    let key = FailureKey::new(device_id, BinaryCommand::GetMotorState.as_u8());
+    match sink.get_motor_state(device_id).await {
+        Ok(patches) => {
+            let failure = patches.is_empty().then_some(Outcome::NoResponse);
+            log.failures
+                .observe(key, failure, CommScope::MotorPoll, now_ms);
+            for patch in &patches {
+                if let Some(status) = &patch.status {
+                    if let Some(event) = log.status.observe(device_id, patch.id, status) {
+                        event.emit();
+                    }
+                }
+            }
+            target.apply(device_id, patches);
+        }
+        Err(_) => {
+            log.failures
+                .observe(key, Some(Outcome::PortError), CommScope::MotorPoll, now_ms);
+        }
     }
 }
 

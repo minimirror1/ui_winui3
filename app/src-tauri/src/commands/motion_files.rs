@@ -29,7 +29,7 @@
 //! mode).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -300,14 +300,36 @@ pub async fn device_pull_motion_file(
     device_id: i32,
     path: String,
 ) -> Result<MotionPullDto, String> {
-    let target = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
-    let _slot = TransferSlot::claim(&state.motion_transfer);
-
+    let started = Instant::now();
+    tracing::info!(target: "acc::comm", dev = device_id, path = %path, "motion pull started");
     // `total_bytes` starts unknown: 0x24 never states a file length (contract §3.1), so the
     // only honest total before EOF is "none" — see [`MotionTransferProgressPayload::total_bytes`].
     let mut progress = TransferProgress::new(device_id, &path, None);
-    progress.emit(&app);
+    let result = pull_motion_file(&app, &state, device_id, path.clone(), &mut progress).await;
+    let end = result.as_ref().map(|dto| TransferEnd {
+        success: dto.success,
+        cancelled: dto.cancelled,
+        outcome: dto.outcome.as_deref(),
+        host_crc32: dto.host_crc32,
+    });
+    log_transfer_end("pull", device_id, &path, &progress, started, end);
+    result
+}
+
+/// [`device_pull_motion_file`]'s body. Every way out of it goes back through the command, which
+/// writes the one summary line; `progress` is the caller's so its counters survive the return.
+async fn pull_motion_file(
+    app: &AppHandle,
+    state: &AppState,
+    device_id: i32,
+    path: String,
+    progress: &mut TransferProgress,
+) -> Result<MotionPullDto, String> {
+    let target = unicast_target(device_id)?;
+    let mut service = live_service(state).await?;
+    let _slot = TransferSlot::claim(&state.motion_transfer);
+
+    progress.emit(app);
 
     let mut bytes: Vec<u8> = Vec::new();
     let mut offset: u32 = 0;
@@ -351,13 +373,13 @@ pub async fn device_pull_motion_file(
                 // only one that can state a ratio of 1 rather than an open-ended byte count.
                 progress.transferred_bytes = bytes.len() as u32;
                 progress.total_bytes = Some(bytes.len() as u32);
-                progress.emit(&app);
+                progress.emit(app);
                 break;
             }
             Ok(false) => {
                 offset = bytes.len() as u32;
                 progress.transferred_bytes = offset;
-                progress.emit(&app);
+                progress.emit(app);
             }
             Err(detail) => return Ok(pull_failure(&path, detail, "pullDeviceError")),
         }
@@ -406,22 +428,51 @@ pub async fn device_push_motion_file(
     path: String,
     bytes: Vec<u8>,
 ) -> Result<MotionPushDto, String> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "acc::comm",
+        dev = device_id,
+        path = %path,
+        bytes = bytes.len(),
+        "motion push started"
+    );
+    let mut progress = TransferProgress::new(device_id, &path, Some(bytes.len() as u32));
+    let result = push_motion_file(&app, &state, device_id, &path, &bytes, &mut progress).await;
+    let end = result.as_ref().map(|dto| TransferEnd {
+        success: dto.success,
+        cancelled: dto.cancelled,
+        outcome: dto.outcome.as_deref(),
+        host_crc32: dto.host_crc32,
+    });
+    log_transfer_end("push", device_id, &path, &progress, started, end);
+    result
+}
+
+/// [`device_push_motion_file`]'s body; see [`pull_motion_file`].
+async fn push_motion_file(
+    app: &AppHandle,
+    state: &AppState,
+    device_id: i32,
+    path: &str,
+    bytes: &[u8],
+    progress: &mut TransferProgress,
+) -> Result<MotionPushDto, String> {
+    let path = path.to_owned();
     // Pre-flight: reject locally, before anything goes on the wire, exactly what
     // CMD_WRITE_FILE_BEGIN would reject on the device anyway (§3.3) — catching it here just
     // saves the round trip and avoids opening a session that will be refused.
-    if let Err(detail) = validate_push_request(&path, &bytes) {
+    if let Err(detail) = validate_push_request(&path, bytes) {
         return Ok(push_failure(&path, 0, detail, "pushValidationFailed"));
     }
 
     let target = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
     let _slot = TransferSlot::claim(&state.motion_transfer);
 
     let total_bytes = bytes.len() as u32;
-    let mut progress = TransferProgress::new(device_id, &path, Some(total_bytes));
-    progress.emit(&app);
+    progress.emit(app);
 
-    let host_crc32 = crc32_iso_hdlc(&bytes);
+    let host_crc32 = crc32_iso_hdlc(bytes);
 
     // Cancelled before BEGIN: nothing has gone on the wire, so the device has no session and no
     // destination file to unwind, and no abort COMMIT is owed.
@@ -535,7 +586,7 @@ pub async fn device_push_motion_file(
 
         offset += slice.len() as u32;
         progress.transferred_bytes = offset;
-        progress.emit(&app);
+        progress.emit(app);
     }
 
     // No cancel check here: every byte is already in the device's buffer, so an abort COMMIT
@@ -638,6 +689,54 @@ impl TransferProgress {
                 retries: self.retries,
             },
         );
+    }
+}
+
+/// What a finished transfer's DTO says, reduced to what the summary line needs.
+struct TransferEnd<'a> {
+    success: bool,
+    cancelled: bool,
+    outcome: Option<&'a str>,
+    host_crc32: u32,
+}
+
+/// The one `acc::comm` line that closes a transfer (the start line is written by the command).
+/// Every return path of a pull or push goes through here, so a transfer cannot end silently.
+///
+/// `info` for a success or a cancel the user asked for, `warn` for anything else. The chunk
+/// frames themselves are `trace` (see `acc_xbee::comm_log::classify`); `retries` counts this
+/// transfer's stop-and-wait retransmissions, `transferred` the bytes the wire moved.
+fn log_transfer_end(
+    kind: &str,
+    device_id: i32,
+    path: &str,
+    progress: &TransferProgress,
+    started: Instant,
+    end: Result<TransferEnd<'_>, &String>,
+) {
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let transferred = progress.transferred_bytes;
+    let retries = progress.retries;
+    match end {
+        Ok(end) => {
+            let outcome = end.outcome.unwrap_or(if end.success { "ok" } else { "failed" });
+            let crc32 = (end.host_crc32 != 0).then(|| format!("{:08x}", end.host_crc32));
+            if end.success || end.cancelled {
+                tracing::info!(
+                    target: "acc::comm", kind, dev = device_id, path = %path, outcome,
+                    transferred, retries, ms, crc32 = crc32.as_deref(), "motion transfer finished"
+                );
+            } else {
+                tracing::warn!(
+                    target: "acc::comm", kind, dev = device_id, path = %path, outcome,
+                    transferred, retries, ms, crc32 = crc32.as_deref(), "motion transfer failed"
+                );
+            }
+        }
+        Err(error) => tracing::warn!(
+            target: "acc::comm", kind, dev = device_id, path = %path, outcome = "error",
+            transferred, retries, ms, error = %error, "motion transfer failed"
+        ),
     }
 }
 

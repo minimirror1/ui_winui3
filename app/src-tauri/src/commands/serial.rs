@@ -106,6 +106,14 @@ pub(crate) async fn connect(
         });
 
         if let Err(err) = opened {
+            tracing::warn!(
+                target: "acc::comm",
+                port = %request.port,
+                baud = request.baud_rate,
+                virtual_mode = request.virtual_mode,
+                error = %err,
+                "serial connect failed"
+            );
             // 이전 연결은 `connect_with` 가 이미 끊었다 — 플래그도 같이 내려서 상태가
             // "연결됨" 인데 쥐고 있는 포트는 없는 상황을 만들지 않는다.
             state
@@ -129,6 +137,12 @@ pub(crate) async fn connect(
             .map_err(|err| err.to_string())
         };
         if let Err(err) = saved {
+            tracing::warn!(
+                target: "acc::comm",
+                port = %request.port,
+                error = %err,
+                "serial connect rolled back: settings could not be saved"
+            );
             session.disconnect();
             state
                 .serial
@@ -147,6 +161,13 @@ pub(crate) async fn connect(
         serial.virtual_mode = request.virtual_mode;
         status_from(&serial)
     };
+    tracing::info!(
+        target: "acc::comm",
+        port = status.port.as_deref().unwrap_or(""),
+        baud = request.baud_rate,
+        virtual_mode = status.virtual_mode,
+        "serial connected"
+    );
     crate::commands::date_override::request_reconcile(state);
 
     crate::lan_web::connection_changed(state);
@@ -168,6 +189,7 @@ pub async fn serial_disconnect(
 /// [`serial_disconnect`]'s body, shared with the LAN web's 연결 끊기.
 pub(crate) async fn disconnect(state: &AppState) -> Result<SerialConnectionStatus, String> {
     state.live_serial.lock().await.disconnect();
+    tracing::info!(target: "acc::comm", "serial disconnected");
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
     serial.connected = false;
@@ -208,6 +230,7 @@ pub(crate) fn handle_link_lost(
     service: &mut LiveService<'_>,
 ) -> SerialConnectionStatus {
     service.disconnect();
+    tracing::warn!(target: "acc::comm", "serial link lost; session closed");
 
     let status = {
         let mut serial = state.serial.lock().expect("serial mutex poisoned");

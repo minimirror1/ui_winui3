@@ -46,6 +46,7 @@ use acc_backend::services::{CancellationToken, ServiceTask, TaskSpawner};
 use acc_backend::sse::{BackendPowerSseService, PowerCommandSink};
 use acc_backend::{TrafficTap, TransportError};
 use tauri::{AppHandle, Emitter, Manager};
+use tracing::Instrument;
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::date_override;
@@ -103,21 +104,26 @@ impl PowerCommandSink for SerialPowerSink {
         packet: Vec<u8>,
     ) -> BoxFuture<'_, Result<(), TransportError>> {
         let app = self.app.clone();
+        // Tags the `acc::comm` line of this POWER_CTRL as the server's, not an operator's.
+        let span = tracing::info_span!("op", actor = "server_sse");
 
-        Box::pin(async move {
-            // The one live connection `serial_connect` holds, same as every other device
-            // command in this app (Phase 27) — a remote POWER_CTRL waits its turn on the port
-            // rather than opening a second handle to it.
-            let target = acc_protocol::parse_unicast_device_id(device_id)
-                .map_err(|err| TransportError::new(err.to_string()))?;
-            let state = app.state::<AppState>();
-            let mut service = live_service(&state).await.map_err(TransportError::new)?;
+        Box::pin(
+            async move {
+                // The one live connection `serial_connect` holds, same as every other device
+                // command in this app (Phase 27) — a remote POWER_CTRL waits its turn on the port
+                // rather than opening a second handle to it.
+                let target = acc_protocol::parse_unicast_device_id(device_id)
+                    .map_err(|err| TransportError::new(err.to_string()))?;
+                let state = app.state::<AppState>();
+                let mut service = live_service(&state).await.map_err(TransportError::new)?;
 
-            service
-                .send_binary_command(target, &packet)
-                .await
-                .map_err(|err| TransportError::new(err.to_string()))
-        })
+                service
+                    .send_binary_command(target, &packet)
+                    .await
+                    .map_err(|err| TransportError::new(err.to_string()))
+            }
+            .instrument(span),
+        )
     }
 }
 
