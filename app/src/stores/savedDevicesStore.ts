@@ -81,7 +81,7 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
     if (!get().loaded) {
       await get().load();
     }
-    const { list: previous, loadError } = get();
+    const { list: previous, loadError, pendingUndo } = get();
     const saved = new Map((previous?.devices ?? []).map((device) => [device.id, device]));
     const next: SavedDeviceDto[] = devices.map((device) => {
       const existing = saved.get(device.id);
@@ -92,7 +92,12 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
       };
     });
 
-    invalidateUndo();
+    // A save that changes nothing keeps the earlier 되돌리기 (also if the write fails); replacing it
+    // with "restore what is already saved" would lose the original list on a second click.
+    const kept = previous && isSameDevices(previous.devices, next) ? pendingUndo : null;
+    if (!kept) {
+      invalidateUndo();
+    }
     set({ saving: true });
     try {
       const list = await savedDevicesSave(next);
@@ -102,7 +107,8 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
       if (loadError !== null) {
         useToastStore.getState().show(message, { variant: "success" });
       } else {
-        showUndoToast(message, previous?.devices ?? null, SAVE_FROM_SCAN_UNDO_TOAST_MS);
+        const restore = kept ? kept.devices : (previous?.devices ?? null);
+        showUndoToast(message, restore, SAVE_FROM_SCAN_UNDO_TOAST_MS);
       }
     } finally {
       set({ saving: false });
@@ -165,6 +171,17 @@ export const useSavedDevicesStore = create<SavedDevicesState>((set, get) => ({
     return { ok: true };
   },
 }));
+
+/** `next` is trimmed like the backend does on write; both lists are in id order. */
+function isSameDevices(saved: SavedDeviceDto[], next: SavedDeviceDto[]) {
+  return (
+    saved.length === next.length &&
+    saved.every(
+      (device, i) =>
+        device.id === next[i].id && device.name === next[i].name.trim() && device.note === next[i].note,
+    )
+  );
+}
 
 /** A success toast with 되돌리기, which puts `devices` back (`null` = back to no list). */
 function showUndoToast(message: string, devices: SavedDeviceDto[] | null, durationMs: number) {

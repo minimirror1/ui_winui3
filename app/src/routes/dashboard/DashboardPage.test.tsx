@@ -510,6 +510,11 @@ describe("DashboardPage", () => {
     fireEvent.click(button);
     expect(saveFromScan).toHaveBeenCalledWith([expect.objectContaining({ id: 1 })]);
 
+    act(() => useSavedDevicesStore.setState({ saving: true }));
+    expect(button).toBeDisabled();
+    act(() => useSavedDevicesStore.setState({ saving: false }));
+    expect(button).toBeEnabled();
+
     act(() => useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 0, total: 3, progress: 0 } }));
     expect(button).toBeDisabled();
   });

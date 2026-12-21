@@ -55,6 +55,7 @@ export default function DashboardRoute() {
   const savedList = useSavedDevicesStore((state) => state.list);
   const savedDevicesLoaded = useSavedDevicesStore((state) => state.loaded);
   const loadError = useSavedDevicesStore((state) => state.loadError);
+  const savingList = useSavedDevicesStore((state) => state.saving);
   const retryState = useMissingDevicesStore((state) => state);
   const hasSavedList = savedList !== null;
   const openHelp = useHelpStore((state) => state.open);
@@ -134,7 +135,7 @@ export default function DashboardRoute() {
         <Button
           variant="outline"
           className="whitespace-nowrap"
-          disabled={order.length === 0 || isScanning}
+          disabled={order.length === 0 || isScanning || savingList}
           onClick={() =>
             void useSavedDevicesStore.getState().saveFromScan(order.map((id) => devices[id]))
           }

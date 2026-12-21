@@ -251,6 +251,44 @@ describe("savedDevicesStore", () => {
       expect(mockSave).not.toHaveBeenCalled();
     });
 
+    it("a repeat save that changes nothing keeps 되돌리기 pointing at the original list", async () => {
+      const written = list({
+        devices: [
+          { id: 1, name: "곰_01_A", note: "1F" },
+          { id: 2, name: "Head", note: null },
+          { id: 3, name: "Device 3", note: null },
+        ],
+      });
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValue(written);
+
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+      await useSavedDevicesStore.getState().saveFromScan(scanned);
+      expect(useToastStore.getState().toasts.filter((t) => t.action)).toHaveLength(1);
+      mockSave.mockClear();
+
+      undoAction().onClick();
+      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices));
+    });
+
+    it("a failed repeat save that would change nothing leaves the earlier 되돌리기 usable", async () => {
+      const written = list({ devices: [{ id: 1, name: "Device 1", note: null }] });
+      useSavedDevicesStore.setState({ list: curated, loaded: true });
+      mockSave.mockResolvedValueOnce(written).mockRejectedValueOnce(new Error("disk full"));
+      await useSavedDevicesStore.getState().saveFromScan([device({ id: 1, name: "Device 1" })]);
+      useSavedDevicesStore.setState({ list: written });
+
+      await expect(
+        useSavedDevicesStore.getState().saveFromScan([device({ id: 1, name: "Device 1" })]),
+      ).rejects.toThrow("disk full");
+      mockSave.mockClear();
+      mockSave.mockResolvedValue(curated);
+
+      undoAction().onClick();
+      await vi.waitFor(() => expect(mockSave).toHaveBeenCalledWith(curated.devices));
+    });
+
     it("two saves in flight leave one 되돌리기, which restores the list from before both", async () => {
       useSavedDevicesStore.setState({ list: curated, loaded: true });
       mockSave.mockResolvedValue(list());
