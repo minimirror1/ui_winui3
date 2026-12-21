@@ -5,6 +5,7 @@
 //! The list is **not** cached in [`AppState`] — the file is the source of truth and is read on
 //! demand; the frontend store (`stores/savedDevicesStore.ts`) caches it for rendering.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,26 @@ pub fn saved_devices_load(state: State<AppState>) -> Result<Option<SavedDeviceLi
 pub fn saved_devices_save(
     state: State<AppState>,
     devices: Vec<SavedDeviceDto>,
+    origin: Option<String>,
+) -> Result<SavedDeviceListDto, String> {
+    let ids = oplog::targets(&devices.iter().map(|device| device.id).collect::<Vec<_>>());
+    let action = if origin.as_deref() == Some("undo") {
+        OpAction::SavedDevicesUndo
+    } else {
+        OpAction::SavedDevicesSave
+    };
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || saved_devices_save_inner(state.clone(), devices),
+        |r| OpEntry::bare(action, &ids).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`saved_devices_save`]'s body, without the history entry.
+fn saved_devices_save_inner(
+    state: State<AppState>,
+    devices: Vec<SavedDeviceDto>,
 ) -> Result<SavedDeviceListDto, String> {
     let devices = devices.into_iter().map(SavedDevice::from).collect();
     let saved = saved_devices::save(&state.saved_devices_file, devices, chrono::Utc::now())
@@ -96,6 +117,16 @@ pub fn saved_devices_save(
 /// Deletes the file. Idempotent.
 #[tauri::command]
 pub fn saved_devices_clear(state: State<AppState>) -> Result<(), String> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || saved_devices_clear_inner(state.clone()),
+        |r| OpEntry::bare(OpAction::SavedDevicesClear, &[]).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`saved_devices_clear`]'s body, without the history entry.
+fn saved_devices_clear_inner(state: State<AppState>) -> Result<(), String> {
     saved_devices::clear(&state.saved_devices_file).map_err(map_error)
 }
 

@@ -1,4 +1,5 @@
 //! The LAN server owns no WebView dependency: commands reach the same live Rust services.
+use crate::oplog::{self, FileOp, FileRef, MotionKind, OpAction, OpActor, OpEntry, OpOutcome};
 use crate::commands::{
     connection_test, date_override, device, files, motion_files, ops, ops::OperatingHoursDayDto,
     power, serial, wallpaper, wallpaper_phone,
@@ -162,6 +163,20 @@ fn override_conflicts(snapshot: &DateOverrideSnapshot, ids: &[i32]) -> Vec<(i32,
         .collect()
 }
 
+/// A JSON answer's `success` flag as an outcome (the phone's schedule save answers a plain object).
+fn value_outcome(answer: &serde_json::Value, code: &str) -> OpOutcome {
+    let message = answer["message"].as_str().unwrap_or("The server did not accept the schedule.");
+    oplog::failed_if(answer["success"].as_bool() != Some(true), code, message)
+}
+
+/// The `error` member of an override edit's answer (`null`, or `{code, …}`) as an outcome.
+fn value_error_outcome(error: &serde_json::Value) -> OpOutcome {
+    if error.is_null() {
+        return OpOutcome::Ok;
+    }
+    OpOutcome::error(error["code"].as_str().unwrap_or("failed"), "The date-override edit was refused.")
+}
+
 /// The week to send a device whose overrides stay: the server's, with the override lines
 /// (`mergeWeeklyWithOverrides`).
 fn merged_week(days: &[OperatingHoursDayDto], lines: &[OverrideLine]) -> Vec<OperatingHoursDayDto> {
@@ -237,37 +252,69 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<Option<DeviceView>, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            if !connection(&state).connected {
-                return Err(CommandError::NotConnected);
-            }
-            let (name, seconds) = match action {
-                MotionAction::Play => ("Play", None),
-                MotionAction::Pause => ("Pause", None),
-                MotionAction::Stop => ("Stop", None),
-                MotionAction::Repeat => ("RepeatPlay", None),
-                MotionAction::Seek { seconds } => ("Seek", Some(seconds)),
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            let log_kind = match action {
+                MotionAction::Play => MotionKind::Play,
+                MotionAction::Pause => MotionKind::Pause,
+                MotionAction::Stop => MotionKind::Stop,
+                MotionAction::Repeat => MotionKind::Repeat,
+                MotionAction::Seek { .. } => MotionKind::Seek,
             };
-            let result = crate::commands::device::motion_control(&state, id, name, seconds).await;
-            let _ = self.0.emit("lan-web://command", serde_json::json!({"actor": actor, "deviceId": id, "action": action.name(), "ok": result.is_ok()}));
-            if let Ok(Some(device)) = &result {
-                let _ = self.0.emit(crate::events::DEVICE_STATUS_CHANGED, device);
-            }
-            result
-                .map(|d| d.map(|d| device_view(&state, d)))
-                .map_err(CommandError::Device)
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    if !connection(&state).connected {
+                        return Err(CommandError::NotConnected);
+                    }
+                    let (name, seconds) = match action {
+                        MotionAction::Play => ("Play", None),
+                        MotionAction::Pause => ("Pause", None),
+                        MotionAction::Stop => ("Stop", None),
+                        MotionAction::Repeat => ("RepeatPlay", None),
+                        MotionAction::Seek { seconds } => ("Seek", Some(seconds)),
+                    };
+                    let result = crate::commands::device::motion_control(&state, id, name, seconds).await;
+                    let _ = self.0.emit("lan-web://command", serde_json::json!({"actor": actor, "deviceId": id, "action": action.name(), "ok": result.is_ok()}));
+                    if let Ok(Some(device)) = &result {
+                        let _ = self.0.emit(crate::events::DEVICE_STATUS_CHANGED, device);
+                    }
+                    result
+                        .map(|d| d.map(|d| device_view(&state, d)))
+                        .map_err(CommandError::Device)
+                },
+                |r| OpEntry::motion(log_kind, &oplog::target(id)).outcome(oplog::lan_outcome(r, |_| OpOutcome::Ok)),
+            )
+            .await
         })
     }
     fn stop_all(&self, actor: Actor) -> BoxFuture<'_, Result<StopAllOutcome, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            let result = stop_all(&state, actor.clone()).await;
-            emit_roster(&self.0, &state);
-            let _ = self.0.emit(
-                "lan-web://command",
-                serde_json::json!({"actor": actor, "action": "stopAll", "ok": result.is_ok()}),
-            );
-            result
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    let result = stop_all(&state, actor.clone()).await;
+                    emit_roster(&self.0, &state);
+                    let _ = self.0.emit(
+                        "lan-web://command",
+                        serde_json::json!({"actor": actor, "action": "stopAll", "ok": result.is_ok()}),
+                    );
+                    result
+                },
+                |r| {
+                    let devices: Vec<i32> = r.as_ref().map_or_else(|_| Vec::new(), |all| all.succeeded.iter().chain(&all.failed).copied().collect());
+                    OpEntry::stop_all(&oplog::targets(&devices)).outcome(oplog::lan_outcome(r, |all| {
+                        oplog::failed_if(!all.failed.is_empty(), "partial", &format!("{} devices did not stop.", all.failed.len()))
+                    }))
+                },
+            )
+            .await
         })
     }
     fn motion_files(&self, id: i32) -> BoxFuture<'_, Result<Vec<MotionFileView>, CommandError>> {
@@ -317,17 +364,26 @@ impl Host for AppHost {
             }))
         })
     }
-    fn relay(&self, id: i32, unlock: Option<bool>) -> RelayView {
-        let state = self.0.state::<AppState>();
-        let dto = match unlock {
-            Some(true) => power::relay_unlock(&state, id),
-            Some(false) => power::relay_lock(&state, id),
-            None => power::relay_state(&state, id),
-        };
-        RelayView {
-            is_unlocked: dto.is_unlocked,
-            seconds_remaining: dto.seconds_remaining,
-        }
+    fn relay(&self, id: i32, unlock: Option<bool>, actor: Actor) -> RelayView {
+        let op_state = self.0.state::<AppState>();
+        let op_actor = self.op_actor(&actor);
+        oplog::track_sync(
+            &op_state,
+            op_actor,
+            || {
+                let state = self.0.state::<AppState>();
+                let dto = match unlock {
+                    Some(true) => power::relay_unlock(&state, id),
+                    Some(false) => power::relay_lock(&state, id),
+                    None => power::relay_state(&state, id),
+                };
+                RelayView {
+                    is_unlocked: dto.is_unlocked,
+                    seconds_remaining: dto.seconds_remaining,
+                }
+            },
+            |_| unlock.map(|unlock| OpEntry::relay(oplog::byte(id), unlock)),
+        )
     }
     fn power(
         &self,
@@ -336,28 +392,40 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<PowerOutcome, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            if !connection(&state).connected {
-                return Err(CommandError::NotConnected);
-            }
-            let outcome = power::power_ctrl(&state, id, if on { "On" } else { "Off" })
-                .await
-                .map_err(CommandError::Device)?;
-            if outcome.success {
-                self.tell_pc(&actor, if on { "powerOn" } else { "powerOff" }, Some(id), true);
-                if let Some(device) = &outcome.device {
-                    let _ = self.0.emit(crate::events::DEVICE_STATUS_CHANGED, device);
-                }
-            }
-            Ok(PowerOutcome {
-                success: outcome.success,
-                error_detail: outcome.error_detail,
-                device: outcome.device.map(|d| device_view(&state, d)),
-                relay: RelayView {
-                    is_unlocked: outcome.relay.is_unlocked,
-                    seconds_remaining: outcome.relay.seconds_remaining,
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    if !connection(&state).connected {
+                        return Err(CommandError::NotConnected);
+                    }
+                    let outcome = power::power_ctrl(&state, id, if on { "On" } else { "Off" })
+                        .await
+                        .map_err(CommandError::Device)?;
+                    if outcome.success {
+                        self.tell_pc(&actor, if on { "powerOn" } else { "powerOff" }, Some(id), true);
+                        if let Some(device) = &outcome.device {
+                            let _ = self.0.emit(crate::events::DEVICE_STATUS_CHANGED, device);
+                        }
+                    }
+                    Ok(PowerOutcome {
+                        success: outcome.success,
+                        error_detail: outcome.error_detail,
+                        device: outcome.device.map(|d| device_view(&state, d)),
+                        relay: RelayView {
+                            is_unlocked: outcome.relay.is_unlocked,
+                            seconds_remaining: outcome.relay.seconds_remaining,
+                        },
+                    })
                 },
-            })
+                |r| OpEntry::power(oplog::byte(id), on).outcome(oplog::lan_outcome(r, |done| {
+                    oplog::failed_if(!done.success, "relay_locked", &done.error_detail)
+                })),
+            )
+            .await
         })
     }
     fn scan(
@@ -367,28 +435,58 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<ScanOutcome, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            if !connection(&state).connected {
-                return Err(CommandError::NotConnected);
-            }
-            let result = device::scan(&self.0, &state, start, end).await;
-            self.tell_pc(&actor, "scan", None, result.is_ok());
-            let result = result.map_err(CommandError::Device)?;
-            if !result.cancelled {
-                emit_roster(&self.0, &state);
-            }
-            Ok(ScanOutcome {
-                devices: result
-                    .devices
-                    .into_iter()
-                    .map(|d| device_view(&state, d))
-                    .collect(),
-                cancelled: result.cancelled,
-            })
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    if !connection(&state).connected {
+                        return Err(CommandError::NotConnected);
+                    }
+                    let result = device::scan(&self.0, &state, start, end).await;
+                    self.tell_pc(&actor, "scan", None, result.is_ok());
+                    let result = result.map_err(CommandError::Device)?;
+                    if !result.cancelled {
+                        emit_roster(&self.0, &state);
+                    }
+                    Ok(ScanOutcome {
+                        devices: result
+                            .devices
+                            .into_iter()
+                            .map(|d| device_view(&state, d))
+                            .collect(),
+                        cancelled: result.cancelled,
+                    })
+                },
+                |r| {
+                    let finished = r.as_ref().ok().filter(|scan| !scan.cancelled);
+                    OpEntry::scan(
+                        oplog::byte(start),
+                        oplog::byte(end),
+                        finished.map(|scan| u32::try_from(scan.devices.len()).unwrap_or(u32::MAX)),
+                    )
+                    .outcome(match r {
+                        Ok(scan) if scan.cancelled => OpOutcome::Cancelled,
+                        other => oplog::lan_outcome(other, |_| OpOutcome::Ok),
+                    })
+                },
+            )
+            .await
         })
     }
-    fn scan_cancel(&self) -> bool {
-        self.0.state::<AppState>().scan_cancel.request_cancel()
+    fn scan_cancel(&self, actor: Actor) -> bool {
+        let op_state = self.0.state::<AppState>();
+        let op_actor = self.op_actor(&actor);
+        oplog::track_sync(
+            &op_state,
+            op_actor,
+            || {
+                self.0.state::<AppState>().scan_cancel.request_cancel()
+            },
+            |_| OpEntry::bare(OpAction::ScanCancel, &[]),
+        )
     }
     fn connection(
         &self,
@@ -396,39 +494,55 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<ConnectionView, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            let result = match action {
-                ConnectionAction::Disconnect => serial::disconnect(&state).await,
-                ConnectionAction::Reconnect => {
-                    // The port, speed and mode this PC last used; choosing a port is PC-only.
-                    let request = {
-                        let serial = state.serial.lock().unwrap();
-                        let settings = state.settings.lock().unwrap();
-                        serial::SerialConnectRequest {
-                            port: serial.port.clone().unwrap_or_else(|| settings.last_com_port.clone()),
-                            baud_rate: serial
-                                .baud_rate
-                                .unwrap_or(u32::try_from(settings.last_baud_rate).unwrap_or(115_200)),
-                            virtual_mode: serial.virtual_mode,
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    let result = match action {
+                        ConnectionAction::Disconnect => serial::disconnect(&state).await,
+                        ConnectionAction::Reconnect => {
+                            // The port, speed and mode this PC last used; choosing a port is PC-only.
+                            let request = {
+                                let serial = state.serial.lock().unwrap();
+                                let settings = state.settings.lock().unwrap();
+                                serial::SerialConnectRequest {
+                                    port: serial.port.clone().unwrap_or_else(|| settings.last_com_port.clone()),
+                                    baud_rate: serial
+                                        .baud_rate
+                                        .unwrap_or(u32::try_from(settings.last_baud_rate).unwrap_or(115_200)),
+                                    virtual_mode: serial.virtual_mode,
+                                }
+                            };
+                            if request.port.trim().is_empty() && !request.virtual_mode {
+                                Err("No COM port has been connected on this PC yet.".to_owned())
+                            } else {
+                                serial::connect(&state, request).await
+                            }
                         }
                     };
-                    if request.port.trim().is_empty() && !request.virtual_mode {
-                        Err("No COM port has been connected on this PC yet.".to_owned())
-                    } else {
-                        serial::connect(&state, request).await
+                    let name = match action {
+                        ConnectionAction::Reconnect => "reconnect",
+                        ConnectionAction::Disconnect => "disconnect",
+                    };
+                    self.tell_pc(&actor, name, None, result.is_ok());
+                    if let Ok(status) = &result {
+                        let _ = self.0.emit(crate::events::SERIAL_CONNECTION_CHANGED, status);
                     }
-                }
-            };
-            let name = match action {
-                ConnectionAction::Reconnect => "reconnect",
-                ConnectionAction::Disconnect => "disconnect",
-            };
-            self.tell_pc(&actor, name, None, result.is_ok());
-            if let Ok(status) = &result {
-                let _ = self.0.emit(crate::events::SERIAL_CONNECTION_CHANGED, status);
-            }
-            result.map_err(CommandError::Device)?;
-            Ok(connection(&state))
+                    result.map_err(CommandError::Device)?;
+                    Ok(connection(&state))
+                },
+                |r| {
+                    let entry = match action {
+                        ConnectionAction::Reconnect => OpEntry::bare(OpAction::SerialReconnect, &[]),
+                        ConnectionAction::Disconnect => OpEntry::bare(OpAction::SerialDisconnect, &[]),
+                    };
+                    entry.outcome(oplog::lan_outcome(r, |_| OpOutcome::Ok))
+                },
+            )
+            .await
         })
     }
     fn schedule_load(&self) -> BoxFuture<'_, serde_json::Value> {
@@ -439,14 +553,24 @@ impl Host for AppHost {
     }
     fn schedule_save(&self, days: Vec<WeekDay>, actor: Actor) -> BoxFuture<'_, serde_json::Value> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            let result = ops::push_to_server(&state, day_dtos(&days)).await;
-            let ok = result.as_ref().is_ok_and(|r| r.success);
-            self.tell_pc(&actor, "scheduleSave", None, ok);
-            match result {
-                Ok(answer) => serde_json::to_value(answer).unwrap_or_default(),
-                Err(message) => serde_json::json!({"success": false, "fromCache": false, "code": null, "message": message, "schedule": null}),
-            }
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    let result = ops::push_to_server(&state, day_dtos(&days)).await;
+                    let ok = result.as_ref().is_ok_and(|r| r.success);
+                    self.tell_pc(&actor, "scheduleSave", None, ok);
+                    match result {
+                        Ok(answer) => serde_json::to_value(answer).unwrap_or_default(),
+                        Err(message) => serde_json::json!({"success": false, "fromCache": false, "code": null, "message": message, "schedule": null}),
+                    }
+                },
+                |answer| OpEntry::bare(OpAction::OpsServerSave, &[]).outcome(value_outcome(answer, answer["code"].as_str().unwrap_or("failed"))),
+            )
+            .await
         })
     }
     fn schedule_compare(
@@ -475,80 +599,100 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<SendOutcome, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            if !connection(&state).connected {
-                return Err(CommandError::NotConnected);
-            }
-            let (start, end) = (start.min(end), start.max(end));
-            let ids: Vec<i32> = (start..=end).collect();
-            let conflicts = override_conflicts(&date_override::web_snapshot(&state), &ids);
-            let Some(choice) = choice.or(conflicts.is_empty().then_some(ConflictChoice::KeepOverrides)) else {
-                let devices: Vec<_> = conflicts
-                    .iter()
-                    .map(|(id, lines)| serde_json::json!({"deviceId": id, "lines": lines}))
-                    .collect();
-                return Ok(SendOutcome::Conflict { devices: devices.into() });
-            };
-            let weekly = day_dtos(&days);
-            let merged = if choice == ConflictChoice::KeepOverrides {
-                conflicts
-                    .iter()
-                    .map(|(id, lines)| (*id, merged_week(&weekly, lines)))
-                    .collect()
-            } else {
-                std::collections::HashMap::new()
-            };
-            let total = end - start + 1;
-            let mut results = Vec::new();
-            for (from, to, week) in send_runs(start, end, &weekly, &merged) {
-                let offset = results.len() as i32;
-                let sent = ops::operator_range_send(&state, from, to, &week, |done, _| {
-                    progress(&state, "send", offset + done, total)
-                })
-                .await
-                .map_err(CommandError::Device)?;
-                results.extend(sent);
-            }
-            // Tell the engine what was chosen, for the conflicting devices the send reached.
-            let reached: Vec<u8> = conflicts
-                .iter()
-                .filter(|(id, _)| results.iter().any(|r| r.device_id == *id && r.success))
-                .filter_map(|(id, _)| u8::try_from(*id).ok())
-                .collect();
-            if !reached.is_empty() {
-                let override_ids: Vec<String> = conflicts
-                    .iter()
-                    .filter(|(id, _)| u8::try_from(*id).is_ok_and(|id| reached.contains(&id)))
-                    .flat_map(|(_, lines)| lines.iter().map(|l| l.override_id.clone()))
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                let core_days: Vec<_> = weekly
-                    .iter()
-                    .map(acc_protocol::operating_hours::OperatingHoursDay::from)
-                    .collect();
-                if let Some(week) = week_from_days(&core_days) {
-                    let core_choice = match choice {
-                        ConflictChoice::KeepOverrides => CoreChoice::KeepOverrides,
-                        ConflictChoice::OverwriteExclude => CoreChoice::OverwriteExclude,
-                    };
-                    if let Some(error) = date_override::web_resolve_conflict(
-                        &self.0,
-                        &state,
-                        core_choice,
-                        &reached,
-                        &override_ids,
-                        &week,
-                        &audit_actor(&actor),
-                    ) {
-                        tracing::warn!(?error, "lan-web: date-override conflict answer refused");
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    if !connection(&state).connected {
+                        return Err(CommandError::NotConnected);
                     }
-                }
-            }
-            self.tell_pc(&actor, "scheduleSend", None, results.iter().all(|r| r.success));
-            Ok(SendOutcome::Sent {
-                results: serde_json::to_value(results).unwrap_or_default(),
-            })
+                    let (start, end) = (start.min(end), start.max(end));
+                    let ids: Vec<i32> = (start..=end).collect();
+                    let conflicts = override_conflicts(&date_override::web_snapshot(&state), &ids);
+                    let Some(choice) = choice.or(conflicts.is_empty().then_some(ConflictChoice::KeepOverrides)) else {
+                        let devices: Vec<_> = conflicts
+                            .iter()
+                            .map(|(id, lines)| serde_json::json!({"deviceId": id, "lines": lines}))
+                            .collect();
+                        return Ok(SendOutcome::Conflict { devices: devices.into() });
+                    };
+                    let weekly = day_dtos(&days);
+                    let merged = if choice == ConflictChoice::KeepOverrides {
+                        conflicts
+                            .iter()
+                            .map(|(id, lines)| (*id, merged_week(&weekly, lines)))
+                            .collect()
+                    } else {
+                        std::collections::HashMap::new()
+                    };
+                    let total = end - start + 1;
+                    let mut results = Vec::new();
+                    for (from, to, week) in send_runs(start, end, &weekly, &merged) {
+                        let offset = results.len() as i32;
+                        let sent = ops::operator_range_send(&state, from, to, &week, |done, _| {
+                            progress(&state, "send", offset + done, total)
+                        })
+                        .await
+                        .map_err(CommandError::Device)?;
+                        results.extend(sent);
+                    }
+                    // Tell the engine what was chosen, for the conflicting devices the send reached.
+                    let reached: Vec<u8> = conflicts
+                        .iter()
+                        .filter(|(id, _)| results.iter().any(|r| r.device_id == *id && r.success))
+                        .filter_map(|(id, _)| u8::try_from(*id).ok())
+                        .collect();
+                    if !reached.is_empty() {
+                        let override_ids: Vec<String> = conflicts
+                            .iter()
+                            .filter(|(id, _)| u8::try_from(*id).is_ok_and(|id| reached.contains(&id)))
+                            .flat_map(|(_, lines)| lines.iter().map(|l| l.override_id.clone()))
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .into_iter()
+                            .collect();
+                        let core_days: Vec<_> = weekly
+                            .iter()
+                            .map(acc_protocol::operating_hours::OperatingHoursDay::from)
+                            .collect();
+                        if let Some(week) = week_from_days(&core_days) {
+                            let core_choice = match choice {
+                                ConflictChoice::KeepOverrides => CoreChoice::KeepOverrides,
+                                ConflictChoice::OverwriteExclude => CoreChoice::OverwriteExclude,
+                            };
+                            if let Some(error) = date_override::web_resolve_conflict(
+                                &self.0,
+                                &state,
+                                core_choice,
+                                &reached,
+                                &override_ids,
+                                &week,
+                                &audit_actor(&actor),
+                            ) {
+                                tracing::warn!(?error, "lan-web: date-override conflict answer refused");
+                            }
+                        }
+                    }
+                    self.tell_pc(&actor, "scheduleSend", None, results.iter().all(|r| r.success));
+                    Ok(SendOutcome::Sent {
+                        results: serde_json::to_value(results).unwrap_or_default(),
+                    })
+                },
+                |r| match r {
+                    Ok(SendOutcome::Conflict { .. }) => None,
+                    Ok(SendOutcome::Sent { results }) => Some(
+                        OpEntry::operating_hours(OpAction::OpsSendRange, &oplog::range(start, end)).outcome(oplog::batch(
+                            results.as_array().into_iter().flatten().map(|sent| sent["success"].as_bool() == Some(true)),
+                        )),
+                    ),
+                    Err(error) => Some(
+                        OpEntry::operating_hours(OpAction::OpsSendRange, &oplog::range(start, end)).outcome(oplog::lan_error(error)),
+                    ),
+                },
+            )
+            .await
         })
     }
     fn overrides(&self) -> serde_json::Value {
@@ -556,21 +700,39 @@ impl Host for AppHost {
         serde_json::to_value(date_override::web_snapshot(&state)).unwrap_or_default()
     }
     fn override_edit(&self, edit: OverrideEdit, actor: Actor) -> serde_json::Value {
-        let state = self.0.state::<AppState>();
-        let action = match &edit {
-            OverrideEdit::Upsert { .. } => "overrideSave",
-            OverrideEdit::Delete { .. } => "overrideDelete",
-            OverrideEdit::SetEnabled { .. } => "overrideEnable",
-            OverrideEdit::Reconcile => "overrideReconcile",
+        let op_state = self.0.state::<AppState>();
+        let op_actor = self.op_actor(&actor);
+        let (log_action, log_id) = match &edit {
+            OverrideEdit::Upsert { .. } => (OpAction::DateOverrideUpsert, None),
+            OverrideEdit::Delete { id } => (OpAction::DateOverrideDelete, Some(id.clone())),
+            OverrideEdit::SetEnabled { id, .. } => (OpAction::DateOverrideEnable, Some(id.clone())),
+            OverrideEdit::Reconcile => (OpAction::DateOverrideReconcileNow, None),
         };
-        match date_override::web_edit(&self.0, &state, edit, &audit_actor(&actor)) {
-            Ok(result) => {
-                self.tell_pc(&actor, action, None, result.error.is_none());
-                serde_json::to_value(result).unwrap_or_default()
-            }
-            // The phone sent something that is not a `DateOverrideInput`.
-            Err(message) => serde_json::json!({"id": null, "error": {"code": "invalidInput", "message": message}}),
-        }
+        oplog::track_sync(
+            &op_state,
+            op_actor,
+            || {
+                let state = self.0.state::<AppState>();
+                let action = match &edit {
+                    OverrideEdit::Upsert { .. } => "overrideSave",
+                    OverrideEdit::Delete { .. } => "overrideDelete",
+                    OverrideEdit::SetEnabled { .. } => "overrideEnable",
+                    OverrideEdit::Reconcile => "overrideReconcile",
+                };
+                match date_override::web_edit(&self.0, &state, edit, &audit_actor(&actor)) {
+                    Ok(result) => {
+                        self.tell_pc(&actor, action, None, result.error.is_none());
+                        serde_json::to_value(result).unwrap_or_default()
+                    }
+                    // The phone sent something that is not a `DateOverrideInput`.
+                    Err(message) => serde_json::json!({"id": null, "error": {"code": "invalidInput", "message": message}}),
+                }
+            },
+            |answer| {
+                oplog::date_override_entry(log_action, log_id.as_deref().or(answer["id"].as_str()))
+                    .outcome(value_error_outcome(&answer["error"]))
+            },
+        )
     }
     fn store_status(&self) -> serde_json::Value {
         let state = self.0.state::<AppState>();
@@ -587,14 +749,30 @@ impl Host for AppHost {
             "servicesRunning": services_running,
         })
     }
-    fn store_test(&self) -> BoxFuture<'_, Result<serde_json::Value, CommandError>> {
+    fn store_test(&self, actor: Actor) -> BoxFuture<'_, Result<serde_json::Value, CommandError>> {
         Box::pin(async move {
-            let state = self.0.state::<AppState>();
-            // Saved settings only: no key or token travels over the LAN.
-            let report = connection_test::run(&state, None, |_| {})
-                .await
-                .map_err(CommandError::Device)?;
-            Ok(serde_json::to_value(report).unwrap_or_default())
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let state = self.0.state::<AppState>();
+                    // Saved settings only: no key or token travels over the LAN.
+                    let report = connection_test::run(&state, None, |_| {})
+                        .await
+                        .map_err(CommandError::Device)?;
+                    Ok(serde_json::to_value(report).unwrap_or_default())
+                },
+                |r| OpEntry::bare(OpAction::BackendConnectionTest, &[]).outcome(oplog::lan_outcome(r, |report| {
+                    match report["overall"].as_str().map(str::to_ascii_lowercase).as_deref() {
+                        Some("cancelled") => OpOutcome::Cancelled,
+                        Some("fail") => OpOutcome::error("test_failed", "The connection test failed."),
+                        _ => OpOutcome::Ok,
+                    }
+                })),
+            )
+            .await
         })
     }
 
@@ -634,24 +812,47 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<FileSaveOutcome, CommandError>> {
         Box::pin(async move {
-            // A fresh read: the version check and the save token the PC's guard demands.
-            let (fresh, token) = self.read_text(id, path.clone()).await?;
-            let Some(token) = token.filter(|_| !fresh.save_blocked) else {
-                return Ok(FileSaveOutcome::Blocked { outcome: fresh.outcome });
-            };
-            let current_hash = acc_lan_web::device_files::content_hash(&fresh.content);
-            if current_hash != expected_hash {
-                return Ok(FileSaveOutcome::Conflict { current_hash });
-            }
-            let saved = files::device_save_file(self.0.state(), id, path, content, token)
-                .await
-                .map_err(CommandError::Device)?;
-            self.tell_pc(&actor, "fileSave", Some(id), saved.success);
-            Ok(FileSaveOutcome::Done {
-                success: saved.success,
-                outcome: saved.outcome.unwrap_or_default(),
-                detail: saved.error_detail,
-            })
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            let log_path = path.clone();
+            let log_bytes = content.len() as u64;
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    // A fresh read: the version check and the save token the PC's guard demands.
+                    let (fresh, token) = self.read_text(id, path.clone()).await?;
+                    let Some(token) = token.filter(|_| !fresh.save_blocked) else {
+                        return Ok(FileSaveOutcome::Blocked { outcome: fresh.outcome });
+                    };
+                    let current_hash = acc_lan_web::device_files::content_hash(&fresh.content);
+                    if current_hash != expected_hash {
+                        return Ok(FileSaveOutcome::Conflict { current_hash });
+                    }
+                    let saved = files::device_save_file_inner(self.0.state(), id, path, content, token)
+                        .await
+                        .map_err(CommandError::Device)?;
+                    self.tell_pc(&actor, "fileSave", Some(id), saved.success);
+                    Ok(FileSaveOutcome::Done {
+                        success: saved.success,
+                        outcome: saved.outcome.unwrap_or_default(),
+                        detail: saved.error_detail,
+                    })
+                },
+                |r| OpEntry::file(
+                    FileOp::Save,
+                    oplog::byte(id),
+                    Some(FileRef { path: &log_path, bytes: Some(log_bytes), crc32: None }),
+                )
+                .outcome(oplog::lan_outcome(r, |saved| match saved {
+                    FileSaveOutcome::Done { success, outcome, detail } => {
+                        oplog::failed_if(!success, if outcome.is_empty() { "save_failed" } else { outcome }, detail)
+                    }
+                    FileSaveOutcome::Conflict { .. } => OpOutcome::error("conflict", "The device copy changed after the phone read it."),
+                    FileSaveOutcome::Blocked { outcome } => OpOutcome::error(if outcome.is_empty() { "blocked" } else { outcome }, "The fresh read was truncated or failed."),
+                })),
+            )
+            .await
         })
     }
     fn transfer_active(&self) -> bool {
@@ -665,27 +866,55 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>> {
         Box::pin(async move {
-            if !connection(&self.0.state::<AppState>()).connected {
-                return Err(CommandError::NotConnected);
-            }
-            // The PC's own push: pre-flight checks, chunks, CRC32, abort COMMIT on give-up/cancel,
-            // and `motion://transfer-progress` (relayed to phones as `transfer`).
-            let pushed = motion_files::device_push_motion_file(self.0.clone(), self.0.state(), id, path, bytes)
-                .await
-                .map_err(CommandError::Device)?;
-            self.tell_pc(&actor, "motionUpload", Some(id), pushed.success);
-            Ok(MotionUploadOutcome {
-                success: pushed.success,
-                cancelled: pushed.cancelled,
-                matched: pushed.matched,
-                outcome: pushed.outcome.unwrap_or_default(),
-                detail: pushed.error_detail,
-                path: pushed.path,
-            })
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            let log_path = path.clone();
+            let log_bytes = bytes.len() as u64;
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    if !connection(&self.0.state::<AppState>()).connected {
+                        return Err(CommandError::NotConnected);
+                    }
+                    // The PC's own push: pre-flight checks, chunks, CRC32, abort COMMIT on give-up/cancel,
+                    // and `motion://transfer-progress` (relayed to phones as `transfer`).
+                    let pushed = motion_files::device_push_motion_file_inner(self.0.clone(), self.0.state(), id, path, bytes)
+                        .await
+                        .map_err(CommandError::Device)?;
+                    self.tell_pc(&actor, "motionUpload", Some(id), pushed.success);
+                    Ok(MotionUploadOutcome {
+                        success: pushed.success,
+                        cancelled: pushed.cancelled,
+                        matched: pushed.matched,
+                        outcome: pushed.outcome.unwrap_or_default(),
+                        detail: pushed.error_detail,
+                        path: pushed.path,
+                    })
+                },
+                |r| OpEntry::file(
+                    FileOp::Upload,
+                    oplog::byte(id),
+                    Some(FileRef { path: &log_path, bytes: Some(log_bytes), crc32: None }),
+                )
+                .outcome(oplog::lan_outcome(r, |pushed| {
+                    oplog::transfer_outcome(pushed.success, pushed.cancelled, Some(&pushed.outcome).filter(|o| !o.is_empty()).map(String::as_str), &pushed.detail)
+                })),
+            )
+            .await
         })
     }
-    fn motion_cancel(&self) -> bool {
-        motion_files::device_cancel_motion_transfer(self.0.state()).cancelled
+    fn motion_cancel(&self, actor: Actor) -> bool {
+        let op_state = self.0.state::<AppState>();
+        let op_actor = self.op_actor(&actor);
+        oplog::track_sync(
+            &op_state,
+            op_actor,
+            || {
+                motion_files::device_cancel_motion_transfer_inner(self.0.state()).cancelled
+            },
+            |_| OpEntry::bare(OpAction::MotionFileCancel, &[]),
+        )
     }
     fn wallpaper(&self) -> BoxFuture<'_, Result<serde_json::Value, String>> {
         Box::pin(self.wallpaper_run(|_, service| Ok(service.status())))
@@ -693,10 +922,16 @@ impl Host for AppHost {
     fn wallpaper_apply(
         &self,
         photos: Vec<(Bytes, acc_wallpaper::collage::Crop)>,
-        _actor: Actor,
+        actor: Actor,
     ) -> BoxFuture<'_, Result<serde_json::Value, String>> {
         let app = self.0.clone();
         Box::pin(async move {
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
             let dir = wallpaper::storage_dir(&app)?;
             blocking(move || {
                 let slots: Vec<(&[u8], acc_wallpaper::collage::Crop)> =
@@ -711,6 +946,10 @@ impl Host for AppHost {
                 }))
             })
             .await
+                },
+                |r| OpEntry::bare(OpAction::WallpaperApply, &[]).outcome(oplog::outcome(r, |_| OpOutcome::Ok)),
+            )
+            .await
         })
     }
     fn wallpaper_fit(
@@ -719,20 +958,40 @@ impl Host for AppHost {
         actor: Actor,
     ) -> BoxFuture<'_, Result<serde_json::Value, String>> {
         Box::pin(async move {
-            let result = self
-                .wallpaper_run(move |_, service| service.set_fit_mode(fit).map(|()| service.status()))
-                .await;
-            self.tell_pc(&actor, "wallpaperFit", None, result.is_ok());
-            result
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let result = self
+                        .wallpaper_run(move |_, service| service.set_fit_mode(fit).map(|()| service.status()))
+                        .await;
+                    self.tell_pc(&actor, "wallpaperFit", None, result.is_ok());
+                    result
+                },
+                |r| OpEntry::bare(OpAction::WallpaperSetFitMode, &[]).outcome(oplog::outcome(r, |_| OpOutcome::Ok)),
+            )
+            .await
         })
     }
     fn wallpaper_restore(&self, actor: Actor) -> BoxFuture<'_, Result<serde_json::Value, String>> {
         Box::pin(async move {
-            let result = self
-                .wallpaper_run(|_, service| service.restore_previous().map(|()| service.status()))
-                .await;
-            self.tell_pc(&actor, "wallpaperRestore", None, result.is_ok());
-            result
+            let op_state = self.0.state::<AppState>();
+            let op_actor = self.op_actor(&actor);
+            oplog::track(
+                &op_state,
+                op_actor,
+                async {
+                    let result = self
+                        .wallpaper_run(|_, service| service.restore_previous().map(|()| service.status()))
+                        .await;
+                    self.tell_pc(&actor, "wallpaperRestore", None, result.is_ok());
+                    result
+                },
+                |r| OpEntry::bare(OpAction::WallpaperRestorePrevious, &[]).outcome(oplog::outcome(r, |_| OpOutcome::Ok)),
+            )
+            .await
         })
     }
 }
@@ -741,12 +1000,29 @@ impl Host for AppHost {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    tauri::async_runtime::spawn_blocking(oplog::with_current_span(work))
         .await
         .map_err(|e| e.to_string())?
 }
 
 impl AppHost {
+    /// The history's actor for a command: a phone's role, label and public session id come with the
+    /// command, its client address from the session list (`unknown` once the session is gone).
+    fn op_actor(&self, actor: &Actor) -> OpActor {
+        let ip = match actor {
+            Actor::Web { session_id, .. } => self.0.try_state::<LanWeb>().and_then(|web| {
+                web.0
+                    .accounts
+                    .sessions()
+                    .into_iter()
+                    .find(|session| &session.id == session_id)
+                    .map(|session| session.client_ip.to_string())
+            }),
+            Actor::Pc => None,
+        };
+        oplog::lan_actor(actor, ip)
+    }
+
     /// `device_get_files` for the size, then `device_get_file`: the content, the PC's truncation
     /// verdict and the save token (`None` when saving is blocked).
     async fn read_text(&self, id: i32, path: String) -> Result<(FileText, Option<String>), CommandError> {
@@ -852,6 +1128,26 @@ pub async fn device_stop_all(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<StopAllOutcome, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_stop_all_inner(app.clone(), state.clone()),
+        |r| {
+            let (reached, missed) = r.as_ref().map_or((&[][..], &[][..]), |all| (&all.succeeded[..], &all.failed[..]));
+            let devices: Vec<i32> = reached.iter().chain(missed).copied().collect();
+            OpEntry::stop_all(&oplog::targets(&devices)).outcome(oplog::outcome(r, |all| {
+                oplog::failed_if(!all.failed.is_empty(), "partial", &format!("{} devices did not stop.", all.failed.len()))
+            }))
+        },
+    )
+    .await
+}
+
+/// [`device_stop_all`]'s body, without the history entry.
+async fn device_stop_all_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<StopAllOutcome, String> {
     let result = stop_all(&state, Actor::Pc)
         .await
         .map_err(|e| e.to_string())?;
@@ -907,13 +1203,39 @@ pub fn lan_web_status(web: State<LanWeb>) -> serde_json::Value {
     serde_json::json!({"status": status, "settings": settings, "auth": {"staff": web.0.accounts.secret_info(Role::Staff), "admin": web.0.accounts.secret_info(Role::Admin)}, "adapters": web.0.adapters(), "firewall": web.0.firewall(), "peers": web.0.peers(), "lockouts": web.0.accounts.lockouts(), "audit": web.0.accounts.audit_tail(50), "urls": {"primary": primary, "ip": ip}, "qr": {"primarySvg": Service::qr_svg(&primary), "ipSvg": ip_qr}, "wallpaperQr": "independent"})
 }
 #[tauri::command]
-pub async fn lan_web_set_enabled(web: State<'_, LanWeb>, enabled: bool) -> Result<Status, String> {
+pub async fn lan_web_set_enabled(web: State<'_, LanWeb>, enabled: bool, app_state: State<'_, AppState>) -> Result<Status, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        lan_web_set_enabled_inner(web.clone(), enabled),
+        |r| OpEntry::toggle(OpAction::LanWebEnable, enabled).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`lan_web_set_enabled`]'s body, without the history entry.
+async fn lan_web_set_enabled_inner(web: State<'_, LanWeb>, enabled: bool) -> Result<Status, String> {
     let mut settings = web.0.settings();
     settings.enabled = enabled;
     web.0.configure(settings).await
 }
 #[tauri::command]
 pub async fn lan_web_configure(
+    web: State<'_, LanWeb>,
+    settings: Settings,
+    app_state: State<'_, AppState>,
+) -> Result<Status, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        lan_web_configure_inner(web.clone(), settings),
+        |r| OpEntry::bare(OpAction::LanWebConfigure, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`lan_web_configure`]'s body, without the history entry.
+async fn lan_web_configure_inner(
     web: State<'_, LanWeb>,
     settings: Settings,
 ) -> Result<Status, String> {
@@ -933,6 +1255,22 @@ pub async fn lan_web_set_password(
     web: State<'_, LanWeb>,
     role: Role,
     secret: String,
+    app_state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        lan_web_set_password_inner(web.clone(), role, secret),
+        |r| OpEntry::lan_web_password_set().outcome(oplog::code_only(r)),
+    )
+    .await
+}
+
+/// [`lan_web_set_password`]'s body, without the history entry.
+async fn lan_web_set_password_inner(
+    web: State<'_, LanWeb>,
+    role: Role,
+    secret: String,
 ) -> Result<serde_json::Value, String> {
     let accounts = web.0.accounts.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -949,7 +1287,17 @@ pub fn lan_web_sessions(web: State<LanWeb>) -> Vec<acc_lan_web::Session> {
     web.0.accounts.sessions()
 }
 #[tauri::command]
-pub fn lan_web_end_session(web: State<LanWeb>, id: Option<String>) {
+pub fn lan_web_end_session(web: State<LanWeb>, id: Option<String>, app_state: State<'_, AppState>) {
+    oplog::track_sync(
+        &app_state,
+        OpActor::Desktop,
+        || lan_web_end_session_inner(web.clone(), id),
+        |_| OpEntry::bare(OpAction::LanWebSessionEnd, &[]),
+    )
+}
+
+/// [`lan_web_end_session`]'s body, without the history entry.
+fn lan_web_end_session_inner(web: State<LanWeb>, id: Option<String>) {
     if let Some(id) = id {
         web.0.accounts.end_session(&id, Some("pc"));
     } else {
@@ -960,6 +1308,21 @@ pub fn lan_web_end_session(web: State<LanWeb>, id: Option<String>) {
 }
 #[tauri::command]
 pub async fn lan_web_firewall(
+    web: State<'_, LanWeb>,
+    allow: bool,
+    app_state: State<'_, AppState>,
+) -> Result<acc_winperm::Firewall, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        lan_web_firewall_inner(web.clone(), allow),
+        |r| allow.then(|| OpEntry::bare(OpAction::LanWebFirewallAllow, &[]).outcome(oplog::plain(r))),
+    )
+    .await
+}
+
+/// [`lan_web_firewall`]'s body, without the history entry.
+async fn lan_web_firewall_inner(
     web: State<'_, LanWeb>,
     allow: bool,
 ) -> Result<acc_winperm::Firewall, String> {
@@ -980,7 +1343,17 @@ pub async fn lan_web_probe_pc_number(
     Ok(serde_json::json!({"free": free, "conflict": conflict, "suggested": suggested}))
 }
 #[tauri::command]
-pub fn lan_web_clear_lockout(web: State<LanWeb>, ip: std::net::IpAddr, role: Role) -> bool {
+pub fn lan_web_clear_lockout(web: State<LanWeb>, ip: std::net::IpAddr, role: Role, app_state: State<'_, AppState>) -> bool {
+    oplog::track_sync(
+        &app_state,
+        OpActor::Desktop,
+        || lan_web_clear_lockout_inner(web.clone(), ip, role),
+        |_| OpEntry::bare(OpAction::LanWebLockoutClear, &[]),
+    )
+}
+
+/// [`lan_web_clear_lockout`]'s body, without the history entry.
+fn lan_web_clear_lockout_inner(web: State<LanWeb>, ip: std::net::IpAddr, role: Role) -> bool {
     web.0.accounts.clear_lockout(ip, role)
 }
 #[tauri::command]

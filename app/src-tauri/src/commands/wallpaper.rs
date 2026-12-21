@@ -4,6 +4,8 @@
 //! Every change answers with the new [`WallpaperStatusDto`], so the card never has to guess. Errors
 //! start with a stable `WALLPAPER_…:` code (`acc_wallpaper::WallpaperError`).
 
+use crate::state::AppState;
+use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
@@ -166,7 +168,7 @@ where
     F: FnOnce(&WallpaperService<SystemDesktop>) -> Result<(), WallpaperError> + Send + 'static,
 {
     let dir = storage_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(oplog::with_current_span(move || {
         with_service(dir, |service| {
             action(service).map_err(|err| {
                 tracing::warn!(error = %err, "wallpaper: change failed");
@@ -174,7 +176,7 @@ where
             })?;
             Ok(service.status().into())
         })
-    })
+    }))
     .await
     .map_err(|err| err.to_string())?
 }
@@ -190,6 +192,22 @@ pub async fn wallpaper_set_from_file(
     path: String,
     fit: WallpaperFitModeDto,
 ) -> Result<WallpaperStatusDto, String> {
+    let state = app.state::<AppState>();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        wallpaper_set_from_file_inner(app.clone(), path, fit),
+        |r| OpEntry::bare(OpAction::WallpaperSetFromFile, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_set_from_file`]'s body, without the history entry.
+async fn wallpaper_set_from_file_inner(
+    app: AppHandle,
+    path: String,
+    fit: WallpaperFitModeDto,
+) -> Result<WallpaperStatusDto, String> {
     run(app, move |service| {
         service.set_from_file(path.as_ref(), fit.into(), Local::now())
     })
@@ -201,11 +219,38 @@ pub async fn wallpaper_set_fit_mode(
     app: AppHandle,
     fit: WallpaperFitModeDto,
 ) -> Result<WallpaperStatusDto, String> {
+    let state = app.state::<AppState>();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        wallpaper_set_fit_mode_inner(app.clone(), fit),
+        |r| OpEntry::bare(OpAction::WallpaperSetFitMode, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_set_fit_mode`]'s body, without the history entry.
+async fn wallpaper_set_fit_mode_inner(
+    app: AppHandle,
+    fit: WallpaperFitModeDto,
+) -> Result<WallpaperStatusDto, String> {
     run(app, move |service| service.set_fit_mode(fit.into())).await
 }
 
 #[tauri::command]
 pub async fn wallpaper_restore_previous(app: AppHandle) -> Result<WallpaperStatusDto, String> {
+    let state = app.state::<AppState>();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        wallpaper_restore_previous_inner(app.clone()),
+        |r| OpEntry::bare(OpAction::WallpaperRestorePrevious, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_restore_previous`]'s body, without the history entry.
+async fn wallpaper_restore_previous_inner(app: AppHandle) -> Result<WallpaperStatusDto, String> {
     run(app, |service| service.restore_previous()).await
 }
 

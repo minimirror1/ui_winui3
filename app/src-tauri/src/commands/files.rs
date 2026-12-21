@@ -17,6 +17,7 @@
 //! HTML `<textarea>` 의 value 는 사양상 LF 로 정규화되어 올라오므로, 장치가 쓰는 CRLF 로
 //! 되돌리는 일을 프런트엔드에 맡길 수 없다 — VERIFY_FILE 비교가 줄바꿈 때문에 어긋난다.
 
+use crate::oplog::{self, OpActor, OpEntry, FileOp, FileRef};
 use std::sync::MutexGuard;
 
 use serde::Serialize;
@@ -259,6 +260,34 @@ pub async fn device_save_file(
     content: String,
     save_token: String,
 ) -> Result<SaveFileDto, String> {
+    let log_path = path.clone();
+    let log_bytes = content.len() as u64;
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_save_file_inner(state.clone(), device_id, path, content, save_token),
+        |r| {
+            OpEntry::file(
+                FileOp::Save,
+                oplog::byte(device_id),
+                Some(FileRef { path: &log_path, bytes: Some(log_bytes), crc32: None }),
+            )
+            .outcome(oplog::outcome(r, |dto| {
+                oplog::failed_if(!dto.success, dto.outcome.as_deref().unwrap_or("save_failed"), &dto.error_detail)
+            }))
+        },
+    )
+    .await
+}
+
+/// [`device_save_file`]'s body, without the history entry.
+pub(crate) async fn device_save_file_inner(
+    state: State<'_, AppState>,
+    device_id: i32,
+    path: String,
+    content: String,
+    save_token: String,
+) -> Result<SaveFileDto, String> {
     // 토큰 검사는 장치에 아무것도 보내기 전에. `MutexGuard` 는 `Send` 가 아니므로 `.await`
     // 앞에서 반드시 풀려야 한다 — 그래서 결과만 꺼내고 가드는 이 문장에서 버린다.
     let authorized = guard(&state).authorize(device_id, &path, &save_token);
@@ -297,6 +326,33 @@ pub async fn device_save_file(
 /// editor's content already matches the device.
 #[tauri::command]
 pub async fn device_verify_file(
+    state: State<'_, AppState>,
+    device_id: i32,
+    path: String,
+    content: String,
+) -> Result<VerifyFileDto, String> {
+    let log_path = path.clone();
+    let log_bytes = content.len() as u64;
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_verify_file_inner(state.clone(), device_id, path, content),
+        |r| {
+            OpEntry::file(
+                FileOp::Verify,
+                oplog::byte(device_id),
+                Some(FileRef { path: &log_path, bytes: Some(log_bytes), crc32: None }),
+            )
+            .outcome(oplog::outcome(r, |dto| {
+                oplog::failed_if(!dto.success, dto.outcome.as_deref().unwrap_or("verify_failed"), &dto.error_detail)
+            }))
+        },
+    )
+    .await
+}
+
+/// [`device_verify_file`]'s body, without the history entry.
+async fn device_verify_file_inner(
     state: State<'_, AppState>,
     device_id: i32,
     path: String,

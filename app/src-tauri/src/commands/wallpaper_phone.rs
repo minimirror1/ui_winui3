@@ -2,6 +2,8 @@
 //! Windows calls are in `acc_wallpaper::phone` / `acc_winperm`; this file owns the one instance and
 //! turns what happens into events.
 
+use crate::state::AppState;
+use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -120,12 +122,12 @@ async fn run<T: Send + 'static>(
     action: impl FnOnce(&Phone) -> Result<T, WallpaperError> + Send + 'static,
 ) -> Result<T, String> {
     let phone = phone.0.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(oplog::with_current_span(move || {
         action(&phone).map_err(|err| {
             tracing::warn!(error = %err, "wallpaper: phone upload");
             err.to_string()
         })
-    })
+    }))
     .await
     .map_err(|err| err.to_string())?
 }
@@ -148,6 +150,21 @@ pub async fn wallpaper_phone_session(
 pub async fn wallpaper_phone_start(
     phone: State<'_, WallpaperPhone>,
     restart: bool,
+    app_state: State<'_, AppState>,
+) -> Result<PhoneStatus, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_start_inner(phone.clone(), restart),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneStart, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_start`]'s body, without the history entry.
+async fn wallpaper_phone_start_inner(
+    phone: State<'_, WallpaperPhone>,
+    restart: bool,
 ) -> Result<PhoneStatus, String> {
     run(phone, move |phone| {
         phone.start(restart)?;
@@ -157,7 +174,18 @@ pub async fn wallpaper_phone_start(
 }
 
 #[tauri::command]
-pub async fn wallpaper_phone_stop(phone: State<'_, WallpaperPhone>) -> Result<PhoneStatus, String> {
+pub async fn wallpaper_phone_stop(phone: State<'_, WallpaperPhone>, app_state: State<'_, AppState>) -> Result<PhoneStatus, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_stop_inner(phone.clone()),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneStop, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_stop`]'s body, without the history entry.
+async fn wallpaper_phone_stop_inner(phone: State<'_, WallpaperPhone>) -> Result<PhoneStatus, String> {
     run(phone, |phone| {
         phone.stop();
         Ok(phone.status())
@@ -167,6 +195,20 @@ pub async fn wallpaper_phone_stop(phone: State<'_, WallpaperPhone>) -> Result<Ph
 
 #[tauri::command]
 pub async fn wallpaper_phone_allow_firewall(
+    phone: State<'_, WallpaperPhone>,
+    app_state: State<'_, AppState>,
+) -> Result<ElevationDto, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_allow_firewall_inner(phone.clone()),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneAllowFirewall, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_allow_firewall`]'s body, without the history entry.
+async fn wallpaper_phone_allow_firewall_inner(
     phone: State<'_, WallpaperPhone>,
 ) -> Result<ElevationDto, String> {
     run(phone, |phone| {
@@ -197,6 +239,23 @@ pub async fn wallpaper_phone_enter_wifi(
     ssid: String,
     password: String,
     hidden: bool,
+    app_state: State<'_, AppState>,
+) -> Result<PhoneStatus, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_enter_wifi_inner(phone.clone(), ssid, password, hidden),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneEnterWifi, &[]).outcome(oplog::code_only(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_enter_wifi`]'s body, without the history entry.
+async fn wallpaper_phone_enter_wifi_inner(
+    phone: State<'_, WallpaperPhone>,
+    ssid: String,
+    password: String,
+    hidden: bool,
 ) -> Result<PhoneStatus, String> {
     run(phone, move |phone| {
         phone.enter_wifi(ssid, password, hidden)?;
@@ -209,6 +268,20 @@ pub async fn wallpaper_phone_enter_wifi(
 #[tauri::command]
 pub async fn wallpaper_phone_reveal_wifi(
     phone: State<'_, WallpaperPhone>,
+    app_state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_reveal_wifi_inner(phone.clone()),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneRevealWifi, &[]).outcome(oplog::code_only(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_reveal_wifi`]'s body, without the history entry.
+async fn wallpaper_phone_reveal_wifi_inner(
+    phone: State<'_, WallpaperPhone>,
 ) -> Result<Option<String>, String> {
     run(phone, |phone| {
         Ok(phone.reveal_wifi().map(|password| password.0))
@@ -218,6 +291,20 @@ pub async fn wallpaper_phone_reveal_wifi(
 
 #[tauri::command]
 pub async fn wallpaper_phone_forget_wifi(
+    phone: State<'_, WallpaperPhone>,
+    app_state: State<'_, AppState>,
+) -> Result<PhoneStatus, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_forget_wifi_inner(phone.clone()),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneForgetWifi, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_forget_wifi`]'s body, without the history entry.
+async fn wallpaper_phone_forget_wifi_inner(
     phone: State<'_, WallpaperPhone>,
 ) -> Result<PhoneStatus, String> {
     run(phone, |phone| {
@@ -229,6 +316,21 @@ pub async fn wallpaper_phone_forget_wifi(
 
 #[tauri::command]
 pub async fn wallpaper_phone_change_settings(
+    phone: State<'_, WallpaperPhone>,
+    change: SettingsChange,
+    app_state: State<'_, AppState>,
+) -> Result<PhoneStatus, String> {
+    oplog::track(
+        &app_state,
+        OpActor::Desktop,
+        wallpaper_phone_change_settings_inner(phone.clone(), change),
+        |r| OpEntry::bare(OpAction::WallpaperPhoneChangeSettings, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`wallpaper_phone_change_settings`]'s body, without the history entry.
+async fn wallpaper_phone_change_settings_inner(
     phone: State<'_, WallpaperPhone>,
     change: SettingsChange,
 ) -> Result<PhoneStatus, String> {

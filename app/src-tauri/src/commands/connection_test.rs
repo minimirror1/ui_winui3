@@ -6,6 +6,7 @@
 //! no DTO this module returns or emits can hold a header value — see the plan's §4.4 no-secret
 //! guarantee. The DTO has no `Debug` impl and [`ConfigOverrides`]'s redacts the key.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, OpOutcome};
 use acc_backend::config::{BackendConfig, ConfigOverrides};
 use acc_backend::connection_test::{
     run_connection_test, ConnectionTestCode, ConnectionTestInput, ConnectionTestReport,
@@ -278,6 +279,25 @@ impl Drop for ConnectionTestSlot<'_> {
 /// before saving; it is not persisted here.
 #[tauri::command]
 pub async fn backend_connection_test(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    overrides: Option<BackendConnectionTestOverridesDto>,
+) -> Result<BackendConnectionTestReportDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_connection_test_inner(app.clone(), state.clone(), overrides),
+        |r| OpEntry::bare(OpAction::BackendConnectionTest, &[]).outcome(oplog::outcome(r, |report| match report.overall {
+            BackendConnectionTestOverallDto::Cancelled => OpOutcome::Cancelled,
+            BackendConnectionTestOverallDto::Fail => OpOutcome::error("test_failed", "The connection test failed."),
+            _ => OpOutcome::Ok,
+        })),
+    )
+    .await
+}
+
+/// [`backend_connection_test`]'s body, without the history entry.
+async fn backend_connection_test_inner(
     app: AppHandle,
     state: State<'_, AppState>,
     overrides: Option<BackendConnectionTestOverridesDto>,

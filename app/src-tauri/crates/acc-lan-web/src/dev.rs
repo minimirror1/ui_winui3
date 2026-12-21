@@ -497,7 +497,7 @@ impl Host for SimHost {
             }))
         })
     }
-    fn relay(&self, id: i32, unlock: Option<bool>) -> RelayView {
+    fn relay(&self, id: i32, unlock: Option<bool>, _actor: Actor) -> RelayView {
         let mut admin = self.admin.lock().unwrap();
         match unlock {
             Some(true) => {
@@ -538,7 +538,7 @@ impl Host for SimHost {
                 success: true,
                 error_detail: String::new(),
                 device: Some(device),
-                relay: self.relay(id, Some(true)),
+                relay: self.relay(id, Some(true), _actor),
             })
         })
     }
@@ -572,7 +572,7 @@ impl Host for SimHost {
             Ok(ScanOutcome { devices: found, cancelled: false })
         })
     }
-    fn scan_cancel(&self) -> bool {
+    fn scan_cancel(&self, _actor: Actor) -> bool {
         !self.scan_cancel.swap(true, Ordering::SeqCst)
     }
     fn connection(
@@ -779,7 +779,7 @@ impl Host for SimHost {
         json!({"storeId": "dev-store", "storeName": "Dev store", "pcId": "dev-pc", "pcName": self.pc_name(),
             "baseUrl": "http://localhost", "apiKeyPresent": true, "syncEnabled": true, "servicesRunning": false})
     }
-    fn store_test(&self) -> BoxFuture<'_, Result<Value, CommandError>> {
+    fn store_test(&self, _actor: Actor) -> BoxFuture<'_, Result<Value, CommandError>> {
         Box::pin(async move {
             Ok(json!({"overall": "pass", "totalMs": 42, "steps": [
                 {"id": "baseUrl", "status": "pass", "elapsedMs": 1},
@@ -869,7 +869,7 @@ impl Host for SimHost {
             Ok(outcome(true, false, "pushOk", ""))
         })
     }
-    fn motion_cancel(&self) -> bool {
+    fn motion_cancel(&self, _actor: Actor) -> bool {
         let active = self.transfer_active.load(Ordering::SeqCst);
         if active {
             self.transfer_cancel.store(true, Ordering::SeqCst);

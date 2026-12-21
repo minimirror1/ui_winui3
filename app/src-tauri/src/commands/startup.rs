@@ -6,6 +6,7 @@
 //! app without `acc-launcher` (recovery, self-test, update swaps). The Run value here starts the
 //! launcher next to the app, as the Start Menu and Desktop shortcuts do.
 
+use crate::oplog::{self, OpActor, OpEntry};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
@@ -51,6 +52,19 @@ pub fn get_startup_status() -> Result<StartupStatusDto, String> {
 /// save puts the registry back (`acc_core::startup::apply_user_choice`). Returns the new status.
 #[tauri::command]
 pub fn set_startup_enabled(
+    state: State<AppState>,
+    enabled: bool,
+) -> Result<StartupStatusDto, String> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || set_startup_enabled_inner(state.clone(), enabled),
+        |r| OpEntry::startup(enabled).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`set_startup_enabled`]'s body, without the history entry.
+fn set_startup_enabled_inner(
     state: State<AppState>,
     enabled: bool,
 ) -> Result<StartupStatusDto, String> {

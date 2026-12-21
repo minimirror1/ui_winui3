@@ -10,6 +10,7 @@
 //! one partial-update command instead of a one-off setter per field, since none of them need the
 //! extra side effects `set_virtual_mode`/`set_theme` have.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, SettingChange, SettingValue};
 use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
@@ -149,6 +150,17 @@ pub fn get_app_settings(state: State<AppState>) -> AppSettingsDto {
 
 #[tauri::command]
 pub fn set_theme(state: State<AppState>, theme: String) -> Result<AppSettingsDto, String> {
+    let log_theme = theme.clone();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || set_theme_inner(state.clone(), theme),
+        |r| OpEntry::theme(&log_theme).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`set_theme`]'s body, without the history entry.
+fn set_theme_inner(state: State<AppState>, theme: String) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
     update_and_save(&mut *settings, &state.settings_file, |s| {
         s.theme = normalize_theme(Some(&theme)).to_owned();
@@ -175,6 +187,20 @@ pub fn set_theme(state: State<AppState>, theme: String) -> Result<AppSettingsDto
 /// 새 모드 + 연결 안 됨으로 맞추고 그 오류를 돌려준다.
 #[tauri::command]
 pub async fn set_virtual_mode(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<AppSettingsDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        set_virtual_mode_inner(state.clone(), enabled),
+        |r| OpEntry::toggle(OpAction::SerialVirtualMode, enabled).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`set_virtual_mode`]'s body, without the history entry.
+async fn set_virtual_mode_inner(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<AppSettingsDto, String> {
@@ -240,6 +266,19 @@ pub fn set_last_port_auto_connect(
     state: State<AppState>,
     enabled: bool,
 ) -> Result<AppSettingsDto, String> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || set_last_port_auto_connect_inner(state.clone(), enabled),
+        |r| OpEntry::toggle(OpAction::SerialAutoConnect, enabled).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`set_last_port_auto_connect`]'s body, without the history entry.
+fn set_last_port_auto_connect_inner(
+    state: State<AppState>,
+    enabled: bool,
+) -> Result<AppSettingsDto, String> {
     let mut settings = state.settings.lock().expect("settings mutex poisoned");
     update_and_save(&mut *settings, &state.settings_file, |s| {
         s.is_last_port_auto_connect_enabled = enabled;
@@ -261,6 +300,22 @@ pub fn settings_patch(
     state: State<AppState>,
     patch: SettingsPatch,
 ) -> Result<AppSettingsDto, String> {
+    let changes = patch_changes(&patch);
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || settings_patch_inner(state.clone(), patch),
+        |r| {
+            (!changes.is_empty()).then(|| OpEntry::settings_patch(&changes).outcome(oplog::plain(r)))
+        },
+    )
+}
+
+/// [`settings_patch`]'s body, without the history entry.
+fn settings_patch_inner(
+    state: State<AppState>,
+    patch: SettingsPatch,
+) -> Result<AppSettingsDto, String> {
     let (saved, time_zone_changed) = {
         let mut settings = state.settings.lock().expect("settings mutex poisoned");
         let time_zone_before = settings.ping_time_zone_id.clone();
@@ -278,6 +333,42 @@ pub fn settings_patch(
         crate::commands::date_override::request_reconcile(&state);
     }
     Ok(saved)
+}
+
+/// What the history records of a patch: which fields it sets and, for the closed ones, to what. Free
+/// text (the time-zone id) is only marked as changed.
+fn patch_changes(patch: &SettingsPatch) -> Vec<SettingChange> {
+    let mut changes = Vec::new();
+    let mut push = |field: &'static str, value: SettingValue| {
+        changes.push(SettingChange { field, value });
+    };
+    if let Some(value) = patch.response_timeout_seconds {
+        push("response_timeout_seconds", SettingValue::Float(clamp_seconds(value)));
+    }
+    if let Some(value) = patch.is_periodic_ping_enabled {
+        push("is_periodic_ping_enabled", SettingValue::Bool(value));
+    }
+    if let Some(value) = patch.ping_interval_seconds {
+        push("ping_interval_seconds", SettingValue::Float(clamp_seconds(value)));
+    }
+    if let Some(value) = &patch.ping_country_code {
+        let code = country::parse_country_code(value).ok();
+        push("ping_country_code", code.map_or(SettingValue::Unlisted, SettingValue::Choice));
+    }
+    if patch.ping_time_zone_id.is_some() {
+        push("ping_time_zone_id", SettingValue::Unlisted);
+    }
+    if let Some(value) = patch.scan_start_id {
+        push("scan_start_id", SettingValue::Int(i64::from(value)));
+    }
+    if let Some(value) = patch.scan_end_id {
+        push("scan_end_id", SettingValue::Int(i64::from(value)));
+    }
+    if let Some(value) = &patch.language {
+        let language = oplog::known(value, &["ko", "en", "zh"]);
+        push("language", language.map_or(SettingValue::Unlisted, SettingValue::Choice));
+    }
+    changes
 }
 
 /// The field-by-field half of [`settings_patch`], split out so a refused patch is testable without
@@ -408,10 +499,22 @@ pub fn get_time_sync_status(state: State<AppState>) -> TimeSyncStatusDto {
 /// while a call is pending.
 #[tauri::command]
 pub async fn time_sync_now(app: AppHandle) -> TimeSyncStatusDto {
+    let state = app.state::<AppState>();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        time_sync_now_inner(app.clone()),
+        |_| OpEntry::bare(OpAction::TimeSyncNow, &[]),
+    )
+    .await
+}
+
+/// [`time_sync_now`]'s body, without the history entry.
+async fn time_sync_now_inner(app: AppHandle) -> TimeSyncStatusDto {
     let handle = app.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
+    let _ = tauri::async_runtime::spawn_blocking(oplog::with_current_span(move || {
         handle.state::<AppState>().time.synchronize();
-    })
+    }))
     .await;
     let dto = TimeSyncStatusDto::from(&app.state::<AppState>().time.status());
     let _ = app.emit(TIME_SYNC_STATUS, &dto);
@@ -461,9 +564,35 @@ pub(crate) fn open_path(app: &AppHandle, path: &std::path::Path) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_settings_patch, matching_time_zone_for_country, virtual_mode_connects, AppSettings,
-        SettingsPatch,
+        apply_settings_patch, matching_time_zone_for_country, patch_changes, virtual_mode_connects,
+        AppSettings, SettingsPatch,
     };
+    use crate::oplog::SettingValue;
+
+    // What the operation history keeps of a patch: the fields it sets and, for the closed ones, to
+    // what; free text only as "changed"; an unknown choice never as typed.
+    #[test]
+    fn a_patch_is_recorded_as_field_names_and_closed_values() {
+        let patch = SettingsPatch {
+            response_timeout_seconds: Some(2.5),
+            is_periodic_ping_enabled: Some(true),
+            scan_start_id: Some(3),
+            ping_time_zone_id: Some("Asia/Seoul".to_owned()),
+            ping_country_code: Some("not-a-country".to_owned()),
+            language: Some("zh".to_owned()),
+            ..SettingsPatch::default()
+        };
+        let changes = patch_changes(&patch);
+        let value = |field: &str| changes.iter().find(|c| c.field == field).map(|c| c.value);
+        assert_eq!(value("response_timeout_seconds"), Some(SettingValue::Float(2.5)));
+        assert_eq!(value("is_periodic_ping_enabled"), Some(SettingValue::Bool(true)));
+        assert_eq!(value("scan_start_id"), Some(SettingValue::Int(3)));
+        assert_eq!(value("ping_time_zone_id"), Some(SettingValue::Unlisted));
+        assert_eq!(value("ping_country_code"), Some(SettingValue::Unlisted));
+        assert_eq!(value("language"), Some(SettingValue::Choice("zh")));
+        assert_eq!(changes.len(), 6, "only the fields the patch sets: {changes:?}");
+        assert!(patch_changes(&SettingsPatch::default()).is_empty());
+    }
 
     // `OnIsVirtualModeEnabledChanged` / `ConnectCoreAsync`'s net effect.
 

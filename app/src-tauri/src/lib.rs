@@ -4,6 +4,7 @@ pub mod events;
 mod lan_web;
 pub mod launch;
 mod logging;
+pub mod oplog;
 mod panic_hook;
 pub mod polling;
 mod state;
@@ -54,7 +55,14 @@ pub fn run() {
             // by the next one) and decides safe mode. See `launch.rs`.
             let safe_mode = launch::begin(&data_dir, &app.package_info().version.to_string());
 
-            let state = AppState::new(data_dir.clone());
+            let mut state = AppState::new(data_dir.clone());
+            // The history file carries the app version on every line, and keeps one year: trimmed
+            // once per launch, here and not on a new task (a year of history is a few MB).
+            state.op_log = state
+                .op_log
+                .clone()
+                .app_version(app.package_info().version.to_string());
+            state.op_log.prune(chrono::Utc::now());
 
             // Cloned before `.manage()` takes ownership: both background tasks outlive any single
             // command invocation, so they hold the `Arc`s directly instead of reaching for
@@ -134,6 +142,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             background::backend_tasks_set_allowed,
             commands::app_version,
+            oplog::op_log_recent,
             commands::system_hostname,
             launch::app_frontend_ready,
             commands::backend::api_key_get_presence,

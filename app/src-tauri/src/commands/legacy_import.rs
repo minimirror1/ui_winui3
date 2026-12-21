@@ -6,6 +6,7 @@
 //! Secrets never cross this boundary: rows carry a `secret` flag instead of a value, and the API
 //! key is only ever reported as "kept" or "re-enter".
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, OpOutcome};
 use std::convert::Infallible;
 use std::path::PathBuf;
 
@@ -136,7 +137,7 @@ fn local_app_data() -> Option<PathBuf> {
 async fn off_main_thread<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(job)
+    tauri::async_runtime::spawn_blocking(oplog::with_current_span(job))
         .await
         .map_err(|err| err.to_string())
 }
@@ -256,6 +257,20 @@ pub async fn legacy_import_apply(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<LegacyImportResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        legacy_import_apply_inner(app.clone(), state.clone()),
+        |r| OpEntry::bare(OpAction::LegacyImportApply, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`legacy_import_apply`]'s body, without the history entry.
+async fn legacy_import_apply_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LegacyImportResultDto, String> {
     let Some((_, plan)) = current_plan(&state) else {
         return Ok(LegacyImportResultDto {
             imported: 0,
@@ -317,6 +332,16 @@ pub async fn legacy_import_apply(
 /// "가져오지 않기", Esc, or the close button. Never undoes an import.
 #[tauri::command]
 pub fn legacy_import_decline(state: State<AppState>) -> Result<(), String> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || legacy_import_decline_inner(state.clone()),
+        |r| OpEntry::bare(OpAction::LegacyImportDecline, &[]).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`legacy_import_decline`]'s body, without the history entry.
+fn legacy_import_decline_inner(state: State<AppState>) -> Result<(), String> {
     let at = legacy_import::now_rfc3339();
     update_record(&state, |record| {
         legacy_import::record_import(record, ImportAnswer::Declined, &at)
@@ -327,6 +352,23 @@ pub fn legacy_import_decline(state: State<AppState>) -> Result<(), String> {
 /// be retried from the same dialog); each outcome is recorded.
 #[tauri::command]
 pub async fn legacy_removal_run(
+    state: State<'_, AppState>,
+) -> Result<LegacyRemovalResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        legacy_removal_run_inner(state.clone()),
+        |r| OpEntry::bare(OpAction::LegacyRemovalRun, &[]).outcome(oplog::outcome(r, |done| match done.outcome {
+            LegacyRemovalOutcomeDto::Failed => OpOutcome::error("removal_failed", "The legacy app could not be removed."),
+            LegacyRemovalOutcomeDto::NotAllowed => OpOutcome::error("not_allowed", "Removal is not allowed yet."),
+            LegacyRemovalOutcomeDto::Removed | LegacyRemovalOutcomeDto::NotInstalled => OpOutcome::Ok,
+        })),
+    )
+    .await
+}
+
+/// [`legacy_removal_run`]'s body, without the history entry.
+async fn legacy_removal_run_inner(
     state: State<'_, AppState>,
 ) -> Result<LegacyRemovalResultDto, String> {
     if !legacy_import::removal_allowed(&LegacyImportState::load(&state.legacy_import_state_file)) {
@@ -372,6 +414,16 @@ pub async fn legacy_removal_run(
 /// "그대로 두기", Esc, or the close button. Keeps an earlier `failed`.
 #[tauri::command]
 pub fn legacy_removal_decline(state: State<AppState>) -> Result<(), String> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || legacy_removal_decline_inner(state.clone()),
+        |r| OpEntry::bare(OpAction::LegacyRemovalDecline, &[]).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`legacy_removal_decline`]'s body, without the history entry.
+fn legacy_removal_decline_inner(state: State<AppState>) -> Result<(), String> {
     let at = legacy_import::now_rfc3339();
     update_record(&state, |record| {
         legacy_import::record_removal(record, RemovalAnswer::Declined, &at)

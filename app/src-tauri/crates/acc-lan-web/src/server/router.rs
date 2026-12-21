@@ -465,7 +465,7 @@ pub(crate) async fn respond(
         Route::StopAll => command(request, shared, session, None).await,
         Route::Motion(id) => command(request, shared, session, Some(id)).await,
         Route::Motions(id) => motions(&shared, id).await,
-        Route::Device(id) => device_detail(&shared, id),
+        Route::Device(id) => device_detail(&shared, id, crate::server::bus::actor_of(&session)),
         Route::Inspect(id) => admin::inspect(&shared, id).await,
         Route::Relay(id) => admin::relay(request, &shared, &session, id).await,
         Route::Power(id) => admin::power(request, shared, session, id).await,
@@ -592,9 +592,9 @@ fn session_json(session: &Session, shared: &Shared) -> serde_json::Value {
     })
 }
 
-fn device_detail(shared: &Shared, id: i32) -> Reply {
+fn device_detail(shared: &Shared, id: i32, actor: crate::host::Actor) -> Reply {
     match shared.hub.device(id) {
-        Some(device) => ok(&json!({"device": device, "relay": shared.host.relay(id, None)})),
+        Some(device) => ok(&json!({"device": device, "relay": shared.host.relay(id, None, actor)})),
         None => failure(StatusCode::NOT_FOUND, "notFound"),
     }
 }

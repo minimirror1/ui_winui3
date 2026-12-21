@@ -40,6 +40,7 @@
 //! `open_minutes`/`close_minutes`/`is_closed()` directly, with a missing device day as a diff
 //! (audit I8). `MT_SC.TXT` holds no UTC offset, so a compare no longer judges one.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::sync::atomic::Ordering;
 
 use acc_backend::dto::BackendStoreUpdateRequest;
@@ -282,6 +283,22 @@ pub async fn ops_push_to_server(
     state: State<'_, AppState>,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursLoadResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        ops_push_to_server_inner(state.clone(), days),
+        |r| OpEntry::bare(OpAction::OpsServerSave, &[]).outcome(oplog::outcome(r, |dto| {
+            oplog::failed_if(!dto.success, dto.code.as_deref().unwrap_or("failed"), &dto.message)
+        })),
+    )
+    .await
+}
+
+/// [`ops_push_to_server`]'s body, without the history entry.
+async fn ops_push_to_server_inner(
+    state: State<'_, AppState>,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<OperatingHoursLoadResultDto, String> {
     let result = push_to_server(&state, days).await;
     if let Ok(answer) = &result {
         crate::lan_web::pc_admin(&state, "scheduleSave", None, answer.success);
@@ -492,6 +509,23 @@ pub async fn ops_send_to_device(
     device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursWriteResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        ops_send_to_device_inner(state.clone(), device_id, days),
+        |r| OpEntry::operating_hours(OpAction::OpsSend, &oplog::target(device_id)).outcome(oplog::outcome(r, |sent| {
+            oplog::failed_if(!sent.success, "send_failed", &sent.message)
+        })),
+    )
+    .await
+}
+
+/// [`ops_send_to_device`]'s body, without the history entry.
+async fn ops_send_to_device_inner(
+    state: State<'_, AppState>,
+    device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<OperatingHoursWriteResultDto, String> {
     let schedule = schedule_for_device_push(&days)?;
     let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
@@ -514,6 +548,24 @@ pub async fn ops_send_to_device(
 /// instead of sitting idle until the whole range finishes.
 #[tauri::command]
 pub async fn ops_send_to_device_range(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    start_device_id: i32,
+    end_device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        ops_send_to_device_range_inner(app.clone(), state.clone(), start_device_id, end_device_id, days),
+        |r| OpEntry::operating_hours(OpAction::OpsSendRange, &oplog::range(start_device_id, end_device_id))
+            .outcome(oplog::outcome(r, |sent| oplog::batch(sent.iter().map(|one| one.success)))),
+    )
+    .await
+}
+
+/// [`ops_send_to_device_range`]'s body, without the history entry.
+async fn ops_send_to_device_range_inner(
     app: AppHandle,
     state: State<'_, AppState>,
     start_device_id: i32,

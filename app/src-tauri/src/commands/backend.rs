@@ -27,6 +27,7 @@
 //! is left in place — the frontend only surfaces a warning (`BackendRegistration_PartialCreateWarning`),
 //! it does not attempt to undo the earlier step.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, SecretChange};
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -320,6 +321,27 @@ pub async fn backend_save_settings(
     state: State<'_, AppState>,
     settings: BackendSettingsDto,
 ) -> Result<BackendSaveResultDto, String> {
+    let before = state
+        .backend_settings
+        .lock()
+        .expect("backend settings mutex poisoned")
+        .clone();
+    let (changed, bearer_token) = backend_changes(&before, &settings.to_core());
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_save_settings_inner(app.clone(), state.clone(), settings),
+        |r| OpEntry::backend_save(&changed, bearer_token).outcome(oplog::code_only(r)),
+    )
+    .await
+}
+
+/// [`backend_save_settings`]'s body, without the history entry.
+async fn backend_save_settings_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: BackendSettingsDto,
+) -> Result<BackendSaveResultDto, String> {
     let core_settings = settings.to_core();
     {
         let mut guard = state
@@ -543,6 +565,17 @@ pub fn api_key_get_presence(state: State<AppState>) -> Result<bool, String> {
 /// presence after the write so the caller can refresh its indicator without a second round trip.
 #[tauri::command]
 pub fn api_key_set(state: State<AppState>, api_key: String) -> Result<bool, String> {
+    let has_key = !api_key.trim().is_empty();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || api_key_set_inner(state.clone(), api_key),
+        |r| OpEntry::api_key(has_key).outcome(oplog::code_only(r)),
+    )
+}
+
+/// [`api_key_set`]'s body, without the history entry.
+fn api_key_set_inner(state: State<AppState>, api_key: String) -> Result<bool, String> {
     let store = &state.api_key_store;
     store.save(&api_key).map_err(|err| err.to_string())?;
     store
@@ -721,6 +754,37 @@ pub struct BackendMutationResultDto {
     pub message: String,
 }
 
+/// What a `backend_save_settings` changed, for the history: the names of the fields that differ, and
+/// what happened to the bearer token (never its value). Neither argument is ever formatted.
+fn backend_changes(before: &BackendSettings, after: &BackendSettings) -> (Vec<&'static str>, SecretChange) {
+    let mut changed = Vec::new();
+    let mut note = |differs: bool, field: &'static str| {
+        if differs {
+            changed.push(field);
+        }
+    };
+    note(before.is_sync_enabled != after.is_sync_enabled, "is_sync_enabled");
+    note(before.base_url != after.base_url, "base_url");
+    note(before.store_id != after.store_id, "store_id");
+    note(before.store_name != after.store_name, "store_name");
+    note(before.store_country_code != after.store_country_code, "store_country_code");
+    note(before.pc_id != after.pc_id, "pc_id");
+    note(before.pc_name != after.pc_name, "pc_name");
+    note(before.software_version != after.software_version, "software_version");
+    note(before.device_object_mappings != after.device_object_mappings, "device_object_mappings");
+    note(before.server_objects != after.server_objects, "server_objects");
+    note(before.sync_interval_seconds != after.sync_interval_seconds, "sync_interval_seconds");
+    let token = if before.bearer_token == after.bearer_token {
+        SecretChange::Unchanged
+    } else if after.bearer_token.is_empty() {
+        SecretChange::Cleared
+    } else {
+        SecretChange::Set
+    };
+    note(token != SecretChange::Unchanged, "bearer_token");
+    (changed, token)
+}
+
 // ── registration wizard / mapping dialog mutation commands (Phase 9i) ─────
 
 /// A store request's `country_code` as the server should get it: the canonical upper-case code
@@ -774,6 +838,20 @@ pub async fn backend_create_store(
     state: State<'_, AppState>,
     request: BackendStoreCreateRequestDto,
 ) -> Result<BackendStoreCreateResponseDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_create_store_inner(state.clone(), request),
+        |r| OpEntry::bare(OpAction::BackendCreateStore, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`backend_create_store`]'s body, without the history entry.
+async fn backend_create_store_inner(
+    state: State<'_, AppState>,
+    request: BackendStoreCreateRequestDto,
+) -> Result<BackendStoreCreateResponseDto, String> {
     let payload = store_create_payload(request)?;
     let client = catalog_client(&state)?;
     let data = client
@@ -793,6 +871,21 @@ pub async fn backend_update_store(
     store_id: String,
     request: BackendStoreUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_update_store_inner(state.clone(), store_id, request),
+        |r| OpEntry::bare(OpAction::BackendUpdateStore, &[]).outcome(oplog::outcome(r, |done| oplog::failed_if(!done.success, "failed", &done.message))),
+    )
+    .await
+}
+
+/// [`backend_update_store`]'s body, without the history entry.
+async fn backend_update_store_inner(
+    state: State<'_, AppState>,
+    store_id: String,
+    request: BackendStoreUpdateRequestDto,
+) -> Result<BackendMutationResultDto, String> {
     let payload = store_update_payload(request)?;
     let client = catalog_client(&state)?;
     let result = client.update_store(&store_id, &payload).await;
@@ -805,6 +898,22 @@ pub async fn backend_update_store(
 /// `BackendServerCatalogClient.CreatePcAsync` — the Step 2 "신규 등록" branch.
 #[tauri::command]
 pub async fn backend_create_pc(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    store_id: String,
+    request: BackendPcCreateRequestDto,
+) -> Result<BackendPcAddResponseDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_create_pc_inner(app.clone(), state.clone(), store_id, request),
+        |r| OpEntry::bare(OpAction::BackendCreatePc, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`backend_create_pc`]'s body, without the history entry.
+async fn backend_create_pc_inner(
     app: AppHandle,
     state: State<'_, AppState>,
     store_id: String,
@@ -836,6 +945,23 @@ pub async fn backend_update_pc(
     pc_id: String,
     request: BackendPcUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_update_pc_inner(app.clone(), state.clone(), store_id, pc_id, request),
+        |r| OpEntry::bare(OpAction::BackendUpdatePc, &[]).outcome(oplog::outcome(r, |done| oplog::failed_if(!done.success, "failed", &done.message))),
+    )
+    .await
+}
+
+/// [`backend_update_pc`]'s body, without the history entry.
+async fn backend_update_pc_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    store_id: String,
+    pc_id: String,
+    request: BackendPcUpdateRequestDto,
+) -> Result<BackendMutationResultDto, String> {
     let client = catalog_client(&state)?;
     let payload = BackendPcUpdateRequest {
         pc_name: request.pc_name,
@@ -851,6 +977,22 @@ pub async fn backend_update_pc(
 /// `BackendServerCatalogClient.CreateObjectAsync` — the Step 3 "신규 등록" branch.
 #[tauri::command]
 pub async fn backend_create_object(
+    state: State<'_, AppState>,
+    store_id: String,
+    pc_id: String,
+    request: BackendObjectCreateRequestDto,
+) -> Result<BackendObjectCreateResponseDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_create_object_inner(state.clone(), store_id, pc_id, request),
+        |r| OpEntry::bare(OpAction::BackendCreateObject, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`backend_create_object`]'s body, without the history entry.
+async fn backend_create_object_inner(
     state: State<'_, AppState>,
     store_id: String,
     pc_id: String,
@@ -883,6 +1025,21 @@ pub async fn backend_update_object(
     object_id: String,
     request: BackendObjectUpdateRequestDto,
 ) -> Result<BackendMutationResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        backend_update_object_inner(state.clone(), object_id, request),
+        |r| OpEntry::bare(OpAction::BackendUpdateObject, &[]).outcome(oplog::outcome(r, |done| oplog::failed_if(!done.success, "failed", &done.message))),
+    )
+    .await
+}
+
+/// [`backend_update_object`]'s body, without the history entry.
+async fn backend_update_object_inner(
+    state: State<'_, AppState>,
+    object_id: String,
+    request: BackendObjectUpdateRequestDto,
+) -> Result<BackendMutationResultDto, String> {
     let client = catalog_client(&state)?;
     let payload = BackendObjectUpdateRequest {
         object_name: request.object_name,
@@ -905,9 +1062,28 @@ mod tests {
     };
 
     use super::{
-        store_create_payload, store_update_payload, BackendStoreCreateRequestDto,
+        backend_changes, store_create_payload, store_update_payload, BackendStoreCreateRequestDto,
         BackendStoreOperateTimeDto, BackendStoreUpdateRequestDto,
     };
+    use crate::oplog::SecretChange;
+
+    // The history learns which settings changed and what happened to the token, never the token.
+    #[test]
+    fn a_backend_save_is_recorded_as_field_names_and_a_token_verdict() {
+        let before = acc_core::settings::BackendSettings::default();
+        assert_eq!(backend_changes(&before, &before.clone()), (vec![], SecretChange::Unchanged));
+
+        let mut after = before.clone();
+        after.base_url = "https://example.invalid".to_owned();
+        after.bearer_token = "sekret-token".to_owned();
+        let (fields, token) = backend_changes(&before, &after);
+        assert_eq!(fields, ["base_url", "bearer_token"]);
+        assert_eq!(token, SecretChange::Set);
+
+        let (fields, token) = backend_changes(&after, &before);
+        assert_eq!(fields, ["base_url", "bearer_token"]);
+        assert_eq!(token, SecretChange::Cleared);
+    }
 
     // The store requests' country code is strict (ISO 3166-1 list) and is checked while the
     // payload is built — before `backend_create_store`/`backend_update_store` make a client, let

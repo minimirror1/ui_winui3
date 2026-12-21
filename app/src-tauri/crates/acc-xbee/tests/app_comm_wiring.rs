@@ -66,15 +66,15 @@ fn the_re_ping_after_a_command_is_a_reping() {
     let power = code("src/commands/power.rs");
     let power_ctrl = function(&power, "pub(crate) async fn power_ctrl(");
     assert!(power_ctrl.contains(".scoped(CommScope::Reping)\n        .ping_device(target)"));
-    let error_clear = function(&power, "pub async fn device_error_clear(");
+    let error_clear = function(&power, "async fn device_error_clear_inner(");
     assert!(error_clear.contains(".scoped(CommScope::Reping)\n        .ping_device(target)"));
 }
 
 #[test]
 fn both_motion_transfers_end_in_one_summary_through_the_command() {
     let files = code("src/commands/motion_files.rs");
-    let pull = function(&files, "pub async fn device_pull_motion_file(");
-    let push = function(&files, "pub async fn device_push_motion_file(");
+    let pull = function(&files, "async fn device_pull_motion_file_inner(");
+    let push = function(&files, "async fn device_push_motion_file_inner(");
     for (body, kind, start) in [
         (&pull, "pull", "\"motion pull started\""),
         (&push, "push", "\"motion push started\""),
@@ -99,8 +99,9 @@ fn both_motion_transfers_end_in_one_summary_through_the_command() {
 #[test]
 fn the_server_power_sink_tags_its_span_with_the_server_actor() {
     let sink = function(&code("src/background.rs"), "fn send_power_ctrl(");
-    assert!(sink.contains("info_span!(\"op\", actor = \"server_sse\")"));
-    assert!(sink.contains(".instrument(span)"));
+    // The one op span is opened by `oplog::track`; the sink only names the actor.
+    assert!(sink.contains("OpActor::ServerSse") && sink.contains("oplog::track("));
+    assert!(!sink.contains("info_span!"), "a second op span would shadow the tracked one");
 }
 
 #[test]

@@ -37,6 +37,7 @@
 //! without a socket or a COM port (this crate cannot be compiled on a host without the GUI
 //! system libraries, so logic does not belong here).
 
+use crate::oplog::{self, OpAction, OpActor, OpEntry, OpOutcome};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,8 +46,9 @@ use acc_backend::http::{BoxFuture, ReqwestTransport};
 use acc_backend::services::{CancellationToken, ServiceTask, TaskSpawner};
 use acc_backend::sse::{BackendPowerSseService, PowerCommandSink};
 use acc_backend::{TrafficTap, TransportError};
+use acc_protocol::serializer::encode_power_ctrl;
+use acc_protocol::{BinaryPowerAction, HOST_ID};
 use tauri::{AppHandle, Emitter, Manager};
-use tracing::Instrument;
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::date_override;
@@ -104,26 +106,39 @@ impl PowerCommandSink for SerialPowerSink {
         packet: Vec<u8>,
     ) -> BoxFuture<'_, Result<(), TransportError>> {
         let app = self.app.clone();
-        // Tags the `acc::comm` line of this POWER_CTRL as the server's, not an operator's.
-        let span = tracing::info_span!("op", actor = "server_sse");
 
-        Box::pin(
-            async move {
-                // The one live connection `serial_connect` holds, same as every other device
-                // command in this app (Phase 27) — a remote POWER_CTRL waits its turn on the port
-                // rather than opening a second handle to it.
-                let target = acc_protocol::parse_unicast_device_id(device_id)
-                    .map_err(|err| TransportError::new(err.to_string()))?;
-                let state = app.state::<AppState>();
-                let mut service = live_service(&state).await.map_err(TransportError::new)?;
+        Box::pin(async move {
+            let target = acc_protocol::parse_unicast_device_id(device_id)
+                .map_err(|err| TransportError::new(err.to_string()))?;
+            // The server sends the encoded packet, not the word: On is the one packet that equals
+            // `On`, anything else was an Off.
+            let on = packet == encode_power_ctrl(HOST_ID, target, BinaryPowerAction::On);
+            let state = app.state::<AppState>();
+            // The one op span of a remote power command: its `acc::comm` line and its history entry
+            // are the server's (`actor=server_sse`), not an operator's.
+            oplog::track(
+                &state,
+                OpActor::ServerSse,
+                async {
+                    // The one live connection `serial_connect` holds, same as every other device
+                    // command in this app (Phase 27) — a remote POWER_CTRL waits its turn on the port
+                    // rather than opening a second handle to it.
+                    let mut service = live_service(&state).await.map_err(TransportError::new)?;
 
-                service
-                    .send_binary_command(target, &packet)
-                    .await
-                    .map_err(|err| TransportError::new(err.to_string()))
-            }
-            .instrument(span),
-        )
+                    service
+                        .send_binary_command(target, &packet)
+                        .await
+                        .map_err(|err| TransportError::new(err.to_string()))
+                },
+                |sent| {
+                    OpEntry::power(target, on).outcome(match sent {
+                        Ok(()) => OpOutcome::Ok,
+                        Err(error) => oplog::error_from_message(&error.message),
+                    })
+                },
+            )
+            .await
+        })
     }
 }
 
@@ -268,6 +283,17 @@ pub async fn run_network_time_loop(app: AppHandle) {
 /// from the Backend Settings page does **not**, matching WinUI's one-shot `OnLaunched` check.
 #[tauri::command]
 pub fn backend_tasks_set_allowed(app: AppHandle, allowed: bool) -> Result<usize, String> {
+    let state = app.state::<AppState>();
+    oplog::track_sync(
+        &state,
+        OpActor::System,
+        || backend_tasks_set_allowed_inner(app.clone(), allowed),
+        |r| OpEntry::toggle(OpAction::BackendTasksSetAllowed, allowed).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`backend_tasks_set_allowed`]'s body, without the history entry.
+fn backend_tasks_set_allowed_inner(app: AppHandle, allowed: bool) -> Result<usize, String> {
     if !allowed {
         stop_backend_services(&app);
         return Ok(0);

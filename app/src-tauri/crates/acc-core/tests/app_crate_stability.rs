@@ -57,6 +57,17 @@ fn function(code: &str, name: &str) -> String {
     code[at..end + 2].to_owned()
 }
 
+/// What a command does: its `<name>_inner` body when the command is a thin recording wrapper around
+/// one (the operation history is written by the wrapper), otherwise the command itself.
+fn command_body(code: &str, name: &str) -> String {
+    let inner = format!("{name}_inner");
+    if code.contains(&format!("fn {inner}(")) {
+        function(code, &inner)
+    } else {
+        command(code, name)
+    }
+}
+
 fn index_of(haystack: &str, needle: &str, context: &str) -> usize {
     haystack
         .find(needle)
@@ -76,7 +87,7 @@ fn settings_commands_save_through_the_rollback_helper() {
         (&settings, "settings_patch", "&state.settings_file"),
         (&backend, "backend_save_settings", "&state.backend_settings_file"),
     ] {
-        let body = command(source, name);
+        let body = command_body(source, name);
         assert!(
             body.contains("update_and_save(&mut *") && body.contains(path),
             "{name} must save via update_and_save(…, {path}, …)"
@@ -88,7 +99,7 @@ fn settings_commands_save_through_the_rollback_helper() {
     }
 
     // `serial_connect` delegates to `connect`, which the LAN web's 재연결 also runs.
-    assert!(command(&serial, "serial_connect").contains("connect(&state, request).await"));
+    assert!(command_body(&serial, "serial_connect").contains("connect(&state, request).await"));
     let body = function(&serial, "connect");
     assert!(body.contains("update_and_save(&mut *") && body.contains("&state.settings_file"));
     assert!(!body.contains(".save("), "connect must not call .save() directly");
@@ -96,7 +107,7 @@ fn settings_commands_save_through_the_rollback_helper() {
 
 #[test]
 fn set_virtual_mode_persists_before_touching_the_session() {
-    let body = command(&code("src/commands/settings.rs"), "set_virtual_mode");
+    let body = command_body(&code("src/commands/settings.rs"), "set_virtual_mode");
 
     let saved = index_of(&body, "update_and_save(", "set_virtual_mode");
     let disconnected = index_of(&body, "session.disconnect()", "set_virtual_mode");
@@ -113,7 +124,7 @@ fn set_virtual_mode_persists_before_touching_the_session() {
 fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
     let device = code("src/commands/device.rs");
     // `device_scan` delegates to `scan`, which the LAN web's 장치 찾기 also runs.
-    assert!(command(&device, "device_scan").contains("scan(&app, &state, start_id, end_id).await"));
+    assert!(command_body(&device, "device_scan").contains("scan(&app, &state, start_id, end_id).await"));
     let body = function(&device, "scan");
 
     let begun = index_of(&body, "state.scan_cancel.begin()", "device_scan");
@@ -138,7 +149,7 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
         "a cancelled scan returns before replacing the roster / restarting polling"
     );
 
-    let cancel = command(&device, "device_scan_cancel");
+    let cancel = command_body(&device, "device_scan_cancel");
     assert!(cancel.contains("state.scan_cancel.request_cancel()"));
     assert!(
         !cancel.contains("live_serial") && !cancel.contains("live_service"),
@@ -154,10 +165,10 @@ fn device_scan_cancel_is_registered() {
 
 #[test]
 fn time_sync_now_runs_the_sntp_round_trip_on_the_blocking_pool() {
-    let body = command(&code("src/commands/settings.rs"), "time_sync_now");
-
-    assert!(body.contains("pub async fn time_sync_now("), "{body}");
-    let spawned = index_of(&body, "tauri::async_runtime::spawn_blocking(move ||", "time_sync_now");
+    let settings = code("src/commands/settings.rs");
+    assert!(command(&settings, "time_sync_now").contains("pub async fn time_sync_now("));
+    let body = command_body(&settings, "time_sync_now");
+    let spawned = index_of(&body, "tauri::async_runtime::spawn_blocking(oplog::with_current_span(move ||", "time_sync_now");
     let synced = index_of(&body, ".time.synchronize()", "time_sync_now");
     let awaited = index_of(&body, ".await;", "time_sync_now");
     assert!(spawned < synced && synced < awaited, "synchronize() runs inside spawn_blocking");

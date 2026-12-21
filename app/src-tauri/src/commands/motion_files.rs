@@ -28,6 +28,7 @@
 //! `Err` is reserved for [`live_service`] itself failing (e.g. not connected and not in virtual
 //! mode).
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, FileOp, FileRef};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -300,6 +301,37 @@ pub async fn device_pull_motion_file(
     device_id: i32,
     path: String,
 ) -> Result<MotionPullDto, String> {
+    let log_path = path.clone();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_pull_motion_file_inner(app.clone(), state.clone(), device_id, path),
+        |r| {
+            let done = r.as_ref().ok();
+            OpEntry::file(
+                FileOp::Download,
+                oplog::byte(device_id),
+                Some(FileRef {
+                    path: &log_path,
+                    bytes: done.and_then(|dto| u64::try_from(dto.size).ok()).filter(|size| *size > 0),
+                    crc32: done.map(|dto| dto.host_crc32).filter(|crc| *crc != 0),
+                }),
+            )
+            .outcome(oplog::outcome(r, |dto| {
+                oplog::transfer_outcome(dto.success, dto.cancelled, dto.outcome.as_deref(), &dto.error_detail)
+            }))
+        },
+    )
+    .await
+}
+
+/// [`device_pull_motion_file`]'s body, without the history entry.
+async fn device_pull_motion_file_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: i32,
+    path: String,
+) -> Result<MotionPullDto, String> {
     let started = Instant::now();
     tracing::info!(target: "acc::comm", dev = device_id, path = %path, "motion pull started");
     // `total_bytes` starts unknown: 0x24 never states a file length (contract §3.1), so the
@@ -422,6 +454,38 @@ async fn pull_motion_file(
 /// `total_size = 0`, then straight to COMMIT.
 #[tauri::command]
 pub async fn device_push_motion_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: i32,
+    path: String,
+    bytes: Vec<u8>,
+) -> Result<MotionPushDto, String> {
+    let log_path = path.clone();
+    let log_bytes = bytes.len() as u64;
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_push_motion_file_inner(app.clone(), state.clone(), device_id, path, bytes),
+        |r| {
+            OpEntry::file(
+                FileOp::Upload,
+                oplog::byte(device_id),
+                Some(FileRef {
+                    path: &log_path,
+                    bytes: Some(log_bytes),
+                    crc32: r.as_ref().ok().map(|dto| dto.host_crc32).filter(|crc| *crc != 0),
+                }),
+            )
+            .outcome(oplog::outcome(r, |dto| {
+                oplog::transfer_outcome(dto.success, dto.cancelled, dto.outcome.as_deref(), &dto.error_detail)
+            }))
+        },
+    )
+    .await
+}
+
+/// [`device_push_motion_file`]'s body, without the history entry.
+pub(crate) async fn device_push_motion_file_inner(
     app: AppHandle,
     state: State<'_, AppState>,
     device_id: i32,
@@ -642,6 +706,16 @@ async fn push_motion_file(
 /// is what reports the outcome (always with `success: false` once the flag has been seen).
 #[tauri::command]
 pub fn device_cancel_motion_transfer(state: State<AppState>) -> MotionCancelDto {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || device_cancel_motion_transfer_inner(state.clone()),
+        |_| OpEntry::bare(OpAction::MotionFileCancel, &[]),
+    )
+}
+
+/// [`device_cancel_motion_transfer`]'s body, without the history entry.
+pub(crate) fn device_cancel_motion_transfer_inner(state: State<AppState>) -> MotionCancelDto {
     let cancelled = state.motion_transfer.request_cancel();
     MotionCancelDto {
         cancelled,

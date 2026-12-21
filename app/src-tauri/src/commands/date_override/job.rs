@@ -5,6 +5,7 @@
 //! which writes an audit entry before the send, after the answer and after the read-back; the retry
 //! rules live there too. `acc-backend`'s `tests/no_auto_operating_hours_send.rs` pins the chain.
 
+use crate::oplog::{self, OpAction, OpActor, OpEntry};
 use std::time::Instant;
 
 use acc_core::date_override::SetOutcome;
@@ -15,8 +16,27 @@ use crate::commands::ops;
 use crate::state::AppState;
 
 /// One send over the connection the Connection section holds. The port is borrowed for this one
-/// command only.
+/// command only. Recorded in the operation history as the scheduler's, summary only: the engine's
+/// own audit log keeps the reasons.
 pub(crate) async fn send_week(
+    state: &AppState,
+    device_id: u8,
+    schedule: &OperatingHoursSchedule,
+) -> SetOutcome {
+    oplog::track(
+        state,
+        OpActor::Scheduler,
+        send_week_inner(state, device_id, schedule),
+        |sent| {
+            OpEntry::operating_hours(OpAction::ScheduleAutoSend, &[device_id])
+                .outcome(oplog::failed_if(!sent.ok, "send_failed", &sent.message))
+        },
+    )
+    .await
+}
+
+/// [`send_week`]'s body, without the history entry.
+async fn send_week_inner(
     state: &AppState,
     device_id: u8,
     schedule: &OperatingHoursSchedule,

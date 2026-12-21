@@ -187,6 +187,7 @@ actions! {
     WallpaperSetFromFile => "wallpaper.set_from_file",
     WallpaperSetFitMode => "wallpaper.set_fit_mode",
     WallpaperRestorePrevious => "wallpaper.restore_previous",
+    WallpaperApply => "wallpaper.apply",
     WallpaperPhoneStart => "wallpaper.phone_start",
     WallpaperPhoneStop => "wallpaper.phone_stop",
     WallpaperPhoneAllowFirewall => "wallpaper.phone_allow_firewall",
@@ -277,6 +278,15 @@ impl OpActor {
         }
     }
 
+    /// The span / summary form: the kind, plus `(admin)` or `(staff)` for a LAN-web phone.
+    #[must_use]
+    pub fn tag(&self) -> String {
+        match self {
+            Self::LanWeb(client) => format!("{}({})", self.kind(), client.role.as_str()),
+            _ => self.kind().to_owned(),
+        }
+    }
+
     fn to_value(&self) -> Value {
         match self {
             Self::LanWeb(client) => json!({
@@ -328,7 +338,11 @@ impl OpOutcome {
 pub enum SettingValue {
     Bool(bool),
     Int(i64),
+    /// A decimal setting such as a timeout in seconds.
+    Float(f64),
     Choice(&'static str),
+    /// The field changed; its value is not written (free text such as a time-zone id).
+    Unlisted,
 }
 
 /// One changed setting for [`OpEntry::settings_patch`]. The field name is a literal; a name that looks
@@ -531,7 +545,9 @@ impl OpEntry {
                 match change.value {
                     SettingValue::Bool(value) => Value::from(value),
                     SettingValue::Int(value) => Value::from(value),
+                    SettingValue::Float(value) => Value::from(value),
                     SettingValue::Choice(value) => Value::from(value),
+                    SettingValue::Unlisted => Value::from("<changed>"),
                 }
             };
             values.insert(change.field.to_owned(), value);
@@ -589,6 +605,12 @@ impl OpEntry {
         Self::new(OpAction::StartupSet, &[]).param("enabled", enabled)
     }
 
+    /// An on/off switch: virtual mode, auto-connect, the LAN-web server, the backend tasks gate.
+    #[must_use]
+    pub fn toggle(action: OpAction, enabled: bool) -> Self {
+        Self::new(action, &[]).param("enabled", enabled)
+    }
+
     // ---- output ---------------------------------------------------------------------------
 
     /// The `acc.log` line: `power.on op_id=tkb2f1-0042 actor=desktop dev=12 outcome=ok ms=812`.
@@ -599,10 +621,7 @@ impl OpEntry {
         if let Some(id) = &self.op_id {
             line.push_str(&format!(" op_id={id}"));
         }
-        line.push_str(&format!(" actor={}", self.actor.kind()));
-        if let OpActor::LanWeb(client) = &self.actor {
-            line.push_str(&format!("({})", client.role.as_str()));
-        }
+        line.push_str(&format!(" actor={}", self.actor.tag()));
         match self.targets.as_slice() {
             [] => {}
             [one] => line.push_str(&format!(" dev={one}")),
@@ -1247,6 +1266,22 @@ mod tests {
             OpEntry::updater_channel(MARKER),
             OpEntry::updater_channel("stable"),
             OpEntry::startup(true),
+            OpEntry::toggle(OpAction::SerialVirtualMode, true),
+            OpEntry::bare(OpAction::WallpaperApply, &[]),
+            OpEntry::settings_patch(&[
+                SettingChange {
+                    field: "response_timeout_seconds",
+                    value: SettingValue::Float(1.5),
+                },
+                SettingChange {
+                    field: "ping_time_zone_id",
+                    value: SettingValue::Unlisted,
+                },
+                SettingChange {
+                    field: "bearer_token",
+                    value: SettingValue::Unlisted,
+                },
+            ]),
         ];
         for kind in [
             MotionKind::Play,
@@ -1738,5 +1773,45 @@ mod tests {
             .map(|e| e["op_id"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(unique.len(), total, "op ids are unique");
+    }
+
+    #[test]
+    fn decimal_and_unlisted_settings_and_toggles_are_written_as_documented() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = log_in(&dir);
+        log.record_at(
+            OpEntry::settings_patch(&[
+                SettingChange {
+                    field: "response_timeout_seconds",
+                    value: SettingValue::Float(1.5),
+                },
+                SettingChange {
+                    field: "ping_time_zone_id",
+                    value: SettingValue::Unlisted,
+                },
+                SettingChange {
+                    field: "bearer_token",
+                    value: SettingValue::Unlisted,
+                },
+            ]),
+            seoul(2026, 12, 22, 10, 0, 0),
+        );
+        log.record_at(
+            OpEntry::toggle(OpAction::SerialVirtualMode, true).actor(phone()),
+            seoul(2026, 12, 22, 10, 0, 1),
+        );
+        let written = lines(log.path());
+        assert_eq!(
+            written[0]["params"]["values"],
+            json!({
+                "response_timeout_seconds": 1.5,
+                "ping_time_zone_id": "<changed>",
+                "bearer_token": "<set>",
+            })
+        );
+        assert_eq!(written[1]["action"], "serial.virtual_mode");
+        assert_eq!(written[1]["params"], json!({ "enabled": true }));
+        assert_eq!(phone().tag(), "lan_web(admin)");
+        assert_eq!(OpActor::Scheduler.tag(), "scheduler");
     }
 }

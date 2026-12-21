@@ -45,6 +45,9 @@ use std::path::{Path, PathBuf};
 /// This file's own path, relative to `src-tauri` — it names the removed identifiers on purpose, so
 /// the scans skip it.
 const SELF_PATH: &str = "crates/acc-backend/tests/no_auto_operating_hours_send.rs";
+/// The operation-history census: a test-only module (`#[cfg(test)] mod census;` in `oplog.rs`) that
+/// names every command, the send commands among them, as text.
+const CENSUS_PATH: &str = "src/oplog/census.rs";
 
 const OPS: &str = "src/commands/ops.rs";
 const DATE_OVERRIDE: &str = "src/commands/date_override/mod.rs";
@@ -231,7 +234,12 @@ fn sources(include_tests: bool) -> Vec<Source> {
             collect(&entry.path().join("tests"), &root, &mut out);
         }
     }
-    out.retain(|source| source.path != SELF_PATH);
+    out.retain(|source| source.path != SELF_PATH && source.path != CENSUS_PATH);
+    // Left out only because it is not built into the app.
+    assert!(
+        read_code("src/oplog.rs").contains("mod census;"),
+        "the census module is gone — drop CENSUS_PATH"
+    );
 
     // A scan that silently found nothing would pass every assertion below.
     for expected in [
@@ -441,19 +449,22 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
 /// `ops_load_from_server` writing the schedule to the whole range after a load, a helper nobody
 /// calls yet. Naming one anywhere else fails [`send_site_findings`], and so does a listed function
 /// that stops naming one. Adding a place is fine; it has to be a conscious change here.
-const SEND_SITES: [(&str, &[&str]); 7] = [
+const SEND_SITES: [(&str, &[&str]); 9] = [
     ("ops_send_to_device", &[]),
     ("ops_send_to_device_range", &[]),
+    // Each command is a thin wrapper that records the operation and runs its `_inner` body.
+    ("ops_send_to_device_inner", &["ops_send_to_device"]),
+    ("ops_send_to_device_range_inner", &["ops_send_to_device_range"]),
     // The LAN web admin's send button (`lan_web.rs`, `schedule_send` only).
     ("operator_range_send", &[]),
     (
         "send_schedule_to_device_range_reporting",
-        &["ops_send_to_device_range", "operator_range_send"],
+        &["ops_send_to_device_range_inner", "operator_range_send"],
     ),
     (
         "send_one_device",
         &[
-            "ops_send_to_device",
+            "ops_send_to_device_inner",
             "send_schedule_to_device_range_reporting",
         ],
     ),
@@ -662,7 +673,7 @@ fn send_site_findings(production: &[Source]) -> Vec<String> {
 
 /// The date-override chain, from the worker's loop to the one send: who may name each step, and
 /// where. `run_device_job` is the step that audits.
-const DATE_OVERRIDE_CHAIN: [(&str, &[(&str, &str)]); 4] = [
+const DATE_OVERRIDE_CHAIN: [(&str, &[(&str, &str)]); 5] = [
     ("drain_queue", &[(DATE_OVERRIDE_WORKER, "run")]),
     ("run_device_job", &[(DATE_OVERRIDE_WORKER, "drain_queue")]),
     (
@@ -672,7 +683,9 @@ const DATE_OVERRIDE_CHAIN: [(&str, &[(&str, &str)]); 4] = [
             (DATE_OVERRIDE_HOST, "send_week"),
         ],
     ),
-    ("send_one_device", &[(DATE_OVERRIDE_JOB, "send_week")]),
+    // `send_week` records the operation (actor: scheduler) around `send_week_inner`, which sends.
+    ("send_week_inner", &[(DATE_OVERRIDE_JOB, "send_week")]),
+    ("send_one_device", &[(DATE_OVERRIDE_JOB, "send_week_inner")]),
 ];
 
 /// What a command or hook in `commands/date_override/mod.rs` would need in order to use the link.
@@ -730,7 +743,7 @@ fn date_override_findings(production: &[Source]) -> Vec<String> {
         let imported = job[..at + "ops;".len()].ends_with(import);
         let call = job[at..].trim_start_matches("ops::");
         let known = ["send_one_device(", "current_utc_offset_minutes("];
-        let allowed = enclosing(&functions, at) == Some("send_week")
+        let allowed = enclosing(&functions, at) == Some("send_week_inner")
             && known.iter().any(|name| call.starts_with(name));
         if !imported && !allowed {
             findings.push(format!(
@@ -800,11 +813,16 @@ fn date_override_findings(production: &[Source]) -> Vec<String> {
         }
     }
     let functions = functions_in(&commands);
+    // A command is a thin wrapper that records the operation around its `<name>_inner` body; what
+    // it does is the two together.
     let body = |name: &str| {
-        functions
-            .iter()
-            .find(|function| function.name == name)
-            .map(|function| &commands[function.body.clone()])
+        let text = |name: &str| {
+            functions
+                .iter()
+                .find(|function| function.name == name)
+                .map(|function| commands[function.body.clone()].to_owned())
+        };
+        text(name).map(|wrapper| wrapper + &text(&format!("{name}_inner")).unwrap_or_default())
     };
     for command in DATE_OVERRIDE_TRIGGER_COMMANDS {
         let wakes = |body: &str| {
@@ -814,7 +832,7 @@ fn date_override_findings(production: &[Source]) -> Vec<String> {
         };
         match body(command) {
             None => findings.push(format!("{DATE_OVERRIDE}: `{command}` is gone")),
-            Some(body) if !wakes(body) => {
+            Some(body) if !wakes(&body) => {
                 findings.push(format!(
                     "{DATE_OVERRIDE}: `{command}` never wakes the worker"
                 ));

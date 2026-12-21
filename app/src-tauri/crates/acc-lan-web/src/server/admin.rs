@@ -78,7 +78,7 @@ pub(super) async fn relay(
     if shared.hub.device(id).is_none() {
         return failure(StatusCode::NOT_FOUND, "notFound");
     }
-    let relay = shared.host.relay(id, Some(body.unlock));
+    let relay = shared.host.relay(id, Some(body.unlock), actor_of(session));
     shared.accounts.audit(
         AuditEntry::new(if body.unlock {
             "admin_relayUnlock"
@@ -194,7 +194,7 @@ pub(super) async fn scan(request: Request<Incoming>, shared: Arc<Shared>, sessio
 }
 
 pub(super) fn scan_cancel(shared: &Shared, session: &Session) -> Reply {
-    let cancelled = shared.host.scan_cancel();
+    let cancelled = shared.host.scan_cancel(actor_of(session));
     shared
         .accounts
         .audit(AuditEntry::new("admin_scanCancel").session(session));
@@ -393,7 +393,7 @@ pub(super) fn store(shared: &Shared) -> Reply {
 }
 
 pub(super) async fn store_test(shared: &Shared, session: &Session) -> Reply {
-    let result = shared.host.store_test().await;
+    let result = shared.host.store_test(actor_of(session)).await;
     shared.accounts.audit(
         AuditEntry::new("admin_storeTest")
             .session(session)

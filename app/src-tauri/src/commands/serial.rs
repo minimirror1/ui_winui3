@@ -13,6 +13,7 @@
 //! Lock order here is `live_serial` → `settings` → `serial`, and no two of them are ever held
 //! at once; see `AppState::live_serial`.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
@@ -77,6 +78,22 @@ pub fn serial_port_path_exists(path: String) -> bool {
 /// reason C#'s `ConnectAsync` starts with `Disconnect()`.
 #[tauri::command]
 pub async fn serial_connect(
+    state: State<'_, AppState>,
+    request: SerialConnectRequest,
+) -> Result<SerialConnectionStatus, String> {
+    let log_port = request.port.clone();
+    let (log_baud, log_virtual) = (request.baud_rate, request.virtual_mode);
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        serial_connect_inner(state.clone(), request),
+        |r| OpEntry::serial_connect(&log_port, log_baud, log_virtual).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`serial_connect`]'s body, without the history entry.
+async fn serial_connect_inner(
     state: State<'_, AppState>,
     request: SerialConnectRequest,
 ) -> Result<SerialConnectionStatus, String> {
@@ -181,6 +198,19 @@ pub(crate) async fn connect(
 /// materialises a hardware-free session on demand, exactly as the probe-era code did.)
 #[tauri::command]
 pub async fn serial_disconnect(
+    state: State<'_, AppState>,
+) -> Result<SerialConnectionStatus, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        serial_disconnect_inner(state.clone()),
+        |r| OpEntry::bare(OpAction::SerialDisconnect, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`serial_disconnect`]'s body, without the history entry.
+async fn serial_disconnect_inner(
     state: State<'_, AppState>,
 ) -> Result<SerialConnectionStatus, String> {
     disconnect(&state).await

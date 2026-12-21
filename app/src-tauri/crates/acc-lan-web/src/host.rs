@@ -370,7 +370,7 @@ pub trait Host: Send + Sync + 'static {
     /// motors: MotorDto[], motorsError}`.
     fn inspect(&self, device_id: i32) -> BoxFuture<'_, Result<Value, CommandError>>;
     /// `device_relay_unlock` (`Some(true)`) / `device_relay_lock` (`Some(false)`); `None` reads.
-    fn relay(&self, device_id: i32, unlock: Option<bool>) -> RelayView;
+    fn relay(&self, device_id: i32, unlock: Option<bool>, actor: Actor) -> RelayView;
     /// `device_power_ctrl`: refused (nothing sent) unless the relay window is open.
     fn power(
         &self,
@@ -386,7 +386,7 @@ pub trait Host: Send + Sync + 'static {
         actor: Actor,
     ) -> BoxFuture<'_, Result<ScanOutcome, CommandError>>;
     /// `device_scan_cancel`: whether a scan was running.
-    fn scan_cancel(&self) -> bool;
+    fn scan_cancel(&self, actor: Actor) -> bool;
     /// 재연결 (same port, baud and mode as the last connect) / 연결 끊기.
     fn connection(
         &self,
@@ -423,7 +423,7 @@ pub trait Host: Send + Sync + 'static {
     /// apiKeyPresent, syncEnabled, servicesRunning}`.
     fn store_status(&self) -> Value;
     /// `backend_connection_test`: `BackendConnectionTestReportDto`.
-    fn store_test(&self) -> BoxFuture<'_, Result<Value, CommandError>>;
+    fn store_test(&self, actor: Actor) -> BoxFuture<'_, Result<Value, CommandError>>;
 
     // ── Files (the PC's 파일 관리 / 모션 파일 tabs, same commands and safety checks) ──
 
@@ -456,7 +456,7 @@ pub trait Host: Send + Sync + 'static {
         actor: Actor,
     ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>>;
     /// `device_cancel_motion_transfer`: whether a transfer was running.
-    fn motion_cancel(&self) -> bool;
+    fn motion_cancel(&self, actor: Actor) -> bool;
 
     // ── 바탕화면 (`WallpaperService`; errors are the `WALLPAPER_…: detail` text) ──
 

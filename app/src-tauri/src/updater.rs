@@ -32,6 +32,7 @@
 //!    * without it (old shortcut, dev run): the plugin starts the installer and, on Windows,
 //!      exits the process.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +67,7 @@ use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
+use tracing::Instrument;
 
 use crate::events::{UPDATER_CHECK_PROGRESS, UPDATER_PROGRESS, UPDATER_STATUS};
 use crate::state::AppState;
@@ -202,12 +204,27 @@ pub fn updater_status(app: AppHandle) -> UpdaterStatus {
 /// finds installs in the background; its progress arrives as events.
 #[tauri::command]
 pub async fn updater_check_now(app: AppHandle) -> Result<UpdaterStatus, String> {
+    let state = app.state::<AppState>();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        updater_check_now_inner(app.clone()),
+        |r| OpEntry::bare(OpAction::UpdaterCheck, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`updater_check_now`]'s body, without the history entry.
+async fn updater_check_now_inner(app: AppHandle) -> Result<UpdaterStatus, String> {
     if let CheckOutcome::Checked {
         install_automatically: true,
     } = check(&app).await
     {
         let background = app.clone();
-        tauri::async_runtime::spawn(async move { install(&background).await });
+        // Under the op span of the click that started it, so the install's lines name that click.
+        tauri::async_runtime::spawn(
+            async move { install(&background).await }.instrument(tracing::Span::current()),
+        );
     }
     Ok(snapshot(&app))
 }
@@ -217,6 +234,17 @@ pub async fn updater_check_now(app: AppHandle) -> Result<UpdaterStatus, String> 
 /// returns it. `false` when no check was running.
 #[tauri::command]
 pub fn updater_cancel_check(app: AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || updater_cancel_check_inner(app.clone()),
+        |_| OpEntry::bare(OpAction::UpdaterCancel, &[]),
+    )
+}
+
+/// [`updater_cancel_check`]'s body, without the history entry.
+fn updater_cancel_check_inner(app: AppHandle) -> bool {
     let rt = runtime(&app);
     let slot = rt
         .check_cancel
@@ -235,13 +263,28 @@ pub fn updater_cancel_check(app: AppHandle) -> bool {
 /// result arrive as events.
 #[tauri::command]
 pub async fn updater_install_now(app: AppHandle) -> Result<UpdaterStatus, String> {
+    let state = app.state::<AppState>();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        updater_install_now_inner(app.clone()),
+        |r| OpEntry::bare(OpAction::UpdaterInstall, &[]).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`updater_install_now`]'s body, without the history entry.
+async fn updater_install_now_inner(app: AppHandle) -> Result<UpdaterStatus, String> {
     let background = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if !has_pending(&background) {
-            check(&background).await;
+    tauri::async_runtime::spawn(
+        async move {
+            if !has_pending(&background) {
+                check(&background).await;
+            }
+            install(&background).await;
         }
-        install(&background).await;
-    });
+        .instrument(tracing::Span::current()),
+    );
     Ok(snapshot(&app))
 }
 
@@ -260,6 +303,19 @@ pub fn updater_channel_status(app: AppHandle) -> ChannelStatus {
 /// new one in the background; its result arrives as `updater://status`.
 #[tauri::command]
 pub async fn updater_set_channel(app: AppHandle, channel: String) -> Result<ChannelStatus, String> {
+    let state = app.state::<AppState>();
+    let log_channel = channel.clone();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        updater_set_channel_inner(app.clone(), channel),
+        |r| OpEntry::updater_channel(&log_channel).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`updater_set_channel`]'s body, without the history entry.
+async fn updater_set_channel_inner(app: AppHandle, channel: String) -> Result<ChannelStatus, String> {
     let status = {
         let rt = runtime(&app);
         let Ok(_working) = rt.working.try_lock() else {
@@ -279,9 +335,12 @@ pub async fn updater_set_channel(app: AppHandle, channel: String) -> Result<Chan
     tracing::info!(channel = %status.channel, env_locked = status.env_locked, "updater: channel set in settings");
 
     let background = app.clone();
-    tauri::async_runtime::spawn(async move {
-        check_and_install(&background).await;
-    });
+    tauri::async_runtime::spawn(
+        async move {
+            check_and_install(&background).await;
+        }
+        .instrument(tracing::Span::current()),
+    );
     Ok(status)
 }
 

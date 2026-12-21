@@ -19,6 +19,13 @@
 //! has no such bounds, and it does the same job for the scheduler: the worker hands its queue to
 //! another thread before the closure runs, so other tasks keep being polled while this one
 //! blocks. Nothing is held across it except what the caller already held across an `.await`.
+//!
+//! **Tracing spans.** `block_in_place` keeps the caller's thread and task, so the `op{op_id, actor}`
+//! span the app wraps around an operation (`oplog::track`) is still entered inside the job, and the
+//! `acc::comm` lines written there carry its fields. `spawn_blocking` would start the job on a pool
+//! thread with no span at all, and the lines would lose their `op_id`: if this ever changes, the job
+//! must be wrapped in `span.in_scope` (the app's `oplog::with_current_span`). The app's `oplog` tests
+//! and `tests/comm_logging.rs` pin that the span fields reach the line.
 
 use tokio::runtime::{Handle, RuntimeFlavor};
 

@@ -7,6 +7,7 @@ use acc_backend::dashboard_sync::DeviceRoster;
 use acc_backend::{BackendServiceSupervisor, BackendTrafficTap, DateOverrideService};
 use acc_core::date_override::OverridePaths;
 use acc_core::migrate;
+use acc_core::oplog::OpLog;
 use acc_core::paths::SettingsPaths;
 use acc_core::scan_cancel::ScanCancel;
 use acc_core::secret::KeyringApiKeyStore;
@@ -160,6 +161,9 @@ pub struct AppState {
     /// [`AppState::live_serial`] for the same reason as [`AppState::motion_transfer`]: the scan
     /// holds that lock until it finishes.
     pub scan_cancel: ScanCancel,
+    /// `logs/operation-history.jsonl` — who did what, and how it ended (`crate::oplog`). Writing never
+    /// fails an operation; the app trims it once per launch (`lib.rs`).
+    pub op_log: OpLog,
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
     started_at: Instant,
@@ -171,6 +175,7 @@ impl AppState {
     /// The legacy WinUI data directories are migrated in first, so upgrading users keep their
     /// settings; see `docs/migration-plan.md` R4.
     pub fn new(data_dir: PathBuf) -> Self {
+        let op_log = crate::oplog::open(&data_dir);
         let paths = SettingsPaths::new(data_dir);
 
         // `migration-plan.md` R4 — the Tauri bundle's data directory is not WinUI's. Only the
@@ -244,6 +249,7 @@ impl AppState {
             date_overrides: Arc::new(DateOverrideService::load(OverridePaths::from(&paths))),
             ops_batch_running: AtomicBool::new(false),
             scan_cancel: ScanCancel::default(),
+            op_log,
             started_at: Instant::now(),
         }
     }

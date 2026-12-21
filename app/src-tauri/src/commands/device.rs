@@ -14,6 +14,7 @@
 //! than per-service — the device command gate, the two traffic taps and the PING time source,
 //! all from `AppState`.
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, OpOutcome};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -520,6 +521,23 @@ pub async fn device_roster_adopt(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_roster_adopt_inner(app.clone(), state.clone(), device_id),
+        |r| OpEntry::bare(OpAction::RosterAdopt, &oplog::target(device_id)).outcome(oplog::outcome(r, |found| {
+            oplog::failed_if(found.is_none(), "no_response", "The device did not answer.")
+        })),
+    )
+    .await
+}
+
+/// [`device_roster_adopt`]'s body, without the history entry.
+async fn device_roster_adopt_inner(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<Option<DeviceDto>, String> {
     let device_id = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
@@ -551,6 +569,33 @@ pub async fn device_roster_adopt(
 /// with `cancelled: true`.
 #[tauri::command]
 pub async fn device_scan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    start_id: i32,
+    end_id: i32,
+) -> Result<DeviceScanResultDto, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_scan_inner(app.clone(), state.clone(), start_id, end_id),
+        |r| {
+            let finished = r.as_ref().ok().filter(|scan| !scan.cancelled);
+            OpEntry::scan(
+                oplog::byte(start_id),
+                oplog::byte(end_id),
+                finished.map(|scan| u32::try_from(scan.devices.len()).unwrap_or(u32::MAX)),
+            )
+            .outcome(match r {
+                Ok(scan) if scan.cancelled => OpOutcome::Cancelled,
+                other => oplog::plain(other),
+            })
+        },
+    )
+    .await
+}
+
+/// [`device_scan`]'s body, without the history entry.
+async fn device_scan_inner(
     app: AppHandle,
     state: State<'_, AppState>,
     start_id: i32,
@@ -704,6 +749,16 @@ fn elapsed_ms_of(since: Instant) -> u64 {
 /// may have finished between the last progress event and the click.
 #[tauri::command]
 pub fn device_scan_cancel(state: State<AppState>) -> bool {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || device_scan_cancel_inner(state.clone()),
+        |_| OpEntry::bare(OpAction::ScanCancel, &[]),
+    )
+}
+
+/// [`device_scan_cancel`]'s body, without the history entry.
+fn device_scan_cancel_inner(state: State<AppState>) -> bool {
     state.scan_cancel.request_cancel()
 }
 
@@ -821,7 +876,18 @@ pub async fn device_motion_ctrl(
     if state.lan_commands.still_latest(device_id, number).is_err() {
         return Ok(current());
     }
-    let result = motion_control(&state, device_id, &action, time_seconds).await;
+    // The history entry is made here, around the one call that touches the device: a command that
+    // was dropped above did nothing and is not an operation.
+    let result = oplog::track(
+        &state,
+        OpActor::Desktop,
+        motion_control(&state, device_id, &action, time_seconds),
+        |r| {
+            oplog::motion_entry(&action, &oplog::target(device_id))
+                .map(|entry| entry.outcome(oplog::plain(r)))
+        },
+    )
+    .await;
     let web_action = match action.as_str() {
         "Play" => "play",
         "Pause" => "pause",
@@ -886,6 +952,22 @@ pub(crate) async fn motion_control(
 /// for, and no re-ping, since the motor-status polling loop (Phase 15) picks up the result.
 #[tauri::command]
 pub async fn device_move_motor(
+    state: State<'_, AppState>,
+    device_id: i32,
+    motor_id: i32,
+    position: f64,
+) -> Result<(), String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_move_motor_inner(state.clone(), device_id, motor_id, position),
+        |r| OpEntry::motor_move(oplog::byte(device_id), oplog::byte(motor_id), position).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`device_move_motor`]'s body, without the history entry.
+async fn device_move_motor_inner(
     state: State<'_, AppState>,
     device_id: i32,
     motor_id: i32,

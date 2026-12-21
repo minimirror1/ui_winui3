@@ -21,6 +21,7 @@
 //! [`device_error_clear`] 에는 해제가 필요 없다 — `CanClearError` 는 `HasDeviceError` 뿐이고,
 //! 에러 클리어는 전원을 건드리지 않는다.
 
+use crate::oplog::{self, OpActor, OpEntry};
 use serde::Serialize;
 use tauri::State;
 use ts_rs::TS;
@@ -61,6 +62,16 @@ pub struct PowerCtrlDto {
 /// `OnRelayUnlocked` — 슬라이드 해제 완료. 15초 유효창을 열고 그 상태를 돌려준다.
 #[tauri::command]
 pub fn device_relay_unlock(state: State<AppState>, device_id: i32) -> RelayLockDto {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || device_relay_unlock_inner(state.clone(), device_id),
+        |_| OpEntry::relay(oplog::byte(device_id), true),
+    )
+}
+
+/// [`device_relay_unlock`]'s body, without the history entry.
+fn device_relay_unlock_inner(state: State<AppState>, device_id: i32) -> RelayLockDto {
     relay_unlock(&state, device_id)
 }
 
@@ -75,6 +86,16 @@ pub(crate) fn relay_unlock(state: &AppState, device_id: i32) -> RelayLockDto {
 /// `LockRelay` — 자동 잠금 도달, 장치 변경, 전원 탭 이탈. 남은 시간을 기다리지 않고 닫는다.
 #[tauri::command]
 pub fn device_relay_lock(state: State<AppState>, device_id: i32) -> RelayLockDto {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || device_relay_lock_inner(state.clone(), device_id),
+        |_| OpEntry::relay(oplog::byte(device_id), false),
+    )
+}
+
+/// [`device_relay_lock`]'s body, without the history entry.
+fn device_relay_lock_inner(state: State<AppState>, device_id: i32) -> RelayLockDto {
     relay_lock(&state, device_id)
 }
 
@@ -95,6 +116,28 @@ pub(crate) fn relay_state(state: &AppState, device_id: i32) -> RelayLockDto {
 /// 판정을 통과하지 못하면 장치에 아무것도 보내지 않고 `success: false` 로 돌아온다.
 #[tauri::command]
 pub async fn device_power_ctrl(
+    state: State<'_, AppState>,
+    device_id: i32,
+    action: String,
+) -> Result<PowerCtrlDto, String> {
+    let requested = parse_power_action(&action).ok();
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_power_ctrl_inner(state.clone(), device_id, action),
+        |r| {
+            requested.map(|requested| {
+                OpEntry::power(oplog::byte(device_id), matches!(requested, BinaryPowerAction::On)).outcome(
+                    oplog::outcome(r, |dto| oplog::failed_if(!dto.success, "relay_locked", &dto.error_detail)),
+                )
+            })
+        },
+    )
+    .await
+}
+
+/// [`device_power_ctrl`]'s body, without the history entry.
+async fn device_power_ctrl_inner(
     state: State<'_, AppState>,
     device_id: i32,
     action: String,
@@ -175,6 +218,20 @@ pub(crate) async fn power_ctrl(
 /// `ClearErrorAsync` — ERROR_CLEAR 전송 뒤 재핑. 해제 유효창과 무관하다(전원을 건드리지 않는다).
 #[tauri::command]
 pub async fn device_error_clear(
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<Option<DeviceDto>, String> {
+    oplog::track(
+        &state,
+        OpActor::Desktop,
+        device_error_clear_inner(state.clone(), device_id),
+        |r| OpEntry::error_clear(oplog::byte(device_id)).outcome(oplog::plain(r)),
+    )
+    .await
+}
+
+/// [`device_error_clear`]'s body, without the history entry.
+async fn device_error_clear_inner(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {

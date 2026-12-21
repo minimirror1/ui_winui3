@@ -225,7 +225,7 @@ pub(super) async fn upload(
 
 /// `POST /api/devices/{id}/motions/cancel`.
 pub(super) fn cancel(shared: &Shared, session: &Session) -> Reply {
-    let cancelled = shared.host.motion_cancel();
+    let cancelled = shared.host.motion_cancel(super::bus::actor_of(session));
     shared.accounts.audit(
         crate::audit::AuditEntry::new("admin_motionCancel")
             .session(session)

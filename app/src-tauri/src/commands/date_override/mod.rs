@@ -18,6 +18,7 @@
 pub mod job;
 pub mod scheduler;
 
+use crate::oplog::{self, OpActor, OpAction, OpEntry, OpOutcome};
 use acc_core::date_override::audit::{Moment, HISTORY_LIMIT};
 use acc_core::date_override::triggers::{EDIT_DEBOUNCE_SECONDS, MANUAL_SEND_DELAY_SECONDS};
 use acc_core::date_override::{
@@ -45,6 +46,18 @@ pub struct DateOverrideEditDto {
     pub error: Option<MutationError>,
 }
 
+/// What the history records of an edit's answer: ok, or the code the dialog shows next to the field.
+fn edit_outcome(error: &Option<MutationError>) -> OpOutcome {
+    let Some(error) = error else {
+        return OpOutcome::Ok;
+    };
+    let code = serde_json::to_value(error)
+        .ok()
+        .and_then(|value| value["code"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "failed".to_owned());
+    OpOutcome::error(code, "The date-override edit was refused.")
+}
+
 // ── commands ────────────────────────────────────────────────────────────
 
 /// Everything the screens draw; the same payload as `DATE_OVERRIDE_STATE`.
@@ -67,6 +80,20 @@ pub fn date_override_upsert(
     state: State<AppState>,
     input: DateOverrideInput,
 ) -> DateOverrideEditDto {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_upsert_inner(app.clone(), state.clone(), input),
+        |dto| oplog::date_override_entry(OpAction::DateOverrideUpsert, dto.id.as_deref()).outcome(edit_outcome(&dto.error)),
+    )
+}
+
+/// [`date_override_upsert`]'s body, without the history entry.
+fn date_override_upsert_inner(
+    app: AppHandle,
+    state: State<AppState>,
+    input: DateOverrideInput,
+) -> DateOverrideEditDto {
     let result = state
         .date_overrides
         .book()
@@ -80,6 +107,21 @@ pub fn date_override_delete(
     state: State<AppState>,
     id: String,
 ) -> DateOverrideEditDto {
+    let log_id = id.clone();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_delete_inner(app.clone(), state.clone(), id),
+        |dto| OpEntry::date_override(OpAction::DateOverrideDelete, &log_id).outcome(edit_outcome(&dto.error)),
+    )
+}
+
+/// [`date_override_delete`]'s body, without the history entry.
+fn date_override_delete_inner(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+) -> DateOverrideEditDto {
     let result = state
         .date_overrides
         .book()
@@ -89,6 +131,22 @@ pub fn date_override_delete(
 
 #[tauri::command]
 pub fn date_override_set_enabled(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    enabled: bool,
+) -> DateOverrideEditDto {
+    let log_id = id.clone();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_set_enabled_inner(app.clone(), state.clone(), id, enabled),
+        |dto| OpEntry::date_override(OpAction::DateOverrideEnable, &log_id).outcome(edit_outcome(&dto.error)),
+    )
+}
+
+/// [`date_override_set_enabled`]'s body, without the history entry.
+fn date_override_set_enabled_inner(
     app: AppHandle,
     state: State<AppState>,
     id: String,
@@ -110,6 +168,23 @@ pub fn date_override_reinclude_device(
     id: String,
     device_id: i32,
 ) -> Result<DateOverrideEditDto, String> {
+    let log_id = id.clone();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_reinclude_device_inner(app.clone(), state.clone(), id, device_id),
+        |r| OpEntry::date_override(OpAction::DateOverrideReinclude, &log_id)
+            .outcome(oplog::outcome(r, |dto| edit_outcome(&dto.error))),
+    )
+}
+
+/// [`date_override_reinclude_device`]'s body, without the history entry.
+fn date_override_reinclude_device_inner(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    device_id: i32,
+) -> Result<DateOverrideEditDto, String> {
     let target = unicast_target(device_id)?;
     let result =
         state
@@ -122,6 +197,16 @@ pub fn date_override_reinclude_device(
 /// 「실패 장치만 재시도」 — the devices that were queued again. Verified ones are never sent again.
 #[tauri::command]
 pub fn date_override_retry_failed(app: AppHandle, state: State<AppState>) -> Vec<u8> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_retry_failed_inner(app.clone(), state.clone()),
+        |devices| OpEntry::bare(OpAction::DateOverrideRetry, devices),
+    )
+}
+
+/// [`date_override_retry_failed`]'s body, without the history entry.
+fn date_override_retry_failed_inner(app: AppHandle, state: State<AppState>) -> Vec<u8> {
     let devices = state
         .date_overrides
         .book()
@@ -134,6 +219,20 @@ pub fn date_override_retry_failed(app: AppHandle, state: State<AppState>) -> Vec
 /// 「다시 전송」 — `false` when the device has no failed job.
 #[tauri::command]
 pub fn date_override_retry_device(
+    app: AppHandle,
+    state: State<AppState>,
+    device_id: i32,
+) -> Result<bool, String> {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_retry_device_inner(app.clone(), state.clone(), device_id),
+        |r| OpEntry::bare(OpAction::DateOverrideRetry, &oplog::target(device_id)).outcome(oplog::plain(r)),
+    )
+}
+
+/// [`date_override_retry_device`]'s body, without the history entry.
+fn date_override_retry_device_inner(
     app: AppHandle,
     state: State<AppState>,
     device_id: i32,
@@ -151,6 +250,16 @@ pub fn date_override_retry_device(
 /// 「지금 다시 확인」 — reads every device an override touches, then sends only what is off.
 #[tauri::command]
 pub fn date_override_reconcile_now(state: State<AppState>) {
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_reconcile_now_inner(state.clone()),
+        |_| OpEntry::bare(OpAction::DateOverrideReconcileNow, &[]),
+    )
+}
+
+/// [`date_override_reconcile_now`]'s body, without the history entry.
+fn date_override_reconcile_now_inner(state: State<AppState>) {
     state
         .date_overrides
         .request_reconcile(Trigger::Manual, &moment(&state), 0);
@@ -160,6 +269,24 @@ pub fn date_override_reconcile_now(state: State<AppState>) {
 /// already, through the Operating Hours send commands; `weekly` is the server's week, Monday first.
 #[tauri::command]
 pub fn date_override_resolve_conflict(
+    app: AppHandle,
+    state: State<AppState>,
+    choice: ConflictChoice,
+    device_ids: Vec<u8>,
+    override_ids: Vec<String>,
+    weekly: Option<Week>,
+) -> DateOverrideEditDto {
+    let log_devices = device_ids.clone();
+    oplog::track_sync(
+        &state,
+        OpActor::Desktop,
+        || date_override_resolve_conflict_inner(app.clone(), state.clone(), choice, device_ids, override_ids, weekly),
+        |dto| OpEntry::bare(OpAction::DateOverrideResolveConflict, &log_devices).outcome(edit_outcome(&dto.error)),
+    )
+}
+
+/// [`date_override_resolve_conflict`]'s body, without the history entry.
+fn date_override_resolve_conflict_inner(
     app: AppHandle,
     state: State<AppState>,
     choice: ConflictChoice,
