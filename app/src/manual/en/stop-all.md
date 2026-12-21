@@ -52,7 +52,6 @@ no other key is held down.
   dialog instead. Press `Esc` once more after closing it and the confirmation dialog opens.
 - While the **Connection status** panel is open, `Esc` does nothing at all. That panel does not
   close on `Esc`, so click outside it once to dismiss it and then press `Esc`.
-- While the **⋯** (**List actions**) menu is open, `Esc` only closes the menu.
 - While the cursor is in a text box, a text area, or a drop-down list, `Esc` does not open
   **Stop all devices?**. This keeps an `Esc` pressed while typing from trying to stop the devices.
   If you need to stop all devices, click outside the field once or leave it with `Tab`, then press `Esc`.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import DashboardRoute from "./DashboardPage";
 import { DEVICE_SCAN_LOG_EVENT } from "@/ipc/events";
@@ -12,6 +12,7 @@ import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDe
 import { getTopicForScreen } from "@/manual";
 import { resetAnnouncer, useAnnouncerStore } from "@/shell/announcer";
 import { makeDevice } from "@/test/fixtures";
+import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
 
 type ListenCallback = (event: { payload: unknown }) => void;
 
@@ -30,6 +31,11 @@ vi.mock("@tauri-apps/api/event", () => ({
  * the resolved (mocked) `listen` calls. A macrotask flush drains the whole microtask queue first,
  * however deep the awaited chain — see `shell/useLastPortAutoConnect.test.tsx`'s `flushMicrotasks`.
  */
+/** A control in the header row — the load-error notice can carry its own 저장 목록 편집 button. */
+function headerButton(name: string) {
+  return within(screen.getByRole("heading", { level: 1 }).parentElement!).getByRole("button", { name });
+}
+
 async function flushIpc() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -403,7 +409,7 @@ describe("DashboardPage", () => {
     });
   });
 
-  it("⋯ menu opens the saved list editor", async () => {
+  it("shows 저장 목록 편집 and 검색 결과를 저장 목록으로 저장 as header buttons, with no ⋯ 목록 관리 menu", async () => {
     render(
       <MemoryRouter>
         <DashboardRoute />
@@ -411,8 +417,29 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("button", { name: "목록 관리" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "저장 목록 편집" }));
+    const header = screen.getByRole("heading", { level: 1 }).parentElement!;
+    const scan = screen.getByRole("button", { name: "장치 검색" });
+    const saveFromScan = headerButton("검색 결과를 저장 목록으로 저장");
+    const edit = headerButton("저장 목록 편집");
+    expect(header).toContainElement(saveFromScan);
+    expect(header).toContainElement(edit);
+    expect(scan.compareDocumentPosition(saveFromScan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(saveFromScan.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(saveFromScan).toHaveClass("whitespace-nowrap");
+    expect(edit).toHaveClass("whitespace-nowrap");
+    expect(screen.queryByRole("button", { name: "목록 관리" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("저장 목록 편집 opens the saved list editor", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardRoute />
+      </MemoryRouter>,
+    );
+    await flushIpc();
+
+    fireEvent.click(headerButton("저장 목록 편집"));
 
     expect(screen.getByText("저장 장치 목록 편집")).toBeInTheDocument();
   });
@@ -420,7 +447,7 @@ describe("DashboardPage", () => {
   it.each([
     ["Esc", () => fireEvent.keyDown(document, { key: "Escape" })],
     ["닫기", () => fireEvent.click(screen.getByRole("button", { name: "닫기" }))],
-  ])("⋯ → 저장 목록 편집 → %s returns focus to the ⋯ button (q10-c9-C)", async (_name, closeEditor) => {
+  ])("저장 목록 편집 → %s returns focus to the 저장 목록 편집 button (q10-c9-C)", async (_name, closeEditor) => {
     render(
       <MemoryRouter>
         <DashboardRoute />
@@ -428,9 +455,10 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    const trigger = screen.getByRole("button", { name: "목록 관리" });
+    const trigger = headerButton("저장 목록 편집");
+    // A real click focuses the button before the dialog opens; jsdom's synthetic click does not.
+    trigger.focus();
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("menuitem", { name: "저장 목록 편집" }));
     const editor = screen.getByRole("dialog");
     expect(editor).toContainElement(document.activeElement as HTMLElement);
 
@@ -464,7 +492,9 @@ describe("DashboardPage", () => {
     expect(grid).not.toHaveAttribute("aria-busy");
   });
 
-  it("⋯ menu's save-from-scan is disabled with no devices", async () => {
+  it("검색 결과를 저장 목록으로 저장 is disabled with no devices and while scanning, enabled otherwise", async () => {
+    const saveFromScan = vi.fn().mockResolvedValue(undefined);
+    useSavedDevicesStore.setState({ saveFromScan });
     render(
       <MemoryRouter>
         <DashboardRoute />
@@ -472,9 +502,106 @@ describe("DashboardPage", () => {
     );
     await flushIpc();
 
-    fireEvent.click(screen.getByRole("button", { name: "목록 관리" }));
+    const button = headerButton("검색 결과를 저장 목록으로 저장");
+    expect(button).toBeDisabled();
 
-    expect(screen.getByRole("menuitem", { name: "검색 결과를 저장 목록으로 저장" })).toBeDisabled();
+    act(() => useDeviceStore.setState({ devices: { 1: makeDevice({ id: 1 }) }, order: [1] }));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(saveFromScan).toHaveBeenCalledWith([expect.objectContaining({ id: 1 })]);
+
+    act(() => useDeviceStore.setState({ isScanning: true, scanProgress: { scanned: 0, total: 3, progress: 0 } }));
+    expect(button).toBeDisabled();
+  });
+
+  describe("저장 목록 편집 emphasis", () => {
+    async function renderLoaded(list: SavedDeviceListDto | null) {
+      useSavedDevicesStore.setState({ loaded: true, list });
+      render(
+        <MemoryRouter>
+          <DashboardRoute />
+        </MemoryRouter>,
+      );
+      await flushIpc();
+      return headerButton("저장 목록 편집");
+    }
+
+    function savedList(names: string[]): SavedDeviceListDto {
+      return {
+        version: 1,
+        savedAt: "2026-10-09T03:12:45Z",
+        devices: names.map((name, index) => ({ id: index + 1, name, note: null })),
+      };
+    }
+
+    it("emphasizes the button and asks for a saved list when there is none", async () => {
+      const edit = await renderLoaded(null);
+
+      expect(edit).toHaveAttribute("data-attention", "true");
+      const cue = screen.getByTestId("saved-list-attention");
+      expect(cue).toHaveTextContent("저장 목록이 없습니다. 장치를 검색한 뒤 저장 목록을 만들어 주십시오.");
+      expect(edit).toHaveAttribute("aria-describedby", cue.id);
+    });
+
+    it("treats an empty saved list like a missing one", async () => {
+      await renderLoaded(savedList([]));
+
+      expect(screen.getByTestId("saved-list-attention")).toHaveTextContent("저장 목록이 없습니다");
+    });
+
+    it.each([["Device 1"], ["장치 1"], ["Front Door"], ["Bear_01"], ["Bear_01_Hall_B"], ["Bear__Hall"]])(
+      "emphasizes the button when a saved name (%s) breaks the 오브제이름_넘버_배치위치 rule",
+      async (badName) => {
+        const edit = await renderLoaded(savedList(["Bear_01_Hall", badName]));
+
+        expect(edit).toHaveAttribute("data-attention", "true");
+        expect(screen.getByTestId("saved-list-attention")).toHaveTextContent(
+          "장치 이름을 오브제이름_넘버_배치위치 형식으로 정리해 주십시오.",
+        );
+      },
+    );
+
+    it("stays calm when every saved name follows the three-part rule", async () => {
+      const edit = await renderLoaded(savedList(["Bear_01_Hall", "Deer 2_02_Main Gate"]));
+
+      expect(edit).not.toHaveAttribute("data-attention");
+      expect(edit).not.toHaveAttribute("aria-describedby");
+      expect(screen.queryByTestId("saved-list-attention")).not.toBeInTheDocument();
+    });
+
+    it("shows no emphasis before the saved list has loaded or when it failed to load", async () => {
+      useSavedDevicesStore.setState({ load: vi.fn().mockResolvedValue(undefined) });
+      const { unmount } = render(
+        <MemoryRouter>
+          <DashboardRoute />
+        </MemoryRouter>,
+      );
+      await flushIpc();
+      expect(screen.queryByTestId("saved-list-attention")).not.toBeInTheDocument();
+      unmount();
+
+      useSavedDevicesStore.setState({ loaded: true, list: null, loadError: "[savedDevices.corrupt] bad" });
+      render(
+        <MemoryRouter>
+          <DashboardRoute />
+        </MemoryRouter>,
+      );
+      await flushIpc();
+      expect(screen.queryByTestId("saved-list-attention")).not.toBeInTheDocument();
+      for (const button of screen.getAllByRole("button", { name: "저장 목록 편집" })) {
+        expect(button).not.toHaveAttribute("data-attention");
+      }
+    });
+
+    it("drops the emphasis once the list is fixed", async () => {
+      const edit = await renderLoaded(savedList(["Device 1"]));
+      expect(edit).toHaveAttribute("data-attention", "true");
+
+      act(() => useSavedDevicesStore.setState({ list: savedList(["Bear_01_Hall"]) }));
+
+      expect(edit).not.toHaveAttribute("data-attention");
+      expect(screen.queryByTestId("saved-list-attention")).not.toBeInTheDocument();
+    });
   });
 
   it("shows the summary strip once there are rows, and hides it on the empty grid", async () => {
@@ -555,7 +682,7 @@ describe("DashboardPage", () => {
     expect(useHelpStore.getState().topicId).toBe(getTopicForScreen("ko", "dashboard")?.id);
   });
 
-  it("the unlock toggle is the last header control, after ⋯, also on the empty disconnected screen", async () => {
+  it("the unlock toggle is the last header control, after 저장 목록 편집, also on the empty disconnected screen", async () => {
     render(
       <MemoryRouter>
         <DashboardRoute />
@@ -564,7 +691,7 @@ describe("DashboardPage", () => {
     await flushIpc();
 
     const toggle = screen.getByRole("button", { name: "카드 조작 잠금 해제" });
-    const more = screen.getByRole("button", { name: "목록 관리" });
+    const more = headerButton("저장 목록 편집");
     const header = toggle.parentElement!;
     expect(header).toContainElement(screen.getByRole("heading", { level: 1 }));
     expect(header.lastElementChild).toBe(toggle);

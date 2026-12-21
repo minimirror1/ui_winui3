@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Search, Usb } from "lucide-react";
+import { Search, TriangleAlert, Usb } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/EmptyState";
 import { HelpButton } from "@/components/HelpButton";
-import { Menu } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { useTauriEvent } from "@/lib/useTauriEvent";
+import { cn } from "@/lib/cn";
+import { savedListAttention } from "@/lib/savedDeviceNameFormat";
 import { mergeDashboardDevices, summarizeMerge } from "@/lib/deviceMerge";
 import { summarizeDevices } from "@/lib/deviceSummary";
 import { DEVICE_SCAN_LOG_EVENT, DEVICE_SCAN_PROGRESS_EVENT } from "@/ipc/events";
@@ -57,6 +58,11 @@ export default function DashboardRoute() {
   const retryState = useMissingDevicesStore((state) => state);
   const hasSavedList = savedList !== null;
   const openHelp = useHelpStore((state) => state.open);
+  const attentionCueId = useId();
+  const attention = savedListAttention(
+    { loaded: savedDevicesLoaded, loadError, list: savedList },
+    t,
+  );
 
   const rows = useMemo(
     () => mergeDashboardDevices(savedList?.devices ?? null, devices, order),
@@ -125,23 +131,50 @@ export default function DashboardRoute() {
         >
           {t("Dashboard_Scan.Label")}
         </Button>
-        <Menu
-          label={t("Dashboard_MoreActions")}
-          items={[
-            {
-              label: t("SavedDevices_SaveFromScan"),
-              disabled: order.length === 0 || isScanning,
-              onSelect: () =>
-                void useSavedDevicesStore.getState().saveFromScan(order.map((id) => devices[id])),
-            },
-            {
-              label: t("SavedDevices_Edit"),
-              onSelect: () => setEditorOpen(true),
-            },
-          ]}
-        />
+        <Button
+          variant="outline"
+          className="whitespace-nowrap"
+          disabled={order.length === 0 || isScanning}
+          onClick={() =>
+            void useSavedDevicesStore.getState().saveFromScan(order.map((id) => devices[id]))
+          }
+        >
+          {t("SavedDevices_SaveFromScan")}
+        </Button>
+        {/* While the list is missing or its names break the 오브제이름_넘버_배치위치 rule, the button
+            takes the caution tint and points at the callout below that says why (not colour alone). */}
+        <Button
+          variant="outline"
+          className={cn(
+            "whitespace-nowrap",
+            attention !== "none" &&
+              "border-[var(--callout-caution-border)] bg-[var(--conn-caution-bg)] font-semibold text-foreground",
+          )}
+          aria-describedby={attention !== "none" ? attentionCueId : undefined}
+          data-attention={attention !== "none" || undefined}
+          onClick={() => setEditorOpen(true)}
+        >
+          {t("SavedDevices_Edit")}
+        </Button>
         <DashboardLockButton className="ml-auto" />
       </div>
+
+      {attention !== "none" && (
+        <p
+          id={attentionCueId}
+          data-testid="saved-list-attention"
+          className="flex items-start gap-2 rounded-md border-l-4 border-l-[color:var(--callout-caution-border)] bg-[var(--conn-caution-bg)] px-3 py-2 text-sm text-foreground"
+        >
+          <TriangleAlert size={16} className="mt-0.5 shrink-0 text-[var(--conn-caution-fg)]" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {t(
+              attention === "missingList"
+                ? "Dashboard_SavedList_Attention_Missing"
+                : "Dashboard_SavedList_Attention_Names",
+            )}
+          </span>
+        </p>
+      )}
 
       <OperatingHoursSummary />
 

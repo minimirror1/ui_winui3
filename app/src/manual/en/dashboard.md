@@ -4,15 +4,16 @@ title: Overview dashboard
 section: operate
 order: 20
 summary: Read the device cards, scan for devices and manage the saved list.
-keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키, unlock#조작-잠금, control lock#조작-잠금, locked#조작-잠금]
+keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, edit saved list#저장-목록, objet name#저장-목록, name format#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키, unlock#조작-잠금, control lock#조작-잠금, locked#조작-잠금]
 screens: [dashboard]
 ---
 
 # Overview dashboard
 
 **Overview** in the left menu is the operating screen that shows the store devices as cards.
-The heading is **Overview**, followed by a **?** (**Help**) button, a **Scan devices** button
-and a **⋯** (**List actions**) button. At the right end of the same row is the **Unlock** button that
+The heading is **Overview**, followed by a **?** (**Help**) button, a **Scan devices** button,
+a **Save scan results to the saved list** button and an **Edit saved list** button. In a narrow
+window the buttons move to the next line. At the right end of the same row is the **Unlock** button that
 opens the cards' playback controls → [Playback control lock](#조작-잠금)
 
 ## Summary row {#요약-줄}
@@ -155,21 +156,46 @@ If a value is wrong, **Start scan** is disabled and the reason is shown.
 ## Saved list {#저장-목록}
 
 Save the scan result to a file and you can read the overview against the devices that
-*should* be there, without scanning every time. The **⋯** (**List actions**) button next to the
-heading has two items.
+*should* be there, without scanning every time. The heading row has two buttons for it.
 
 - **Save scan results to the saved list** — turns the devices found right now into the saved list.
   (Not available when there is no scan result or while a scan is running.)
 - **Edit saved list** — opens the **Edit saved device list** dialog.
 
-In the editor you can edit the **ID** · **Name** · **Note** columns directly.
+When there is no saved list, or a saved device name is a default name (**Device 3** and the like) or
+does not follow the format below, the **Edit saved list** button is highlighted in the caution colour
+and a line under the heading row says why.
+
+- **There is no saved list yet. Scan for devices, then create the saved list.**
+- **Rename the devices in the ObjetName_Number_Location format.**
+
+Once every name is saved in the format, the highlight and the line go away.
+
+### Device name format {#이름-형식}
+
+Saved device names use the **ObjetName_Number_Location** format (for example `Bear_01_Entrance`):
+three parts joined by `_`, none of them empty. A part may contain spaces.
+
+In the editor you can edit the **ID** · **Objet name** · **Number** · **Location** · **Note** columns
+directly. The name is typed into three fields and joined with `_` when saved. A row with all three
+fields filled shows the joined name as **Saved as: …**.
+
+- Any `_` typed or pasted into a field is removed.
+- An existing name in the format opens split into its three fields. A default name opens with all
+  three fields empty.
+- An existing name that does not follow the format is spread over objet name, number and location in
+  order (any extra parts go into location, separated by spaces), and the row shows **Previous name: …
+  — check how it was split and fill in any empty field.**
 
 1. Use **Add row** to add a line, or **Remove** at the right of a line to delete it.
-2. **Fill from scan** overwrites everything with the devices found by the current scan. Notes are kept.
+2. **Fill from scan** overwrites everything with the devices found by the current scan. Device names
+   are split into the three fields by the same rules; notes are kept.
 3. Press **Save**. A **Saved device list (N)** notification appears.
 
 - If IDs collide, **Duplicate IDs: …** appears and you cannot save.
 - If an ID falls outside 1–254, **Enter a device ID from 1 to 254.** appears and you cannot save.
+- Pressing **Save** with an empty field saves nothing: **Row N has empty fields. Fill in the objet
+  name, number and location.** appears and the empty fields get a red border.
 - Pressing a row's **Remove** shows **Removed row N** with **Undo** under the table. Press **Undo**
   before any other edit to put the row back in the same place.
 - To clear the whole list, press **Clear saved list**. The list is cleared at once and the editor

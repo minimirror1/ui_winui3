@@ -9,7 +9,7 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
  * `SavedDevicesEditor`'s "검색 결과로 채우기" can persist into saved-devices.json regardless of the
  * UI's current language, or the current language's `Device_DefaultName` text for `id`.
  */
-function isPlaceholderName(name: string, id: number, t: Translate): boolean {
+export function isPlaceholderName(name: string, id: number, t: Translate): boolean {
   const trimmed = name.trim();
   return (
     trimmed === "" ||
