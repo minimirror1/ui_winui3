@@ -15,6 +15,7 @@ members = [
     "crates/acc-launcher",
     "crates/acc-wallpaper",
     "crates/acc-winperm",
+    "crates/acc-lan-web",
 ]
 
 [lib]

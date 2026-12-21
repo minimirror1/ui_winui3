@@ -1,4 +1,5 @@
-//! Is the upload port open in Windows Firewall for this very executable?
+//! Is the upload port (or the 로컬 웹 제어 ports) open in Windows Firewall for this very
+//! executable?
 
 use std::path::{Path, PathBuf};
 
@@ -8,6 +9,10 @@ use serde::Serialize;
 /// leaving an old one behind.
 pub const RULE_NAME: &str = "Animatronics Control Center - Wallpaper Upload";
 pub const RULE_GROUP: &str = "Animatronics Control Center";
+/// 로컬 웹 제어: a rule of its own, so it never touches the wallpaper's.
+pub const LAN_WEB_RULE_NAME: &str = "Animatronics Control Center - LAN Web Control";
+/// The ports the LAN web server tries, in order (`acc-elevate --lan-web-firewall v1`).
+pub const LAN_WEB_PORTS: [u16; 3] = [80, 8080, 48120];
 /// Only devices on the PC's own subnet may connect.
 pub const REMOTE_ADDRESSES: &str = "LocalSubnet";
 
@@ -20,6 +25,25 @@ pub const EVERY_PROFILE: i32 = 0b111;
 pub struct RuleSpec {
     pub exe: PathBuf,
     pub port: u16,
+}
+
+/// A named TCP rule that must open every one of `ports`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiRuleSpec {
+    pub name: &'static str,
+    pub exe: PathBuf,
+    pub ports: Vec<u16>,
+}
+
+impl MultiRuleSpec {
+    /// The 로컬 웹 제어 rule for these ports (see `elevate::LanWebFirewall::ports`).
+    pub fn lan_web(exe: PathBuf, ports: Vec<u16>) -> Self {
+        Self {
+            name: LAN_WEB_RULE_NAME,
+            exe,
+            ports,
+        }
+    }
 }
 
 /// An inbound rule as Windows reports it.
@@ -84,13 +108,22 @@ impl Firewall {
 }
 
 pub fn classify(snapshot: &FirewallSnapshot, spec: &RuleSpec) -> Firewall {
+    classify_named(snapshot, RULE_NAME, &spec.exe, &[spec.port])
+}
+
+/// [`classify`] for a rule that must open several ports: a rule missing any of them is stale.
+pub fn classify_multi(snapshot: &FirewallSnapshot, spec: &MultiRuleSpec) -> Firewall {
+    classify_named(snapshot, spec.name, &spec.exe, &spec.ports)
+}
+
+fn classify_named(snapshot: &FirewallSnapshot, name: &str, exe: &Path, ports: &[u16]) -> Firewall {
     if !snapshot.enabled {
         return Firewall::Off;
     }
     let blocking: Vec<String> = snapshot
         .inbound
         .iter()
-        .filter(|rule| blocks(rule, &spec.exe))
+        .filter(|rule| blocks(rule, exe))
         .map(|rule| rule.name.clone())
         .collect();
     if !blocking.is_empty() {
@@ -98,12 +131,8 @@ pub fn classify(snapshot: &FirewallSnapshot, spec: &RuleSpec) -> Firewall {
     }
 
     let mut stale = None;
-    for rule in snapshot
-        .inbound
-        .iter()
-        .filter(|rule| rule.name == RULE_NAME)
-    {
-        match mismatch(rule, spec) {
+    for rule in snapshot.inbound.iter().filter(|rule| rule.name == name) {
+        match mismatch(rule, exe, ports) {
             None => return Firewall::Allowed,
             Some(reason) => stale = stale.or(Some(reason)),
         }
@@ -116,11 +145,14 @@ pub fn blocks(rule: &ObservedRule, exe: &Path) -> bool {
     rule.enabled && !rule.allow && same_program(&rule.application, exe)
 }
 
-fn mismatch(rule: &ObservedRule, spec: &RuleSpec) -> Option<StaleReason> {
-    if !same_program(&rule.application, &spec.exe) {
+fn mismatch(rule: &ObservedRule, exe: &Path, ports: &[u16]) -> Option<StaleReason> {
+    if !same_program(&rule.application, exe) {
         return Some(StaleReason::Path);
     }
-    if !ports_include(&rule.local_ports, spec.port) {
+    if !ports
+        .iter()
+        .all(|port| ports_include(&rule.local_ports, *port))
+    {
         return Some(StaleReason::Port);
     }
     let remote = rule.remote_addresses.trim();
@@ -181,15 +213,24 @@ fn expand(path: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
 
 /// The same change as a PowerShell line, for an administrator of a PC that refuses UAC prompts.
 pub fn powershell_command(spec: &RuleSpec) -> String {
-    let exe = spec.exe.to_string_lossy().replace('\'', "''");
+    powershell_named(RULE_NAME, &spec.exe, &spec.port.to_string())
+}
+
+/// [`powershell_command`] for a [`MultiRuleSpec`] (`-LocalPort 80,8080,48120`).
+pub fn powershell_command_multi(spec: &MultiRuleSpec) -> String {
+    let ports: Vec<String> = spec.ports.iter().map(u16::to_string).collect();
+    powershell_named(spec.name, &spec.exe, &ports.join(","))
+}
+
+fn powershell_named(name: &str, exe: &Path, ports: &str) -> String {
+    let exe = exe.to_string_lossy().replace('\'', "''");
     format!(
         "Get-NetFirewallApplicationFilter -Program '{exe}' -ErrorAction SilentlyContinue | \
          Get-NetFirewallRule | Where-Object Action -eq 'Block' | Remove-NetFirewallRule; \
-         Remove-NetFirewallRule -DisplayName '{RULE_NAME}' -ErrorAction SilentlyContinue; \
-         New-NetFirewallRule -DisplayName '{RULE_NAME}' -Group '{RULE_GROUP}' -Direction Inbound \
-         -Action Allow -Protocol TCP -LocalPort {} -Program '{exe}' \
-         -RemoteAddress {REMOTE_ADDRESSES} -Profile Any",
-        spec.port
+         Remove-NetFirewallRule -DisplayName '{name}' -ErrorAction SilentlyContinue; \
+         New-NetFirewallRule -DisplayName '{name}' -Group '{RULE_GROUP}' -Direction Inbound \
+         -Action Allow -Protocol TCP -LocalPort {ports} -Program '{exe}' \
+         -RemoteAddress {REMOTE_ADDRESSES} -Profile Any"
     )
 }
 
@@ -365,6 +406,97 @@ mod tests {
         assert!(command.contains("-LocalPort 50000"));
         assert!(command.contains("-RemoteAddress LocalSubnet -Profile Any"));
         assert!(!command.contains('\n'));
+    }
+
+    fn lan_spec() -> MultiRuleSpec {
+        MultiRuleSpec::lan_web(EXE.into(), LAN_WEB_PORTS.to_vec())
+    }
+
+    fn lan_rule(ports: &str) -> ObservedRule {
+        ObservedRule {
+            name: LAN_WEB_RULE_NAME.to_owned(),
+            local_ports: ports.to_owned(),
+            ..ours()
+        }
+    }
+
+    fn lan_answer(inbound: Vec<ObservedRule>, spec: &MultiRuleSpec) -> Firewall {
+        let snapshot = FirewallSnapshot {
+            enabled: true,
+            inbound,
+        };
+        classify_multi(&snapshot, spec)
+    }
+
+    #[test]
+    fn the_lan_web_rule_must_open_every_port() {
+        let spec = lan_spec();
+        assert_eq!(
+            lan_answer(vec![lan_rule("80,8080,48120")], &spec),
+            Firewall::Allowed
+        );
+        assert_eq!(
+            lan_answer(vec![lan_rule("48120, 8080 ,80")], &spec),
+            Firewall::Allowed
+        );
+        assert_eq!(lan_answer(vec![lan_rule("*")], &spec), Firewall::Allowed);
+        assert_eq!(lan_answer(vec![], &spec), Firewall::Missing);
+        assert_eq!(
+            lan_answer(vec![lan_rule("80,8080")], &spec),
+            stale(StaleReason::Port)
+        );
+        let custom = MultiRuleSpec::lan_web(EXE.into(), vec![80, 8080, 48120, 50080]);
+        assert_eq!(
+            lan_answer(vec![lan_rule("80,8080,48120")], &custom),
+            stale(StaleReason::Port)
+        );
+        assert_eq!(
+            lan_answer(vec![lan_rule("80,8080,48120,50080")], &custom),
+            Firewall::Allowed
+        );
+        let moved = ObservedRule {
+            application: r"C:\Old\animatronics-control-center.exe".to_owned(),
+            ..lan_rule("80,8080,48120")
+        };
+        assert_eq!(lan_answer(vec![moved], &spec), stale(StaleReason::Path));
+        assert!(matches!(
+            lan_answer(vec![lan_rule("80,8080,48120"), auto_block()], &spec),
+            Firewall::Blocked { .. }
+        ));
+        let off = classify_multi(&FirewallSnapshot::default(), &spec);
+        assert_eq!(off, Firewall::Off);
+    }
+
+    #[test]
+    fn the_two_rules_never_stand_in_for_each_other() {
+        // The wallpaper rule does not let LAN web in, even with the same ports.
+        let wallpaper_wide = ObservedRule {
+            local_ports: "80,8080,48120,48123".to_owned(),
+            ..ours()
+        };
+        assert_eq!(
+            lan_answer(vec![wallpaper_wide], &lan_spec()),
+            Firewall::Missing
+        );
+        // And the LAN web rule does not let the wallpaper upload in.
+        assert_eq!(answer(vec![lan_rule("*")]), Firewall::Missing);
+        // Each one is Allowed on its own next to the other.
+        let both = vec![ours(), lan_rule("80,8080,48120")];
+        assert_eq!(answer(both.clone()), Firewall::Allowed);
+        assert_eq!(lan_answer(both, &lan_spec()), Firewall::Allowed);
+    }
+
+    #[test]
+    fn the_lan_web_it_command_lists_every_port_under_its_own_name() {
+        let command = powershell_command_multi(&lan_spec());
+        assert!(command.contains("-LocalPort 80,8080,48120 "));
+        assert!(command.contains(&format!("-DisplayName '{LAN_WEB_RULE_NAME}'")));
+        assert!(!command.contains(RULE_NAME));
+        assert!(command.contains("-RemoteAddress LocalSubnet -Profile Any"));
+        // The wallpaper's line is unchanged.
+        let wallpaper = powershell_command(&spec());
+        assert!(wallpaper.contains(&format!("-DisplayName '{RULE_NAME}'")));
+        assert!(wallpaper.contains("-LocalPort 48123 "));
     }
 
     #[test]

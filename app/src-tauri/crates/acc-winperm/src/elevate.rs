@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::firewall::LAN_WEB_PORTS;
 use crate::wifi::Password;
 
 pub const HELPER_EXE: &str = "acc-elevate.exe";
@@ -32,6 +33,34 @@ pub struct Task {
     pub firewall_port: Option<u16>,
     /// Read the password of this Windows Wi-Fi profile.
     pub wifi_profile: Option<String>,
+    /// Open the 로컬 웹 제어 ports (a rule of its own, never the wallpaper's).
+    pub lan_web: Option<LanWebFirewall>,
+}
+
+/// The 로컬 웹 제어 firewall rule, named by a fixed token rather than by port numbers: the low
+/// port 80 is reachable only this way, so a caller cannot ask the helper for any other port below
+/// [`LOWEST_PORT`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanWebFirewall {
+    /// TCP [`LAN_WEB_PORTS`], plus one extra port of the administrator's choosing.
+    V1 { custom_port: Option<u16> },
+}
+
+impl LanWebFirewall {
+    /// Every TCP port the rule opens, lowest first, without repeats.
+    pub fn ports(&self) -> Vec<u16> {
+        let Self::V1 { custom_port } = self;
+        let mut ports = LAN_WEB_PORTS.to_vec();
+        ports.extend(*custom_port);
+        ports.sort_unstable();
+        ports.dedup();
+        ports
+    }
+
+    /// A custom port is a free number like `--firewall-port`: never below [`LOWEST_PORT`].
+    pub fn valid_custom_port(port: u16) -> bool {
+        port >= LOWEST_PORT
+    }
 }
 
 /// What the helper did. `None` is "not asked for".
@@ -40,6 +69,7 @@ pub struct Task {
 pub struct Reply {
     pub firewall: Option<Result<(), String>>,
     pub password: Option<Result<Password, String>>,
+    pub lan_web: Option<Result<(), String>>,
 }
 
 /// How a UAC round trip ended.
@@ -86,12 +116,19 @@ impl Request {
         if let Some(profile) = &self.task.wifi_profile {
             arguments.push_str(&format!(" --wifi-profile {}", hex(profile.as_bytes())));
         }
+        if let Some(LanWebFirewall::V1 { custom_port }) = self.task.lan_web {
+            arguments.push_str(" --lan-web-firewall v1");
+            if let Some(port) = custom_port {
+                arguments.push_str(&format!(" --lan-web-port {port}"));
+            }
+        }
         arguments
     }
 
     /// The helper's side of [`Self::arguments`]: anything else is refused.
     pub fn parse(arguments: &[String]) -> Result<Self, String> {
         let (mut nonce, mut task) = (None, Task::default());
+        let mut custom_port = None;
         let (pairs, rest) = arguments.as_chunks::<2>();
         for [name, value] in pairs {
             match name.as_str() {
@@ -120,11 +157,31 @@ impl Request {
                         });
                     task.wifi_profile = Some(name.ok_or("invalid --wifi-profile")?);
                 }
+                // An allow-list of versions, not a port list.
+                "--lan-web-firewall" if task.lan_web.is_none() => match value.as_str() {
+                    "v1" => task.lan_web = Some(LanWebFirewall::V1 { custom_port: None }),
+                    _ => return Err("invalid --lan-web-firewall".to_owned()),
+                },
+                "--lan-web-port" if custom_port.is_none() => {
+                    custom_port = Some(
+                        value
+                            .parse()
+                            .ok()
+                            .filter(|port| LanWebFirewall::valid_custom_port(*port))
+                            .ok_or("invalid --lan-web-port")?,
+                    );
+                }
                 _ => return Err(format!("unexpected argument {name}")),
             }
         }
         if !rest.is_empty() {
             return Err("an argument has no value".to_owned());
+        }
+        if let Some(port) = custom_port {
+            match &mut task.lan_web {
+                Some(LanWebFirewall::V1 { custom_port }) => *custom_port = Some(port),
+                None => return Err("--lan-web-port needs --lan-web-firewall".to_owned()),
+            }
         }
         if task == Task::default() {
             return Err("nothing to do".to_owned());
@@ -144,6 +201,7 @@ impl Reply {
             serde_json::from_slice(bytes).map_err(|_| "the helper's answer is malformed")?;
         if reply.firewall.is_some() != task.firewall_port.is_some()
             || reply.password.is_some() != task.wifi_profile.is_some()
+            || reply.lan_web.is_some() != task.lan_web.is_some()
         {
             return Err("the helper answered something else".to_owned());
         }
@@ -198,6 +256,14 @@ mod tests {
         Task {
             firewall_port: Some(48123),
             wifi_profile: Some("매장 \"2층\" & Wi-Fi".to_owned()),
+            lan_web: None,
+        }
+    }
+
+    fn lan_web(custom_port: Option<u16>) -> Task {
+        Task {
+            lan_web: Some(LanWebFirewall::V1 { custom_port }),
+            ..Task::default()
         }
     }
 
@@ -247,6 +313,7 @@ mod tests {
         let reply = Reply {
             firewall: Some(Ok(())),
             password: Some(Ok(Password("pw\"1".to_owned()))),
+            lan_web: None,
         };
         let bytes = serde_json::to_vec(&reply).unwrap();
         assert_eq!(Reply::parse(&bytes, &both()), Ok(reply));
@@ -259,6 +326,106 @@ mod tests {
         assert!(Reply::parse(b"{}", &both()).is_err());
         let error = Reply::parse(br#"{"password":"hunter2"}"#, &both()).unwrap_err();
         assert!(!error.contains("hunter2"));
+    }
+
+    #[test]
+    fn the_lan_web_rule_survives_the_command_line() {
+        for task in [lan_web(None), lan_web(Some(50080))] {
+            let request = Request::new(task).unwrap();
+            assert_eq!(Request::parse(&split(&request)), Ok(request.clone()));
+        }
+        let request = Request::new(lan_web(Some(50080))).unwrap();
+        assert!(request
+            .arguments()
+            .ends_with(" --lan-web-firewall v1 --lan-web-port 50080"));
+        // The port may come first; it still belongs to the rule.
+        let nonce = "b".repeat(32);
+        let list: Vec<String> =
+            format!("--lan-web-port 50080 --reply {nonce} --lan-web-firewall v1")
+                .split(' ')
+                .map(str::to_owned)
+                .collect();
+        assert_eq!(Request::parse(&list).unwrap().task, lan_web(Some(50080)));
+        // Never bundled by accident with the wallpaper's port, but allowed to be.
+        let mixed = Task {
+            firewall_port: Some(48123),
+            ..lan_web(None)
+        };
+        let request = Request::new(mixed.clone()).unwrap();
+        assert_eq!(Request::parse(&split(&request)).unwrap().task, mixed);
+    }
+
+    #[test]
+    fn the_helper_refuses_any_other_lan_web_request() {
+        let reply = format!("--reply {}", "a".repeat(32));
+        for arguments in [
+            format!("{reply} --lan-web-firewall v2"),
+            format!("{reply} --lan-web-firewall V1"),
+            format!("{reply} --lan-web-firewall 80"),
+            format!("{reply} --lan-web-firewall v1m"),
+            format!("{reply} --lan-web-firewall"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-firewall v1"),
+            format!("{reply} --lan-web-port 50080"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port 80"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port 1023"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port 0"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port 65536"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port x"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port 50080 --lan-web-port 50081"),
+            format!("{reply} --lan-web-firewall v1 --lan-web-port"),
+            "--lan-web-firewall v1".to_owned(),
+            // The free-number path still never reaches port 80.
+            format!("{reply} --lan-web-firewall v1 --firewall-port 80"),
+        ] {
+            let list: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
+            assert!(Request::parse(&list).is_err(), "{arguments}");
+        }
+    }
+
+    #[test]
+    fn the_lan_web_rule_lists_its_ports_once() {
+        assert_eq!(
+            lan_web(None).lan_web.unwrap().ports(),
+            vec![80, 8080, 48120]
+        );
+        assert_eq!(
+            lan_web(Some(50080)).lan_web.unwrap().ports(),
+            vec![80, 8080, 48120, 50080]
+        );
+        assert_eq!(
+            lan_web(Some(8080)).lan_web.unwrap().ports(),
+            vec![80, 8080, 48120]
+        );
+    }
+
+    #[test]
+    fn a_lan_web_reply_must_answer_exactly_the_lan_web_task() {
+        let done = Reply {
+            lan_web: Some(Ok(())),
+            ..Reply::default()
+        };
+        let bytes = serde_json::to_vec(&done).unwrap();
+        assert_eq!(Reply::parse(&bytes, &lan_web(None)), Ok(done));
+        // A reply without the rule, or one for the wallpaper only, is something else.
+        assert!(Reply::parse(b"{}", &lan_web(None)).is_err());
+        assert!(Reply::parse(br#"{"firewall":{"Ok":null}}"#, &lan_web(None)).is_err());
+        assert!(Reply::parse(&bytes, &both()).is_err());
+        let failed = Reply {
+            lan_web: Some(Err("0x80070005".to_owned())),
+            ..Reply::default()
+        };
+        let bytes = serde_json::to_vec(&failed).unwrap();
+        assert_eq!(Reply::parse(&bytes, &lan_web(Some(50080))), Ok(failed));
+        // An answer from an older helper that has no idea of the field is still well-formed.
+        let wallpaper_only = Task {
+            firewall_port: Some(48123),
+            ..Task::default()
+        };
+        assert!(Reply::parse(
+            br#"{"firewall":{"Ok":null},"password":null}"#,
+            &wallpaper_only
+        )
+        .is_ok());
     }
 
     #[test]

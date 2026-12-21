@@ -64,11 +64,11 @@ jobs:
           src/test/theme-contrast.test.ts
 
       # Compiles and runs the Win32 code of the launcher (job object, kill) and of the wallpaper
-      # feature (firewall, Wi-Fi and UAC calls) on Windows.
-      - name: Test launcher, update core and wallpaper
+      # and LAN web features (firewall, Wi-Fi and UAC calls; port fallback) on Windows.
+      - name: Test launcher, update core, wallpaper and LAN web
         working-directory: app/src-tauri
         timeout-minutes: 15
-        run: cargo test -p acc-update -p acc-launcher -p acc-winperm -p acc-wallpaper
+        run: cargo test -p acc-update -p acc-launcher -p acc-winperm -p acc-wallpaper -p acc-lan-web
 
       # CI has no Windows certificate or updater private key. Keep the checked-in
       # signing/updater configuration unchanged; produce unsigned installers only.

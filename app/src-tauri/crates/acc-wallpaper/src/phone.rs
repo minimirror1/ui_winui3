@@ -288,6 +288,7 @@ impl<S: System> PhoneUpload<S> {
         self.elevate(Task {
             firewall_port: Some(self.settings().port),
             wifi_profile,
+            lan_web: None,
         })
     }
 
@@ -299,6 +300,7 @@ impl<S: System> PhoneUpload<S> {
         self.elevate(Task {
             firewall_port: None,
             wifi_profile: Some(profile.name),
+            lan_web: None,
         })
     }
 

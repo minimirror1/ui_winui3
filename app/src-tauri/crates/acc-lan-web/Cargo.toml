@@ -1,0 +1,27 @@
+[package]
+name = "acc-lan-web"
+version = "0.1.0"
+edition = "2021"
+
+# 로컬 웹 제어 (LAN Web Control): phones on the store LAN control ACC2 through a small HTTP server.
+# Phase 0 holds the parts with no network in them: settings, passwords, sessions, lockouts, the
+# audit log and the port fallback order. The server, mDNS and the mobile page come next.
+
+[dependencies]
+# Argon2id password hashes (PHC strings). `std` for `Error: std::error::Error`.
+argon2 = { version = "0.5", features = ["std"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tracing = "0.1"
+# Text passwords are compared after NFC, so the same word typed on iOS and Android matches.
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+# Only to check that the ports here are the ones the firewall helper opens.
+acc-winperm = { path = "../acc-winperm" }
+tempfile = "3"

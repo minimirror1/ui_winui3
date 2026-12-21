@@ -46,10 +46,12 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SW_HIDE};
 
 use super::System;
 use crate::adapters::{default_route, is_candidate, Adapter, AdapterKind};
-use crate::elevate::{launch_failure, Outcome, Reply, Request, Task, HELPER_EXE, REPLY_LIMIT};
+use crate::elevate::{
+    launch_failure, LanWebFirewall, Outcome, Reply, Request, Task, HELPER_EXE, REPLY_LIMIT,
+};
 use crate::firewall::{
-    blocks, FirewallSnapshot, ObservedRule, RuleSpec, EVERY_PROFILE, PROTOCOL_TCP,
-    REMOTE_ADDRESSES, RULE_GROUP, RULE_NAME,
+    blocks, FirewallSnapshot, ObservedRule, RuleSpec, EVERY_PROFILE, LAN_WEB_RULE_NAME,
+    PROTOCOL_TCP, REMOTE_ADDRESSES, RULE_GROUP, RULE_NAME,
 };
 use crate::wifi::{parse_profile, plain_password, Password, WifiConnection};
 
@@ -211,35 +213,58 @@ fn read_firewall() -> windows::core::Result<FirewallSnapshot> {
 /// Opens the port (administrators only): one fresh rule, and no block rule for the same program.
 pub fn allow_in_firewall(spec: &RuleSpec) -> Result<(), String> {
     let _com = Com::start(false)?;
-    write_rule(spec).map_err(text)
+    write_rule_named(
+        RULE_NAME,
+        "Lets a phone on the same network send wallpaper photos to this PC.",
+        &[spec.port],
+        &spec.exe,
+    )
+    .map_err(text)
 }
 
-fn write_rule(spec: &RuleSpec) -> windows::core::Result<()> {
+/// Opens the 로컬 웹 제어 ports (administrators only) in a rule of their own; the wallpaper rule
+/// is never touched.
+pub fn allow_lan_web_in_firewall(exe: &Path, rule: &LanWebFirewall) -> Result<(), String> {
+    let _com = Com::start(false)?;
+    write_rule_named(
+        LAN_WEB_RULE_NAME,
+        "Lets phones on the same network open the ACC2 LAN web control page.",
+        &rule.ports(),
+        exe,
+    )
+    .map_err(text)
+}
+
+fn write_rule_named(
+    name: &str,
+    description: &str,
+    ports: &[u16],
+    exe: &Path,
+) -> windows::core::Result<()> {
     let policy = policy()?;
+    let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
     // SAFETY: plain COM calls on live objects.
     unsafe {
         let rules = policy.Rules()?;
         let outdated = inbound_rules(&policy)?
             .into_iter()
-            .filter(|(_, seen)| seen.name == RULE_NAME || blocks(seen, &spec.exe));
+            .filter(|(_, seen)| seen.name == name || blocks(seen, exe));
         for (index, (rule, _)) in outdated.enumerate() {
             // `Remove` goes by name and names need not be unique: rename this one first, so that
             // nothing else with its name goes with it.
-            let unique = BSTR::from(format!("{RULE_NAME} (old {} {index})", std::process::id()));
+            let unique = BSTR::from(format!("{name} (old {} {index})", std::process::id()));
             rule.SetName(&unique)?;
             rules.Remove(&unique)?;
         }
 
         let rule: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
-        rule.SetName(&BSTR::from(RULE_NAME))?;
-        rule.SetDescription(&BSTR::from(
-            "Lets a phone on the same network send wallpaper photos to this PC.",
-        ))?;
+        rule.SetName(&BSTR::from(name))?;
+        rule.SetDescription(&BSTR::from(description))?;
         rule.SetGrouping(&BSTR::from(RULE_GROUP))?;
-        rule.SetApplicationName(&BSTR::from(spec.exe.to_string_lossy().as_ref()))?;
+        rule.SetApplicationName(&BSTR::from(exe.to_string_lossy().as_ref()))?;
         // The protocol has to be set before the ports.
         rule.SetProtocol(PROTOCOL_TCP)?;
-        rule.SetLocalPorts(&BSTR::from(spec.port.to_string()))?;
+        rule.SetLocalPorts(&BSTR::from(ports.join(",")))?;
         rule.SetRemoteAddresses(&BSTR::from(REMOTE_ADDRESSES))?;
         rule.SetDirection(NET_FW_RULE_DIR_IN)?;
         rule.SetProfiles(ALL_PROFILES)?;

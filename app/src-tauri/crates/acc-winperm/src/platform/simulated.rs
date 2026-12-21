@@ -8,8 +8,8 @@ use super::System;
 use crate::adapters::{default_route, Adapter, AdapterKind};
 use crate::elevate::{Outcome, Reply, Task};
 use crate::firewall::{
-    blocks, FirewallSnapshot, ObservedRule, EVERY_PROFILE, PROTOCOL_TCP, REMOTE_ADDRESSES,
-    RULE_NAME,
+    blocks, FirewallSnapshot, ObservedRule, EVERY_PROFILE, LAN_WEB_RULE_NAME, PROTOCOL_TCP,
+    REMOTE_ADDRESSES, RULE_NAME,
 };
 use crate::wifi::{Password, Security, WifiConnection, WifiProfile};
 
@@ -121,23 +121,12 @@ impl System for SimulatedSystem {
         if let Answer::Refuse(outcome) = &state.answer {
             return outcome.clone();
         }
-        let exe = state.app_exe.clone();
-        let firewall = task.firewall_port.map(|port| {
-            let snapshot = state.firewall.as_mut().map_err(|error| error.clone())?;
-            snapshot
-                .inbound
-                .retain(|rule| rule.name != RULE_NAME && !blocks(rule, &exe));
-            snapshot.inbound.push(ObservedRule {
-                name: RULE_NAME.to_owned(),
-                enabled: true,
-                allow: true,
-                protocol: PROTOCOL_TCP,
-                local_ports: port.to_string(),
-                remote_addresses: REMOTE_ADDRESSES.to_owned(),
-                profiles: EVERY_PROFILE,
-                application: exe.to_string_lossy().into_owned(),
-            });
-            Ok(())
+        let firewall = task
+            .firewall_port
+            .map(|port| state.write_rule(RULE_NAME, &port.to_string()));
+        let lan_web = task.lan_web.map(|rule| {
+            let ports: Vec<String> = rule.ports().iter().map(u16::to_string).collect();
+            state.write_rule(LAN_WEB_RULE_NAME, &ports.join(","))
         });
         Outcome::Done(Reply {
             firewall,
@@ -145,14 +134,38 @@ impl System for SimulatedSystem {
                 .wifi_profile
                 .is_some()
                 .then(|| state.wifi_password.clone()),
+            lan_web,
         })
+    }
+}
+
+impl State {
+    /// What `acc-elevate` does: one fresh rule by that name, and no block rule for the app.
+    fn write_rule(&mut self, name: &str, ports: &str) -> Result<(), String> {
+        let exe = self.app_exe.clone();
+        let snapshot = self.firewall.as_mut().map_err(|error| error.clone())?;
+        snapshot
+            .inbound
+            .retain(|rule| rule.name != name && !blocks(rule, &exe));
+        snapshot.inbound.push(ObservedRule {
+            name: name.to_owned(),
+            enabled: true,
+            allow: true,
+            protocol: PROTOCOL_TCP,
+            local_ports: ports.to_owned(),
+            remote_addresses: REMOTE_ADDRESSES.to_owned(),
+            profiles: EVERY_PROFILE,
+            application: exe.to_string_lossy().into_owned(),
+        });
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::firewall::{classify, Firewall, RuleSpec};
+    use crate::elevate::LanWebFirewall;
+    use crate::firewall::{classify, classify_multi, Firewall, MultiRuleSpec, RuleSpec};
 
     fn firewall(system: &SimulatedSystem, port: u16) -> Firewall {
         let spec = RuleSpec {
@@ -184,6 +197,7 @@ mod tests {
         let task = Task {
             firewall_port: Some(48123),
             wifi_profile: None,
+            lan_web: None,
         };
         assert!(matches!(system.elevate(&task), Outcome::Done(_)));
         assert_eq!(firewall(&system, 48123), Firewall::Allowed);
@@ -199,8 +213,70 @@ mod tests {
         let task = Task {
             firewall_port: Some(48123),
             wifi_profile: Some("Store-WiFi".to_owned()),
+            lan_web: None,
         };
         assert_eq!(system.elevate(&task), Outcome::Cancelled);
         assert_eq!(firewall(&system, 48123), Firewall::Missing);
+    }
+
+    fn lan_web(system: &SimulatedSystem, custom_port: Option<u16>) -> Firewall {
+        let ports = LanWebFirewall::V1 { custom_port }.ports();
+        let spec = MultiRuleSpec::lan_web(system.app_exe(), ports);
+        classify_multi(&system.firewall().unwrap(), &spec)
+    }
+
+    fn lan_web_task(custom_port: Option<u16>) -> Task {
+        Task {
+            lan_web: Some(LanWebFirewall::V1 { custom_port }),
+            ..Task::default()
+        }
+    }
+
+    #[test]
+    fn one_lan_web_prompt_opens_every_port_and_leaves_the_wallpaper_rule_alone() {
+        let system = SimulatedSystem::default();
+        let wallpaper = Task {
+            firewall_port: Some(48123),
+            ..Task::default()
+        };
+        assert!(matches!(system.elevate(&wallpaper), Outcome::Done(_)));
+        let wallpaper_rule = system.firewall().unwrap().inbound.clone();
+        assert_eq!(lan_web(&system, None), Firewall::Missing);
+
+        let Outcome::Done(reply) = system.elevate(&lan_web_task(None)) else {
+            panic!("the prompt was accepted");
+        };
+        assert_eq!(reply.lan_web, Some(Ok(())));
+        assert_eq!((reply.firewall, reply.password), (None, None));
+        assert_eq!(system.state().prompts.len(), 2);
+        assert_eq!(lan_web(&system, None), Firewall::Allowed);
+        // The wallpaper rule is exactly as it was, and still lets its phone in.
+        let inbound = system.firewall().unwrap().inbound;
+        assert_eq!(inbound[0], wallpaper_rule[0]);
+        assert_eq!(firewall(&system, 48123), Firewall::Allowed);
+        assert_eq!(inbound[1].local_ports, "80,8080,48120");
+
+        // A custom port needs the rule again; asking replaces it instead of adding a second.
+        assert_eq!(
+            lan_web(&system, Some(50080)),
+            Firewall::Stale {
+                reason: crate::firewall::StaleReason::Port
+            }
+        );
+        assert!(matches!(
+            system.elevate(&lan_web_task(Some(50080))),
+            Outcome::Done(_)
+        ));
+        assert_eq!(lan_web(&system, Some(50080)), Firewall::Allowed);
+        assert_eq!(system.firewall().unwrap().inbound.len(), 2);
+        assert_eq!(firewall(&system, 48123), Firewall::Allowed);
+    }
+
+    #[test]
+    fn refusing_the_lan_web_prompt_changes_nothing() {
+        let system = SimulatedSystem::default();
+        system.state().answer = Answer::Refuse(Outcome::Cancelled);
+        assert_eq!(system.elevate(&lan_web_task(None)), Outcome::Cancelled);
+        assert_eq!(lan_web(&system, None), Firewall::Missing);
     }
 }

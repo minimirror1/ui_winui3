@@ -16,7 +16,7 @@ pub mod platform;
 pub mod wifi;
 
 pub use adapters::{Adapter, AdapterKind};
-pub use elevate::{Outcome, Task};
-pub use firewall::{Firewall, FirewallSnapshot, RuleSpec};
+pub use elevate::{LanWebFirewall, Outcome, Task};
+pub use firewall::{Firewall, FirewallSnapshot, MultiRuleSpec, RuleSpec};
 pub use platform::{os, Answer, OsSystem, SimulatedSystem, System};
 pub use wifi::{Password, Security, WifiConnection, WifiProfile};
