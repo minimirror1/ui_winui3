@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use argon2::Params;
+use serde_json::json;
 use tokio::sync::broadcast;
 
 use crate::audit::{AuditEntry, AuditLog};
@@ -14,7 +15,7 @@ use crate::auth::password::{production_cost, SecretInfo, SetError, SetOutcome, V
 use crate::auth::ratelimit::Lockout;
 use crate::auth::session::{Client, Lookup, Token};
 use crate::clock::Clock;
-use crate::{PasswordStore, RateLimiter, Role, Session, SessionStore};
+use crate::{Attempt, PasswordStore, RateLimiter, Role, Session, SessionStore};
 
 /// WebSocket close codes (spec §7.6).
 pub mod close {
@@ -25,6 +26,17 @@ pub mod close {
     pub const PASSWORD_CHANGED: u16 = 4403;
     pub const SESSION_ENDED: u16 = 4404;
     pub const TOO_MANY_CLIENTS: u16 = 4429;
+}
+
+/// What became of one login answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Guess {
+    /// Locked out or slowed down; the answer was not looked at.
+    Refused(Attempt),
+    Valid,
+    NotSet,
+    /// Counted: `Allowed` with the tries left, or `Locked` when this was the last one.
+    Wrong(Attempt),
 }
 
 /// Tells open WebSockets that their session is over.
@@ -113,24 +125,49 @@ impl Accounts {
         self.audit(AuditEntry::new("password_changed").role(role));
     }
 
+    // ── Login ──
+
+    /// One login answer: lockout check, verification and bookkeeping as a single step. The password
+    /// lock is held throughout, so logins sent at once are judged one after another and none gets
+    /// past a lockout the others are about to cause. Wrong answers are audited here, so they count
+    /// even if the phone has hung up.
+    ///
     /// Blocking (Argon2id): call from a blocking thread.
-    pub fn verify(&self, role: Role, secret: &str) -> Verification {
-        lock(&self.passwords).verify(role, secret)
+    pub fn guess(&self, ip: IpAddr, role: Role, label: &str, secret: &str) -> Guess {
+        let passwords = lock(&self.passwords);
+        match lock(&self.limiter).check(ip, role) {
+            Attempt::Allowed { .. } => {}
+            refused => return Guess::Refused(refused),
+        }
+        match passwords.verify(role, secret) {
+            Verification::Valid => {
+                lock(&self.limiter).record_success(ip, role);
+                Guess::Valid
+            }
+            Verification::NotSet => Guess::NotSet,
+            Verification::Invalid => {
+                let after = lock(&self.limiter).record_failure(ip, role);
+                let (event, detail) = match after {
+                    Attempt::Allowed { attempts_left } => {
+                        ("login_fail", json!({ "attemptsLeft": attempts_left }))
+                    }
+                    _ => (
+                        "lockout",
+                        json!({ "retryAfterSec": after.retry_after_secs() }),
+                    ),
+                };
+                self.audit(
+                    AuditEntry::new(event)
+                        .role(role)
+                        .client(ip, label)
+                        .detail(detail),
+                );
+                Guess::Wrong(after)
+            }
+        }
     }
 
     // ── Lockouts ──
-
-    pub fn check_attempt(&self, ip: IpAddr, role: Role) -> crate::Attempt {
-        lock(&self.limiter).check(ip, role)
-    }
-
-    pub fn record_failure(&self, ip: IpAddr, role: Role) -> crate::Attempt {
-        lock(&self.limiter).record_failure(ip, role)
-    }
-
-    pub fn record_success(&self, ip: IpAddr, role: Role) {
-        lock(&self.limiter).record_success(ip, role);
-    }
 
     pub fn lockouts(&self) -> Vec<Lockout> {
         lock(&self.limiter).lockouts()

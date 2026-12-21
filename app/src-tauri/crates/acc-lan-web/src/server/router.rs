@@ -16,8 +16,8 @@ use super::http::{
     Reply,
 };
 use super::{admin, assets, bus, files, wallpaper, ws, Shared};
+use crate::accounts::Guess;
 use crate::audit::AuditEntry;
-use crate::auth::password::Verification;
 use crate::auth::session::{clear_cookie, set_cookie, token_from_cookie_header, Client, Lookup};
 use crate::host::{ConnectionAction, MotionAction, OverrideEdit};
 use crate::{Attempt, Role, Session};
@@ -656,19 +656,16 @@ async fn check_login(
     let LoginBody { role, secret } = body;
     let accounts = &shared.accounts;
     let label = client_label(ip);
-    match accounts.check_attempt(ip, role) {
-        Attempt::Allowed { .. } => {}
-        refused => return refusal(refused),
-    }
-    let verification = {
-        let accounts = accounts.clone();
-        tokio::task::spawn_blocking(move || accounts.verify(role, &secret))
-            .await
-            .unwrap_or(Verification::Invalid)
+    let guess = {
+        let (accounts, label) = (accounts.clone(), label.clone());
+        tokio::task::spawn_blocking(move || accounts.guess(ip, role, &label, &secret)).await
     };
-    match verification {
-        Verification::Valid => {
-            accounts.record_success(ip, role);
+    let Ok(guess) = guess else {
+        return failure(StatusCode::INTERNAL_SERVER_ERROR, "badRequest");
+    };
+    match guess {
+        Guess::Refused(refused) => refusal(refused),
+        Guess::Valid => {
             // Logging in as the other role (역할 전환) ends the session this phone had.
             if let Some(Lookup::Valid(old)) = previous.as_deref().map(|t| accounts.lookup(t)) {
                 accounts.end_session(&old.id, None);
@@ -687,33 +684,12 @@ async fn check_login(
                 &set_cookie(&token, role),
             )
         }
-        Verification::NotSet => failure(StatusCode::CONFLICT, "notSet"),
-        Verification::Invalid => {
-            let after = accounts.record_failure(ip, role);
-            match after {
-                Attempt::Allowed { attempts_left } => {
-                    accounts.audit(
-                        AuditEntry::new("login_fail")
-                            .role(role)
-                            .client(ip, &label)
-                            .detail(json!({ "attemptsLeft": attempts_left })),
-                    );
-                    json_reply(
-                        StatusCode::UNAUTHORIZED,
-                        &json!({ "error": "invalid", "attemptsLeft": attempts_left }),
-                    )
-                }
-                locked => {
-                    accounts.audit(
-                        AuditEntry::new("lockout")
-                            .role(role)
-                            .client(ip, &label)
-                            .detail(json!({ "retryAfterSec": locked.retry_after_secs() })),
-                    );
-                    refusal(locked)
-                }
-            }
-        }
+        Guess::NotSet => failure(StatusCode::CONFLICT, "notSet"),
+        Guess::Wrong(Attempt::Allowed { attempts_left }) => json_reply(
+            StatusCode::UNAUTHORIZED,
+            &json!({ "error": "invalid", "attemptsLeft": attempts_left }),
+        ),
+        Guess::Wrong(locked) => refusal(locked),
     }
 }
 

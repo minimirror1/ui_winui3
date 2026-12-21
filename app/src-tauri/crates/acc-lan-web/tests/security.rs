@@ -25,12 +25,12 @@ type Case<'a> = (&'a str, bool, Vec<(&'a str, String)>, &'a str);
 const STAFF: &str = "1234";
 const ADMIN: &str = "567890";
 
+fn cheap() -> argon2::Params {
+    argon2::Params::new(32, 1, 1, None).unwrap()
+}
+
 fn accounts(dir: &Path, clock: Arc<ManualClock>) -> Arc<Accounts> {
-    Arc::new(Accounts::open_with_cost(
-        dir,
-        clock,
-        argon2::Params::new(32, 1, 1, None).unwrap(),
-    ))
+    Arc::new(Accounts::open_with_cost(dir, clock, cheap()))
 }
 
 fn start(accounts: Arc<Accounts>, clock: Arc<ManualClock>) -> Server {
@@ -64,9 +64,13 @@ struct Rig {
 
 impl Rig {
     async fn new() -> Self {
+        Self::with_cost(cheap()).await
+    }
+
+    async fn with_cost(cost: argon2::Params) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(chrono::Utc::now()));
-        let accounts = accounts(dir.path(), clock.clone());
+        let accounts = Arc::new(Accounts::open_with_cost(dir.path(), clock.clone(), cost));
         accounts.set_password(Role::Staff, STAFF).unwrap();
         accounts.set_password(Role::Admin, ADMIN).unwrap();
         let server = start(accounts.clone(), clock.clone());
@@ -657,4 +661,121 @@ async fn websocket_origin_close_codes_and_the_sixteen_client_limit() {
     let stopping = tokio::spawn(rig.server.shutdown());
     assert_eq!(close_code(&mut socket).await, 4001);
     stopping.await.unwrap();
+}
+
+// ── Concurrent guessing ──
+//
+// A slow hash keeps every request of a burst in flight at the same time.
+
+async fn slow_rig() -> Rig {
+    Rig::with_cost(argon2::Params::new(4096, 3, 1, None).unwrap()).await
+}
+
+/// Sends every `(client, secret)` login at once and returns the status codes in the same order.
+async fn burst(url: &str, role: &str, logins: Vec<(Client, &str)>) -> Vec<u16> {
+    futures_util::future::join_all(logins.into_iter().map(|(client, secret)| async move {
+        login_with(&client, url, role, secret)
+            .await
+            .status()
+            .as_u16()
+    }))
+    .await
+}
+
+fn count(statuses: &[u16], status: u16) -> usize {
+    statuses.iter().filter(|s| **s == status).count()
+}
+
+fn counted_failures(accounts: &Accounts) -> usize {
+    accounts
+        .audit_tail(1000)
+        .into_iter()
+        .filter(|e| e.event == "login_fail" || e.event == "lockout")
+        .count()
+}
+
+#[tokio::test]
+async fn a_burst_of_wrong_pins_gets_only_five_guesses() {
+    let rig = slow_rig().await;
+    let url = rig.url("/api/auth/login");
+    let logins = (0..30).map(|_| (rig.client.clone(), "0000")).collect();
+    let statuses = burst(&url, "staff", logins).await;
+    assert_eq!(count(&statuses, 401), 4, "{statuses:?}");
+    assert_eq!(count(&statuses, 423), 26, "{statuses:?}");
+    assert_eq!(counted_failures(&rig.accounts), 5);
+    assert_eq!(rig.login("staff", STAFF).await.status(), 423);
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_right_pin_sent_during_the_last_wrong_one_does_not_beat_the_lockout() {
+    let rig = slow_rig().await;
+    let url = rig.url("/api/auth/login");
+    for _ in 0..4 {
+        assert_eq!(rig.login("staff", "0000").await.status(), 401);
+    }
+    let fifth = tokio::spawn({
+        let (client, url) = (rig.client.clone(), url.clone());
+        async move { login_with(&client, &url, "staff", "0000").await }
+    });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(
+        !fifth.is_finished(),
+        "the fifth guess must still be in flight"
+    );
+    let right = rig.login("staff", STAFF).await;
+    assert_eq!(right.status(), 423);
+    assert!(!right.headers().contains_key("set-cookie"));
+    assert_eq!(fifth.await.unwrap().status(), 423);
+    assert_eq!(rig.accounts.lockouts().len(), 1);
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_burst_from_many_addresses_cannot_outrun_the_role_slow_down() {
+    let rig = slow_rig().await;
+    let url = rig.url("/api/auth/login");
+    let logins = (2..12)
+        .flat_map(|last| {
+            let client = Client::builder()
+                .local_address(IpAddr::V4(Ipv4Addr::new(127, 0, 0, last)))
+                .build()
+                .unwrap();
+            std::iter::repeat_n((client, "000000"), 4)
+        })
+        .collect();
+    let statuses = burst(&url, "admin", logins).await;
+    assert_eq!(count(&statuses, 401), 21, "{statuses:?}");
+    assert_eq!(count(&statuses, 429), 19, "{statuses:?}");
+    assert_eq!(counted_failures(&rig.accounts), 21);
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_guess_counts_even_when_the_phone_hangs_up() {
+    let rig = slow_rig().await;
+    let hasty = Client::builder()
+        .timeout(Duration::from_millis(30))
+        .build()
+        .unwrap();
+    let gone = hasty
+        .post(rig.url("/api/auth/login"))
+        .header("X-ACC-Request", "1")
+        .json(&json!({ "role": "staff", "secret": "0000" }))
+        .send()
+        .await;
+    assert!(gone.unwrap_err().is_timeout());
+    // The next guess waits for the abandoned one, which used up one of the five tries.
+    let body: Value = rig.login("staff", "0000").await.json().await.unwrap();
+    assert_eq!(body["attemptsLeft"], 3);
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_burst_of_right_pins_all_get_in() {
+    let rig = slow_rig().await;
+    let url = rig.url("/api/auth/login");
+    let logins = (0..8).map(|_| (rig.client.clone(), STAFF)).collect();
+    assert_eq!(burst(&url, "staff", logins).await, vec![200; 8]);
+    rig.server.shutdown().await;
 }
