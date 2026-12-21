@@ -39,7 +39,7 @@ interface DraftRow extends DeviceNameParts {
 const NAME_FIELDS = [
   { key: "objet", label: "SavedDevices_Col_Objet", placeholder: "SavedDevices_Placeholder_Objet" },
   { key: "number", label: "SavedDevices_Col_Number", placeholder: "SavedDevices_Placeholder_Number" },
-  { key: "location", label: "SavedDevices_Col_Location", placeholder: "SavedDevices_Placeholder_Location" },
+  { key: "tag", label: "SavedDevices_Col_Tag", placeholder: "SavedDevices_Placeholder_Tag" },
 ] as const satisfies readonly { key: keyof DeviceNameParts; label: string; placeholder: string }[];
 
 interface DraftValidation {

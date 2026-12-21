@@ -19,7 +19,7 @@ function rows() {
   return screen.queryAllByTestId("saved-device-row");
 }
 
-/** [오브제이름, 넘버, 배치위치, 메모] values of a row. */
+/** [오브제이름, 넘버, 구분문자, 메모] values of a row. */
 function rowValues(row: HTMLElement) {
   return within(row)
     .getAllByRole("textbox")
@@ -44,7 +44,7 @@ describe("SavedDevicesEditor", () => {
     expect(rowValues(rows()[0])).toEqual(["Big Bear", "01", "Main Hall", "메모"]);
     expect(within(rows()[0]).getByLabelText("1행 오브제이름")).toBeInTheDocument();
     expect(within(rows()[0]).getByLabelText("1행 넘버")).toBeInTheDocument();
-    expect(within(rows()[0]).getByLabelText("1행 배치위치")).toBeInTheDocument();
+    expect(within(rows()[0]).getByLabelText("1행 구분문자")).toBeInTheDocument();
     expect(within(rows()[0]).getByTestId("saved-device-name-preview")).toHaveTextContent(
       "저장 이름: Big Bear_01_Main Hall",
     );
@@ -111,18 +111,18 @@ describe("SavedDevicesEditor", () => {
     expect(useSavedDevicesStore.getState().saveEdited).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "2행에 빈 칸이 있습니다. 오브제이름, 넘버, 배치위치를 모두 입력해 주십시오.",
+      "2행에 빈 칸이 있습니다. 오브제이름, 넘버, 구분문자를 모두 입력해 주십시오.",
     );
-    const location = within(rows()[1]).getByLabelText("2행 배치위치");
-    expect(location).toHaveAttribute("aria-invalid", "true");
+    const tag = within(rows()[1]).getByLabelText("2행 구분문자");
+    expect(tag).toHaveAttribute("aria-invalid", "true");
     expect(within(rows()[1]).getByLabelText("2행 넘버")).not.toHaveAttribute("aria-invalid");
 
     // A field holding only spaces is still empty.
-    fireEvent.change(location, { target: { value: "   " } });
+    fireEvent.change(tag, { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(useSavedDevicesStore.getState().saveEdited).not.toHaveBeenCalled();
 
-    fireEvent.change(location, { target: { value: " Gate " } });
+    fireEvent.change(tag, { target: { value: " Gate " } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "저장" }));
 
@@ -240,11 +240,11 @@ describe("SavedDevicesEditor", () => {
     useSavedDevicesStore.setState({ list: list() });
 
     render(<SavedDevicesEditor open onOpenChange={() => {}} />);
-    const [objet, number, location] = within(rows()[0]).getAllByRole("textbox");
+    const [objet, number, tag] = within(rows()[0]).getAllByRole("textbox");
 
     expect(objet).toHaveAttribute("placeholder", "예: 곰");
     expect(number).toHaveAttribute("placeholder", "예: 01");
-    expect(location).toHaveAttribute("placeholder", "예: 입구");
+    expect(tag).toHaveAttribute("placeholder", "예: A");
   });
 
   it("editing a name field and typing it back does not count as an unsaved change", () => {

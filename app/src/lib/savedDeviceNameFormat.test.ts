@@ -23,11 +23,11 @@ function list(...names: string[]): SavedDeviceListDto {
 
 describe("parseStructuredName", () => {
   it("splits a_b_c into trimmed parts", () => {
-    expect(parseStructuredName("a_b_c")).toEqual({ objet: "a", number: "b", location: "c" });
+    expect(parseStructuredName("a_b_c")).toEqual({ objet: "a", number: "b", tag: "c" });
     expect(parseStructuredName(" Big Bear _ 01 _Main Hall ")).toEqual({
       objet: "Big Bear",
       number: "01",
-      location: "Main Hall",
+      tag: "Main Hall",
     });
   });
 
@@ -42,11 +42,11 @@ describe("parseStructuredName", () => {
 
 describe("joinNameParts / sanitizeNamePart / missingNameParts", () => {
   it("joins trimmed parts with _", () => {
-    expect(joinNameParts({ objet: " Bear ", number: "01", location: " Hall B" })).toBe("Bear_01_Hall B");
+    expect(joinNameParts({ objet: " Bear ", number: "01", tag: " Hall B" })).toBe("Bear_01_Hall B");
   });
 
   it("round-trips through parse", () => {
-    const parts = { objet: "Deer", number: "2", location: "Gate" };
+    const parts = { objet: "Deer", number: "2", tag: "Gate" };
     expect(parseStructuredName(joinNameParts(parts))).toEqual(parts);
   });
 
@@ -56,8 +56,8 @@ describe("joinNameParts / sanitizeNamePart / missingNameParts", () => {
   });
 
   it("lists the fields that are empty after trimming", () => {
-    expect(missingNameParts({ objet: "a", number: "  ", location: "" })).toEqual(["number", "location"]);
-    expect(missingNameParts({ objet: "a", number: "b", location: "c" })).toEqual([]);
+    expect(missingNameParts({ objet: "a", number: "  ", tag: "" })).toEqual(["number", "tag"]);
+    expect(missingNameParts({ objet: "a", number: "b", tag: "c" })).toEqual([]);
   });
 });
 
@@ -73,8 +73,8 @@ describe("prefillNameParts", () => {
     ["Bear_01_Hall_B_2", ["Bear", "01", "Hall B 2"], true],
     ["Bear__Hall", ["Bear", "", "Hall"], true],
     ["Bear_01_Hall_", ["Bear", "01", "Hall"], true],
-  ])("%j → %j (needsReview %s)", (name, [objet, number, location], needsReview) => {
-    expect(prefillNameParts(name, 4, t)).toEqual({ parts: { objet, number, location }, needsReview });
+  ])("%j → %j (needsReview %s)", (name, [objet, number, tag], needsReview) => {
+    expect(prefillNameParts(name, 4, t)).toEqual({ parts: { objet, number, tag }, needsReview });
   });
 });
 

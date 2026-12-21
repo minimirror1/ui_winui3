@@ -141,7 +141,7 @@ export default function DashboardRoute() {
         >
           {t("SavedDevices_SaveFromScan")}
         </Button>
-        {/* While the list is missing or its names break the 오브제이름_넘버_배치위치 rule, the button
+        {/* While the list is missing or its names break the 오브제이름_넘버_구분문자 rule, the button
             takes the caution tint and points at the callout below that says why (not colour alone). */}
         <Button
           variant="outline"

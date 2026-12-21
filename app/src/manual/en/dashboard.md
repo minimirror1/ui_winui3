@@ -167,24 +167,24 @@ does not follow the format below, the **Edit saved list** button is highlighted 
 and a line under the heading row says why.
 
 - **There is no saved list yet. Scan for devices, then create the saved list.**
-- **Rename the devices in the ObjetName_Number_Location format.**
+- **Rename the devices in the ObjetName_Number_Tag format.**
 
 Once every name is saved in the format, the highlight and the line go away.
 
 ### Device name format {#이름-형식}
 
-Saved device names use the **ObjetName_Number_Location** format (for example `Bear_01_Entrance`):
+Saved device names use the **ObjetName_Number_Tag** format (for example `Bear_01_A`):
 three parts joined by `_`, none of them empty. A part may contain spaces.
 
-In the editor you can edit the **ID** · **Objet name** · **Number** · **Location** · **Note** columns
+In the editor you can edit the **ID** · **Objet name** · **Number** · **Tag** · **Note** columns
 directly. The name is typed into three fields and joined with `_` when saved. A row with all three
 fields filled shows the joined name as **Saved as: …**.
 
 - Any `_` typed or pasted into a field is removed.
 - An existing name in the format opens split into its three fields. A default name opens with all
   three fields empty.
-- An existing name that does not follow the format is spread over objet name, number and location in
-  order (any extra parts go into location, separated by spaces), and the row shows **Previous name: …
+- An existing name that does not follow the format is spread over objet name, number and tag in
+  order (any extra parts go into tag, separated by spaces), and the row shows **Previous name: …
   — check how it was split and fill in any empty field.**
 
 1. Use **Add row** to add a line, or **Remove** at the right of a line to delete it.
@@ -195,7 +195,7 @@ fields filled shows the joined name as **Saved as: …**.
 - If IDs collide, **Duplicate IDs: …** appears and you cannot save.
 - If an ID falls outside 1–254, **Enter a device ID from 1 to 254.** appears and you cannot save.
 - Pressing **Save** with an empty field saves nothing: **Row N has empty fields. Fill in the objet
-  name, number and location.** appears and the empty fields get a red border.
+  name, number and tag.** appears and the empty fields get a red border.
 - Pressing a row's **Remove** shows **Removed row N** with **Undo** under the table. Press **Undo**
   before any other edit to put the row back in the same place.
 - To clear the whole list, press **Clear saved list**. The list is cleared at once and the editor

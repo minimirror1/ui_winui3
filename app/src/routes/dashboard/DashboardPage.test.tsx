@@ -550,13 +550,13 @@ describe("DashboardPage", () => {
     });
 
     it.each([["Device 1"], ["장치 1"], ["Front Door"], ["Bear_01"], ["Bear_01_Hall_B"], ["Bear__Hall"]])(
-      "emphasizes the button when a saved name (%s) breaks the 오브제이름_넘버_배치위치 rule",
+      "emphasizes the button when a saved name (%s) breaks the 오브제이름_넘버_구분문자 rule",
       async (badName) => {
         const edit = await renderLoaded(savedList(["Bear_01_Hall", badName]));
 
         expect(edit).toHaveAttribute("data-attention", "true");
         expect(screen.getByTestId("saved-list-attention")).toHaveTextContent(
-          "장치 이름을 오브제이름_넘버_배치위치 형식으로 정리해 주십시오.",
+          "장치 이름을 오브제이름_넘버_구분문자 형식으로 정리해 주십시오.",
         );
       },
     );

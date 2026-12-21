@@ -4,19 +4,19 @@ import type { SavedDeviceListDto } from "@/ipc/SavedDeviceListDto";
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * The saved-list device naming rule: `오브제이름_넘버_배치위치` — exactly three `_`-separated parts,
+ * The saved-list device naming rule: `오브제이름_넘버_구분문자` — exactly three `_`-separated parts,
  * each non-empty after trimming. Spaces inside a part are fine; `_` inside a part is not (it would
  * make the split ambiguous), so the editor strips it from what is typed.
  */
 export interface DeviceNameParts {
   objet: string;
   number: string;
-  location: string;
+  tag: string;
 }
 
 export const NAME_PART_SEPARATOR = "_";
 
-export const EMPTY_NAME_PARTS: DeviceNameParts = { objet: "", number: "", location: "" };
+export const EMPTY_NAME_PARTS: DeviceNameParts = { objet: "", number: "", tag: "" };
 
 /** The three parts of a name that follows the rule (trimmed), or `null` when it does not. */
 export function parseStructuredName(name: string): DeviceNameParts | null {
@@ -24,8 +24,8 @@ export function parseStructuredName(name: string): DeviceNameParts | null {
   if (parts.length !== 3 || parts.some((part) => part === "")) {
     return null;
   }
-  const [objet, number, location] = parts;
-  return { objet, number, location };
+  const [objet, number, tag] = parts;
+  return { objet, number, tag };
 }
 
 export function isStructuredName(name: string): boolean {
@@ -38,7 +38,7 @@ export function sanitizeNamePart(value: string): string {
 }
 
 export function joinNameParts(parts: DeviceNameParts): string {
-  return [parts.objet, parts.number, parts.location].map((part) => part.trim()).join(NAME_PART_SEPARATOR);
+  return [parts.objet, parts.number, parts.tag].map((part) => part.trim()).join(NAME_PART_SEPARATOR);
 }
 
 /** Which of the three fields are empty after trimming. */
@@ -70,7 +70,7 @@ export function prefillNameParts(
   // Exactly three slots with a blank one ("a__c") keeps its positions; otherwise blanks are noise.
   const parts = raw.length === 3 ? raw : raw.filter((part) => part !== "");
   const [objet = "", number = "", ...rest] = parts;
-  return { parts: { objet, number, location: rest.join(" ") }, needsReview: true };
+  return { parts: { objet, number, tag: rest.join(" ") }, needsReview: true };
 }
 
 export type SavedListAttention = "none" | "missingList" | "unstructuredNames";
