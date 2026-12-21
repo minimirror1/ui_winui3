@@ -50,6 +50,8 @@ const OPS: &str = "src/commands/ops.rs";
 const DATE_OVERRIDE: &str = "src/commands/date_override/mod.rs";
 const DATE_OVERRIDE_JOB: &str = "src/commands/date_override/job.rs";
 const DATE_OVERRIDE_HOST: &str = "src/commands/date_override/scheduler.rs";
+/// The LAN web host (`AppHost`): its admin 「장치로 보내기」 route is an operator's button on a phone.
+const LAN_WEB: &str = "src/lan_web.rs";
 const DATE_OVERRIDE_WORKER: &str = "crates/acc-backend/src/date_override.rs";
 const DATE_OVERRIDE_MODEL: &str = "crates/acc-core/src/date_override/model.rs";
 const SERIALIZER: &str = "crates/acc-protocol/src/serializer.rs";
@@ -405,11 +407,28 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
     }
 
     // Whatever the path or alias, nothing else can call into `commands/ops.rs` without naming it.
+    // `lan_web.rs` may (load, save to the server, compare), and reaches the write path only
+    // through `operator_range_send`, from `schedule_send` alone — the method the admin phone's
+    // send route calls (spec §3: operating hours are an Admin action).
     for source in &reachable {
-        if ![OPS, DATE_OVERRIDE_JOB].contains(&source.path.as_str())
+        if ![OPS, DATE_OVERRIDE_JOB, LAN_WEB].contains(&source.path.as_str())
             && ops_module_mentions(&source.bare) > 0
         {
             findings.push(format!("{} names the `ops` module", source.path));
+        }
+    }
+    for source in reachable.iter().filter(|source| source.path != OPS) {
+        let code = without_test_blocks(&source.bare);
+        let functions = functions_in(&code);
+        for at in identifier_offsets(&code, "operator_range_send") {
+            let place = enclosing(&functions, at);
+            if source.path != LAN_WEB || place != Some("schedule_send") {
+                findings.push(format!(
+                    "{} reaches `operator_range_send` from {}",
+                    source.path,
+                    place.unwrap_or("outside a function")
+                ));
+            }
         }
     }
     findings
@@ -422,12 +441,14 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
 /// `ops_load_from_server` writing the schedule to the whole range after a load, a helper nobody
 /// calls yet. Naming one anywhere else fails [`send_site_findings`], and so does a listed function
 /// that stops naming one. Adding a place is fine; it has to be a conscious change here.
-const SEND_SITES: [(&str, &[&str]); 6] = [
+const SEND_SITES: [(&str, &[&str]); 7] = [
     ("ops_send_to_device", &[]),
     ("ops_send_to_device_range", &[]),
+    // The LAN web admin's send button (`lan_web.rs`, `schedule_send` only).
+    ("operator_range_send", &[]),
     (
         "send_schedule_to_device_range_reporting",
-        &["ops_send_to_device_range"],
+        &["ops_send_to_device_range", "operator_range_send"],
     ),
     (
         "send_one_device",
@@ -865,8 +886,9 @@ const CENSUS: [&str; 21] = [
     // The `wallpaper_phone_*` commands (the panel's clicks and status reads): firewall and Wi-Fi
     // calls, a UAC prompt, starting and stopping the photo upload server, on the blocking pool.
     "src/commands/wallpaper_phone.rs spawn_blocking x1",
-    // LAN status invalidations plus explicit password/firewall work. The staff server can
-    // only issue playback/stop commands; it has no operating-hours send route.
+    // LAN status invalidations plus explicit password/firewall work. Its one operating-hours send
+    // is the admin phone's 「장치로 보내기」 button (`schedule_send`, pinned above); none of these
+    // listeners or blocking calls reaches it.
     "src/lan_web.rs listen x1",
     "src/lan_web.rs spawn_blocking x2",
     // What `app_frontend_ready` starts: the "healthy after 60 s" watcher, which only writes
@@ -1475,6 +1497,12 @@ fn the_rules_fail_on_an_unattended_send_added_in_a_new_place() {
             "src/background.rs",
             "pub async fn run_network_time_loop",
             "fn mutant() { crate::commands::ops::push_now(); }\n",
+        ),
+        (
+            "the LAN web sends outside its admin send route",
+            LAN_WEB,
+            "fn emit_roster(",
+            "fn mutant() { let _ = ops::operator_range_send(); }\n",
         ),
         (
             "second encoder caller in a member crate",

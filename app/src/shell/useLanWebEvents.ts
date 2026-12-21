@@ -13,8 +13,9 @@ export function useLanWebEvents() {
   useTauriEvent<CommandEvent>("lan-web://command", (event) => {
     if (event.actor.kind !== "web" || !event.ok) return;
     const actor = `${i18n.t(event.actor.role === "admin" ? "LanWeb_Admin" : "LanWeb_Staff")} ${event.actor.label ?? ""}`;
-    useToastStore.getState().show(i18n.t(event.action === "stopAll" ? "LanWeb_StopToast" : "LanWeb_CommandToast", {
-      actor, id: event.deviceId, action: i18n.t(`LanWeb_${event.action}`),
-    }));
+    // Admin actions without a known label (relay unlock, session end, ...) stay in the audit log only.
+    if (!i18n.exists(`LanWeb_${event.action}`) && event.action !== "stopAll") return;
+    const key = event.action === "stopAll" ? "LanWeb_StopToast" : event.deviceId == null ? "LanWeb_AdminToast" : "LanWeb_CommandToast";
+    useToastStore.getState().show(i18n.t(key, { actor, id: event.deviceId, action: i18n.t(`LanWeb_${event.action}`) }));
   });
 }

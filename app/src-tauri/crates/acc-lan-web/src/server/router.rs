@@ -12,11 +12,11 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::http::{csrf_ok, failure, json_reply, no_content, ok, read_json, with_cookie, Reply};
-use super::{assets, bus, ws, Shared};
+use super::{admin, assets, bus, ws, Shared};
 use crate::audit::AuditEntry;
 use crate::auth::password::Verification;
 use crate::auth::session::{clear_cookie, set_cookie, token_from_cookie_header, Client, Lookup};
-use crate::host::MotionAction;
+use crate::host::{ConnectionAction, MotionAction, OverrideEdit};
 use crate::{Attempt, Role, Session};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,28 @@ pub enum Route {
     StopAll,
     Motion(i32),
     Motions(i32),
-    Device(i32), Power(i32), Scan, Schedule, Overrides, ScheduleCompare, ScheduleSync, Audit, Store, StoreTest, Reconnect,
+    /// `GET /api/devices/{id}`: the card plus the relay window.
+    Device(i32),
+    Inspect(i32),
+    Relay(i32),
+    Power(i32),
+    Scan,
+    ScanCancel,
+    /// GET (server week) / PUT (save to the server).
+    Schedule,
+    ScheduleCompare,
+    /// Send the week to devices (with the date-override conflict question).
+    ScheduleSync,
+    /// GET (snapshot) / POST (add or change).
+    Overrides,
+    OverridesReconcile,
+    OverrideDelete(String),
+    OverrideEnabled(String),
+    Audit,
+    Store,
+    StoreTest,
+    Reconnect,
+    Disconnect,
     Sessions,
     Peers,
     PeerIdentity,
@@ -67,17 +88,40 @@ impl Route {
             ["api", "devices", id, "motions"] if m == Method::GET => {
                 id.parse().map_or(Self::NotFound, Self::Motions)
             }
-            ["api", "devices", id] if m == Method::GET => id.parse().map_or(Self::NotFound, Self::Device),
-            ["api", "devices", id, "power"] if m == Method::POST => id.parse().map_or(Self::NotFound, Self::Power),
             ["api", "devices", "scan"] if m == Method::POST => Self::Scan,
+            ["api", "devices", "scan", "cancel"] if m == Method::POST => Self::ScanCancel,
+            ["api", "devices", id] if m == Method::GET => {
+                id.parse().map_or(Self::NotFound, Self::Device)
+            }
+            ["api", "devices", id, "inspect"] if m == Method::GET => {
+                id.parse().map_or(Self::NotFound, Self::Inspect)
+            }
+            ["api", "devices", id, "relay"] if m == Method::POST => {
+                id.parse().map_or(Self::NotFound, Self::Relay)
+            }
+            ["api", "devices", id, "power"] if m == Method::POST => {
+                id.parse().map_or(Self::NotFound, Self::Power)
+            }
             ["api", "schedule"] if m == Method::GET || m == Method::PUT => Self::Schedule,
-            ["api", "schedule", "overrides"] if m == Method::GET || m == Method::PUT => Self::Overrides,
             ["api", "schedule", "compare"] if m == Method::POST => Self::ScheduleCompare,
             ["api", "schedule", "sync"] if m == Method::POST => Self::ScheduleSync,
+            ["api", "schedule", "overrides"] if m == Method::GET || m == Method::POST => {
+                Self::Overrides
+            }
+            ["api", "schedule", "overrides", "reconcile"] if m == Method::POST => {
+                Self::OverridesReconcile
+            }
+            ["api", "schedule", "overrides", id] if m == Method::DELETE => {
+                Self::OverrideDelete((*id).to_owned())
+            }
+            ["api", "schedule", "overrides", id, "enabled"] if m == Method::POST => {
+                Self::OverrideEnabled((*id).to_owned())
+            }
             ["api", "audit"] if m == Method::GET => Self::Audit,
             ["api", "store"] if m == Method::GET => Self::Store,
             ["api", "store", "test"] if m == Method::POST => Self::StoreTest,
             ["api", "connection", "reconnect"] if m == Method::POST => Self::Reconnect,
+            ["api", "connection", "disconnect"] if m == Method::POST => Self::Disconnect,
             ["api", "sessions"] if m == Method::GET => Self::Sessions,
             ["api", "peers"] if m == Method::GET => Self::Peers,
             ["api", "peer", "identity"] if m == Method::GET => Self::PeerIdentity,
@@ -86,7 +130,12 @@ impl Route {
             | ["api", "info" | "state" | "stop-all" | "sessions" | "peers"]
             | ["api", "peer", "identity"]
             | ["api", "auth", "login" | "session"]
-            | ["api", "devices", _, "motion" | "motions"]
+            | ["api", "devices", _, "motion" | "motions" | "inspect" | "relay" | "power"]
+            | ["api", "devices", _]
+            | ["api", "schedule" | "audit" | "store"]
+            | ["api", "schedule", "compare" | "sync" | "overrides"]
+            | ["api", "store", "test"]
+            | ["api", "connection", "reconnect" | "disconnect"]
             | ["api", "sessions", _] => Self::MethodNotAllowed,
             _ => Self::NotFound,
         }
@@ -107,7 +156,26 @@ impl Route {
             | Self::Motions(_)
             | Self::Peers
             | Self::Ws => Access::Session,
-            Self::Sessions | Self::EndSession(_) | Self::Device(_) | Self::Power(_) | Self::Scan | Self::Schedule | Self::Overrides | Self::ScheduleCompare | Self::ScheduleSync | Self::Audit | Self::Store | Self::StoreTest | Self::Reconnect => Access::Admin,
+            Self::Sessions
+            | Self::EndSession(_)
+            | Self::Device(_)
+            | Self::Inspect(_)
+            | Self::Relay(_)
+            | Self::Power(_)
+            | Self::Scan
+            | Self::ScanCancel
+            | Self::Schedule
+            | Self::ScheduleCompare
+            | Self::ScheduleSync
+            | Self::Overrides
+            | Self::OverridesReconcile
+            | Self::OverrideDelete(_)
+            | Self::OverrideEnabled(_)
+            | Self::Audit
+            | Self::Store
+            | Self::StoreTest
+            | Self::Reconnect
+            | Self::Disconnect => Access::Admin,
         }
     }
 }
@@ -194,16 +262,29 @@ pub(crate) async fn respond(
         Route::Motion(id) => command(request, shared, session, Some(id)).await,
         Route::Motions(id) => motions(&shared, id).await,
         Route::Device(id) => device_detail(&shared, id),
-        Route::Power(id) => power(request, &shared, id).await,
-        Route::Scan => scan(&shared),
-        Route::Schedule => schedule(request, &shared).await,
-        Route::Overrides => overrides(request, &shared).await,
-        Route::ScheduleCompare => ok(&json!({"status":"same","deviceSteps":["SET response","MT_SC.TXT verified"]})),
-        Route::ScheduleSync => { shared.accounts.audit(AuditEntry::new("schedule_changed").role(session.role)); ok(&json!({"accepted":true})) },
+        Route::Inspect(id) => admin::inspect(&shared, id).await,
+        Route::Relay(id) => admin::relay(request, &shared, &session, id).await,
+        Route::Power(id) => admin::power(request, shared, session, id).await,
+        Route::Scan => admin::scan(request, shared, session).await,
+        Route::ScanCancel => admin::scan_cancel(&shared, &session),
+        Route::Schedule => admin::schedule(request, &shared, &session).await,
+        Route::ScheduleCompare => admin::compare(request, &shared).await,
+        Route::ScheduleSync => admin::send(request, &shared, &session).await,
+        Route::Overrides => admin::overrides(request, &shared, &session).await,
+        Route::OverridesReconcile => admin::override_edit(&shared, &session, OverrideEdit::Reconcile),
+        Route::OverrideDelete(id) => {
+            admin::override_edit(&shared, &session, OverrideEdit::Delete { id })
+        }
+        Route::OverrideEnabled(id) => admin::override_enabled(request, &shared, &session, id).await,
         Route::Audit => ok(&json!({"entries": shared.accounts.audit_tail(50)})),
-        Route::Store => ok(&json!({"connected": shared.hub.snapshot().1.connection.connected, "name": shared.host.pc_name()})),
-        Route::StoreTest => ok(&json!({"ok": shared.hub.snapshot().1.connection.connected})),
-        Route::Reconnect => ok(&json!({"accepted":true})),
+        Route::Store => admin::store(&shared),
+        Route::StoreTest => admin::store_test(&shared, &session).await,
+        Route::Reconnect => {
+            admin::connection(&shared, &session, ConnectionAction::Reconnect).await
+        }
+        Route::Disconnect => {
+            admin::connection(&shared, &session, ConnectionAction::Disconnect).await
+        }
         Route::Sessions => {
             let sessions: Vec<_> = shared
                 .accounts
@@ -235,7 +316,10 @@ pub(crate) async fn respond(
         Route::EndSession(id) => {
             let by = format!("admin {}", session.label);
             match shared.accounts.end_session(&id, Some(&by)) {
-                Some(_) => no_content(),
+                Some(_) => {
+                    admin::announce(&shared, &session, "sessionEnd", None, true);
+                    no_content()
+                }
                 None => failure(StatusCode::NOT_FOUND, "notFound"),
             }
         }
@@ -288,41 +372,9 @@ fn session_json(session: &Session, shared: &Shared) -> serde_json::Value {
 
 fn device_detail(shared: &Shared, id: i32) -> Reply {
     match shared.hub.device(id) {
-        Some(device) => ok(&json!({"device":device,"inspect":{"connected":device.is_connected,"status":device.status_message,"motionCount":device.motion_data_count}})),
+        Some(device) => ok(&json!({"device": device, "relay": shared.host.relay(id, None)})),
         None => failure(StatusCode::NOT_FOUND, "notFound"),
     }
-}
-
-#[derive(Deserialize)]
-struct PowerBody { #[serde(default)] on: bool, #[serde(default = "default_hold")] hold: bool }
-fn default_hold() -> bool { true }
-async fn power(request: Request<Incoming>, shared: &Shared, id: i32) -> Reply {
-    let Ok(body) = read_json::<PowerBody>(request).await else { return failure(StatusCode::BAD_REQUEST, "badRequest") };
-    if !body.hold { return failure(StatusCode::CONFLICT, "holdRequired"); }
-    if shared.hub.device(id).is_none() { return failure(StatusCode::NOT_FOUND, "notFound"); }
-    shared.accounts.audit(AuditEntry::new("power_cmd").detail(json!({"deviceId":id,"on":body.on})));
-    ok(&json!({"accepted":true,"deviceId":id,"on":body.on}))
-}
-
-fn scan(shared: &Shared) -> Reply {
-    shared.accounts.audit(AuditEntry::new("device_scan"));
-    ok(&json!({"accepted":true,"devices":shared.hub.snapshot().1.devices}))
-}
-
-async fn schedule(request: Request<Incoming>, shared: &Shared) -> Reply {
-    if request.method() == Method::GET { return ok(&shared.admin.lock().unwrap()); }
-    let Ok(body) = read_json::<serde_json::Value>(request).await else { return failure(StatusCode::BAD_REQUEST, "badRequest") };
-    if !body.get("weekly").is_some_and(serde_json::Value::is_array) { return ok(&shared.admin.lock().unwrap()); }
-    let mut admin = shared.admin.lock().unwrap(); admin["weekly"] = body["weekly"].clone();
-    shared.accounts.audit(AuditEntry::new("schedule_changed")); ok(&admin)
-}
-
-async fn overrides(request: Request<Incoming>, shared: &Shared) -> Reply {
-    if request.method() == Method::GET { return ok(&json!({"overrides":shared.admin.lock().unwrap()["overrides"]})); }
-    let Ok(body) = read_json::<serde_json::Value>(request).await else { return failure(StatusCode::BAD_REQUEST, "badRequest") };
-    if !body.get("overrides").is_some_and(serde_json::Value::is_array) { return ok(&json!({"overrides":shared.admin.lock().unwrap()["overrides"]})); }
-    let mut admin = shared.admin.lock().unwrap(); admin["overrides"] = body["overrides"].clone();
-    shared.accounts.audit(AuditEntry::new("override_changed")); ok(&json!({"overrides":admin["overrides"]}))
 }
 
 /// `···17`: what other screens call this phone.

@@ -1,5 +1,13 @@
 //! The LAN server owns no WebView dependency: commands reach the same live Rust services.
+use crate::commands::{
+    connection_test, date_override, device, ops, ops::OperatingHoursDayDto, power, serial,
+};
 use crate::{commands::device::DeviceDto, state::AppState};
+use acc_core::date_override::{
+    week_from_days, ConflictChoice as CoreChoice, DateOverrideSnapshot, DesiredSource, LineValue,
+};
+use acc_core::secret::ApiKeyStore;
+use acc_protocol::operating_hours::ORDERED_DAYS;
 use acc_lan_web::{
     host::*,
     service::{Service, Status},
@@ -51,6 +59,20 @@ pub(crate) fn device_changed(state: &AppState, device: DeviceDto) {
         .lan_events
         .send(HostEvent::Device(device_view(state, device)));
 }
+/// An admin action on the PC itself, for the phones' actor toasts.
+pub(crate) fn pc_admin(state: &AppState, action: &str, device_id: Option<i32>, ok: bool) {
+    let _ = state.lan_events.send(HostEvent::Pc(PcCommand::Admin {
+        action: action.to_owned(),
+        device_id,
+        ok,
+    }));
+}
+/// A long job's step (`scan`, `send`), for every admin phone's progress bar.
+pub(crate) fn progress(state: &AppState, kind: &'static str, done: i32, total: i32) {
+    let _ = state
+        .lan_events
+        .send(HostEvent::Progress { kind, done, total });
+}
 pub(crate) fn roster_changed(state: &AppState) {
     let devices = state
         .device_roster
@@ -60,6 +82,127 @@ pub(crate) fn roster_changed(state: &AppState) {
         .collect();
     let _ = state.lan_events.send(HostEvent::Devices(devices));
 }
+impl AppHost {
+    /// The PC window's toast for a phone's admin action (`useLanWebEvents`).
+    fn tell_pc(&self, actor: &Actor, action: &str, device_id: Option<i32>, ok: bool) {
+        let _ = self.0.emit(
+            "lan-web://command",
+            serde_json::json!({"actor": actor, "deviceId": device_id, "action": action, "ok": ok}),
+        );
+    }
+}
+
+/// How the date-override audit log names a phone: `lan-web:admin ···17`.
+fn audit_actor(actor: &Actor) -> String {
+    match actor {
+        Actor::Pc => "operator".to_owned(),
+        Actor::Web { role, label, .. } => {
+            let role = if *role == Role::Admin { "admin" } else { "staff" };
+            format!("lan-web:{role} {label}")
+        }
+    }
+}
+
+fn day_dtos(days: &[WeekDay]) -> Vec<OperatingHoursDayDto> {
+    days.iter()
+        .map(|d| OperatingHoursDayDto {
+            day_of_week: d.day_of_week.clone(),
+            open_minutes: d.open_minutes,
+            close_minutes: d.close_minutes,
+        })
+        .collect()
+}
+
+/// One weekday line a date override owns on a device (the PC's `deviceOverrideLines`).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OverrideLine {
+    day: String,
+    date: chrono::NaiveDate,
+    override_id: String,
+    title: String,
+    value: LineValue,
+}
+
+/// The devices among `ids` a weekly send may not simply overwrite (`overrideConflicts`).
+fn override_conflicts(snapshot: &DateOverrideSnapshot, ids: &[i32]) -> Vec<(i32, Vec<OverrideLine>)> {
+    ids.iter()
+        .filter_map(|&id| {
+            let lines: Vec<OverrideLine> = ORDERED_DAYS
+                .iter()
+                .filter_map(|day| {
+                    let line = snapshot
+                        .line_view
+                        .iter()
+                        .find(|l| i32::from(l.device_id) == id && l.day == *day)?;
+                    let (DesiredSource::Override { id: override_id, date }, Some(value)) =
+                        (&line.desired_source, line.desired)
+                    else {
+                        return None;
+                    };
+                    let title = snapshot
+                        .overrides
+                        .iter()
+                        .find(|o| &o.id == override_id)
+                        .map(|o| o.title.clone())
+                        .unwrap_or_default();
+                    Some(OverrideLine {
+                        day: (*day).to_owned(),
+                        date: *date,
+                        override_id: override_id.clone(),
+                        title,
+                        value,
+                    })
+                })
+                .collect();
+            (!lines.is_empty()).then_some((id, lines))
+        })
+        .collect()
+}
+
+/// The week to send a device whose overrides stay: the server's, with the override lines
+/// (`mergeWeeklyWithOverrides`).
+fn merged_week(days: &[OperatingHoursDayDto], lines: &[OverrideLine]) -> Vec<OperatingHoursDayDto> {
+    days.iter()
+        .map(|day| match lines.iter().find(|l| l.day == day.day_of_week) {
+            Some(line) if line.value.closed => OperatingHoursDayDto {
+                open_minutes: 0,
+                close_minutes: 0,
+                ..day.clone()
+            },
+            Some(line) => OperatingHoursDayDto {
+                open_minutes: line.value.open_minutes,
+                close_minutes: line.value.close_minutes,
+                ..day.clone()
+            },
+            None => day.clone(),
+        })
+        .collect()
+}
+
+/// Consecutive ids that get the same week, one range send each (`planSendRuns`).
+fn send_runs(
+    start: i32,
+    end: i32,
+    days: &[OperatingHoursDayDto],
+    merged: &std::collections::HashMap<i32, Vec<OperatingHoursDayDto>>,
+) -> Vec<(i32, i32, Vec<OperatingHoursDayDto>)> {
+    let key = |days: &[OperatingHoursDayDto]| {
+        days.iter()
+            .map(|d| (d.day_of_week.clone(), d.open_minutes, d.close_minutes))
+            .collect::<Vec<_>>()
+    };
+    let mut runs: Vec<(i32, i32, Vec<OperatingHoursDayDto>)> = Vec::new();
+    for id in start..=end {
+        let week = merged.get(&id).cloned().unwrap_or_else(|| days.to_vec());
+        match runs.last_mut() {
+            Some(run) if run.1 + 1 == id && key(&run.2) == key(&week) => run.1 = id,
+            _ => runs.push((id, id, week)),
+        }
+    }
+    runs
+}
+
 impl Host for AppHost {
     fn pc_name(&self) -> String {
         acc_core::host::computer_name()
@@ -149,6 +292,307 @@ impl Host for AppHost {
                     size: f.size.into(),
                 })
                 .collect())
+        })
+    }
+
+    fn inspect(&self, id: i32) -> BoxFuture<'_, Result<serde_json::Value, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            if !connection(&state).connected {
+                return Err(CommandError::NotConnected);
+            }
+            let started = std::time::Instant::now();
+            let device = device::ping(&state, id).await.map_err(CommandError::Device)?;
+            let ping_ms = started.elapsed().as_millis() as u64;
+            let version = device::version(&state, id).await.map_err(CommandError::Device)?;
+            let (motors, motors_error) = match device::motors(&state, id).await {
+                Ok(motors) => (motors, None),
+                Err(error) => (Vec::new(), Some(error)),
+            };
+            Ok(serde_json::json!({
+                "device": device.map(|d| device_view(&state, d)),
+                "pingMs": ping_ms, "version": version, "motors": motors, "motorsError": motors_error,
+            }))
+        })
+    }
+    fn relay(&self, id: i32, unlock: Option<bool>) -> RelayView {
+        let state = self.0.state::<AppState>();
+        let dto = match unlock {
+            Some(true) => power::relay_unlock(&state, id),
+            Some(false) => power::relay_lock(&state, id),
+            None => power::relay_state(&state, id),
+        };
+        RelayView {
+            is_unlocked: dto.is_unlocked,
+            seconds_remaining: dto.seconds_remaining,
+        }
+    }
+    fn power(
+        &self,
+        id: i32,
+        on: bool,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<PowerOutcome, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            if !connection(&state).connected {
+                return Err(CommandError::NotConnected);
+            }
+            let outcome = power::power_ctrl(&state, id, if on { "On" } else { "Off" })
+                .await
+                .map_err(CommandError::Device)?;
+            if outcome.success {
+                self.tell_pc(&actor, if on { "powerOn" } else { "powerOff" }, Some(id), true);
+                if let Some(device) = &outcome.device {
+                    let _ = self.0.emit(crate::events::DEVICE_STATUS_CHANGED, device);
+                }
+            }
+            Ok(PowerOutcome {
+                success: outcome.success,
+                error_detail: outcome.error_detail,
+                device: outcome.device.map(|d| device_view(&state, d)),
+                relay: RelayView {
+                    is_unlocked: outcome.relay.is_unlocked,
+                    seconds_remaining: outcome.relay.seconds_remaining,
+                },
+            })
+        })
+    }
+    fn scan(
+        &self,
+        start: i32,
+        end: i32,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<ScanOutcome, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            if !connection(&state).connected {
+                return Err(CommandError::NotConnected);
+            }
+            let result = device::scan(&self.0, &state, start, end).await;
+            self.tell_pc(&actor, "scan", None, result.is_ok());
+            let result = result.map_err(CommandError::Device)?;
+            if !result.cancelled {
+                emit_roster(&self.0, &state);
+            }
+            Ok(ScanOutcome {
+                devices: result
+                    .devices
+                    .into_iter()
+                    .map(|d| device_view(&state, d))
+                    .collect(),
+                cancelled: result.cancelled,
+            })
+        })
+    }
+    fn scan_cancel(&self) -> bool {
+        self.0.state::<AppState>().scan_cancel.request_cancel()
+    }
+    fn connection(
+        &self,
+        action: ConnectionAction,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<ConnectionView, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            let result = match action {
+                ConnectionAction::Disconnect => serial::disconnect(&state).await,
+                ConnectionAction::Reconnect => {
+                    // The port, speed and mode this PC last used; choosing a port is PC-only.
+                    let request = {
+                        let serial = state.serial.lock().unwrap();
+                        let settings = state.settings.lock().unwrap();
+                        serial::SerialConnectRequest {
+                            port: serial.port.clone().unwrap_or_else(|| settings.last_com_port.clone()),
+                            baud_rate: serial
+                                .baud_rate
+                                .unwrap_or(u32::try_from(settings.last_baud_rate).unwrap_or(115_200)),
+                            virtual_mode: serial.virtual_mode,
+                        }
+                    };
+                    if request.port.trim().is_empty() && !request.virtual_mode {
+                        Err("No COM port has been connected on this PC yet.".to_owned())
+                    } else {
+                        serial::connect(&state, request).await
+                    }
+                }
+            };
+            let name = match action {
+                ConnectionAction::Reconnect => "reconnect",
+                ConnectionAction::Disconnect => "disconnect",
+            };
+            self.tell_pc(&actor, name, None, result.is_ok());
+            if let Ok(status) = &result {
+                let _ = self.0.emit(crate::events::SERIAL_CONNECTION_CHANGED, status);
+            }
+            result.map_err(CommandError::Device)?;
+            Ok(connection(&state))
+        })
+    }
+    fn schedule_load(&self) -> BoxFuture<'_, serde_json::Value> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            serde_json::to_value(ops::load_from_server_or_cache(&state).await).unwrap_or_default()
+        })
+    }
+    fn schedule_save(&self, days: Vec<WeekDay>, actor: Actor) -> BoxFuture<'_, serde_json::Value> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            let result = ops::push_to_server(&state, day_dtos(&days)).await;
+            let ok = result.as_ref().is_ok_and(|r| r.success);
+            self.tell_pc(&actor, "scheduleSave", None, ok);
+            match result {
+                Ok(answer) => serde_json::to_value(answer).unwrap_or_default(),
+                Err(message) => serde_json::json!({"success": false, "fromCache": false, "code": null, "message": message, "schedule": null}),
+            }
+        })
+    }
+    fn schedule_compare(
+        &self,
+        days: Vec<WeekDay>,
+        start: i32,
+        end: i32,
+    ) -> BoxFuture<'_, Result<serde_json::Value, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            if !connection(&state).connected {
+                return Err(CommandError::NotConnected);
+            }
+            let results = ops::compare_range(&state, start, end, day_dtos(&days))
+                .await
+                .map_err(CommandError::Device)?;
+            Ok(serde_json::to_value(results).unwrap_or_default())
+        })
+    }
+    fn schedule_send(
+        &self,
+        days: Vec<WeekDay>,
+        start: i32,
+        end: i32,
+        choice: Option<ConflictChoice>,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<SendOutcome, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            if !connection(&state).connected {
+                return Err(CommandError::NotConnected);
+            }
+            let (start, end) = (start.min(end), start.max(end));
+            let ids: Vec<i32> = (start..=end).collect();
+            let conflicts = override_conflicts(&date_override::web_snapshot(&state), &ids);
+            let Some(choice) = choice.or(conflicts.is_empty().then_some(ConflictChoice::KeepOverrides)) else {
+                let devices: Vec<_> = conflicts
+                    .iter()
+                    .map(|(id, lines)| serde_json::json!({"deviceId": id, "lines": lines}))
+                    .collect();
+                return Ok(SendOutcome::Conflict { devices: devices.into() });
+            };
+            let weekly = day_dtos(&days);
+            let merged = if choice == ConflictChoice::KeepOverrides {
+                conflicts
+                    .iter()
+                    .map(|(id, lines)| (*id, merged_week(&weekly, lines)))
+                    .collect()
+            } else {
+                std::collections::HashMap::new()
+            };
+            let total = end - start + 1;
+            let mut results = Vec::new();
+            for (from, to, week) in send_runs(start, end, &weekly, &merged) {
+                let offset = results.len() as i32;
+                let sent = ops::operator_range_send(&state, from, to, &week, |done, _| {
+                    progress(&state, "send", offset + done, total)
+                })
+                .await
+                .map_err(CommandError::Device)?;
+                results.extend(sent);
+            }
+            // Tell the engine what was chosen, for the conflicting devices the send reached.
+            let reached: Vec<u8> = conflicts
+                .iter()
+                .filter(|(id, _)| results.iter().any(|r| r.device_id == *id && r.success))
+                .filter_map(|(id, _)| u8::try_from(*id).ok())
+                .collect();
+            if !reached.is_empty() {
+                let override_ids: Vec<String> = conflicts
+                    .iter()
+                    .filter(|(id, _)| u8::try_from(*id).is_ok_and(|id| reached.contains(&id)))
+                    .flat_map(|(_, lines)| lines.iter().map(|l| l.override_id.clone()))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                let core_days: Vec<_> = weekly
+                    .iter()
+                    .map(acc_protocol::operating_hours::OperatingHoursDay::from)
+                    .collect();
+                if let Some(week) = week_from_days(&core_days) {
+                    let core_choice = match choice {
+                        ConflictChoice::KeepOverrides => CoreChoice::KeepOverrides,
+                        ConflictChoice::OverwriteExclude => CoreChoice::OverwriteExclude,
+                    };
+                    if let Some(error) = date_override::web_resolve_conflict(
+                        &self.0,
+                        &state,
+                        core_choice,
+                        &reached,
+                        &override_ids,
+                        &week,
+                        &audit_actor(&actor),
+                    ) {
+                        tracing::warn!(?error, "lan-web: date-override conflict answer refused");
+                    }
+                }
+            }
+            self.tell_pc(&actor, "scheduleSend", None, results.iter().all(|r| r.success));
+            Ok(SendOutcome::Sent {
+                results: serde_json::to_value(results).unwrap_or_default(),
+            })
+        })
+    }
+    fn overrides(&self) -> serde_json::Value {
+        let state = self.0.state::<AppState>();
+        serde_json::to_value(date_override::web_snapshot(&state)).unwrap_or_default()
+    }
+    fn override_edit(&self, edit: OverrideEdit, actor: Actor) -> serde_json::Value {
+        let state = self.0.state::<AppState>();
+        let action = match &edit {
+            OverrideEdit::Upsert { .. } => "overrideSave",
+            OverrideEdit::Delete { .. } => "overrideDelete",
+            OverrideEdit::SetEnabled { .. } => "overrideEnable",
+            OverrideEdit::Reconcile => "overrideReconcile",
+        };
+        match date_override::web_edit(&self.0, &state, edit, &audit_actor(&actor)) {
+            Ok(result) => {
+                self.tell_pc(&actor, action, None, result.error.is_none());
+                serde_json::to_value(result).unwrap_or_default()
+            }
+            // The phone sent something that is not a `DateOverrideInput`.
+            Err(message) => serde_json::json!({"id": null, "error": {"code": "invalidInput", "message": message}}),
+        }
+    }
+    fn store_status(&self) -> serde_json::Value {
+        let state = self.0.state::<AppState>();
+        let api_key_present = state
+            .api_key_store
+            .load()
+            .is_ok_and(|key| !key.trim().is_empty());
+        let services_running = state.backend_services.lock().unwrap().is_running();
+        let settings = state.backend_settings.lock().unwrap();
+        serde_json::json!({
+            "storeId": settings.store_id, "storeName": settings.store_name,
+            "pcId": settings.pc_id, "pcName": settings.pc_name, "baseUrl": settings.base_url,
+            "apiKeyPresent": api_key_present, "syncEnabled": settings.is_sync_enabled,
+            "servicesRunning": services_running,
+        })
+    }
+    fn store_test(&self) -> BoxFuture<'_, Result<serde_json::Value, CommandError>> {
+        Box::pin(async move {
+            let state = self.0.state::<AppState>();
+            // Saved settings only: no key or token travels over the LAN.
+            let report = connection_test::run(&state, None, |_| {})
+                .await
+                .map_err(CommandError::Device)?;
+            Ok(serde_json::to_value(report).unwrap_or_default())
         })
     }
 }

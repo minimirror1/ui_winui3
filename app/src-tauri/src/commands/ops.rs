@@ -282,6 +282,18 @@ pub async fn ops_push_to_server(
     state: State<'_, AppState>,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<OperatingHoursLoadResultDto, String> {
+    let result = push_to_server(&state, days).await;
+    if let Ok(answer) = &result {
+        crate::lan_web::pc_admin(&state, "scheduleSave", None, answer.success);
+    }
+    result
+}
+
+/// [`ops_push_to_server`]'s body; the LAN web's 「서버에 저장」 runs it too. Writes the server only.
+pub(crate) async fn push_to_server(
+    state: &AppState,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<OperatingHoursLoadResultDto, String> {
     let days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
     if let Err(message) = validate_days(&days) {
         return Ok(failure_with_code("invalid_days", message));
@@ -301,7 +313,7 @@ pub async fn ops_push_to_server(
         ));
     }
 
-    let client = catalog_client(&state)?;
+    let client = catalog_client(state)?;
 
     let detail = match client.get_store_detail(&store_id).await.into_data() {
         Ok(detail) => detail,
@@ -323,10 +335,11 @@ pub async fn ops_push_to_server(
         return Ok(failure_result(update_result.message));
     }
 
-    Ok(load_from_server_or_cache(&state).await)
+    Ok(load_from_server_or_cache(state).await)
 }
 
-async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
+/// `ops_load_from_server`'s body (server, else this store's cache); the LAN web reads it too.
+pub(crate) async fn load_from_server_or_cache(state: &AppState) -> OperatingHoursLoadResultDto {
     let store_id = {
         let settings = state
             .backend_settings
@@ -508,7 +521,7 @@ pub async fn ops_send_to_device_range(
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
     let schedule = schedule_for_device_push(&days)?;
-    send_schedule_to_device_range_reporting(
+    let result = send_schedule_to_device_range_reporting(
         &state,
         start_device_id,
         end_device_id,
@@ -527,6 +540,31 @@ pub async fn ops_send_to_device_range(
                 },
             );
         },
+    )
+    .await;
+    let all = result
+        .as_ref()
+        .is_ok_and(|results| results.iter().all(|r| r.success));
+    crate::lan_web::pc_admin(&state, "scheduleSend", None, all);
+    result
+}
+
+/// The LAN web admin's 「장치로 보내기」 (spec §3: an operator's button on the phone): the same
+/// seven-day check and range send as [`ops_send_to_device_range`], progress reported per device.
+pub(crate) async fn operator_range_send(
+    state: &AppState,
+    start_device_id: i32,
+    end_device_id: i32,
+    days: &[OperatingHoursDayDto],
+    on_progress: impl Fn(i32, i32),
+) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
+    let schedule = schedule_for_device_push(days)?;
+    send_schedule_to_device_range_reporting(
+        state,
+        start_device_id,
+        end_device_id,
+        &schedule,
+        on_progress,
     )
     .await
 }
@@ -734,8 +772,18 @@ pub async fn ops_compare_device_range(
     end_device_id: i32,
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
+    compare_range(&state, start_device_id, end_device_id, days).await
+}
+
+/// [`ops_compare_device_range`]'s body, shared with the LAN web's 「장치와 비교」. Reads only.
+pub(crate) async fn compare_range(
+    state: &AppState,
+    start_device_id: i32,
+    end_device_id: i32,
+    days: Vec<OperatingHoursDayDto>,
+) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
     let (start, end) = unicast_range(start_device_id, end_device_id)?;
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
 

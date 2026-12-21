@@ -282,6 +282,22 @@ pub async fn backend_connection_test(
     state: State<'_, AppState>,
     overrides: Option<BackendConnectionTestOverridesDto>,
 ) -> Result<BackendConnectionTestReportDto, String> {
+    run(&state, overrides, |step| {
+        let _ = app.emit(
+            BACKEND_CONNECTION_TEST_STEP,
+            BackendConnectionTestStepDto::from(step.clone()),
+        );
+    })
+    .await
+}
+
+/// [`backend_connection_test`]'s body; the LAN web's 연결 테스트 runs it with the saved settings
+/// only (`overrides: None`: no key travels over the LAN).
+pub(crate) async fn run(
+    state: &AppState,
+    overrides: Option<BackendConnectionTestOverridesDto>,
+    mut on_step: impl FnMut(&StepResult) + Send + Sync,
+) -> Result<BackendConnectionTestReportDto, String> {
     let (config, country_code, store_id, pc_id) = {
         let settings = state
             .backend_settings
@@ -310,13 +326,6 @@ pub async fn backend_connection_test(
         return Err("Connection test already running.".into());
     };
 
-    let mut emit = |step: &StepResult| {
-        let _ = app.emit(
-            BACKEND_CONNECTION_TEST_STEP,
-            BackendConnectionTestStepDto::from(step.clone()),
-        );
-    };
-
     let report = run_connection_test(
         ConnectionTestInput {
             config: &config,
@@ -325,10 +334,10 @@ pub async fn backend_connection_test(
             pc_id: &pc_id,
             sync,
             timeouts: ConnectionTestTimeouts::default(),
-            traffic_tap: traffic_tap(&state),
+            traffic_tap: traffic_tap(state),
         },
         cancel,
-        &mut emit,
+        &mut on_step,
     )
     .await;
 

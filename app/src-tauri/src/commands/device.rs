@@ -493,8 +493,13 @@ pub async fn device_ping(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
+    ping(&state, device_id).await
+}
+
+/// [`device_ping`]'s body, shared with the LAN web's 점검.
+pub(crate) async fn ping(state: &AppState, device_id: i32) -> Result<Option<DeviceDto>, String> {
     let device_id = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     let device = service
         .ping_device(device_id)
@@ -550,6 +555,19 @@ pub async fn device_scan(
     start_id: i32,
     end_id: i32,
 ) -> Result<DeviceScanResultDto, String> {
+    let result = scan(&app, &state, start_id, end_id).await;
+    crate::lan_web::pc_admin(&state, "scan", None, result.is_ok());
+    result
+}
+
+/// [`device_scan`]'s body. The LAN web's 장치 찾기 runs it too; either way every progress step
+/// also goes to the phones.
+pub(crate) async fn scan(
+    app: &AppHandle,
+    state: &AppState,
+    start_id: i32,
+    end_id: i32,
+) -> Result<DeviceScanResultDto, String> {
     // Both ends must address one device (1..=254) — rejected, not clamped, so a range that
     // reaches 255 never pings the broadcast address and the caller sees why. Validated
     // independently of each other: `StartScanAsync`'s `total = EndId - StartId + 1;
@@ -563,7 +581,7 @@ pub async fn device_scan(
     // Installed before waiting for the port, so a cancel pressed while this scan is still queued
     // behind another command is not lost (`acc_core::scan_cancel`).
     let scan_run = state.scan_cancel.begin();
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     let mut found = Vec::new();
     let mut cancelled = false;
@@ -573,22 +591,22 @@ pub async fn device_scan(
             break;
         }
         let id = i32::from(target);
-        scan_log(&app, id, ScanLogPhase::Probing, "", 0);
+        scan_log(app, id, ScanLogPhase::Probing, "", 0);
         let started = Instant::now();
         let pinged = service.ping_device(target).await;
         let elapsed_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
         let device = match pinged {
             Ok(device) => device,
             Err(err) => {
-                scan_log(&app, id, ScanLogPhase::Error, err.to_string(), elapsed_ms);
+                scan_log(app, id, ScanLogPhase::Error, err.to_string(), elapsed_ms);
                 return Err(err.to_string());
             }
         };
         match &device {
             Some(found_device) => {
-                scan_log(&app, id, ScanLogPhase::Found, found_device.name.clone(), elapsed_ms)
+                scan_log(app, id, ScanLogPhase::Found, found_device.name.clone(), elapsed_ms)
             }
-            None => scan_log(&app, id, ScanLogPhase::Timeout, "", elapsed_ms),
+            None => scan_log(app, id, ScanLogPhase::Timeout, "", elapsed_ms),
         }
         if let Some(device) = device {
             found.push(device);
@@ -603,6 +621,7 @@ pub async fn device_scan(
                 progress: (f64::from(scanned) / f64::from(total)) * 100.0,
             },
         );
+        crate::lan_web::progress(state, "scan", scanned, total);
     }
 
     // 스캔이 끝났으면 포트를 바로 놓아 준다 — 바로 아래 `ensure_status_polling` 이 띄우는
@@ -637,9 +656,9 @@ pub async fn device_scan(
     // `EnsureStatusPolling` (Phase 15): the Phase 10 dashboard sync loop uploads this list, and
     // the device-status polling loop (re)starts against it.
     state.device_roster.replace(found);
-    crate::lan_web::roster_changed(&state);
-    crate::polling::ensure_status_polling(&app);
-    crate::commands::date_override::request_reconcile(&state);
+    crate::lan_web::roster_changed(state);
+    crate::polling::ensure_status_polling(app);
+    crate::commands::date_override::request_reconcile(state);
 
     Ok(DeviceScanResultDto {
         devices,
@@ -663,8 +682,13 @@ pub async fn device_get_motors(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Vec<MotorDto>, String> {
+    motors(&state, device_id).await
+}
+
+/// [`device_get_motors`]'s body, shared with the LAN web's 점검.
+pub(crate) async fn motors(state: &AppState, device_id: i32) -> Result<Vec<MotorDto>, String> {
     let device_id = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     let motors = service
         .get_motors(device_id)
@@ -710,8 +734,13 @@ pub async fn device_get_version(
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<DeviceVersionDto, String> {
+    version(&state, device_id).await
+}
+
+/// [`device_get_version`]'s body, shared with the LAN web's 점검.
+pub(crate) async fn version(state: &AppState, device_id: i32) -> Result<DeviceVersionDto, String> {
     let device_id = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     let packet = encode_get_version(HOST_ID, device_id);
     let outcome = service

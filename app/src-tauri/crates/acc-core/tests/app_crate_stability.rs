@@ -5,7 +5,7 @@
 //! - every settings command that mutates `AppSettings`/`BackendSettings` goes through
 //!   `acc_core::settings::update_and_save` (copy → save → commit), never `mutate; save()?`;
 //! - `set_virtual_mode` persists before it touches the live session;
-//! - `device_scan` is cancellable and a cancelled scan does not replace the roster;
+//! - `device_scan` (its `scan` body) is cancellable and a cancelled scan does not replace the roster;
 //! - `time_sync_now` is an `async fn` that runs the SNTP round trip via `spawn_blocking`.
 
 use std::fs;
@@ -46,6 +46,17 @@ fn command(code: &str, name: &str) -> String {
     code[start..end + 2].to_owned()
 }
 
+/// From `fn name(` to the function's closing `}` at column 0 — for the plain `pub(crate)` bodies a
+/// command delegates to (the LAN web runs the same bodies).
+fn function(code: &str, name: &str) -> String {
+    let signature = format!("fn {name}(");
+    let at = code
+        .find(&signature)
+        .unwrap_or_else(|| panic!("`{signature}` not found"));
+    let end = at + code[at..].find("\n}\n").expect("a closing brace at column 0");
+    code[at..end + 2].to_owned()
+}
+
 fn index_of(haystack: &str, needle: &str, context: &str) -> usize {
     haystack
         .find(needle)
@@ -63,7 +74,6 @@ fn settings_commands_save_through_the_rollback_helper() {
         (&settings, "set_virtual_mode", "&state.settings_file"),
         (&settings, "set_last_port_auto_connect", "&state.settings_file"),
         (&settings, "settings_patch", "&state.settings_file"),
-        (&serial, "serial_connect", "&state.settings_file"),
         (&backend, "backend_save_settings", "&state.backend_settings_file"),
     ] {
         let body = command(source, name);
@@ -76,6 +86,12 @@ fn settings_commands_save_through_the_rollback_helper() {
             "{name} must not mutate the shared settings and then call .save() directly"
         );
     }
+
+    // `serial_connect` delegates to `connect`, which the LAN web's 재연결 also runs.
+    assert!(command(&serial, "serial_connect").contains("connect(&state, request).await"));
+    let body = function(&serial, "connect");
+    assert!(body.contains("update_and_save(&mut *") && body.contains("&state.settings_file"));
+    assert!(!body.contains(".save("), "connect must not call .save() directly");
 }
 
 #[test]
@@ -96,10 +112,12 @@ fn set_virtual_mode_persists_before_touching_the_session() {
 #[test]
 fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
     let device = code("src/commands/device.rs");
-    let body = command(&device, "device_scan");
+    // `device_scan` delegates to `scan`, which the LAN web's 장치 찾기 also runs.
+    assert!(command(&device, "device_scan").contains("scan(&app, &state, start_id, end_id).await"));
+    let body = function(&device, "scan");
 
     let begun = index_of(&body, "state.scan_cancel.begin()", "device_scan");
-    let locked = index_of(&body, "live_service(&state).await", "device_scan");
+    let locked = index_of(&body, "live_service(state).await", "device_scan");
     assert!(begun < locked, "the cancel flag is installed before waiting for the port");
 
     let looped = index_of(&body, "for (step, target) in", "device_scan");
@@ -109,7 +127,7 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
 
     let early = index_of(&body, "if cancelled {", "device_scan");
     let replaced = index_of(&body, "state.device_roster.replace(", "device_scan");
-    let polling = index_of(&body, "ensure_status_polling(&app)", "device_scan");
+    let polling = index_of(&body, "ensure_status_polling(app)", "device_scan");
     assert!(
         early < replaced && early < polling,
         "a cancelled scan returns before replacing the roster / restarting polling"

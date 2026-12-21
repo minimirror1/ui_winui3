@@ -193,6 +193,14 @@ impl Hub {
                 drop(state);
                 self.event("superseded", &actor, json!({"deviceId": device_id, "action": action.name(), "loserSessionId": loser}));
             }
+            HostEvent::Progress { kind, done, total } => {
+                drop(state);
+                self.event(
+                    "progress",
+                    &Actor::Pc,
+                    json!({"kind": kind, "done": done, "total": total}),
+                );
+            }
             HostEvent::Pc(command) => {
                 drop(state);
                 match command {
@@ -208,6 +216,15 @@ impl Hub {
                     PcCommand::StopAll(outcome) => {
                         self.event("stopAll", &Actor::Pc, json!(outcome));
                     }
+                    PcCommand::Admin {
+                        action,
+                        device_id,
+                        ok,
+                    } => self.event(
+                        "admin",
+                        &Actor::Pc,
+                        json!({"action": action, "deviceId": device_id, "ok": ok}),
+                    ),
                 }
             }
         }

@@ -67,7 +67,7 @@ pub fn actor_of(session: &Session) -> Actor {
     }
 }
 
-fn command_error(error: &CommandError) -> Answer {
+pub(super) fn command_error(error: &CommandError) -> Answer {
     match error {
         CommandError::NotConnected => (
             StatusCode::SERVICE_UNAVAILABLE,

@@ -60,8 +60,13 @@ pub struct PowerCtrlDto {
 /// `OnRelayUnlocked` — 슬라이드 해제 완료. 15초 유효창을 열고 그 상태를 돌려준다.
 #[tauri::command]
 pub fn device_relay_unlock(state: State<AppState>, device_id: i32) -> RelayLockDto {
+    relay_unlock(&state, device_id)
+}
+
+/// [`device_relay_unlock`]'s body — the LAN web's 관리자 화면 opens the same window.
+pub(crate) fn relay_unlock(state: &AppState, device_id: i32) -> RelayLockDto {
     let now_ms = state.monotonic_now_ms();
-    let mut guard = relay_guard(&state);
+    let mut guard = relay_guard(state);
     guard.unlock(device_id, now_ms);
     lock_state(&guard, device_id, now_ms)
 }
@@ -69,10 +74,19 @@ pub fn device_relay_unlock(state: State<AppState>, device_id: i32) -> RelayLockD
 /// `LockRelay` — 자동 잠금 도달, 장치 변경, 전원 탭 이탈. 남은 시간을 기다리지 않고 닫는다.
 #[tauri::command]
 pub fn device_relay_lock(state: State<AppState>, device_id: i32) -> RelayLockDto {
+    relay_lock(&state, device_id)
+}
+
+pub(crate) fn relay_lock(state: &AppState, device_id: i32) -> RelayLockDto {
     let now_ms = state.monotonic_now_ms();
-    let mut guard = relay_guard(&state);
+    let mut guard = relay_guard(state);
     guard.lock(device_id);
     lock_state(&guard, device_id, now_ms)
+}
+
+/// The window as it stands, without changing it.
+pub(crate) fn relay_state(state: &AppState, device_id: i32) -> RelayLockDto {
+    lock_state(&relay_guard(state), device_id, state.monotonic_now_ms())
 }
 
 /// `SetPowerOnAsync`/`SetPowerOffAsync` — 해제 판정, POWER_CTRL 전송, 재핑, 유효창 갱신.
@@ -84,14 +98,30 @@ pub async fn device_power_ctrl(
     device_id: i32,
     action: String,
 ) -> Result<PowerCtrlDto, String> {
-    let action = parse_power_action(&action)?;
+    let result = power_ctrl(&state, device_id, &action).await;
+    if let Ok(outcome) = &result {
+        if outcome.success {
+            crate::lan_web::pc_admin(&state, &format!("power{action}"), Some(device_id), true);
+        }
+    }
+    result
+}
+
+/// [`device_power_ctrl`]'s body: the PC's 전원 탭 and the LAN web's power hold share it, unlock
+/// rule included.
+pub(crate) async fn power_ctrl(
+    state: &AppState,
+    device_id: i32,
+    action: &str,
+) -> Result<PowerCtrlDto, String> {
+    let action = parse_power_action(action)?;
     let target = unicast_target(device_id)?;
 
     // 해제 판정은 장치에 아무것도 보내기 전에. `MutexGuard` 는 `Send` 가 아니므로 `.await`
     // 앞에서 반드시 풀려야 한다 — 그래서 결과만 꺼내고 가드는 이 블록에서 버린다.
     let now_ms = state.monotonic_now_ms();
     let refused = {
-        let guard = relay_guard(&state);
+        let guard = relay_guard(state);
         match guard.authorize(device_id, now_ms) {
             Ok(()) => None,
             Err(detail) => Some(PowerCtrlDto {
@@ -106,7 +136,7 @@ pub async fn device_power_ctrl(
         return Ok(refused);
     }
 
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     service
         .power_ctrl(target, action)
@@ -119,8 +149,17 @@ pub async fn device_power_ctrl(
         .map_err(|err| err.to_string())?;
 
     // `StartRelayAutoLockTimer()` — 조작이 끝나면 유효창이 다시 15초가 된다.
+    if let Some(device) = &device {
+        state
+            .device_roster
+            .update(device.id, |slot| slot.apply_status_from(device));
+        if let Some(merged) = state.device_roster.snapshot().iter().find(|d| d.id == device.id) {
+            crate::lan_web::device_changed(state, DeviceDto::from(merged));
+        }
+    }
+
     let now_ms = state.monotonic_now_ms();
-    let mut guard = relay_guard(&state);
+    let mut guard = relay_guard(state);
     guard.unlock(device_id, now_ms);
 
     Ok(PowerCtrlDto {
@@ -160,7 +199,7 @@ fn lock_state(guard: &RelayUnlockGuard, device_id: i32, now_ms: u64) -> RelayLoc
     }
 }
 
-fn relay_guard<'a>(state: &'a State<'_, AppState>) -> std::sync::MutexGuard<'a, RelayUnlockGuard> {
+fn relay_guard(state: &AppState) -> std::sync::MutexGuard<'_, RelayUnlockGuard> {
     state
         .relay_unlock_guard
         .lock()

@@ -6,7 +6,8 @@ use std::future::Future;
 use std::pin::Pin;
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::Role;
@@ -158,6 +159,12 @@ pub enum PcCommand {
         ok: bool,
     },
     StopAll(StopAllOutcome),
+    /// An admin action on the PC (power, scan, schedule send, …), for the phones' actor toasts.
+    Admin {
+        action: String,
+        device_id: Option<i32>,
+        ok: bool,
+    },
 }
 
 /// What changed in the app, pushed by the app at the places that already tell the PC window.
@@ -177,6 +184,89 @@ pub enum HostEvent {
         action: MotionAction,
         loser: String,
     },
+    /// A long admin job moved on (`scan`, `send`): every admin phone draws the same bar.
+    Progress {
+        kind: &'static str,
+        done: i32,
+        total: i32,
+    },
+}
+
+// ── Admin (spec §3: Admin column) ───────────────────────────────────────
+
+/// One weekday as the PC's Operating Hours page holds it (`OperatingHoursDayDto`): `MON`..`SUN`,
+/// minutes from midnight, closed = `0`/`0`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekDay {
+    pub day_of_week: String,
+    pub open_minutes: u16,
+    pub close_minutes: u16,
+}
+
+pub const DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+
+/// The relay's unlock window (`RelayLockDto`): power commands pass only while it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayView {
+    pub is_unlocked: bool,
+    pub seconds_remaining: i32,
+}
+
+/// `PowerCtrlDto`: `success: false` means nothing was sent (relay locked).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerOutcome {
+    pub success: bool,
+    pub error_detail: String,
+    pub device: Option<DeviceView>,
+    pub relay: RelayView,
+}
+
+/// A finished (or cancelled) device scan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanOutcome {
+    pub devices: Vec<DeviceView>,
+    pub cancelled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionAction {
+    Reconnect,
+    Disconnect,
+}
+
+/// The operator's answer when a weekly send meets date overrides (PC: `ConflictChoice`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictChoice {
+    KeepOverrides,
+    OverwriteExclude,
+}
+
+/// What a weekly send to devices answered.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum SendOutcome {
+    /// Nothing was sent: these devices hold date overrides, so the operator must choose first.
+    /// `devices`: `[{deviceId, lines: [{day, date, overrideId, title, value}]}]`.
+    Conflict { devices: Value },
+    /// `results`: `OperatingHoursWriteResultDto[]`.
+    Sent { results: Value },
+}
+
+/// A date-override edit, as the PC's dialog makes it. `input` is `DateOverrideInput`'s JSON.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "op")]
+pub enum OverrideEdit {
+    Upsert { input: Value },
+    Delete { id: String },
+    SetEnabled { id: String, enabled: bool },
+    /// 「지금 다시 확인」.
+    Reconcile,
 }
 
 /// Implemented by the app (and by [`crate::dev::SimHost`] for tests and the dev harness).
@@ -202,4 +292,66 @@ pub trait Host: Send + Sync + 'static {
         &self,
         device_id: i32,
     ) -> BoxFuture<'_, Result<Vec<MotionFileView>, CommandError>>;
+
+    // ── Admin. Every one runs the same Rust code path as the PC's command of that name. ──
+
+    /// 점검: re-ping, firmware version and motors (`device_ping`, `device_get_version`,
+    /// `device_get_motors`): `{device, pingMs, version: {firmwareVersion, protocolVersion, error},
+    /// motors: MotorDto[], motorsError}`.
+    fn inspect(&self, device_id: i32) -> BoxFuture<'_, Result<Value, CommandError>>;
+    /// `device_relay_unlock` (`Some(true)`) / `device_relay_lock` (`Some(false)`); `None` reads.
+    fn relay(&self, device_id: i32, unlock: Option<bool>) -> RelayView;
+    /// `device_power_ctrl`: refused (nothing sent) unless the relay window is open.
+    fn power(
+        &self,
+        device_id: i32,
+        on: bool,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<PowerOutcome, CommandError>>;
+    /// `device_scan`; progress goes out as [`HostEvent::Progress`] `scan`.
+    fn scan(
+        &self,
+        start_id: i32,
+        end_id: i32,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<ScanOutcome, CommandError>>;
+    /// `device_scan_cancel`: whether a scan was running.
+    fn scan_cancel(&self) -> bool;
+    /// 재연결 (same port, baud and mode as the last connect) / 연결 끊기.
+    fn connection(
+        &self,
+        action: ConnectionAction,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<ConnectionView, CommandError>>;
+    /// `ops_load_from_server`: `OperatingHoursLoadResultDto`.
+    fn schedule_load(&self) -> BoxFuture<'_, Value>;
+    /// `ops_push_to_server`: `OperatingHoursLoadResultDto`.
+    fn schedule_save(&self, days: Vec<WeekDay>, actor: Actor) -> BoxFuture<'_, Value>;
+    /// `ops_compare_device_range`: `OperatingHoursCompareResultDto[]`.
+    fn schedule_compare(
+        &self,
+        days: Vec<WeekDay>,
+        start_id: i32,
+        end_id: i32,
+    ) -> BoxFuture<'_, Result<Value, CommandError>>;
+    /// The Operating Hours page's 「장치로 보내기」 with its date-override conflict question:
+    /// `choice: None` answers [`SendOutcome::Conflict`] when overrides are in the way.
+    fn schedule_send(
+        &self,
+        days: Vec<WeekDay>,
+        start_id: i32,
+        end_id: i32,
+        choice: Option<ConflictChoice>,
+        actor: Actor,
+    ) -> BoxFuture<'_, Result<SendOutcome, CommandError>>;
+    /// `date_override_list`: `DateOverrideSnapshot`.
+    fn overrides(&self) -> Value;
+    /// `date_override_upsert` / `_delete` / `_set_enabled` / `_reconcile_now`:
+    /// `{id, error: MutationError | null}`.
+    fn override_edit(&self, edit: OverrideEdit, actor: Actor) -> Value;
+    /// Store/server settings without secrets: `{storeId, storeName, pcId, pcName, baseUrl,
+    /// apiKeyPresent, syncEnabled, servicesRunning}`.
+    fn store_status(&self) -> Value;
+    /// `backend_connection_test`: `BackendConnectionTestReportDto`.
+    fn store_test(&self) -> BoxFuture<'_, Result<Value, CommandError>>;
 }

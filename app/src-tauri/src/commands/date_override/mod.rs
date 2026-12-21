@@ -198,6 +198,83 @@ pub fn date_override_resolve_conflict(
     }
 }
 
+// ── LAN web admin ───────────────────────────────────────────────────────
+
+/// The phone's edit of the book, through the same `OverrideBook` methods, `edited` and reconcile
+/// as the commands above; `actor` names the phone (`lan-web:admin ···17`) in the audit log.
+pub(crate) fn web_edit(
+    app: &AppHandle,
+    state: &AppState,
+    edit: acc_lan_web::host::OverrideEdit,
+    actor: &str,
+) -> Result<DateOverrideEditDto, String> {
+    use acc_lan_web::host::OverrideEdit;
+    let at = moment(state);
+    let result = match edit {
+        OverrideEdit::Upsert { input } => {
+            let input: DateOverrideInput =
+                serde_json::from_value(input).map_err(|err| err.to_string())?;
+            state.date_overrides.book().upsert(input, &at, actor)
+        }
+        OverrideEdit::Delete { id } => state
+            .date_overrides
+            .book()
+            .delete(&id, &at, actor)
+            .map(|()| id),
+        OverrideEdit::SetEnabled { id, enabled } => state
+            .date_overrides
+            .book()
+            .set_enabled(&id, enabled, &at, actor)
+            .map(|()| id),
+        OverrideEdit::Reconcile => {
+            state
+                .date_overrides
+                .request_reconcile(Trigger::Manual, &at, 0);
+            return Ok(DateOverrideEditDto {
+                id: None,
+                error: None,
+            });
+        }
+    };
+    Ok(edited(app, state, result))
+}
+
+/// `date_override_resolve_conflict` for the phone's weekly send: the same book call, then a pass.
+pub(crate) fn web_resolve_conflict(
+    app: &AppHandle,
+    state: &AppState,
+    choice: ConflictChoice,
+    device_ids: &[u8],
+    override_ids: &[String],
+    weekly: &Week,
+    actor: &str,
+) -> Option<MutationError> {
+    if is_virtual(state) {
+        return None;
+    }
+    let result = state.date_overrides.book().resolve_conflict(
+        choice,
+        device_ids,
+        override_ids,
+        Some(weekly),
+        &moment(state),
+        actor,
+    );
+    match result {
+        Ok(()) => {
+            request_reconcile(state);
+            emit_state(app, state);
+            None
+        }
+        Err(error) => Some(error),
+    }
+}
+
+/// Everything the screens draw (`date_override_list`).
+pub(crate) fn web_snapshot(state: &AppState) -> DateOverrideSnapshot {
+    snapshot(state)
+}
+
 fn edited(
     app: &AppHandle,
     state: &AppState,

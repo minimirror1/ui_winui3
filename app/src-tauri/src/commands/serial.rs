@@ -80,6 +80,15 @@ pub async fn serial_connect(
     state: State<'_, AppState>,
     request: SerialConnectRequest,
 ) -> Result<SerialConnectionStatus, String> {
+    connect(&state, request).await
+}
+
+/// [`serial_connect`]'s body. The LAN web's 재연결 calls it with the port this PC last used; it
+/// never picks a port of its own (COM selection is PC-only, spec §3).
+pub(crate) async fn connect(
+    state: &AppState,
+    request: SerialConnectRequest,
+) -> Result<SerialConnectionStatus, String> {
     // Safe mode opens no ports, auto-connect included.
     if crate::launch::safe_mode().is_some() {
         return Err(acc_protocol::message_code::MessageCode::SerialSafeMode
@@ -89,7 +98,7 @@ pub async fn serial_connect(
         let mut session = state.live_serial.lock().await;
         let opened = session.connect_with(|| {
             new_service(
-                &state,
+                state,
                 request.virtual_mode,
                 &request.port,
                 request.baud_rate,
@@ -138,9 +147,9 @@ pub async fn serial_connect(
         serial.virtual_mode = request.virtual_mode;
         status_from(&serial)
     };
-    crate::commands::date_override::request_reconcile(&state);
+    crate::commands::date_override::request_reconcile(state);
 
-    crate::lan_web::connection_changed(&state);
+    crate::lan_web::connection_changed(state);
     Ok(status)
 }
 
@@ -153,13 +162,18 @@ pub async fn serial_connect(
 pub async fn serial_disconnect(
     state: State<'_, AppState>,
 ) -> Result<SerialConnectionStatus, String> {
+    disconnect(&state).await
+}
+
+/// [`serial_disconnect`]'s body, shared with the LAN web's 연결 끊기.
+pub(crate) async fn disconnect(state: &AppState) -> Result<SerialConnectionStatus, String> {
     state.live_serial.lock().await.disconnect();
 
     let mut serial = state.serial.lock().expect("serial mutex poisoned");
     serial.connected = false;
     let status = status_from(&serial);
     drop(serial);
-    crate::lan_web::connection_changed(&state);
+    crate::lan_web::connection_changed(state);
     Ok(status)
 }
 

@@ -160,43 +160,50 @@ async fn router_auth_matrix_and_security_headers() {
         .contains("script-src 'self'"));
     let staff = rig.cookie("staff").await;
     let admin = rig.cookie("admin").await;
-    for (method, path, staff_code, admin_code) in [
-        (Method::GET, "/api/auth/session", 200, 200),
-        (Method::GET, "/api/state", 200, 200),
-        (Method::GET, "/api/devices/1/motions", 200, 200),
-        (Method::POST, "/api/devices/1/motion", 200, 200),
-        (Method::POST, "/api/stop-all", 200, 200),
-        (Method::GET, "/api/sessions", 403, 200),
-        (Method::DELETE, "/api/sessions/missing", 403, 404),
-        (Method::GET, "/api/devices/1", 403, 200),
-        (Method::POST, "/api/devices/1/power", 403, 200),
-        (Method::POST, "/api/devices/scan", 403, 200),
-        (Method::GET, "/api/schedule", 403, 200),
-        (Method::PUT, "/api/schedule", 403, 200),
-        (Method::GET, "/api/schedule/overrides", 403, 200),
-        (Method::PUT, "/api/schedule/overrides", 403, 200),
-        (Method::POST, "/api/schedule/compare", 403, 200),
-        (Method::POST, "/api/schedule/sync", 403, 200),
-        (Method::GET, "/api/audit", 403, 200),
-        (Method::GET, "/api/store", 403, 200),
-        (Method::POST, "/api/store/test", 403, 200),
-        (Method::POST, "/api/connection/reconnect", 403, 200),
+    let play = json!({"cmdId": "x", "action": "play"});
+    // Every route, in an order where each admin call can succeed (unlock before power, …).
+    for (method, path, body, staff_code, admin_code) in [
+        (Method::GET, "/api/auth/session", json!({}), 200, 200),
+        (Method::GET, "/api/state", json!({}), 200, 200),
+        (Method::GET, "/api/devices/1/motions", json!({}), 200, 200),
+        (Method::POST, "/api/devices/1/motion", play.clone(), 200, 200),
+        (Method::POST, "/api/stop-all", play.clone(), 200, 200),
+        (Method::GET, "/api/sessions", json!({}), 403, 200),
+        (Method::DELETE, "/api/sessions/missing", json!({}), 403, 404),
+        (Method::GET, "/api/devices/1", json!({}), 403, 200),
+        (Method::GET, "/api/devices/1/inspect", json!({}), 403, 200),
+        (Method::POST, "/api/devices/1/relay", json!({"unlock": true}), 403, 200),
+        (Method::POST, "/api/devices/1/power", json!({"cmdId": "p", "on": true, "hold": true, "heldMs": 1500}), 403, 200),
+        (Method::POST, "/api/devices/scan", json!({"startId": 1, "endId": 3}), 403, 202),
+        (Method::POST, "/api/devices/scan/cancel", json!({}), 403, 200),
+        (Method::GET, "/api/schedule", json!({}), 403, 200),
+        (Method::PUT, "/api/schedule", json!({"days": week(540, 1200)}), 403, 200),
+        (Method::POST, "/api/schedule/compare", json!({"days": week(540, 1200)}), 403, 200),
+        (Method::POST, "/api/schedule/sync", json!({"days": week(540, 1200)}), 403, 200),
+        (Method::GET, "/api/schedule/overrides", json!({}), 403, 200),
+        (Method::POST, "/api/schedule/overrides", json!({"input": holiday("2031-01-01", "2031-01-01")}), 403, 200),
+        (Method::POST, "/api/schedule/overrides/reconcile", json!({}), 403, 200),
+        (Method::POST, "/api/schedule/overrides/ovr-2/enabled", json!({"enabled": false}), 403, 200),
+        (Method::DELETE, "/api/schedule/overrides/ovr-2", json!({}), 403, 200),
+        (Method::GET, "/api/audit", json!({}), 403, 200),
+        (Method::GET, "/api/store", json!({}), 403, 200),
+        (Method::POST, "/api/store/test", json!({}), 403, 200),
+        (Method::POST, "/api/connection/disconnect", json!({}), 403, 200),
+        (Method::POST, "/api/connection/reconnect", json!({}), 403, 200),
     ] {
         for (cookie, expected) in [
             ("", 401),
             (staff.as_str(), staff_code),
             (admin.as_str(), admin_code),
         ] {
-            let r = rig
-                .request(
-                    method.clone(),
-                    path,
-                    cookie,
-                    json!({"cmdId":path.replace('/', "_"), "action":"play"}),
-                )
-                .await;
-            assert_eq!(r.status().as_u16(), expected, "{method} {path}");
+            let r = rig.request(method.clone(), path, cookie, body.clone()).await;
+            assert_eq!(r.status().as_u16(), expected, "{method} {path} ({expected})");
         }
+    }
+    // Admin actions leave audit lines.
+    let audit: Vec<String> = rig.accounts.audit_tail(200).into_iter().map(|e| e.event).collect();
+    for event in ["admin_relayUnlock", "admin_powerOn", "admin_scan", "admin_scheduleSave", "admin_scheduleSend", "admin_overrideSave", "admin_overrideDelete", "admin_disconnect", "admin_reconnect", "admin_storeTest"] {
+        assert!(audit.iter().any(|e| e == event), "{event} not audited: {audit:?}");
     }
     let bad_origin = rig
         .client
@@ -238,19 +245,198 @@ async fn router_auth_matrix_and_security_headers() {
     rig.server.shutdown().await;
 }
 
+fn week(open: u16, close: u16) -> Value {
+    json!(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+        .iter()
+        .map(|day| json!({"dayOfWeek": day, "openMinutes": open, "closeMinutes": close}))
+        .collect::<Vec<_>>())
+}
+fn holiday(from: &str, to: &str) -> Value {
+    json!({"id": null, "title": "holiday", "kind": {"type": "closed"}, "dateFrom": from, "dateTo": to,
+        "scope": {"type": "all"}, "enabled": true})
+}
+
+/// The next event of `kind` on the socket.
+async fn event_of(ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>, kind: &str) -> Value {
+    loop {
+        let m = message(ws).await;
+        if m["t"] == "event" && m["kind"] == kind {
+            return m;
+        }
+    }
+}
+
 #[tokio::test]
-async fn admin_schedule_and_date_overrides_round_trip() {
+async fn admin_schedule_round_trip_through_the_host() {
     let rig = Rig::new().await;
     let admin = rig.cookie("admin").await;
-    let schedule = json!({"weekly":[{"day":"mon","open":"09:00","close":"18:00","closed":false}]});
-    assert_eq!(rig.request(Method::PUT, "/api/schedule", &admin, schedule).await.status(), 200);
-    let got: Value = rig.request(Method::GET, "/api/schedule", &admin, json!({})).await.json().await.unwrap();
-    assert_eq!(got["weekly"][0]["open"], "09:00");
-    let overrides = json!({"overrides":[{"date":"2027-12-25","closed":true,"reason":"holiday"}]});
-    assert_eq!(rig.request(Method::PUT, "/api/schedule/overrides", &admin, overrides).await.status(), 200);
-    let got: Value = rig.request(Method::GET, "/api/schedule/overrides", &admin, json!({})).await.json().await.unwrap();
-    assert_eq!(got["overrides"][0]["date"], "2027-12-25");
+    let loaded: Value = rig.request(Method::GET, "/api/schedule", &admin, json!({})).await.json().await.unwrap();
+    assert_eq!(loaded["success"], true);
+    assert_eq!(loaded["schedule"]["days"].as_array().unwrap().len(), 7);
+    // A short or invalid week never reaches the host.
+    let short = json!({"days": [{"dayOfWeek": "MON", "openMinutes": 60, "closeMinutes": 120}]});
+    assert_eq!(rig.request(Method::PUT, "/api/schedule", &admin, short).await.status(), 400);
+    let bad: Value = rig
+        .request(Method::PUT, "/api/schedule", &admin, json!({"days": week(1200, 600)}))
+        .await.json().await.unwrap();
+    assert_eq!(bad["code"], "invalid_days");
+    // Save → load gives the saved week back.
+    let saved: Value = rig
+        .request(Method::PUT, "/api/schedule", &admin, json!({"days": week(540, 1200)}))
+        .await.json().await.unwrap();
+    assert_eq!(saved["success"], true);
+    let loaded: Value = rig.request(Method::GET, "/api/schedule", &admin, json!({})).await.json().await.unwrap();
+    assert_eq!(loaded["schedule"]["days"][0]["openMinutes"], 540);
+    // The devices still hold the old week until it is sent; device 3 does not answer.
+    let compare: Value = rig
+        .request(Method::POST, "/api/schedule/compare", &admin, json!({"days": week(540, 1200)}))
+        .await.json().await.unwrap();
+    let status: Vec<&str> = compare["results"].as_array().unwrap().iter().map(|r| r["status"].as_str().unwrap()).collect();
+    assert_eq!(status, ["diff", "diff", "error"]);
+    let sent: Value = rig
+        .request(Method::POST, "/api/schedule/sync", &admin, json!({"days": week(540, 1200), "startId": 1, "endId": 2}))
+        .await.json().await.unwrap();
+    assert!(sent["results"].as_array().unwrap().iter().all(|r| r["success"] == true));
+    let compare: Value = rig
+        .request(Method::POST, "/api/schedule/compare", &admin, json!({"days": week(540, 1200), "startId": 1, "endId": 2}))
+        .await.json().await.unwrap();
+    assert!(compare["results"].as_array().unwrap().iter().all(|r| r["status"] == "match"));
+    rig.server.shutdown().await;
 }
+
+#[tokio::test]
+async fn date_override_round_trip_and_the_send_conflict_question() {
+    let rig = Rig::new().await;
+    let admin = rig.cookie("admin").await;
+    let today = chrono::Utc::now().date_naive().to_string();
+    let add = |input: Value| rig.request(Method::POST, "/api/schedule/overrides", &admin, json!({"input": input}));
+    let created: Value = add(holiday(&today, &today)).await.json().await.unwrap();
+    assert!(created["error"].is_null());
+    let id = created["id"].as_str().unwrap().to_owned();
+    // The engine's refusals come back as codes, nothing changes.
+    let reversed: Value = add(holiday("2031-02-02", "2031-02-01")).await.json().await.unwrap();
+    assert_eq!(reversed["error"]["code"], "invalidDates");
+    let overlap: Value = add(holiday(&today, &today)).await.json().await.unwrap();
+    assert_eq!(overlap["error"]["code"], "overlap");
+    let mut hours = holiday("2031-03-01", "2031-03-01");
+    hours["kind"] = json!({"type": "hours", "openMinutes": 900, "closeMinutes": 600});
+    assert_eq!(add(hours).await.json::<Value>().await.unwrap()["error"]["code"], "invalidHours");
+    let snapshot: Value = rig.request(Method::GET, "/api/schedule/overrides", &admin, json!({})).await.json().await.unwrap();
+    assert_eq!(snapshot["overrides"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["overrides"][0]["id"], id.as_str());
+    // A weekly send now asks first, and sends nothing.
+    let days = week(600, 1320);
+    let asked = rig.request(Method::POST, "/api/schedule/sync", &admin, json!({"days": days, "startId": 1, "endId": 2})).await;
+    assert_eq!(asked.status(), 409);
+    let asked: Value = asked.json().await.unwrap();
+    assert_eq!(asked["error"], "conflict");
+    assert_eq!(asked["devices"].as_array().unwrap().len(), 2);
+    assert_eq!(asked["devices"][0]["lines"][0]["overrideId"], id.as_str());
+    // 「주간 일정으로 덮어쓰기」: the devices leave the override; the next send asks nothing.
+    let sent = rig
+        .request(Method::POST, "/api/schedule/sync", &admin, json!({"days": days, "startId": 1, "endId": 2, "choice": "overwriteExclude"}))
+        .await;
+    assert_eq!(sent.status(), 200);
+    assert_eq!(
+        rig.request(Method::POST, "/api/schedule/sync", &admin, json!({"days": days, "startId": 1, "endId": 2})).await.status(),
+        200
+    );
+    // Disable, then delete.
+    let off: Value = rig
+        .request(Method::POST, &format!("/api/schedule/overrides/{id}/enabled"), &admin, json!({"enabled": false}))
+        .await.json().await.unwrap();
+    assert!(off["error"].is_null());
+    let gone: Value = rig
+        .request(Method::DELETE, &format!("/api/schedule/overrides/{id}"), &admin, json!({}))
+        .await.json().await.unwrap();
+    assert!(gone["error"].is_null());
+    let again: Value = rig
+        .request(Method::DELETE, &format!("/api/schedule/overrides/{id}"), &admin, json!({}))
+        .await.json().await.unwrap();
+    assert_eq!(again["error"]["code"], "notFound");
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn power_needs_the_full_hold_and_an_open_relay_window() {
+    let rig = Rig::new().await;
+    let admin = rig.cookie("admin").await;
+    let staff = rig.cookie("staff").await;
+    let mut staff_ws = rig.ws(&staff, "").await;
+    let power = |cmd: &str, hold: bool, held: u64| {
+        rig.request(Method::POST, "/api/devices/2/power", &admin, json!({"cmdId": cmd, "on": false, "hold": hold, "heldMs": held}))
+    };
+    for (cmd, hold, held) in [("a", false, 1500), ("b", true, 1499), ("c", true, 0)] {
+        let r = power(cmd, hold, held).await;
+        assert_eq!(r.status(), 409, "{cmd}");
+        assert_eq!(r.json::<Value>().await.unwrap()["error"], "holdRequired");
+    }
+    // The hold alone is not enough: the relay window must be open, as on the PC.
+    let locked = power("d", true, 1500).await;
+    assert_eq!(locked.status(), 409);
+    assert_eq!(locked.json::<Value>().await.unwrap()["error"], "relayLocked");
+    let relay: Value = rig
+        .request(Method::POST, "/api/devices/2/relay", &admin, json!({"unlock": true}))
+        .await.json().await.unwrap();
+    assert_eq!(relay["relay"]["isUnlocked"], true);
+    let done: Value = power("e", true, 1500).await.json().await.unwrap();
+    assert_eq!(done["outcome"]["success"], true);
+    assert_eq!(done["outcome"]["device"]["powerStatus"], "OFF");
+    // The same cmdId again is the same answer, not a second relay command.
+    assert_eq!(power("e", true, 1500).await.json::<Value>().await.unwrap(), done);
+    // Every other screen learns who did it.
+    let toast = event_of(&mut staff_ws, "admin").await;
+    assert_eq!(toast["actor"]["role"], "admin");
+    assert_eq!(toast["payload"]["action"], "powerOff");
+    assert_eq!(toast["payload"]["deviceId"], 2);
+    // Staff never reach the relay.
+    assert_eq!(
+        rig.request(Method::POST, "/api/devices/2/relay", &staff, json!({"unlock": true})).await.status(),
+        403
+    );
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn scan_reports_progress_and_its_result_over_the_socket() {
+    let rig = Rig::new().await;
+    let admin = rig.cookie("admin").await;
+    let mut ws = rig.ws(&admin, "").await;
+    let started = rig
+        .request(Method::POST, "/api/devices/scan", &admin, json!({"startId": 1, "endId": 4}))
+        .await;
+    assert_eq!(started.status(), 202);
+    let progress = event_of(&mut ws, "progress").await;
+    assert_eq!(progress["payload"]["kind"], "scan");
+    assert_eq!(progress["payload"]["total"], 4);
+    let done = event_of(&mut ws, "scan").await;
+    assert_eq!(done["payload"]["ok"], true);
+    assert_eq!(done["payload"]["found"], 2);
+    assert_eq!(
+        rig.request(Method::POST, "/api/devices/scan", &admin, json!({"startId": 0, "endId": 4})).await.status(),
+        400
+    );
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_command_overtaken_within_two_seconds_tells_its_sender() {
+    let rig = Rig::new().await;
+    let staff = rig.cookie("staff").await;
+    let admin = rig.cookie("admin").await;
+    let staff_id: Value = rig.request(Method::GET, "/api/auth/session", &staff, json!({})).await.json().await.unwrap();
+    let mut ws = rig.ws(&staff, "").await;
+    let play = json!({"cmdId": "one", "action": "play"});
+    assert_eq!(rig.request(Method::POST, "/api/devices/1/motion", &staff, play).await.status(), 200);
+    let stop = json!({"cmdId": "two", "action": "stop"});
+    assert_eq!(rig.request(Method::POST, "/api/devices/1/motion", &admin, stop).await.status(), 200);
+    let superseded = event_of(&mut ws, "superseded").await;
+    assert_eq!(superseded["payload"]["loserSessionId"], staff_id["sessionId"]);
+    assert_eq!(superseded["payload"]["action"], "stop");
+    assert_eq!(superseded["actor"]["role"], "admin");
+    rig.server.shutdown().await;
+}
+
 #[tokio::test]
 async fn login_lockout_and_absolute_ttl() {
     let rig = Rig::new().await;
