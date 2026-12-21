@@ -29,6 +29,7 @@
 pub mod blocking;
 pub mod builder;
 pub mod clock;
+pub mod comm_log;
 pub mod correlation;
 pub mod device;
 pub mod error;

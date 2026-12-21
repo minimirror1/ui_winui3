@@ -24,6 +24,7 @@ pub mod device;
 pub mod host;
 pub mod legacy_import;
 pub mod migrate;
+pub mod oplog;
 pub mod ops_cache;
 pub mod paths;
 pub mod saved_devices;
