@@ -82,7 +82,8 @@ describe("LAN web mobile PC switcher", () => {
     const dialog = document.getElementById("dialog") as HTMLDialogElement;
     dialog.showModal = () => {}; // jsdom has no modal dialogs.
     const peers = [
-      { pc: 2, host: "acc-02.local", ip: "192.168.0.12", port: 80, online: true },
+      // The probe does not check the announced host, so it must not become the label.
+      { pc: 2, host: "store-login.local", ip: "192.168.0.12", port: 80, online: true },
       { pc: 3, host: "acc-03.local", ip: "192.168.0.66", port: 8080, online: false },
     ];
     const replies: Record<string, unknown> = {
@@ -114,6 +115,7 @@ describe("LAN web mobile PC switcher", () => {
     });
 
     expect(rows[0].textContent).toContain("acc-02.local");
+    expect(rows[0].textContent).not.toContain("store-login");
     expect(rows[1].textContent).toContain("192.168.0.66:8080");
     expect(rows[1].textContent).not.toContain("acc-03.local");
     expect(rows[1].disabled).toBe(true);

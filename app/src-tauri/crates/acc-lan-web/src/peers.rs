@@ -20,7 +20,8 @@ const PROBE_DEADLINE: Duration = Duration::from_secs(2);
 const PROBE_MAX_BYTES: u64 = 4 * 1024;
 /// A store has a handful of PCs; anything beyond this is noise or an attack.
 const MAX_PEERS: usize = 64;
-/// A refresh of a full table takes at most `MAX_PEERS / PROBE_CONCURRENCY` probe deadlines.
+/// A refresh of a full table takes at most `MAX_PEERS / PROBE_CONCURRENCY` probe deadlines, twice
+/// that if every entry also has a move to check.
 const PROBE_CONCURRENCY: usize = 8;
 /// Longest text taken from an announcement; a real install sends far less.
 const MAX_ID_BYTES: usize = 64;
@@ -64,6 +65,12 @@ struct Entry {
     peer: Peer,
     /// Has answered the identity probe as the announced PC at its current address.
     verified: bool,
+    /// Another address or number announced for this verified peer, not probed yet.
+    moved: Option<Peer>,
+}
+
+fn same_place(a: &Peer, b: &Peer) -> bool {
+    a.ip == b.ip && a.port == b.port && a.pc == b.pc
 }
 
 #[derive(Default)]
@@ -88,8 +95,11 @@ impl PeerTable {
         }
         let mut peers = self.0.lock().unwrap();
         if let Some(old) = peers.iter_mut().find(|e| e.peer.id == peer.id) {
-            old.verified &=
-                old.peer.ip == peer.ip && old.peer.port == peer.port && old.peer.pc == peer.pc;
+            // Anyone can announce another PC's id, so only [`Self::refresh`] moves a verified one.
+            if old.verified && !same_place(&old.peer, &peer) {
+                old.moved = Some(peer);
+                return;
+            }
             peer.online = old.verified && old.peer.online;
             old.peer = peer;
             return;
@@ -111,6 +121,7 @@ impl PeerTable {
         peers.push(Entry {
             peer,
             verified: false,
+            moved: None,
         });
     }
     pub fn list(&self) -> Vec<Peer> {
@@ -154,21 +165,43 @@ impl PeerTable {
     /// for 24 h so the phone switcher can explain why it is unavailable.
     pub async fn refresh(&self) {
         // Probed from a snapshot: the table stays unlocked while a peer is slow.
-        let mut probes = stream::iter(self.list())
-            .map(|peer| async move {
+        let snapshot: Vec<_> = self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| (e.peer.clone(), e.moved.clone()))
+            .collect();
+        let mut probes = stream::iter(snapshot)
+            .map(|(peer, moved)| async move {
                 let alive = answers(&peer).await;
-                (peer, alive)
+                // A move only matters once the proven address has stopped answering.
+                let moved = match moved {
+                    Some(new) if !alive => Some((answers(&new).await, new)),
+                    _ => None,
+                };
+                (peer, alive, moved)
             })
             .buffer_unordered(PROBE_CONCURRENCY);
-        while let Some((peer, alive)) = probes.next().await {
+        while let Some((peer, mut alive, moved)) = probes.next().await {
             let mut peers = self.0.lock().unwrap();
             // A peer that announced a new address or number meanwhile is not judged by the old one.
-            if let Some(entry) = peers.iter_mut().find(|e| {
-                e.peer.id == peer.id
-                    && e.peer.ip == peer.ip
-                    && e.peer.port == peer.port
-                    && e.peer.pc == peer.pc
-            }) {
+            if let Some(entry) = peers
+                .iter_mut()
+                .find(|e| e.peer.id == peer.id && same_place(&e.peer, &peer))
+            {
+                if alive {
+                    entry.moved = None;
+                } else if let Some((answered, new)) = moved {
+                    // A different move announced during the probe waits for the next refresh.
+                    if entry.moved.as_ref().is_some_and(|m| same_place(m, &new)) {
+                        entry.moved = None;
+                    }
+                    if answered {
+                        entry.peer = new;
+                        alive = true;
+                    }
+                }
                 entry.peer.online = alive;
                 if alive {
                     entry.verified = true;
@@ -286,18 +319,35 @@ mod tests {
     }
     /// A server that answers one request with 200 and `body`.
     fn serving(body: &'static str) -> u16 {
+        serving_in_turn(vec![body])
+    }
+    /// A server that answers one request per body, in order, then stops listening.
+    fn serving_in_turn(bodies: Vec<&'static str>) -> u16 {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = std::io::Read::read(&mut stream, &mut [0; 1024]);
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            );
+            for body in bodies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = std::io::Read::read(&mut stream, &mut [0; 1024]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+            }
         });
         port
+    }
+    const REAL: &str = r#"{"pc":"02","id":"real"}"#;
+    fn real(pc: u8, port: u16) -> Peer {
+        Peer::new(pc, Ipv4Addr::LOCALHOST, port, "real")
+    }
+    /// Port and PC number of the only entry, which has to be online and verified.
+    fn proven(table: &PeerTable) -> (u16, u8) {
+        let peers = table.verified();
+        assert_eq!(peers.len(), 1);
+        assert_eq!(table.list(), peers);
+        (peers[0].port, peers[0].pc)
     }
     #[test]
     fn changing_ids_never_grow_the_table_past_the_cap() {
@@ -392,13 +442,58 @@ mod tests {
     }
     #[tokio::test]
     async fn a_changed_number_has_to_be_proved_again() {
-        let port = serving(r#"{"pc":"02","id":"real"}"#);
+        let renumbered = r#"{"pc":"03","id":"real"}"#;
+        let port = serving_in_turn(vec![REAL, renumbered, renumbered]);
         let table = PeerTable::default();
-        table.upsert(Peer::new(2, Ipv4Addr::LOCALHOST, port, "real"));
+        table.upsert(real(2, port));
         table.refresh().await;
-        assert_eq!(table.verified().len(), 1);
-        table.upsert(Peer::new(3, Ipv4Addr::LOCALHOST, port, "real"));
-        assert!(table.verified().is_empty());
+        table.upsert(real(3, port));
+        assert_eq!(proven(&table), (port, 2));
+        table.refresh().await;
+        assert_eq!(proven(&table), (port, 3));
+    }
+    #[tokio::test]
+    async fn a_copy_of_the_id_cannot_displace_a_peer_that_still_answers() {
+        let port = serving_in_turn(vec![REAL; 2]);
+        // Even a copycat that passes the identity probe itself.
+        let copycat = serving(REAL);
+        let table = PeerTable::default();
+        table.upsert(real(2, port));
+        table.refresh().await;
+        // A wrong number first must not unlock the address for the next announcement.
+        table.upsert(real(3, port));
+        table.upsert(real(2, copycat));
+        assert_eq!(proven(&table), (port, 2));
+        table.refresh().await;
+        assert_eq!(proven(&table), (port, 2));
+    }
+    #[tokio::test]
+    async fn a_peer_that_really_moved_follows_once_the_new_address_answers() {
+        let old = serving(REAL);
+        let new = serving(REAL);
+        let table = PeerTable::default();
+        table.upsert(real(2, old));
+        table.refresh().await;
+        table.upsert(real(2, new));
+        // Not yet probed: the proven address is still the one listed.
+        assert_eq!(proven(&table), (old, 2));
+        table.refresh().await;
+        assert_eq!(proven(&table), (new, 2));
+    }
+    #[tokio::test]
+    async fn a_move_that_does_not_answer_is_dropped_and_a_later_one_is_followed() {
+        let old = serving(REAL);
+        let table = PeerTable::default();
+        table.upsert(real(2, old));
+        table.refresh().await;
+        table.upsert(real(2, serving("")));
+        table.refresh().await;
+        assert_eq!(table.list()[0].port, old);
+        assert!(!table.list()[0].online);
+        let new = serving(REAL);
+        table.upsert(real(2, new));
+        table.refresh().await;
+        assert_eq!(proven(&table), (new, 2));
     }
     #[tokio::test]
     async fn an_announcement_is_not_online_until_the_probe_confirms_it() {
@@ -412,12 +507,12 @@ mod tests {
         // The same PC announcing again keeps what it proved.
         table.upsert(announced.clone());
         assert!(table.list()[0].online);
-        // At another address it has proved nothing yet.
+        // Another address has proved nothing, so it does not replace the proven one.
         table.upsert(Peer {
             port: 9,
             ..announced
         });
-        assert!(!table.list()[0].online);
+        assert_eq!(table.list()[0].port, port);
     }
     #[tokio::test]
     async fn a_repeat_announcement_does_not_bring_a_failed_peer_back() {
