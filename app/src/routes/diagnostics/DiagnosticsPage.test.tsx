@@ -50,6 +50,15 @@ describe("DiagnosticsPage", () => {
     expect(screen.getByRole("heading", { name: "트래픽 카운터" })).toBeInTheDocument();
   });
 
+  it("mounts 조작 이력 at /diagnostics/history, with no help button (the manual has no topic)", async () => {
+    renderAt("/diagnostics/history");
+    await flushIpc();
+
+    expect(screen.getByRole("link", { name: "조작 이력" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "새로고침" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "도움말" })).not.toBeInTheDocument();
+  });
+
   it("redirects an unknown section to /diagnostics/status", async () => {
     renderAt("/diagnostics/bogus");
     await flushIpc();

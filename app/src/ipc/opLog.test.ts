@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { logUiAction, UI_ACTIONS } from "./opLog";
+import { logUiAction, opLogRecent, UI_ACTIONS } from "./opLog";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -36,6 +36,16 @@ describe("logUiAction", () => {
       throw new TypeError("no Tauri");
     });
     await expect(logUiAction("ui.dashboard.lock")).resolves.toBeUndefined();
+  });
+});
+
+describe("opLogRecent", () => {
+  it("passes the filters to op_log_recent", async () => {
+    invokeMock.mockReset().mockResolvedValue([]);
+
+    await expect(opLogRecent({ actor: "lan_web", device: 12, errorsOnly: true })).resolves.toEqual([]);
+
+    expect(invokeMock).toHaveBeenCalledWith("op_log_recent", { actor: "lan_web", device: 12, errorsOnly: true });
   });
 });
 
