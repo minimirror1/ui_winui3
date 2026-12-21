@@ -1225,13 +1225,23 @@ pub async fn lan_web_configure(
     settings: Settings,
     app_state: State<'_, AppState>,
 ) -> Result<Status, String> {
+    let (was_enabled, enabled) = (web.0.settings().enabled, settings.enabled);
     oplog::track(
         &app_state,
         OpActor::Desktop,
         lan_web_configure_inner(web.clone(), settings),
-        |r| OpEntry::bare(OpAction::LanWebConfigure, &[]).outcome(oplog::plain(r)),
+        |r| configure_entry(was_enabled, enabled).outcome(oplog::plain(r)),
     )
     .await
+}
+
+/// The PC tab saves every change through `lan_web_configure`, its on/off switch included.
+fn configure_entry(was_enabled: bool, enabled: bool) -> OpEntry {
+    if was_enabled == enabled {
+        OpEntry::bare(OpAction::LanWebConfigure, &[])
+    } else {
+        OpEntry::toggle(OpAction::LanWebEnable, enabled)
+    }
 }
 
 /// [`lan_web_configure`]'s body, without the history entry.
@@ -1401,6 +1411,24 @@ mod tests {
             })
         );
         assert_eq!(transfer_event("{}"), None);
+    }
+
+    #[test]
+    fn the_pc_tab_switch_is_recorded_as_on_or_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = acc_core::oplog::OpLog::new(dir.path().join("history.jsonl"));
+        let recorded = |was_enabled, enabled| {
+            log.record(configure_entry(was_enabled, enabled));
+            let line = log.recent(1, &Default::default()).remove(0);
+            (line["action"].clone(), line["params"].clone())
+        };
+        let switched = |on: bool| ("lan_web.enable".into(), serde_json::json!({ "enabled": on }));
+        assert_eq!(recorded(false, true), switched(true));
+        assert_eq!(recorded(true, false), switched(false));
+        assert_eq!(
+            recorded(true, true),
+            ("lan_web.configure".into(), serde_json::json!({}))
+        );
     }
 
     /// The watcher starts the server on an adapter change, so safe mode must not start it.
