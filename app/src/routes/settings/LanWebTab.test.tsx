@@ -55,6 +55,24 @@ describe("Settings — LanWebTab", () => {
     await waitFor(() => expect(lanWebSetPassword).toHaveBeenCalledWith("admin", "1234"));
   });
 
+  it.each([
+    ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "취소" }))],
+    ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+    ["an overlay click", () => fireEvent.click(screen.getByRole("dialog").previousElementSibling!)],
+  ])("drops the typed password when the dialog is dismissed by %s", async (_, dismiss) => {
+    render(<LanWebTab />);
+    await screen.findByText("비밀번호 · 세션 유지");
+    fireEvent.click(screen.getByRole("button", { name: "설정" }));
+    fireEvent.change(screen.getByLabelText("새 비밀번호"), { target: { value: "123456" } });
+    fireEvent.change(screen.getByLabelText("다시 입력"), { target: { value: "123456" } });
+    dismiss();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "변경" }));
+    expect(screen.getByLabelText("새 비밀번호")).toHaveValue("");
+    expect(screen.getByLabelText("다시 입력")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+  });
+
   it("persists the selected adapter", async () => {
     render(<LanWebTab />);
     const select = await screen.findByRole("combobox", { name: "PC 주소" });
