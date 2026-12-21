@@ -4,13 +4,13 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use acc_lan_web::accounts::Accounts;
 use acc_lan_web::dev::SimHost;
 use acc_lan_web::server::{self, census, Access, Identity, Options, Server};
-use acc_lan_web::{ManualClock, Role};
+use acc_lan_web::{Clock, ManualClock, Role};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::{Client, Method};
 use serde_json::{json, Value};
@@ -703,31 +703,9 @@ async fn a_burst_of_wrong_pins_gets_only_five_guesses() {
     assert_eq!(count(&statuses, 401), 4, "{statuses:?}");
     assert_eq!(count(&statuses, 423), 26, "{statuses:?}");
     assert_eq!(counted_failures(&rig.accounts), 5);
-    assert_eq!(rig.login("staff", STAFF).await.status(), 423);
-    rig.server.shutdown().await;
-}
-
-#[tokio::test]
-async fn the_right_pin_sent_during_the_last_wrong_one_does_not_beat_the_lockout() {
-    let rig = slow_rig().await;
-    let url = rig.url("/api/auth/login");
-    for _ in 0..4 {
-        assert_eq!(rig.login("staff", "0000").await.status(), 401);
-    }
-    let fifth = tokio::spawn({
-        let (client, url) = (rig.client.clone(), url.clone());
-        async move { login_with(&client, &url, "staff", "0000").await }
-    });
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    assert!(
-        !fifth.is_finished(),
-        "the fifth guess must still be in flight"
-    );
     let right = rig.login("staff", STAFF).await;
     assert_eq!(right.status(), 423);
     assert!(!right.headers().contains_key("set-cookie"));
-    assert_eq!(fifth.await.unwrap().status(), 423);
-    assert_eq!(rig.accounts.lockouts().len(), 1);
     rig.server.shutdown().await;
 }
 
@@ -751,24 +729,73 @@ async fn a_burst_from_many_addresses_cannot_outrun_the_role_slow_down() {
     rig.server.shutdown().await;
 }
 
+type Hold = (
+    tokio::sync::oneshot::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+/// Holds its next reader until released. A login reads the accounts' clock first for the lockout
+/// check, so this stops a guess that is already under way.
+#[derive(Default)]
+struct HeldClock(Mutex<Option<Hold>>);
+
+impl Clock for HeldClock {
+    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        let hold = self.0.lock().unwrap().take();
+        if let Some((reached, release)) = hold {
+            let _ = reached.send(());
+            // Bounded, so a failing test ends instead of hanging the runtime on this thread.
+            let _ = release.recv_timeout(Duration::from_secs(10));
+        }
+        chrono::Utc::now()
+    }
+}
+
 #[tokio::test]
 async fn a_guess_counts_even_when_the_phone_hangs_up() {
-    let rig = slow_rig().await;
-    let hasty = Client::builder()
-        .timeout(Duration::from_millis(30))
-        .build()
+    let dir = tempfile::tempdir().unwrap();
+    let held = Arc::new(HeldClock::default());
+    let accounts = Arc::new(Accounts::open_with_cost(dir.path(), held.clone(), cheap()));
+    accounts.set_password(Role::Staff, STAFF).unwrap();
+    let server = start(accounts, Arc::new(ManualClock::new(chrono::Utc::now())));
+    let (reached, in_guess) = tokio::sync::oneshot::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    *held.0.lock().unwrap() = Some((reached, released));
+
+    let body = json!({ "role": "staff", "secret": "0000" }).to_string();
+    let mut phone = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, server.port))
+        .await
         .unwrap();
-    let gone = hasty
-        .post(rig.url("/api/auth/login"))
-        .header("X-ACC-Request", "1")
-        .json(&json!({ "role": "staff", "secret": "0000" }))
-        .send()
-        .await;
-    assert!(gone.unwrap_err().is_timeout());
+    let request = format!(
+        "POST /api/auth/login HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-ACC-Request: 1\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        server.port,
+        body.len()
+    );
+    phone.write_all(request.as_bytes()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), in_guess)
+        .await
+        .unwrap()
+        .unwrap();
+    // Hang up mid-guess. The server closing without an answer shows it has dropped the request.
+    phone.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), phone.read_to_end(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(answer.is_empty());
+    release.send(()).unwrap();
+
     // The next guess waits for the abandoned one, which used up one of the five tries.
-    let body: Value = rig.login("staff", "0000").await.json().await.unwrap();
+    let url = format!("http://127.0.0.1:{}/api/auth/login", server.port);
+    let body: Value = login_with(&Client::new(), &url, "staff", "0000")
+        .await
+        .json()
+        .await
+        .unwrap();
     assert_eq!(body["attemptsLeft"], 3);
-    rig.server.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test]

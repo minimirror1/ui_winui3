@@ -52,12 +52,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(test)]
+type BeforeVerify = Box<dyn Fn(&str) + Send + Sync>;
+
 pub struct Accounts {
     passwords: Mutex<PasswordStore>,
     sessions: Mutex<SessionStore>,
     limiter: Mutex<RateLimiter>,
     audit: Mutex<AuditLog>,
     closes: broadcast::Sender<Close>,
+    /// Lets a test hold a login that passed the lockout check and is not judged yet.
+    #[cfg(test)]
+    before_verify: Option<BeforeVerify>,
 }
 
 impl Accounts {
@@ -73,6 +79,8 @@ impl Accounts {
             limiter: Mutex::new(RateLimiter::open(dir, clock.clone())),
             audit: Mutex::new(AuditLog::open(dir, clock)),
             closes: broadcast::channel(64).0,
+            #[cfg(test)]
+            before_verify: None,
         }
     }
 
@@ -141,6 +149,10 @@ impl Accounts {
         match lock(&self.limiter).check(ip, role) {
             Attempt::Allowed { .. } => {}
             refused => return Guess::Refused(refused),
+        }
+        #[cfg(test)]
+        if let Some(hook) = &self.before_verify {
+            hook(secret);
         }
         match passwords.verify(role, secret) {
             Verification::Valid => {
@@ -259,6 +271,7 @@ impl Accounts {
 #[cfg(test)]
 mod tests {
     use std::net::Ipv4Addr;
+    use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -308,5 +321,55 @@ mod tests {
             );
             assert_eq!(accounts.lookup(token.as_str()), Lookup::Unknown);
         });
+    }
+
+    #[test]
+    fn the_right_pin_sent_during_the_last_wrong_one_does_not_beat_the_lockout() {
+        let dir = tempfile::tempdir().unwrap();
+        let cost = Params::new(32, 1, 1, None).unwrap();
+        let mut accounts = Accounts::open_with_cost(dir.path(), Arc::new(SystemClock), cost);
+        accounts.set_password(Role::Staff, "1234").unwrap();
+        let client = Client {
+            ip: Ipv4Addr::LOCALHOST.into(),
+            user_agent: "test".into(),
+            label: "test".into(),
+        };
+        for _ in 0..4 {
+            accounts.guess(client.clone(), Role::Staff, "0000");
+        }
+        let (entered, fifth_entered) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        accounts.before_verify = Some(Box::new(move |secret| {
+            if secret == "0000" {
+                entered.send(()).unwrap();
+                // Bounded, so a failing assertion below ends the test instead of hanging it.
+                let _ = lock(&released).recv_timeout(Duration::from_secs(10));
+            }
+        }));
+
+        let (answered, right) = mpsc::channel();
+        thread::scope(|scope| {
+            let fifth = scope.spawn(|| accounts.guess(client.clone(), Role::Staff, "0000"));
+            fifth_entered.recv_timeout(Duration::from_secs(10)).unwrap();
+            scope.spawn(|| {
+                let verdict = accounts.guess(client.clone(), Role::Staff, "1234");
+                answered.send(verdict).unwrap();
+            });
+            // It has to wait for the fifth. One that does not would answer well within this.
+            let early = right.recv_timeout(Duration::from_millis(200));
+            assert!(early.is_err(), "judged beside the fifth: {early:?}");
+            release.send(()).unwrap();
+
+            assert!(matches!(
+                fifth.join().unwrap(),
+                Guess::Wrong(Attempt::Locked { .. })
+            ));
+            assert!(matches!(
+                right.recv_timeout(Duration::from_secs(10)).unwrap(),
+                Guess::Refused(Attempt::Locked { .. })
+            ));
+        });
+        assert_eq!(accounts.lockouts().len(), 1);
     }
 }
