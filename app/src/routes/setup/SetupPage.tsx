@@ -26,7 +26,7 @@ const SECTION_SCREEN_KEY: Record<Section, ScreenKey | null> = {
   server: "setup/server",
   hours: "setup/hours",
   app: "setup/app",
-  wallpaper: null,
+  wallpaper: "setup/wallpaper",
 };
 
 /**

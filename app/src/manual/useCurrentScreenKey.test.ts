@@ -15,6 +15,7 @@ describe("screenKeyForPath", () => {
     expect(screenKeyForPath("/setup/server", "")).toBe("setup/server");
     expect(screenKeyForPath("/setup/hours", "")).toBe("setup/hours");
     expect(screenKeyForPath("/setup/app", "")).toBe("setup/app");
+    expect(screenKeyForPath("/setup/wallpaper", "")).toBe("setup/wallpaper");
   });
 
   it("maps /diagnostics/<section> to diagnostics/<section>", () => {

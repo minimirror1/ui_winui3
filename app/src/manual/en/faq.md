@@ -4,7 +4,7 @@ title: Troubleshooting FAQ
 section: troubleshoot
 order: 40
 summary: Causes and fixes for no response, port open failures, the server going offline, clock sync failures and save blocked.
-keywords: [troubleshooting, error, no response#응답-없음, port open failed#포트-열기-실패, port in use#포트-열기-실패, access denied#포트-열기-실패, server offline#서버-연결-실패, 401#서버-연결-실패, 403#서버-연결-실패, clock sync failed#시간-동기화-실패, save blocked#저장-차단됨, disconnected#연결이-갑자기-끊김]
+keywords: [troubleshooting, error, no response#응답-없음, port open failed#포트-열기-실패, port in use#포트-열기-실패, access denied#포트-열기-실패, server offline#서버-연결-실패, 401#서버-연결-실패, 403#서버-연결-실패, clock sync failed#시간-동기화-실패, save blocked#저장-차단됨, disconnected#연결이-갑자기-끊김, unlock#카드-조작-잠김, play button disabled#카드-조작-잠김]
 ---
 
 # Troubleshooting FAQ
@@ -147,6 +147,18 @@ command and does work on a real device. Ask your installer whether the firmware 
 3. The button for the state you are already in is always disabled. If the power is `ON`,
    **Apply power (ON)** cannot be pressed.
    → [Power tab](manual:device-power#전원-조작)
+
+## The Play/Stop buttons on the Overview cards do nothing {#카드-조작-잠김}
+
+If the buttons are grey and the card shows a padlock icon, the playback controls are locked. `Space`
+does nothing for the same reason.
+
+1. Press **Unlock** at the right end of the **Overview** header. The time left appears, such as **Unlock · 60s**.
+2. Within that time, press **Play** · **Pause** · **Stop** on the card. Each press resets the time to 60 seconds.
+3. The controls lock again when the time runs out or after you visit another screen, so press **Unlock** again.
+
+To stop in a hurry, use **Stop all** in the title bar (or `Esc`), which works whatever the lock says.
+→ [Playback control lock](manual:dashboard#조작-잠금)
 
 ## An unknown error notification appears {#알-수-없는-오류}
 

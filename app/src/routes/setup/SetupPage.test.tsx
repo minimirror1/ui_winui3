@@ -136,8 +136,11 @@ describe("SetupPage", () => {
     expect(tabs[4]).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "PC 바탕화면" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "휴대폰에서 사진 올리기" })).toBeInTheDocument();
-    // No manual topic covers this tab yet, so there is no ? that would open another tab's.
-    expect(screen.queryByRole("button", { name: "도움말" })).not.toBeInTheDocument();
+    // Its ? opens the wallpaper topic, not another tab's.
+    fireEvent.click(screen.getByRole("button", { name: "도움말" }));
+    const topicId = useHelpStore.getState().topicId;
+    expect(topicId).toBe("wallpaper");
+    expect(topicId).toBe(getTopicForScreen("ko", "setup/wallpaper")?.id);
   });
 
   it("redirects an unknown section to /setup/connection", async () => {

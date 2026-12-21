@@ -4,7 +4,7 @@ title: Overview dashboard
 section: operate
 order: 20
 summary: Read the device cards, scan for devices and manage the saved list.
-keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키]
+keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, list actions#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키, unlock#조작-잠금, control lock#조작-잠금, locked#조작-잠금]
 screens: [dashboard]
 ---
 
@@ -12,7 +12,8 @@ screens: [dashboard]
 
 **Overview** in the left menu is the operating screen that shows the store devices as cards.
 The heading is **Overview**, followed by a **?** (**Help**) button, a **Scan devices** button
-and a **⋯** (**List actions**) button.
+and a **⋯** (**List actions**) button. At the right end of the same row is the **Unlock** button that
+opens the cards' playback controls → [Playback control lock](#조작-잠금)
 
 ## Summary row {#요약-줄}
 
@@ -70,9 +71,37 @@ The vertical strip on the left of the card and the progress bar change color wit
 - **Details ›** — pressing an empty spot on the card or the device name also opens device detail.
   → [Device detail](manual:device-detail)
 
+**Play** · **Pause** · **Stop** start out locked. Press **Unlock** in the header before using them.
+
+### Playback control lock {#조작-잠금}
+
+The cards' **Play** · **Pause** · **Stop** buttons and the `Space` shortcut are locked so that they are
+not pressed by accident. Locked buttons are grey and the card shows a padlock icon. Pressing a locked
+button or `Space` sends nothing to the device, and the **Unlock** button in the header flashes to show
+where it is. Hovering over a locked button shows “Locked. Press Unlock in the header first.”
+
+1. Press **Unlock** at the right end of the header. The button is highlighted and counts down the time
+   left, such as **Unlock · 60s**.
+2. Use the card buttons or `Space` within that time. Every command sent from a card resets the time to
+   60 seconds.
+
+The controls lock again when
+
+- the time runs out;
+- you press **Unlock** again (it locks at once);
+- you leave the **Overview** screen (another menu or device detail);
+- the program restarts (it always starts locked).
+
+> [!NOTE]
+> The lock only covers the playback controls on the **Overview** cards. **Stop all** in the title bar
+> and `Esc`, **Scan devices**, opening device detail from a card, and the playback controls in device
+> detail all work while the cards are locked. → [Stop all](manual:stop-all)
+
 ### Keyboard shortcut {#단축키}
 
-With a card focused, `Space` toggles play/pause for that card.
+With a card focused, `Space` toggles play/pause for that card — but only after **Unlock** in the header,
+while time is left. While the cards are locked it sends nothing and the **Unlock** button flashes.
+→ [Playback control lock](#조작-잠금)
 `Tab` moves between cards. When a button inside the card (**Play** · **Stop** · **Details ›** and so on)
 has focus, `Space` presses only that button — `Space` on **Stop**, for example, only stops.
 

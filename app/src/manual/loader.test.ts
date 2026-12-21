@@ -179,8 +179,8 @@ describe("validateHeadingParity", () => {
 });
 
 describe("the real ko/en/zh topic set", () => {
-  it("loads the same 17 topic ids for ko, en and zh", () => {
-    expect(getAllTopics("ko")).toHaveLength(17);
+  it("loads the same 19 topic ids for ko, en and zh", () => {
+    expect(getAllTopics("ko")).toHaveLength(19);
     for (const lang of ["en", "zh"] as const) {
       expect(getAllTopics(lang).map((t) => t.id).sort()).toEqual(getAllTopics("ko").map((t) => t.id).sort());
     }
@@ -233,6 +233,7 @@ describe("the real ko/en/zh topic set", () => {
     expect(getTopicForScreen("ko", "device/inspect")?.id).toBe("device-inspect");
     expect(getTopicForScreen("en", "setup/server")?.id).toBe("server-setup");
     expect(getTopicForScreen("zh", "device/power")?.id).toBe("device-power");
+    expect(getTopicForScreen("ko", "setup/wallpaper")?.id).toBe("wallpaper");
   });
 
   it("every keyword anchor and manual: link resolves, in every language", () => {

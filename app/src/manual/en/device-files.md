@@ -131,6 +131,13 @@ closed.
 > store's hours, send them to the device from the [Operating hours](manual:operating-hours) screen.
 > The bottom of the editor says the same.
 
+> [!WARNING]
+> Opening this file on a device with an active [date exception](manual:date-override) shows “This device
+> has an active date exception. The saved MT_SC.TXT will be set back to the exception value at the next
+> automatic re-check.” above the editor. Saving is not blocked, but ACC puts the exception value back at
+> the next check. Saving to such a device also shows the same sentence as a notification. To change the
+> value for that date, edit the exception on the **Date exceptions** tab.
+
 Lines in the wrong format do not block saving. Instead the [Review changes](#변경-내용-확인) dialog
 marks them and asks once more.
 

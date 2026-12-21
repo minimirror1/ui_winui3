@@ -11,7 +11,8 @@ keywords: [stop all, e-stop, emergency stop, halt, stop, Esc, shortcut, stop eve
 # Stop all
 
 The red **Stop all** button at the right of the title bar sends a stop command to every device
-the last **Scan devices** run found. You can use it from any screen.
+the last **Scan devices** run found. You can use it from any screen. **Stop all** and `Esc` are never
+locked, even while the playback controls on the **Overview** cards are. → [Playback control lock](manual:dashboard#조작-잠금)
 
 ## How to use it {#how-to}
 

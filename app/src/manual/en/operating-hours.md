@@ -4,7 +4,7 @@ title: Operating hours sync
 section: setup
 order: 30
 summary: Load the operating-hours schedule from the server, edit it, send it to the devices and compare it with what the devices hold.
-keywords: [operating hours, opening hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, weekdays#서버-마스터-스케줄, undo#서버-마스터-스케줄, timeline#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교]
+keywords: [operating hours, opening hours, business hours, open, close, closed, schedule, pick days#서버-마스터-스케줄, apply to days#서버-마스터-스케줄, weekdays#서버-마스터-스케줄, undo#서버-마스터-스케줄, timeline#서버-마스터-스케줄, load from server#서버-마스터-스케줄, push to server#서버-마스터-스케줄, send schedule#장치에-보내기, send to this device#장치에-보내기, send to all#장치에-보내기, re-read#장치-값-다시-읽기, last read#장치-값-다시-읽기, compare#장치와-비교, mismatch#장치와-비교, weekly schedule, exception active#예외-적용-중, update the weekly baseline#예외-충돌, exclude from exception#예외-충돌]
 screens: [setup/hours]
 ---
 
@@ -16,11 +16,20 @@ in its right column. The buttons that write (**Push to server**, **Send to this 
 and the compare buttons sit in the action bar at the bottom, which stays in view as you scroll.
 Opening the screen loads the server schedule once automatically.
 
+The **Weekly schedule** · **Date exceptions** buttons at the top switch between two views. This page
+covers the **Weekly schedule**. For hours that differ on particular dates only, such as a closure or a
+short day, see [Date exceptions](manual:date-override). The number next to **Date exceptions** counts
+the exceptions that are turned on and have not ended yet. Edits in the **Weekly schedule** stay as they
+were when you look at **Date exceptions** and come back.
+
 > [!NOTE]
-> Devices are written **only when you press a button**. The program does not send operating
-> hours to the devices on its own — not when it starts and not at any set time. After changing the
-> server values, press **Send to this device** or **Send to all** under
+> The weekly schedule reaches devices **only when you press a button**. The program does not send the
+> weekly schedule to the devices on its own — not when it starts and not at any set time. After changing
+> the server values, press **Send to this device** or **Send to all** under
 > [Sending to devices](manual:operating-hours#장치에-보내기).
+> The one exception is a date exception you registered yourself on the **Date exceptions** tab: ACC
+> changes that weekday's line on the devices for the date and puts the weekly baseline back afterwards.
+> → [Date exceptions](manual:date-override)
 
 > [!SINCE 1.1.11]
 > Saving operating hours to the server has been available since 1.1.11.
@@ -146,20 +155,48 @@ edited here. Each row sits beside the same day in the left column.
 | **Nothing stored** | The read worked, but the device holds no operating hours yet |
 
 Days that differ from the server values have their row highlighted, and each differing cell is
-marked **≠**. The **Status** cell names what differs, such as **Close time differ**. The values
-compared are the ones in the left column right now (what a send would write), so editing them
-updates the marks at once. A day with no value shows `--:--`, and a day that is closed shows **Closed**.
+marked **≠**. The table's third column is the **Closed** column.
+
+- A closed day — the **Open** and **Close** cells show `—` and the **Closed** cell shows **Closed**. If the
+  left column has that day open, **Closed** is marked **≠**.
+- An open day that differs from the server values — the **Closed** cell names what differs, such as
+  **Close time differ**.
+- An open day that matches — the **Closed** cell shows `—`.
+- A day with no value — the times show `--:--` and the **Closed** cell is empty.
+
+The values compared are the ones in the left column right now (what a send would write), so editing
+them updates the marks at once.
+
+### Days with an active date exception {#예외-적용-중}
+
+When a [date exception](manual:date-override) holds one of this device's weekday lines, that day is not
+counted as a **Mismatch** even though it differs from the server values: ACC puts the weekly baseline
+back on that line once the exception is over.
+
+- An **Exception active N** badge appears next to the ID. N is the number of days the exceptions hold.
+- Those day rows are blue, and the **Closed** cell shows the exception date, such as **Exception 12/25**
+  (**Closed · exception 12/25** for a closure). In a wide window the thin timeline line is blue instead
+  of the warning colour.
+- If only the exception days differ, the status badge reads **Match**. If other days differ too, the
+  number of those days follows **Mismatch**.
+- Above the table, a note starting “The … lines carry a date exception. They differ from the server
+  schedule but are not mismatches.” appears with a **View date exceptions** link, which opens the
+  **Date exceptions** tab.
+
+Pressing **Send to this device** or **Send to all** for such a device asks how to send before anything
+goes out. → [Sending to a device with a date exception](#예외-충돌)
 
 ### Re-reading a device {#장치-값-다시-읽기}
 
 The **Re-read** button (Re-read device) above the table reads the stored operating hours of the device you
-are looking at one more time. It only reads — nothing is written to the device. Press it to check
+are looking at one more time. It reads the device's schedule file `Setting/MT_SC.TXT` and only reads —
+nothing is written to the device. Press it to check
 the values against the server again, or to check a device that did not answer before.
 
 - While it reads, the button is off and its icon spins. It is also off while **Send to this device**,
   **Send to all** or a comparison is running.
-- **Last read 14:03:07** under the table is when that device was last read, in this PC's local
-  time. A read that failed is stamped too. Switching to another device clears the time and the
+- **Last read 14:03:07 · MT_SC.TXT** under the table is when that device was last read and the file
+  that was read; the time is this PC's local time. A read that failed is stamped too. Switching to another device clears the time and the
   values in the table until that device has been read.
 - If the table is still empty after a read, one line under the table says why.
 
@@ -220,6 +257,26 @@ ID chips such as `#03`. Press a chip to select and read that device, then send t
 > [!WARNING]
 > **Send to all** overwrites every device in the range. Before sending, check that the values in
 > the left column are right and that **Device ID range** is the range you intended.
+
+### Sending to a device with a date exception {#예외-충돌}
+
+If a [date exception](manual:date-override) is active on any device you are sending to, nothing goes out
+yet: the **This device has an active date exception** dialog (**N devices have active date exceptions**
+for several) opens first. For **Send to all** it takes the place of the usual confirmation. It lists the
+**Affected exceptions** and offers two options.
+
+- **Update the weekly baseline, keep date exceptions** (**Recommended**, selected from the start) — the days
+  without an exception get the server weekly schedule, and the lines an exception holds keep the exception
+  value. The weekly baseline (restore value) used after the exception becomes this server schedule.
+- **Overwrite with the server weekly schedule and exclude this device from the exceptions** (**…exclude
+  those devices from the exceptions** for several) — all seven days get the server weekly schedule. The
+  device leaves those exceptions, so ACC does not put the exception value back over it. The exception on
+  the **Date exceptions** tab shows **Excluded from exception (manual send …)**, and **Include again**
+  undoes that until the exception is over.
+
+Only **Send with the selected option** sends; **Cancel** or `Esc` sends nothing. Both options send with
+SET_OPERATE_TIME and then re-read `MT_SC.TXT` to confirm. Devices without an exception get the server
+weekly schedule as usual.
 
 ### Comparing with devices {#장치와-비교}
 
