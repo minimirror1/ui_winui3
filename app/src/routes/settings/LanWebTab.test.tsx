@@ -126,6 +126,10 @@ describe("Settings — LanWebTab", () => {
     await waitFor(() => expect(lanWebConfigure).toHaveBeenCalledWith({ ...saved.settings, customPort: null }));
   });
 
+  it("labels the unset-password button with a verb in ko/en/zh", () => {
+    expect([ko, en, zh].map((table) => table.LanWeb_Password_Set)).toEqual(["설정", "Set", "设置"]);
+  });
+
   it("has a status label in ko/en/zh for every phase the Rust service reports", () => {
     const service = readFileSync(
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../src-tauri/crates/acc-lan-web/src/service.rs"),
