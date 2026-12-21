@@ -832,20 +832,14 @@ pub(crate) async fn stop_all(
         return Err(CommandError::NotConnected);
     }
     state.date_overrides.hold();
-    let tickets: Vec<_> = state
-        .device_roster
-        .snapshot()
-        .iter()
-        .map(|device| (device.id, state.lan_commands.enqueue(device.id, &actor)))
-        .collect();
+    let hold = state.lan_commands.hold_for_stop_all(
+        state.device_roster.snapshot().iter().map(|device| device.id),
+        &actor,
+    );
     let _guard = state.lan_stop_all.lock().await;
     let mut result = StopAllOutcome::default();
-    for (id, (number, queue)) in tickets {
+    for &(id, ref queue) in &hold.devices {
         let _turn = queue.lock().await;
-        if state.lan_commands.still_latest(id, number).is_err() {
-            result.failed.push(id);
-            continue;
-        }
         match crate::commands::device::motion_control(state, id, "Stop", None).await {
             Ok(Some(_)) => result.succeeded.push(id),
             _ => result.failed.push(id),
@@ -1061,5 +1055,36 @@ mod tests {
         assert_eq!(outcome.succeeded, [1, 2]);
         assert_eq!(outcome.failed, [255]);
         assert!(matches!(events.try_recv(), Ok(HostEvent::Device(_))));
+    }
+
+    #[tokio::test]
+    async fn a_play_arriving_during_stop_all_does_not_cancel_its_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+        state
+            .device_roster
+            .replace(vec![acc_core::Device::new(1), acc_core::Device::new(2)]);
+        crate::commands::device::motion_control(&state, 2, "Play", None)
+            .await
+            .unwrap();
+        // Holding 전체 정지's own lock parks it between taking its tickets and its first Stop.
+        let parked = state.lan_stop_all.lock().await;
+        let stop = stop_all(&state, Actor::Pc);
+        let play = async {
+            // What both the phone's and the PC's motion paths do first.
+            let lan = &state.lan_commands;
+            assert!(lan.enqueue(2, &Actor::Pc, false).is_err());
+            // A per-device Stop is let in, and does not take stop-all's own Stop away either.
+            assert!(lan.enqueue(2, &Actor::Pc, true).is_ok());
+            drop(parked);
+        };
+        let (outcome, ()) = tokio::join!(stop, play);
+        assert_eq!(outcome.unwrap().succeeded, [1, 2]);
+        assert!(state.lan_commands.enqueue(2, &Actor::Pc, false).is_ok());
+        assert_eq!(
+            DeviceDto::from(&state.device_roster.snapshot()[1]).motion_state,
+            "Stopped"
+        );
     }
 }

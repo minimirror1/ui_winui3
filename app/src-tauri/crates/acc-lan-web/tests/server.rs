@@ -26,6 +26,9 @@ struct Rig {
 }
 impl Rig {
     async fn new() -> Self {
+        Self::with_host(Arc::new(SimHost::default())).await
+    }
+    async fn with_host(host: Arc<SimHost>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(chrono::Utc::now()));
         let accounts = Arc::new(Accounts::open_with_cost(
@@ -38,7 +41,7 @@ impl Rig {
         let server = Server::start(
             &tokio::runtime::Handle::current(),
             server::bind(&[Ipv4Addr::LOCALHOST], &[0]).unwrap(),
-            Arc::new(SimHost::default()),
+            host,
             accounts.clone(),
             clock.clone(),
             Options {
@@ -446,6 +449,27 @@ async fn a_command_overtaken_within_two_seconds_tells_its_sender() {
 }
 
 #[tokio::test]
+async fn a_phone_command_during_stop_all_is_answered_superseded_and_does_not_run() {
+    let host = Arc::new(SimHost::default());
+    let bus = host.command_bus();
+    let rig = Rig::with_host(host).await;
+    let staff = rig.cookie("staff").await;
+    let play = |cmd: &'static str| {
+        rig.request(Method::POST, "/api/devices/2/motion", &staff, json!({"cmdId": cmd, "action": "play"}))
+    };
+    let hold = bus.hold_for_stop_all([2], &Actor::Pc);
+    let refused: Value = play("during").await.json().await.unwrap();
+    assert_eq!(refused["outcome"]["superseded"], true);
+    assert_eq!(refused["outcome"]["by"]["kind"], "pc");
+    assert_eq!(refused["outcome"]["device"]["motionState"], "Paused");
+    drop(hold);
+    let ran: Value = play("after").await.json().await.unwrap();
+    assert_eq!(ran["outcome"]["superseded"], false);
+    assert_eq!(ran["outcome"]["device"]["motionState"], "Playing");
+    rig.server.shutdown().await;
+}
+
+#[tokio::test]
 async fn login_lockout_and_absolute_ttl() {
     let rig = Rig::new().await;
     for _ in 0..4 {
@@ -686,10 +710,10 @@ async fn pc_and_web_share_last_command_wins_queue() {
         label: "phone".into(),
         session_id: "s1".into(),
     };
-    let (first, gate) = bus.enqueue(1, &Actor::Pc);
+    let (first, gate) = bus.enqueue(1, &Actor::Pc, false).unwrap();
     let turn = gate.lock().await;
-    let (second, _) = bus.enqueue(1, &actor);
-    let (third, _) = bus.enqueue(1, &Actor::Pc);
+    let (second, _) = bus.enqueue(1, &actor, false).unwrap();
+    let (third, _) = bus.enqueue(1, &Actor::Pc, false).unwrap();
     assert!(bus.still_latest(1, first).is_err());
     assert_eq!(bus.still_latest(1, second).unwrap_err(), Actor::Pc);
     assert!(bus.still_latest(1, third).is_ok());

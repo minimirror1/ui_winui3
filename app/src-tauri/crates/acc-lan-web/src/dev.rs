@@ -443,20 +443,13 @@ impl Host for SimHost {
     }
     fn stop_all(&self, actor: Actor) -> BoxFuture<'_, Result<StopAllOutcome, CommandError>> {
         Box::pin(async move {
-            let tickets: Vec<_> = self
-                .state()
-                .devices
-                .iter()
-                .map(|d| (d.id, self.bus.enqueue(d.id, &actor)))
-                .collect();
+            let hold = self
+                .bus
+                .hold_for_stop_all(self.state().devices.iter().map(|d| d.id), &actor);
             let _stop = self.stop.lock().await;
             let mut outcome = StopAllOutcome::default();
-            for (id, (number, queue)) in tickets {
+            for &(id, ref queue) in &hold.devices {
                 let _turn = queue.lock().await;
-                if self.bus.still_latest(id, number).is_err() {
-                    outcome.failed.push(id);
-                    continue;
-                }
                 if self
                     .motion(id, MotionAction::Stop, actor.clone())
                     .await

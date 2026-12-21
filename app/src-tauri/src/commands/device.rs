@@ -777,11 +777,17 @@ pub async fn device_motion_ctrl(
     action: String,
     time_seconds: Option<f64>,
 ) -> Result<Option<DeviceDto>, String> {
-    let (number, queue) = state.lan_commands.enqueue(device_id, &Actor::Pc);
+    // A dropped command (전체 정지 is running, or a newer one came in) answers the current state.
+    let current = || {
+        state.device_roster.snapshot().iter().find(|d| d.id == device_id).map(DeviceDto::from)
+    };
+    let Ok((number, queue)) = state.lan_commands.enqueue(device_id, &Actor::Pc, action == "Stop")
+    else {
+        return Ok(current());
+    };
     let _turn = queue.lock().await;
     if state.lan_commands.still_latest(device_id, number).is_err() {
-        return Ok(state.device_roster.snapshot().iter()
-            .find(|d| d.id == device_id).map(DeviceDto::from));
+        return Ok(current());
     }
     let result = motion_control(&state, device_id, &action, time_seconds).await;
     let web_action = match action.as_str() {

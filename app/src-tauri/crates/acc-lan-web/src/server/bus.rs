@@ -5,7 +5,8 @@
 //!   answered `superseded` (nothing goes to the device).
 //! - When two different senders hit one device within [`CONFLICT_WINDOW`], everyone gets a
 //!   `superseded` event naming the earlier sender, whose phone then says who overrode it.
-//! - 전체 정지 runs one at a time and supersedes every device command still waiting.
+//! - 전체 정지 runs one at a time and supersedes every device command still waiting. While it runs,
+//!   any command but Stop for its devices is answered `superseded` too, so its Stop always goes out.
 //!
 //! Commands run on their own task: a phone that drops the connection does not cancel a stop.
 
@@ -38,6 +39,9 @@ struct DeviceSlot {
     lock: Arc<tokio::sync::Mutex<()>>,
     /// The last command that reached the device.
     last_run: Option<(Actor, Instant)>,
+    /// How many 전체 정지 runs hold this device, and who asked for the newest one.
+    stopping: usize,
+    stopped_by: Option<Actor>,
 }
 
 type CachedAnswers = HashMap<(String, String), (Instant, Arc<OnceCell<Answer>>)>;
@@ -46,6 +50,24 @@ type CachedAnswers = HashMap<(String, String), (Instant, Arc<OnceCell<Answer>>)>
 pub struct CommandBus {
     devices: Mutex<HashMap<i32, DeviceSlot>>,
     answers: Mutex<CachedAnswers>,
+}
+
+/// A 전체 정지 in progress: its devices take no command but Stop until this is dropped.
+pub struct StopAllHold<'a> {
+    bus: &'a CommandBus,
+    /// Each device with its command lock.
+    pub devices: Vec<(i32, Arc<tokio::sync::Mutex<()>>)>,
+}
+
+impl Drop for StopAllHold<'_> {
+    fn drop(&mut self) {
+        let mut devices = lock(&self.bus.devices);
+        for (id, _) in &self.devices {
+            if let Some(slot) = devices.get_mut(id) {
+                slot.stopping -= 1;
+            }
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -105,12 +127,44 @@ impl CommandBus {
         })
     }
 
-    pub fn enqueue(&self, device_id: i32, actor: &Actor) -> (u64, Arc<tokio::sync::Mutex<()>>) {
+    /// A ticket for one command. `Err(stopper)` when 전체 정지 holds the device and the command is
+    /// not a Stop: it must not run.
+    pub fn enqueue(
+        &self,
+        device_id: i32,
+        actor: &Actor,
+        is_stop: bool,
+    ) -> Result<(u64, Arc<tokio::sync::Mutex<()>>), Actor> {
         let mut devices = lock(&self.devices);
         let slot = devices.entry(device_id).or_default();
+        if slot.stopping > 0 && !is_stop {
+            return Err(slot.stopped_by.clone().unwrap_or(Actor::Pc));
+        }
         slot.latest += 1;
         slot.latest_actor = Some(actor.clone());
-        (slot.latest, slot.lock.clone())
+        Ok((slot.latest, slot.lock.clone()))
+    }
+
+    /// Starts a 전체 정지: supersedes the commands still waiting and refuses new ones (see
+    /// [`CommandBus::enqueue`]) until the hold is dropped.
+    pub fn hold_for_stop_all(
+        &self,
+        device_ids: impl IntoIterator<Item = i32>,
+        actor: &Actor,
+    ) -> StopAllHold<'_> {
+        let mut slots = lock(&self.devices);
+        let devices = device_ids
+            .into_iter()
+            .map(|id| {
+                let slot = slots.entry(id).or_default();
+                slot.latest += 1;
+                slot.latest_actor = Some(actor.clone());
+                slot.stopping += 1;
+                slot.stopped_by = Some(actor.clone());
+                (id, slot.lock.clone())
+            })
+            .collect();
+        StopAllHold { bus: self, devices }
     }
 
     /// `Err(winner)` when a newer command came in while this one waited.
@@ -153,16 +207,22 @@ pub async fn motion(
     }
     let actor = actor_of(&session);
     let bus = &shared.bus;
-    let (number, device_lock) = bus.enqueue(device_id, &actor);
-    let _turn = device_lock.lock().await;
-    if let Err(winner) = bus.still_latest(device_id, number) {
-        return (
+    let superseded = |winner: Actor| {
+        (
             StatusCode::OK,
             json!({"outcome": {
                 "kind": "motion", "deviceId": device_id, "action": action.name(),
                 "superseded": true, "by": winner, "device": shared.hub.device(device_id),
             }}),
-        );
+        )
+    };
+    let (number, device_lock) = match bus.enqueue(device_id, &actor, action == MotionAction::Stop) {
+        Ok(ticket) => ticket,
+        Err(stopper) => return superseded(stopper),
+    };
+    let _turn = device_lock.lock().await;
+    if let Err(winner) = bus.still_latest(device_id, number) {
+        return superseded(winner);
     }
     let result = shared.host.motion(device_id, action, actor.clone()).await;
     shared.accounts.audit(
