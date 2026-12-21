@@ -251,9 +251,11 @@ When you pick **Create new…** as a device's object on the **Link devices** ste
 > [!NOTE]
 > In the **Save on this PC** step of the registration, every device linked to an existing object
 > and every device a new object was created for gets that object's name as its name in the saved
-> device list. Devices not yet on the list are added, and notes are kept. If the saved list cannot
-> be written, the registration still carries on. That is why the **Overview** cards and device
-> detail then show the object name.
+> device list. A name that already follows the
+> [objet name_number_tag](manual:dashboard#저장-목록) format (for example `곰_01_A`) is not changed.
+> Devices not yet on the list are added, and notes are kept. If the saved list cannot be written,
+> the registration still carries on. The **Overview** cards and device detail show the name in the
+> saved list.
 
 ### After registering a new store {#등록-마무리}
 

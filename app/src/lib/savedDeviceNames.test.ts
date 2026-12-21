@@ -39,4 +39,23 @@ describe("applyObjetNamesToSavedDevices", () => {
     applyObjetNamesToSavedDevices(input, [{ deviceId: 1, objetName: "New" }]);
     expect(input).toEqual(saved);
   });
+
+  it("keeps an existing three-part name, while other names are replaced and new ids appended", () => {
+    const input = [
+      { id: 1, name: "곰_01_A", note: "memo" },
+      { id: 2, name: "곰_01", note: null },
+    ];
+    expect(
+      applyObjetNamesToSavedDevices(input, [
+        { deviceId: 1, objetName: "곰" },
+        { deviceId: 2, objetName: "곰" },
+        { deviceId: 3, objetName: "곰" },
+      ]),
+    ).toEqual([
+      { id: 1, name: "곰_01_A", note: "memo" },
+      { id: 2, name: "곰", note: null },
+      { id: 3, name: "곰", note: null },
+    ]);
+    expect(applyObjetNamesToSavedDevices(input, [{ deviceId: 1, objetName: "곰" }])).toBeNull();
+  });
 });
