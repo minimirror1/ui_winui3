@@ -1,5 +1,7 @@
 //! Store-local peer discovery primitives.  Network backends feed this table; keeping the
 //! duplicate decision here makes simultaneous starts deterministic and easy to test.
+use crate::config::PC_NUMBERS;
+use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -16,6 +18,15 @@ use tokio::{
 /// Anyone on the LAN can announce a peer, so a probe is bounded in total time and in bytes read.
 const PROBE_DEADLINE: Duration = Duration::from_secs(2);
 const PROBE_MAX_BYTES: u64 = 4 * 1024;
+/// A store has a handful of PCs; anything beyond this is noise or an attack.
+const MAX_PEERS: usize = 64;
+/// A refresh of a full table takes at most `MAX_PEERS / PROBE_CONCURRENCY` probe deadlines.
+const PROBE_CONCURRENCY: usize = 8;
+/// Longest text taken from an announcement; a real install sends far less.
+const MAX_ID_BYTES: usize = 64;
+const MAX_HOST_BYTES: usize = 64;
+const MAX_VER_BYTES: usize = 32;
+const MAX_NAME_CHARS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,27 +60,68 @@ impl Peer {
     }
 }
 
+struct Entry {
+    peer: Peer,
+    /// Has answered the identity probe at its current address.
+    verified: bool,
+}
+
 #[derive(Default)]
-pub struct PeerTable(Mutex<Vec<Peer>>);
+pub struct PeerTable(Mutex<Vec<Entry>>);
 impl PeerTable {
-    pub fn upsert(&self, peer: Peer) {
-        let mut peers = self.0.lock().unwrap();
-        if let Some(old) = peers.iter_mut().find(|p| p.id == peer.id) {
-            *old = peer;
-        } else {
-            peers.push(peer);
+    /// Every announcement comes in here. An invalid one is ignored, and so is a new one while the
+    /// table is full of verified online peers.
+    pub fn upsert(&self, mut peer: Peer) {
+        if !PC_NUMBERS.contains(&peer.pc)
+            || peer.id.len() > MAX_ID_BYTES
+            || peer.host.len() > MAX_HOST_BYTES
+            || peer.ver.len() > MAX_VER_BYTES
+        {
+            return;
         }
+        // Only shown to people, so a long name is shortened rather than hiding the PC.
+        if let Some((end, _)) = peer.name.char_indices().nth(MAX_NAME_CHARS) {
+            peer.name.truncate(end);
+        }
+        let mut peers = self.0.lock().unwrap();
+        if let Some(old) = peers.iter_mut().find(|e| e.peer.id == peer.id) {
+            old.verified &= old.peer.ip == peer.ip && old.peer.port == peer.port;
+            old.peer = peer;
+            return;
+        }
+        if peers.len() >= MAX_PEERS {
+            // Unverified goes before verified, offline before online, then the longest unseen.
+            let stalest = peers
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| !(e.verified && e.peer.online))
+                .min_by_key(|(_, e)| (e.verified, e.peer.online, e.peer.last_seen_at))
+                .map(|(index, _)| index);
+            match stalest {
+                Some(index) => peers.remove(index),
+                None => return,
+            };
+        }
+        peers.push(Entry {
+            peer,
+            verified: false,
+        });
     }
     pub fn list(&self) -> Vec<Peer> {
-        self.0.lock().unwrap().clone()
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e.peer.clone())
+            .collect()
     }
     pub fn seen_numbers(&self) -> BTreeSet<u8> {
         self.0
             .lock()
             .unwrap()
             .iter()
-            .filter(|p| p.online)
-            .map(|p| p.pc)
+            .filter(|e| e.peer.online)
+            .map(|e| e.peer.pc)
             .collect()
     }
     pub fn suggestion(&self, taken: impl IntoIterator<Item = u8>) -> Option<u8> {
@@ -77,23 +129,32 @@ impl PeerTable {
     }
     pub fn age(&self, max_age: Duration) {
         let cutoff = now().saturating_sub(max_age.as_secs());
-        self.0.lock().unwrap().retain(|p| p.last_seen_at >= cutoff);
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|e| e.peer.last_seen_at >= cutoff);
     }
     /// Confirms mDNS/beacon announcements before presenting them as online. A dead peer is kept
     /// for 24 h so the phone switcher can explain why it is unavailable.
     pub async fn refresh(&self) {
         // Probed from a snapshot: the table stays unlocked while a peer is slow.
-        for peer in self.list() {
-            let alive = answers(SocketAddr::from((peer.ip, peer.port))).await;
+        let mut probes = stream::iter(self.list())
+            .map(|peer| async move {
+                let alive = answers(SocketAddr::from((peer.ip, peer.port))).await;
+                (peer, alive)
+            })
+            .buffer_unordered(PROBE_CONCURRENCY);
+        while let Some((peer, alive)) = probes.next().await {
             let mut peers = self.0.lock().unwrap();
             // A peer that announced a new address meanwhile is not judged by the old one.
             if let Some(entry) = peers
                 .iter_mut()
-                .find(|p| p.id == peer.id && p.ip == peer.ip && p.port == peer.port)
+                .find(|e| e.peer.id == peer.id && e.peer.ip == peer.ip && e.peer.port == peer.port)
             {
-                entry.online = alive;
+                entry.peer.online = alive;
                 if alive {
-                    entry.last_seen_at = now();
+                    entry.verified = true;
+                    entry.peer.last_seen_at = now();
                 }
             }
         }
@@ -185,6 +246,109 @@ mod tests {
         assert!(!online);
         assert!(took >= PROBE_DEADLINE, "{took:?}");
         assert!(took < PROBE_DEADLINE + Duration::from_secs(1), "{took:?}");
+    }
+    fn junk(n: usize) -> Peer {
+        Peer::new(3, Ipv4Addr::LOCALHOST, 9, format!("junk-{n}"))
+    }
+    /// A peer that answers the identity probe with 200, once.
+    fn healthy() -> u16 {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = std::io::Read::read(&mut stream, &mut [0; 1024]);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        });
+        port
+    }
+    #[test]
+    fn changing_ids_never_grow_the_table_past_the_cap() {
+        let table = PeerTable::default();
+        for n in 0..1000 {
+            table.upsert(junk(n));
+        }
+        let peers = table.list();
+        assert_eq!(peers.len(), MAX_PEERS);
+        // The newest announcements are kept, the oldest made room.
+        assert!(peers.iter().any(|p| p.id == "junk-999"));
+        assert!(!peers.iter().any(|p| p.id == "junk-0"));
+    }
+    #[test]
+    fn a_known_peer_is_still_updated_when_the_table_is_full() {
+        let table = PeerTable::default();
+        for n in 0..MAX_PEERS {
+            table.upsert(junk(n));
+        }
+        let mut update = junk(0);
+        update.pc = 7;
+        table.upsert(update.clone());
+        let peers = table.list();
+        assert_eq!(peers.len(), MAX_PEERS);
+        assert!(peers.contains(&update));
+    }
+    #[tokio::test]
+    async fn a_flood_does_not_evict_a_verified_online_peer() {
+        let table = PeerTable::default();
+        table.upsert(Peer::new(2, Ipv4Addr::LOCALHOST, healthy(), "real"));
+        table.refresh().await;
+        for n in 0..1000 {
+            table.upsert(junk(n));
+        }
+        assert!(table.list().iter().any(|p| p.id == "real" && p.online));
+    }
+    #[test]
+    fn invalid_announcements_are_ignored() {
+        let table = PeerTable::default();
+        let valid = Peer::new(2, Ipv4Addr::LOCALHOST, 80, "a");
+        for pc in [0, 100, 255] {
+            table.upsert(Peer {
+                pc,
+                ..valid.clone()
+            });
+        }
+        table.upsert(Peer {
+            id: "i".repeat(MAX_ID_BYTES + 1),
+            ..valid.clone()
+        });
+        table.upsert(Peer {
+            host: "h".repeat(MAX_HOST_BYTES + 1),
+            ..valid.clone()
+        });
+        table.upsert(Peer {
+            ver: "v".repeat(MAX_VER_BYTES + 1),
+            ..valid.clone()
+        });
+        assert!(table.list().is_empty());
+        // The display name is shortened instead, on a character boundary.
+        table.upsert(Peer {
+            name: "매".repeat(500),
+            ..valid
+        });
+        assert_eq!(table.list()[0].name, "매".repeat(MAX_NAME_CHARS));
+    }
+    #[tokio::test]
+    async fn many_silent_peers_are_probed_side_by_side() {
+        // Never accepts: the backlog takes the connection and no answer ever comes.
+        let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let table = PeerTable::default();
+        for n in 0..16 {
+            table.upsert(Peer::new(
+                2,
+                Ipv4Addr::LOCALHOST,
+                port,
+                format!("silent-{n}"),
+            ));
+        }
+        let started = Instant::now();
+        table.refresh().await;
+        let took = started.elapsed();
+        assert!(table.list().iter().all(|p| !p.online));
+        // 16 peers at 8 at a time: two rounds, not sixteen.
+        assert!(
+            took < PROBE_DEADLINE * 2 + Duration::from_secs(1),
+            "{took:?}"
+        );
     }
     #[test]
     fn suggestion_skips_seen_numbers() {
