@@ -62,6 +62,52 @@ describe("Settings — LanWebTab", () => {
     await waitFor(() => expect(lanWebConfigure).toHaveBeenCalledWith(expect.objectContaining({ allAdapters: true })));
   });
 
+  it("holds a typed custom port as a draft and configures once on Apply", async () => {
+    render(<LanWebTab />);
+    await screen.findByText("로컬 웹 제어 서버");
+    const input = screen.getByRole("textbox", { name: "사용자 지정 포트" });
+    const apply = screen.getByRole("button", { name: "적용" });
+    expect(apply).toBeDisabled();
+    for (const value of ["5", "50", "500", "5008", "50080"]) fireEvent.change(input, { target: { value } });
+    expect(input).toHaveValue("50080");
+    expect(lanWebConfigure).not.toHaveBeenCalled();
+    fireEvent.click(apply);
+    fireEvent.click(apply);
+    await waitFor(() => expect(apply).not.toHaveAttribute("aria-busy"));
+    expect(lanWebConfigure).toHaveBeenCalledTimes(1);
+    expect(lanWebConfigure).toHaveBeenCalledWith({ ...snapshot.settings, customPort: 50080 });
+  });
+
+  it("disables Apply for a port the backend would refuse", async () => {
+    render(<LanWebTab />);
+    await screen.findByText("로컬 웹 제어 서버");
+    const input = screen.getByRole("textbox", { name: "사용자 지정 포트" });
+    const apply = screen.getByRole("button", { name: "적용" });
+    for (const value of ["80", "1023", "8080", "48120", "48123", "65536", "5000.5", "5e3", "-5000", "abc"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(apply, value).toBeDisabled();
+      expect(input, value).toHaveAttribute("aria-invalid", "true");
+    }
+    for (const value of ["1024", "65535"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(apply, value).toBeEnabled();
+      expect(input, value).toHaveAttribute("aria-invalid", "false");
+    }
+  });
+
+  it("sends null when a saved custom port is cleared and applied", async () => {
+    const saved = { ...snapshot, settings: { ...snapshot.settings, customPort: 50080 } };
+    vi.mocked(lanWebStatus).mockResolvedValue(saved as unknown as typeof snapshot);
+    render(<LanWebTab />);
+    const input = await screen.findByDisplayValue("50080");
+    const apply = screen.getByRole("button", { name: "적용" });
+    expect(apply).toBeDisabled();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(lanWebConfigure).not.toHaveBeenCalled();
+    fireEvent.click(apply);
+    await waitFor(() => expect(lanWebConfigure).toHaveBeenCalledWith({ ...saved.settings, customPort: null }));
+  });
+
   it("has a status label in ko/en/zh for every phase the Rust service reports", () => {
     const service = readFileSync(
       path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../src-tauri/crates/acc-lan-web/src/service.rs"),
