@@ -737,3 +737,18 @@ async fn lifecycle_requires_firewall_before_binding_and_disable_ends_sessions() 
     assert!(service.accounts.sessions().is_empty());
     assert!(!acc_lan_web::Settings::load(dir.path()).enabled);
 }
+
+/// Tauri's `setup` runs on the main thread, outside any Tokio runtime.
+#[test]
+fn network_watcher_starts_outside_a_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Arc::new(acc_lan_web::service::Service::new(
+        dir.path(),
+        Arc::new(SimHost::default()),
+        Arc::new(acc_winperm::SimulatedSystem::default()),
+    ));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    service.start_network_watcher(runtime.handle());
+    service.start_network_watcher(runtime.handle());
+    assert_eq!(runtime.metrics().num_alive_tasks(), 1);
+}

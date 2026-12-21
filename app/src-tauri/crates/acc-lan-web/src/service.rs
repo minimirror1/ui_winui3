@@ -64,12 +64,13 @@ impl Service {
     }
     /// Adapter polling is deliberately small and platform-neutral. On a DHCP/Wi-Fi change the
     /// old listeners close, mDNS is withdrawn, and the normal bind/QR path runs again.
-    pub fn start_network_watcher(self: &Arc<Self>) {
+    /// Takes the runtime because Tauri's `setup` calls this from outside one.
+    pub fn start_network_watcher(self: &Arc<Self>, runtime: &tokio::runtime::Handle) {
         if self.watcher_started.swap(true, Ordering::SeqCst) {
             return;
         }
         let service = Arc::clone(self);
-        tokio::spawn(async move {
+        runtime.spawn(async move {
             let mut last = Vec::new();
             loop {
                 tokio::time::sleep(Duration::from_secs(5)).await;

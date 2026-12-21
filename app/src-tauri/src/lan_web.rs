@@ -890,7 +890,7 @@ impl LanWeb {
             Arc::new(AppHost(app.clone())),
             Arc::new(acc_winperm::os()),
         ));
-        service.start_network_watcher();
+        service.start_network_watcher(tauri::async_runtime::handle().inner());
         Self(service)
     }
 }
