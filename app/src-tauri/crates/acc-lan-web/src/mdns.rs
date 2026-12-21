@@ -13,8 +13,11 @@ use std::{
     time::Duration,
 };
 
-pub const SERVICE_TYPE: &str = "_acc2web._tcp.local.";
+/// The public discovery type in the LAN-control contract. The instance/host remains acc-NN.
+pub const SERVICE_TYPE: &str = "_acc-control._tcp.local.";
 const BEACON_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 42, 99);
+// This deliberately shares the *number* used by the development harness's default HTTP port.
+// The beacon binds UDP while the harness listener is TCP, so the two endpoints cannot conflict.
 const BEACON_PORT: u16 = 48121;
 
 pub struct Advertisement {

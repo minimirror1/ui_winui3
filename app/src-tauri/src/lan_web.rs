@@ -243,7 +243,7 @@ pub fn lan_web_status(web: State<LanWeb>) -> serde_json::Value {
     } else {
         Service::qr_svg(&ip)
     };
-    serde_json::json!({"status": status, "settings": settings, "auth": {"staff": web.0.accounts.secret_info(Role::Staff), "admin": web.0.accounts.secret_info(Role::Admin)}, "peers": web.0.peers(), "lockouts": web.0.accounts.lockouts(), "audit": web.0.accounts.audit_tail(50), "urls": {"primary": primary, "ip": ip}, "qr": {"primarySvg": Service::qr_svg(&primary), "ipSvg": ip_qr}, "wallpaperQr": "independent"})
+    serde_json::json!({"status": status, "settings": settings, "auth": {"staff": web.0.accounts.secret_info(Role::Staff), "admin": web.0.accounts.secret_info(Role::Admin)}, "adapters": web.0.adapters(), "firewall": web.0.firewall(), "peers": web.0.peers(), "lockouts": web.0.accounts.lockouts(), "audit": web.0.accounts.audit_tail(50), "urls": {"primary": primary, "ip": ip}, "qr": {"primarySvg": Service::qr_svg(&primary), "ipSvg": ip_qr}, "wallpaperQr": "independent"})
 }
 #[tauri::command]
 pub async fn lan_web_set_enabled(web: State<'_, LanWeb>, enabled: bool) -> Result<Status, String> {
@@ -256,6 +256,15 @@ pub async fn lan_web_configure(
     web: State<'_, LanWeb>,
     settings: Settings,
 ) -> Result<Status, String> {
+    // Do not briefly withdraw/rebind the current server when a newly chosen PC number already
+    // loses the deterministic discovery tie-break. Startup performs the same probe after its
+    // browse window, because no PC tab action exists then.
+    if settings.pc_number != web.0.settings().pc_number {
+        let (free, conflict, _) = web.0.probe_pc_number(settings.pc_number);
+        if !free {
+            return Err(format!("PC number is already in use by {}", conflict.map(|peer| peer.ip.to_string()).unwrap_or_default()));
+        }
+    }
     web.0.configure(settings).await
 }
 #[tauri::command]

@@ -147,6 +147,11 @@ impl Service {
             Err(detail) => Firewall::Unknown { detail },
         }
     }
+    /// The same eligible LAN adapters shown by the wallpaper settings. This is read-only and
+    /// lets the PC tab select the address that the listener/QR should use.
+    pub fn adapters(&self) -> Vec<acc_winperm::adapters::Adapter> {
+        self.system.adapters()
+    }
     pub fn allow_firewall(&self) -> Result<Firewall, String> {
         let outcome = self.system.elevate(&Task {
             lan_web: Some(LanWebFirewall::V1 {
@@ -273,6 +278,9 @@ impl Service {
                 // RFC-sized two seconds, then withdraw our advertisement if we lost the stable
                 // instance-id tie break. The HTTP listener stays available through its IP QR.
                 tokio::time::sleep(Duration::from_secs(2)).await;
+                // A beacon/mDNS announcement is only a lead: the duplicate decision uses the
+                // identity probe too, just as the PC-number button does.
+                self.refresh_peers();
                 if let Some(peer) = running.as_ref().and_then(|s| {
                     s.peers().into_iter().find(|p| {
                         p.online
