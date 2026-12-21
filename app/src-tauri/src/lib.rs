@@ -1,8 +1,8 @@
 pub mod background;
 pub mod commands;
 pub mod events;
-pub mod launch;
 mod lan_web;
+pub mod launch;
 mod logging;
 mod panic_hook;
 pub mod polling;
@@ -171,6 +171,9 @@ pub fn run() {
             lan_web::lan_web_sessions,
             lan_web::lan_web_end_session,
             lan_web::lan_web_firewall,
+            lan_web::lan_web_probe_pc_number,
+            lan_web::lan_web_clear_lockout,
+            lan_web::lan_web_audit,
             commands::device::device_move_motor,
             commands::device::device_ping,
             commands::device::device_roster_adopt,

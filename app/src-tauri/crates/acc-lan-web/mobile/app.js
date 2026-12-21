@@ -61,7 +61,7 @@
     try { peers = (await api("/peers")).peers || []; } catch { peers = []; }
     const current = `<p class="note info">${esc(info.mdnsHost || info.host)} · ${t("pc.current")}</p>`;
     const rows = peers.map(peer => `<button class="btn wide ${peer.online ? "outline" : ""}" data-action="peer:${esc(peer.ip)}:${peer.port}" ${peer.online ? "" : "disabled"}>${esc(peer.host)} · ${peer.online ? t("pc.loginNeeded", { port: peer.port }) : t("pc.offline")}</button>`).join("");
-    dialog.innerHTML = `<h2>${esc(t("pc.title"))}</h2>${current}${rows || `<p>${esc(t("pc.none"))}</p>`}<div class="row gap2">${b("peer-ip", t("pc.openIp"))}${b("peer-refresh", t("pc.rescan"))}${b("close", t("pc.close"))}</div>`;
+    dialog.innerHTML = `<h2>${esc(t("pc.title"))}</h2><p>${esc(t("pc.desc"))}</p>${current}${rows || `<p>${esc(t("pc.none"))}</p>`}<label class="sr-only" for="peer-ip">${esc(t("pc.openIp"))}</label><input id="peer-ip" class="input" inputmode="url" placeholder="http://192.168.0."/><div class="row gap2">${b("peer-ip-submit", t("pc.openIp"))}${b("peer-refresh", t("pc.rescan"))}${b("close", t("pc.close"))}</div>`;
     dialog.showModal();
   }
   async function login(event) {
@@ -146,7 +146,7 @@
       if (action === "pc") await showPeers();
       if (action === "peer-refresh") await showPeers();
       if (action === "peer" && value) location.href = `http://${value}:${motion}/?from=${encodeURIComponent(info.host)}&role=${encodeURIComponent(session.role)}`;
-      if (action === "peer-ip") { const ip = prompt(t("pc.ipPrompt")); if (ip) location.href = /^https?:\/\//.test(ip) ? ip : `http://${ip}`; }
+      if (action === "peer-ip-submit") { const ip = document.getElementById("peer-ip")?.value.trim(); if (ip) location.href = `${/^https?:\/\//.test(ip) ? ip : `http://${ip}`}/?from=${encodeURIComponent(info.host)}&role=${encodeURIComponent(session.role)}`; }
       if (action === "close") dialog.close();
       if (action === "unlock") { unlocked = Date.now() < unlocked ? 0 : Date.now() + 60000; tick(); }
       if (action === "stop") modal(t("stopAll.confirmTitle"), t("stopAll.confirmBody", { count: state.devices.length }), true);

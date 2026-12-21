@@ -82,7 +82,11 @@ impl Route {
 
     pub fn access(&self) -> Access {
         match self {
-            Self::Info | Self::Login | Self::PeerIdentity | Self::MethodNotAllowed | Self::NotFound => Access::Public,
+            Self::Info
+            | Self::Login
+            | Self::PeerIdentity
+            | Self::MethodNotAllowed
+            | Self::NotFound => Access::Public,
             Self::SessionGet
             | Self::Logout
             | Self::State
@@ -193,7 +197,18 @@ pub(crate) async fn respond(
                 .collect();
             ok(&json!({ "sessions": sessions }))
         }
-        Route::Peers => ok(&json!({"peers": shared.peers.list()})),
+        Route::Peers => {
+            // A switcher refresh is deliberately bounded: dead mDNS cache entries are retained
+            // as offline rows, while live peers are verified through their small identity route.
+            if request
+                .uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p == "refresh=1"))
+            {
+                shared.peers.refresh();
+            }
+            ok(&json!({"peers": shared.peers.list()}))
+        }
         Route::EndSession(id) => {
             let by = format!("admin {}", session.label);
             match shared.accounts.end_session(&id, Some(&by)) {
@@ -202,15 +217,19 @@ pub(crate) async fn respond(
             }
         }
         Route::Ws => ws::upgrade(request, shared, session, token.unwrap_or_default()),
-        Route::Info | Route::Login | Route::PeerIdentity | Route::MethodNotAllowed | Route::NotFound => {
-            failure(StatusCode::NOT_FOUND, "notFound")
-        }
+        Route::Info
+        | Route::Login
+        | Route::PeerIdentity
+        | Route::MethodNotAllowed
+        | Route::NotFound => failure(StatusCode::NOT_FOUND, "notFound"),
     }
 }
 
 fn peer_identity(shared: &Shared) -> Reply {
     let (_, state) = shared.hub.snapshot();
-    ok(&json!({"pc": format!("{:02}", shared.identity.pc_number), "host": format!("acc-{:02}.local", shared.identity.pc_number), "port": shared.port, "id": shared.identity.instance_id, "ver": shared.host.app_version(), "name": shared.host.pc_name(), "devices": state.devices.iter().filter(|d| d.is_connected).count()}))
+    ok(
+        &json!({"pc": format!("{:02}", shared.identity.pc_number), "host": format!("acc-{:02}.local", shared.identity.pc_number), "port": shared.port, "id": shared.identity.instance_id, "ver": shared.host.app_version(), "name": shared.host.pc_name(), "devices": state.devices.iter().filter(|d| d.is_connected).count()}),
+    )
 }
 
 fn info(shared: &Shared) -> Reply {

@@ -25,8 +25,9 @@ use crate::clock::Clock;
 use crate::config::MAX_WS_CLIENTS;
 use crate::host::Host;
 use crate::hub::Hub;
-use crate::ports::{self, BindError, Bound};
+use crate::mdns::{Beacon, Discovery};
 use crate::peers::{Peer, PeerTable};
+use crate::ports::{self, BindError, Bound};
 
 pub use bus::CommandBus;
 
@@ -95,6 +96,7 @@ pub struct Server {
     stopping: watch::Sender<bool>,
     task: JoinHandle<()>,
     shared: Arc<Shared>,
+    discovery: Option<Discovery>,
 }
 
 /// Binds `addresses` on the first free port of `ports` (spec §5.2).
@@ -128,7 +130,9 @@ impl Server {
         let hub = Arc::new(Hub::new(host.state(), clock.clone()));
         let (stopping_tx, stopping) = watch::channel(false);
         let peers = Arc::new(PeerTable::default());
-        for peer in &options.initial_peers { peers.upsert(peer.clone()); }
+        for peer in &options.initial_peers {
+            peers.upsert(peer.clone());
+        }
         let shared = Arc::new(Shared {
             bus: host.command_bus(),
             ws_slots: Arc::new(Semaphore::new(options.max_ws_clients)),
@@ -137,12 +141,23 @@ impl Server {
             hub,
             clock,
             options,
-            identity,
+            identity: identity.clone(),
             port,
-            peers,
+            peers: peers.clone(),
             stopping,
         });
         let (stop, stopped) = oneshot::channel();
+        let beacon = Beacon {
+            pc: identity.pc_number,
+            host: format!("acc-{:02}.local", identity.pc_number),
+            ip: identity.address.unwrap_or(Ipv4Addr::LOCALHOST),
+            port,
+            id: identity.instance_id.clone(),
+            ver: shared.host.app_version(),
+            name: shared.host.pc_name(),
+            devices: shared.host.state().devices.len(),
+        };
+        let discovery = Some(Discovery::start(peers.clone(), beacon));
         let task = runtime.spawn(serve(listeners, shared.clone(), stopped));
         Ok(Self {
             port,
@@ -152,6 +167,7 @@ impl Server {
             stopping: stopping_tx,
             task,
             shared,
+            discovery,
         })
     }
 
@@ -160,11 +176,21 @@ impl Server {
         self.shared.options.max_ws_clients - self.shared.ws_slots.available_permits()
     }
 
+    pub fn peers(&self) -> Vec<Peer> {
+        self.shared.peers.list()
+    }
+    pub fn refresh_peers(&self) {
+        self.shared.peers.refresh();
+    }
+
     /// Closes sockets (`4001`), stops accepting, and waits for the port to be free.
     pub async fn shutdown(mut self) {
         let _ = self.stopping.send(true);
         drop(self.stop.take());
         let _ = (&mut self.task).await;
+        // Stop multicast workers before releasing the service state; this sends no state to the
+        // wallpaper upload server and keeps its port 48123 completely independent.
+        self.discovery.take();
         // Sockets got `4001`; give them a moment to say goodbye.
         let all = u32::try_from(self.shared.options.max_ws_clients).unwrap_or(u32::MAX);
         let _ = tokio::time::timeout(

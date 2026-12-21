@@ -30,6 +30,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 tracing = "0.1"
 # Cross-platform, in-process DNS-SD.  It does not require Bonjour to be installed.
 mdns-sd = "0.11"
+qrcodegen = "1.8"
 # Text passwords are compared after NFC, so the same word typed on iOS and Android matches.
 unicode-normalization = "0.1"
 

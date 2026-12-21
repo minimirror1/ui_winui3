@@ -1917,5 +1917,6 @@
   "LanWeb_pause": "暂停",
   "LanWeb_stop": "停止",
   "LanWeb_repeat": "循环播放",
-  "LanWeb_seek": "跳转"
+  "LanWeb_seek": "跳转",
+  "LanWeb_Title": "本地网页控制", "LanWeb_LoadFailed": "无法读取本地网页控制状态。", "LanWeb_AutoStart": "启用后，每次启动 ACC2 时服务器都会启动。", "LanWeb_Enable": "启用本地网页控制", "LanWeb_Status": "状态：{{state}} · 端口 {{port}}", "LanWeb_PcNumber": "PC 编号", "LanWeb_PcNumberDesc": "此门店中不重复的 01 至 99 编号。", "LanWeb_Check": "检查重复", "LanWeb_PcNumber_Free": "可用。", "LanWeb_PcNumber_Taken": "另一台 PC（{{ip}}）正在使用该编号。下一个：{{next}}", "LanWeb_PcNumber_Apply": "改为 {{next}}", "LanWeb_PcNumber_ConfirmBody": "更改 PC 编号会更改地址并结束活跃会话。是否继续？", "LanWeb_Port": "端口", "LanWeb_PortDesc": "按 80、8080 和 48120 自动备用。", "LanWeb_CustomPort": "自定义端口", "LanWeb_Firewall": "Windows 防火墙", "LanWeb_FirewallDesc": "只允许 LocalSubnet TCP 端口。", "LanWeb_Mdns": "mDNS 响应器", "LanWeb_Refresh": "再次检查", "LanWeb_AccessWaiting": "服务器启动后显示二维码。", "LanWeb_PasswordPolicy": "数字 PIN 为 4–8 位；文本密码为 8–64 个字符。", "LanWeb_Password_SetAction": "设置", "LanWeb_Password_Dialog": "设置 {{role}}", "LanWeb_Password_New": "新密码", "LanWeb_Password_Confirm": "确认密码", "LanWeb_PasswordMismatch": "密码确认不一致。", "LanWeb_AdminPinHint": "建议管理员 PIN 至少使用 6 位。", "LanWeb_Save": "保存", "Common_Cancel": "取消", "LanWeb_Sessions": "连接会话", "LanWeb_End": "结束", "LanWeb_SessionsEmpty": "没有活跃会话。", "LanWeb_EndAll": "全部退出", "LanWeb_EndAllConfirm": "要结束所有活跃会话吗？", "LanWeb_Lockouts": "登录锁定", "LanWeb_Clear": "清除", "LanWeb_Audit": "审计日志"
 }

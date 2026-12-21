@@ -217,16 +217,33 @@ impl LanWeb {
                 let _ = events.send(HostEvent::Activity(topic.into()));
             });
         }
-        Self(Arc::new(Service::new(
+        let service = Arc::new(Service::new(
             &dir.join(acc_lan_web::DIR_NAME),
             Arc::new(AppHost(app.clone())),
             Arc::new(acc_winperm::os()),
-        )))
+        ));
+        service.start_network_watcher();
+        Self(service)
     }
 }
 #[tauri::command]
 pub fn lan_web_status(web: State<LanWeb>) -> serde_json::Value {
-    serde_json::json!({"status": web.0.status(), "settings": web.0.settings(), "auth": {"staff": web.0.accounts.secret_info(Role::Staff), "admin": web.0.accounts.secret_info(Role::Admin)}})
+    let settings = web.0.settings();
+    let status = web.0.status();
+    let port = status.port.unwrap_or(80);
+    let suffix = if port == 80 {
+        String::new()
+    } else {
+        format!(":{port}")
+    };
+    let primary = format!("http://acc-{:02}.local{suffix}", settings.pc_number);
+    let ip = status.addresses.first().cloned().unwrap_or_default();
+    let ip_qr = if ip.is_empty() {
+        None
+    } else {
+        Service::qr_svg(&ip)
+    };
+    serde_json::json!({"status": status, "settings": settings, "auth": {"staff": web.0.accounts.secret_info(Role::Staff), "admin": web.0.accounts.secret_info(Role::Admin)}, "peers": web.0.peers(), "lockouts": web.0.accounts.lockouts(), "audit": web.0.accounts.audit_tail(50), "urls": {"primary": primary, "ip": ip}, "qr": {"primarySvg": Service::qr_svg(&primary), "ipSvg": ip_qr}, "wallpaperQr": "independent"})
 }
 #[tauri::command]
 pub async fn lan_web_set_enabled(web: State<'_, LanWeb>, enabled: bool) -> Result<Status, String> {
@@ -286,6 +303,19 @@ pub async fn lan_web_firewall(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub fn lan_web_probe_pc_number(web: State<LanWeb>, number: u8) -> serde_json::Value {
+    let (free, conflict, suggested) = web.0.probe_pc_number(number);
+    serde_json::json!({"free": free, "conflict": conflict, "suggested": suggested})
+}
+#[tauri::command]
+pub fn lan_web_clear_lockout(web: State<LanWeb>, ip: std::net::IpAddr, role: Role) -> bool {
+    web.0.accounts.clear_lockout(ip, role)
+}
+#[tauri::command]
+pub fn lan_web_audit(web: State<LanWeb>) -> Vec<acc_lan_web::AuditEntry> {
+    web.0.accounts.audit_tail(50)
 }
 
 #[cfg(test)]
