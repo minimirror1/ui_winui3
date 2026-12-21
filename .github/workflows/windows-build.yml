@@ -3,7 +3,6 @@ name: Windows build
 on:
   push:
     branches:
-      - "backup/**"
       - "feature/**"
     # Tags `v*` build in release.yml (signed, published); this workflow stays unsigned.
   workflow_dispatch:
