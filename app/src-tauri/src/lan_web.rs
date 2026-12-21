@@ -928,7 +928,7 @@ pub async fn lan_web_configure(
     // loses the deterministic discovery tie-break. Startup performs the same probe after its
     // browse window, because no PC tab action exists then.
     if settings.pc_number != web.0.settings().pc_number {
-        let (free, conflict, _) = web.0.probe_pc_number(settings.pc_number);
+        let (free, conflict, _) = web.0.probe_pc_number(settings.pc_number).await;
         if !free {
             return Err(format!("PC number is already in use by {}", conflict.map(|peer| peer.ip.to_string()).unwrap_or_default()));
         }
@@ -982,9 +982,12 @@ pub async fn lan_web_firewall(
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn lan_web_probe_pc_number(web: State<LanWeb>, number: u8) -> serde_json::Value {
-    let (free, conflict, suggested) = web.0.probe_pc_number(number);
-    serde_json::json!({"free": free, "conflict": conflict, "suggested": suggested})
+pub async fn lan_web_probe_pc_number(
+    web: State<'_, LanWeb>,
+    number: u8,
+) -> Result<serde_json::Value, String> {
+    let (free, conflict, suggested) = web.0.probe_pc_number(number).await;
+    Ok(serde_json::json!({"free": free, "conflict": conflict, "suggested": suggested}))
 }
 #[tauri::command]
 pub fn lan_web_clear_lockout(web: State<LanWeb>, ip: std::net::IpAddr, role: Role) -> bool {

@@ -3,11 +3,19 @@
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
-    io::{Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpStream},
+    io,
+    net::{Ipv4Addr, SocketAddr},
     sync::Mutex,
     time::{Duration, SystemTime},
 };
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+};
+
+/// Anyone on the LAN can announce a peer, so a probe is bounded in total time and in bytes read.
+const PROBE_DEADLINE: Duration = Duration::from_secs(2);
+const PROBE_MAX_BYTES: u64 = 4 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,24 +81,47 @@ impl PeerTable {
     }
     /// Confirms mDNS/beacon announcements before presenting them as online. A dead peer is kept
     /// for 24 h so the phone switcher can explain why it is unavailable.
-    pub fn refresh(&self) {
-        let snapshot = self.list();
-        for mut peer in snapshot {
-            let address = SocketAddr::from((peer.ip, peer.port));
-            let alive = TcpStream::connect_timeout(&address, Duration::from_secs(1)).and_then(|mut stream| {
-                stream.set_read_timeout(Some(Duration::from_secs(1)))?;
-                stream.write_all(b"GET /api/peer/identity HTTP/1.1\r\nHost: acc\r\nConnection: close\r\n\r\n")?;
-                let mut response = String::new(); stream.read_to_string(&mut response)?;
-                Ok(response.starts_with("HTTP/1.1 200"))
-            }).unwrap_or(false);
-            peer.online = alive;
-            if alive {
-                peer.last_seen_at = now();
+    pub async fn refresh(&self) {
+        // Probed from a snapshot: the table stays unlocked while a peer is slow.
+        for peer in self.list() {
+            let alive = answers(SocketAddr::from((peer.ip, peer.port))).await;
+            let mut peers = self.0.lock().unwrap();
+            // A peer that announced a new address meanwhile is not judged by the old one.
+            if let Some(entry) = peers
+                .iter_mut()
+                .find(|p| p.id == peer.id && p.ip == peer.ip && p.port == peer.port)
+            {
+                entry.online = alive;
+                if alive {
+                    entry.last_seen_at = now();
+                }
             }
-            self.upsert(peer);
         }
         self.age(Duration::from_secs(24 * 60 * 60));
     }
+}
+
+/// Whether the identity route answers 200, complete and within the probe bounds.
+async fn answers(address: SocketAddr) -> bool {
+    let probe = async {
+        let mut stream = TcpStream::connect(address).await?;
+        stream
+            .write_all(b"GET /api/peer/identity HTTP/1.1\r\nHost: acc\r\nConnection: close\r\n\r\n")
+            .await?;
+        let mut response = Vec::new();
+        // One byte past the limit tells an oversized answer from one that just fits.
+        stream
+            .take(PROBE_MAX_BYTES + 1)
+            .read_to_end(&mut response)
+            .await?;
+        Ok::<_, io::Error>(
+            response.len() as u64 <= PROBE_MAX_BYTES && response.starts_with(b"HTTP/1.1 200"),
+        )
+    };
+    matches!(
+        tokio::time::timeout(PROBE_DEADLINE, probe).await,
+        Ok(Ok(true))
+    )
 }
 
 pub fn suggest_next(taken: impl IntoIterator<Item = u8>) -> Option<u8> {
@@ -116,6 +147,45 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{io::Write, net::TcpListener, thread, time::Instant};
+
+    /// A peer that answers 200, then sends `chunk` every `pause` and never hangs up.
+    fn hostile(chunk: Vec<u8>, pause: Duration) -> u16 {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut open = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_ok();
+            while open {
+                thread::sleep(pause);
+                open = stream.write_all(&chunk).is_ok();
+            }
+        });
+        port
+    }
+    async fn refresh_one(port: u16) -> (bool, Duration) {
+        let table = PeerTable::default();
+        table.upsert(Peer::new(2, Ipv4Addr::LOCALHOST, port, "hostile"));
+        let started = Instant::now();
+        table.refresh().await;
+        (table.list()[0].online, started.elapsed())
+    }
+    #[tokio::test]
+    async fn an_endless_answer_is_cut_off_at_the_size_limit() {
+        let port = hostile(vec![b'a'; 64 * 1024], Duration::ZERO);
+        let (online, took) = refresh_one(port).await;
+        assert!(!online);
+        // Done before the deadline: the size limit stopped the read, not the clock.
+        assert!(took < PROBE_DEADLINE, "{took:?}");
+    }
+    #[tokio::test]
+    async fn a_dripped_answer_is_cut_off_by_the_overall_deadline() {
+        let port = hostile(vec![b'a'], Duration::from_millis(100));
+        let (online, took) = refresh_one(port).await;
+        assert!(!online);
+        assert!(took >= PROBE_DEADLINE, "{took:?}");
+        assert!(took < PROBE_DEADLINE + Duration::from_secs(1), "{took:?}");
+    }
     #[test]
     fn suggestion_skips_seen_numbers() {
         assert_eq!(suggest_next([1, 2, 4]), Some(3));

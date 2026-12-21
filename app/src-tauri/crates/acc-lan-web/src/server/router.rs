@@ -514,7 +514,7 @@ pub(crate) async fn respond(
                 .query()
                 .is_some_and(|q| q.split('&').any(|p| p == "refresh=1"))
             {
-                shared.peers.refresh();
+                shared.peers.refresh().await;
             }
             ok(&json!({"peers": shared.peers.list()}))
         }

@@ -88,7 +88,7 @@ impl Service {
                     let _ = service.configure(settings).await;
                 }
                 last = now;
-                service.refresh_peers();
+                service.refresh_peers().await;
             }
         });
     }
@@ -105,17 +105,24 @@ impl Service {
             .and_then(|server| server.as_ref().map(Server::peers))
             .unwrap_or_default()
     }
-    pub fn refresh_peers(&self) {
-        if let Ok(server) = self.server.try_lock() {
-            if let Some(server) = server.as_ref() {
-                server.refresh_peers();
-            }
+    /// Probes with the server unlocked, so a slow peer never holds up [`Self::configure`].
+    pub async fn refresh_peers(&self) {
+        let table = self
+            .server
+            .try_lock()
+            .ok()
+            .and_then(|server| server.as_ref().map(Server::peer_table));
+        if let Some(table) = table {
+            table.refresh().await;
         }
     }
     /// Settings UI uses this before applying a number. Existing live peers are rechecked first;
     /// when two PCs start together the instance-id ordering gives both sides the same answer.
-    pub fn probe_pc_number(&self, number: u8) -> (bool, Option<crate::peers::Peer>, Option<u8>) {
-        self.refresh_peers();
+    pub async fn probe_pc_number(
+        &self,
+        number: u8,
+    ) -> (bool, Option<crate::peers::Peer>, Option<u8>) {
+        self.refresh_peers().await;
         let peers = self.peers();
         let ours = self.settings().instance_id;
         let conflict = peers
@@ -281,7 +288,7 @@ impl Service {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 // A beacon/mDNS announcement is only a lead: the duplicate decision uses the
                 // identity probe too, just as the PC-number button does.
-                self.refresh_peers();
+                self.refresh_peers().await;
                 if let Some(peer) = running.as_ref().and_then(|s| {
                     s.peers().into_iter().find(|p| {
                         p.online
@@ -309,5 +316,53 @@ impl Service {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{dev::SimHost, peers::Peer};
+    use std::net::{Ipv4Addr, TcpListener};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn disable_completes_while_a_slow_peer_is_being_probed() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = Arc::new(Service::new(
+            dir.path(),
+            Arc::new(SimHost::default()),
+            Arc::new(acc_winperm::SimulatedSystem::default()),
+        ));
+        service.allow_firewall().unwrap();
+        let settings = Settings {
+            enabled: true,
+            ..Default::default()
+        };
+        let status = service.configure(settings.clone()).await.unwrap();
+        assert_eq!(status.phase, "running");
+        let slow = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = slow.local_addr().unwrap().port();
+        let table = service.server.lock().await.as_ref().map(Server::peer_table);
+        table
+            .unwrap()
+            .upsert(Peer::new(2, Ipv4Addr::LOCALHOST, port, "slow"));
+        let probing = tokio::spawn({
+            let service = service.clone();
+            async move { service.refresh_peers().await }
+        });
+        // Once accepted, the probe is waiting on a peer that never answers.
+        let _held = tokio::task::spawn_blocking(move || slow.accept().unwrap())
+            .await
+            .unwrap();
+        let status = service
+            .configure(Settings {
+                enabled: false,
+                ..settings
+            })
+            .await
+            .unwrap();
+        assert_eq!(status.phase, "disabled");
+        assert!(!probing.is_finished(), "disable waited for the probe");
+        probing.await.unwrap();
     }
 }

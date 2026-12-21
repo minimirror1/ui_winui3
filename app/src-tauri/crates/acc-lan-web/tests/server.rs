@@ -560,6 +560,17 @@ async fn websocket_limit_and_session_end() {
     }
     rig.server.shutdown().await;
 }
+#[tokio::test]
+async fn a_real_identity_answer_passes_the_peer_probe() {
+    let rig = Rig::new().await;
+    let table = acc_lan_web::peers::PeerTable::default();
+    let mut peer = Peer::new(3, Ipv4Addr::LOCALHOST, rig.server.port, "peer-03");
+    peer.online = false;
+    table.upsert(peer);
+    table.refresh().await;
+    assert!(table.list()[0].online);
+    rig.server.shutdown().await;
+}
 #[test]
 fn occupied_port_falls_back_and_releases_listeners() {
     let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

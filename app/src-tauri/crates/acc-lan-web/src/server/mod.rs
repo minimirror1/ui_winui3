@@ -196,8 +196,9 @@ impl Server {
     pub fn peers(&self) -> Vec<Peer> {
         self.shared.peers.list()
     }
-    pub fn refresh_peers(&self) {
-        self.shared.peers.refresh();
+    /// For probing: it can be refreshed without holding on to the server.
+    pub fn peer_table(&self) -> Arc<PeerTable> {
+        self.shared.peers.clone()
     }
 
     /// Closes sockets (`4001`), stops accepting, and waits for the port to be free.
