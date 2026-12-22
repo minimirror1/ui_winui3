@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use acc_backend::dashboard_sync::DeviceRoster;
@@ -171,6 +171,8 @@ pub struct AppState {
     /// [`AppState::monotonic_now_ms`] 의 기준점. 벽시계가 아니라 단조 증가하는 값이어야
     /// 한다 — 시간대 변경이나 NTP 보정으로 해제 유효창이 늘어나면 안 된다.
     started_at: Instant,
+    /// Set in `setup`, so code that only has the state can emit events. Empty in unit tests.
+    pub app_handle: OnceLock<tauri::AppHandle>,
 }
 
 impl AppState {
@@ -257,6 +259,7 @@ impl AppState {
             scan_cancel: ScanCancel::default(),
             op_log,
             started_at: Instant::now(),
+            app_handle: OnceLock::new(),
         }
     }
 

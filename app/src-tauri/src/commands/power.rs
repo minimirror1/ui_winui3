@@ -33,6 +33,7 @@ use acc_xbee::comm_log::CommScope;
 use crate::commands::device::{
     apply_manual_reply, device_dto, emit_if_rostered, live_service, DeviceDto,
 };
+use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::state::AppState;
 
@@ -189,13 +190,13 @@ pub(crate) async fn power_ctrl(
     service
         .power_ctrl(target, action)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(state, &mut service, &err))?;
 
-    let device = service
+    let pinged = service
         .scoped(CommScope::Reping)
         .ping_device(target)
-        .await
-        .map_err(|err| err.to_string())?;
+        .await;
+    let device = pinged.map_err(|err| note_link_error(state, &mut service, &err))?;
 
     // `StartRelayAutoLockTimer()` — 조작이 끝나면 유효창이 다시 15초가 된다. 그 사이 직접 잠갔으면 그대로 둔다.
     if let Some(device) = &device {
@@ -249,13 +250,13 @@ async fn device_error_clear_inner(
     service
         .error_clear(target)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(state, &mut service, &err))?;
 
-    let device = service
+    let pinged = service
         .scoped(CommScope::Reping)
         .ping_device(target)
-        .await
-        .map_err(|err| err.to_string())?;
+        .await;
+    let device = pinged.map_err(|err| note_link_error(state, &mut service, &err))?;
 
     Ok(device.map(|device| apply_manual_reply(state, device)))
 }

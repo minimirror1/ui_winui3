@@ -17,11 +17,12 @@ use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{Emitter, State};
 use ts_rs::TS;
 
 use acc_core::settings::update_and_save;
 use acc_xbee::port::list_ports;
+use acc_xbee::{is_link_lost, SerialError};
 
 use crate::commands::device::{new_service, LiveService};
 use crate::events::{SERIAL_CONNECTION_CHANGED, SERIAL_LINK_LOST};
@@ -244,9 +245,26 @@ pub(crate) fn status_from(serial: &crate::state::SerialConnectionState) -> Seria
     }
 }
 
-/// The shared tail of `serial_disconnect` and a status-poll tick that just found the peer gone
-/// (`polling::AppDeviceStatusPingSink::ping`, Issue #7): stand the held session down, flip
-/// `serial.connected`, and tell the frontend — `serial_disconnect`'s own `SerialConnectionStatus`
+/// For the error path of a command that used the port: a failed read or write means the peer is
+/// gone, so the session is torn down as a status poll would. Returns the command's error message.
+///
+/// `service` is the guard the command already holds. Releasing it first and locking again could
+/// close a newer session that a reconnect opened in between.
+pub(crate) fn note_link_error(
+    state: &AppState,
+    service: &mut LiveService<'_>,
+    err: &SerialError,
+) -> String {
+    if is_link_lost(err) && service.is_open() {
+        handle_link_lost(state, service);
+    }
+    err.to_string()
+}
+
+/// The shared tail of `serial_disconnect` and a command or status-poll tick that just found the
+/// peer gone (`note_link_error`, `polling::AppDeviceStatusPingSink::ping`, Issue #7): stand the
+/// held session down, flip `serial.connected`, and tell the frontend —
+/// `serial_disconnect`'s own `SerialConnectionStatus`
 /// return value already does the first two for a user-initiated disconnect, but nothing was
 /// emitting the event this frontend listener needs for the *unexpected* case, since the port
 /// never told the Rust side the peer vanished.
@@ -255,7 +273,6 @@ pub(crate) fn status_from(serial: &crate::state::SerialConnectionState) -> Seria
 /// holds — and tears down through it rather than locking `AppState::live_serial` again, which
 /// would deadlock (see [`LiveService::disconnect`]).
 pub(crate) fn handle_link_lost(
-    app: &AppHandle,
     state: &AppState,
     service: &mut LiveService<'_>,
 ) -> SerialConnectionStatus {
@@ -269,9 +286,62 @@ pub(crate) fn handle_link_lost(
     };
 
     crate::lan_web::connection_changed(state);
-    let _ = app.emit(SERIAL_CONNECTION_CHANGED, status.clone());
-    let _ = app.emit(SERIAL_LINK_LOST, ());
+    if let Some(app) = state.app_handle.get() {
+        let _ = app.emit(SERIAL_CONNECTION_CHANGED, status.clone());
+        let _ = app.emit(SERIAL_LINK_LOST, ());
+    }
     status
+}
+
+#[cfg(test)]
+mod link_loss_tests {
+    use super::*;
+    use crate::commands::device::live_service;
+    use acc_lan_web::host::HostEvent;
+
+    /// A connected virtual-mode state.
+    fn connected(dir: &tempfile::TempDir) -> AppState {
+        let state = AppState::new(dir.path().into());
+        let mut serial = state.serial.lock().unwrap();
+        serial.virtual_mode = true;
+        serial.connected = true;
+        drop(serial);
+        state
+    }
+
+    #[tokio::test]
+    async fn a_link_error_closes_the_session_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = connected(&dir);
+        let mut service = live_service(&state).await.unwrap();
+        let mut events = state.lan_events.subscribe();
+        let lost = SerialError::Write(std::io::Error::other("peer gone"));
+
+        note_link_error(&state, &mut service, &lost);
+        assert!(!service.is_open());
+        assert!(!state.serial.lock().unwrap().connected);
+        assert!(matches!(events.try_recv(), Ok(HostEvent::Connection(_))));
+
+        note_link_error(&state, &mut service, &lost);
+        assert!(events.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn an_open_error_is_not_a_link_loss() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = connected(&dir);
+        let mut service = live_service(&state).await.unwrap();
+        let mut events = state.lan_events.subscribe();
+        let refused = new_service(&state, false, "no-such-port", 115_200)
+            .err()
+            .expect("the open fails");
+        assert!(matches!(refused, SerialError::Open { .. }));
+
+        note_link_error(&state, &mut service, &refused);
+        assert!(service.is_open());
+        assert!(state.serial.lock().unwrap().connected);
+        assert!(events.try_recv().is_err());
+    }
 }
 
 #[cfg(all(test, not(windows)))]

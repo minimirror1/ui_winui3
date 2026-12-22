@@ -117,6 +117,40 @@ fn connect_disconnect_and_link_loss_are_logged() {
 }
 
 #[test]
+fn manual_commands_report_link_loss() {
+    let device = code("src/commands/device.rs");
+    let power = code("src/commands/power.rs");
+    // (file, function, the port calls it makes)
+    for (file, signature, calls) in [
+        (&device, "pub(crate) async fn scan(", 1),
+        (&device, "pub(crate) async fn ping(", 1),
+        (&device, "async fn device_roster_adopt_inner(", 1),
+        (&device, "pub(crate) async fn motion_control(", 2),
+        (&power, "pub(crate) async fn power_ctrl(", 2),
+        (&power, "async fn device_error_clear_inner(", 2),
+    ] {
+        let body = function(file, signature);
+        let sent: usize = [".ping_device(", ".motion_ctrl(", ".power_ctrl(", ".error_clear("]
+            .iter()
+            .map(|call| body.matches(call).count())
+            .sum();
+        assert_eq!(sent, calls, "`{signature}`: port calls");
+        assert_eq!(
+            body.matches("note_link_error(").count(),
+            calls,
+            "`{signature}`: every port call reports its error"
+        );
+    }
+
+    let serial = code("src/commands/serial.rs");
+    let note = function(&serial, "pub(crate) fn note_link_error(");
+    assert!(note.contains("is_link_lost(err) && service.is_open()"));
+    assert!(note.contains("handle_link_lost(state, service)"));
+    // Unit tests leave the handle unset, so only this notices if the app stops setting it.
+    assert!(code("src/lib.rs").contains("state.app_handle.set(app.handle().clone())"));
+}
+
+#[test]
 fn link_loss_emits_its_own_event() {
     let name = "\"serial://link-lost\"";
     assert!(code("src/events.rs").contains(&format!("SERIAL_LINK_LOST: &str = {name}")));

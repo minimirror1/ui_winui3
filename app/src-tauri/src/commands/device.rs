@@ -44,6 +44,7 @@ use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
 
+use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
@@ -504,6 +505,11 @@ impl DerefMut for LiveService<'_> {
 }
 
 impl LiveService<'_> {
+    /// `false` once [`LiveService::disconnect`] has run; the service must not be used after that.
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.service().is_some()
+    }
+
     /// `SerialSession::disconnect` through the guard this already holds, for a caller that just
     /// learned the link is gone (`commands::serial::handle_link_lost`). Locking `live_serial`
     /// again here — the way `serial_disconnect` does when it has no guard yet — would deadlock:
@@ -534,7 +540,7 @@ pub(crate) async fn ping(state: &AppState, device_id: i32) -> Result<Option<Devi
     let device = service
         .ping_device(device_id)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(state, &mut service, &err))?;
 
     Ok(device.map(|device| apply_manual_reply(state, device)))
 }
@@ -616,7 +622,7 @@ async fn device_roster_adopt_inner(
     let device = service
         .ping_device(device_id)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
 
     let adopted = device.map(|found| adopt_reply(&state, found));
     if adopted.is_some() {
@@ -755,7 +761,7 @@ pub(crate) async fn scan(
                     error = %err,
                     "scan failed"
                 );
-                return Err(err.to_string());
+                return Err(note_link_error(state, &mut service, &err));
             }
         };
         match &device {
@@ -1042,13 +1048,13 @@ pub(crate) async fn motion_control(
     let delivered = service
         .motion_ctrl(device_id, action, time_seconds)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(state, &mut service, &err))?;
 
-    let device = service
+    let pinged = service
         .scoped(CommScope::Reping)
         .ping_device(device_id)
-        .await
-        .map_err(|err| err.to_string())?;
+        .await;
+    let device = pinged.map_err(|err| note_link_error(state, &mut service, &err))?;
 
     Ok((delivered, device.map(|device| apply_ping_reply(state, device))))
 }

@@ -68,6 +68,7 @@ pub fn run() {
             // command invocation, so they hold the `Arc`s directly instead of reaching for
             // `State<AppState>` on every tick.
             let taps = state.traffic.clone();
+            let _ = state.app_handle.set(app.handle().clone());
             app.manage(state);
             // Here, not in the screen: an upload session goes on while the user is on another tab.
             app.manage(commands::wallpaper_phone::WallpaperPhone::new(

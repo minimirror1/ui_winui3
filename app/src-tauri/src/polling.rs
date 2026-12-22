@@ -79,7 +79,7 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
                     // telling the frontend, so ACC kept showing "connected" forever. This does the
                     // teardown + emit; the device itself was not shown to be silent.
                     tracing::warn!(error = %err, "status poll: link lost, disconnecting");
-                    handle_link_lost(&app, &state, &mut service);
+                    handle_link_lost(&state, &mut service);
                     Ok(PingResult::NotSent)
                 }
                 other => other.map(|pong| match pong {
