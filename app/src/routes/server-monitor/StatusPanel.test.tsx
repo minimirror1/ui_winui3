@@ -13,6 +13,17 @@ const BASE: BackendTrafficStatusDto = {
   lastErrorMessage: null,
 };
 
+describe("StatusPanel — label/value hierarchy", () => {
+  it("mutes the labels and keeps the values stronger", () => {
+    render(<StatusPanel status={BASE} />);
+
+    const label = screen.getByText("연결 상태");
+    expect(label).toHaveClass("text-muted-foreground");
+    expect(label).not.toHaveClass("font-semibold");
+    expect(label.nextElementSibling).toHaveClass("font-medium");
+  });
+});
+
 describe("StatusPanel — latest error (GUI review, polish P2)", () => {
   it("shows '-' when there has been no error", () => {
     render(<StatusPanel status={BASE} />);

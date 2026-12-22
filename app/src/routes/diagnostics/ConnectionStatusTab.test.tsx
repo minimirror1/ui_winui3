@@ -68,18 +68,27 @@ describe("ConnectionStatusTab", () => {
   it("shows the server status as 오프라인/온라인 text, not colour alone", async () => {
     renderTab();
     await flushIpc();
-    // Both the status panel (serverMonitorStore) and the online/offline line (trafficStore) read
-    // from the same `backend://traffic-changed` event in production, so they agree here too.
-    expect(screen.getAllByText("오프라인")).toHaveLength(2);
+    // One labelled row only: `trafficStore.serverOnline` is the same field of the same event.
+    expect(screen.getAllByText("오프라인")).toHaveLength(1);
+    expect(screen.getByText("연결 상태").nextElementSibling).toHaveTextContent("오프라인");
 
     act(() => {
-      useTrafficStore.setState({ ...IDLE_TRAFFIC, serverOnline: true });
       useServerMonitorStore.setState((state) => ({
         status: { ...state.status, isServerOnline: true },
       }));
     });
 
-    expect(screen.getAllByText("온라인")).toHaveLength(2);
+    expect(screen.getAllByText("온라인")).toHaveLength(1);
+    expect(screen.getByText("연결 상태").nextElementSibling).toHaveTextContent("온라인");
+  });
+
+  it("puts the serial and server sections on the card surface", async () => {
+    renderTab();
+    await flushIpc();
+
+    for (const name of ["시리얼", "서버"]) {
+      expect(screen.getByRole("heading", { name }).closest("section")).toHaveClass("bg-card", "shadow-surface");
+    }
   });
 
   it("renders the time-sync card", async () => {

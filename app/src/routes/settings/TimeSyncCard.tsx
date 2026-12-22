@@ -78,7 +78,7 @@ export function TimeSyncCard({ timeZoneId }: { timeZoneId: string }) {
   );
 
   return (
-    <div className="space-y-2 rounded-md border border-border p-3">
+    <div className="space-y-2 rounded-lg border border-border bg-card p-4 shadow-surface">
       <div className="flex items-center justify-between gap-4">
         <h3 className="text-sm font-medium">{t("TimeSync_Header.Header")}</h3>
       </div>

@@ -26,7 +26,6 @@ export function ConnectionStatusTab() {
   const serialTxActive = useTrafficStore((state) => state.serialTxActive);
 
   const serverStatus = useServerMonitorStore((state) => state.status);
-  const serverOnline = useTrafficStore((state) => state.serverOnline);
   const serverUplinkActive = useTrafficStore((state) => state.serverUplinkActive);
   const serverDownlinkActive = useTrafficStore((state) => state.serverDownlinkActive);
 
@@ -38,9 +37,9 @@ export function ConnectionStatusTab() {
 
   return (
     <div className="max-w-3xl space-y-6">
-      <section className="space-y-3 rounded-lg border border-border p-4">
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-surface">
         <h2 className="text-sm font-semibold">{t("Diagnostics_Serial_Header")}</h2>
-        <p className="text-sm">{serialStatusText}</p>
+        <p className="text-sm font-medium">{serialStatusText}</p>
         <div className="flex items-center gap-4">
           <ActivityDot
             testId="connection-status-serial-rx"
@@ -62,12 +61,9 @@ export function ConnectionStatusTab() {
         </Button>
       </section>
 
-      <section className="space-y-3 rounded-lg border border-border p-4">
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-surface">
         <h2 className="text-sm font-semibold">{t("Diagnostics_Server_Header")}</h2>
         <StatusPanel status={serverStatus} />
-        <p className="text-sm">
-          {serverOnline ? t("ServerMonitor_Status_Online") : t("ServerMonitor_Status_Offline")}
-        </p>
         <div className="flex items-center gap-4">
           <ActivityDot
             testId="connection-status-server-uplink"

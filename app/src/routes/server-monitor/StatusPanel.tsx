@@ -39,8 +39,8 @@ export function StatusPanel({ status }: { status: BackendTrafficStatusDto }) {
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
       {rows.map((row) => (
         <div key={row.label} className="contents">
-          <dt className="font-semibold">{row.label}</dt>
-          <dd className="wrap-anywhere" title={row.title}>
+          <dt className="text-muted-foreground">{row.label}</dt>
+          <dd className="font-medium wrap-anywhere" title={row.title}>
             {row.value}
           </dd>
         </div>
