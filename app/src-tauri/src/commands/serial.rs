@@ -24,7 +24,7 @@ use acc_core::settings::update_and_save;
 use acc_xbee::port::list_ports;
 
 use crate::commands::device::{new_service, LiveService};
-use crate::events::SERIAL_CONNECTION_CHANGED;
+use crate::events::{SERIAL_CONNECTION_CHANGED, SERIAL_LINK_LOST};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -270,6 +270,7 @@ pub(crate) fn handle_link_lost(
 
     crate::lan_web::connection_changed(state);
     let _ = app.emit(SERIAL_CONNECTION_CHANGED, status.clone());
+    let _ = app.emit(SERIAL_LINK_LOST, ());
     status
 }
 

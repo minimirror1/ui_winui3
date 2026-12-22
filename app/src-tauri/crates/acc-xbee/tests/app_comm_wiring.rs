@@ -117,6 +117,24 @@ fn connect_disconnect_and_link_loss_are_logged() {
 }
 
 #[test]
+fn link_loss_emits_its_own_event() {
+    let name = "\"serial://link-lost\"";
+    assert!(code("src/events.rs").contains(&format!("SERIAL_LINK_LOST: &str = {name}")));
+    assert!(code("../src/ipc/events.ts").contains(&format!("SERIAL_LINK_LOST_EVENT = {name}")));
+
+    // The frontend's auto-reconnect starts on it, so no user's or phone's disconnect may send it.
+    let serial = code("src/commands/serial.rs");
+    assert_eq!(serial.matches("emit(SERIAL_LINK_LOST").count(), 1);
+    assert!(!code("src/lan_web.rs").contains("SERIAL_LINK_LOST"));
+
+    // `connection-changed` cancels a pending retry, so it has to arrive first.
+    let lost = function(&serial, "pub(crate) fn handle_link_lost(");
+    let changed = lost.find("emit(SERIAL_CONNECTION_CHANGED").expect("connection-changed");
+    let link_lost = lost.find("emit(SERIAL_LINK_LOST").expect("link-lost");
+    assert!(changed < link_lost);
+}
+
+#[test]
 fn the_operating_hours_range_send_and_the_scheduler_send_are_summarised() {
     let ops = code("src/commands/ops.rs");
     let range = function(&ops, "async fn send_schedule_to_device_range_reporting(");

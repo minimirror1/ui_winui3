@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./shell/AppShell";
 import { LegacyImportDialog } from "./shell/LegacyImportDialog";
 import { useApplyTheme } from "./shell/useApplyTheme";
+import { useAutoReconnect } from "./shell/useAutoReconnect";
 import { useBackendApiKeyBoot } from "./shell/useBackendApiKeyBoot";
 import { useBackendServices } from "./shell/useBackendServices";
 import { useBootLanguage } from "./shell/useBootLanguage";
@@ -44,6 +45,7 @@ export default function App() {
   useBootLanguage();
   useGlobalErrorHooks();
   useConnectionEvents();
+  useAutoReconnect();
   useLanWebEvents();
   const { promptOpen, checked: apiKeyChecked, dismiss } = useBackendApiKeyBoot();
   useBackendServices();

@@ -11,6 +11,10 @@ pub const DEVICE_SCAN_LOG: &str = "device://scan-log";
 pub const SERIAL_TRAFFIC: &str = "serial://traffic";
 pub const SERIAL_COMRAW: &str = "serial://comraw";
 pub const SERIAL_CONNECTION_CHANGED: &str = "serial://connection-changed";
+/// Emitted only when a status-poll tick finds the serial peer gone, after
+/// [`SERIAL_CONNECTION_CHANGED`] (which the LAN web's 연결 끊기 sends too); no payload. The
+/// frontend's auto-reconnect starts on it — see `useAutoReconnect`.
+pub const SERIAL_LINK_LOST: &str = "serial://link-lost";
 pub const BACKEND_TRAFFIC_CHANGED: &str = "backend://traffic-changed";
 pub const BACKEND_POWER_COMMAND: &str = "backend://power-command";
 pub const TIME_SYNC_STATUS: &str = "time://sync-status";

@@ -4,6 +4,7 @@ import { getAppSettings } from "@/ipc/settings";
 import { resolveAutoConnectPort } from "@/lib/autoConnect";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
+import { startAutoReconnect } from "./useAutoReconnect";
 
 /**
  * Port of `SettingsViewModel`'s boot sequence (~304, 486-546): once settings load, auto-connect
@@ -16,9 +17,8 @@ import { useDeviceStore } from "@/stores/deviceStore";
  * Runs once per app session: no Tauri backend, a disabled toggle, virtual mode, or a last port
  * that is neither currently enumerated nor an existing custom device path (`/dev/...`,
  * `/tmp/...` — a symlink to a pty never shows up in `availablePorts`) all leave this silent, same
- * spirit as `useBackendApiKeyBoot`. A connect failure also skips the scan, since
- * `ConnectIfDisconnectedCoreAsync`'s catch block never reaches its own `ScanConfiguredRangeAsync`
- * call either.
+ * spirit as `useBackendApiKeyBoot`. A missing port or a connect failure hands over to
+ * `useAutoReconnect`'s retry, which drops itself if the toggle or virtual mode was the reason.
  */
 export function useLastPortAutoConnect() {
   const started = useRef(false);
@@ -49,6 +49,7 @@ export function useLastPortAutoConnect() {
       });
 
       if (!resolved) {
+        startAutoReconnect();
         return;
       }
 
@@ -57,6 +58,7 @@ export function useLastPortAutoConnect() {
         .connect(resolved.port, settings.lastBaudRate || 115_200, false);
 
       if (!status?.connected) {
+        startAutoReconnect();
         return;
       }
 

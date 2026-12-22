@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { getAppSettings } from "@/ipc/settings";
 import { listSerialPorts, serialConnect, serialPortPathExists } from "@/ipc/serial";
@@ -8,6 +8,7 @@ import { connectionInitialState, useConnectionStore } from "@/stores/connectionS
 import { useDeviceStore } from "@/stores/deviceStore";
 import { useToastStore } from "@/stores/toastStore";
 import type { AppSettingsDto } from "@/ipc/AppSettingsDto";
+import { stopAutoReconnect } from "./useAutoReconnect";
 import { useLastPortAutoConnect } from "./useLastPortAutoConnect";
 
 vi.mock("@/ipc/settings", () => ({
@@ -61,6 +62,11 @@ function settings(overrides: Partial<AppSettingsDto>): AppSettingsDto {
 }
 
 describe("useLastPortAutoConnect", () => {
+  afterEach(() => {
+    stopAutoReconnect();
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     useConnectionStore.setState(connectionInitialState);
     useDeviceStore.setState({ devices: {}, order: [], isScanning: false, scanProgress: null });
@@ -206,6 +212,41 @@ describe("useLastPortAutoConnect", () => {
 
     expect(serialConnectMock).not.toHaveBeenCalled();
     expect(deviceScanMock).not.toHaveBeenCalled();
+  });
+
+  it("hands over to the retry when the port is missing at boot", async () => {
+    vi.useFakeTimers();
+    getAppSettingsMock.mockResolvedValue(settings({}));
+    listSerialPortsMock.mockResolvedValue([]);
+    serialConnectMock.mockResolvedValue({ connected: true, port: "COM3", baudRate: 115_200, virtualMode: false });
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
+
+    renderHook(() => useLastPortAutoConnect());
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(serialConnectMock).not.toHaveBeenCalled();
+
+    listSerialPortsMock.mockResolvedValue(["COM3"]);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(serialConnectMock).toHaveBeenCalledTimes(1);
+    expect(deviceScanMock).toHaveBeenCalledTimes(1);
+    expect(deviceScanMock).toHaveBeenCalledWith(1, 10);
+  });
+
+  it("hands over to the retry when the boot connect fails", async () => {
+    vi.useFakeTimers();
+    getAppSettingsMock.mockResolvedValue(settings({}));
+    listSerialPortsMock.mockResolvedValue(["COM3"]);
+    serialConnectMock
+      .mockRejectedValueOnce(new Error("port busy"))
+      .mockResolvedValue({ connected: true, port: "COM3", baudRate: 115_200, virtualMode: false });
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
+
+    renderHook(() => useLastPortAutoConnect());
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(serialConnectMock).toHaveBeenCalledTimes(2);
+    expect(deviceScanMock).toHaveBeenCalledTimes(1);
   });
 
   it("stays silent when there is no Tauri backend to answer the settings load", async () => {

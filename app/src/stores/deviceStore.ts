@@ -31,7 +31,7 @@ export interface ScanLogEntry {
   elapsedMs: number;
 }
 
-/** `"boot"` from `useLastPortAutoConnect`, `"manual"` from the dashboard's `장치 검색` button (the default). */
+/** `"boot"` from the auto-connect hooks, `"manual"` from the dashboard's `장치 검색` button (the default). */
 export type ScanTrigger = "boot" | "manual";
 
 /** What the scan dialog's auto-close effect and the missing-device compare (Stage B) key off. */
