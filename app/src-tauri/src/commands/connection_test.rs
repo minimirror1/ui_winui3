@@ -18,7 +18,7 @@ use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
-use crate::commands::backend::{build_config, traffic_tap};
+use crate::commands::backend::{build_config, config_with_key, traffic_tap};
 use crate::events::BACKEND_CONNECTION_TEST_STEP;
 use crate::state::AppState;
 
@@ -323,8 +323,13 @@ pub(crate) async fn run(
             .backend_settings
             .lock()
             .expect("backend settings mutex poisoned");
+        // A pasted key stands in for the stored one, so it can be tested even if that is unreadable.
+        let saved = match overrides.as_ref().and_then(|o| o.api_key.clone()) {
+            Some(key) => config_with_key(&settings, key),
+            None => build_config(&settings, &state.api_key_store)?,
+        };
         (
-            apply_overrides(build_config(&settings, &state.api_key_store), overrides),
+            apply_overrides(saved, overrides),
             settings.store_country_code.clone(),
             settings.store_id.clone(),
             settings.pc_id.clone(),

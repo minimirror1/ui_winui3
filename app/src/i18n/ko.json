@@ -1093,6 +1093,7 @@
   "BackendError_ApiKeyStore": "API 키를 안전하게 저장하거나 읽지 못했습니다. 앱을 다시 시작한 뒤 다시 시도해 보십시오.",
   "BackendError_SaveFailed": "설정을 저장하지 못했습니다. 디스크 공간과 폴더 권한을 확인해 주십시오.",
   "BackendError_FileSystem": "파일이나 폴더 작업을 마치지 못했습니다. 폴더 권한과 디스크 공간을 확인하고 다시 시도해 보십시오.",
+  "BackendServices_StartFailed": "백그라운드 서비스를 시작하지 못했습니다. 서버 동기화, 원격 전원 제어, 날짜별 예외 적용이 멈춘 상태입니다. 앱을 다시 시작해 보십시오.",
   "StartupNotice_SettingsReset": "설정 파일({{name}})이 손상되었거나 읽을 수 없어 기본값으로 시작했습니다. 원래 파일은 {{backupPath}}에 백업했습니다.",
   "StartupNotice_SettingsResetNoBackup": "설정 파일({{name}})이 손상되었거나 읽을 수 없어 기본값으로 시작했습니다. 백업하지 못해 원래 파일이 {{file}}에 그대로 있습니다.",
   "Connection_Lost_Toast": "장치 연결이 끊겼습니다",

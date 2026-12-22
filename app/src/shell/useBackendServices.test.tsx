@@ -1,11 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import { hasTauriBackend } from "@/ipc/app";
 import { backendTasksSetAllowed } from "@/ipc/backend";
 import { backendSettingsInitialState, useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useToastStore } from "@/stores/toastStore";
 import { useBackendServices } from "./useBackendServices";
 
 vi.mock("@/ipc/backend", () => ({
   backendTasksSetAllowed: vi.fn(),
+}));
+
+vi.mock("@/ipc/app", () => ({
+  hasTauriBackend: vi.fn(),
 }));
 
 const setAllowed = vi.mocked(backendTasksSetAllowed);
@@ -54,15 +60,71 @@ describe("useBackendServices", () => {
     expect(setAllowed).toHaveBeenCalledTimes(1);
   });
 
-  it("swallows a rejected start — no Tauri backend in tests or web preview", async () => {
-    setAllowed.mockRejectedValue(new Error("no tauri backend"));
-    useBackendSettingsStore.setState({ backendTasksAllowed: true });
-
-    renderHook(() => useBackendServices());
-    await act(async () => {
-      await Promise.resolve();
+  describe("a rejected start", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.mocked(hasTauriBackend).mockReturnValue(true);
+      setAllowed.mockRejectedValue("credential store error");
+      useBackendSettingsStore.setState({ backendTasksAllowed: true });
+      useToastStore.setState({ toasts: [] });
     });
 
-    expect(setAllowed).toHaveBeenCalledWith(true);
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    it("retries a rejected start", async () => {
+      setAllowed.mockRejectedValueOnce("busy").mockResolvedValue(3);
+      renderHook(() => useBackendServices());
+
+      await wait(4_999);
+      expect(setAllowed).toHaveBeenCalledTimes(1);
+
+      await wait(1);
+      expect(setAllowed).toHaveBeenCalledTimes(2);
+
+      await wait(80_000);
+      expect(setAllowed).toHaveBeenCalledTimes(2);
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
+
+    it("warns once after the last retry", async () => {
+      renderHook(() => useBackendServices());
+
+      await wait(5_000);
+      await wait(15_000);
+      await wait(59_999);
+      expect(setAllowed).toHaveBeenCalledTimes(3);
+      expect(useToastStore.getState().toasts).toEqual([]);
+
+      await wait(1);
+      await wait(600_000);
+      expect(setAllowed).toHaveBeenCalledTimes(4);
+      expect(useToastStore.getState().toasts).toEqual([
+        expect.objectContaining({ variant: "warning", persistent: true, detail: "credential store error" }),
+      ]);
+    });
+
+    it("stays quiet without Tauri", async () => {
+      vi.mocked(hasTauriBackend).mockReturnValue(false);
+      renderHook(() => useBackendServices());
+
+      await wait(600_000);
+
+      expect(setAllowed).toHaveBeenCalledTimes(1);
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
+
+    it("drops the pending retry on unmount", async () => {
+      const { unmount } = renderHook(() => useBackendServices());
+      await wait(0);
+
+      unmount();
+      await wait(600_000);
+
+      expect(setAllowed).toHaveBeenCalledTimes(1);
+    });
   });
 });

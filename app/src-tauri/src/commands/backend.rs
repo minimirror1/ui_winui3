@@ -369,7 +369,18 @@ async fn backend_save_settings_inner(
         });
     }
 
-    let client = catalog_client_with(&state, build_config(&core_settings, &state.api_key_store))?;
+    let config = match build_config(&core_settings, &state.api_key_store) {
+        Ok(config) => config,
+        // The local save above stands, so only the PC sync is reported as failed.
+        Err(err) => {
+            return Ok(BackendSaveResultDto {
+                settings: BackendSettingsDto::from(&core_settings),
+                pc_sync_ok: Some(false),
+                pc_sync_message: Some(err),
+            });
+        }
+    };
+    let client = catalog_client_with(&state, config)?;
     let result = client
         .update_pc_metadata(
             &core_settings.store_id,
@@ -507,8 +518,21 @@ pub(crate) fn traffic_tap(state: &AppState) -> Option<Arc<dyn TrafficTap>> {
 /// `BackendConfig` for the catalog client — the API key is read fresh from the credential store
 /// on every call and never cached in `AppState`, so it never outlives the single exchange it
 /// authenticates. `commands/ops.rs` reuses this rather than building its own `BackendConfig`.
-pub(crate) fn build_config(settings: &BackendSettings, api_keys: &impl ApiKeyStore) -> BackendConfig {
-    let api_key = api_keys.load().unwrap_or_default();
+///
+/// `Err` when the store cannot be read. No stored key is not an error: the key is then `""`.
+pub(crate) fn build_config(
+    settings: &BackendSettings,
+    api_keys: &impl ApiKeyStore,
+) -> Result<BackendConfig, String> {
+    let api_key = api_keys.load().map_err(|err| {
+        tracing::warn!("could not read the backend API key: {err}");
+        err.to_string()
+    })?;
+    Ok(config_with_key(settings, api_key))
+}
+
+/// [`build_config`] with a key the caller already holds.
+pub(crate) fn config_with_key(settings: &BackendSettings, api_key: String) -> BackendConfig {
     BackendConfig {
         is_backend_sync_enabled: settings.is_sync_enabled,
         base_url: settings.base_url.clone(),
@@ -530,7 +554,7 @@ pub(crate) fn catalog_client(
             .backend_settings
             .lock()
             .expect("backend settings mutex poisoned");
-        build_config(&settings, &state.api_key_store)
+        build_config(&settings, &state.api_key_store)?
     };
     catalog_client_with(state, config)
 }

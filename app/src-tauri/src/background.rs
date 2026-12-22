@@ -42,6 +42,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use acc_backend::config::BackendConfig;
 use acc_backend::dashboard_sync::BackendDashboardSyncService;
 use acc_backend::http::{BoxFuture, ReqwestTransport};
 use acc_backend::services::{CancellationToken, ServiceTask, TaskSpawner};
@@ -214,19 +215,31 @@ where
 /// `StartBackendServices()` — builds the three services and hands them to the supervisor.
 ///
 /// Returns how many tasks actually started: `3` when the gate is open, `0` when it is shut
-/// (§10-10) or when a start is already in effect. `Err` only when the HTTP client itself cannot
-/// be constructed, in which case nothing started — the supervisor is never left half-up.
+/// (§10-10) or when a start is already in effect. `Err` when the API key cannot be read or the
+/// HTTP client cannot be constructed, in which case nothing started — the supervisor is never left
+/// half-up.
 pub fn start_backend_services(app: &AppHandle, boot_gate_allowed: bool) -> Result<usize, String> {
-    let state = app.state::<AppState>();
+    let config = current_config(&app.state::<AppState>())?;
+    start_with_config(app, boot_gate_allowed, config)
+}
 
-    // The API key comes out of the platform credential store here, not from the caller.
-    let config = {
-        let settings = state
-            .backend_settings
-            .lock()
-            .expect("backend settings mutex poisoned");
-        build_config(&settings, &state.api_key_store)
-    };
+/// The saved settings plus the API key, which comes out of the platform credential store here, not
+/// from the caller.
+fn current_config(state: &AppState) -> Result<BackendConfig, String> {
+    let settings = state
+        .backend_settings
+        .lock()
+        .expect("backend settings mutex poisoned");
+    build_config(&settings, &state.api_key_store)
+}
+
+/// [`start_backend_services`] on a config already read.
+fn start_with_config(
+    app: &AppHandle,
+    boot_gate_allowed: bool,
+    config: BackendConfig,
+) -> Result<usize, String> {
+    let state = app.state::<AppState>();
 
     // Ask before building: a shut gate must not even construct a client.
     if !acc_backend::backend_tasks_allowed(boot_gate_allowed, &config) {
@@ -295,7 +308,7 @@ pub fn stop_backend_services(app: &AppHandle) {
 ///
 /// A no-op when nothing is running — a save made before the boot gate opens (`docs/architecture.md`
 /// §9 item 5 / §10 item 10) still cannot start the services behind `useBackendServices`'s back, it
-/// only takes effect the next time that gate opens. [`start_backend_services`] re-checks the §10-10
+/// only takes effect the next time that gate opens. The start re-checks the §10-10
 /// API-key gate on the way back up, so this restart can legitimately start nothing (e.g. the key
 /// was cleared while the loops were running).
 pub fn restart_backend_services_if_running(app: &AppHandle) {
@@ -311,8 +324,30 @@ pub fn restart_backend_services_if_running(app: &AppHandle) {
         return;
     }
 
-    stop_backend_services(app);
-    let _ = start_backend_services(app, true);
+    restart_on_fresh_config(
+        || current_config(&app.state::<AppState>()),
+        || stop_backend_services(app),
+        |config| {
+            if let Err(err) = start_with_config(app, true, config) {
+                tracing::warn!("backend services did not restart: {err}");
+            }
+        },
+    );
+}
+
+/// Reads before it stops: if the read fails, the running services stay up on their old config.
+fn restart_on_fresh_config(
+    read: impl FnOnce() -> Result<BackendConfig, String>,
+    stop: impl FnOnce(),
+    start: impl FnOnce(BackendConfig),
+) {
+    match read() {
+        Ok(config) => {
+            stop();
+            start(config);
+        }
+        Err(err) => tracing::warn!("backend services keep running on their old settings: {err}"),
+    }
 }
 
 /// `NetworkTimeService.Start(TimeSpan.FromHours(1))` — architecture §9 item 1.
@@ -378,7 +413,48 @@ fn backend_tasks_set_allowed_inner(app: AppHandle, allowed: bool) -> Result<usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acc_core::secret::{ApiKeyError, ApiKeyStore, MemoryApiKeyStore};
+    use acc_core::settings::BackendSettings;
     use std::cell::Cell;
+
+    /// A credential store that refuses every call.
+    struct UnreadableStore;
+
+    impl ApiKeyStore for UnreadableStore {
+        fn load(&self) -> Result<String, ApiKeyError> {
+            Err(ApiKeyError::Unavailable)
+        }
+
+        fn save(&self, _: &str) -> Result<(), ApiKeyError> {
+            Err(ApiKeyError::Unavailable)
+        }
+    }
+
+    /// Runs a restart over `store`, returning whether it stopped and the key it started on.
+    fn restart_over(store: &impl ApiKeyStore) -> (bool, Option<String>) {
+        let stopped = Cell::new(false);
+        let mut started_on = None;
+        restart_on_fresh_config(
+            || build_config(&BackendSettings::default(), store),
+            || stopped.set(true),
+            |config| started_on = Some(config.api_key),
+        );
+        (stopped.get(), started_on)
+    }
+
+    #[test]
+    fn a_failed_key_read_keeps_running_services() {
+        assert_eq!(restart_over(&UnreadableStore), (false, None));
+    }
+
+    #[test]
+    fn a_missing_key_is_not_a_read_failure() {
+        // The restart goes ahead; the start's own gate then refuses the empty key.
+        assert_eq!(
+            restart_over(&MemoryApiKeyStore::new()),
+            (true, Some(String::new()))
+        );
+    }
 
     /// Runs `confirm_power` over a port that never confirms a frame, counting the sends.
     async fn undelivered(

@@ -1093,6 +1093,7 @@
   "BackendError_ApiKeyStore": "Couldn't store or read the API key securely. Restart the app and try again.",
   "BackendError_SaveFailed": "Couldn't save the settings. Check disk space and folder permissions.",
   "BackendError_FileSystem": "Couldn't finish the file or folder operation. Check folder permissions and disk space, then try again.",
+  "BackendServices_StartFailed": "Couldn't start the background services. Server sync, remote power control and date exceptions are not running. Restart the app.",
   "StartupNotice_SettingsReset": "The settings file ({{name}}) was damaged or unreadable, so the app started with default settings. The original was backed up to {{backupPath}}.",
   "StartupNotice_SettingsResetNoBackup": "The settings file ({{name}}) was damaged or unreadable, so the app started with default settings. It could not be backed up and is still at {{file}}.",
   "Connection_Lost_Toast": "Device connection lost",

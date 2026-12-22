@@ -1,6 +1,12 @@
 import { useEffect } from "react";
+import i18n from "@/i18n";
+import { hasTauriBackend } from "@/ipc/app";
 import { backendTasksSetAllowed } from "@/ipc/backend";
 import { useBackendSettingsStore } from "@/stores/backendSettingsStore";
+import { useToastStore } from "@/stores/toastStore";
+
+/** Waits before each retry of a failed start. */
+const RETRY_DELAYS_MS = [5_000, 15_000, 60_000];
 
 /**
  * Step 7 of `App.xaml.cs:27-63` — `StartBackendServices()`, once the boot gate has settled.
@@ -27,10 +33,29 @@ export function useBackendServices() {
       return;
     }
 
-    backendTasksSetAllowed(true).catch(() => {
-      // No Tauri backend (tests / web preview), or the HTTP client could not be built. Either
-      // way the services are down and there is nothing for the UI to show — WinUI's
-      // `StartBackendServices()` is equally silent.
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const start = (retries: number) => {
+      backendTasksSetAllowed(true).catch((error: unknown) => {
+        // Without a Tauri backend (tests / web preview) there are no services to start.
+        if (cancelled || !hasTauriBackend()) {
+          return;
+        }
+        if (retries < RETRY_DELAYS_MS.length) {
+          timer = setTimeout(() => start(retries + 1), RETRY_DELAYS_MS[retries]);
+          return;
+        }
+        useToastStore.getState().show(i18n.t("BackendServices_StartFailed"), {
+          variant: "warning",
+          persistent: true,
+          detail: String(error),
+        });
+      });
+    };
+    start(0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [allowed]);
 }

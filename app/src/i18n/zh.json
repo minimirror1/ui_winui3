@@ -1088,6 +1088,7 @@
   "BackendError_ApiKeyStore": "无法安全地存储或读取 API 密钥。请重启应用后重试。",
   "BackendError_SaveFailed": "无法保存设置。请检查磁盘空间和文件夹权限。",
   "BackendError_FileSystem": "无法完成文件或文件夹操作。请检查文件夹权限和磁盘空间，然后重试。",
+  "BackendServices_StartFailed": "无法启动后台服务。服务器同步、远程电源控制和日期例外目前未运行。请重启应用。",
   "StartupNotice_SettingsReset": "设置文件（{{name}}）已损坏或无法读取，应用已使用默认设置启动。原文件已备份到 {{backupPath}}。",
   "StartupNotice_SettingsResetNoBackup": "设置文件（{{name}}）已损坏或无法读取，应用已使用默认设置启动。原文件未能备份，仍位于 {{file}}。",
   "Connection_Lost_Toast": "设备连接已断开",
