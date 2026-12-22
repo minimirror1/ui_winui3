@@ -6,6 +6,7 @@
 //! error and shows the editor empty rather than silently acting on an empty list.
 
 use std::fs;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use acc_protocol::message_code::MessageCode;
 
+use crate::device::Device;
 use crate::settings::{write_json_atomic, SettingsError};
 
 /// The only format version this app writes or accepts without error.
@@ -215,6 +217,27 @@ pub fn validate(devices: Vec<SavedDevice>) -> Result<Vec<SavedDevice>, SavedDevi
     Ok(normalized)
 }
 
+/// The roster a finished scan leaves behind: `found`, plus every saved device inside `range` that
+/// did not answer, as Disconnected under its saved name, so status polling keeps asking for it.
+/// Sorted by id.
+pub fn with_missing_saved(
+    mut found: Vec<Device>,
+    saved: &[SavedDevice],
+    range: RangeInclusive<u8>,
+) -> Vec<Device> {
+    for entry in saved {
+        let in_range = u8::try_from(entry.id).is_ok_and(|id| range.contains(&id));
+        if in_range && !found.iter().any(|device| device.id == entry.id) {
+            let mut device = Device::new(entry.id);
+            device.name.clone_from(&entry.name);
+            device.apply_disconnected_status();
+            found.push(device);
+        }
+    }
+    found.sort_by_key(|device| device.id);
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +259,49 @@ mod tests {
             name: name.to_owned(),
             note: None,
         }
+    }
+
+    fn saved_ids(devices: &[Device]) -> Vec<i32> {
+        devices.iter().map(|device| device.id).collect()
+    }
+
+    fn found_device(id: i32) -> Device {
+        let mut device = Device::new(id);
+        device.name = format!("Found {id}");
+        device.is_connected = true;
+        device
+    }
+
+    #[test]
+    fn missing_saved_devices_in_range_join_as_disconnected() {
+        let saved = [device(1, "Left Arm"), device(2, "Head"), device(3, "Tail")];
+
+        let roster = with_missing_saved(vec![found_device(2)], &saved, 1..=3);
+
+        assert_eq!(saved_ids(&roster), vec![1, 2, 3]);
+        for (missing, name) in [(&roster[0], "Left Arm"), (&roster[2], "Tail")] {
+            assert_eq!(missing.name, name);
+            assert!(!missing.is_connected);
+            assert_eq!(missing.status_message, "Disconnected");
+        }
+    }
+
+    #[test]
+    fn saved_devices_outside_the_range_are_left_out() {
+        let saved = [device(1, "A"), device(2, "B"), device(5, "C"), device(6, "D")];
+
+        let roster = with_missing_saved(Vec::new(), &saved, 2..=5);
+
+        assert_eq!(saved_ids(&roster), vec![2, 5]);
+    }
+
+    #[test]
+    fn a_found_device_is_not_overwritten() {
+        let found = found_device(4);
+
+        let roster = with_missing_saved(vec![found.clone()], &[device(4, "Saved name")], 1..=10);
+
+        assert_eq!(roster, vec![found]);
     }
 
     #[test]

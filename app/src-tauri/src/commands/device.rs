@@ -28,6 +28,7 @@ use acc_lan_web::host::{Actor, HostEvent, MotionAction, PcCommand};
 
 use acc_core::device::{apply_backend_names, Device as CoreDevice, DeviceCardStatus, MotionState};
 use acc_core::ping_stats::PingStats;
+use acc_core::saved_devices;
 use acc_core::settings::AppSettings;
 use acc_core::timezone;
 use acc_protocol::deserializer::parse_get_version_response;
@@ -781,7 +782,18 @@ pub(crate) async fn scan(
     // `ReplaceDashboardDevices` -> `_backendDashboardSyncService.ReplaceDevices(Devices)` +
     // `EnsureStatusPolling` (Phase 15): the Phase 10 dashboard sync loop uploads this list, and
     // the device-status polling loop (re)starts against it.
-    state.device_roster.replace(found);
+    // Saved devices that did not answer are rostered too, so polling notices when they are
+    // switched on. The reply's `devices` stays found-only: the dashboard's missing-device compare
+    // depends on that.
+    let roster = match saved_devices::load(&state.saved_devices_file) {
+        Ok(Some(list)) => saved_devices::with_missing_saved(found, &list.devices, start..=end),
+        Ok(None) => found,
+        Err(error) => {
+            tracing::warn!(%error, "scan: saved device list not read, rostering found devices only");
+            found
+        }
+    };
+    state.device_roster.replace(roster);
     crate::lan_web::roster_changed(state);
     crate::polling::ensure_status_polling(app);
     crate::commands::date_override::request_reconcile(state);

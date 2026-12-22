@@ -6,6 +6,7 @@
 //!   `acc_core::settings::update_and_save` (copy → save → commit), never `mutate; save()?`;
 //! - `set_virtual_mode` persists before it touches the live session;
 //! - `device_scan` (its `scan` body) is cancellable and a cancelled scan does not replace the roster;
+//! - `scan` adds the missing saved devices to the roster, not to its reply;
 //! - `time_sync_now` is an `async fn` that runs the SNTP round trip via `spawn_blocking`.
 
 use std::fs;
@@ -171,6 +172,21 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
         !cancel.contains("live_serial") && !cancel.contains("live_service"),
         "device_scan_cancel must not wait on the port the scan holds"
     );
+}
+
+#[test]
+fn scan_merges_missing_saved_devices_before_replacing_the_roster() {
+    let body = function(&code("src/commands/device.rs"), "scan");
+
+    let answered = index_of(&body, "found.iter().map(|d| device_dto(state, d))", "scan");
+    let cancelled = index_of(&body, "if cancelled {", "scan");
+    let merged = index_of(&body, "saved_devices::with_missing_saved(found,", "scan");
+    let replaced = index_of(&body, "state.device_roster.replace(roster)", "scan");
+    assert!(
+        answered < merged,
+        "the reply lists found devices only — the frontend's missing-device compare needs that"
+    );
+    assert!(cancelled < merged && merged < replaced);
 }
 
 #[test]
