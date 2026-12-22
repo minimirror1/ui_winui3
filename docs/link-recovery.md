@@ -63,7 +63,7 @@
 * **fragment NACK 동작은 그대로다.** 빠진 조각은 **RX 세션이 존재할 때에만** NACK 된다.
   stop-and-wait 는 그 위 계층이며 NACK 규칙을 바꾸지 않는다.
 
-### 3.1 송신 측 2-인터벌 DONE 기한 (`0x24`–`0x28` 전용)
+### 3.1 송신 측 2-인터벌 DONE 기한 (`0x24`–`0x28` 과 fire-and-forget 명령)
 
 `Ok(None)` 을 **언제** 보게 되는가가 §2 가 틀렸던 지점이다. ACC 의 송신기는 이제 펌웨어와
 같은 시계를 쓴다.
@@ -72,7 +72,7 @@
 |---|---|---|---|
 | 여러 조각 메시지의 **수신자** | 수신자 | **1 인터벌** 동안 새 조각 없음, 또는 마지막 인덱스에 구멍 | `FRAGMENT_TIMEOUT_MS` = 500 ms, 엄격한 `>`, `CLEANUP_INTERVAL_MS` = 500 ms 주기 → NACK |
 | 모든 메시지의 **송신자** (VD·펌웨어, 기존) | 송신자 | 마지막 조각 이후 **2 인터벌** 동안 DONE 도 NACK 도 없음 | `DONE_TIMEOUT_MS` = `FRAG_TIMEOUT_MS * 2` = 1000 ms, 엄격한 `>` |
-| 모션 명령의 **송신자** (ACC, **이번 결정**) | 송신자 | **같은 2 인터벌** | `2 * FRAGMENT_TIMEOUT_MS` = 1000 ms, 엄격한 `>`, `SESSION_TIMEOUT_MS` 대신 |
+| 모션 명령·fire-and-forget 명령의 **송신자** (ACC, **이번 결정**) | 송신자 | **같은 2 인터벌** | `2 * FRAGMENT_TIMEOUT_MS` = 1000 ms, 엄격한 `>`, `SESSION_TIMEOUT_MS` 대신 |
 | 명령 전체 (ACC) | 명령 계층 | 조각 활동도 응답도 없음 | 2000 ms 슬라이딩 창(`DEFAULT_RESPONSE_TIMEOUT_MS`) → `Ok(None)` |
 
 * **한 인터벌은 `FRAGMENT_TIMEOUT_MS`(500 ms)**, 두 인터벌은 `2 × FRAGMENT_TIMEOUT_MS`
@@ -91,13 +91,18 @@
 * **조각 간격**(`fragment_spacing_ms` / `inter_fragment_delay_ms`, 10–30 ms)은 이 인터벌이
   **아니다.** 두 간격(≤ 60 ms)은 DigiMesh MAC 재시도와 라우팅 지연보다 짧아 상시 오작동하고,
   펌웨어도 그것을 손실 탐지기로 쓰지 않는다.
-* **적용 범위는 `0x24`–`0x28` 뿐이다.** PING 은 `SHORT_SESSION_TIMEOUT_MS`, 나머지 전부는
-  `SESSION_TIMEOUT_MS` 그대로다 — `MOTION_CTRL`, `SAVE_FILE`, 폴링, 스캔은 비트 단위로
-  동일하다. 분기점은 `acc-xbee/src/correlation.rs` 의 `done_timeout_ms(cmd)` 하나이며,
+* **적용 범위는 `0x24`–`0x28` 과 응답을 기다리지 않는 명령 4종**(`MOTION_CTRL`,
+  `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`)이다. PING 은 `SHORT_SESSION_TIMEOUT_MS`, 조회·저장
+  명령(`GET_FILES`, `GET_MOTORS`, `SAVE_FILE`, `SET_OPERATE_TIME` 등)은
+  `SESSION_TIMEOUT_MS` 그대로다. 4종은 DONE 결과로 판단하지 않고 뒤따르는 PING·폴링이
+  실제 상태를 알려 주며 **재전송하지 않는다**. 꺼진 장치에 보낸 Stop 은 약 1 초 + PING 2 초만
+  쓰고, 전체 정지는 연결된 장치부터 보낸다. 분기점은 `acc-xbee/src/correlation.rs` 의
+  `done_timeout_ms(cmd)` 하나이며,
   기존 `session_timeout_ms(cmd)` 옆에 나란히 있다.
 * 이 규칙은 `send_message` **안**, `query_locked` **아래**에 산다. 2 인터벌 포기가
   `send_message` 를 `Ok(false)` 로 만들고, `query_locked` 는 그것을 지금과 **똑같이**
-  `Ok(None)` 으로 바꾼다. `motion_files.rs` 의 판단은 **한 줄도 바뀌지 않는다** — 침묵을
+  `Ok(None)` 으로 바꾼다 (fire-and-forget 명령은 지금처럼 `Ok(())` 다). `motion_files.rs` 의
+  판단은 **한 줄도 바뀌지 않는다** — 침묵을
   30 초가 아니라 약 1 초 만에 보게 될 뿐이다. 30 초 **전송 예산**(`send_plan` 의 조각별
   기한 검사)도 그대로다.
 
@@ -129,11 +134,11 @@ offset 이 없는 답(나머지 세 opcode, `ERR_*` 프레임, 파싱 불가 pay
 | 명령당 시도 횟수 | **5** (최초 1 + 재시도 4) |
 | 재시도 1·2·3·4 직전 대기 | **500 / 1000 / 2000 / 4000 ms** |
 | 시도별 타이머 | **기존 값 그대로** |
-| 모션 명령의 DONE 기한 (`0x24`–`0x28`) | **`DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` = 1000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
+| DONE 기한 (`0x24`–`0x28`, `MOTION_CTRL`·`POWER_CTRL`·`ERROR_CLEAR`·`MOVE`) | **`DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` = 1000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
 | 그 밖의 명령의 DONE 기한 | **`SESSION_TIMEOUT_MS` 그대로** (PING 은 2000 ms 전송 예산이 먼저 건다) |
 | 명령당 최악 지연 | 5 × (1000 + 2000) + 7500 = **22.5 초** |
 
-다음 상수는 **하나도 바뀌지 않는다**: `SESSION_TIMEOUT_MS`(값도, 모션 외 명령에서의 용도도),
+다음 상수는 **하나도 바뀌지 않는다**: `SESSION_TIMEOUT_MS`(값도, 조회·저장 명령에서의 용도도),
 2000 ms 응답 창, `FRAGMENT_TIMEOUT_MS`, `MAX_NACK_ROUNDS`, `NACK_INTERVAL_MS`,
 `MAX_PAYLOAD_SIZE = 30`. `DONE_TIMEOUT_MS` 는 새 숫자가 아니라
 `FRAGMENT_TIMEOUT_MS` 에서 **파생된 이름**이다.
@@ -221,7 +226,7 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 |---|---|---|
 | ACC | `app/src-tauri/src/commands/motion_files.rs` | 재시도 루프, 대기 시간, abort COMMIT, 저장을 주장하지 않는 결과 문구, 순수 헬퍼의 단위 테스트, 취소 플래그와 취소 지점, 진행 이벤트, 에코된 offset 수용 규칙(§3.2) |
 | ACC | `app/src-tauri/crates/acc-link/src/fragment.rs` | `DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` — 파생 이름 하나 (§3.1) |
-| ACC | `app/src-tauri/crates/acc-xbee/src/correlation.rs` | `done_timeout_ms(cmd)` — `0x24`–`0x28` 만 2 인터벌, 나머지는 `SESSION_TIMEOUT_MS` |
+| ACC | `app/src-tauri/crates/acc-xbee/src/correlation.rs` | `done_timeout_ms(cmd)` — `0x24`–`0x28` 과 fire-and-forget 4종은 2 인터벌, 나머지는 `SESSION_TIMEOUT_MS` |
 | ACC | `app/src-tauri/crates/acc-xbee/src/service.rs` | `send_message` 의 DONE 기한 인자, 마지막 조각 시각, NACK 재전송 시 재시작, 엄격한 `>` |
 | ACC | `app/src-tauri/crates/acc-xbee/src/serial.rs` | `send_binary_query_accepting` 수용 술어, `query_locked` 가 `done_timeout_ms(cmd)` 를 넘김 |
 | ACC | `app/src-tauri/src/state.rs` | `AppState::motion_transfer` — 취소 플래그. `live_serial` 과 **별도**여야 취소가 전송 중에 도달한다 |
@@ -237,7 +242,7 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 재시도 루프는 여전히 **범용 `SerialService` 안이 아니라** 모션 명령 경로에 있다 —
 `MOTION_CTRL` 과 `SAVE_FILE` 이 재전송되지 않아야 하기 때문이다. §3.1 의 DONE 기한은 그 아래
 계층의 **시계 하나**뿐이라 `acc-link` / `acc-xbee` 에 들어가지만, 명령별 분기(`0x24`–`0x28`
-전용)를 가지므로 다른 명령의 동작은 바뀌지 않는다.
+과 fire-and-forget 4종)를 가지므로 조회·저장 명령의 동작은 바뀌지 않는다.
 
 ---
 
@@ -256,7 +261,9 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 | `DONE_TIMEOUT_MS == 2 * FRAGMENT_TIMEOUT_MS == 1000` | ACC `acc-link/tests/fragment_frames.rs` |
 | DONE 없는 모션 전송이 30 초 예산이 아니라 2 인터벌 직후에 `Ok(false)` 를 돌려주고, 기한에 **정확히** 도착한 DONE 은 받아들인다 | ACC `acc-xbee/tests/service.rs` |
 | NACK 재전송이 DONE 시계를 되돌린다 (되돌리지 않으면 같은 DONE 이 늦는다) | ACC `acc-xbee/tests/service.rs` |
-| PING 과 모션 아닌 명령은 기존 DONE 기한 그대로 | ACC `acc-xbee/tests/correlation.rs` |
+| PING 과 조회·저장 명령은 기존 DONE 기한 그대로, fire-and-forget 4종은 2 인터벌 | ACC `acc-xbee/tests/correlation.rs` |
+| 응답 없는 장치에 보낸 Stop 은 약 1 초 만에 포기하고 재전송하지 않는다 | ACC `acc-xbee/tests/serial_service.rs` |
+| 전체 정지는 연결된 장치부터 보낸다 | ACC `lan_web.rs` |
 | 낮은 offset 의 묵은 `0x27` ack 은 버려지고 새 ack 이 받아들여진다 (술어 없이는 묵은 쪽이 돌아온다). 버린 뒤에도 실패가 아니라 침묵으로 끝난다 | ACC `acc-xbee/tests/serial_service.rs` |
 | 에코된 offset 이 낮으면 버리고, 같으면 받고, 높으면 **여전히 실패** | ACC `motion_files.rs` |
 | 64 KB 를 `one_in(10)` `drop_outbound` / `drop_inbound` 양쪽에서 push·pull — 카드 바이트 동일, CRC 일치, 중복 append 없음 | VD `vd-link/tests/fault_injection.rs` |

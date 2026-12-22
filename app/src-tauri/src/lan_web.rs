@@ -1107,6 +1107,13 @@ fn emit_roster(app: &AppHandle, state: &AppState) {
         );
     }
 }
+/// 전체 정지's send order: connected devices first, so a silent one delays none of them. Roster
+/// order is kept within each group.
+fn stop_order(devices: &[acc_core::Device]) -> Vec<i32> {
+    let mut ordered: Vec<&acc_core::Device> = devices.iter().collect();
+    ordered.sort_by_key(|device| !device.is_connected);
+    ordered.into_iter().map(|device| device.id).collect()
+}
 pub(crate) async fn stop_all(
     state: &AppState,
     actor: Actor,
@@ -1115,10 +1122,9 @@ pub(crate) async fn stop_all(
         return Err(CommandError::NotConnected);
     }
     state.date_overrides.hold();
-    let hold = state.lan_commands.hold_for_stop_all(
-        state.device_roster.snapshot().iter().map(|device| device.id),
-        &actor,
-    );
+    let hold = state
+        .lan_commands
+        .hold_for_stop_all(stop_order(&state.device_roster.snapshot()), &actor);
     let _guard = state.lan_stop_all.lock().await;
     let mut result = StopAllOutcome::default();
     for &(id, ref queue) in &hold.devices {
@@ -1476,6 +1482,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stop_all_reaches_connected_devices_before_silent_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+        state.device_roster.replace(
+            [(1, false), (2, true), (3, false), (4, true)]
+                .into_iter()
+                .map(|(id, is_connected)| acc_core::Device {
+                    is_connected,
+                    ..acc_core::Device::new(id)
+                })
+                .collect(),
+        );
+        // Virtual mode answers every id, so `succeeded` lists them in the order Stop was sent.
+        let outcome = stop_all(&state, Actor::Pc).await.unwrap();
+        assert_eq!(outcome.succeeded, [2, 4, 1, 3]);
+    }
+
+    #[tokio::test]
     async fn a_play_arriving_during_stop_all_does_not_cancel_its_stop() {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(dir.path().into());
@@ -1498,7 +1523,8 @@ mod tests {
             drop(parked);
         };
         let (outcome, ()) = tokio::join!(stop, play);
-        assert_eq!(outcome.unwrap().succeeded, [1, 2]);
+        // Device 2 answered its Play, so it is connected and goes first; device 1 never answered.
+        assert_eq!(outcome.unwrap().succeeded, [2, 1]);
         assert!(state.lan_commands.enqueue(2, &Actor::Pc, false).is_ok());
         assert_eq!(
             device_dto(&state, &state.device_roster.snapshot()[1]).motion_state,

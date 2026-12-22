@@ -33,17 +33,28 @@ pub fn session_timeout_ms(cmd: u8) -> u64 {
 
 /// How long the sender waits for a DONE after its last fragment went out, by command.
 ///
-/// The five motion opcodes (`0x24`-`0x28`) get the firmware's own two-interval give-up,
-/// [`DONE_TIMEOUT_MS`]; every other command keeps the [`SESSION_TIMEOUT_MS`] bound it has always
-/// had. This is the one clock `docs/link-recovery.md` §3 changes: a single-fragment motion
-/// request lost on the air has no RX session on the device, so no NACK and no DONE ever come
-/// back, and 30 s of silence per attempt is thirty times what the firmware itself waits.
+/// The five motion file opcodes (`0x24`-`0x28`) and the four fire-and-forget commands
+/// (`MOTION_CTRL`, `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`) get the firmware's own two-interval
+/// give-up, [`DONE_TIMEOUT_MS`]; every query and save keeps the [`SESSION_TIMEOUT_MS`] bound it has
+/// always had (`docs/link-recovery.md` §3). A single-fragment request lost on the air has no RX
+/// session on the device, so no NACK and no DONE ever come back. No caller reads the result of a
+/// fire-and-forget command (a later ping or poll shows the real state), and waiting 30 s for a
+/// silent device would hold up every Stop behind it in 전체 정지.
 ///
 /// `PING` is deliberately not special-cased here — its 2 s
 /// [`session_timeout_ms`] budget already caps the DONE wait well below either value.
 #[must_use]
 pub fn done_timeout_ms(cmd: u8) -> u64 {
-    if is_motion_file_command(cmd) {
+    let fire_and_forget = matches!(
+        BinaryCommand::from_u8(cmd),
+        Some(
+            BinaryCommand::MotionCtrl
+                | BinaryCommand::PowerCtrl
+                | BinaryCommand::ErrorClear
+                | BinaryCommand::Move
+        )
+    );
+    if fire_and_forget || is_motion_file_command(cmd) {
         DONE_TIMEOUT_MS
     } else {
         SESSION_TIMEOUT_MS
@@ -67,10 +78,9 @@ fn is_motion_file_command(cmd: u8) -> bool {
 /// The commands a `CMD_ERROR` (`0xFF`) frame may complete — see
 /// [`ResponseCorrelator::take_cmd_error`].
 ///
-/// Deliberately a *different* set from [`is_motion_file_command`], which is the DONE-timeout
-/// predicate: `CMD_GET_VERSION` folds a refusal but keeps the ordinary response timeout, because
-/// it neither retries on silence nor is one of the opcodes `docs/link-recovery.md` §3 shortened
-/// the DONE wait for.
+/// Deliberately a *different* set from the one [`done_timeout_ms`] shortens: `CMD_GET_VERSION`
+/// folds a refusal but keeps the ordinary response timeout, because it neither retries on silence
+/// nor is one of the opcodes `docs/link-recovery.md` §3 shortened the DONE wait for.
 fn folds_cmd_error(cmd: u8) -> bool {
     is_motion_file_command(cmd) || cmd == BinaryCommand::GetVersion.as_u8()
 }

@@ -156,7 +156,7 @@ fn screaming_snake(pascal: &str) -> String {
 }
 
 /// The five chunked motion-file-transfer opcodes (`0x24`-`0x28`). Same set as the private
-/// `correlation::is_motion_file_command`, which is the DONE-timeout predicate.
+/// `correlation::is_motion_file_command`.
 fn is_file_chunk_family(command: Option<BinaryCommand>) -> bool {
     matches!(
         command,

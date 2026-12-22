@@ -22,9 +22,8 @@ use support::{
 /// `GetSessionTimeoutMs(Ping)`, the budget `SerialService` hands most sends.
 const BUDGET_MS: u64 = 2_000;
 
-/// `done_timeout_ms(cmd)` for every command but the five motion opcodes — what the DONE wait was
-/// bounded by before `docs/link-recovery.md` §3 and still is for `PING`, `MOTION_CTRL`,
-/// `SAVE_FILE` and the rest.
+/// `done_timeout_ms(cmd)` for queries and saves — what the DONE wait was bounded by before
+/// `docs/link-recovery.md` §3 and still is for `PING`, `SAVE_FILE` and the rest.
 const NON_MOTION_DONE_MS: u64 = SESSION_TIMEOUT_MS;
 
 type TestService = XBeeService<ScriptedLink, ManualClock>;

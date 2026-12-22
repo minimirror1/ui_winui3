@@ -12,14 +12,16 @@ use std::time::Duration;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
+use acc_link::fragment::DONE_TIMEOUT_MS;
 use acc_protocol::deserializer::{
     parse_get_motors_response, parse_read_file_chunk_response, parse_write_file_chunk_response,
 };
 use acc_protocol::serializer::{encode_get_version, encode_ping_with_time, encode_power_ctrl};
 use acc_protocol::{
-    BinaryCommand, BinaryErrorCode, BinaryPowerAction, LocalTimestamp, PingTimePayload,
-    PowerStatus, HOST_ID, REQUEST_HEADER_SIZE,
+    BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPowerAction, LocalTimestamp,
+    PingTimePayload, PowerStatus, HOST_ID, REQUEST_HEADER_SIZE,
 };
+use acc_xbee::port::READ_TIMEOUT_MS;
 use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
 use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialService};
 use tokio::time::timeout;
@@ -311,6 +313,33 @@ async fn a_send_that_is_never_acknowledged_yields_no_response() {
     assert!(
         clock.now_ms() >= 2_000,
         "PING's 2 s session timeout bounds the send, not the 30 s default"
+    );
+}
+
+#[tokio::test]
+async fn a_stop_to_a_silent_device_gives_up_after_about_one_second() {
+    let clock = ManualClock::new();
+    let mut service = SerialService::new(
+        SerialConfig::default(),
+        ScriptedLink::silent(clock.clone()),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    service
+        .motion_ctrl(DEVICE_ID, BinaryMotionAction::Stop, None)
+        .await
+        .expect("an unacknowledged command is not an error");
+
+    let waited = clock.now_ms();
+    assert!(
+        waited > DONE_TIMEOUT_MS && waited <= DONE_TIMEOUT_MS + READ_TIMEOUT_MS,
+        "waited {waited} ms"
+    );
+    assert_eq!(
+        service.xbee().link().on_air().len(),
+        1,
+        "MOTION_CTRL is never re-sent"
     );
 }
 
