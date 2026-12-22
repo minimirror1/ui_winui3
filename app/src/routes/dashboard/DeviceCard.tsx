@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
 import { pingSuccessRate } from "@/lib/pingStats";
-import { TONE, deviceTone } from "@/lib/statusTone";
+import { TONE, deviceTone, powerTone } from "@/lib/statusTone";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { announce } from "@/shell/announcer";
 import { isDashboardLocked, useDashboardLockStore } from "@/stores/dashboardLockStore";
@@ -239,8 +239,8 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
       </div>
 
       <div className="space-y-1">
-        <div className="flex items-center justify-between text-2xs text-muted-foreground">
-          <span>{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
+        <div className="flex items-center justify-between text-xs tabular-nums text-muted-foreground">
+          <span className="font-medium text-foreground">{timeSpanToShortString(device.motionCurrentTimeMs)}</span>
           <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
         </div>
         <Progress size="xs" value={Math.round(device.motionProgress * 100)} color={colors.fill} />
@@ -255,20 +255,23 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
             {t("DeviceCard_LastSeen", { seconds: secondsAgo })}
           </p>
         )}
-        {(showMisses || pingRate !== null) && (
-          <div className="flex items-center justify-between gap-2 text-2xs">
-            {showMisses && (
-              <span className="rounded-full border border-[var(--conn-caution-fg)] px-2 py-0.5 text-[var(--conn-caution-fg)]">
-                {t("DeviceCard_PingMissed", { count: device.consecutivePingMisses })}
-              </span>
-            )}
-            {pingRate !== null && (
-              <span className="ml-auto tabular-nums text-muted-foreground">
-                {t("DeviceCard_PingRate", { rate: pingRate })}
-              </span>
-            )}
-          </div>
-        )}
+        {/* Read-only figures, apart from the controls below. The min height is the miss badge's, so the
+            card does not grow when the badge appears. */}
+        <div className="flex min-h-5.5 items-center gap-2 text-xs">
+          <span className="font-semibold" style={{ color: TONE[powerTone(device.powerStatus)].text }}>
+            {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
+          </span>
+          {showMisses && (
+            <span className="rounded-full border border-[var(--conn-caution-fg)] px-2 py-0.5 text-[var(--conn-caution-fg)]">
+              {t("DeviceCard_PingMissed", { count: device.consecutivePingMisses })}
+            </span>
+          )}
+          {pingRate !== null && (
+            <span className="ml-auto tabular-nums text-muted-foreground">
+              {t("DeviceCard_PingRate", { rate: pingRate })}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="mt-auto flex items-center justify-between gap-2">
@@ -321,9 +324,6 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           className="ml-auto text-2xs text-muted-foreground group-hover:text-foreground"
         >
           {t("DeviceCard_DetailHint")}
-        </span>
-        <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground">
-          {device.powerStatus?.toUpperCase() === "ON" ? t("DeviceCard_PowerOn") : t("DeviceCard_PowerOff")}
         </span>
       </div>
       <span role="status" className="sr-only">

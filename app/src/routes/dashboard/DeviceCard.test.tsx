@@ -8,6 +8,7 @@ import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDe
 import { deviceMotionCtrl } from "@/ipc/device";
 import { announce } from "@/shell/announcer";
 import { makeDevice } from "@/test/fixtures";
+import { TONE } from "@/lib/statusTone";
 
 vi.mock("@/ipc/device", () => ({
   deviceMotionCtrl: vi.fn(),
@@ -699,6 +700,35 @@ describe("DeviceCard PING figures", () => {
 
     expect(card).not.toHaveTextContent("PING");
     expect(card).not.toHaveTextContent("NaN");
+  });
+
+  it("shows the power state with the figures, not in the control row, even before the first PING", () => {
+    renderCard({ isConnected: true, consecutivePingMisses: 0, pingOk: 0, pingTotal: 0, powerStatus: "ON" });
+
+    const power = screen.getByText("전원 ON");
+    const controls = screen.getByRole("button", { name: "재생" }).parentElement!.parentElement!;
+    expect(controls).toContainElement(screen.getByText("상세 ›"));
+    expect(controls).not.toContainElement(power);
+    expect(power.className).not.toMatch(/border|rounded/);
+  });
+
+  it.each([
+    ["ON", "전원 ON", TONE.neutral.text],
+    ["OFF", "전원 OFF", TONE.offline.text],
+  ])("power %s uses the relay tone", (powerStatus, label, color) => {
+    renderCard({ powerStatus });
+
+    expect(screen.getByText(label).style.color).toBe(color);
+  });
+
+  it("keeps the playback times and figures at 12px, with the current time in full contrast", () => {
+    renderCard({ motionCurrentTimeMs: 5_000, motionTotalTimeMs: 65_000 });
+
+    const current = screen.getByText("00:05");
+    expect(current.className).toContain("text-foreground");
+    expect(screen.getByText("01:05").className).not.toContain("text-foreground");
+    expect(current.parentElement!.className).toMatch(/(^|\s)text-xs(\s|$)/);
+    expect(screen.getByText("PING 98.5%").parentElement!.className).toMatch(/(^|\s)text-xs(\s|$)/);
   });
 
   it("a disconnected card still opens the device detail, from its body or its badge", () => {
