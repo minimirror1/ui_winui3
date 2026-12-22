@@ -53,4 +53,17 @@ export const createCoreSlice: DeviceDetailSlice<CoreSlice> = (set) => ({
       });
     }
   },
+
+  // Returning the same state object tells zustand nothing changed, so nothing re-renders.
+  applyLiveStatus: (live) =>
+    set((state) => {
+      const current = state.device;
+      if (current?.id !== live.id) return state;
+      // As `Device::apply_status_from` in Rust, which keeps `motion_data_count`.
+      const device: DeviceDto = { ...live, motionDataCount: current.motionDataCount };
+      const changed = (Object.keys(device) as (keyof DeviceDto)[]).some(
+        (key) => device[key] !== current[key],
+      );
+      return changed ? { device } : state;
+    }),
 });

@@ -20,6 +20,11 @@ export interface CoreSlice {
   /** `PingDeviceAsync` for the detail page — the dashboard's `DeviceDto` lacks the motor/address
    *  fields this page needs, so the page re-pings rather than reusing the dashboard's copy. */
   loadDevice: (deviceId: number) => Promise<void>;
+  /**
+   * Merges a `device://status-changed` DTO into `device`, only if it is the loaded one.
+   * `motionDataCount` stays: it comes from the file listing, not from a status.
+   */
+  applyLiveStatus: (device: DeviceDto) => void;
   reset: () => void;
 }
 

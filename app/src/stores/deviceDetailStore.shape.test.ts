@@ -37,6 +37,7 @@ const STATE_KEYS = [
 
 const ACTION_KEYS = [
   "loadDevice",
+  "applyLiveStatus",
   "reset",
   "setMotorPollingEnabled",
   "setMotorPollingIntervalMs",
