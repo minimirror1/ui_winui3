@@ -38,6 +38,7 @@
 //! system libraries, so logic does not belong here).
 
 use crate::oplog::{self, OpAction, OpActor, OpEntry, OpOutcome};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -47,14 +48,15 @@ use acc_backend::services::{CancellationToken, ServiceTask, TaskSpawner};
 use acc_backend::sse::{BackendPowerSseService, PowerCommandSink};
 use acc_backend::{TrafficTap, TransportError};
 use acc_protocol::serializer::encode_power_ctrl;
-use acc_protocol::{BinaryPowerAction, HOST_ID};
+use acc_protocol::{BinaryPowerAction, PowerStatus, HOST_ID};
+use acc_xbee::comm_log::CommScope;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::date_override;
-use crate::commands::device::live_service;
+use crate::commands::device::{apply_ping_reply, live_service};
 use crate::commands::settings::TimeSyncStatusDto;
-use crate::events::TIME_SYNC_STATUS;
+use crate::events::{DEVICE_STATUS_CHANGED, TIME_SYNC_STATUS};
 use crate::state::AppState;
 
 /// `NetworkTimeService.Start(TimeSpan.FromHours(1))` — `App.xaml.cs:33`.
@@ -110,9 +112,17 @@ impl PowerCommandSink for SerialPowerSink {
         Box::pin(async move {
             let target = acc_protocol::parse_unicast_device_id(device_id)
                 .map_err(|err| TransportError::new(err.to_string()))?;
-            // The server sends the encoded packet, not the word: On is the one packet that equals
-            // `On`, anything else was an Off.
-            let on = packet == encode_power_ctrl(HOST_ID, target, BinaryPowerAction::On);
+            // The server sends the encoded packet, not the word: compare it with each encoding,
+            // anything but On and Reboot was an Off.
+            let is = |action| packet == encode_power_ctrl(HOST_ID, target, action);
+            let action = if is(BinaryPowerAction::On) {
+                BinaryPowerAction::On
+            } else if is(BinaryPowerAction::Reboot) {
+                BinaryPowerAction::Reboot
+            } else {
+                BinaryPowerAction::Off
+            };
+            let on = action == BinaryPowerAction::On;
             let state = app.state::<AppState>();
             // A scan or motion transfer holding the port gives it up (`CommandBus::stops`).
             state.lan_commands.raise_stops();
@@ -121,17 +131,33 @@ impl PowerCommandSink for SerialPowerSink {
             oplog::track(
                 &state,
                 OpActor::ServerSse,
-                async {
-                    // The one live connection `serial_connect` holds, same as every other device
-                    // command in this app (Phase 27) — a remote POWER_CTRL waits its turn on the port
-                    // rather than opening a second handle to it.
-                    let mut service = live_service(&state).await.map_err(TransportError::new)?;
+                confirm_power(
+                    action,
+                    || async {
+                        // The one live connection `serial_connect` holds, same as every other
+                        // device command in this app (Phase 27) — a remote POWER_CTRL waits its turn
+                        // on the port rather than opening a second handle to it. Each attempt
+                        // releases it.
+                        let mut service = live_service(&state).await.map_err(TransportError::new)?;
 
-                    service
-                        .send_binary_command(target, &packet)
-                        .await
-                        .map_err(|err| TransportError::new(err.to_string()))
-                },
+                        service
+                            .send_binary_command(target, &packet)
+                            .await
+                            .map_err(|err| TransportError::new(err.to_string()))
+                    },
+                    || async {
+                        // A re-ping that fails only leaves the command unconfirmed.
+                        let mut service = live_service(&state).await.ok()?;
+                        let device = service
+                            .scoped(CommScope::Reping)
+                            .ping_device(target)
+                            .await
+                            .ok()??;
+                        let power = device.power_status;
+                        let _ = app.emit(DEVICE_STATUS_CHANGED, apply_ping_reply(&state, device));
+                        Some(power)
+                    },
+                ),
                 |sent| {
                     OpEntry::power(target, on).outcome(match sent {
                         Ok(()) => OpOutcome::Ok,
@@ -141,6 +167,39 @@ impl PowerCommandSink for SerialPowerSink {
             )
             .await
         })
+    }
+}
+
+/// Sends a server's power command and confirms it. ON and OFF go out up to three times while
+/// undelivered, REBOOT once. It succeeds when delivered, or when the re-ping (made either way)
+/// reads the requested power state; REBOOT has no state to read.
+async fn confirm_power<S, R>(
+    action: BinaryPowerAction,
+    mut send: impl FnMut() -> S,
+    reping: impl FnOnce() -> R,
+) -> Result<(), TransportError>
+where
+    S: Future<Output = Result<bool, TransportError>>,
+    R: Future<Output = Option<PowerStatus>>,
+{
+    let attempts = if action == BinaryPowerAction::Reboot { 1 } else { 3 };
+    let mut delivered = false;
+    for _ in 0..attempts {
+        delivered = send().await?;
+        if delivered {
+            break;
+        }
+    }
+    let requested = match action {
+        BinaryPowerAction::On => Some(PowerStatus::On),
+        BinaryPowerAction::Off => Some(PowerStatus::Off),
+        BinaryPowerAction::Reboot => None,
+    };
+    let power = reping().await;
+    if delivered || (requested.is_some() && power == requested) {
+        Ok(())
+    } else {
+        Err(TransportError::new("No response from device to the power command."))
     }
 }
 
@@ -306,4 +365,56 @@ fn backend_tasks_set_allowed_inner(app: AppHandle, allowed: bool) -> Result<usiz
     }
 
     start_backend_services(&app, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// Runs `confirm_power` over a port that never confirms a frame, counting the sends.
+    async fn undelivered(
+        action: BinaryPowerAction,
+        power: Option<PowerStatus>,
+    ) -> (u32, Result<(), TransportError>) {
+        let sends = Cell::new(0);
+        let result = confirm_power(
+            action,
+            || {
+                sends.set(sends.get() + 1);
+                std::future::ready(Ok(false))
+            },
+            || std::future::ready(power),
+        )
+        .await;
+        (sends.get(), result)
+    }
+
+    #[tokio::test]
+    async fn an_undelivered_power_on_is_retried_twice() {
+        let (sends, result) = undelivered(BinaryPowerAction::On, None).await;
+        assert_eq!(sends, 3);
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn reboot_is_never_retried() {
+        // A device reading ON says nothing about whether it rebooted.
+        let (sends, result) =
+            undelivered(BinaryPowerAction::Reboot, Some(PowerStatus::On)).await;
+        assert_eq!(sends, 1);
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_matching_reping_counts_as_success() {
+        for (action, power) in [
+            (BinaryPowerAction::On, PowerStatus::On),
+            (BinaryPowerAction::Off, PowerStatus::Off),
+        ] {
+            assert!(undelivered(action, Some(power)).await.1.is_ok());
+        }
+        let off = Some(PowerStatus::Off);
+        assert!(undelivered(BinaryPowerAction::On, off).await.1.is_err());
+    }
 }

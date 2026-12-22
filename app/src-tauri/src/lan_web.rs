@@ -283,7 +283,9 @@ impl Host for AppHost {
                         MotionAction::Repeat => ("RepeatPlay", None),
                         MotionAction::Seek { seconds } => ("Seek", Some(seconds)),
                     };
-                    let result = crate::commands::device::motion_control(&state, id, name, seconds).await;
+                    let result = crate::commands::device::motion_control(&state, id, name, seconds)
+                        .await
+                        .map(|(_, device)| device);
                     let _ = self.0.emit("lan-web://command", serde_json::json!({"actor": actor, "deviceId": id, "action": action.name(), "ok": result.is_ok()}));
                     if let Ok(Some(device)) = &result {
                         let _ = self.0.emit(crate::events::DEVICE_STATUS_CHANGED, device);
@@ -1114,6 +1116,10 @@ fn stop_order(devices: &[acc_core::Device]) -> Vec<i32> {
     ordered.sort_by_key(|device| !device.is_connected);
     ordered.into_iter().map(|device| device.id).collect()
 }
+/// Whether a re-pinged device counts as stopped: an undelivered Stop does not, if it still plays.
+fn stop_reached(delivered: bool, device: &DeviceDto) -> bool {
+    delivered || device.motion_state != "Playing"
+}
 pub(crate) async fn stop_all(
     state: &AppState,
     actor: Actor,
@@ -1130,7 +1136,9 @@ pub(crate) async fn stop_all(
     for &(id, ref queue) in &hold.devices {
         let _turn = queue.lock().await;
         match crate::commands::device::motion_control(state, id, "Stop", None).await {
-            Ok(Some(_)) => result.succeeded.push(id),
+            Ok((delivered, Some(device))) if stop_reached(delivered, &device) => {
+                result.succeeded.push(id);
+            }
             _ => result.failed.push(id),
         }
     }
@@ -1479,6 +1487,19 @@ mod tests {
         assert_eq!(outcome.succeeded, [1, 2]);
         assert_eq!(outcome.failed, [255]);
         assert!(matches!(events.try_recv(), Ok(HostEvent::Device(_))));
+    }
+
+    #[test]
+    fn an_undelivered_stop_on_a_playing_device_is_reported_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        let reply = |motion_state| {
+            device_dto(&state, &acc_core::Device { motion_state, ..acc_core::Device::new(1) })
+        };
+        let playing = reply(acc_core::MotionState::Playing);
+        assert!(!stop_reached(false, &playing));
+        assert!(stop_reached(true, &playing));
+        assert!(stop_reached(false, &reply(acc_core::MotionState::Stopped)));
     }
 
     #[tokio::test]

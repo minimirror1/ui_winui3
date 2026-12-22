@@ -935,7 +935,11 @@ pub async fn device_motion_ctrl(
     let result = oplog::track(
         &state,
         OpActor::Desktop,
-        motion_control(&state, device_id, &action, time_seconds),
+        async {
+            motion_control(&state, device_id, &action, time_seconds)
+                .await
+                .map(|(_, device)| device)
+        },
         |r| {
             oplog::motion_entry(&action, &oplog::target(device_id))
                 .map(|entry| entry.outcome(oplog::plain(r)))
@@ -965,12 +969,13 @@ pub async fn device_motion_ctrl(
     result
 }
 
+/// Answers whether MOTION_CTRL was delivered, and the re-pinged device if it replied.
 pub(crate) async fn motion_control(
     state: &AppState,
     device_id: i32,
     action: &str,
     time_seconds: Option<f64>,
-) -> Result<Option<DeviceDto>, String> {
+) -> Result<(bool, Option<DeviceDto>), String> {
     let device_id = unicast_target(device_id)?;
     let action = parse_motion_action(action)?;
     if action == BinaryMotionAction::Stop {
@@ -980,7 +985,7 @@ pub(crate) async fn motion_control(
     }
     let mut service = live_service(state).await?;
 
-    service
+    let delivered = service
         .motion_ctrl(device_id, action, time_seconds)
         .await
         .map_err(|err| err.to_string())?;
@@ -991,16 +996,28 @@ pub(crate) async fn motion_control(
         .await
         .map_err(|err| err.to_string())?;
 
-    let device = device.map(|device| {
-        state.ping_stats.answered(device.id);
-        state.device_roster.update(device.id, |slot| slot.apply_status_from(&device));
-        let merged = state.device_roster.snapshot().into_iter()
-            .find(|d| d.id == device.id).unwrap_or(device);
-        let dto = device_dto(state, &merged);
-        crate::lan_web::device_changed(state, dto.clone());
-        dto
+    Ok((delivered, device.map(|device| apply_ping_reply(state, device))))
+}
+
+/// Applies a command's re-ping reply: PING statistics, the roster, the phones, and the
+/// date-override worker when the device has just come back.
+pub(crate) fn apply_ping_reply(state: &AppState, device: acc_core::Device) -> DeviceDto {
+    state.ping_stats.answered(device.id);
+    let mut came_online = false;
+    state.device_roster.update(device.id, |slot| {
+        came_online = !slot.is_connected && device.is_connected;
+        slot.apply_status_from(&device);
     });
-    Ok(device)
+    if came_online {
+        if let Ok(id) = acc_protocol::parse_unicast_device_id(device.id) {
+            crate::commands::date_override::note_device_online(state, id);
+        }
+    }
+    let merged = state.device_roster.snapshot().into_iter()
+        .find(|d| d.id == device.id).unwrap_or(device);
+    let dto = device_dto(state, &merged);
+    crate::lan_web::device_changed(state, dto.clone());
+    dto
 }
 
 /// `MoveMotorAsync` — MOVE, fire-and-forget like `SendBinaryCommandAsync`: no response to wait
@@ -1037,6 +1054,7 @@ async fn device_move_motor_inner(
     service
         .send_binary_command(device_id, &packet)
         .await
+        .map(|_| ())
         .map_err(|err| err.to_string())
 }
 

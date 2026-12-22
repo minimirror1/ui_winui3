@@ -100,7 +100,11 @@ export const createPowerSlice: DeviceDetailSlice<PowerSlice> = (set, get) => ({
         ...relayStateFrom(result.relay),
         // The only refusal is the relay guard; its detail (`RELAY_NOT_UNLOCKED`) is a fixed
         // English sentence saying what the key says — not diagnostic, so it is not shown.
-        powerStatusMessage: result.success ? null : message("DeviceDetail_Power_Refused"),
+        powerStatusMessage: !result.success
+          ? message("DeviceDetail_Power_Refused")
+          : result.device
+            ? null
+            : message("DeviceDetail_Power_NoResponse"),
       });
     } catch (err) {
       if (!isCurrent()) return;
@@ -120,7 +124,8 @@ export const createPowerSlice: DeviceDetailSlice<PowerSlice> = (set, get) => ({
     set({ powerStatusMessage: null });
     try {
       const device = await deviceErrorClear(deviceId);
-      if (device && isCurrent()) set({ device });
+      if (!isCurrent()) return;
+      set(device ? { device } : { powerStatusMessage: message("DeviceDetail_Power_NoResponse") });
     } catch (err) {
       if (!isCurrent()) return;
       set({

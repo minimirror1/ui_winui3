@@ -118,10 +118,11 @@ async fn a_paced_fragment_send_does_not_hold_the_only_worker() {
         // Three 30-byte fragments, so `send_plan` sleeps twice between them on the (really
         // sleeping) clock.
         let packet = encode_write_file_chunk(HOST_ID, DEVICE_ID, "Motion/a.mot", 0, &[0xA5; 40]);
-        service
+        let delivered = service
             .send_binary_command(DEVICE_ID, &packet)
             .await
             .expect("a silent link still accepts the writes");
+        assert!(!delivered);
     })
     .await;
 

@@ -317,6 +317,34 @@ async fn a_send_that_is_never_acknowledged_yields_no_response() {
 }
 
 #[tokio::test]
+async fn an_unconfirmed_command_reports_not_delivered() {
+    let clock = ManualClock::new();
+    let mut silent = SerialService::new(
+        SerialConfig::default(),
+        ScriptedLink::silent(clock.clone()),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let on = silent.power_ctrl(DEVICE_ID, BinaryPowerAction::On).await;
+    assert!(matches!(on, Ok(false)), "{on:?}");
+    let clear = silent.error_clear(DEVICE_ID).await;
+    assert!(matches!(clear, Ok(false)), "{clear:?}");
+
+    let mut confirmed = real_service(&clock, PeerLink::new(clock.clone()), 2_000);
+    let on = confirmed.power_ctrl(DEVICE_ID, BinaryPowerAction::On).await;
+    assert!(matches!(on, Ok(true)), "{on:?}");
+    confirmed.disconnect();
+    let on = confirmed.power_ctrl(DEVICE_ID, BinaryPowerAction::On).await;
+    assert!(matches!(on, Ok(false)), "nothing is connected: {on:?}");
+
+    let mut virtual_mode = virtual_service(&clock);
+    virtual_mode.connect().expect("virtual connect");
+    let on = virtual_mode.power_ctrl(DEVICE_ID, BinaryPowerAction::On).await;
+    assert!(matches!(on, Ok(true)), "{on:?}");
+}
+
+#[tokio::test]
 async fn a_stop_to_a_silent_device_gives_up_after_about_one_second() {
     let clock = ManualClock::new();
     let mut service = SerialService::new(
@@ -326,10 +354,11 @@ async fn a_stop_to_a_silent_device_gives_up_after_about_one_second() {
         no_ping_time(),
     );
 
-    service
+    let delivered = service
         .motion_ctrl(DEVICE_ID, BinaryMotionAction::Stop, None)
         .await
         .expect("an unacknowledged command is not an error");
+    assert!(!delivered);
 
     let waited = clock.now_ms();
     assert!(

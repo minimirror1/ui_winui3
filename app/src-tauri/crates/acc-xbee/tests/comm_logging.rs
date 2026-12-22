@@ -601,7 +601,7 @@ async fn ten_successful_write_chunks_write_nothing_at_info() {
 // ── fire-and-forget commands ────────────────────────────────────────────
 
 #[tokio::test]
-async fn a_power_ctrl_without_done_is_one_not_delivered_warning_and_still_returns_ok() {
+async fn a_power_ctrl_without_done_is_one_not_delivered_warning_and_returns_false() {
     let clock = ManualClock::new();
     let mut service = silent_service(&clock);
 
@@ -609,7 +609,7 @@ async fn a_power_ctrl_without_done_is_one_not_delivered_warning_and_still_return
     let result = service.power_ctrl(DEVICE_ID, BinaryPowerAction::On).await;
     let lines = capture.lines();
 
-    assert!(result.is_ok(), "the return value is unchanged: {result:?}");
+    assert!(matches!(result, Ok(false)), "{result:?}");
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("WARN"), "{lines:?}");
     assert!(

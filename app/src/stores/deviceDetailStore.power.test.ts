@@ -226,4 +226,27 @@ describe("deviceDetailStore — power relay", () => {
     expect(useDeviceDetailStore.getState().device?.hasError).toBe(false);
     expect(useDeviceDetailStore.getState().isRelayUnlocked).toBe(false);
   });
+
+  it("reports no response when power was sent but the device did not answer", async () => {
+    await unlock();
+    powerCtrl.mockResolvedValue(powerResult({ device: null }));
+
+    await useDeviceDetailStore.getState().setPower(DEVICE_ID, "On");
+
+    const state = useDeviceDetailStore.getState();
+    expect(state.powerStatusMessage).toEqual({ key: "DeviceDetail_Power_NoResponse" });
+    expect(state.device?.powerStatus).toBe(device().powerStatus);
+    expect(state.isRelayUnlocked).toBe(true);
+  });
+
+  it("reports no response after an unanswered error clear", async () => {
+    useDeviceDetailStore.setState({ device: device({ hasError: true }) });
+    errorClear.mockResolvedValue(null);
+
+    await useDeviceDetailStore.getState().clearDeviceError(DEVICE_ID);
+
+    const state = useDeviceDetailStore.getState();
+    expect(state.powerStatusMessage).toEqual({ key: "DeviceDetail_Power_NoResponse" });
+    expect(state.device?.hasError).toBe(true);
+  });
 });

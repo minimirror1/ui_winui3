@@ -320,14 +320,17 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     }
 
     /// `SendBinaryCommandAsync` — fire a pre-built packet and do not wait for a response.
+    ///
+    /// `Ok` says whether the frame was delivered: the radio confirmed it (always, in virtual
+    /// mode). `false` when it did not, or nothing is connected.
     pub async fn send_binary_command(
         &mut self,
         device_id: u8,
         packet: &[u8],
-    ) -> Result<(), SerialError> {
+    ) -> Result<bool, SerialError> {
         if !self.is_connected() {
             self.log_not_connected(device_id, command_from_packet(packet));
-            return Ok(());
+            return Ok(false);
         }
 
         let _permit = self.gate.acquire(device_id).await;
@@ -341,7 +344,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 // no listener would.
                 self.virtual_devices.process_binary_command(packet);
                 self.log_exchange(device_id, cmd, Outcome::Virtual, started, None);
-                return Ok(());
+                return Ok(true);
             }
 
             let sent = self.xbee.send_message(
@@ -350,9 +353,6 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 session_timeout_ms(cmd),
                 done_timeout_ms(cmd),
             );
-            // `Ok(false)` — the radio never confirmed the frame — has always been folded into
-            // `Ok(())`; the callers' re-ping decides what happened. It is logged here and the
-            // return value stays as it was.
             match &sent {
                 Ok(true) => self.log_exchange(device_id, cmd, Outcome::Ok, started, None),
                 Ok(false) => {
@@ -363,7 +363,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                     self.log_exchange(device_id, cmd, Outcome::PortError, started, Some(&text));
                 }
             }
-            sent.map(|_| ())
+            sent
         })
     }
 
@@ -524,7 +524,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         device_id: u8,
         action: BinaryMotionAction,
         time_seconds: Option<f64>,
-    ) -> Result<(), SerialError> {
+    ) -> Result<bool, SerialError> {
         let packet = encode_motion_ctrl(HOST_ID, device_id, action, time_seconds);
         self.send_binary_command(device_id, &packet).await
     }
@@ -538,13 +538,13 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         &mut self,
         device_id: u8,
         action: BinaryPowerAction,
-    ) -> Result<(), SerialError> {
+    ) -> Result<bool, SerialError> {
         let packet = encode_power_ctrl(HOST_ID, device_id, action);
         self.send_binary_command(device_id, &packet).await
     }
 
     /// `ClearErrorAsync` — encode and fire an ERROR_CLEAR command (no payload).
-    pub async fn error_clear(&mut self, device_id: u8) -> Result<(), SerialError> {
+    pub async fn error_clear(&mut self, device_id: u8) -> Result<bool, SerialError> {
         let packet = encode_error_clear(HOST_ID, device_id);
         self.send_binary_command(device_id, &packet).await
     }

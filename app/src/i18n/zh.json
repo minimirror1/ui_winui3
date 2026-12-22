@@ -584,6 +584,7 @@
   "DeviceDetail_Power_Refused": "未切换电源：继电器尚未解锁。请滑动解锁，然后在 15 秒内按下。",
   "DeviceDetail_Power_Failed": "无法切换电源。",
   "DeviceDetail_Power_ClearErrorFailed": "无法清除错误。",
+  "DeviceDetail_Power_NoResponse": "命令已发送，但设备无响应。",
   "ScanDialog_Title": "扫描设备",
   "ScanDialog_StartId": "起始 ID",
   "ScanDialog_EndId": "结束 ID",

@@ -584,6 +584,7 @@
   "DeviceDetail_Power_Refused": "Power wasn't switched: the relay isn't unlocked. Slide to unlock, then press within 15 seconds.",
   "DeviceDetail_Power_Failed": "Couldn't switch the power.",
   "DeviceDetail_Power_ClearErrorFailed": "Couldn't clear the error.",
+  "DeviceDetail_Power_NoResponse": "The command was sent, but the device didn't respond.",
   "ScanDialog_Title": "Scan devices",
   "ScanDialog_StartId": "Start ID",
   "ScanDialog_EndId": "End ID",

@@ -584,6 +584,7 @@
   "DeviceDetail_Power_Refused": "릴레이 잠금이 풀려 있지 않아 전원을 바꾸지 않았습니다. 슬라이드로 잠금을 푼 뒤 15초 안에 눌러 주십시오.",
   "DeviceDetail_Power_Failed": "전원을 켜거나 끄지 못했습니다.",
   "DeviceDetail_Power_ClearErrorFailed": "에러를 지우지 못했습니다.",
+  "DeviceDetail_Power_NoResponse": "명령을 보냈지만 장치 응답이 없습니다.",
   "ScanDialog_Title": "장치 검색",
   "ScanDialog_StartId": "시작 ID",
   "ScanDialog_EndId": "끝 ID",
