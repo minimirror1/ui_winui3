@@ -290,9 +290,28 @@ fn saving_a_new_api_key_restarts_running_backend_services() {
     assert!(saved < restarted, "the loops must be rebuilt from the key just saved");
 
     // "if running": services that are off stay off.
-    let restart = function(&code("src/background.rs"), "restart_backend_services_if_running");
+    let background = code("src/background.rs");
+    let restart = function(&background, "restart_backend_services_if_running");
     let idle = index_of(&restart, "if !running {\n        return;", "restart");
-    assert!(idle < index_of(&restart, "start_backend_services(app, true)", "restart"));
+    let restarting = index_of(&restart, "restart_on_fresh_config(", "restart");
+    assert!(idle < restarting);
+
+    // What it reads, stops and starts: the config and key just saved go into the new loops.
+    index_of(&restart, "|| current_config(&app.state::<AppState>()),", "restart");
+    index_of(&restart, "|| stop_backend_services(app),", "restart");
+    index_of(&restart, "start_with_config(app, true, config)", "restart");
+    assert!(function(&background, "current_config")
+        .contains("build_config(&settings, &state.api_key_store)"));
+
+    // Read, then stop, then start — and a failed read stops nothing.
+    let flow = function(&background, "restart_on_fresh_config");
+    let read = index_of(&flow, "match read() {", "restart flow");
+    let ok = index_of(&flow, "Ok(config) => {", "restart flow");
+    let stopped = index_of(&flow, "stop();", "restart flow");
+    let started = index_of(&flow, "start(config);", "restart flow");
+    let failed = index_of(&flow, "Err(err) =>", "restart flow");
+    assert!(read < ok && ok < stopped && stopped < started && started < failed);
+    assert_eq!(flow.matches("stop()").count(), 1);
 }
 
 #[test]
