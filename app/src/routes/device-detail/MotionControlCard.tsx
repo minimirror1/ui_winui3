@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pause, Play, Repeat, Square } from "lucide-react";
+import { OctagonAlert, Pause, Play, Repeat, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { timeSpanToShortString } from "@/lib/format";
+import { TONE } from "@/lib/statusTone";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { useDeviceStore } from "@/stores/deviceStore";
 
@@ -19,10 +20,11 @@ const PONG_STATUS_KEY: Record<string, string> = {
   Error: "DeviceCard_Status_Error",
 };
 
-/** Status word for the transport bar: no response (as on `DeviceCard`), else the PONG state. */
+/** Status word for the transport bar: no response, then error (as on `DeviceHeader`), else the PONG state. */
 function deviceStatusKey(device: DeviceDto | null | undefined): string {
   if (!device) return "DeviceCard_Status_Unknown";
   if (!device.isConnected) return "DeviceCard_Status_NoResponse";
+  if (device.hasError) return "DeviceCard_Status_Error";
   // Firmware reports a paused motion as Stopped, so this never arrives today; kept harmless.
   if (device.motionState === "Paused") return "DeviceCard_Status_Paused";
   const state = device.statusMessage.replace(/ \(Virtual\)$/, "");
@@ -89,6 +91,8 @@ export function MotionControlCard({
   const sliderSeconds = canSeek ? Math.min(dragSeconds ?? currentMs / 1000, totalSeconds) : 0;
 
   const isPlaying = motionState === "Playing";
+  const statusKey = deviceStatusKey(source);
+  const isError = statusKey === "DeviceCard_Status_Error";
 
   // "N초 전" under the status word: seconds since this device last *answered* (failed polls do not
   // stamp `lastResponseAt`, so the count keeps climbing while it is silent). The interval restarts
@@ -122,7 +126,13 @@ export function MotionControlCard({
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-border bg-card px-4 py-3 shadow-surface">
       <div className="min-w-[6rem]">
         <h2 className="text-xs font-medium text-muted-foreground">{t("DeviceDetail_DeviceStatus")}</h2>
-        <p className="text-base font-semibold">{t(deviceStatusKey(source))}</p>
+        <p
+          className="flex items-center gap-1 text-base font-semibold"
+          style={isError ? { color: TONE.fault.text } : undefined}
+        >
+          {isError && <OctagonAlert size={14} aria-hidden="true" className="shrink-0" />}
+          {t(statusKey)}
+        </p>
         <p
           data-testid="status-age"
           className={`text-2xs tabular-nums ${

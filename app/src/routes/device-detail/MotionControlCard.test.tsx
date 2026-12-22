@@ -123,6 +123,44 @@ describe("MotionControlCard", () => {
       expect(statusBlock().word).toBe("응답 없음");
     });
 
+    it.each([
+      ["Stopped", "Stopped"],
+      ["Playing", "Playing"],
+      ["Ready", "Idle"],
+      ["Stopped", "Paused"],
+    ])("shows 오류 over PONG %s / motion %s when the device has an error", (message, motionState) => {
+      render(
+        <MotionControlCard
+          deviceId={3}
+          device={{ ...DEVICE, hasError: true, statusMessage: message, motionState }}
+        />,
+      );
+      expect(statusBlock().word).toBe("오류");
+    });
+
+    it("keeps 응답 없음 above 오류, like the header pill", () => {
+      render(
+        <MotionControlCard
+          deviceId={3}
+          device={{ ...DEVICE, isConnected: false, hasError: true }}
+        />,
+      );
+      expect(statusBlock().word).toBe("응답 없음");
+    });
+
+    it("draws 오류 in the fault colour with an alert icon, and other words plain", () => {
+      const { rerender } = render(
+        <MotionControlCard deviceId={3} device={{ ...DEVICE, hasError: true }} />,
+      );
+      const word = () => screen.getByRole("heading", { level: 2 }).nextElementSibling as HTMLElement;
+      expect(word().style.color).toBe("var(--tone-fault)");
+      expect(word().querySelector("svg.lucide-octagon-alert")).toHaveAttribute("aria-hidden", "true");
+
+      rerender(<MotionControlCard deviceId={3} device={DEVICE} />);
+      expect(word().style.color).toBe("");
+      expect(word().querySelector("svg")).toBeNull();
+    });
+
     it("shows 알 수 없음 for an unknown PONG state, an unrelated message, or no device yet", () => {
       const { rerender } = render(
         <MotionControlCard
