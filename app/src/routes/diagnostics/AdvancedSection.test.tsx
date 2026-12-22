@@ -48,6 +48,7 @@ function settings(overrides: Partial<AppSettingsDto> = {}): AppSettingsDto {
     responseTimeoutSeconds: 2,
     isPeriodicPingEnabled: true,
     pingIntervalSeconds: 5,
+    pingMissThreshold: 3,
     pingCountryCode: "KR",
     pingTimeZoneId: "Asia/Seoul",
     scanStartId: 1,
@@ -164,6 +165,24 @@ describe("Diagnostics — AdvancedSection", () => {
 
     expect(input).toHaveValue(0.1);
     expect(settingsPatchMock).toHaveBeenCalledWith({ pingIntervalSeconds: 0.1 });
+  });
+
+  it("hydrates the missed-PING threshold and persists it as a whole number within 1-20", async () => {
+    getAppSettingsMock.mockResolvedValue(settings({ pingMissThreshold: 7 }));
+    render(<AdvancedSection />);
+    open();
+    const input = await screen.findByLabelText("연결 끊김 판정 횟수");
+    await vi.waitFor(() => expect(input).toHaveValue(7));
+
+    for (const [typed, saved] of [["99", 20], ["0", 1], ["4.6", 5]] as const) {
+      await act(async () => {
+        fireEvent.change(input, { target: { value: typed } });
+        fireEvent.blur(input);
+      });
+
+      expect(input).toHaveValue(saved);
+      expect(settingsPatchMock).toHaveBeenLastCalledWith({ pingMissThreshold: saved });
+    }
   });
 
   it("toggling periodic PING persists the new value", async () => {

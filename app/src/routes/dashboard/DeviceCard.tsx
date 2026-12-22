@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
 import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { intToPaddedId, timeSpanToShortString } from "@/lib/format";
+import { pingSuccessRate } from "@/lib/pingStats";
 import { TONE, deviceTone } from "@/lib/statusTone";
 import { deviceMotionCtrl } from "@/ipc/device";
 import { announce } from "@/shell/announcer";
@@ -147,6 +148,10 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
     ? { "aria-disabled": true, "aria-describedby": lockHintId, title: t("DeviceCard_LockedHint") }
     : undefined;
 
+  // Status-poll figures: the run of misses once it reached the disconnect threshold, and the rate.
+  const showMisses = device.consecutivePingMisses >= device.pingMissThreshold;
+  const pingRate = pingSuccessRate(device.pingOk, device.pingTotal);
+
   const secondsAgo =
     lastSeenAt === undefined ? undefined : Math.max(0, Math.round((Date.now() - lastSeenAt) / 1000));
 
@@ -262,6 +267,20 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           <p className="text-xs text-muted-foreground">
             {t("DeviceCard_LastSeen", { seconds: secondsAgo })}
           </p>
+        )}
+        {(showMisses || pingRate !== null) && (
+          <div className="flex items-center justify-between gap-2 text-2xs">
+            {showMisses && (
+              <span className="rounded-full border border-[var(--conn-caution-fg)] px-2 py-0.5 text-[var(--conn-caution-fg)]">
+                {t("DeviceCard_PingMissed", { count: device.consecutivePingMisses })}
+              </span>
+            )}
+            {pingRate !== null && (
+              <span className="ml-auto tabular-nums text-muted-foreground">
+                {t("DeviceCard_PingRate", { rate: pingRate })}
+              </span>
+            )}
+          </div>
         )}
       </div>
 

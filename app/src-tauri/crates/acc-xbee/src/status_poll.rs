@@ -13,15 +13,14 @@
 //!   taken at start — unlike `acc_backend`'s two Phase 10 loops, which do snapshot their
 //!   interval; see that crate's `config` module doc for why those three differ).
 //!
-//! What a ping produces is applied through [`acc_core::device::Device::apply_status_from`] /
-//! `apply_disconnected_status`, not duplicated here — those are the pure
-//! `ApplyDeviceStatus`/`ApplyDisconnectedStatus` projections, and the sink is expected to call
-//! them (or their frontend-side equivalent) from [`DeviceStatusSink::apply`].
+//! What a ping produces ([`PingResult`]) is applied by
+//! [`acc_core::ping_stats::PingStatsStore::apply`], not duplicated here: the sink is expected to
+//! call it from [`DeviceStatusSink::apply`].
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use acc_core::Device;
+pub use acc_core::ping_stats::PingResult;
 use acc_protocol::BinaryCommand;
 use tokio_util::sync::CancellationToken;
 
@@ -33,10 +32,10 @@ use crate::status_policy;
 
 /// `SerialService.PingDeviceAsync`, reduced to what the loop calls.
 pub trait DeviceStatusPingSink: Send + Sync {
-    /// Pings one device. `Ok(None)` is every "no PONG" outcome C# folds into `null`; `Err` is a
-    /// transport failure, treated the same as `Ok(None)` by [`run`] — a background sweep cannot
-    /// do anything else with either.
-    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<Option<Device>, SerialError>>;
+    /// Pings one device. [`PingResult::NoReply`] means the PING went out unanswered;
+    /// [`PingResult::NotSent`] that the host link was not there to carry it. `Err` is a transport
+    /// failure, which [`run`] also treats as not sent.
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>>;
 }
 
 /// `_statusDevices` plus `UpdateDeviceStatus`'s dispatcher-queue callback.
@@ -44,10 +43,8 @@ pub trait DeviceStatusSink: Send + Sync {
     /// `_statusDevices.ToList()` under the lock — the ids to ping this pass, in order.
     fn device_ids(&self) -> Vec<u8>;
 
-    /// `UpdateDeviceStatus` — `Some` is a PONG to merge
-    /// (`Device::apply_status_from`), `None` is a failed/missed ping
-    /// (`Device::apply_disconnected_status`).
-    fn apply(&self, device_id: u8, pong: Option<Device>);
+    /// `UpdateDeviceStatus` — one ping's result for one device.
+    fn apply(&self, device_id: u8, result: PingResult);
 }
 
 /// `ISettingsService.IsPeriodicPingEnabled` / `PingIntervalSeconds`, read live every pass.
@@ -109,8 +106,8 @@ pub async fn run_with_clock<C: Clock>(
                 return;
             }
 
-            let pong = ping_logged(ping, device_id, &mut failures, clock.now_ms()).await;
-            sink.apply(device_id, pong);
+            let result = ping_logged(ping, device_id, &mut failures, clock.now_ms()).await;
+            sink.apply(device_id, result);
         }
     }
 }
@@ -118,22 +115,23 @@ pub async fn run_with_clock<C: Clock>(
 /// One status ping, with its result fed to the failure tracker (`acc::comm`: the first miss, a
 /// summary every 10 minutes while it lasts, the recovery).
 ///
-/// Returns what [`run`] has always used: the PONG, or `None` for both "no PONG" and a transport
-/// error. A device that is simply off would otherwise cost one line per sweep.
+/// Returns what [`run`] hands the sink, with a transport error folded into
+/// [`PingResult::NotSent`]. A device that is simply off would otherwise cost one line per sweep.
 pub async fn ping_logged(
     ping: &dyn DeviceStatusPingSink,
     device_id: u8,
     failures: &mut FailureTracker,
     now_ms: u64,
-) -> Option<Device> {
-    let (pong, failure) = match ping.ping(device_id).await {
-        Ok(Some(device)) => (Some(device), None),
-        Ok(None) => (None, Some(Outcome::NoResponse)),
-        Err(_) => (None, Some(Outcome::PortError)),
+) -> PingResult {
+    let (result, failure) = match ping.ping(device_id).await {
+        Ok(result @ PingResult::Reply(_)) => (result, None),
+        Ok(PingResult::NoReply) => (PingResult::NoReply, Some(Outcome::NoResponse)),
+        Ok(PingResult::NotSent) => (PingResult::NotSent, Some(Outcome::NotConnected)),
+        Err(_) => (PingResult::NotSent, Some(Outcome::PortError)),
     };
     let key = FailureKey::new(device_id, BinaryCommand::Ping.as_u8());
     failures.observe(key, failure, CommScope::StatusPoll, now_ms);
-    pong
+    result
 }
 
 /// `EnsureStatusPolling`/`StopStatusPolling`'s owner — one loop, started against the current

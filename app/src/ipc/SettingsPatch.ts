@@ -5,4 +5,4 @@
  * optional so the frontend only ever sends what actually changed; a `None` leaves the stored
  * value untouched.
  */
-export type SettingsPatch = { responseTimeoutSeconds?: number, isPeriodicPingEnabled?: boolean, pingIntervalSeconds?: number, pingCountryCode?: string, pingTimeZoneId?: string, scanStartId?: number, scanEndId?: number, language?: string, };
+export type SettingsPatch = { responseTimeoutSeconds?: number, isPeriodicPingEnabled?: boolean, pingIntervalSeconds?: number, pingMissThreshold?: number, pingCountryCode?: string, pingTimeZoneId?: string, scanStartId?: number, scanEndId?: number, language?: string, };

@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use acc_core::Device;
-use acc_xbee::status_poll::{DeviceStatusPingSink, DeviceStatusPoller, DeviceStatusSink, StatusPollingSettings};
+use acc_xbee::status_poll::{DeviceStatusPingSink, DeviceStatusPoller, DeviceStatusSink, PingResult, StatusPollingSettings};
 use acc_xbee::{BoxFuture, SerialError, TokioSpawner};
 
-/// Answers every ping id in `responses`, `None` for anything else — the "no PONG" outcome.
+/// Answers every ping id in `responses`, [`PingResult::NoReply`] for anything else.
 #[derive(Default)]
 struct FakePing {
     responses: Mutex<HashMap<u8, Option<Device>>>,
@@ -25,14 +25,15 @@ impl FakePing {
 }
 
 impl DeviceStatusPingSink for FakePing {
-    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<Option<Device>, SerialError>> {
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>> {
         let result = self
             .responses
             .lock()
             .expect("responses mutex poisoned")
             .get(&device_id)
             .cloned()
-            .unwrap_or(None);
+            .unwrap_or(None)
+            .map_or(PingResult::NoReply, PingResult::Reply);
         Box::pin(async move { Ok(result) })
     }
 }
@@ -42,7 +43,7 @@ impl DeviceStatusPingSink for FakePing {
 #[derive(Default)]
 struct FakeSink {
     ids: Mutex<Vec<u8>>,
-    applied: Mutex<Vec<(u8, Option<Device>)>>,
+    applied: Mutex<Vec<(u8, PingResult)>>,
 }
 
 impl FakeSink {
@@ -63,11 +64,11 @@ impl DeviceStatusSink for FakeSink {
         self.ids.lock().expect("ids mutex poisoned").clone()
     }
 
-    fn apply(&self, device_id: u8, pong: Option<Device>) {
+    fn apply(&self, device_id: u8, result: PingResult) {
         self.applied
             .lock()
             .expect("applied mutex poisoned")
-            .push((device_id, pong));
+            .push((device_id, result));
     }
 }
 
@@ -155,11 +156,40 @@ async fn running_loop_pings_every_rostered_device_each_pass() {
     wait_until("two devices applied at least once", || sink.applied_count() >= 2).await;
 
     let applied = sink.applied.lock().expect("applied mutex poisoned");
-    assert_eq!(applied[0], (2, Some(device2)));
-    assert_eq!(applied[1], (3, None));
+    assert_eq!(applied[0], (2, PingResult::Reply(device2)));
+    assert_eq!(applied[1], (3, PingResult::NoReply));
 
     drop(applied);
     poller.stop();
+}
+
+/// A host link that is down (the sink says so, or the port errors) must reach the sink as
+/// "nothing was sent", never as a device that did not answer.
+#[tokio::test]
+async fn a_host_side_failure_is_applied_as_not_sent() {
+    struct HostDown;
+
+    impl DeviceStatusPingSink for HostDown {
+        fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>> {
+            let result = match device_id {
+                2 => Ok(PingResult::NotSent),
+                _ => Err(SerialError::Write(std::io::Error::other("port gone"))),
+            };
+            Box::pin(async move { result })
+        }
+    }
+
+    let sink = Arc::new(FakeSink::with_ids([2, 3]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(Arc::new(HostDown), sink.clone(), settings);
+
+    poller.ensure(&TokioSpawner);
+    wait_until("both devices applied", || sink.applied_count() >= 2).await;
+    poller.stop();
+
+    let applied = sink.applied.lock().expect("applied mutex poisoned");
+    assert_eq!(applied[0], (2, PingResult::NotSent));
+    assert_eq!(applied[1], (3, PingResult::NotSent));
 }
 
 #[tokio::test]

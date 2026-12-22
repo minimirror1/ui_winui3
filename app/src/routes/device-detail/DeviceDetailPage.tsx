@@ -13,6 +13,7 @@ import { MotionControlCard } from "./MotionControlCard";
 import { FileInfoCard } from "./FileInfoCard";
 import { DeviceInfoCard } from "./DeviceInfoCard";
 import { MotorGrid } from "./MotorGrid";
+import { PingStatsCard } from "./PingStatsCard";
 import { FileManagementTab } from "./FileManagementTab";
 import { MotionTab } from "./MotionTab";
 import { DEVICE_TAB_HELP } from "./deviceTabHelp";
@@ -159,6 +160,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
         <TabPanel value="inspect" className="space-y-4">
           <MotorGrid deviceId={deviceId} />
           <DeviceInfoCard device={device} version={version} />
+          <PingStatsCard deviceId={deviceId} device={device} />
           <Link to="/diagnostics/serial" className="text-xs underline">
             {t("DeviceDetail_OpenSerialMonitor")}
           </Link>

@@ -22,6 +22,11 @@ export function devicePing(deviceId: number): Promise<DeviceDto | null> {
   return invokeWithToast<DeviceDto | null>("device_ping", { deviceId });
 }
 
+/** 집계 초기화 — zeroes the PING success counts of one device (`null`: every device). */
+export function deviceResetPingStats(deviceId: number | null): Promise<void> {
+  return invokeWithToast<void>("device_reset_ping_stats", { deviceId });
+}
+
 /** `cancelled: true` when `deviceScanCancel` stopped it early — `devices` are then the ones found so far. */
 export function deviceScan(startId: number, endId: number): Promise<DeviceScanResultDto> {
   return invokeWithToast<DeviceScanResultDto>("device_scan", { startId, endId });

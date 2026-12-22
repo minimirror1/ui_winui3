@@ -27,6 +27,7 @@ use ts_rs::TS;
 use acc_lan_web::host::{Actor, HostEvent, MotionAction, PcCommand};
 
 use acc_core::device::{apply_backend_names, Device as CoreDevice, DeviceCardStatus, MotionState};
+use acc_core::ping_stats::PingStats;
 use acc_core::settings::AppSettings;
 use acc_core::timezone;
 use acc_protocol::deserializer::parse_get_version_response;
@@ -43,7 +44,7 @@ use acc_xbee::serial::PingTimeSource;
 use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
 
 use crate::commands::unicast_target;
-use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS};
+use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
 
 /// The byte pipe a device command drives: either nothing (virtual mode never touches it) or a
@@ -103,10 +104,29 @@ pub struct DeviceDto {
     /// `MotionCreatedAtDisplay`'s source value; `null` renders as "Unavailable" on the frontend,
     /// same as `MotionTotalTime == TimeSpan.Zero` does for the total-duration field.
     pub motion_created_at: Option<String>,
+    /// Status-poll PINGs sent and answered since the last reset (`acc_core::ping_stats`).
+    #[ts(type = "number")]
+    pub ping_total: u64,
+    #[ts(type = "number")]
+    pub ping_ok: u64,
+    /// Unanswered status PINGs in a row; at `ping_miss_threshold` the device is disconnected.
+    pub consecutive_ping_misses: u32,
+    pub ping_miss_threshold: i32,
 }
 
-impl From<&CoreDevice> for DeviceDto {
-    fn from(device: &CoreDevice) -> Self {
+/// [`DeviceDto::new`] with `device`'s PING counts and the current threshold. Takes the settings
+/// lock, so the caller must not hold it.
+pub(crate) fn device_dto(state: &AppState, device: &CoreDevice) -> DeviceDto {
+    let threshold = state
+        .settings
+        .lock()
+        .expect("settings mutex poisoned")
+        .ping_miss_threshold;
+    DeviceDto::new(device, state.ping_stats.get(device.id), threshold)
+}
+
+impl DeviceDto {
+    fn new(device: &CoreDevice, ping: PingStats, ping_miss_threshold: i32) -> Self {
         Self {
             id: device.id,
             name: device.name.clone(),
@@ -125,6 +145,10 @@ impl From<&CoreDevice> for DeviceDto {
             address_hex: address_hex(device.address64),
             motion_data_count: device.motion_data_count,
             motion_created_at: device.motion_created_at.map(|at| at.to_rfc3339()),
+            ping_total: ping.ping_total,
+            ping_ok: ping.ping_ok,
+            consecutive_ping_misses: ping.consecutive_ping_misses,
+            ping_miss_threshold,
         }
     }
 }
@@ -508,7 +532,33 @@ pub(crate) async fn ping(state: &AppState, device_id: i32) -> Result<Option<Devi
         .await
         .map_err(|err| err.to_string())?;
 
-    Ok(device.as_ref().map(DeviceDto::from))
+    Ok(device.map(|device| {
+        state.ping_stats.answered(device.id);
+        device_dto(state, &device)
+    }))
+}
+
+/// 집계 초기화 — zeroes the cumulative PING counts of one device (`None`: every device), writes
+/// `ping-stats.json` at once and pushes the new figures to the window and the phones. The run of
+/// misses stays, so a silent device is not shown as connected.
+#[tauri::command]
+pub fn device_reset_ping_stats(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: Option<i32>,
+) -> Result<(), String> {
+    state.ping_stats.reset(device_id);
+    let saved = state.ping_stats.flush();
+
+    for device in state.device_roster.snapshot() {
+        if device_id.is_none_or(|id| id == device.id) {
+            let dto = device_dto(&state, &device);
+            crate::lan_web::device_changed(&state, dto.clone());
+            let _ = app.emit(DEVICE_STATUS_CHANGED, dto);
+        }
+    }
+
+    saved.map(|_| ()).map_err(|err| err.to_string())
 }
 
 /// `device_ping`, but on `Some` also adopts the device into the Rust roster (`DeviceRoster::upsert`)
@@ -547,6 +597,7 @@ async fn device_roster_adopt_inner(
         .map_err(|err| err.to_string())?;
 
     if let Some(found) = &device {
+        state.ping_stats.answered(found.id);
         state.device_roster.upsert(found.clone());
         crate::lan_web::roster_changed(&state);
         // Released before restarting polling, same as `device_scan` — the first tick should not
@@ -555,7 +606,7 @@ async fn device_roster_adopt_inner(
         crate::polling::ensure_status_polling(&app);
     }
 
-    Ok(device.as_ref().map(DeviceDto::from))
+    Ok(device.as_ref().map(|device| device_dto(&state, device)))
 }
 
 /// `ScanDialogViewModel.StartScanAsync` — sequential ping over `start_id..=end_id`, emitting
@@ -669,6 +720,7 @@ pub(crate) async fn scan(
             None => scan_log(app, id, ScanLogPhase::Timeout, "", elapsed_ms),
         }
         if let Some(device) = device {
+            state.ping_stats.answered(device.id);
             found.push(device);
         }
 
@@ -715,7 +767,7 @@ pub(crate) async fn scan(
         );
     }
 
-    let devices: Vec<DeviceDto> = found.iter().map(DeviceDto::from).collect();
+    let devices: Vec<DeviceDto> = found.iter().map(|d| device_dto(state, d)).collect();
     if cancelled {
         // Part of the range only: keep the previous roster and its polling as they are.
         return Ok(DeviceScanResultDto {
@@ -866,7 +918,7 @@ pub async fn device_motion_ctrl(
 ) -> Result<Option<DeviceDto>, String> {
     // A dropped command (전체 정지 is running, or a newer one came in) answers the current state.
     let current = || {
-        state.device_roster.snapshot().iter().find(|d| d.id == device_id).map(DeviceDto::from)
+        state.device_roster.snapshot().iter().find(|d| d.id == device_id).map(|d| device_dto(&state, d))
     };
     let Ok((number, queue)) = state.lan_commands.enqueue(device_id, &Actor::Pc, action == "Stop")
     else {
@@ -938,10 +990,11 @@ pub(crate) async fn motion_control(
         .map_err(|err| err.to_string())?;
 
     let device = device.map(|device| {
+        state.ping_stats.answered(device.id);
         state.device_roster.update(device.id, |slot| slot.apply_status_from(&device));
         let merged = state.device_roster.snapshot().into_iter()
             .find(|d| d.id == device.id).unwrap_or(device);
-        let dto = DeviceDto::from(&merged);
+        let dto = device_dto(state, &merged);
         crate::lan_web::device_changed(state, dto.clone());
         dto
     });

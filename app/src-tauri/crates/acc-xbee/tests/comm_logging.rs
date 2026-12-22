@@ -18,7 +18,7 @@ use acc_protocol::{BinaryCommand, BinaryErrorCode, BinaryPowerAction, HOST_ID};
 use acc_xbee::comm_log::{exchange_level, CommScope, FailureTracker, Outcome, SUMMARY_INTERVAL_MS};
 use acc_xbee::motor_poll::{self, MotorPollLog, MotorPollingTarget, MotorStatusSink};
 use acc_xbee::serial::PingTimeSource;
-use acc_xbee::status_poll::{self, DeviceStatusPingSink};
+use acc_xbee::status_poll::{self, DeviceStatusPingSink, PingResult};
 use acc_xbee::{BoxFuture, Clock, SerialConfig, SerialError, SerialService};
 use tokio::sync::Mutex;
 use tracing::Instrument;
@@ -516,9 +516,15 @@ struct FakePing {
 }
 
 impl DeviceStatusPingSink for FakePing {
-    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<Option<Device>, SerialError>> {
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>> {
         let answer = self.answer.load(Ordering::SeqCst);
-        Box::pin(async move { Ok(answer.then(|| Device::new(i32::from(device_id)))) })
+        Box::pin(async move {
+            Ok(if answer {
+                PingResult::Reply(Device::new(i32::from(device_id)))
+            } else {
+                PingResult::NoReply
+            })
+        })
     }
 }
 
@@ -537,7 +543,10 @@ async fn an_unplugged_device_polled_every_5_s_for_an_hour_is_a_handful_of_lines(
     let pong = status_poll::ping_logged(&ping, 7, &mut failures, 3_605_000).await;
     let lines = capture.lines();
 
-    assert!(pong.is_some(), "the PONG still reaches the roster");
+    assert!(
+        matches!(pong, PingResult::Reply(_)),
+        "the PONG still reaches the roster"
+    );
     // 1 start + 6 summaries (every 10 minutes, the last at 60:00) + 1 recovery, instead of 721.
     assert_eq!(lines.len(), 8, "{lines:?}");
     assert!(

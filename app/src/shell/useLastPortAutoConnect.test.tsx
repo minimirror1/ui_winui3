@@ -51,6 +51,7 @@ function settings(overrides: Partial<AppSettingsDto>): AppSettingsDto {
     responseTimeoutSeconds: 5,
     isPeriodicPingEnabled: false,
     pingIntervalSeconds: 60,
+    pingMissThreshold: 3,
     pingCountryCode: "KR",
     pingTimeZoneId: "Asia/Seoul",
     scanStartId: 1,

@@ -642,3 +642,60 @@ describe("DeviceCard", () => {
     });
   });
 });
+
+describe("DeviceCard PING figures", () => {
+  const silent = makeDevice({
+    id: 3,
+    isConnected: false,
+    consecutivePingMisses: 3,
+    pingOk: 197,
+    pingTotal: 200,
+  });
+
+  function renderCard(overrides: Partial<typeof silent> = {}) {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...silent, ...overrides }} />
+      </MemoryRouter>,
+    );
+    return screen.getByRole("group");
+  }
+
+  beforeEach(() => {
+    navigateMock.mockReset();
+    useDeviceStore.setState({ lastSeenAt: {}, motionPending: {} });
+    useSavedDevicesStore.setState(savedDevicesInitialState);
+  });
+
+  it("badges the run of misses once it reaches the threshold, with the success rate", () => {
+    renderCard();
+
+    expect(screen.getByText("3회 무응답")).toBeInTheDocument();
+    expect(screen.getByText("PING 98.5%")).toBeInTheDocument();
+  });
+
+  it("shows no badge while the misses are still being absorbed", () => {
+    renderCard({ isConnected: true, consecutivePingMisses: 2 });
+
+    expect(screen.queryByText(/회 무응답/)).not.toBeInTheDocument();
+    expect(screen.getByText("PING 98.5%")).toBeInTheDocument();
+  });
+
+  it("leaves the rate out before the first PING", () => {
+    const card = renderCard({ consecutivePingMisses: 0, pingOk: 0, pingTotal: 0 });
+
+    expect(card).not.toHaveTextContent("PING");
+    expect(card).not.toHaveTextContent("NaN");
+  });
+
+  it("a disconnected card still opens the device detail, from its body or its badge", () => {
+    const card = renderCard();
+
+    fireEvent.click(card);
+    fireEvent.click(screen.getByText("3회 무응답"));
+    fireEvent.click(screen.getByText("PING 98.5%"));
+
+    expect(navigateMock.mock.calls).toEqual([["/devices/3"], ["/devices/3"], ["/devices/3"]]);
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/devices/3");
+  });
+});

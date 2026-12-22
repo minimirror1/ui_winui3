@@ -27,6 +27,7 @@ pub mod migrate;
 pub mod oplog;
 pub mod ops_cache;
 pub mod paths;
+pub mod ping_stats;
 pub mod saved_devices;
 pub mod scan_cancel;
 pub mod secret;

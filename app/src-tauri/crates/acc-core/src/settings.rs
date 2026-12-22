@@ -57,6 +57,12 @@ pub const MIN_SCAN_ID: i32 = 1;
 /// `SettingsService.MaxScanId`.
 pub const MAX_SCAN_ID: i32 = 254;
 
+/// Status-poll PINGs that must go unanswered in a row before a device shows as disconnected.
+pub const DEFAULT_PING_MISS_THRESHOLD: i32 = 3;
+
+/// The upper bound of [`AppSettings::ping_miss_threshold`] (the lower one is 1).
+pub const MAX_PING_MISS_THRESHOLD: i32 = 20;
+
 /// Why a settings file could not be written.
 ///
 /// `SettingsService.SaveAppSettings` / `SaveBackendSettings` wrap everything in `catch {}`, so
@@ -142,6 +148,10 @@ pub struct AppSettings {
     pub is_periodic_ping_enabled: bool,
     /// `PingIntervalSeconds`.
     pub ping_interval_seconds: f64,
+    /// Consecutive unanswered status PINGs before a device shows as disconnected (no WinUI
+    /// equivalent, which disconnected on the first). Kept within 1..=[`MAX_PING_MISS_THRESHOLD`]
+    /// by [`clamp_ping_miss_threshold`].
+    pub ping_miss_threshold: i32,
     /// `PingCountryCode`.
     pub ping_country_code: String,
     /// `PingUtcOffsetMinutes` — kept only so legacy files can still be migrated; the live
@@ -171,6 +181,7 @@ impl Default for AppSettings {
             response_timeout_seconds: 2.0,
             is_periodic_ping_enabled: true,
             ping_interval_seconds: 5.0,
+            ping_miss_threshold: DEFAULT_PING_MISS_THRESHOLD,
             ping_country_code: "KR".to_owned(),
             ping_utc_offset_minutes: 540,
             ping_time_zone_id: timezone::DEFAULT_TIME_ZONE_ID.to_owned(),
@@ -251,6 +262,10 @@ impl AppSettings {
         if file.ping_interval_seconds >= 0.1 {
             self.ping_interval_seconds = file.ping_interval_seconds;
         }
+        // Absent (or 0) keeps the default.
+        if file.ping_miss_threshold != 0 {
+            self.ping_miss_threshold = clamp_ping_miss_threshold(file.ping_miss_threshold);
+        }
         if let Some(value) = file.ping_country_code {
             self.ping_country_code = value;
         }
@@ -301,6 +316,7 @@ struct AppSettingsFile {
     response_timeout_seconds: f64,
     is_periodic_ping_enabled: bool,
     ping_interval_seconds: f64,
+    ping_miss_threshold: i32,
     ping_country_code: Option<String>,
     ping_utc_offset_minutes: i32,
     scan_start_id: i32,
@@ -329,6 +345,7 @@ impl From<&AppSettings> for AppSettingsFile {
             response_timeout_seconds: settings.response_timeout_seconds,
             is_periodic_ping_enabled: settings.is_periodic_ping_enabled,
             ping_interval_seconds: settings.ping_interval_seconds,
+            ping_miss_threshold: clamp_ping_miss_threshold(settings.ping_miss_threshold),
             ping_country_code: Some(settings.ping_country_code.clone()),
             ping_utc_offset_minutes: settings.ping_utc_offset_minutes,
             scan_start_id,
@@ -783,6 +800,11 @@ pub fn reported_sw_version(build_version: &str, configured: &str) -> String {
     }
 }
 
+/// [`AppSettings::ping_miss_threshold`] forced into 1..=[`MAX_PING_MISS_THRESHOLD`].
+pub fn clamp_ping_miss_threshold(value: i32) -> i32 {
+    value.clamp(1, MAX_PING_MISS_THRESHOLD)
+}
+
 /// `SettingsService.ClampScanId`.
 fn clamp_scan_id(value: i32, fallback: i32) -> i32 {
     let id = if value == 0 { fallback } else { value };
@@ -951,6 +973,31 @@ mod tests {
                 .contains(&format!("\"launchAtStartup\": {choice}")));
             assert_eq!(AppSettings::load(&path).launch_at_startup, Some(choice));
         }
+    }
+
+    #[test]
+    fn ping_miss_threshold_persists_and_is_clamped() {
+        let directory = tempfile::tempdir().expect("a temp directory");
+        let path = directory.path().join("app-settings.json");
+        assert_eq!(AppSettings::load(&path).ping_miss_threshold, 3);
+
+        for (stored, loaded) in [(1, 1), (7, 7), (20, 20), (21, 20), (-4, 1), (0, 3)] {
+            fs::write(&path, format!(r#"{{ "pingMissThreshold": {stored} }}"#)).unwrap();
+            assert_eq!(
+                AppSettings::load(&path).ping_miss_threshold,
+                loaded,
+                "{stored}"
+            );
+        }
+
+        let settings = AppSettings {
+            ping_miss_threshold: 99,
+            ..AppSettings::default()
+        };
+        settings.save(&path).expect("a save");
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"pingMissThreshold\": 20"));
     }
 
     #[test]

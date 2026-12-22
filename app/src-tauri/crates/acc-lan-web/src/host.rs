@@ -42,6 +42,19 @@ pub struct DeviceView {
     pub status_message: String,
     /// Stamped by the server's hub whenever a connected status arrives.
     pub last_response_at: Option<DateTime<Utc>>,
+    /// Status-poll PINGs sent and answered since the last reset.
+    pub ping_total: u64,
+    pub ping_ok: u64,
+    /// Unanswered status PINGs in a row; the phone badges it from `ping_miss_threshold` up.
+    pub consecutive_ping_misses: u32,
+    pub ping_miss_threshold: i32,
+}
+
+impl DeviceView {
+    /// Whether this status comes from an answer, not from one held over missed PINGs.
+    pub(crate) fn answered(&self) -> bool {
+        self.is_connected && self.consecutive_ping_misses == 0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]

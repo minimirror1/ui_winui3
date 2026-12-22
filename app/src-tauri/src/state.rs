@@ -9,6 +9,7 @@ use acc_core::date_override::OverridePaths;
 use acc_core::migrate;
 use acc_core::oplog::OpLog;
 use acc_core::paths::SettingsPaths;
+use acc_core::ping_stats::PingStatsStore;
 use acc_core::scan_cancel::ScanCancel;
 use acc_core::secret::KeyringApiKeyStore;
 use acc_core::settings::{AppSettings, BackendSettings, SettingsRecovery};
@@ -69,6 +70,9 @@ pub struct AppState {
     /// the data directory elsewhere (`acc_core::secret`). Holds no key itself — every call reads
     /// or writes the platform store.
     pub api_key_store: KeyringApiKeyStore,
+    /// Status-poll PING counts and miss runs per device, saved to `ping-stats.json` by
+    /// `polling::flush_ping_stats` (never per tick).
+    pub ping_stats: PingStatsStore,
     /// `operating-hours-cache.json` — the last schedule `ops_load_from_server` fetched, read back
     /// when the server is unreachable (Phase 9k, port of `OperatingHoursCache`).
     pub operating_hours_cache_file: PathBuf,
@@ -207,6 +211,7 @@ impl AppState {
         let api_key_store = KeyringApiKeyStore::with_data_dir(paths.root());
         let operating_hours_cache_file = paths.operating_hours_cache_file();
         let saved_devices_file = paths.saved_devices_file();
+        let ping_stats = PingStatsStore::load(paths.ping_stats_file());
         let legacy_import_state_file = paths.legacy_import_state_file();
         let serial = SerialConnectionState {
             virtual_mode: settings.is_virtual_mode_enabled,
@@ -220,6 +225,7 @@ impl AppState {
             backend_settings_file,
             startup_notices: Mutex::new(startup_notices),
             api_key_store,
+            ping_stats,
             operating_hours_cache_file,
             saved_devices_file,
             legacy_import_state_file,

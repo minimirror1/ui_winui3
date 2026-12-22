@@ -106,6 +106,11 @@ pub fn run() {
                 });
             }
 
+            let ping_stats_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                polling::run_ping_stats_flush_loop(ping_stats_handle).await;
+            });
+
             let handle = app.handle().clone();
             let flush_taps = taps.clone();
             tauri::async_runtime::spawn(async move {
@@ -188,6 +193,7 @@ pub fn run() {
             lan_web::lan_web_audit,
             commands::device::device_move_motor,
             commands::device::device_ping,
+            commands::device::device_reset_ping_stats,
             commands::device::device_roster_adopt,
             commands::device::device_scan,
             commands::device::device_scan_cancel,
@@ -290,6 +296,7 @@ pub fn run() {
             }
             // A normal quit: tells `launch-state.json` this was not a crash.
             if matches!(event, tauri::RunEvent::Exit) {
+                polling::flush_ping_stats(app);
                 launch::record_exit();
             }
         });

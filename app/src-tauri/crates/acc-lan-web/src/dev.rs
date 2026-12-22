@@ -233,6 +233,10 @@ impl Default for SimHost {
                         motion_data_count: 1,
                         status_message: String::new(),
                         last_response_at: None,
+                        ping_total: 200,
+                        ping_ok: 197,
+                        consecutive_ping_misses: if id == 3 { 3 } else { 0 },
+                        ping_miss_threshold: 3,
                     })
                     .collect(),
             }),

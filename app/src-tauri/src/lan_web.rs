@@ -5,7 +5,10 @@ use crate::commands::{
     power, serial, wallpaper, wallpaper_phone,
 };
 use acc_wallpaper::Desktop;
-use crate::{commands::device::DeviceDto, state::AppState};
+use crate::{
+    commands::device::{device_dto, DeviceDto},
+    state::AppState,
+};
 use acc_core::date_override::{
     week_from_days, ConflictChoice as CoreChoice, DateOverrideSnapshot, DesiredSource, LineValue,
 };
@@ -43,6 +46,10 @@ pub(crate) fn device_view(state: &AppState, d: DeviceDto) -> DeviceView {
         motion_data_count: d.motion_data_count,
         status_message: d.status_message,
         last_response_at: None,
+        ping_total: d.ping_total,
+        ping_ok: d.ping_ok,
+        consecutive_ping_misses: d.consecutive_ping_misses,
+        ping_miss_threshold: d.ping_miss_threshold,
     }
 }
 pub(crate) fn connection(state: &AppState) -> ConnectionView {
@@ -81,7 +88,7 @@ pub(crate) fn roster_changed(state: &AppState) {
         .device_roster
         .snapshot()
         .iter()
-        .map(|d| device_view(state, DeviceDto::from(d)))
+        .map(|d| device_view(state, device_dto(state, d)))
         .collect();
     let _ = state.lan_events.send(HostEvent::Devices(devices));
 }
@@ -235,7 +242,7 @@ impl Host for AppHost {
                 .device_roster
                 .snapshot()
                 .iter()
-                .map(|d| device_view(&state, DeviceDto::from(d)))
+                .map(|d| device_view(&state, device_dto(&state, d)))
                 .collect(),
         }
     }
@@ -1096,7 +1103,7 @@ fn emit_roster(app: &AppHandle, state: &AppState) {
     for device in state.device_roster.snapshot() {
         let _ = app.emit(
             crate::events::DEVICE_STATUS_CHANGED,
-            DeviceDto::from(&device),
+            device_dto(state, &device),
         );
     }
 }
@@ -1494,7 +1501,7 @@ mod tests {
         assert_eq!(outcome.unwrap().succeeded, [1, 2]);
         assert!(state.lan_commands.enqueue(2, &Actor::Pc, false).is_ok());
         assert_eq!(
-            DeviceDto::from(&state.device_roster.snapshot()[1]).motion_state,
+            device_dto(&state, &state.device_roster.snapshot()[1]).motion_state,
             "Stopped"
         );
     }

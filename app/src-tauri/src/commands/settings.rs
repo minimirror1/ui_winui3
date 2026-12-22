@@ -19,7 +19,8 @@ use ts_rs::TS;
 
 use acc_core::country;
 use acc_core::settings::{
-    normalize_theme, update_and_save, AppSettings, SettingsRecovery, SettingsRecoveryReason,
+    clamp_ping_miss_threshold, normalize_theme, update_and_save, AppSettings, SettingsRecovery,
+    SettingsRecoveryReason,
 };
 use acc_core::timezone;
 
@@ -41,6 +42,7 @@ pub struct AppSettingsDto {
     pub response_timeout_seconds: f64,
     pub is_periodic_ping_enabled: bool,
     pub ping_interval_seconds: f64,
+    pub ping_miss_threshold: i32,
     pub ping_country_code: String,
     pub ping_time_zone_id: String,
     pub scan_start_id: i32,
@@ -60,6 +62,7 @@ impl From<&AppSettings> for AppSettingsDto {
             response_timeout_seconds: settings.response_timeout_seconds,
             is_periodic_ping_enabled: settings.is_periodic_ping_enabled,
             ping_interval_seconds: settings.ping_interval_seconds,
+            ping_miss_threshold: settings.ping_miss_threshold,
             ping_country_code: settings.ping_country_code.clone(),
             ping_time_zone_id: settings.ping_time_zone_id.clone(),
             scan_start_id,
@@ -81,6 +84,8 @@ pub struct SettingsPatch {
     pub is_periodic_ping_enabled: Option<bool>,
     #[ts(optional)]
     pub ping_interval_seconds: Option<f64>,
+    #[ts(optional)]
+    pub ping_miss_threshold: Option<i32>,
     #[ts(optional)]
     pub ping_country_code: Option<String>,
     #[ts(optional)]
@@ -351,6 +356,10 @@ fn patch_changes(patch: &SettingsPatch) -> Vec<SettingChange> {
     if let Some(value) = patch.ping_interval_seconds {
         push("ping_interval_seconds", SettingValue::Float(clamp_seconds(value)));
     }
+    if let Some(value) = patch.ping_miss_threshold {
+        let value = clamp_ping_miss_threshold(value);
+        push("ping_miss_threshold", SettingValue::Int(i64::from(value)));
+    }
     if let Some(value) = &patch.ping_country_code {
         let code = country::parse_country_code(value).ok();
         push("ping_country_code", code.map_or(SettingValue::Unlisted, SettingValue::Choice));
@@ -392,6 +401,9 @@ fn apply_settings_patch(settings: &mut AppSettings, patch: SettingsPatch) -> Res
     }
     if let Some(value) = patch.ping_interval_seconds {
         settings.ping_interval_seconds = clamp_seconds(value);
+    }
+    if let Some(value) = patch.ping_miss_threshold {
+        settings.ping_miss_threshold = clamp_ping_miss_threshold(value);
     }
     if let Some(country_code) = ping_country_code {
         settings.ping_country_code = country_code.to_owned();
@@ -738,6 +750,24 @@ mod tests {
 
         assert_eq!(settings.ping_country_code, "ZZ");
         assert_eq!(settings.ping_interval_seconds, 7.0);
+    }
+
+    #[test]
+    fn a_patched_ping_miss_threshold_is_clamped_and_recorded_as_saved() {
+        for (sent, saved) in [(0, 1), (5, 5), (999, 20)] {
+            let patch = SettingsPatch {
+                ping_miss_threshold: Some(sent),
+                ..SettingsPatch::default()
+            };
+            assert_eq!(
+                patch_changes(&patch)[0].value,
+                SettingValue::Int(i64::from(saved))
+            );
+
+            let mut settings = AppSettings::default();
+            apply_settings_patch(&mut settings, patch).unwrap();
+            assert_eq!(settings.ping_miss_threshold, saved);
+        }
     }
 
     // `pingTimeZoneId` accepts any IANA zone chrono-tz knows, not only the ten catalog zones.

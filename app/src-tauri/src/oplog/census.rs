@@ -163,6 +163,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("traffic_serial_clear_counts", Class::Internal),
     ("traffic_backend_clear_counts", Class::Internal),
     ("traffic_backend_demo_record", Class::Internal),
+    ("device_reset_ping_stats", Class::Internal),
     ("settings_open_file", Class::Internal),
     ("settings_open_folder", Class::Internal),
     ("settings_take_startup_notices", Class::Internal),

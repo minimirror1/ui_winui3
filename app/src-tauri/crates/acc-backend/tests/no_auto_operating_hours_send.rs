@@ -876,7 +876,7 @@ const WATCHED: [&str; 8] = [
 /// `commands::ops` (the rules above already refuse it a way to name the module; only
 /// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
 /// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
-const CENSUS: [&str; 21] = [
+const CENSUS: [&str; 22] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -915,11 +915,15 @@ const CENSUS: [&str; 21] = [
     "src/launch.rs interval x1",
     "src/launch.rs sleep x1",
     "src/launch.rs spawn x2",
-    // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop, LAN server.
-    "src/lib.rs spawn x5",
+    // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop, LAN server, and
+    // the 5-minute PING statistics save.
+    "src/lib.rs spawn x6",
     // `setup` (release builds): the one launch-at-startup reconcile (`commands/startup.rs`), which
     // touches the HKCU Run value and `app-settings.json` only.
     "src/lib.rs spawn_blocking x1",
+    // The PING statistics save every 5 minutes (`polling::run_ping_stats_flush_loop`): it writes
+    // `ping-stats.json` only.
+    "src/polling.rs interval x1",
     // The self-updater (`updater.rs`): the check loop (initial delay, interval, and the wait for an
     // idle moment before an install restarts the app), the two `updater_*` commands that run an
     // install in the background, the re-check after `updater_set_channel`, and the blocking

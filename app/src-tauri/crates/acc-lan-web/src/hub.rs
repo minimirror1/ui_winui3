@@ -72,7 +72,7 @@ impl Hub {
         let state = hub.state.get_mut().unwrap_or_else(PoisonError::into_inner);
         state.snapshot = initial;
         for device in &mut state.snapshot.devices {
-            if device.is_connected {
+            if device.answered() {
                 device.last_response_at = Some(now);
             }
         }
@@ -141,7 +141,7 @@ impl Hub {
                     // Not on the roster (a ping of an unknown id): the roster event adds it.
                     return;
                 };
-                device.last_response_at = if device.is_connected {
+                device.last_response_at = if device.answered() {
                     Some(now)
                 } else {
                     slot.last_response_at
@@ -159,11 +159,7 @@ impl Hub {
                         .iter()
                         .find(|d| d.id == device.id)
                         .and_then(|d| d.last_response_at);
-                    device.last_response_at = if device.is_connected {
-                        Some(now)
-                    } else {
-                        before
-                    };
+                    device.last_response_at = if device.answered() { Some(now) } else { before };
                 }
                 state.snapshot.devices = devices;
                 state.pending.clear();

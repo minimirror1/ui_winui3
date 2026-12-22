@@ -18,4 +18,12 @@ motionDataCount: number,
  * `MotionCreatedAtDisplay`'s source value; `null` renders as "Unavailable" on the frontend,
  * same as `MotionTotalTime == TimeSpan.Zero` does for the total-duration field.
  */
-motionCreatedAt: string | null, };
+motionCreatedAt: string | null, 
+/**
+ * Status-poll PINGs sent and answered since the last reset (`acc_core::ping_stats`).
+ */
+pingTotal: number, pingOk: number, 
+/**
+ * Unanswered status PINGs in a row; at `ping_miss_threshold` the device is disconnected.
+ */
+consecutivePingMisses: number, pingMissThreshold: number, };

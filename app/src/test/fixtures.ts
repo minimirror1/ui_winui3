@@ -37,6 +37,10 @@ export function makeDevice(overrides: Partial<DeviceDto> = {}): DeviceDto {
     addressHex: "—",
     motionDataCount: 0,
     motionCreatedAt: null,
+    pingTotal: 0,
+    pingOk: 0,
+    consecutivePingMisses: 0,
+    pingMissThreshold: 3,
     ...overrides,
   };
 }

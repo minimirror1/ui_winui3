@@ -23,6 +23,14 @@ function clampSeconds(value: number): number {
   return Math.min(60, Math.max(0.1, Math.round(value * 10) / 10));
 }
 
+/** The backend's `clamp_ping_miss_threshold`, on a whole number. */
+function clampMissThreshold(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 1;
+  }
+  return Math.min(20, Math.max(1, Math.round(value)));
+}
+
 /**
  * Developer/support items folded behind 고급 — settings file shortcuts, the response
  * timeout/periodic PING/PING interval and payload preview, the virtual-traffic toggle, and
@@ -40,6 +48,7 @@ export function AdvancedSection() {
   const [responseTimeoutSeconds, setResponseTimeoutSeconds] = useState(2.0);
   const [isPeriodicPingEnabled, setIsPeriodicPingEnabled] = useState(true);
   const [pingIntervalSeconds, setPingIntervalSeconds] = useState(5.0);
+  const [pingMissThreshold, setPingMissThreshold] = useState(3);
 
   useEffect(() => {
     getAppSettings()
@@ -47,6 +56,7 @@ export function AdvancedSection() {
         setResponseTimeoutSeconds(settings.responseTimeoutSeconds);
         setIsPeriodicPingEnabled(settings.isPeriodicPingEnabled);
         setPingIntervalSeconds(settings.pingIntervalSeconds);
+        setPingMissThreshold(settings.pingMissThreshold);
         return pingPayloadPreview(settings.pingCountryCode, settings.pingTimeZoneId);
       })
       .then(setPreview)
@@ -71,6 +81,12 @@ export function AdvancedSection() {
     const clamped = clampSeconds(pingIntervalSeconds);
     setPingIntervalSeconds(clamped);
     persist({ pingIntervalSeconds: clamped });
+  };
+
+  const commitPingMissThreshold = () => {
+    const clamped = clampMissThreshold(pingMissThreshold);
+    setPingMissThreshold(clamped);
+    persist({ pingMissThreshold: clamped });
   };
 
   const handlePeriodicPingChange = (enabled: boolean) => {
@@ -156,6 +172,23 @@ export function AdvancedSection() {
             value={pingIntervalSeconds}
             onChange={(event) => setPingIntervalSeconds(Number(event.target.value))}
             onBlur={commitPingInterval}
+            className="w-28"
+          />
+        </Field>
+
+        <Field
+          label={t("PingMissThreshold_Header.Header")}
+          description={t("PingMissThreshold_Desc.Text")}
+        >
+          <Input
+            type="number"
+            step={1}
+            min={1}
+            max={20}
+            aria-label={t("PingMissThreshold_Header.Header")}
+            value={pingMissThreshold}
+            onChange={(event) => setPingMissThreshold(Number(event.target.value))}
+            onBlur={commitPingMissThreshold}
             className="w-28"
           />
         </Field>

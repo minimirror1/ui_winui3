@@ -286,6 +286,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, [role="switch"]:focu
 .dev .prog > i { background: var(--status-running); }
 .dev.offline .prog > i { background: var(--status-offline); }
 .dev .pw { display: inline-flex; align-items: center; height: 24px; border: 1px solid var(--border); border-radius: 12px; padding: 0 8px; font-size: 11px; color: var(--muted-foreground); white-space: nowrap; flex: none; }
+.dev .pw.miss { color: var(--conn-caution-fg); border-color: var(--conn-caution-fg); }
+.qrow .st b.miss { color: var(--conn-caution-fg); }
 .dev .btn.main { background: var(--primary-subtle); color: var(--primary); border-color: transparent; }
 .dev .btn.main[aria-disabled="true"], .dev .btn.outline[aria-disabled="true"] { background: var(--muted); color: var(--muted-foreground); border-color: transparent; }
 .dev .btn.done .ic { color: var(--conn-success-fg); }

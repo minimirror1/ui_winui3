@@ -99,7 +99,7 @@ interface DeviceState {
    * back a device a scan missed.
    */
   addFoundDevice: (device: DeviceDto) => void;
-  /** Stamps `lastResponseAt` for a connected DTO from any ping (grid or not); else a no-op. */
+  /** Stamps `lastResponseAt` for an answered DTO from any ping (grid or not); else a no-op. */
   noteResponse: (device: DeviceDto) => void;
   /**
    * Dashboard card Play/Stop — the same MOTION_CTRL Play/Stop path
@@ -159,7 +159,13 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       })),
 
     applyDeviceStatus: (device) => {
-      if (!(device.id in get().devices)) {
+      const previous = get().devices[device.id];
+      if (!previous) {
+        return;
+      }
+      // 집계 초기화 re-sends the status with zeroed counts: new figures, not a new ping.
+      if (device.pingTotal === 0 && previous.pingTotal > 0) {
+        set((state) => ({ devices: { ...state.devices, [device.id]: device } }));
         return;
       }
       set((state) => ({
@@ -181,7 +187,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     },
 
     noteResponse: (device) => {
-      if (!device.isConnected) return;
+      // A device held "connected" over missed PINGs has not answered.
+      if (!device.isConnected || device.consecutivePingMisses > 0) return;
       set((state) => ({
         lastResponseAt: { ...state.lastResponseAt, [device.id]: Date.now() },
       }));

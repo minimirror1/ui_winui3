@@ -34,6 +34,9 @@ pub const OPERATING_HOURS_CACHE_FILE_NAME: &str = "operating-hours-cache.json";
 /// [`MIGRATED_FILE_NAMES`] — WinUI never had this file.
 pub const SAVED_DEVICES_FILE_NAME: &str = "saved-devices.json";
 
+/// Each device's cumulative PING counts ([`crate::ping_stats`]).
+pub const PING_STATS_FILE_NAME: &str = "ping-stats.json";
+
 /// The operator's date overrides, their per-device jobs and line views ([`crate::date_override`]).
 pub const DATE_OVERRIDES_FILE_NAME: &str = "date-overrides.json";
 
@@ -85,6 +88,11 @@ impl SettingsPaths {
     /// Where [`crate::saved_devices`] keeps the operator's expected-device list.
     pub fn saved_devices_file(&self) -> PathBuf {
         self.root.join(SAVED_DEVICES_FILE_NAME)
+    }
+
+    /// Where [`crate::ping_stats`] keeps the cumulative PING counts.
+    pub fn ping_stats_file(&self) -> PathBuf {
+        self.root.join(PING_STATS_FILE_NAME)
     }
 
     /// The once-only record of the legacy settings import ([`crate::legacy_import`]).

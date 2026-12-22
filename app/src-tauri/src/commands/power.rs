@@ -30,7 +30,7 @@ use acc_protocol::relay::RelayUnlockGuard;
 use acc_protocol::BinaryPowerAction;
 use acc_xbee::comm_log::CommScope;
 
-use crate::commands::device::{live_service, DeviceDto};
+use crate::commands::device::{device_dto, live_service, DeviceDto};
 use crate::commands::unicast_target;
 use crate::state::AppState;
 
@@ -195,11 +195,12 @@ pub(crate) async fn power_ctrl(
 
     // `StartRelayAutoLockTimer()` — 조작이 끝나면 유효창이 다시 15초가 된다.
     if let Some(device) = &device {
+        state.ping_stats.answered(device.id);
         state
             .device_roster
             .update(device.id, |slot| slot.apply_status_from(device));
         if let Some(merged) = state.device_roster.snapshot().iter().find(|d| d.id == device.id) {
-            crate::lan_web::device_changed(state, DeviceDto::from(merged));
+            crate::lan_web::device_changed(state, device_dto(state, merged));
         }
     }
 
@@ -210,7 +211,7 @@ pub(crate) async fn power_ctrl(
     Ok(PowerCtrlDto {
         success: true,
         error_detail: String::new(),
-        device: device.as_ref().map(DeviceDto::from),
+        device: device.as_ref().map(|d| device_dto(state, d)),
         relay: lock_state(&guard, device_id, now_ms),
     })
 }
@@ -249,7 +250,10 @@ async fn device_error_clear_inner(
         .await
         .map_err(|err| err.to_string())?;
 
-    Ok(device.as_ref().map(DeviceDto::from))
+    Ok(device.map(|device| {
+        state.ping_stats.answered(device.id);
+        device_dto(&state, &device)
+    }))
 }
 
 fn lock_state(guard: &RelayUnlockGuard, device_id: i32, now_ms: u64) -> RelayLockDto {

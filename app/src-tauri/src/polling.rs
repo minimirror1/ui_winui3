@@ -24,22 +24,24 @@
 //! interval change) reseeds from a fresh snapshot rather than carrying state across loops.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
-use acc_core::Device;
 use acc_protocol::motors::{apply_patches, MotorState as CoreMotorState, MotorStatePatch};
 use acc_protocol::parse_unicast_device_id;
 use acc_xbee::motor_poll::{self, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
 use acc_xbee::comm_log::CommScope;
 use acc_xbee::polling::BoxFuture;
-use acc_xbee::status_poll::{self, DeviceStatusPingSink, DeviceStatusSink, StatusPollingSettings};
+use acc_xbee::status_poll::{
+    self, DeviceStatusPingSink, DeviceStatusSink, PingResult, StatusPollingSettings,
+};
 use acc_xbee::{is_link_lost, SerialError};
 
 use crate::background::TauriSpawner;
-use crate::commands::device::{live_service, DeviceDto, MotorDto};
+use crate::commands::device::{device_dto, live_service, MotorDto};
 use crate::commands::serial::handle_link_lost;
 use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
@@ -51,16 +53,19 @@ struct AppDeviceStatusPingSink {
 }
 
 impl DeviceStatusPingSink for AppDeviceStatusPingSink {
-    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<Option<Device>, SerialError>> {
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>> {
         let app = self.app.clone();
 
         Box::pin(async move {
             let state = app.state::<AppState>();
             // No live connection is `PingDeviceAsync`'s "not connected" branch, not a sweep
-            // failure — the sweep keeps ticking and reports the devices as disconnected.
+            // failure — the sweep keeps ticking and reports the devices as disconnected. Nothing
+            // is sent, so it is not a miss either.
             let Ok(mut service) = live_service(&state).await else {
-                return Ok(None);
+                return Ok(PingResult::NotSent);
             };
+            // A held session whose radio is down answers `Ok(None)` without sending.
+            let link_up = service.is_connected();
 
             // Failed pings are the status tracker's business (`status_poll::run`); a plain `Manual`
             // scope would report every missed sweep of an unplugged device as a warning.
@@ -71,14 +76,17 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
             match pinged {
                 Err(err) if is_link_lost(&err) => {
                     // The peer is gone (Issue #7): nothing was tearing the held session down or
-                    // telling the frontend, so ACC kept showing "connected" forever. `ping`'s own
-                    // doc already treats any `Err` the same as `Ok(None)` for the sweep's
-                    // purposes; this just also does the teardown + emit before returning that.
+                    // telling the frontend, so ACC kept showing "connected" forever. This does the
+                    // teardown + emit; the device itself was not shown to be silent.
                     tracing::warn!(error = %err, "status poll: link lost, disconnecting");
                     handle_link_lost(&app, &state, &mut service);
-                    Ok(None)
+                    Ok(PingResult::NotSent)
                 }
-                other => other,
+                other => other.map(|pong| match pong {
+                    Some(device) => PingResult::Reply(device),
+                    None if link_up => PingResult::NoReply,
+                    None => PingResult::NotSent,
+                }),
             }
         })
     }
@@ -101,19 +109,21 @@ impl DeviceStatusSink for AppDeviceStatusSink {
             .collect()
     }
 
-    fn apply(&self, device_id: u8, pong: Option<Device>) {
+    fn apply(&self, device_id: u8, result: PingResult) {
         let state = self.app.state::<AppState>();
+        // Read before the roster lock is taken.
+        let threshold = state
+            .settings
+            .lock()
+            .expect("settings mutex poisoned")
+            .ping_miss_threshold
+            .unsigned_abs();
         let mut came_online = false;
-        state
-            .device_roster
-            .update(i32::from(device_id), |device| match &pong {
-                Some(source) => {
-                    let was_connected = device.is_connected;
-                    device.apply_status_from(source);
-                    came_online = !was_connected && device.is_connected;
-                }
-                None => device.apply_disconnected_status(),
-            });
+        state.device_roster.update(i32::from(device_id), |device| {
+            let was_connected = device.is_connected;
+            state.ping_stats.apply(device, &result, threshold);
+            came_online = !was_connected && device.is_connected;
+        });
         if came_online {
             crate::commands::date_override::note_device_online(&state, device_id);
         }
@@ -126,8 +136,9 @@ impl DeviceStatusSink for AppDeviceStatusSink {
             .into_iter()
             .find(|device| device.id == i32::from(device_id))
         {
-            crate::lan_web::device_changed(&state, DeviceDto::from(&updated));
-            let _ = self.app.emit(DEVICE_STATUS_CHANGED, DeviceDto::from(&updated));
+            let dto = device_dto(&state, &updated);
+            crate::lan_web::device_changed(&state, dto.clone());
+            let _ = self.app.emit(DEVICE_STATUS_CHANGED, dto);
         }
     }
 }
@@ -344,9 +355,29 @@ pub fn device_motor_polling_stop(state: State<'_, AppState>) {
         .stop();
 }
 
+/// How often the changed PING counts are written while the app runs.
+const PING_STATS_FLUSH_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// Writes `ping-stats.json` if any count changed since the last write.
+pub fn flush_ping_stats(app: &AppHandle) {
+    if let Err(error) = app.state::<AppState>().ping_stats.flush() {
+        tracing::warn!(%error, "ping stats: not saved");
+    }
+}
+
+/// The background half of [`flush_ping_stats`]; the exit paths call it directly.
+pub async fn run_ping_stats_flush_loop(app: AppHandle) {
+    let mut ticker = tokio::time::interval(PING_STATS_FLUSH_INTERVAL);
+    loop {
+        ticker.tick().await;
+        flush_ping_stats(&app);
+    }
+}
+
 /// `MainWindow_Closed` teardown's Phase 15 half — stops both screen-lifecycle loops alongside
-/// the two Phase 10 backend services.
+/// the two Phase 10 backend services, and saves the PING counts the status loop collected.
 pub fn stop_all_polling(app: &AppHandle) {
+    flush_ping_stats(app);
     let state = app.state::<AppState>();
     state
         .status_polling

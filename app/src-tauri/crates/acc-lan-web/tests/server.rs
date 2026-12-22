@@ -607,6 +607,27 @@ fn occupied_port_falls_back_and_releases_listeners() {
     drop(bound);
     assert!(TcpListener::bind(address).is_ok());
 }
+/// A status held over missed PINGs still says "connected", but it is not an answer: the
+/// last-response stamp must not move.
+#[test]
+fn an_absorbed_ping_miss_does_not_count_as_a_response() {
+    let clock = Arc::new(ManualClock::new(chrono::Utc::now()));
+    let hub = Hub::new(SimHost::default().state(), clock.clone());
+    let before = hub.device(1).unwrap();
+    assert!(before.last_response_at.is_some());
+
+    clock.advance(chrono::Duration::seconds(5));
+    let mut missed = before.clone();
+    missed.ping_total += 1;
+    missed.consecutive_ping_misses = 1;
+    hub.apply(acc_lan_web::host::HostEvent::Device(missed));
+
+    assert_eq!(
+        hub.device(1).unwrap().last_response_at,
+        before.last_response_at
+    );
+}
+
 #[test]
 fn replay_overflow_and_wrong_start_require_snapshot() {
     let hub = Hub::new(

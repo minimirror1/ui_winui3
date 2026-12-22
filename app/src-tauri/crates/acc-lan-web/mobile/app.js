@@ -27,6 +27,14 @@
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const b = (action, label, cls = "outline", extra = "") => `<button class="btn ${cls}" data-action="${action}" ${extra}>${esc(label)}</button>`;
   const duration = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return s >= 3600 ? t("dur.hm", { h: Math.floor(s / 3600), m: Math.floor(s % 3600 / 60) }) : t("dur.ms", { m: Math.floor(s / 60), s: s % 60 }); };
+  // Status-poll PING figures: the run of misses once it reached the disconnect threshold, and the success rate,
+  // rounded down so a lost PING never reads as 100.
+  const pingMissed = d => d.consecutivePingMisses >= d.pingMissThreshold ? t("device.missed", { n: d.consecutivePingMisses }) : "";
+  const pingRate = d => d.pingTotal > 0 ? t("device.pingRate", { rate: d.pingOk >= d.pingTotal ? "100" : (Math.floor(d.pingOk * 1000 / d.pingTotal) / 10).toFixed(1) }) : "";
+  const pingPills = d => {
+    const missed = pingMissed(d), rate = pingRate(d);
+    return missed || rate ? `<div class="row gap2">${missed ? `<span class="pw miss">${esc(missed)}</span>` : ""}${rate ? `<span class="pw">${esc(rate)}</span>` : ""}</div>` : "";
+  };
   const hm = minutes => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   const mins = text => { const m = /^(\d{1,2}):(\d{2})$/.exec(text || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
   const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
@@ -141,7 +149,7 @@
   function quickRow(d) {
     const st = status(d), action = d.motionState === "Playing" ? "pause" : "play";
     const when = st === "offline" ? t("device.neverSeen") : `${duration(d.motionCurrentTimeMs)} / ${duration(d.motionTotalTimeMs)}`;
-    return `<div class="qrow ${st}"><i class="stripe"></i><button class="qtx" data-action="device:${d.id}" aria-label="${esc(ta("quick.open", { name: name(d) }))}"><span class="nm">${esc(name(d))}${name(d) === t("device.defaultName", { id: d.id }) ? "" : ` <span class="id">${d.id}</span>`}</span><span class="st"><b>${t("device.status." + st)}</b> · ${esc(when)}</span></button>${b("motion:" + d.id + ":" + action, action === "pause" ? "❚❚" : "▶", "icon", `data-device="${d.id}" aria-label="${esc(t("device." + action))}"`)}${b("motion:" + d.id + ":stop", "■", "icon", `data-device="${d.id}" aria-label="${esc(t("device.stop"))}"`)}</div>`;
+    return `<div class="qrow ${st}"><i class="stripe"></i><button class="qtx" data-action="device:${d.id}" aria-label="${esc(ta("quick.open", { name: name(d) }))}"><span class="nm">${esc(name(d))}${name(d) === t("device.defaultName", { id: d.id }) ? "" : ` <span class="id">${d.id}</span>`}</span><span class="st"><b>${t("device.status." + st)}</b> · ${esc(when)}${pingRate(d) ? ` · ${esc(pingRate(d))}` : ""}${pingMissed(d) ? ` · <b class="miss">${esc(pingMissed(d))}</b>` : ""}</span></button>${b("motion:" + d.id + ":" + action, action === "pause" ? "❚❚" : "▶", "icon", `data-device="${d.id}" aria-label="${esc(t("device." + action))}"`)}${b("motion:" + d.id + ":stop", "■", "icon", `data-device="${d.id}" aria-label="${esc(t("device.stop"))}"`)}</div>`;
   }
   function devicesView() {
     const p = progress.scan;
@@ -157,7 +165,7 @@
     const back = b("back-view", "‹ " + ta("detail.back"), "back");
     if (!d) return `${back}<p class="empty">${esc(ta("detail.missing"))}</p>`;
     const st = status(d), tab = view.tab || "play";
-    const head = `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm">${esc(name(d))}</div><div class="st">${t("device.status." + st)}</div></div><span class="id">${d.id}</span></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="row gap2"><span class="pw">${esc(t("device.power", { state: d.powerStatus }))}</span><span class="pw">${esc(t("device.motionCount", { count: d.motionDataCount }))}</span></div></section>`;
+    const head = `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm">${esc(name(d))}</div><div class="st">${t("device.status." + st)}</div></div><span class="id">${d.id}</span></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="row gap2"><span class="pw">${esc(t("device.power", { state: d.powerStatus }))}</span><span class="pw">${esc(t("device.motionCount", { count: d.motionDataCount }))}</span></div>${pingPills(d)}</section>`;
     const segs = `<div class="segs" role="tablist" aria-label="${esc(ta("detail.tabs"))}">${["play", "power", "inspect"].map(k => b("dtab:" + k, ta("detail." + k), "", `role="tab" aria-selected="${tab === k}" aria-pressed="${tab === k}"`)).join("")}</div>`;
     let content = "";
     if (tab === "play") {
@@ -527,7 +535,7 @@
   function name(d) { return [d.savedName, d.name].find(n => n?.trim() && !new RegExp(`^(Device|장치|设备)\\s+0*${d.id}$`, "i").test(n)) || t("device.defaultName", { id: d.id }); }
   function card(d) {
     const st = status(d), action = d.motionState === "Playing" ? "pause" : "play";
-    return `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm">${esc(name(d))}</div><div class="st">${t("device.status." + st)}</div></div><span class="id">${d.id}</span></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="row gap2">${b("motion:" + d.id + ":" + action, t("device." + action), "md main", `data-device="${d.id}"`)}${b("motion:" + d.id + ":stop", t("device.stop"), "md outline", `data-device="${d.id}"`)}<span class="pw">${esc(t("device.power", { state: d.powerStatus }))}</span></div>${b("files:" + d.id, t("motions.title"), "sm")}</section>`;
+    return `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm">${esc(name(d))}</div><div class="st">${t("device.status." + st)}</div></div><span class="id">${d.id}</span></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="row gap2">${b("motion:" + d.id + ":" + action, t("device." + action), "md main", `data-device="${d.id}"`)}${b("motion:" + d.id + ":stop", t("device.stop"), "md outline", `data-device="${d.id}"`)}<span class="pw">${esc(t("device.power", { state: d.powerStatus }))}</span></div>${pingPills(d)}${b("files:" + d.id, t("motions.title"), "sm")}</section>`;
   }
   function modal(title, body, confirm) {
     dialog.innerHTML = `<h2>${esc(title)}</h2><p>${esc(body)}</p><div class="row gap2">${b("close", t("pc.close"))}${confirm ? b("confirm-stop", t("stopAll.confirmAll"), "danger") : ""}</div>`;

@@ -89,6 +89,28 @@ describe("deviceStore.lastResponseAt", () => {
     expect(useDeviceStore.getState().lastSeenAt[2]).toBe(15_000);
   });
 
+  it("a miss absorbed below the threshold leaves the device connected but is not a response", () => {
+    useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true }));
+
+    vi.setSystemTime(15_000);
+    useDeviceStore
+      .getState()
+      .applyDeviceStatus(device({ isConnected: true, pingTotal: 2, pingOk: 1, consecutivePingMisses: 1 }));
+
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({ 2: 10_000 });
+  });
+
+  it("the status re-sent by 집계 초기화 updates the figures without stamping either time", () => {
+    useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true, pingTotal: 8, pingOk: 8 }));
+
+    vi.setSystemTime(15_000);
+    useDeviceStore.getState().applyDeviceStatus(device({ isConnected: true }));
+
+    expect(useDeviceStore.getState().devices[2].pingTotal).toBe(0);
+    expect(useDeviceStore.getState().lastResponseAt).toEqual({ 2: 10_000 });
+    expect(useDeviceStore.getState().lastSeenAt[2]).toBe(10_000);
+  });
+
   it("noteResponse stamps any connected DTO, even off the grid, and ignores a disconnected one", () => {
     useDeviceStore.getState().noteResponse(device({ id: 9, isConnected: true }));
     useDeviceStore.getState().noteResponse(device({ id: 2, isConnected: false }));

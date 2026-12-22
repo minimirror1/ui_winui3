@@ -123,3 +123,55 @@ describe("LAN web mobile PC switcher", () => {
     expect(location.href).toBe("http://192.168.0.12:80/?from=acc-01.local&role=staff");
   });
 });
+
+describe("LAN web mobile device card", () => {
+  it("badges a silent device and shows the success rate, rounded down", async () => {
+    document.body.innerHTML = '<div id="root"></div><div id="toasts"></div><dialog id="dialog"></dialog>';
+    const device = (id: number, over: object) => ({
+      id,
+      name: `Device ${id}`,
+      isConnected: true,
+      motionState: "Stopped",
+      powerStatus: "OFF",
+      motionCurrentTimeMs: 0,
+      motionTotalTimeMs: 0,
+      motionProgress: 0,
+      consecutivePingMisses: 0,
+      pingMissThreshold: 3,
+      pingOk: 0,
+      pingTotal: 0,
+      ...over,
+    });
+    const devices = [
+      device(1, { isConnected: false, consecutivePingMisses: 3, pingOk: 9999, pingTotal: 10000 }),
+      device(2, { consecutivePingMisses: 2, pingOk: 5, pingTotal: 5 }),
+      device(3, {}),
+    ];
+    const replies: Record<string, unknown> = {
+      "/api/info": { signedIn: true, host: "acc-01.local" },
+      "/api/auth/session": { role: "staff", expiresAt: "2999-01-01T00:00:00Z" },
+      "/api/state": { state: { connection: {}, devices }, seq: 0, serverStartId: "s" },
+    };
+    const globals = {
+      window: { ACC_STRINGS: STRINGS },
+      location: { href: "", host: "acc-01.local", search: "" },
+      fetch: async (url: string) => ({ ok: true, status: 200, json: async () => replies[url] }),
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      WebSocket: class {},
+      setInterval: () => 0,
+    };
+    new Function(...Object.keys(globals), APP)(...Object.values(globals));
+
+    const cards = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>("#devices .card.dev")];
+      expect(found).toHaveLength(3);
+      return found;
+    });
+
+    expect(cards[0].querySelector(".pw.miss")?.textContent).toMatch(/3회 무응답|3 missed|3次无响应/);
+    expect(cards[0].textContent).toContain("PING 99.9%");
+    expect(cards[1].querySelector(".pw.miss")).toBeNull();
+    expect(cards[1].textContent).toContain("PING 100%");
+    expect(cards[2].textContent).not.toContain("PING");
+  });
+});
