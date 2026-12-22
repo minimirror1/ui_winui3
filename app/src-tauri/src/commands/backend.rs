@@ -564,24 +564,38 @@ pub fn api_key_get_presence(state: State<AppState>) -> Result<bool, String> {
 /// `IBackendApiKeyStore.Save` — a blank key deletes the credential, as in WinUI. Returns the
 /// presence after the write so the caller can refresh its indicator without a second round trip.
 #[tauri::command]
-pub fn api_key_set(state: State<AppState>, api_key: String) -> Result<bool, String> {
+pub fn api_key_set(
+    app: AppHandle,
+    state: State<AppState>,
+    api_key: String,
+) -> Result<bool, String> {
     let has_key = !api_key.trim().is_empty();
     oplog::track_sync(
         &state,
         OpActor::Desktop,
-        || api_key_set_inner(state.clone(), api_key),
+        || api_key_set_inner(&app, state.clone(), api_key),
         |r| OpEntry::api_key(has_key).outcome(oplog::code_only(r)),
     )
 }
 
 /// [`api_key_set`]'s body, without the history entry.
-fn api_key_set_inner(state: State<AppState>, api_key: String) -> Result<bool, String> {
+fn api_key_set_inner(
+    app: &AppHandle,
+    state: State<AppState>,
+    api_key: String,
+) -> Result<bool, String> {
     let store = &state.api_key_store;
     store.save(&api_key).map_err(|err| err.to_string())?;
-    store
+    let has_key = store
         .load()
         .map(|key| !key.trim().is_empty())
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    // Running loops hold a start-time copy of the key. Not on a clear: that restart would stop
+    // them, and a key entered again later would not bring them back.
+    if has_key {
+        crate::background::restart_backend_services_if_running(app);
+    }
+    Ok(has_key)
 }
 
 // ── registration wizard / mapping dialog mutation DTOs (Phase 9i) ─────────

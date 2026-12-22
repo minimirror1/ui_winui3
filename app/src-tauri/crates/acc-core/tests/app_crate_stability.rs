@@ -7,7 +7,8 @@
 //! - `set_virtual_mode` persists before it touches the live session;
 //! - `device_scan` (its `scan` body) is cancellable and a cancelled scan does not replace the roster;
 //! - `scan` adds the missing saved devices to the roster, not to its reply;
-//! - `time_sync_now` is an `async fn` that runs the SNTP round trip via `spawn_blocking`.
+//! - `time_sync_now` is an `async fn` that runs the SNTP round trip via `spawn_blocking`;
+//! - `api_key_set` restarts running backend services after a new key, and not after a clear.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -272,6 +273,43 @@ fn time_sync_now_runs_the_sntp_round_trip_on_the_blocking_pool() {
     let synced = index_of(&body, ".time.synchronize()", "time_sync_now");
     let awaited = index_of(&body, ".await;", "time_sync_now");
     assert!(spawned < synced && synced < awaited, "synchronize() runs inside spawn_blocking");
+}
+
+#[test]
+fn saving_a_new_api_key_restarts_running_backend_services() {
+    let backend = code("src/commands/backend.rs");
+    assert!(command(&backend, "api_key_set").contains("app: AppHandle,"));
+    let body = command_body(&backend, "api_key_set");
+
+    let saved = index_of(&body, "store.save(&api_key)", "api_key_set");
+    let restarted = index_of(
+        &body,
+        "restart_backend_services_if_running(app)",
+        "api_key_set",
+    );
+    assert!(saved < restarted, "the loops must be rebuilt from the key just saved");
+
+    // "if running": services that are off stay off.
+    let restart = function(&code("src/background.rs"), "restart_backend_services_if_running");
+    let idle = index_of(&restart, "if !running {\n        return;", "restart");
+    assert!(idle < index_of(&restart, "start_backend_services(app, true)", "restart"));
+}
+
+#[test]
+fn clearing_the_api_key_does_not_restart_them() {
+    let backend = code("src/commands/backend.rs");
+    let body = command_body(&backend, "api_key_set");
+
+    assert!(body.contains(".map(|key| !key.trim().is_empty())"));
+    let guarded = index_of(&body, "if has_key {", "api_key_set");
+    let closed = guarded + index_of(&body[guarded..], "\n    }\n", "api_key_set");
+    assert!(body[guarded..closed].contains("restart_backend_services_if_running(app)"));
+
+    for text in [&body, &command(&backend, "api_key_set")] {
+        assert!(!text.contains("stop_backend_services"));
+    }
+    assert_eq!(body.matches("restart_backend_services_if_running").count(), 1);
+    assert!(!command(&backend, "api_key_set").contains("restart_backend_services"));
 }
 
 /// The extractor itself: it finds the command, stops at its closing brace, and skips comments.
