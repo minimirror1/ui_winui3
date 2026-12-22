@@ -61,6 +61,16 @@ impl DeviceRoster {
             .clone()
     }
 
+    /// A copy of one rostered device as it is now, or `None` when the roster no longer holds it.
+    pub fn get(&self, device_id: i32) -> Option<Device> {
+        self.devices
+            .lock()
+            .expect("device roster mutex poisoned")
+            .iter()
+            .find(|device| device.id == device_id)
+            .cloned()
+    }
+
     /// How many devices the next pass would upload.
     pub fn len(&self) -> usize {
         self.devices
@@ -165,6 +175,10 @@ impl<T: HttpTransport> BackendDashboardSyncService<T> {
 
     /// `SyncOnceAsync` — one `POST .../logs` per rostered device, in roster order.
     ///
+    /// The pass fixes only the ids and their order up front. Each device's state is read right
+    /// before its upload, because earlier uploads can be slow. A device removed mid-pass is
+    /// skipped; one added mid-pass goes out on the next pass.
+    ///
     /// A single device's failure is swallowed (C#'s empty `catch`) so one unmapped or unreachable
     /// device cannot stop the rest; `send_object_log` already reports failures through the traffic
     /// tap.
@@ -175,7 +189,16 @@ impl<T: HttpTransport> BackendDashboardSyncService<T> {
     /// own timeout ([`crate::http::ReqwestTransport::rest`]) is what ends a hang when nobody
     /// cancels; that counts as one failed device, and the loop moves on.
     pub async fn sync_once(&self, cancel: &CancellationToken) {
-        for device in self.roster.snapshot() {
+        let ids: Vec<i32> = self
+            .roster
+            .snapshot()
+            .iter()
+            .map(|device| device.id)
+            .collect();
+        for id in ids {
+            let Some(device) = self.roster.get(id) else {
+                continue;
+            };
             if cancel
                 .run_until_cancelled(self.monitoring.send_object_log(&device))
                 .await

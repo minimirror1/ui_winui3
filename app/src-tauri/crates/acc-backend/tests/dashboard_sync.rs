@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acc_backend::dashboard_sync::{BackendDashboardSyncService, DeviceRoster};
+use acc_backend::error::TransportError;
+use acc_backend::http::{BoxFuture, HttpRequest, HttpResponse, HttpTransport};
 use acc_core::{Device, MotionState};
 use acc_protocol::motors::MotorState;
 use acc_protocol::PowerStatus;
@@ -320,5 +322,84 @@ async fn cancelling_stops_the_loop() {
         transport.request_count(),
         after_stop,
         "no further uploads after the token fired"
+    );
+}
+
+/// Runs `during_send` while each request is in flight, standing in for the dashboard writing to
+/// the roster during a slow upload.
+struct MutatingTransport {
+    recorder: AccumulatingTransport,
+    during_send: Box<dyn Fn() + Send + Sync>,
+}
+
+impl MutatingTransport {
+    fn new(during_send: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            recorder: AccumulatingTransport::new(),
+            during_send: Box::new(during_send),
+        })
+    }
+}
+
+impl HttpTransport for MutatingTransport {
+    fn send(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
+        (self.during_send)();
+        self.recorder.send(request)
+    }
+}
+
+/// A later device's upload carries what the roster says when it goes out, not what it said when
+/// the pass began.
+#[tokio::test]
+async fn each_upload_uses_the_state_at_send_time() {
+    let roster = Arc::new(DeviceRoster::new());
+    roster.replace(vec![Device::new(2), Device::new(3)]);
+    let transport = MutatingTransport::new({
+        let roster = Arc::clone(&roster);
+        move || {
+            roster.update(3, |device| {
+                device.power_status = PowerStatus::On;
+                device.motion_state = MotionState::Playing;
+            })
+        }
+    });
+    let service = BackendDashboardSyncService::new(Arc::clone(&transport), config(), None, roster);
+
+    service.sync_once(&CancellationToken::new()).await;
+
+    let requests = transport.recorder.requests();
+    assert_eq!(requests.len(), 2);
+    let body = requests[1].body.as_deref().expect("a body was sent");
+    assert!(body.contains(r#""power_status":"ON""#), "{body}");
+    assert!(body.contains(r#""operation_status":"PLAY""#), "{body}");
+}
+
+/// A device that leaves the roster mid-pass is not uploaded, and the ones after it still are.
+#[tokio::test]
+async fn a_device_removed_mid_pass_is_skipped() {
+    let roster = Arc::new(DeviceRoster::new());
+    roster.replace(vec![Device::new(2), Device::new(3), Device::new(4)]);
+    let transport = MutatingTransport::new({
+        let roster = Arc::clone(&roster);
+        move || roster.replace(vec![Device::new(2), Device::new(4)])
+    });
+    let mut config = config();
+    config.device_object_mappings.insert(4, "obj-4".to_owned());
+    let service = BackendDashboardSyncService::new(Arc::clone(&transport), config, None, roster);
+
+    service.sync_once(&CancellationToken::new()).await;
+
+    let urls: Vec<String> = transport
+        .recorder
+        .requests()
+        .into_iter()
+        .map(|request| request.url)
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://example.invalid/v1/service/objects/obj-2/logs",
+            "https://example.invalid/v1/service/objects/obj-4/logs",
+        ]
     );
 }
