@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, History, RefreshCw } from "lucide-react";
+import { Copy, History, OctagonAlert, RefreshCw } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -133,7 +133,7 @@ export function OperationHistoryTab() {
   };
 
   const header = "px-2 py-1.5 text-left font-medium text-muted-foreground";
-  const cell = "px-2 py-1.5 align-top";
+  const cell = "px-2 py-1.5 align-middle";
 
   return (
     <div className="space-y-3">
@@ -245,16 +245,26 @@ export function OperationHistoryTab() {
                 </td>
                 <td className={cell}>{targetsText(entry.targets) || "—"}</td>
                 <td className={cell}>
-                  <span className={entry.outcome === "error" ? "font-medium text-[color:var(--danger)]" : undefined}>
-                    {t(`OpHistory_Outcome.${entry.outcome}`)}
-                  </span>
-                  {entry.error_code && (
-                    <div className="font-mono text-muted-foreground">{entry.error_code}</div>
-                  )}
+                  {/* One line, no taller than the 24px copy button, so a failed row keeps the others' height. */}
+                  <div className="flex flex-wrap items-center gap-x-1.5">
+                    {entry.outcome === "error" ? (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-current px-2 py-0.5 font-semibold text-[color:var(--danger)]">
+                        <OctagonAlert size={12} aria-hidden="true" className="shrink-0" />
+                        {t("OpHistory_Outcome.error")}
+                      </span>
+                    ) : (
+                      t(`OpHistory_Outcome.${entry.outcome}`)
+                    )}
+                    {entry.error_code && (
+                      <span className="font-mono text-muted-foreground">{entry.error_code}</span>
+                    )}
+                  </div>
                 </td>
                 <td className={`${cell} whitespace-nowrap`}>
-                  <span className="mr-1 font-mono">{entry.op_id}</span>
-                  <CopyIdButton id={entry.op_id} />
+                  <div className="flex items-center gap-1">
+                    <span className="font-mono">{entry.op_id}</span>
+                    <CopyIdButton id={entry.op_id} />
+                  </div>
                 </td>
               </tr>
             ))}

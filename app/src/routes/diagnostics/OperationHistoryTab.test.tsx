@@ -91,6 +91,29 @@ describe("OperationHistoryTab", () => {
     }
   });
 
+  it("marks only a failed result with an icon badge, its code on the same line", async () => {
+    recentMock.mockResolvedValue([...ENTRIES, entry({ op_id: "tk1-0003", outcome: "cancelled" })]);
+    await renderTab();
+
+    const badge = screen.getByText("실패");
+    expect(badge).toHaveClass("rounded-full", "border");
+    expect(badge.querySelector(".lucide-octagon-alert")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("relay_locked").parentElement).toBe(badge.parentElement);
+    expect(badge.parentElement).toHaveClass("flex", "items-center");
+    expect(document.querySelectorAll("tbody .lucide-octagon-alert")).toHaveLength(1);
+    expect(screen.getByText("성공")).not.toHaveClass("rounded-full");
+    expect(screen.getByText("취소")).not.toHaveClass("rounded-full");
+  });
+
+  it("centres every cell, and the operation id with its copy button", async () => {
+    await renderTab();
+
+    for (const cell of document.querySelectorAll("tbody td")) expect(cell).toHaveClass("align-middle");
+    const line = screen.getByText("tk1-0002").parentElement;
+    expect(line).toHaveClass("flex", "items-center");
+    expect(line).toContainElement(screen.getByRole("button", { name: "작업 ID tk1-0002 복사" }));
+  });
+
   it("names a reboot action", async () => {
     recentMock.mockResolvedValue([entry({ action: "power.reboot" })]);
     await renderTab();
