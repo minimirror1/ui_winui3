@@ -551,7 +551,7 @@ describe("theme tokens: status / accent colors as text and indicators (q10-c3-1)
 const TONE_TOKENS = ["--tone-neutral", "--tone-active", "--tone-caution", "--tone-fault", "--tone-offline"];
 const TONE_TEXT_PAIRS: Pair[] = TONE_TOKENS.filter((token) => token !== "--tone-neutral").flatMap((token) => [
   { fg: `var(${token})`, bg: CARD, use: `status word / badge word on the card (${token})` },
-]);
+]).concat({ fg: "var(--tone-fault)", bg: MUTED, use: "오류 in the DeviceStatusPill" });
 const TONE_INDICATOR_PAIRS: Pair[] = [
   ...TONE_TOKENS.flatMap((token) => [
     { fg: `var(${token})`, bg: CARD, use: `DeviceCard / DeviceHeader stripe, status icon (${token})` },

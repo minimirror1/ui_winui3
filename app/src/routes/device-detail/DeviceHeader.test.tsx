@@ -55,7 +55,31 @@ describe("DeviceHeader", () => {
 
     expect(screen.getByText("03")).toBeInTheDocument();
     expect(screen.getByText("Dino")).toBeInTheDocument();
-    expect(screen.getByText("재생 중", { selector: ".text-2xl.font-bold" })).toBeInTheDocument();
+    expect(screen.getByTestId("device-status-pill")).toHaveTextContent("재생 중");
+  });
+
+  it("keeps the status out of the name: its own pill, not a sibling in the name row", () => {
+    renderHeader({ ...DEVICE, motionState: "Stopped" });
+
+    const name = screen.getByText("Dino");
+    const pill = screen.getByTestId("device-status-pill");
+    expect(name.parentElement).not.toContainElement(pill);
+    expect(pill).toHaveClass("bg-muted", "rounded-full", "shrink-0");
+    // A long name truncates (full text in the tooltip) instead of squeezing the pill.
+    expect(name).toHaveClass("truncate");
+    expect(name).toHaveAttribute("title", "Dino");
+  });
+
+  it.each([
+    ["error", { hasError: true }, "오류", ".lucide-octagon-alert"],
+    ["no response", { isConnected: false }, "응답 없음", ".lucide-wifi-off"],
+    ["paused", { motionState: "Paused" }, "일시정지", ".lucide-pause"],
+  ])("the status pill for %s carries its icon", (_name, patch, word, icon) => {
+    renderHeader({ ...DEVICE, ...patch });
+
+    const pill = screen.getByTestId("device-status-pill");
+    expect(pill).toHaveTextContent(word);
+    expect(pill.querySelector(icon)).not.toBeNull();
   });
 
   it("calls onBack when the back button is clicked", () => {
@@ -153,9 +177,7 @@ describe("DeviceHeader", () => {
 
     expect(screen.queryByText("재생")).toBeNull();
     expect(screen.getAllByText("일시정지")).toHaveLength(1);
-    expect(
-      screen.getByText("일시정지", { selector: ".text-2xl.font-bold" }),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("device-status-pill")).toHaveTextContent("일시정지");
   });
 
   // V4 (reaudit-c8): the status word must not appear twice; Com/Relay stay.

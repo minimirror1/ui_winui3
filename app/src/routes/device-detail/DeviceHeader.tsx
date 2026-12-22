@@ -2,6 +2,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
+import { DeviceStatusPill } from "@/components/DeviceStatusPill";
 import { Button } from "@/components/ui/button";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import { intToPaddedId } from "@/lib/format";
@@ -48,7 +49,7 @@ function StateBadge({ label, state, color }: { label: string; state: string; col
 
 /**
  * Port of `DeviceDetailPage.xaml`'s header: connection accent bar, back/prev/next navigation, the
- * padded id and name, one large status word, and the Com/Relay/Play state badges
+ * padded id and name, one status pill, and the Com/Relay/Play state badges
  * (`DeviceDetailViewModel.SelectedDeviceAddress`). The Play badge is dropped while it would just
  * repeat the status word (V4), i.e. it only shows when no-response/error/unknown outranks motion. `Addr` and the two device versions moved to
  * `DeviceInfoCard` on the 점검 tab (A5) so this always-visible header stays a one-line summary.
@@ -87,7 +88,8 @@ export function DeviceHeader({
         aria-hidden="true"
       />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
+        {/* The basis lets a long name truncate before it pushes the badges onto a second line. */}
+        <div className="flex min-w-0 grow basis-[28rem] items-center gap-3">
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
@@ -118,14 +120,16 @@ export function DeviceHeader({
             </Button>
           </div>
           <div className="flex min-w-0 items-baseline gap-2.5">
-            <span className="text-2xl font-semibold leading-none tabular-nums">
+            <span className="text-xl leading-tight tabular-nums text-muted-foreground">
               {intToPaddedId(device?.id ?? 0)}
             </span>
-            <span className="truncate text-xl font-semibold leading-none">
+            <span title={device ? displayName : undefined} className="truncate text-2xl font-bold leading-tight">
               {device ? displayName : "—"}
             </span>
-            <span className="whitespace-nowrap text-2xl font-bold leading-none">{t(statusKey)}</span>
           </div>
+          <DeviceStatusPill tone={tone} paused={device?.motionState === "Paused"} className="text-base">
+            {t(statusKey)}
+          </DeviceStatusPill>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

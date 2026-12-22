@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { AlertTriangle, Lock, OctagonAlert, Pause, Play, Square, WifiOff } from "lucide-react";
+import { AlertTriangle, Lock, Pause, Play, Square } from "lucide-react";
+import { DeviceStatusPill } from "@/components/DeviceStatusPill";
 import { Button } from "@/components/ui/button";
 import { useTransientSuccess } from "@/lib/useTransientSuccess";
 import { Progress } from "@/components/ui/progress";
@@ -16,7 +17,7 @@ import { isDashboardLocked, useDashboardLockStore } from "@/stores/dashboardLock
 import { useDeviceStore } from "@/stores/deviceStore";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 
-/** The one large status word: no-response wins over error, which wins over the motion state. */
+/** The status pill's word: no-response wins over error, which wins over the motion state. */
 function statusWordKey(device: DeviceDto): string {
   if (device.isConnected === false) {
     return "DeviceCard_Status_NoResponse";
@@ -225,26 +226,12 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
 
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${device.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
-          <p className="truncate text-xs text-muted-foreground group-hover:underline">
+          <p title={displayName} className="truncate text-lg font-semibold leading-tight group-hover:underline">
             {displayName}
           </p>
-          <p
-            className={cn(
-              "flex items-center gap-1.5 text-lg font-semibold leading-tight",
-              isDisconnected && "text-muted-foreground",
-            )}
-            style={tone === "fault" ? { color: colors.text } : undefined}
-          >
-            {tone === "offline" && <WifiOff size={16} aria-hidden="true" className="shrink-0" />}
-            {tone === "fault" && <OctagonAlert size={16} aria-hidden="true" className="shrink-0" />}
-            {tone === "active" &&
-              (isPaused ? (
-                <Pause size={16} aria-hidden="true" className="shrink-0" style={{ color: colors.fill }} />
-              ) : (
-                <Play size={16} aria-hidden="true" className="shrink-0" style={{ color: colors.fill }} />
-              ))}
+          <DeviceStatusPill tone={tone} paused={isPaused} className="mt-1.5">
             {t(statusKey)}
-          </p>
+          </DeviceStatusPill>
         </Link>
         <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-muted-foreground">
           {intToPaddedId(device.id)}

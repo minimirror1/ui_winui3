@@ -501,6 +501,19 @@ describe("DeviceCard", () => {
     expect(word.querySelector(".lucide-octagon-alert")).not.toBeNull();
   });
 
+  it("the device name outranks the status: larger text, with the status in its own pill", () => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={device} />
+      </MemoryRouter>,
+    );
+    const name = screen.getByText("Dino");
+    expect(name).toHaveClass("truncate", "text-lg", "font-semibold");
+    expect(name).not.toHaveClass("text-muted-foreground");
+    expect(name).toHaveAttribute("title", "Dino");
+    expect(screen.getByTestId("device-status-pill")).toHaveClass("text-sm", "bg-muted", "rounded-full");
+  });
+
   it("a healthy card has no status icon and no coloured status word", () => {
     render(
       <MemoryRouter>

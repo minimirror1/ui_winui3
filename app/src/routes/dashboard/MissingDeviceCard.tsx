@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { WifiOff } from "lucide-react";
+import { DeviceStatusPill } from "@/components/DeviceStatusPill";
 import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { intToPaddedId } from "@/lib/format";
 import type { RetryState } from "@/lib/missingDevicesRetry";
@@ -64,13 +64,12 @@ export function MissingDeviceCard({
     >
       <div className="flex items-start justify-between gap-2">
         <Link to={`/devices/${saved.id}`} className="min-w-0" title={t("DeviceCard_OpenDetail")}>
-          <p className="truncate text-xs text-muted-foreground group-hover:underline">
+          <p title={displayName} className="truncate text-lg font-semibold leading-tight group-hover:underline">
             {displayName}
           </p>
-          <p className="flex items-center gap-1.5 text-lg font-semibold leading-tight text-muted-foreground">
-            <WifiOff size={16} aria-hidden="true" className="shrink-0" />
+          <DeviceStatusPill tone="offline" className="mt-1.5">
             {t("DeviceCard_Status_NoResponse")}
-          </p>
+          </DeviceStatusPill>
         </Link>
         <span className="flex shrink-0 items-center gap-1.5 text-sm font-light text-muted-foreground">
           {intToPaddedId(saved.id)}
