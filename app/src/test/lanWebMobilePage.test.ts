@@ -175,3 +175,62 @@ describe("LAN web mobile device card", () => {
     expect(cards[2].textContent).not.toContain("PING");
   });
 });
+
+describe("LAN web mobile layout contracts", () => {
+  it("draws icons as inline SVG: no glyph icons and no style attributes (CSP style-src 'self')", () => {
+    expect(APP.match(/[♙◇▦▤▱▨⚙◎❚▶■▾▸✕]/g) ?? []).toEqual([]);
+    expect(APP).not.toContain('style="');
+    const table = APP.slice(APP.indexOf("const ICONS = {"), APP.indexOf("const ic = "));
+    const defined = new Set([...table.matchAll(/"?([a-z][a-z-]*)"?: '</g)].map((m) => m[1]));
+    const used = [...APP.matchAll(/\bic\("([a-z-]+)"/g)].map((m) => m[1]);
+    expect(used.length).toBeGreaterThan(10);
+    expect(used.filter((name) => !defined.has(name))).toEqual([]);
+  });
+
+  it("keeps stop-all in the header, disabled until the live link opens, and marks named devices with their id", async () => {
+    document.body.innerHTML = '<div id="root"></div><div id="toasts"></div><dialog id="dialog"></dialog>';
+    const device = (id: number, name: string) => ({
+      id,
+      name,
+      isConnected: true,
+      motionState: "Stopped",
+      powerStatus: "ON",
+      motionCurrentTimeMs: 0,
+      motionTotalTimeMs: 0,
+      motionProgress: 0,
+      consecutivePingMisses: 0,
+      pingMissThreshold: 3,
+      pingOk: 0,
+      pingTotal: 0,
+    });
+    const replies: Record<string, unknown> = {
+      "/api/info": { signedIn: true, host: "acc-01" },
+      "/api/auth/session": { role: "admin", expiresAt: "2999-01-01T00:00:00Z" },
+      "/api/state": {
+        state: { connection: { connected: true }, devices: [device(1, "horse_01_up"), device(2, "Device 2")] },
+        seq: 0,
+        serverStartId: "s",
+      },
+    };
+    const globals = {
+      window: { ACC_STRINGS: STRINGS },
+      location: { href: "", host: "acc-01", search: "" },
+      fetch: async (url: string) => ({ ok: true, status: 200, json: async () => replies[url] ?? {} }),
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      WebSocket: class {},
+      setInterval: () => 0,
+    };
+    new Function(...Object.keys(globals), APP)(...Object.values(globals));
+
+    const rows = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>(".qrow")];
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    expect(document.querySelector<HTMLButtonElement>(".top #stop")?.disabled).toBe(true);
+    expect(document.querySelector('.top [data-action="pc"]')?.textContent).toContain("acc-01");
+    expect(rows[0].querySelector(".id")?.textContent).toBe("ID 1");
+    expect(rows[1].querySelector(".id")).toBeNull();
+    expect(document.querySelectorAll("svg.ic:empty")).toHaveLength(0);
+  });
+});

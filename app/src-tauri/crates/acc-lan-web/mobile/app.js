@@ -25,21 +25,68 @@
   const t = (key, vars = {}) => (window.ACC_STRINGS[lang]["web." + key] || window.ACC_STRINGS.en["web." + key] || key).replace(/{{(\w+)}}/g, (_, k) => vars[k] ?? "");
   const ta = (key, vars) => t("admin." + key, vars);
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const b = (action, label, cls = "outline", extra = "") => `<button class="btn ${cls}" data-action="${action}" ${extra}>${esc(label)}</button>`;
+  // Inline 24 px icons (no xmlns, no external files); `class="f"` marks a filled shape.
+  const ICONS = {
+    "chevron-right": '<path d="M9 6l6 6-6 6"/>', "chevron-left": '<path d="M15 6l-6 6 6 6"/>', "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+    dashboard: '<rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="12.5" width="7" height="8" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    folder: '<path d="M3.5 7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7L12 7.3h6.5a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.75"/><path d="M4 17l4.5-4 3.5 3 3.5-3.5 5 4.5"/>',
+    settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    cpu: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5.3a3.5 3.5 0 0 1 0 6.4M18.5 14.6A6.5 6.5 0 0 1 21.5 20"/>',
+    shield: '<path d="M12 3l7.5 2.8v5.4c0 4.6-3.1 8-7.5 9.8-4.4-1.8-7.5-5.2-7.5-9.8V5.8z"/><path d="M8.8 12l2.3 2.3 4.2-4.4"/>',
+    lock: '<rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    unlock: '<rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/>',
+    "stop-all": '<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><rect class="f" x="9" y="9" width="6" height="6" rx="1"/>',
+    play: '<path class="f" d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4A.8.8 0 0 0 8 5.6z"/>',
+    pause: '<rect class="f" x="6.5" y="5" width="4" height="14" rx="1"/><rect class="f" x="13.5" y="5" width="4" height="14" rx="1"/>',
+    stop: '<rect class="f" x="6" y="6" width="12" height="12" rx="2"/>',
+    repeat: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>',
+    power: '<path d="M12 3.5v8M6.8 7a7.5 7.5 0 1 0 10.4 0"/>',
+    activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    list: '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
+    file: '<path d="M13.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13.5 3.5V9H19"/>',
+    alert: '<path d="M12 4.2l8.4 14.6a1 1 0 0 1-.9 1.5h-15a1 1 0 0 1-.9-1.5zM12 10v4M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11.5V16M12 8h.01"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    "wifi-off": '<path d="M3 3l18 18M8.5 16.3a5 5 0 0 1 7 0M5 12.8a10 10 0 0 1 5-2.7M19 12.8a10 10 0 0 0-2.2-1.6M2 9a15 15 0 0 1 4.6-2.9M22 9a15 15 0 0 0-11.2-3.9M12 20h.01"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.7 5.2 3.7 8.5s-1.2 6.1-3.7 8.5c-2.5-2.4-3.7-5.2-3.7-8.5s1.2-6.1 3.7-8.5z"/>',
+    contrast: '<circle cx="12" cy="12" r="8.5"/><path class="f" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/>',
+    loader: '<path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/>',
+    "arrow-up": '<path d="M12 19V5M6 11l6-6 6 6"/>', "arrow-down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  };
+  const ic = (name, cls = "") => `<svg class="ic ${name === "loader" ? "spin" : cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`;
+  /** A button; with `icon` / `trail` the label is wrapped, and an empty label leaves the icon alone (give it an aria-label). */
+  const b = (action, label, cls = "outline", extra = "", icon = "", trail = "") => `<button class="btn ${cls}" data-action="${action}" ${extra}>${icon || trail ? (icon ? ic(icon) : "") + (label === "" ? "" : `<span>${esc(label)}</span>`) + (trail ? ic(trail, "chev") : "") : esc(label)}</button>`;
+  // Time ranges never break after the dash.
+  const nb = html => html.replace(/\d\d:\d\d–\d\d:\d\d/g, m => `<span class="nw">${m}</span>`);
+  // "A · B · C" → units that wrap whole; the visible text is unchanged.
+  const units = text => text.split(" · ").map((u, i, all) => `<span class="u">${nb(esc(u))}${i < all.length - 1 ? " ·" : ""}</span>`).join(" ");
   const duration = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return s >= 3600 ? t("dur.hm", { h: Math.floor(s / 3600), m: Math.floor(s % 3600 / 60) }) : t("dur.ms", { m: Math.floor(s / 60), s: s % 60 }); };
   // Status-poll PING figures: the run of misses once it reached the disconnect threshold, and the success rate,
   // rounded down so a lost PING never reads as 100.
   const pingMissed = d => d.consecutivePingMisses >= d.pingMissThreshold ? t("device.missed", { n: d.consecutivePingMisses }) : "";
   const pingRate = d => d.pingTotal > 0 ? t("device.pingRate", { rate: d.pingOk >= d.pingTotal ? "100" : (Math.floor(d.pingOk * 1000 / d.pingTotal) / 10).toFixed(1) }) : "";
-  const pingPills = d => {
+  const pingBadges = d => {
     const missed = pingMissed(d), rate = pingRate(d);
-    return missed || rate ? `<div class="row gap2">${missed ? `<span class="pw miss">${esc(missed)}</span>` : ""}${rate ? `<span class="pw">${esc(rate)}</span>` : ""}</div>` : "";
+    return (missed ? `<span class="pw miss">${ic("alert")}${esc(missed)}</span>` : "") + (rate ? `<span class="pw">${esc(rate)}</span>` : "");
   };
+  const pingPills = d => { const badges = pingBadges(d); return badges ? `<span class="facts">${badges}</span>` : ""; };
+  const powerBadge = d => `<span class="pw ${d.powerStatus === "ON" ? "on" : ""}">${ic("power")}${esc(t("device.power", { state: d.powerStatus }))}</span>`;
+  const isDefaultName = d => name(d) === t("device.defaultName", { id: d.id });
+  const idChip = d => isDefaultName(d) ? "" : `<span class="id">${esc(t("device.id", { id: d.id }))}</span>`;
+  const ST_ICON = { playing: "play", paused: "pause", stopped: "stop", idle: "clock", offline: "wifi-off", fault: "alert" };
+  const statusTag = (st, cls = "") => `<span class="stp ${cls} ${st}">${ic(ST_ICON[st] || "clock")}<b>${t("device.status." + st)}</b></span>`;
   const hm = minutes => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   const mins = text => { const m = /^(\d{1,2}):(\d{2})$/.exec(text || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
   const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
   const isAdmin = () => session?.role === "admin";
-  function toast(text, kind = "") { const el = document.createElement("div"); el.className = "toast " + kind; el.textContent = text; document.getElementById("toasts").append(el); setTimeout(() => el.remove(), 5500); }
+  function toast(text, kind = "") { const el = document.createElement("div"); el.className = "toast " + kind; el.innerHTML = ic(kind === "ok" ? "check" : kind === "error" || kind === "warn" ? "alert" : "info") + `<span class="tx">${esc(text)}</span>`; document.getElementById("toasts").append(el); setTimeout(() => el.remove(), 5500); }
   function applyTheme() { document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches)); document.documentElement.lang = lang === "zh" ? "zh-CN" : lang; }
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   async function api(path, method = "GET", body) {
@@ -66,32 +113,37 @@
     }
   }
   function preferences() {
-    return `<label class="lbl">${t("lang")}</label><div class="segs">${[["ko", "한국어"], ["en", "English"], ["zh", "中文"]].map(([v, name]) => b("lang:" + v, name, "", `aria-pressed="${lang === v}"`)).join("")}</div><label class="lbl">${t("theme")}</label><div class="segs">${["auto", "light", "dark"].map(v => b("theme:" + v, t("theme." + v), "", `aria-pressed="${theme === v}"`)).join("")}</div>`;
+    const group = (id, icon, label, buttons) => `<div class="lbl" id="${id}">${ic(icon)}${label}</div><div class="segs" role="group" aria-labelledby="${id}">${buttons}</div>`;
+    const themeIcon = { auto: "contrast", light: "sun", dark: "moon" };
+    return `<div class="prefs">${group("pref-lang", "globe", t("lang"), [["ko", "한국어"], ["en", "English"], ["zh", "中文"]].map(([v, name]) => b("lang:" + v, name, "", `aria-pressed="${lang === v}"`)).join(""))}${group("pref-theme", "contrast", t("theme"), ["auto", "light", "dark"].map(v => b("theme:" + v, t("theme." + v), "", `aria-pressed="${theme === v}"`, themeIcon[v])).join(""))}</div>`;
   }
   function render() {
     applyTheme();
-    const pc = b("pc", info?.host || "ACC2", "pill");
+    const pc = b("pc", info?.host || "ACC2", "pill", "", "", "chevron-down");
     let top = `<div class="row gap2"><div class="brand"><img src="assets/icon.svg" alt=""><span>${t("brand.name")}<br>${t("brand.sub")}</span></div><span class="sp"></span>${pc}</div>`, body = "", footer = "";
     if (page === "landing") {
-      body = `<div class="hero"><h1>${t("landing.title", { n: info?.pc || "01" })}</h1><p>${esc(info?.address)} · ${t("landing.devices", { count: info?.deviceCount || 0 })}</p><p>${t("landing.hint")}</p></div>${["staff", "admin"].map(r => `<button class="role ${r}" data-action="role:${r}" ${!info?.roles[r].set ? "disabled" : ""}><span class="circ">${r === "staff" ? "♙" : "◇"}</span><span class="tx"><span class="nm">${t("role." + r)}</span><span class="hint">${t("role." + r + ".hint")}</span><span class="keep">${info?.roles[r].set ? t("role.keep", { duration: t(r === "staff" ? "dur.12h" : "dur.30m") }) : t("role.unset")}</span></span><span>›</span></button>`).join("")}${preferences()}<p class="note info">${t("landing.lan")}</p>`;
+      body = `<div class="hero"><h1>${t("landing.title", { n: info?.pc || "01" })}</h1><p>${units(`${info?.address ?? ""} · ${t("landing.devices", { count: info?.deviceCount || 0 })}`)}</p><p>${t("landing.hint")}</p></div>${["staff", "admin"].map(r => `<button class="role ${r}" data-action="role:${r}" ${!info?.roles[r].set ? "disabled" : ""}><span class="circ">${ic(r === "staff" ? "users" : "shield")}</span><span class="tx"><span class="nm">${t("role." + r)}</span><span class="hint">${units(t("role." + r + ".hint"))}</span><span class="keep">${info?.roles[r].set ? ic("clock") : ic("alert")}<span>${info?.roles[r].set ? t("role.keep", { duration: t(r === "staff" ? "dur.12h" : "dur.30m") }) : t("role.unset")}</span></span></span>${ic("chevron-right", "chev")}</button>`).join("")}${preferences()}<p class="note info">${ic("info")}<span class="txt">${t("landing.lan")}</span></p>`;
     } else if (page === "login") {
-      top = `<div class="row">${b("back", "‹ " + t("login.back"), "back")}<span class="sp"></span>${pc}</div><h1 class="login-title">${t("login.title", { role: t("role." + role) })}</h1>`;
+      top = `<div class="row">${b("back", t("login.back"), "back", "", "chevron-left")}<span class="sp"></span>${pc}</div><h1 class="login-title">${t("login.title", { role: t("role." + role) })}</h1>`;
       body = `<div class="segs">${b("mode:pin", t("login.pin"), "", `aria-pressed="${pin}"`)}${b("mode:text", t("login.text"), "", `aria-pressed="${!pin}"`)}</div><form id="login"><label class="field"><span class="sr-only">${t("login.password")}</span><input id="secret" name="password" type="password" autocomplete="current-password" maxlength="${pin ? 8 : 64}" ${pin ? 'inputmode="numeric" pattern="[0-9]{4,8}"' : ""} required><button class="eye txt" type="button" data-action="show">${t("login.showText")}</button></label><p id="login-error" class="note danger" role="alert" hidden></p><div class="grow"></div><p class="fine">${t("login.fine")}</p>${pin ? `<div class="keypad">${[1,2,3,4,5,6,7,8,9].map(n => b("digit:" + n, n, "", 'type="button"')).join("")}${b("delete", t("login.delete"), "fn", 'type="button"')}${b("digit:0", "0", "", 'type="button"')}<button class="go" id="submit" type="submit">${t("login.submit")}</button></div>` : `<button class="btn pri wide" id="submit" type="submit">${t("login.submit")}</button>`}</form>`;
       footer = `<span>${t("login.footer")}</span>`;
     } else {
-      top = `<div class="row gap2">${pc}<span class="sp"></span><span class="pill badge" id="session-chip"></span></div><div class="stopwrap">${b("stop", t("stopAll"), "stopall", `id="stop" ${stopDisabled() ? "disabled" : ""}`)}</div><p class="fine" id="sync">${t(live ? "sync.live" : "sync.offline")}</p>`;
-      body = isAdmin() ? adminBody() : `<div class="strip">${["playing", "paused", "stopped", "offline", "fault"].map(k => `<span class="chip ${k === "playing" || k === "paused" ? "play" : k === "offline" ? "off" : k === "fault" ? "fault" : ""}">${t("summary." + k, { n: state.devices.filter(d => status(d) === k).length })}</span>`).join("")}</div>${unlockCard()}<div id="devices">${state.devices.map(card).join("") || `<p class="empty">${t("empty.devices")}</p>`}</div>${preferences()}`;
+      top = `<div class="hbar"><button class="btn hid" data-action="pc" aria-labelledby="pc-host" aria-describedby="sync session-chip"><span class="l1"><b class="host" id="pc-host">${esc(info?.host || "ACC2")}</b>${ic("chevron-down")}<span id="sync" class="sync ${live ? "" : "off"}">${t(live ? "sync.live" : "sync.offline")}</span></span><span class="hmeta" id="session-chip"></span></button>${b("stop", t(busy ? "stopAll.busy" : "stopAll"), "stopall", `id="stop" aria-busy="${busy}" ${stopDisabled() ? "disabled" : ""}`, busy ? "loader" : "stop-all")}</div><p class="hwhy" id="stop-why" role="status" ${stopReason() ? "" : "hidden"}>${esc(stopReason())}</p>`;
+      body = isAdmin() ? adminBody() : `<div class="strip">${["playing", "paused", "stopped", "offline", "fault"].map(k => { const n = state.devices.filter(d => status(d) === k).length; return `<span class="chip ${k === "playing" || k === "paused" ? "play" : k === "offline" ? "off" : k === "fault" ? "fault" : ""} ${n ? "" : "zero"}">${t("summary." + k, { n })}</span>`; }).join("")}</div>${unlockCard()}<div id="devices">${state.devices.map(card).join("") || `<p class="empty">${t("empty.devices")}</p>`}</div>${preferences()}`;
       footer = isAdmin() ? "" : `${b("switch", t("session.switchRole"))}${b("logout", t("session.logout"))}`;
     }
     const nav = page === "dashboard" && isAdmin() ? tabbar() : "";
-    root.innerHTML = `<div class="m ${nav ? "with-tabs" : ""}"><header class="top ${page === "landing" ? "plain" : ""}">${top}</header><main class="body loose">${body}</main>${footer ? `<footer class="bottom row gap2">${footer}</footer>` : ""}${nav}</div>`;
+    root.innerHTML = `<div class="m ${nav ? "with-tabs" : ""}"><header class="top ${page === "landing" ? "plain" : page === "dashboard" ? "bar" : ""}">${top}</header><main class="body loose">${body}</main>${footer ? `<footer class="bottom row gap2">${footer}</footer>` : ""}${nav}</div>`;
     document.getElementById("login")?.addEventListener("submit", login);
     state.devices.forEach(d => root.querySelectorAll(`[data-progress="${d.id}"]`).forEach(el => { el.style.width = Math.max(0, Math.min(100, d.motionProgress * 100)) + "%"; }));
     root.querySelectorAll("[data-bar]").forEach(el => { el.style.width = el.dataset.bar + "%"; });
     root.querySelectorAll("[data-depth]").forEach(el => { el.style.paddingLeft = 10 + Number(el.dataset.depth) * 18 + "px"; });
+    const seek = document.getElementById("seek"); if (seek) paintSeek(seek);
     const grid = document.getElementById("collage"); if (grid && wp) grid.style.aspectRatio = `${wp.status.monitor.width} / ${wp.status.monitor.height}`;
     tick();
   }
+  /** The slider's filled part (CSS reads `--seek`, 0–1). */
+  const paintSeek = el => el.style.setProperty("--seek", Number(el.max) ? Number(el.value) / Number(el.max) : 0);
   /** A delta must not wipe a field the admin is typing in, nor a press-and-hold in progress. */
   function liveRender() {
     const typing = root.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName);
@@ -101,15 +153,19 @@
   }
   function refreshTop() {
     const stop = document.getElementById("stop"); if (stop) stop.disabled = stopDisabled();
-    const sync = document.getElementById("sync"); if (sync) sync.textContent = t(live ? "sync.live" : "sync.offline");
+    const sync = document.getElementById("sync"); if (sync) { sync.textContent = t(live ? "sync.live" : "sync.offline"); sync.classList.toggle("off", !live); }
+    const why = document.getElementById("stop-why"), reason = stopReason();
+    if (why && why.textContent !== reason) { why.hidden = !reason; why.textContent = reason; }
   }
   const stopDisabled = () => !live || !state.connection.connected || busy;
-  function unlockCard() { return `<section class="card unlock"><div class="row gap2"><div class="txt"><div class="tt" id="lock-title"></div><div class="ds" id="lock-desc"></div></div><button data-action="unlock" class="swbtn" role="switch" id="unlock" aria-label="${t("unlock.label")}"><span class="sw"></span></button></div></section>`; }
+  // Why stop-all is unavailable. `retry` keeps the line away while the first socket of a login is still opening.
+  const stopReason = () => !live ? (retry > 0 ? t("stopAll.offline") : "") : !state.connection.connected ? t("offline.receiver") : "";
+  function unlockCard() { return `<section class="card unlock"><div class="row gap2"><div class="txt"><div class="tt">${ic("lock", "i-lock")}${ic("unlock", "i-open")}<span id="lock-title"></span></div><div class="ds" id="lock-desc"></div></div><button data-action="unlock" class="swbtn" role="switch" id="unlock" aria-label="${t("unlock.label")}"><span class="sw"></span></button></div></section>`; }
 
   // ── Admin shell ──────────────────────────────────────────────────────────
-  const TABS = [["dashboard", "▦"], ["schedule", "▤"], ["files", "▱"], ["wallpaper", "▨"], ["settings", "⚙"]];
+  const TABS = [["dashboard", "dashboard"], ["schedule", "calendar"], ["files", "folder"], ["wallpaper", "image"], ["settings", "settings"]];
   function tabbar() {
-    return `<nav class="tabbar" aria-label="${esc(ta("nav.label"))}">${TABS.map(([id, icon]) => `<button class="tab" data-action="tab:${id}" ${adminTab === id && !view ? 'aria-current="page"' : ""}><span class="ti" aria-hidden="true">${icon}</span><span>${esc(ta("nav." + id))}</span></button>`).join("")}</nav>`;
+    return `<nav class="tabbar" aria-label="${esc(ta("nav.label"))}">${TABS.map(([id, icon]) => `<button class="tab" data-action="tab:${id}" ${adminTab === id ? `aria-current="${view ? "true" : "page"}"` : ""}>${ic(icon)}<span>${esc(ta("nav." + id))}</span></button>`).join("")}</nav>`;
   }
   function adminBody() {
     if (view?.kind === "device") return deviceDetail(view.id);
@@ -120,7 +176,8 @@
     if (adminTab === "wallpaper") return wallpaperTab();
     return dashboardTab();
   }
-  const statusCounts = () => ["playing", "paused", "offline"].map(k => t("summary." + k, { n: state.devices.filter(d => status(d) === k).length })).join(" · ");
+  // Playing is always shown; paused and offline only when there are any, so the tile keeps one row.
+  const statusCounts = () => `<span class="stats">${["playing", "paused", "offline"].map(k => [k, state.devices.filter(d => status(d) === k).length]).filter(([k, n]) => k === "playing" || n > 0).map(([k, n]) => `<span class="stat ${k} ${n ? "" : "zero"}">${t("summary." + k, { n })}</span>`).join("")}</span>`;
   const lineText = v => v.closed ? ta("ovr.closed") : `${hm(v.openMinutes)}–${hm(v.closeMinutes)}`;
   const kindText = k => k.type === "closed" ? ta("ovr.closed") : ta("ovr.hours", { open: hm(k.openMinutes), close: hm(k.closeMinutes) });
   function today() { return ovr?.today || new Date(now()).toISOString().slice(0, 10); }
@@ -134,26 +191,27 @@
     const sub = active ? ta("tile.hoursOverride", { title: active.title }) : next ? ta("tile.overridesNext", { count: list.length, date: next.dateFrom.slice(5).replace("-", "/"), value: kindText(next.kind) }) : ta("tile.overrides", { count: list.length });
     return { value, sub };
   }
+  /** `sub` is ready-made HTML: only statusCounts() and units() (both escape) may supply it. */
   function tile(action, icon, title, value, sub, go) {
-    return `<button data-action="${action}" class="card tile"><span class="hd"><span aria-hidden="true">${icon}</span>${esc(title)}</span><span class="v">${esc(value)}</span><span class="d">${esc(sub)}</span><span class="go">${esc(go)}<span aria-hidden="true">›</span></span></button>`;
+    return `<button data-action="${action}" class="card tile"><span class="hd">${ic(icon)}${esc(title)}</span><span class="v">${nb(esc(value))}</span><span class="d">${sub}</span><span class="go">${esc(go)}${ic("chevron-right")}</span></button>`;
   }
   function dashboardTab() {
     const hoursTile = todayTile(), list = sessions || [];
     const tiles = `<div class="tiles">${
-      tile("view:devices", "▦", ta("tile.devices"), ta("tile.devicesValue", { count: state.devices.filter(d => d.isConnected).length }), statusCounts(), ta("tile.devicesGo"))}${
-      tile("tab:schedule", "▤", ta("tile.hours"), hoursTile.value, hoursTile.sub, ta("tile.hoursGo"))}${
-      tile("tab:wallpaper", "▨", ta("tile.wallpaper"), wpTile().value, wpTile().sub, ta("tile.wallpaperGo"))}${
-      tile("tab:settings", "◎", ta("tile.sessions"), ta("tile.sessionsValue", { count: list.length }), ta("tile.sessionsDetail", { staff: list.filter(s => s.role === "staff").length, admin: list.filter(s => s.role === "admin").length }), ta("tile.sessionsGo"))}</div>`;
-    return `${unlockCard()}${tiles}<section class="card qlist"><div class="qhead"><h2>${esc(ta("quick.title"))}</h2>${b("view:devices", ta("quick.all") + " ›", "link")}</div>${state.devices.map(quickRow).join("") || `<p class="empty">${t("empty.devices")}</p>`}</section>`;
+      tile("view:devices", "cpu", ta("tile.devices"), ta("tile.devicesValue", { count: state.devices.filter(d => d.isConnected).length }), statusCounts(), ta("tile.devicesGo"))}${
+      tile("tab:schedule", "clock", ta("tile.hours"), hoursTile.value, units(hoursTile.sub), ta("tile.hoursGo"))}${
+      tile("tab:wallpaper", "image", ta("tile.wallpaper"), wpTile().value, units(wpTile().sub), ta("tile.wallpaperGo"))}${
+      tile("tab:settings", "users", ta("tile.sessions"), ta("tile.sessionsValue", { count: list.length }), units(ta("tile.sessionsDetail", { staff: list.filter(s => s.role === "staff").length, admin: list.filter(s => s.role === "admin").length })), ta("tile.sessionsGo"))}</div>`;
+    return `${unlockCard()}${tiles}<section class="card qlist"><div class="qhead"><h2>${esc(ta("quick.title"))}</h2>${b("view:devices", ta("quick.all"), "link", "", "", "chevron-right")}</div>${state.devices.map(quickRow).join("") || `<p class="empty">${t("empty.devices")}</p>`}</section>`;
   }
   function quickRow(d) {
     const st = status(d), action = d.motionState === "Playing" ? "pause" : "play";
     const when = st === "offline" ? t("device.neverSeen") : `${duration(d.motionCurrentTimeMs)} / ${duration(d.motionTotalTimeMs)}`;
-    return `<div class="qrow ${st}"><i class="stripe"></i><button class="qtx" data-action="device:${d.id}" aria-label="${esc(ta("quick.open", { name: name(d) }))}"><span class="nm">${esc(name(d))}${name(d) === t("device.defaultName", { id: d.id }) ? "" : ` <span class="id">${d.id}</span>`}</span><span class="st"><b>${t("device.status." + st)}</b> · ${esc(when)}${pingRate(d) ? ` · ${esc(pingRate(d))}` : ""}${pingMissed(d) ? ` · <b class="miss">${esc(pingMissed(d))}</b>` : ""}</span></button>${b("motion:" + d.id + ":" + action, action === "pause" ? "❚❚" : "▶", "icon", `data-device="${d.id}" aria-label="${esc(t("device." + action))}"`)}${b("motion:" + d.id + ":stop", "■", "icon", `data-device="${d.id}" aria-label="${esc(t("device.stop"))}"`)}</div>`;
+    return `<div class="qrow ${st}"><i class="stripe"></i><button class="qtx" data-action="device:${d.id}" aria-label="${esc(ta("quick.open", { name: name(d) }))}"><span class="nm"><span class="nt">${esc(name(d))}</span>${idChip(d)}</span><span class="st">${statusTag(st)}<span class="u">${esc(when)}</span></span>${pingPills(d)}</button>${b("motion:" + d.id + ":" + action, "", "icon go", `data-device="${d.id}" aria-label="${esc(t("device." + action))}"`, action)}${b("motion:" + d.id + ":stop", "", "icon", `data-device="${d.id}" aria-label="${esc(t("device.stop"))}"`, "stop")}</div>`;
   }
   function devicesView() {
     const p = progress.scan;
-    return `${b("back-view", "‹ " + ta("detail.back"), "back")}<section class="card qlist"><div class="qhead"><h2>${esc(ta("devices.title"))}</h2></div>${state.devices.map(quickRow).join("") || `<p class="empty">${t("empty.devices")}</p>`}</section>
+    return `${b("back-view", ta("detail.back"), "back", "", "chevron-left")}<section class="card qlist"><div class="qhead"><h2>${esc(ta("devices.title"))}</h2></div>${state.devices.map(quickRow).join("") || `<p class="empty">${t("empty.devices")}</p>`}</section>
       <section class="card admin-card"><h2>${esc(ta("devices.scan"))}</h2><div class="row gap2"><label class="fld">${esc(ta("devices.scanFrom"))}<input id="scan-from" class="input" type="number" min="1" max="254" value="1"></label><label class="fld">${esc(ta("devices.scanTo"))}<input id="scan-to" class="input" type="number" min="1" max="254" value="${Math.max(1, ...state.devices.map(d => d.id), 10)}"></label></div>
       <p class="muted" id="scan-progress">${scanning && p ? esc(ta("devices.scanning", { done: p.done, total: p.total })) : ""}</p><div class="prog"><i data-bar="${scanning && p ? Math.round(p.done / Math.max(1, p.total) * 100) : 0}" id="scan-bar"></i></div>
       <div class="row gap2">${scanning ? b("scan-cancel", ta("devices.scanCancel"), "outline md") : b("scan-start", ta("devices.scanStart"), "pri md")}</div><p class="muted">${esc(ta("devices.scanNote"))}</p></section>`;
@@ -162,29 +220,29 @@
   // ── Device detail ────────────────────────────────────────────────────────
   function deviceDetail(id) {
     const d = state.devices.find(x => x.id === id);
-    const back = b("back-view", "‹ " + ta("detail.back"), "back");
+    const back = b("back-view", ta("detail.back"), "back", "", "chevron-left");
     if (!d) return `${back}<p class="empty">${esc(ta("detail.missing"))}</p>`;
     const st = status(d), tab = view.tab || "play";
-    const head = `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm">${esc(name(d))}</div><div class="st">${t("device.status." + st)}</div></div><span class="id">${d.id}</span></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="row gap2"><span class="pw">${esc(t("device.power", { state: d.powerStatus }))}</span><span class="pw">${esc(t("device.motionCount", { count: d.motionDataCount }))}</span></div>${pingPills(d)}</section>`;
-    const segs = `<div class="segs" role="tablist" aria-label="${esc(ta("detail.tabs"))}">${["play", "power", "inspect"].map(k => b("dtab:" + k, ta("detail." + k), "", `role="tab" aria-selected="${tab === k}" aria-pressed="${tab === k}"`)).join("")}</div>`;
+    const head = `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm"><span>${esc(name(d))}</span>${idChip(d)}</div><div class="st">${statusTag(st, "pill")}</div></div></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="facts">${powerBadge(d)}<span class="pw">${esc(t("device.motionCount", { count: d.motionDataCount }))}</span>${pingBadges(d)}</div></section>`;
+    const segs = `<div class="segs" role="tablist" aria-label="${esc(ta("detail.tabs"))}">${[["play", "play"], ["power", "power"], ["inspect", "activity"]].map(([k, icon]) => b("dtab:" + k, ta("detail." + k), "", `role="tab" aria-selected="${tab === k}" aria-pressed="${tab === k}"`, icon)).join("")}</div>`;
     let content = "";
     if (tab === "play") {
       const action = d.motionState === "Playing" ? "pause" : "play", total = Math.max(0, Math.round(d.motionTotalTimeMs / 1000));
-      content = `<section class="card admin-card"><div class="row gap2">${b(`dmotion:${id}:${action}`, t("device." + action), "md pri", "data-live")}${b(`dmotion:${id}:stop`, t("device.stop"), "md outline", "data-live")}${b(`dmotion:${id}:repeat`, ta("detail.repeat"), "md outline", "data-live")}</div>
+      content = `<section class="card admin-card"><p class="note info">${ic("info")}<span class="txt">${esc(ta("detail.noLock"))}</span></p><div class="row gap2 transport">${b(`dmotion:${id}:${action}`, t("device." + action), "md pri", "data-live", action)}${b(`dmotion:${id}:stop`, t("device.stop"), "md outline", "data-live", "stop")}${b(`dmotion:${id}:repeat`, ta("detail.repeat"), "md outline", "data-live", "repeat")}</div>
         <label class="lbl" for="seek">${esc(ta("detail.seek"))}<b id="seek-label">${esc(duration(d.motionCurrentTimeMs))}</b></label><input id="seek" type="range" min="0" max="${total}" step="1" value="${Math.min(total, Math.round(d.motionCurrentTimeMs / 1000))}">
-        ${b(`dseek:${id}`, ta("detail.seekGo"), "outline", "data-live")}${b("files:" + id, ta("detail.motions"), "sm")}<p class="muted">${esc(ta("detail.noLock"))}</p></section>`;
+        ${b(`dseek:${id}`, ta("detail.seekGo"), "outline", "data-live")}${b("files:" + id, ta("detail.motions"), "rowlink", "", "list", "chevron-right")}</section>`;
     } else if (tab === "power") {
-      content = `<section class="card admin-card"><p><b>${esc(ta("power.status", { state: d.powerStatus }))}</b></p><div class="row gap2"><div class="txt"><div class="tt">${esc(ta("power.relay"))}</div><div class="ds muted" id="relay-desc"></div></div><button data-action="relay:${id}" class="swbtn" role="switch" id="relay" aria-label="${esc(ta("power.relay"))}"><span class="sw"></span></button></div>
+      content = `<section class="card admin-card"><p class="pstat">${ic("power")}<b>${esc(ta("power.status", { state: d.powerStatus }))}</b></p><div class="row gap2 lockrow"><div class="txt"><div class="tt">${ic("lock", "i-lock")}${ic("unlock", "i-open")}<span>${esc(ta("power.relay"))}</span></div><div class="ds muted" id="relay-desc"></div></div><button data-action="relay:${id}" class="swbtn" role="switch" id="relay" aria-label="${esc(ta("power.relay"))}"><span class="sw"></span></button></div>
         <div class="row gap2">${holdButton(id, "on", d.powerStatus === "ON")}${holdButton(id, "off", d.powerStatus === "OFF")}</div><p class="muted">${esc(ta("power.hold"))}</p><p class="note caution">${esc(ta("power.warn"))}</p>
-        ${b("reconnect", ta("set.reconnect"), "outline")}</section>`;
+        <div class="apart">${b("reconnect", ta("set.reconnect"), "outline")}</div></section>`;
     } else {
       const r = inspected[id];
-      content = `<section class="card admin-card">${b(`inspect:${id}`, inspecting ? ta("inspect.running") : ta("inspect.run"), "pri", inspecting ? "disabled" : "")}${r ? inspectView(r) : `<p>${esc(ta("inspect.hint"))}</p>`}<p class="muted">${esc(ta("inspect.readOnly"))}</p></section>`;
+      content = `<section class="card admin-card">${b(`inspect:${id}`, inspecting ? ta("inspect.running") : ta("inspect.run"), "pri", inspecting ? "disabled" : "", inspecting ? "loader" : "activity")}${r ? inspectView(r) : `<p>${esc(ta("inspect.hint"))}</p>`}<p class="muted">${esc(ta("inspect.readOnly"))}</p></section>`;
     }
     return `${back}${head}${segs}${content}`;
   }
   function holdButton(id, which, same) {
-    return `<button class="btn hold md ${which === "off" ? "danger" : "pri"}" data-hold="${id}:${which}" ${same ? "disabled" : ""}><span class="fill" aria-hidden="true"></span><span>${esc(ta("power." + which))}</span></button>`;
+    return `<button class="btn hold md ${which === "off" ? "danger" : "pri"}" data-hold="${id}:${which}" ${same ? "disabled" : ""}><span class="fill" aria-hidden="true"></span>${ic("lock", "i-lock")}${ic("power", "i-on")}<span>${esc(ta("power." + which))}</span></button>`;
   }
   function inspectView(r) {
     const v = r.version || {};
@@ -209,7 +267,7 @@
       <div class="row gap2">${b("hours-compare", ta("hours.compare"), "outline md")}${b("hours-send", ta("hours.send"), "pri md")}</div>
       <p class="muted" id="send-progress">${p && p.done < p.total ? esc(ta("hours.sending", { done: p.done, total: p.total })) : ""}</p><p class="muted">${esc(ta("hours.steps"))}</p>${compareView()}`;
     const list = ovr?.overrides || [];
-    const overrides = `<section class="card admin-card"><div class="qhead"><h2>${esc(ta("ovr.title"))}</h2>${b("ovr-add", "+ " + ta("ovr.add"), "pri sm")}</div>${ovr ? (list.length ? list.map(overrideRow).join("") : `<p>${esc(ta("ovr.empty"))}</p>`) : `<p>${esc(t("common.loading"))}</p>`}${b("ovr-reconcile", ta("ovr.reconcile"), "outline")}</section>`;
+    const overrides = `<section class="card admin-card"><div class="qhead"><h2>${esc(ta("ovr.title"))}</h2>${b("ovr-add", ta("ovr.add"), "pri sm", "", "plus")}</div>${ovr ? (list.length ? list.map(overrideRow).join("") : `<p>${esc(ta("ovr.empty"))}</p>`) : `<p>${esc(t("common.loading"))}</p>`}${b("ovr-reconcile", ta("ovr.reconcile"), "outline")}</section>`;
     return `<section class="card admin-card"><h2>${esc(ta("hours.title"))}</h2>${weekly}</section>${overrides}`;
   }
   function compareView() {
@@ -345,11 +403,11 @@
   const filePath = path => `/devices/${fdev}/files/content?path=${encodeURIComponent(path)}`;
   function filesTab() {
     if (fdev == null) {
-      const rows = state.devices.map(d => `<div class="qrow ${status(d)}"><i class="stripe"></i><button class="qtx" data-action="fdev:${d.id}"><span class="nm">${esc(name(d))} <span class="id">${d.id}</span></span><span class="st"><b>${t("device.status." + status(d))}</b></span></button><span aria-hidden="true">›</span></div>`).join("");
+      const rows = state.devices.map(d => `<div class="qrow ${status(d)}"><i class="stripe"></i><button class="qtx" data-action="fdev:${d.id}"><span class="nm"><span class="nt">${esc(name(d))}</span>${idChip(d)}</span><span class="st">${statusTag(status(d))}</span></button>${ic("chevron-right", "chev")}</div>`).join("");
       return `<section class="card qlist"><div class="qhead"><h2>${esc(ta("files.pick"))}</h2></div>${rows || `<p class="empty">${t("empty.devices")}</p>`}</section><p class="muted">${esc(ta("files.pickHint"))}</p>`;
     }
     const d = state.devices.find(x => x.id === fdev);
-    const head = `${b("fdev-back", "‹ " + ta("files.otherDevice"), "back")}<h2 class="ftitle">${esc(d ? name(d) : t("device.defaultName", { id: fdev }))}</h2>`;
+    const head = `${b("fdev-back", ta("files.otherDevice"), "back", "", "chevron-left")}<h2 class="ftitle">${esc(d ? name(d) : t("device.defaultName", { id: fdev }))}</h2>`;
     if (editor) return head + editorView();
     const segs = `<div class="segs" role="tablist" aria-label="${esc(ta("files.tabs"))}">${["tree", "motions"].map(k => b("fview:" + k, ta("files.tab." + k), "", `role="tab" aria-selected="${fview === k}" aria-pressed="${fview === k}"`)).join("")}</div>`;
     return head + segs + (fview === "tree" ? treeView() : motionsView());
@@ -360,7 +418,7 @@
       .sort(([a], [z]) => (z.isDirectory - a.isDirectory) || a.name.localeCompare(z.name))
       .forEach(([e, i]) => {
         const open = fopen.has(e.path);
-        rows += `<li><button class="frow" data-depth="${depth}" data-action="${e.isDirectory ? "fdir" : "fopen"}:${i}" ${e.isDirectory ? `aria-expanded="${open}"` : ""}><span class="fi" aria-hidden="true">${e.isDirectory ? (open ? "▾" : "▸") : "▤"}</span><span class="fn">${esc(e.name)}</span>${e.isDirectory ? "" : `<span class="sz">${esc(size(e.size))}</span>`}</button></li>`;
+        rows += `<li><button class="frow" data-depth="${depth}" data-action="${e.isDirectory ? "fdir" : "fopen"}:${i}" ${e.isDirectory ? `aria-expanded="${open}"` : ""}><span class="fi">${ic(e.isDirectory ? (open ? "chevron-down" : "chevron-right") : "file")}</span><span class="fn">${esc(e.name)}</span>${e.isDirectory ? "" : `<span class="sz">${esc(size(e.size))}</span>`}</button></li>`;
         if (e.isDirectory && open) walk(i, depth + 1);
       });
     walk(-1, 0);
@@ -481,7 +539,7 @@
     const current = `<section class="card admin-card"><h2>${esc(ta("wp.current"))}</h2>${c?.preview ? `<img class="wp-prev" src="${esc(c.preview)}" alt="${esc(ta("wp.previewAlt"))}">` : ""}<p>${esc(!c ? ta("wp.none") : c.collageCount ? ta("wp.appliedCollage", { time: when(c.appliedAt), count: c.collageCount }) : ta("wp.appliedFile", { time: when(c.appliedAt), name: c.fileName }))}</p></section>`;
     let k = 0;
     const grid = wpPhotos.length ? `<div class="collage" id="collage">${s.layouts[wpPhotos.length - 1].map(cols => `<div class="crow">${Array.from({ length: cols }, () => { const i = k++; return `<div class="cell"><img src="${esc(wpPhotos[i].url)}" alt="${esc(ta("wp.photoAlt", { n: i + 1 }))}"><span class="cn">${i + 1}</span></div>`; }).join("")}</div>`).join("")}</div>
-      <ul class="flist">${wpPhotos.map((p, i) => `<li><span class="fn">${i + 1}. ${esc(p.file.name)}</span>${b("wp-up:" + i, "↑", "sm", `aria-label="${esc(ta("wp.up", { n: i + 1 }))}" ${i === 0 || wpBusy ? "disabled" : ""}`)}${b("wp-down:" + i, "↓", "sm", `aria-label="${esc(ta("wp.down", { n: i + 1 }))}" ${i === wpPhotos.length - 1 || wpBusy ? "disabled" : ""}`)}${b("wp-del:" + i, "✕", "sm", `aria-label="${esc(ta("wp.remove", { n: i + 1 }))}" ${wpBusy ? "disabled" : ""}`)}</li>`).join("")}</ul>` : "";
+      <ul class="flist">${wpPhotos.map((p, i) => `<li><span class="fn">${i + 1}. ${esc(p.file.name)}</span>${b("wp-up:" + i, "", "sm", `aria-label="${esc(ta("wp.up", { n: i + 1 }))}" ${i === 0 || wpBusy ? "disabled" : ""}`, "arrow-up")}${b("wp-down:" + i, "", "sm", `aria-label="${esc(ta("wp.down", { n: i + 1 }))}" ${i === wpPhotos.length - 1 || wpBusy ? "disabled" : ""}`, "arrow-down")}${b("wp-del:" + i, "", "sm", `aria-label="${esc(ta("wp.remove", { n: i + 1 }))}" ${wpBusy ? "disabled" : ""}`, "x")}</li>`).join("")}</ul>` : "";
     const pick = `<section class="card admin-card"><h2>${esc(ta("wp.pick"))}</h2><p>${esc(ta("wp.pickHint"))}</p><label class="btn outline md filepick ${blocked || wpBusy || wpPhotos.length >= s.maxPhotos ? "off" : ""}">${esc(ta("wp.choose", { count: wpPhotos.length, max: s.maxPhotos }))}<input type="file" id="wpfile" accept="image/*" multiple hidden ${blocked || wpBusy ? "disabled" : ""}></label>${grid}
       <p class="muted" id="wp-step">${esc(wpBusy === "upload" || wpBusy === "apply" ? ta(wpBusy === "apply" ? "wp.applying" : "wp.uploading", { n: 1, count: wpPhotos.length }) : "")}</p>${b("wp-apply", ta("wp.apply"), "pri md", !wpPhotos.length || blocked || wpBusy ? "disabled" : "")}<p class="muted">${esc(ta("wp.applyHint"))}</p></section>`;
     const fit = `<section class="card admin-card"><label class="fld">${esc(ta("wp.fit"))}<select id="wpfit" class="input" ${blocked || wpBusy ? "disabled" : ""}>${FITS.map(f => `<option value="${f}" ${s.fitMode === f ? "selected" : ""}>${esc(ta("wp.fit." + f))}</option>`).join("")}</select></label><p class="muted">${esc(ta("wp.fitHint"))}</p></section>`;
@@ -535,10 +593,11 @@
   function name(d) { return [d.savedName, d.name].find(n => n?.trim() && !new RegExp(`^(Device|장치|设备)\\s+0*${d.id}$`, "i").test(n)) || t("device.defaultName", { id: d.id }); }
   function card(d) {
     const st = status(d), action = d.motionState === "Playing" ? "pause" : "play";
-    return `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm">${esc(name(d))}</div><div class="st">${t("device.status." + st)}</div></div><span class="id">${d.id}</span></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="row gap2">${b("motion:" + d.id + ":" + action, t("device." + action), "md main", `data-device="${d.id}"`)}${b("motion:" + d.id + ":stop", t("device.stop"), "md outline", `data-device="${d.id}"`)}<span class="pw">${esc(t("device.power", { state: d.powerStatus }))}</span></div>${pingPills(d)}${b("files:" + d.id, t("motions.title"), "sm")}</section>`;
+    return `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm"><span>${esc(name(d))}</span>${idChip(d)}</div><div class="st">${statusTag(st, "pill")}</div></div></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="facts">${powerBadge(d)}${pingBadges(d)}</div><div class="row gap2">${b("motion:" + d.id + ":" + action, t("device." + action), "md main", `data-device="${d.id}"`, action)}${b("motion:" + d.id + ":stop", t("device.stop"), "md outline", `data-device="${d.id}"`, "stop")}</div>${b("files:" + d.id, t("motions.title"), "rowlink", "", "list", "chevron-right")}</section>`;
   }
-  function modal(title, body, confirm) {
-    dialog.innerHTML = `<h2>${esc(title)}</h2><p>${esc(body)}</p><div class="row gap2">${b("close", t("pc.close"))}${confirm ? b("confirm-stop", t("stopAll.confirmAll"), "danger") : ""}</div>`;
+  /** `more` is ready-made, already escaped HTML shown under the text. */
+  function modal(title, body, confirm, more = "") {
+    dialog.innerHTML = `<h2>${esc(title)}</h2><p>${esc(body)}</p>${more}<div class="row gap2">${b("close", t("pc.close"))}${confirm ? b("confirm-stop", t("stopAll.confirmAll"), "danger") : ""}</div>`;
     dialog.showModal();
   }
   async function showPeers() {
@@ -654,15 +713,15 @@
     const lockTitle = document.getElementById("lock-title"), lockDesc = document.getElementById("lock-desc"), unlockButton = document.getElementById("unlock");
     if (lockTitle) lockTitle.textContent = t(on ? "unlock.on" : "unlock.off");
     if (lockDesc) lockDesc.textContent = t(on ? "unlock.onDesc" : "unlock.offDesc", { seconds: Math.ceil((unlocked - Date.now()) / 1000) });
-    if (unlockButton) unlockButton.setAttribute("aria-checked", String(on));
+    if (unlockButton) { unlockButton.setAttribute("aria-checked", String(on)); unlockButton.closest(".unlock").classList.toggle("on", on); }
     root.querySelectorAll("[data-device]").forEach(el => { const d = state.devices.find(d => d.id === Number(el.dataset.device)); el.disabled = !on || !state.connection.connected || !d?.isConnected || pending.has(d.id); el.setAttribute("aria-disabled", String(el.disabled)); });
     root.querySelectorAll("[data-live]").forEach(el => { el.disabled = !live || !state.connection.connected || (view && pending.has(view.id)); });
     if (view?.kind === "device" && view.tab === "power") {
       const until = relayUntil[view.id] || 0, open = Date.now() < until, relay = document.getElementById("relay"), desc = document.getElementById("relay-desc");
-      if (relay) relay.setAttribute("aria-checked", String(open));
+      if (relay) { relay.setAttribute("aria-checked", String(open)); relay.closest(".lockrow").classList.toggle("on", open); }
       if (desc) desc.textContent = open ? ta("power.relayOn", { seconds: Math.ceil((until - Date.now()) / 1000) }) : ta("power.relayOff");
       const d = state.devices.find(x => x.id === view.id);
-      root.querySelectorAll("[data-hold]").forEach(el => { const which = el.dataset.hold.split(":")[1]; if (el !== hold?.el) el.disabled = !open || !live || !d?.isConnected || (which === "on" ? d.powerStatus === "ON" : d.powerStatus === "OFF"); });
+      root.querySelectorAll("[data-hold]").forEach(el => { const which = el.dataset.hold.split(":")[1]; if (el !== hold?.el) { el.disabled = !open || !live || !d?.isConnected || (which === "on" ? d.powerStatus === "ON" : d.powerStatus === "OFF"); el.classList.toggle("locked", !open); } });
     }
     if (live && Date.now() - heard > 30000) { live = false; unlocked = 0; socket.close(); render(); }
   }
@@ -707,7 +766,7 @@
   // ── Field edits (no re-render while typing) ──────────────────────────────
   root.addEventListener("input", e => {
     const el = e.target;
-    if (el.id === "seek") { const label = document.getElementById("seek-label"); if (label) label.textContent = duration(Number(el.value) * 1000); }
+    if (el.id === "seek") { const label = document.getElementById("seek-label"); if (label) label.textContent = duration(Number(el.value) * 1000); paintSeek(el); }
     if (el.id === "editor" && editor) editor.draft = el.value;
     if (el.id === "mname") mname = el.value;
     const h = el.dataset?.h; if (!h || !draft) return;
@@ -765,7 +824,7 @@
         const id = Number(value); pending.add(id); unlocked = Date.now() + 60000; tick();
         try { const result = await command(`/devices/${id}/motion`, { action: motion }); if (result.outcome.device) { const i = state.devices.findIndex(d => d.id === id); state.devices[i] = result.outcome.device; } } finally { pending.delete(id); render(); }
       }
-      if (action === "files") { const result = await api(`/devices/${value}/motions`); modal(t("motions.title"), t("motions.readOnly") + "\n\n" + (result.files.map(f => `${f.name} (${f.size})`).join("\n") || t("motions.empty"))); }
+      if (action === "files") { const result = await api(`/devices/${value}/motions`); modal(t("motions.title"), t("motions.readOnly"), false, result.files.length ? `<ul class="flist">${result.files.map(f => `<li><span class="fn">${esc(f.name)}</span><span class="sz">${esc(size(f.size))}</span></li>`).join("")}</ul>` : `<p>${esc(t("motions.empty"))}</p>`); }
       if (action === "logout" || action === "switch") { await api("/auth/session", "DELETE"); end(); }
       // Admin navigation.
       if (action === "tab") await openTab(value);
