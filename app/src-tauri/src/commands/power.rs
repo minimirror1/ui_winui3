@@ -23,14 +23,16 @@
 
 use crate::oplog::{self, OpActor, OpEntry};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use acc_protocol::relay::RelayUnlockGuard;
 use acc_protocol::BinaryPowerAction;
 use acc_xbee::comm_log::CommScope;
 
-use crate::commands::device::{device_dto, live_service, DeviceDto};
+use crate::commands::device::{
+    apply_manual_reply, device_dto, emit_if_rostered, live_service, DeviceDto,
+};
 use crate::commands::unicast_target;
 use crate::state::AppState;
 
@@ -221,25 +223,28 @@ pub(crate) async fn power_ctrl(
 /// `ClearErrorAsync` — ERROR_CLEAR 전송 뒤 재핑. 해제 유효창과 무관하다(전원을 건드리지 않는다).
 #[tauri::command]
 pub async fn device_error_clear(
+    app: AppHandle,
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
-    oplog::track(
+    let device = oplog::track(
         &state,
         OpActor::Desktop,
-        device_error_clear_inner(state.clone(), device_id),
+        device_error_clear_inner(&state, device_id),
         |r| OpEntry::error_clear(oplog::byte(device_id)).outcome(oplog::plain(r)),
     )
-    .await
+    .await?;
+    emit_if_rostered(&app, &state, device.as_ref());
+    Ok(device)
 }
 
 /// [`device_error_clear`]'s body, without the history entry.
 async fn device_error_clear_inner(
-    state: State<'_, AppState>,
+    state: &AppState,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
     let target = unicast_target(device_id)?;
-    let mut service = live_service(&state).await?;
+    let mut service = live_service(state).await?;
 
     service
         .error_clear(target)
@@ -252,10 +257,7 @@ async fn device_error_clear_inner(
         .await
         .map_err(|err| err.to_string())?;
 
-    Ok(device.map(|device| {
-        state.ping_stats.answered(device.id);
-        device_dto(&state, &device)
-    }))
+    Ok(device.map(|device| apply_manual_reply(state, device)))
 }
 
 fn lock_state(guard: &RelayUnlockGuard, device_id: i32, now_ms: u64) -> RelayLockDto {
@@ -285,6 +287,21 @@ fn parse_power_action(action: &str) -> Result<BinaryPowerAction, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_error_clear_returns_the_merged_roster_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+        state.device_roster.replace(vec![acc_core::Device {
+            name: "Head".to_owned(),
+            ..acc_core::Device::new(1)
+        }]);
+
+        let reply = device_error_clear_inner(&state, 1).await.unwrap().unwrap();
+        assert_eq!(reply.name, "Head");
+        assert!(state.device_roster.snapshot()[0].is_connected);
+    }
 
     /// The count has to move while the command is still queued: whatever holds the port reads it.
     #[tokio::test]

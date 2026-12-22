@@ -362,6 +362,7 @@ impl Host for AppHost {
             let started = std::time::Instant::now();
             let device = device::ping(&state, id).await.map_err(CommandError::Device)?;
             let ping_ms = started.elapsed().as_millis() as u64;
+            device::emit_if_rostered(&self.0, &state, device.as_ref());
             let version = device::version(&state, id).await.map_err(CommandError::Device)?;
             let (motors, motors_error) = match device::motors(&state, id).await {
                 Ok(motors) => (motors, None),

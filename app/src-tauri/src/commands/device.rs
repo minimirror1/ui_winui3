@@ -517,10 +517,13 @@ impl LiveService<'_> {
 /// loop calls the same operation per id; this is also what a future single-device refresh uses.
 #[tauri::command]
 pub async fn device_ping(
+    app: AppHandle,
     state: State<'_, AppState>,
     device_id: i32,
 ) -> Result<Option<DeviceDto>, String> {
-    ping(&state, device_id).await
+    let device = ping(&state, device_id).await?;
+    emit_if_rostered(&app, &state, device.as_ref());
+    Ok(device)
 }
 
 /// [`device_ping`]'s body, shared with the LAN web's 점검.
@@ -533,10 +536,28 @@ pub(crate) async fn ping(state: &AppState, device_id: i32) -> Result<Option<Devi
         .await
         .map_err(|err| err.to_string())?;
 
-    Ok(device.map(|device| {
-        state.ping_stats.answered(device.id);
-        device_dto(state, &device)
-    }))
+    Ok(device.map(|device| apply_manual_reply(state, device)))
+}
+
+/// A manual PING's or error clear's reply. A rostered device takes it like a command's re-ping;
+/// any other id is only counted in the PING statistics.
+pub(crate) fn apply_manual_reply(state: &AppState, device: acc_core::Device) -> DeviceDto {
+    if rostered(state, device.id) {
+        return apply_ping_reply(state, device);
+    }
+    state.ping_stats.answered(device.id);
+    device_dto(state, &device)
+}
+
+/// Tells the PC window about a manual reply, unless the device is outside the roster.
+pub(crate) fn emit_if_rostered(app: &AppHandle, state: &AppState, device: Option<&DeviceDto>) {
+    if let Some(device) = device.filter(|device| rostered(state, device.id)) {
+        let _ = app.emit(DEVICE_STATUS_CHANGED, device);
+    }
+}
+
+fn rostered(state: &AppState, device_id: i32) -> bool {
+    state.device_roster.snapshot().iter().any(|d| d.id == device_id)
 }
 
 /// 집계 초기화 — zeroes the cumulative PING counts of one device (`None`: every device), writes
@@ -1095,5 +1116,63 @@ mod tests {
             serde_json::to_string(&ScanLogPhase::Timeout).unwrap(),
             "\"timeout\""
         );
+    }
+
+    /// Device 1 in the roster, known by name and not yet connected.
+    fn named_roster(state: &AppState) {
+        state.device_roster.replace(vec![CoreDevice {
+            name: "Head".to_owned(),
+            ..CoreDevice::new(1)
+        }]);
+    }
+
+    #[tokio::test]
+    async fn a_manual_ping_updates_the_roster_and_the_phones() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+        named_roster(&state);
+        let mut events = state.lan_events.subscribe();
+
+        let reply = ping(&state, 1).await.unwrap().unwrap();
+        assert_eq!(reply.name, "Head");
+        assert!(state.device_roster.snapshot()[0].is_connected);
+        assert!(matches!(events.try_recv(), Ok(HostEvent::Device(_))));
+
+        // An id outside the roster is answered, but not adopted or broadcast.
+        assert!(ping(&state, 2).await.unwrap().is_some());
+        assert_eq!(state.device_roster.len(), 1);
+        assert!(events.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_manual_ping_leaves_the_roster_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        // A real-mode service on the link that reads nothing: a device that stays silent.
+        let silent = SerialService::new(
+            SerialConfig {
+                virtual_mode: false,
+                response_timeout_ms: response_timeout_ms(&state.settings),
+            },
+            AnyLink::Virtual,
+            SystemClock::new(),
+            ping_time_source(&state),
+        );
+        state
+            .live_serial
+            .lock()
+            .await
+            .connect_with(|| Ok(silent))
+            .unwrap();
+        state.device_roster.replace(vec![CoreDevice {
+            is_connected: true,
+            ..CoreDevice::new(1)
+        }]);
+        let mut events = state.lan_events.subscribe();
+
+        assert!(ping(&state, 1).await.unwrap().is_none());
+        assert!(state.device_roster.snapshot()[0].is_connected);
+        assert!(events.try_recv().is_err());
     }
 }
