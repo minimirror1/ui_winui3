@@ -618,17 +618,38 @@ async fn device_roster_adopt_inner(
         .await
         .map_err(|err| err.to_string())?;
 
-    if let Some(found) = &device {
-        state.ping_stats.answered(found.id);
-        state.device_roster.upsert(found.clone());
-        crate::lan_web::roster_changed(&state);
+    let adopted = device.map(|found| adopt_reply(&state, found));
+    if adopted.is_some() {
         // Released before restarting polling, same as `device_scan` — the first tick should not
         // wait on this command's return.
         drop(service);
         crate::polling::ensure_status_polling(&app);
     }
 
-    Ok(device.as_ref().map(|device| device_dto(&state, device)))
+    Ok(adopted)
+}
+
+/// Takes the reply of a device being adopted. A rostered device keeps its name and motors; a new
+/// one joins the roster under its backend object name, as a scanned one does.
+fn adopt_reply(state: &AppState, mut device: acc_core::Device) -> DeviceDto {
+    if rostered(state, device.id) {
+        return apply_ping_reply(state, device);
+    }
+    state.ping_stats.answered(device.id);
+    {
+        let backend_settings = state
+            .backend_settings
+            .lock()
+            .expect("backend settings mutex poisoned");
+        apply_backend_names(
+            std::slice::from_mut(&mut device),
+            &backend_settings.device_object_mappings,
+            &backend_settings.server_objects,
+        );
+    }
+    state.device_roster.upsert(device.clone());
+    crate::lan_web::roster_changed(state);
+    device_dto(state, &device)
 }
 
 /// `ScanDialogViewModel.StartScanAsync` — sequential ping over `start_id..=end_id`, emitting
@@ -1107,6 +1128,7 @@ fn parse_motion_action(action: &str) -> Result<BinaryMotionAction, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acc_core::settings::BackendServerObjectMappingSource;
 
     /// The only part of `ScanLogPayload` the frontend depends on — `scanLogFormat.ts` switches on
     /// this string to pick the log line's i18n key.
@@ -1124,6 +1146,65 @@ mod tests {
             name: "Head".to_owned(),
             ..CoreDevice::new(1)
         }]);
+    }
+
+    #[test]
+    fn adopting_a_known_device_keeps_its_name_and_motors() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        let motors = vec![CoreMotorState {
+            id: 7,
+            ..CoreMotorState::default()
+        }];
+        state.device_roster.replace(vec![CoreDevice {
+            name: "Head".to_owned(),
+            motors: motors.clone(),
+            ..CoreDevice::new(1)
+        }]);
+
+        let dto = adopt_reply(
+            &state,
+            CoreDevice {
+                is_connected: true,
+                ..CoreDevice::new(1)
+            },
+        );
+
+        assert_eq!((dto.name.as_str(), dto.motor_count), ("Head", 1));
+        assert!(dto.is_connected);
+        let roster = state.device_roster.snapshot();
+        assert_eq!(roster.len(), 1);
+        assert_eq!(roster[0].name, "Head");
+        assert_eq!(roster[0].motors, motors);
+        assert!(roster[0].is_connected);
+    }
+
+    #[test]
+    fn adopting_a_new_mapped_device_applies_its_object_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        {
+            let mut settings = state.backend_settings.lock().unwrap();
+            settings
+                .device_object_mappings
+                .insert(2, "obj-1".to_owned());
+            settings.server_objects = vec![BackendServerObjectMappingSource::new(
+                "obj-1",
+                Some("Left Arm".to_owned()),
+            )];
+        }
+
+        assert_eq!(adopt_reply(&state, CoreDevice::new(2)).name, "Left Arm");
+        // No mapping: the reply's own (empty) name stays, as after a scan.
+        assert_eq!(adopt_reply(&state, CoreDevice::new(3)).name, "");
+
+        let names: Vec<String> = state
+            .device_roster
+            .snapshot()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(names, ["Left Arm", ""]);
     }
 
     #[tokio::test]
