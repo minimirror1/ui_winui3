@@ -122,7 +122,6 @@ impl PowerCommandSink for SerialPowerSink {
             } else {
                 BinaryPowerAction::Off
             };
-            let on = action == BinaryPowerAction::On;
             let state = app.state::<AppState>();
             // A scan or motion transfer holding the port gives it up (`CommandBus::stops`).
             state.lan_commands.raise_stops();
@@ -159,7 +158,7 @@ impl PowerCommandSink for SerialPowerSink {
                     },
                 ),
                 |sent| {
-                    OpEntry::power(target, on).outcome(match sent {
+                    power_entry(target, action).outcome(match sent {
                         Ok(()) => OpOutcome::Ok,
                         Err(error) => oplog::error_from_message(&error.message),
                     })
@@ -167,6 +166,15 @@ impl PowerCommandSink for SerialPowerSink {
             )
             .await
         })
+    }
+}
+
+/// The history entry of a server's power command, before its outcome.
+fn power_entry(device: u8, action: BinaryPowerAction) -> OpEntry {
+    match action {
+        BinaryPowerAction::On => OpEntry::power(device, true),
+        BinaryPowerAction::Off => OpEntry::power(device, false),
+        BinaryPowerAction::Reboot => OpEntry::power_reboot(device),
     }
 }
 
@@ -404,6 +412,17 @@ mod tests {
             undelivered(BinaryPowerAction::Reboot, Some(PowerStatus::On)).await;
         assert_eq!(sends, 1);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn a_server_reboot_is_logged_as_reboot() {
+        for (action, name) in [
+            (BinaryPowerAction::Reboot, "power.reboot "),
+            (BinaryPowerAction::On, "power.on "),
+            (BinaryPowerAction::Off, "power.off "),
+        ] {
+            assert!(power_entry(12, action).summary().starts_with(name));
+        }
     }
 
     #[tokio::test]

@@ -155,6 +155,7 @@
   "OpHistory_Action.stop_all": "전체 정지",
   "OpHistory_Action.power.on": "전원 켜기",
   "OpHistory_Action.power.off": "전원 끄기",
+  "OpHistory_Action.power.reboot": "전원 재부팅",
   "OpHistory_Action.relay.unlock": "릴레이 잠금 해제",
   "OpHistory_Action.relay.lock": "릴레이 잠금",
   "OpHistory_Action.error.clear": "장치 오류 해제",

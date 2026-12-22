@@ -155,6 +155,7 @@
   "OpHistory_Action.stop_all": "全部停止",
   "OpHistory_Action.power.on": "开启电源",
   "OpHistory_Action.power.off": "关闭电源",
+  "OpHistory_Action.power.reboot": "重启电源",
   "OpHistory_Action.relay.unlock": "解锁继电器",
   "OpHistory_Action.relay.lock": "锁定继电器",
   "OpHistory_Action.error.clear": "清除设备错误",

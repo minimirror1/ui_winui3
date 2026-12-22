@@ -127,6 +127,7 @@ actions! {
     StopAll => "stop_all",
     PowerOn => "power.on",
     PowerOff => "power.off",
+    PowerReboot => "power.reboot",
     RelayUnlock => "relay.unlock",
     RelayLock => "relay.lock",
     ErrorClear => "error.clear",
@@ -453,6 +454,11 @@ impl OpEntry {
             OpAction::PowerOff
         };
         Self::new(action, &[device])
+    }
+
+    #[must_use]
+    pub fn power_reboot(device: u8) -> Self {
+        Self::new(OpAction::PowerReboot, &[device])
     }
 
     #[must_use]
@@ -1215,6 +1221,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn power_reboot_has_its_own_action() {
+        assert_eq!(
+            OpEntry::power_reboot(12).summary(),
+            "power.reboot actor=desktop dev=12 outcome=ok"
+        );
+    }
+
     /// One of every builder. Used by the leak tests.
     fn every_builder() -> Vec<OpEntry> {
         let file = FileRef {
@@ -1228,6 +1242,7 @@ mod tests {
             OpEntry::bare(OpAction::BackendCreateStore, &[]),
             OpEntry::stop_all(&[1, 2]),
             OpEntry::power(1, true),
+            OpEntry::power_reboot(1),
             OpEntry::relay(1, false),
             OpEntry::error_clear(1),
             OpEntry::motor_move(1, 4, 90.5),

@@ -91,6 +91,13 @@ describe("OperationHistoryTab", () => {
     }
   });
 
+  it("names a reboot action", async () => {
+    recentMock.mockResolvedValue([entry({ action: "power.reboot" })]);
+    await renderTab();
+
+    expect(rows()[0]).toContain("전원 재부팅");
+  });
+
   it("shows an action it has no words for as it is written", async () => {
     recentMock.mockResolvedValue([entry({ action: "future.thing" })]);
     await renderTab();
