@@ -197,7 +197,7 @@ pub(crate) async fn power_ctrl(
         .await
         .map_err(|err| err.to_string())?;
 
-    // `StartRelayAutoLockTimer()` — 조작이 끝나면 유효창이 다시 15초가 된다.
+    // `StartRelayAutoLockTimer()` — 조작이 끝나면 유효창이 다시 15초가 된다. 그 사이 직접 잠갔으면 그대로 둔다.
     if let Some(device) = &device {
         state.ping_stats.answered(device.id);
         state
@@ -210,7 +210,7 @@ pub(crate) async fn power_ctrl(
 
     let now_ms = state.monotonic_now_ms();
     let mut guard = relay_guard(state);
-    guard.unlock(device_id, now_ms);
+    guard.extend(device_id, now_ms);
 
     Ok(PowerCtrlDto {
         success: true,

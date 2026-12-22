@@ -85,6 +85,36 @@ fn a_successful_command_refreshes_the_window() {
 }
 
 #[test]
+fn extend_does_not_reopen_an_explicitly_locked_relay() {
+    let mut guard = RelayUnlockGuard::new();
+    guard.unlock(DEVICE_ID, 0);
+
+    // 명령이 도는 동안 직접 잠갔다 — 성공 뒤의 연장이 다시 열면 안 된다.
+    guard.lock(DEVICE_ID);
+    guard.extend(DEVICE_ID, 1_000);
+
+    assert_eq!(
+        Err(RELAY_NOT_UNLOCKED.to_owned()),
+        guard.authorize(DEVICE_ID, 1_000)
+    );
+    assert_eq!(0, guard.seconds_remaining(DEVICE_ID, 1_000));
+}
+
+#[test]
+fn extend_renews_a_window_that_expired_during_the_command() {
+    let mut guard = RelayUnlockGuard::new();
+    guard.unlock(DEVICE_ID, 0);
+
+    guard.extend(DEVICE_ID, LOCK_MS + 1_000);
+
+    assert!(guard.authorize(DEVICE_ID, LOCK_MS + 1_000).is_ok());
+    assert_eq!(
+        RELAY_AUTO_LOCK_SECONDS,
+        guard.seconds_remaining(DEVICE_ID, LOCK_MS + 1_000)
+    );
+}
+
+#[test]
 fn unlocking_one_device_does_not_unlock_another() {
     let mut guard = RelayUnlockGuard::new();
     guard.unlock(DEVICE_ID, 0);

@@ -40,14 +40,22 @@ impl RelayUnlockGuard {
         Self::default()
     }
 
-    /// 슬라이드 해제가 끝났을 때, 그리고 **조작이 성공할 때마다** — `now_ms` 부터 15초짜리
-    /// 유효창을 새로 연다 (`StartRelayAutoLockTimer` 를 매 명령 뒤에 다시 호출하는 동작).
+    /// 슬라이드 해제가 끝났을 때 — `now_ms` 부터 15초짜리 유효창을 새로 연다.
     ///
     /// 남은 초를 돌려주므로 프런트엔드의 카운트다운이 서버 쪽 유효창과 같은 값에서 시작한다.
     pub fn unlock(&mut self, device_id: i32, now_ms: u64) -> u32 {
         self.deadlines
             .insert(device_id, now_ms.saturating_add(RELAY_AUTO_LOCK_MS));
         RELAY_AUTO_LOCK_SECONDS
+    }
+
+    /// **조작이 성공할 때마다** — 유효창을 `now_ms` 부터 다시 15초로 늘린다
+    /// (`StartRelayAutoLockTimer`). 명령이 도는 동안 [`Self::lock`] 으로 잠갔으면 항목이 없으므로
+    /// 다시 열지 않는다. 명령 도중 시간이 만료된 유효창은 항목이 남아 있어 연장된다.
+    pub fn extend(&mut self, device_id: i32, now_ms: u64) {
+        if let Some(deadline) = self.deadlines.get_mut(&device_id) {
+            *deadline = now_ms.saturating_add(RELAY_AUTO_LOCK_MS);
+        }
     }
 
     /// `LockRelay` — 명시적 재잠금(자동 잠금 도달, 장치 변경, 전원 탭 이탈).
