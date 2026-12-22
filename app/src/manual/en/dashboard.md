@@ -4,7 +4,7 @@ title: Overview dashboard
 section: operate
 order: 20
 summary: Read the device cards, scan for devices and manage the saved list.
-keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, edit saved list#저장-목록, objet name#저장-목록, name format#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키, unlock#조작-잠금, control lock#조작-잠금, locked#조작-잠금]
+keywords: [overview, dashboard, device card, scan devices#장치-검색, scan#장치-검색, edit saved list#저장-목록, objet name#저장-목록, name format#저장-목록, saved list#저장-목록, missing#누락-장치, no response#카드-읽기, missed#카드-읽기, PING success rate#카드-읽기, device name#카드-읽기, play, pause, Space#단축키, keyboard shortcuts#단축키, unlock#조작-잠금, control lock#조작-잠금, locked#조작-잠금]
 screens: [dashboard]
 ---
 
@@ -54,7 +54,8 @@ An empty name or an automatic default such as **Device 3** is skipped even if it
 
 The status text is one of the following, and the ones higher in the list take precedence.
 
-1. **No response** — the device is not answering.
+1. **No response** — the device is not answering. For the periodic PING, the device enters this state only
+   after [PINGs missed before disconnect](manual:advanced-settings#주기-ping) (default 3) go unanswered in a row.
 2. **Error** — the device reported an error state.
 3. **Playing** / **Paused** / **Stopped** / **Unknown**
 
@@ -63,6 +64,9 @@ The vertical strip on the left of the card and the progress bar change color wit
 - The current playback time and the total playback time appear above and below the progress bar.
 - If there is no data to play, a **No file to play** warning appears.
 - For a device that is not answering, **Last response Ns ago** appears and updates every second.
+- The device's cumulative PING success rate appears, e.g. **PING 98.5%**. It is not shown before the first PING.
+- Once the run of unanswered PINGs reaches the disconnect number, a badge such as **3 missed** appears.
+  For the detailed figures and resetting them, see [PING statistics](manual:device-inspect#ping-통계).
 - The rounded badge at the bottom right is **Power ON** or **Power OFF**.
 
 ### What you can do from a card {#카드-조작}
@@ -70,6 +74,7 @@ The vertical strip on the left of the card and the progress bar change color wit
 - **Play** / **Pause** — turns into **Pause** while the device is playing.
 - **Stop** — stops playback. It is red while the device is playing.
 - **Details ›** — pressing an empty spot on the card or the device name also opens device detail.
+  A card that is not answering opens the same way.
   → [Device detail](manual:device-detail)
 
 **Play** · **Pause** · **Stop** start out locked. Press **Unlock** in the header before using them.

@@ -120,6 +120,45 @@ const RAW_RELEASE_NOTES: RawReleaseNote[] = [
           zh: "更新分为 stable（常规）和 canary（抢先试用的 PC）两个通道。新版本先在 canary 上确认，然后再发布到 stable。",
         },
       },
+      {
+        icon: "plug",
+        title: {
+          ko: "PING 연속 무응답 판정과 누적 성공률",
+          en: "Disconnect threshold for PING and cumulative success rate",
+          zh: "PING 无响应判定次数与累计成功率",
+        },
+        body: {
+          ko: "진단 › 고급의 '연결 끊김 판정 횟수'(기본 3, 1~20)만큼 PING에 연속으로 응답이 없어야 장치를 연결 끊김으로 표시합니다. 현황 카드와 모바일 웹에는 누적 PING 성공률이 나오며, 장치 상세 점검 탭의 'PING 통계'에서 집계를 초기화할 수 있습니다.",
+          en: "A device shows as disconnected only after PING goes unanswered in a row as many times as 'PINGs missed before disconnect' in Diagnostics › Advanced (default 3, 1–20). Overview cards and the mobile web show the cumulative PING success rate, and 'PING statistics' on the Inspect tab of device detail lets you reset the counts.",
+          zh: "只有当 PING 连续无响应达到诊断 › 高级中的“断开判定次数”（默认 3，1~20）时，设备才显示为连接断开。概览卡片和手机网页会显示累计 PING 成功率，可在设备详情检查标签页的“PING 统计”中重置统计。",
+        },
+      },
+      {
+        icon: "view",
+        title: {
+          ko: "모바일 로컬 웹 화면 디자인 개선",
+          en: "Redesigned mobile LAN web screens",
+          zh: "手机局域网网页界面设计改进",
+        },
+        body: {
+          ko: "휴대폰 화면 위에는 '전체 정지'를 가장 눈에 띄게 둔 한 줄 머리글이 고정됩니다. 역할 선택 카드, 대시보드 요약 카드, 장치 카드, 장치 상세의 재생·전원·점검 탭을 새로 다듬고, 밝은 테마와 어두운 테마의 대비와 잠금·오프라인 상태를 더 읽기 쉽게 했습니다.",
+          en: "A one-line header that keeps 'Stop all' the most prominent button now stays at the top of the phone screen. The role cards, dashboard summary cards, device cards and the Playback, Power and Inspect tabs of device detail are refreshed, and contrast in light and dark themes and the locked and offline states are easier to read.",
+          zh: "手机屏幕顶部固定显示一行标题栏，其中“全部停止”是最醒目的按钮。角色选择卡片、仪表板摘要卡片、设备卡片以及设备详情的播放、电源、检查标签页均已重新设计，浅色和深色主题的对比度以及锁定、离线状态也更易辨认。",
+        },
+      },
+      {
+        icon: "error",
+        title: {
+          ko: "복구 후에도 남던 DEVICE Disconnected 오류 수정",
+          en: "Fixed: DEVICE Disconnected error left after recovery",
+          zh: "修复恢复后仍残留的 DEVICE Disconnected 错误",
+        },
+        body: {
+          ko: "PING 끊김에서 복구한 장치의 'DEVICE Disconnected' 오류가 서버에 계속 보고될 수 있던 문제를 고쳤습니다. 실제 모터 오류는 그대로 보고합니다.",
+          en: "Fixed a problem where the 'DEVICE Disconnected' error could keep being reported to the server after a device recovered from a PING disconnection. Real motor errors are still reported.",
+          zh: "修复了设备从 PING 断开中恢复后，“DEVICE Disconnected”错误仍可能持续上报服务器的问题。实际的电机错误照常上报。",
+        },
+      },
     ],
   },
   {

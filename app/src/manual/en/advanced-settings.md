@@ -5,7 +5,7 @@ section: troubleshoot
 order: 10
 parent: diagnostics-status
 summary: The collapsed development and support items at the bottom of the Diagnostics screen. You normally don't need to open them.
-keywords: [advanced, settings file#설정-파일, response timeout#응답-타임아웃, periodic PING#주기-ping, PING interval#주기-ping, payload preview#페이로드-미리보기, demo traffic#가상-트래픽, add demo traffic#데모-트래픽]
+keywords: [advanced, settings file#설정-파일, response timeout#응답-타임아웃, periodic PING#주기-ping, PING interval#주기-ping, PINGs missed before disconnect#주기-ping, payload preview#페이로드-미리보기, demo traffic#가상-트래픽, add demo traffic#데모-트래픽]
 ---
 
 # Advanced items
@@ -47,8 +47,22 @@ Support may ask you to raise it when poor wireless conditions often leave device
 
 - **Periodic PING** — *When enabled, PING packets are sent periodically*
 - **PING interval** — *PING interval in seconds (1–60)*
+- **PINGs missed before disconnect** — *A device shows as disconnected after this many PINGs in a row go unanswered (1–20)*
 
 The PING also carries the time information sent to the device.
+
+**PINGs missed before disconnect** defaults to 3. While fewer PINGs than this go unanswered in a row, the
+device is not switched to disconnected and keeps its previous status; one answer starts the count over. It
+keeps a device from turning into **No response** every time a radio packet or two is lost. With 1, a single
+missed PING shows at once. The value is saved when the field loses focus, and a value outside 1–20 is set
+to 1 or 20.
+
+> [!NOTE]
+> While the USB receiver link is down and PINGs cannot be sent, devices show **No response** at once regardless
+> of this number, and those cycles are not counted in the [PING statistics](manual:device-inspect#ping-통계).
+
+> [!SINCE 1.1.20]
+> **PINGs missed before disconnect** can be set from 1.1.20.
 
 > [!WARNING]
 > With **Periodic PING** off, device status is not refreshed and the time is not delivered either.

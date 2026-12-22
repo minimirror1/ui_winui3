@@ -38,7 +38,7 @@ screens: [device/overview]
 | **电源** | 电源继电器 ON/OFF → [电源标签页](manual:device-power) |
 | **文件** | 打开并修改设备中的设置文件 → [文件标签页](manual:device-files#장치-파일-고급) |
 | **动作文件** | 收发动作文件和传输进度 → [动作文件标签页](manual:device-files#모션-파일) |
-| **检查** | 电机状态和设备信息 → [检查标签页](manual:device-inspect) |
+| **检查** | 电机状态、设备信息、PING 统计 → [检查标签页](manual:device-inspect) |
 
 标签页行最右侧的 **?**（**帮助**）按钮会打开当前标签页的说明。
 `F1` 也一样。切换标签页后，说明也会随之切换。**文件** 和 **动作文件** 会打开同一篇文档中

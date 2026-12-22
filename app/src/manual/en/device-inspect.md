@@ -4,15 +4,15 @@ title: Device detail — Inspect tab
 section: operate
 order: 30
 parent: device-detail
-summary: See the status and position of each motor, and check the device address and firmware version.
-keywords: [inspect, motors#모터-그리드, polling#폴링, interval, motor position#모터-그리드, address#장치-정보, firmware version#장치-정보, protocol version#장치-정보, XBee]
+summary: See the status and position of each motor, and check the device address, firmware version and PING statistics.
+keywords: [inspect, motors#모터-그리드, polling#폴링, interval, motor position#모터-그리드, address#장치-정보, firmware version#장치-정보, protocol version#장치-정보, XBee, PING statistics#ping-통계, PING success rate#ping-통계, reset statistics#ping-통계]
 screens: [device/inspect]
 ---
 
 # Device detail — Inspect tab
 
-The **Inspect** tab is where you check the inside of a device. It holds the motor status and the
-device identification.
+The **Inspect** tab is where you check the inside of a device. It holds the motor status, the
+device identification and the PING statistics.
 
 ## Motor grid {#모터-그리드}
 
@@ -52,7 +52,7 @@ press `Enter` to send the value. Moving focus away without `Enter` discards the 
 
 ## Device information {#장치-정보}
 
-A single line at the bottom of the tab holds the device identification.
+A single line under the motor grid holds the device identification.
 
 - **Address** — the device's communication address (hexadecimal)
 - **Firmware version** — `0.0.0.0` format
@@ -65,6 +65,26 @@ Older boards without this command always show **—**.
 
 > [!SINCE 1.1.18]
 > The firmware version and the XBee protocol version are shown from 1.1.18.
+
+## PING statistics {#ping-통계}
+
+The **PING statistics** card under the device information shows how often this device answered the
+[periodic PING](manual:advanced-settings#주기-ping).
+
+- **Success rate** — the share of sent PINGs that were answered. It shows one decimal place, rounded down, and
+  reads 100% only when every PING was answered. It shows **—** when no PING has been sent.
+- **Answered / sent** — the number of answered and sent PINGs.
+- **N missed in a row** — appears only while there are unanswered PINGs since the last answer.
+- **Reset statistics** — sets this device's answered and sent counts to 0. The run of misses stays, so a silent
+  device does not turn into a connected one. It is unavailable when no PING has been sent.
+
+Only the periodic PING counts toward the rate. Other queries such as a device scan are not counted; an answer to
+one only sets the run of misses back to 0. The answered and sent counts are saved on this PC, so they carry over
+when the program restarts. They are saved every 5 minutes if something changed, and when the program closes.
+The run of misses is not saved.
+
+> [!SINCE 1.1.20]
+> **PING statistics** are available from 1.1.20.
 
 ## Jumping to the serial monitor {#시리얼-모니터-링크}
 

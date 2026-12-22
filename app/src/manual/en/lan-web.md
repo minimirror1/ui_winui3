@@ -6,7 +6,7 @@ order: 60
 screens: [setup/lan-web]
 since: 1.1.20
 summary: Control and manage devices from a phone browser on the same store Wi-Fi. Covers turning it on, the access QR, passwords, sessions and the audit log.
-keywords: [LAN web control, phone control#휴대폰-기능, web control, LAN, PC number#pc-번호, duplicate check#pc-번호, port#포트, 8080#포트, 48120#포트, custom port#포트, firewall#방화벽, LocalSubnet#방화벽, access QR#접속, acc-01.local#mdns, mDNS#mdns, staff password#비밀번호, admin password#비밀번호, PIN#비밀번호, login lockout#로그인-잠금, sessions#세션, log out all#세션, admin web#관리자-화면, choose PC#pc-전환, audit log#감사-로그]
+keywords: [LAN web control, phone control#휴대폰-기능, phone screen#휴대폰-화면, PING success rate#휴대폰-화면, web control, LAN, PC number#pc-번호, duplicate check#pc-번호, port#포트, 8080#포트, 48120#포트, custom port#포트, firewall#방화벽, LocalSubnet#방화벽, access QR#접속, acc-01.local#mdns, mDNS#mdns, staff password#비밀번호, admin password#비밀번호, PIN#비밀번호, login lockout#로그인-잠금, sessions#세션, log out all#세션, admin web#관리자-화면, choose PC#pc-전환, audit log#감사-로그]
 ---
 
 # LAN web control
@@ -148,6 +148,21 @@ A phone's command goes through this PC to the USB receiver, so the PC must be co
 control devices. Firmware support is the same as for the PC screens. Device control and admin actions from a phone
 also raise a notification on the PC.
 
+### Screen layout {#휴대폰-화면}
+
+After login a one-line header stays at the top of the screen, also while you scroll down.
+
+- Left: the PC name (tap it to [choose a PC](#pc-전환)), the connection state (**Live** / **Disconnected**), and
+  your role with the remaining session time
+- Right: the red **Stop all** button. It is unavailable while the phone has lost the PC or the PC is not connected
+  to the USB receiver, and the reason appears under the header.
+
+A device card shows a status color strip and status badge, the playback times, power, and the cumulative PING
+success rate such as **PING 98.5%**. Once the run of unanswered PINGs reaches the
+[disconnect number](manual:advanced-settings#주기-ping), a **3 missed** badge appears too. The admin's quick control
+list and device detail show the same figures. The statistics can be reset only on the PC, under
+[PING statistics](manual:device-inspect#ping-통계).
+
 ### Staff {#직원-화면}
 
 - See the device status summary and each device's playback.
@@ -168,6 +183,7 @@ Use the **Dashboard**, **Schedule**, **Files**, **Wallpaper** and **Settings** t
 | **Wallpaper** | [Change the PC wallpaper](#웹-바탕화면) |
 | **Settings** | End sessions, store/server **Connection test**, USB receiver **Reconnect** and **Disconnect**, audit log |
 
+- Device detail is split into three tabs: **Playback**, **Power** and **Inspect**.
 - On the **Power** view of device detail, turn on **Unlock relay**, then within 15 seconds press and hold
   **Power on** or **Power off** for 1.5 seconds. → [The PC Power tab](manual:device-power#안전-잠금)
 - Saving a schedule needs a store selected on the PC. When sending to devices with an active date exception you
