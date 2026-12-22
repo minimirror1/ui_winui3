@@ -302,6 +302,7 @@ fn set_last_port_auto_connect_inner(
 /// is not on the ISO 3166-1 list is refused rather than defaulted.
 #[tauri::command]
 pub fn settings_patch(
+    app: AppHandle,
     state: State<AppState>,
     patch: SettingsPatch,
 ) -> Result<AppSettingsDto, String> {
@@ -309,7 +310,7 @@ pub fn settings_patch(
     oplog::track_sync(
         &state,
         OpActor::Desktop,
-        || settings_patch_inner(state.clone(), patch),
+        || settings_patch_inner(app, state.clone(), patch),
         |r| {
             (!changes.is_empty()).then(|| OpEntry::settings_patch(&changes).outcome(oplog::plain(r)))
         },
@@ -318,12 +319,14 @@ pub fn settings_patch(
 
 /// [`settings_patch`]'s body, without the history entry.
 fn settings_patch_inner(
+    app: AppHandle,
     state: State<AppState>,
     patch: SettingsPatch,
 ) -> Result<AppSettingsDto, String> {
-    let (saved, time_zone_changed) = {
+    let (saved, time_zone_changed, ping_toggled) = {
         let mut settings = state.settings.lock().expect("settings mutex poisoned");
         let time_zone_before = settings.ping_time_zone_id.clone();
+        let ping_enabled_before = settings.is_periodic_ping_enabled;
 
         // Patched and saved as a copy: a refused patch or a failed save leaves memory as it was.
         update_and_save(&mut *settings, &state.settings_file, |s| {
@@ -331,8 +334,13 @@ fn settings_patch_inner(
         })
         .map_err(|err| err.to_string())?;
         let changed = settings.ping_time_zone_id != time_zone_before;
-        (AppSettingsDto::from(&*settings), changed)
+        let toggled = settings.is_periodic_ping_enabled != ping_enabled_before;
+        (AppSettingsDto::from(&*settings), changed, toggled)
     };
+    if ping_toggled {
+        // The sweep ends itself when the setting goes off; only this starts it again.
+        crate::polling::ensure_status_polling(&app);
+    }
     if time_zone_changed {
         // Another zone can mean another date for the date overrides.
         crate::commands::date_override::request_reconcile(&state);

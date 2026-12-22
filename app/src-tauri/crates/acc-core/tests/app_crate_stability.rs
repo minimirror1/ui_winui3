@@ -106,6 +106,22 @@ fn settings_commands_save_through_the_rollback_helper() {
 }
 
 #[test]
+fn settings_patch_restarts_status_polling_when_the_toggle_changes() {
+    let settings = code("src/commands/settings.rs");
+    assert!(command(&settings, "settings_patch").contains("app: AppHandle,"));
+    let body = command_body(&settings, "settings_patch");
+
+    assert!(body.contains("settings.is_periodic_ping_enabled != ping_enabled_before"));
+    let unlocked = index_of(&body, "\n    };\n", "settings_patch");
+    let guarded = index_of(&body, "if ping_toggled {", "settings_patch");
+    let ensured = index_of(&body, "crate::polling::ensure_status_polling(&app);", "settings_patch");
+    assert!(
+        unlocked < guarded && guarded < ensured,
+        "only on a real change, and after the settings lock is released"
+    );
+}
+
+#[test]
 fn set_virtual_mode_persists_before_touching_the_session() {
     let body = command_body(&code("src/commands/settings.rs"), "set_virtual_mode");
 

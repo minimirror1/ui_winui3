@@ -167,12 +167,12 @@ impl StatusPollingSettings for AppStatusPollingSettings {
     }
 }
 
-/// `EnsureStatusPolling` — `device_scan` calls this after every `ReplaceDevices`, the same
-/// trigger WinUI uses (`ReplaceDashboardDevices`).
+/// `EnsureStatusPolling` — `device_scan` calls this after every `ReplaceDevices`, and
+/// `settings_patch` when `IsPeriodicPingEnabled` changes. The latter goes beyond WinUI, where only
+/// a fresh scan restarted the sweep.
 ///
-/// Turning `IsPeriodicPingEnabled` off stops a running sweep on its own, within one tick
-/// (`status_poll::run`'s own live re-read); turning it back on needs a fresh scan to restart the
-/// sweep, matching that same WinUI quirk — `EnsureStatusPolling` has no other caller there either.
+/// Starts nothing while the setting is off or the roster is empty; a sweep already running is left
+/// alone. A new sweep waits one interval before its first PING.
 pub fn ensure_status_polling(app: &AppHandle) {
     let state = app.state::<AppState>();
     let ping: Arc<dyn DeviceStatusPingSink> = Arc::new(AppDeviceStatusPingSink { app: app.clone() });

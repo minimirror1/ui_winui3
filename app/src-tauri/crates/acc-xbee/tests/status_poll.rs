@@ -226,6 +226,27 @@ async fn turning_periodic_ping_off_stops_the_loop_promptly() {
 }
 
 #[tokio::test]
+async fn ensure_restarts_a_sweep_that_ended_because_the_setting_was_off() {
+    let ping = Arc::new(FakePing::new([(2, None)]));
+    let sink = Arc::new(FakeSink::with_ids([2]));
+    let settings = Arc::new(FakeSettings::new(true));
+    let mut poller = DeviceStatusPoller::new(ping, sink.clone(), settings.clone());
+
+    poller.ensure(&TokioSpawner);
+    wait_until("at least one pass", || sink.applied_count() >= 1).await;
+    settings.set_enabled(false);
+    wait_until("the loop stops itself", || !poller.is_running()).await;
+    let after_stop = sink.applied_count();
+
+    settings.set_enabled(true);
+    poller.ensure(&TokioSpawner);
+    assert!(poller.is_running());
+    wait_until("a pass after the restart", || sink.applied_count() > after_stop).await;
+
+    poller.stop();
+}
+
+#[tokio::test]
 async fn stop_cancels_a_running_loop() {
     let ping = Arc::new(FakePing::new([(2, None)]));
     let sink = Arc::new(FakeSink::with_ids([2]));
