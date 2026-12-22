@@ -110,6 +110,39 @@ fn create_object_log_falls_back_to_the_motor_id_without_a_group() {
     assert_eq!(log.error_data[0].board_id.as_deref(), Some("7"));
 }
 
+/// The device answers a PING again. A PONG carries no motor list.
+fn recover(device: &mut Device) {
+    let mut pong = Device::new(device.id);
+    pong.is_connected = true;
+    device.apply_status_from(&pong);
+}
+
+#[test]
+fn create_object_log_reports_no_error_after_a_ping_recovery() {
+    let mut device = Device::new(1);
+    device.apply_disconnected_status();
+    assert_eq!(create_object_log(&device).error_data.len(), 1);
+
+    recover(&mut device);
+
+    assert!(create_object_log(&device).error_data.is_empty());
+}
+
+#[test]
+fn create_object_log_keeps_a_real_motor_error_after_a_ping_recovery() {
+    let mut device = Device::new(2);
+    device.apply_disconnected_status();
+    // A real motor row next to the placeholder.
+    device.motors.extend(device_with_motor("Error").motors);
+
+    recover(&mut device);
+
+    let log = create_object_log(&device);
+    assert_eq!(log.error_data.len(), 1);
+    assert_eq!(log.error_data[0].board_type.as_deref(), Some("AC"));
+    assert_eq!(log.error_data[0].error_code.as_deref(), Some("Error"));
+}
+
 #[test]
 fn create_object_log_never_reports_power_consumption() {
     // The firmware does not measure it; the WinUI build has always sent `null`.

@@ -118,9 +118,11 @@ impl Device {
     }
 
     /// `DashboardViewModel.ApplyDeviceStatus` — a successful ping's fields, merged onto an
-    /// existing device rather than replacing it. `name`, `motion_data_count`, `motion_created_at`
-    /// and `motors` are untouched: a PONG carries none of them, so a wholesale replace would
-    /// blank out what the dashboard already knows about this device.
+    /// existing device rather than replacing it. `name`, `motion_data_count` and
+    /// `motion_created_at` are untouched: a PONG carries none of them, so a wholesale replace would
+    /// blank out what the dashboard already knows about this device. A PONG carries no motor list
+    /// either, so real motor rows are kept; only the placeholder `DEVICE` row that
+    /// [`Device::apply_disconnected_status`] leaves is removed, as the device has recovered.
     pub fn apply_status_from(&mut self, source: &Device) {
         self.is_connected = source.is_connected;
         self.status_message = source.status_message.clone();
@@ -130,6 +132,7 @@ impl Device {
         self.address64 = source.address64;
         self.power_status = source.power_status;
         self.has_error = source.has_error;
+        self.motors.retain(|motor| motor.motor_type != "DEVICE");
     }
 
     /// `DashboardViewModel.ApplyDisconnectedStatus` — the projection a failed or missed ping

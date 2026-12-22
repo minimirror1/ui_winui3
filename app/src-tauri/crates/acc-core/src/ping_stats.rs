@@ -254,6 +254,22 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_after_the_threshold_miss_clears_the_disconnect_placeholder_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir.path().join("ping-stats.json"));
+        let mut device = connected(2);
+        for _ in 0..3 {
+            store.apply(&mut device, &PingResult::NoReply, 3);
+        }
+        assert_eq!(device.motors.len(), 1);
+        assert_eq!(device.motors[0].motor_type, "DEVICE");
+
+        store.apply(&mut device, &PingResult::Reply(connected(2)), 3);
+
+        assert!(device.motors.is_empty(), "{:?}", device.motors);
+    }
+
+    #[test]
     fn a_ping_that_was_not_sent_disconnects_without_counting() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ping-stats.json");

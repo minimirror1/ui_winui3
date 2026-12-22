@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use acc_core::device::{Device, MotionState};
+use acc_protocol::motors::MotorState;
 use acc_protocol::PowerStatus;
 
 /// A device as it would look just after `device_scan` found it, before any status poll ran.
@@ -72,4 +73,47 @@ fn apply_disconnected_status_resets_connection_fields_and_leaves_one_placeholder
     // Still untouched — a disconnected device keeps its name and motion metadata too.
     assert_eq!(target.name, "Device 7");
     assert_eq!(target.motion_data_count, 42);
+}
+
+/// What a PONG from `id` projects onto a fresh device: connected, and no motor list.
+fn pong(id: i32) -> Device {
+    let mut device = Device::new(id);
+    device.is_connected = true;
+    device
+}
+
+#[test]
+fn apply_status_from_removes_the_disconnect_placeholder_row() {
+    let mut target = scanned_device(7);
+    target.apply_disconnected_status();
+
+    target.apply_status_from(&pong(7));
+
+    assert!(target.is_connected);
+    assert!(target.motors.is_empty(), "{:?}", target.motors);
+}
+
+#[test]
+fn apply_status_from_keeps_real_motor_rows_whatever_their_status() {
+    let real: Vec<MotorState> = [
+        (1, "RC", "Normal"),
+        (2, "AC", "Error"),
+        (3, "DXL", "Overload"),
+        (4, "BL", "Disconnected"),
+    ]
+    .into_iter()
+    .map(|(id, motor_type, status)| MotorState {
+        id,
+        motor_type: motor_type.to_owned(),
+        status: status.to_owned(),
+        ..MotorState::default()
+    })
+    .collect();
+    let mut target = scanned_device(7);
+    target.apply_disconnected_status();
+    target.motors.extend(real.clone());
+
+    target.apply_status_from(&pong(7));
+
+    assert_eq!(target.motors, real);
 }
