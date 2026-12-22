@@ -38,6 +38,9 @@ export function DeviceInfoCard({
         >
           {version.firmwareVersion ?? "—"}
         </span>
+      </div>
+
+      <div className="flex items-center gap-2">
         <span>{t("DeviceDetail_ProtocolVersion")}</span>
         <span
           className="font-semibold text-foreground"

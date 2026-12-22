@@ -179,9 +179,12 @@ function MotorTile({
           </p>
         )}
         <div>
-          <div className="flex justify-between text-xs text-muted-foreground">
+          {/* `leading-none` keeps this row at the label's 16px, so the larger value does not grow the tile. */}
+          <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
             <span>{t("MotorGrid_Position")}</span>
-            <span>{motor.positionDisplay}</span>
+            <span className="text-sm font-semibold leading-none tabular-nums text-foreground">
+              {motor.positionDisplay}
+            </span>
           </div>
           <input
             type="range"

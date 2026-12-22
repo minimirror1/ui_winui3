@@ -50,6 +50,24 @@ describe("DeviceInfoCard", () => {
     expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 
+  it("groups each version with its own label, apart from the other version", () => {
+    render(
+      <DeviceInfoCard
+        device={DEVICE}
+        version={{ ...NO_VERSION, firmwareVersion: "1.0.0.0", protocolVersion: "1.1.17.0" }}
+      />,
+    );
+
+    const firmware = screen.getByText("펌웨어 버전").parentElement!;
+    const protocol = screen.getByText("XBee 프로토콜 버전").parentElement!;
+    expect(firmware).toHaveTextContent(/^펌웨어 버전1\.0\.0\.0$/);
+    expect(protocol).toHaveTextContent(/^XBee 프로토콜 버전1\.1\.17\.0$/);
+    expect(protocol).toContainElement(screen.getByRole("button", { name: "버전 다시 조회" }));
+    // Siblings under the card, so its `gap-6` separates them like the address.
+    expect(firmware.parentElement).toBe(protocol.parentElement);
+    expect(firmware.parentElement).toHaveClass("gap-6");
+  });
+
   it("keeps the placeholder and puts the device's refusal in a tooltip", () => {
     // A board that predates `CMD_GET_VERSION 0x07`. No invented version, no toast.
     render(

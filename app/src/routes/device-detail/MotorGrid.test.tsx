@@ -121,6 +121,25 @@ describe("MotorGrid", () => {
     expect(displayId).toHaveTextContent("1-1");
   });
 
+  it("sets the position value apart from its label, the same way on healthy and error tiles", () => {
+    useDeviceDetailStore.setState({
+      motors: [
+        { ...MOTOR, id: 1, displayId: "1-1", isError: true, status: "Overload" },
+        { ...MOTOR, id: 2, displayId: "1-2" },
+      ],
+      moveMotor,
+    });
+    render(<MotorGrid deviceId={3} />);
+
+    const values = screen.getAllByText(MOTOR.positionDisplay);
+    expect(values).toHaveLength(2);
+    for (const value of values) {
+      // `leading-none` keeps the row, and so the tile, at its original height.
+      expect(value).toHaveClass("text-sm", "font-semibold", "leading-none", "text-foreground");
+      expect(value.parentElement).toHaveClass("items-baseline", "text-xs", "text-muted-foreground");
+    }
+  });
+
   it("ArrowRight ×3 only previews; Enter sends one move with the previewed angle (N-4)", () => {
     render(<MotorGrid deviceId={3} />);
     unlock();
