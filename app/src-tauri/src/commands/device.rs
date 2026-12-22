@@ -617,7 +617,7 @@ async fn device_roster_adopt_inner(
 /// cancel takes effect within one response timeout and releases the port. A cancelled scan only
 /// saw part of its range, so it does **not** replace the dashboard roster or restart status
 /// polling — the previous roster (and its polling) stays — and it answers the devices found so far
-/// with `cancelled: true`.
+/// with `cancelled: true`. A Stop or power command cancels it the same way.
 #[tauri::command]
 pub async fn device_scan(
     app: AppHandle,
@@ -678,6 +678,8 @@ pub(crate) async fn scan(
     // Installed before waiting for the port, so a cancel pressed while this scan is still queued
     // behind another command is not lost (`acc_core::scan_cancel`).
     let scan_run = state.scan_cancel.begin();
+    // Read before waiting too: a Stop that comes in meanwhile is queued behind this scan.
+    let stops = state.lan_commands.stops();
     let mut service = live_service(state).await?;
 
     let scan_started = Instant::now();
@@ -685,7 +687,7 @@ pub(crate) async fn scan(
     let mut cancelled = false;
     let mut ids_scanned = 0_usize;
     for (step, target) in (start..=end).enumerate() {
-        if scan_run.is_cancelled() {
+        if scan_run.is_cancelled() || state.lan_commands.stops() != stops {
             cancelled = true;
             break;
         }

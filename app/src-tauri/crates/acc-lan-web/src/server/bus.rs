@@ -11,6 +11,7 @@
 //! Commands run on their own task: a phone that drops the connection does not cancel a stop.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,8 @@ type CachedAnswers = HashMap<(String, String), (Instant, Arc<OnceCell<Answer>>)>
 pub struct CommandBus {
     devices: Mutex<HashMap<i32, DeviceSlot>>,
     answers: Mutex<CachedAnswers>,
+    /// See [`CommandBus::stops`].
+    stops: AtomicU64,
 }
 
 /// A 전체 정지 in progress: its devices take no command but Stop until this is dropped.
@@ -127,6 +130,18 @@ impl CommandBus {
         })
     }
 
+    /// How many Stop and power commands have come in. A job that holds the port for long reads
+    /// this before it waits for the port, and gives up once the number moves.
+    pub fn stops(&self) -> u64 {
+        self.stops.load(Ordering::Relaxed)
+    }
+
+    /// Counts one of them. [`CommandBus::enqueue`] and [`CommandBus::hold_for_stop_all`] do it
+    /// themselves; a power command calls this before it waits for the port.
+    pub fn raise_stops(&self) {
+        self.stops.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// A ticket for one command. `Err(stopper)` when 전체 정지 holds the device and the command is
     /// not a Stop: it must not run.
     pub fn enqueue(
@@ -135,6 +150,10 @@ impl CommandBus {
         actor: &Actor,
         is_stop: bool,
     ) -> Result<(u64, Arc<tokio::sync::Mutex<()>>), Actor> {
+        // Here, not after the ticket's lock: a Stop queued behind a Play never gets further.
+        if is_stop {
+            self.raise_stops();
+        }
         let mut devices = lock(&self.devices);
         let slot = devices.entry(device_id).or_default();
         if slot.stopping > 0 && !is_stop {
@@ -152,6 +171,7 @@ impl CommandBus {
         device_ids: impl IntoIterator<Item = i32>,
         actor: &Actor,
     ) -> StopAllHold<'_> {
+        self.raise_stops();
         let mut slots = lock(&self.devices);
         let devices = device_ids
             .into_iter()

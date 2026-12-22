@@ -124,6 +124,12 @@ impl Drop for TransferSlot<'_> {
     }
 }
 
+/// Whether the transfer in flight must end at this boundary: its own cancel, or a Stop or power
+/// command that came in since `stops` was read and is waiting for the port.
+fn transfer_cancelled(state: &AppState, stops: u64) -> bool {
+    state.motion_transfer.is_cancelled() || state.lan_commands.stops() != stops
+}
+
 /// One `motion://transfer-progress` event: where the transfer in flight has got to.
 ///
 /// `transferred_bytes` is **bytes of this transfer that the wire actually moved** — assembled
@@ -358,6 +364,7 @@ async fn pull_motion_file(
     progress: &mut TransferProgress,
 ) -> Result<MotionPullDto, String> {
     let target = unicast_target(device_id)?;
+    let stops = state.lan_commands.stops();
     let mut service = live_service(state).await?;
     let _slot = TransferSlot::claim(&state.motion_transfer);
 
@@ -370,7 +377,7 @@ async fn pull_motion_file(
         // A pull has no device-side state to unwind: 0x24/0x25 are pure reads with no session
         // behind them (contract §8.8), so dropping the assembled `bytes` *is* the whole abort.
         // That is why no device-side read-abort opcode is invented here.
-        if state.motion_transfer.is_cancelled() {
+        if transfer_cancelled(state, stops) {
             return Ok(pull_cancelled(&path));
         }
 
@@ -530,6 +537,7 @@ async fn push_motion_file(
     }
 
     let target = unicast_target(device_id)?;
+    let stops = state.lan_commands.stops();
     let mut service = live_service(state).await?;
     let _slot = TransferSlot::claim(&state.motion_transfer);
 
@@ -540,7 +548,7 @@ async fn push_motion_file(
 
     // Cancelled before BEGIN: nothing has gone on the wire, so the device has no session and no
     // destination file to unwind, and no abort COMMIT is owed.
-    if state.motion_transfer.is_cancelled() {
+    if transfer_cancelled(state, stops) {
         return Ok(push_cancelled(&path, host_crc32));
     }
 
@@ -603,7 +611,7 @@ async fn push_motion_file(
         // `total_bytes` — which is exactly what makes the abort COMMIT below *delete* the
         // partial file instead of committing it. See [`cancel_abort_discards_the_partial_file`]
         // for why a cancel check between the last chunk and COMMIT would do the opposite.
-        if state.motion_transfer.is_cancelled() {
+        if transfer_cancelled(state, stops) {
             debug_assert!(cancel_abort_discards_the_partial_file(offset, total_bytes));
             abort_push(&mut service, target, &path, PushPhase::Chunk).await;
             return Ok(push_cancelled(&path, host_crc32));
@@ -2073,6 +2081,37 @@ mod tests {
         // A cancel mid-chunk leaves a session open on the device, so it takes the same cleanup
         // a give-up does — one abort COMMIT, answer ignored.
         assert_eq!(2, abort_commit_attempts(PushPhase::Chunk));
+    }
+
+    /// `TransferSlot::claim` clears the cancel flag, so a Stop pressed while the transfer is still
+    /// queued for the port reaches it through the stop count alone.
+    #[tokio::test]
+    async fn a_stop_pressed_while_a_transfer_waits_for_the_port_cancels_it() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let state = AppState::new(dir.path().to_path_buf());
+        state
+            .serial
+            .lock()
+            .expect("serial mutex poisoned")
+            .virtual_mode = true;
+
+        let port = live_service(&state).await.expect("the virtual port");
+        let transfer = async {
+            let stops = state.lan_commands.stops();
+            let _service = live_service(&state).await.expect("the virtual port");
+            let _slot = TransferSlot::claim(&state.motion_transfer);
+            transfer_cancelled(&state, stops)
+        };
+        let stop = async {
+            state
+                .lan_commands
+                .enqueue(2, &acc_lan_web::host::Actor::Pc, true)
+                .expect("a Stop always gets a ticket");
+            drop(port);
+        };
+        let (cancelled, ()) = tokio::join!(transfer, stop);
+
+        assert!(cancelled);
     }
 
     // ── a transfer in flight must not occupy the async workers ───────

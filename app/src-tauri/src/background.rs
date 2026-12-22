@@ -114,6 +114,8 @@ impl PowerCommandSink for SerialPowerSink {
             // `On`, anything else was an Off.
             let on = packet == encode_power_ctrl(HOST_ID, target, BinaryPowerAction::On);
             let state = app.state::<AppState>();
+            // A scan or motion transfer holding the port gives it up (`CommandBus::stops`).
+            state.lan_commands.raise_stops();
             // The one op span of a remote power command: its `acc::comm` line and its history entry
             // are the server's (`actor=server_sse`), not an operator's.
             oplog::track(

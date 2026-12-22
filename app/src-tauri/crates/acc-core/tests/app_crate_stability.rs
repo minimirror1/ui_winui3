@@ -158,6 +158,74 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
 }
 
 #[test]
+fn a_stop_interrupts_scan_and_both_motion_transfers() {
+    let device = code("src/commands/device.rs");
+    let motion = code("src/commands/motion_files.rs");
+    let transfer = "transfer_cancelled(state, stops)";
+
+    for (source, name, looped, check) in [
+        (
+            &device,
+            "scan",
+            "for (step, target) in",
+            "state.lan_commands.stops() != stops",
+        ),
+        (&motion, "pull_motion_file", "loop {", transfer),
+        (
+            &motion,
+            "push_motion_file",
+            "for slice in bytes.chunks(step)",
+            transfer,
+        ),
+    ] {
+        let body = function(source, name);
+        let saved = index_of(&body, "let stops = state.lan_commands.stops();", name);
+        let locked = index_of(&body, "live_service(state).await", name);
+        assert!(
+            saved < locked,
+            "{name}: the stop count is read before waiting for the port"
+        );
+        let looped = index_of(&body, looped, name);
+        assert!(
+            body[looped..].contains(check),
+            "{name}: compared inside the loop"
+        );
+    }
+
+    assert!(function(&motion, "transfer_cancelled").contains("state.lan_commands.stops() != stops"));
+    // Before BEGIN and before each chunk only: after the last chunk an abort would store the file.
+    let push = function(&motion, "push_motion_file");
+    assert_eq!(push.matches(transfer).count(), 2);
+    assert!(
+        push.rfind(transfer) < push.find("encode_write_file_chunk("),
+        "no cancel check between a chunk and the COMMIT"
+    );
+}
+
+#[test]
+fn every_power_command_is_counted_before_waiting_for_the_port() {
+    for (path, name, wait) in [
+        (
+            "src/commands/power.rs",
+            "power_ctrl",
+            "live_service(state).await",
+        ),
+        (
+            "src/background.rs",
+            "send_power_ctrl",
+            "live_service(&state).await",
+        ),
+    ] {
+        let body = function(&code(path), name);
+        let raised = index_of(&body, "state.lan_commands.raise_stops();", name);
+        assert!(
+            raised < index_of(&body, wait, name),
+            "{name}: counted before the port"
+        );
+    }
+}
+
+#[test]
 fn device_scan_cancel_is_registered() {
     let lib = code("src/lib.rs");
     assert!(lib.contains("commands::device::device_scan_cancel,"));

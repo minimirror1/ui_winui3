@@ -180,6 +180,8 @@ pub(crate) async fn power_ctrl(
         return Ok(refused);
     }
 
+    // A scan or motion transfer holding the port gives it up (`CommandBus::stops`).
+    state.lan_commands.raise_stops();
     let mut service = live_service(state).await?;
 
     service
@@ -277,5 +279,34 @@ fn parse_power_action(action: &str) -> Result<BinaryPowerAction, String> {
         "On" => Ok(BinaryPowerAction::On),
         "Off" => Ok(BinaryPowerAction::Off),
         other => Err(format!("Unknown power action: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The count has to move while the command is still queued: whatever holds the port reads it.
+    #[tokio::test]
+    async fn a_power_command_counts_as_a_stop_while_it_waits_for_the_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+
+        // A locked relay sends nothing, so it interrupts nothing.
+        assert!(!power_ctrl(&state, 1, "Off").await.unwrap().success);
+        assert_eq!(state.lan_commands.stops(), 0);
+
+        for (count, action) in [(1, "Off"), (2, "On")] {
+            relay_unlock(&state, 1);
+            let port = live_service(&state).await.unwrap();
+            let power = power_ctrl(&state, 1, action);
+            let check = async {
+                assert_eq!(state.lan_commands.stops(), count);
+                drop(port);
+            };
+            let (result, ()) = tokio::join!(power, check);
+            assert!(result.unwrap().success);
+        }
     }
 }

@@ -723,6 +723,23 @@ async fn simulated_stop_all_continues_after_offline_device() {
     assert_eq!(host.state().devices[0].motion_state, "Stopped");
 }
 
+#[test]
+fn a_stop_ticket_and_stop_all_raise_the_stop_count() {
+    let bus = acc_lan_web::server::CommandBus::default();
+    bus.enqueue(1, &Actor::Pc, true).unwrap();
+    assert_eq!(bus.stops(), 1);
+    // With no device on the roster too: a first scan has nothing to stop, but still yields.
+    let _hold = bus.hold_for_stop_all([], &Actor::Pc);
+    assert_eq!(bus.stops(), 2);
+}
+
+#[test]
+fn a_play_ticket_does_not_raise_the_stop_count() {
+    let bus = acc_lan_web::server::CommandBus::default();
+    bus.enqueue(1, &Actor::Pc, false).unwrap();
+    assert_eq!(bus.stops(), 0);
+}
+
 #[tokio::test]
 async fn pc_and_web_share_last_command_wins_queue() {
     let host = SimHost::default();
