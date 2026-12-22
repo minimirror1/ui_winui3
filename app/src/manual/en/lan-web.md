@@ -79,8 +79,14 @@ After adding a custom port you have to allow the firewall rule again.
 connections from the same network (**LocalSubnet**), on ports 80, 8080, 48120 and the custom port. It is
 separate from the firewall rule of the wallpaper QR upload.
 
-The card shows one of **Allowed**, **No allow rule**, **Outdated rule**, **Block rule present** or
-**Firewall off**. The server starts only when it is **Allowed** or the firewall is off.
+The card shows one of **Allowed**, **No allow rule**, **Outdated rule**, **Block rule present**,
+**Firewall off** or **Could not read the firewall status.** The server starts only when it is **Allowed** or
+the firewall is off.
+
+**Could not read the firewall status.** does not mean the firewall is off, and the server does not start in
+this state. Press **Check again** on the **Access address · QR** card to read it again. If it still cannot be
+read, press **Allow in firewall**. If it now reads **Allowed** but the status is still **Firewall rule
+needed**, turn **Enable local web control** off and on.
 
 > [!NOTE]
 > If **Enable local web control** is on, the server starts as soon as you allow it. You do not need to turn the

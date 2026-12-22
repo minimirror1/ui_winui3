@@ -3,8 +3,8 @@ id: diagnostics-status
 title: Connection status and the server connection test
 section: troubleshoot
 order: 10
-summary: See the serial, server and time-sync state on one screen, and check the server connection step by step.
-keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, time sync#시간-동기화, sync now#시간-동기화, correction#시간-동기화, internet time#시간-동기화, offline#서버, online#서버, pass, fail, warning]
+summary: See the serial, server and time-sync state on one screen, check the server connection step by step, and review the operation history.
+keywords: [diagnostics, connection status, server connection test#서버-연결-테스트, test connection#서버-연결-테스트, diagnostic log#진단-로그, time synchronization#시간-동기화, time sync#시간-동기화, sync now#시간-동기화, correction#시간-동기화, internet time#시간-동기화, offline#서버, online#서버, pass, fail, warning, operation history#조작-이력, operation ID#조작-이력, errors only#조작-이력, open data folder#통신-기록-찾기, acc.log#통신-기록-찾기]
 screens: [diagnostics/status]
 ---
 
@@ -12,7 +12,8 @@ screens: [diagnostics/status]
 
 **Diagnostics › Connection status** gathers "what works and what does not right now" onto one
 screen. Start here when something goes wrong. From the top it is laid out as **Serial** ·
-**Server** · **Time sync status**.
+**Server** · **Time sync status**. To look up past operations, see
+[Operation history](#조작-이력).
 
 ## Serial {#시리얼}
 
@@ -139,3 +140,48 @@ time zone matches the store ([Store-based default](manual:app-settings#매장-�
 
 > [!SINCE 1.1.16]
 > Internet time synchronization has been available since 1.1.16. It re-aligns at startup and once an hour.
+
+## Operation history {#조작-이력}
+
+*Who did what, and how it ended*
+
+The **Diagnostics › Operation history** tab shows up to 500 operations from this PC, phones, the server,
+scheduled runs and the app itself, newest first. The list is read again when you open the tab or change
+**Source**, **Device number** or **Errors only**. Press **Refresh** to see records made after that.
+
+| Column | Meaning |
+|--------|---------|
+| **Time** | Date and time the operation was recorded (PC time) |
+| **Source** | Where it came from: **This PC** · **Phone web** · **Server (remote)** · **Scheduler** · **App (automatic)**. Phone web also shows the role (**Admin** · **Staff**) and a label for the connected device. |
+| **Action** | What was done. Details in the form `name=value` may appear underneath in small text. |
+| **Devices** | The device numbers it acted on (`#01`), or **—** when there is none |
+| **Result** | **OK**, **Failed** or **Cancelled**. A failure also shows its error code underneath. |
+| **Operation ID** | The value that identifies one operation |
+
+The copy button beside an **Operation ID** puts that ID on the clipboard. The button briefly shows a check
+mark, and a screen reader says **Operation ID copied.**
+
+Use the filters at the top to find an operation.
+
+- **Source** — **All**, or the operations of one source only.
+- **Device number** — only operations that include that device. Digits only.
+- **Errors only** — only operations whose result is **Failed**.
+- **Search** — the box reads **Action, source, operation ID**. It searches within the list shown now.
+
+**Source**, **Device number** and **Errors only** pick from all the records kept and show the latest 500.
+**Search** only narrows the list already shown, so for an older record, narrow with the other filters first.
+When nothing matches, **No matching operations** appears with a **Clear filters** button.
+
+### Finding the communication records {#통신-기록-찾기}
+
+Use the **Operation ID** to find what was exchanged with the devices or the server during an operation.
+
+1. Copy the **Operation ID** of the operation.
+2. Press **Open data folder**.
+3. In the `logs` folder inside it, open the `acc.<date>.log` file and search for the operation ID.
+
+Only the latest 14 communication log files are kept.
+
+> [!TIP]
+> The date in the file name and the times inside the file are in UTC. Depending on your time zone, an
+> operation may be in the file dated the day before or after.

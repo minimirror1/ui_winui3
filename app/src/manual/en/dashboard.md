@@ -161,7 +161,8 @@ Save the scan result to a file and you can read the overview against the devices
 - **Save scan results to the saved list** — turns the devices found right now into the saved list.
   A device already saved (same ID) keeps its name if that name follows the three-part format below, and
   keeps its note. For 10 seconds after saving, **Undo** on the notification brings the previous list back.
-  (Not available when there is no scan result or while a scan is running.)
+  Saving again when nothing would change keeps **Undo** pointing at the list from before the first save.
+  (Not available when there is no scan result, while a scan is running, or while the list is being saved.)
 - **Edit saved list** — opens the **Edit saved device list** dialog.
 
 When there is no saved list, or a saved device name is a default name (**Device 3** and the like) or
