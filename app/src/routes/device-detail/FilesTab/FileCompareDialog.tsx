@@ -16,6 +16,8 @@ export interface SaveWarning {
   count: number;
   /** 0-based line indices on the to-send side. */
   lines: readonly number[];
+  /** Explanation under the title; defaults to the MT_SC operating-hours wording. */
+  bodyKey?: string;
 }
 
 export interface FileCompareDialogProps {
@@ -229,7 +231,7 @@ export function FileCompareDialog({
               <strong className="font-semibold text-[var(--conn-caution-fg)]">
                 {t("FileCompare_ErrorBannerTitle", { count: saveWarning.count })}
               </strong>{" "}
-              {t("FileCompare_ErrorBannerBody")}
+              {t(saveWarning.bodyKey ?? "FileCompare_ErrorBannerBody")}
             </span>
           </p>
         )}

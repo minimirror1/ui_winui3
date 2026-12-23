@@ -1,19 +1,15 @@
 /**
  * Line/field helpers for the motor settings file (`Setting/MT_ST.TXT`): one motor per line,
- * ten comma-separated fields — 보드타입, 아이디, 회전방향, 각도, 초기위치(ADC), 모드, min,
- * ref_position, max, 초기화순서 (e.g. `DXL2,4.7,CW,9000,715,3,2283,2053,1928,1`).
+ * comma-separated fields that depend on the board type in the first (see `mtStSpec.ts`), e.g.
+ * `DXL2,4.7,CW,9000,715,3,2283,2053,1928,1`.
  *
  * Lines are addressed by index, counting `\r\n`, `\r` and `\n` each as one break — the same lines
  * the `<textarea>` shows after it LF-normalizes the value — so content that still carries the
  * device's CRLF is edited in place without touching its line endings.
  */
 
+/** The number of value fields shown for an empty line. */
 export const MT_ST_FIELD_COUNT = 10;
-/** 회전방향 and 각도 — unused by a DXL2 board. */
-export const DXL2_UNUSED_FIELDS: ReadonlySet<number> = new Set([2, 3]);
-export const ANGLE_FIELD = 3;
-const BOARD_FIELD = 0;
-const MODE_FIELD = 5;
 
 /** `Setting/MT_ST.TXT`, case-insensitive, either separator. */
 export function isMtStPath(path: string | null | undefined): boolean {
@@ -81,25 +77,4 @@ export function replaceField(content: string, line: number, field: number, value
   fields[field] = value.replace(/[,\r\n]/g, "");
   target.text = fields.join(",");
   return lines.map((entry) => entry.text + entry.end).join("");
-}
-
-function isDxl2(fields: readonly string[]): boolean {
-  return (fields[BOARD_FIELD] ?? "").trim().toUpperCase() === "DXL2";
-}
-
-/** Whether the board type makes this field meaningless (DXL2: 회전방향, 각도). */
-export function isFieldUnused(fields: readonly string[], field: number): boolean {
-  return isDxl2(fields) && DXL2_UNUSED_FIELDS.has(field);
-}
-
-/** DXL2 in mode 3 maps three ROBOTIS position values — the only combination with a note. */
-export function isDxl2Mode3(fields: readonly string[]): boolean {
-  return isDxl2(fields) && (fields[MODE_FIELD] ?? "").trim() === "3";
-}
-
-/** `9000` → `90.00°`; `null` when the field is not a number. */
-export function angleHint(value: string): string | null {
-  const trimmed = value.trim();
-  if (!/^[-+]?\d+(\.\d+)?$/.test(trimmed)) return null;
-  return `${(Number(trimmed) / 100).toFixed(2)}°`;
 }

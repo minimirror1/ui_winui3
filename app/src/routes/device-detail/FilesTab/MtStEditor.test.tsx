@@ -41,6 +41,13 @@ const field = (label: string | RegExp) => screen.getByLabelText<HTMLInputElement
 const undoButton = () => screen.getByRole("button", { name: "실행 취소" });
 const redoButton = () => screen.getByRole("button", { name: "다시 실행" });
 const valuesGroup = () => screen.getByRole("group", { name: /번째 줄 값/ });
+const toggle = (label: string) => screen.getByRole("group", { name: label });
+const option = (label: string, name: string) => within(toggle(label)).getByRole("button", { name });
+const pressed = (label: string) =>
+  within(toggle(label))
+    .queryAllByRole("button", { pressed: true })
+    .map((button) => button.textContent);
+const shownFields = () => valuesGroup().querySelectorAll("[data-field]");
 
 /** Puts the caret at `offset` in the textarea, as a click would. */
 function caretAt(offset: number) {
@@ -151,11 +158,11 @@ describe("FileEditor", () => {
       expect(screen.getByRole("group", { name: "2번째 줄 값" })).toBeInTheDocument();
       expect(field("보드타입")).toHaveValue("DXL2");
       expect(field("아이디")).toHaveValue("4.7");
-      expect(field("회전방향")).toHaveValue("CW");
-      expect(field(/^각도/)).toHaveValue("9000");
-      expect(screen.getByText("90.00°")).toBeInTheDocument();
-      expect(field("초기위치(ADC)")).toHaveValue("715");
-      expect(field("모드")).toHaveValue("3");
+      expect(pressed("회전방향")).toEqual(["CW"]);
+      expect(field("각도")).toHaveValue("9000");
+      expect(screen.getByText("= 90.00°")).toBeInTheDocument();
+      expect(field("초기위치")).toHaveValue("715");
+      expect(pressed("모드")).toEqual(["3"]);
       expect(field("min")).toHaveValue("2283");
       expect(field("ref_position")).toHaveValue("2053");
       expect(field("max")).toHaveValue("1928");
@@ -167,11 +174,11 @@ describe("FileEditor", () => {
       open("Setting/MT_ST.TXT", SAMPLE);
       caretAt(SAMPLE.indexOf("DXL2,4.7"));
 
-      fireEvent.change(field("초기위치(ADC)"), { target: { value: "8,00" } });
+      fireEvent.change(field("초기위치"), { target: { value: "8,00" } });
 
       expect(content()).toBe(SAMPLE.replace("DXL2,4.7,CW,9000,715,", "DXL2,4.7,CW,9000,800,"));
       expect(screen.getByTestId("mt-st-caret-line")).toHaveAttribute("data-line", "1");
-      expect(field("초기위치(ADC)")).toHaveValue("800");
+      expect(field("초기위치")).toHaveValue("800");
     });
 
     it("keeps CRLF content's other lines and endings intact on a field edit", () => {
@@ -184,35 +191,142 @@ describe("FileEditor", () => {
       expect(content()).toBe("AC2,1,CW,0,0,1,0,0,0,1\r\nDXL2,9,CW,0,0,1,0,0,0,1\r\n");
     });
 
-    it("disables 회전방향 and 각도 on a DXL2 line, and nothing on an AC2 line", () => {
+    it("disables the fields the DXL2 mode ignores, and follows a mode change without touching them", () => {
       render(<FileEditor deviceId={3} />);
       open("Setting/MT_ST.TXT", SAMPLE);
 
-      caretAt(SAMPLE.indexOf("DXL2,4.7"));
-      expect(field("회전방향")).toBeDisabled();
-      expect(field("회전방향")).toHaveValue("CW");
-      expect(field(/^각도/)).toBeDisabled();
-      for (const label of ["보드타입", "아이디", "초기위치(ADC)", "모드", "min", "ref_position", "max", "초기화순서"]) {
+      caretAt(SAMPLE.indexOf("DXL2,4.7")); // mode 3
+      expect(option("회전방향", "CW")).toBeDisabled();
+      expect(option("회전방향", "CCW")).toBeDisabled();
+      expect(field("각도")).toBeDisabled();
+      expect(field("각도").closest("[title]")).toHaveAttribute("title", "이 모드에서는 사용하지 않는 칸입니다.");
+      for (const label of ["보드타입", "아이디", "초기위치", "min", "ref_position", "max", "초기화순서"]) {
         expect(field(label)).toBeEnabled();
       }
 
+      fireEvent.click(option("모드", "1"));
+      expect(content()).toBe(SAMPLE.replace("715,3,2283", "715,1,2283"));
+      expect(pressed("모드")).toEqual(["1"]);
+      expect(option("회전방향", "CW")).toBeEnabled();
+      expect(field("각도")).toBeEnabled();
+      expect(field("min")).toBeDisabled();
+      expect(field("min")).toHaveValue("2283");
+      expect(field("ref_position")).toBeEnabled();
+      expect(field("max")).toBeDisabled();
+      expect(field("초기화순서")).toBeEnabled();
+
+      fireEvent.click(option("모드", "2"));
+      expect(field("각도")).toBeDisabled();
+      expect(field("ref_position")).toBeDisabled();
+      expect(field("min")).toBeEnabled();
+      expect(field("초기화순서")).toBeEnabled();
+
       caretAt(0);
-      for (const input of valuesGroup().querySelectorAll("input")) {
+      for (const input of valuesGroup().querySelectorAll("input, button")) {
         expect(input).toBeEnabled();
       }
     });
 
-    it("explains DXL2 mode 3 only", () => {
-      const note = /DXL2 의 모드3은 로보티즈 모터 위치값 3개를 입력받습니다\. Min=ADC'0' ref_position=ADC'2048' max=ADC'4095' 에 맵핑 됩니다\./;
+    it("labels the fields by board type, with ZER's unused field disabled and RC's note", () => {
+      const lines = "RC,1.2\nZER,1.3,CW,9000,2048,100,10,0\nDXL,3.2,CW,9000,2048,1024,1";
+      const note = "RC 초기위치는 2048로 고정됩니다.";
       render(<FileEditor deviceId={3} />);
-      open("Setting/MT_ST.TXT", SAMPLE);
+      open("Setting/MT_ST.TXT", lines);
 
-      caretAt(SAMPLE.indexOf("DXL2,4.7"));
-      expect(screen.getByText(note)).toBeInTheDocument();
-      caretAt(SAMPLE.indexOf("DXL2,4.1"));
-      expect(screen.queryByText(note)).not.toBeInTheDocument();
       caretAt(0);
+      expect(shownFields()).toHaveLength(2);
+      expect(screen.getByText(note)).toBeInTheDocument();
+
+      caretAt(lines.indexOf("ZER"));
       expect(screen.queryByText(note)).not.toBeInTheDocument();
+      expect(pressed("방향")).toEqual(["CW"]);
+      expect(field("센서(미사용)")).toBeDisabled();
+      expect(field("센서(미사용)").closest("[title]")).toHaveAttribute("title", "ZER는 사용하지 않는 칸입니다.");
+      expect(field("가속 카운트")).toBeEnabled();
+
+      caretAt(lines.indexOf("DXL"));
+      expect(pressed("원점 방향")).toEqual(["CW"]);
+      expect(field("원점(Raw)")).toHaveValue("1024");
+      expect(screen.getByText("= 90.0°")).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "DXL2 매핑 미리보기" })).not.toBeInTheDocument();
+    });
+
+    it("edits the line through a toggle as its own undo step, pressing nothing for another value", () => {
+      render(<FileEditor deviceId={3} />);
+      open("Setting/MT_ST.TXT", "AC,1.2,cw,9000,2048,100,1");
+
+      expect(pressed("센서 방향")).toEqual([]);
+      expect(toggle("센서 방향")).toHaveAttribute("data-invalid", "true");
+      expect(option("센서 방향", "CW")).toHaveAttribute("type", "button");
+
+      fireEvent.click(option("센서 방향", "CCW"));
+      fireEvent.click(option("센서", "0"));
+      expect(content()).toBe("AC,1.2,CCW,9000,2048,100,0");
+      expect(pressed("센서 방향")).toEqual(["CCW"]);
+      fireEvent.click(undoButton());
+      expect(content()).toBe("AC,1.2,CCW,9000,2048,100,1");
+    });
+
+    it("steps a numeric field with the arrow keys, clamped, and leaves other values to the browser", () => {
+      render(<FileEditor deviceId={3} />);
+      open("Setting/MT_ST.TXT", "AC,1.2,CW,9000,4090,abc,1");
+
+      expect(fireEvent.keyDown(field("초기위치"), { key: "ArrowUp" })).toBe(false);
+      expect(field("초기위치")).toHaveValue("4091");
+      fireEvent.keyDown(field("초기위치"), { key: "ArrowUp", shiftKey: true });
+      expect(field("초기위치")).toHaveValue("4095");
+      fireEvent.keyDown(field("초기위치"), { key: "ArrowDown", shiftKey: true });
+      expect(content()).toBe("AC,1.2,CW,9000,4085,abc,1");
+
+      expect(fireEvent.keyDown(field("감속비"), { key: "ArrowUp" })).toBe(true);
+      expect(fireEvent.keyDown(field("아이디"), { key: "ArrowUp" })).toBe(true);
+      expect(content()).toBe("AC,1.2,CW,9000,4085,abc,1");
+    });
+
+    it("reports the caret line's problems and the file's, without blocking a save", () => {
+      const lines = "DXL2,4.7,CW,9000,715,3,2283,2053,1928,1\nAC,1,cw,9000,5000,100,1\nRC,1.2,9\n\nfoo, bar";
+      render(<FileEditor deviceId={3} />);
+      open("Setting/MT_ST.TXT", lines);
+      const verdict = () => screen.queryByTestId("mt-st-line-check");
+
+      expect(verdict()).toHaveTextContent("형식이 맞습니다 (10칸)");
+      expect(screen.getByTestId("mt-st-file-check")).toHaveTextContent("전체 2개 줄에 형식 오류가 있습니다.");
+
+      caretAt(lines.indexOf("AC,"));
+      expect(verdict()).toHaveTextContent("2번째 칸 아이디: 그룹.모터 형식(예: 4.7)으로 적습니다.");
+      expect(verdict()).toHaveTextContent("3번째 칸 센서 방향: 대문자 CW 또는 CCW로 적습니다.");
+      expect(verdict()).toHaveTextContent("외 1건");
+      expect(field("아이디")).toHaveAttribute("aria-invalid", "true");
+      expect(field("초기위치")).toHaveAttribute("aria-invalid", "true");
+      expect(field("감속비")).not.toHaveAttribute("aria-invalid");
+
+      caretAt(lines.indexOf("RC,"));
+      expect(verdict()).toHaveTextContent("칸 수가 다릅니다. 2칸이어야 하는데 지금 3칸입니다.");
+
+      caretAt(lines.indexOf("foo"));
+      expect(verdict()).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+      expect(screen.getByTestId("file-compare-error-banner")).toHaveTextContent("해석할 수 없는 줄이 2개 있습니다.");
+      expect(screen.getByRole("button", { name: /보내기/ })).toBeEnabled();
+    });
+
+    it("previews where a DXL2 line's commands land", () => {
+      const lines = "DXL2,4.5,CCW,2500,2048,4,1830,2123,2230,0\nDXL2,4.7,CCW,10,2048,3,2000,1926,2190,0";
+      render(<FileEditor deviceId={3} />);
+      open("Setting/MT_ST.TXT", lines);
+      const preview = () => screen.getByRole("group", { name: "DXL2 매핑 미리보기" });
+      const points = () => within(preview()).getAllByTestId("mt-st-dxl2-point").map((point) => point.textContent);
+
+      expect(points()).toEqual(["명령 0 → 2265", "명령 2048 → 2123", "명령 4095 → 1981", "초기위치 2048 → 2123"]);
+      expect(preview()).toHaveTextContent("모드 4:");
+      expect(preview()).toHaveTextContent("CW/CCW는 시계 방향이 아니라 엔코더값 증감 방향입니다.");
+
+      caretAt(lines.indexOf("DXL2,4.7"));
+      expect(preview()).toHaveTextContent("ref_position이 min과 max 사이에 있지 않습니다.");
+
+      fireEvent.change(field("max"), { target: { value: "" } });
+      expect(points()).toEqual(["명령 0 → —", "명령 2048 → —", "명령 4095 → —", "초기위치 2048 → —"]);
     });
 
     it("handles short, long, empty and malformed lines without losing data", () => {
@@ -237,7 +351,7 @@ describe("FileEditor", () => {
       caretAt(textarea().value.length);
       expect(valuesGroup().querySelectorAll("input")).toHaveLength(4);
       expect(screen.queryByLabelText("min")).not.toBeInTheDocument();
-      fireEvent.change(field("회전방향"), { target: { value: "CW" } });
+      fireEvent.change(field("필드 3"), { target: { value: "CW" } });
       expect(content()).toBe("DXL2,4.7\nA,B,C,D,E,F,G,H,I,J,K,LL\n\n,,CW,");
     });
 
@@ -251,7 +365,7 @@ describe("FileEditor", () => {
       fireEvent.change(textarea(), { target: { value: typed } });
       pause();
       caretAt(typed.indexOf("DXL2,4.7"));
-      fireEvent.change(field("모드"), { target: { value: "1" } });
+      fireEvent.click(option("모드", "1"));
       const edited = content();
       expect(undoButton()).not.toHaveAttribute("aria-disabled");
 
@@ -352,14 +466,15 @@ describe("FileEditor", () => {
       expect(textarea().value.split("\n")).toEqual([...lines, ""]);
 
       caretAt(0);
-      expect(screen.getByRole("group", { name: "1번째 줄 값" }).querySelectorAll("input")).toHaveLength(10);
+      expect(shownFields()).toHaveLength(10);
       expect(screen.queryByLabelText("필드 11")).not.toBeInTheDocument();
-      expect(field("보드타입")).toHaveValue("AC2");
-      expect(field("초기화순서")).toHaveValue("0");
+      expect(screen.getByLabelText("보드타입", { selector: "input" })).toHaveValue("AC2");
+      expect(pressed("센서")).toEqual(["0"]);
 
       caretAt(loaded.indexOf("DXL2,4.1"));
       expect(screen.getByTestId("mt-st-caret-line")).toHaveAttribute("data-line", "2");
-      expect(screen.getByRole("group", { name: "3번째 줄 값" }).querySelectorAll("input")).toHaveLength(10);
+      expect(screen.getByRole("group", { name: "3번째 줄 값" })).toBeInTheDocument();
+      expect(shownFields()).toHaveLength(10);
       expect(field("아이디")).toHaveValue("4.1");
       expect(field("초기화순서")).toHaveValue("1");
 
