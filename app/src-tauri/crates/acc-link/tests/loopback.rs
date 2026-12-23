@@ -60,7 +60,7 @@ fn pump(sender: &mut Node, events: Vec<RxEvent>, now: Millis, out: &mut Outcome)
                                 out.retransmits.extend(frames);
                             }
                         }
-                        RxEvent::DoneReceived { msg_id } => {
+                        RxEvent::DoneReceived { msg_id, .. } => {
                             if let Some(success) =
                                 sender.tx.handle_done(&mut sender.sessions, msg_id)
                             {

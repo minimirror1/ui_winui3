@@ -281,7 +281,7 @@ impl PeerLink {
                         self.send_response(&response);
                     }
                 }
-                RxEvent::DoneReceived { msg_id } => {
+                RxEvent::DoneReceived { msg_id, .. } => {
                     self.transmitter.handle_done(&mut self.sessions, msg_id);
                 }
                 RxEvent::NackReceived { nack, .. } => {

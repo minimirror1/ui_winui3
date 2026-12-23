@@ -117,6 +117,8 @@ pub enum RxEvent {
     DoneReceived {
         /// Message id the peer finished receiving.
         msg_id: u16,
+        /// Address it came from. The C# event does not carry it.
+        source_address: u64,
     },
     /// `OnFragmentProgress` — a new fragment was stored; extends the response timeout.
     FragmentProgress {
@@ -260,7 +262,10 @@ impl FragmentReceiver {
                 None => vec![RxEvent::Dropped(DropReason::MalformedNack)],
             },
             Some(FragmentType::Done) => match done::from_bytes(data) {
-                Some(msg_id) => vec![RxEvent::DoneReceived { msg_id }],
+                Some(msg_id) => vec![RxEvent::DoneReceived {
+                    msg_id,
+                    source_address,
+                }],
                 None => vec![RxEvent::Dropped(DropReason::MalformedDone)],
             },
             None => vec![RxEvent::Dropped(DropReason::UnknownFrameType(data[1]))],

@@ -11,7 +11,7 @@
 //! pacing (`Task.Delay` between fragments, `Thread.Sleep` every five retransmissions) and the
 //! wait for DONE, both measured on an injected [`Clock`].
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use acc_core::traffic::TrafficTap;
@@ -19,8 +19,11 @@ use acc_link::receiver::DropReason;
 use acc_link::session::{Millis, CLEANUP_INTERVAL_MS};
 use acc_link::transmitter::{SendPlan, RETRANSMIT_PAUSE_EVERY, RETRANSMIT_PAUSE_MS};
 use acc_link::{
-    FragmentReceiver, FragmentTransmitter, NackOutcome, RxEvent, SessionManager, SessionTimeout,
+    FragmentReceiver, FragmentTransmitter, NackMessage, NackOutcome, RxEvent, SessionManager,
+    SessionTimeout,
 };
+use acc_protocol::deserializer::{try_parse_request_header, try_parse_response_header};
+use acc_protocol::parse_unicast_device_id;
 
 use crate::clock::{Clock, SystemClock};
 use crate::device::DeviceEvent;
@@ -110,6 +113,11 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     /// writing and reset by every NACK-driven retransmission, and it is what
     /// [`XBeeService::wait_for_done`] measures its DONE deadline from.
     last_tx_fragment: Option<(u16, Millis)>,
+    /// The radio each device id last answered from. Requests are broadcast, so this is what
+    /// tells the target's DONE and NACK from another radio's.
+    device_addresses: HashMap<u8, u64>,
+    /// `tar_id` of the request whose TX session is live.
+    tx_target: Option<u8>,
     last_cleanup_ms: Millis,
     connected: bool,
 }
@@ -140,6 +148,8 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             clock,
             pending: VecDeque::new(),
             last_tx_fragment: None,
+            device_addresses: HashMap::new(),
+            tx_target: None,
             last_cleanup_ms,
             connected: true,
         }
@@ -229,6 +239,10 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     /// DONE deadline passes while a response `reply` opens with is still being reassembled, that
     /// also counts, and the caller waits for the rest. Either way the message itself is left for
     /// the next [`XBeeService::pump`].
+    ///
+    /// `data` goes out as given, to `dest_address64`, but DONE and NACK are accepted by its
+    /// `tar_id`: once a response has shown which radio that device is, another radio's are
+    /// ignored. Until then, and for a protocol broadcast, every radio's count.
     pub fn send_request(
         &mut self,
         data: &[u8],
@@ -243,6 +257,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             return Ok(false);
         };
 
+        self.tx_target = try_parse_request_header(data).map(|header| header.tar_id);
         let msg_id = plan.msg_id;
         let deadline = start.saturating_add(timeout_ms);
         let acknowledged = self.send_plan(&plan, dest_address64, deadline, done_timeout_ms, reply);
@@ -250,6 +265,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         // The C# `finally`: harmless once a DONE has already removed the session.
         self.sessions.complete_tx_session(msg_id, false);
         self.last_tx_fragment = None;
+        self.tx_target = None;
         acknowledged
     }
 
@@ -497,6 +513,23 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     ) -> Result<(), SerialError> {
         for rx_event in rx_events {
             match rx_event {
+                // The firmware sends DONE before it looks at `tar_id`, so radios the request
+                // was not for answer it too. Theirs must neither end the send, spend its NACK
+                // rounds nor draw the retransmissions.
+                RxEvent::DoneReceived {
+                    msg_id,
+                    source_address,
+                }
+                | RxEvent::NackReceived {
+                    nack: NackMessage { msg_id, .. },
+                    source_address,
+                } if self.is_another_radio(source_address) => {
+                    tracing::debug!(
+                        msg_id,
+                        source = format_args!("{source_address:016X}"),
+                        "link: DONE/NACK from another radio ignored"
+                    );
+                }
                 RxEvent::NackReceived {
                     nack,
                     source_address,
@@ -520,7 +553,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     // "NACK for unknown msg_id" — C# logs and ignores it.
                     NackOutcome::UnknownSession => {}
                 },
-                RxEvent::DoneReceived { msg_id } => {
+                RxEvent::DoneReceived { msg_id, .. } => {
                     if self
                         .transmitter
                         .handle_done(&mut self.sessions, msg_id)
@@ -553,10 +586,13 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                 RxEvent::MessageReceived {
                     data,
                     source_address,
-                } => events.push(ServiceEvent::MessageReceived {
-                    data,
-                    source_address,
-                }),
+                } => {
+                    self.learn_address(&data, source_address);
+                    events.push(ServiceEvent::MessageReceived {
+                        data,
+                        source_address,
+                    });
+                }
                 RxEvent::Dropped(reason) => {
                     // `OnLog` lines WinUI never subscribed to — CRC failures, malformed
                     // NACK/DONE frames, unknown versions, and the rest of `DropReason`.
@@ -567,6 +603,25 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         }
 
         Ok(())
+    }
+
+    /// Whether the live request's target is known to be a radio other than `source_address`.
+    fn is_another_radio(&self, source_address: u64) -> bool {
+        self.tx_target
+            .and_then(|target| self.device_addresses.get(&target))
+            .is_some_and(|&address| address != source_address)
+    }
+
+    /// A response names its sender in `src_id`. Every one is learned from, as a swapped radio
+    /// changes the address. Only unicast ids are kept: a broadcast target is never pinned to one
+    /// radio.
+    fn learn_address(&mut self, message: &[u8], source_address: u64) {
+        let Some(header) = try_parse_response_header(message) else {
+            return;
+        };
+        if let Ok(device_id) = parse_unicast_device_id(i32::from(header.src_id)) {
+            self.device_addresses.insert(device_id, source_address);
+        }
     }
 
     /// `HandleNack`'s retransmission loop, including its `Thread.Sleep(20)` every five frames.

@@ -207,7 +207,10 @@ fn a_done_frame_is_forwarded_to_the_transmitter() {
 
     assert_eq!(
         rx.process_rf_data(&mut sessions, &done::to_bytes(99), PEER, 0),
-        vec![RxEvent::DoneReceived { msg_id: 99 }]
+        vec![RxEvent::DoneReceived {
+            msg_id: 99,
+            source_address: PEER,
+        }]
     );
 }
 

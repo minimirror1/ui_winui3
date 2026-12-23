@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
-use acc_link::fragment::DONE_TIMEOUT_MS;
+use acc_link::fragment::{done, DONE_TIMEOUT_MS, MAX_NACK_ROUNDS};
+use acc_link::{FragmentType, NackMessage};
 use acc_protocol::deserializer::{
     parse_get_motors_response, parse_read_file_chunk_response, parse_write_file_chunk_response,
 };
@@ -21,12 +22,13 @@ use acc_protocol::serializer::{
 };
 use acc_protocol::{
     BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPowerAction, LocalTimestamp,
-    PingTimePayload, PowerStatus, HOST_ID, REQUEST_HEADER_SIZE,
+    PingTimePayload, PowerStatus, BROADCAST_ID, HOST_ID, REQUEST_HEADER_SIZE,
 };
 use acc_xbee::correlation::QUERY_DONE_TIMEOUT_MS;
-use acc_xbee::port::READ_TIMEOUT_MS;
+use acc_xbee::frame::BROADCAST_ADDRESS_64;
+use acc_xbee::port::{SerialLink, READ_TIMEOUT_MS};
 use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
-use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialService};
+use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialError, SerialService};
 use tokio::time::timeout;
 
 use support::{ManualClock, PeerLink, ScriptedLink, PEER_ADDRESS};
@@ -1809,4 +1811,363 @@ async fn virtual_mode_error_clear_leaves_the_relay_alone() {
         "`ClearErrorAsync` only clears the error flag — it must not switch the relay"
     );
     assert!(!device.has_error);
+}
+
+// ── DONE and NACK from the target only (SC-04) ──────────────────────────
+//
+// Requests are broadcast and the firmware sends DONE before it looks at `tar_id`, so other
+// devices answer them too. A response tells which radio a device id belongs to.
+
+/// The target's radio after it was swapped.
+const NEW_ADDRESS: u64 = 0x0013_A200_41B2_9999;
+
+fn done_from(source: u64, msg_id: u16) -> Vec<u8> {
+    support::rx_packet_frame(&done::to_bytes(msg_id), source)
+}
+
+fn nack_from(source: u64, msg_id: u16, missing: &[u16]) -> Vec<u8> {
+    let nack = NackMessage {
+        msg_id,
+        missing_indices: missing.to_vec(),
+    };
+    support::rx_packet_frame(&nack.to_bytes(), source)
+}
+
+/// `device_id`'s PONG sent by the radio at `source`, as that radio's `msg_id`-th message.
+fn pong_from(source: u64, device_id: u8, msg_id: u16) -> Vec<u8> {
+    let pong = acc_core::VirtualDeviceManager::with_clock(Box::new(|| 0))
+        .process_binary_command(&encode_ping(HOST_ID, device_id))
+        .expect("the simulator answers PING");
+    let fragments = support::fragments_with_msg_id(&pong, msg_id);
+    assert_eq!(fragments.len(), 1, "a PONG is a single fragment");
+    support::rx_packet_frame(&fragments[0], source)
+}
+
+/// A SAVE_FILE request long enough to be seven fragments.
+fn save_request(device_id: u8) -> Vec<u8> {
+    let mut packet = vec![HOST_ID, device_id, BinaryCommand::SaveFile.as_u8()];
+    packet.extend_from_slice(&200u16.to_le_bytes());
+    packet.extend_from_slice(&[0x22; 200]);
+    packet
+}
+
+/// The device's answer to [`save_request`], sent by the radio at `source`.
+fn save_ack_from(source: u64, msg_id: u16) -> Vec<u8> {
+    let answer = response_frame(DEVICE_ID, BinaryCommand::SaveFile, b"");
+    support::rx_packet_frame(&support::fragments_with_msg_id(&answer, msg_id)[0], source)
+}
+
+/// A service whose first request is a PING of `DEVICE_ID`, answered from [`PEER_ADDRESS`], and
+/// whose later requests are answered by `replies`. The PING is already done, so the next request
+/// goes out as msg_id 2.
+async fn after_a_ping(
+    clock: &ManualClock,
+    replies: impl IntoIterator<Item = Vec<(u64, Vec<u8>)>>,
+) -> SerialService<ScriptedLink, ManualClock> {
+    let ping = vec![
+        (0, done_from(PEER_ADDRESS, 1)),
+        (0, pong_from(PEER_ADDRESS, DEVICE_ID, 1)),
+    ];
+    let link = ScriptedLink::replying(clock.clone(), std::iter::once(ping).chain(replies));
+    let mut service = scripted_service(clock, link);
+    let device = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error");
+    assert!(device.is_some(), "the PONG arrived");
+    service
+}
+
+/// Where the host sent data fragments other than its broadcast requests: its retransmissions.
+fn retransmission_targets(service: &SerialService<ScriptedLink, ManualClock>) -> Vec<u64> {
+    service
+        .xbee()
+        .link()
+        .on_air_addressed()
+        .into_iter()
+        .filter(|(dest, rf)| *dest != BROADCAST_ADDRESS_64 && rf[1] == FragmentType::Data as u8)
+        .map(|(dest, _)| dest)
+        .collect()
+}
+
+async fn stop(service: &mut SerialService<ScriptedLink, ManualClock>, device_id: u8) -> bool {
+    service
+        .motion_ctrl(device_id, BinaryMotionAction::Stop, None)
+        .await
+        .expect("no serial error")
+}
+
+#[tokio::test]
+async fn another_devices_done_does_not_deliver_a_command_to_a_known_device() {
+    let clock = ManualClock::new();
+    let mut service = after_a_ping(&clock, [vec![(0, done_from(OTHER_ADDRESS, 2))]]).await;
+    let sent_at = clock.now_ms();
+
+    assert!(!stop(&mut service, DEVICE_ID).await);
+    assert!(
+        clock.now_ms() - sent_at > DONE_TIMEOUT_MS,
+        "the wait ran to its own deadline"
+    );
+}
+
+#[tokio::test]
+async fn the_known_devices_done_delivers_even_after_another_devices() {
+    let clock = ManualClock::new();
+    let replies = vec![
+        (0, done_from(OTHER_ADDRESS, 2)),
+        (300, done_from(PEER_ADDRESS, 2)),
+    ];
+    let mut service = after_a_ping(&clock, [replies]).await;
+    let sent_at = clock.now_ms();
+
+    assert!(stop(&mut service, DEVICE_ID).await);
+    let waited = clock.now_ms() - sent_at;
+    assert!(
+        (300..DONE_TIMEOUT_MS).contains(&waited),
+        "waited {waited} ms"
+    );
+}
+
+#[tokio::test]
+async fn another_devices_nacks_neither_retransmit_nor_spend_the_nack_rounds() {
+    let clock = ManualClock::new();
+    let mut replies: Vec<_> = (0..=MAX_NACK_ROUNDS)
+        .map(|_| (100, nack_from(OTHER_ADDRESS, 2, &[2])))
+        .collect();
+    replies.extend([
+        (500, nack_from(PEER_ADDRESS, 2, &[1])),
+        (900, done_from(PEER_ADDRESS, 2)),
+        (1_000, save_ack_from(PEER_ADDRESS, 2)),
+    ]);
+    let mut service = after_a_ping(&clock, [replies]).await;
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::SaveFile, &save_request(DEVICE_ID))
+        .await
+        .expect("no serial error");
+
+    assert!(response.is_some(), "the save went through");
+    assert_eq!(retransmission_targets(&service), vec![PEER_ADDRESS]);
+}
+
+#[tokio::test]
+async fn the_known_devices_nack_is_still_honoured_after_another_devices_done() {
+    let clock = ManualClock::new();
+    let replies = vec![
+        (100, done_from(OTHER_ADDRESS, 2)),
+        (500, nack_from(PEER_ADDRESS, 2, &[1, 3])),
+        (900, done_from(PEER_ADDRESS, 2)),
+        (1_000, save_ack_from(PEER_ADDRESS, 2)),
+    ];
+    let mut service = after_a_ping(&clock, [replies]).await;
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::SaveFile, &save_request(DEVICE_ID))
+        .await
+        .expect("no serial error");
+
+    assert!(response.is_some(), "the save went through");
+    assert_eq!(retransmission_targets(&service), vec![PEER_ADDRESS; 2]);
+}
+
+#[tokio::test]
+async fn the_known_devices_own_nacks_still_exhaust_the_rounds() {
+    let clock = ManualClock::new();
+    let replies: Vec<_> = (0..=MAX_NACK_ROUNDS)
+        .map(|_| (100, nack_from(PEER_ADDRESS, 2, &[1])))
+        .collect();
+    let mut service = after_a_ping(&clock, [replies]).await;
+    let sent_at = clock.now_ms();
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::SaveFile, &save_request(DEVICE_ID))
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, None);
+    assert_eq!(
+        retransmission_targets(&service).len(),
+        MAX_NACK_ROUNDS as usize
+    );
+    assert!(
+        clock.now_ms() - sent_at < QUERY_DONE_TIMEOUT_MS,
+        "the send was abandoned, not timed out"
+    );
+}
+
+#[tokio::test]
+async fn any_done_or_nack_counts_while_the_targets_address_is_unknown() {
+    let clock = ManualClock::new();
+    // Device 2's address is known; device 3 has never answered.
+    let replies = [
+        vec![(0, done_from(OTHER_ADDRESS, 2))],
+        vec![
+            (100, nack_from(OTHER_ADDRESS, 3, &[1])),
+            (200, done_from(OTHER_ADDRESS, 3)),
+        ],
+    ];
+    let mut service = after_a_ping(&clock, replies).await;
+
+    let sent_at = clock.now_ms();
+    assert!(stop(&mut service, OTHER_DEVICE_ID).await);
+    assert!(clock.now_ms() - sent_at < DONE_TIMEOUT_MS);
+
+    let delivered = service
+        .send_binary_command(OTHER_DEVICE_ID, &save_request(OTHER_DEVICE_ID))
+        .await
+        .expect("no serial error");
+    assert!(delivered);
+    assert_eq!(retransmission_targets(&service), vec![OTHER_ADDRESS]);
+}
+
+#[tokio::test]
+async fn any_done_counts_for_a_protocol_broadcast() {
+    let clock = ManualClock::new();
+    // A response claiming the broadcast id as its sender must not pin broadcasts to one radio.
+    let claiming_broadcast = support::rx_packet_frame(
+        &support::fragments_with_msg_id(
+            &response_frame(BROADCAST_ID, BinaryCommand::GetMotors, b""),
+            2,
+        )[0],
+        PEER_ADDRESS,
+    );
+    let replies = [
+        vec![(0, done_from(PEER_ADDRESS, 2)), (0, claiming_broadcast)],
+        vec![(100, done_from(OTHER_ADDRESS, 3))],
+    ];
+    let mut service = after_a_ping(&clock, replies).await;
+    assert!(stop(&mut service, DEVICE_ID).await);
+
+    let packet = encode_power_ctrl(HOST_ID, BROADCAST_ID, BinaryPowerAction::Off);
+    let delivered = service
+        .send_binary_command(BROADCAST_ID, &packet)
+        .await
+        .expect("no serial error");
+
+    assert!(delivered);
+}
+
+#[tokio::test]
+async fn a_later_response_from_another_radio_replaces_the_address() {
+    let clock = ManualClock::new();
+    let replies = [
+        // The swapped radio answers a PING: its DONE is not known yet, its PONG is.
+        vec![
+            (0, done_from(NEW_ADDRESS, 2)),
+            (0, pong_from(NEW_ADDRESS, DEVICE_ID, 2)),
+        ],
+        vec![(0, done_from(NEW_ADDRESS, 3))],
+        vec![(0, done_from(PEER_ADDRESS, 4))],
+    ];
+    let mut service = after_a_ping(&clock, replies).await;
+
+    let device = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error");
+    assert!(device.is_some(), "the PONG counts as delivery");
+
+    assert!(stop(&mut service, DEVICE_ID).await, "the new radio's DONE");
+    assert!(!stop(&mut service, DEVICE_ID).await, "the old radio's DONE");
+}
+
+#[tokio::test]
+async fn an_address_is_learned_from_a_response_dropped_as_stale() {
+    let clock = ManualClock::new();
+    // Nothing answers the first query; the second gets another radio's DONE.
+    let replies = [vec![], vec![(0, done_from(OTHER_ADDRESS, 2))]];
+    let link = ScriptedLink::replying(clock.clone(), replies).already_received([pong_from(
+        PEER_ADDRESS,
+        DEVICE_ID,
+        1,
+    )]);
+    let mut service = scripted_service(&clock, link);
+    // The first query only drains the late PONG; it is for another device and goes unanswered.
+    let other = service
+        .ping_device(OTHER_DEVICE_ID)
+        .await
+        .expect("no serial error");
+    assert!(other.is_none());
+
+    assert!(!stop(&mut service, DEVICE_ID).await);
+}
+
+/// A port that fails once the frames of `inner` have been read, or once `writes` frames have
+/// gone out.
+struct FailingLink {
+    inner: ScriptedLink,
+    reads: usize,
+    writes: usize,
+}
+
+impl SerialLink for FailingLink {
+    fn write_frame(&mut self, data: &[u8]) -> Result<(), SerialError> {
+        self.writes = self
+            .writes
+            .checked_sub(1)
+            .ok_or_else(|| SerialError::Write(std::io::Error::other("unplugged")))?;
+        self.inner.write_frame(data)
+    }
+
+    fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
+        self.reads = self
+            .reads
+            .checked_sub(1)
+            .ok_or_else(|| SerialError::Read(std::io::Error::other("unplugged")))?;
+        self.inner.read_chunk(buf)
+    }
+
+    fn bytes_available(&mut self) -> Result<usize, SerialError> {
+        self.inner.bytes_available()
+    }
+
+    fn clear_buffers(&mut self) -> Result<(), SerialError> {
+        self.inner.clear_buffers()
+    }
+}
+
+#[tokio::test]
+async fn a_port_error_while_ignoring_other_devices_is_still_an_error() {
+    // The PING costs two reads and two writes (the request, and the DONE for the PONG). The save
+    // is seven writes. It then loses the port at the read after the ignored DONE, or at the write
+    // of its first retransmission.
+    for (reads, writes, retransmitted) in [(3, usize::MAX, 0), (usize::MAX, 9, 1)] {
+        let clock = ManualClock::new();
+        let ping = vec![
+            (0, done_from(PEER_ADDRESS, 1)),
+            (0, pong_from(PEER_ADDRESS, DEVICE_ID, 1)),
+        ];
+        let save = vec![
+            (0, done_from(OTHER_ADDRESS, 2)),
+            (0, nack_from(PEER_ADDRESS, 2, &[1])),
+        ];
+        let link = FailingLink {
+            inner: ScriptedLink::replying(clock.clone(), [ping, save]),
+            reads,
+            writes,
+        };
+        let mut service =
+            SerialService::new(SerialConfig::default(), link, clock.clone(), no_ping_time());
+        service
+            .ping_device(DEVICE_ID)
+            .await
+            .expect("the port still works")
+            .expect("a PONG");
+
+        let sent = service
+            .send_binary_command(DEVICE_ID, &save_request(DEVICE_ID))
+            .await;
+
+        match sent {
+            Err(SerialError::Read(_)) => assert_eq!(writes, usize::MAX),
+            Err(SerialError::Write(_)) => assert_eq!(reads, usize::MAX),
+            other => panic!("reads {reads}, writes {writes}: {other:?}"),
+        }
+        assert_eq!(
+            service.xbee().link().inner.on_air().len(),
+            9,
+            "the PING, its DONE and the whole save went out"
+        );
+        assert_eq!(service.xbee().retransmitted_fragments(), retransmitted);
+    }
 }
