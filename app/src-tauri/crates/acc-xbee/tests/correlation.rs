@@ -433,3 +433,28 @@ fn a_silent_transfer_still_expires() {
     deadline.on_fragment_activity(2_999);
     assert!(!deadline.is_expired(3_000));
 }
+
+#[test]
+fn fragment_activity_never_pushes_the_deadline_past_its_hard_cap() {
+    let mut deadline = SlidingDeadline::with_hard_cap(1_000, 2_000, 5_000);
+    assert_eq!(deadline.deadline_ms(), 3_000);
+    assert_eq!(deadline.timeout_ms(), 2_000);
+
+    // Below the cap it slides as usual.
+    deadline.on_fragment_activity(2_500);
+    assert_eq!(deadline.deadline_ms(), 4_500);
+
+    // From here every push would pass 1_000 + 5_000.
+    for now in [4_400, 5_900, 9_000] {
+        deadline.on_fragment_activity(now);
+        assert_eq!(deadline.deadline_ms(), 6_000);
+    }
+    assert!(!deadline.is_expired(5_999));
+    assert!(deadline.is_expired(6_000));
+}
+
+#[test]
+fn a_hard_cap_shorter_than_the_timeout_applies_from_the_start() {
+    let deadline = SlidingDeadline::with_hard_cap(1_000, 5_000, 2_000);
+    assert_eq!(deadline.deadline_ms(), 3_000);
+}

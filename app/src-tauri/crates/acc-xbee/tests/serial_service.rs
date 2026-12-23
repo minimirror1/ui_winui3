@@ -418,6 +418,109 @@ async fn a_gap_longer_than_the_response_timeout_gives_up() {
     assert!(response.is_none());
 }
 
+/// Another radio on the same PAN, not the device being queried.
+const OTHER_ADDRESS: u64 = 0x0013_A200_41FF_0001;
+
+/// Sends one query to a target that stays silent while another radio starts a new message every
+/// 1.9 s, under the 2 s response timeout. The traffic stops by itself at five times the longest
+/// expected cap, so an unbounded wait fails the caller's assertion instead of hanging the test.
+/// Returns how long the query held the port.
+async fn wait_through_foreign_fragments(command: BinaryCommand) -> u64 {
+    let clock = ManualClock::new();
+    // The DONE for the request, so the send itself succeeds.
+    let mut reads = vec![(0, support::done_frame(1))];
+    for msg_id in 1..=85_u16 {
+        let fragment = support::fragments_with_msg_id(&[0; 64], msg_id).remove(0);
+        reads.push((
+            u64::from(msg_id) * 1_900,
+            support::rx_packet_frame(&fragment, OTHER_ADDRESS),
+        ));
+    }
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 2_000,
+        },
+        ScriptedLink::new(clock.clone(), reads),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query(DEVICE_ID, command, b"request")
+        .await
+        .expect("no serial error");
+
+    assert!(response.is_none(), "the target never answered");
+    assert!(
+        service.xbee().total_fragments_received() > 1,
+        "the foreign fragments must have reached the wait"
+    );
+    clock.now_ms()
+}
+
+#[tokio::test]
+async fn endless_foreign_fragments_cannot_hold_a_query_past_its_hard_deadline() {
+    let waited = wait_through_foreign_fragments(BinaryCommand::GetMotors).await;
+
+    // 30 s session timeout + 2 s response timeout.
+    assert!(
+        (32_000..=32_000 + READ_TIMEOUT_MS).contains(&waited),
+        "waited {waited} ms"
+    );
+}
+
+#[tokio::test]
+async fn endless_foreign_fragments_cannot_hold_a_ping_past_its_shorter_hard_deadline() {
+    let waited = wait_through_foreign_fragments(BinaryCommand::Ping).await;
+
+    // 2 s PING session timeout + 2 s response timeout.
+    assert!(
+        (4_000..=4_000 + READ_TIMEOUT_MS).contains(&waited),
+        "waited {waited} ms"
+    );
+}
+
+#[tokio::test]
+async fn a_slow_large_response_within_the_hard_deadline_still_arrives() {
+    // 4 KiB in 137 fragments: the first just inside the 2 s response timeout, the rest 215 ms
+    // apart. Reassembly takes 29 s, inside the 30 s session limit, but the whole wait passes
+    // 30 s, so a cap of the session timeout alone would cut it off.
+    let clock = ManualClock::new();
+    let mut frame = vec![DEVICE_ID, HOST_ID, BinaryCommand::GetMotors.as_u8(), 0x00];
+    frame.extend_from_slice(&4_096_u16.to_le_bytes());
+    frame.resize(frame.len() + 4_096, 0xA5);
+    let mut reads = vec![(0, support::done_frame(1))];
+    reads.extend(
+        support::fragments_of(&frame)
+            .iter()
+            .enumerate()
+            .map(|(index, fragment)| {
+                (
+                    1_900 + index as u64 * 215,
+                    support::rx_packet_frame(fragment, PEER_ADDRESS),
+                )
+            }),
+    );
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 2_000,
+        },
+        ScriptedLink::new(clock.clone(), reads),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetMotors, b"request")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, Some(frame));
+    assert!(clock.now_ms() > 30_000, "took {} ms", clock.now_ms());
+}
+
 #[tokio::test]
 async fn set_response_timeout_ms_tightens_the_deadline_for_the_next_query() {
     let clock = ManualClock::new();

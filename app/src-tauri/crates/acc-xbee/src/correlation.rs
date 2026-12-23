@@ -222,25 +222,44 @@ impl ResponseCorrelator {
 /// C# arms a `CancellationTokenSource` for `ResponseTimeoutSeconds` and calls
 /// `CancelAfter(timeout)` again on every `OnFragmentActivity`, so a slow but progressing
 /// transfer never times out. Here the deadline is recomputed from a caller-supplied clock.
+///
+/// C# has no upper bound on that re-arming. [`SlidingDeadline::with_hard_cap`] adds one, because
+/// fragment traffic from any radio on the PAN counts as activity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlidingDeadline {
     timeout_ms: u64,
     deadline_ms: Millis,
+    /// No fragment activity moves `deadline_ms` past this.
+    hard_deadline_ms: Millis,
 }
 
 impl SlidingDeadline {
-    /// Arm the deadline at `now + timeout_ms`.
+    /// Arm the deadline at `now + timeout_ms`, with no cap on how far activity can push it.
     #[must_use]
     pub const fn new(now: Millis, timeout_ms: u64) -> Self {
         Self {
             timeout_ms,
             deadline_ms: now.saturating_add(timeout_ms),
+            hard_deadline_ms: Millis::MAX,
         }
     }
 
-    /// `OnFragmentActivity` — push the deadline out to `now + timeout_ms`.
+    /// [`SlidingDeadline::new`] that gives up at `now + cap_ms` however much activity arrives.
+    #[must_use]
+    pub const fn with_hard_cap(now: Millis, timeout_ms: u64, cap_ms: u64) -> Self {
+        let mut deadline = Self::new(now, timeout_ms);
+        deadline.hard_deadline_ms = now.saturating_add(cap_ms);
+        if deadline.deadline_ms > deadline.hard_deadline_ms {
+            deadline.deadline_ms = deadline.hard_deadline_ms;
+        }
+        deadline
+    }
+
+    /// `OnFragmentActivity` — push the deadline out to `now + timeout_ms`, never past the cap.
     pub fn on_fragment_activity(&mut self, now: Millis) {
-        self.deadline_ms = now.saturating_add(self.timeout_ms);
+        self.deadline_ms = now
+            .saturating_add(self.timeout_ms)
+            .min(self.hard_deadline_ms);
     }
 
     /// When the wait gives up.

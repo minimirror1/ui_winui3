@@ -62,7 +62,8 @@ pub struct SerialConfig {
     /// `IsVirtualModeEnabled` — answer from [`VirtualDeviceManager`] instead of the radio.
     pub virtual_mode: bool,
     /// `ResponseTimeoutSeconds`, in milliseconds. This is the window the sliding deadline
-    /// restarts on every fragment, not a cap on the whole exchange.
+    /// restarts on every fragment, not a cap on the whole exchange; the wait's hard cap is
+    /// derived from it (see `await_response`).
     pub response_timeout_ms: u64,
 }
 
@@ -690,14 +691,27 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         );
     }
 
-    /// The `timeoutCts` wait, with `OnFragmentActivity` re-arming it.
+    /// The `timeoutCts` wait, with `OnFragmentActivity` re-arming it up to a hard deadline.
+    ///
+    /// `FragmentActivity` carries no sender, so fragments from any radio on the PAN re-arm the
+    /// wait, and without a cap it could hold the port for ever. The cap is
+    /// `session_timeout_ms(cmd) + response_timeout_ms`: one response timeout for the first
+    /// fragment to show up, then the longest a fragment session may take. A response is a single
+    /// message and `acc-link` drops an RX session older than `SESSION_TIMEOUT_MS`, so one
+    /// reassembly cannot take longer than that. `PING` gets the short session timeout, as its
+    /// PONG is a single fragment. Adding the response timeout keeps the cap above any configured
+    /// one.
     fn await_response(
         &mut self,
         key: ResponseKey,
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
-        let mut deadline =
-            SlidingDeadline::new(self.clock.now_ms(), self.config.response_timeout_ms);
+        let response_timeout_ms = self.config.response_timeout_ms;
+        let mut deadline = SlidingDeadline::with_hard_cap(
+            self.clock.now_ms(),
+            response_timeout_ms,
+            session_timeout_ms(key.cmd).saturating_add(response_timeout_ms),
+        );
 
         loop {
             if deadline.is_expired(self.clock.now_ms()) {
