@@ -17,6 +17,15 @@ use acc_protocol::{BinaryCommand, ResponseHeader};
 /// Send-side session timeout for `PING`, which answers far faster than a file transfer.
 pub const SHORT_SESSION_TIMEOUT_MS: u64 = 2_000;
 
+/// How long a query or save waits for a DONE after its last fragment went out.
+///
+/// A receiver that got any of the message NACKs the holes once it has been quiet for
+/// `FRAGMENT_TIMEOUT_MS` (500 ms, checked every 500 ms, so within about 1 s) and repeats that for up
+/// to `MAX_NACK_ROUNDS`, and every retransmission restarts this wait. 3 s therefore leaves room
+/// for a lost NACK or two, while a target that heard nothing no longer holds the port for the whole
+/// session timeout.
+pub const QUERY_DONE_TIMEOUT_MS: u64 = 3_000;
+
 /// How long the fragment send may take, by command.
 ///
 /// `PING` gets [`SHORT_SESSION_TIMEOUT_MS`]; everything else gets the full fragment session
@@ -35,14 +44,14 @@ pub fn session_timeout_ms(cmd: u8) -> u64 {
 ///
 /// The five motion file opcodes (`0x24`-`0x28`) and the four fire-and-forget commands
 /// (`MOTION_CTRL`, `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`) get the firmware's own two-interval
-/// give-up, [`DONE_TIMEOUT_MS`]; every query and save keeps the [`SESSION_TIMEOUT_MS`] bound it has
-/// always had (`docs/link-recovery.md` §3). A single-fragment request lost on the air has no RX
+/// give-up, [`DONE_TIMEOUT_MS`]; every query and save gets [`QUERY_DONE_TIMEOUT_MS`]
+/// (`docs/link-recovery.md` §3). A single-fragment request lost on the air has no RX
 /// session on the device, so no NACK and no DONE ever come back. No caller reads the result of a
 /// fire-and-forget command (a later ping or poll shows the real state), and waiting 30 s for a
 /// silent device would hold up every Stop behind it in 전체 정지.
 ///
-/// `PING` is deliberately not special-cased here — its 2 s
-/// [`session_timeout_ms`] budget already caps the DONE wait well below either value.
+/// `PING` keeps [`SESSION_TIMEOUT_MS`]: its 2 s [`session_timeout_ms`] budget already ends the
+/// wait first.
 #[must_use]
 pub fn done_timeout_ms(cmd: u8) -> u64 {
     let fire_and_forget = matches!(
@@ -56,8 +65,10 @@ pub fn done_timeout_ms(cmd: u8) -> u64 {
     );
     if fire_and_forget || is_motion_file_command(cmd) {
         DONE_TIMEOUT_MS
-    } else {
+    } else if cmd == BinaryCommand::Ping.as_u8() {
         SESSION_TIMEOUT_MS
+    } else {
+        QUERY_DONE_TIMEOUT_MS
     }
 }
 
@@ -78,9 +89,9 @@ fn is_motion_file_command(cmd: u8) -> bool {
 /// The commands a `CMD_ERROR` (`0xFF`) frame may complete — see
 /// [`ResponseCorrelator::take_cmd_error`].
 ///
-/// Deliberately a *different* set from the one [`done_timeout_ms`] shortens: `CMD_GET_VERSION`
-/// folds a refusal but keeps the ordinary response timeout, because it neither retries on silence
-/// nor is one of the opcodes `docs/link-recovery.md` §3 shortened the DONE wait for.
+/// Deliberately a *different* set from the one [`done_timeout_ms`] gives the two-interval
+/// give-up: `CMD_GET_VERSION` folds a refusal but waits like any other query, because it does not
+/// retry on silence (`docs/link-recovery.md` §3).
 fn folds_cmd_error(cmd: u8) -> bool {
     is_motion_file_command(cmd) || cmd == BinaryCommand::GetVersion.as_u8()
 }

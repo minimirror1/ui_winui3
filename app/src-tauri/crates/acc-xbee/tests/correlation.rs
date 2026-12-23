@@ -3,7 +3,8 @@
 use acc_link::fragment::{DONE_TIMEOUT_MS, FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 use acc_protocol::{BinaryCommand, BinaryErrorCode, ResponseHeader, ResponseStatus};
 use acc_xbee::correlation::{
-    command_from_packet, done_timeout_ms, session_timeout_ms, SHORT_SESSION_TIMEOUT_MS,
+    command_from_packet, done_timeout_ms, session_timeout_ms, QUERY_DONE_TIMEOUT_MS,
+    SHORT_SESSION_TIMEOUT_MS,
 };
 use acc_xbee::{ResponseCorrelator, ResponseKey, SlidingDeadline};
 
@@ -280,12 +281,12 @@ fn a_cmd_error_frame_consumes_one_waiter_when_get_version_and_a_motion_opcode_bo
 }
 
 #[test]
-fn get_version_keeps_the_ordinary_send_and_done_bounds() {
+fn get_version_keeps_the_ordinary_query_send_and_done_bounds() {
     // Folding `CMD_ERROR` is the *only* thing `0x07` was given. It does not retry on silence, so
     // it must not inherit the motion opcodes' two-interval DONE give-up.
     assert_eq!(
         done_timeout_ms(BinaryCommand::GetVersion.as_u8()),
-        SESSION_TIMEOUT_MS
+        QUERY_DONE_TIMEOUT_MS
     );
     assert_eq!(
         session_timeout_ms(BinaryCommand::GetVersion.as_u8()),
@@ -357,9 +358,9 @@ fn fire_and_forget_commands_get_the_two_interval_done_bound() {
 }
 
 #[test]
-fn ping_and_query_or_save_commands_keep_their_existing_done_bound() {
-    // `PING`'s own 2 s send budget still caps its DONE wait below either value; what matters
-    // here is that no command that queries or saves was given the shorter give-up.
+fn queries_and_saves_get_the_query_done_bound_and_ping_keeps_its_own() {
+    // `PING`'s own 2 s send budget still caps its DONE wait below either value.
+    assert_eq!(QUERY_DONE_TIMEOUT_MS, 3_000);
     assert_eq!(done_timeout_ms(BinaryCommand::Ping.as_u8()), SESSION_TIMEOUT_MS);
     assert_eq!(
         session_timeout_ms(BinaryCommand::Ping.as_u8()),
@@ -374,17 +375,15 @@ fn ping_and_query_or_save_commands_keep_their_existing_done_bound() {
         BinaryCommand::GetMotors,
         BinaryCommand::SetOperateTime,
         BinaryCommand::GetOperateTime,
+        BinaryCommand::GetMotorState,
+        BinaryCommand::GetVersion,
     ] {
-        assert_eq!(
-            done_timeout_ms(cmd.as_u8()),
-            SESSION_TIMEOUT_MS,
-            "{cmd} must be bit-identical to what it was"
-        );
+        assert_eq!(done_timeout_ms(cmd.as_u8()), QUERY_DONE_TIMEOUT_MS, "{cmd}");
     }
 
-    // An undefined byte is not a motion opcode either.
-    assert_eq!(done_timeout_ms(0x24 - 1), SESSION_TIMEOUT_MS);
-    assert_eq!(done_timeout_ms(0x28 + 1), SESSION_TIMEOUT_MS);
+    // The bytes either side of the motion range are not motion opcodes.
+    assert_eq!(done_timeout_ms(0x24 - 1), QUERY_DONE_TIMEOUT_MS);
+    assert_eq!(done_timeout_ms(0x28 + 1), QUERY_DONE_TIMEOUT_MS);
 }
 
 #[test]

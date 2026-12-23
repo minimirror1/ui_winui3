@@ -418,6 +418,104 @@ async fn a_gap_longer_than_the_response_timeout_gives_up() {
     assert!(response.is_none());
 }
 
+// ── a silent target: the DONE wait of a query or save ───────────────────────────────────
+
+fn silent_service(clock: &ManualClock) -> SerialService<ScriptedLink, ManualClock> {
+    SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 2_000,
+        },
+        ScriptedLink::silent(clock.clone()),
+        clock.clone(),
+        no_ping_time(),
+    )
+}
+
+#[tokio::test]
+async fn a_query_or_save_to_a_silent_device_gives_up_after_about_three_seconds() {
+    for cmd in [
+        BinaryCommand::GetMotors,
+        BinaryCommand::GetMotorState,
+        BinaryCommand::GetFiles,
+        BinaryCommand::GetFile,
+        BinaryCommand::SaveFile,
+        BinaryCommand::VerifyFile,
+        BinaryCommand::GetVersion,
+        BinaryCommand::SetOperateTime,
+        BinaryCommand::GetOperateTime,
+    ] {
+        let clock = ManualClock::new();
+        let mut service = silent_service(&clock);
+
+        let response = service
+            .send_binary_query(DEVICE_ID, cmd, b"request")
+            .await
+            .expect("no serial error");
+
+        assert!(response.is_none());
+        let waited = clock.now_ms();
+        assert!(
+            waited > 3_000 && waited <= 3_000 + READ_TIMEOUT_MS,
+            "{cmd} held the port {waited} ms"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_large_save_to_a_silent_device_counts_the_done_wait_from_its_last_fragment() {
+    let clock = ManualClock::new();
+    let mut service = silent_service(&clock);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::SaveFile, &[0x22; 4_096])
+        .await
+        .expect("no serial error");
+
+    assert!(response.is_none());
+    let last_sent_at = service.xbee().link().writes().last().expect("sent").at_ms;
+    assert!(last_sent_at > 3_000, "pacing alone outlasts the DONE wait");
+    let waited = clock.now_ms() - last_sent_at;
+    assert!(
+        waited > 3_000 && waited <= 3_000 + READ_TIMEOUT_MS,
+        "waited {waited} ms after the last fragment"
+    );
+}
+
+#[tokio::test]
+async fn nack_retransmissions_keep_restarting_the_done_clock_of_a_save() {
+    // Three NACK rounds 2.5 s apart, then the DONE: 10 s in all, no single silence over 3 s.
+    let clock = ManualClock::new();
+    let answer = vec![DEVICE_ID, HOST_ID, BinaryCommand::SaveFile.as_u8(), 0, 0, 0];
+    let reads = [
+        (2_500, support::nack_frame(1, &[1])),
+        (5_000, support::nack_frame(1, &[2])),
+        (7_500, support::nack_frame(1, &[3])),
+        (10_000, support::done_frame(1)),
+        (
+            10_100,
+            support::rx_packet_frame(&support::fragments_of(&answer)[0], PEER_ADDRESS),
+        ),
+    ];
+    let mut service = SerialService::new(
+        SerialConfig {
+            virtual_mode: false,
+            response_timeout_ms: 2_000,
+        },
+        ScriptedLink::new(clock.clone(), reads),
+        clock.clone(),
+        no_ping_time(),
+    );
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::SaveFile, &[0x22; 200])
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, Some(answer));
+    assert_eq!(service.xbee().retransmitted_fragments(), 3);
+}
+
 /// Another radio on the same PAN, not the device being queried.
 const OTHER_ADDRESS: u64 = 0x0013_A200_41FF_0001;
 

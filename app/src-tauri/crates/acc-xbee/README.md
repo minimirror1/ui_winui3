@@ -180,7 +180,8 @@ crate.
 - **`ReadAddress64Async` returns 0 rather than failing.** A missing or short `SH`/`SL` leaves
   `address64()` at 0, which is the "check `AP=2`" case; `SL` is not sent when `SH` fails.
 - **`LongTimeoutCommands` is dead.** `SerialService` declares the set but `GetSessionTimeoutMs`
-  never reads it, so `SAVE_FILE` and friends get the same 30 s as any other non-`PING` command.
+  never reads it, so `SAVE_FILE` and friends get the same 30 s send budget as any other
+  non-`PING` command.
 
 ## C# behaviour reproduced on purpose, service layer
 
@@ -190,8 +191,9 @@ crate.
   `tests/service.rs::too_many_nack_rounds_abandons_the_send_without_waiting_for_the_budget`.
 - **A hole behind the last fragment is NACKed without waiting for the activity timeout**, and a
   session that then goes quiet is NACKed again on every cleanup tick, up to ten rounds.
-- **The send budget is the caller's, capped at `SESSION_TIMEOUT_MS`.** `PING` therefore gives up
-  after 2 s and everything else after 30 s, matching `GetSessionTimeoutMs`.
+- **The send budget is the caller's, capped at `SESSION_TIMEOUT_MS`.** It is 2 s for `PING` and
+  30 s for everything else, matching `GetSessionTimeoutMs`. The DONE wait after the last fragment
+  is shorter and deviates from C# (`done_timeout_ms`, `docs/link-recovery.md` §3.1).
 - **The virtual branch delays 20 ms and reports address 0**, and its status text keeps the
   `" (Virtual)"` suffix `FirmwareStatusProjection` appends.
 - **`BuildRequestPacket` covers four commands only.** `PING`, `GET_MOTORS`, `GET_MOTOR_STATE` and

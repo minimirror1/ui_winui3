@@ -183,10 +183,11 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     /// from [`session_timeout_ms`](crate::correlation::session_timeout_ms). `done_timeout_ms` is
     /// the second bound on the DONE wait, measured from the **last fragment sent** rather than
     /// from the start of the send: C# used a fresh
-    /// [`SESSION_TIMEOUT_MS`](acc_link::fragment::SESSION_TIMEOUT_MS) token for it, and
-    /// [`done_timeout_ms`](crate::correlation::done_timeout_ms) keeps that for queries and saves,
-    /// and gives the motion file opcodes and the fire-and-forget commands the firmware's
-    /// two-interval give-up instead (`docs/link-recovery.md` §3). `Ok(false)` is every C#
+    /// [`SESSION_TIMEOUT_MS`](acc_link::fragment::SESSION_TIMEOUT_MS) token for it, where
+    /// [`done_timeout_ms`](crate::correlation::done_timeout_ms) gives queries and saves
+    /// [`QUERY_DONE_TIMEOUT_MS`](crate::correlation::QUERY_DONE_TIMEOUT_MS), and the motion file
+    /// opcodes and the fire-and-forget commands the firmware's two-interval give-up
+    /// (`docs/link-recovery.md` §3). `Ok(false)` is every C#
     /// `return false`: a message over the 10 KiB ceiling, the budget running out mid-send, no DONE
     /// before either deadline, and a session abandoned after too many NACK rounds.
     pub fn send_message(
