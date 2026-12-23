@@ -138,7 +138,12 @@ fn try_decode_response(data: &[u8], raw_hex: &str) -> Option<BinaryPacketDecodeR
     header.status()?;
 
     let actual_payload_length = data.len() - RESPONSE_HEADER_SIZE;
-    let command = header.command_label();
+    // The refused opcode is the whole content of a `CMD_UNSUPPORTED` frame, so the list row names
+    // it. `app/src/lib/serialTraffic.ts` `packetCommandText` reads this form.
+    let command = match deserializer::parse_unsupported_response(data) {
+        Some(refused_cmd) => format!("Unsupported(0x{refused_cmd:02X})"),
+        None => header.command_label(),
+    };
     let status = header.status_label();
 
     if actual_payload_length != usize::from(header.payload_len) {
@@ -159,7 +164,10 @@ fn try_decode_response(data: &[u8], raw_hex: &str) -> Option<BinaryPacketDecodeR
 
     let payload_len = usize::from(header.payload_len);
     let payload = &data[RESPONSE_HEADER_SIZE..RESPONSE_HEADER_SIZE + payload_len];
-    let details = decode_response_payload(&header, payload);
+    let details = match deserializer::parse_unsupported_response(data) {
+        Some(refused_cmd) => decode_unsupported(refused_cmd, payload, &header),
+        None => decode_response_payload(&header, payload),
+    };
     let upper_status = status.to_uppercase();
     let mut summary = format!("{command} {upper_status}");
     let protocol_name = protocol_command_name(header.cmd);
@@ -312,16 +320,27 @@ fn decode_pong(payload: &[u8], header: &ResponseHeader) -> String {
     join(&lines)
 }
 
+/// `CMD_UNSUPPORTED` — the refused opcode, with the command it names when this build defines one.
+fn decode_unsupported(refused_cmd: u8, payload: &[u8], header: &ResponseHeader) -> String {
+    let mut lines = response_header_lines(header);
+    lines.push(format!("unsupported_cmd=0x{refused_cmd:02X}"));
+    lines.push(format!(
+        "description={}",
+        error_text::unsupported_command(refused_cmd)
+    ));
+    lines.push(format!("raw={}", to_hex(payload)));
+    join(&lines)
+}
+
 fn decode_device_version(payload: &[u8], header: &ResponseHeader) -> String {
-    let Some(version) = deserializer::parse_get_version_response(payload) else {
+    let Ok(version) = deserializer::parse_get_version_response(payload) else {
         return malformed_payload(header, payload, "invalid GET_VERSION payload");
     };
 
-    let firmware = version.firmware;
-    let protocol = version.protocol;
     let mut lines = response_header_lines(header);
-    lines.push(format!("firmware={firmware}"));
-    lines.push(format!("protocol={protocol}"));
+    lines.push(format!("firmware={}", version.firmware));
+    lines.push(format!("comm_lib={}", version.comm_lib));
+    lines.push(format!("device_kind={}", version.device_kind));
     lines.push(format!("raw={}", to_hex(payload)));
     join(&lines)
 }

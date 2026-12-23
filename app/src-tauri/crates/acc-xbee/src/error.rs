@@ -1,9 +1,11 @@
 //! Serial-port failures. C# reports all of these by raising `OnError` and returning
 //! `false`/`null`; here they are `Err` values.
 
+use acc_protocol::error_text::unsupported_command;
 use thiserror::Error;
 
-/// Everything the serial layer can fail at.
+/// Everything the serial layer can fail at, plus the one device answer that has no other way out
+/// of the motor queries.
 #[derive(Debug, Error)]
 pub enum SerialError {
     /// `SerialPortWrapper.Open` caught an exception.
@@ -27,6 +29,11 @@ pub enum SerialError {
     /// `SerialPortWrapper.ClearBuffers` caught an exception.
     #[error("failed to clear serial buffers: {0}")]
     Clear(#[source] serialport::Error),
+
+    /// The device answered a motor query with `CMD_UNSUPPORTED`; carries the refused opcode. The
+    /// link is fine. Queries that return the raw frame hand the refusal back in it instead.
+    #[error("{}", unsupported_command(*.0))]
+    Unsupported(u8),
 }
 
 /// Whether `err` means the peer is gone — a real read/write failure, not a response timeout
@@ -55,6 +62,13 @@ mod tests {
     #[test]
     fn write_failure_is_link_lost() {
         assert!(is_link_lost(&SerialError::Write(io_err())));
+    }
+
+    #[test]
+    fn a_refused_command_is_not_link_lost_and_names_the_opcode() {
+        let err = SerialError::Unsupported(0x10);
+        assert!(!is_link_lost(&err));
+        assert_eq!(err.to_string(), "Unsupported CMD 0x10 (GetMotors).");
     }
 
     #[test]

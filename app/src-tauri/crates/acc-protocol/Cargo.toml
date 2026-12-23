@@ -1,6 +1,8 @@
 [package]
 name = "acc-protocol"
-version = "0.1.0"
+# The communication library version devices report in CMD_GET_VERSION. acc-protocol and acc-link
+# always carry the same number (acc-xbee/tests/comm_lib_version.rs); see docs/device-version.md §2.
+version = "1.0.0"
 edition = "2021"
 
 [dependencies]

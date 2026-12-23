@@ -23,7 +23,7 @@
 //!
 //! [`Outcome::Virtual`] (the in-process virtual device answered; no radio involved) counts as a
 //! success for levelling. A non-success outcome that reaches the table is a failure whatever its
-//! flavour: `NoResponse`, `NotDelivered` (no DONE), `ErrorStatus`, `PortError`,
+//! flavour: `NoResponse`, `NotDelivered` (no DONE), `ErrorStatus`, `UnsupportedCmd`, `PortError`,
 //! `NotConnected`.
 
 use std::collections::HashMap;
@@ -86,6 +86,8 @@ pub enum Outcome {
     NotDelivered,
     /// The device answered with a non-OK response status byte.
     ErrorStatus(u8),
+    /// The device answered `CMD_UNSUPPORTED`: it does not implement this command.
+    UnsupportedCmd,
     /// The serial port reported an error.
     PortError,
     /// No session was connected, so nothing was sent.
@@ -110,6 +112,7 @@ impl Outcome {
             Self::NoResponse => "no_response",
             Self::NotDelivered => "not_delivered",
             Self::ErrorStatus(_) => "error_status",
+            Self::UnsupportedCmd => "unsupported_cmd",
             Self::PortError => "port_error",
             Self::NotConnected => "not_connected",
             Self::Virtual => "virtual",
@@ -200,13 +203,13 @@ pub fn classify(cmd: u8, outcome: Outcome, scope: CommScope) -> Level {
 
 /// The level an exchange is actually logged at: [`classify`], with one exception.
 ///
-/// A board whose firmware predates `GET_VERSION` refuses it with `ERR_UNKNOWN_CMD`, which is the
-/// documented answer for such a board (`docs/device-version.md` §4), not a fault. Logging it at
-/// `warn` would flag every version probe of an old device, so an error *status* on
-/// `GET_VERSION` is `info`. Silence (`NoResponse`) and port errors on it stay `warn`.
+/// A board whose firmware lacks `GET_VERSION` refuses it (`CMD_UNSUPPORTED`, or `ERR_UNKNOWN_CMD`
+/// from older firmware), which is the documented answer for such a board
+/// (`docs/device-version.md` §4), not a fault. Logging it at `warn` would flag every version probe
+/// of an old device, so a refusal of `GET_VERSION` is `info`. Silence (`NoResponse`) and port errors on it stay `warn`.
 #[must_use]
 pub fn exchange_level(cmd: u8, outcome: Outcome, scope: CommScope) -> Level {
-    if matches!(outcome, Outcome::ErrorStatus(_))
+    if matches!(outcome, Outcome::ErrorStatus(_) | Outcome::UnsupportedCmd)
         && BinaryCommand::from_u8(cmd) == Some(BinaryCommand::GetVersion)
     {
         return Level::INFO;
@@ -260,6 +263,20 @@ pub fn emit_exchange(
         note,
         "{}",
         name
+    );
+}
+
+/// Writes the line for a `CMD_UNSUPPORTED` frame no query was waiting for. That is the only way a
+/// refused fire-and-forget command (`MOTION_CTRL`, `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`) shows: its
+/// own exchange line was already written as `ok` when the radio confirmed delivery.
+pub fn emit_unsupported(dev: u8, refused_cmd: u8) {
+    tracing::warn!(
+        target: "acc::comm",
+        dev,
+        outcome = %Outcome::UnsupportedCmd.label(),
+        opcode = %format_args!("0x{refused_cmd:02X}"),
+        "{}",
+        command_name(refused_cmd)
     );
 }
 
@@ -568,13 +585,14 @@ mod tests {
 
     use super::*;
 
-    const ALL_OUTCOMES: [Outcome; 8] = [
+    const ALL_OUTCOMES: [Outcome; 9] = [
         Outcome::Ok,
         Outcome::Virtual,
         Outcome::NoResponse,
         Outcome::NotDelivered,
         Outcome::ErrorStatus(1),
         Outcome::ErrorStatus(0xFF),
+        Outcome::UnsupportedCmd,
         Outcome::PortError,
         Outcome::NotConnected,
     ];
@@ -620,7 +638,7 @@ mod tests {
     #[test]
     fn classify_matches_the_table_for_every_command_outcome_and_scope() {
         let commands = defined_commands();
-        assert_eq!(commands.len(), 21, "a new command needs a table decision");
+        assert_eq!(commands.len(), 22, "a new command needs a table decision");
         for command in commands {
             let name = command_name(command.as_u8());
             for outcome in ALL_OUTCOMES {
@@ -708,7 +726,7 @@ mod tests {
         assert!(!names.contains(&"UNKNOWN"));
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 22);
         assert_eq!(command_name(0x05), "POWER_CTRL");
         assert_eq!(command_name(0x11), "GET_MOTOR_STATE");
     }
@@ -725,6 +743,7 @@ mod tests {
                 "not_delivered",
                 "error_status",
                 "error_status",
+                "unsupported_cmd",
                 "port_error",
                 "not_connected"
             ]

@@ -5,6 +5,7 @@ import { InlineAlert } from "@/components/InlineAlert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { localeTag } from "@/i18n/languages";
+import { deviceErrorDetail } from "@/ipc/backendErrors";
 import { cn } from "@/lib/cn";
 import { completedAtText } from "@/lib/format";
 import type { SaveFileResult } from "@/stores/deviceDetail/types";
@@ -114,7 +115,7 @@ export function FileCompareDialog({
     const message = result.message ?? { key: "DeviceDetail_Files_SaveFailed" };
     setError({
       message: t(message.key, message.params),
-      ...(message.detail ? { detail: message.detail } : {}),
+      ...(message.detail ? { detail: deviceErrorDetail(message.detail) } : {}),
     });
   };
 

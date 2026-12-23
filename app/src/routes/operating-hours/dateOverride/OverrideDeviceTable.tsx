@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Check, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { deviceErrorDetail } from "@/ipc/backendErrors";
 import type { DateOverrideSnapshot } from "@/ipc/dateOverride";
 import { cn } from "@/lib/cn";
 import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
@@ -154,7 +155,7 @@ function SetCell({ device: { phase, job }, time }: { device: OverrideDeviceView;
   if (set.ok) return <Outcome ok>{t("DateOverride_Cell_Ok", { time: time(set.at, true) })}</Outcome>;
   const attempt = { attempt: job.attempt, max: MAX_ATTEMPTS };
   return (
-    <Outcome ok={false} title={set.message}>
+    <Outcome ok={false} title={deviceErrorDetail(set.message)}>
       {set.message !== NO_RESPONSE
         ? t("DateOverride_Cell_SetRefused", attempt)
         : phase === "failed"
@@ -175,7 +176,7 @@ function ReadbackCell({ device: { phase, job, verifiedAt }, time }: { device: Ov
   if (!read) return <>—</>;
   if (read.matched) return <Outcome ok>{t("DateOverride_Cell_Match", { time: time(read.at, true) })}</Outcome>;
   return (
-    <Outcome ok={false} title={read.message}>
+    <Outcome ok={false} title={deviceErrorDetail(read.message)}>
       {read.matched === null
         ? t("DateOverride_Cell_ReadFailed", { attempt: job.attempt, max: MAX_ATTEMPTS })
         : t("DateOverride_Cell_Mismatch", { days: daysText(read.mismatchDays, t) })}

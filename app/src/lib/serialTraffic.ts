@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
 import type { TrafficDirectionDto } from "@/ipc/TrafficDirectionDto";
 
@@ -41,6 +42,16 @@ export function timestampText(timestampMs: number): string {
 /** `SerialTrafficEntry.DisplayLine` — `>[09:15:00.828]7E 00 10`. The export format depends on it. */
 export function displayLine(entry: SerialTrafficEntryDto): string {
   return `${directionPrefix(entry.direction)}[${timestampText(entry.timestampMs)}]${entry.line}`;
+}
+
+/**
+ * A packet's command as the Packets tab shows it. Command names stay as the decoder words them,
+ * except a `CMD_UNSUPPORTED` answer — `Unsupported(0x24)` in `packet_decoder.rs` — which reads as
+ * "지원하지 않는 CMD (0x24)" in the UI language.
+ */
+export function packetCommandText(command: string, t: TFunction): string {
+  const refused = /^Unsupported\((0x[0-9A-F]{2})\)$/.exec(command);
+  return refused ? t("SerialMonitor_Packet_UnsupportedCmd", { cmd: refused[1] }) : command;
 }
 
 /**

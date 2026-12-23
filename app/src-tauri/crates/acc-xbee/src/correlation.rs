@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use acc_link::fragment::{DONE_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 use acc_link::session::Millis;
-use acc_protocol::deserializer::try_parse_response_header;
+use acc_protocol::deserializer::{parse_unsupported_response, try_parse_response_header};
 use acc_protocol::{BinaryCommand, ResponseHeader};
 
 /// Send-side session timeout for `PING`, which answers far faster than a file transfer.
@@ -185,8 +185,15 @@ impl ResponseCorrelator {
     ///
     /// `None` when the payload is too short to hold a response header, or when nothing was
     /// waiting for it; C# drops both cases silently.
+    ///
+    /// A `CMD_UNSUPPORTED` (`0xFD`) frame names the opcode it refuses, so it completes the request
+    /// for exactly that opcode, whichever command it is.
     pub fn take_match(&mut self, data: &[u8]) -> Option<ResponseKey> {
         let header = try_parse_response_header(data)?;
+        if let Some(refused_cmd) = parse_unsupported_response(data) {
+            let key = ResponseKey::for_request(header.src_id, refused_cmd);
+            return self.pending.remove(&key).then_some(key);
+        }
         let key = ResponseKey::for_response(&header);
         if self.pending.remove(&key) {
             return Some(key);
@@ -203,8 +210,8 @@ impl ResponseCorrelator {
     /// own refusal and reading it as silence: the stop-and-wait of
     /// `docs/motion-file-transfer.md` §8.1 would re-send the identical frame five times and then
     /// report that the device stopped answering. For `CMD_GET_VERSION` (`0x07`) it is the whole
-    /// answer a board that predates the opcode can give — `ERR_UNKNOWN_CMD` — and dropping it
-    /// would make an old board indistinguishable from a silent one for a response timeout
+    /// answer a board that predates `CMD_UNSUPPORTED` can give — `ERR_UNKNOWN_CMD` — and dropping
+    /// it would make an old board indistinguishable from a silent one for a response timeout
     /// (`docs/device-version.md` §4).
     ///
     /// Only the commands in [`folds_cmd_error`] fold it; a `CMD_ERROR` arriving while any other

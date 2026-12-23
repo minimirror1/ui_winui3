@@ -44,7 +44,6 @@ fn ok_payload(response: Option<Vec<u8>>, command: BinaryCommand) -> Vec<u8> {
 
 /// Asserts the response is an error answer echoing `command` and returns `(code, message)`.
 ///
-/// The command is the raw request byte, which an UNKNOWN_CMD rejection does not define.
 fn error_payload(response: Option<Vec<u8>>, command: u8) -> (u8, String) {
     let frame = response.expect("device answered");
     let header = try_parse_response_header(&frame).expect("response header");
@@ -132,17 +131,16 @@ fn frames_shorter_than_a_request_header_are_ignored() {
 }
 
 #[test]
-fn an_undefined_command_byte_reports_unknown_cmd() {
+fn a_command_the_fixture_does_not_implement_is_refused_as_unsupported() {
     let mut manager = VirtualDeviceManager::new();
 
-    let (code, message) = error_payload(
-        manager.process_binary_command(&[0, DEVICE, 0x7F, 0, 0]),
-        0x7F,
-    );
-
-    // The error frame echoes the request's command byte, which is not a defined command.
-    assert_eq!(BinaryErrorCode::UnknownCmd.as_u8(), code);
-    assert_eq!("Unknown command: 0x7F", message);
+    // An undefined byte, and an opcode the protocol defines but this fixture lacks.
+    for cmd in [0x7F, BinaryCommand::GetVersion.as_u8()] {
+        let frame = manager
+            .process_binary_command(&[0, DEVICE, cmd, 0, 0])
+            .expect("a refusal is an answer");
+        assert_eq!(vec![DEVICE, 0, 0xFD, 0x01, 0x01, 0x00, cmd], frame);
+    }
 }
 
 #[test]

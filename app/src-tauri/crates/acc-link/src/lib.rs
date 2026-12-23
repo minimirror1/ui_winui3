@@ -14,6 +14,10 @@
 
 #![forbid(unsafe_code)]
 
+/// This crate's version. Together with `acc-protocol` it is the communication library, and both
+/// carry the same number (`acc_protocol::device_version::COMM_LIB_VERSION`).
+pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod crc16;
 pub mod error;
 pub mod fragment;

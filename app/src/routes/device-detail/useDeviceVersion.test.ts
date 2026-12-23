@@ -10,14 +10,16 @@ import { deviceGetVersion } from "@/ipc/device";
 
 const ANSWERED = {
   firmwareVersion: "1.0.0.0",
-  protocolVersion: "1.1.17.0",
+  commLibVersion: "1.0.0.0",
+  deviceKind: 2,
   error: null,
 };
 
 const REFUSED = {
   firmwareVersion: null,
-  protocolVersion: null,
-  error: "Device did not recognize the command.",
+  commLibVersion: null,
+  deviceKind: null,
+  error: "Unsupported CMD 0x07 (GetVersion).",
 };
 
 describe("useDeviceVersion", () => {
@@ -26,14 +28,15 @@ describe("useDeviceVersion", () => {
     vi.mocked(deviceGetVersion).mockResolvedValue(ANSWERED);
   });
 
-  it("asks once for a device id and keeps both version strings", async () => {
+  it("asks once for a device id and keeps both version strings and the device kind", async () => {
     const { result } = renderHook(() => useDeviceVersion(3));
 
     await waitFor(() => expect(result.current.firmwareVersion).toBe("1.0.0.0"));
 
     expect(deviceGetVersion).toHaveBeenCalledTimes(1);
     expect(deviceGetVersion).toHaveBeenCalledWith(3);
-    expect(result.current.protocolVersion).toBe("1.1.17.0");
+    expect(result.current.commLibVersion).toBe("1.0.0.0");
+    expect(result.current.deviceKind).toBe(2);
     expect(result.current.error).toBeNull();
     expect(result.current.isLoading).toBe(false);
   });
@@ -43,7 +46,8 @@ describe("useDeviceVersion", () => {
 
     expect(deviceGetVersion).not.toHaveBeenCalled();
     expect(result.current.firmwareVersion).toBeNull();
-    expect(result.current.protocolVersion).toBeNull();
+    expect(result.current.commLibVersion).toBeNull();
+    expect(result.current.deviceKind).toBeNull();
     expect(result.current.isLoading).toBe(false);
   });
 
@@ -55,7 +59,8 @@ describe("useDeviceVersion", () => {
     await waitFor(() => expect(result.current.error).toBe(REFUSED.error));
     // **No invented version.** An old board must read as unknown, not as 0.0.0.0.
     expect(result.current.firmwareVersion).toBeNull();
-    expect(result.current.protocolVersion).toBeNull();
+    expect(result.current.commLibVersion).toBeNull();
+    expect(result.current.deviceKind).toBeNull();
   });
 
   it("reports a rejected invoke as the error rather than throwing", async () => {
@@ -86,7 +91,8 @@ describe("useDeviceVersion", () => {
 
     vi.mocked(deviceGetVersion).mockResolvedValue({
       firmwareVersion: "2.0.1.5",
-      protocolVersion: "1.1.17.0",
+      commLibVersion: "1.0.0.0",
+      deviceKind: 2,
       error: null,
     });
     rerender({ deviceId: 7 });
@@ -105,7 +111,8 @@ describe("useDeviceVersion", () => {
     );
     vi.mocked(deviceGetVersion).mockResolvedValueOnce({
       firmwareVersion: "2.0.1.5",
-      protocolVersion: "1.1.17.0",
+      commLibVersion: "1.0.0.0",
+      deviceKind: 2,
       error: null,
     });
 
@@ -116,7 +123,12 @@ describe("useDeviceVersion", () => {
     await waitFor(() => expect(result.current.firmwareVersion).toBe("2.0.1.5"));
 
     await act(async () => {
-      resolveThree?.({ firmwareVersion: "9.9.9.9", protocolVersion: "9.9.9.9", error: null });
+      resolveThree?.({
+        firmwareVersion: "9.9.9.9",
+        commLibVersion: "9.9.9.9",
+        deviceKind: 1,
+        error: null,
+      });
     });
 
     expect(result.current.firmwareVersion).toBe("2.0.1.5");

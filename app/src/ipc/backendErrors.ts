@@ -172,12 +172,26 @@ const RULES: Rule[] = [
   { match: /no response from device|stopped answering/i, describe: fixed("BackendError_NoResponse", "noResponse") },
   // commands/ops.rs "Checksum mismatch."; commands/motion_files.rs "CRC32 mismatch …"
   { match: /checksum mismatch|crc32? mismatch/i, describe: fixed("BackendError_Corrupted", "badResponse") },
-  // commands/device.rs "Invalid version payload."; acc-protocol error.rs payload variants;
+  // acc-protocol error_text.rs `unsupported_command` — a CMD_UNSUPPORTED (0xFD) answer: "Unsupported CMD 0x24 (ReadFileChunk)."
+  {
+    match: /^unsupported cmd (0x[0-9a-f]{2})\b/i,
+    describe: (m) => ({ key: "BackendError_UnsupportedCommand", kind: "badResponse", params: { cmd: m![1] } }),
+  },
+  // acc-protocol error.rs `InvalidVersionPayload`
+  {
+    match: /^invalid version payload: expected (\d+) bytes, got (\d+)\.$/i,
+    describe: (m) => ({
+      key: "BackendError_InvalidVersionPayload",
+      kind: "badResponse",
+      params: { expected: Number(m![1]), actual: Number(m![2]) },
+    }),
+  },
+  // acc-protocol error.rs payload variants;
   // commands/motion_files.rs "Malformed CMD_… response." / empty chunk; acc-protocol firmware.rs
   // `try_ok_payload` (bad header, short payload, non-OK status without a message)
   {
     match:
-      /^(invalid (version|pong|operating-hours) payload|unsupported operating-hours payload version|operating-hours payload must contain seven days|invalid operating-hours day value|malformed .* response|device returned an empty chunk|invalid response header|incomplete response payload|device returned \S+ for \S+\.$)/i,
+      /^(invalid (pong|operating-hours) payload|unsupported operating-hours payload version|operating-hours payload must contain seven days|invalid operating-hours day value|malformed .* response|device returned an empty chunk|invalid response header|incomplete response payload|device returned \S+ for \S+\.$)/i,
     describe: fixed("BackendError_BadDeviceResponse", "badResponse"),
   },
 
@@ -279,6 +293,19 @@ export function describeBackendError(raw: string): BackendErrorDescription {
     }
   }
   return { key: "BackendError_Unknown", kind: "unknown", detail: raw };
+}
+
+/** Device refusals that read as a sentence of their own wherever the raw device text is shown. */
+const LOCALIZED_DEVICE_DETAILS: readonly string[] = ["BackendError_UnsupportedCommand", "BackendError_InvalidVersionPayload"];
+
+/**
+ * A device's error text as it is shown beside a result ("Transfer failed: …", tooltips): an
+ * unsupported CMD or a wrong-length version answer in the UI language, any other text as the device
+ * worded it.
+ */
+export function deviceErrorDetail(raw: string): string {
+  const description = describeBackendError(raw);
+  return LOCALIZED_DEVICE_DETAILS.includes(description.key) ? backendErrorMessage(description) : raw;
 }
 
 /** The friendly text for a description, in the current UI language. */

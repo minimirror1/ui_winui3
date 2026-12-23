@@ -59,6 +59,12 @@ describe("opsDeviceReadErrorDetail", () => {
     );
   });
 
+  it("names an unsupported CMD in the UI language", () => {
+    expect(opsDeviceReadErrorDetail("deviceError", "Unsupported CMD 0x23 (GetFile).")).toContain(
+      "지원하지 않는 CMD입니다 (0x23)",
+    );
+  });
+
   it("keeps the reason there was no link, but not the no-response sentence it would only repeat", () => {
     expect(opsDeviceReadErrorDetail("noResponse", "Not connected to a serial port")).toBe(
       "Not connected to a serial port",

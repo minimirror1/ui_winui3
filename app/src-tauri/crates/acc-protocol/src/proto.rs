@@ -71,8 +71,8 @@ wire_enum! {
         ErrorClear = 0x06,
         // `0x07` is NOT in the current `stm32_xbee_com` firmware: `.ref/stm32_xbee_com`'s
         // `Inc/binary_com.h` jumps from `0x06` straight to `0x10`, leaving `0x07`-`0x0F` unused.
-        // This is the contract STM32 should implement later for the firmware/protocol version
-        // query; see docs/device-version.md.
+        // This is the contract STM32 should implement later for the version query; see
+        // docs/device-version.md.
         GetVersion = 0x07,
         GetMotors = 0x10,
         GetMotorState = 0x11,
@@ -91,6 +91,9 @@ wire_enum! {
         WriteFileCommit = 0x28,
         SetOperateTime = 0x30,
         GetOperateTime = 0x31,
+        // "지원하지 않는 CMD": a response only. Its one payload byte is the opcode the device
+        // refused, which `CMD_ERROR` cannot carry. See binary-protocol-spec.md §4.11.
+        Unsupported = 0xFD,
         Error = 0xFF,
     }
 }
@@ -152,6 +155,9 @@ wire_enum! {
 
 wire_enum! {
     /// §3.6 ErrorCode (uint8)
+    ///
+    /// `UnknownCmd` is only what boards from before `CMD_UNSUPPORTED` send; a device on the current
+    /// communication library refuses an opcode with [`BinaryCommand::Unsupported`] instead.
     pub enum BinaryErrorCode {
         Unknown = 0x00,
         InvalidInput = 0x01,
@@ -181,6 +187,8 @@ wire_enum! {
 pub const REQUEST_HEADER_SIZE: usize = 5;
 /// `src(1)+tar(1)+cmd(1)+status(1)+payload_len(2)`
 pub const RESPONSE_HEADER_SIZE: usize = 6;
+/// Size of the `CMD_UNSUPPORTED` payload: the refused opcode.
+pub const UNSUPPORTED_PAYLOAD_SIZE: usize = 1;
 /// Mandatory part of a PONG payload; one or two optional bytes may follow.
 pub const PONG_PAYLOAD_SIZE: usize = 10;
 /// Size of the optional PING time payload.

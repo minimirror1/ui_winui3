@@ -1,3 +1,5 @@
+import { deviceErrorDetail } from "@/ipc/backendErrors";
+
 /** Maps a stable `OperatingHoursLoadResultDto.code` to its i18n key; `null` falls back to the raw message. */
 export function opsErrorKey(code: string | null): string | null {
   switch (code) {
@@ -48,7 +50,7 @@ export function opsDeviceReadErrorKey(error: OpsDeviceReadError): string {
 }
 
 /**
- * The raw backend text worth showing after that sentence — the device's own words, or the reason
+ * The backend text worth showing after that sentence — the device's own words, or the reason
  * there was no link — or `null` when it would only repeat what the sentence already says.
  */
 export function opsDeviceReadErrorDetail(
@@ -59,5 +61,5 @@ export function opsDeviceReadErrorDetail(
   if (error === "notStored" || detail === "" || NO_RESPONSE_MESSAGE.test(detail)) {
     return null;
   }
-  return detail;
+  return deviceErrorDetail(detail);
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import i18n from "@/i18n";
-import { backendErrorMessage, describeBackendError, type BackendErrorKind } from "./backendErrors";
+import { backendErrorMessage, describeBackendError, deviceErrorDetail, type BackendErrorKind } from "./backendErrors";
 import { localizeRawErrorMessage } from "./invoke";
 
 type Case = [raw: string, key: string, kind: BackendErrorKind, params?: Record<string, string | number>];
@@ -39,7 +39,15 @@ const CASES: Case[] = [
   ["The device stopped answering after 3 attempts.", "BackendError_NoResponse", "noResponse"],
   ["Checksum mismatch.", "BackendError_Corrupted", "badResponse"],
   ["CRC32 mismatch on commit; device discarded the partial file.", "BackendError_Corrupted", "badResponse"],
-  ["Invalid version payload.", "BackendError_BadDeviceResponse", "badResponse"],
+  // acc-protocol error_text.rs `unsupported_command` (CMD_UNSUPPORTED 0xFD), known and undefined opcodes
+  ["Unsupported CMD 0x24 (ReadFileChunk).", "BackendError_UnsupportedCommand", "badResponse", { cmd: "0x24" }],
+  ["Unsupported CMD 0x7F.", "BackendError_UnsupportedCommand", "badResponse", { cmd: "0x7F" }],
+  [
+    "Invalid version payload: expected 9 bytes, got 8.",
+    "BackendError_InvalidVersionPayload",
+    "badResponse",
+    { expected: 9, actual: 8 },
+  ],
   ["Invalid PONG payload.", "BackendError_BadDeviceResponse", "badResponse"],
   ["Invalid operating-hours payload.", "BackendError_BadDeviceResponse", "badResponse"],
   ["Unsupported operating-hours payload version.", "BackendError_BadDeviceResponse", "badResponse"],
@@ -333,6 +341,21 @@ describe("describeBackendError — Korean / English text", () => {
     expect(localizeRawErrorMessage("[serial.safeMode] Safe mode does not open serial ports.")).toBe(
       "Serial ports aren't connected in safe mode.",
     );
+  });
+
+  it("names an unsupported CMD in all three languages, and only rewrites the device texts it knows", async () => {
+    const raw = "Unsupported CMD 0x24 (ReadFileChunk).";
+    expect(deviceErrorDetail(raw)).toBe(
+      "지원하지 않는 CMD입니다 (0x24). 장치의 통신 라이브러리 버전을 확인해 주십시오.",
+    );
+    expect(deviceErrorDetail("Invalid version payload: expected 9 bytes, got 8.")).toBe(
+      "버전 응답의 길이가 맞지 않습니다. 9바이트여야 하는데 8바이트를 받았습니다.",
+    );
+    expect(deviceErrorDetail("No response from device.")).toBe("No response from device.");
+    await i18n.changeLanguage("en");
+    expect(deviceErrorDetail(raw)).toBe("Unsupported CMD (0x24). Check the device's communication library version.");
+    await i18n.changeLanguage("zh");
+    expect(deviceErrorDetail(raw)).toBe("不支持的 CMD（0x24）。请检查设备的通信库版本。");
   });
 
   it("renders English when the UI language is English", async () => {

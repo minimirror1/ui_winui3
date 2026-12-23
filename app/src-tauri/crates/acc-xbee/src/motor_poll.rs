@@ -155,9 +155,13 @@ pub async fn poll_once(
             }
             target.apply(device_id, patches);
         }
-        Err(_) => {
+        Err(err) => {
+            let outcome = match err {
+                SerialError::Unsupported(_) => Outcome::UnsupportedCmd,
+                _ => Outcome::PortError,
+            };
             log.failures
-                .observe(key, Some(Outcome::PortError), CommScope::MotorPoll, now_ms);
+                .observe(key, Some(outcome), CommScope::MotorPoll, now_ms);
         }
     }
 }

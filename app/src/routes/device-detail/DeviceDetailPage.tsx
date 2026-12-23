@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useDeviceDetailStore, type DetailMessage } from "@/stores/deviceDetailStore";
+import { deviceErrorDetail } from "@/ipc/backendErrors";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
@@ -207,7 +208,7 @@ function LoadErrorAlert({
       {error.detail && (
         <Disclosure summary={t("DeviceDetail_ErrorDetails")} className="text-xs">
           <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-            {error.detail}
+            {deviceErrorDetail(error.detail)}
           </p>
         </Disclosure>
       )}

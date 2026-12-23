@@ -70,8 +70,8 @@ export function deviceGetMotorState(deviceId: number, motors: MotorDto[]): Promi
 }
 
 /**
- * `CMD_GET_VERSION` — the device's firmware version and the version of the XBee communication
- * library it was built against, both as `"a.b.c.d"`.
+ * `CMD_GET_VERSION` — the device's firmware version and communication library version, both as
+ * `"a.b.c.d"`, and its device-kind byte (`docs/device-version.md`).
  *
  * Plain `invoke`, not the toast wrapper: a board that does not know the opcode refuses every time
  * it is asked, and the header shows that as `—` with the device's sentence in a tooltip rather

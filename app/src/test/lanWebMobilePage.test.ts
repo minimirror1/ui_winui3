@@ -234,3 +234,79 @@ describe("LAN web mobile layout contracts", () => {
     expect(document.querySelectorAll("svg.ic:empty")).toHaveLength(0);
   });
 });
+
+describe("LAN web mobile inspection", () => {
+  const inspectWith = async (version: object) => {
+    document.body.innerHTML = '<div id="root"></div><div id="toasts"></div><dialog id="dialog"></dialog>';
+    const device = {
+      id: 1,
+      name: "horse_01_up",
+      isConnected: true,
+      motionState: "Stopped",
+      powerStatus: "ON",
+      motionCurrentTimeMs: 0,
+      motionTotalTimeMs: 0,
+      motionProgress: 0,
+      consecutivePingMisses: 0,
+      pingMissThreshold: 3,
+      pingOk: 0,
+      pingTotal: 0,
+    };
+    const replies: Record<string, unknown> = {
+      "/api/info": { signedIn: true, host: "acc-01" },
+      "/api/auth/session": { role: "admin", expiresAt: "2999-01-01T00:00:00Z" },
+      "/api/state": { state: { connection: { connected: true }, devices: [device] }, seq: 0, serverStartId: "s" },
+      "/api/devices/1": { relay: { secondsRemaining: 0 } },
+      "/api/devices/1/inspect": { device, pingMs: 12, version, motors: [], motorsError: null },
+    };
+    const globals = {
+      window: { ACC_STRINGS: STRINGS },
+      location: { href: "", host: "acc-01", search: "" },
+      fetch: async (url: string) => ({ ok: true, status: 200, json: async () => replies[url] ?? {} }),
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      WebSocket: class {},
+      setInterval: () => 0,
+      scrollTo: () => {},
+      history: { replaceState: () => {} },
+      localStorage: { getItem: () => "ko", setItem: () => {}, removeItem: () => {} },
+    };
+    Object.assign(globals.window, { scrollTo: () => {} });
+    new Function(...Object.keys(globals), APP)(...Object.values(globals));
+    const click = async (action: string) =>
+      (
+        await vi.waitFor(() => {
+          const button = document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+          expect(button).not.toBeNull();
+          return button!;
+        })
+      ).click();
+    await click("device:1");
+    await click("dtab:inspect");
+    await click("inspect:1");
+    return vi.waitFor(() => {
+      const rows = [...document.querySelectorAll(".kv .admin-row")];
+      expect(rows).toHaveLength(4);
+      return Object.fromEntries(
+        rows.map((row) => [row.querySelector("span")!.textContent, row.querySelector("b")!.textContent]),
+      );
+    });
+  };
+
+  it("shows firmware version, communication library version and device kind on their own rows", async () => {
+    const rows = await inspectWith({ firmwareVersion: "2.0.1.5", commLibVersion: "1.0.0.0", deviceKind: 2, error: null });
+    expect(rows["펌웨어 버전"]).toBe("2.0.1.5");
+    expect(rows["통신 라이브러리 버전"]).toBe("1.0.0.0");
+    expect(rows["장치 종류"]).toBe("VD 가상 장치");
+  });
+
+  it("says in Korean that a device does not support the version CMD", async () => {
+    const rows = await inspectWith({
+      firmwareVersion: null,
+      commLibVersion: null,
+      deviceKind: null,
+      error: "Unsupported CMD 0x07 (GetVersion).",
+    });
+    expect(rows["펌웨어 버전"]).toBe("지원하지 않는 CMD입니다 (0x07). 장치의 통신 라이브러리 버전을 확인해 주십시오.");
+    expect(rows["장치 종류"]).toBe("—");
+  });
+});

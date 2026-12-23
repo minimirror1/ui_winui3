@@ -348,6 +348,10 @@ pub fn try_ok_payload(response_bytes: Option<&[u8]>) -> Result<Vec<u8>, String> 
         return Err("Incomplete response payload.".to_owned());
     }
 
+    if let Some(refused_cmd) = deserializer::parse_unsupported_response(response_bytes) {
+        return Err(error_text::unsupported_command(refused_cmd));
+    }
+
     let payload = &response_bytes[payload_start..payload_start + payload_len];
     if header.is_ok() {
         return Ok(payload.to_vec());

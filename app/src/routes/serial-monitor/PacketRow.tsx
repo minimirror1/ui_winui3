@@ -3,6 +3,7 @@ import { cn } from "@/lib/cn";
 import {
   directionArrow,
   directionColorClass,
+  packetCommandText,
   packetSummaryLine,
   timestampText,
 } from "@/lib/serialTraffic";
@@ -49,7 +50,7 @@ export function PacketRow({
   const { t } = useTranslation();
   const packet = entry.packet;
   const parseError = packet?.parseError ?? null;
-  const command = packet?.command?.trim() ? packet.command : "-";
+  const command = packet?.command?.trim() ? packetCommandText(packet.command, t) : "-";
   const status = packet?.status?.trim() ? packet.status : null;
 
   return (

@@ -8,8 +8,8 @@ use crate::motion::MAX_READ_CHUNK_BYTES;
 use crate::operating_hours::{encode_day_of_week, OperatingHoursSchedule};
 use crate::proto::{
     BinaryCommand, BinaryMotionAction, BinaryPowerAction, PingTimePayload,
-    OPERATING_HOURS_PAYLOAD_SIZE, PING_TIME_FORMAT_LOCAL, PING_TIME_PAYLOAD_SIZE,
-    REQUEST_HEADER_SIZE,
+    ResponseStatus, OPERATING_HOURS_PAYLOAD_SIZE, PING_TIME_FORMAT_LOCAL, PING_TIME_PAYLOAD_SIZE,
+    REQUEST_HEADER_SIZE, UNSUPPORTED_PAYLOAD_SIZE,
 };
 use crate::wire::round_half_even;
 
@@ -98,6 +98,21 @@ pub fn encode_error_clear(src_id: u8, tar_id: u8) -> Vec<u8> {
 /// `ERR_INVALID_INPUT` 로 거절한다. See docs/device-version.md.
 pub fn encode_get_version(src_id: u8, tar_id: u8) -> Vec<u8> {
     build_request(src_id, tar_id, BinaryCommand::GetVersion, &[])
+}
+
+/// `0xFD` CMD_UNSUPPORTED — "지원하지 않는 CMD" 응답 프레임 전체(7바이트). 장치 쪽(가상 장치,
+/// VD)이 쓴다. `refused_cmd` 는 요청에 있던 opcode 그대로이며 정의되지 않은 값도 싣는다.
+pub fn encode_unsupported_response(src_id: u8, tar_id: u8, refused_cmd: u8) -> Vec<u8> {
+    let length = (UNSUPPORTED_PAYLOAD_SIZE as u16).to_le_bytes();
+    vec![
+        src_id,
+        tar_id,
+        BinaryCommand::Unsupported.as_u8(),
+        ResponseStatus::Error.as_u8(),
+        length[0],
+        length[1],
+        refused_cmd,
+    ]
 }
 
 /// §4.4 GET_MOTORS — payload 없음.

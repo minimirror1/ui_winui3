@@ -18,6 +18,7 @@ use acc_protocol::deserializer::{
 use acc_protocol::motors::MotorState;
 use acc_protocol::mt_sc::MT_SC_PATH;
 use acc_protocol::operating_hours::{OperatingHoursDay, ORDERED_DAYS};
+use acc_protocol::serializer::encode_unsupported_response;
 use acc_protocol::{
     BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPingState, BinaryPowerAction,
     PongStatus, PowerStatus, RequestHeader, ResponseStatus, BROADCAST_ID,
@@ -114,13 +115,8 @@ impl VirtualDeviceManager {
             Some(BinaryCommand::VerifyFile) => self.handle_verify_file(&header, &payload),
             Some(BinaryCommand::SetOperateTime) => self.handle_set_operate_time(&header, &payload),
             Some(BinaryCommand::GetOperateTime) => self.handle_get_operate_time(&header),
-            _ => build_error_response(
-                header.tar_id,
-                header.src_id,
-                header.cmd,
-                BinaryErrorCode::UnknownCmd,
-                &format!("Unknown command: 0x{:02X}", header.cmd),
-            ),
+            // "지원하지 않는 CMD", in the form every device on the current library uses.
+            _ => encode_unsupported_response(header.tar_id, header.src_id, header.cmd),
         })
     }
 

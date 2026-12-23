@@ -5,14 +5,24 @@ import { deviceGetVersion } from "@/ipc/device";
 export type DeviceVersionState = {
   /** `"a.b.c.d"`, or `null` while loading / when the device did not answer with one. */
   firmwareVersion: string | null;
-  /** `"a.b.c.d"`, or `null` on the same terms. */
-  protocolVersion: string | null;
+  /** The device's communication library version, on the same terms. */
+  commLibVersion: string | null;
+  /** The device-kind byte (1 = STM32, 2 = VD, anything else unknown), on the same terms. */
+  deviceKind: number | null;
   /** Why there is no version, for a tooltip. `null` when nothing has gone wrong. */
   error: string | null;
   /** A query is in flight. */
   isLoading: boolean;
   /** Ask again — the header's refresh button. */
   refresh: () => void;
+};
+
+const NO_VERSION = {
+  firmwareVersion: null,
+  commLibVersion: null,
+  deviceKind: null,
+  error: null,
+  isLoading: false,
 };
 
 /**
@@ -30,10 +40,11 @@ export type DeviceVersionState = {
 export function useDeviceVersion(deviceId: number | null): DeviceVersionState {
   const [state, setState] = useState<{
     firmwareVersion: string | null;
-    protocolVersion: string | null;
+    commLibVersion: string | null;
+    deviceKind: number | null;
     error: string | null;
     isLoading: boolean;
-  }>({ firmwareVersion: null, protocolVersion: null, error: null, isLoading: false });
+  }>(NO_VERSION);
 
   // Bumped by the refresh button; the effect below is the only place that queries, so a manual
   // refresh and an id change take exactly the same path.
@@ -42,7 +53,7 @@ export function useDeviceVersion(deviceId: number | null): DeviceVersionState {
 
   useEffect(() => {
     if (deviceId == null) {
-      setState({ firmwareVersion: null, protocolVersion: null, error: null, isLoading: false });
+      setState(NO_VERSION);
       return;
     }
 
@@ -56,7 +67,8 @@ export function useDeviceVersion(deviceId: number | null): DeviceVersionState {
         if (!active) return;
         setState({
           firmwareVersion: dto.firmwareVersion,
-          protocolVersion: dto.protocolVersion,
+          commLibVersion: dto.commLibVersion,
+          deviceKind: dto.deviceKind,
           error: dto.error,
           isLoading: false,
         });
@@ -64,10 +76,8 @@ export function useDeviceVersion(deviceId: number | null): DeviceVersionState {
       .catch((error: unknown) => {
         if (!active) return;
         setState({
-          firmwareVersion: null,
-          protocolVersion: null,
+          ...NO_VERSION,
           error: error instanceof Error ? error.message : String(error),
-          isLoading: false,
         });
       });
 

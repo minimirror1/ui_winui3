@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use acc_core::Device;
 use acc_protocol::motors::MotorStatePatch;
-use acc_protocol::serializer::{encode_get_version, encode_write_file_chunk};
+use acc_protocol::serializer::{
+    encode_get_version, encode_unsupported_response, encode_write_file_chunk,
+};
 use acc_protocol::{BinaryCommand, BinaryErrorCode, BinaryPowerAction, HOST_ID};
 use acc_xbee::comm_log::{exchange_level, CommScope, FailureTracker, Outcome, SUMMARY_INTERVAL_MS};
 use acc_xbee::motor_poll::{self, MotorPollLog, MotorPollingTarget, MotorStatusSink};
@@ -717,11 +719,87 @@ async fn an_old_board_refusing_get_version_is_info_not_a_warning() {
     );
 }
 
+/// A `CMD_UNSUPPORTED` answer to `refused_cmd`.
+fn unsupported(refused_cmd: u8) -> Vec<u8> {
+    let frame = encode_unsupported_response(DEVICE_ID, HOST_ID, refused_cmd);
+    support::rx_packet_frame(&support::fragments_of(&frame)[0], PEER_ADDRESS)
+}
+
+#[tokio::test]
+async fn an_unsupported_query_is_logged_as_such_not_as_silence() {
+    let clock = ManualClock::new();
+    let cmd = BinaryCommand::GetFiles;
+    let link = ScriptedLink::new(
+        clock.clone(),
+        [(0, done_frame(1)), (0, unsupported(cmd.as_u8()))],
+    );
+    let mut service = service_over(&clock, link);
+
+    let capture = Capture::info();
+    service
+        .send_binary_query(DEVICE_ID, cmd, b"request")
+        .await
+        .expect("no serial error")
+        .expect("the refusal is an answer");
+    let lines = capture.lines();
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("WARN"), "{lines:?}");
+    assert!(
+        lines[0].contains("GET_FILES dev=2 outcome=unsupported_cmd"),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_fire_and_forget_command_is_logged_when_its_refusal_is_read() {
+    // Nothing waits for a POWER_CTRL answer, so the refusal turns up while the follow-up query
+    // runs. That query must not take it for its own answer.
+    let clock = ManualClock::new();
+    let link = ScriptedLink::new(
+        clock.clone(),
+        [
+            (0, done_frame(1)),
+            (0, unsupported(BinaryCommand::PowerCtrl.as_u8())),
+            (0, done_frame(2)),
+        ],
+    );
+    let mut service = service_over(&clock, link);
+
+    let capture = Capture::info();
+    service
+        .power_ctrl(DEVICE_ID, BinaryPowerAction::On)
+        .await
+        .expect("sent");
+    let answer = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetFiles, b"request")
+        .await
+        .expect("no serial error");
+    let lines = capture.lines();
+
+    assert_eq!(answer, None);
+    let refusals: Vec<_> = lines
+        .iter()
+        .filter(|line| line.contains("outcome=unsupported_cmd"))
+        .collect();
+    assert_eq!(refusals.len(), 1, "{lines:?}");
+    assert!(
+        refusals[0].contains("WARN")
+            && refusals[0].contains("POWER_CTRL dev=2")
+            && refusals[0].contains("opcode=0x05"),
+        "{lines:?}"
+    );
+}
+
 #[test]
-fn only_an_error_status_on_get_version_is_downgraded() {
+fn only_a_refusal_of_get_version_is_downgraded() {
     let version = BinaryCommand::GetVersion.as_u8();
     assert_eq!(
         exchange_level(version, Outcome::ErrorStatus(1), CommScope::Manual),
+        Level::INFO
+    );
+    assert_eq!(
+        exchange_level(version, Outcome::UnsupportedCmd, CommScope::Manual),
         Level::INFO
     );
     assert_eq!(

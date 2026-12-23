@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { decodePacketHex } from "@/ipc/diagnostics";
 import type { PacketDecodeDto } from "@/ipc/PacketDecodeDto";
 import type { SerialTrafficEntryDto } from "@/ipc/SerialTrafficEntryDto";
+import { packetCommandText } from "@/lib/serialTraffic";
 import {
   ALL,
   selectParseErrorCount,
@@ -115,7 +116,7 @@ export function PacketsTab({ packets }: { packets: SerialTrafficEntryDto[] }) {
             <option value={ALL}>{t("SerialMonitor_Packet_Status_All")}</option>
             {options.commands.map((command) => (
               <option key={command} value={command}>
-                {command}
+                {packetCommandText(command, t)}
               </option>
             ))}
           </FilterSelect>

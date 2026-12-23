@@ -144,6 +144,14 @@ describe("motionResultText — Korean (default)", () => {
       expect(text).toContain("응답하지 않아");
     });
 
+    it("pullDeviceError → names an unsupported CMD in Korean", () => {
+      const text = pullResultText(
+        pull("pullDeviceError", { errorDetail: "Unsupported CMD 0x24 (ReadFileChunk)." }),
+        i18n.t,
+      );
+      expect(text).toContain("지원하지 않는 CMD입니다 (0x24)");
+    });
+
     it("pullDeviceError → interpolates errorDetail", () => {
       const text = pullResultText(pull("pullDeviceError", { errorDetail: "File not found." }), i18n.t);
       expect(text).toContain("File not found.");

@@ -19,6 +19,7 @@ use acc_protocol::deserializer::{
 };
 use acc_protocol::serializer::{
     encode_get_version, encode_ping, encode_ping_with_time, encode_power_ctrl,
+    encode_unsupported_response,
 };
 use acc_protocol::{
     BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPowerAction, LocalTimestamp,
@@ -1381,6 +1382,63 @@ async fn a_cmd_error_refusal_answers_the_get_version_query_instead_of_timing_out
         acc_protocol::firmware::try_ok_payload(Some(&response)).unwrap_err(),
         "Device did not recognize the command."
     );
+}
+
+#[tokio::test]
+async fn an_unsupported_answer_ends_any_query_at_once_with_the_opcode() {
+    for cmd in [
+        BinaryCommand::GetFiles,
+        BinaryCommand::GetFile,
+        BinaryCommand::SaveFile,
+        BinaryCommand::SetOperateTime,
+        BinaryCommand::GetOperateTime,
+        BinaryCommand::Ping,
+        BinaryCommand::GetVersion,
+        BinaryCommand::ReadFileChunk,
+    ] {
+        let clock = ManualClock::new();
+        let refusal = unsupported_read(DEVICE_ID, cmd.as_u8());
+        let link = ScriptedLink::replying(clock.clone(), [vec![(0, refusal)]]);
+        let mut service = scripted_service(&clock, link);
+
+        let response = service
+            .send_binary_query(DEVICE_ID, cmd, b"request")
+            .await
+            .expect("no serial error")
+            .expect("the refusal is a response, not silence");
+
+        assert_eq!(
+            acc_protocol::firmware::try_ok_payload(Some(&response)).unwrap_err(),
+            format!("Unsupported CMD 0x{:02X} ({cmd}).", cmd.as_u8())
+        );
+        assert!(clock.now_ms() < 500, "{cmd} took {} ms", clock.now_ms());
+    }
+}
+
+#[tokio::test]
+async fn an_unsupported_motor_query_is_an_error_rather_than_an_empty_list() {
+    let clock = ManualClock::new();
+    let cmd = BinaryCommand::GetMotors.as_u8();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [vec![(0, unsupported_read(DEVICE_ID, cmd))]],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let result = service.get_motors(DEVICE_ID).await;
+
+    assert!(
+        matches!(result, Err(SerialError::Unsupported(refused)) if refused == cmd),
+        "{result:?}"
+    );
+}
+
+/// A `CMD_UNSUPPORTED` answer, wrapped as an RX Packet from the peer.
+fn unsupported_read(device_id: u8, refused_cmd: u8) -> Vec<u8> {
+    let frame = encode_unsupported_response(device_id, HOST_ID, refused_cmd);
+    let fragments = support::fragments_of(&frame);
+    assert_eq!(fragments.len(), 1);
+    support::rx_packet_frame(&fragments[0], PEER_ADDRESS)
 }
 
 /// A refusal as the firmware sends it — `CMD_ERROR` as the command byte, `BIN_STATUS_ERROR`, and

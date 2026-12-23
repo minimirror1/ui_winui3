@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { deviceErrorDetail } from "@/ipc/backendErrors";
 import type { MotionFileListingDto } from "@/ipc/MotionFileListingDto";
 import type { MotionPullDto } from "@/ipc/MotionPullDto";
 import type { MotionPushDto } from "@/ipc/MotionPushDto";
@@ -23,9 +24,9 @@ export function pushResultText(dto: MotionPushDto, t: TFunction): string {
     case "pushCancelled":
       return t("DeviceDetail_Motion_pushCancelled");
     case "pushValidationFailed":
-      return t("DeviceDetail_Motion_pushValidationFailed", { detail: dto.errorDetail });
+      return t("DeviceDetail_Motion_pushValidationFailed", { detail: deviceErrorDetail(dto.errorDetail) });
     case "pushDeviceError":
-      return t("DeviceDetail_Motion_pushDeviceError", { detail: dto.errorDetail });
+      return t("DeviceDetail_Motion_pushDeviceError", { detail: deviceErrorDetail(dto.errorDetail) });
     default:
       return dto.statusMessage;
   }
@@ -45,7 +46,7 @@ export function pullResultText(dto: MotionPullDto, t: TFunction): string {
     case "pullGaveUp":
       return t("DeviceDetail_Motion_pullGaveUp");
     case "pullDeviceError":
-      return t("DeviceDetail_Motion_pullDeviceError", { detail: dto.errorDetail });
+      return t("DeviceDetail_Motion_pullDeviceError", { detail: deviceErrorDetail(dto.errorDetail) });
     default:
       return dto.statusMessage;
   }
@@ -61,7 +62,7 @@ export function listingStatusText(dto: MotionFileListingDto, t: TFunction): stri
     case "listingEmpty":
       return t("DeviceDetail_Motion_listingEmpty");
     case "listingFailed":
-      return t("DeviceDetail_Motion_listingFailed", { detail: dto.errorDetail });
+      return t("DeviceDetail_Motion_listingFailed", { detail: deviceErrorDetail(dto.errorDetail) });
     default:
       return dto.statusMessage;
   }

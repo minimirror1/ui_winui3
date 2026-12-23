@@ -19,10 +19,13 @@ const DEVICE = makeDevice({
   motionDataCount: 10,
 });
 
+const ANSWERED = { firmwareVersion: "2.0.1.5", commLibVersion: "1.0.0.0", deviceKind: 2 };
+
 /** Nothing queried yet — what the card shows before `useDeviceVersion`'s first answer. */
 const NO_VERSION: DeviceVersionState = {
   firmwareVersion: null,
-  protocolVersion: null,
+  commLibVersion: null,
+  deviceKind: null,
   error: null,
   isLoading: false,
   refresh: () => {},
@@ -35,52 +38,50 @@ describe("DeviceInfoCard", () => {
     expect(screen.getByText("0x0013A20012345678")).toBeInTheDocument();
   });
 
-  it("shows both version strings once the query has answered", () => {
-    render(
-      <DeviceInfoCard
-        device={DEVICE}
-        version={{ ...NO_VERSION, firmwareVersion: "1.0.0.0", protocolVersion: "1.1.17.0" }}
-      />,
-    );
-
-    expect(screen.getByText("펌웨어 버전")).toBeInTheDocument();
-    expect(screen.getByText("1.0.0.0")).toBeInTheDocument();
-    expect(screen.getByText("XBee 프로토콜 버전")).toBeInTheDocument();
-    expect(screen.getByText("1.1.17.0")).toBeInTheDocument();
-    expect(screen.queryByText("—")).not.toBeInTheDocument();
-  });
-
-  it("groups each version with its own label, apart from the other version", () => {
-    render(
-      <DeviceInfoCard
-        device={DEVICE}
-        version={{ ...NO_VERSION, firmwareVersion: "1.0.0.0", protocolVersion: "1.1.17.0" }}
-      />,
-    );
+  it("groups each version and the device kind with its own label", () => {
+    render(<DeviceInfoCard device={DEVICE} version={{ ...NO_VERSION, ...ANSWERED }} />);
 
     const firmware = screen.getByText("펌웨어 버전").parentElement!;
-    const protocol = screen.getByText("XBee 프로토콜 버전").parentElement!;
-    expect(firmware).toHaveTextContent(/^펌웨어 버전1\.0\.0\.0$/);
-    expect(protocol).toHaveTextContent(/^XBee 프로토콜 버전1\.1\.17\.0$/);
-    expect(protocol).toContainElement(screen.getByRole("button", { name: "버전 다시 조회" }));
+    const commLib = screen.getByText("통신 라이브러리 버전").parentElement!;
+    const kind = screen.getByText("장치 종류").parentElement!;
+    expect(firmware).toHaveTextContent(/^펌웨어 버전2\.0\.1\.5$/);
+    expect(commLib).toHaveTextContent(/^통신 라이브러리 버전1\.0\.0\.0$/);
+    expect(kind).toHaveTextContent(/^장치 종류VD 가상 장치$/);
+    expect(kind).toContainElement(screen.getByRole("button", { name: "버전 다시 조회" }));
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
     // Siblings under the card, so its `gap-6` separates them like the address.
-    expect(firmware.parentElement).toBe(protocol.parentElement);
+    expect(firmware.parentElement).toBe(commLib.parentElement);
+    expect(firmware.parentElement).toBe(kind.parentElement);
     expect(firmware.parentElement).toHaveClass("gap-6");
   });
 
+  it.each([
+    [1, "STM32 실제 장치"],
+    [2, "VD 가상 장치"],
+    [0, "알 수 없음 (0x00)"],
+    [0x7f, "알 수 없음 (0x7F)"],
+  ])("names device kind %i as %s", (deviceKind, text) => {
+    render(<DeviceInfoCard device={DEVICE} version={{ ...NO_VERSION, ...ANSWERED, deviceKind }} />);
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it("keeps the placeholder and puts the device's refusal in a tooltip", () => {
-    // A board that predates `CMD_GET_VERSION 0x07`. No invented version, no toast.
+    // A device without `CMD_GET_VERSION 0x07`. No invented version, no toast.
     render(
       <DeviceInfoCard
         device={DEVICE}
-        version={{ ...NO_VERSION, error: "Device did not recognize the command." }}
+        version={{ ...NO_VERSION, error: "Unsupported CMD 0x07 (GetVersion)." }}
       />,
     );
 
     const placeholders = screen.getAllByText("—");
-    expect(placeholders).toHaveLength(2);
+    expect(placeholders).toHaveLength(3);
     for (const placeholder of placeholders) {
-      expect(placeholder).toHaveAttribute("title", "Device did not recognize the command.");
+      expect(placeholder).toHaveAttribute(
+        "title",
+        "지원하지 않는 CMD입니다 (0x07). 장치의 통신 라이브러리 버전을 확인해 주십시오.",
+      );
     }
   });
 

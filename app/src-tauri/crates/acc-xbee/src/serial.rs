@@ -24,8 +24,8 @@ use acc_core::status;
 use acc_core::traffic::{TrafficDirection, TrafficTap};
 use acc_core::{Device, VirtualDeviceManager};
 use acc_protocol::deserializer::{
-    parse_get_motors_response, parse_motor_state_response, try_parse_pong_response,
-    try_parse_response_header,
+    parse_get_motors_response, parse_motor_state_response, parse_unsupported_response,
+    try_parse_pong_response, try_parse_response_header,
 };
 use acc_protocol::motors::{apply_patches, MotorState, MotorStatePatch};
 use acc_protocol::serializer::{
@@ -39,7 +39,7 @@ use acc_protocol::{
 
 use crate::blocking::run_blocking;
 use crate::clock::Clock;
-use crate::comm_log::{emit_exchange, CommScope, Outcome};
+use crate::comm_log::{emit_exchange, emit_unsupported, CommScope, Outcome};
 use crate::correlation::{
     command_from_packet, done_timeout_ms, session_timeout_ms, ResponseKey, SlidingDeadline,
 };
@@ -529,6 +529,10 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         };
 
         let response = self.send_binary_query(device_id, cmd, &packet).await?;
+        // An empty list would read as "no motors"; the refusal is the answer to report.
+        if let Some(refused_cmd) = response.as_deref().and_then(parse_unsupported_response) {
+            return Err(SerialError::Unsupported(refused_cmd));
+        }
         let Some(payload) = response.and_then(|data| ok_payload(&data, cmd)) else {
             return Ok(Vec::new());
         };
@@ -709,6 +713,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             if try_parse_response_header(&data).is_some() {
                 self.record_rx(&data);
             }
+            log_unmatched_refusal(&data);
         }
         Ok(())
     }
@@ -799,6 +804,8 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                             // window. The frame is dropped, not failed on and not counted as a
                             // response.
                             self.correlator.register(key);
+                        } else {
+                            log_unmatched_refusal(&data);
                         }
                     }
                     _ => {}
@@ -808,12 +815,27 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     }
 }
 
-/// How a response frame counts in the communication log: its status byte decides.
+/// Logs a `CMD_UNSUPPORTED` frame that answered no query — a refused fire-and-forget command, or a
+/// refusal that came back after its query gave up. Any other unmatched frame is dropped as before.
+fn log_unmatched_refusal(data: &[u8]) {
+    if let (Some(header), Some(refused_cmd)) = (
+        try_parse_response_header(data),
+        parse_unsupported_response(data),
+    ) {
+        emit_unsupported(header.src_id, refused_cmd);
+    }
+}
+
+/// How a response frame counts in the communication log: its status byte decides, except that a
+/// `CMD_UNSUPPORTED` frame is always [`Outcome::UnsupportedCmd`].
 ///
 /// A header that does not parse cannot happen on the radio path (the correlator matched on it)
 /// and would be a bug in the virtual device; it is reported as status `0xFF` rather than as a
 /// success.
 fn response_outcome(response: &ReceivedResponse, is_virtual: bool) -> Outcome {
+    if parse_unsupported_response(&response.data).is_some() {
+        return Outcome::UnsupportedCmd;
+    }
     match try_parse_response_header(&response.data) {
         Some(header) if header.status == ResponseStatus::Ok.as_u8() => {
             if is_virtual {

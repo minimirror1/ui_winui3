@@ -1,6 +1,7 @@
 //! Response correlation and the two timeouts from `SerialService`.
 
 use acc_link::fragment::{DONE_TIMEOUT_MS, FRAGMENT_TIMEOUT_MS, SESSION_TIMEOUT_MS};
+use acc_protocol::serializer::encode_unsupported_response;
 use acc_protocol::{BinaryCommand, BinaryErrorCode, ResponseHeader, ResponseStatus};
 use acc_xbee::correlation::{
     command_from_packet, done_timeout_ms, session_timeout_ms, QUERY_DONE_TIMEOUT_MS,
@@ -292,6 +293,54 @@ fn get_version_keeps_the_ordinary_query_send_and_done_bounds() {
         session_timeout_ms(BinaryCommand::GetVersion.as_u8()),
         SESSION_TIMEOUT_MS
     );
+}
+
+// ── `CMD_UNSUPPORTED` (`0xFD`): names the opcode, so it answers any command ────────
+
+#[test]
+fn an_unsupported_frame_completes_the_waiter_for_the_opcode_it_names() {
+    // Every byte, so `PING` (whose answer is normally `PONG`), the commands `CMD_ERROR` never
+    // completes and opcodes this build does not define are all covered.
+    for cmd in 0..=u8::MAX {
+        let mut correlator = ResponseCorrelator::new();
+        let key = ResponseKey::for_request(3, cmd);
+        assert!(correlator.register(key));
+
+        assert_eq!(
+            correlator.take_match(&encode_unsupported_response(3, 0, cmd)),
+            Some(key),
+            "0x{cmd:02X}"
+        );
+        assert_eq!(correlator.pending_count(), 0);
+    }
+}
+
+#[test]
+fn an_unsupported_frame_leaves_every_other_waiter_alone() {
+    let mut correlator = ResponseCorrelator::new();
+    let files = ResponseKey::for_request(1, BinaryCommand::GetFiles.as_u8());
+    let chunk = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
+    for key in [files, chunk] {
+        assert!(correlator.register(key));
+    }
+
+    // Another opcode, and another device.
+    let motion = BinaryCommand::MotionCtrl.as_u8();
+    assert_eq!(
+        correlator.take_match(&encode_unsupported_response(1, 0, motion)),
+        None
+    );
+    assert_eq!(
+        correlator.take_match(&encode_unsupported_response(2, 0, files.cmd)),
+        None
+    );
+    assert_eq!(correlator.pending_count(), 2);
+
+    assert_eq!(
+        correlator.take_match(&encode_unsupported_response(1, 0, files.cmd)),
+        Some(files)
+    );
+    assert!(correlator.is_pending(chunk));
 }
 
 #[test]

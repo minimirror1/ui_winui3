@@ -4,6 +4,7 @@ import { LOAD_DISCARD_COPY, useLeaveGuard } from "@/components/useLeaveGuard";
 import { Button } from "@/components/ui/button";
 import { TroubleshootLink } from "@/components/TroubleshootLink";
 import { Progress } from "@/components/ui/progress";
+import { deviceErrorDetail } from "@/ipc/backendErrors";
 import { cn } from "@/lib/cn";
 import { completedAtText, intToPaddedId } from "@/lib/format";
 import { OPS_LINKS, OPS_SEND_BLOCKED_LINKS } from "@/manual/troubleshootingLinks";
@@ -97,7 +98,7 @@ export function DeviceSendStatus() {
         {/* The device's answer in the UI language; its own words are the hover text. */}
         {deviceSendResult && (
           <p
-            title={deviceSendResult.message}
+            title={deviceErrorDetail(deviceSendResult.message)}
             className={cn(
               "flex items-center gap-1.5 text-xs",
               deviceSendResult.success ? "text-[var(--conn-success-fg)]" : "text-[var(--conn-critical)]",

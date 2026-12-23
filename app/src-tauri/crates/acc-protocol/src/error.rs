@@ -50,4 +50,15 @@ pub enum ProtocolError {
     /// `BinaryDeserializer.ParsePongResponse`.
     #[error("Invalid PONG payload.")]
     InvalidPongPayload,
+
+    /// A `CMD_GET_VERSION` answer that was not exactly
+    /// [`crate::device_version::DEVICE_VERSION_PAYLOAD_SIZE`] bytes. The frontend turns this
+    /// sentence into its own language (`app/src/ipc/backendErrors.ts`).
+    #[error("Invalid version payload: expected {expected} bytes, got {actual}.")]
+    InvalidVersionPayload {
+        /// The only length accepted.
+        expected: usize,
+        /// The length that arrived.
+        actual: usize,
+    },
 }

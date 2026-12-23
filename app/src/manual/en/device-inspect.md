@@ -5,7 +5,7 @@ section: operate
 order: 30
 parent: device-detail
 summary: See the status and position of each motor, and check the device address, firmware version and PING statistics.
-keywords: [inspect, motors#모터-그리드, polling#폴링, interval, motor position#모터-그리드, address#장치-정보, firmware version#장치-정보, protocol version#장치-정보, XBee, PING statistics#ping-통계, PING success rate#ping-통계, reset statistics#ping-통계]
+keywords: [inspect, motors#모터-그리드, polling#폴링, interval, motor position#모터-그리드, address#장치-정보, firmware version#장치-정보, communication library version#장치-정보, device kind#장치-정보, XBee, PING statistics#ping-통계, PING success rate#ping-통계, reset statistics#ping-통계]
 screens: [device/inspect]
 ---
 
@@ -56,15 +56,16 @@ A single line under the motor grid holds the device identification.
 
 - **Address** — the device's communication address (hexadecimal)
 - **Firmware version** — `0.0.0.0` format
-- **XBee protocol version** — `0.0.0.0` format
+- **Communication library version** — the version of the communication library in the device, `0.0.0.0` format
+- **Device kind** — **STM32 device** or **VD virtual device**; a kind the program does not know shows as **Unknown (0x..)**
 - ↻ button (**Refresh versions**) — asks for the versions again.
 
 The versions are read once when you open device detail. They are not polled again.
 If the device does not answer they show as **—**, and hovering over the value shows why.
-Older boards without this command always show **—**.
+Devices without this command always show **—**, with the reason **Unsupported CMD (0x07). …**.
 
 > [!SINCE 1.1.18]
-> The firmware version and the XBee protocol version are shown from 1.1.18.
+> The firmware version is shown from 1.1.18.
 
 ## PING statistics {#ping-통계}
 

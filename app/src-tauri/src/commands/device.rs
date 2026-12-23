@@ -268,18 +268,22 @@ fn card_status_str(status: DeviceCardStatus) -> &'static str {
     }
 }
 
-/// What `device_get_version` reports: the two four-part versions, or why there are none.
+/// What `device_get_version` reports: the device's two four-part versions and its kind, or why
+/// there are none.
 ///
-/// Both strings are `null` whenever the query did not produce a version — no answer, a refusal, a
-/// malformed payload — and `error` then carries the sentence to show. **A version is never
-/// invented**: a board that does not know `CMD_GET_VERSION` has to read as "unknown", not as
-/// `0.0.0.0`. See `docs/device-version.md` §4.
+/// The three are `null` together whenever the query did not produce a version — no answer, a
+/// refusal, a payload that is not 9 bytes — and `error` then carries the sentence to show. **A
+/// version is never invented**: a board that does not know `CMD_GET_VERSION` has to read as
+/// "unknown", not as `0.0.0.0`. See `docs/device-version.md` §4.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/ipc/DeviceVersionDto.ts")]
 pub struct DeviceVersionDto {
     pub firmware_version: Option<String>,
-    pub protocol_version: Option<String>,
+    pub comm_lib_version: Option<String>,
+    /// The raw kind byte: `1` a real STM32 board, `2` a VD virtual device. Any other value is a
+    /// kind this build does not know, shown as such.
+    pub device_kind: Option<u8>,
     pub error: Option<String>,
 }
 
@@ -996,15 +1000,15 @@ pub async fn device_get_motor_state(
     Ok(current.iter().map(MotorDto::from).collect())
 }
 
-/// `CMD_GET_VERSION` (`0x07`) — the device's firmware version and the version of the XBee
-/// communication library (`stm32_xbee_com`) it was built against.
+/// `CMD_GET_VERSION` (`0x07`) — the device's firmware version, the version of the communication
+/// library it runs, and whether it is a real board or a virtual device.
 ///
 /// Built, sent and parsed here with `acc_protocol`'s encoder/decoder over
 /// `SerialService::send_binary_query`, the same shape `commands/ops.rs` uses for
 /// GET_OPERATE_TIME — no dedicated `acc_xbee::SerialService` method, and no retry policy of its
-/// own: this is one ordinary query with the ordinary response timeout. A board that predates the
-/// opcode refuses with `ERR_UNKNOWN_CMD`, which the correlator folds onto this waiter
-/// (`acc_xbee::correlation`), so the refusal arrives instead of a timeout.
+/// own: this is one ordinary query with the ordinary response timeout. A board without the opcode
+/// refuses it, and the correlator hands that refusal to this waiter (`acc_xbee::correlation`), so
+/// it arrives instead of a timeout.
 #[tauri::command]
 pub async fn device_get_version(
     state: State<'_, AppState>,
@@ -1025,19 +1029,20 @@ pub(crate) async fn version(state: &AppState, device_id: i32) -> Result<DeviceVe
         .map_err(|err| note_link_error(state, &mut service, &err))
         .and_then(|response| firmware::try_ok_payload(response.as_deref()))
         .and_then(|payload| {
-            parse_get_version_response(&payload)
-                .ok_or_else(|| "Invalid version payload.".to_owned())
+            parse_get_version_response(&payload).map_err(|err| err.to_string())
         });
 
     Ok(match outcome {
         Ok(version) => DeviceVersionDto {
             firmware_version: Some(version.firmware.to_string()),
-            protocol_version: Some(version.protocol.to_string()),
+            comm_lib_version: Some(version.comm_lib.to_string()),
+            device_kind: Some(version.device_kind.as_u8()),
             error: None,
         },
         Err(message) => DeviceVersionDto {
             firmware_version: None,
-            protocol_version: None,
+            comm_lib_version: None,
+            device_kind: None,
             error: Some(message),
         },
     })

@@ -7,6 +7,17 @@
 
 use crate::proto::{BinaryCommand, BinaryErrorCode};
 
+/// The sentence for a `CMD_UNSUPPORTED` answer: the device does not implement opcode `cmd`.
+///
+/// `app/src/ipc/backendErrors.ts` and `acc-lan-web/mobile/app.js` recognise it by its
+/// `Unsupported CMD 0x..` start and show it in the UI language.
+pub fn unsupported_command(cmd: u8) -> String {
+    match BinaryCommand::from_u8(cmd) {
+        Some(known) => format!("Unsupported CMD 0x{cmd:02X} ({known})."),
+        None => format!("Unsupported CMD 0x{cmd:02X}."),
+    }
+}
+
 /// `Describe` — a readable sentence for a firmware error code.
 ///
 /// Both arguments are raw bytes because the device can report a code this build does not know;

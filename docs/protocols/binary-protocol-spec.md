@@ -28,7 +28,7 @@ PC (WinUI3, C#) ↔ STM32 (C) 양측 구현의 단일 기준 문서.
 | 방식 | 설명 |
 |------|------|
 | **PING 기반 협상** | PC가 연결 시 최초 PING을 보내고, 응답 여부 및 형식으로 binary/JSON을 판별한다. STM32가 binary PONG(`0x02 0x00 0x02 0x00 0x00 0x00`)을 반환하면 binary v1.0, JSON `{"cmd":"pong",...}`을 반환하면 legacy JSON으로 판단한다. |
-| **하위 호환** | 향후 v2.0이 필요할 경우, 현재 미사용 `cmd` 값 `0xFE`를 `CMD_VERSION_NEGOTIATE`로 예약한다. v2+ 장치는 이 명령에 응답하고, v1 장치는 `ERR_UNKNOWN_CMD`를 반환하여 자연스럽게 버전 분기된다. |
+| **하위 호환** | 향후 v2.0이 필요할 경우, 현재 미사용 `cmd` 값 `0xFE`를 `CMD_VERSION_NEGOTIATE`로 예약한다. v2+ 장치는 이 명령에 응답하고, v1 장치는 `CMD_UNSUPPORTED`(§4.11)를 반환하여 자연스럽게 버전 분기된다. |
 | **예약 값** | `cmd = 0xFE` — 향후 버전 협상용으로 예약. 현재 구현에서 사용 금지. |
 
 ### 2.1 요청 헤더 (Request Header) — 5 bytes
@@ -93,7 +93,7 @@ JSON                          → Binary
 "payload": {...}              → payload_len + payload bytes
 ```
 
-> **참고:** JSON에서 오류 응답은 `"cmd":"error"` 였으나, binary에서는 **원래 cmd를 유지**하고 `status` 필드로 오류를 표시한다. 알 수 없는 cmd 등 cmd 자체를 특정할 수 없는 경우에만 `cmd = 0xFF (ERROR)` 사용.
+> **참고:** JSON에서 오류 응답은 `"cmd":"error"` 였으나, binary에서는 **원래 cmd를 유지**하고 `status` 필드로 오류를 표시한다. cmd 자체를 특정할 수 없는 경우에만 `cmd = 0xFF (ERROR)`를 사용하고, 지원하지 않는 cmd에는 `cmd = 0xFD (UNSUPPORTED)`를 사용한다(§4.11).
 
 ---
 
@@ -103,7 +103,7 @@ JSON                          → Binary
 >
 > | Enum | 미지 값 수신 시 처리 |
 > |------|---------------------|
-> | **Command** | `status = STATUS_ERROR`, `error_code = ERR_UNKNOWN_CMD`로 응답. 패킷의 나머지 payload는 파싱하지 않는다. |
+> | **Command** | `CMD_UNSUPPORTED (0xFD)`에 받은 cmd 값을 실어 응답(§4.11). 패킷의 나머지 payload는 파싱하지 않는다. |
 > | **ResponseStatus** | 정의되지 않은 status 값은 `STATUS_ERROR`로 간주하고, payload를 `ErrorPayload`로 해석 시도한다. |
 > | **MotorType** | 알 수 없는 type 값은 UI에서 `"Unknown"` 으로 표시하고, 해당 모터의 나머지 필드는 정상 파싱한다. 에러 발생시키지 않음. |
 > | **MotorStatus** | MotorType과 동일. `"Unknown"` 상태로 표시. |
@@ -128,11 +128,12 @@ JSON                          → Binary
 | `0x21` | CMD_GET_FILE | `"get_file"` | REQ/RESP |
 | `0x22` | CMD_SAVE_FILE | `"save_file"` | REQ/RESP |
 | `0x23` | CMD_VERIFY_FILE | `"verify_file"` | REQ/RESP |
+| `0xFD` | CMD_UNSUPPORTED | (없음) | RESP only |
 | `0xFF` | CMD_ERROR | `"error"` | RESP only |
 
-> **`0x07` CMD_GET_VERSION 은 현재 `stm32_xbee_com` 에 아직 없다.** 펌웨어/통신 라이브러리 버전을
-> 4자리로 묻는 질의이고, 요청·응답 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에
-> 있다. 구형 보드는 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
+> **`0x07` CMD_GET_VERSION 과 `0xFD` CMD_UNSUPPORTED 는 현재 `stm32_xbee_com` 에 아직 없다.**
+> `0x07` 은 펌웨어 버전·통신 라이브러리 버전·장치 종류를 묻는 질의(응답 9바이트)이고, 요청·응답
+> 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에 있다. 지금 현장의 보드는 모르는 명령을 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
 
 > **예약 범위 (현재 사용 금지):**
 > - `0xE0~0xEF` — 향후 STM32→PC 비요청 이벤트(Push) 명령 블록 (§2.1 참조)
@@ -192,7 +193,7 @@ JSON                          → Binary
 |----|------|---------------------|
 | `0x00` | ERR_UNKNOWN | (기본/미분류) |
 | `0x01` | ERR_INVALID_INPUT | `"Invalid JSON"` |
-| `0x02` | ERR_UNKNOWN_CMD | `"Unknown command: ..."` |
+| `0x02` | ERR_UNKNOWN_CMD | `"Unknown command: ..."` — `CMD_UNSUPPORTED`(§4.11) 이전 보드만 보낸다. 새 통신 라이브러리는 보내지 않는다. |
 | `0x03` | ERR_INVALID_PARAM | `"Invalid path"` 등 |
 | `0x04` | ERR_FILE_NOT_FOUND | `"File not found"` |
 | `0x05` | ERR_MOTOR_NOT_FOUND | 모터 ID 없음 |
@@ -780,6 +781,54 @@ Offset  Size      Field      Type    비고
 
 ---
 
+### 4.11 UNSUPPORTED (0xFD) — 지원하지 않는 CMD
+
+장치의 통신 라이브러리가 구현하지 않은 cmd를 받았을 때의 응답이다. **거절한 cmd 값**을 싣기 때문에
+PC는 어느 명령이 거절됐는지 알고, 응답 타임아웃을 기다리지 않는다.
+
+응답 전용이며 프레임 길이는 항상 7바이트다.
+
+| 프레임 offset | 크기 | 필드 | 값 |
+|------|------|------|----|
+| 0 | 1 | `src_id` | 응답하는 장치 ID |
+| 1 | 1 | `tar_id` | 요청의 `src_id` (PC = `0x00`) |
+| 2 | 1 | `cmd` | `0xFD` (CMD_UNSUPPORTED) |
+| 3 | 1 | `status` | `0x01` (STATUS_ERROR) |
+| 4 | 2 | `payload_len` | `0x0001` LE → `01 00` |
+| 6 | 1 | `refused_cmd` | 거절한 요청의 `cmd` 바이트 그대로 |
+
+```
+요청 : 00 01 24 .. ..         (PC → 장치 1, READ_FILE_CHUNK)
+응답 : 01 00 FD 01 01 00 | 24 (장치 1은 0x24를 지원하지 않음)
+```
+
+**장치 규칙**
+
+- 구현하지 않은 cmd **전부**에 이 응답을 보낸다: 정의되지 않은 값, 예약된 값(`0xE0~0xEF`, `0xFE`),
+  이 통신 라이브러리 버전에 없는 명령, 그리고 요청으로 온 응답 전용 cmd(`0x02`, `0xFD`, `0xFF`).
+  침묵하거나 `ERR_UNKNOWN_CMD`로 답하지 않는다.
+- cmd를 먼저 확인한다. `payload_len`이 실제 길이와 달라도 cmd를 지원하지 않으면 이 응답을 보낸다.
+  지원하는 cmd의 길이가 틀리면 전처럼 `ERR_INVALID_INPUT`이다.
+- 요청 헤더(5바이트)보다 짧은 프레임은 cmd와 주소를 믿을 수 없으므로 **응답하지 않는다**.
+- 지원하는 cmd의 payload가 잘못된 경우는 이 응답이 아니라 `ERROR`(§4.10)다.
+
+**PC 규칙**
+
+- `cmd = 0xFD`만으로 판정한다(`status`는 보지 않는다). `payload_len`은 정확히 1이어야 하고, 아니면
+  잘못된 프레임으로 보고 어떤 요청에도 잇지 않는다.
+- `(src_id, refused_cmd)`로 대기 중인 요청을 찾아 끝낸다. 모든 명령에 똑같이 적용한다. 다른 명령을
+  기다리는 요청은 끝내지 않는다.
+- 재전송하지 않는다. 화면에는 "지원하지 않는 CMD" / "Unsupported CMD" / "不支持的 CMD"와 cmd 값을
+  보여 준다. 응답을 기다리지 않는 명령(MOVE, MOTION_CTRL, POWER_CTRL, ERROR_CLEAR)의 거절은 통신 로그와
+  시리얼 모니터에 남는다.
+
+**왜 `CMD_ERROR`의 오류 코드가 아닌가.** `CMD_ERROR` 프레임(`cmd = 0xFF`)의 payload는
+`[error_code][msg_len][message]`이고 원래 cmd를 싣는 자리가 없다. 그래서 PC는 `ERR_UNKNOWN_CMD`를 받아도
+어느 요청의 답인지 알 수 없었다. 별도 cmd로 두면 기존 `ErrorPayload`를 바꾸지 않고도 뜻이 하나로
+정해진다.
+
+---
+
 ## 5. JSON ↔ Binary 필드 매핑 총괄표
 
 | JSON 필드 | JSON 타입 | Binary 필드 | Binary 타입 | 위치 | 변환 규칙 |
@@ -892,6 +941,18 @@ typedef struct {
     uint8_t msg_len;
     /* followed by msg_len bytes of UTF-8 message */
 } ErrorPayload;             /* 2 + msg_len bytes */
+
+/* ── GET_VERSION Response Payload ── */
+typedef struct {
+    uint8_t fw_version[4];   /* major, minor, patch, build */
+    uint8_t lib_version[4];  /* major, minor, patch, build */
+    uint8_t device_kind;     /* 0x01=STM32, 0x02=VD */
+} GetVersionRespPayload;     /* 9 bytes, exact */
+
+/* ── UNSUPPORTED Payload ── */
+typedef struct {
+    uint8_t refused_cmd;     /* cmd byte of the refused request */
+} UnsupportedPayload;        /* 1 byte */
 
 #pragma pack(pop)
 ```
@@ -1180,6 +1241,42 @@ Payload:
   message    = "File not found" (UTF-8)
 ```
 
+### A.4 지원하지 않는 CMD 응답
+
+```
+Hex:  01 00 FD 01 01 00
+      24
+
+RespHeader:
+  src_id     = 0x01 (장치 1)
+  tar_id     = 0x00 (PC)
+  cmd        = 0xFD (UNSUPPORTED)
+  status     = 0x01 (ERROR)
+  payload_len= 0x0001 (1, LE)
+
+Payload:
+  refused_cmd= 0x24 (READ_FILE_CHUNK)
+```
+
+### A.5 get_version 응답 (VD)
+
+```
+Hex:  01 00 07 00 09 00
+      01 00 00 00  01 00 00 00  02
+
+RespHeader:
+  src_id     = 0x01 (장치 1)
+  tar_id     = 0x00 (PC)
+  cmd        = 0x07 (GET_VERSION)
+  status     = 0x00 (OK)
+  payload_len= 0x0009 (9, LE)
+
+Payload:
+  fw_version = 1.0.0.0
+  lib_version= 1.0.0.0
+  device_kind= 0x02 (VD)
+```
+
 ---
 
 ## Appendix B: 변경 이력
@@ -1189,3 +1286,4 @@ Payload:
 | v1.0 | 2026-04-14 | 초안 작성 — JSON→Binary 전체 프로토콜 사양 |
 | v1.0r1 | 2026-04-14 | 1차 수정 — Hex dump 오류 정정, C# 타입명 수정, ErrorCode 위치 재배치, 누락 struct 추가 |
 | v1.0r2 | 2026-04-14 | 2차 수정 — 프로토콜 버전 협상(§2.0), 통신 방향 모델(§2.1), 미지 Enum 처리 규칙(§3), ARM unaligned access 주의사항(§6), msg_len 범위 정정(§4.10), 매핑표 변환 규칙 보완(§5), 예약 cmd 범위 명시(§3.1) |
+| v1.0r3 | 2026-12-24 | 통신 라이브러리 1.0.0 기준 — `CMD_GET_VERSION` 응답을 9바이트(펌웨어·통신 라이브러리·장치 종류)로 확정, `CMD_UNSUPPORTED (0xFD)` 추가(§4.11). 이전 8바이트 버전 응답과는 호환하지 않음 |

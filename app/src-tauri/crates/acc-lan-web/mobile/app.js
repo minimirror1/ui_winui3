@@ -95,6 +95,16 @@
     if (!response.ok) { if (response.status === 401 && session && path !== "/auth/login") end(t("session.expired")); throw { status: response.status, ...data }; }
     return data;
   }
+  /** The device's own error text; an unsupported CMD or a wrong-length version answer in the page's language. */
+  function deviceErrorText(detail) {
+    const cmd = /^Unsupported CMD (0x[0-9A-F]{2})/.exec(detail || "");
+    if (cmd) return ta("error.unsupportedCmd", { cmd: cmd[1] });
+    const size = /^Invalid version payload: expected (\d+) bytes, got (\d+)\.$/.exec(detail || "");
+    if (size) return ta("error.versionSize", { expected: size[1], actual: size[2] });
+    return detail || "";
+  }
+  /** The device-kind byte of a version answer (docs/device-version.md). */
+  const deviceKind = kind => kind === 1 ? ta("inspect.kindStm32") : kind === 2 ? ta("inspect.kindVirtual") : ta("inspect.kindUnknown", { code: "0x" + kind.toString(16).toUpperCase().padStart(2, "0") });
   /** One sentence for a failed request, from the server's stable error code. */
   function errText(e) {
     switch (e?.error) {
@@ -105,7 +115,7 @@
       case "noDevices": return ta("error.noDevices");
       case "holdRequired": return ta("power.hold");
       case "relayLocked": return ta("power.locked");
-      case "deviceError": return ta("error.deviceDetail", { detail: e.detail || "" });
+      case "deviceError": return ta("error.deviceDetail", { detail: deviceErrorText(e.detail) });
       case "badPath": case "badName": return ta("files.err.badName");
       case "tooLarge": return ta("files.err.tooLarge");
       case "empty": return ta("files.err.empty");
@@ -246,7 +256,7 @@
   }
   function inspectView(r) {
     const v = r.version || {};
-    const rows = [[ta("inspect.ping"), r.device ? ta("inspect.pingValue", { ms: r.pingMs }) : ta("inspect.noAnswer")], [ta("inspect.firmware"), v.firmwareVersion || v.error || "—"], [ta("inspect.protocol"), v.protocolVersion || "—"]];
+    const rows = [[ta("inspect.ping"), r.device ? ta("inspect.pingValue", { ms: r.pingMs }) : ta("inspect.noAnswer")], [ta("inspect.firmware"), v.firmwareVersion || deviceErrorText(v.error) || "—"], [ta("inspect.commLib"), v.commLibVersion || "—"], [ta("inspect.kind"), v.deviceKind == null ? "—" : deviceKind(v.deviceKind)]];
     const motors = r.motorsError ? `<p class="note danger">${esc(ta("inspect.motorsError"))}</p>` : `<h3>${esc(ta("inspect.motors", { count: (r.motors || []).length }))}</h3><ul class="flist">${(r.motors || []).map(m => `<li><span class="fn">${esc(ta("inspect.motorRow", { id: m.displayId || m.id, type: m.motorType || "", status: m.isError ? ta("inspect.motorError") : m.status || "", position: Math.round(m.position ?? 0) }))}</span></li>`).join("")}</ul>`;
     return `<div class="kv">${rows.map(([k, val]) => `<div class="admin-row"><span>${esc(k)}</span><b>${esc(val)}</b></div>`).join("")}</div>${motors}`;
   }
@@ -486,7 +496,7 @@
     try {
       const r = await api(filePath(e.path), "PUT", { content: draftText, expectedHash: e.hash });
       if (r.saved) { toast(ta("files.saved", { path: e.path }), "ok"); await openFile(e.path); }
-      else toast(ta("files.saveFailed", { detail: r.detail || r.outcome || "" }), "error");
+      else toast(ta("files.saveFailed", { detail: deviceErrorText(r.detail) || r.outcome || "" }), "error");
     } catch (err) {
       if (err.error === "conflict") { if (await ask(ta("files.conflict"), ta("files.reread"))) await openFile(e.path); }
       else if (err.error === "saveBlocked") { toast(ta("files.blocked"), "error"); await openFile(e.path); }

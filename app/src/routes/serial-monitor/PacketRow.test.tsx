@@ -36,6 +36,18 @@ function entry(
 }
 
 describe("PacketRow", () => {
+  it("names a CMD_UNSUPPORTED answer in the UI language, with the refused opcode", () => {
+    render(
+      <PacketRow
+        entry={entry({ direction: "rx" }, { command: "Unsupported(0x24)", status: "Error", isResponse: true })}
+        selected={false}
+        onSelect={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("지원하지 않는 CMD (0x24)")).toBeInTheDocument();
+  });
+
   it("lays the decoded fields out as columns, keeps the summary line as tooltip, and reports its seq", () => {
     const onSelect = vi.fn();
     render(<PacketRow entry={entry({}, {})} selected={false} onSelect={onSelect} />);

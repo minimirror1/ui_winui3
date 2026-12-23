@@ -3,7 +3,9 @@
 //! STM32 → PC 방향 응답 디코딩. 부분/절단 응답을 던지지 않고 흘려보내는 C# 동작을 유지한다 —
 //! 장치는 잘린 프레임에도 `BIN_STATUS_OK` 를 붙여 보내므로 파서가 관대해야 한다.
 
-use crate::device_version::{DeviceVersion, VersionQuad, DEVICE_VERSION_PAYLOAD_SIZE};
+use crate::device_version::{
+    DeviceKind, DeviceVersion, VersionQuad, DEVICE_VERSION_PAYLOAD_SIZE,
+};
 use crate::error::ProtocolError;
 use crate::motion::READ_CHUNK_FLAG_EOF;
 use crate::motors::MotorStatePatch;
@@ -11,8 +13,9 @@ use crate::operating_hours::{
     decode_day_of_week, OperatingHoursDay, OperatingHoursDeviceSchedule,
 };
 use crate::proto::{
-    BinaryErrorCode, PongStatus, PowerStatus, RequestHeader, ResponseHeader,
+    BinaryCommand, BinaryErrorCode, PongStatus, PowerStatus, RequestHeader, ResponseHeader,
     OPERATING_HOURS_PAYLOAD_SIZE, PONG_PAYLOAD_SIZE, REQUEST_HEADER_SIZE, RESPONSE_HEADER_SIZE,
+    UNSUPPORTED_PAYLOAD_SIZE,
 };
 use crate::wire::{read_i16_le, read_u16_le, read_u32_le};
 
@@ -96,21 +99,40 @@ fn decode_error_status(payload: &[u8]) -> bool {
 
 // ── 0x07 CMD_GET_VERSION 응답 ─────────────────────────────────────────
 
-/// `CMD_GET_VERSION` 응답 — 펌웨어 버전과 XBee 프로토콜(통신 라이브러리) 버전.
+/// `CMD_GET_VERSION` 응답 — 펌웨어 버전, 통신 라이브러리 버전, 장치 종류.
 ///
-/// [`DEVICE_VERSION_PAYLOAD_SIZE`] 보다 짧으면 `None`: 두 버전 중 하나를 0 으로 꾸며서
-/// 돌려주면 "버전을 모른다" 와 "버전이 0.0.0.0 이다" 를 구분할 수 없다. 반대로 8바이트를 넘는
-/// 뒷부분은 **무시한다** — 그 자리는 예약이고, 모르는 필드 때문에 아는 두 버전을 버릴 이유가
-/// 없다. See docs/device-version.md §3.
-pub fn parse_get_version_response(payload: &[u8]) -> Option<DeviceVersion> {
-    if payload.len() < DEVICE_VERSION_PAYLOAD_SIZE {
-        return None;
-    }
+/// 길이는 정확히 [`DEVICE_VERSION_PAYLOAD_SIZE`] 여야 한다. 짧거나 긴 응답은 다른 형식이므로
+/// 앞부분만 읽어 버전을 꾸며 내지 않고 오류로 돌려준다. 모르는 장치 종류 바이트는 오류가
+/// 아니다([`DeviceKind::Unknown`]). See docs/device-version.md §3.
+pub fn parse_get_version_response(payload: &[u8]) -> Result<DeviceVersion, ProtocolError> {
+    let payload: &[u8; DEVICE_VERSION_PAYLOAD_SIZE] =
+        payload
+            .try_into()
+            .map_err(|_| ProtocolError::InvalidVersionPayload {
+                expected: DEVICE_VERSION_PAYLOAD_SIZE,
+                actual: payload.len(),
+            })?;
 
-    Some(DeviceVersion {
+    Ok(DeviceVersion {
         firmware: VersionQuad::new(payload[0], payload[1], payload[2], payload[3]),
-        protocol: VersionQuad::new(payload[4], payload[5], payload[6], payload[7]),
+        comm_lib: VersionQuad::new(payload[4], payload[5], payload[6], payload[7]),
+        device_kind: DeviceKind::from_u8(payload[8]),
     })
+}
+
+// ── 0xFD CMD_UNSUPPORTED 응답 ─────────────────────────────────────────
+
+/// 장치가 "지원하지 않는 CMD" 로 거절한 opcode. **응답 프레임 전체**를 받는다.
+///
+/// `CMD_UNSUPPORTED` 가 아니거나 payload 가 정확히 1바이트가 아니면 `None`. status 는 보지
+/// 않는다 — 명령 바이트만으로 뜻이 정해진다.
+pub fn parse_unsupported_response(frame: &[u8]) -> Option<u8> {
+    let header = try_parse_response_header(frame)?;
+    let payload = &frame[RESPONSE_HEADER_SIZE..];
+    (header.cmd == BinaryCommand::Unsupported.as_u8()
+        && usize::from(header.payload_len) == UNSUPPORTED_PAYLOAD_SIZE
+        && payload.len() == UNSUPPORTED_PAYLOAD_SIZE)
+        .then(|| payload[0])
 }
 
 // ── §4.5 GET_MOTOR_STATE 응답 ─────────────────────────────────────────

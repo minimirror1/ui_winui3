@@ -379,9 +379,9 @@ pub trait Host: Send + Sync + 'static {
 
     // ── Admin. Every one runs the same Rust code path as the PC's command of that name. ──
 
-    /// 점검: re-ping, firmware version and motors (`device_ping`, `device_get_version`,
-    /// `device_get_motors`): `{device, pingMs, version: {firmwareVersion, protocolVersion, error},
-    /// motors: MotorDto[], motorsError}`.
+    /// 점검: re-ping, versions and motors (`device_ping`, `device_get_version`,
+    /// `device_get_motors`): `{device, pingMs, version: {firmwareVersion, commLibVersion,
+    /// deviceKind, error}, motors: MotorDto[], motorsError}`.
     fn inspect(&self, device_id: i32) -> BoxFuture<'_, Result<Value, CommandError>>;
     /// `device_relay_unlock` (`Some(true)`) / `device_relay_lock` (`Some(false)`); `None` reads.
     fn relay(&self, device_id: i32, unlock: Option<bool>, actor: Actor) -> RelayView;

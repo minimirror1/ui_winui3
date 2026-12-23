@@ -775,8 +775,8 @@ Messages shown:
 ### Probable cause {#모션-장치-오류-원인}
 
 - The device returned an error or sent a response that could not be understood.
-- `Device did not recognize the command.` means that device's firmware has no chunked-transfer commands
-  (currently true of every real board).
+- `Device did not recognize the command.` or **Unsupported CMD (0x..). …** means that device's firmware has
+  no chunked-transfer commands (currently true of every real board).
 - **Receive failed** also appears when a received chunk arrives at the wrong position or the file being received exceeds 2 MB.
 
 ### Checkpoints {#모션-장치-오류-점검}
@@ -1180,14 +1180,14 @@ It is not something that can be fixed on the PC.
 
 ## Version lookup failed {#버전-조회-실패}
 
-This is when **Firmware version** · **XBee protocol version** near the bottom of the **Inspect** tab in device detail show **—**.
+This is when **Firmware version** · **Communication library version** · **Device kind** near the bottom of the **Inspect** tab in device detail show **—**.
 → [Device information](manual:device-inspect#장치-정보)
 
 ### Probable cause {#버전-조회-실패-원인}
 
 - The firmware does not support the version lookup command. The current real board firmware does not
   include it, so **—** is expected on real devices.
-- The device did not answer, or the answer was too short or malformed. The lookup is done only once, when the detail opens.
+- The device did not answer, or the answer was not 9 bytes long. The lookup is done only once, when the detail opens.
 - In virtual mode it is always **—**.
 - If the value is `0.0.0.0`, the device really reported that value. The program never fills in an unknown
   version as `0.0.0.0` (unknown shows as **—**). Most likely it is a default the firmware never set.
@@ -1195,6 +1195,7 @@ This is when **Firmware version** · **XBee protocol version** near the bottom o
 ### Checkpoints {#버전-조회-실패-점검}
 
 - Hover over **—** to see the reason (for example `No response from device.`).
+- **Unsupported CMD (0x07). …** means the device answered that it has no version lookup command.
 
 ### Resolution {#버전-조회-실패-해결}
 
