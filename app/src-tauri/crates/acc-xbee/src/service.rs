@@ -13,6 +13,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use acc_core::traffic::TrafficTap;
 use acc_link::receiver::DropReason;
@@ -118,6 +119,8 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     device_addresses: HashMap<u8, u64>,
     /// `tar_id` of the request whose TX session is live.
     tx_target: Option<u8>,
+    /// When the local radio last failed to answer [`XBeeService::local_radio_lost`].
+    missed_probe: Option<Instant>,
     last_cleanup_ms: Millis,
     connected: bool,
 }
@@ -150,6 +153,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             last_tx_fragment: None,
             device_addresses: HashMap::new(),
             tx_target: None,
+            missed_probe: None,
             last_cleanup_ms,
             connected: true,
         }
@@ -168,14 +172,56 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     /// partial frame, and read the module's own address.
     ///
     /// Returns the address, which is 0 when `SH`/`SL` could not be read — the "check `AP=2`"
-    /// case C# reports by logging and carrying on.
+    /// case C# reports by logging and carrying on. It is read a second time before that, and
+    /// still not a failure: the radio may only be failing the AT reads.
     pub fn initialize(&mut self) -> Result<u64, SerialError> {
         self.transport.clear_buffers()?;
         self.transport.reset();
         self.sessions.clear_all_sessions();
         self.connected = true;
-        self.transport
-            .read_address64(std::time::Duration::from_millis(AT_COMMAND_TIMEOUT_MS))
+        self.missed_probe = None;
+        let timeout = Duration::from_millis(AT_COMMAND_TIMEOUT_MS);
+        let mut address = self.transport.read_address64(timeout)?;
+        if address == 0 {
+            address = self.transport.read_address64(timeout)?;
+        }
+        if address == 0 {
+            tracing::warn!(
+                target: "acc::comm",
+                "local XBee did not report its address; check the port, the baud rate and AP=2"
+            );
+        }
+        Ok(address)
+    }
+
+    /// For a caller whose requests since `since` no device answered: whether the local radio
+    /// itself has stopped answering. Devices being off cannot cause that, as the radio reports a
+    /// TX Status for every request it puts on the air and answers its own AT commands.
+    ///
+    /// When nothing at all has come from the radio since `since`, it is asked for `SH`. `true`
+    /// on the second such silence with nothing heard between the two.
+    pub fn local_radio_lost(&mut self, since: Instant) -> Result<bool, SerialError> {
+        if !self.transport.heard_since(since) {
+            let timeout = Duration::from_millis(AT_COMMAND_TIMEOUT_MS);
+            self.transport.send_at_command(*b"SH", None, timeout)?;
+            // Route what else arrived during the wait now: left in the transport, it would get
+            // past `discard_stale_messages` and could pass for the next request's response.
+            if self.transport.has_queued_events() {
+                let mut events = Vec::new();
+                self.pump_once(&mut events)?;
+                self.pending.extend(events);
+            }
+        }
+        if self.transport.heard_since(since) {
+            return Ok(false);
+        }
+
+        let again = self
+            .missed_probe
+            .is_some_and(|at| !self.transport.heard_since(at));
+        self.missed_probe = Some(Instant::now());
+        tracing::warn!(target: "acc::comm", again, "local XBee did not answer");
+        Ok(again)
     }
 
     /// `IsConnected`.
@@ -495,9 +541,9 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     tracing::warn!(?err, "link: frame parse error");
                     events.push(ServiceEvent::ParseError(err));
                 }
-                // Nothing in this service awaits a TX Status or an AT response outside
-                // `initialize`, so there is none to correlate — the C# dictionary lookup misses
-                // in exactly the same way.
+                // Nothing here awaits a TX Status or an AT response: the AT reads in
+                // `initialize` and `local_radio_lost` wait inside the transport. So there is
+                // none to correlate — the C# dictionary lookup misses in exactly the same way.
                 DeviceEvent::TxStatus(_) | DeviceEvent::AtResponse(_) => {}
             }
         }

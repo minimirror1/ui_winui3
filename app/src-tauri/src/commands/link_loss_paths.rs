@@ -9,7 +9,7 @@ pub(crate) mod tests {
     use std::pin::Pin;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use acc_backend::sse::PowerCommandSink;
     use acc_core::date_override::SetOutcome;
@@ -21,6 +21,7 @@ pub(crate) mod tests {
     use acc_protocol::{BinaryCommand, BinaryPowerAction, HOST_ID};
     use acc_xbee::port::SerialLink;
     use acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS;
+    use acc_xbee::status_poll::PingResult;
     use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
     use tauri::test::{mock_app, MockRuntime};
     use tauri::Manager;
@@ -54,6 +55,8 @@ pub(crate) mod tests {
         local: PeerLink,
         unplug_on: Option<u8>,
         unplugged: Arc<AtomicBool>,
+        /// The local radio hangs while its adapter stays up: writes succeed, nothing comes back.
+        hung: Arc<AtomicBool>,
     }
 
     impl Radio {
@@ -77,6 +80,9 @@ pub(crate) mod tests {
                 }
             }
             self.check(SerialError::Write)?;
+            if self.hung.load(Ordering::SeqCst) {
+                return Ok(());
+            }
             match request {
                 Some(_) => Ok(()),
                 None => self.local.write_frame(data),
@@ -85,7 +91,11 @@ pub(crate) mod tests {
 
         fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
             self.check(SerialError::Read)?;
-            let len = self.local.read_chunk(buf)?;
+            let len = if self.hung.load(Ordering::SeqCst) {
+                0
+            } else {
+                self.local.read_chunk(buf)?
+            };
             if len == 0 {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -105,6 +115,7 @@ pub(crate) mod tests {
     pub(crate) struct Rig {
         app: tauri::App<MockRuntime>,
         events: broadcast::Receiver<HostEvent>,
+        hung: Arc<AtomicBool>,
         _dir: tempfile::TempDir,
     }
 
@@ -114,7 +125,9 @@ pub(crate) mod tests {
             let dir = tempfile::tempdir().expect("a temp dir");
             let state = AppState::new(dir.path().to_path_buf());
             let unplugged = Arc::new(AtomicBool::new(false));
+            let hung = Arc::new(AtomicBool::new(false));
             let radio = Radio {
+                hung: Arc::clone(&hung),
                 local: PeerLink::new(ManualClock::new()),
                 unplug_on: match unplug {
                     Unplug::On(command) => Some(command.as_u8()),
@@ -149,8 +162,18 @@ pub(crate) mod tests {
             Self {
                 app,
                 events,
+                hung,
                 _dir: dir,
             }
+        }
+
+        /// One status sweep over [`DEVICE`], which is off, and what the poll does after it.
+        async fn silent_sweep(&self) {
+            let state = self.state();
+            let since = Instant::now();
+            let pinged = crate::polling::poll_status_ping(&state, DEVICE as u8).await;
+            assert!(matches!(pinged, Ok(PingResult::NoReply)), "{pinged:?}");
+            crate::polling::check_local_radio(&state, since).await;
         }
 
         pub(crate) fn state(&self) -> tauri::State<'_, AppState> {
@@ -351,6 +374,57 @@ pub(crate) mod tests {
     #[test]
     fn a_silent_device_on_any_path_keeps_the_session() {
         assert_silence_keeps_the_session(&PATHS, boxed);
+    }
+
+    /// SC-09: no port error ever comes from a radio that has hung.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_local_radio_that_stops_answering_is_a_lost_link_on_the_second_sweep() {
+        let mut rig = Rig::new(Unplug::Never).await;
+        rig.hung.store(true, Ordering::SeqCst);
+
+        rig.silent_sweep().await;
+        rig.assert_still_connected().await;
+
+        rig.silent_sweep().await;
+        assert!(rig.link_was_lost().await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn devices_that_are_off_behind_a_live_radio_keep_the_session() {
+        let mut rig = Rig::new(Unplug::Never).await;
+
+        for _ in 0..3 {
+            rig.silent_sweep().await;
+        }
+
+        rig.assert_still_connected().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_the_local_radio_probe_closes_the_session() {
+        let mut rig = Rig::new(Unplug::Now).await;
+
+        crate::polling::check_local_radio(&rig.state(), Instant::now()).await;
+
+        assert!(rig.link_was_lost().await);
+    }
+
+    #[tokio::test]
+    async fn virtual_mode_is_never_given_up_on() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let state = AppState::new(dir.path().to_path_buf());
+        {
+            let mut serial = state.serial.lock().unwrap();
+            serial.virtual_mode = true;
+            serial.connected = true;
+        }
+
+        for _ in 0..3 {
+            crate::polling::check_local_radio(&state, Instant::now()).await;
+        }
+
+        assert!(state.serial.lock().unwrap().connected);
+        assert!(state.live_serial.lock().await.service().is_some());
     }
 
     /// The server's power command goes out, and the cable comes out during the confirming PING.

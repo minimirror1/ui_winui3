@@ -7,6 +7,7 @@
 //! [`DeviceEvent`] values. [`crate::transport::XBeeTransport`] bolts this onto a real port.
 
 use std::collections::HashSet;
+use std::time::Instant;
 
 use crate::builder::{BuiltFrame, FrameBuilder};
 use crate::frame::{
@@ -36,6 +37,8 @@ pub struct XBeeDevice {
     parser: FrameParser,
     pending_tx_status: HashSet<u8>,
     pending_at_response: HashSet<u8>,
+    /// When the module last sent a frame of any kind.
+    last_module_frame: Option<Instant>,
 }
 
 impl Default for XBeeDevice {
@@ -53,7 +56,15 @@ impl XBeeDevice {
             parser: FrameParser::new(),
             pending_tx_status: HashSet::new(),
             pending_at_response: HashSet::new(),
+            last_module_frame: None,
         }
+    }
+
+    /// Whether the module has sent a frame since `since`: a TX Status, received data, an AT
+    /// Command Response, anything.
+    #[must_use]
+    pub fn heard_since(&self, since: Instant) -> bool {
+        self.last_module_frame.is_some_and(|at| at >= since)
     }
 
     /// `SendDataAsync`'s framing half: build the TX Request and record its frame id so the
@@ -108,24 +119,32 @@ impl XBeeDevice {
         for event in self.parser.process_bytes(data) {
             match event {
                 ParseEvent::Error(err) => events.push(DeviceEvent::ParseError(err)),
-                ParseEvent::Frame(frame) => match frame.payload {
-                    FramePayload::RxPacket(rx) => events.push(DeviceEvent::RxPacket(rx)),
-                    FramePayload::ExplicitRx(explicit) => {
-                        events.push(DeviceEvent::RxPacket(explicit.to_rx_packet()));
+                ParseEvent::Frame(frame) => {
+                    // What a module sends has the top bit of its type set, so an echo of what
+                    // was written to the port does not count.
+                    if frame.frame_type >= 0x80 {
+                        self.last_module_frame = Some(Instant::now());
                     }
-                    FramePayload::TxStatus(status) => {
-                        if self.pending_tx_status.remove(&status.frame_id) {
-                            events.push(DeviceEvent::TxStatus(status));
+                    match frame.payload {
+                        FramePayload::RxPacket(rx) => events.push(DeviceEvent::RxPacket(rx)),
+                        FramePayload::ExplicitRx(explicit) => {
+                            events.push(DeviceEvent::RxPacket(explicit.to_rx_packet()));
                         }
-                    }
-                    FramePayload::AtResponse(response) => {
-                        if self.pending_at_response.remove(&response.frame_id) {
-                            events.push(DeviceEvent::AtResponse(response));
+                        FramePayload::TxStatus(status) => {
+                            if self.pending_tx_status.remove(&status.frame_id) {
+                                events.push(DeviceEvent::TxStatus(status));
+                            }
                         }
+                        FramePayload::AtResponse(response) => {
+                            if self.pending_at_response.remove(&response.frame_id) {
+                                events.push(DeviceEvent::AtResponse(response));
+                            }
+                        }
+                        // Unhandled frame type, or a body too short to decode: C# raises no
+                        // event.
+                        FramePayload::None => {}
                     }
-                    // Unhandled frame type, or a body too short to decode: C# raises no event.
-                    FramePayload::None => {}
-                },
+                }
             }
         }
 

@@ -131,7 +131,10 @@ impl<L: SerialLink> XBeeTransport<L> {
         let frame_id = built.frame_id;
 
         let result = self.write_then_wait(&built.bytes, timeout, |event| match event {
-            DeviceEvent::AtResponse(response) if response.frame_id == frame_id => {
+            // Frame ids wrap, so a response to a much earlier command can carry this one.
+            DeviceEvent::AtResponse(response)
+                if response.frame_id == frame_id && response.command == command =>
+            {
                 Some(response.clone())
             }
             _ => None,
@@ -139,6 +142,19 @@ impl<L: SerialLink> XBeeTransport<L> {
 
         self.device.forget_at_response(frame_id);
         result
+    }
+
+    /// [`XBeeDevice::heard_since`].
+    #[must_use]
+    pub fn heard_since(&self, since: Instant) -> bool {
+        self.device.heard_since(since)
+    }
+
+    /// Whether events set aside by a wait are still to be handed out by
+    /// [`XBeeTransport::poll`].
+    #[must_use]
+    pub fn has_queued_events(&self) -> bool {
+        !self.queued.is_empty()
     }
 
     /// `ReadAddress64Async` — `SH << 32 | SL`.

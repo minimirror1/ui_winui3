@@ -18,6 +18,7 @@
 //!   `README.md`.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use acc_core::status;
 use acc_core::traffic::{TrafficDirection, TrafficTap};
@@ -292,6 +293,15 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
 
         self.xbee.initialize()?;
         Ok(())
+    }
+
+    /// [`XBeeService::local_radio_lost`], for a status sweep begun at `since` that no device
+    /// answered. Virtual mode has no radio to ask.
+    pub async fn local_radio_lost(&mut self, since: Instant) -> Result<bool, SerialError> {
+        if self.config.virtual_mode || !self.is_connected() {
+            return Ok(false);
+        }
+        run_blocking(|| self.xbee.local_radio_lost(since))
     }
 
     /// `Disconnect`.

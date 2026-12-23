@@ -180,6 +180,8 @@ crate.
   `7D 5E` is still a data byte.
 - **`ReadAddress64Async` returns 0 rather than failing.** A missing or short `SH`/`SL` leaves
   `address64()` at 0, which is the "check `AP=2`" case; `SL` is not sent when `SH` fails.
+  Unlike C#, `XBeeService::initialize` then reads it once more before warning, and
+  `XBeeService::local_radio_lost` later notices a radio that has stopped answering altogether.
 - **`LongTimeoutCommands` is dead.** `SerialService` declares the set but `GetSessionTimeoutMs`
   never reads it, so `SAVE_FILE` and friends get the same 30 s send budget as any other
   non-`PING` command.

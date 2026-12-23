@@ -263,3 +263,79 @@ async fn stop_cancels_a_running_loop() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(sink.applied_count(), after_stop, "no pass after stop()");
 }
+
+/// Device 2 answers, 3 and 4 do not, 5 cannot be sent to; counts the unanswered sweeps.
+#[derive(Default)]
+struct CountingPing {
+    unanswered: std::sync::atomic::AtomicUsize,
+}
+
+impl DeviceStatusPingSink for CountingPing {
+    fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>> {
+        let result = match device_id {
+            2 => PingResult::Reply(Device::new(2)),
+            5 => PingResult::NotSent,
+            _ => PingResult::NoReply,
+        };
+        Box::pin(async move { Ok(result) })
+    }
+
+    fn unanswered(&self, _since: std::time::Instant) -> BoxFuture<'_, ()> {
+        self.unanswered
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async {})
+    }
+}
+
+/// How often two or more sweeps over `ids` reported nobody answering, and the sweeps made.
+async fn sweeps_reported_unanswered(ids: &[u8]) -> (usize, usize) {
+    let ping = Arc::new(CountingPing::default());
+    let sink = Arc::new(FakeSink::with_ids(ids.iter().copied()));
+    let settings = Arc::new(FakeSettings::new(true));
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let stop = async {
+        wait_until("two sweeps", || sink.applied_count() >= 2 * ids.len()).await;
+        cancel.cancel();
+    };
+    tokio::join!(
+        acc_xbee::status_poll::run(&*ping, &*sink, &*settings, &cancel),
+        stop
+    );
+
+    (
+        ping.unanswered.load(std::sync::atomic::Ordering::SeqCst),
+        sink.applied_count() / ids.len(),
+    )
+}
+
+#[tokio::test]
+async fn only_a_sweep_that_every_ping_went_out_on_and_none_answered_is_reported() {
+    let (reported, sweeps) = sweeps_reported_unanswered(&[3, 4]).await;
+    // The last sweep may be cancelled before its report.
+    assert!(
+        reported >= sweeps - 1 && reported > 0,
+        "{reported} of {sweeps}"
+    );
+
+    for ids in [[2, 3], [3, 2], [3, 5], [5, 3]] {
+        assert_eq!(sweeps_reported_unanswered(&ids).await.0, 0, "{ids:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_sweep_of_an_empty_roster_is_not_reported() {
+    let ping = CountingPing::default();
+    let sink = FakeSink::with_ids([]);
+    let settings = FakeSettings::new(true);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        cancel.cancel();
+    };
+    tokio::join!(
+        acc_xbee::status_poll::run(&ping, &sink, &settings, &cancel),
+        stop
+    );
+
+    assert_eq!(ping.unanswered.load(std::sync::atomic::Ordering::SeqCst), 0);
+}

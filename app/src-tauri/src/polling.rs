@@ -24,7 +24,7 @@
 //! interval change) reseeds from a fresh snapshot rather than carrying state across loops.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -57,6 +57,31 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
         let app = self.app.clone();
 
         Box::pin(async move { poll_status_ping(&app.state::<AppState>(), device_id).await })
+    }
+
+    fn unanswered(&self, since: Instant) -> BoxFuture<'_, ()> {
+        let app = self.app.clone();
+
+        Box::pin(async move { check_local_radio(&app.state::<AppState>(), since).await })
+    }
+}
+
+/// The status sink's end of a sweep, begun at `since`, that no device answered: if the local XBee
+/// has stopped answering too, the link is lost and auto-reconnect starts. Devices that are only
+/// switched off leave it connected. Over the state alone, so tests can run it without an app.
+pub(crate) async fn check_local_radio(state: &AppState, since: Instant) {
+    let Ok(mut service) = background_service(state).await else {
+        return;
+    };
+    match service.local_radio_lost(since).await {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::warn!("status poll: local XBee stopped answering, disconnecting");
+            handle_link_lost(state, &mut service);
+        }
+        Err(err) => {
+            note_link_error(state, &mut service, &err);
+        }
     }
 }
 

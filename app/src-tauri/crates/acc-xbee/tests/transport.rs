@@ -134,6 +134,18 @@ fn send_data_times_out_without_a_status() {
 }
 
 #[test]
+fn a_response_to_another_at_command_is_not_taken_even_with_the_same_frame_id() {
+    let link = FakeLink::with_reads([at_response(1, *b"SL", 0, &[0x41, 0xB2, 0xC3, 0xD4])]);
+    let mut transport = XBeeTransport::new(link);
+
+    let response = transport
+        .send_at_command(*b"SH", None, Duration::from_millis(30))
+        .expect("no serial error");
+
+    assert!(response.is_none());
+}
+
+#[test]
 fn read_address64_combines_sh_and_sl() {
     let link = FakeLink::with_reads([
         at_response(1, *b"SH", 0, &[0x00, 0x13, 0xA2, 0x00]),

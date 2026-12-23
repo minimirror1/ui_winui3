@@ -18,7 +18,7 @@
 //! call it from [`DeviceStatusSink::apply`].
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use acc_core::ping_stats::PingResult;
 use acc_protocol::BinaryCommand;
@@ -36,6 +36,13 @@ pub trait DeviceStatusPingSink: Send + Sync {
     /// [`PingResult::NotSent`] that the host link was not there to carry it. `Err` is a transport
     /// failure, which [`run`] also treats as not sent.
     fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>>;
+
+    /// Called after a sweep, begun at `since`, in which every PING went out and none was
+    /// answered. That is what a hung host radio looks like too.
+    fn unanswered(&self, since: Instant) -> BoxFuture<'_, ()> {
+        let _ = since;
+        Box::pin(async {})
+    }
 }
 
 /// `_statusDevices` plus `UpdateDeviceStatus`'s dispatcher-queue callback.
@@ -101,13 +108,21 @@ pub async fn run_with_clock<C: Clock>(
             return;
         }
 
-        for device_id in sink.device_ids() {
+        let since = Instant::now();
+        let device_ids = sink.device_ids();
+        let mut unanswered = !device_ids.is_empty();
+        for device_id in device_ids {
             if cancel.is_cancelled() {
                 return;
             }
 
             let result = ping_logged(ping, device_id, &mut failures, clock.now_ms()).await;
+            unanswered &= result == PingResult::NoReply;
             sink.apply(device_id, result);
+        }
+
+        if unanswered && !cancel.is_cancelled() {
+            ping.unanswered(since).await;
         }
     }
 }
