@@ -256,7 +256,7 @@
   }
   function inspectView(r) {
     const v = r.version || {};
-    const rows = [[ta("inspect.ping"), r.device ? ta("inspect.pingValue", { ms: r.pingMs }) : ta("inspect.noAnswer")], [ta("inspect.firmware"), v.firmwareVersion || deviceErrorText(v.error) || "—"], [ta("inspect.commLib"), v.commLibVersion || "—"], [ta("inspect.kind"), v.deviceKind == null ? "—" : deviceKind(v.deviceKind)]];
+    const rows = [[ta("inspect.ping"), r.device ? ta("inspect.pingValue", { ms: r.pingMs }) : ta("inspect.noAnswer")], [ta("inspect.firmware"), v.firmwareVersion || deviceErrorText(v.error) || "—"], [ta("inspect.protocol"), v.protocolVersion || "—"], [ta("inspect.kind"), v.deviceKind == null ? "—" : deviceKind(v.deviceKind)]];
     const motors = r.motorsError ? `<p class="note danger">${esc(ta("inspect.motorsError"))}</p>` : `<h3>${esc(ta("inspect.motors", { count: (r.motors || []).length }))}</h3><ul class="flist">${(r.motors || []).map(m => `<li><span class="fn">${esc(ta("inspect.motorRow", { id: m.displayId || m.id, type: m.motorType || "", status: m.isError ? ta("inspect.motorError") : m.status || "", position: Math.round(m.position ?? 0) }))}</span></li>`).join("")}</ul>`;
     return `<div class="kv">${rows.map(([k, val]) => `<div class="admin-row"><span>${esc(k)}</span><b>${esc(val)}</b></div>`).join("")}</div>${motors}`;
   }

@@ -5,8 +5,8 @@ import { deviceGetVersion } from "@/ipc/device";
 export type DeviceVersionState = {
   /** `"a.b.c.d"`, or `null` while loading / when the device did not answer with one. */
   firmwareVersion: string | null;
-  /** The device's communication library version, on the same terms. */
-  commLibVersion: string | null;
+  /** The device's protocol version, on the same terms. */
+  protocolVersion: string | null;
   /** The device-kind byte (1 = STM32, 2 = VD, anything else unknown), on the same terms. */
   deviceKind: number | null;
   /** Why there is no version, for a tooltip. `null` when nothing has gone wrong. */
@@ -19,7 +19,7 @@ export type DeviceVersionState = {
 
 const NO_VERSION = {
   firmwareVersion: null,
-  commLibVersion: null,
+  protocolVersion: null,
   deviceKind: null,
   error: null,
   isLoading: false,
@@ -40,7 +40,7 @@ const NO_VERSION = {
 export function useDeviceVersion(deviceId: number | null): DeviceVersionState {
   const [state, setState] = useState<{
     firmwareVersion: string | null;
-    commLibVersion: string | null;
+    protocolVersion: string | null;
     deviceKind: number | null;
     error: string | null;
     isLoading: boolean;
@@ -67,7 +67,7 @@ export function useDeviceVersion(deviceId: number | null): DeviceVersionState {
         if (!active) return;
         setState({
           firmwareVersion: dto.firmwareVersion,
-          commLibVersion: dto.commLibVersion,
+          protocolVersion: dto.protocolVersion,
           deviceKind: dto.deviceKind,
           error: dto.error,
           isLoading: false,

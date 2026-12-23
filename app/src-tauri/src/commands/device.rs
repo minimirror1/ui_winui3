@@ -280,7 +280,7 @@ fn card_status_str(status: DeviceCardStatus) -> &'static str {
 #[ts(export, export_to = "../../src/ipc/DeviceVersionDto.ts")]
 pub struct DeviceVersionDto {
     pub firmware_version: Option<String>,
-    pub comm_lib_version: Option<String>,
+    pub protocol_version: Option<String>,
     /// The raw kind byte: `1` a real STM32 board, `2` a VD virtual device. Any other value is a
     /// kind this build does not know, shown as such.
     pub device_kind: Option<u8>,
@@ -1035,13 +1035,13 @@ pub(crate) async fn version(state: &AppState, device_id: i32) -> Result<DeviceVe
     Ok(match outcome {
         Ok(version) => DeviceVersionDto {
             firmware_version: Some(version.firmware.to_string()),
-            comm_lib_version: Some(version.comm_lib.to_string()),
+            protocol_version: Some(version.protocol.to_string()),
             device_kind: Some(version.device_kind.as_u8()),
             error: None,
         },
         Err(message) => DeviceVersionDto {
             firmware_version: None,
-            comm_lib_version: None,
+            protocol_version: None,
             device_kind: None,
             error: Some(message),
         },

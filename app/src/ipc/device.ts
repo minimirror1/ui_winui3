@@ -70,7 +70,7 @@ export function deviceGetMotorState(deviceId: number, motors: MotorDto[]): Promi
 }
 
 /**
- * `CMD_GET_VERSION` — the device's firmware version and communication library version, both as
+ * `CMD_GET_VERSION` — the device's firmware version and protocol version, both as
  * `"a.b.c.d"`, and its device-kind byte (`docs/device-version.md`).
  *
  * Plain `invoke`, not the toast wrapper: a board that does not know the opcode refuses every time

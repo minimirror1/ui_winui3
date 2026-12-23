@@ -23,7 +23,7 @@ function deviceKindText(kind: number, t: TFunction): string {
 }
 
 /**
- * 점검 tab's device identity block — address, the firmware and communication library versions and
+ * 점검 tab's device identity block — address, the firmware and protocol versions and
  * the device kind, moved out of `DeviceHeader` (A5) so the always-visible header stays a one-line summary. `version` is still
  * [`useDeviceVersion`](./useDeviceVersion) state from the page; this component only renders it and
  * drives its refresh button.
@@ -58,12 +58,12 @@ export function DeviceInfoCard({
       </div>
 
       <div className="flex items-center gap-2">
-        <span>{t("DeviceDetail_CommLibVersion")}</span>
+        <span>{t("DeviceDetail_ProtocolVersion")}</span>
         <span
           className="font-semibold text-foreground"
           title={reason}
         >
-          {version.commLibVersion ?? "—"}
+          {version.protocolVersion ?? "—"}
         </span>
       </div>
 

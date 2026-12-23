@@ -9,7 +9,7 @@
  * version is never invented**: a board that does not know `CMD_GET_VERSION` has to read as
  * "unknown", not as `0.0.0.0`. See `docs/device-version.md` §4.
  */
-export type DeviceVersionDto = { firmwareVersion: string | null, commLibVersion: string | null, 
+export type DeviceVersionDto = { firmwareVersion: string | null, protocolVersion: string | null, 
 /**
  * The raw kind byte: `1` a real STM32 board, `2` a VD virtual device. Any other value is a
  * kind this build does not know, shown as such.

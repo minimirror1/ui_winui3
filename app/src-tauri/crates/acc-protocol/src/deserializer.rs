@@ -99,7 +99,7 @@ fn decode_error_status(payload: &[u8]) -> bool {
 
 // ── 0x07 CMD_GET_VERSION 응답 ─────────────────────────────────────────
 
-/// `CMD_GET_VERSION` 응답 — 펌웨어 버전, 통신 라이브러리 버전, 장치 종류.
+/// `CMD_GET_VERSION` 응답 — 펌웨어 버전, 프로토콜 버전, 장치 종류.
 ///
 /// 길이는 정확히 [`DEVICE_VERSION_PAYLOAD_SIZE`] 여야 한다. 짧거나 긴 응답은 다른 형식이므로
 /// 앞부분만 읽어 버전을 꾸며 내지 않고 오류로 돌려준다. 모르는 장치 종류 바이트는 오류가
@@ -115,7 +115,7 @@ pub fn parse_get_version_response(payload: &[u8]) -> Result<DeviceVersion, Proto
 
     Ok(DeviceVersion {
         firmware: VersionQuad::new(payload[0], payload[1], payload[2], payload[3]),
-        comm_lib: VersionQuad::new(payload[4], payload[5], payload[6], payload[7]),
+        protocol: VersionQuad::new(payload[4], payload[5], payload[6], payload[7]),
         device_kind: DeviceKind::from_u8(payload[8]),
     })
 }

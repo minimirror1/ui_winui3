@@ -19,12 +19,12 @@ const DEVICE = makeDevice({
   motionDataCount: 10,
 });
 
-const ANSWERED = { firmwareVersion: "2.0.1.5", commLibVersion: "1.0.0.0", deviceKind: 2 };
+const ANSWERED = { firmwareVersion: "2.0.1.5", protocolVersion: "1.0.0.0", deviceKind: 2 };
 
 /** Nothing queried yet — what the card shows before `useDeviceVersion`'s first answer. */
 const NO_VERSION: DeviceVersionState = {
   firmwareVersion: null,
-  commLibVersion: null,
+  protocolVersion: null,
   deviceKind: null,
   error: null,
   isLoading: false,
@@ -42,15 +42,15 @@ describe("DeviceInfoCard", () => {
     render(<DeviceInfoCard device={DEVICE} version={{ ...NO_VERSION, ...ANSWERED }} />);
 
     const firmware = screen.getByText("펌웨어 버전").parentElement!;
-    const commLib = screen.getByText("통신 라이브러리 버전").parentElement!;
+    const protocol = screen.getByText("프로토콜 버전").parentElement!;
     const kind = screen.getByText("장치 종류").parentElement!;
     expect(firmware).toHaveTextContent(/^펌웨어 버전2\.0\.1\.5$/);
-    expect(commLib).toHaveTextContent(/^통신 라이브러리 버전1\.0\.0\.0$/);
+    expect(protocol).toHaveTextContent(/^프로토콜 버전1\.0\.0\.0$/);
     expect(kind).toHaveTextContent(/^장치 종류VD 가상 장치$/);
     expect(kind).toContainElement(screen.getByRole("button", { name: "버전 다시 조회" }));
     expect(screen.queryByText("—")).not.toBeInTheDocument();
     // Siblings under the card, so its `gap-6` separates them like the address.
-    expect(firmware.parentElement).toBe(commLib.parentElement);
+    expect(firmware.parentElement).toBe(protocol.parentElement);
     expect(firmware.parentElement).toBe(kind.parentElement);
     expect(firmware.parentElement).toHaveClass("gap-6");
   });
@@ -80,7 +80,7 @@ describe("DeviceInfoCard", () => {
     for (const placeholder of placeholders) {
       expect(placeholder).toHaveAttribute(
         "title",
-        "지원하지 않는 CMD입니다 (0x07). 장치의 통신 라이브러리 버전을 확인해 주십시오.",
+        "지원하지 않는 CMD입니다 (0x07). 장치의 프로토콜 버전을 확인해 주십시오.",
       );
     }
   });

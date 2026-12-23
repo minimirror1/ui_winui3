@@ -292,21 +292,21 @@ describe("LAN web mobile inspection", () => {
     });
   };
 
-  it("shows firmware version, communication library version and device kind on their own rows", async () => {
-    const rows = await inspectWith({ firmwareVersion: "2.0.1.5", commLibVersion: "1.0.0.0", deviceKind: 2, error: null });
+  it("shows firmware version, protocol version and device kind on their own rows", async () => {
+    const rows = await inspectWith({ firmwareVersion: "2.0.1.5", protocolVersion: "1.0.0.0", deviceKind: 2, error: null });
     expect(rows["펌웨어 버전"]).toBe("2.0.1.5");
-    expect(rows["통신 라이브러리 버전"]).toBe("1.0.0.0");
+    expect(rows["프로토콜 버전"]).toBe("1.0.0.0");
     expect(rows["장치 종류"]).toBe("VD 가상 장치");
   });
 
   it("says in Korean that a device does not support the version CMD", async () => {
     const rows = await inspectWith({
       firmwareVersion: null,
-      commLibVersion: null,
+      protocolVersion: null,
       deviceKind: null,
       error: "Unsupported CMD 0x07 (GetVersion).",
     });
-    expect(rows["펌웨어 버전"]).toBe("지원하지 않는 CMD입니다 (0x07). 장치의 통신 라이브러리 버전을 확인해 주십시오.");
+    expect(rows["펌웨어 버전"]).toBe("지원하지 않는 CMD입니다 (0x07). 장치의 프로토콜 버전을 확인해 주십시오.");
     expect(rows["장치 종류"]).toBe("—");
   });
 });

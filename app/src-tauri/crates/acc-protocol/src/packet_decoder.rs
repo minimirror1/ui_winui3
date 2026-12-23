@@ -339,7 +339,7 @@ fn decode_device_version(payload: &[u8], header: &ResponseHeader) -> String {
 
     let mut lines = response_header_lines(header);
     lines.push(format!("firmware={}", version.firmware));
-    lines.push(format!("comm_lib={}", version.comm_lib));
+    lines.push(format!("protocol={}", version.protocol));
     lines.push(format!("device_kind={}", version.device_kind));
     lines.push(format!("raw={}", to_hex(payload)));
     join(&lines)

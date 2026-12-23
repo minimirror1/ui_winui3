@@ -1180,7 +1180,7 @@ It is not something that can be fixed on the PC.
 
 ## Version lookup failed {#버전-조회-실패}
 
-This is when **Firmware version** · **Communication library version** · **Device kind** near the bottom of the **Inspect** tab in device detail show **—**.
+This is when **Firmware version** · **Protocol version** · **Device kind** near the bottom of the **Inspect** tab in device detail show **—**.
 → [Device information](manual:device-inspect#장치-정보)
 
 ### Probable cause {#버전-조회-실패-원인}

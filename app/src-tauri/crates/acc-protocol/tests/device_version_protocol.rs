@@ -1,4 +1,4 @@
-//! Integration coverage for `CMD_GET_VERSION` (`0x07`) — firmware version, communication library
+//! Integration coverage for `CMD_GET_VERSION` (`0x07`) — firmware version, protocol
 //! version and device kind — and for `CMD_UNSUPPORTED` (`0xFD`), the refusal of any opcode.
 //!
 //! Byte vectors are written out by hand on both sides, the way
@@ -9,7 +9,7 @@ use acc_protocol::deserializer::{
     parse_error_response, parse_get_version_response, parse_unsupported_response,
 };
 use acc_protocol::device_version::{
-    DeviceKind, DeviceVersion, VersionQuad, COMM_LIB_VERSION, DEVICE_VERSION_PAYLOAD_SIZE,
+    DeviceKind, DeviceVersion, VersionQuad, DEVICE_VERSION_PAYLOAD_SIZE,
 };
 use acc_protocol::firmware;
 use acc_protocol::packet_decoder;
@@ -19,7 +19,7 @@ use acc_protocol::proto::{
 use acc_protocol::serializer::{encode_get_version, encode_unsupported_response};
 use acc_protocol::ProtocolError;
 
-/// Firmware `2.0.1.5`, library `1.0.0.0`, VD — the example in the doc.
+/// Firmware `2.0.1.5`, protocol `1.0.0.0`, VD — the example in the doc.
 fn sample_version() -> DeviceVersion {
     DeviceVersion::new(
         VersionQuad::new(2, 0, 1, 5),
@@ -82,7 +82,7 @@ fn the_opcode_is_0x07() {
 // ── 2. 응답 페이로드 ──────────────────────────────────────────────────────
 
 #[test]
-fn the_ok_payload_is_the_firmware_quad_the_library_quad_then_the_kind() {
+fn the_ok_payload_is_the_firmware_quad_the_protocol_quad_then_the_kind() {
     assert_eq!(9, DEVICE_VERSION_PAYLOAD_SIZE);
     assert_eq!(
         [0x02, 0x00, 0x01, 0x05, 0x01, 0x00, 0x00, 0x00, 0x02],
@@ -97,7 +97,7 @@ fn decoding_the_payload_recovers_both_versions_and_the_kind() {
 
     assert_eq!(sample_version(), decoded);
     assert_eq!("2.0.1.5", decoded.firmware.to_string());
-    assert_eq!("1.0.0.0", decoded.comm_lib.to_string());
+    assert_eq!("1.0.0.0", decoded.protocol.to_string());
     assert_eq!(DeviceKind::Virtual, decoded.device_kind);
 }
 
@@ -116,14 +116,6 @@ fn every_kind_byte_decodes_and_goes_back_unchanged() {
         assert_eq!(payload, decoded.to_payload());
     }
     assert_eq!("Unknown(0x7F)", DeviceKind::from_u8(0x7F).to_string());
-}
-
-#[test]
-fn the_library_version_is_this_crates_cargo_version_with_build_zero() {
-    assert_eq!(
-        format!("{}.0", env!("CARGO_PKG_VERSION")),
-        COMM_LIB_VERSION.to_string()
-    );
 }
 
 #[test]
@@ -162,7 +154,7 @@ fn the_whole_byte_range_survives_the_round_trip() {
 
     assert_eq!(extremes, decoded);
     assert_eq!("255.255.255.255", decoded.firmware.to_string());
-    assert_eq!("0.0.0.0", decoded.comm_lib.to_string());
+    assert_eq!("0.0.0.0", decoded.protocol.to_string());
 }
 
 // ── 3. 표시 형식 ──────────────────────────────────────────────────────────
@@ -223,7 +215,7 @@ fn the_packet_decoder_names_the_command_both_versions_and_the_kind() {
     assert!(
         result
             .details
-            .contains("firmware=2.0.1.5\ncomm_lib=1.0.0.0\ndevice_kind=VD\n"),
+            .contains("firmware=2.0.1.5\nprotocol=1.0.0.0\ndevice_kind=VD\n"),
         "{}",
         result.details
     );

@@ -1,9 +1,9 @@
-//! What `CMD_GET_VERSION` (`0x07`) reports: the device's firmware version, the version of the
-//! communication library it runs, and what kind of device it is.
+//! What `CMD_GET_VERSION` (`0x07`) reports: the device's firmware version, its protocol version,
+//! and what kind of device it is.
 //!
-//! The communication library is the binary protocol plus the fragment layer — on this side the
-//! `acc-protocol` and `acc-link` crates, which share one version number ([`COMM_LIB_VERSION`]). It
-//! is not the XBee radio module's own firmware (`AT VR`).
+//! The protocol version is the release number of the communication library — the binary protocol
+//! plus the fragment layer — and is raised by hand in [`PROTOCOL_VERSION`]. It is not the XBee
+//! radio module's own firmware (`AT VR`).
 //!
 //! See `docs/device-version.md`.
 
@@ -13,29 +13,10 @@ use core::fmt;
 /// The payload is exactly this long; any other length is rejected.
 pub const DEVICE_VERSION_PAYLOAD_SIZE: usize = 9;
 
-/// The version of this communication library: `acc-protocol`'s `Cargo.toml` version as
-/// `major.minor.patch`, with `build` always 0.
+/// 프로토콜 버전. VD로 만든 통신 라이브러리를 배포할 때 직접 올립니다.
 ///
-/// `acc-link` carries the same number (`acc-xbee/tests/comm_lib_version.rs` fails when the two
-/// differ). Bump both whenever either changes what goes over the air.
-pub const COMM_LIB_VERSION: VersionQuad = VersionQuad::new(
-    version_part(env!("CARGO_PKG_VERSION_MAJOR")),
-    version_part(env!("CARGO_PKG_VERSION_MINOR")),
-    version_part(env!("CARGO_PKG_VERSION_PATCH")),
-    0,
-);
-
-/// One decimal part of a Cargo version. A part over 255 does not fit the wire and fails the build.
-const fn version_part(text: &str) -> u8 {
-    let bytes = text.as_bytes();
-    let mut value = 0u8;
-    let mut i = 0;
-    while i < bytes.len() {
-        value = value * 10 + (bytes[i] - b'0');
-        i += 1;
-    }
-    value
-}
+/// 배포할 때 고치는 곳은 여기 하나입니다. 크레이트 버전(`Cargo.toml`)과는 관계없습니다.
+pub const PROTOCOL_VERSION: VersionQuad = VersionQuad::new(1, 0, 0, 0);
 
 /// `major.minor.patch.build`, one byte each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -123,8 +104,8 @@ impl fmt::Display for DeviceKind {
 pub struct DeviceVersion {
     /// The device's own firmware version, from the App layer.
     pub firmware: VersionQuad,
-    /// The communication library version the device runs.
-    pub comm_lib: VersionQuad,
+    /// The protocol version the device speaks ([`PROTOCOL_VERSION`] on this side).
+    pub protocol: VersionQuad,
     /// Real board or virtual device.
     pub device_kind: DeviceKind,
 }
@@ -134,12 +115,12 @@ impl DeviceVersion {
     #[must_use]
     pub const fn new(
         firmware: VersionQuad,
-        comm_lib: VersionQuad,
+        protocol: VersionQuad,
         device_kind: DeviceKind,
     ) -> Self {
         Self {
             firmware,
-            comm_lib,
+            protocol,
             device_kind,
         }
     }
@@ -153,10 +134,10 @@ impl DeviceVersion {
             self.firmware.minor,
             self.firmware.patch,
             self.firmware.build,
-            self.comm_lib.major,
-            self.comm_lib.minor,
-            self.comm_lib.patch,
-            self.comm_lib.build,
+            self.protocol.major,
+            self.protocol.minor,
+            self.protocol.patch,
+            self.protocol.build,
             self.device_kind.as_u8(),
         ]
     }

@@ -494,7 +494,7 @@ impl Host for SimHost {
             let device = self.connected(id)?;
             Ok(json!({
                 "device": device, "pingMs": 38,
-                "version": {"firmwareVersion": "2.4.1.0", "commLibVersion": "1.0.0.0", "deviceKind": 1, "error": null},
+                "version": {"firmwareVersion": "2.4.1.0", "protocolVersion": "1.0.0.0", "deviceKind": 1, "error": null},
                 "motors": (1..=4).map(|m| json!({"id": m, "displayId": format!("M{m}"), "motorType": "Servo",
                     "status": "Ready", "isError": false, "position": 512.0 * f64::from(m) / 4.0})).collect::<Vec<_>>(),
                 "motorsError": null,

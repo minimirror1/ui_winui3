@@ -86,14 +86,14 @@ dependencies = [
 
 [[package]]
 name = "acc-link"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "acc-protocol"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]

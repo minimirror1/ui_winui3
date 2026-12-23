@@ -346,16 +346,16 @@ describe("describeBackendError — Korean / English text", () => {
   it("names an unsupported CMD in all three languages, and only rewrites the device texts it knows", async () => {
     const raw = "Unsupported CMD 0x24 (ReadFileChunk).";
     expect(deviceErrorDetail(raw)).toBe(
-      "지원하지 않는 CMD입니다 (0x24). 장치의 통신 라이브러리 버전을 확인해 주십시오.",
+      "지원하지 않는 CMD입니다 (0x24). 장치의 프로토콜 버전을 확인해 주십시오.",
     );
     expect(deviceErrorDetail("Invalid version payload: expected 9 bytes, got 8.")).toBe(
       "버전 응답의 길이가 맞지 않습니다. 9바이트여야 하는데 8바이트를 받았습니다.",
     );
     expect(deviceErrorDetail("No response from device.")).toBe("No response from device.");
     await i18n.changeLanguage("en");
-    expect(deviceErrorDetail(raw)).toBe("Unsupported CMD (0x24). Check the device's communication library version.");
+    expect(deviceErrorDetail(raw)).toBe("Unsupported CMD (0x24). Check the device's protocol version.");
     await i18n.changeLanguage("zh");
-    expect(deviceErrorDetail(raw)).toBe("不支持的 CMD（0x24）。请检查设备的通信库版本。");
+    expect(deviceErrorDetail(raw)).toBe("不支持的 CMD（0x24）。请检查设备的协议版本。");
   });
 
   it("renders English when the UI language is English", async () => {
