@@ -6,6 +6,7 @@ import type { GetFileDto } from "@/ipc/GetFileDto";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
 import { deferred, makeDevice } from "@/test/fixtures";
 import { selectIsFileOperationRunning, useDeviceDetailStore } from "./deviceDetailStore";
+import { useDeviceStore } from "./deviceStore";
 
 vi.mock("@/ipc/device");
 
@@ -457,6 +458,29 @@ describe("deviceDetailStore — files", () => {
       expect(store().device?.motionDataCount).toBe(6);
       expect(store().device?.motionTotalTimeMs).toBe(120_000);
       expect(store().device?.motionCreatedAt).toBe("2026-09-23T10:00:00+09:00");
+    });
+
+    it("puts the listed motion count on the dashboard card, even after leaving the device", async () => {
+      const card = () => useDeviceStore.getState().devices[DEVICE_ID];
+      useDeviceStore.setState({
+        devices: { [DEVICE_ID]: makeDevice({ id: DEVICE_ID, motionDataCount: null }) },
+      });
+      const pending = deferred<FileListingDto>();
+      getFiles.mockReturnValueOnce(pending.promise);
+
+      const fetching = store().fetchFiles(DEVICE_ID);
+      store().reset();
+      pending.resolve(listing([], 6));
+      await fetching;
+
+      expect(card().motionDataCount).toBe(6);
+
+      // A listing that failed says nothing about the count.
+      getFiles.mockResolvedValueOnce({ ...listing([]), success: false });
+      await store().fetchFiles(DEVICE_ID);
+      expect(card().motionDataCount).toBe(6);
+
+      useDeviceStore.setState({ devices: {} });
     });
 
     it("reports a listing the device refused without throwing away the open file", async () => {

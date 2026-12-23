@@ -244,7 +244,10 @@ export function DeviceCard({ device }: { device: DeviceDto }) {
           <span>{timeSpanToShortString(device.motionTotalTimeMs)}</span>
         </div>
         <Progress size="xs" value={Math.round(device.motionProgress * 100)} color={colors.fill} />
-        {device.motionDataCount === 0 && (
+        {/* `0` only after a file listing (`null` before); playing or a loaded duration outrank a stale one. */}
+        {device.motionDataCount === 0 &&
+          device.motionState !== "Playing" &&
+          device.motionTotalTimeMs === 0 && (
           <div className="flex items-center gap-1.5 text-xs text-[var(--conn-caution-fg)]">
             <AlertTriangle size={14} aria-hidden="true" />
             {t("DeviceCard_NoFile")}

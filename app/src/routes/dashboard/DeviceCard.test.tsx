@@ -8,6 +8,7 @@ import { savedDevicesInitialState, useSavedDevicesStore } from "@/stores/savedDe
 import { deviceMotionCtrl } from "@/ipc/device";
 import { announce } from "@/shell/announcer";
 import { makeDevice } from "@/test/fixtures";
+import type { DeviceDto } from "@/ipc/DeviceDto";
 import { TONE } from "@/lib/statusTone";
 
 vi.mock("@/ipc/device", () => ({
@@ -405,11 +406,25 @@ describe("DeviceCard", () => {
   it("renders 재생할 파일 없음 when motionDataCount is 0", () => {
     render(
       <MemoryRouter>
-        <DeviceCard device={{ ...device, motionDataCount: 0 }} />
+        <DeviceCard device={{ ...device, motionDataCount: 0, motionState: "Idle", motionTotalTimeMs: 0 }} />
       </MemoryRouter>,
     );
 
     expect(screen.getByText("재생할 파일 없음")).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<DeviceDto>]>([
+    ["the files were never listed", { motionDataCount: null }],
+    ["the device is playing", { motionDataCount: 0, motionState: "Playing" }],
+    ["a motion duration is loaded", { motionDataCount: 0, motionTotalTimeMs: 94_000 }],
+  ])("does not render 재생할 파일 없음 when %s", (_, overrides) => {
+    render(
+      <MemoryRouter>
+        <DeviceCard device={{ ...device, motionState: "Idle", motionTotalTimeMs: 0, ...overrides }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("재생할 파일 없음")).not.toBeInTheDocument();
   });
 
   it("de-emphasizes the card and shows 응답 없음 when isConnected is false, with no seconds text absent a lastSeenAt entry", () => {

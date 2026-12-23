@@ -11,9 +11,10 @@ export type DeviceDto = { id: number, name: string, isConnected: boolean, status
  */
 addressHex: string, 
 /**
- * `MotionDataCountDisplay` — always a count, `"0"` included; never "Unavailable".
+ * Motion files on the device; `null` until a file listing has answered, so `0` means the
+ * device really has none.
  */
-motionDataCount: number, 
+motionDataCount: number | null, 
 /**
  * `MotionCreatedAtDisplay`'s source value; `null` renders as "Unavailable" on the frontend,
  * same as `MotionTotalTime == TimeSpan.Zero` does for the total-duration field.

@@ -10,6 +10,7 @@ import {
   verifyResult,
 } from "@/routes/device-detail/FilesTab/fileOutcomeText";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
+import { useDeviceStore } from "@/stores/deviceStore";
 import { capture, toMessage } from "./helpers";
 import type { DeviceDetailSlice, DeviceDetailState, FilesSlice } from "./types";
 
@@ -58,6 +59,10 @@ export const createFilesSlice: DeviceDetailSlice<FilesSlice> = (set, get) => ({
 
     try {
       const listing = await deviceGetFiles(deviceId);
+      // A real count even if the user has since left this device — the dashboard card reads it.
+      if (listing.success) {
+        useDeviceStore.getState().noteMotionDataCount(deviceId, listing.motionDataCount);
+      }
       if (!isCurrent()) return;
       // `SetFilesFailure` only reports: a listing that did not arrive says nothing about any
       // file, so the tree, the open file and its save authorization all stay as they were.

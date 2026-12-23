@@ -5,7 +5,7 @@ import { formatIsoDateTime, timeSpanToShortString } from "@/lib/format";
 
 /**
  * Port of the file-info card (`DeviceDetailPage.xaml:297-339`). Data Points comes from the
- * GET_FILES listing; Total Duration and Created At are whatever the device status reported, and
+ * GET_FILES listing and reads "Unavailable" until one has answered; Total Duration and Created At are whatever the device status reported, and
  * read "Unavailable" while that is zero/absent. The duration uses the same mm:ss form as the
  * dashboard card and the motion control card. `action` (the page's 파일 바꾸기) sits in the card's
  * header row rather than floating under it.
@@ -16,7 +16,7 @@ export function FileInfoCard({ device, action }: { device: DeviceDto | null; act
 
   const totalDuration =
     !device || device.motionTotalTimeMs === 0 ? unavailable : timeSpanToShortString(device.motionTotalTimeMs);
-  const dataPoints = String(device?.motionDataCount ?? 0);
+  const dataPoints = device?.motionDataCount == null ? unavailable : String(device.motionDataCount);
   const createdAt =
     !device || !device.motionCreatedAt ? unavailable : formatIsoDateTime(device.motionCreatedAt, i18n.language);
 

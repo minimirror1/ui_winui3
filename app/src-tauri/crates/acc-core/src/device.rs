@@ -56,8 +56,8 @@ pub struct Device {
     pub status_message: String,
     /// Length of the loaded motion.
     pub motion_total_time: Duration,
-    /// Number of motion rows loaded on the device.
-    pub motion_data_count: i32,
+    /// Number of motion files on the device. `None` until a GET_FILES listing has answered.
+    pub motion_data_count: Option<i32>,
     /// When the motion was created. `None` is the C# `default(DateTime)`.
     pub motion_created_at: Option<DateTime<Utc>>,
     /// Playback state.
@@ -83,7 +83,7 @@ impl Device {
             is_connected: false,
             status_message: "Unknown".to_owned(),
             motion_total_time: Duration::ZERO,
-            motion_data_count: 0,
+            motion_data_count: None,
             motion_created_at: None,
             motion_state: MotionState::Idle,
             motion_current_time: Duration::ZERO,
@@ -151,6 +151,16 @@ impl Device {
             status: "Disconnected".to_owned(),
             ..MotorState::default()
         });
+    }
+}
+
+/// Keeps the motion file counts already read when a scan builds fresh devices: a PONG carries none.
+pub fn carry_motion_data_counts(devices: &mut [Device], previous: &[Device]) {
+    for device in devices.iter_mut().filter(|d| d.motion_data_count.is_none()) {
+        device.motion_data_count = previous
+            .iter()
+            .find(|p| p.id == device.id)
+            .and_then(|p| p.motion_data_count);
     }
 }
 

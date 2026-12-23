@@ -26,7 +26,10 @@ use ts_rs::TS;
 
 use acc_lan_web::host::{Actor, HostEvent, MotionAction, PcCommand};
 
-use acc_core::device::{apply_backend_names, Device as CoreDevice, DeviceCardStatus, MotionState};
+use acc_core::device::{
+    apply_backend_names, carry_motion_data_counts, Device as CoreDevice, DeviceCardStatus,
+    MotionState,
+};
 use acc_core::ping_stats::PingStats;
 use acc_core::saved_devices;
 use acc_core::settings::AppSettings;
@@ -119,8 +122,9 @@ pub struct DeviceDto {
     /// `DeviceDetailViewModel.SelectedDeviceAddress` — `"0x{Address64:X16}"`, or `"—"` while the
     /// address is still unknown (0, the value `Device::new` starts at).
     pub address_hex: String,
-    /// `MotionDataCountDisplay` — always a count, `"0"` included; never "Unavailable".
-    pub motion_data_count: i32,
+    /// Motion files on the device; `null` until a file listing has answered, so `0` means the
+    /// device really has none.
+    pub motion_data_count: Option<i32>,
     /// `MotionCreatedAtDisplay`'s source value; `null` renders as "Unavailable" on the frontend,
     /// same as `MotionTotalTime == TimeSpan.Zero` does for the total-duration field.
     pub motion_created_at: Option<String>,
@@ -883,6 +887,8 @@ pub(crate) async fn scan(
         );
     }
 
+    let previous = state.device_roster.snapshot();
+    carry_motion_data_counts(&mut found, &previous);
     let devices: Vec<DeviceDto> = found.iter().map(|d| device_dto(state, d)).collect();
     if cancelled {
         // Part of the range only: keep the previous roster and its polling as they are.
@@ -898,7 +904,7 @@ pub(crate) async fn scan(
     // Saved devices that did not answer are rostered too, so polling notices when they are
     // switched on. The reply's `devices` stays found-only: the dashboard's missing-device compare
     // depends on that.
-    let roster = match saved_devices::load(&state.saved_devices_file) {
+    let mut roster = match saved_devices::load(&state.saved_devices_file) {
         Ok(Some(list)) => saved_devices::with_missing_saved(found, &list.devices, start..=end),
         Ok(None) => found,
         Err(error) => {
@@ -906,6 +912,7 @@ pub(crate) async fn scan(
             found
         }
     };
+    carry_motion_data_counts(&mut roster, &previous);
     state.device_roster.replace(roster);
     crate::lan_web::roster_changed(state);
     crate::polling::ensure_status_polling(app);

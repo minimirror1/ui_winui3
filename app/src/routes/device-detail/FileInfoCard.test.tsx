@@ -46,9 +46,19 @@ describe("FileInfoCard", () => {
     expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
   });
 
-  it("shows 알 수 없음 for both fields when there is no device", () => {
+  it("shows 알 수 없음 for all three fields when there is no device", () => {
     render(<FileInfoCard device={null} />);
 
-    expect(screen.getAllByText("알 수 없음")).toHaveLength(2);
+    expect(screen.getAllByText("알 수 없음")).toHaveLength(3);
+  });
+
+  it("shows 알 수 없음 as Data Points until the files are listed, and 0 once listed empty", () => {
+    const { rerender } = render(<FileInfoCard device={{ ...DEVICE, motionDataCount: null }} />);
+
+    expect(screen.getByText("알 수 없음")).toBeInTheDocument();
+    expect(screen.queryByText("0")).not.toBeInTheDocument();
+
+    rerender(<FileInfoCard device={{ ...DEVICE, motionDataCount: 0 }} />);
+    expect(screen.getByText("0")).toBeInTheDocument();
   });
 });

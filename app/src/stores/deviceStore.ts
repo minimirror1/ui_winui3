@@ -101,6 +101,8 @@ interface DeviceState {
   addFoundDevice: (device: DeviceDto) => void;
   /** Stamps `lastResponseAt` for an answered DTO from any ping (grid or not); else a no-op. */
   noteResponse: (device: DeviceDto) => void;
+  /** The motion file count a file listing just read, put on the grid's card; else a no-op. */
+  noteMotionDataCount: (deviceId: number, motionDataCount: number) => void;
   /**
    * Dashboard card Play/Stop — the same MOTION_CTRL Play/Stop path
    * `deviceDetailStore.playMotion`/`stopMotion` use, with the re-pinged DTO merged back onto the
@@ -193,6 +195,13 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
         lastResponseAt: { ...state.lastResponseAt, [device.id]: Date.now() },
       }));
     },
+
+    noteMotionDataCount: (deviceId, motionDataCount) =>
+      set((state) => {
+        const device = state.devices[deviceId];
+        if (!device) return state;
+        return { devices: { ...state.devices, [deviceId]: { ...device, motionDataCount } } };
+      }),
 
     playMotion: (deviceId) => applyMotion(deviceId, "Play"),
     stopMotion: (deviceId) => applyMotion(deviceId, "Stop"),

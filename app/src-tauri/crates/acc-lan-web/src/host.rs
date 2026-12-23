@@ -38,7 +38,8 @@ pub struct DeviceView {
     pub motion_total_time_ms: i64,
     /// 0 to 1.
     pub motion_progress: f64,
-    pub motion_data_count: i32,
+    /// `null` until the PC has listed the device's files.
+    pub motion_data_count: Option<i32>,
     pub status_message: String,
     /// Stamped by the server's hub whenever a connected status arrives.
     pub last_response_at: Option<DateTime<Utc>>,

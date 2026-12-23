@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use acc_core::device::{Device, MotionState};
+use acc_core::device::{carry_motion_data_counts, Device, MotionState};
 use acc_protocol::motors::MotorState;
 use acc_protocol::PowerStatus;
 
@@ -12,7 +12,7 @@ use acc_protocol::PowerStatus;
 fn scanned_device(id: i32) -> Device {
     let mut device = Device::new(id);
     device.name = "Device 7".to_owned();
-    device.motion_data_count = 42;
+    device.motion_data_count = Some(42);
     device
 }
 
@@ -43,7 +43,7 @@ fn apply_status_from_merges_connection_fields_without_touching_name_or_motion_me
 
     // Untouched by a PONG, so a merge must leave them exactly as the scan left them.
     assert_eq!(target.name, "Device 7");
-    assert_eq!(target.motion_data_count, 42);
+    assert_eq!(target.motion_data_count, Some(42));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn apply_disconnected_status_resets_connection_fields_and_leaves_one_placeholder
 
     // Still untouched — a disconnected device keeps its name and motion metadata too.
     assert_eq!(target.name, "Device 7");
-    assert_eq!(target.motion_data_count, 42);
+    assert_eq!(target.motion_data_count, Some(42));
 }
 
 /// What a PONG from `id` projects onto a fresh device: connected, and no motor list.
@@ -116,4 +116,25 @@ fn apply_status_from_keeps_real_motor_rows_whatever_their_status() {
     target.apply_status_from(&pong(7));
 
     assert_eq!(target.motors, real);
+}
+
+#[test]
+fn a_new_device_has_not_been_asked_for_its_motion_files() {
+    assert_eq!(Device::new(7).motion_data_count, None);
+}
+
+#[test]
+fn carry_motion_data_counts_fills_only_what_a_fresh_scan_does_not_know() {
+    let mut queried_empty = Device::new(2);
+    queried_empty.motion_data_count = Some(0);
+    let previous = [scanned_device(1), queried_empty];
+
+    let mut newer = Device::new(1);
+    newer.motion_data_count = Some(3);
+    let mut found = [Device::new(2), Device::new(3), newer];
+
+    carry_motion_data_counts(&mut found, &previous);
+
+    let counts: Vec<Option<i32>> = found.iter().map(|d| d.motion_data_count).collect();
+    assert_eq!(counts, [Some(0), None, Some(3)]);
 }

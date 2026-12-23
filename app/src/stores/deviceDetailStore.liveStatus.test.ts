@@ -29,6 +29,14 @@ describe("deviceDetailStore.applyLiveStatus", () => {
     expect(useDeviceDetailStore.getState().device).toEqual({ ...live, motionDataCount: 7 });
   });
 
+  it("takes a motion count it did not know yet from the live status", () => {
+    useDeviceDetailStore.setState({ device: { ...LOADED, motionDataCount: null } });
+
+    useDeviceDetailStore.getState().applyLiveStatus(LOADED);
+
+    expect(useDeviceDetailStore.getState().device?.motionDataCount).toBe(7);
+  });
+
   it("keeps the same object when the status changes nothing", () => {
     const before = useDeviceDetailStore.getState().device;
 

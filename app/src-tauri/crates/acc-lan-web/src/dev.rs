@@ -230,7 +230,7 @@ impl Default for SimHost {
                         motion_current_time_ms: 42000,
                         motion_total_time_ms: 190000,
                         motion_progress: 42.0 / 190.0,
-                        motion_data_count: 1,
+                        motion_data_count: Some(1),
                         status_message: String::new(),
                         last_response_at: None,
                         ping_total: 200,

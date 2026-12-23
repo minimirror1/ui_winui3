@@ -223,7 +223,7 @@
     const back = b("back-view", ta("detail.back"), "back", "", "chevron-left");
     if (!d) return `${back}<p class="empty">${esc(ta("detail.missing"))}</p>`;
     const st = status(d), tab = view.tab || "play";
-    const head = `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm"><span>${esc(name(d))}</span>${idChip(d)}</div><div class="st">${statusTag(st, "pill")}</div></div></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="facts">${powerBadge(d)}<span class="pw">${esc(t("device.motionCount", { count: d.motionDataCount }))}</span>${pingBadges(d)}</div></section>`;
+    const head = `<section class="card dev ${st === "playing" ? "active" : st}"><i class="stripe"></i><div class="head"><div class="tx"><div class="nm"><span>${esc(name(d))}</span>${idChip(d)}</div><div class="st">${statusTag(st, "pill")}</div></div></div><div class="times"><span>${duration(d.motionCurrentTimeMs)}</span><span>${duration(d.motionTotalTimeMs)}</span></div><div class="prog"><i data-progress="${d.id}"></i></div><div class="facts">${powerBadge(d)}${d.motionDataCount == null ? "" : `<span class="pw">${esc(t("device.motionCount", { count: d.motionDataCount }))}</span>`}${pingBadges(d)}</div></section>`;
     const segs = `<div class="segs" role="tablist" aria-label="${esc(ta("detail.tabs"))}">${[["play", "play"], ["power", "power"], ["inspect", "activity"]].map(([k, icon]) => b("dtab:" + k, ta("detail." + k), "", `role="tab" aria-selected="${tab === k}" aria-pressed="${tab === k}"`, icon)).join("")}</div>`;
     let content = "";
     if (tab === "play") {

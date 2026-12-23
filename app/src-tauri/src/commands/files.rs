@@ -33,7 +33,7 @@ use acc_protocol::serializer::{
 use acc_protocol::{BinaryCommand, HOST_ID};
 
 use crate::commands::date_override;
-use crate::commands::device::live_service;
+use crate::commands::device::{device_dto, live_service};
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::state::AppState;
@@ -179,6 +179,7 @@ pub async fn device_get_files(
             .filter(|entry| !entry.is_directory)
             .map(|entry| entry.path.as_str()),
     );
+    remember_motion_data_count(&state, device_id, motion_data_count);
 
     Ok(FileListingDto {
         success: true,
@@ -192,6 +193,17 @@ pub async fn device_get_files(
         motion_data_count,
         outcome: Some(FileListOutcome::for_entries(entries.len()).code().to_owned()),
     })
+}
+
+/// Puts a listing's motion file count on the rostered device, where status polls keep it, and
+/// tells the phones.
+fn remember_motion_data_count(state: &AppState, device_id: i32, count: i32) {
+    state
+        .device_roster
+        .update(device_id, |device| device.motion_data_count = Some(count));
+    if let Some(device) = state.device_roster.get(device_id) {
+        crate::lan_web::device_changed(state, device_dto(state, &device));
+    }
 }
 
 /// `LoadFileContentAsync` — GET_FILE, the truncation check, and the save verdict.
@@ -426,4 +438,37 @@ fn guard<'a>(state: &'a State<'_, AppState>) -> MutexGuard<'a, FileSaveGuard> {
 
 fn clamp_size(bytes: i64) -> i32 {
     i32::try_from(bytes).unwrap_or(i32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::{test::mock_app, Manager};
+
+    #[tokio::test]
+    async fn a_listing_leaves_its_motion_count_on_the_rostered_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+        state.device_roster.replace(vec![acc_core::Device::new(1)]);
+        let mut events = state.lan_events.subscribe();
+        let app = mock_app();
+        app.manage(state);
+        let state = app.state::<AppState>();
+        let count = || state.device_roster.get(1).unwrap().motion_data_count;
+        assert_eq!(count(), None);
+
+        let listing = device_get_files(app.state(), 1).await.unwrap();
+
+        assert!(listing.success);
+        assert_eq!(count(), Some(listing.motion_data_count));
+        assert!(matches!(
+            events.try_recv(),
+            Ok(acc_lan_web::host::HostEvent::Device(view))
+                if view.motion_data_count == Some(listing.motion_data_count)
+        ));
+        // A later PONG carries no count and must not clear it.
+        crate::commands::device::ping(&state, 1).await.unwrap();
+        assert_eq!(count(), Some(listing.motion_data_count));
+    }
 }

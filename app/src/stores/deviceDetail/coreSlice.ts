@@ -59,8 +59,10 @@ export const createCoreSlice: DeviceDetailSlice<CoreSlice> = (set) => ({
     set((state) => {
       const current = state.device;
       if (current?.id !== live.id) return state;
-      // As `Device::apply_status_from` in Rust, which keeps `motion_data_count`.
-      const device: DeviceDto = { ...live, motionDataCount: current.motionDataCount };
+      // As `Device::apply_status_from` in Rust, which keeps `motion_data_count`; a count read
+      // elsewhere (a phone's listing) fills in one not yet known here.
+      const motionDataCount = current.motionDataCount ?? live.motionDataCount;
+      const device: DeviceDto = { ...live, motionDataCount };
       const changed = (Object.keys(device) as (keyof DeviceDto)[]).some(
         (key) => device[key] !== current[key],
       );
