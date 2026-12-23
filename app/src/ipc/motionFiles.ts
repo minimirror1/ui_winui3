@@ -3,6 +3,7 @@ import type { MotionCancelDto } from "./MotionCancelDto";
 import type { MotionFileListingDto } from "./MotionFileListingDto";
 import type { MotionPullDto } from "./MotionPullDto";
 import type { MotionPushDto } from "./MotionPushDto";
+import type { MotionPushPlansDto } from "./MotionPushPlansDto";
 
 /** `device_list_motion_files` — `GET_FILES (0x20)` filtered to `Motion/`. */
 export function deviceListMotionFiles(deviceId: number): Promise<MotionFileListingDto> {
@@ -18,14 +19,24 @@ export function devicePullMotionFile(deviceId: number, path: string): Promise<Mo
  * `device_push_motion_file` — `CMD_WRITE_FILE_BEGIN (0x26)` → `CMD_WRITE_FILE_CHUNK (0x27)` loop
  * → `CMD_WRITE_FILE_COMMIT (0x28)`. `bytes` crosses the IPC boundary as a plain `number[]`
  * (`Vec<u8>` on the Rust side) — the caller converts a file's `ArrayBuffer` with
- * `Array.from(new Uint8Array(buffer))` before calling this.
+ * `Array.from(new Uint8Array(buffer))` before calling this. `reliability` is a level of
+ * `deviceMotionPushPlans`; `null` leaves it to the backend's default.
  */
 export function devicePushMotionFile(
   deviceId: number,
   path: string,
   bytes: number[],
+  reliability: number | null,
 ): Promise<MotionPushDto> {
-  return invoke<MotionPushDto>("device_push_motion_file", { deviceId, path, bytes });
+  return invoke<MotionPushDto>("device_push_motion_file", { deviceId, path, bytes, reliability });
+}
+
+/**
+ * `device_motion_push_plans` — every reliability level's settings, exactly as a push would run
+ * with them, and an estimate for a file of `fileSize` bytes. Sends nothing to the device.
+ */
+export function deviceMotionPushPlans(fileSize: number, path: string): Promise<MotionPushPlansDto> {
+  return invoke<MotionPushPlansDto>("device_motion_push_plans", { fileSize, path });
 }
 
 /**

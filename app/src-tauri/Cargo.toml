@@ -29,6 +29,7 @@ tauri-build = { version = "2", features = [] }
 acc-link = { path = "crates/acc-link" }
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 
 [dependencies]
 acc-backend = { path = "crates/acc-backend" }

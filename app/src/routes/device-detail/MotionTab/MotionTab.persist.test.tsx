@@ -20,6 +20,7 @@ import { MotionTab } from "./MotionTab";
 vi.mock("@/ipc/motionFiles", () => ({
   deviceCancelMotionTransfer: vi.fn(),
   deviceListMotionFiles: vi.fn(),
+  deviceMotionPushPlans: vi.fn(() => new Promise(() => {})),
   devicePullMotionFile: vi.fn(),
   devicePushMotionFile: vi.fn(),
 }));

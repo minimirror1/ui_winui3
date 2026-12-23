@@ -206,6 +206,7 @@ pub fn run() {
             commands::files::device_verify_file,
             commands::motion_files::device_list_motion_files,
             commands::motion_files::device_pull_motion_file,
+            commands::motion_files::device_motion_push_plans,
             commands::motion_files::device_push_motion_file,
             commands::motion_files::device_cancel_motion_transfer,
             commands::ops::device_get_operating_hours,

@@ -889,7 +889,7 @@ impl Host for AppHost {
                     }
                     // The PC's own push: pre-flight checks, chunks, CRC32, abort COMMIT on give-up/cancel,
                     // and `motion://transfer-progress` (relayed to phones as `transfer`).
-                    let pushed = motion_files::device_push_motion_file_inner(self.0.clone(), self.0.state(), id, path, bytes)
+                    let pushed = motion_files::device_push_motion_file_inner(self.0.clone(), self.0.state(), id, path, bytes, None)
                         .await
                         .map_err(CommandError::Device)?;
                     self.tell_pc(&actor, "motionUpload", Some(id), pushed.success);

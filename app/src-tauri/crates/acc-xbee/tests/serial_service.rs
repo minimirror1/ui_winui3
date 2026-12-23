@@ -28,7 +28,7 @@ use acc_xbee::correlation::QUERY_DONE_TIMEOUT_MS;
 use acc_xbee::frame::BROADCAST_ADDRESS_64;
 use acc_xbee::port::{SerialLink, READ_TIMEOUT_MS};
 use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
-use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialError, SerialService};
+use acc_xbee::{Clock, DeviceCommandGate, ExchangeTuning, SerialConfig, SerialError, SerialService};
 use tokio::time::timeout;
 
 use support::{ManualClock, PeerLink, ScriptedLink, PEER_ADDRESS};
@@ -670,6 +670,78 @@ async fn set_response_timeout_ms_widens_the_deadline_for_the_next_query() {
         response.is_some(),
         "the widened 300 ms deadline must apply, not the 50 ms one the service was built with"
     );
+}
+
+/// When each data fragment of the host's went out.
+fn fragment_times(service: &SerialService<ScriptedLink, ManualClock>) -> Vec<u64> {
+    let writes = service.xbee().link().writes();
+    writes.iter().map(|write| write.at_ms).collect()
+}
+
+#[tokio::test]
+async fn exchange_tuning_slows_the_fragments_and_the_resent_ones_until_it_is_reset() {
+    let tuning = ExchangeTuning {
+        min_fragment_spacing_ms: 45,
+        min_done_timeout_ms: 5_000,
+        min_response_timeout_ms: 0,
+    };
+    let clock = ManualClock::new();
+    // Seven fragments; then the device asks for three of them again, later than an untuned
+    // motion command would have waited.
+    let nack = (3_000, support::nack_frame(1, &[1, 2, 3]));
+    let mut service = scripted_service(&clock, ScriptedLink::new(clock.clone(), [nack]));
+    service.set_exchange_tuning(tuning);
+    let query = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::WriteFileChunk, &[0x22; 200])
+        .await;
+    assert!(matches!(query, Ok(None)));
+
+    let times = fragment_times(&service);
+    let gaps: Vec<u64> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert_eq!([45; 6], gaps[..6], "the first time");
+    assert_eq!([45; 2], gaps[7..], "and again after the NACK");
+    let waited = clock.now_ms() - times.last().expect("sent");
+    assert!(waited > 5_000 && waited <= 5_000 + READ_TIMEOUT_MS, "{waited} ms");
+
+    service.set_exchange_tuning(ExchangeTuning::default());
+    let started = clock.now_ms();
+    let query = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::WriteFileChunk, &[0x22; 200])
+        .await;
+    assert!(matches!(query, Ok(None)));
+    let times = fragment_times(&service);
+    assert_eq!(10, times[11] - times[10], "the fixed table again");
+    assert!(clock.now_ms() - started <= 60 + DONE_TIMEOUT_MS + READ_TIMEOUT_MS);
+}
+
+#[tokio::test]
+async fn exchange_tuning_only_ever_lengthens_the_response_timeout() {
+    for (configured, floor, expected) in [(1_000, 3_000, 3_000), (4_000, 3_000, 4_000)] {
+        let clock = ManualClock::new();
+        let link = ScriptedLink::new(clock.clone(), [(0, support::done_frame(1))]);
+        let mut service = SerialService::new(
+            SerialConfig {
+                virtual_mode: false,
+                response_timeout_ms: configured,
+            },
+            link,
+            clock.clone(),
+            no_ping_time(),
+        );
+        service.set_exchange_tuning(ExchangeTuning {
+            min_response_timeout_ms: floor,
+            ..ExchangeTuning::default()
+        });
+        let query = service
+            .send_binary_query(DEVICE_ID, BinaryCommand::WriteFileCommit, b"request")
+            .await;
+        assert!(matches!(query, Ok(None)));
+        let waited = clock.now_ms();
+        assert!(
+            waited >= expected && waited <= expected + READ_TIMEOUT_MS,
+            "{waited} ms for {expected}"
+        );
+    }
 }
 
 #[tokio::test]

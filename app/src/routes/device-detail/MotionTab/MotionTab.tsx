@@ -17,6 +17,7 @@ import {
   transferEtaSeconds,
   transferPercent,
 } from "./transferProgress";
+import { PushReliability } from "./PushReliability";
 import { listingStatusText, pullResultText, pushResultText } from "./motionResultText";
 
 /** A finished transfer the user can act on: the file and when, in words; the CRC wording muted beneath. */
@@ -316,6 +317,8 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
               onChange={(event) => setFileName(event.target.value)}
               className="rounded-md border border-input-border bg-background px-2 py-1 text-sm"
             />
+
+            <PushReliability fileSize={pickedFile.size} fileName={fileName} disabled={busy} />
 
             <Button onClick={handleSend} disabled={busy}>
               {t("DeviceDetail_MotionSend")}

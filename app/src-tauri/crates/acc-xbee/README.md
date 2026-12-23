@@ -25,6 +25,7 @@ Source of truth (read-only):
 | `clock` | the time seam — `DateTime.UtcNow`, `Task.Delay` and `Thread.Sleep` behind one trait |
 | `service` | `XBeeService.cs` — RX routing between `acc-link`'s halves, `SendPlan` pacing, DONE wait, cleanup tick |
 | `serial` | `SerialService.cs` — virtual/real branch, `PingDeviceAsync`, `ScanDevicesAsync`, request builders |
+| `push_profile` | none — reliability levels of the motion push, and the time/success estimate shown for them |
 | `error` | `SerialError`, replacing `OnError` + `return false` |
 
 ## How the layers stack

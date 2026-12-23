@@ -176,13 +176,13 @@ VD 의 `0x27` 중복 재-ack(§6)의 **호스트 쪽 거울**이다.
 
 | 항목 | 값 |
 |---|---|
-| 명령당 시도 횟수 | **5** (최초 1 + 재시도 4) |
+| 명령당 시도 횟수 | **5** (최초 1 + 재시도 4). push 는 신뢰도 단계에 따라 5–12 (`docs/motion-file-transfer.md` §10) |
 | 재시도 1·2·3·4 직전 대기 | **500 / 1000 / 2000 / 4000 ms** |
 | 시도별 타이머 | **기존 값 그대로** |
 | DONE 기한 (`0x24`–`0x28`, `MOTION_CTRL`·`POWER_CTRL`·`ERROR_CLEAR`·`MOVE`) | **`DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` = 1000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
 | 조회·저장 명령의 DONE 기한 | **`QUERY_DONE_TIMEOUT_MS` = 3000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
 | PING 의 DONE 기한 | **`SESSION_TIMEOUT_MS` 그대로** (2000 ms 전송 예산이 먼저 건다) |
-| 명령당 최악 지연 | 5 × (1000 + 2000) + 7500 = **22.5 초** |
+| 명령당 최악 지연 | 5 × (1000 + 2000) + 7500 = **22.5 초**. push 2–5단계는 DONE·응답 대기와 시도 횟수가 늘어 더 길다 |
 
 다음 상수는 **하나도 바뀌지 않는다**: `SESSION_TIMEOUT_MS`(값도, 전송 예산과 응답 상한에서의 용도도),
 2000 ms 응답 창, `FRAGMENT_TIMEOUT_MS`, `MAX_NACK_ROUNDS`, `NACK_INTERVAL_MS`,

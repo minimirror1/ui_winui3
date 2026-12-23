@@ -22,12 +22,12 @@ pub(crate) mod tests {
     use acc_xbee::port::SerialLink;
     use acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS;
     use acc_xbee::status_poll::PingResult;
-    use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
+    use acc_xbee::{SerialConfig, SerialError, SerialService};
     use tauri::test::{mock_app, MockRuntime};
     use tauri::Manager;
     use tokio::sync::broadcast;
 
-    use super::super::device::{self, AnyLink};
+    use super::super::device::{self, AnyLink, AppClock};
     use super::super::motion_files::radio_support::{
         rf_data_from_tx_request, ManualClock, PeerLink,
     };
@@ -141,7 +141,7 @@ pub(crate) mod tests {
                     response_timeout_ms: DEFAULT_RESPONSE_TIMEOUT_MS,
                 },
                 AnyLink::Scripted(Box::new(radio)),
-                SystemClock::new(),
+                AppClock::new(),
                 Box::new(|| None),
             );
             state

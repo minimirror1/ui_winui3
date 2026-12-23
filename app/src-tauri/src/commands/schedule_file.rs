@@ -7,9 +7,9 @@ use acc_protocol::mt_sc::{
 };
 use acc_protocol::serializer::encode_get_file;
 use acc_protocol::{BinaryCommand, HOST_ID};
-use acc_xbee::{SerialError, SerialService, SystemClock};
+use acc_xbee::{SerialError, SerialService};
 
-use crate::commands::device::AnyLink;
+use crate::commands::device::{AnyLink, AppClock};
 
 /// One GET_FILE round trip. The listed file size is not known here, so truncation shows up as a
 /// file without seven readable lines — a failed read either way.
@@ -17,7 +17,7 @@ use crate::commands::device::AnyLink;
 /// The outer `Err` is the port's own failure, for the caller that holds the port to report
 /// (`note_link_error`).
 pub(crate) async fn read_schedule_file(
-    service: &mut SerialService<AnyLink, SystemClock>,
+    service: &mut SerialService<AnyLink, AppClock>,
     device_id: u8,
 ) -> Result<Result<ScheduleFile, ScheduleReadError>, SerialError> {
     let packet = encode_get_file(HOST_ID, device_id, MT_SC_PATH);

@@ -111,6 +111,9 @@ interface MotionTransferState {
   /** The most recently finished transfer, for the shell's one-shot "finished" announcement. */
   lastFinished: { direction: "pull" | "push"; name: string; outcome: MotionOutcome } | null;
   results: Record<number, DeviceMotionResults>;
+  /** The push reliability level the user chose; `null` until they do, which is the default level. */
+  reliability: number | null;
+  setReliability: (level: number) => void;
   pull: (deviceId: number, path: string, name: string, listedSize: number) => Promise<void>;
   push: (deviceId: number, file: File, name: string) => Promise<void>;
   cancel: () => Promise<void>;
@@ -161,6 +164,9 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
     active: null,
     lastFinished: null,
     results: {},
+    reliability: null,
+
+    setReliability: (level) => set({ reliability: level }),
 
     pull: async (deviceId, path, name, listedSize) => {
       if (get().active !== null) {
@@ -206,12 +212,18 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
       }
 
       const gen = generation;
+      const { reliability } = get();
       begin(deviceId, "push", trimmedName, file.size);
       let outcome: MotionOutcome = "failed";
       try {
         const buffer = await file.arrayBuffer();
         const bytes = Array.from(new Uint8Array(buffer));
-        const result = await devicePushMotionFile(deviceId, `Motion/${trimmedName}`, bytes);
+        const result = await devicePushMotionFile(
+          deviceId,
+          `Motion/${trimmedName}`,
+          bytes,
+          reliability,
+        );
         if (gen !== generation) return;
         const previous = get().results[deviceId] ?? EMPTY_MOTION_RESULTS;
         patchResults(deviceId, {
@@ -268,7 +280,7 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
 
     reset: () => {
       generation += 1;
-      set({ active: null, lastFinished: null, results: {} });
+      set({ active: null, lastFinished: null, results: {}, reliability: null });
     },
   };
 });

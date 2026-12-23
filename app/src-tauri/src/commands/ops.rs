@@ -57,14 +57,14 @@ use acc_protocol::operating_hours::{
 };
 use acc_protocol::serializer::{encode_get_operate_time, encode_set_operate_time};
 use acc_protocol::{BinaryCommand, HOST_ID};
-use acc_xbee::{SerialError, SerialService, SystemClock};
+use acc_xbee::{SerialError, SerialService};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use crate::commands::backend::catalog_client;
 use crate::commands::date_override;
-use crate::commands::device::{live_service, ping_time_inputs, AnyLink, LiveService};
+use crate::commands::device::{live_service, ping_time_inputs, AnyLink, AppClock, LiveService};
 use crate::commands::schedule_file::read_schedule_file;
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
@@ -787,7 +787,7 @@ fn failed_write(device_id: u8, message: String) -> OperatingHoursWriteResultDto 
 /// `Err` is the port's own failure, for the caller that holds the port to report
 /// (`note_link_error`).
 pub(crate) async fn send_one_device(
-    service: &mut SerialService<AnyLink, SystemClock>,
+    service: &mut SerialService<AnyLink, AppClock>,
     device_id: u8,
     schedule: &OperatingHoursSchedule,
     timezone_offset_minutes: i32,
@@ -892,7 +892,7 @@ fn failed_read(message: String) -> OperatingHoursDeviceReadDto {
 }
 
 async fn read_one_device(
-    service: &mut SerialService<AnyLink, SystemClock>,
+    service: &mut SerialService<AnyLink, AppClock>,
     device_id: u8,
 ) -> Result<OperatingHoursDeviceReadDto, SerialError> {
     let packet = encode_get_operate_time(HOST_ID, device_id);
@@ -976,7 +976,7 @@ pub(crate) async fn compare_range(
 }
 
 async fn compare_one_device(
-    service: &mut SerialService<AnyLink, SystemClock>,
+    service: &mut SerialService<AnyLink, AppClock>,
     device_id: u8,
     server_days: &[OperatingHoursDay],
 ) -> Result<OperatingHoursCompareResultDto, SerialError> {

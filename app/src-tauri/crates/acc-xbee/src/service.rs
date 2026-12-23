@@ -119,6 +119,9 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     device_addresses: HashMap<u8, u64>,
     /// `tar_id` of the request whose TX session is live.
     tx_target: Option<u8>,
+    /// Floor under the pause between two fragments; 0 leaves the C# pacing alone. See
+    /// [`ExchangeTuning`](crate::ExchangeTuning).
+    min_fragment_spacing_ms: u64,
     /// When the local radio last failed to answer [`XBeeService::local_radio_lost`].
     missed_probe: Option<Instant>,
     last_cleanup_ms: Millis,
@@ -153,6 +156,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             last_tx_fragment: None,
             device_addresses: HashMap::new(),
             tx_target: None,
+            min_fragment_spacing_ms: 0,
             missed_probe: None,
             last_cleanup_ms,
             connected: true,
@@ -222,6 +226,12 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         self.missed_probe = Some(Instant::now());
         tracing::warn!(target: "acc::comm", again, "local XBee did not answer");
         Ok(again)
+    }
+
+    /// Never put two fragments of a request on the air closer together than this, resent ones
+    /// included. 0 restores the fixed pacing.
+    pub fn set_min_fragment_spacing_ms(&mut self, spacing_ms: u64) {
+        self.min_fragment_spacing_ms = spacing_ms;
     }
 
     /// `IsConnected`.
@@ -410,6 +420,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         reply: Reply<'_>,
     ) -> Result<bool, SerialError> {
         let last = plan.fragments.len().saturating_sub(1);
+        let spacing_ms = plan.inter_fragment_delay_ms.max(self.min_fragment_spacing_ms);
         for (index, fragment) in plan.fragments.iter().enumerate() {
             // C# checks `ct.IsCancellationRequested` before each fragment.
             if self.clock.now_ms() >= deadline {
@@ -419,7 +430,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             self.transport.send_data_no_wait(dest_address64, fragment)?;
 
             if index < last {
-                self.clock.sleep_ms(plan.inter_fragment_delay_ms);
+                self.clock.sleep_ms(spacing_ms);
             }
         }
 
@@ -670,11 +681,17 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         }
     }
 
-    /// `HandleNack`'s retransmission loop, including its `Thread.Sleep(20)` every five frames.
+    /// `HandleNack`'s retransmission loop, including its `Thread.Sleep(20)` every five frames. A
+    /// spacing floor replaces that burst: the radio that lost these frames gets them no faster
+    /// than the first time.
     fn retransmit(&mut self, frames: &[Vec<u8>], dest_address64: u64) -> Result<(), SerialError> {
         for (sent, frame) in frames.iter().enumerate() {
             self.transport.send_data_no_wait(dest_address64, frame)?;
-            if (sent + 1) % RETRANSMIT_PAUSE_EVERY == 0 {
+            if self.min_fragment_spacing_ms > 0 {
+                if sent + 1 < frames.len() {
+                    self.clock.sleep_ms(self.min_fragment_spacing_ms);
+                }
+            } else if (sent + 1) % RETRANSMIT_PAUSE_EVERY == 0 {
                 self.clock.sleep_ms(RETRANSMIT_PAUSE_MS);
             }
         }

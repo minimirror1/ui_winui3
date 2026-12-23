@@ -40,16 +40,17 @@ use acc_protocol::crc32::crc32_iso_hdlc;
 use acc_protocol::deserializer;
 use acc_protocol::firmware;
 use acc_protocol::motion::{
-    is_motion_file_path, max_write_chunk_len, push_give_up_verdict, AbortCommitAnswer,
-    PushGaveUpOn, PushGiveUpVerdict, MAX_MOTION_FILE_BYTES, MAX_READ_CHUNK_BYTES,
+    is_motion_file_path, push_give_up_verdict, AbortCommitAnswer, PushGaveUpOn,
+    PushGiveUpVerdict, MAX_MOTION_FILE_BYTES, MAX_READ_CHUNK_BYTES,
 };
 use acc_protocol::serializer::{
     encode_file_crc32, encode_get_files, encode_read_file_chunk, encode_write_file_begin,
     encode_write_file_chunk, encode_write_file_commit,
 };
 use acc_protocol::{BinaryCommand, HOST_ID};
+use acc_xbee::{estimate_push, ExchangeTuning, PushProfile};
 
-use crate::commands::device::{live_service, LiveService};
+use crate::commands::device::{live_service, response_timeout_ms, LiveService};
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::events::MOTION_TRANSFER_PROGRESS;
@@ -240,6 +241,132 @@ pub struct MotionPushDto {
     pub outcome: Option<String>,
 }
 
+/// What one reliability level is expected to do at one assumed loss rate.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotionPushEstimateDto.ts")]
+pub struct MotionPushEstimateDto {
+    /// The assumption: how many of 100 RF frames are lost, in either direction.
+    pub loss_percent: u32,
+    /// Expected length of the push if it succeeds.
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+    pub success_percent: f64,
+}
+
+/// One reliability level: the settings the push engine runs with, and what to expect of them.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotionPushLevelDto.ts")]
+pub struct MotionPushLevelDto {
+    pub level: u8,
+    /// File bytes in one `CMD_WRITE_FILE_CHUNK`: what one unanswered attempt sends again.
+    pub chunk_bytes: u32,
+    /// XBee frames a full chunk is sent as.
+    pub chunk_fragments: u32,
+    /// Chunks this file takes.
+    pub chunk_count: u32,
+    /// Pause between two frames of a full chunk.
+    #[ts(type = "number")]
+    pub fragment_spacing_ms: u64,
+    /// How long a chunk waits for the device's receipt or its next request for missing frames.
+    #[ts(type = "number")]
+    pub done_timeout_ms: u64,
+    /// How long it then waits for the device's answer.
+    #[ts(type = "number")]
+    pub response_timeout_ms: u64,
+    /// Times one command is sent before the push gives up, the first included.
+    pub attempts: u32,
+    /// One per assumed loss rate, lowest first; the same rates at every level.
+    pub estimates: Vec<MotionPushEstimateDto>,
+}
+
+/// `device_motion_push_plans`'s result.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/MotionPushPlansDto.ts")]
+pub struct MotionPushPlansDto {
+    /// The level a push without one uses.
+    pub default_level: u8,
+    /// Virtual mode is on: a push reaches no radio, so none of this applies to it.
+    pub virtual_mode: bool,
+    /// Least to most reliable.
+    pub levels: Vec<MotionPushLevelDto>,
+}
+
+/// The link conditions `device_motion_push_plans` estimates for: good, poor, very poor. They are
+/// assumptions to compare levels under, not a reading of the link — nothing here measures it.
+const ASSUMED_LOSS_PERCENT: [u32; 3] = [0, 20, 30];
+
+/// The push reliability levels for a file of `file_size` bytes sent to `path`: exactly the
+/// settings `device_push_motion_file` would run with, under the current response timeout, with
+/// estimates ([`acc_xbee::push_profile`]). Sends nothing.
+#[tauri::command]
+pub fn device_motion_push_plans(
+    state: State<AppState>,
+    file_size: u32,
+    path: String,
+) -> MotionPushPlansDto {
+    let virtual_mode = state
+        .serial
+        .lock()
+        .expect("serial mutex poisoned")
+        .virtual_mode;
+    push_plans(
+        file_size,
+        path.len(),
+        response_timeout_ms(&state.settings),
+        virtual_mode,
+    )
+}
+
+fn push_plans(
+    file_size: u32,
+    path_len: usize,
+    configured_response_ms: u64,
+    virtual_mode: bool,
+) -> MotionPushPlansDto {
+    let levels = PushProfile::all()
+        .iter()
+        .map(|profile| {
+            let chunk_bytes = profile.chunk_len(path_len) as u32;
+            let chunk_fragments = profile.chunk_fragments(path_len);
+            MotionPushLevelDto {
+                level: profile.level,
+                chunk_bytes,
+                chunk_fragments: chunk_fragments as u32,
+                chunk_count: file_size.div_ceil(chunk_bytes.max(1)),
+                fragment_spacing_ms: profile.spacing_ms(chunk_fragments),
+                done_timeout_ms: profile.tuning.min_done_timeout_ms,
+                response_timeout_ms: profile.response_timeout_ms(configured_response_ms),
+                attempts: profile.attempts,
+                estimates: ASSUMED_LOSS_PERCENT
+                    .iter()
+                    .map(|&loss_percent| {
+                        let estimate = estimate_push(
+                            profile,
+                            file_size as usize,
+                            path_len,
+                            configured_response_ms,
+                            f64::from(loss_percent) / 100.0,
+                        );
+                        MotionPushEstimateDto {
+                            loss_percent,
+                            duration_ms: estimate.duration_ms,
+                            success_percent: estimate.success * 100.0,
+                        }
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    MotionPushPlansDto {
+        default_level: PushProfile::DEFAULT.level,
+        virtual_mode,
+        levels,
+    }
+}
+
 /// `GET_FILES (0x20)` filtered to files directly under `Motion/`.
 ///
 /// Reuses the existing, unchanged `0x20` listing rather than any new opcode — §4 of the contract
@@ -393,6 +520,7 @@ async fn pull_motion_file(
             &packet,
             Some(offset),
             Retries {
+                profile: PushProfile::BASELINE,
                 state,
                 count: &mut progress.retries,
                 interrupted: &cancelled,
@@ -440,6 +568,7 @@ async fn pull_motion_file(
         &crc_packet,
         None,
         Retries {
+            profile: PushProfile::BASELINE,
             state,
             count: &mut progress.retries,
             interrupted: &cancelled,
@@ -472,6 +601,9 @@ async fn pull_motion_file(
 /// See the module doc comment for why no `FileSaveGuard`/`save_token` is involved. A zero-length
 /// `bytes` is legal and produces no `CMD_WRITE_FILE_CHUNK` calls at all: BEGIN with
 /// `total_size = 0`, then straight to COMMIT.
+///
+/// `reliability` is a [`PushProfile`] level: how much time the push may spend on surviving a bad
+/// link. `None` is [`PushProfile::DEFAULT`]; a level that does not exist is an `Err`.
 #[tauri::command]
 pub async fn device_push_motion_file(
     app: AppHandle,
@@ -479,13 +611,21 @@ pub async fn device_push_motion_file(
     device_id: i32,
     path: String,
     bytes: Vec<u8>,
+    reliability: Option<u8>,
 ) -> Result<MotionPushDto, String> {
     let log_path = path.clone();
     let log_bytes = bytes.len() as u64;
     oplog::track(
         &state,
         OpActor::Desktop,
-        device_push_motion_file_inner(app.clone(), state.clone(), device_id, path, bytes),
+        device_push_motion_file_inner(
+            app.clone(),
+            state.clone(),
+            device_id,
+            path,
+            bytes,
+            reliability,
+        ),
         |r| {
             OpEntry::file(
                 FileOp::Upload,
@@ -511,17 +651,29 @@ pub(crate) async fn device_push_motion_file_inner(
     device_id: i32,
     path: String,
     bytes: Vec<u8>,
+    reliability: Option<u8>,
 ) -> Result<MotionPushDto, String> {
+    let profile = push_profile(reliability)?;
     let started = Instant::now();
     tracing::info!(
         target: "acc::comm",
         dev = device_id,
         path = %path,
         bytes = bytes.len(),
+        reliability = profile.level,
         "motion push started"
     );
     let mut progress = TransferProgress::new(device_id, &path, Some(bytes.len() as u32));
-    let result = push_motion_file(&app, &state, device_id, &path, &bytes, &mut progress).await;
+    let result = push_motion_file(
+        &app,
+        &state,
+        device_id,
+        &path,
+        &bytes,
+        profile,
+        &mut progress,
+    )
+    .await;
     let end = result.as_ref().map(|dto| TransferEnd {
         success: dto.success,
         cancelled: dto.cancelled,
@@ -532,6 +684,14 @@ pub(crate) async fn device_push_motion_file_inner(
     result
 }
 
+fn push_profile(reliability: Option<u8>) -> Result<PushProfile, String> {
+    match reliability {
+        None => Ok(PushProfile::DEFAULT),
+        Some(level) => PushProfile::for_level(level)
+            .ok_or_else(|| format!("There is no push reliability level {level}.")),
+    }
+}
+
 /// [`device_push_motion_file`]'s body; see [`pull_motion_file`].
 async fn push_motion_file(
     app: &AppHandle<impl Runtime>,
@@ -539,6 +699,7 @@ async fn push_motion_file(
     device_id: i32,
     path: &str,
     bytes: &[u8],
+    profile: PushProfile,
     progress: &mut TransferProgress,
 ) -> Result<MotionPushDto, String> {
     let path = path.to_owned();
@@ -553,6 +714,7 @@ async fn push_motion_file(
     let stops = state.lan_commands.stops();
     let mut service = live_service(state).await?;
     let _slot = TransferSlot::claim(&state.motion_transfer);
+    service.set_exchange_tuning(profile.tuning);
 
     let total_bytes = bytes.len() as u32;
     progress.emit(app);
@@ -580,6 +742,7 @@ async fn push_motion_file(
         &begin_packet,
         None,
         Retries {
+            profile,
             state,
             count: &mut progress.retries,
             interrupted: &begin_interrupted,
@@ -620,7 +783,7 @@ async fn push_motion_file(
                 &path,
                 host_crc32,
             );
-            let dto = push_give_up_result(&path, host_crc32, PushPhase::Begin, verdict);
+            let dto = push_give_up_result(&path, host_crc32, PushPhase::Begin, profile, verdict);
             return Ok(dto);
         }
         Err(QueryFail::Detail(detail)) => {
@@ -636,7 +799,7 @@ async fn push_motion_file(
         ));
     }
 
-    let step = max_write_chunk_len(path.len());
+    let step = profile.chunk_len(path.len());
     if step == 0 {
         return Ok(push_failure(
             &path,
@@ -671,6 +834,7 @@ async fn push_motion_file(
             &chunk_packet,
             Some(offset),
             Retries {
+                profile,
                 state,
                 count: &mut progress.retries,
                 interrupted: &chunk_interrupted,
@@ -713,7 +877,8 @@ async fn push_motion_file(
                     &path,
                     host_crc32,
                 );
-                let dto = push_give_up_result(&path, host_crc32, PushPhase::Chunk, verdict);
+                let dto =
+                    push_give_up_result(&path, host_crc32, PushPhase::Chunk, profile, verdict);
                 return Ok(dto);
             }
             Err(QueryFail::Detail(detail)) => {
@@ -742,6 +907,7 @@ async fn push_motion_file(
         &commit_packet,
         None,
         Retries {
+            profile,
             state,
             count: &mut progress.retries,
             interrupted: &|| false,
@@ -760,7 +926,7 @@ async fn push_motion_file(
             return Ok(push_failure(
                 &path,
                 host_crc32,
-                push_give_up_detail(PushPhase::Commit),
+                push_give_up_detail(PushPhase::Commit, profile),
                 "pushUnconfirmed",
             ));
         }
@@ -898,6 +1064,8 @@ fn log_transfer_end(
 
 /// What a motion command's stop-and-wait reports to and listens to.
 struct Retries<'a> {
+    /// How many attempts, and how far apart.
+    profile: PushProfile,
     /// Where a port error is reported (`note_link_error`).
     state: &'a AppState,
     /// The transfer's retransmission counter.
@@ -927,13 +1095,13 @@ async fn backoff_interrupted(delay_ms: u64, interrupted: &(dyn Fn() -> bool + Sy
 }
 
 /// One motion command, sent stop-and-wait: the identical frame is re-sent on silence, up to
-/// `MOTION_COMMAND_ATTEMPTS` attempts with `retry_delay_ms` between them. The inner `Err` is
+/// the attempts of `retry.profile` with its `retry_delay_ms` between them. The inner `Err` is
 /// [`QueryFail::GaveUp`], or [`QueryFail::Interrupted`] when `retry.interrupted` cut the retries
 /// short; an attempt already on the air is waited out first. The outer `Err` is returned on the
 /// first failure and never retried.
 ///
 /// `retry.count` is incremented once per **retransmission** — so a command answered first time
-/// adds nothing, and a command that gave up after five attempts adds four. The caller passes the
+/// adds nothing, and a command that gave up adds one less than its attempts. The caller passes the
 /// transfer's own counter, which is what keeps the number on screen scoped to this transfer.
 ///
 /// `requested_offset` is the offset `0x24`/`0x27` asked about, and is what lets a stale answer to
@@ -947,14 +1115,14 @@ async fn send_motion_command(
     requested_offset: Option<u32>,
     retry: Retries<'_>,
 ) -> Result<Result<Vec<u8>, QueryFail>, String> {
-    for attempt in 1..=MOTION_COMMAND_ATTEMPTS {
+    for attempt in 1..=retry.profile.attempts {
         let response = service
             .send_binary_query_accepting(target, cmd, packet, |frame| {
                 is_fresh_motion_answer(cmd, requested_offset, frame)
             })
             .await
             .map_err(|err| note_link_error(retry.state, service, &err))?;
-        match decide_after_attempt(attempt, response.is_some()) {
+        match decide_after_attempt(retry.profile, attempt, response.is_some()) {
             AttemptDecision::Accept => return Ok(response.ok_or(QueryFail::GaveUp)),
             AttemptDecision::Retry { delay_ms } => {
                 if backoff_interrupted(delay_ms, retry.interrupted).await {
@@ -1019,7 +1187,8 @@ async fn motion_query<T>(
 /// and returns that answer: a give-up feeds it to [`push_give_up_verdict`], because the abort may
 /// have *stored* the file (its CRC matches once every byte is buffered). A cancel ignores it.
 ///
-/// While `interrupted` says a cancel or a Stop wants the port, there is no second attempt.
+/// While `interrupted` says a cancel or a Stop wants the port, there is no second attempt, and the
+/// one there is waits no longer than any other command would.
 async fn abort_push(
     state: &AppState,
     service: &mut LiveService<'_>,
@@ -1029,6 +1198,9 @@ async fn abort_push(
     interrupted: &(dyn Fn() -> bool + Sync),
 ) -> AbortCommitAnswer {
     let packet = encode_write_file_commit(HOST_ID, target, path);
+    if interrupted() {
+        service.set_exchange_tuning(ExchangeTuning::default());
+    }
     for attempt in 0..abort_commit_attempts(phase) {
         if attempt > 0 && interrupted() {
             break;
@@ -1145,21 +1317,6 @@ fn echoed_offset(cmd: BinaryCommand, frame: &[u8]) -> Option<u32> {
 
 // ── stop-and-wait retry (motion commands only; 0x20-0x23 are untouched, see the module doc) ──
 
-/// Attempts per motion command frame: one initial send plus four retries.
-const MOTION_COMMAND_ATTEMPTS: u32 = 5;
-
-/// How long to wait before the retry that follows `attempt` (1-based), or `None` when `attempt`
-/// was the last one allowed.
-fn retry_delay_ms(attempt: u32) -> Option<u64> {
-    match attempt {
-        1 => Some(500),
-        2 => Some(1_000),
-        3 => Some(2_000),
-        4 => Some(4_000),
-        _ => None,
-    }
-}
-
 /// What the stop-and-wait loop does after one attempt. `Err` from `send_binary_query` never
 /// reaches here — the caller propagates it with `?`, which is what keeps it from being retried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1173,11 +1330,11 @@ enum AttemptDecision {
 }
 
 /// `responded` is whether the attempt returned `Ok(Some(_))`.
-fn decide_after_attempt(attempt: u32, responded: bool) -> AttemptDecision {
+fn decide_after_attempt(profile: PushProfile, attempt: u32, responded: bool) -> AttemptDecision {
     if responded {
         return AttemptDecision::Accept;
     }
-    match retry_delay_ms(attempt) {
+    match profile.retry_delay_ms(attempt) {
         Some(delay_ms) => AttemptDecision::Retry { delay_ms },
         None => AttemptDecision::GiveUp,
     }
@@ -1233,14 +1390,15 @@ fn cancel_abort_discards_the_partial_file(acked_bytes: u32, total_bytes: u32) ->
 /// used for [`PushGiveUpVerdict::Unconfirmed`]): the device may or may not have stored the file
 /// by the time it stopped answering, so this says only that the commit was not confirmed and
 /// must not claim either outcome.
-fn push_give_up_detail(phase: PushPhase) -> String {
+fn push_give_up_detail(phase: PushPhase, profile: PushProfile) -> String {
+    let attempts = profile.attempts;
     match phase {
         PushPhase::Begin | PushPhase::Chunk => format!(
-            "The device stopped answering after {MOTION_COMMAND_ATTEMPTS} attempts. \
+            "The device stopped answering after {attempts} attempts. \
              The push failed and the file was not stored."
         ),
         PushPhase::Commit => format!(
-            "The device stopped answering after {MOTION_COMMAND_ATTEMPTS} attempts and did not \
+            "The device stopped answering after {attempts} attempts and did not \
              confirm the commit."
         ),
     }
@@ -1249,7 +1407,8 @@ fn push_give_up_detail(phase: PushPhase) -> String {
 /// The detail text for a pull that gave up on `CMD_READ_FILE_CHUNK` or `CMD_FILE_CRC32`. A pull
 /// has no device-side state, so unlike [`push_give_up_detail`] there is nothing to qualify.
 fn pull_give_up_detail() -> String {
-    format!("The device stopped answering after {MOTION_COMMAND_ATTEMPTS} attempts.")
+    let attempts = PushProfile::BASELINE.attempts;
+    format!("The device stopped answering after {attempts} attempts.")
 }
 
 /// Builds the final [`MotionPullDto`] from the assembled bytes and the device's own
@@ -1389,16 +1548,17 @@ fn push_give_up_result(
     path: &str,
     host_crc32: u32,
     phase: PushPhase,
+    profile: PushProfile,
     verdict: PushGiveUpVerdict,
 ) -> MotionPushDto {
     match verdict {
         PushGiveUpVerdict::NotStored => {
-            push_failure(path, host_crc32, push_give_up_detail(phase), "pushNotStored")
+            push_failure(path, host_crc32, push_give_up_detail(phase, profile), "pushNotStored")
         }
         PushGiveUpVerdict::Unconfirmed => push_failure(
             path,
             host_crc32,
-            push_give_up_detail(PushPhase::Commit),
+            push_give_up_detail(PushPhase::Commit, profile),
             "pushUnconfirmed",
         ),
         PushGiveUpVerdict::StoredVerified { device_crc32 } => MotionPushDto {
@@ -1826,12 +1986,12 @@ mod tests {
 
     #[test]
     fn retry_delay_ms_follows_the_500_1000_2000_4000_schedule_then_stops() {
-        assert_eq!(Some(500), retry_delay_ms(1));
-        assert_eq!(Some(1_000), retry_delay_ms(2));
-        assert_eq!(Some(2_000), retry_delay_ms(3));
-        assert_eq!(Some(4_000), retry_delay_ms(4));
-        assert_eq!(None, retry_delay_ms(5), "5 attempts total: no fifth delay");
-        assert_eq!(None, retry_delay_ms(6), "the loop cannot be made to run on past 5");
+        assert_eq!(Some(500), PushProfile::BASELINE.retry_delay_ms(1));
+        assert_eq!(Some(1_000), PushProfile::BASELINE.retry_delay_ms(2));
+        assert_eq!(Some(2_000), PushProfile::BASELINE.retry_delay_ms(3));
+        assert_eq!(Some(4_000), PushProfile::BASELINE.retry_delay_ms(4));
+        assert_eq!(None, PushProfile::BASELINE.retry_delay_ms(5), "5 attempts total: no fifth delay");
+        assert_eq!(None, PushProfile::BASELINE.retry_delay_ms(6), "the loop cannot be made to run on past 5");
     }
 
     /// Mirrors `send_motion_command`'s loop step for step — if that loop changes, this must
@@ -1856,7 +2016,7 @@ mod tests {
                 Err(_) => return (delays, Some("error")),
                 Ok(response) => response,
             };
-            match decide_after_attempt(attempt, response.is_some()) {
+            match decide_after_attempt(PushProfile::BASELINE, attempt, response.is_some()) {
                 AttemptDecision::Accept => return (delays, Some("accept")),
                 AttemptDecision::Retry { delay_ms } => {
                     *retries += 1;
@@ -1940,8 +2100,8 @@ mod tests {
     #[test]
     fn push_give_up_detail_begin_and_chunk_say_the_file_was_not_stored() {
         // Only reached through `PushGiveUpVerdict::NotStored` (buffer provably short).
-        assert!(push_give_up_detail(PushPhase::Begin).contains("not stored"));
-        assert!(push_give_up_detail(PushPhase::Chunk).contains("not stored"));
+        assert!(push_give_up_detail(PushPhase::Begin, PushProfile::BASELINE).contains("not stored"));
+        assert!(push_give_up_detail(PushPhase::Chunk, PushProfile::BASELINE).contains("not stored"));
     }
 
     fn commit_answer(matched: bool, device_crc32: u32) -> AbortCommitAnswer {
@@ -1960,7 +2120,7 @@ mod tests {
             "Motion/a.bin",
             0xCBF4_3926,
         );
-        push_give_up_result("Motion/a.bin", 0xCBF4_3926, PushPhase::Chunk, verdict)
+        push_give_up_result("Motion/a.bin", 0xCBF4_3926, PushPhase::Chunk, PushProfile::BASELINE, verdict)
     }
 
     #[test]
@@ -1984,7 +2144,7 @@ mod tests {
 
             assert!(!dto.success, "{abort:?} must not be a success");
             assert!(!dto.matched);
-            assert_eq!(push_give_up_detail(PushPhase::Commit), dto.error_detail);
+            assert_eq!(push_give_up_detail(PushPhase::Commit, PushProfile::BASELINE), dto.error_detail);
             assert!(!dto.status_message.contains("not stored"), "{abort:?}");
             assert!(!dto.status_message.contains("was saved"), "{abort:?}");
         }
@@ -2012,15 +2172,15 @@ mod tests {
             "Motion/a.bin",
             empty_crc,
         );
-        let dto = push_give_up_result("Motion/a.bin", empty_crc, PushPhase::Begin, verdict);
+        let dto = push_give_up_result("Motion/a.bin", empty_crc, PushPhase::Begin, PushProfile::BASELINE, verdict);
 
         assert!(!dto.success);
-        assert_eq!(push_give_up_detail(PushPhase::Commit), dto.error_detail);
+        assert_eq!(push_give_up_detail(PushPhase::Commit, PushProfile::BASELINE), dto.error_detail);
     }
 
     #[test]
     fn push_give_up_detail_commit_says_unconfirmed_and_claims_neither_outcome() {
-        let detail = push_give_up_detail(PushPhase::Commit);
+        let detail = push_give_up_detail(PushPhase::Commit, PushProfile::BASELINE);
 
         assert!(detail.contains("did not confirm the commit"));
         assert!(!detail.contains("not stored"));
@@ -2029,7 +2189,7 @@ mod tests {
     #[test]
     fn push_give_up_detail_never_claims_the_file_was_saved() {
         for phase in [PushPhase::Begin, PushPhase::Chunk, PushPhase::Commit] {
-            let detail = push_give_up_detail(phase);
+            let detail = push_give_up_detail(phase, PushProfile::BASELINE);
             assert!(!detail.contains("stored the file"));
             assert!(!detail.contains("was saved"));
         }
@@ -2055,7 +2215,7 @@ mod tests {
         // Five silent attempts is one original plus four retransmissions — never five.
         let mut retries = 0;
         drive_counting(&[Ok(None), Ok(None), Ok(None), Ok(None), Ok(None)], &mut retries);
-        assert_eq!(MOTION_COMMAND_ATTEMPTS - 1, retries);
+        assert_eq!(PushProfile::BASELINE.attempts - 1, retries);
     }
 
     #[test]
@@ -2293,6 +2453,7 @@ mod tests {
                         &packet,
                         Some(0),
                         Retries {
+                            profile: PushProfile::BASELINE,
                             state: &state,
                             count: &mut retries,
                             interrupted: &|| false,
@@ -2343,6 +2504,10 @@ mod tests {
 #[path = "../../crates/acc-xbee/tests/support/mod.rs"]
 pub(crate) mod radio_support;
 
+#[cfg(test)]
+#[path = "motion_push_radio_tests.rs"]
+mod radio_tests;
+
 /// A Stop or cancel against a transfer that is retrying a silent device. The production pull and
 /// push run over a real-mode service whose radio answers a set number of requests, then nothing.
 #[cfg(test)]
@@ -2354,11 +2519,12 @@ mod retry_tests {
     use acc_link::{FragmentHeader, FragmentType};
     use acc_xbee::port::SerialLink;
     use acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS;
-    use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
+    use acc_xbee::{SerialConfig, SerialError, SerialService};
+    use acc_protocol::motion::max_write_chunk_len;
     use tauri::test::{mock_app, MockRuntime};
 
     use super::*;
-    use crate::commands::device::AnyLink;
+    use crate::commands::device::{AnyLink, AppClock};
 
     use super::radio_support::{
         fragments_with_msg_id, rf_data_from_tx_request, rx_packet_frame, ManualClock, PeerLink,
@@ -2529,7 +2695,7 @@ mod retry_tests {
                     response_timeout_ms: DEFAULT_RESPONSE_TIMEOUT_MS,
                 },
                 AnyLink::Scripted(Box::new(radio)),
-                SystemClock::new(),
+                AppClock::new(),
                 Box::new(|| None),
             );
             state
@@ -2569,7 +2735,7 @@ mod retry_tests {
                 let bytes = vec![0x5A; len];
                 let mut progress = TransferProgress::new(i32::from(DEVICE), PATH, Some(len as u32));
                 let dto =
-                    push_motion_file(&app, &state, i32::from(DEVICE), PATH, &bytes, &mut progress)
+                    push_motion_file(&app, &state, i32::from(DEVICE), PATH, &bytes, PushProfile::BASELINE, &mut progress)
                         .await
                         .expect("the link works");
                 (dto, progress.retries)
@@ -2817,7 +2983,7 @@ mod retry_tests {
                 .map(|dto| format!("{:?}", dto.outcome)),
             Some(len) => {
                 let bytes = vec![0x5A; len];
-                push_motion_file(app, &rig.state, device, PATH, &bytes, &mut progress)
+                push_motion_file(app, &rig.state, device, PATH, &bytes, PushProfile::BASELINE, &mut progress)
                     .await
                     .map(|dto| format!("{:?}", dto.outcome))
             }

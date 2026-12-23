@@ -1,6 +1,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+pub(crate) mod app_clock;
 pub mod backend;
 pub mod connection_test;
 pub mod date_override;

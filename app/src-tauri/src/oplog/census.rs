@@ -124,6 +124,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("device_get_file", Class::ReadOnly),
     ("device_get_files", Class::ReadOnly),
     ("device_list_motion_files", Class::ReadOnly),
+    ("device_motion_push_plans", Class::ReadOnly),
     ("device_get_operating_hours", Class::ReadOnly),
     ("device_read_schedule_file", Class::ReadOnly),
     ("ops_compare_device", Class::ReadOnly),

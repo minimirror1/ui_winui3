@@ -17,11 +17,11 @@ use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
 use acc_protocol::firmware::FileSaveGuard;
 use acc_protocol::relay::RelayUnlockGuard;
-use acc_xbee::{DeviceCommandGate, SerialSession, SystemClock};
+use acc_xbee::{DeviceCommandGate, SerialSession};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::background::TauriSpawner;
-use crate::commands::device::{AnyLink, UrgentCommands};
+use crate::commands::device::{AnyLink, AppClock, UrgentCommands};
 use crate::commands::motion_files::MotionTransferControl;
 
 /// What the Connection section asked for, and whether it took — the flags `serial_status`
@@ -96,7 +96,7 @@ pub struct AppState {
     ///
     /// **잠금 순서는 이것이 항상 가장 바깥이다** — `live_serial` → `settings`/`serial`/
     /// `file_save_guard`/`relay_unlock_guard`/`time`. 반대 방향으로 잡는 코드는 없다.
-    pub(crate) live_serial: AsyncMutex<SerialSession<AnyLink, SystemClock>>,
+    pub(crate) live_serial: AsyncMutex<SerialSession<AnyLink, AppClock>>,
     /// The urgent commands waiting for the port or using it. Background work borrows the port
     /// through `commands::device::background_service`, which stays out of their way.
     pub(crate) urgent: UrgentCommands,

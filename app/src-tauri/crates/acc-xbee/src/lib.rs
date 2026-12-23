@@ -39,6 +39,7 @@ pub mod motor_poll;
 pub mod parser;
 pub mod polling;
 pub mod port;
+pub mod push_profile;
 pub mod serial;
 pub mod service;
 pub mod session;
@@ -60,6 +61,7 @@ pub use motor_poll::{MotorPollingPoller, MotorPollingSettings, MotorPollingTarge
 pub use parser::{FrameParser, ParseError, ParseEvent};
 pub use polling::{BoxFuture, LoopSupervisor, TaskSpawner, TokioSpawner};
 pub use port::{SerialLink, SerialPortLink};
+pub use push_profile::{estimate_push, ExchangeTuning, PushEstimate, PushProfile};
 pub use serial::{SerialConfig, SerialService};
 pub use service::{ServiceEvent, XBeeService};
 pub use session::SerialSession;

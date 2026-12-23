@@ -47,6 +47,7 @@ use crate::error::SerialError;
 use crate::frame::BROADCAST_ADDRESS_64;
 use crate::gate::DeviceCommandGate;
 use crate::port::SerialLink;
+use crate::push_profile::ExchangeTuning;
 use crate::service::{Reply, ServiceEvent, XBeeService};
 use crate::ResponseCorrelator;
 
@@ -99,6 +100,7 @@ pub struct ReceivedResponse {
 /// The binary-protocol service (`SerialService`).
 pub struct SerialService<L: SerialLink, C: Clock> {
     config: SerialConfig,
+    tuning: ExchangeTuning,
     xbee: XBeeService<L, C>,
     clock: C,
     virtual_devices: VirtualDeviceManager,
@@ -159,6 +161,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         let xbee = XBeeService::new(link, clock.clone());
         Self {
             config,
+            tuning: ExchangeTuning::default(),
             xbee,
             clock,
             virtual_devices: VirtualDeviceManager::new(),
@@ -224,6 +227,15 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     /// on the Settings page takes hold on the very next query.
     pub fn set_response_timeout_ms(&mut self, response_timeout_ms: u64) {
         self.config.response_timeout_ms = response_timeout_ms;
+    }
+
+    /// Makes every following exchange more patient, until the next call. A motion push sets its
+    /// [`PushProfile`](crate::PushProfile)'s for itself; like the response timeout, the app layer
+    /// puts the default back on every borrow, so it cannot outlive the push.
+    pub fn set_exchange_tuning(&mut self, tuning: ExchangeTuning) {
+        self.tuning = tuning;
+        self.xbee
+            .set_min_fragment_spacing_ms(tuning.min_fragment_spacing_ms);
     }
 
     /// Attaches the shared serial-traffic tap (`AppState.traffic.serial`) so this service's
@@ -652,7 +664,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 packet,
                 BROADCAST_ADDRESS_64,
                 session_timeout_ms(cmd.as_u8()),
-                done_timeout_ms(cmd.as_u8()),
+                done_timeout_ms(cmd.as_u8()).max(self.tuning.min_done_timeout_ms),
                 Reply {
                     opens: &opens,
                     answers: &answers,
@@ -738,7 +750,10 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         key: ResponseKey,
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
-        let response_timeout_ms = self.config.response_timeout_ms;
+        let response_timeout_ms = self
+            .config
+            .response_timeout_ms
+            .max(self.tuning.min_response_timeout_ms);
         let mut deadline = SlidingDeadline::with_hard_cap(
             self.clock.now_ms(),
             response_timeout_ms,

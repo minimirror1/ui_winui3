@@ -20,6 +20,7 @@ import { MotionTab } from "./MotionTab";
 vi.mock("@/ipc/motionFiles", () => ({
   deviceCancelMotionTransfer: vi.fn(),
   deviceListMotionFiles: vi.fn(),
+  deviceMotionPushPlans: vi.fn(() => new Promise(() => {})),
   devicePullMotionFile: vi.fn(),
   devicePushMotionFile: vi.fn(),
 }));
@@ -274,7 +275,7 @@ describe("MotionTab", () => {
     });
 
     await waitFor(() => expect(pushMotionFile).toHaveBeenCalledTimes(1));
-    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/renamed.bin", expect.any(Array));
+    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/renamed.bin", expect.any(Array), null);
   });
 
   it("refuses to push a file over the 2MB cap without calling devicePushMotionFile", async () => {

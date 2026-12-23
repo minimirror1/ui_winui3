@@ -45,8 +45,9 @@ use acc_protocol::{
 use acc_xbee::comm_log::CommScope;
 use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
-use acc_xbee::{SerialConfig, SerialError, SerialService, SerialSession, SystemClock};
+use acc_xbee::{ExchangeTuning, SerialConfig, SerialError, SerialService, SerialSession};
 
+pub(crate) use crate::commands::app_clock::AppClock;
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::events::{DEVICE_SCAN_LOG, DEVICE_SCAN_PROGRESS, DEVICE_STATUS_CHANGED};
@@ -367,7 +368,7 @@ pub(crate) fn ping_time_inputs(settings: &Mutex<AppSettings>) -> PingTimeInputs 
 /// `app-settings.json` can still hold `0` or a negative number, and `AppSettings::apply` does not
 /// guard against that, so this falls back to [`acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS`]
 /// rather than build a `SerialConfig` that can never get a response.
-fn response_timeout_ms(settings: &Mutex<AppSettings>) -> u64 {
+pub(crate) fn response_timeout_ms(settings: &Mutex<AppSettings>) -> u64 {
     let seconds = settings
         .lock()
         .expect("settings mutex poisoned")
@@ -413,14 +414,14 @@ pub(crate) const NOT_CONNECTED: &str = "Not connected to a serial port";
 /// branch cannot fail. The ComRaw tap is deliberately left off — virtual mode never puts a byte
 /// on a wire, so feeding the raw-bytes monitor from a link that writes and reads nothing would
 /// just be noise (Phase 24).
-fn virtual_service(state: &AppState) -> SerialService<AnyLink, SystemClock> {
+fn virtual_service(state: &AppState) -> SerialService<AnyLink, AppClock> {
     SerialService::new(
         SerialConfig {
             virtual_mode: true,
             response_timeout_ms: response_timeout_ms(&state.settings),
         },
         AnyLink::Virtual,
-        SystemClock::new(),
+        AppClock::new(),
         ping_time_source(state),
     )
     .with_shared_gate(Arc::clone(&state.command_gate))
@@ -444,7 +445,7 @@ pub(crate) fn new_service(
     virtual_mode: bool,
     port: &str,
     baud_rate: u32,
-) -> Result<SerialService<AnyLink, SystemClock>, SerialError> {
+) -> Result<SerialService<AnyLink, AppClock>, SerialError> {
     if virtual_mode {
         return Ok(virtual_service(state));
     }
@@ -456,7 +457,7 @@ pub(crate) fn new_service(
             response_timeout_ms: response_timeout_ms(&state.settings),
         },
         AnyLink::Real(link),
-        SystemClock::new(),
+        AppClock::new(),
         ping_time_source(state),
     )
     .with_shared_gate(Arc::clone(&state.command_gate))
@@ -545,6 +546,8 @@ pub(crate) async fn live_service(state: &AppState) -> Result<LiveService<'_>, St
     let timeout_ms = response_timeout_ms(&state.settings);
     if let Some(service) = session.service_mut() {
         service.set_response_timeout_ms(timeout_ms);
+        // A motion push that has ended leaves its own settings behind.
+        service.set_exchange_tuning(ExchangeTuning::default());
     }
 
     Ok(LiveService(session))
@@ -553,10 +556,10 @@ pub(crate) async fn live_service(state: &AppState) -> Result<LiveService<'_>, St
 /// The borrow [`live_service`] hands out. Derefs to the held `SerialService`, so a call site
 /// reads exactly as it did when `build_service` returned an owned one — the difference is that
 /// dropping this releases the port to the next caller.
-pub(crate) struct LiveService<'a>(MutexGuard<'a, SerialSession<AnyLink, SystemClock>>);
+pub(crate) struct LiveService<'a>(MutexGuard<'a, SerialSession<AnyLink, AppClock>>);
 
 impl Deref for LiveService<'_> {
-    type Target = SerialService<AnyLink, SystemClock>;
+    type Target = SerialService<AnyLink, AppClock>;
 
     fn deref(&self) -> &Self::Target {
         self.0
@@ -1348,7 +1351,7 @@ mod tests {
                 response_timeout_ms: response_timeout_ms(&state.settings),
             },
             AnyLink::Virtual,
-            SystemClock::new(),
+            AppClock::new(),
             ping_time_source(&state),
         );
         state
