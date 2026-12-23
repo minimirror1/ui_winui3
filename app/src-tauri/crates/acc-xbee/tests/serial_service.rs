@@ -16,11 +16,14 @@ use acc_link::fragment::DONE_TIMEOUT_MS;
 use acc_protocol::deserializer::{
     parse_get_motors_response, parse_read_file_chunk_response, parse_write_file_chunk_response,
 };
-use acc_protocol::serializer::{encode_get_version, encode_ping_with_time, encode_power_ctrl};
+use acc_protocol::serializer::{
+    encode_get_version, encode_ping, encode_ping_with_time, encode_power_ctrl,
+};
 use acc_protocol::{
     BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPowerAction, LocalTimestamp,
     PingTimePayload, PowerStatus, HOST_ID, REQUEST_HEADER_SIZE,
 };
+use acc_xbee::correlation::QUERY_DONE_TIMEOUT_MS;
 use acc_xbee::port::READ_TIMEOUT_MS;
 use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
 use acc_xbee::{Clock, DeviceCommandGate, SerialConfig, SerialService};
@@ -685,6 +688,404 @@ async fn a_lost_response_fragment_is_recovered_by_a_nack() {
 
     assert!(ok_payload(&response, BinaryCommand::GetMotors).is_some());
     assert_eq!(service.xbee().nacks_sent(), 1);
+}
+
+// ── a response whose DONE was lost ──────────────────────────────────────
+
+/// A response frame from `device_id`, as the peer's `msg_id`-th message: one RX Packet per
+/// fragment.
+fn response_packets(
+    device_id: u8,
+    cmd: BinaryCommand,
+    msg_id: u16,
+    payload: &[u8],
+) -> Vec<Vec<u8>> {
+    let mut frame = vec![device_id, HOST_ID, cmd.as_u8(), 0x00];
+    frame.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+    frame.extend_from_slice(payload);
+    support::fragments_with_msg_id(&frame, msg_id)
+        .iter()
+        .map(|fragment| support::rx_packet_frame(fragment, PEER_ADDRESS))
+        .collect()
+}
+
+/// The response frame [`response_packets`] carries.
+fn response_frame(device_id: u8, cmd: BinaryCommand, payload: &[u8]) -> Vec<u8> {
+    let mut frame = vec![device_id, HOST_ID, cmd.as_u8(), 0x00];
+    frame.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+    frame.extend_from_slice(payload);
+    frame
+}
+
+/// `packets`, all `delay_ms` after the request.
+fn after(delay_ms: u64, packets: Vec<Vec<u8>>) -> Vec<(u64, Vec<u8>)> {
+    packets
+        .into_iter()
+        .map(|packet| (delay_ms, packet))
+        .collect()
+}
+
+fn scripted_service(
+    clock: &ManualClock,
+    link: ScriptedLink,
+) -> SerialService<ScriptedLink, ManualClock> {
+    SerialService::new(SerialConfig::default(), link, clock.clone(), no_ping_time())
+}
+
+#[tokio::test]
+async fn a_response_without_done_is_returned_without_waiting_out_the_done_deadline() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [after(
+            0,
+            response_packets(DEVICE_ID, BinaryCommand::GetMotors, 1, b"motors"),
+        )],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetMotors, b"request")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(
+        response,
+        Some(response_frame(
+            DEVICE_ID,
+            BinaryCommand::GetMotors,
+            b"motors"
+        ))
+    );
+    assert!(clock.now_ms() < 500, "took {} ms", clock.now_ms());
+}
+
+#[tokio::test]
+async fn a_pong_without_done_is_returned_without_waiting_out_the_ping_budget() {
+    let clock = ManualClock::new();
+    let pong = acc_core::VirtualDeviceManager::with_clock(Box::new(|| 0))
+        .process_binary_command(&encode_ping(HOST_ID, DEVICE_ID))
+        .expect("the simulator answers PING");
+    let packets = support::fragments_of(&pong)
+        .iter()
+        .map(|fragment| support::rx_packet_frame(fragment, PEER_ADDRESS))
+        .collect();
+    let link = ScriptedLink::replying(clock.clone(), [after(0, packets)]);
+    let mut service = scripted_service(&clock, link);
+
+    let device = service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error");
+
+    assert!(device.is_some(), "the PONG arrived");
+    assert!(clock.now_ms() < 500, "took {} ms", clock.now_ms());
+}
+
+#[tokio::test]
+async fn a_response_without_done_is_not_handed_to_the_next_query() {
+    let clock = ManualClock::new();
+    let file = BinaryCommand::GetFile;
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [
+            after(0, response_packets(DEVICE_ID, file, 1, b"content of a")),
+            // The device never hears the second request.
+            Vec::new(),
+        ],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let first = service
+        .send_binary_query(DEVICE_ID, file, b"get a")
+        .await
+        .expect("no serial error");
+    let second = service
+        .send_binary_query(DEVICE_ID, file, b"get b")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(
+        second, None,
+        "nothing answered the second request; the first response must not stand in"
+    );
+    assert_eq!(
+        first,
+        Some(response_frame(DEVICE_ID, file, b"content of a"))
+    );
+}
+
+#[tokio::test]
+async fn the_next_query_gets_its_own_answer_after_a_lost_done() {
+    let clock = ManualClock::new();
+    let file = BinaryCommand::GetFile;
+    let mut second_reply = vec![(0, support::done_frame(2))];
+    second_reply.extend(after(
+        0,
+        response_packets(DEVICE_ID, file, 2, b"content of b"),
+    ));
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [
+            after(0, response_packets(DEVICE_ID, file, 1, b"content of a")),
+            second_reply,
+        ],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    service
+        .send_binary_query(DEVICE_ID, file, b"get a")
+        .await
+        .expect("no serial error");
+    let second = service
+        .send_binary_query(DEVICE_ID, file, b"get b")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(
+        second,
+        Some(response_frame(DEVICE_ID, file, b"content of b"))
+    );
+}
+
+#[tokio::test]
+async fn a_long_response_still_arriving_at_the_done_deadline_is_not_dropped() {
+    let clock = ManualClock::new();
+    let file = BinaryCommand::GetFile;
+    let content = vec![0x5A; 400];
+    let packets = response_packets(DEVICE_ID, file, 1, &content);
+    assert!(packets.len() > 10, "{} fragments", packets.len());
+    // 400 ms apart, so the response runs well past the 3 s DONE deadline.
+    let reply = packets
+        .into_iter()
+        .enumerate()
+        .map(|(index, packet)| (index as u64 * 400, packet))
+        .collect();
+    let link = ScriptedLink::replying(clock.clone(), [reply]);
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, file, b"get a")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, Some(response_frame(DEVICE_ID, file, &content)));
+    assert!(
+        clock.now_ms() > QUERY_DONE_TIMEOUT_MS,
+        "took {} ms",
+        clock.now_ms()
+    );
+}
+
+#[tokio::test]
+async fn a_rejected_response_does_not_count_as_delivery() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [vec![(0, chunk_ack_read(DEVICE_ID, 1, "Motion/a.bin", 0))]],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query_accepting(
+            DEVICE_ID,
+            BinaryCommand::WriteFileChunk,
+            b"request",
+            |frame| echoed_ack_offset(frame) >= Some(4_083),
+        )
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, None);
+    // Counted as delivery, it would instead have run out the 2 s response timeout.
+    let waited = clock.now_ms();
+    assert!(
+        waited > DONE_TIMEOUT_MS && waited <= DONE_TIMEOUT_MS + 2 * READ_TIMEOUT_MS,
+        "gave up at the DONE deadline: {waited} ms"
+    );
+}
+
+#[tokio::test]
+async fn the_accepted_response_after_a_rejected_one_ends_the_done_wait() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [vec![
+            (0, chunk_ack_read(DEVICE_ID, 1, "Motion/a.bin", 0)),
+            (300, chunk_ack_read(DEVICE_ID, 2, "Motion/a.bin", 4_083)),
+        ]],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query_accepting(
+            DEVICE_ID,
+            BinaryCommand::WriteFileChunk,
+            b"request",
+            |frame| echoed_ack_offset(frame) >= Some(4_083),
+        )
+        .await
+        .expect("no serial error")
+        .expect("the fresh ack arrives");
+
+    assert_eq!(echoed_ack_offset(&response), Some(4_083));
+    assert!(
+        clock.now_ms() < DONE_TIMEOUT_MS,
+        "took {} ms",
+        clock.now_ms()
+    );
+}
+
+#[tokio::test]
+async fn another_devices_or_commands_response_does_not_count_as_delivery() {
+    let clock = ManualClock::new();
+    let mut reply = after(
+        0,
+        response_packets(OTHER_DEVICE_ID, BinaryCommand::GetMotors, 1, b"other"),
+    );
+    reply.extend(after(
+        0,
+        response_packets(DEVICE_ID, BinaryCommand::GetFiles, 2, b"files"),
+    ));
+    let link = ScriptedLink::replying(clock.clone(), [reply]);
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetMotors, b"request")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, None);
+    assert!(
+        clock.now_ms() > QUERY_DONE_TIMEOUT_MS,
+        "took {} ms",
+        clock.now_ms()
+    );
+}
+
+#[tokio::test]
+async fn a_cmd_error_refusal_without_done_answers_the_query() {
+    let clock = ManualClock::new();
+    let refusal = error_read(DEVICE_ID, BinaryErrorCode::UnknownCmd.as_u8());
+    let link = ScriptedLink::replying(clock.clone(), [vec![(0, refusal)]]);
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(
+            DEVICE_ID,
+            BinaryCommand::GetVersion,
+            &encode_get_version(HOST_ID, DEVICE_ID),
+        )
+        .await
+        .expect("no serial error");
+
+    assert!(response.is_some());
+    assert!(clock.now_ms() < 500, "took {} ms", clock.now_ms());
+}
+
+#[tokio::test]
+async fn a_response_already_in_the_port_buffer_does_not_answer_a_new_query() {
+    let clock = ManualClock::new();
+    let file = BinaryCommand::GetFile;
+    // An earlier query's answer that arrived after it gave up, and the new request is lost.
+    let link = ScriptedLink::silent(clock.clone()).already_received(response_packets(
+        DEVICE_ID,
+        file,
+        1,
+        b"content of a",
+    ));
+    let tap = Arc::new(TrafficTap::new(DEFAULT_CAPACITY));
+    let mut service = scripted_service(&clock, link).with_traffic_tap(tap.clone());
+
+    let response = service
+        .send_binary_query(DEVICE_ID, file, b"get b")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, None);
+    assert!(
+        tap.snapshot()
+            .iter()
+            .any(|entry| entry.direction == TrafficDirection::Rx),
+        "a discarded response still shows in the traffic monitor"
+    );
+}
+
+/// Fragment 0 alone of a long response from `device_id`.
+fn first_fragment_only(device_id: u8, msg_id: u16) -> Vec<u8> {
+    let mut packets = response_packets(device_id, BinaryCommand::GetFile, msg_id, &[0x5A; 400]);
+    packets.swap_remove(0)
+}
+
+#[tokio::test]
+async fn a_half_received_response_from_another_device_does_not_count_as_delivery() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [vec![(0, first_fragment_only(OTHER_DEVICE_ID, 1))]],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetFile, b"get a")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, None);
+    assert!(
+        clock.now_ms() <= QUERY_DONE_TIMEOUT_MS + 2 * READ_TIMEOUT_MS,
+        "gave up at the DONE deadline: {} ms",
+        clock.now_ms()
+    );
+}
+
+#[tokio::test]
+async fn a_response_half_received_before_the_query_does_not_count_as_delivery() {
+    let clock = ManualClock::new();
+    let link =
+        ScriptedLink::silent(clock.clone()).already_received([first_fragment_only(DEVICE_ID, 1)]);
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetFile, b"get b")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(response, None);
+    assert!(
+        clock.now_ms() <= QUERY_DONE_TIMEOUT_MS + 2 * READ_TIMEOUT_MS,
+        "gave up at the DONE deadline: {} ms",
+        clock.now_ms()
+    );
+}
+
+#[tokio::test]
+async fn a_done_arriving_after_its_response_does_not_acknowledge_the_next_send() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [
+            after(
+                0,
+                response_packets(DEVICE_ID, BinaryCommand::GetMotors, 1, b"motors"),
+            ),
+            // The first request's DONE, late; nothing for the Stop itself.
+            vec![(0, support::done_frame(1))],
+        ],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetMotors, b"request")
+        .await
+        .expect("no serial error")
+        .expect("the response arrives");
+    let delivered = service
+        .motion_ctrl(DEVICE_ID, BinaryMotionAction::Stop, None)
+        .await
+        .expect("no serial error");
+
+    assert!(!delivered);
 }
 
 // ── the response-acceptance predicate (the motion stop-and-wait's stale answers) ────────

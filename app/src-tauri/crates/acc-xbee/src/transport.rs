@@ -184,6 +184,11 @@ impl<L: SerialLink> XBeeTransport<L> {
         Ok(events)
     }
 
+    /// [`SerialLink::bytes_available`].
+    pub fn bytes_available(&mut self) -> Result<usize, SerialError> {
+        self.link.bytes_available()
+    }
+
     /// `ClearBuffers`.
     pub fn clear_buffers(&mut self) -> Result<(), SerialError> {
         self.link.clear_buffers()

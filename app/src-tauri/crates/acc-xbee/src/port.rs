@@ -45,6 +45,12 @@ pub trait SerialLink {
     /// [`READ_TIMEOUT_MS`], which `ReadLoop` treats as normal.
     fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError>;
 
+    /// How many bytes have already arrived, so that [`SerialLink::read_chunk`] returns them
+    /// without waiting. The default, 0, is for a link that cannot tell.
+    fn bytes_available(&mut self) -> Result<usize, SerialError> {
+        Ok(0)
+    }
+
     /// Discard both direction's buffers. `SerialPortWrapper.ClearBuffers`.
     fn clear_buffers(&mut self) -> Result<(), SerialError>;
 }
@@ -107,6 +113,17 @@ impl SerialLink for SerialPortLink {
                 Err(err)
             }
         }
+    }
+
+    fn bytes_available(&mut self) -> Result<usize, SerialError> {
+        self.port
+            .bytes_to_read()
+            .map(|bytes| bytes as usize)
+            .map_err(|err| {
+                let err = SerialError::Read(err.into());
+                tracing::error!(error = %err, "link: port error");
+                err
+            })
     }
 
     fn clear_buffers(&mut self) -> Result<(), SerialError> {

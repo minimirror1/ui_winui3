@@ -12,7 +12,8 @@ use std::sync::Arc;
 use acc_core::VirtualDeviceManager;
 use acc_link::fragment::done;
 use acc_link::{
-    FragmentReceiver, FragmentTransmitter, NackOutcome, RxEvent, SendPlan, SessionManager,
+    FragmentHeader, FragmentReceiver, FragmentTransmitter, FragmentType, NackOutcome, RxEvent,
+    SendPlan, SessionManager,
 };
 use acc_xbee::builder::build_frame;
 use acc_xbee::frame::{frame_type, FramePayload};
@@ -72,6 +73,10 @@ pub struct ScriptedLink {
     clock: ManualClock,
     writes: Vec<TimedWrite>,
     reads: VecDeque<(u64, Vec<u8>)>,
+    /// Chunks the port already holds, which [`SerialLink::bytes_available`] reports.
+    buffered: VecDeque<Vec<u8>>,
+    /// What each request the host sends brings back, as `(delay_ms, bytes)`.
+    replies: VecDeque<Vec<(u64, Vec<u8>)>>,
 }
 
 impl ScriptedLink {
@@ -90,7 +95,28 @@ impl ScriptedLink {
             clock,
             writes: Vec::new(),
             reads: reads.into_iter().collect(),
+            replies: VecDeque::new(),
+            buffered: VecDeque::new(),
         }
+    }
+
+    /// Start with `chunks` already sitting in the port's buffer, unread.
+    #[must_use]
+    pub fn already_received(mut self, chunks: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.buffered = chunks.into_iter().collect();
+        self
+    }
+
+    /// A link that answers the n-th request with `replies[n]`, each chunk `delay_ms` after the
+    /// request's first fragment was written, and then stays silent.
+    #[must_use]
+    pub fn replying(
+        clock: ManualClock,
+        replies: impl IntoIterator<Item = Vec<(u64, Vec<u8>)>>,
+    ) -> Self {
+        let mut link = Self::silent(clock);
+        link.replies = replies.into_iter().collect();
+        link
     }
 
     #[must_use]
@@ -126,10 +152,22 @@ impl SerialLink for ScriptedLink {
             at_ms: self.clock.now_ms(),
             frame: data.to_vec(),
         });
+        if rf_data_from_tx_request(data).is_some_and(|rf| is_first_data_fragment(&rf)) {
+            let now = self.clock.now_ms();
+            for (delay_ms, chunk) in self.replies.pop_front().unwrap_or_default() {
+                self.reads.push_back((now + delay_ms, chunk));
+            }
+        }
         Ok(())
     }
 
     fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
+        if let Some(chunk) = self.buffered.pop_front() {
+            let len = chunk.len().min(buf.len());
+            buf[..len].copy_from_slice(&chunk[..len]);
+            return Ok(len);
+        }
+
         let now = self.clock.now_ms();
         if self.reads.front().is_some_and(|(at, _)| *at <= now) {
             let (_, chunk) = self.reads.pop_front().expect("checked above");
@@ -141,6 +179,10 @@ impl SerialLink for ScriptedLink {
         // An empty read means the port's read timeout elapsed.
         self.clock.advance(READ_TIMEOUT_MS);
         Ok(0)
+    }
+
+    fn bytes_available(&mut self) -> Result<usize, SerialError> {
+        Ok(self.buffered.front().map_or(0, Vec::len))
     }
 
     fn clear_buffers(&mut self) -> Result<(), SerialError> {
@@ -318,6 +360,12 @@ impl SerialLink for PeerLink {
     fn clear_buffers(&mut self) -> Result<(), SerialError> {
         Ok(())
     }
+}
+
+/// Whether `rf_data` opens a message — a DONE or NACK the host writes does not.
+fn is_first_data_fragment(rf_data: &[u8]) -> bool {
+    FragmentHeader::read_from(rf_data)
+        .is_some_and(|header| rf_data[1] == FragmentType::Data as u8 && header.frag_idx == 0)
 }
 
 /// What the local radio puts on the air from a TX Request frame; `None` for any other frame.

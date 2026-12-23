@@ -242,6 +242,11 @@ impl SessionManager {
         self.rx_sessions.get(&(source_address, msg_id))
     }
 
+    /// Every live RX session, in ascending `(source_address, msg_id)` order.
+    pub fn rx_sessions(&self) -> impl Iterator<Item = &RxSession> {
+        self.rx_sessions.values()
+    }
+
     /// Mutable `GetRxSession`.
     pub fn rx_session_mut(&mut self, msg_id: u16, source_address: u64) -> Option<&mut RxSession> {
         self.rx_sessions.get_mut(&(source_address, msg_id))

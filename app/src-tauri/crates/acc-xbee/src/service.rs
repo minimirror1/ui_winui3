@@ -77,6 +77,23 @@ pub enum ServiceEvent {
     ParseError(ParseError),
 }
 
+/// Upper bound on the reads [`XBeeService::discard_stale_messages`] makes, so that a radio that
+/// never goes quiet cannot hold up the next request. Far more than a port buffers.
+const STALE_READ_PASSES: usize = 64;
+
+/// How [`XBeeService::send_request`] recognises the response to what it is sending.
+///
+/// The peer's DONE can be lost while its response gets through, and the response is just as good
+/// a proof that the request arrived.
+#[derive(Clone, Copy)]
+pub struct Reply<'a> {
+    /// Whether a response that begins with these bytes is addressed to this request. Given the
+    /// first fragment of a response that is still being reassembled.
+    pub opens: &'a dyn Fn(&[u8]) -> bool,
+    /// Whether a whole reassembled message is the response.
+    pub answers: &'a dyn Fn(&[u8]) -> bool,
+}
+
 /// XBee DigiMesh communication with Fragment Protocol support (`XBeeService`).
 pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     transport: XBeeTransport<L>,
@@ -85,7 +102,8 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     transmitter: FragmentTransmitter,
     clock: C,
     /// Events produced while [`XBeeService::send_message`] was waiting for its DONE, handed to
-    /// the next [`XBeeService::pump`] rather than dropped.
+    /// the next [`XBeeService::pump`] rather than dropped. A message still here when the next
+    /// request starts is removed by [`XBeeService::discard_stale_messages`].
     pending: VecDeque<ServiceEvent>,
     /// `(msg_id, when)` of the last data fragment this service put on the air for a TX session —
     /// `session->last_send_tick` in `Src/fragment_tx.c`. It is set when a send plan finishes
@@ -197,6 +215,28 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         timeout_ms: u64,
         done_timeout_ms: u64,
     ) -> Result<bool, SerialError> {
+        let no_reply = Reply {
+            opens: &|_| false,
+            answers: &|_| false,
+        };
+        self.send_request(data, dest_address64, timeout_ms, done_timeout_ms, no_reply)
+    }
+
+    /// [`XBeeService::send_message`] for a request that is answered: the response counts as
+    /// delivery too, so a lost DONE does not throw it away.
+    ///
+    /// The DONE wait ends as soon as a message `reply` answers with has been reassembled. When the
+    /// DONE deadline passes while a response `reply` opens with is still being reassembled, that
+    /// also counts, and the caller waits for the rest. Either way the message itself is left for
+    /// the next [`XBeeService::pump`].
+    pub fn send_request(
+        &mut self,
+        data: &[u8],
+        dest_address64: u64,
+        timeout_ms: u64,
+        done_timeout_ms: u64,
+        reply: Reply<'_>,
+    ) -> Result<bool, SerialError> {
         let start = self.clock.now_ms();
         // C# logs "Message too large" and returns false; `begin_send` is the only failure.
         let Ok(plan) = self.transmitter.begin_send(&mut self.sessions, data, start) else {
@@ -205,7 +245,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
 
         let msg_id = plan.msg_id;
         let deadline = start.saturating_add(timeout_ms);
-        let acknowledged = self.send_plan(&plan, dest_address64, deadline, done_timeout_ms);
+        let acknowledged = self.send_plan(&plan, dest_address64, deadline, done_timeout_ms, reply);
 
         // The C# `finally`: harmless once a DONE has already removed the session.
         self.sessions.complete_tx_session(msg_id, false);
@@ -222,6 +262,32 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         let mut events: Vec<ServiceEvent> = self.pending.drain(..).collect();
         self.pump_once(&mut events)?;
         Ok(events)
+    }
+
+    /// Read what has already arrived at the port, without waiting for more, then remove every
+    /// reassembled message nobody has taken and return them. Other events stay queued.
+    ///
+    /// For a caller about to send a request: none of these can be its response, though one can
+    /// look like it, as the protocol has no request id.
+    pub fn discard_stale_messages(&mut self) -> Result<Vec<Vec<u8>>, SerialError> {
+        let mut events = Vec::new();
+        for _ in 0..STALE_READ_PASSES {
+            if self.transport.bytes_available()? == 0 {
+                break;
+            }
+            self.pump_once(&mut events)?;
+        }
+        self.pending.extend(events);
+
+        let mut stale = Vec::new();
+        self.pending.retain(|event| match event {
+            ServiceEvent::MessageReceived { data, .. } => {
+                stale.push(data.clone());
+                false
+            }
+            _ => true,
+        });
+        Ok(stale)
     }
 
     /// `ResetStats`.
@@ -279,6 +345,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         dest_address64: u64,
         deadline: Millis,
         done_timeout_ms: u64,
+        reply: Reply<'_>,
     ) -> Result<bool, SerialError> {
         let last = plan.fragments.len().saturating_sub(1);
         for (index, fragment) in plan.fragments.iter().enumerate() {
@@ -298,7 +365,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         // start of a send that may have taken seconds to pace out.
         self.last_tx_fragment = Some((plan.msg_id, self.clock.now_ms()));
 
-        self.wait_for_done(plan.msg_id, deadline, done_timeout_ms)
+        self.wait_for_done(plan.msg_id, deadline, done_timeout_ms, reply)
     }
 
     /// `await session.Completion.Task.WaitAsync(linked.Token)`, where `linked` is the caller's
@@ -314,13 +381,24 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         msg_id: u16,
         deadline: Millis,
         done_timeout_ms: u64,
+        reply: Reply<'_>,
     ) -> Result<bool, SerialError> {
+        // Responses already half received belong to an earlier request.
+        let earlier: Vec<(u64, u16)> = self
+            .sessions
+            .rx_sessions()
+            .map(|session| (session.source_address, session.msg_id))
+            .collect();
+
         loop {
             let now = self.clock.now_ms();
             if now >= deadline {
                 return Ok(false);
             }
             if self.done_deadline_passed(msg_id, done_timeout_ms, now) {
+                if self.reply_in_progress(&earlier, reply) {
+                    return Ok(true);
+                }
                 tracing::warn!(msg_id, done_timeout_ms, "link: no DONE, giving up on the send");
                 return Ok(false);
             }
@@ -329,6 +407,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             self.pump_once(&mut events)?;
 
             let mut result = None;
+            let mut answered = false;
             for event in events {
                 match event {
                     // `TrySetResult(true)` on our session.
@@ -339,14 +418,36 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     ServiceEvent::TxAbandoned { msg_id: id } if id == msg_id => {
                         result = Some(false);
                     }
-                    other => self.pending.push_back(other),
+                    other => {
+                        if let ServiceEvent::MessageReceived { data, .. } = &other {
+                            answered |= (reply.answers)(data);
+                        }
+                        self.pending.push_back(other);
+                    }
                 }
+            }
+
+            if answered {
+                return Ok(true);
             }
 
             if let Some(result) = result {
                 return Ok(result);
             }
         }
+    }
+
+    /// Whether a response `reply` opens with is being reassembled, in a session that is not one
+    /// of `earlier`.
+    fn reply_in_progress(&self, earlier: &[(u64, u16)], reply: Reply<'_>) -> bool {
+        self.sessions.rx_sessions().any(|session| {
+            !earlier.contains(&(session.source_address, session.msg_id))
+                && session
+                    .fragment_payloads
+                    .first()
+                    .and_then(Option::as_deref)
+                    .is_some_and(reply.opens)
+        })
     }
 
     /// Whether `done_timeout_ms` has elapsed since this session's last fragment went out.

@@ -133,7 +133,8 @@ crate.
   port once, feeds RF data to `FragmentReceiver`, hands its `RxEvent`s to `FragmentTransmitter`
   or straight back out to the wire, and ticks `cleanup_expired_sessions` at the same 500 ms
   cadence as the C# `Timer`. Events produced while `send_message` is waiting for its DONE are
-  queued and returned by the next `pump` rather than dropped.
+  queued and returned by the next `pump` rather than dropped. A query additionally ends that wait
+  on its own response (`send_request`), and starts by dropping messages nobody took.
 - **Time is injected.** `Clock` supplies both the `Millis` `acc-link` compares session ages
   against and the `Task.Delay` / `Thread.Sleep` that pace fragments, so the whole stack is
   testable without sleeping. One gap: `XBeeTransport`'s own TX-Status and AT-Command timeouts

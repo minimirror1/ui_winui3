@@ -72,6 +72,13 @@ impl SerialLink for AnyLink {
         }
     }
 
+    fn bytes_available(&mut self) -> Result<usize, SerialError> {
+        match self {
+            Self::Virtual => Ok(0),
+            Self::Real(link) => link.bytes_available(),
+        }
+    }
+
     fn clear_buffers(&mut self) -> Result<(), SerialError> {
         match self {
             Self::Virtual => Ok(()),

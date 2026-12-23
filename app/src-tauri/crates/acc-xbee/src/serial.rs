@@ -46,7 +46,7 @@ use crate::error::SerialError;
 use crate::frame::BROADCAST_ADDRESS_64;
 use crate::gate::DeviceCommandGate;
 use crate::port::SerialLink;
-use crate::service::{ServiceEvent, XBeeService};
+use crate::service::{Reply, ServiceEvent, XBeeService};
 use crate::ResponseCorrelator;
 
 /// `ISettingsService.ResponseTimeoutSeconds`'s default of 2.0 s, in milliseconds.
@@ -391,8 +391,8 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     /// returned as this query's answer. Accepting everything is exactly
     /// [`SerialService::send_binary_query`].
     ///
-    /// Draining the service's pending events before sending would not do: a stale frame can
-    /// still be sitting in the OS serial buffer, unread.
+    /// Dropping what had already arrived before sending would not do: a stale frame can still
+    /// arrive after the send. `accept` may be asked about the same frame more than once.
     pub async fn send_binary_query_accepting(
         &mut self,
         device_id: u8,
@@ -632,13 +632,23 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         self.correlator.register(key);
 
         // `using var sendCts = new CancellationTokenSource(GetSessionTimeoutMs(cmd))`, plus the
-        // DONE bound the send gives up on when nothing of it reached the device at all.
-        let sent = self.xbee.send_message(
-            packet,
-            BROADCAST_ADDRESS_64,
-            session_timeout_ms(cmd.as_u8()),
-            done_timeout_ms(cmd.as_u8()),
-        );
+        // DONE bound the send gives up on when nothing of it reached the device at all. A response
+        // ends the wait as well, matched the way `await_response` will match it.
+        let sent = self.discard_stale_responses().and_then(|()| {
+            let correlator = &self.correlator;
+            let opens = |data: &[u8]| correlator.clone().take_match(data) == Some(key);
+            let answers = |data: &[u8]| opens(data) && accept(data);
+            self.xbee.send_request(
+                packet,
+                BROADCAST_ADDRESS_64,
+                session_timeout_ms(cmd.as_u8()),
+                done_timeout_ms(cmd.as_u8()),
+                Reply {
+                    opens: &opens,
+                    answers: &answers,
+                },
+            )
+        });
         match sent {
             Ok(true) => {}
             Ok(false) => {
@@ -667,6 +677,18 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         let result = self.await_response(key, accept);
         self.log_response(device_id, cmd, &result, started);
         result
+    }
+
+    /// Drops whatever answered before this request was sent: a late response to an earlier query,
+    /// or a fire-and-forget command's. It would otherwise be taken for this request's. The traffic
+    /// monitor still records it.
+    fn discard_stale_responses(&mut self) -> Result<(), SerialError> {
+        for data in self.xbee.discard_stale_messages()? {
+            if try_parse_response_header(&data).is_some() {
+                self.record_rx(&data);
+            }
+        }
+        Ok(())
     }
 
     /// Logs the end of a query from what [`SerialService::exchange_locked`] is about to return.
