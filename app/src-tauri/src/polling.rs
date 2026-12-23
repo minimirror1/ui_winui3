@@ -12,9 +12,9 @@
 //! The loop/orchestration logic itself lives in `acc_xbee::{status_poll, motor_poll}`, tested
 //! there against fakes; everything here is the adapter the module docs of those two modules
 //! anticipate — borrowing the one live `SerialService` per tick
-//! (`commands::device::live_service`, Phase 27: a sweep now waits its turn on the same open port
-//! an IPC command uses, instead of opening a second handle to it) and turning a poll's result
-//! into an emitted event.
+//! (`commands::device::background_service`: a sweep waits its turn on the same open port an IPC
+//! command uses, and lets urgent commands go first) and turning a poll's result into an emitted
+//! event.
 //!
 //! **Motor polling has no Rust-held "current motors" of its own.** Unlike the device roster
 //! (`AppState::device_roster`), the merge target for GET_MOTOR_STATE patches
@@ -41,7 +41,7 @@ use acc_xbee::status_poll::{
 use acc_xbee::{is_link_lost, SerialError};
 
 use crate::background::TauriSpawner;
-use crate::commands::device::{device_dto, live_service, MotorDto};
+use crate::commands::device::{background_service, device_dto, MotorDto};
 use crate::commands::serial::{handle_link_lost, note_link_error};
 use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
@@ -56,39 +56,44 @@ impl DeviceStatusPingSink for AppDeviceStatusPingSink {
     fn ping(&self, device_id: u8) -> BoxFuture<'_, Result<PingResult, SerialError>> {
         let app = self.app.clone();
 
-        Box::pin(async move {
-            let state = app.state::<AppState>();
-            // No live connection is `PingDeviceAsync`'s "not connected" branch, not a sweep
-            // failure — the sweep keeps ticking and reports the devices as disconnected. Nothing
-            // is sent, so it is not a miss either.
-            let Ok(mut service) = live_service(&state).await else {
-                return Ok(PingResult::NotSent);
-            };
-            // A held session whose radio is down answers `Ok(None)` without sending.
-            let link_up = service.is_connected();
+        Box::pin(async move { poll_status_ping(&app.state::<AppState>(), device_id).await })
+    }
+}
 
-            // Failed pings are the status tracker's business (`status_poll::run`); a plain `Manual`
-            // scope would report every missed sweep of an unplugged device as a warning.
-            let pinged = service
-                .scoped(CommScope::StatusPoll)
-                .ping_device(device_id)
-                .await;
-            match pinged {
-                Err(err) if is_link_lost(&err) => {
-                    // The peer is gone (Issue #7): nothing was tearing the held session down or
-                    // telling the frontend, so ACC kept showing "connected" forever. This does the
-                    // teardown + emit; the device itself was not shown to be silent.
-                    tracing::warn!(error = %err, "status poll: link lost, disconnecting");
-                    handle_link_lost(&state, &mut service);
-                    Ok(PingResult::NotSent)
-                }
-                other => other.map(|pong| match pong {
-                    Some(device) => PingResult::Reply(device),
-                    None if link_up => PingResult::NoReply,
-                    None => PingResult::NotSent,
-                }),
-            }
-        })
+/// The status sink's PING over the state alone, so tests can run it without an app.
+pub(crate) async fn poll_status_ping(
+    state: &AppState,
+    device_id: u8,
+) -> Result<PingResult, SerialError> {
+    // No live connection is `PingDeviceAsync`'s "not connected" branch, not a sweep failure — the
+    // sweep keeps ticking and reports the devices as disconnected. Nothing is sent, so it is not a
+    // miss either.
+    let Ok(mut service) = background_service(state).await else {
+        return Ok(PingResult::NotSent);
+    };
+    // A held session whose radio is down answers `Ok(None)` without sending.
+    let link_up = service.is_connected();
+
+    // Failed pings are the status tracker's business (`status_poll::run`); a plain `Manual`
+    // scope would report every missed sweep of an unplugged device as a warning.
+    let pinged = service
+        .scoped(CommScope::StatusPoll)
+        .ping_device(device_id)
+        .await;
+    match pinged {
+        Err(err) if is_link_lost(&err) => {
+            // The peer is gone (Issue #7): nothing was tearing the held session down or telling
+            // the frontend, so ACC kept showing "connected" forever. This does the teardown +
+            // emit; the device itself was not shown to be silent.
+            tracing::warn!(error = %err, "status poll: link lost, disconnecting");
+            handle_link_lost(state, &mut service);
+            Ok(PingResult::NotSent)
+        }
+        other => other.map(|pong| match pong {
+            Some(device) => PingResult::Reply(device),
+            None if link_up => PingResult::NoReply,
+            None => PingResult::NotSent,
+        }),
     }
 }
 
@@ -220,7 +225,7 @@ pub(crate) async fn poll_motor_state(
     state: &AppState,
     device_id: u8,
 ) -> Result<Vec<MotorStatePatch>, SerialError> {
-    let Ok(mut service) = live_service(state).await else {
+    let Ok(mut service) = background_service(state).await else {
         return Ok(Vec::new());
     };
 

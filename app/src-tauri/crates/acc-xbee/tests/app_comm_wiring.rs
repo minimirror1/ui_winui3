@@ -41,7 +41,7 @@ fn function(code: &str, needle: &str) -> String {
 #[test]
 fn the_pollers_talk_under_their_own_scope() {
     let polling = code("src/polling.rs");
-    assert!(polling.contains("service\n                .scoped(CommScope::StatusPoll)\n                .ping_device(device_id)"));
+    assert!(polling.contains("service\n        .scoped(CommScope::StatusPoll)\n        .ping_device(device_id)"));
     assert!(polling.contains(".scoped(CommScope::MotorPoll)"));
 }
 
@@ -62,6 +62,9 @@ fn the_re_ping_after_a_command_is_a_reping() {
     let device = code("src/commands/device.rs");
     let motion = function(&device, "pub(crate) async fn motion_control(");
     assert!(motion.contains(".scoped(CommScope::Reping)\n        .ping_device(device_id)"));
+
+    let check = function(&device, "pub(crate) async fn check_stopped(");
+    assert!(check.contains(".scoped(CommScope::Reping)\n        .ping_device(device_id)"));
 
     let power = code("src/commands/power.rs");
     let power_ctrl = function(&power, "pub(crate) async fn power_ctrl(");

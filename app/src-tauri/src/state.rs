@@ -21,7 +21,7 @@ use acc_xbee::{DeviceCommandGate, SerialSession, SystemClock};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::background::TauriSpawner;
-use crate::commands::device::AnyLink;
+use crate::commands::device::{AnyLink, UrgentCommands};
 use crate::commands::motion_files::MotionTransferControl;
 
 /// What the Connection section asked for, and whether it took — the flags `serial_status`
@@ -97,6 +97,9 @@ pub struct AppState {
     /// **잠금 순서는 이것이 항상 가장 바깥이다** — `live_serial` → `settings`/`serial`/
     /// `file_save_guard`/`relay_unlock_guard`/`time`. 반대 방향으로 잡는 코드는 없다.
     pub(crate) live_serial: AsyncMutex<SerialSession<AnyLink, SystemClock>>,
+    /// The urgent commands waiting for the port or using it. Background work borrows the port
+    /// through `commands::device::background_service`, which stays out of their way.
+    pub(crate) urgent: UrgentCommands,
     pub traffic: TrafficHandles,
     /// `IBackendTrafficTap` — shared with every `BackendServerCatalogClient` built in
     /// `commands/backend.rs`, and read by `commands/server_monitor.rs`'s snapshot/clear commands
@@ -233,6 +236,7 @@ impl AppState {
             legacy_import_state_file,
             serial: Mutex::new(serial),
             live_serial: AsyncMutex::new(SerialSession::new()),
+            urgent: UrgentCommands::default(),
             traffic: TrafficHandles {
                 // `SerialTrafficTap` captures unconditionally; `ComRawTrafficTap.IsCaptureEnabled`
                 // starts `false` and the monitor page turns it off again on unload.

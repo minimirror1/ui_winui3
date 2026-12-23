@@ -185,6 +185,7 @@ pub(crate) async fn power_ctrl(
 
     // A scan or motion transfer holding the port gives it up (`CommandBus::stops`).
     state.lan_commands.raise_stops();
+    let _urgent = state.urgent.begin();
     let mut service = live_service(state).await?;
 
     service

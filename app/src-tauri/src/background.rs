@@ -127,6 +127,8 @@ impl<R: Runtime> PowerCommandSink for SerialPowerSink<R> {
             let state = app.state::<AppState>();
             // A scan or motion transfer holding the port gives it up (`CommandBus::stops`).
             state.lan_commands.raise_stops();
+            // Urgent until confirmed: background work waits out the retries and the re-ping too.
+            let _urgent = state.urgent.begin();
             // The one op span of a remote power command: its `acc::comm` line and its history entry
             // are the server's (`actor=server_sse`), not an operator's.
             oplog::track(

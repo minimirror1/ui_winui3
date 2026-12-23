@@ -99,6 +99,14 @@
   쓰고, 전체 정지는 연결된 장치부터 보낸다. 분기점은 `acc-xbee/src/correlation.rs` 의
   `done_timeout_ms(cmd)` 하나이며,
   기존 `session_timeout_ms(cmd)` 옆에 나란히 있다.
+* **전체 정지는 모든 장치에 Stop 을 먼저 보내고, 그다음 확인 PING 을 한다.** 순서는 둘 다 연결된
+  장치부터다. 응답 없는 장치는 뒤 장치의 Stop 을 DONE 대기(약 1 초)만큼만 늦추고, 확인 PING 은
+  늦추지 않는다. 장치별 성공·실패는 확인 PING 결과로 정하므로 모든 Stop 이 나간 뒤에 알 수 있다.
+  Stop 을 보낸 뒤 링크가 끊기면 확인하지 못한 장치는 실패로 보고한다.
+* **긴급 명령이 먼저다.** 전체 정지, 모션 명령, 전원 명령이 포트를 기다리거나 쓰는 동안에는 상태
+  폴링, 모터 폴링, 날짜별 예외 작업이 포트 줄에 서지 않는다. 먼저 줄을 서 있던 것도 차례가 오면
+  아무것도 보내지 않고 양보한다(`commands::device::background_service`). 이미 송신 중인 교환 한 건은
+  끊지 않는다. 사용자가 직접 실행한 조회·파일·스캔 명령은 양보 대상이 아니다.
 * **조회·저장 명령**(`GET_MOTORS`, `GET_MOTOR_STATE`, `GET_FILES`, `GET_FILE`, `SAVE_FILE`,
   `VERIFY_FILE`, `GET_VERSION`, `GET/SET_OPERATE_TIME`)은 **3 초**(`QUERY_DONE_TIMEOUT_MS`)다.
   요청을 들은 장치가 하나도 없으면 30 초가 아니라 약 3 초 뒤에 포트를 놓는다. 일부라도 받은
@@ -304,6 +312,7 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 | 응답 없는 장치에 보낸 조회·저장은 마지막 조각 뒤 약 3 초에 포기하고, NACK 재전송이 있으면 그 시계가 다시 시작한다 | ACC `acc-xbee/tests/serial_service.rs` |
 | 응답 없는 장치에 보낸 Stop 은 약 1 초 만에 포기하고 재전송하지 않는다 | ACC `acc-xbee/tests/serial_service.rs` |
 | 전체 정지는 연결된 장치부터 보낸다 | ACC `lan_web.rs` |
+| 전체 정지는 모든 Stop 을 보낸 뒤 확인 PING 을 하고, 긴급 명령 중에는 폴링과 날짜별 예외 작업이 포트를 잡지 않는다 | ACC `commands/urgent_tests.rs` |
 | 낮은 offset 의 묵은 `0x27` ack 은 버려지고 새 ack 이 받아들여진다 (술어 없이는 묵은 쪽이 돌아온다). 버린 뒤에도 실패가 아니라 침묵으로 끝난다 | ACC `acc-xbee/tests/serial_service.rs` |
 | 에코된 offset 이 낮으면 버리고, 같으면 받고, 높으면 **여전히 실패** | ACC `motion_files.rs` |
 | 64 KB 를 `one_in(10)` `drop_outbound` / `drop_inbound` 양쪽에서 push·pull — 카드 바이트 동일, CRC 일치, 중복 append 없음 | VD `vd-link/tests/fault_injection.rs` |

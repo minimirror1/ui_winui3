@@ -11,7 +11,7 @@ use std::time::Instant;
 use acc_core::date_override::SetOutcome;
 use acc_protocol::operating_hours::OperatingHoursSchedule;
 
-use crate::commands::device::live_service;
+use crate::commands::device::background_service;
 use crate::commands::ops;
 use crate::commands::serial::note_link_error;
 use crate::state::AppState;
@@ -42,7 +42,7 @@ async fn send_week_inner(
     device_id: u8,
     schedule: &OperatingHoursSchedule,
 ) -> SetOutcome {
-    let mut service = match live_service(state).await {
+    let mut service = match background_service(state).await {
         Ok(service) => service,
         Err(message) => {
             return SetOutcome {

@@ -16,7 +16,7 @@ use acc_protocol::operating_hours::OperatingHoursSchedule;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::job;
-use crate::commands::device::live_service;
+use crate::commands::device::background_service;
 use crate::commands::schedule_file::read_schedule_file;
 use crate::commands::serial::note_link_error;
 use crate::events::{DATE_OVERRIDE_STATE, DATE_OVERRIDE_TOAST};
@@ -33,7 +33,7 @@ pub(crate) async fn read_schedule(
     state: &AppState,
     device_id: u8,
 ) -> Result<ScheduleFile, ScheduleReadError> {
-    let mut service = live_service(state)
+    let mut service = background_service(state)
         .await
         .map_err(ScheduleReadError::transport)?;
     read_schedule_file(&mut service, device_id)

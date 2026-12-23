@@ -1128,18 +1128,29 @@ pub(crate) async fn stop_all(
     if !connection(state).connected {
         return Err(CommandError::NotConnected);
     }
+    // Urgent for the whole run, so background work stays off the port between two devices too.
+    let _urgent = state.urgent.begin();
     state.date_overrides.hold();
     let hold = state
         .lan_commands
         .hold_for_stop_all(stop_order(&state.device_roster.snapshot()), &actor);
     let _guard = state.lan_stop_all.lock().await;
-    let mut result = StopAllOutcome::default();
+    // Every Stop goes out before any device is asked how it is, so none waits for another's re-ping.
+    let mut sent = Vec::with_capacity(hold.devices.len());
     for &(id, ref queue) in &hold.devices {
         let _turn = queue.lock().await;
-        match crate::commands::device::motion_control(state, id, "Stop", None).await {
-            Ok((delivered, Some(device))) if stop_reached(delivered, &device) => {
-                result.succeeded.push(id);
-            }
+        sent.push(crate::commands::device::send_stop(state, id).await);
+    }
+    let mut result = StopAllOutcome::default();
+    for (&(id, ref queue), sent) in hold.devices.iter().zip(sent) {
+        // A Stop that could not be sent has nothing to check.
+        let Ok(delivered) = sent else {
+            result.failed.push(id);
+            continue;
+        };
+        let _turn = queue.lock().await;
+        match crate::commands::device::check_stopped(state, id).await {
+            Ok(Some(device)) if stop_reached(delivered, &device) => result.succeeded.push(id),
             _ => result.failed.push(id),
         }
     }

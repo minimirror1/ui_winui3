@@ -21,7 +21,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::MutexGuard;
+use tokio::sync::{watch, MutexGuard};
 use ts_rs::TS;
 
 use acc_lan_web::host::{Actor, HostEvent, MotionAction, PcCommand};
@@ -458,6 +458,53 @@ pub(crate) fn new_service(
     .with_shared_gate(Arc::clone(&state.command_gate))
     .with_traffic_tap(state.traffic.serial.clone())
     .with_comraw_tap(state.traffic.comraw.clone()))
+}
+
+/// Counts the urgent commands — 전체 정지, motion control, power — that are waiting for the port or
+/// using it. Background work stays out of the port's queue while there is one
+/// ([`background_service`]).
+#[derive(Default)]
+pub(crate) struct UrgentCommands(watch::Sender<usize>);
+
+impl UrgentCommands {
+    /// Counts one command until the guard is dropped, however the command ends.
+    #[must_use]
+    pub(crate) fn begin(&self) -> UrgentCommand<'_> {
+        self.0.send_modify(|count| *count += 1);
+        UrgentCommand(&self.0)
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        *self.0.borrow() > 0
+    }
+
+    async fn idle(&self) {
+        // Fails only once the sender is gone, and `self` holds it.
+        let _ = self.0.subscribe().wait_for(|count| *count == 0).await;
+    }
+}
+
+/// One counted urgent command ([`UrgentCommands::begin`]).
+pub(crate) struct UrgentCommand<'a>(&'a watch::Sender<usize>);
+
+impl Drop for UrgentCommand<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|count| *count -= 1);
+    }
+}
+
+/// [`live_service`] for work nobody is waiting on: the status and motor polls and the date-override
+/// worker. It stays out of the port's queue while an urgent command is pending, and one that was
+/// already queued when the command arrived gives its turn back unused. So an urgent command waits
+/// at most for the one background exchange already on the wire.
+pub(crate) async fn background_service(state: &AppState) -> Result<LiveService<'_>, String> {
+    loop {
+        state.urgent.idle().await;
+        let service = live_service(state).await?;
+        if !state.urgent.pending() {
+            return Ok(service);
+        }
+    }
 }
 
 /// Borrows the one live `SerialService` for the duration of a command — the singleton
@@ -1061,6 +1108,7 @@ pub(crate) async fn motion_control(
         // lets go after the command it has on the wire.
         state.date_overrides.hold();
     }
+    let _urgent = state.urgent.begin();
     let mut service = live_service(state).await?;
 
     let delivered = service
@@ -1075,6 +1123,38 @@ pub(crate) async fn motion_control(
     let device = pinged.map_err(|err| note_link_error(state, &mut service, &err))?;
 
     Ok((delivered, device.map(|device| apply_ping_reply(state, device))))
+}
+
+/// 전체 정지's first half for one device: the Stop alone, under a borrow of its own. Answers whether
+/// it was delivered.
+pub(crate) async fn send_stop(state: &AppState, device_id: i32) -> Result<bool, String> {
+    let device_id = unicast_target(device_id)?;
+    state.date_overrides.hold();
+    let mut service = live_service(state).await?;
+
+    service
+        .motion_ctrl(device_id, BinaryMotionAction::Stop, None)
+        .await
+        .map_err(|err| note_link_error(state, &mut service, &err))
+}
+
+/// 전체 정지's second half for one device: what it reports after its Stop.
+pub(crate) async fn check_stopped(
+    state: &AppState,
+    device_id: i32,
+) -> Result<Option<DeviceDto>, String> {
+    let device_id = unicast_target(device_id)?;
+    // So the date-override worker's minute runs from the end of 전체 정지, not from its last Stop.
+    state.date_overrides.hold();
+    let mut service = live_service(state).await?;
+
+    let pinged = service
+        .scoped(CommScope::Reping)
+        .ping_device(device_id)
+        .await;
+    let device = pinged.map_err(|err| note_link_error(state, &mut service, &err))?;
+
+    Ok(device.map(|device| apply_ping_reply(state, device)))
 }
 
 /// Applies a command's re-ping reply: PING statistics, the roster, the phones, and the
