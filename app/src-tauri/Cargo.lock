@@ -227,6 +227,7 @@ dependencies = [
  "acc-backend",
  "acc-core",
  "acc-lan-web",
+ "acc-link",
  "acc-protocol",
  "acc-update",
  "acc-wallpaper",

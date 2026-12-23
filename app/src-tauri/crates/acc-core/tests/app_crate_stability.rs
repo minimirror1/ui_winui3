@@ -226,13 +226,22 @@ fn a_stop_interrupts_scan_and_both_motion_transfers() {
     }
 
     assert!(function(&motion, "transfer_cancelled").contains("state.lan_commands.stops() != stops"));
-    // Before BEGIN and before each chunk only: after the last chunk an abort would store the file.
+    // Before BEGIN, before each chunk, and the closure the retries listen to: after the last
+    // chunk an abort would store the file.
     let push = function(&motion, "push_motion_file");
-    assert_eq!(push.matches(transfer).count(), 2);
+    assert_eq!(push.matches(transfer).count(), 3);
     assert!(
         push.rfind(transfer) < push.find("encode_write_file_chunk("),
         "no cancel check between a chunk and the COMMIT"
     );
+    // Nor in the retries of the last chunk, of an empty file's BEGIN, or of COMMIT.
+    for gate in [
+        "total_bytes > 0 && cancelled()",
+        "!is_last_chunk && cancelled()",
+        "interrupted: &|| false",
+    ] {
+        assert!(push.contains(gate), "push_motion_file: `{gate}`");
+    }
 }
 
 #[test]

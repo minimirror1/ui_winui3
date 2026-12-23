@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Runtime, State};
 use ts_rs::TS;
 
 use acc_protocol::crc32::crc32_iso_hdlc;
@@ -63,8 +63,8 @@ use crate::state::AppState;
 /// flags need no lock at all, so [`device_cancel_motion_transfer`] lands immediately.
 ///
 /// `Ordering::Relaxed` is enough: these flags guard nothing but themselves, and the only
-/// requirement is that a cancel becomes visible to the transfer loop's next chunk boundary
-/// rather than at some exact instruction.
+/// requirement is that a cancel becomes visible to the transfer's next check rather than at some
+/// exact instruction.
 #[derive(Debug, Default)]
 pub struct MotionTransferControl {
     /// Set for exactly as long as a transfer loop is running — see [`TransferSlot`].
@@ -79,7 +79,8 @@ impl MotionTransferControl {
         self.active.load(Ordering::Relaxed)
     }
 
-    /// Whether the transfer in flight has been asked to stop. Checked at chunk boundaries.
+    /// Whether the transfer in flight has been asked to stop. Checked at chunk boundaries and
+    /// between a command's retries.
     fn is_cancelled(&self) -> bool {
         self.cancel_requested.load(Ordering::Relaxed)
     }
@@ -124,7 +125,7 @@ impl Drop for TransferSlot<'_> {
     }
 }
 
-/// Whether the transfer in flight must end at this boundary: its own cancel, or a Stop or power
+/// Whether the transfer in flight has been asked to end: its own cancel, or a Stop or power
 /// command that came in since `stops` was read and is waiting for the port.
 fn transfer_cancelled(state: &AppState, stops: u64) -> bool {
     state.motion_transfer.is_cancelled() || state.lan_commands.stops() != stops
@@ -357,7 +358,7 @@ async fn device_pull_motion_file_inner(
 /// [`device_pull_motion_file`]'s body. Every way out of it goes back through the command, which
 /// writes the one summary line; `progress` is the caller's so its counters survive the return.
 async fn pull_motion_file(
-    app: &AppHandle,
+    app: &AppHandle<impl Runtime>,
     state: &AppState,
     device_id: i32,
     path: String,
@@ -372,6 +373,7 @@ async fn pull_motion_file(
 
     let mut bytes: Vec<u8> = Vec::new();
     let mut offset: u32 = 0;
+    let cancelled = || transfer_cancelled(state, stops);
 
     loop {
         // A pull has no device-side state to unwind: 0x24/0x25 are pure reads with no session
@@ -389,7 +391,10 @@ async fn pull_motion_file(
             BinaryCommand::ReadFileChunk,
             &packet,
             Some(offset),
-            &mut progress.retries,
+            Retries {
+                count: &mut progress.retries,
+                interrupted: &cancelled,
+            },
             MotionReply {
                 parse: deserializer::parse_read_file_chunk_response,
                 malformed: "Malformed CMD_READ_FILE_CHUNK response.",
@@ -398,6 +403,7 @@ async fn pull_motion_file(
         .await?
         {
             Ok(chunk) => chunk,
+            Err(QueryFail::Interrupted) => return Ok(pull_cancelled(&path)),
             Err(QueryFail::GaveUp) => {
                 return Ok(pull_failure(&path, pull_give_up_detail(), "pullGaveUp"))
             }
@@ -431,7 +437,10 @@ async fn pull_motion_file(
         BinaryCommand::FileCrc32,
         &crc_packet,
         None,
-        &mut progress.retries,
+        Retries {
+            count: &mut progress.retries,
+            interrupted: &cancelled,
+        },
         MotionReply {
             parse: deserializer::parse_file_crc32_response,
             malformed: "Malformed CMD_FILE_CRC32 response.",
@@ -440,6 +449,7 @@ async fn pull_motion_file(
     .await?
     {
         Ok(crc) => crc,
+        Err(QueryFail::Interrupted) => return Ok(pull_cancelled(&path)),
         Err(QueryFail::GaveUp) => {
             return Ok(pull_failure(&path, pull_give_up_detail(), "pullGaveUp"))
         }
@@ -521,7 +531,7 @@ pub(crate) async fn device_push_motion_file_inner(
 
 /// [`device_push_motion_file`]'s body; see [`pull_motion_file`].
 async fn push_motion_file(
-    app: &AppHandle,
+    app: &AppHandle<impl Runtime>,
     state: &AppState,
     device_id: i32,
     path: &str,
@@ -551,16 +561,25 @@ async fn push_motion_file(
     if transfer_cancelled(state, stops) {
         return Ok(push_cancelled(&path, host_crc32));
     }
+    // What the retries listen to, narrowed by each command to where an abort COMMIT still
+    // deletes the partial file.
+    let cancelled = || transfer_cancelled(state, stops);
 
     let begin_packet =
         encode_write_file_begin(HOST_ID, target, &path, bytes.len() as u32, host_crc32);
+    // An empty file's buffer is complete as soon as BEGIN lands, so the abort COMMIT a cancel
+    // owes would store it: its BEGIN is retried to the end.
+    let begin_interrupted = || total_bytes > 0 && cancelled();
     let echoed_path = match motion_query(
         &mut service,
         target,
         BinaryCommand::WriteFileBegin,
         &begin_packet,
         None,
-        &mut progress.retries,
+        Retries {
+            count: &mut progress.retries,
+            interrupted: &begin_interrupted,
+        },
         MotionReply {
             parse: deserializer::parse_write_file_begin_response,
             malformed: "Malformed CMD_WRITE_FILE_BEGIN response.",
@@ -569,8 +588,26 @@ async fn push_motion_file(
     .await?
     {
         Ok(echoed_path) => echoed_path,
+        Err(QueryFail::Interrupted) => {
+            abort_push(
+                &mut service,
+                target,
+                &path,
+                PushPhase::Begin,
+                &begin_interrupted,
+            )
+            .await;
+            return Ok(push_cancelled(&path, host_crc32));
+        }
         Err(QueryFail::GaveUp) => {
-            let abort = abort_push(&mut service, target, &path, PushPhase::Begin).await;
+            let abort = abort_push(
+                &mut service,
+                target,
+                &path,
+                PushPhase::Begin,
+                &begin_interrupted,
+            )
+            .await;
             let verdict = push_give_up_verdict(
                 PushGaveUpOn::Begin { total_bytes },
                 &abort,
@@ -605,17 +642,20 @@ async fn push_motion_file(
 
     let mut offset: u32 = 0;
     for slice in bytes.chunks(step) {
-        // **The only place a cancel is honoured once a session is open, and deliberately before
-        // this chunk goes out rather than after the last one.** `offset` is what the device has
-        // acked, and this chunk is still unsent, so the device's buffer is strictly short of
-        // `total_bytes` — which is exactly what makes the abort COMMIT below *delete* the
-        // partial file instead of committing it. See [`cancel_abort_discards_the_partial_file`]
-        // for why a cancel check between the last chunk and COMMIT would do the opposite.
+        // **A cancel is honoured once a session is open only while the device's buffer is
+        // certainly short of `total_bytes`**, which is what makes the abort COMMIT *delete* the
+        // partial file instead of committing it: here, before this chunk goes out, and between
+        // the retries of a chunk that is not the last. See
+        // [`cancel_abort_discards_the_partial_file`] for why a check after the last chunk has
+        // gone out would do the opposite.
         if transfer_cancelled(state, stops) {
             debug_assert!(cancel_abort_discards_the_partial_file(offset, total_bytes));
-            abort_push(&mut service, target, &path, PushPhase::Chunk).await;
+            abort_push(&mut service, target, &path, PushPhase::Chunk, &cancelled).await;
             return Ok(push_cancelled(&path, host_crc32));
         }
+
+        let is_last_chunk = offset + slice.len() as u32 == total_bytes;
+        let chunk_interrupted = || !is_last_chunk && cancelled();
 
         let chunk_packet = encode_write_file_chunk(HOST_ID, target, &path, offset, slice);
         let ack = match motion_query(
@@ -624,7 +664,10 @@ async fn push_motion_file(
             BinaryCommand::WriteFileChunk,
             &chunk_packet,
             Some(offset),
-            &mut progress.retries,
+            Retries {
+                count: &mut progress.retries,
+                interrupted: &chunk_interrupted,
+            },
             MotionReply {
                 parse: deserializer::parse_write_file_chunk_response,
                 malformed: "Malformed CMD_WRITE_FILE_CHUNK response.",
@@ -633,11 +676,28 @@ async fn push_motion_file(
         .await?
         {
             Ok(ack) => ack,
+            Err(QueryFail::Interrupted) => {
+                abort_push(
+                    &mut service,
+                    target,
+                    &path,
+                    PushPhase::Chunk,
+                    &chunk_interrupted,
+                )
+                .await;
+                return Ok(push_cancelled(&path, host_crc32));
+            }
             // If this was the last chunk and only its ACKs were lost, the device holds every
             // byte and the abort COMMIT *stores* the file — see `push_give_up_verdict`.
             Err(QueryFail::GaveUp) => {
-                let abort = abort_push(&mut service, target, &path, PushPhase::Chunk).await;
-                let is_last_chunk = offset + slice.len() as u32 == total_bytes;
+                let abort = abort_push(
+                    &mut service,
+                    target,
+                    &path,
+                    PushPhase::Chunk,
+                    &chunk_interrupted,
+                )
+                .await;
                 let verdict = push_give_up_verdict(
                     PushGaveUpOn::Chunk { is_last_chunk },
                     &abort,
@@ -661,8 +721,8 @@ async fn push_motion_file(
         progress.emit(app);
     }
 
-    // No cancel check here: every byte is already in the device's buffer, so an abort COMMIT
-    // would match the CRC and *store* the file — see
+    // No cancel check here, before or between COMMIT's retries: every byte is already in the
+    // device's buffer, so an abort COMMIT would match the CRC and *store* the file — see
     // [`cancel_abort_discards_the_partial_file`]. From here the transfer finishes and reports
     // what the device actually did.
     let commit_packet = encode_write_file_commit(HOST_ID, target, &path);
@@ -672,7 +732,10 @@ async fn push_motion_file(
         BinaryCommand::WriteFileCommit,
         &commit_packet,
         None,
-        &mut progress.retries,
+        Retries {
+            count: &mut progress.retries,
+            interrupted: &|| false,
+        },
         MotionReply {
             parse: deserializer::parse_write_file_commit_response,
             malformed: "Malformed CMD_WRITE_FILE_COMMIT response.",
@@ -682,7 +745,8 @@ async fn push_motion_file(
     {
         Ok(commit) => commit,
         // No abort: the device may already have stored the file, so nothing more goes out.
-        Err(QueryFail::GaveUp) => {
+        // (`Interrupted` cannot happen here.)
+        Err(QueryFail::GaveUp | QueryFail::Interrupted) => {
             return Ok(push_failure(
                 &path,
                 host_crc32,
@@ -760,7 +824,7 @@ impl TransferProgress {
 
     /// Emits the counters as they stand. A failed emit means no window is listening; the
     /// transfer is unaffected, the same way every other emitter in this app treats it.
-    fn emit(&self, app: &AppHandle) {
+    fn emit(&self, app: &AppHandle<impl Runtime>) {
         let _ = app.emit(
             MOTION_TRANSFER_PROGRESS,
             MotionTransferProgressPayload {
@@ -822,12 +886,42 @@ fn log_transfer_end(
     }
 }
 
+/// What a motion command's stop-and-wait reports to and listens to.
+struct Retries<'a> {
+    /// The transfer's retransmission counter.
+    count: &'a mut u32,
+    /// Asked before each resend and through the wait before it; `true` abandons the command.
+    /// Never `true` once the device may hold the whole file (see
+    /// [`cancel_abort_discards_the_partial_file`]).
+    interrupted: &'a (dyn Fn() -> bool + Sync),
+}
+
+/// The longest a retry's backoff goes without looking for a cancel or a Stop.
+const RETRY_CANCEL_POLL: Duration = Duration::from_millis(100);
+
+/// Waits out a retry's backoff, or returns `true` as soon as `interrupted` does.
+async fn backoff_interrupted(delay_ms: u64, interrupted: &(dyn Fn() -> bool + Sync)) -> bool {
+    let until = tokio::time::Instant::now() + Duration::from_millis(delay_ms);
+    loop {
+        if interrupted() {
+            return true;
+        }
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        tokio::time::sleep(left.min(RETRY_CANCEL_POLL)).await;
+    }
+}
+
 /// One motion command, sent stop-and-wait: the identical frame is re-sent on silence, up to
-/// `MOTION_COMMAND_ATTEMPTS` attempts with `retry_delay_ms` between them. `Ok(None)` is the
-/// give-up. `Err` is returned on the first failure and never retried.
+/// `MOTION_COMMAND_ATTEMPTS` attempts with `retry_delay_ms` between them. The inner `Err` is
+/// [`QueryFail::GaveUp`], or [`QueryFail::Interrupted`] when `retry.interrupted` cut the retries
+/// short; an attempt already on the air is waited out first. The outer `Err` is returned on the
+/// first failure and never retried.
 ///
-/// `retries` is incremented once per **retransmission** — so a command answered first time adds
-/// nothing, and a command that gave up after five attempts adds four. The caller passes the
+/// `retry.count` is incremented once per **retransmission** — so a command answered first time
+/// adds nothing, and a command that gave up after five attempts adds four. The caller passes the
 /// transfer's own counter, which is what keeps the number on screen scoped to this transfer.
 ///
 /// `requested_offset` is the offset `0x24`/`0x27` asked about, and is what lets a stale answer to
@@ -839,8 +933,8 @@ async fn send_motion_command(
     cmd: BinaryCommand,
     packet: &[u8],
     requested_offset: Option<u32>,
-    retries: &mut u32,
-) -> Result<Option<Vec<u8>>, String> {
+    retry: Retries<'_>,
+) -> Result<Result<Vec<u8>, QueryFail>, String> {
     for attempt in 1..=MOTION_COMMAND_ATTEMPTS {
         let response = service
             .send_binary_query_accepting(target, cmd, packet, |frame| {
@@ -849,23 +943,27 @@ async fn send_motion_command(
             .await
             .map_err(|err| err.to_string())?;
         match decide_after_attempt(attempt, response.is_some()) {
-            AttemptDecision::Accept => return Ok(response),
+            AttemptDecision::Accept => return Ok(response.ok_or(QueryFail::GaveUp)),
             AttemptDecision::Retry { delay_ms } => {
-                *retries += 1;
-                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                if backoff_interrupted(delay_ms, retry.interrupted).await {
+                    return Ok(Err(QueryFail::Interrupted));
+                }
+                *retry.count += 1;
             }
-            AttemptDecision::GiveUp => return Ok(None),
+            AttemptDecision::GiveUp => break,
         }
     }
-    Ok(None)
+    Ok(Err(QueryFail::GaveUp))
 }
 
-/// Why [`motion_query`] produced no parsed answer. The two cases are kept apart because a push
-/// owes the device an abort COMMIT on [`QueryFail::GaveUp`] and must never send one on
-/// [`QueryFail::Detail`].
+/// Why [`motion_query`] produced no parsed answer. The cases are kept apart because a push
+/// owes the device an abort COMMIT on [`QueryFail::GaveUp`] and [`QueryFail::Interrupted`] and
+/// must never send one on [`QueryFail::Detail`].
 enum QueryFail {
     /// Every attempt went unanswered.
     GaveUp,
+    /// A cancel or a Stop ended the retries of an unanswered command.
+    Interrupted,
     /// The device answered, but with an `ERR_*` frame (its own sentence) or a payload `parse`
     /// rejected (`MotionReply::malformed`).
     Detail(String),
@@ -887,14 +985,14 @@ async fn motion_query<T>(
     cmd: BinaryCommand,
     packet: &[u8],
     requested_offset: Option<u32>,
-    retries: &mut u32,
+    retry: Retries<'_>,
     reply: MotionReply<T>,
 ) -> Result<Result<T, QueryFail>, String> {
-    let Some(frame) =
-        send_motion_command(service, target, cmd, packet, requested_offset, retries).await?
-    else {
-        return Ok(Err(QueryFail::GaveUp));
-    };
+    let frame =
+        match send_motion_command(service, target, cmd, packet, requested_offset, retry).await? {
+            Ok(frame) => frame,
+            Err(fail) => return Ok(Err(fail)),
+        };
 
     let payload = match firmware::try_ok_payload(Some(frame.as_slice())) {
         Ok(payload) => payload,
@@ -908,14 +1006,20 @@ async fn motion_query<T>(
 /// path, at most `abort_commit_attempts` attempts. Stops early once the device answers at all,
 /// and returns that answer: a give-up feeds it to [`push_give_up_verdict`], because the abort may
 /// have *stored* the file (its CRC matches once every byte is buffered). A cancel ignores it.
+///
+/// While `interrupted` says a cancel or a Stop wants the port, there is no second attempt.
 async fn abort_push(
     service: &mut LiveService<'_>,
     target: u8,
     path: &str,
     phase: PushPhase,
+    interrupted: &(dyn Fn() -> bool + Sync),
 ) -> AbortCommitAnswer {
     let packet = encode_write_file_commit(HOST_ID, target, path);
-    for _ in 0..abort_commit_attempts(phase) {
+    for attempt in 0..abort_commit_attempts(phase) {
+        if attempt > 0 && interrupted() {
+            break;
+        }
         let response = service
             .send_binary_query(target, BinaryCommand::WriteFileCommit, &packet)
             .await;
@@ -1071,7 +1175,8 @@ enum PushPhase {
 ///
 /// BEGIN/CHUNK: the device may be holding an open write session, so one abort
 /// `CMD_WRITE_FILE_COMMIT` goes out to make it delete the partial file and free the session — at
-/// most 2 attempts; its answer decides what the push reports ([`push_give_up_verdict`]).
+/// most 2 attempts, one when a cancel or a Stop is waiting ([`abort_push`]); its answer decides
+/// what a give-up reports ([`push_give_up_verdict`]).
 /// COMMIT: zero, because the device may already have stored the file and nothing more should go
 /// out.
 fn abort_commit_attempts(phase: PushPhase) -> u32 {
@@ -1091,11 +1196,12 @@ fn abort_commit_attempts(phase: PushPhase) -> u32 {
 /// cleanup a cancel wants. Once every byte has been acked they *agree*, and the very same abort
 /// would commit the file instead.
 ///
-/// So `device_push_motion_file` checks for a cancel only at the top of the chunk loop, where
-/// the chunk about to be sent has not been sent yet and `acked_bytes < total_bytes` always
-/// holds. A check between the last chunk and COMMIT would silently invert the behaviour. A
-/// zero-length push never enters that loop at all, so it has no cancel point after BEGIN and
-/// cannot hit this either.
+/// So once BEGIN is out, `device_push_motion_file` honours a cancel only where the buffer is
+/// certainly short: at the top of the chunk loop, where the chunk about to be sent has not been
+/// sent yet, and between the retries of BEGIN or of a chunk that is not the last. A check during
+/// the last chunk's or COMMIT's retries, or between the last chunk and COMMIT, would silently
+/// invert the behaviour. A zero-length push never enters that loop and does not interrupt its
+/// BEGIN either, so it has no cancel point after BEGIN is sent.
 fn cancel_abort_discards_the_partial_file(acked_bytes: u32, total_bytes: u32) -> bool {
     acked_bytes < total_bytes
 }
@@ -2079,7 +2185,7 @@ mod tests {
     #[test]
     fn a_cancelled_push_still_owes_the_device_an_abort_commit() {
         // A cancel mid-chunk leaves a session open on the device, so it takes the same cleanup
-        // a give-up does — one abort COMMIT, answer ignored.
+        // a give-up does — an abort COMMIT, answer ignored, not repeated while the cancel waits.
         assert_eq!(2, abort_commit_attempts(PushPhase::Chunk));
     }
 
@@ -2160,16 +2266,20 @@ mod tests {
                     if state.motion_transfer.is_cancelled() {
                         break;
                     }
-                    send_motion_command(
+                    let answer = send_motion_command(
                         &mut service,
                         2,
                         BinaryCommand::ReadFileChunk,
                         &packet,
                         Some(0),
-                        &mut retries,
+                        Retries {
+                            count: &mut retries,
+                            interrupted: &|| false,
+                        },
                     )
                     .await
-                    .expect("the virtual device answers");
+                    .expect("the virtual link works");
+                    assert!(answer.is_ok(), "the virtual device answers");
                     chunks += 1;
                 }
                 chunks
@@ -2205,5 +2315,442 @@ mod tests {
             chunks < CHUNKS_IF_NEVER_CANCELLED,
             "the loop ran all {chunks} chunks: it never saw the cancel at a chunk boundary"
         );
+    }
+}
+
+#[cfg(test)]
+#[path = "../../crates/acc-xbee/tests/support/mod.rs"]
+mod radio_support;
+
+/// A Stop or cancel against a transfer that is retrying a silent device. The production pull and
+/// push run over a real-mode service whose radio answers a set number of requests, then nothing.
+#[cfg(test)]
+mod retry_tests {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    use acc_link::fragment::HEADER_SIZE;
+    use acc_link::{FragmentHeader, FragmentType};
+    use acc_xbee::port::SerialLink;
+    use acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS;
+    use acc_xbee::{SerialConfig, SerialError, SerialService, SystemClock};
+    use tauri::test::{mock_app, MockRuntime};
+
+    use super::*;
+    use crate::commands::device::AnyLink;
+
+    use super::radio_support::{
+        fragments_with_msg_id, rf_data_from_tx_request, rx_packet_frame, ManualClock, PeerLink,
+        PEER_ADDRESS,
+    };
+
+    const DEVICE: u8 = 2;
+    const PATH: &str = "Motion/a.bin";
+
+    /// Every request the host has sent whole, with when its last fragment went out and its command.
+    type Requests = Arc<Mutex<Vec<(Instant, u8)>>>;
+
+    /// A device that answers the first `answers` requests, then nothing at all: no DONE, no reply.
+    struct FadingRadio {
+        /// Answers only the local radio's AT commands, which `connect` asks for.
+        local: PeerLink,
+        answers: usize,
+        requests: Requests,
+        /// Run as the first unanswered request goes out.
+        on_silence: Option<Box<dyn FnOnce() + Send>>,
+        /// The command byte of the request being sent.
+        opened: u8,
+        chunks_acked: usize,
+        replies_sent: u16,
+        inbound: VecDeque<Vec<u8>>,
+    }
+
+    impl FadingRadio {
+        /// The `OK` answer to `cmd`, for a transfer of [`PATH`].
+        fn answer(&mut self, cmd: u8) {
+            let cmd = BinaryCommand::from_u8(cmd).expect("a known command");
+            let mut payload = Vec::new();
+            if cmd != BinaryCommand::ReadFileChunk {
+                payload.extend_from_slice(&(PATH.len() as u16).to_le_bytes());
+                payload.extend_from_slice(PATH.as_bytes());
+            }
+            match cmd {
+                BinaryCommand::WriteFileChunk => {
+                    let offset = self.chunks_acked * max_write_chunk_len(PATH.len());
+                    payload.extend_from_slice(&(offset as u32).to_le_bytes());
+                    self.chunks_acked += 1;
+                }
+                BinaryCommand::WriteFileCommit => {
+                    payload.push(1);
+                    payload.extend_from_slice(&0u32.to_le_bytes());
+                }
+                // The whole file, four bytes long, in one chunk.
+                BinaryCommand::ReadFileChunk => {
+                    payload.extend_from_slice(&0u32.to_le_bytes());
+                    payload.extend_from_slice(&4u16.to_le_bytes());
+                    payload.extend_from_slice(&[0x5A; 4]);
+                    payload.push(1);
+                }
+                _ => {}
+            }
+            let mut message = vec![DEVICE, HOST_ID, cmd.as_u8(), 0];
+            message.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+            message.extend_from_slice(&payload);
+            self.replies_sent += 1;
+            for fragment in fragments_with_msg_id(&message, self.replies_sent) {
+                self.inbound
+                    .push_back(rx_packet_frame(&fragment, PEER_ADDRESS));
+            }
+        }
+    }
+
+    impl SerialLink for FadingRadio {
+        fn write_frame(&mut self, data: &[u8]) -> Result<(), SerialError> {
+            let Some(rf) = rf_data_from_tx_request(data) else {
+                return self.local.write_frame(data);
+            };
+            let Some(header) = FragmentHeader::read_from(&rf) else {
+                return Ok(());
+            };
+            // The host's DONE for a reply is not a request.
+            if header.frame_type != FragmentType::Data as u8 {
+                return Ok(());
+            }
+            if header.frag_idx == 0 {
+                self.opened = rf[HEADER_SIZE + 2];
+            }
+            if header.frag_idx + 1 != header.frag_cnt {
+                return Ok(());
+            }
+
+            let seen = {
+                let mut requests = self.requests.lock().unwrap();
+                requests.push((Instant::now(), self.opened));
+                requests.len()
+            };
+            if seen <= self.answers {
+                self.answer(self.opened);
+            } else if let Some(hook) = self.on_silence.take() {
+                hook();
+            }
+            Ok(())
+        }
+
+        fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
+            if let Some(frame) = self.inbound.pop_front() {
+                buf[..frame.len()].copy_from_slice(&frame);
+                return Ok(frame.len());
+            }
+            let len = self.local.read_chunk(buf)?;
+            if len == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(len)
+        }
+
+        fn clear_buffers(&mut self) -> Result<(), SerialError> {
+            Ok(())
+        }
+    }
+
+    struct Rig {
+        state: Arc<AppState>,
+        requests: Requests,
+        app: tauri::App<MockRuntime>,
+        _dir: tempfile::TempDir,
+    }
+
+    /// What [`Rig::new`]'s hook does to the app as the radio falls silent.
+    type OnSilence = Option<fn(&AppState)>;
+
+    impl Rig {
+        async fn new(answers: usize, on_silence: OnSilence) -> Self {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let state = Arc::new(AppState::new(dir.path().to_path_buf()));
+            let requests = Requests::default();
+            let radio = FadingRadio {
+                local: PeerLink::new(ManualClock::new()),
+                answers,
+                requests: Arc::clone(&requests),
+                on_silence: on_silence.map(|hook| {
+                    let state = Arc::clone(&state);
+                    Box::new(move || hook(&state)) as Box<dyn FnOnce() + Send>
+                }),
+                opened: 0,
+                chunks_acked: 0,
+                replies_sent: 0,
+                inbound: VecDeque::new(),
+            };
+            let service = SerialService::new(
+                SerialConfig {
+                    virtual_mode: false,
+                    response_timeout_ms: DEFAULT_RESPONSE_TIMEOUT_MS,
+                },
+                AnyLink::Scripted(Box::new(radio)),
+                SystemClock::new(),
+                Box::new(|| None),
+            );
+            state
+                .live_serial
+                .lock()
+                .await
+                .connect_with(|| Ok(service))
+                .expect("the scripted radio connects");
+            Self {
+                state,
+                requests,
+                app: mock_app(),
+                _dir: dir,
+            }
+        }
+
+        fn pull(&self) -> tokio::task::JoinHandle<(MotionPullDto, u32)> {
+            let (state, app) = (Arc::clone(&self.state), self.app.handle().clone());
+            tokio::spawn(async move {
+                let mut progress = TransferProgress::new(i32::from(DEVICE), PATH, None);
+                let dto = pull_motion_file(
+                    &app,
+                    &state,
+                    i32::from(DEVICE),
+                    PATH.to_owned(),
+                    &mut progress,
+                )
+                .await
+                .expect("the link works");
+                (dto, progress.retries)
+            })
+        }
+
+        fn push(&self, len: usize) -> tokio::task::JoinHandle<(MotionPushDto, u32)> {
+            let (state, app) = (Arc::clone(&self.state), self.app.handle().clone());
+            tokio::spawn(async move {
+                let bytes = vec![0x5A; len];
+                let mut progress = TransferProgress::new(i32::from(DEVICE), PATH, Some(len as u32));
+                let dto =
+                    push_motion_file(&app, &state, i32::from(DEVICE), PATH, &bytes, &mut progress)
+                        .await
+                        .expect("the link works");
+                (dto, progress.retries)
+            })
+        }
+
+        fn commands(&self) -> Vec<u8> {
+            self.requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(_, cmd)| *cmd)
+                .collect()
+        }
+
+        fn count(&self, cmd: BinaryCommand) -> usize {
+            self.commands()
+                .iter()
+                .filter(|sent| **sent == cmd.as_u8())
+                .count()
+        }
+
+        /// Returns when the `nth` request went out.
+        async fn sent(&self, nth: usize) -> Instant {
+            let gave_up_at = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < gave_up_at {
+                let sent = self
+                    .requests
+                    .lock()
+                    .unwrap()
+                    .get(nth - 1)
+                    .map(|(at, _)| *at);
+                if let Some(at) = sent {
+                    return at;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("request {nth} never went out; sent: {:?}", self.commands());
+        }
+
+        /// Returns 1.5 s after the `nth` request went out. Its DONE wait takes the first second, so
+        /// for the second or third unanswered attempt of a command this is inside its backoff.
+        async fn in_the_backoff_after(&self, nth: usize) {
+            let at = self.sent(nth).await;
+            tokio::time::sleep_until((at + Duration::from_millis(1_500)).into()).await;
+        }
+
+        /// Presses Stop the way the Stop command does and returns how long it waited for the port.
+        async fn stop_waits_for_the_port(&self) -> Duration {
+            let pressed = Instant::now();
+            self.state.lan_commands.raise_stops();
+            let _port = live_service(&self.state).await.expect("the port");
+            pressed.elapsed()
+        }
+    }
+
+    /// Room for a loaded test machine on top of the 100 ms poll.
+    const PROMPT: Duration = Duration::from_millis(400);
+    /// One unanswered attempt: the 1 s DONE wait of the motion opcodes, with room.
+    const ONE_ATTEMPT: Duration = Duration::from_millis(1_600);
+
+    /// Longer than one chunk, so the first chunk is not the last.
+    fn three_chunks() -> usize {
+        max_write_chunk_len(PATH.len()) * 2 + 1
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_during_a_pull_retry_backoff_frees_the_port_at_once() {
+        let rig = Rig::new(0, None).await;
+        let transfer = rig.pull();
+        rig.in_the_backoff_after(3).await;
+
+        let waited = rig.stop_waits_for_the_port().await;
+        let (dto, retries) = transfer.await.unwrap();
+
+        eprintln!("pull: the Stop waited {waited:?} for the port");
+        assert!(waited < PROMPT, "the Stop waited {waited:?}");
+        assert!(dto.cancelled, "{:?}", dto.outcome);
+        assert_eq!(3, rig.count(BinaryCommand::ReadFileChunk));
+        assert_eq!(2, retries, "a resend that never went out is not counted");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_during_the_crc_query_retries_of_a_pull_cancels_it() {
+        // The read is answered, the CRC query is not.
+        let rig = Rig::new(1, None).await;
+        let transfer = rig.pull();
+        rig.in_the_backoff_after(1 + 3).await;
+
+        let waited = rig.stop_waits_for_the_port().await;
+        let (dto, _) = transfer.await.unwrap();
+
+        assert!(waited < PROMPT, "the Stop waited {waited:?}");
+        assert!(dto.cancelled, "{:?}", dto.outcome);
+        assert_eq!(3, rig.count(BinaryCommand::FileCrc32));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_during_a_middle_chunk_backoff_ends_the_push_with_one_abort() {
+        // BEGIN and the first chunk are answered.
+        let rig = Rig::new(2, None).await;
+        let transfer = rig.push(three_chunks());
+        rig.in_the_backoff_after(2 + 2).await;
+
+        let waited = rig.stop_waits_for_the_port().await;
+        let (dto, _) = transfer.await.unwrap();
+
+        eprintln!("push: the Stop waited {waited:?} for the port");
+        // The abort COMMIT to the silent device is one more DONE wait.
+        assert!(waited < ONE_ATTEMPT, "the Stop waited {waited:?}");
+        assert!(dto.cancelled, "{:?}", dto.outcome);
+        assert_eq!(3, rig.count(BinaryCommand::WriteFileChunk));
+        assert_eq!(1, rig.count(BinaryCommand::WriteFileCommit));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancel_during_a_middle_chunk_backoff_ends_the_push_with_one_abort() {
+        let rig = Rig::new(2, None).await;
+        let transfer = rig.push(three_chunks());
+        rig.in_the_backoff_after(2 + 2).await;
+
+        let cancelled_at = Instant::now();
+        assert!(rig.state.motion_transfer.request_cancel());
+        let (dto, _) = transfer.await.unwrap();
+
+        let abort_at = rig.requests.lock().unwrap().last().unwrap().0;
+        let abort_after = abort_at.saturating_duration_since(cancelled_at);
+        assert!(
+            abort_after < PROMPT,
+            "the abort went out {abort_after:?} after the cancel"
+        );
+        assert!(dto.cancelled, "{:?}", dto.outcome);
+        assert_eq!(1, rig.count(BinaryCommand::WriteFileCommit));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_during_begin_stops_its_retries() {
+        let rig = Rig::new(0, Some(|state| state.lan_commands.raise_stops())).await;
+        let started = Instant::now();
+        let (dto, _) = rig.push(three_chunks()).await.unwrap();
+
+        // The attempt already on the air, then the abort.
+        let held = started.elapsed();
+        assert!(held < ONE_ATTEMPT * 2, "the port was held {held:?}");
+        assert!(dto.cancelled, "{:?}", dto.outcome);
+        assert_eq!(1, rig.count(BinaryCommand::WriteFileBegin));
+        assert_eq!(1, rig.count(BinaryCommand::WriteFileCommit));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_last_chunk_is_retried_to_the_end_despite_a_stop() {
+        let rig = Rig::new(1, Some(|state| state.lan_commands.raise_stops())).await;
+        let (dto, retries) = rig.push(4).await.unwrap();
+
+        assert!(!dto.cancelled);
+        assert_eq!(Some("pushUnconfirmed"), dto.outcome.as_deref());
+        assert_eq!(5, rig.count(BinaryCommand::WriteFileChunk));
+        assert_eq!(
+            2,
+            rig.count(BinaryCommand::WriteFileCommit),
+            "both abort attempts"
+        );
+        assert_eq!(4, retries);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_commit_is_retried_to_the_end_despite_a_cancel() {
+        let rig = Rig::new(
+            2,
+            Some(|state| {
+                state.motion_transfer.request_cancel();
+                state.lan_commands.raise_stops();
+            }),
+        )
+        .await;
+        let (dto, _) = rig.push(4).await.unwrap();
+
+        assert!(!dto.cancelled);
+        assert_eq!(Some("pushUnconfirmed"), dto.outcome.as_deref());
+        assert_eq!(5, rig.count(BinaryCommand::WriteFileCommit));
+    }
+
+    /// The device's buffer for an empty file is already complete, so an abort would store it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_begin_of_an_empty_file_is_retried_to_the_end_despite_a_stop() {
+        let rig = Rig::new(0, Some(|state| state.lan_commands.raise_stops())).await;
+        let (dto, _) = rig.push(0).await.unwrap();
+
+        assert!(!dto.cancelled);
+        assert_eq!(Some("pushUnconfirmed"), dto.outcome.as_deref());
+        assert_eq!(5, rig.count(BinaryCommand::WriteFileBegin));
+        assert_eq!(2, rig.count(BinaryCommand::WriteFileCommit));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_a_stop_a_silent_device_gets_every_attempt_and_both_aborts() {
+        let rig = Rig::new(0, None).await;
+        let (dto, retries) = rig.push(three_chunks()).await.unwrap();
+
+        assert!(!dto.cancelled);
+        assert_eq!(
+            Some("pushNotStored"),
+            dto.outcome.as_deref(),
+            "{}",
+            dto.error_detail
+        );
+        assert_eq!(5, rig.count(BinaryCommand::WriteFileBegin));
+        assert_eq!(2, rig.count(BinaryCommand::WriteFileCommit));
+        assert_eq!(4, retries);
+    }
+
+    /// No retry is left to interrupt, so the device's silence is still what is reported.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_during_the_last_attempt_gives_up_with_one_abort() {
+        let rig = Rig::new(0, None).await;
+        let transfer = rig.push(three_chunks());
+        rig.sent(5).await;
+
+        rig.state.lan_commands.raise_stops();
+        let (dto, _) = transfer.await.unwrap();
+
+        assert!(!dto.cancelled);
+        assert_eq!(Some("pushNotStored"), dto.outcome.as_deref());
+        assert_eq!(1, rig.count(BinaryCommand::WriteFileCommit));
     }
 }

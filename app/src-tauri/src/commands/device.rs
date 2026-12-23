@@ -55,6 +55,9 @@ use crate::state::AppState;
 pub(crate) enum AnyLink {
     Virtual,
     Real(SerialPortLink),
+    /// Tests only: a scripted radio, for a device that answers and then falls silent.
+    #[cfg(test)]
+    Scripted(Box<dyn SerialLink + Send>),
 }
 
 impl SerialLink for AnyLink {
@@ -62,6 +65,8 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(()),
             Self::Real(link) => link.write_frame(data),
+            #[cfg(test)]
+            Self::Scripted(link) => link.write_frame(data),
         }
     }
 
@@ -69,6 +74,8 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(0),
             Self::Real(link) => link.read_chunk(buf),
+            #[cfg(test)]
+            Self::Scripted(link) => link.read_chunk(buf),
         }
     }
 
@@ -76,6 +83,8 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(0),
             Self::Real(link) => link.bytes_available(),
+            #[cfg(test)]
+            Self::Scripted(link) => link.bytes_available(),
         }
     }
 
@@ -83,6 +92,8 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(()),
             Self::Real(link) => link.clear_buffers(),
+            #[cfg(test)]
+            Self::Scripted(link) => link.clear_buffers(),
         }
     }
 }

@@ -26,6 +26,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
+acc-link = { path = "crates/acc-link" }
+tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 
 [dependencies]
