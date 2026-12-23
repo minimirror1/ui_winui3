@@ -113,7 +113,7 @@ jobs:
           name: ACC-windows-x64-nsis-${{ github.run_number }}
           path: app/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           compression-level: 0
 
       - name: Upload MSI installer
@@ -122,5 +122,5 @@ jobs:
           name: ACC-windows-x64-msi-${{ github.run_number }}
           path: app/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           compression-level: 0
