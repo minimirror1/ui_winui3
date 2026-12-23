@@ -35,6 +35,15 @@ impl TaskSpawner for TokioSpawner {
     }
 }
 
+/// Sets the flag when dropped, so a panic's unwind marks the loop finished too.
+struct FinishGuard(Arc<AtomicBool>);
+
+impl Drop for FinishGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// One cancellable loop at a time.
 ///
 /// Holds nothing about what the loop does — [`crate::status_poll::DeviceStatusPoller`] and
@@ -43,11 +52,11 @@ impl TaskSpawner for TokioSpawner {
 #[derive(Default)]
 pub struct LoopSupervisor {
     cancel: Option<CancellationToken>,
-    /// Set once the spawned future returns — on its own (`status_poll::run`'s settings check,
-    /// `motor_poll::run`'s missing-device check) as much as on cancellation. Needed because
-    /// [`CancellationToken::is_cancelled`] alone cannot tell "running" from "already returned
-    /// without anyone cancelling it," which is exactly how C#'s `_task is { IsCompleted: false }`
-    /// differs from checking its `CancellationTokenSource` alone.
+    /// Set once the spawned future is over — it returned on its own (`status_poll::run`'s settings
+    /// check, `motor_poll::run`'s missing-device check) or on cancellation, panicked, or was
+    /// dropped. Needed because [`CancellationToken::is_cancelled`] alone cannot tell "running"
+    /// from "already over without anyone cancelling it," which is exactly how C#'s
+    /// `_task is { IsCompleted: false }` differs from checking its `CancellationTokenSource` alone.
     finished: Option<Arc<AtomicBool>>,
 }
 
@@ -84,10 +93,11 @@ impl LoopSupervisor {
         let cancel = CancellationToken::new();
         let finished = Arc::new(AtomicBool::new(false));
         let inner = task(cancel.clone());
-        let mark_finished = Arc::clone(&finished);
+        // Built outside the block and moved in, so the future owns it even before its first poll.
+        let guard = FinishGuard(Arc::clone(&finished));
         spawner.spawn(Box::pin(async move {
+            let _guard = guard;
             inner.await;
-            mark_finished.store(true, Ordering::SeqCst);
         }));
 
         self.cancel = Some(cancel);
@@ -205,6 +215,58 @@ mod tests {
             .is_ok(),
             "is_running() never turned false after the task returned on its own"
         );
+    }
+
+    #[tokio::test]
+    async fn a_panicking_task_is_marked_finished_and_can_be_restarted() {
+        let mut supervisor = LoopSupervisor::new();
+
+        // The panic message this prints is expected; tokio catches the unwind in the task.
+        supervisor.start(&TokioSpawner, |_cancel: CancellationToken| -> BoxFuture<'static, ()> {
+            Box::pin(async move { panic!("expected panic from the polling test task") })
+        });
+
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), async {
+                while supervisor.is_running() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .is_ok(),
+            "is_running() never turned false after the task panicked"
+        );
+
+        let runs = Arc::new(AtomicUsize::new(0));
+        assert!(supervisor.start(&TokioSpawner, {
+            let runs = Arc::clone(&runs);
+            move |cancel: CancellationToken| -> BoxFuture<'static, ()> {
+                Box::pin(async move {
+                    runs.fetch_add(1, Ordering::SeqCst);
+                    cancel.cancelled().await;
+                })
+            }
+        }));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert!(supervisor.is_running());
+    }
+
+    #[test]
+    fn a_task_dropped_before_it_runs_is_marked_finished() {
+        struct DroppingSpawner;
+        impl TaskSpawner for DroppingSpawner {
+            fn spawn(&self, task: BoxFuture<'static, ()>) {
+                drop(task);
+            }
+        }
+        let mut supervisor = LoopSupervisor::new();
+
+        supervisor.start(&DroppingSpawner, |_cancel: CancellationToken| -> BoxFuture<'static, ()> {
+            Box::pin(async move {})
+        });
+
+        assert!(!supervisor.is_running());
     }
 
     #[tokio::test]
