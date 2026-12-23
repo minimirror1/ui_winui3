@@ -48,3 +48,6 @@ pub fn app_version(app: tauri::AppHandle) -> String {
 pub fn system_hostname() -> String {
     acc_core::host::computer_name()
 }
+
+#[cfg(test)]
+mod link_loss_paths;

@@ -34,6 +34,7 @@ use acc_protocol::{BinaryCommand, HOST_ID};
 
 use crate::commands::date_override;
 use crate::commands::device::live_service;
+use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::state::AppState;
 
@@ -152,7 +153,7 @@ pub async fn device_get_files(
     let response = service
         .send_binary_query(target, BinaryCommand::GetFiles, &packet)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
 
     let payload = match firmware::try_ok_payload(response.as_deref()) {
         Ok(payload) => payload,
@@ -212,7 +213,7 @@ pub async fn device_get_file(
     let response = service
         .send_binary_query(target, BinaryCommand::GetFile, &packet)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
 
     let result = firmware::evaluate_get_file_response(
         response.as_deref(),
@@ -308,7 +309,7 @@ pub(crate) async fn device_save_file_inner(
     let response = service
         .send_binary_query(target, BinaryCommand::SaveFile, &packet)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
 
     let result = SaveFileDto::from(firmware::evaluate_save_file_response(
         response.as_deref(),
@@ -373,7 +374,7 @@ async fn device_verify_file_inner(
     let response = service
         .send_binary_query(target, BinaryCommand::VerifyFile, &packet)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
 
     let result = firmware::evaluate_verify_file_response(response.as_deref(), &path);
 

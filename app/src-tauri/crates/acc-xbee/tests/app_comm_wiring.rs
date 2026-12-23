@@ -176,3 +176,193 @@ fn the_operating_hours_range_send_and_the_scheduler_send_are_summarised() {
     let job = code("src/commands/date_override/job.rs");
     assert!(job.contains("\"date override schedule sent\""));
 }
+
+// ── every port call reports a link error ────────────────────────────────
+
+/// Every `.rs` file of the app's production code, comments and test-only items removed.
+fn app_sources() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    let mut folders = vec![tauri_dir().join("src")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a source folder") {
+            let path = entry.expect("a source entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let name = path
+                    .strip_prefix(tauri_dir())
+                    .expect("under src-tauri")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                files.push((name, production(&text)));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// `text` without `//` lines and without the items marked `#[cfg(test)]` at column 0.
+fn production(text: &str) -> String {
+    let mut out = String::new();
+    let mut lines = text.lines().filter(|line| !line.trim_start().starts_with("//"));
+    while let Some(line) = lines.next() {
+        if line != "#[cfg(test)]" {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        // Skip the item: a one-line declaration, or everything up to its closing brace.
+        let item = lines.by_ref().find(|line| !line.starts_with("#["));
+        if item.is_some_and(|item| !item.ends_with(';')) {
+            lines.by_ref().find(|line| *line == "}");
+        }
+    }
+    out
+}
+
+struct Function {
+    name: String,
+    /// Declared at column 0: not a method.
+    free: bool,
+    signature: String,
+    body: String,
+}
+
+/// Every `fn` with a body, at any indentation, ending at its closing brace.
+fn functions(code: &str) -> Vec<Function> {
+    let lines: Vec<&str> = code.lines().collect();
+    let mut found = Vec::new();
+    for (start, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let Some(at) = trimmed.find("fn ") else {
+            continue;
+        };
+        let qualifiers = trimmed[..at].split_whitespace();
+        if !qualifiers
+            .into_iter()
+            .all(|word| word.starts_with("pub") || word == "async")
+        {
+            continue;
+        }
+        let name: String = trimmed[at + 3..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let closing = format!("{}}}", &line[..line.len() - trimmed.len()]);
+        let rest = lines[start..].join("\n");
+        let Some(open) = rest.find(['{', ';']).filter(|at| rest[*at..].starts_with('{')) else {
+            continue;
+        };
+        let length = lines[start..]
+            .iter()
+            .position(|line| *line == closing)
+            .map_or(1, |end| end + 1);
+        found.push(Function {
+            name,
+            free: trimmed.len() == line.len(),
+            signature: rest[..open].to_owned(),
+            body: lines[start..start + length].join("\n")[open..].to_owned(),
+        });
+    }
+    found
+}
+
+/// How often `body` calls the function `name`, not counting longer names that end in it.
+fn calls_of(body: &str, name: &str) -> usize {
+    let needle = format!("{name}(");
+    body.match_indices(&needle)
+        .filter(|(at, _)| {
+            let before = &body[..*at];
+            !before.ends_with(|c: char| c.is_alphanumeric() || c == '_') && !before.ends_with("fn ")
+        })
+        .count()
+}
+
+/// `SerialService`'s methods that touch the port: its `pub async fn`s that can fail with a
+/// `SerialError`. Read from its source, so a new one is covered without editing this test.
+fn port_methods() -> Vec<String> {
+    let service = production(
+        &std::fs::read_to_string(tauri_dir().join("crates/acc-xbee/src/serial.rs"))
+            .expect("serial.rs"),
+    );
+    functions(&service)
+        .into_iter()
+        .filter(|f| f.signature.trim_start().starts_with("pub async fn "))
+        .filter(|f| f.signature.contains("SerialError"))
+        .map(|f| f.name)
+        .collect()
+}
+
+/// A port I/O error has to close the session (`note_link_error`), or the screens keep showing
+/// "connected" and nothing reconnects. So in the app crate, a function that calls the port either
+/// reports once per call, or is a free function that hands the `SerialError` to its caller in its
+/// return type — and then it counts as a port call itself, to be reported by whoever calls it. A
+/// method cannot do that: a trait method's caller may be in another crate, where nothing reports.
+///
+/// Counted per function from the source: it does not check that a report is on the right call.
+#[test]
+fn every_port_call_in_the_app_reports_a_link_error() {
+    let methods = port_methods();
+    for known in ["ping_device", "send_binary_command", "send_binary_query", "get_motors"] {
+        assert!(methods.iter().any(|m| m == known), "`{known}` not read from serial.rs");
+    }
+
+    let sources = app_sources();
+    let mut carriers: Vec<String> = Vec::new();
+    loop {
+        let mut grew = false;
+        let mut violations = Vec::new();
+        let mut checked = 0;
+        for (file, code) in &sources {
+            let mut in_functions = 0;
+            for function in functions(code) {
+                let direct: usize = methods
+                    .iter()
+                    .map(|method| function.body.matches(&format!(".{method}(")).count())
+                    .sum();
+                in_functions += direct;
+                let through: usize = carriers
+                    .iter()
+                    .map(|name| calls_of(&function.body, name))
+                    .sum();
+                let calls = direct + through;
+                if calls == 0 {
+                    continue;
+                }
+                checked += calls;
+                let reports = calls_of(&function.body, "note_link_error")
+                    + calls_of(&function.body, "handle_link_lost");
+                if reports >= calls {
+                    continue;
+                }
+                let returns_it = function.free
+                    && function
+                        .signature
+                        .split_once("->")
+                        .is_some_and(|(_, ret)| ret.contains("SerialError"));
+                if !returns_it {
+                    violations.push(format!(
+                        "{file}: `{}` makes {calls} port call(s) and reports {reports}",
+                        function.name
+                    ));
+                } else if !carriers.contains(&function.name) {
+                    carriers.push(function.name);
+                    grew = true;
+                }
+            }
+            // A call the function finder did not see would go unchecked.
+            let in_file: usize = methods
+                .iter()
+                .map(|method| code.matches(&format!(".{method}(")).count())
+                .sum();
+            assert_eq!(in_functions, in_file, "{file}: a port call outside any function");
+        }
+        if !grew {
+            assert!(violations.is_empty(), "\n{}", violations.join("\n"));
+            assert!(checked >= 25, "only {checked} port calls found");
+            return;
+        }
+    }
+}

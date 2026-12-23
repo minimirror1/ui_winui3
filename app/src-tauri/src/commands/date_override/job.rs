@@ -13,6 +13,7 @@ use acc_protocol::operating_hours::OperatingHoursSchedule;
 
 use crate::commands::device::live_service;
 use crate::commands::ops;
+use crate::commands::serial::note_link_error;
 use crate::state::AppState;
 
 /// One send over the connection the Connection section holds. The port is borrowed for this one
@@ -55,10 +56,16 @@ async fn send_week_inner(
     };
     let utc_offset_minutes = ops::current_utc_offset_minutes(state);
     let started = Instant::now();
-    let result = ops::send_one_device(&mut service, device_id, schedule, utc_offset_minutes).await;
+    let sent = ops::send_one_device(&mut service, device_id, schedule, utc_offset_minutes)
+        .await
+        .map_err(|err| note_link_error(state, &mut service, &err));
+    let (success, checksum, message) = match sent {
+        Ok(result) => (result.success, result.checksum, result.message),
+        Err(message) => (false, 0, message),
+    };
     let rtt_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
     // The scheduler's send, as one line (its SET_OPERATE_TIME frame has its own).
-    if result.success {
+    if success {
         tracing::info!(
             target: "acc::comm",
             dev = device_id,
@@ -70,14 +77,14 @@ async fn send_week_inner(
             target: "acc::comm",
             dev = device_id,
             ms = rtt_ms,
-            message = %result.message,
+            message = %message,
             "date override schedule send failed"
         );
     }
     SetOutcome {
-        ok: result.success,
-        checksum: result.checksum,
-        message: result.message,
+        ok: success,
+        checksum,
+        message,
         rtt_ms,
         at: state.time.utc_now(),
     }

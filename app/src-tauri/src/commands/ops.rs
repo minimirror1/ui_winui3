@@ -49,7 +49,7 @@ use acc_core::ops_cache;
 use acc_core::timezone;
 use acc_protocol::deserializer::{parse_operating_hours_payload, parse_set_operate_time_response};
 use acc_protocol::firmware;
-use acc_protocol::mt_sc::ScheduleFile;
+use acc_protocol::mt_sc::{ScheduleFile, ScheduleReadError};
 use acc_protocol::operating_hours::compare::{compare_device_days, CompareStatus};
 use acc_protocol::operating_hours::{
     is_complete_week, validate_days, OperatingHoursDay, OperatingHoursDeviceSchedule,
@@ -57,7 +57,7 @@ use acc_protocol::operating_hours::{
 };
 use acc_protocol::serializer::{encode_get_operate_time, encode_set_operate_time};
 use acc_protocol::{BinaryCommand, HOST_ID};
-use acc_xbee::{SerialService, SystemClock};
+use acc_xbee::{SerialError, SerialService, SystemClock};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
@@ -66,6 +66,7 @@ use crate::commands::backend::catalog_client;
 use crate::commands::date_override;
 use crate::commands::device::{live_service, ping_time_inputs, AnyLink, LiveService};
 use crate::commands::schedule_file::read_schedule_file;
+use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::events::OPS_BATCH_PROGRESS;
 use crate::state::AppState;
@@ -532,7 +533,9 @@ async fn ops_send_to_device_inner(
 
     let timezone_offset_minutes = current_utc_offset_minutes(&state);
 
-    let result = send_one_device(&mut service, target, &schedule, timezone_offset_minutes).await;
+    let result = send_one_device(&mut service, target, &schedule, timezone_offset_minutes)
+        .await
+        .unwrap_or_else(|err| failed_write(target, note_link_error(&state, &mut service, &err)));
     if result.success {
         date_override::note_manual_send(&state, target, &schedule);
     }
@@ -645,14 +648,13 @@ async fn send_schedule_to_device_range_reporting(
     for (step, device_id) in (start..=end).enumerate() {
         let result = match port.next().await {
             Ok(mut service) => {
-                send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await
+                send_one_device(&mut service, device_id, schedule, timezone_offset_minutes)
+                    .await
+                    .unwrap_or_else(|err| {
+                        failed_write(device_id, note_link_error(state, &mut service, &err))
+                    })
             }
-            Err(message) => OperatingHoursWriteResultDto {
-                device_id: i32::from(device_id),
-                success: false,
-                checksum: 0,
-                message,
-            },
+            Err(message) => failed_write(device_id, message),
         };
         if result.success {
             date_override::note_manual_send(state, device_id, schedule);
@@ -769,34 +771,39 @@ impl Drop for BatchRunning<'_> {
     }
 }
 
+/// The result of a device whose write never got an answer to judge.
+fn failed_write(device_id: u8, message: String) -> OperatingHoursWriteResultDto {
+    OperatingHoursWriteResultDto {
+        device_id: i32::from(device_id),
+        success: false,
+        checksum: 0,
+        message,
+    }
+}
+
 /// One SET_OPERATE_TIME and its checksum echo. Besides the two send commands, only
 /// `commands::date_override::job::send_week` calls it.
+///
+/// `Err` is the port's own failure, for the caller that holds the port to report
+/// (`note_link_error`).
 pub(crate) async fn send_one_device(
     service: &mut SerialService<AnyLink, SystemClock>,
     device_id: u8,
     schedule: &OperatingHoursSchedule,
     timezone_offset_minutes: i32,
-) -> OperatingHoursWriteResultDto {
+) -> Result<OperatingHoursWriteResultDto, SerialError> {
     let packet =
         match encode_set_operate_time(HOST_ID, device_id, schedule, timezone_offset_minutes) {
             Ok(packet) => packet,
-            Err(err) => {
-                return OperatingHoursWriteResultDto {
-                    device_id: i32::from(device_id),
-                    success: false,
-                    checksum: 0,
-                    message: err.to_string(),
-                }
-            }
+            Err(err) => return Ok(failed_write(device_id, err.to_string())),
         };
 
-    let outcome = service
+    let response = service
         .send_binary_query(device_id, BinaryCommand::SetOperateTime, &packet)
-        .await
-        .map_err(|err| err.to_string())
-        .and_then(|response| firmware::try_ok_payload(response.as_deref()));
+        .await?;
+    let outcome = firmware::try_ok_payload(response.as_deref());
 
-    match outcome {
+    Ok(match outcome {
         Ok(payload) => {
             let checksum = parse_set_operate_time_response(&payload);
             let success = checksum == schedule.checksum;
@@ -811,13 +818,8 @@ pub(crate) async fn send_one_device(
                 },
             }
         }
-        Err(message) => OperatingHoursWriteResultDto {
-            device_id: i32::from(device_id),
-            success: false,
-            checksum: 0,
-            message,
-        },
-    }
+        Err(message) => failed_write(device_id, message),
+    })
 }
 
 // ── device read ─────────────────────────────────────────────────────────
@@ -833,7 +835,9 @@ pub async fn device_get_operating_hours(
     let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    Ok(read_one_device(&mut service, target).await)
+    Ok(read_one_device(&mut service, target)
+        .await
+        .unwrap_or_else(|err| failed_read(note_link_error(&state, &mut service, &err))))
 }
 
 /// GET_FILE on `Setting/MT_SC.TXT` — the schedule the device has stored, for the Operating Hours
@@ -846,7 +850,12 @@ pub async fn device_read_schedule_file(
     let target = unicast_target(device_id)?;
     let mut service = live_service(&state).await?;
 
-    Ok(match read_schedule_file(&mut service, target).await {
+    let read = read_schedule_file(&mut service, target)
+        .await
+        .unwrap_or_else(|err| {
+            Err(ScheduleReadError::transport(note_link_error(&state, &mut service, &err)))
+        });
+    Ok(match read {
         Ok(file) => DeviceScheduleFileDto {
             success: true,
             days: stored_days(&file)
@@ -873,30 +882,34 @@ fn stored_days(file: &ScheduleFile) -> Vec<OperatingHoursDay> {
         .collect()
 }
 
+/// A read that produced no schedule.
+fn failed_read(message: String) -> OperatingHoursDeviceReadDto {
+    OperatingHoursDeviceReadDto {
+        success: false,
+        schedule: None,
+        message,
+    }
+}
+
 async fn read_one_device(
     service: &mut SerialService<AnyLink, SystemClock>,
     device_id: u8,
-) -> OperatingHoursDeviceReadDto {
+) -> Result<OperatingHoursDeviceReadDto, SerialError> {
     let packet = encode_get_operate_time(HOST_ID, device_id);
-    let outcome = service
+    let response = service
         .send_binary_query(device_id, BinaryCommand::GetOperateTime, &packet)
-        .await
-        .map_err(|err| err.to_string())
-        .and_then(|response| firmware::try_ok_payload(response.as_deref()))
+        .await?;
+    let outcome = firmware::try_ok_payload(response.as_deref())
         .and_then(|payload| parse_operating_hours_payload(&payload).map_err(|err| err.to_string()));
 
-    match outcome {
+    Ok(match outcome {
         Ok(schedule) => OperatingHoursDeviceReadDto {
             success: true,
             schedule: Some(OperatingHoursDeviceScheduleDto::from(&schedule)),
             message: "OK".to_owned(),
         },
-        Err(message) => OperatingHoursDeviceReadDto {
-            success: false,
-            schedule: None,
-            message,
-        },
-    }
+        Err(message) => failed_read(message),
+    })
 }
 
 // ── compare ─────────────────────────────────────────────────────────────
@@ -912,7 +925,12 @@ pub async fn ops_compare_device(
     let mut service = live_service(&state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
-    Ok(compare_one_device(&mut service, target, &server_days).await)
+    Ok(compare_one_device(&mut service, target, &server_days)
+        .await
+        .unwrap_or_else(|err| {
+            let message = note_link_error(&state, &mut service, &err);
+            build_compare_error(target, &server_days, message)
+        }))
 }
 
 /// `OperatingHoursSyncViewModel.CompareAllDevicesAsync` — sequential over the range, same
@@ -943,7 +961,14 @@ pub(crate) async fn compare_range(
     let mut results = Vec::new();
     for device_id in start..=end {
         results.push(match port.next().await {
-            Ok(mut service) => compare_one_device(&mut service, device_id, &server_days).await,
+            Ok(mut service) => {
+                compare_one_device(&mut service, device_id, &server_days)
+                    .await
+                    .unwrap_or_else(|err| {
+                        let message = note_link_error(state, &mut service, &err);
+                        build_compare_error(device_id, &server_days, message)
+                    })
+            }
             Err(message) => build_compare_error(device_id, &server_days, message),
         });
     }
@@ -954,11 +979,11 @@ async fn compare_one_device(
     service: &mut SerialService<AnyLink, SystemClock>,
     device_id: u8,
     server_days: &[OperatingHoursDay],
-) -> OperatingHoursCompareResultDto {
-    match read_schedule_file(service, device_id).await {
+) -> Result<OperatingHoursCompareResultDto, SerialError> {
+    Ok(match read_schedule_file(service, device_id).await? {
         Ok(file) => build_compare_match_or_diff(device_id, server_days, &stored_days(&file)),
         Err(error) => build_compare_error(device_id, server_days, error.message),
-    }
+    })
 }
 
 fn build_compare_match_or_diff(
@@ -1429,5 +1454,124 @@ mod tests {
         assert_eq!(json["done"], 2);
         assert_eq!(json["total"], 5);
         assert_eq!(json["progress"], 40.0);
+    }
+}
+
+/// SC-07 for the operating-hours paths; see `commands::link_loss_paths` for the rest. Here because
+/// only this file may name the writers.
+#[cfg(test)]
+mod link_loss_tests {
+    use super::*;
+    use crate::commands::device::NOT_CONNECTED;
+    use crate::commands::link_loss_paths::tests::{
+        assert_port_errors_close_the_session, assert_silence_keeps_the_session, text, Answer, Rig,
+        Unplug, DEVICE,
+    };
+
+    /// One command that uses the port.
+    #[derive(Debug, Clone, Copy)]
+    enum Path {
+        Send,
+        ReadOperatingHours,
+        SendRange,
+        ReadScheduleFile,
+        Compare,
+        CompareRange,
+    }
+
+    const PATHS: [Path; 6] = [
+        Path::Send,
+        Path::ReadOperatingHours,
+        Path::SendRange,
+        Path::ReadScheduleFile,
+        Path::Compare,
+        Path::CompareRange,
+    ];
+
+    fn days() -> Vec<OperatingHoursDayDto> {
+        acc_protocol::operating_hours::ORDERED_DAYS
+            .iter()
+            .map(|day| OperatingHoursDayDto {
+                day_of_week: (*day).to_owned(),
+                open_minutes: 540,
+                close_minutes: 1320,
+            })
+            .collect()
+    }
+
+    fn run(path: Path, rig: &Rig) -> Answer<'_> {
+        Box::pin(async move {
+            match path {
+                Path::Send => text(ops_send_to_device(rig.state(), DEVICE, days()).await),
+                Path::ReadOperatingHours => {
+                    text(device_get_operating_hours(rig.state(), DEVICE).await)
+                }
+                Path::SendRange => text(
+                    operator_range_send(&rig.state(), DEVICE, DEVICE, &days(), |_, _| {}).await,
+                ),
+                Path::ReadScheduleFile => {
+                    text(device_read_schedule_file(rig.state(), DEVICE).await)
+                }
+                Path::Compare => text(ops_compare_device(rig.state(), DEVICE, days()).await),
+                Path::CompareRange => {
+                    text(compare_range(&rig.state(), DEVICE, DEVICE, days()).await)
+                }
+            }
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_any_path_closes_the_session() {
+        assert_port_errors_close_the_session(&PATHS, run).await;
+    }
+
+    #[test]
+    fn a_silent_device_on_any_path_keeps_the_session() {
+        assert_silence_keeps_the_session(&PATHS, run);
+    }
+
+    /// SC-01: the holder of the failing device's turn reports the loss, and the devices left
+    /// answer "not connected" without touching the port.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_during_a_range_send_fails_the_remaining_devices_as_not_connected() {
+        let mut rig = Rig::new(Unplug::Now).await;
+
+        let results = operator_range_send(&rig.state(), 1, 3, &days(), |_, _| {})
+            .await
+            .expect("a range that started reports every device");
+
+        let outcomes: Vec<(i32, bool, &str)> = results
+            .iter()
+            .map(|r| (r.device_id, r.success, r.message.as_str()))
+            .collect();
+        assert_eq!(
+            outcomes,
+            vec![
+                (1, false, "serial read failed: peer gone"),
+                (2, false, NOT_CONNECTED),
+                (3, false, NOT_CONNECTED),
+            ]
+        );
+        assert!(rig.link_was_lost().await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_during_a_range_compare_fails_the_remaining_devices_as_not_connected() {
+        let mut rig = Rig::new(Unplug::Now).await;
+
+        let results = compare_range(&rig.state(), 1, 3, days())
+            .await
+            .expect("a range that started reports every device");
+
+        let messages: Vec<&str> = results.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            vec![
+                "serial read failed: peer gone",
+                NOT_CONNECTED,
+                NOT_CONNECTED
+            ]
+        );
+        assert!(rig.link_was_lost().await);
     }
 }

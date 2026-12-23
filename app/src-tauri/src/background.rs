@@ -51,11 +51,12 @@ use acc_backend::{TrafficTap, TransportError};
 use acc_protocol::serializer::encode_power_ctrl;
 use acc_protocol::{BinaryPowerAction, PowerStatus, HOST_ID};
 use acc_xbee::comm_log::CommScope;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
 
 use crate::commands::backend::{build_config, traffic_tap};
 use crate::commands::date_override;
 use crate::commands::device::{apply_ping_reply, live_service};
+use crate::commands::serial::note_link_error;
 use crate::commands::settings::TimeSyncStatusDto;
 use crate::events::{DEVICE_STATUS_CHANGED, TIME_SYNC_STATUS};
 use crate::state::AppState;
@@ -91,18 +92,18 @@ impl acc_xbee::polling::TaskSpawner for TauriSpawner {
 /// `commands/power.rs` protects the *local* relay UI, and WinUI's `BackendPowerSseService` calls
 /// `SendBinaryCommandAsync` directly. Requiring a slide-to-unlock would break remote power
 /// control, which is the entire point of the SSE subscription.
-pub struct SerialPowerSink {
-    app: AppHandle,
+pub struct SerialPowerSink<R: Runtime = Wry> {
+    app: AppHandle<R>,
 }
 
-impl SerialPowerSink {
+impl<R: Runtime> SerialPowerSink<R> {
     /// A sink that sends over whatever port the Connection section currently holds.
-    pub fn new(app: AppHandle) -> Self {
+    pub fn new(app: AppHandle<R>) -> Self {
         Self { app }
     }
 }
 
-impl PowerCommandSink for SerialPowerSink {
+impl<R: Runtime> PowerCommandSink for SerialPowerSink<R> {
     fn send_power_ctrl(
         &self,
         device_id: i32,
@@ -143,15 +144,19 @@ impl PowerCommandSink for SerialPowerSink {
                         service
                             .send_binary_command(target, &packet)
                             .await
-                            .map_err(|err| TransportError::new(err.to_string()))
+                            .map_err(|err| {
+                                TransportError::new(note_link_error(&state, &mut service, &err))
+                            })
                     },
                     || async {
                         // A re-ping that fails only leaves the command unconfirmed.
                         let mut service = live_service(&state).await.ok()?;
-                        let device = service
+                        let pinged = service
                             .scoped(CommScope::Reping)
                             .ping_device(target)
-                            .await
+                            .await;
+                        let device = pinged
+                            .map_err(|err| note_link_error(&state, &mut service, &err))
                             .ok()??;
                         let power = device.power_status;
                         let _ = app.emit(DEVICE_STATUS_CHANGED, apply_ping_reply(&state, device));

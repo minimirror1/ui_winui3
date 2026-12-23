@@ -42,7 +42,7 @@ use acc_xbee::{is_link_lost, SerialError};
 
 use crate::background::TauriSpawner;
 use crate::commands::device::{device_dto, live_service, MotorDto};
-use crate::commands::serial::handle_link_lost;
+use crate::commands::serial::{handle_link_lost, note_link_error};
 use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
 use crate::state::AppState;
 
@@ -211,19 +211,27 @@ impl MotorStatusSink for AppMotorStatusSink {
     ) -> BoxFuture<'_, Result<Vec<MotorStatePatch>, SerialError>> {
         let app = self.app.clone();
 
-        Box::pin(async move {
-            let state = app.state::<AppState>();
-            let Ok(mut service) = live_service(&state).await else {
-                return Ok(Vec::new());
-            };
-
-            let patches = service
-                .scoped(CommScope::MotorPoll)
-                .get_motor_state(device_id)
-                .await;
-            patches
-        })
+        Box::pin(async move { poll_motor_state(&app.state::<AppState>(), device_id).await })
     }
+}
+
+/// The motor sink's poll over the state alone, so tests can run it without an app.
+pub(crate) async fn poll_motor_state(
+    state: &AppState,
+    device_id: u8,
+) -> Result<Vec<MotorStatePatch>, SerialError> {
+    let Ok(mut service) = live_service(state).await else {
+        return Ok(Vec::new());
+    };
+
+    let patches = service
+        .scoped(CommScope::MotorPoll)
+        .get_motor_state(device_id)
+        .await;
+    if let Err(err) = &patches {
+        note_link_error(state, &mut service, err);
+    }
+    patches
 }
 
 /// `device.Motors` — the merge target, seeded from the frontend's last fetched snapshot when the

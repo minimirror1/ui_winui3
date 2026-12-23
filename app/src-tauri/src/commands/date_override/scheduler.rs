@@ -18,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::job;
 use crate::commands::device::live_service;
 use crate::commands::schedule_file::read_schedule_file;
+use crate::commands::serial::note_link_error;
 use crate::events::{DATE_OVERRIDE_STATE, DATE_OVERRIDE_TOAST};
 use crate::state::AppState;
 
@@ -25,6 +26,21 @@ use crate::state::AppState;
 pub(crate) async fn run(app: AppHandle, cancel: CancellationToken) {
     let service = app.state::<AppState>().date_overrides.clone();
     service.run(&AppHost { app }, cancel).await;
+}
+
+/// The worker's read of a device's stored schedule. The port is borrowed for this one command only.
+pub(crate) async fn read_schedule(
+    state: &AppState,
+    device_id: u8,
+) -> Result<ScheduleFile, ScheduleReadError> {
+    let mut service = live_service(state)
+        .await
+        .map_err(ScheduleReadError::transport)?;
+    read_schedule_file(&mut service, device_id)
+        .await
+        .unwrap_or_else(|err| {
+            Err(ScheduleReadError::transport(note_link_error(state, &mut service, &err)))
+        })
 }
 
 struct AppHost {
@@ -78,13 +94,7 @@ impl DateOverrideHost for AppHost {
         &self,
         device_id: u8,
     ) -> BoxFuture<'_, Result<ScheduleFile, ScheduleReadError>> {
-        Box::pin(async move {
-            let state = self.state();
-            let mut service = live_service(&state)
-                .await
-                .map_err(ScheduleReadError::transport)?;
-            read_schedule_file(&mut service, device_id).await
-        })
+        Box::pin(async move { read_schedule(&self.state(), device_id).await })
     }
 
     fn send_week(

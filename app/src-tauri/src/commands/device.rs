@@ -912,7 +912,7 @@ pub(crate) async fn motors(state: &AppState, device_id: i32) -> Result<Vec<Motor
     let motors = service
         .get_motors(device_id)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(state, &mut service, &err))?;
 
     Ok(motors.iter().map(MotorDto::from).collect())
 }
@@ -933,7 +933,7 @@ pub async fn device_get_motor_state(
     let patches = service
         .get_motor_state(device_id)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
     motors::apply_patches(&mut current, &patches);
 
     Ok(current.iter().map(MotorDto::from).collect())
@@ -965,7 +965,7 @@ pub(crate) async fn version(state: &AppState, device_id: i32) -> Result<DeviceVe
     let outcome = service
         .send_binary_query(device_id, BinaryCommand::GetVersion, &packet)
         .await
-        .map_err(|err| err.to_string())
+        .map_err(|err| note_link_error(state, &mut service, &err))
         .and_then(|response| firmware::try_ok_payload(response.as_deref()))
         .and_then(|payload| {
             parse_get_version_response(&payload)
@@ -1133,7 +1133,7 @@ async fn device_move_motor_inner(
         .send_binary_command(device_id, &packet)
         .await
         .map(|_| ())
-        .map_err(|err| err.to_string())
+        .map_err(|err| note_link_error(&state, &mut service, &err))
 }
 
 /// `BinaryMotionAction`'s names as the frontend sends them — PascalCase strings, matching

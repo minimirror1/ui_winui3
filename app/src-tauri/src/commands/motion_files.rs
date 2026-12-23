@@ -50,6 +50,7 @@ use acc_protocol::serializer::{
 use acc_protocol::{BinaryCommand, HOST_ID};
 
 use crate::commands::device::{live_service, LiveService};
+use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::events::MOTION_TRANSFER_PROGRESS;
 use crate::state::AppState;
@@ -259,7 +260,7 @@ pub async fn device_list_motion_files(
     let response = service
         .send_binary_query(target, BinaryCommand::GetFiles, &packet)
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| note_link_error(&state, &mut service, &err))?;
 
     let payload = match firmware::try_ok_payload(response.as_deref()) {
         Ok(payload) => payload,
@@ -392,6 +393,7 @@ async fn pull_motion_file(
             &packet,
             Some(offset),
             Retries {
+                state,
                 count: &mut progress.retries,
                 interrupted: &cancelled,
             },
@@ -438,6 +440,7 @@ async fn pull_motion_file(
         &crc_packet,
         None,
         Retries {
+            state,
             count: &mut progress.retries,
             interrupted: &cancelled,
         },
@@ -577,6 +580,7 @@ async fn push_motion_file(
         &begin_packet,
         None,
         Retries {
+            state,
             count: &mut progress.retries,
             interrupted: &begin_interrupted,
         },
@@ -590,6 +594,7 @@ async fn push_motion_file(
         Ok(echoed_path) => echoed_path,
         Err(QueryFail::Interrupted) => {
             abort_push(
+                state,
                 &mut service,
                 target,
                 &path,
@@ -601,6 +606,7 @@ async fn push_motion_file(
         }
         Err(QueryFail::GaveUp) => {
             let abort = abort_push(
+                state,
                 &mut service,
                 target,
                 &path,
@@ -650,7 +656,7 @@ async fn push_motion_file(
         // gone out would do the opposite.
         if transfer_cancelled(state, stops) {
             debug_assert!(cancel_abort_discards_the_partial_file(offset, total_bytes));
-            abort_push(&mut service, target, &path, PushPhase::Chunk, &cancelled).await;
+            abort_push(state, &mut service, target, &path, PushPhase::Chunk, &cancelled).await;
             return Ok(push_cancelled(&path, host_crc32));
         }
 
@@ -665,6 +671,7 @@ async fn push_motion_file(
             &chunk_packet,
             Some(offset),
             Retries {
+                state,
                 count: &mut progress.retries,
                 interrupted: &chunk_interrupted,
             },
@@ -678,6 +685,7 @@ async fn push_motion_file(
             Ok(ack) => ack,
             Err(QueryFail::Interrupted) => {
                 abort_push(
+                    state,
                     &mut service,
                     target,
                     &path,
@@ -691,6 +699,7 @@ async fn push_motion_file(
             // byte and the abort COMMIT *stores* the file — see `push_give_up_verdict`.
             Err(QueryFail::GaveUp) => {
                 let abort = abort_push(
+                    state,
                     &mut service,
                     target,
                     &path,
@@ -733,6 +742,7 @@ async fn push_motion_file(
         &commit_packet,
         None,
         Retries {
+            state,
             count: &mut progress.retries,
             interrupted: &|| false,
         },
@@ -888,6 +898,8 @@ fn log_transfer_end(
 
 /// What a motion command's stop-and-wait reports to and listens to.
 struct Retries<'a> {
+    /// Where a port error is reported (`note_link_error`).
+    state: &'a AppState,
     /// The transfer's retransmission counter.
     count: &'a mut u32,
     /// Asked before each resend and through the wait before it; `true` abandons the command.
@@ -941,7 +953,7 @@ async fn send_motion_command(
                 is_fresh_motion_answer(cmd, requested_offset, frame)
             })
             .await
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| note_link_error(retry.state, service, &err))?;
         match decide_after_attempt(attempt, response.is_some()) {
             AttemptDecision::Accept => return Ok(response.ok_or(QueryFail::GaveUp)),
             AttemptDecision::Retry { delay_ms } => {
@@ -1009,6 +1021,7 @@ async fn motion_query<T>(
 ///
 /// While `interrupted` says a cancel or a Stop wants the port, there is no second attempt.
 async fn abort_push(
+    state: &AppState,
     service: &mut LiveService<'_>,
     target: u8,
     path: &str,
@@ -1023,8 +1036,15 @@ async fn abort_push(
         let response = service
             .send_binary_query(target, BinaryCommand::WriteFileCommit, &packet)
             .await;
-        if let Ok(Some(frame)) = response {
-            return AbortCommitAnswer::from_frame(&frame);
+        match response {
+            Ok(Some(frame)) => return AbortCommitAnswer::from_frame(&frame),
+            Ok(None) => {}
+            Err(err) => {
+                note_link_error(state, service, &err);
+                if !service.is_open() {
+                    break;
+                }
+            }
         }
     }
     AbortCommitAnswer::NoAnswer
@@ -2273,6 +2293,7 @@ mod tests {
                         &packet,
                         Some(0),
                         Retries {
+                            state: &state,
                             count: &mut retries,
                             interrupted: &|| false,
                         },
@@ -2320,7 +2341,7 @@ mod tests {
 
 #[cfg(test)]
 #[path = "../../crates/acc-xbee/tests/support/mod.rs"]
-mod radio_support;
+pub(crate) mod radio_support;
 
 /// A Stop or cancel against a transfer that is retrying a silent device. The production pull and
 /// push run over a real-mode service whose radio answers a set number of requests, then nothing.
@@ -2358,6 +2379,10 @@ mod retry_tests {
         requests: Requests,
         /// Run as the first unanswered request goes out.
         on_silence: Option<Box<dyn FnOnce() + Send>>,
+        /// The cable comes out as the first request with this command goes out: from then on every
+        /// write and read is a port error.
+        unplug_on: Option<u8>,
+        unplugged: bool,
         /// The command byte of the request being sent.
         opened: u8,
         chunks_acked: usize,
@@ -2418,6 +2443,10 @@ mod retry_tests {
             }
             if header.frag_idx == 0 {
                 self.opened = rf[HEADER_SIZE + 2];
+                self.unplugged |= self.unplug_on == Some(self.opened);
+            }
+            if self.unplugged {
+                return Err(SerialError::Write(std::io::Error::other("peer gone")));
             }
             if header.frag_idx + 1 != header.frag_cnt {
                 return Ok(());
@@ -2437,6 +2466,9 @@ mod retry_tests {
         }
 
         fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
+            if self.unplugged {
+                return Err(SerialError::Read(std::io::Error::other("peer gone")));
+            }
             if let Some(frame) = self.inbound.pop_front() {
                 buf[..frame.len()].copy_from_slice(&frame);
                 return Ok(frame.len());
@@ -2465,6 +2497,14 @@ mod retry_tests {
 
     impl Rig {
         async fn new(answers: usize, on_silence: OnSilence) -> Self {
+            Self::with_unplug(answers, on_silence, None).await
+        }
+
+        async fn with_unplug(
+            answers: usize,
+            on_silence: OnSilence,
+            unplug_on: Option<BinaryCommand>,
+        ) -> Self {
             let dir = tempfile::tempdir().expect("a temp dir");
             let state = Arc::new(AppState::new(dir.path().to_path_buf()));
             let requests = Requests::default();
@@ -2476,6 +2516,8 @@ mod retry_tests {
                     let state = Arc::clone(&state);
                     Box::new(move || hook(&state)) as Box<dyn FnOnce() + Send>
                 }),
+                unplug_on: unplug_on.map(BinaryCommand::as_u8),
+                unplugged: false,
                 opened: 0,
                 chunks_acked: 0,
                 replies_sent: 0,
@@ -2752,5 +2794,103 @@ mod retry_tests {
         assert!(!dto.cancelled);
         assert_eq!(Some("pushNotStored"), dto.outcome.as_deref());
         assert_eq!(1, rig.count(BinaryCommand::WriteFileCommit));
+    }
+
+    // ── SC-07: the cable comes out during a transfer ────────────────
+
+    /// Runs a pull, or a push of `len` bytes, over a radio unplugged at `unplug_on`, and checks
+    /// that the session was closed and announced once. Returns the command's answer.
+    async fn unplugged_transfer(
+        push: Option<usize>,
+        answers: usize,
+        on_silence: OnSilence,
+        unplug_on: BinaryCommand,
+    ) -> Result<String, String> {
+        let rig = Rig::with_unplug(answers, on_silence, Some(unplug_on)).await;
+        rig.state.serial.lock().unwrap().connected = true;
+        let mut events = rig.state.lan_events.subscribe();
+        let (app, device) = (rig.app.handle(), i32::from(DEVICE));
+        let mut progress = TransferProgress::new(device, PATH, None);
+        let answer = match push {
+            None => pull_motion_file(app, &rig.state, device, PATH.to_owned(), &mut progress)
+                .await
+                .map(|dto| format!("{:?}", dto.outcome)),
+            Some(len) => {
+                let bytes = vec![0x5A; len];
+                push_motion_file(app, &rig.state, device, PATH, &bytes, &mut progress)
+                    .await
+                    .map(|dto| format!("{:?}", dto.outcome))
+            }
+        };
+
+        assert!(
+            !rig.state.serial.lock().unwrap().connected,
+            "still shown as connected: {answer:?}"
+        );
+        assert!(rig.state.live_serial.lock().await.service().is_none());
+        let announced = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|event| matches!(event, acc_lan_web::host::HostEvent::Connection(_)))
+            .count();
+        assert_eq!(1, announced);
+        answer
+    }
+
+    fn assert_port_message(answer: Result<String, String>) {
+        let message = answer.expect_err("a port error fails the command");
+        assert!(message.ends_with("failed: peer gone"), "{message}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_a_chunk_read_closes_the_session() {
+        let answer = unplugged_transfer(None, 0, None, BinaryCommand::ReadFileChunk).await;
+        assert_port_message(answer);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_the_crc_query_closes_the_session() {
+        let answer = unplugged_transfer(None, 1, None, BinaryCommand::FileCrc32).await;
+        assert_port_message(answer);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_begin_closes_the_session() {
+        let answer = unplugged_transfer(Some(4), 0, None, BinaryCommand::WriteFileBegin).await;
+        assert_port_message(answer);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_a_chunk_write_closes_the_session() {
+        let answer = unplugged_transfer(Some(4), 1, None, BinaryCommand::WriteFileChunk).await;
+        assert_port_message(answer);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_commit_closes_the_session() {
+        let answer = unplugged_transfer(Some(4), 2, None, BinaryCommand::WriteFileCommit).await;
+        assert_port_message(answer);
+    }
+
+    /// The chunk goes unanswered and the user cancels; the abort COMMIT finds the cable gone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_error_on_the_abort_commit_closes_the_session() {
+        let cancel: OnSilence = Some(|state: &AppState| {
+            state.motion_transfer.request_cancel();
+        });
+        let answer =
+            unplugged_transfer(Some(three_chunks()), 1, cancel, BinaryCommand::WriteFileCommit)
+                .await;
+        assert_eq!(Ok(format!("{:?}", Some("pushCancelled"))), answer);
+    }
+
+    /// Silence alone, through every attempt and both aborts, is not a lost link.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_silent_device_during_a_push_keeps_the_session() {
+        let rig = Rig::new(0, None).await;
+        rig.state.serial.lock().unwrap().connected = true;
+
+        rig.push(three_chunks()).await.unwrap();
+
+        assert!(rig.state.serial.lock().unwrap().connected);
+        assert!(rig.state.live_serial.lock().await.service().is_some());
     }
 }
