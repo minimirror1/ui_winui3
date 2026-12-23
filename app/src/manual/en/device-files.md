@@ -82,19 +82,94 @@ hovering over it shows "… is not on the device." It is also off while the list
 ### Motor settings editor (MT_ST) {#모터설정-편집기}
 
 Opening `Setting/MT_ST.TXT` brings up a dedicated motor settings editor instead of the plain one.
-The file has one motor per line, with ten comma-separated values (for example
-`DXL2,4.7,CW,9000,715,3,2283,2053,1928,1`).
+The file has one motor per line, with comma-separated values (for example
+`DXL2,4.7,CW,9000,715,3,2283,2053,1928,1`). How many values a line has depends on the board type in
+its first field.
 
-- The line holding the cursor is highlighted in the text, and its ten values appear in fields on
-  one row below the text. From left to right the fields are **Board type**, **ID**, **Direction**,
-  **Angle**, **Initial position (ADC)**, **Mode**, **min**, **ref_position**, **max** and
-  **Init order**. Editing a field changes that line in the text right away. Commas and line breaks
-  typed into a field are dropped, so the other fields never shift.
-- Next to the **Angle** label is the value divided by 100 as an angle (for example `9000` → `90.00°`).
-- On a line whose **Board type** is `DXL2`, the **Direction** and **Angle** fields are off; hovering
-  over them shows "Not used by a DXL2 board."
-- When a `DXL2` line has **Mode** `3`, a note under the fields reads "DXL2 mode 3 takes three ROBOTIS
-  motor position values. They map to Min=ADC'0', ref_position=ADC'2048' and max=ADC'4095'."
+The line holding the cursor is highlighted in the text, and its values appear in fields below the
+text. The name under each field follows that line's board type. Editing a field changes that line in
+the text right away. Commas and line breaks typed into a field are dropped, so the other fields never
+shift.
+
+| Board type | Fields | Field names (from the left) |
+| --- | --- | --- |
+| `RC` | 2 | Board type, ID |
+| `AC` | 7 | Board type, ID, Sensor direction, Motion range, Initial position, Gear ratio, Sensor |
+| `BLDC` | 9 | Board type, ID, Sensor direction, Motion range, Initial position, Gear ratio, Count, RPM, Sensor |
+| `ZER` | 8 | Board type, ID, Rotation, Motion range, Initial position, Target speed, Accel count, Sensor (unused) |
+| `AC2` | 10 | Board type, ID, Sensor direction, Motion range, Initial position, Ratio / multiplier, Reference point, Load (%), Board type, Sensor |
+| `DXL` | 7 | Board type, ID, Origin direction, Motion range, Initial position, Origin (raw), Init order |
+| `DXL2` | 10 | Board type, ID, Direction, Angle, Initial position, Mode, min, ref_position, max, Init order |
+
+- **Board types not in the table** — the fields are named **Board type**, **ID** and **Field N** (N
+  is the field number), and the format is not checked.
+- **Number of fields** — there is one field for each value on the line. If values are missing, add
+  the commas and values in the text. An empty line shows ten fields, all off.
+- **RC lines** — the note "The RC initial position is fixed at 2048." appears under the fields.
+
+**Editing the value fields**
+
+- **Buttons** — pick the value by pressing a button for the direction fields (**CW** / **CCW**),
+  **Sensor** (`0` / `1`), the second **Board type** of AC2 (`1` rotary / `2` linear) and the **Mode**
+  of DXL2 (`1`~`4`).
+- **Number fields** — `↑` / `↓` change the value by 1, or by 10 with `Shift`. The value stays between
+  0 and that field's maximum. The arrow keys do nothing if the value is not a whole number.
+- **Other fields are kept** — changing **Board type** or **Mode** changes only that one field; the
+  values already in the other fields stay as they are.
+- **Converted values** — a converted value appears next to some field names. For **Motion range** and
+  **Angle** it is the value divided by 100 as an angle (`9000` → `= 90.00°`). On AC2, **Motion range**
+  is an angle when the second **Board type** is `1` and `= … mm` when it is `2`. **Origin (raw)** on
+  DXL is value ÷ 4095 × 360 (`1024` → `= 90.0°`).
+- **Tooltips** — hovering over some fields explains them, for example "group.motor; the motor number
+  is 1~30." on the DXL2 **ID** and "0 = not used, 1 = used." on **Sensor**.
+
+**Unused fields**
+
+A field that is not used is dimmed and off. Hovering over it shows why.
+
+- **ZER** — the 8th field, **Sensor (unused)**: "ZER does not use this field."
+- **DXL2** — depending on **Mode**, these fields are off and show "This mode does not use this field."
+  **Init order** can be edited in every mode.
+  - Mode `1`, `4`: **min**, **max**
+  - Mode `2`: **Direction**, **Angle**, **ref_position**
+  - Mode `3`: **Direction**, **Angle**
+
+**Format check**
+
+The line holding the cursor is checked as you type: the number of fields for its board type, a board
+type in capitals, no spaces or empty fields, no decimal point outside the **ID**, number fields that
+are whole numbers of 0 or more within range, valid values in the choice fields, and an **ID** written
+as `group.motor` (with a motor number of 1~30 on DXL2).
+
+- A wrong field gets a red border. Under the fields, up to two problems are listed and the rest are
+  counted as "and … more". A line with no problem shows "Format is correct (… fields)".
+- Blank lines, and lines whose board type is not in the table, are not checked.
+- Unused fields are checked like the others, but a value other than 0 in an unused field is not an
+  error by itself. If a field that is off has an error, fix it in the text.
+- When the file has wrong lines, "… lines in the file have format errors." is shown as well.
+- The check only reports; it never corrects a value. It does not block saving either. Instead the
+  [Review changes](#변경-내용-확인) dialog warns you once more.
+
+**DXL2 mapping preview**
+
+On a `DXL2` line, a mapping preview appears below the value fields. It shows which encoder value
+**Command 0**, **Command 2048**, **Command 4095** and the initial position end up at; a value that
+cannot be computed shows as `—`. Above them is a description of the mode.
+
+- Mode `1` — moves by **Angle** from **ref_position** in the set **Direction**.
+- Mode `2` — moves from **min** to **max**.
+- Mode `3` — commands 0, 2048 and 4095 map to **min**, **ref_position** and **max**.
+- Mode `4` — moves half the **Angle** to each side of **ref_position**.
+
+If **Mode** holds any other value, it shows "Not calculated: the mode is not 1~4." Warnings are added in these
+cases:
+
+- "Values outside the encoder range (0~4095) are clipped."
+- "ref_position is not between min and max." — mode `3`
+- "The angle is 0, so the motor does not move." — modes `1` and `4`
+
+**CW** / **CCW** here do not mean clockwise and counterclockwise: they are the direction in which the
+encoder value rises (**CW**) or falls (**CCW**).
 
 Saving to and loading from the PC, Copy all and Undo are in the [tool row](#파일-도구).
 
@@ -161,6 +236,10 @@ The dialog changes with the situation:
 
 - **The schedule file has format errors** — an orange warning "… lines cannot be read." appears, and
   a red ✕ marks the day of each such line. The send button becomes **Send with errors**.
+- **The motor settings file has format errors** — an orange warning "… lines cannot be read." and
+  "The device may ignore these lines or read their values incorrectly." appears, and a red ✕ marks
+  the number of each such line. The send button becomes **Send with errors**.
+  → [Format check](#모터설정-편집기)
 - **Nothing changed** — the dialog says "Nothing has changed." and the focus starts on **Close**. To
   write the file anyway, press **Send again anyway**.
 - **Over 2,047 bytes** — a red warning appears and the file cannot be sent. Shorten the contents and
