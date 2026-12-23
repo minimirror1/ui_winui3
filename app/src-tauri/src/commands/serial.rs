@@ -10,8 +10,9 @@
 //! short-circuiting `ConnectCoreAsync`, but it does get a held service all the same — the
 //! singleton exists in C# whether or not there is a radio behind it.
 //!
-//! Lock order here is `live_serial` → `settings` → `serial`, and no two of them are ever held
-//! at once; see `AppState::live_serial`.
+//! Lock order here is `live_serial` → `settings` → `serial`; see `AppState::live_serial`.
+//! `live_serial` stays held until `serial.connected` says what became of the session, so a link
+//! loss or another connect cannot land in between. `settings` is released before `serial` is taken.
 
 use crate::oplog::{self, OpActor, OpAction, OpEntry};
 use std::convert::Infallible;
@@ -112,7 +113,7 @@ pub(crate) async fn connect(
         return Err(acc_protocol::message_code::MessageCode::SerialSafeMode
             .error("Safe mode does not open serial ports."));
     }
-    {
+    let status = {
         let mut session = state.live_serial.lock().await;
         let opened = session.connect_with(|| {
             new_service(
@@ -169,9 +170,7 @@ pub(crate) async fn connect(
                 .connected = false;
             return Err(err);
         }
-    }
 
-    let status = {
         let mut serial = state.serial.lock().expect("serial mutex poisoned");
         serial.connected = true;
         serial.port = Some(request.port);
@@ -219,13 +218,14 @@ async fn serial_disconnect_inner(
 
 /// [`serial_disconnect`]'s body, shared with the LAN web's 연결 끊기.
 pub(crate) async fn disconnect(state: &AppState) -> Result<SerialConnectionStatus, String> {
-    state.live_serial.lock().await.disconnect();
+    let status = {
+        let mut session = state.live_serial.lock().await;
+        session.disconnect();
+        let mut serial = state.serial.lock().expect("serial mutex poisoned");
+        serial.connected = false;
+        status_from(&serial)
+    };
     tracing::info!(target: "acc::comm", "serial disconnected");
-
-    let mut serial = state.serial.lock().expect("serial mutex poisoned");
-    serial.connected = false;
-    let status = status_from(&serial);
-    drop(serial);
     crate::lan_web::connection_changed(state);
     Ok(status)
 }
@@ -341,6 +341,127 @@ mod link_loss_tests {
         assert!(service.is_open());
         assert!(state.serial.lock().unwrap().connected);
         assert!(events.try_recv().is_err());
+    }
+}
+
+/// `serial.connected` is updated while `live_serial` is still held. Holding `serial` stops
+/// `connect`/`disconnect` at that update, where the port must still be theirs.
+#[cfg(test)]
+mod lockstep_tests {
+    use super::*;
+    use crate::commands::device::live_service;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    const PORT: &str = "COM7";
+
+    fn request() -> SerialConnectRequest {
+        SerialConnectRequest {
+            port: PORT.to_owned(),
+            baud_rate: 115_200,
+            virtual_mode: true,
+        }
+    }
+
+    fn app_state(dir: &tempfile::TempDir) -> Arc<AppState> {
+        Arc::new(AppState::new(dir.path().into()))
+    }
+
+    /// `(serial.connected, a session is held)`.
+    async fn flag_and_session(state: &AppState) -> (bool, bool) {
+        let open = state.live_serial.lock().await.service().is_some();
+        (state.serial.lock().unwrap().connected, open)
+    }
+
+    /// Called with `serial` held: waits until the other task is done with the session, then says
+    /// whether it still holds `live_serial`.
+    fn keeps_the_port(state: &AppState, session_done: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !session_done() {
+            assert!(
+                Instant::now() < deadline,
+                "the task never got to the session"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Time for a task that lets the port go before the flag to have done so.
+        std::thread::sleep(Duration::from_millis(100));
+        state.live_serial.try_lock().is_err()
+    }
+
+    #[tokio::test]
+    async fn connect_and_disconnect_move_the_flag_with_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = app_state(&dir);
+
+        let status = connect(&state, request()).await.unwrap();
+        assert!(status.connected && status.virtual_mode);
+        assert_eq!(status.port.as_deref(), Some(PORT));
+        assert_eq!(status.baud_rate, Some(115_200));
+        assert_eq!(flag_and_session(&state).await, (true, true));
+
+        let status = disconnect(&state).await.unwrap();
+        assert!(!status.connected);
+        assert_eq!(flag_and_session(&state).await, (false, false));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_link_loss_during_connect_waits_for_the_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = app_state(&dir);
+        let flags = state.serial.lock().unwrap();
+        let connecting = tokio::spawn({
+            let state = Arc::clone(&state);
+            async move { connect(&state, request()).await }
+        });
+        // The settings save is connect's last step before the flags.
+        let kept = keeps_the_port(&state, || {
+            state.settings.lock().unwrap().last_com_port == PORT
+        });
+        let losing = tokio::spawn({
+            let state = Arc::clone(&state);
+            async move {
+                let mut service = live_service(&state).await.unwrap();
+                handle_link_lost(&state, &mut service);
+            }
+        });
+        drop(flags);
+        connecting.await.unwrap().unwrap();
+        losing.await.unwrap();
+
+        assert!(kept, "connect released the port before setting the flag");
+        assert_eq!(flag_and_session(&state).await, (false, false));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_connect_during_disconnect_waits_for_the_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = app_state(&dir);
+        connect(&state, request()).await.unwrap();
+        let flags = state.serial.lock().unwrap();
+        let disconnecting = tokio::spawn({
+            let state = Arc::clone(&state);
+            async move { disconnect(&state).await }
+        });
+        let kept = keeps_the_port(&state, || {
+            state
+                .live_serial
+                .try_lock()
+                .map_or(true, |session| session.service().is_none())
+        });
+        let connecting = tokio::spawn({
+            let state = Arc::clone(&state);
+            async move { connect(&state, request()).await }
+        });
+        drop(flags);
+        disconnecting.await.unwrap().unwrap();
+        connecting.await.unwrap().unwrap();
+
+        assert!(
+            kept,
+            "disconnect released the port before clearing the flag"
+        );
+        assert_eq!(flag_and_session(&state).await, (true, true));
     }
 }
 
