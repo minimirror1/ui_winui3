@@ -64,7 +64,7 @@ use ts_rs::TS;
 
 use crate::commands::backend::catalog_client;
 use crate::commands::date_override;
-use crate::commands::device::{live_service, ping_time_inputs, AnyLink};
+use crate::commands::device::{live_service, ping_time_inputs, AnyLink, LiveService};
 use crate::commands::schedule_file::read_schedule_file;
 use crate::commands::unicast_target;
 use crate::events::OPS_BATCH_PROGRESS;
@@ -541,7 +541,8 @@ async fn ops_send_to_device_inner(
 
 /// `OperatingHoursDeviceSyncService.SyncRangeAsync` — sequential, inclusive, range auto-normalized
 /// (min/max swap if `from > to`). One device's failure does not stop the rest, same as C#'s
-/// per-iteration `try`/`catch`.
+/// per-iteration `try`/`catch`. The port is borrowed per device ([`RangePort`]), so other
+/// commands run between devices; a lost connection fails the devices left.
 ///
 /// `BatchDone`/`BatchTotal`/`BatchProgressValue` (`OperatingHoursSyncViewModel.cs:226-238`) — one
 /// [`OPS_BATCH_PROGRESS`] event per device written, so the batch dialog's progress bar moves
@@ -633,8 +634,8 @@ async fn send_schedule_to_device_range_reporting(
     on_progress: impl Fn(i32, i32),
 ) -> Result<Vec<OperatingHoursWriteResultDto>, String> {
     let (start, end) = unicast_range(start_device_id, end_device_id)?;
-    let _batch = BatchRunning::start(state);
-    let mut service = live_service(state).await?;
+    let _batch = BatchRunning::send(state);
+    let mut port = RangePort::open(state).await?;
 
     let timezone_offset_minutes = current_utc_offset_minutes(state);
     let total = i32::from(end) - i32::from(start) + 1;
@@ -642,8 +643,17 @@ async fn send_schedule_to_device_range_reporting(
     let batch_started = std::time::Instant::now();
     let mut results = Vec::new();
     for (step, device_id) in (start..=end).enumerate() {
-        let result =
-            send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await;
+        let result = match port.next().await {
+            Ok(mut service) => {
+                send_one_device(&mut service, device_id, schedule, timezone_offset_minutes).await
+            }
+            Err(message) => OperatingHoursWriteResultDto {
+                device_id: i32::from(device_id),
+                success: false,
+                checksum: 0,
+                message,
+            },
+        };
         if result.success {
             date_override::note_manual_send(state, device_id, schedule);
         }
@@ -679,20 +689,83 @@ async fn send_schedule_to_device_range_reporting(
     Ok(results)
 }
 
-/// Holds the date-override worker back while a range is being sent, however the send ends.
-struct BatchRunning<'a>(&'a AppState);
+/// The port for a range send or compare, borrowed anew for each device. `AppState::live_serial`
+/// is FIFO, so a Stop, power command or PING already waiting gets it before the next device.
+struct RangePort<'a> {
+    state: &'a AppState,
+    /// The borrow the range opened with, until its first device takes it.
+    opened: Option<LiveService<'a>>,
+    stops: u64,
+    /// Why a later borrow failed. The range does not touch the port again after that.
+    lost: Option<String>,
+}
+
+impl<'a> RangePort<'a> {
+    /// Without a connection to start with, the whole command fails.
+    async fn open(state: &'a AppState) -> Result<Self, String> {
+        // Read before waiting for the port, as `device::scan` does.
+        let stops = state.lan_commands.stops();
+        let opened = Some(live_service(state).await?);
+        Ok(Self {
+            state,
+            opened,
+            stops,
+            lost: None,
+        })
+    }
+
+    /// The port for the next device; drop it when that device is done.
+    async fn next(&mut self) -> Result<LiveService<'a>, String> {
+        if let Some(message) = &self.lost {
+            return Err(message.clone());
+        }
+        let service = match self.opened.take() {
+            Some(service) => service,
+            None => live_service(self.state)
+                .await
+                .inspect_err(|message| self.lost = Some(message.clone()))?,
+        };
+        // Logged only: a Stop takes its turn on the port but does not cancel the range.
+        let stops = self.state.lan_commands.stops();
+        if stops != self.stops {
+            self.stops = stops;
+            tracing::info!(
+                target: "acc::comm",
+                "stop or power command during an operating hours range; the range continues"
+            );
+        }
+        Ok(service)
+    }
+}
+
+/// Holds the date-override worker back while a range is running, however it ends. Counted, because
+/// the PC and the LAN web can each run one at once, taking turns on the port.
+struct BatchRunning<'a> {
+    state: &'a AppState,
+    sends: bool,
+}
 
 impl<'a> BatchRunning<'a> {
-    fn start(state: &'a AppState) -> Self {
-        state.ops_batch_running.store(true, Ordering::SeqCst);
-        Self(state)
+    fn send(state: &'a AppState) -> Self {
+        Self::hold(state, true)
+    }
+
+    fn compare(state: &'a AppState) -> Self {
+        Self::hold(state, false)
+    }
+
+    fn hold(state: &'a AppState, sends: bool) -> Self {
+        state.ops_batch_running.fetch_add(1, Ordering::SeqCst);
+        Self { state, sends }
     }
 }
 
 impl Drop for BatchRunning<'_> {
     fn drop(&mut self) {
-        self.0.ops_batch_running.store(false, Ordering::SeqCst);
-        date_override::after_manual_batch(self.0);
+        self.state.ops_batch_running.fetch_sub(1, Ordering::SeqCst);
+        if self.sends {
+            date_override::after_manual_batch(self.state);
+        }
     }
 }
 
@@ -862,13 +935,17 @@ pub(crate) async fn compare_range(
     days: Vec<OperatingHoursDayDto>,
 ) -> Result<Vec<OperatingHoursCompareResultDto>, String> {
     let (start, end) = unicast_range(start_device_id, end_device_id)?;
-    let mut service = live_service(state).await?;
+    let _batch = BatchRunning::compare(state);
+    let mut port = RangePort::open(state).await?;
 
     let server_days: Vec<OperatingHoursDay> = days.iter().map(OperatingHoursDay::from).collect();
 
     let mut results = Vec::new();
     for device_id in start..=end {
-        results.push(compare_one_device(&mut service, device_id, &server_days).await);
+        results.push(match port.next().await {
+            Ok(mut service) => compare_one_device(&mut service, device_id, &server_days).await,
+            Err(message) => build_compare_error(device_id, &server_days, message),
+        });
     }
     Ok(results)
 }
@@ -970,9 +1047,11 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Mutex as StdMutex;
 
+    use acc_lan_web::host::Actor;
     use acc_protocol::operating_hours::ORDERED_DAYS;
 
     use super::*;
+    use crate::commands::device::{motion_control, NOT_CONNECTED};
 
     /// A fresh, never-written-to settings directory per call, so parallel `#[tokio::test]`s do
     /// not race on the same files `AppState::new` reads.
@@ -1100,6 +1179,232 @@ mod tests {
             assert_eq!(error, format!("device id must be 1–254 (got {bad})"));
             assert!(progress.lock().expect("progress mutex poisoned").is_empty());
         }
+    }
+
+    /// Whether the date-override worker is being held off the port.
+    fn worker_held(state: &AppState) -> bool {
+        state.ops_batch_running.load(Ordering::SeqCst) > 0
+    }
+
+    fn real_mode(state: &AppState) {
+        state
+            .serial
+            .lock()
+            .expect("serial mutex poisoned")
+            .virtual_mode = false;
+    }
+
+    /// SC-01: the range and another command both queue for the port, the range first. The other
+    /// command gets it after one device, not after the whole range.
+    #[tokio::test]
+    async fn a_range_send_hands_the_port_to_a_waiting_command_between_devices() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
+        let done = AtomicU32::new(0);
+
+        let port = live_service(&state).await.expect("the virtual port");
+        let range = send_schedule_to_device_range_reporting(&state, 1, 3, &schedule, |step, _| {
+            done.store(step as u32, Ordering::SeqCst);
+        });
+        let waiter = async {
+            let _port = live_service(&state).await.expect("the virtual port");
+            (done.load(Ordering::SeqCst), worker_held(&state))
+        };
+        let (results, seen, ()) = tokio::join!(range, waiter, async { drop(port) });
+
+        assert_eq!(
+            seen,
+            (1, true),
+            "(devices sent, worker held) when the waiter got the port"
+        );
+        assert_eq!(results.expect("the range completes").len(), 3);
+        assert!(!worker_held(&state));
+    }
+
+    #[tokio::test]
+    async fn a_range_compare_hands_the_port_to_a_waiting_command_between_devices() {
+        let state = virtual_state();
+        let finished = AtomicU32::new(0);
+
+        let port = live_service(&state).await.expect("the virtual port");
+        let range = async {
+            let results = compare_range(&state, 1, 3, full_week()).await;
+            finished.store(1, Ordering::SeqCst);
+            results
+        };
+        let waiter = async {
+            let _port = live_service(&state).await.expect("the virtual port");
+            (finished.load(Ordering::SeqCst), worker_held(&state))
+        };
+        let (results, seen, ()) = tokio::join!(range, waiter, async { drop(port) });
+
+        assert_eq!(
+            seen,
+            (0, true),
+            "(range finished, worker held) when the waiter got the port"
+        );
+        assert_eq!(results.expect("the range completes").len(), 3);
+        assert!(!worker_held(&state));
+    }
+
+    /// A Stop that comes in during a range goes out before the next device, and the range still
+    /// sends to every device with the results it would have had.
+    #[tokio::test]
+    async fn a_stop_during_a_range_send_runs_between_devices_and_the_range_completes() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
+        let undisturbed =
+            send_schedule_to_device_range_reporting(&state, 1, 3, &schedule, |_, _| {})
+                .await
+                .expect("the range completes");
+        let done = AtomicU32::new(0);
+
+        let port = live_service(&state).await.expect("the virtual port");
+        let range = send_schedule_to_device_range_reporting(&state, 1, 3, &schedule, |step, _| {
+            done.store(step as u32, Ordering::SeqCst);
+        });
+        // What `device_motion_ctrl` does for a Stop: count it, then send it.
+        let stop = async {
+            state
+                .lan_commands
+                .enqueue(2, &Actor::Pc, true)
+                .expect("a Stop always gets a ticket");
+            motion_control(&state, 2, "Stop", None)
+                .await
+                .expect("the Stop goes out");
+            done.load(Ordering::SeqCst)
+        };
+        let (results, done_at_stop, ()) = tokio::join!(range, stop, async { drop(port) });
+
+        assert_eq!(done_at_stop, 1, "devices sent when the Stop had gone out");
+        assert_eq!(
+            serde_json::to_value(results.expect("the range completes")).expect("serializes"),
+            serde_json::to_value(undisturbed).expect("serializes"),
+        );
+    }
+
+    /// The link goes away after the first device: the rest fail with that message and are not sent,
+    /// even if a connection is back before the range ends.
+    #[tokio::test]
+    async fn a_range_send_that_loses_the_connection_fails_the_remaining_devices() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
+        let progress: StdMutex<Vec<(i32, i32)>> = StdMutex::new(Vec::new());
+
+        let results =
+            send_schedule_to_device_range_reporting(&state, 1, 4, &schedule, |done, total| {
+                progress
+                    .lock()
+                    .expect("progress mutex poisoned")
+                    .push((done, total));
+                if done == 1 {
+                    real_mode(&state);
+                    state
+                        .live_serial
+                        .try_lock()
+                        .expect("the port is free between devices")
+                        .disconnect();
+                } else if done == 2 {
+                    state
+                        .serial
+                        .lock()
+                        .expect("serial mutex poisoned")
+                        .virtual_mode = true;
+                }
+            })
+            .await
+            .expect("a range that started reports every device");
+
+        let outcomes: Vec<(i32, bool, &str)> = results
+            .iter()
+            .map(|r| (r.device_id, r.success, r.message.as_str()))
+            .collect();
+        assert_eq!(
+            outcomes,
+            vec![
+                (1, true, "OK"),
+                (2, false, NOT_CONNECTED),
+                (3, false, NOT_CONNECTED),
+                (4, false, NOT_CONNECTED),
+            ]
+        );
+        assert_eq!(
+            *progress.lock().expect("progress mutex poisoned"),
+            vec![(1, 4), (2, 4), (3, 4), (4, 4)],
+        );
+        assert!(!worker_held(&state));
+    }
+
+    #[tokio::test]
+    async fn a_range_compare_that_loses_the_connection_fails_the_remaining_devices() {
+        let state = virtual_state();
+
+        let port = live_service(&state).await.expect("the virtual port");
+        let disconnect = async {
+            let mut port = live_service(&state).await.expect("the virtual port");
+            real_mode(&state);
+            port.disconnect();
+        };
+        let (results, (), ()) = tokio::join!(
+            compare_range(&state, 1, 3, full_week()),
+            disconnect,
+            async { drop(port) }
+        );
+
+        let results = results.expect("a range that started reports every device");
+        assert_eq!(results.len(), 3);
+        assert_ne!(results[0].message, NOT_CONNECTED);
+        for (result, device_id) in results[1..].iter().zip([2, 3]) {
+            assert_eq!(
+                (
+                    result.device_id,
+                    result.status.as_str(),
+                    result.message.as_str()
+                ),
+                (device_id, "error", NOT_CONNECTED),
+            );
+            assert_eq!(result.days.len(), 7);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_range_started_without_a_connection_is_an_error() {
+        let state = virtual_state();
+        real_mode(&state);
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
+
+        let sent =
+            send_schedule_to_device_range_reporting(&state, 1, 3, &schedule, |_, _| {}).await;
+        let compared = compare_range(&state, 1, 3, full_week()).await;
+
+        assert_eq!(sent.expect_err("nothing to send over"), NOT_CONNECTED);
+        assert_eq!(compared.expect_err("nothing to read over"), NOT_CONNECTED);
+        assert!(!worker_held(&state));
+    }
+
+    /// The desktop and the LAN web can run ranges at once, taking turns on the port: the worker
+    /// stays held off until the last one ends.
+    #[tokio::test]
+    async fn the_worker_stays_held_while_another_range_is_still_running() {
+        let state = virtual_state();
+        let schedule = schedule_for_device_push(&full_week()).expect("a full week is sendable");
+        let held: StdMutex<Vec<bool>> = StdMutex::new(Vec::new());
+
+        let port = live_service(&state).await.expect("the virtual port");
+        let (compared, sent, ()) = tokio::join!(
+            compare_range(&state, 1, 1, full_week()),
+            send_schedule_to_device_range_reporting(&state, 1, 3, &schedule, |_, _| {
+                held.lock()
+                    .expect("held mutex poisoned")
+                    .push(worker_held(&state));
+            }),
+            async { drop(port) }
+        );
+
+        compared.expect("the compare completes");
+        sent.expect("the send completes");
+        assert_eq!(*held.lock().expect("held mutex poisoned"), vec![true; 3]);
+        assert!(!worker_held(&state));
     }
 
     #[test]

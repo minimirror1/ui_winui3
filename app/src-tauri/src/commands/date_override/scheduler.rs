@@ -71,7 +71,7 @@ impl DateOverrideHost for AppHost {
 
     fn bus_busy(&self) -> bool {
         let state = self.state();
-        state.ops_batch_running.load(Ordering::SeqCst) || state.motion_transfer.is_active()
+        state.ops_batch_running.load(Ordering::SeqCst) > 0 || state.motion_transfer.is_active()
     }
 
     fn read_schedule(

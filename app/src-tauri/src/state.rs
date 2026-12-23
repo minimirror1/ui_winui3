@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -158,9 +158,9 @@ pub struct AppState {
     /// 「날짜별 예외」 — the registered overrides, every device's weekly baseline and the queue of
     /// device writes (`commands::date_override`). The worker runs as a third backend service.
     pub date_overrides: Arc<DateOverrideService>,
-    /// The operator's own schedule send is running: the date-override worker waits
-    /// (`commands::ops::send_schedule_to_device_range_reporting` sets it).
-    pub ops_batch_running: AtomicBool,
+    /// How many of the operator's range sends and compares are running: the date-override worker
+    /// waits while it is not zero (`commands::ops::BatchRunning` counts it).
+    pub ops_batch_running: AtomicUsize,
     /// The running `device_scan`'s cancel flag (`commands::device::device_scan_cancel`). Outside
     /// [`AppState::live_serial`] for the same reason as [`AppState::motion_transfer`]: the scan
     /// holds that lock until it finishes.
@@ -255,7 +255,7 @@ impl AppState {
             command_gate: Arc::new(DeviceCommandGate::new()),
             motion_transfer: MotionTransferControl::default(),
             date_overrides: Arc::new(DateOverrideService::load(OverridePaths::from(&paths))),
-            ops_batch_running: AtomicBool::new(false),
+            ops_batch_running: AtomicUsize::new(0),
             scan_cancel: ScanCancel::default(),
             op_log,
             started_at: Instant::now(),
