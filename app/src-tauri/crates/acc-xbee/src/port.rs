@@ -20,10 +20,10 @@ pub const READ_TIMEOUT_MS: u64 = 100;
 
 /// `SerialPort.WriteTimeout`.
 ///
-/// `serialport` has a single timeout for both directions, so [`SerialPortLink::open`] applies
-/// [`READ_TIMEOUT_MS`] to writes as well; at 115200 baud even a 256-byte frame with every byte
-/// escaped clocks out in ~45 ms, so 100 ms still covers a full-size write. Kept because it
-/// documents the WinUI setting.
+/// `serialport` has a single timeout for both directions, so [`SerialPortLink`] holds
+/// [`READ_TIMEOUT_MS`] and switches to this value only while writing a frame. A full-size frame
+/// clocks out in ~45 ms at 115200 baud, but a USB stall can exceed 100 ms, and Windows reports
+/// an expired write as a short count rather than an error, which ends up as link loss.
 pub const WRITE_TIMEOUT_MS: u64 = 2_000;
 
 /// `SerialPort.ReadBufferSize` / `WriteBufferSize`, raised from the .NET default for
@@ -55,7 +55,8 @@ pub trait SerialLink {
     fn clear_buffers(&mut self) -> Result<(), SerialError>;
 }
 
-/// A real serial port: 115200 8N1, no flow control, [`READ_TIMEOUT_MS`] timeout.
+/// A real serial port: 115200 8N1, no flow control, [`READ_TIMEOUT_MS`] timeout except while
+/// writing ([`WRITE_TIMEOUT_MS`]).
 pub struct SerialPortLink {
     port: Box<dyn SerialPort>,
     port_name: String,
@@ -94,11 +95,27 @@ impl SerialPortLink {
 
 impl SerialLink for SerialPortLink {
     fn write_frame(&mut self, data: &[u8]) -> Result<(), SerialError> {
-        self.port.write_all(data).map_err(|err| {
+        let write_failed = |err: std::io::Error| {
             let err = SerialError::Write(err);
             tracing::error!(error = %err, "link: port error");
             err
-        })
+        };
+
+        // Without the longer timeout nothing is written, and it is reported as a write failure.
+        self.port
+            .set_timeout(Duration::from_millis(WRITE_TIMEOUT_MS))
+            .map_err(|err| write_failed(err.into()))?;
+        // Never resend: part of a failed frame may already be on the wire.
+        let written = self.port.write_all(data);
+        // A failed restore only slows idle reads until a later write restores it, so it must
+        // not replace the write's own result.
+        if let Err(err) = self
+            .port
+            .set_timeout(Duration::from_millis(READ_TIMEOUT_MS))
+        {
+            tracing::warn!(error = %err, "link: could not restore the read timeout");
+        }
+        written.map_err(write_failed)
     }
 
     fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
@@ -170,6 +187,9 @@ pub fn list_ports() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
     use super::*;
 
     #[test]
@@ -214,5 +234,238 @@ mod tests {
     fn other_is_not_harmless() {
         // EIO ("input/output error") from a vanished peer surfaces as `ErrorKind::Other` on Linux.
         assert!(!is_harmless_read_error(ErrorKind::Other));
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Call {
+        SetTimeout(u64),
+        Write(Vec<u8>),
+    }
+
+    /// A port that records `set_timeout` and `write` calls; every other method is unused.
+    #[derive(Default)]
+    struct MockPort {
+        calls: Arc<Mutex<Vec<Call>>>,
+        /// Results for successive `write` calls; once empty, a write takes the whole buffer.
+        writes: VecDeque<std::io::Result<usize>>,
+        /// The `set_timeout` value, in milliseconds, that fails.
+        failing_timeout_ms: Option<u64>,
+    }
+
+    impl Write for MockPort {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.calls.lock().unwrap().push(Call::Write(buf.to_vec()));
+            self.writes.pop_front().unwrap_or(Ok(buf.len()))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            unimplemented!()
+        }
+    }
+
+    impl Read for MockPort {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            unimplemented!()
+        }
+    }
+
+    impl SerialPort for MockPort {
+        fn set_timeout(&mut self, timeout: Duration) -> serialport::Result<()> {
+            let ms = timeout.as_millis() as u64;
+            self.calls.lock().unwrap().push(Call::SetTimeout(ms));
+            if self.failing_timeout_ms == Some(ms) {
+                return Err(serialport::Error::new(
+                    serialport::ErrorKind::Io(ErrorKind::Other),
+                    "set_timeout failed",
+                ));
+            }
+            Ok(())
+        }
+        fn name(&self) -> Option<String> {
+            unimplemented!()
+        }
+        fn baud_rate(&self) -> serialport::Result<u32> {
+            unimplemented!()
+        }
+        fn data_bits(&self) -> serialport::Result<DataBits> {
+            unimplemented!()
+        }
+        fn flow_control(&self) -> serialport::Result<serialport::FlowControl> {
+            unimplemented!()
+        }
+        fn parity(&self) -> serialport::Result<Parity> {
+            unimplemented!()
+        }
+        fn stop_bits(&self) -> serialport::Result<StopBits> {
+            unimplemented!()
+        }
+        fn timeout(&self) -> Duration {
+            unimplemented!()
+        }
+        fn set_baud_rate(&mut self, _: u32) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn set_data_bits(&mut self, _: DataBits) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn set_flow_control(&mut self, _: serialport::FlowControl) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn set_parity(&mut self, _: Parity) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn set_stop_bits(&mut self, _: StopBits) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn write_request_to_send(&mut self, _: bool) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn write_data_terminal_ready(&mut self, _: bool) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn read_clear_to_send(&mut self) -> serialport::Result<bool> {
+            unimplemented!()
+        }
+        fn read_data_set_ready(&mut self) -> serialport::Result<bool> {
+            unimplemented!()
+        }
+        fn read_ring_indicator(&mut self) -> serialport::Result<bool> {
+            unimplemented!()
+        }
+        fn read_carrier_detect(&mut self) -> serialport::Result<bool> {
+            unimplemented!()
+        }
+        fn bytes_to_read(&self) -> serialport::Result<u32> {
+            unimplemented!()
+        }
+        fn bytes_to_write(&self) -> serialport::Result<u32> {
+            unimplemented!()
+        }
+        fn clear(&self, _: ClearBuffer) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn try_clone(&self) -> serialport::Result<Box<dyn SerialPort>> {
+            unimplemented!()
+        }
+        fn set_break(&self) -> serialport::Result<()> {
+            unimplemented!()
+        }
+        fn clear_break(&self) -> serialport::Result<()> {
+            unimplemented!()
+        }
+    }
+
+    const FRAME: &[u8] = &[0x7E, 1, 2, 3, 4];
+
+    /// Writes [`FRAME`] through `port` and returns the outcome with the calls it saw.
+    fn write_through(port: MockPort) -> (Result<(), SerialError>, Vec<Call>) {
+        let calls = Arc::clone(&port.calls);
+        let mut link = SerialPortLink {
+            port: Box::new(port),
+            port_name: "mock".to_owned(),
+        };
+        let result = link.write_frame(FRAME);
+        let calls = std::mem::take(&mut *calls.lock().unwrap());
+        (result, calls)
+    }
+
+    fn write_error_kind(result: Result<(), SerialError>) -> ErrorKind {
+        match result {
+            Err(SerialError::Write(err)) => err.kind(),
+            other => panic!("expected SerialError::Write, got {other:?}"),
+        }
+    }
+
+    fn set_write_timeout() -> Call {
+        Call::SetTimeout(WRITE_TIMEOUT_MS)
+    }
+
+    fn set_read_timeout() -> Call {
+        Call::SetTimeout(READ_TIMEOUT_MS)
+    }
+
+    #[test]
+    fn write_uses_the_write_timeout_then_restores_the_read_timeout() {
+        let (result, calls) = write_through(MockPort::default());
+
+        assert!(result.is_ok());
+        assert_eq!(
+            calls,
+            [
+                set_write_timeout(),
+                Call::Write(FRAME.to_vec()),
+                set_read_timeout()
+            ]
+        );
+    }
+
+    #[test]
+    fn failed_write_is_reported_once_and_restores_the_read_timeout() {
+        let (result, calls) = write_through(MockPort {
+            writes: VecDeque::from([Err(ErrorKind::BrokenPipe.into())]),
+            ..MockPort::default()
+        });
+
+        assert_eq!(write_error_kind(result), ErrorKind::BrokenPipe);
+        assert_eq!(
+            calls,
+            [
+                set_write_timeout(),
+                Call::Write(FRAME.to_vec()),
+                set_read_timeout()
+            ]
+        );
+    }
+
+    #[test]
+    fn partial_write_never_sends_the_frame_again() {
+        // What Windows reports when the write timeout expires: a short count, then nothing.
+        let (result, calls) = write_through(MockPort {
+            writes: VecDeque::from([Ok(2), Ok(0)]),
+            ..MockPort::default()
+        });
+
+        assert_eq!(write_error_kind(result), ErrorKind::WriteZero);
+        assert_eq!(
+            calls,
+            [
+                set_write_timeout(),
+                Call::Write(FRAME.to_vec()),
+                Call::Write(FRAME[2..].to_vec()),
+                set_read_timeout()
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_is_written_if_the_write_timeout_cannot_be_set() {
+        let (result, calls) = write_through(MockPort {
+            failing_timeout_ms: Some(WRITE_TIMEOUT_MS),
+            ..MockPort::default()
+        });
+
+        assert_eq!(write_error_kind(result), ErrorKind::Other);
+        assert_eq!(calls, [set_write_timeout()]);
+    }
+
+    #[test]
+    fn failed_restore_does_not_fail_a_successful_write() {
+        let (result, calls) = write_through(MockPort {
+            failing_timeout_ms: Some(READ_TIMEOUT_MS),
+            ..MockPort::default()
+        });
+
+        assert!(result.is_ok());
+        assert_eq!(calls.last(), Some(&set_read_timeout()));
+    }
+
+    #[test]
+    fn failed_restore_does_not_mask_the_write_error() {
+        let (result, _) = write_through(MockPort {
+            writes: VecDeque::from([Err(ErrorKind::BrokenPipe.into())]),
+            failing_timeout_ms: Some(READ_TIMEOUT_MS),
+            ..MockPort::default()
+        });
+
+        assert_eq!(write_error_kind(result), ErrorKind::BrokenPipe);
     }
 }

@@ -66,15 +66,14 @@ in this product is a broadcast.
 ## Serial defaults
 
 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control; 100 ms read timeout; 1024-byte
-reads. The constants live in `port` so the numbers are in one place.
+reads. A frame write gets 2000 ms (WinUI's `WriteTimeout`): `serialport` has one timeout for both
+directions, so `write_frame` switches to `WRITE_TIMEOUT_MS` and back. The constants live in `port`
+so the numbers are in one place.
 
-Two WinUI settings do not survive the move:
+One WinUI setting does not survive the move:
 
 - **`WriteBufferSize` / `ReadBufferSize` = 16384.** `serialport` exposes no portable buffer-size
   setter, so the OS default applies. `BUFFER_SIZE` is kept as documentation of the WinUI value.
-- **`WriteTimeout` = 2000 ms.** `serialport` has one timeout for both directions, so reads and
-  writes share `READ_TIMEOUT_MS`. At 115200 baud a 256-byte frame with every byte escaped clocks
-  out in ~45 ms, so 100 ms still covers a full-size write.
 
 ### Linux
 
