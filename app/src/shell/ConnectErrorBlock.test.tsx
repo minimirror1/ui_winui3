@@ -155,7 +155,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
     const connects = callsOf("serial_connect");
     expect(connects).toHaveLength(2);
     expect(connects[1][1]).toEqual(connects[0][1]);
-    expect(connects[1][1]).toEqual({ request: { port: "COM3", baudRate: 115_200, virtualMode: false } });
+    expect(connects[1][1]).toEqual({ request: { port: "COM3", baudRate: 115_200, virtualMode: false, linkKind: "xbee" } });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(useConnectionStore.getState().status).toEqual(CONNECTED);
     expect(JSON.parse(localStorage.getItem("acc:recentPorts") ?? "[]")).toEqual(["COM3"]);
@@ -186,7 +186,7 @@ describe("shell — ConnectErrorBlock (first-connect failure)", () => {
 
   it("shows the same block in Settings → Connection, and a port change there clears it", async () => {
     connectResults.push(failWith("failed to open serial port COM3: Access is denied."));
-    await useConnectionStore.getState().connect("COM3", 115_200, false);
+    await useConnectionStore.getState().connect("COM3", 115_200, false, "xbee");
 
     render(<ConnectionSection />);
     await flush();

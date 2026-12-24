@@ -112,6 +112,11 @@ pub fn run() {
                 polling::run_ping_stats_flush_loop(ping_stats_handle).await;
             });
 
+            let board_check_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                polling::run_board_check_loop(board_check_handle).await;
+            });
+
             let handle = app.handle().clone();
             let flush_taps = taps.clone();
             tauri::async_runtime::spawn(async move {
@@ -241,6 +246,7 @@ pub fn run() {
             commands::serial::list_serial_ports,
             commands::serial::serial_connect,
             commands::serial::serial_disconnect,
+            commands::serial::serial_port_descriptions,
             commands::serial::serial_port_path_exists,
             commands::serial::serial_status,
             commands::server_monitor::traffic_backend_clear_counts,

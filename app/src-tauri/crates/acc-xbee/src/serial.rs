@@ -37,8 +37,9 @@ use acc_protocol::serializer::{
     encode_reboot,
 };
 use acc_protocol::{
-    BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPowerAction, PingTimePayload,
-    ResponseStatus, HOST_ID, RESPONSE_HEADER_SIZE,
+    parse_unicast_device_id, BinaryCommand, BinaryErrorCode, BinaryMotionAction,
+    BinaryPowerAction, PingTimePayload, ResponseStatus, BROADCAST_ID, HOST_ID,
+    RESPONSE_HEADER_SIZE,
 };
 
 use crate::blocking::run_blocking;
@@ -140,6 +141,8 @@ pub struct SerialService<L: SerialLink, C: Clock> {
     correlator: ResponseCorrelator,
     ping_time: PingTimeSource,
     virtual_connected: bool,
+    /// See [`SerialService::last_reply_at`].
+    last_reply: Option<Instant>,
     /// `ISerialTrafficTap` — `None` when the caller has not wired one up, the way a unit test
     /// builds a service with nothing recording. Every outbound/inbound protocol frame is fed
     /// through it when present; see [`SerialService::with_traffic_tap`].
@@ -197,6 +200,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             correlator: ResponseCorrelator::new(),
             ping_time,
             virtual_connected: false,
+            last_reply: None,
             traffic_tap: None,
             scope: CommScope::Manual,
         }
@@ -499,6 +503,36 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
 
         Ok(response
             .and_then(|response| device_from_pong(device_id, &response, self.config.virtual_mode)))
+    }
+
+    /// PINGs `BROADCAST_ID` and returns whichever board answered, under its own id.
+    ///
+    /// Only for a direct cable, where exactly one board can hear it: over radio every device would
+    /// answer at once.
+    pub async fn discover_device(&mut self) -> Result<Option<Device>, SerialError> {
+        if !self.is_connected() {
+            self.log_not_connected(BROADCAST_ID, BinaryCommand::Ping.as_u8());
+            return Ok(None);
+        }
+
+        let packet = self.build_ping_packet(BROADCAST_ID);
+        let response = {
+            let _permit = self.gate.acquire(BROADCAST_ID).await;
+            self.query_locked(BROADCAST_ID, BinaryCommand::Ping, &packet)?
+        };
+
+        Ok(response.and_then(|response| {
+            let header = try_parse_response_header(&response.data)?;
+            let device_id = parse_unicast_device_id(i32::from(header.src_id)).ok()?;
+            device_from_pong(device_id, &response, self.config.virtual_mode)
+        }))
+    }
+
+    /// When a request was last answered over the link. A direct cable stays open with the board
+    /// off, so this, not [`SerialService::is_connected`], says whether the board is there.
+    #[must_use]
+    pub fn last_reply_at(&self) -> Option<Instant> {
+        self.last_reply
     }
 
     /// `ScanDevicesAsync` — PING `start_id..=end_id` in order and keep whoever answered.
@@ -877,6 +911,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                         let matched = self.correlator.take_match(&data);
                         if matched == Some(key) {
                             if accept(&data) {
+                                self.last_reply = Some(Instant::now());
                                 return Ok(Some(ReceivedResponse {
                                     data,
                                     source_address,

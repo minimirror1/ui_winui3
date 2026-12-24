@@ -3,4 +3,8 @@
 /**
  * Mirrors `AppSettings` field-for-field, camelCase to match `app-settings.json` itself.
  */
-export type AppSettingsDto = { lastComPort: string, lastBaudRate: number, theme: string, isVirtualModeEnabled: boolean, isLastPortAutoConnectEnabled: boolean, language: string, responseTimeoutSeconds: number, isPeriodicPingEnabled: boolean, pingIntervalSeconds: number, pingMissThreshold: number, pingCountryCode: string, pingTimeZoneId: string, scanStartId: number, scanEndId: number, };
+export type AppSettingsDto = { lastComPort: string, lastBaudRate: number, 
+/**
+ * Always sent; optional in TypeScript, where absent reads as `"xbee"`.
+ */
+lastLinkKind?: "xbee" | "direct", theme: string, isVirtualModeEnabled: boolean, isLastPortAutoConnectEnabled: boolean, language: string, responseTimeoutSeconds: number, isPeriodicPingEnabled: boolean, pingIntervalSeconds: number, pingMissThreshold: number, pingCountryCode: string, pingTimeZoneId: string, scanStartId: number, scanEndId: number, };

@@ -508,3 +508,26 @@ fn a_hard_cap_shorter_than_the_timeout_applies_from_the_start() {
     let deadline = SlidingDeadline::with_hard_cap(1_000, 5_000, 2_000);
     assert_eq!(deadline.deadline_ms(), 3_000);
 }
+
+#[test]
+fn a_ping_to_the_broadcast_id_accepts_the_boards_own_id() {
+    let mut correlator = ResponseCorrelator::new();
+    let any = ResponseKey::for_request(0xFF, BinaryCommand::Ping.as_u8());
+    correlator.register(any);
+
+    // Neither the host's id nor another command is that board's answer.
+    assert_eq!(correlator.take_match(&response(0, BinaryCommand::Pong)), None);
+    assert_eq!(correlator.take_match(&response(7, BinaryCommand::GetMotors)), None);
+    assert_eq!(correlator.take_match(&response(7, BinaryCommand::Pong)), Some(any));
+    assert_eq!(correlator.pending_count(), 0);
+}
+
+#[test]
+fn a_ping_to_one_device_does_not_accept_another() {
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(3, BinaryCommand::Ping.as_u8());
+    correlator.register(key);
+
+    assert_eq!(correlator.take_match(&response(7, BinaryCommand::Pong)), None);
+    assert!(correlator.is_pending(key));
+}

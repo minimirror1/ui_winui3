@@ -5,12 +5,12 @@ import { connectionInitialState, useConnectionStore } from "@/stores/connectionS
 import { useToastStore } from "@/stores/toastStore";
 import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
 
-let listenCallback: ((event: { payload: unknown }) => void) | undefined;
+const listeners = new Map<string, (event: { payload: unknown }) => void>();
 const unlisten = vi.fn();
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn((_event: string, callback: (event: { payload: unknown }) => void) => {
-    listenCallback = callback;
+  listen: vi.fn((event: string, callback: (event: { payload: unknown }) => void) => {
+    listeners.set(event, callback);
     return Promise.resolve(unlisten);
   }),
 }));
@@ -30,7 +30,7 @@ const DISCONNECTED: SerialConnectionStatus = {
 
 describe("useConnectionEvents", () => {
   beforeEach(() => {
-    listenCallback = undefined;
+    listeners.clear();
     unlisten.mockClear();
     useConnectionStore.setState(connectionInitialState);
     useToastStore.setState({ toasts: [] });
@@ -40,16 +40,32 @@ describe("useConnectionEvents", () => {
     useConnectionStore.setState({ status: CONNECTED });
     renderHook(() => useConnectionEvents());
 
-    expect(listenCallback).toBeDefined();
+    expect(listeners.has("serial://connection-changed")).toBe(true);
     act(() => {
-      listenCallback?.({ payload: DISCONNECTED });
+      listeners.get("serial://connection-changed")?.({ payload: DISCONNECTED });
     });
 
     expect(useConnectionStore.getState().status).toEqual(DISCONNECTED);
     expect(useToastStore.getState().toasts).toHaveLength(1);
   });
 
-  it("calls the Tauri unlisten handle once unmounted", async () => {
+  it("applies serial://board-state to the open port without touching the rest of the status", () => {
+    useConnectionStore.setState({ status: { ...CONNECTED, linkKind: "direct" } });
+    renderHook(() => useConnectionEvents());
+
+    act(() => {
+      listeners.get("serial://board-state")?.({ payload: { ...CONNECTED, boardResponding: false } });
+    });
+
+    expect(useConnectionStore.getState().status).toEqual({
+      ...CONNECTED,
+      linkKind: "direct",
+      boardResponding: false,
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("calls both Tauri unlisten handles once unmounted", async () => {
     const { unmount } = renderHook(() => useConnectionEvents());
     await act(async () => {
       await Promise.resolve();
@@ -60,6 +76,6 @@ describe("useConnectionEvents", () => {
       await Promise.resolve();
     });
 
-    expect(unlisten).toHaveBeenCalledTimes(1);
+    expect(unlisten).toHaveBeenCalledTimes(2);
   });
 });

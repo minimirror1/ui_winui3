@@ -27,6 +27,8 @@ tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
 acc-link = { path = "crates/acc-link" }
+# PTY pairs for the direct-cable tests; already in the graph through acc-xbee.
+serialport = { version = "4", default-features = false }
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }

@@ -12,7 +12,7 @@ describe("resolveAutoConnectPort", () => {
   };
 
   it("resolves the last port when every guard passes", () => {
-    expect(resolveAutoConnectPort(BASE)).toEqual({ port: "COM3" });
+    expect(resolveAutoConnectPort(BASE)).toEqual({ port: "COM3", linkKind: "xbee" });
   });
 
   it("returns null when the toggle is disabled", () => {
@@ -38,7 +38,7 @@ describe("resolveAutoConnectPort", () => {
   it("matches case-insensitively and returns the available list's casing", () => {
     expect(
       resolveAutoConnectPort({ ...BASE, lastComPort: "com3", availablePorts: ["COM3", "COM4"] }),
-    ).toEqual({ port: "COM3" });
+    ).toEqual({ port: "COM3", linkKind: "xbee" });
   });
 
   it("returns null when the available port list is empty", () => {
@@ -53,7 +53,7 @@ describe("resolveAutoConnectPort", () => {
         availablePorts: [],
         customPathExists: true,
       }),
-    ).toEqual({ port: "/tmp/ttyVD-gui" });
+    ).toEqual({ port: "/tmp/ttyVD-gui", linkKind: "xbee" });
   });
 
   it("returns null for a custom device path that does not exist on disk", () => {
@@ -75,7 +75,7 @@ describe("resolveAutoConnectPort", () => {
         availablePorts: ["COM3"],
         customPathExists: true,
       }),
-    ).toEqual({ port: "COM3" });
+    ).toEqual({ port: "COM3", linkKind: "xbee" });
   });
 
   it("returns null when a missing port is not shaped like a custom absolute path", () => {
@@ -99,5 +99,23 @@ describe("resolveAutoConnectPort", () => {
         customPathExists: true,
       }),
     ).toBeNull();
+  });
+  it("carries the saved link kind, so a direct cable is not reopened as an XBee", () => {
+    expect(resolveAutoConnectPort({ ...BASE, lastLinkKind: "direct" })).toEqual({
+      port: "COM3",
+      linkKind: "direct",
+    });
+  });
+
+  it("carries the saved link kind for a custom device path too", () => {
+    expect(
+      resolveAutoConnectPort({
+        ...BASE,
+        lastComPort: "/tmp/ttyVD-gui",
+        lastLinkKind: "direct",
+        availablePorts: [],
+        customPathExists: true,
+      }),
+    ).toEqual({ port: "/tmp/ttyVD-gui", linkKind: "direct" });
   });
 });

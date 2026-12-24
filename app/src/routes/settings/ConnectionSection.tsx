@@ -8,6 +8,7 @@ import { BAUD_RATES } from "@/lib/baudRates";
 import { getAppSettings, setLastPortAutoConnect } from "@/ipc/settings";
 import { ConnectErrorBlock } from "@/shell/ConnectErrorBlock";
 import { openConnectionPanel } from "@/shell/connectionPanelEvents";
+import { boardState, portLabel } from "@/shell/linkState";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { Field } from "./Field";
 import { SETTINGS_CARD, SETTINGS_ROWS } from "./card";
@@ -29,6 +30,7 @@ export function ConnectionSection() {
   const baudRate = useConnectionStore((state) => state.baudRate);
   const setBaudRate = useConnectionStore((state) => state.setBaudRate);
   const ports = useConnectionStore((state) => state.ports);
+  const portDescriptions = useConnectionStore((state) => state.portDescriptions);
   const status = useConnectionStore((state) => state.status);
   const refreshPorts = useConnectionStore((state) => state.refreshPorts);
   const refreshStatus = useConnectionStore((state) => state.refreshStatus);
@@ -90,6 +92,7 @@ export function ConnectionSection() {
   // still has to appear as an option, or the native <select> silently falls back to whichever
   // option happens to be first.
   const portOptions = selectedPort && !ports.includes(selectedPort) ? [selectedPort, ...ports] : ports;
+  const board = boardState(status);
 
   return (
     <section className={SETTINGS_CARD}>
@@ -101,7 +104,7 @@ export function ConnectionSection() {
           htmlFor="connection-section-port"
           description={
             status.connected
-              ? `${t("StatusBar_ConnectedPort", { port: status.port })} · ${status.baudRate}bps`
+              ? `${board ? `${status.port} · ${t(`LinkState_${board}`)}` : t("StatusBar_ConnectedPort", { port: status.port })} · ${status.baudRate}bps`
               : t("Status_Disconnected")
           }
         >
@@ -119,7 +122,7 @@ export function ConnectionSection() {
               {portOptions.length === 0 && <option value="">—</option>}
               {portOptions.map((port) => (
                 <option key={port} value={port}>
-                  {port}
+                  {portLabel(port, portDescriptions)}
                 </option>
               ))}
             </Select>

@@ -34,18 +34,21 @@ use acc_core::ping_stats::PingStats;
 use acc_core::saved_devices;
 use acc_core::settings::AppSettings;
 use acc_core::timezone;
+use acc_core::LinkKind;
 use acc_protocol::deserializer::parse_get_version_response;
 use acc_protocol::firmware;
 use acc_protocol::motors::MotorState as CoreMotorState;
 use acc_protocol::{
     motors,
     serializer::{encode_get_version, encode_move},
-    BinaryCommand, BinaryMotionAction, HOST_ID,
+    BinaryCommand, BinaryMotionAction, BROADCAST_ID, HOST_ID,
 };
 use acc_xbee::comm_log::CommScope;
 use acc_xbee::port::{SerialLink, SerialPortLink};
 use acc_xbee::serial::PingTimeSource;
-use acc_xbee::{ExchangeTuning, SerialConfig, SerialError, SerialService, SerialSession};
+use acc_xbee::{
+    ExchangeTuning, SerialConfig, SerialError, SerialService, SerialSession, VirtualXBeeLink,
+};
 
 pub(crate) use crate::commands::app_clock::AppClock;
 use crate::commands::serial::note_link_error;
@@ -59,6 +62,8 @@ use crate::state::AppState;
 pub(crate) enum AnyLink {
     Virtual,
     Real(SerialPortLink),
+    /// A USB-UART cable to one board, with ACC standing in for the board's XBee.
+    Direct(VirtualXBeeLink<SerialPortLink>),
     /// Tests only: a scripted radio, for a device that answers and then falls silent.
     #[cfg(test)]
     Scripted(Box<dyn SerialLink + Send>),
@@ -69,6 +74,7 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(()),
             Self::Real(link) => link.write_frame(data),
+            Self::Direct(link) => link.write_frame(data),
             #[cfg(test)]
             Self::Scripted(link) => link.write_frame(data),
         }
@@ -78,6 +84,7 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(0),
             Self::Real(link) => link.read_chunk(buf),
+            Self::Direct(link) => link.read_chunk(buf),
             #[cfg(test)]
             Self::Scripted(link) => link.read_chunk(buf),
         }
@@ -87,6 +94,7 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(0),
             Self::Real(link) => link.bytes_available(),
+            Self::Direct(link) => link.bytes_available(),
             #[cfg(test)]
             Self::Scripted(link) => link.bytes_available(),
         }
@@ -96,9 +104,16 @@ impl SerialLink for AnyLink {
         match self {
             Self::Virtual => Ok(()),
             Self::Real(link) => link.clear_buffers(),
+            Self::Direct(link) => link.clear_buffers(),
             #[cfg(test)]
             Self::Scripted(link) => link.clear_buffers(),
         }
+    }
+}
+
+impl AnyLink {
+    pub(crate) fn is_direct(&self) -> bool {
+        matches!(self, Self::Direct(_))
     }
 }
 
@@ -442,11 +457,13 @@ fn virtual_service(state: &AppState) -> SerialService<AnyLink, AppClock> {
 ///   holds between callers (Phase 25, GAP G1). Still shared rather than owned even though there
 ///   is now one service: a reconnect builds a new service and the gate must survive it.
 /// * `AppState::traffic.{serial,comraw}` — the Serial Monitor's decoded protocol traffic
-///   (Phase 23) and, on the real branch only, the escaped API Mode 2 wire bytes (Phase 24).
+///   (Phase 23) and, on the real branch only, the escaped API Mode 2 wire bytes (Phase 24). On a
+///   direct cable the adapter records those, as only it sees what is on the cable.
 /// * `AppState::{settings, time}` — via [`ping_time_source`], on both branches (Phase 25, G2).
 pub(crate) fn new_service(
     state: &AppState,
     virtual_mode: bool,
+    link_kind: LinkKind,
     port: &str,
     baud_rate: u32,
 ) -> Result<SerialService<AnyLink, AppClock>, SerialError> {
@@ -454,19 +471,28 @@ pub(crate) fn new_service(
         return Ok(virtual_service(state));
     }
 
-    let link = SerialPortLink::open(port, baud_rate)?;
-    Ok(SerialService::new(
+    let port = SerialPortLink::open(port, baud_rate)?;
+    let link = match link_kind {
+        LinkKind::Xbee => AnyLink::Real(port),
+        LinkKind::Direct => AnyLink::Direct(
+            VirtualXBeeLink::new(port).with_wire_tap(state.traffic.comraw.clone()),
+        ),
+    };
+    let service = SerialService::new(
         SerialConfig {
             virtual_mode: false,
             response_timeout_ms: response_timeout_ms(&state.settings),
         },
-        AnyLink::Real(link),
+        link,
         AppClock::new(),
         ping_time_source(state),
     )
     .with_shared_gate(Arc::clone(&state.command_gate))
-    .with_traffic_tap(state.traffic.serial.clone())
-    .with_comraw_tap(state.traffic.comraw.clone()))
+    .with_traffic_tap(state.traffic.serial.clone());
+    Ok(match link_kind {
+        LinkKind::Xbee => service.with_comraw_tap(state.traffic.comraw.clone()),
+        LinkKind::Direct => service,
+    })
 }
 
 /// Counts the urgent commands — 전체 정지, motion control, power — that are waiting for the port or
@@ -811,7 +837,38 @@ pub(crate) async fn scan(
     let mut found = Vec::new();
     let mut cancelled = false;
     let mut ids_scanned = 0_usize;
-    for (step, target) in (start..=end).enumerate() {
+
+    // A direct cable has one board on it, which says its own id: no need to try them all. If it
+    // does not, the range is scanned as over radio.
+    let stopped = scan_run.is_cancelled() || state.lan_commands.stops() != stops;
+    if !stopped {
+        let started = Instant::now();
+        let discovered = discover_cabled_board(&mut service)
+            .await
+            .map_err(|err| {
+                scan_log(app, i32::from(BROADCAST_ID), ScanLogPhase::Error, err.to_string(), 0);
+                note_link_error(state, &mut service, &err)
+            })?;
+        if let Some(device) = discovered {
+            let elapsed_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+            scan_log(app, device.id, ScanLogPhase::Found, device.name.clone(), elapsed_ms);
+            state.ping_stats.answered(device.id);
+            found.push(device);
+            let _ = app.emit(
+                DEVICE_SCAN_PROGRESS,
+                ScanProgressPayload {
+                    scanned: total,
+                    total,
+                    progress: 100.0,
+                },
+            );
+            crate::lan_web::progress(state, "scan", total, total);
+        }
+    }
+
+    // Nothing is left to probe once the cabled board has said who it is.
+    let targets = found.is_empty().then_some(start..=end);
+    for (step, target) in targets.into_iter().flatten().enumerate() {
         if scan_run.is_cancelled() || state.lan_commands.stops() != stops {
             cancelled = true;
             break;
@@ -929,6 +986,17 @@ pub(crate) async fn scan(
         devices,
         cancelled: false,
     })
+}
+
+/// The board on a direct cable, found by one PING to `BROADCAST_ID`. `None` over radio, where
+/// nothing is sent, and when the board does not answer.
+pub(crate) async fn discover_cabled_board(
+    service: &mut SerialService<AnyLink, AppClock>,
+) -> Result<Option<CoreDevice>, SerialError> {
+    if !service.xbee().link().is_direct() {
+        return Ok(None);
+    }
+    service.scoped(CommScope::Scan).discover_device().await
 }
 
 /// Milliseconds since `since`, for the log lines.

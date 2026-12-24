@@ -82,6 +82,7 @@ export function startAutoReconnect() {
       autoConnectEnabled: settings.isLastPortAutoConnectEnabled,
       virtualMode: settings.isVirtualModeEnabled,
       lastComPort: settings.lastComPort,
+      lastLinkKind: settings.lastLinkKind,
       availablePorts,
       customPathExists,
     });
@@ -94,7 +95,7 @@ export function startAutoReconnect() {
     connecting = true;
     const pending = useConnectionStore
       .getState()
-      .connect(resolved.port, settings.lastBaudRate || 115_200, false);
+      .connect(resolved.port, settings.lastBaudRate || 115_200, false, resolved.linkKind);
     calling = false;
     const status = await pending;
     connecting = false;

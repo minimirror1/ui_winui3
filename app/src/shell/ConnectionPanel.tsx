@@ -8,9 +8,11 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BAUD_RATES } from "@/lib/baudRates";
 import { setVirtualMode } from "@/ipc/settings";
+import { useConnectionStore, type LinkKind } from "@/stores/connectionStore";
 import { ConnectErrorBlock } from "./ConnectErrorBlock";
 import { announceConnected } from "./connectFeedback";
 import { onOpenConnectionPanel } from "./connectionPanelEvents";
+import { boardState, portLabel } from "./linkState";
 import { useSerialConnection } from "./useSerialConnection";
 
 const RECENT_PORTS_KEY = "acc:recentPorts";
@@ -65,7 +67,9 @@ export function ConnectionPanel() {
     clearError,
     setBaudRate,
   } = useSerialConnection();
+  const portDescriptions = useConnectionStore((state) => state.portDescriptions);
   const [open, setOpen] = useState(false);
+  const [linkKind, setLinkKind] = useState<LinkKind>("xbee");
   const [selectedPort, setSelectedPort] = useState("");
   const [manualPort, setManualPort] = useState("");
   const [virtualMode, setVirtualModeState] = useState(false);
@@ -79,6 +83,7 @@ export function ConnectionPanel() {
     void refreshStatus().then((next) => {
       if (!next) return;
       setVirtualModeState(next.virtualMode);
+      setLinkKind(next.linkKind ?? "xbee");
       setSelectedPort((current) => current || next.port || "");
       if (next.baudRate) {
         setBaudRate(next.baudRate);
@@ -147,7 +152,7 @@ export function ConnectionPanel() {
     }
     const trimmedManualPort = manualPort.trim();
     const port = trimmedManualPort || selectedPort;
-    const next = await connect(port, baudRate, virtualMode);
+    const next = await connect(port, baudRate, virtualMode, linkKind);
     if (next) {
       announceConnected(next, port.trim());
     }
@@ -168,6 +173,7 @@ export function ConnectionPanel() {
 
   const canConnect =
     status.connected || virtualMode || Boolean(selectedPort) || Boolean(manualPort.trim());
+  const board = boardState(status);
 
   return (
     <div className="relative" ref={containerRef}>
@@ -179,13 +185,20 @@ export function ConnectionPanel() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
+        className={cn(board === "silent" && "text-[var(--conn-critical)]")}
         title={
-          status.connected
-            ? t("StatusBar_ConnectedTitle", { port: status.port, baud: status.baudRate })
-            : t("Status_Disconnected")
+          board
+            ? `${status.port} · ${t(`LinkState_${board}`)} · ${status.baudRate}bps`
+            : status.connected
+              ? t("StatusBar_ConnectedTitle", { port: status.port, baud: status.baudRate })
+              : t("Status_Disconnected")
         }
       >
-        {status.connected ? t("StatusBar_ConnectedPort", { port: status.port }) : t("StatusBar_Disconnected")}
+        {board
+          ? t(`StatusBar_Board_${board}`, { port: status.port })
+          : status.connected
+            ? t("StatusBar_ConnectedPort", { port: status.port })
+            : t("StatusBar_Disconnected")}
       </Button>
 
       {open && (
@@ -223,7 +236,7 @@ export function ConnectionPanel() {
                 {ports.length === 0 && <option value="">—</option>}
                 {ports.map((port) => (
                   <option key={port} value={port}>
-                    {port}
+                    {portLabel(port, portDescriptions)}
                   </option>
                 ))}
               </Select>
@@ -269,6 +282,25 @@ export function ConnectionPanel() {
 
           <div className="space-y-1">
             <span className="text-xs text-muted-foreground">
+              {t("LinkKind_Header")}
+            </span>
+            <Select
+              aria-label={t("LinkKind_Header")}
+              value={linkKind}
+              onChange={(event) => {
+                setLinkKind(event.target.value === "direct" ? "direct" : "xbee");
+                clearError();
+              }}
+              disabled={virtualMode}
+              className="w-full"
+            >
+              <option value="xbee">{t("LinkKind_Xbee")}</option>
+              <option value="direct">{t("LinkKind_Direct")}</option>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-xs text-muted-foreground">
               {t("BaudRate_Header.Header")}
             </span>
             <Select
@@ -300,8 +332,8 @@ export function ConnectionPanel() {
           </div>
 
           <div className="flex items-center justify-between gap-4 pt-1">
-            <span className="text-sm">
-              {status.connected ? t("Status_Connected") : t("Status_Disconnected")}
+            <span className={cn("text-sm", board === "silent" && "text-[var(--conn-critical)]")}>
+              {board ? t(`LinkState_${board}`) : status.connected ? t("Status_Connected") : t("Status_Disconnected")}
             </span>
             <Button
               type="button"

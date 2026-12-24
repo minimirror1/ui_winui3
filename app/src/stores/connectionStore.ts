@@ -2,10 +2,17 @@ import { create } from "zustand";
 import { troubleshootToastAction } from "@/components/troubleshootToastAction";
 import i18n from "@/i18n";
 import { describeBackendError, type BackendErrorDescription } from "@/ipc/backendErrors";
-import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
+import {
+  listSerialPorts,
+  serialConnect,
+  serialDisconnect,
+  serialPortDescriptions,
+  serialStatus,
+} from "@/ipc/serial";
 import { LINK_LOST_LINK } from "@/manual/troubleshootingLinks";
 import { useToastStore } from "@/stores/toastStore";
 import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
+import type { SerialConnectRequest } from "@/ipc/SerialConnectRequest";
 
 const INITIAL_STATUS: SerialConnectionStatus = {
   connected: false,
@@ -17,14 +24,13 @@ const INITIAL_STATUS: SerialConnectionStatus = {
 /** A failed connect/disconnect, classified by `describeBackendError` (raw text kept in `detail`). */
 export type ConnectError = BackendErrorDescription & { operation: "connect" | "disconnect" };
 
-export interface ConnectArgs {
-  port: string;
-  baudRate: number;
-  virtualMode: boolean;
-}
+export type ConnectArgs = SerialConnectRequest;
+export type LinkKind = SerialConnectRequest["linkKind"];
 
 interface ConnectionData {
   ports: string[];
+  /** USB descriptions by port name; a port without one is absent. */
+  portDescriptions: Record<string, string>;
   status: SerialConnectionStatus;
   connecting: boolean;
   error: ConnectError | null;
@@ -51,8 +57,9 @@ interface ConnectionState extends ConnectionData {
     port: string,
     baudRate: number,
     virtualMode: boolean,
+    linkKind: LinkKind,
   ) => Promise<SerialConnectionStatus | null>;
-  /** Re-runs the last `connect()` with the same port/baud/virtual settings. */
+  /** Re-runs the last `connect()` with the same port/baud/virtual/link-kind settings. */
   retryConnect: () => Promise<SerialConnectionStatus | null>;
   /** E.g. the user picked a different port — the old failure no longer describes it. */
   clearError: () => void;
@@ -60,11 +67,14 @@ interface ConnectionState extends ConnectionData {
   setBaudRate: (rate: number) => void;
   /** `serial://connection-changed` — see `useConnectionEvents`. */
   applyConnectionChanged: (status: SerialConnectionStatus) => void;
+  /** `serial://board-state`: only the board's answer is taken, and only for the open port. */
+  applyBoardState: (checked: SerialConnectionStatus) => void;
 }
 
 /** For tests: `useConnectionStore.setState(connectionInitialState)` between cases. */
 export const connectionInitialState: ConnectionData = {
   ports: [],
+  portDescriptions: {},
   status: INITIAL_STATUS,
   connecting: false,
   error: null,
@@ -103,10 +113,22 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     }
   },
 
+  applyBoardState: ({ port, boardResponding }) => {
+    const { status } = get();
+    if (status.connected && status.port === port && status.boardResponding !== boardResponding) {
+      set({ status: { ...status, boardResponding } });
+    }
+  },
+
   refreshPorts: async () => {
     try {
       const names = await listSerialPorts();
       set({ ports: names });
+      // Extra labelling only, so it is not waited for and may fail on its own.
+      void (async () => {
+        const portDescriptions = await serialPortDescriptions();
+        set({ portDescriptions: portDescriptions ?? {} });
+      })().catch(() => undefined);
       return names;
     } catch {
       set({ ports: [] });
@@ -124,12 +146,12 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     }
   },
 
-  connect: async (port, baudRate, virtualMode) => {
+  connect: async (port, baudRate, virtualMode, linkKind) => {
     // The previous failure stays up while retrying (its buttons show busy) and is cleared only by
     // a success or replaced by the new failure.
-    set({ connecting: true, lastConnect: { port, baudRate, virtualMode } });
+    set({ connecting: true, lastConnect: { port, baudRate, virtualMode, linkKind } });
     try {
-      const next = await serialConnect({ port, baudRate, virtualMode });
+      const next = await serialConnect({ port, baudRate, virtualMode, linkKind });
       set({ status: next, error: null, userDisconnect: false });
       return next;
     } catch (err) {
@@ -142,7 +164,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 
   retryConnect: async () => {
     const last = get().lastConnect;
-    return last ? get().connect(last.port, last.baudRate, last.virtualMode) : null;
+    return last ? get().connect(last.port, last.baudRate, last.virtualMode, last.linkKind) : null;
   },
 
   clearError: () => set({ error: null }),

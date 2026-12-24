@@ -1,7 +1,11 @@
+import type { LinkKind } from "@/stores/connectionStore";
+
 export interface AutoConnectPolicyInput {
   autoConnectEnabled: boolean;
   virtualMode: boolean;
   lastComPort: string;
+  /** What was on `lastComPort`; the settings omit it for files older than the direct cable. */
+  lastLinkKind?: LinkKind;
   availablePorts: string[];
   /**
    * Whether `lastComPort` is a custom device path that exists on disk right now (from
@@ -14,6 +18,8 @@ export interface AutoConnectPolicyInput {
 
 export interface AutoConnectPolicyResult {
   port: string;
+  /** To be passed on to `connect()`: a direct cable must not be reopened as an XBee. */
+  linkKind: LinkKind;
 }
 
 /**
@@ -32,6 +38,7 @@ export function resolveAutoConnectPort({
   autoConnectEnabled,
   virtualMode,
   lastComPort,
+  lastLinkKind: linkKind = "xbee",
   availablePorts,
   customPathExists,
 }: AutoConnectPolicyInput): AutoConnectPolicyResult | null {
@@ -43,11 +50,11 @@ export function resolveAutoConnectPort({
     (port) => port.toLowerCase() === lastComPort.toLowerCase(),
   );
   if (match) {
-    return { port: match };
+    return { port: match, linkKind };
   }
 
   if (customPathExists && isCustomSerialPortPath(lastComPort)) {
-    return { port: lastComPort };
+    return { port: lastComPort, linkKind };
   }
 
   return null;

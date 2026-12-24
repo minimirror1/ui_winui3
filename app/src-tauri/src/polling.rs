@@ -30,6 +30,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
+use acc_core::LinkKind;
 use acc_protocol::motors::{apply_patches, MotorState as CoreMotorState, MotorStatePatch};
 use acc_protocol::parse_unicast_device_id;
 use acc_xbee::motor_poll::{self, MotorPollingSettings, MotorPollingTarget, MotorStatusSink};
@@ -42,8 +43,10 @@ use acc_xbee::{is_link_lost, SerialError};
 
 use crate::background::TauriSpawner;
 use crate::commands::device::{background_service, device_dto, MotorDto};
-use crate::commands::serial::{handle_link_lost, note_link_error};
-use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED};
+use crate::commands::serial::{
+    handle_link_lost, note_link_error, status_from, SerialConnectionStatus,
+};
+use crate::events::{DEVICE_MOTOR_STATE, DEVICE_STATUS_CHANGED, SERIAL_BOARD_STATE};
 use crate::state::AppState;
 
 // ── Device status polling (dashboard) ──────────────────────────────────
@@ -391,6 +394,78 @@ pub fn device_motor_polling_stop(state: State<'_, AppState>) {
         .lock()
         .expect("motor polling mutex poisoned")
         .stop();
+}
+
+// ── Board check (direct cable) ─────────────────────────────────────────
+
+/// How often the board on a direct cable is checked, and how fresh a reply must be to spare the
+/// PING.
+const BOARD_CHECK_INTERVAL: Duration = Duration::from_secs(3);
+/// Unanswered checks in a row before a board that had been answering is shown as silent.
+const BOARD_MISSES: u32 = 2;
+
+/// A direct cable stays open with its board off or miswired, so "connected" says nothing about the
+/// board. This asks it: any reply within the last [`BOARD_CHECK_INTERVAL`] counts, else it is
+/// PINGed. Keeps the answer in `board_responding` and returns the status to publish; `None` when
+/// there is no direct cable to check. Runs whether or not periodic PING is on.
+pub(crate) async fn check_board(
+    state: &AppState,
+    misses: &mut u32,
+) -> Option<SerialConnectionStatus> {
+    let cabled = |state: &AppState| {
+        let serial = state.serial.lock().expect("serial mutex poisoned");
+        serial.connected && !serial.virtual_mode && serial.link_kind == LinkKind::Direct
+    };
+    if !cabled(state) {
+        *misses = 0;
+        return None;
+    }
+    let mut service = background_service(state).await.ok()?;
+    // Looked at again: the connection may have changed while this waited for the port.
+    if !cabled(state) || !service.xbee().link().is_direct() {
+        return None;
+    }
+
+    let fresh = service
+        .last_reply_at()
+        .is_some_and(|at| at.elapsed() < BOARD_CHECK_INTERVAL);
+    let mut answered = fresh;
+    if !fresh {
+        let pinged = service.scoped(CommScope::StatusPoll).discover_device().await;
+        match pinged {
+            Ok(board) => answered = board.is_some(),
+            Err(err) => {
+                note_link_error(state, &mut service, &err);
+                return None;
+            }
+        }
+    }
+
+    // The port is still held, so no connect or disconnect can come in between.
+    let mut serial = state.serial.lock().expect("serial mutex poisoned");
+    if answered {
+        *misses = 0;
+        serial.board_responding = Some(true);
+    } else {
+        *misses = misses.saturating_add(1);
+        if serial.board_responding != Some(true) || *misses >= BOARD_MISSES {
+            serial.board_responding = Some(false);
+        }
+    }
+    Some(status_from(&serial))
+}
+
+/// Runs [`check_board`] for as long as the app does.
+pub async fn run_board_check_loop(app: AppHandle) {
+    let mut ticker = tokio::time::interval(BOARD_CHECK_INTERVAL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut misses = 0;
+    loop {
+        ticker.tick().await;
+        if let Some(status) = check_board(&app.state::<AppState>(), &mut misses).await {
+            let _ = app.emit(SERIAL_BOARD_STATE, status);
+        }
+    }
 }
 
 /// How often the changed PING counts are written while the app runs.

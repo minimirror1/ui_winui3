@@ -12,6 +12,7 @@ use acc_core::paths::SettingsPaths;
 use acc_core::ping_stats::PingStatsStore;
 use acc_core::scan_cancel::ScanCancel;
 use acc_core::secret::KeyringApiKeyStore;
+use acc_core::LinkKind;
 use acc_core::settings::{AppSettings, BackendSettings, SettingsRecovery};
 use acc_core::time_sync::NetworkTimeService;
 use acc_core::traffic::{TrafficTap, DEFAULT_CAPACITY};
@@ -37,6 +38,20 @@ pub struct SerialConnectionState {
     pub port: Option<String>,
     pub baud_rate: Option<u32>,
     pub virtual_mode: bool,
+    /// What is (or was last) on [`SerialConnectionState::port`]; starts as the saved
+    /// `last_link_kind`, so a reconnect before any connect keeps it.
+    pub link_kind: LinkKind,
+    /// Whether the board on a direct cable answers (`polling::check_board`). `None` until it has
+    /// been asked, and always over radio.
+    pub board_responding: Option<bool>,
+}
+
+impl SerialConnectionState {
+    /// The port is closed: nothing is known about a board on it any more.
+    pub fn disconnected(&mut self) {
+        self.connected = false;
+        self.board_responding = None;
+    }
 }
 
 /// The three serial-monitor diagnostics handles, cloned out before `AppState` is handed to
@@ -220,6 +235,7 @@ impl AppState {
         let legacy_import_state_file = paths.legacy_import_state_file();
         let serial = SerialConnectionState {
             virtual_mode: settings.is_virtual_mode_enabled,
+            link_kind: settings.last_link_kind,
             ..Default::default()
         };
 

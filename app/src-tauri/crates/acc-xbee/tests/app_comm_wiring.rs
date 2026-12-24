@@ -127,7 +127,8 @@ fn manual_commands_report_link_loss() {
     let power = code("src/commands/power.rs");
     // (file, function, the port calls it makes)
     for (file, signature, calls) in [
-        (&device, "pub(crate) async fn scan(", 1),
+        // The sequential sweep, and the direct cable's discovery PING before it.
+        (&device, "pub(crate) async fn scan(", 2),
         (&device, "pub(crate) async fn ping(", 1),
         (&device, "async fn device_roster_adopt_inner(", 1),
         (&device, "pub(crate) async fn motion_control(", 2),
@@ -139,6 +140,7 @@ fn manual_commands_report_link_loss() {
         let body = function(file, signature);
         let sent: usize = [
             ".ping_device(",
+            "discover_cabled_board(",
             ".motion_ctrl(",
             ".power_ctrl(",
             ".error_clear(",

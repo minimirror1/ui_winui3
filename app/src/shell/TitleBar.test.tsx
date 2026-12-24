@@ -118,7 +118,7 @@ const CONNECT_ERROR = {
   ...describeBackendError("failed to open serial port COM3: Device or resource busy"),
   operation: "connect" as const,
 };
-const LAST_CONNECT = { port: "COM3", baudRate: 115_200, virtualMode: false };
+const LAST_CONNECT = { port: "COM3", baudRate: 115_200, virtualMode: false, linkKind: "xbee" as const };
 
 describe("TitleBar drag region", () => {
   beforeEach(() => {

@@ -8,6 +8,11 @@ export function listSerialPorts(): Promise<string[]> {
   return invoke<string[]>("list_serial_ports");
 }
 
+/** The USB description of each port that has one, by port name. */
+export function serialPortDescriptions(): Promise<Record<string, string>> {
+  return invoke<Record<string, string>>("serial_port_descriptions");
+}
+
 /**
  * Silent: every caller goes through `connectionStore.connect`, whose failure is shown inline by
  * `shell/ConnectErrorBlock.tsx` (cause + recovery buttons) — a toast on top would repeat it.

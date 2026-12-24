@@ -236,6 +236,7 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+ "serialport",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",

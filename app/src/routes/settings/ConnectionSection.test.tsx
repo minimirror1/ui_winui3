@@ -124,7 +124,7 @@ describe("Settings — Connection section", () => {
     act(() => {
       useConnectionStore.setState({
         error: { ...describeBackendError("connect failed"), operation: "connect" },
-        lastConnect: { port: "COM3", baudRate: 115_200, virtualMode: false },
+        lastConnect: { port: "COM3", baudRate: 115_200, virtualMode: false, linkKind: "xbee" },
       });
     });
 

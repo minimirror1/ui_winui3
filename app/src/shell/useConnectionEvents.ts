@@ -1,5 +1,5 @@
 import { useTauriEvent } from "@/lib/useTauriEvent";
-import { SERIAL_CONNECTION_CHANGED_EVENT } from "@/ipc/events";
+import { SERIAL_BOARD_STATE_EVENT, SERIAL_CONNECTION_CHANGED_EVENT } from "@/ipc/events";
 import { useConnectionStore } from "@/stores/connectionStore";
 import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
 
@@ -12,5 +12,8 @@ import type { SerialConnectionStatus } from "@/ipc/SerialConnectionStatus";
 export function useConnectionEvents() {
   useTauriEvent<SerialConnectionStatus>(SERIAL_CONNECTION_CHANGED_EVENT, (payload) => {
     useConnectionStore.getState().applyConnectionChanged(payload);
+  });
+  useTauriEvent<SerialConnectionStatus>(SERIAL_BOARD_STATE_EVENT, (payload) => {
+    useConnectionStore.getState().applyBoardState(payload);
   });
 }

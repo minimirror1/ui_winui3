@@ -525,6 +525,7 @@ impl Host for AppHost {
                                         .baud_rate
                                         .unwrap_or(u32::try_from(settings.last_baud_rate).unwrap_or(115_200)),
                                     virtual_mode: serial.virtual_mode,
+                                    link_kind: serial.link_kind,
                                 }
                             };
                             if request.port.trim().is_empty() && !request.virtual_mode {

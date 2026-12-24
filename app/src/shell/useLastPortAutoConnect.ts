@@ -44,6 +44,7 @@ export function useLastPortAutoConnect() {
         autoConnectEnabled: settings.isLastPortAutoConnectEnabled,
         virtualMode: settings.isVirtualModeEnabled,
         lastComPort: settings.lastComPort,
+        lastLinkKind: settings.lastLinkKind,
         availablePorts,
         customPathExists,
       });
@@ -55,7 +56,7 @@ export function useLastPortAutoConnect() {
 
       const status = await useConnectionStore
         .getState()
-        .connect(resolved.port, settings.lastBaudRate || 115_200, false);
+        .connect(resolved.port, settings.lastBaudRate || 115_200, false, resolved.linkKind);
 
       if (!status?.connected) {
         startAutoReconnect();

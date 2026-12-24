@@ -99,9 +99,29 @@ describe("useLastPortAutoConnect", () => {
       port: "COM3",
       baudRate: 115_200,
       virtualMode: false,
+      linkKind: "xbee",
     });
     expect(deviceScanMock).toHaveBeenCalledTimes(1);
     expect(deviceScanMock).toHaveBeenCalledWith(1, 10);
+  });
+
+  it("reopens a saved direct cable as a direct cable", async () => {
+    getAppSettingsMock.mockResolvedValue(settings({ lastLinkKind: "direct" }));
+    listSerialPortsMock.mockResolvedValue(["COM3"]);
+    serialConnectMock.mockResolvedValue({ connected: true, port: "COM3", baudRate: 115_200, virtualMode: false });
+    deviceScanMock.mockResolvedValue({ devices: [], cancelled: false });
+
+    renderHook(() => useLastPortAutoConnect());
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(serialConnectMock).toHaveBeenCalledWith({
+      port: "COM3",
+      baudRate: 115_200,
+      virtualMode: false,
+      linkKind: "direct",
+    });
   });
 
   it("connects silently — the startup auto-connect shows no 연결됐습니다 toast", async () => {
@@ -196,6 +216,7 @@ describe("useLastPortAutoConnect", () => {
       port: "/tmp/ttyVD-gui",
       baudRate: 115_200,
       virtualMode: false,
+      linkKind: "xbee",
     });
     expect(deviceScanMock).toHaveBeenCalledTimes(1);
   });

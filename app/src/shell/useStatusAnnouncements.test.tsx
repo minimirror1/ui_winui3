@@ -166,7 +166,7 @@ describe("useStatusAnnouncements — serial link", () => {
     render(<Harness />);
     set(useConnectionStore, {
       status: { ...connected(), port: "" },
-      lastConnect: { port: "COM5", baudRate: 115_200, virtualMode: false },
+      lastConnect: { port: "COM5", baudRate: 115_200, virtualMode: false, linkKind: "xbee" },
     });
     settle();
     expect(spoken).toEqual(["COM5에 연결됐습니다"]);
@@ -197,7 +197,7 @@ describe("useStatusAnnouncements — serial link", () => {
     });
     settle();
     await act(async () => {
-      await useConnectionStore.getState().connect("COM3", 115_200, false);
+      await useConnectionStore.getState().connect("COM3", 115_200, false, "xbee");
     });
     settle();
 
@@ -224,7 +224,7 @@ describe("useStatusAnnouncements — serial link", () => {
 
   it("announces each failed connect, and stays silent when the error is just cleared", () => {
     render(<Harness />);
-    const lastConnect = { port: "COM3", baudRate: 115_200, virtualMode: false };
+    const lastConnect = { port: "COM3", baudRate: 115_200, virtualMode: false, linkKind: "xbee" as const };
     set(useConnectionStore, { error: connectError("Access is denied."), lastConnect });
     settle();
     expect(spoken).toHaveLength(1);

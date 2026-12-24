@@ -62,6 +62,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use chrono::{DateTime, Duration, FixedOffset, Local, SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
 
+use crate::link_kind::LinkKind;
+
 /// File name inside the log directory.
 pub const FILE_NAME: &str = "operation-history.jsonl";
 /// `tracing` target of the one-line `acc.log` summary.
@@ -540,11 +542,12 @@ impl OpEntry {
     }
 
     #[must_use]
-    pub fn serial_connect(port: &str, baud: u32, virtual_mode: bool) -> Self {
+    pub fn serial_connect(port: &str, baud: u32, virtual_mode: bool, link: LinkKind) -> Self {
         Self::new(OpAction::SerialConnect, &[])
             .param("port", clip(port, MAX_TEXT_CHARS))
             .param("baud", baud)
             .param("virtual", virtual_mode)
+            .param("link", link.as_str())
     }
 
     /// `settings_patch`: which fields changed and, for non-secret ones, to what.
@@ -1261,7 +1264,7 @@ mod tests {
             OpEntry::scan(1, 20, Some(3)),
             OpEntry::operating_hours(OpAction::OpsSend, &[4]),
             OpEntry::date_override(OpAction::DateOverrideUpsert, "ov-1"),
-            OpEntry::serial_connect("COM3", 115_200, false),
+            OpEntry::serial_connect("COM3", 115_200, false, LinkKind::Direct),
             OpEntry::settings_patch(&[
                 SettingChange {
                     field: "ping_interval_seconds",

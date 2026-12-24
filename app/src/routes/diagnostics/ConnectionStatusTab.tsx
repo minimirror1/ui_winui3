@@ -6,6 +6,7 @@ import { useServerTrafficEvents } from "@/routes/server-monitor/useServerTraffic
 import { TimeSyncCard } from "@/routes/settings/TimeSyncCard";
 import { ActivityDot } from "@/shell/ActivityDot";
 import { openConnectionPanel } from "@/shell/connectionPanelEvents";
+import { boardState } from "@/shell/linkState";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useServerMonitorStore } from "@/stores/serverMonitorStore";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
@@ -31,8 +32,9 @@ export function ConnectionStatusTab() {
 
   const timeZoneId = useTimeSyncStore((state) => state.timeZoneId);
 
+  const board = boardState(serialStatus);
   const serialStatusText = serialStatus.connected
-    ? `${t("Status_Connected")} — ${serialStatus.port} · ${serialStatus.baudRate}`
+    ? `${t(board ? `LinkState_${board}` : "Status_Connected")} — ${serialStatus.port} · ${serialStatus.baudRate}`
     : t("Status_Disconnected");
 
   return (

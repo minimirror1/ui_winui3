@@ -135,11 +135,26 @@ describe("useAutoReconnect", () => {
       port: "COM3",
       baudRate: 57_600,
       virtualMode: false,
+      linkKind: "xbee",
     });
     expect(useConnectionStore.getState().status.connected).toBe(true);
 
     await advance(600_000);
     expect(serialConnectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reopens a lost direct cable as a direct cable", async () => {
+    getAppSettingsMock.mockResolvedValue(settings({ lastLinkKind: "direct" }));
+    mount();
+    loseLink();
+    await advance(5_000);
+
+    expect(serialConnectMock).toHaveBeenCalledWith({
+      port: "COM3",
+      baudRate: 57_600,
+      virtualMode: false,
+      linkKind: "direct",
+    });
   });
 
   it("stops after a user disconnect", async () => {
@@ -164,7 +179,7 @@ describe("useAutoReconnect", () => {
     serialConnectMock.mockRejectedValue(new Error("port busy"));
 
     await act(async () => {
-      await useConnectionStore.getState().connect("COM4", 115_200, false);
+      await useConnectionStore.getState().connect("COM4", 115_200, false, "xbee");
     });
     listSerialPortsMock.mockResolvedValue(["COM3"]);
     await advance(600_000);
@@ -180,7 +195,7 @@ describe("useAutoReconnect", () => {
     await advance(5_000);
 
     await act(async () => {
-      await useConnectionStore.getState().connect("COM4", 115_200, false);
+      await useConnectionStore.getState().connect("COM4", 115_200, false, "xbee");
       finish(CONNECTED);
     });
     await advance(600_000);

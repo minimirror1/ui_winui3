@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use acc_link::fragment::{DONE_TIMEOUT_MS, SESSION_TIMEOUT_MS};
 use acc_link::session::Millis;
 use acc_protocol::deserializer::{parse_unsupported_response, try_parse_response_header};
-use acc_protocol::{BinaryCommand, ResponseHeader};
+use acc_protocol::{parse_unicast_device_id, BinaryCommand, ResponseHeader, BROADCAST_ID};
 
 /// Send-side session timeout for `PING`, which answers far faster than a file transfer.
 pub const SHORT_SESSION_TIMEOUT_MS: u64 = 2_000;
@@ -219,6 +219,14 @@ impl ResponseCorrelator {
         let key = ResponseKey::for_response(&header);
         if self.pending.remove(&key) {
             return Some(key);
+        }
+        // A request sent to `BROADCAST_ID` is answered under the board's own id. Only the direct
+        // cable's discovery PING waits for one (`SerialService::discover_device`).
+        let any_device = ResponseKey::for_request(BROADCAST_ID, key.cmd);
+        if parse_unicast_device_id(i32::from(header.src_id)).is_ok()
+            && self.pending.remove(&any_device)
+        {
+            return Some(any_device);
         }
         self.take_cmd_error(&header)
     }

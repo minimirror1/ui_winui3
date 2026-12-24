@@ -304,7 +304,7 @@ describe("ipc/serial — Phase 18 toast routing", () => {
     {
       name: "serialConnect",
       why: "inline ConnectErrorBlock owns the error",
-      call: () => serialConnect({ port: "COM1", baudRate: 115_200, virtualMode: false }),
+      call: () => serialConnect({ port: "COM1", baudRate: 115_200, virtualMode: false, linkKind: "xbee" }),
       message: "port busy",
       policy: "silent",
     },

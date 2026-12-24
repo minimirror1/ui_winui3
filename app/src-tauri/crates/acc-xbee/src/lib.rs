@@ -46,6 +46,7 @@ pub mod session;
 pub mod status_policy;
 pub mod status_poll;
 pub mod transport;
+pub mod virtual_xbee;
 
 pub use builder::{BuiltFrame, FrameBuilder};
 pub use clock::{Clock, SystemClock};
@@ -67,3 +68,4 @@ pub use service::{ServiceEvent, XBeeService};
 pub use session::SerialSession;
 pub use status_poll::{DeviceStatusPingSink, DeviceStatusPoller, DeviceStatusSink, StatusPollingSettings};
 pub use transport::XBeeTransport;
+pub use virtual_xbee::{VirtualXBeeLink, BOARD64, HOST64};

@@ -31,7 +31,7 @@ describe("stores — connectionStore", () => {
   it("shares a connect result across every consumer of the store", async () => {
     connectMock.mockResolvedValue(CONNECTED);
 
-    await useConnectionStore.getState().connect("COM3", 115_200, false);
+    await useConnectionStore.getState().connect("COM3", 115_200, false, "xbee");
 
     expect(useConnectionStore.getState().status).toEqual(CONNECTED);
     expect(useConnectionStore.getState().connecting).toBe(false);
@@ -51,7 +51,7 @@ describe("stores — connectionStore", () => {
     useConnectionStore.setState({ status: DISCONNECTED });
     connectMock.mockRejectedValue(new Error("failed to open serial port COM3: Device or resource busy"));
 
-    const result = await useConnectionStore.getState().connect("COM3", 115_200, false);
+    const result = await useConnectionStore.getState().connect("COM3", 115_200, false, "xbee");
 
     expect(result).toBeNull();
     expect(useConnectionStore.getState().error).toEqual({
@@ -75,20 +75,20 @@ describe("stores — connectionStore", () => {
   ])("classifies %j as %s", async (raw, kind) => {
     connectMock.mockRejectedValue(new Error(raw));
 
-    await useConnectionStore.getState().connect("COM3", 115_200, false);
+    await useConnectionStore.getState().connect("COM3", 115_200, false, "xbee");
 
     expect(useConnectionStore.getState().error).toMatchObject({ kind, detail: raw });
   });
 
   it("retryConnect reuses the last connect arguments and a success clears the error", async () => {
     connectMock.mockRejectedValueOnce(new Error("failed to open serial port COM7: Access is denied."));
-    await useConnectionStore.getState().connect("COM7", 57_600, false);
+    await useConnectionStore.getState().connect("COM7", 57_600, false, "xbee");
     expect(useConnectionStore.getState().error).not.toBeNull();
 
     connectMock.mockResolvedValueOnce(CONNECTED);
     await useConnectionStore.getState().retryConnect();
 
-    expect(connectMock).toHaveBeenNthCalledWith(2, { port: "COM7", baudRate: 57_600, virtualMode: false });
+    expect(connectMock).toHaveBeenNthCalledWith(2, { port: "COM7", baudRate: 57_600, virtualMode: false, linkKind: "xbee" });
     expect(useConnectionStore.getState().error).toBeNull();
     expect(useConnectionStore.getState().status).toEqual(CONNECTED);
   });
@@ -116,6 +116,21 @@ describe("stores — connectionStore", () => {
 
     expect(result).toBeNull();
     expect(useConnectionStore.getState().status).toEqual(CONNECTED);
+  });
+
+  it("applyBoardState takes only the board's answer, and only for the open port", () => {
+    useConnectionStore.setState({ status: { ...CONNECTED, linkKind: "direct" } });
+    const { applyBoardState } = useConnectionStore.getState();
+
+    applyBoardState({ ...CONNECTED, port: "COM9", boardResponding: true });
+    expect(useConnectionStore.getState().status.boardResponding).toBeUndefined();
+
+    applyBoardState({ ...CONNECTED, boardResponding: false });
+    expect(useConnectionStore.getState().status).toEqual({ ...CONNECTED, linkKind: "direct", boardResponding: false });
+
+    useConnectionStore.setState({ status: DISCONNECTED });
+    applyBoardState({ ...CONNECTED, boardResponding: true });
+    expect(useConnectionStore.getState().status).toEqual(DISCONNECTED);
   });
 
   describe("applyConnectionChanged", () => {

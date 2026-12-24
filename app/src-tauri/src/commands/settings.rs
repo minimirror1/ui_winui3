@@ -35,6 +35,10 @@ use crate::state::AppState;
 pub struct AppSettingsDto {
     pub last_com_port: String,
     pub last_baud_rate: i32,
+    /// Always sent; optional in TypeScript, where absent reads as `"xbee"`.
+    #[serde(default)]
+    #[ts(optional, type = "\"xbee\" | \"direct\"")]
+    pub last_link_kind: Option<acc_core::LinkKind>,
     pub theme: String,
     pub is_virtual_mode_enabled: bool,
     pub is_last_port_auto_connect_enabled: bool,
@@ -55,6 +59,7 @@ impl From<&AppSettings> for AppSettingsDto {
         Self {
             last_com_port: settings.last_com_port.clone(),
             last_baud_rate: settings.last_baud_rate,
+            last_link_kind: Some(settings.last_link_kind),
             theme: settings.theme.clone(),
             is_virtual_mode_enabled: settings.is_virtual_mode_enabled,
             is_last_port_auto_connect_enabled: settings.is_last_port_auto_connect_enabled,
@@ -235,7 +240,15 @@ async fn set_virtual_mode_inner(
     // 건드리지 않으므로 실패할 수 없다 — 포트/보율은 `new_service` 의 가상 분기가 무시한다.
     let connected = if virtual_mode_connects(enabled, was_connected) {
         session
-            .connect_with(|| new_service(&state, true, "", acc_xbee::port::DEFAULT_BAUD_RATE))
+            .connect_with(|| {
+                new_service(
+                    &state,
+                    true,
+                    acc_core::LinkKind::Xbee,
+                    "",
+                    acc_xbee::port::DEFAULT_BAUD_RATE,
+                )
+            })
             .map(|()| true)
             .map_err(|err| err.to_string())
     } else {

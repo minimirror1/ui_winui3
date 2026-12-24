@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::link_kind::LinkKind;
 use crate::secret::{ApiKeyError, ApiKeyStore, KeyringApiKeyStore, BEARER_TOKEN_SECRET};
 use crate::timezone;
 
@@ -128,6 +129,9 @@ pub struct AppSettings {
     pub last_com_port: String,
     /// `LastBaudRate`.
     pub last_baud_rate: i32,
+    /// What was on [`AppSettings::last_com_port`] (no WinUI equivalent). Auto-connect and
+    /// reconnect reopen the port as this kind.
+    pub last_link_kind: LinkKind,
     /// `Theme` — one of [`THEME_DEFAULT`], [`THEME_LIGHT`], [`THEME_DARK`].
     ///
     /// The C# property normalises in its *setter*, so an unknown theme can never be held even
@@ -174,6 +178,7 @@ impl Default for AppSettings {
         Self {
             last_com_port: "COM1".to_owned(),
             last_baud_rate: 115_200,
+            last_link_kind: LinkKind::Xbee,
             theme: THEME_DEFAULT.to_owned(),
             is_virtual_mode_enabled: false,
             is_last_port_auto_connect_enabled: true,
@@ -249,6 +254,7 @@ impl AppSettings {
         if file.last_baud_rate != 0 {
             self.last_baud_rate = file.last_baud_rate;
         }
+        self.last_link_kind = LinkKind::from_stored(file.last_link_kind.as_deref());
         self.theme = normalize_theme(file.theme.as_deref()).to_owned();
         self.is_virtual_mode_enabled = file.is_virtual_mode_enabled;
         self.is_last_port_auto_connect_enabled = file.is_last_port_auto_connect_enabled;
@@ -326,6 +332,10 @@ struct AppSettingsFile {
     /// asked about keeps the WinUI shape.
     #[serde(skip_serializing_if = "Option::is_none")]
     launch_at_startup: Option<bool>,
+    /// Not in the C# record. Written only for a direct cable, so an XBee user's file keeps the
+    /// WinUI shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_link_kind: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -352,6 +362,8 @@ impl From<&AppSettings> for AppSettingsFile {
             scan_end_id,
             ping_time_zone_id: Some(settings.ping_time_zone_id.clone()),
             launch_at_startup: settings.launch_at_startup,
+            last_link_kind: (settings.last_link_kind == LinkKind::Direct)
+                .then(|| LinkKind::Direct.as_str().to_owned()),
         }
     }
 }

@@ -150,7 +150,7 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
     assert!(begun < locked, "the cancel flag is installed before waiting for the port");
 
     let looped = index_of(&body, "for (step, target) in", "device_scan");
-    let checked = index_of(&body, "scan_run.is_cancelled()", "device_scan");
+    let checked = looped + index_of(&body[looped..], "scan_run.is_cancelled()", "device_scan");
     // The probe runs under the `Scan` log scope: an empty id is normal, not a warning.
     let pinged = index_of(
         &body,
@@ -158,6 +158,10 @@ fn device_scan_is_cancellable_and_a_cancelled_scan_keeps_the_roster() {
         "device_scan",
     );
     assert!(looped < checked && checked < pinged, "checked before every ping");
+    // A direct cable's one PING ahead of the range is checked too.
+    let asked = index_of(&body, "scan_run.is_cancelled()", "device_scan");
+    let discovery = index_of(&body, "discover_cabled_board(", "device_scan");
+    assert!(asked < discovery && discovery < looped, "checked before the discovery ping");
 
     let early = index_of(&body, "if cancelled {", "device_scan");
     let replaced = index_of(&body, "state.device_roster.replace(", "device_scan");

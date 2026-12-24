@@ -18,6 +18,9 @@ pub const SERIAL_CONNECTION_CHANGED: &str = "serial://connection-changed";
 /// [`SERIAL_CONNECTION_CHANGED`] (which the LAN web's 연결 끊기 sends too); no payload. The
 /// frontend's auto-reconnect starts on it — see `useAutoReconnect`.
 pub const SERIAL_LINK_LOST: &str = "serial://link-lost";
+/// Emitted after each board check on a direct cable (`polling::check_board`); payload
+/// `SerialConnectionStatus`. Not [`SERIAL_CONNECTION_CHANGED`], which ends a pending auto-reconnect.
+pub const SERIAL_BOARD_STATE: &str = "serial://board-state";
 pub const BACKEND_TRAFFIC_CHANGED: &str = "backend://traffic-changed";
 pub const BACKEND_POWER_COMMAND: &str = "backend://power-command";
 pub const TIME_SYNC_STATUS: &str = "time://sync-status";

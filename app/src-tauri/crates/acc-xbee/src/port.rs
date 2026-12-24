@@ -185,6 +185,23 @@ pub fn list_ports() -> Vec<String> {
     names
 }
 
+/// What the OS says each USB serial port is (its product name, else its maker), by port name.
+/// Ports with nothing to say are left out. For telling cables apart; no port is hidden.
+#[must_use]
+pub fn port_descriptions() -> Vec<(String, String)> {
+    serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|port| match port.port_type {
+            serialport::SerialPortType::UsbPort(usb) => usb
+                .product
+                .or(usb.manufacturer)
+                .map(|description| (port.port_name, description)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;

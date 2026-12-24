@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { listSerialPorts, serialConnect, serialDisconnect, serialStatus } from "@/ipc/serial";
+import { listSerialPorts, serialConnect, serialDisconnect, serialPortDescriptions, serialStatus } from "@/ipc/serial";
 import { setVirtualMode } from "@/ipc/settings";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceStore } from "@/stores/deviceStore";
@@ -13,6 +13,7 @@ vi.mock("@/ipc/serial", () => ({
   serialConnect: vi.fn(),
   serialDisconnect: vi.fn(),
   serialStatus: vi.fn(),
+  serialPortDescriptions: vi.fn(),
 }));
 
 vi.mock("@/ipc/settings", () => ({
@@ -94,6 +95,7 @@ describe("shell — ConnectionPanel", () => {
       port: "COM3",
       baudRate: 115_200,
       virtualMode: false,
+      linkKind: "xbee",
     });
     expect(screen.getByText("연결됨")).toBeInTheDocument();
   });
@@ -126,6 +128,7 @@ describe("shell — ConnectionPanel", () => {
       port: "COM3",
       baudRate: 57_600,
       virtualMode: false,
+      linkKind: "xbee",
     });
   });
 
@@ -195,6 +198,61 @@ describe("shell — ConnectionPanel", () => {
     expect(screen.getByText("가상 장치 시뮬레이션 활성화")).toBeInTheDocument();
   });
 
+  it("connects over a direct cable and says the board has not answered yet", async () => {
+    const linked = { connected: true, port: "COM3", baudRate: 115_200, virtualMode: false, linkKind: "direct" as const };
+    connectMock.mockResolvedValue(linked);
+
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByLabelText("연결 방식"), { target: { value: "direct" } });
+    fireEvent.change(screen.getByLabelText("COM 포트"), { target: { value: "COM3" } });
+    fireEvent.click(screen.getByRole("button", { name: /^연결$/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(connectMock).toHaveBeenCalledWith({
+      port: "COM3",
+      baudRate: 115_200,
+      virtualMode: false,
+      linkKind: "direct",
+    });
+    expect(screen.getByText("케이블 열림 · 보드 확인 중")).toBeInTheDocument();
+    expect(screen.queryByText("연결됨")).not.toBeInTheDocument();
+
+    act(() => useConnectionStore.getState().applyBoardState({ ...linked, boardResponding: false }));
+    expect(screen.getByRole("button", { name: "COM3 보드 응답 없음" })).toBeInTheDocument();
+    expect(screen.getByText("케이블 열림 · 보드 응답 없음")).toBeInTheDocument();
+
+    act(() => useConnectionStore.getState().applyBoardState({ ...linked, boardResponding: true }));
+    expect(screen.getByRole("button", { name: "COM3 보드 응답함" })).toBeInTheDocument();
+  });
+
+  it("starts on the saved link kind and labels ports with their USB description", async () => {
+    statusMock.mockResolvedValue({ ...DISCONNECTED, linkKind: "direct" });
+    vi.mocked(serialPortDescriptions).mockResolvedValue({ COM4: "CP2102 USB to UART" });
+
+    render(<ConnectionPanel />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "연결 끊김" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("연결 방식")).toHaveValue("direct");
+    expect(screen.getByRole("option", { name: "COM3" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "COM4 — CP2102 USB to UART" })).toHaveValue("COM4");
+  });
+
   it("disconnects an active connection", async () => {
     statusMock.mockResolvedValue({
       connected: true,
@@ -258,7 +316,7 @@ describe("shell — ConnectionPanel", () => {
       await Promise.resolve();
     });
 
-    expect(connectMock).toHaveBeenCalledWith({ port: "", baudRate: 115_200, virtualMode: true });
+    expect(connectMock).toHaveBeenCalledWith({ port: "", baudRate: 115_200, virtualMode: true, linkKind: "xbee" });
   });
 
   it("connects to a typed port path instead of the enumerated selection", async () => {
@@ -292,6 +350,7 @@ describe("shell — ConnectionPanel", () => {
       port: "/tmp/ttyVD0",
       baudRate: 115_200,
       virtualMode: false,
+      linkKind: "xbee",
     });
     expect(setVirtualModeMock).not.toHaveBeenCalled();
     expect(screen.getByRole("switch", { name: "가상 모드" })).not.toBeChecked();

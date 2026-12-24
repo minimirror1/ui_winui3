@@ -918,15 +918,16 @@ const CENSUS: [&str; 23] = [
     "src/launch.rs interval x1",
     "src/launch.rs sleep x1",
     "src/launch.rs spawn x2",
-    // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop, LAN server, and
-    // the 5-minute PING statistics save.
-    "src/lib.rs spawn x6",
+    // `setup`: traffic flush, demo traffic, Server Monitor emit, SNTP clock loop, LAN server, the
+    // 5-minute PING statistics save, and the direct cable's board check.
+    "src/lib.rs spawn x7",
     // `setup` (release builds): the one launch-at-startup reconcile (`commands/startup.rs`), which
     // touches the HKCU Run value and `app-settings.json` only.
     "src/lib.rs spawn_blocking x1",
     // The PING statistics save every 5 minutes (`polling::run_ping_stats_flush_loop`): it writes
-    // `ping-stats.json` only.
-    "src/polling.rs interval x1",
+    // `ping-stats.json` only. And the direct cable's board check (`polling::run_board_check_loop`):
+    // it sends a PING and nothing else.
+    "src/polling.rs interval x2",
     // The self-updater (`updater.rs`): the check loop (initial delay, interval, and the wait for an
     // idle moment before an install restarts the app), the two `updater_*` commands that run an
     // install in the background, the re-check after `updater_set_channel`, and the blocking

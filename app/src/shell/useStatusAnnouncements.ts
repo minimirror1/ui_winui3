@@ -5,6 +5,7 @@ import { useMotionTransferStore } from "@/stores/motionTransferStore";
 import { useTimeSyncStore } from "@/stores/timeSyncStore";
 import { useTrafficStore } from "@/stores/trafficStore";
 import { announce } from "./announcer";
+import { connectedText } from "./connectFeedback";
 import { connectErrorHint, connectErrorTitle } from "./connectErrorText";
 
 /** A state that flips back within this window is announced as its final value only (or not at all). */
@@ -86,7 +87,7 @@ function serialMessage(from: string, to: string, state: ConnectionState): string
   }
   if (to.startsWith("connected:")) {
     // Same text as `announceConnected`'s toast (`status.port || requestedPort`), so dedupe catches it.
-    return t("Connection_Connected_Toast", { port: state.status.port || state.lastConnect?.port || "" });
+    return connectedText(state.status, state.status.port || state.lastConnect?.port || "");
   }
   if (to.startsWith("failed:") && state.error) {
     return `${connectErrorTitle(state.error, state.lastConnect, t)} ${connectErrorHint(state.error, t)}`;

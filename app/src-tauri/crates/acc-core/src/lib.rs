@@ -23,6 +23,7 @@ pub mod date_override;
 pub mod device;
 pub mod host;
 pub mod legacy_import;
+pub mod link_kind;
 pub mod migrate;
 pub mod oplog;
 pub mod ops_cache;
@@ -42,6 +43,7 @@ pub mod virtual_device;
 mod virtual_fs;
 
 pub use device::{Device, DeviceCardStatus, MotionState};
+pub use link_kind::LinkKind;
 pub use paths::SettingsPaths;
 pub use secret::{ApiKeyStore, KeyringApiKeyStore, MemoryApiKeyStore};
 pub use settings::{AppSettings, BackendSettings, SettingsError};

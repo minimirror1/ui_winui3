@@ -15,6 +15,7 @@
 //! loss or another connect cannot land in between. `settings` is released before `serial` is taken.
 
 use crate::oplog::{self, OpActor, OpAction, OpEntry};
+use std::collections::HashMap;
 use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,8 @@ use tauri::{Emitter, State};
 use ts_rs::TS;
 
 use acc_core::settings::update_and_save;
-use acc_xbee::port::list_ports;
+use acc_core::LinkKind;
+use acc_xbee::port::{list_ports, port_descriptions};
 use acc_xbee::{is_link_lost, SerialError};
 
 use crate::commands::device::{new_service, LiveService};
@@ -36,6 +38,9 @@ pub struct SerialConnectRequest {
     pub port: String,
     pub baud_rate: u32,
     pub virtual_mode: bool,
+    #[serde(default)]
+    #[ts(type = "\"xbee\" | \"direct\"")]
+    pub link_kind: LinkKind,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -46,12 +51,25 @@ pub struct SerialConnectionStatus {
     pub port: Option<String>,
     pub baud_rate: Option<u32>,
     pub virtual_mode: bool,
+    /// Always sent; optional in TypeScript, where absent reads as `"xbee"`.
+    #[ts(optional, type = "\"xbee\" | \"direct\"")]
+    pub link_kind: Option<LinkKind>,
+    /// Whether the board on a direct cable answers; `null` until asked, and over radio.
+    /// `connected` there only says that the port is open.
+    #[ts(optional = nullable)]
+    pub board_responding: Option<bool>,
 }
 
 /// `SettingsViewModel.RefreshPorts` → `SerialPort.GetPortNames()`.
 #[tauri::command]
 pub fn list_serial_ports() -> Vec<String> {
     list_ports()
+}
+
+/// The USB description of each port that has one, by port name, to tell cables apart.
+#[tauri::command]
+pub fn serial_port_descriptions() -> HashMap<String, String> {
+    port_descriptions().into_iter().collect()
 }
 
 /// Whether a custom serial device path (e.g. `/dev/ttyUSB0`, a symlink like `/tmp/ttyVD-gui`)
@@ -85,11 +103,15 @@ pub async fn serial_connect(
 ) -> Result<SerialConnectionStatus, String> {
     let log_port = request.port.clone();
     let (log_baud, log_virtual) = (request.baud_rate, request.virtual_mode);
+    let log_link = request.link_kind;
     oplog::track(
         &state,
         OpActor::Desktop,
         serial_connect_inner(state.clone(), request),
-        |r| OpEntry::serial_connect(&log_port, log_baud, log_virtual).outcome(oplog::plain(r)),
+        |r| {
+            OpEntry::serial_connect(&log_port, log_baud, log_virtual, log_link)
+                .outcome(oplog::plain(r))
+        },
     )
     .await
 }
@@ -119,6 +141,7 @@ pub(crate) async fn connect(
             new_service(
                 state,
                 request.virtual_mode,
+                request.link_kind,
                 &request.port,
                 request.baud_rate,
             )
@@ -130,6 +153,7 @@ pub(crate) async fn connect(
                 port = %request.port,
                 baud = request.baud_rate,
                 virtual_mode = request.virtual_mode,
+                link = request.link_kind.as_str(),
                 error = %err,
                 "serial connect failed"
             );
@@ -139,7 +163,7 @@ pub(crate) async fn connect(
                 .serial
                 .lock()
                 .expect("serial mutex poisoned")
-                .connected = false;
+                .disconnected();
             return Err(err.to_string());
         }
 
@@ -151,6 +175,7 @@ pub(crate) async fn connect(
             update_and_save(&mut *settings, &state.settings_file, |s| {
                 s.last_com_port = request.port.clone();
                 s.last_baud_rate = request.baud_rate as i32;
+                s.last_link_kind = request.link_kind;
                 Ok::<_, Infallible>(())
             })
             .map_err(|err| err.to_string())
@@ -167,7 +192,7 @@ pub(crate) async fn connect(
                 .serial
                 .lock()
                 .expect("serial mutex poisoned")
-                .connected = false;
+                .disconnected();
             return Err(err);
         }
 
@@ -176,6 +201,8 @@ pub(crate) async fn connect(
         serial.port = Some(request.port);
         serial.baud_rate = Some(request.baud_rate);
         serial.virtual_mode = request.virtual_mode;
+        serial.link_kind = request.link_kind;
+        serial.board_responding = None;
         status_from(&serial)
     };
     tracing::info!(
@@ -183,6 +210,7 @@ pub(crate) async fn connect(
         port = status.port.as_deref().unwrap_or(""),
         baud = request.baud_rate,
         virtual_mode = status.virtual_mode,
+        link = request.link_kind.as_str(),
         "serial connected"
     );
     crate::commands::date_override::request_reconcile(state);
@@ -222,7 +250,7 @@ pub(crate) async fn disconnect(state: &AppState) -> Result<SerialConnectionStatu
         let mut session = state.live_serial.lock().await;
         session.disconnect();
         let mut serial = state.serial.lock().expect("serial mutex poisoned");
-        serial.connected = false;
+        serial.disconnected();
         status_from(&serial)
     };
     tracing::info!(target: "acc::comm", "serial disconnected");
@@ -242,6 +270,8 @@ pub(crate) fn status_from(serial: &crate::state::SerialConnectionState) -> Seria
         port: serial.port.clone(),
         baud_rate: serial.baud_rate,
         virtual_mode: serial.virtual_mode,
+        link_kind: Some(serial.link_kind),
+        board_responding: serial.board_responding,
     }
 }
 
@@ -281,7 +311,7 @@ pub(crate) fn handle_link_lost(
 
     let status = {
         let mut serial = state.serial.lock().expect("serial mutex poisoned");
-        serial.connected = false;
+        serial.disconnected();
         status_from(&serial)
     };
 
@@ -332,7 +362,7 @@ mod link_loss_tests {
         let state = connected(&dir);
         let mut service = live_service(&state).await.unwrap();
         let mut events = state.lan_events.subscribe();
-        let refused = new_service(&state, false, "no-such-port", 115_200)
+        let refused = new_service(&state, false, LinkKind::Xbee, "no-such-port", 115_200)
             .err()
             .expect("the open fails");
         assert!(matches!(refused, SerialError::Open { .. }));
@@ -360,6 +390,7 @@ mod lockstep_tests {
             port: PORT.to_owned(),
             baud_rate: 115_200,
             virtual_mode: true,
+            link_kind: LinkKind::Xbee,
         }
     }
 

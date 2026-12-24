@@ -137,6 +137,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("traffic_serial_counts", Class::ReadOnly),
     ("traffic_serial_snapshot", Class::ReadOnly),
     ("list_serial_ports", Class::ReadOnly),
+    ("serial_port_descriptions", Class::ReadOnly),
     ("serial_port_path_exists", Class::ReadOnly),
     ("serial_status", Class::ReadOnly),
     ("traffic_backend_snapshot", Class::ReadOnly),

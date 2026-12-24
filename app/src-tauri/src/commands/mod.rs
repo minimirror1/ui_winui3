@@ -52,6 +52,8 @@ pub fn system_hostname() -> String {
 }
 
 #[cfg(test)]
+mod direct_link_tests;
+#[cfg(test)]
 mod link_loss_paths;
 #[cfg(test)]
 mod urgent_tests;
