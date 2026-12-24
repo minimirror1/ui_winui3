@@ -18,6 +18,7 @@ import {
   deviceMoveMotor,
   devicePing,
   devicePowerCtrl,
+  deviceRebootMcu,
   deviceScan,
 } from "./device";
 import {
@@ -220,6 +221,12 @@ describe("ipc/device — Phase 18 toast routing", () => {
       name: "devicePowerCtrl command",
       call: () => devicePowerCtrl(1, "On"),
       message: "power ctrl refused",
+      policy: "toast",
+    },
+    {
+      name: "deviceRebootMcu command",
+      call: () => deviceRebootMcu(1),
+      message: "not connected to a serial port",
       policy: "toast",
     },
     {

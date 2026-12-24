@@ -4,7 +4,7 @@ title: Troubleshooting
 section: troubleshoot
 order: 5
 summary: Use the error message on screen to find the probable cause, what to check and how to fix it.
-keywords: [troubleshooting, error message, error, server connection test error#서버-연결-테스트-오류, connection wizard error#마법사-오류, port in use#시리얼-포트-사용-중, port not found#시리얼-포트-없음, device connection lost#시리얼-연결-끊김, scan failed#검색-실패, missing devices#검색-누락-장치, stop all failed#전체-정지-실패, motion file transfer failed#모션-전송-오류, CRC32#모션-저장-안-됨, 2MB#모션-전송-거부, save blocked#파일-저장-실패, relay lock#전원-잠금-거부, operating hours error#운영시간-오류, update failed#업데이트-오류, signature check#업데이트-서명, version lookup#버전-조회-실패, 0.0.0.0#버전-조회-실패, time server#시간-동기화-실패-오류, HTTP 401#서버-인증, HTTP 403#서버-인증, HTTP 404#서버-http, HTTP 5xx#일반-서버-응답, timeout#일반-시간-초과, unexpected error#일반-알-수-없음]
+keywords: [troubleshooting, error message, error, server connection test error#서버-연결-테스트-오류, connection wizard error#마법사-오류, port in use#시리얼-포트-사용-중, port not found#시리얼-포트-없음, device connection lost#시리얼-연결-끊김, scan failed#검색-실패, missing devices#검색-누락-장치, stop all failed#전체-정지-실패, motion file transfer failed#모션-전송-오류, CRC32#모션-저장-안-됨, 2MB#모션-전송-거부, save blocked#파일-저장-실패, relay lock#전원-잠금-거부, MCU reboot#전원-재부팅-미확인, operating hours error#운영시간-오류, update failed#업데이트-오류, signature check#업데이트-서명, version lookup#버전-조회-실패, 0.0.0.0#버전-조회-실패, time server#시간-동기화-실패-오류, HTTP 401#서버-인증, HTTP 403#서버-인증, HTTP 404#서버-http, HTTP 5xx#일반-서버-응답, timeout#일반-시간-초과, unexpected error#일반-알-수-없음]
 ---
 
 # Troubleshooting
@@ -28,7 +28,7 @@ supports you can be taken from the [Diagnostic log](manual:diagnostics-status#�
 - [Stop all partly failed](#전체-정지-실패)
 - [Motion file transfer errors](#모션-전송-오류): [Could not confirm whether the file was stored](#모션-저장-미확인) · [Transfer failed — not stored](#모션-저장-안-됨) · [Transfer rejected — blocked before sending](#모션-전송-거부) · [The device answered with an error](#모션-장치-오류) · [Receive failed](#모션-수신-실패) · [Loading the list failed](#모션-목록-실패)
 - [Device files errors](#장치-파일-오류): [The file list or contents could not be loaded](#파일-불러오기-실패) · [Save failed or save blocked](#파일-저장-실패) · [Verification failed](#파일-검증-실패)
-- [Power relay errors](#전원-오류): [The relay is not unlocked](#전원-잠금-거부) · [The power could not be switched on or off](#전원-실패) · [The error could not be cleared](#전원-에러-클리어-실패)
+- [Power relay errors](#전원-오류): [The relay is not unlocked](#전원-잠금-거부) · [The power could not be switched on or off](#전원-실패) · [The error could not be cleared](#전원-에러-클리어-실패) · [Device not confirmed after a reboot](#전원-재부팅-미확인) · [MCU reboot not accepted](#전원-재부팅-미지원)
 - [Operating hours errors](#운영시간-오류): [Operating hours could not be loaded from the server](#운영시간-서버-로드) · [Invalid time values](#운영시간-잘못된-시간) · [Device not responding or device error](#운영시간-장치-오류) · [Mismatch or batch send/compare failed](#운영시간-불일치)
 - [Update errors](#업데이트-오류): [Could not connect to the update server](#업데이트-연결) · [Update manifest or signature errors](#업데이트-서명) · [Download or install failed](#업데이트-설치) · [Updates not set up](#업데이트-설정)
 - [Version lookup failed](#버전-조회-실패)
@@ -916,6 +916,7 @@ These errors appear on the **Power** tab in device detail. → [Switching power 
 Messages shown:
 
 - **Power wasn't switched: the relay isn't unlocked. Slide to unlock, then press within 15 seconds.**
+- **The reboot command wasn't sent: the relay isn't unlocked. Slide to unlock, then press within 15 seconds.**
 - **Couldn't unlock the relay.**
 
 ### Probable cause {#전원-잠금-거부-원인}
@@ -931,12 +932,15 @@ Messages shown:
 ### Resolution {#전원-잠금-거부-해결}
 
 1. Drag the **▶ Slide to unlock relay** slider all the way to unlock.
-2. Within 15 seconds, press **Cut power (OFF)** or **Apply power (ON)**.
+2. Within 15 seconds, press **Cut power (OFF)** or **Apply power (ON)**, or **Reboot MCU** for a reboot.
    → [The power buttons cannot be pressed](manual:faq#전원-버튼-비활성)
 
 ## The power could not be switched on or off {#전원-실패}
 
-Message shown: **Couldn't switch the power.**
+Messages shown:
+
+- **Couldn't switch the power.**
+- **An error occurred while sending the reboot command.**
 
 ### Probable cause {#전원-실패-원인}
 
@@ -969,6 +973,51 @@ Message shown: **Couldn't clear the error.**
 
 1. Check the connection and press **Clear error** again (no unlocking needed).
 2. If it stays, check the cause of the error (overload and so on) on site. → [Clearing the error state](manual:device-power#오류-상태)
+
+## The device could not be confirmed after a reboot {#전원-재부팅-미확인}
+
+Messages shown:
+
+- **The device accepted the reboot command but didn't respond again within 30 seconds.**
+- **Couldn't confirm that the device got the command. It isn't sent again automatically, so the device can't reboot twice.**
+
+### Probable cause {#전원-재부팅-미확인-원인}
+
+- **Didn't respond again** — the device got the command, but rebooting takes longer than 30 seconds or it did not rejoin the radio link afterwards.
+- **Couldn't confirm** — the command never reached the device, or the device got it and its response was lost on the radio link. It may already have rebooted.
+- Firmware that does not know the MCU reboot command may also stay silent.
+
+### Checkpoints {#전원-재부팅-미확인-점검}
+
+- Wait a moment and check on the dashboard whether the device is responding again.
+- In the [serial monitor](manual:serial-monitor), look at the `REBOOT` request and the `PING` responses after it.
+
+### Resolution {#전원-재부팅-미확인-해결}
+
+1. If the device is responding again, there is nothing more to do.
+2. If there is still no response after a minute, follow the steps under [No response](manual:faq#응답-없음).
+3. Unlock again and press **Reboot MCU** only once you know that the device did not reboot.
+
+## The device does not accept an MCU reboot {#전원-재부팅-미지원}
+
+Messages shown:
+
+- **This device's firmware doesn't support MCU reboot.**
+- **The device refused the reboot command.**
+
+### Probable cause {#전원-재부팅-미지원-원인}
+
+- The device's firmware has no MCU reboot command. The command is new, and existing firmware does not support it.
+- Refused — the firmware knows the command but answered that it will not carry it out now. The device's reason is shown in parentheses.
+
+### Checkpoints {#전원-재부팅-미지원-점검}
+
+- In the [serial monitor](manual:serial-monitor), look at the response to the `REBOOT` request.
+
+### Resolution {#전원-재부팅-미지원-해결}
+
+1. The device did not reboot, so you can go on using it as it is.
+2. If you need MCU reboot, ask your installer to check the firmware.
 
 ## Operating hours errors {#운영시간-오류}
 

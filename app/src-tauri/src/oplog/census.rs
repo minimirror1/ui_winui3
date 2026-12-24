@@ -68,6 +68,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("ops_send_to_device_range", Class::Logged),
     ("device_error_clear", Class::Logged),
     ("device_power_ctrl", Class::Logged),
+    ("device_reboot_mcu", Class::Logged),
     ("device_relay_lock", Class::Logged),
     ("device_relay_unlock", Class::Logged),
     ("saved_devices_save", Class::Logged),

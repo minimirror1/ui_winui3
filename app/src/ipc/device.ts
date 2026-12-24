@@ -5,6 +5,7 @@ import type { DeviceScanResultDto } from "./DeviceScanResultDto";
 import type { DeviceVersionDto } from "./DeviceVersionDto";
 import type { FileListingDto } from "./FileListingDto";
 import type { GetFileDto } from "./GetFileDto";
+import type { McuRebootDto } from "./McuRebootDto";
 import type { MotorDto } from "./MotorDto";
 import type { PowerCtrlDto } from "./PowerCtrlDto";
 import type { RelayLockDto } from "./RelayLockDto";
@@ -209,6 +210,17 @@ export function deviceRelayLock(deviceId: number): Promise<RelayLockDto> {
  */
 export function devicePowerCtrl(deviceId: number, action: PowerAction): Promise<PowerCtrlDto> {
   return invokeWithToast<PowerCtrlDto>("device_power_ctrl", { deviceId, action });
+}
+
+/**
+ * CMD_REBOOT `0x08` — restarts the device's own MCU, not its power relay — then waits up to 30s for
+ * the device to answer again. Sent once and never again, whatever comes back.
+ *
+ * Needs the same unlock window as `devicePowerCtrl` and uses it up: one unlock, one reboot.
+ * `DEVICE_REBOOT_ACCEPTED_EVENT` says when the wait for the device begins.
+ */
+export function deviceRebootMcu(deviceId: number): Promise<McuRebootDto> {
+  return invokeWithToast<McuRebootDto>("device_reboot_mcu", { deviceId });
 }
 
 /** `ClearErrorAsync` — ERROR_CLEAR plus the re-ping. Needs no unlock: it never moves the relay. */

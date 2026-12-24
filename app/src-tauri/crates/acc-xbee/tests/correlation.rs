@@ -426,6 +426,7 @@ fn queries_and_saves_get_the_query_done_bound_and_ping_keeps_its_own() {
         BinaryCommand::GetOperateTime,
         BinaryCommand::GetMotorState,
         BinaryCommand::GetVersion,
+        BinaryCommand::Reboot,
     ] {
         assert_eq!(done_timeout_ms(cmd.as_u8()), QUERY_DONE_TIMEOUT_MS, "{cmd}");
     }

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use acc_core::traffic::{TrafficDirection, TrafficTap, DEFAULT_CAPACITY};
 use acc_core::{DeviceCardStatus, MotionState};
-use acc_link::fragment::{done, DONE_TIMEOUT_MS, MAX_NACK_ROUNDS};
+use acc_link::fragment::{done, CRC_SIZE, DONE_TIMEOUT_MS, HEADER_SIZE, MAX_NACK_ROUNDS};
 use acc_link::{FragmentType, NackMessage};
 use acc_protocol::deserializer::{
     parse_get_motors_response, parse_read_file_chunk_response, parse_write_file_chunk_response,
@@ -28,7 +28,9 @@ use acc_protocol::{
 use acc_xbee::correlation::QUERY_DONE_TIMEOUT_MS;
 use acc_xbee::frame::BROADCAST_ADDRESS_64;
 use acc_xbee::port::{SerialLink, READ_TIMEOUT_MS};
-use acc_xbee::serial::{ok_payload, PingTimeSource, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS};
+use acc_xbee::serial::{
+    ok_payload, PingTimeSource, RebootReply, ReceivedResponse, VIRTUAL_RESPONSE_DELAY_MS,
+};
 use acc_xbee::{Clock, DeviceCommandGate, ExchangeTuning, SerialConfig, SerialError, SerialService};
 use tokio::time::timeout;
 
@@ -1413,6 +1415,87 @@ async fn an_unsupported_answer_ends_any_query_at_once_with_the_opcode() {
         );
         assert!(clock.now_ms() < 500, "{cmd} took {} ms", clock.now_ms());
     }
+}
+
+/// The payload of every data fragment on the air — whole requests, when each fits one fragment.
+fn requests_on_air(link: &ScriptedLink) -> Vec<Vec<u8>> {
+    link.on_air()
+        .iter()
+        .filter(|rf| rf[1] == FragmentType::Data as u8)
+        .map(|rf| rf[HEADER_SIZE..rf.len() - CRC_SIZE].to_vec())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_reboot_is_classified_by_its_answer_and_sent_exactly_once() {
+    let ack = response_packets(DEVICE_ID, BinaryCommand::Reboot, 1, &[]).concat();
+    let unknown = BinaryErrorCode::UnknownCmd.as_u8();
+    let invalid = BinaryErrorCode::InvalidInput.as_u8();
+    for (answer, expected) in [
+        (Some(ack), RebootReply::Accepted),
+        (
+            Some(unsupported_read(DEVICE_ID, 0x08)),
+            RebootReply::Unsupported("Unsupported CMD 0x08 (Reboot).".to_owned()),
+        ),
+        (
+            Some(error_read(DEVICE_ID, unknown)),
+            RebootReply::Unsupported("Device did not recognize the command.".to_owned()),
+        ),
+        (
+            Some(error_read(DEVICE_ID, invalid)),
+            RebootReply::Refused("Device reported invalid input.".to_owned()),
+        ),
+        (None, RebootReply::NoResponse),
+    ] {
+        let clock = ManualClock::new();
+        let link = match answer {
+            Some(answer) => ScriptedLink::replying(clock.clone(), [vec![(0, answer)]]),
+            None => ScriptedLink::silent(clock.clone()),
+        };
+        let mut service = scripted_service(&clock, link);
+
+        assert_eq!(service.reboot_mcu(DEVICE_ID).await.unwrap(), expected);
+        assert_eq!(
+            requests_on_air(service.xbee().link()),
+            [vec![0x00, DEVICE_ID, 0x08, 0x00, 0x00]],
+            "{expected:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_reboot_is_never_broadcast() {
+    let clock = ManualClock::new();
+    let mut service = scripted_service(&clock, ScriptedLink::silent(clock.clone()));
+
+    let reply = service.reboot_mcu(BROADCAST_ID).await.unwrap();
+
+    assert!(matches!(reply, RebootReply::Refused(_)), "{reply:?}");
+    assert!(service.xbee().link().writes().is_empty());
+}
+
+/// Two reboots in a row: the second boot answers with the same small message ids as the first, so
+/// without the ACK clearing them its PONG would be dropped as a repeat.
+#[tokio::test]
+async fn message_ids_reused_after_an_acked_reboot_are_not_taken_for_repeats() {
+    let clock = ManualClock::new();
+    let pong = || response_packets(DEVICE_ID, BinaryCommand::Pong, 1, &[0; 12]);
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [
+            after(0, pong()),
+            after(0, response_packets(DEVICE_ID, BinaryCommand::Reboot, 2, &[])),
+            after(0, pong()),
+        ],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    assert!(service.ping_device(DEVICE_ID).await.unwrap().is_some());
+    assert_eq!(
+        service.reboot_mcu(DEVICE_ID).await.unwrap(),
+        RebootReply::Accepted
+    );
+    assert!(service.ping_device(DEVICE_ID).await.unwrap().is_some());
 }
 
 #[tokio::test]

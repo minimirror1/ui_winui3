@@ -128,6 +128,7 @@ actions! {
     PowerOn => "power.on",
     PowerOff => "power.off",
     PowerReboot => "power.reboot",
+    DeviceReboot => "device.reboot",
     RelayUnlock => "relay.unlock",
     RelayLock => "relay.lock",
     ErrorClear => "error.clear",
@@ -459,6 +460,12 @@ impl OpEntry {
     #[must_use]
     pub fn power_reboot(device: u8) -> Self {
         Self::new(OpAction::PowerReboot, &[device])
+    }
+
+    /// CMD_REBOOT: the device's MCU restarts. [`OpEntry::power_reboot`] is the power relay.
+    #[must_use]
+    pub fn device_reboot(device: u8) -> Self {
+        Self::new(OpAction::DeviceReboot, &[device])
     }
 
     #[must_use]
@@ -1227,6 +1234,10 @@ mod tests {
             OpEntry::power_reboot(12).summary(),
             "power.reboot actor=desktop dev=12 outcome=ok"
         );
+        assert_eq!(
+            OpEntry::device_reboot(12).summary(),
+            "device.reboot actor=desktop dev=12 outcome=ok"
+        );
     }
 
     /// One of every builder. Used by the leak tests.
@@ -1243,6 +1254,7 @@ mod tests {
             OpEntry::stop_all(&[1, 2]),
             OpEntry::power(1, true),
             OpEntry::power_reboot(1),
+            OpEntry::device_reboot(1),
             OpEntry::relay(1, false),
             OpEntry::error_clear(1),
             OpEntry::motor_move(1, 4, 90.5),

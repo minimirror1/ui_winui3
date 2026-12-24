@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 import type { PowerAction } from "@/ipc/device";
 import type { DeviceDto } from "@/ipc/DeviceDto";
 import type { FileEntryDto } from "@/ipc/FileEntryDto";
+import type { McuRebootOutcome } from "@/ipc/McuRebootOutcome";
 import type { MotorDto } from "@/ipc/MotorDto";
 import type { DetailMessage } from "@/lib/detailMessage";
 import type { FileTreeNode } from "@/routes/device-detail/FilesTab/fileTreeModel";
@@ -126,6 +127,14 @@ export interface FilesSlice {
 }
 
 /**
+ * One CMD_REBOOT: `sending` until the device acknowledges it, `waiting` until it answers again.
+ * `failed` is the command itself failing (no port, IPC); the rest are Rust's own outcomes.
+ */
+export type McuRebootState =
+  | { step: "sending" | "waiting" }
+  | { step: "done"; outcome: McuRebootOutcome | "failed"; detail: string };
+
+/**
  * Power tab.
  *
  * **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R3). These fields only *mirror* the
@@ -148,6 +157,8 @@ export interface PowerSlice {
   relayAutoLockDeadlineMs: number | null;
   /** The one line the Power tab shows for a refused or failed relay/error command. */
   powerStatusMessage: DetailMessage | null;
+  /** The MCU reboot in progress, or how the last one ended; `null` before the first. */
+  mcuReboot: McuRebootState | null;
 
   /** `OnRelayUnlocked` — a completed slide. Registers the unlock with the backend first. */
   unlockRelay: (deviceId: number) => Promise<void>;
@@ -157,6 +168,10 @@ export interface PowerSlice {
   tickRelayAutoLock: (deviceId: number) => void;
   /** `SetPowerOnAsync`/`SetPowerOffAsync`, including their `CanExecute` guards. */
   setPower: (deviceId: number, action: PowerAction) => Promise<void>;
+  /** CMD_REBOOT, behind the relay's unlock. Resolves when the device is back or given up on. */
+  rebootMcu: (deviceId: number) => Promise<void>;
+  /** The device acknowledged the reboot: from here on it is a wait for its return. */
+  mcuRebootAccepted: () => void;
   /** `ClearErrorAsync` + `CanClearError`. */
   clearDeviceError: (deviceId: number) => Promise<void>;
 }

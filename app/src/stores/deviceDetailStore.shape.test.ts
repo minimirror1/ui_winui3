@@ -33,6 +33,7 @@ const STATE_KEYS = [
   "relayAutoLockSecondsRemaining",
   "relayAutoLockDeadlineMs",
   "powerStatusMessage",
+  "mcuReboot",
 ];
 
 const ACTION_KEYS = [
@@ -61,6 +62,8 @@ const ACTION_KEYS = [
   "lockRelay",
   "tickRelayAutoLock",
   "setPower",
+  "rebootMcu",
+  "mcuRebootAccepted",
   "clearDeviceError",
 ];
 
@@ -92,6 +95,7 @@ const INITIAL_VALUES = {
   relayAutoLockSecondsRemaining: 0,
   relayAutoLockDeadlineMs: null,
   powerStatusMessage: null,
+  mcuReboot: null,
 };
 
 function stateOnly() {
@@ -138,6 +142,7 @@ describe("composed device detail store", () => {
       relayAutoLockSecondsRemaining: 9,
       relayAutoLockDeadlineMs: 123,
       powerStatusMessage: warning,
+      mcuReboot: { step: "waiting" },
     });
     // Every field really moved, so the reset below has something to undo in each slice.
     const dirty = stateOnly();

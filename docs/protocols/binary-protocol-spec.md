@@ -125,6 +125,7 @@ JSON                          → Binary
 | `0x04` | CMD_MOTION_CTRL | `"motion_ctrl"` | REQ/RESP |
 | `0x05` | CMD_POWER_CTRL | `"power_ctrl"` | REQ/RESP |
 | `0x07` | CMD_GET_VERSION | `"get_version"` | REQ/RESP |
+| `0x08` | CMD_REBOOT | (없음) | REQ/RESP |
 | `0x10` | CMD_GET_MOTORS | `"get_motors"` | REQ/RESP |
 | `0x11` | CMD_GET_MOTOR_STATE | `"get_motor_state"` | REQ/RESP |
 | `0x20` | CMD_GET_FILES | `"get_files"` | REQ/RESP |
@@ -134,9 +135,9 @@ JSON                          → Binary
 | `0xFD` | CMD_UNSUPPORTED | (없음) | RESP only |
 | `0xFF` | CMD_ERROR | `"error"` | RESP only |
 
-> **`0x07` CMD_GET_VERSION 과 `0xFD` CMD_UNSUPPORTED 는 현재 `stm32_xbee_com` 에 아직 없다.**
+> **`0x07` CMD_GET_VERSION, `0x08` CMD_REBOOT, `0xFD` CMD_UNSUPPORTED 는 현재 `stm32_xbee_com` 에 아직 없다.**
 > `0x07` 은 펌웨어 버전·프로토콜 버전·장치 종류를 묻는 질의(응답 9바이트)이고, 요청·응답
-> 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에 있다. 지금 현장의 보드는 모르는 명령을 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
+> 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에 있다. `0x08` 은 §4.12 에 있다. 지금 현장의 보드는 모르는 명령을 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
 
 > **예약 범위 (현재 사용 금지):**
 > - `0xE0~0xEF` — 향후 STM32→PC 비요청 이벤트(Push) 명령 블록 (§2.1 참조)
@@ -188,7 +189,7 @@ JSON                          → Binary
 | `0x01` | POWER_ON | `"on"` |
 | `0x02` | POWER_REBOOT | `"reboot"` |
 
-`POWER_REBOOT` means the receiver turns power output off, waits for its own configured delay, then turns power output on. The delay is not sent by the PC protocol.
+`POWER_REBOOT` means the receiver turns power output off, waits for its own configured delay, then turns power output on. The delay is not sent by the PC protocol. It does not reset the MCU; that is `CMD_REBOOT` (`0x08`, §4.12).
 
 ### 3.6 ErrorCode (uint8) — ERROR payload용
 
@@ -832,6 +833,65 @@ PC는 어느 명령이 거절됐는지 알고, 응답 타임아웃을 기다리�
 
 ---
 
+### 4.12 REBOOT (0x08) — 장치 MCU 재부팅
+
+장치의 **MCU(제어 보드) 자체를 리셋**한다. `POWER_CTRL`의 `POWER_REBOOT`(`0x05`, action `0x02`, §4.3.1)와는
+다른 명령이다.
+
+| | `CMD_REBOOT` (`0x08`) | `POWER_CTRL` + `POWER_REBOOT` (`0x05` / `0x02`) |
+|---|---|---|
+| 대상 | 통신에 응답하는 MCU | 장치가 제어하는 전원 릴레이 |
+| 동작 | ACK 후 MCU 리셋 | 출력 OFF → 장치에 설정된 지연 → 출력 ON |
+| 통신 | 부팅이 끝날 때까지 끊긴다 | 유지된다 |
+
+#### Request
+
+Payload 없음. 프레임 길이는 5바이트다.
+
+```
+요청 : 00 01 08 00 00         (PC → 장치 1)
+```
+
+#### Response
+
+성공(ACK)은 payload 없는 `STATUS_OK`이고 프레임 길이는 6바이트다. ACK는 **"요청을 받았고 곧 재부팅한다"**는
+뜻이며, 재부팅이 끝났다는 뜻이 아니다.
+
+```
+ACK        : 01 00 08 00 00 00
+길이 오류  : 01 00 FF 01 02 00 | 01 00   (payload가 있는 요청: CMD_ERROR + ERR_INVALID_INPUT, 재부팅하지 않음)
+미지원     : 01 00 FD 01 01 00 | 08      (§4.11)
+```
+
+오류는 원래 cmd를 유지한 형식(§4.10 방식 A, `01 00 08 01 ..`)으로 보내도 된다.
+
+**장치 규칙 (펌웨어 계약)**
+
+1. **ACK를 먼저 보내고, 그다음에 리셋한다.** ACK 프레임이 UART로 모두 나간 뒤여야 한다. PC의 DONE을 짧게
+   기다려도 되지만, ACK를 보낸 뒤 **500 ms 안에** 리셋을 시작한다. PC는 ACK 1초 뒤부터 PING을 보내므로, 늦게
+   리셋하면 리셋 전의 PONG이 "복귀"로 잘못 읽힌다.
+2. 리셋부터 부팅이 끝날 때까지는 어떤 프레임에도 응답하지 않는다(DONE·NACK 포함).
+3. `payload_len`이 0이 아니면 재부팅하지 않고 `ERR_INVALID_INPUT`으로 거절한다.
+4. 브로드캐스트(`tar_id = 0xFF`)로 받은 `0x08`은 **재부팅하지 않고 응답하지 않는다**.
+5. 리셋하면 RAM 상태는 사라진다: 모션 재생, 진행 중인 파일 업로드 세션, 오류 플래그, 통신 송수신 상태,
+   RTC가 없는 보드의 시각. SD 카드 파일과 저장된 운영 시간표는 남아야 한다.
+6. 부팅이 끝나면 별도 알림 없이 `PING`에 `PONG`으로 응답한다.
+
+**PC 규칙**
+
+- 장치 한 대에 **정확히 한 번만** 보낸다. ACK가 없어도 **자동으로 재전송하지 않는다.** ACK만 유실된 경우
+  재전송하면 보드가 두 번 재부팅된다. 무응답은 실패가 아니라 "확인하지 못함"이다.
+- 장치 ID `0x00`과 브로드캐스트 `0xFF`로는 보내지 않는다.
+- ACK를 받으면 1초 뒤부터 1초 간격으로 `PING`을 보내 최대 30초 동안 복귀를 확인한다. 30초 안에 `PONG`이
+  없으면 "재부팅 요청은 접수됐으나 복귀를 확인하지 못함"으로 표시한다.
+- ACK를 받으면 그 장치의 프래그먼트 수신 기록을 비운다. 재부팅한 보드는 메시지 ID를 처음부터 다시 쓰므로,
+  남겨 두면 새 응답을 중복으로 보고 버릴 수 있다.
+
+> **참조 펌웨어 `stm32_xbee_com` 은 아직 `0x08` 을 구현하지 않는다.** 현재 현장의 보드는 재부팅하지 않고
+> `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절하거나 응답하지 않는다. 지금 이 명령을 구현한 것은 VD뿐이다.
+
+---
+
 ## 5. JSON ↔ Binary 필드 매핑 총괄표
 
 | JSON 필드 | JSON 타입 | Binary 필드 | Binary 타입 | 위치 | 변환 규칙 |
@@ -1290,3 +1350,4 @@ Payload:
 | v1.0r1 | 2026-04-14 | 1차 수정 — Hex dump 오류 정정, C# 타입명 수정, ErrorCode 위치 재배치, 누락 struct 추가 |
 | v1.0r2 | 2026-04-14 | 2차 수정 — 프로토콜 버전 협상(§2.0), 통신 방향 모델(§2.1), 미지 Enum 처리 규칙(§3), ARM unaligned access 주의사항(§6), msg_len 범위 정정(§4.10), 매핑표 변환 규칙 보완(§5), 예약 cmd 범위 명시(§3.1) |
 | v1.0r3 | 2026-12-24 | 프로토콜 버전 1.0.0.0 기준 — `CMD_GET_VERSION` 응답을 9바이트(펌웨어 버전·프로토콜 버전·장치 종류)로 확정, `CMD_UNSUPPORTED (0xFD)` 추가(§4.11). 이전 8바이트 버전 응답과는 호환하지 않음 |
+| v1.0r4 | 2026-12-24 | `CMD_REBOOT (0x08)` 추가(§4.12) — 장치 MCU 재부팅. 프로토콜 버전 번호는 올리지 않음 |

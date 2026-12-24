@@ -2,6 +2,7 @@ import type { BackendConnectionTestCodeDto } from "@/ipc/BackendConnectionTestCo
 import type { BackendConnectionTestStepDto } from "@/ipc/BackendConnectionTestStepDto";
 import type { BackendConnectionTestStepIdDto } from "@/ipc/BackendConnectionTestStepIdDto";
 import type { BackendErrorDescription, BackendErrorKind } from "@/ipc/backendErrors";
+import type { McuRebootOutcome } from "@/ipc/McuRebootOutcome";
 import type { NotConfiguredReason, UpdateErrorStage } from "@/ipc/updater";
 import type { ServerErrorCategory } from "@/lib/serverErrorText";
 import type { WizardErrorKey } from "@/routes/backend-settings/ServerWizard/classifyWizardError";
@@ -325,6 +326,19 @@ export function troubleshootingForPowerMessage(key: string | null | undefined): 
   return key && key in POWER_LINKS ? POWER_LINKS[key as PowerErrorKey] : null;
 }
 
+/** How an MCU reboot can end other than with the device back (`McuRebootOutcome`, or `failed`). */
+export const MCU_REBOOT_LINKS: Record<
+  Exclude<McuRebootOutcome, "returned"> | "failed",
+  TroubleshootingLink
+> = {
+  locked: link("전원-잠금-거부"),
+  noResponse: link("전원-재부팅-미확인"),
+  notReturned: link("전원-재부팅-미확인"),
+  unsupported: link("전원-재부팅-미지원"),
+  refused: link("전원-재부팅-미지원"),
+  failed: link("전원-실패"),
+};
+
 // --- Operating hours --------------------------------------------------------------------------
 
 export const OPS_DEVICE_READ_LINKS: Record<OpsDeviceReadError, TroubleshootingLink> = {
@@ -409,6 +423,7 @@ export const ALL_TROUBLESHOOTING_LINKS: readonly TroubleshootingLink[] = [
   ...Object.values(FILE_SAVE_LINKS),
   ...Object.values(FILE_VERIFY_LINKS),
   ...Object.values(POWER_LINKS),
+  ...Object.values(MCU_REBOOT_LINKS),
   ...Object.values(OPS_DEVICE_READ_LINKS),
   ...Object.values(OPS_SEND_BLOCKED_LINKS),
   ...Object.values(OPS_LINKS),

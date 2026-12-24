@@ -221,6 +221,7 @@ pub fn run() {
             polling::device_motor_polling_stop,
             commands::power::device_error_clear,
             commands::power::device_power_ctrl,
+            commands::power::device_reboot_mcu,
             commands::power::device_relay_lock,
             commands::power::device_relay_unlock,
             commands::saved_devices::saved_devices_load,

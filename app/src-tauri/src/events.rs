@@ -4,6 +4,9 @@
 
 pub const DEVICE_STATUS_CHANGED: &str = "device://status-changed";
 pub const DEVICE_MOTOR_STATE: &str = "device://motor-state";
+/// Emitted by `device_reboot_mcu` when the device ACKs CMD_REBOOT, before the wait for its return;
+/// payload is the device id.
+pub const DEVICE_REBOOT_ACCEPTED: &str = "device://reboot-accepted";
 pub const DEVICE_SCAN_PROGRESS: &str = "device://scan-progress";
 /// Emitted twice per id by `device_scan` (before and after `ping_device`) — see
 /// `routes/dashboard/ScanDialog.tsx`'s log. Carries the probe result, never a timer.

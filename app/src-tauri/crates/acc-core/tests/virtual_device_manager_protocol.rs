@@ -135,7 +135,11 @@ fn a_command_the_fixture_does_not_implement_is_refused_as_unsupported() {
     let mut manager = VirtualDeviceManager::new();
 
     // An undefined byte, and an opcode the protocol defines but this fixture lacks.
-    for cmd in [0x7F, BinaryCommand::GetVersion.as_u8()] {
+    for cmd in [
+        0x7F,
+        BinaryCommand::GetVersion.as_u8(),
+        BinaryCommand::Reboot.as_u8(),
+    ] {
         let frame = manager
             .process_binary_command(&[0, DEVICE, cmd, 0, 0])
             .expect("a refusal is an answer");

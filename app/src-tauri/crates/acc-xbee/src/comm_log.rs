@@ -127,7 +127,7 @@ impl Outcome {
 /// that names each variant. That keeps this module from naming `SetOperateTime`: the
 /// "no unattended operating-hours send" source guard (`acc-backend/tests/
 /// no_auto_operating_hours_send.rs`) allows only the encoder, the virtual device and `commands/
-/// ops.rs` to do so, and a log label is not a reason to widen it. The 21 names are built once and
+/// ops.rs` to do so, and a log label is not a reason to widen it. The names are built once and
 /// kept for the life of the process.
 #[must_use]
 pub fn command_name(cmd: u8) -> &'static str {
@@ -638,7 +638,7 @@ mod tests {
     #[test]
     fn classify_matches_the_table_for_every_command_outcome_and_scope() {
         let commands = defined_commands();
-        assert_eq!(commands.len(), 22, "a new command needs a table decision");
+        assert_eq!(commands.len(), 23, "a new command needs a table decision");
         for command in commands {
             let name = command_name(command.as_u8());
             for outcome in ALL_OUTCOMES {
@@ -726,8 +726,9 @@ mod tests {
         assert!(!names.contains(&"UNKNOWN"));
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 23);
         assert_eq!(command_name(0x05), "POWER_CTRL");
+        assert_eq!(command_name(0x08), "REBOOT");
         assert_eq!(command_name(0x11), "GET_MOTOR_STATE");
     }
 

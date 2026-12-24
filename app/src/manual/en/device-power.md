@@ -4,9 +4,9 @@ title: Device detail — Power tab
 section: operate
 order: 10
 parent: device-detail
-summary: Slide the safety lock open and switch the power relay ON/OFF. You also clear the error state here.
+summary: Slide the safety lock open and switch the power relay ON/OFF. You also reboot the MCU and clear the error state here.
 since: 1.1.9
-keywords: [power, relay, safety lock#안전-잠금, slide to unlock#안전-잠금, slider#안전-잠금, auto-lock#자동-잠금, apply power, cut power, clear error#오류-상태, reset error#오류-상태]
+keywords: [power, relay, safety lock#안전-잠금, slide to unlock#안전-잠금, slider#안전-잠금, auto-lock#자동-잠금, apply power, cut power, MCU reboot#mcu-재부팅, controller reboot#mcu-재부팅, clear error#오류-상태, reset error#오류-상태]
 screens: [device/power]
 ---
 
@@ -65,6 +65,7 @@ Once the lock is open, an **Auto-lock in {N}s** hint appears and the bar shrinks
 
 - After 15 seconds it locks itself again.
 - A successful power action restarts the 15 seconds from the beginning.
+- Sending the **Reboot MCU** command locks it at once, even with time left.
 - Leaving the **Power** tab or moving to another device locks it immediately.
 
 A command sent after the time has run out is rejected and never reaches the device.
@@ -79,6 +80,34 @@ There are two buttons: **Cut power (OFF)** on the left and **Apply power (ON)** 
 
 In other words, the button for the state you are already in is always disabled.
 If a command is rejected, the reason appears in red under the button.
+
+## Rebooting the MCU {#mcu-재부팅}
+
+The **MCU reboot (controller reboot)** box restarts only the device's controller board. It is not a
+power reboot, which switches the power relay off and on.
+
+> [!WARNING]
+> The device does not respond while it reboots. A motion that is playing stops, and a file transfer
+> in progress is cut off. Whether the power relay is on after the reboot depends on the device's
+> firmware, so make sure the connected load is safe first.
+
+1. [Open the safety lock](#안전-잠금).
+2. Press **Reboot MCU**, check the device number in the dialog, and press **Reboot MCU** once more.
+   The 15 seconds keep running while the dialog is open.
+3. Once the device accepts the command, the app waits up to 30 seconds for it to respond again.
+
+One unlock sends one reboot command. With no response the app does not send it again by itself:
+if only the response was lost, the device would reboot twice.
+
+| Result | Meaning |
+|--------|---------|
+| The device accepted the reboot command and is responding again. | All is well. |
+| The device accepted the reboot command but didn't respond again within 30 seconds. | [Check the device](manual:troubleshooting#전원-재부팅-미확인). |
+| Couldn't confirm that the device got the command. … | It may or may not have rebooted. [Check the device](manual:troubleshooting#전원-재부팅-미확인). |
+| This device's firmware doesn't support MCU reboot. | The [firmware has to support it](manual:troubleshooting#전원-재부팅-미지원). |
+
+If you move to another tab or device while waiting, the reboot goes on. The result is kept in the
+[operation history](manual:diagnostics-status#조작-이력) as **MCU reboot**.
 
 ## Clearing the error state {#오류-상태}
 

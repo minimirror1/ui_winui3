@@ -24,17 +24,19 @@ use acc_core::status;
 use acc_core::traffic::{TrafficDirection, TrafficTap};
 use acc_core::{Device, VirtualDeviceManager};
 use acc_protocol::deserializer::{
-    parse_get_motors_response, parse_motor_state_response, parse_unsupported_response,
-    try_parse_pong_response, try_parse_response_header,
+    parse_error_response, parse_get_motors_response, parse_motor_state_response,
+    parse_unsupported_response, try_parse_pong_response, try_parse_response_header,
 };
+use acc_protocol::firmware::try_ok_payload;
 use acc_protocol::motors::{apply_patches, MotorState, MotorStatePatch};
 use acc_protocol::serializer::{
     encode_error_clear, encode_get_files, encode_get_motor_state, encode_get_motors,
     encode_motion_ctrl, encode_ping, encode_ping_with_time, encode_power_ctrl,
+    encode_reboot,
 };
 use acc_protocol::{
-    BinaryCommand, BinaryMotionAction, BinaryPowerAction, PingTimePayload, ResponseStatus, HOST_ID,
-    RESPONSE_HEADER_SIZE,
+    BinaryCommand, BinaryErrorCode, BinaryMotionAction, BinaryPowerAction, PingTimePayload,
+    ResponseStatus, HOST_ID, RESPONSE_HEADER_SIZE,
 };
 
 use crate::blocking::run_blocking;
@@ -57,6 +59,28 @@ pub const DEFAULT_RESPONSE_TIMEOUT_MS: u64 = 2_000;
 /// `await Task.Delay(20)` before the virtual device answers a query, so the UI sees the same
 /// "a round trip takes a moment" behaviour it does on a real radio.
 pub const VIRTUAL_RESPONSE_DELAY_MS: u64 = 20;
+
+/// How a device answered CMD_REBOOT ([`SerialService::reboot_mcu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RebootReply {
+    /// ACK: the device resets next. It says nothing about the device coming back.
+    Accepted,
+    /// Nothing came back. The device may or may not have rebooted.
+    NoResponse,
+    /// The device does not implement the command; carries the sentence to show.
+    Unsupported(String),
+    /// The device refused it, or the target is not a single device; carries the reason.
+    Refused(String),
+}
+
+/// Whether an error response says the device does not know the command: `CMD_UNSUPPORTED`, or
+/// `ERR_UNKNOWN_CMD` from firmware older than it.
+fn refuses_opcode(response: &[u8]) -> bool {
+    parse_unsupported_response(response).is_some()
+        || response.get(RESPONSE_HEADER_SIZE..).is_some_and(|payload| {
+            parse_error_response(payload).0 == BinaryErrorCode::UnknownCmd.as_u8()
+        })
+}
 
 /// The `ISettingsService` fields `SerialService` actually reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -574,6 +598,33 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     pub async fn error_clear(&mut self, device_id: u8) -> Result<bool, SerialError> {
         let packet = encode_error_clear(HOST_ID, device_id);
         self.send_binary_command(device_id, &packet).await
+    }
+
+    /// CMD_REBOOT (`0x08`) — reset the device's MCU. Not `power_ctrl(Reboot)`, which cycles the
+    /// power relay. Like that method, whether it may be called is decided by the caller.
+    ///
+    /// Sent once and never again: when only the ACK was lost, a second request would reset the
+    /// board twice. So [`RebootReply::NoResponse`] means "unknown", not "did not reboot".
+    pub async fn reboot_mcu(&mut self, device_id: u8) -> Result<RebootReply, SerialError> {
+        let packet = match encode_reboot(HOST_ID, device_id) {
+            Ok(packet) => packet,
+            Err(err) => return Ok(RebootReply::Refused(err.to_string())),
+        };
+        let response = self
+            .send_binary_query_with_source(device_id, BinaryCommand::Reboot, &packet)
+            .await?;
+        let Some(response) = response else {
+            return Ok(RebootReply::NoResponse);
+        };
+
+        Ok(match try_ok_payload(Some(&response.data)) {
+            Ok(_) => {
+                self.xbee.forget_peer(response.source_address);
+                RebootReply::Accepted
+            }
+            Err(detail) if refuses_opcode(&response.data) => RebootReply::Unsupported(detail),
+            Err(detail) => RebootReply::Refused(detail),
+        })
     }
 
     /// `BuildRequestPacket` — the four commands that need no caller-supplied payload.

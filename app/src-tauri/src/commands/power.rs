@@ -1,4 +1,4 @@
-//! 전원 탭의 네 커맨드 — `DeviceDetailViewModel` 의 릴레이/에러 절반
+//! 전원 탭의 커맨드 — `DeviceDetailViewModel` 의 릴레이/에러 절반
 //! (`OnRelayUnlocked`, `LockRelay`, `SetPowerOnAsync`, `SetPowerOffAsync`, `ClearErrorAsync`).
 //!
 //! **안전 로직 — 회귀 금지** (`docs/migration-plan.md` R3, `docs/architecture.md` §10-4).
@@ -20,22 +20,35 @@
 //!
 //! [`device_error_clear`] 에는 해제가 필요 없다 — `CanClearError` 는 `HasDeviceError` 뿐이고,
 //! 에러 클리어는 전원을 건드리지 않는다.
+//!
+//! [`device_reboot_mcu`] 는 릴레이가 아니라 장치의 MCU(제어기 보드)를 다시 시작한다(CMD_REBOOT
+//! `0x08`). 같은 해제 유효창을 쓰되, 한 번의 해제로 한 번만 보낼 수 있다.
+
+use std::time::Duration;
 
 use crate::oplog::{self, OpActor, OpEntry};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
 use acc_protocol::relay::RelayUnlockGuard;
 use acc_protocol::BinaryPowerAction;
 use acc_xbee::comm_log::CommScope;
+use acc_xbee::serial::RebootReply;
 
 use crate::commands::device::{
     apply_manual_reply, device_dto, emit_if_rostered, live_service, DeviceDto,
 };
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
+use crate::events::DEVICE_REBOOT_ACCEPTED;
 use crate::state::AppState;
+
+/// How long [`device_reboot_mcu`] looks for the device after its ACK.
+const REBOOT_WATCH: Duration = Duration::from_secs(30);
+/// Before the first PING and between two. The first one also gives the device time to go down: a
+/// PONG from before the reset would pass for its return.
+const REBOOT_PING_INTERVAL: Duration = Duration::from_secs(1);
 
 /// `IsRelayUnlocked` + `RelayAutoLockSecondsRemaining` — 백엔드가 들고 있는 해제 유효창을
 /// 그대로 비춘 것. 프런트엔드의 카운트다운은 이 값에서 출발한다.
@@ -262,6 +275,177 @@ async fn device_error_clear_inner(
     Ok(device.map(|device| apply_manual_reply(state, device)))
 }
 
+/// How a CMD_REBOOT ended. None of these says the reset itself happened: the protocol reports an
+/// ACK before it and a PONG after it, nothing in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/McuRebootOutcome.ts")]
+pub enum McuRebootOutcome {
+    /// ACKed, and the device answers PING again.
+    Returned,
+    /// ACKed, but no PONG within [`REBOOT_WATCH`].
+    NotReturned,
+    /// Sent once and nothing came back: the device may or may not have rebooted.
+    NoResponse,
+    /// The device does not implement the command.
+    Unsupported,
+    /// The device answered with an error.
+    Refused,
+    /// The unlock window was closed; nothing was sent.
+    Locked,
+}
+
+impl McuRebootOutcome {
+    /// The operation history's `error_code`; `None` when the device came back.
+    const fn error_code(self) -> Option<&'static str> {
+        match self {
+            Self::Returned => None,
+            Self::NotReturned => Some("not_returned"),
+            Self::NoResponse => Some("no_response"),
+            Self::Unsupported => Some("unsupported"),
+            Self::Refused => Some("refused"),
+            Self::Locked => Some("relay_locked"),
+        }
+    }
+}
+
+/// [`device_reboot_mcu`]'s answer.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/ipc/McuRebootDto.ts")]
+pub struct McuRebootDto {
+    pub outcome: McuRebootOutcome,
+    /// Why, in the device's or the serial link's own words; empty when there is nothing to add.
+    pub error_detail: String,
+    /// The device as it answered after the reboot; only with `returned`.
+    pub device: Option<DeviceDto>,
+    pub relay: RelayLockDto,
+}
+
+/// CMD_REBOOT (`0x08`) — restart the device's MCU, then wait for it to answer PING again.
+///
+/// The request goes out once. [`DEVICE_REBOOT_ACCEPTED`] tells the window about the ACK, up to 30
+/// seconds before this returns.
+#[tauri::command]
+pub async fn device_reboot_mcu(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: i32,
+) -> Result<McuRebootDto, String> {
+    let accepted = || {
+        let _ = app.emit(DEVICE_REBOOT_ACCEPTED, device_id);
+    };
+    let result = oplog::track(
+        &state,
+        OpActor::Desktop,
+        reboot_mcu(&state, device_id, REBOOT_WATCH, accepted),
+        |r| {
+            OpEntry::device_reboot(oplog::byte(device_id)).outcome(oplog::outcome(r, |dto| {
+                let code = dto.outcome.error_code();
+                oplog::failed_if(code.is_some(), code.unwrap_or_default(), &dto.error_detail)
+            }))
+        },
+    )
+    .await?;
+    emit_if_rostered(&app, &state, result.device.as_ref());
+    Ok(result)
+}
+
+/// [`device_reboot_mcu`]'s body, without the history entry. `accepted` runs once, on the ACK.
+async fn reboot_mcu(
+    state: &AppState,
+    device_id: i32,
+    watch: Duration,
+    accepted: impl FnOnce(),
+) -> Result<McuRebootDto, String> {
+    let target = unicast_target(device_id)?;
+    let ended = |outcome, error_detail, device| McuRebootDto {
+        outcome,
+        error_detail,
+        device,
+        relay: relay_state(state, device_id),
+    };
+
+    // 판정과 재잠금을 한 번에: 포트를 기다리는 사이 다시 눌러도 두 번째 요청은 나가지 않는다.
+    let refused = {
+        let mut guard = relay_guard(state);
+        let authorized = guard.authorize(device_id, state.monotonic_now_ms());
+        guard.lock(device_id);
+        authorized.err()
+    };
+    if let Some(detail) = refused {
+        return Ok(ended(McuRebootOutcome::Locked, detail, None));
+    }
+
+    let reply = {
+        state.lan_commands.raise_stops();
+        let _urgent = state.urgent.begin();
+        let mut service = live_service(state).await?;
+        service
+            .reboot_mcu(target)
+            .await
+            .map_err(|err| note_link_error(state, &mut service, &err))?
+    };
+    match reply {
+        RebootReply::Accepted => {}
+        RebootReply::NoResponse => {
+            return Ok(ended(McuRebootOutcome::NoResponse, String::new(), None))
+        }
+        RebootReply::Unsupported(detail) => {
+            return Ok(ended(McuRebootOutcome::Unsupported, detail, None))
+        }
+        RebootReply::Refused(detail) => {
+            return Ok(ended(McuRebootOutcome::Refused, detail, None))
+        }
+    }
+    accepted();
+
+    Ok(match wait_for_return(state, target, watch).await {
+        Ok(device) => ended(McuRebootOutcome::Returned, String::new(), Some(device)),
+        Err(detail) => ended(McuRebootOutcome::NotReturned, detail, None),
+    })
+}
+
+/// PINGs a rebooting device until it answers or `watch` is over. The port is free between two
+/// PINGs, so the other devices' commands and polls go on.
+///
+/// The reboot is already accepted, so a dead link does not end the wait: it may be reconnected in
+/// time. `Err` carries the last such error, or nothing for plain silence.
+async fn wait_for_return(
+    state: &AppState,
+    target: u8,
+    watch: Duration,
+) -> Result<DeviceDto, String> {
+    let deadline = tokio::time::Instant::now() + watch;
+    let mut last_error = String::new();
+    loop {
+        tokio::time::sleep(REBOOT_PING_INTERVAL).await;
+        let pinged = match live_service(state).await {
+            Ok(mut service) => {
+                let pinged = service
+                    .scoped(CommScope::Reping)
+                    .ping_device(target)
+                    .await;
+                pinged.map_err(|err| note_link_error(state, &mut service, &err))
+            }
+            Err(err) => Err(err),
+        };
+        match pinged {
+            Ok(Some(device)) => {
+                let device = apply_manual_reply(state, device);
+                // The roster may never have shown it offline, and its RAM is gone either way.
+                crate::commands::date_override::note_device_online(state, target);
+                return Ok(device);
+            }
+            Ok(None) => last_error.clear(),
+            Err(err) => last_error = err,
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(last_error);
+        }
+    }
+}
+
 fn lock_state(guard: &RelayUnlockGuard, device_id: i32, now_ms: u64) -> RelayLockDto {
     RelayLockDto {
         is_unlocked: guard.is_unlocked(device_id, now_ms),
@@ -303,6 +487,102 @@ mod tests {
         let reply = device_error_clear_inner(&state, 1).await.unwrap().unwrap();
         assert_eq!(reply.name, "Head");
         assert!(state.device_roster.snapshot()[0].is_connected);
+    }
+
+    fn virtual_state(dir: &tempfile::TempDir) -> AppState {
+        let state = AppState::new(dir.path().into());
+        state.serial.lock().unwrap().virtual_mode = true;
+        state
+    }
+
+    #[tokio::test]
+    async fn a_locked_mcu_reboot_sends_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = virtual_state(&dir);
+
+        let result = reboot_mcu(&state, 1, Duration::ZERO, || panic!("nothing was sent"))
+            .await
+            .unwrap();
+
+        assert_eq!(result.outcome, McuRebootOutcome::Locked);
+        assert_eq!(result.error_detail, acc_protocol::relay::RELAY_NOT_UNLOCKED);
+        assert_eq!(state.lan_commands.stops(), 0);
+        assert!(state.traffic.serial.snapshot().is_empty());
+
+        // Broadcast and the host are no device, unlocked or not.
+        for id in [0, 255] {
+            relay_unlock(&state, id);
+            assert!(reboot_mcu(&state, id, Duration::ZERO, || ()).await.is_err());
+        }
+        assert!(state.traffic.serial.snapshot().is_empty());
+    }
+
+    /// The in-process fixture does not implement the opcode, which is what a board without it says.
+    #[tokio::test]
+    async fn an_unsupported_mcu_reboot_uses_up_the_unlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = virtual_state(&dir);
+        relay_unlock(&state, 1);
+        relay_unlock(&state, 2);
+
+        let result = reboot_mcu(&state, 1, Duration::ZERO, || panic!("it was refused"))
+            .await
+            .unwrap();
+
+        assert_eq!(result.outcome, McuRebootOutcome::Unsupported);
+        assert_eq!(result.error_detail, "Unsupported CMD 0x08 (Reboot).");
+        assert!(result.device.is_none() && !result.relay.is_unlocked);
+        assert!(relay_state(&state, 2).is_unlocked, "the lock is per device");
+
+        let again = reboot_mcu(&state, 1, Duration::ZERO, || ()).await.unwrap();
+        assert_eq!(again.outcome, McuRebootOutcome::Locked);
+    }
+
+    /// Two clicks while another command holds the port: one unlock is one request.
+    #[tokio::test]
+    async fn a_second_mcu_reboot_queued_behind_the_first_is_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = virtual_state(&dir);
+        relay_unlock(&state, 1);
+
+        let port = live_service(&state).await.unwrap();
+        let (first, second, ()) = tokio::join!(
+            reboot_mcu(&state, 1, Duration::ZERO, || ()),
+            reboot_mcu(&state, 1, Duration::ZERO, || ()),
+            async { drop(port) },
+        );
+
+        assert_eq!(first.unwrap().outcome, McuRebootOutcome::Unsupported);
+        assert_eq!(second.unwrap().outcome, McuRebootOutcome::Locked);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_return_watch_ends_with_the_pong_or_with_the_last_link_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = virtual_state(&dir);
+        state.device_roster.replace(vec![acc_core::Device::new(1)]);
+        let device = wait_for_return(&state, 1, REBOOT_WATCH).await.unwrap();
+        assert!(device.is_connected && state.device_roster.snapshot()[0].is_connected);
+
+        let unplugged = tempfile::tempdir().unwrap();
+        let unplugged = AppState::new(unplugged.path().into());
+        let started = tokio::time::Instant::now();
+        let error = wait_for_return(&unplugged, 1, REBOOT_WATCH).await.unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(started.elapsed(), REBOOT_WATCH);
+    }
+
+    #[test]
+    fn every_mcu_reboot_outcome_but_the_return_has_a_history_code() {
+        use McuRebootOutcome::*;
+        assert_eq!(Returned.error_code(), None);
+        let codes: std::collections::BTreeSet<_> =
+            [NotReturned, NoResponse, Unsupported, Refused, Locked]
+                .iter()
+                .map(|outcome| outcome.error_code().expect("not a success"))
+                .collect();
+        assert_eq!(codes.len(), 5);
+        assert_eq!(serde_json::to_string(&NotReturned).unwrap(), "\"notReturned\"");
     }
 
     /// The count has to move while the command is still queued: whatever holds the port reads it.

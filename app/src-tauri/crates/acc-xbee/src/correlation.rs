@@ -90,10 +90,12 @@ fn is_motion_file_command(cmd: u8) -> bool {
 /// [`ResponseCorrelator::take_cmd_error`].
 ///
 /// Deliberately a *different* set from the one [`done_timeout_ms`] gives the two-interval
-/// give-up: `CMD_GET_VERSION` folds a refusal but waits like any other query, because it does not
-/// retry on silence (`docs/link-recovery.md` §3).
+/// give-up: `CMD_GET_VERSION` and `CMD_REBOOT` fold a refusal but wait like any other query,
+/// because they do not retry on silence (`docs/link-recovery.md` §3).
 fn folds_cmd_error(cmd: u8) -> bool {
-    is_motion_file_command(cmd) || cmd == BinaryCommand::GetVersion.as_u8()
+    is_motion_file_command(cmd)
+        || cmd == BinaryCommand::GetVersion.as_u8()
+        || cmd == BinaryCommand::Reboot.as_u8()
 }
 
 /// `GetCmdFromPacket` — the command byte of a request packet, or

@@ -16,6 +16,7 @@ import { TONE, powerTone } from "@/lib/statusTone";
 import { troubleshootingForPowerMessage } from "@/manual/troubleshootingLinks";
 import { canSetPower, useDeviceDetailStore } from "@/stores/deviceDetailStore";
 import { DetailMessageText } from "../DetailMessageText";
+import { McuRebootPanel } from "./McuRebootPanel";
 import { Metrics } from "./Metrics";
 
 /**
@@ -211,6 +212,8 @@ export function PowerTab({ deviceId }: { deviceId: number }) {
               )}
             </p>
           )}
+
+          <McuRebootPanel deviceId={deviceId} />
 
           {/* ── 에러 상태 박스 ── */}
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-muted p-3">

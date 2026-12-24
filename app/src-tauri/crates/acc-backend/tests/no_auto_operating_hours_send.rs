@@ -876,7 +876,7 @@ const WATCHED: [&str; 8] = [
 /// `commands::ops` (the rules above already refuse it a way to name the module; only
 /// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
 /// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
-const CENSUS: [&str; 22] = [
+const CENSUS: [&str; 23] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
@@ -892,6 +892,9 @@ const CENSUS: [&str; 22] = [
     "src/commands/legacy_import.rs spawn_blocking x1",
     // The retry delay between attempts at one motion-file transfer command.
     "src/commands/motion_files.rs sleep x1",
+    // The gap between the PINGs that wait for a device whose MCU the operator just rebooted. Its
+    // PONG tells the date-override worker the device is online, as the poll does.
+    "src/commands/power.rs sleep x1",
     // The Server Monitor's traffic emit loop.
     "src/commands/server_monitor.rs interval x1",
     // `time_sync_now`: the one SNTP round trip the "지금 동기화" button asks for, on the blocking

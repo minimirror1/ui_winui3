@@ -260,6 +260,16 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         self.pending.clear();
     }
 
+    /// Forget the link state held for `source_address`: that radio's device said it is about to
+    /// reboot, so its message ids start over and its half-received messages never finish.
+    ///
+    /// `acc-link` infers a reboot from an id that jumps back, but not one shortly after another,
+    /// when the ids have hardly advanced.
+    pub fn forget_peer(&mut self, source_address: u64) {
+        self.sessions.forget_completed_from(source_address);
+        self.sessions.drop_rx_sessions_from(source_address);
+    }
+
     /// `SendMessageAsync` — fragment `data`, pace the fragments onto the air, then wait for the
     /// peer's DONE.
     ///

@@ -283,6 +283,11 @@ fn decode_response_payload(header: &ResponseHeader, payload: &[u8]) -> String {
     match header.command() {
         Some(BinaryCommand::Pong) => decode_pong(payload, header),
         Some(BinaryCommand::GetVersion) => decode_device_version(payload, header),
+        Some(BinaryCommand::Reboot) => decode_reboot(
+            payload,
+            response_header_lines(header),
+            "description=reboot accepted; the MCU resets after this ACK",
+        ),
         Some(BinaryCommand::SaveFile) => decode_path_payload(payload, header, "path"),
         Some(BinaryCommand::VerifyFile) => decode_verify(payload, header),
         Some(BinaryCommand::MotionCtrl) => decode_motion_ctrl(payload, header),
@@ -499,12 +504,28 @@ fn decode_request_payload(header: &RequestHeader, payload: &[u8]) -> String {
     match header.command() {
         Some(BinaryCommand::Ping) => decode_ping_request(payload, header),
         Some(BinaryCommand::PowerCtrl) => decode_power_ctrl_request(payload, header),
+        Some(BinaryCommand::Reboot) => decode_reboot(
+            payload,
+            request_header_lines(header),
+            "description=reset the device MCU (not the power relay)",
+        ),
         _ => {
             let mut lines = request_header_lines(header);
             lines.push(format!("raw={}", to_hex(payload)));
             join(&lines)
         }
     }
+}
+
+/// CMD_REBOOT, either way: neither the request nor its ACK carries a payload.
+fn decode_reboot(payload: &[u8], mut lines: Vec<String>, description: &str) -> String {
+    lines.push(if payload.is_empty() {
+        description.to_owned()
+    } else {
+        "payload_error=invalid REBOOT payload".to_owned()
+    });
+    lines.push(format!("raw={}", to_hex(payload)));
+    join(&lines)
 }
 
 fn decode_power_ctrl_request(payload: &[u8], header: &RequestHeader) -> String {

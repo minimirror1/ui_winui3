@@ -7,8 +7,8 @@ use crate::error::ProtocolError;
 use crate::motion::MAX_READ_CHUNK_BYTES;
 use crate::operating_hours::{encode_day_of_week, OperatingHoursSchedule};
 use crate::proto::{
-    BinaryCommand, BinaryMotionAction, BinaryPowerAction, PingTimePayload,
-    ResponseStatus, OPERATING_HOURS_PAYLOAD_SIZE, PING_TIME_FORMAT_LOCAL, PING_TIME_PAYLOAD_SIZE,
+    parse_unicast_device_id, BinaryCommand, BinaryMotionAction, BinaryPowerAction, InvalidDeviceId,
+    PingTimePayload, ResponseStatus, OPERATING_HOURS_PAYLOAD_SIZE, PING_TIME_FORMAT_LOCAL, PING_TIME_PAYLOAD_SIZE,
     REQUEST_HEADER_SIZE, UNSUPPORTED_PAYLOAD_SIZE,
 };
 use crate::wire::round_half_even;
@@ -98,6 +98,16 @@ pub fn encode_error_clear(src_id: u8, tar_id: u8) -> Vec<u8> {
 /// `ERR_INVALID_INPUT` 로 거절한다. See docs/device-version.md.
 pub fn encode_get_version(src_id: u8, tar_id: u8) -> Vec<u8> {
     build_request(src_id, tar_id, BinaryCommand::GetVersion, &[])
+}
+
+/// `0x08` CMD_REBOOT — 장치의 MCU(제어기 보드)를 다시 시작한다. payload 없음. 전원 릴레이를 껐다
+/// 켜는 것은 [`encode_power_ctrl`] 의 [`BinaryPowerAction::Reboot`] 이다.
+///
+/// 장치 하나만 받는다. 브로드캐스트(`0xFF`)와 호스트(`0`)는 인코딩하지 않으므로, 한 번에 모든
+/// 보드를 다시 시작하는 프레임은 만들 수 없다. See binary-protocol-spec.md §4.12.
+pub fn encode_reboot(src_id: u8, tar_id: u8) -> Result<Vec<u8>, InvalidDeviceId> {
+    let tar_id = parse_unicast_device_id(tar_id)?;
+    Ok(build_request(src_id, tar_id, BinaryCommand::Reboot, &[]))
 }
 
 /// `0xFD` CMD_UNSUPPORTED — "지원하지 않는 CMD" 응답 프레임 전체(7바이트). 장치 쪽(가상 장치,

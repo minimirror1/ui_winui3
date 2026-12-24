@@ -74,6 +74,10 @@ wire_enum! {
         // This is the contract STM32 should implement later for the version query; see
         // docs/device-version.md.
         GetVersion = 0x07,
+        // `0x08` is NOT in the current `stm32_xbee_com` firmware either. It resets the device's
+        // MCU (controller board); `PowerCtrl` with `BinaryPowerAction::Reboot` cycles the power
+        // relay instead. See binary-protocol-spec.md §4.12.
+        Reboot = 0x08,
         GetMotors = 0x10,
         GetMotorState = 0x11,
         GetFiles = 0x20,

@@ -1,13 +1,14 @@
 import {
   deviceErrorClear,
   devicePowerCtrl,
+  deviceRebootMcu,
   deviceRelayLock,
   deviceRelayUnlock,
 } from "@/ipc/device";
 import type { RelayLockDto } from "@/ipc/RelayLockDto";
 import { detailMessage as message, type DetailMessage } from "@/lib/detailMessage";
 import { canSetPower, capture, toMessage } from "./helpers";
-import type { DeviceDetailSlice, PowerSlice } from "./types";
+import type { DeviceDetailSlice, McuRebootState, PowerSlice } from "./types";
 
 /** `LockRelay()` — the locked state, which is also where every device starts. */
 const LOCKED_RELAY = {
@@ -18,6 +19,7 @@ const LOCKED_RELAY = {
 
 export const POWER_INITIAL = {
   powerStatusMessage: null as DetailMessage | null,
+  mcuReboot: null as McuRebootState | null,
   ...LOCKED_RELAY,
 };
 
@@ -111,6 +113,35 @@ export const createPowerSlice: DeviceDetailSlice<PowerSlice> = (set, get) => ({
       set({
         powerStatusMessage: message("DeviceDetail_Power_Failed", undefined, toMessage(err)),
       });
+    }
+  },
+
+  rebootMcu: async (deviceId) => {
+    const { isRelayUnlocked, mcuReboot } = get();
+    if (!isRelayUnlocked || (mcuReboot !== null && mcuReboot.step !== "done")) {
+      return;
+    }
+
+    const isCurrent = capture();
+    // 백엔드는 보내기 전에 유효창을 닫는다 — 해제 한 번에 재부팅 한 번. UI 도 바로 잠근다.
+    set({ ...LOCKED_RELAY, powerStatusMessage: null, mcuReboot: { step: "sending" } });
+    try {
+      const { outcome, errorDetail, device } = await deviceRebootMcu(deviceId);
+      if (!isCurrent()) return;
+      // `relay` 는 비추지 않는다: 기다리는 최대 30초 사이에 다시 푼 잠금은 그 자신의 응답이 이미 비췄다.
+      set({
+        ...(device ? { device } : {}),
+        mcuReboot: { step: "done", outcome, detail: errorDetail },
+      });
+    } catch (err) {
+      if (!isCurrent()) return;
+      set({ mcuReboot: { step: "done", outcome: "failed", detail: toMessage(err) } });
+    }
+  },
+
+  mcuRebootAccepted: () => {
+    if (get().mcuReboot?.step === "sending") {
+      set({ mcuReboot: { step: "waiting" } });
     }
   },
 

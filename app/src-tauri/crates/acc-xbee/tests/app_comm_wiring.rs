@@ -71,6 +71,8 @@ fn the_re_ping_after_a_command_is_a_reping() {
     assert!(power_ctrl.contains(".scoped(CommScope::Reping)\n        .ping_device(target)"));
     let error_clear = function(&power, "async fn device_error_clear_inner(");
     assert!(error_clear.contains(".scoped(CommScope::Reping)\n        .ping_device(target)"));
+    let reboot_watch = function(&power, "async fn wait_for_return(");
+    assert!(reboot_watch.contains(".scoped(CommScope::Reping)"));
 }
 
 #[test]
@@ -131,12 +133,20 @@ fn manual_commands_report_link_loss() {
         (&device, "pub(crate) async fn motion_control(", 2),
         (&power, "pub(crate) async fn power_ctrl(", 2),
         (&power, "async fn device_error_clear_inner(", 2),
+        (&power, "async fn reboot_mcu(", 1),
+        (&power, "async fn wait_for_return(", 1),
     ] {
         let body = function(file, signature);
-        let sent: usize = [".ping_device(", ".motion_ctrl(", ".power_ctrl(", ".error_clear("]
-            .iter()
-            .map(|call| body.matches(call).count())
-            .sum();
+        let sent: usize = [
+            ".ping_device(",
+            ".motion_ctrl(",
+            ".power_ctrl(",
+            ".error_clear(",
+            ".reboot_mcu(",
+        ]
+        .iter()
+        .map(|call| body.matches(call).count())
+        .sum();
         assert_eq!(sent, calls, "`{signature}`: port calls");
         assert_eq!(
             body.matches("note_link_error(").count(),

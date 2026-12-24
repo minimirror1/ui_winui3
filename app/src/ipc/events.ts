@@ -11,6 +11,8 @@ export const DEVICE_SCAN_PROGRESS_EVENT = "device://scan-progress";
 export const DEVICE_SCAN_LOG_EVENT = "device://scan-log";
 /** Emitted by the device-status polling loop (Phase 15) — see `useDeviceStatusEvents`. */
 export const DEVICE_STATUS_CHANGED_EVENT = "device://status-changed";
+/** The device ACKed CMD_REBOOT; the payload is its id — see `McuRebootPanel`. */
+export const DEVICE_REBOOT_ACCEPTED_EVENT = "device://reboot-accepted";
 /** Emitted by the motor-status polling loop (Phase 15) — see `useMotorPolling`. */
 export const DEVICE_MOTOR_STATE_EVENT = "device://motor-state";
 /** Emitted per device by `ops_send_to_device_range` — see `DevicePane`'s batch progress bar. */
