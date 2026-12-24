@@ -22,7 +22,7 @@ mod tests {
     use serialport::{SerialPort, TTYPort};
 
     use super::fake_board::FakeBoard;
-    use crate::commands::device::{discover_cabled_board, live_service};
+    use crate::commands::device::{discover_cabled_board, live_service, ping};
     use crate::commands::serial::{connect, disconnect, SerialConnectRequest};
     use crate::polling::check_board;
     use crate::state::AppState;
@@ -35,6 +35,8 @@ mod tests {
     struct Cable {
         path: String,
         powered: Arc<AtomicBool>,
+        /// Set to reset the board before it takes the next bytes.
+        reset: Arc<AtomicBool>,
         stop: Arc<AtomicBool>,
         thread: Option<JoinHandle<()>>,
     }
@@ -47,9 +49,10 @@ mod tests {
             drop(slave);
             master.set_timeout(Duration::from_millis(5)).unwrap();
             let powered = Arc::new(AtomicBool::new(true));
+            let reset = Arc::new(AtomicBool::new(false));
             let stop = Arc::new(AtomicBool::new(false));
             let thread = std::thread::spawn({
-                let (powered, stop) = (powered.clone(), stop.clone());
+                let (powered, reset, stop) = (powered.clone(), reset.clone(), stop.clone());
                 move || {
                     let mut board = FakeBoard::new(BOARD_ID);
                     let mut buf = [0u8; 256];
@@ -58,6 +61,9 @@ mod tests {
                             std::thread::sleep(Duration::from_millis(1));
                             continue;
                         };
+                        if reset.swap(false, Ordering::Relaxed) {
+                            board = FakeBoard::new(BOARD_ID);
+                        }
                         if powered.load(Ordering::Relaxed) {
                             let reply = board.feed(&buf[..count]);
                             let _ = master.write_all(&reply);
@@ -68,6 +74,7 @@ mod tests {
             Self {
                 path,
                 powered,
+                reset,
                 stop,
                 thread: Some(thread),
             }
@@ -145,6 +152,27 @@ mod tests {
         let status = disconnect(&state).await.unwrap();
         assert_eq!(status.board_responding, None);
         assert!(check_board(&state, &mut misses).await.is_none());
+    }
+
+    /// Too quick for the board check to notice: nothing but the reset board's first reply says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_board_reset_before_it_is_missed_answers_the_next_ping() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let state = AppState::new(dir.path().to_path_buf());
+        let cable = Cable::new();
+        connect(&state, request(&cable.path, LinkKind::Direct))
+            .await
+            .expect("the pty opens");
+        for _ in 0..4 {
+            assert!(ping(&state, BOARD_ID.into()).await.unwrap().is_some());
+        }
+
+        cable.reset.store(true, Ordering::Relaxed);
+
+        assert!(ping(&state, BOARD_ID.into()).await.unwrap().is_some());
+        let status = check_board(&state, &mut 0).await.expect("a direct cable");
+        assert_eq!(status.board_responding, Some(true));
+        disconnect(&state).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]

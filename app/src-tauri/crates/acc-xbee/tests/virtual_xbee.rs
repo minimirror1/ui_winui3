@@ -10,11 +10,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use acc_core::traffic::{TrafficDirection, TrafficTap};
+use acc_link::{FragmentTransmitter, SessionManager};
 use acc_protocol::{BinaryCommand, BinaryMotionAction};
 use acc_xbee::builder::build_frame;
 use acc_xbee::frame::{frame_type, FramePayload, BROADCAST_ADDRESS_64};
 use acc_xbee::parser::{FrameParser, ParseEvent};
 use acc_xbee::port::SerialLink;
+use acc_xbee::service::ServiceEvent;
 use acc_xbee::virtual_xbee::RESYNC_BYTES;
 use acc_xbee::{
     is_link_lost, SerialConfig, SerialError, SerialService, SystemClock, VirtualXBeeLink,
@@ -542,6 +544,97 @@ async fn a_silent_board_answers_nothing_while_the_port_stays_up() {
     // Powered up again, it is found on the same open port.
     cable.wire().board = Some(FakeBoard::new(3));
     assert_eq!(service.discover_device().await.unwrap().unwrap().id, 3);
+}
+
+// ── what is remembered of the board's replies ──────────────────────────
+
+/// A reset board numbers its messages from 1 again, and its PONG is the same bytes as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reset_board_is_heard_on_the_first_ping() {
+    let cable = Cable::with_board(12);
+    let mut service = service(cable.clone());
+
+    // Few messages and many: the reused ids are recent ones, or far behind.
+    for earlier in [1, 4, 40] {
+        cable.wire().board = Some(FakeBoard::new(12));
+        for _ in 0..earlier {
+            assert!(service.ping_device(12).await.unwrap().is_some());
+        }
+        cable.wire().board = Some(FakeBoard::new(12));
+
+        let answered = service.ping_device(12).await.unwrap().is_some();
+        assert!(answered, "reset after {earlier} messages");
+    }
+}
+
+/// The fragments of the board's first message.
+fn board_message(data: &[u8]) -> Vec<Vec<u8>> {
+    FragmentTransmitter::new()
+        .begin_send(&mut SessionManager::new(), data, 0)
+        .expect("a test message fits")
+        .fragments
+}
+
+fn board_says(cable: &Cable, fragments: &[Vec<u8>]) {
+    for fragment in fragments {
+        cable.arrives(&tx_request(0, HOST64, fragment));
+    }
+}
+
+type CabledXbee = XBeeService<VirtualXBeeLink<Cable>, SystemClock>;
+
+/// Reads everything the board has sent and counts the messages delivered.
+fn delivered(service: &mut CabledXbee) -> usize {
+    let mut count = 0;
+    loop {
+        let events = service.pump().expect("the port works");
+        count += events
+            .iter()
+            .filter(|event| matches!(event, ServiceEvent::MessageReceived { .. }))
+            .count();
+        if service.link().inner().wire().incoming.is_empty() {
+            return count;
+        }
+    }
+}
+
+/// A request nothing answers.
+fn request(service: &mut CabledXbee) {
+    let sent = service.send_message(b"PING", BROADCAST_ADDRESS_64, 20, 10);
+    assert!(!sent.expect("the port works"), "no DONE");
+}
+
+#[test]
+fn a_late_retransmission_on_the_cable_is_not_delivered_twice() {
+    let cable = Cable::default();
+    let mut service = XBeeService::new(link_over(&cable), SystemClock::new());
+    let reply = board_message(&[0x5A; 70]);
+    board_says(&cable, &reply);
+    assert_eq!(delivered(&mut service), 1);
+
+    // Sent again for a NACK, and read before the next request: a duplicate.
+    board_says(&cable, &reply[1..]);
+    assert_eq!(delivered(&mut service), 0);
+    assert_eq!(service.session_counts(), (0, 0));
+
+    // Still on its way when the next request has gone out: part of a message, never all of it.
+    request(&mut service);
+    board_says(&cable, &reply[1..]);
+    assert_eq!(delivered(&mut service), 0);
+}
+
+#[test]
+fn a_request_on_the_cable_keeps_a_half_received_reply() {
+    let cable = Cable::default();
+    let mut service = XBeeService::new(link_over(&cable), SystemClock::new());
+    let reply = board_message(&[0x5A; 70]);
+    board_says(&cable, &reply[..1]);
+    assert_eq!(delivered(&mut service), 0);
+
+    request(&mut service);
+    board_says(&cable, &reply[1..]);
+
+    assert_eq!(delivered(&mut service), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

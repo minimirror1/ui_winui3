@@ -41,6 +41,7 @@ use crate::frame::BROADCAST_ADDRESS_64;
 use crate::parser::ParseError;
 use crate::port::{SerialLink, SerialPortLink};
 use crate::transport::{XBeeTransport, AT_COMMAND_TIMEOUT_MS};
+use crate::virtual_xbee::BOARD64;
 
 /// What a [`XBeeService::pump`] pass observed, in the order C# raises the matching events.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -451,6 +452,13 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         if let Some(peer) = target.and_then(|target| self.peers.get_mut(&target)) {
             peer.heard = false;
         }
+        // A reset board numbers its messages from 1 again, often repeating ids and bytes, which
+        // over a direct cable must not pass for replays: the firmware never sends a whole message
+        // twice, so only NACKed fragments can come late, and those never make up all of one. What
+        // had already arrived was read against the old memory (`discard_stale_messages`). No
+        // radio has this address, so radios keep theirs.
+        self.sessions.forget_completed_from(BOARD64);
+
         let msg_id = plan.msg_id;
         let deadline = start.saturating_add(timeout_ms);
         let acknowledged = self.send_plan(&plan, dest_address64, deadline, done_timeout_ms, reply);

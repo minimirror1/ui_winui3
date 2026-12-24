@@ -312,6 +312,39 @@ fn an_incoming_message_is_reassembled_acknowledged_and_reported() {
     assert_eq!(service.session_counts(), (0, 0));
 }
 
+/// Only the direct cable forgets what it delivered when it sends the next request
+/// (`virtual_xbee.rs`). Over radio a replay stays one.
+#[test]
+fn a_radios_message_replayed_after_the_next_request_is_still_dropped() {
+    let clock = ManualClock::new();
+    let message = vec![0x5Au8; 70];
+    let answer = |request_id| {
+        fragments_of(&message)
+            .iter()
+            .map(|fragment| (0u64, rx_packet_frame(fragment, PEER_ADDRESS)))
+            .chain([(0, done_frame(request_id))])
+            .collect::<Vec<_>>()
+    };
+    let link = ScriptedLink::replying(clock.clone(), [answer(1), answer(2)]);
+    let mut service = XBeeService::new(link, clock.clone());
+
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        assert!(service
+            .send_message(b"PING", BROADCAST_ADDRESS_64, BUDGET_MS, NON_MOTION_DONE_MS)
+            .expect("no serial error"));
+        events.extend(pump_all(&mut service, 6));
+    }
+
+    let delivered = events
+        .iter()
+        .filter(|event| matches!(event, ServiceEvent::MessageReceived { .. }))
+        .count();
+    assert_eq!(delivered, 1);
+    assert_eq!(service.messages_completed(), 1);
+    assert_eq!(service.session_counts(), (0, 0));
+}
+
 #[test]
 fn two_peers_using_the_same_msg_id_are_reassembled_and_acknowledged_separately() {
     const OTHER_PEER: u64 = 0x0013_A200_41B2_0001;
