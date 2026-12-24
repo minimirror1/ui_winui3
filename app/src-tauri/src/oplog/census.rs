@@ -69,6 +69,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("device_error_clear", Class::Logged),
     ("device_power_ctrl", Class::Logged),
     ("device_reboot_mcu", Class::Logged),
+    ("device_compliance_run", Class::Logged),
     ("device_relay_lock", Class::Logged),
     ("device_relay_unlock", Class::Logged),
     ("saved_devices_save", Class::Logged),
@@ -155,6 +156,7 @@ const COMMANDS: &[(&str, Class)] = &[
     ("updater_status", Class::ReadOnly),
     ("app_frontend_ready", Class::Internal),
     ("backend_connection_test_cancel", Class::Internal),
+    ("device_compliance_cancel", Class::Internal),
     ("device_motor_polling_ensure", Class::Internal),
     ("device_motor_polling_stop", Class::Internal),
     ("saved_devices_open_file", Class::Internal),
@@ -260,6 +262,10 @@ const SOURCES: &[(&str, &str)] = &[
     (
         "commands/connection_test.rs",
         include_str!("../commands/connection_test.rs"),
+    ),
+    (
+        "commands/compliance.rs",
+        include_str!("../commands/compliance.rs"),
     ),
     (
         "commands/date_override/mod.rs",
@@ -643,6 +649,7 @@ fn recording_is_only_called_from_the_outer_layers() {
     let expected: BTreeSet<&str> = [
         "background.rs",
         "commands/backend.rs",
+        "commands/compliance.rs",
         "commands/connection_test.rs",
         "commands/date_override/job.rs",
         "commands/date_override/mod.rs",

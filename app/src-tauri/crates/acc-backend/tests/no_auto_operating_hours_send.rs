@@ -59,6 +59,12 @@ const DATE_OVERRIDE_WORKER: &str = "crates/acc-backend/src/date_override.rs";
 const DATE_OVERRIDE_MODEL: &str = "crates/acc-core/src/date_override/model.rs";
 const SERIALIZER: &str = "crates/acc-protocol/src/serializer.rs";
 const VIRTUAL_DEVICE: &str = "crates/acc-core/src/virtual_device.rs";
+/// Device Detail 점검's firmware compliance test: the one other place a schedule may be sent from —
+/// only the one it has just read from that device, and only when the operator ticked the write test
+/// (see [`compliance_findings`]).
+const COMPLIANCE: &str = "src/commands/compliance.rs";
+/// Its command catalogue: names every opcode and sends nothing.
+const COMPLIANCE_MODEL: &str = "crates/acc-protocol/src/compliance/mod.rs";
 
 /// `app/src-tauri`, the Cargo workspace root.
 fn tauri_dir() -> PathBuf {
@@ -336,6 +342,65 @@ fn split_handler_list(lib: &str) -> (String, String) {
     )
 }
 
+/// Who names what on the compliance test's one path to a SET_OPERATE_TIME write, each step named
+/// once, by one function of [`COMPLIANCE`].
+const COMPLIANCE_CHAIN: [(&str, &str); 3] = [
+    ("SetOperateTime", "rewrite_schedule"),
+    ("rewrite_schedule", "write_test"),
+    ("write_test", "flow"),
+];
+
+/// Every way the compliance test could send a schedule without the operator asking for the write
+/// test. Empty means none. The module is named by no other app code, so only the frontend's button
+/// starts a run; inside it the command byte is reached only down [`COMPLIANCE_CHAIN`], whose last
+/// step sits under `if write_restore`.
+fn compliance_findings(production: &[Source]) -> Vec<String> {
+    let mut findings = Vec::new();
+    let code = without_test_blocks(&source(production, COMPLIANCE).bare);
+    let functions = functions_in(&code);
+    for (step, allowed) in COMPLIANCE_CHAIN {
+        let mut named = 0;
+        for at in identifier_offsets(&code, step) {
+            // A definition calls nothing.
+            if code[..at].trim_end().ends_with("fn") {
+                continue;
+            }
+            match enclosing(&functions, at) {
+                Some(function) if function == allowed => named += 1,
+                place => findings.push(format!(
+                    "{COMPLIANCE}: {} names `{step}` (allowed in: {allowed})",
+                    place.unwrap_or("code outside any function")
+                )),
+            }
+        }
+        if named != 1 {
+            findings.push(format!(
+                "{COMPLIANCE}: `{allowed}` names `{step}` {named} times, not once"
+            ));
+        }
+    }
+    let opted_in = code.find("if write_restore {").is_some_and(|at| {
+        let open = at + "if write_restore ".len();
+        code[open..block_end(&code, open)].contains("write_test(")
+    });
+    if !opted_in {
+        findings.push(format!(
+            "{COMPLIANCE}: `write_test` is not under `if write_restore`"
+        ));
+    }
+
+    for source in without_registration(production)
+        .iter()
+        .filter(|source| source.path.starts_with("src/") && source.path != COMPLIANCE)
+    {
+        let bare = without_test_blocks(&source.bare).replace("pub mod compliance;", "");
+        if !identifier_offsets(&bare, "compliance").is_empty() {
+            findings.push(format!("{} names the `compliance` module", source.path));
+        }
+    }
+    findings
+}
+
 /// The commands in a `generate_handler!` list, one per entry.
 fn registered_commands(list: &str) -> Vec<String> {
     list.split(',')
@@ -392,7 +457,13 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
             "BinaryCommand::SetOperateTime",
             // The encoder stamps the command byte; the virtual device *answers* SET_OPERATE_TIME,
             // it never originates one.
-            &[SERIALIZER, VIRTUAL_DEVICE, OPS][..],
+            &[
+                SERIALIZER,
+                VIRTUAL_DEVICE,
+                OPS,
+                COMPLIANCE,
+                COMPLIANCE_MODEL,
+            ][..],
             "names the SET_OPERATE_TIME command",
         ),
     ] {
@@ -400,6 +471,7 @@ fn unattended_send_findings(production: &[Source]) -> Vec<String> {
             findings.push(format!("{path} {what}"));
         }
     }
+    findings.extend(compliance_findings(production));
 
     // The write path inside `commands/ops.rs`, by name (`ops_send_to_device` also covers
     // `ops_send_to_device_range`, `send_schedule_to_device_range` its `_reporting` helper).
@@ -876,12 +948,15 @@ const WATCHED: [&str; 8] = [
 /// `commands::ops` (the rules above already refuse it a way to name the module; only
 /// `date_override/job.rs` may, inside `send_week`). The date-override worker is not in it because it
 /// is one of the supervisor's services — pinned below — and its timers are in `acc-backend`.
-const CENSUS: [&str; 23] = [
+const CENSUS: [&str; 24] = [
     // The `Spawner` adapters (two definitions, two `async_runtime::spawn` calls) and the hourly
     // SNTP clock loop with its blocking sync.
     "src/background.rs interval x1",
     "src/background.rs spawn x4",
     "src/background.rs spawn_blocking x1",
+    // The compliance test's pause between two groups of motor reads, inside a run the operator
+    // started. What it may write is pinned above ([`compliance_findings`]).
+    "src/commands/compliance.rs sleep x1",
     // The traffic flush loop and the demo-traffic loop.
     "src/commands/diagnostics.rs interval x1",
     "src/commands/diagnostics.rs sleep x2",
@@ -1708,4 +1783,60 @@ fn the_send_site_rule_names_the_function_a_send_was_added_to() {
         at_top_of(code, "send_one_device", cast)
     });
     assert_eq!(send_site_findings(&cast), Vec::<String>::new());
+}
+
+/// The compliance rules hold on the real sources, and fail when the write test is run without the
+/// opt-in, the command byte is used elsewhere, or other app code starts a run.
+#[test]
+fn the_compliance_rules_fail_on_a_send_outside_the_opt_in() {
+    let production = sources(false);
+    assert_eq!(compliance_findings(&production), Vec::<String>::new());
+
+    /// An edit of one file's code: the mutant.
+    type Edit = fn(&str) -> String;
+    let cases: [(&str, &str, Edit, &str); 4] = [
+        (
+            "the write test run whatever was ticked",
+            COMPLIANCE,
+            |code| at_top_of(code, "flow", "self.write_test(found).await?;"),
+            "`flow` names `write_test` 2 times",
+        ),
+        (
+            "the opt-in removed",
+            COMPLIANCE,
+            |code| replacing(code, "if write_restore {", "if true {"),
+            "is not under `if write_restore`",
+        ),
+        (
+            "a schedule sent from the read-only pass",
+            COMPLIANCE,
+            |code| {
+                at_top_of(
+                    code,
+                    "operate_time",
+                    "let _ = BinaryCommand::SetOperateTime;",
+                )
+            },
+            "operate_time names `SetOperateTime`",
+        ),
+        (
+            "background code starts a run",
+            "src/background.rs",
+            |code| {
+                before(
+                    code,
+                    "pub async fn run_network_time_loop",
+                    "fn mutant() { crate::commands::compliance::run(); }\n",
+                )
+            },
+            "src/background.rs names the `compliance` module",
+        ),
+    ];
+    for (name, path, edit, expected) in cases {
+        let findings = compliance_findings(&mutant(&production, path, edit));
+        assert!(
+            findings.iter().any(|finding| finding.contains(expected)),
+            "{name}: no finding says {expected} in {findings:#?}"
+        );
+    }
 }

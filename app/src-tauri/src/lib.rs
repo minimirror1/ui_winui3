@@ -172,6 +172,8 @@ pub fn run() {
             commands::backend::backend_update_store,
             commands::connection_test::backend_connection_test,
             commands::connection_test::backend_connection_test_cancel,
+            commands::compliance::device_compliance_cancel,
+            commands::compliance::device_compliance_run,
             commands::date_override::date_override_delete,
             commands::date_override::date_override_get_audit,
             commands::date_override::date_override_list,

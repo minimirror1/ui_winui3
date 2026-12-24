@@ -131,6 +131,7 @@ actions! {
     PowerOff => "power.off",
     PowerReboot => "power.reboot",
     DeviceReboot => "device.reboot",
+    DeviceComplianceTest => "device.compliance_test",
     RelayUnlock => "relay.unlock",
     RelayLock => "relay.lock",
     ErrorClear => "error.clear",
@@ -478,6 +479,11 @@ impl OpEntry {
             OpAction::RelayLock
         };
         Self::new(action, &[device])
+    }
+
+    #[must_use]
+    pub fn compliance_test(device: u8, write_restore: bool) -> Self {
+        Self::new(OpAction::DeviceComplianceTest, &[device]).param("write_restore", write_restore)
     }
 
     #[must_use]

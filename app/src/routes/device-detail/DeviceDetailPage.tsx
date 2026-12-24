@@ -2,6 +2,8 @@ import { useCallback, useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useDeviceDetailStore, type DetailMessage } from "@/stores/deviceDetailStore";
+import { useComplianceStore } from "@/stores/complianceStore";
+import { ComplianceSection } from "./compliance/ComplianceSection";
 import { deviceErrorDetail } from "@/ipc/backendErrors";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -87,8 +89,10 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
     };
   }, [deviceId]);
 
-  // `SetMotorsPollingAllowed` — only polls while this component has the Inspect tab mounted.
-  useMotorPolling(tab === "inspect" ? deviceId : null);
+  // `SetMotorsPollingAllowed` — only polls while this component has the Inspect tab mounted, and
+  // not while the compliance test is using the port.
+  const testing = useComplianceStore((state) => state.runningDeviceId !== null);
+  useMotorPolling(tab === "inspect" && !testing ? deviceId : null);
 
   // Asked once per device id, whatever tab is open — the header is always on screen. Not polled;
   // see `useDeviceVersion`.
@@ -162,6 +166,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: number }) {
           <MotorGrid deviceId={deviceId} />
           <DeviceInfoCard device={device} version={version} />
           <PingStatsCard deviceId={deviceId} device={device} />
+          <ComplianceSection deviceId={deviceId} />
           <Link to="/diagnostics/serial" className="text-xs underline">
             {t("DeviceDetail_OpenSerialMonitor")}
           </Link>

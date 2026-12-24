@@ -128,6 +128,8 @@ pub struct AppState {
     /// (`docs/server-connection-test-plan.md` §4.2). `None` means idle; a token — cancelled or not —
     /// means a run still owns the slot (`commands::connection_test::ConnectionTestSlot` clears it).
     pub connection_test_cancel: Mutex<Option<acc_backend::services::CancellationToken>>,
+    /// The same for the one `device_compliance_run` that may be in flight.
+    pub compliance_cancel: Mutex<Option<acc_backend::services::CancellationToken>>,
     /// `BackendDashboardSyncService.ReplaceDevices`'s list — what the 5-second log loop uploads,
     /// and (Phase 15) what the device-status polling loop pings and writes back onto. Written by
     /// `device_scan` (WinUI's `ReplaceDashboardDevices` does the same), read by both loops. Empty
@@ -262,6 +264,7 @@ impl AppState {
             },
             backend_traffic: Arc::new(BackendTrafficTap::new()),
             connection_test_cancel: Mutex::new(None),
+            compliance_cancel: Mutex::new(None),
             backend_services: Mutex::new(BackendServiceSupervisor::new(Arc::new(TauriSpawner))),
             device_roster: Arc::new(DeviceRoster::new()),
             lan_events: tokio::sync::broadcast::channel(256).0,

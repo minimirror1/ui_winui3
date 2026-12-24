@@ -139,6 +139,8 @@ const RULES: Rule[] = [
   // --- Formerly `RAW_ERROR_I18N_KEYS` in invoke.ts ---
   // commands/connection_test.rs
   { match: "Connection test already running.", describe: fixed("BackendTest_AlreadyRunning", "busy") },
+  // commands/compliance.rs
+  { match: "Compliance test already running.", describe: fixed("Compliance_AlreadyRunning", "busy") },
   // commands/ops.rs `INCOMPLETE_WEEK_ERROR`
   { match: "Operating hours must cover all seven days.", describe: fixed("OperatingHours_Error_IncompleteWeek", "invalidInput") },
   {

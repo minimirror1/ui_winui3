@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod compliance;
 pub mod crc32;
 pub mod deserializer;
 pub mod device_version;

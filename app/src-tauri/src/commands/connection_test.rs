@@ -252,11 +252,13 @@ fn apply_overrides(
 /// as "free" let a second run claim the slot, after which the first run's tail cleared the second
 /// run's token and its cancel became a no-op. RAII (as `TransferSlot` in `motion_files.rs`) so the
 /// slot is released on every exit, including a dropped future, and only by the run that owns it.
-struct ConnectionTestSlot<'a>(&'a Mutex<Option<CancellationToken>>);
+pub(crate) struct ConnectionTestSlot<'a>(&'a Mutex<Option<CancellationToken>>);
 
 impl<'a> ConnectionTestSlot<'a> {
     /// `None` when another run — cancelled or not — still holds the slot.
-    fn claim(slot: &'a Mutex<Option<CancellationToken>>) -> Option<(Self, CancellationToken)> {
+    pub(crate) fn claim(
+        slot: &'a Mutex<Option<CancellationToken>>,
+    ) -> Option<(Self, CancellationToken)> {
         let mut guard = slot.lock().expect("connection test cancel mutex poisoned");
         if guard.is_some() {
             return None;

@@ -25,6 +25,7 @@ use std::time::Instant;
 use acc_core::status;
 use acc_core::traffic::{TrafficDirection, TrafficTap};
 use acc_core::{Device, VirtualDeviceManager};
+use acc_protocol::compliance::ProbeOutcome;
 use acc_protocol::deserializer::{
     parse_error_response, parse_get_motors_response, parse_motor_state_response,
     parse_unsupported_response, try_parse_pong_response, try_parse_response_header,
@@ -670,6 +671,131 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         })
     }
 
+    /// One exchange for the firmware compliance test, told apart to the end: a reply (any frame,
+    /// a `CMD_ERROR` included, whatever the command), silence after delivery, not delivered, or a
+    /// port failure. Sent once, never retried.
+    ///
+    /// Takes the request frame as built, so the opcode may be one nothing defines. Unlike
+    /// [`SerialService::send_binary_query`] this does not go through the correlator's
+    /// pending set, so normal matching (`PING` never taking a `CMD_ERROR`) is left as it is.
+    pub async fn probe(&mut self, device_id: u8, packet: &[u8]) -> ProbeOutcome {
+        if !self.is_connected() {
+            self.log_not_connected(device_id, command_from_packet(packet));
+            return ProbeOutcome::NotConnected;
+        }
+
+        let _permit = self.gate.acquire(device_id).await;
+        run_blocking(|| {
+            let cmd = command_from_packet(packet);
+            self.record_tx(packet);
+            let started = self.clock.now_ms();
+            let outcome = if self.config.virtual_mode {
+                self.clock.sleep_ms(VIRTUAL_RESPONSE_DELAY_MS);
+                match self.virtual_devices.process_binary_command(packet) {
+                    Some(data) => {
+                        self.record_rx(&data);
+                        ProbeOutcome::Reply(data)
+                    }
+                    None => ProbeOutcome::NoAnswer,
+                }
+            } else {
+                self.probe_link(device_id, cmd, packet)
+                    .unwrap_or_else(|err| ProbeOutcome::PortError(err.to_string()))
+            };
+            self.log_probe(device_id, cmd, &outcome, started);
+            outcome
+        })
+    }
+
+    /// [`SerialService::probe`] over the port.
+    fn probe_link(
+        &mut self,
+        device_id: u8,
+        cmd: u8,
+        packet: &[u8],
+    ) -> Result<ProbeOutcome, SerialError> {
+        self.discard_stale_responses()?;
+        let unicast = prefers_unicast(cmd)
+            .then(|| self.xbee.unicast_address(device_id))
+            .flatten();
+        let key = ResponseKey::for_request(device_id, cmd);
+        let answers = |data: &[u8]| answers_probe(key, data);
+        let delivered = self.xbee.send_request(
+            packet,
+            unicast.unwrap_or(BROADCAST_ADDRESS_64),
+            session_timeout_ms(cmd),
+            done_timeout_ms(cmd).max(self.tuning.min_done_timeout_ms),
+            Reply {
+                opens: &answers,
+                answers: &answers,
+            },
+        )?;
+        let reply = if delivered {
+            self.await_probe_reply(key)?
+        } else {
+            None
+        };
+        if reply.is_none() {
+            // As in `exchange_locked`.
+            if unicast.is_some() && self.xbee.unicast_address(device_id).is_some() {
+                self.xbee.suspect_address(device_id);
+            } else {
+                self.xbee.broadcast_unanswered(device_id);
+            }
+        }
+        Ok(match reply {
+            Some(data) => ProbeOutcome::Reply(data),
+            None if delivered => ProbeOutcome::NoAnswer,
+            None => ProbeOutcome::NotDelivered,
+        })
+    }
+
+    /// The wait of [`SerialService::await_response`], for the first frame that answers `key`.
+    fn await_probe_reply(&mut self, key: ResponseKey) -> Result<Option<Vec<u8>>, SerialError> {
+        let response_timeout_ms = self.response_timeout_ms();
+        let mut deadline = SlidingDeadline::with_hard_cap(
+            self.clock.now_ms(),
+            response_timeout_ms,
+            session_timeout_ms(key.cmd).saturating_add(response_timeout_ms),
+        );
+        while !deadline.is_expired(self.clock.now_ms()) {
+            for event in self.xbee.pump()? {
+                match event {
+                    ServiceEvent::FragmentActivity { .. } => {
+                        deadline.on_fragment_activity(self.clock.now_ms());
+                    }
+                    ServiceEvent::MessageReceived { data, .. } => {
+                        if try_parse_response_header(&data).is_some() {
+                            self.record_rx(&data);
+                        }
+                        // The reply a command sent without waiting is still owed comes first.
+                        if self.correlator.settle_unawaited(&data) {
+                            continue;
+                        }
+                        if answers_probe(key, &data) {
+                            self.last_reply = Some(Instant::now());
+                            return Ok(Some(data));
+                        }
+                        log_unmatched_refusal(&data);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn log_probe(&self, device_id: u8, cmd: u8, outcome: &ProbeOutcome, started_ms: u64) {
+        let (outcome, error) = match outcome {
+            ProbeOutcome::Reply(data) => (response_outcome(data, self.config.virtual_mode), None),
+            ProbeOutcome::NoAnswer => (Outcome::NoResponse, None),
+            ProbeOutcome::NotDelivered => (Outcome::NotDelivered, None),
+            ProbeOutcome::NotConnected => (Outcome::NotConnected, None),
+            ProbeOutcome::PortError(error) => (Outcome::PortError, Some(error.as_str())),
+        };
+        self.log_exchange(device_id, cmd, outcome, started_ms, error);
+    }
+
     /// `BuildRequestPacket` — the four commands that need no caller-supplied payload.
     ///
     /// `None` where C# throws `ArgumentException`: any other command must be encoded by the
@@ -862,7 +988,10 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         started_ms: u64,
     ) {
         let (outcome, error) = match result {
-            Ok(Some(response)) => (response_outcome(response, self.config.virtual_mode), None),
+            Ok(Some(response)) => (
+                response_outcome(&response.data, self.config.virtual_mode),
+                None,
+            ),
             Ok(None) => (Outcome::NoResponse, None),
             Err(err) => (Outcome::PortError, Some(err.to_string())),
         };
@@ -948,6 +1077,22 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
     }
 }
 
+/// Whether `data` is the device's answer to the probe `key`: its own reply, a `CMD_UNSUPPORTED`
+/// naming its opcode, or a `CMD_ERROR`, which names none.
+fn answers_probe(key: ResponseKey, data: &[u8]) -> bool {
+    let Some(header) = try_parse_response_header(data) else {
+        return false;
+    };
+    header.src_id == key.device_id
+        && match parse_unsupported_response(data) {
+            Some(refused_cmd) => refused_cmd == key.cmd,
+            None => {
+                header.cmd == BinaryCommand::Error.as_u8()
+                    || ResponseKey::for_response(&header) == key
+            }
+        }
+}
+
 /// Logs a `CMD_UNSUPPORTED` frame that answered no query — a refused fire-and-forget command, or a
 /// refusal that came back after its query gave up. Any other unmatched frame is dropped as before.
 fn log_unmatched_refusal(data: &[u8]) {
@@ -965,11 +1110,11 @@ fn log_unmatched_refusal(data: &[u8]) {
 /// A header that does not parse cannot happen on the radio path (the correlator matched on it)
 /// and would be a bug in the virtual device; it is reported as status `0xFF` rather than as a
 /// success.
-fn response_outcome(response: &ReceivedResponse, is_virtual: bool) -> Outcome {
-    if parse_unsupported_response(&response.data).is_some() {
+fn response_outcome(response: &[u8], is_virtual: bool) -> Outcome {
+    if parse_unsupported_response(response).is_some() {
         return Outcome::UnsupportedCmd;
     }
-    match try_parse_response_header(&response.data) {
+    match try_parse_response_header(response) {
         Some(header) if header.status == ResponseStatus::Ok.as_u8() => {
             if is_virtual {
                 Outcome::Virtual

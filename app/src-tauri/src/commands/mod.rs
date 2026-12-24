@@ -3,6 +3,7 @@ use ts_rs::TS;
 
 pub(crate) mod app_clock;
 pub mod backend;
+pub mod compliance;
 pub mod connection_test;
 pub mod date_override;
 pub mod device;
