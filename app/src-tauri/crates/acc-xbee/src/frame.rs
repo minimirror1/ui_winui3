@@ -234,6 +234,14 @@ pub struct TxStatusFrame {
     pub discovery_status: u8,
 }
 
+impl TxStatusFrame {
+    /// Whether the module considers the frame delivered. For a broadcast that only means it was sent.
+    #[must_use]
+    pub const fn is_success(&self) -> bool {
+        self.delivery_status == DeliveryStatus::Success as u8
+    }
+}
+
 /// Parsed AT Command Response (0x88).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtCommandResponseFrame {

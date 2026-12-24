@@ -580,13 +580,13 @@ async fn ten_successful_write_chunks_write_nothing_at_info() {
     let clock = ManualClock::new();
     let path = "Motion/a.bin";
     // For the n-th request: the radio's DONE, then the device's ack for the chunk's offset.
-    let reads = (1..=10u16).flat_map(|n| {
-        [
+    let replies = (1..=10u16).map(|n| {
+        vec![
             (0, done_frame(n)),
             (0, chunk_ack(n, path, u32::from(n - 1) * 100)),
         ]
     });
-    let mut service = service_over(&clock, ScriptedLink::new(clock.clone(), reads));
+    let mut service = service_over(&clock, ScriptedLink::replying(clock.clone(), replies));
 
     let capture = Capture::info();
     for n in 0..10u32 {

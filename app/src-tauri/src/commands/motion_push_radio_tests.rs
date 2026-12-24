@@ -21,6 +21,7 @@ mod tests {
     use std::path::PathBuf;
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+    use acc_xbee::frame::BROADCAST_ADDRESS_64;
     use acc_xbee::port::SerialLink;
     use acc_xbee::serial::DEFAULT_RESPONSE_TIMEOUT_MS;
     use acc_xbee::{SerialConfig, SerialError, SerialPortLink, SerialService};
@@ -32,11 +33,11 @@ mod tests {
     use tauri::test::{mock_app, MockRuntime};
     use tauri::Listener;
 
-    use acc_link::FragmentHeader;
+    use acc_link::{FragmentHeader, FragmentType};
 
     use super::super::radio_support::{
-        dest64_from_tx_request, fragments_with_msg_id, rf_data_from_tx_request, ManualClock,
-        PeerLink,
+        dest64_from_tx_request, fragments_with_msg_id, rf_data_from_tx_request, rx_packet_frame,
+        ManualClock, PeerLink,
     };
     use super::super::*;
     use crate::commands::device::{AnyLink, AppClock};
@@ -46,8 +47,12 @@ mod tests {
 
     /// One byte at 115200 baud, 8N1, in nanoseconds.
     const BYTE_NS: u64 = 86_806;
-    /// How often VD's own loop wakes up when nothing arrives.
+    /// How often VD is stepped when nothing arrives. Its own loop wakes up every millisecond, but only
+    /// the TX Status of a unicast is worth stepping it that often for.
     const TICK_US: u64 = 5_000;
+    const FINE_TICK_US: u64 = 1_000;
+    /// How long after a unicast its TX Status may be expected.
+    const TX_STATUS_WINDOW_US: u64 = 40_000;
 
     fn vd_serve() -> Option<PathBuf> {
         let path = std::env::var_os("ACC_VD_SERVE").map(PathBuf::from);
@@ -93,7 +98,11 @@ mod tests {
         written: AtomicU64,
         /// Nothing the host sends gets out any more.
         dead: AtomicBool,
-        /// Send one `CMD_REBOOT` ahead of the next frame.
+        /// Where each fragment of a request went.
+        fragments: std::sync::Mutex<Vec<u64>>,
+        /// Frames for the host to hear next that VD did not send.
+        forged: std::sync::Mutex<Vec<Vec<u8>>>,
+        /// Have the device rebooted, by a `CMD_REBOOT` ahead of the next frame.
         reboot: AtomicBool,
     }
 
@@ -110,19 +119,27 @@ mod tests {
         host_line_free_us: u64,
         vd_line_free_us: u64,
         vd_now_us: u64,
+        fine_until_us: u64,
         tap: Arc<Tap>,
         _vd: Vd,
     }
 
     impl LockstepLink {
         fn start(vd_serve: &PathBuf, faults: &[String], clock: AppClock) -> Self {
-            Self::tapped(vd_serve, faults, clock, Arc::default())
+            Self::tapped(vd_serve, &[DEVICE], faults, clock, Arc::default())
         }
 
-        fn tapped(vd_serve: &PathBuf, faults: &[String], clock: AppClock, tap: Arc<Tap>) -> Self {
+        fn tapped(
+            vd_serve: &PathBuf,
+            devices: &[u8],
+            faults: &[String],
+            clock: AppClock,
+            tap: Arc<Tap>,
+        ) -> Self {
             let mut command = Command::new(vd_serve);
+            let devices: Vec<String> = devices.iter().map(u8::to_string).collect();
             command
-                .args(["--lockstep", "--devices", &DEVICE.to_string()])
+                .args(["--lockstep", "--devices", &devices.join(",")])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
@@ -139,6 +156,7 @@ mod tests {
                 incoming: VecDeque::new(),
                 host_line_free_us: 0,
                 vd_line_free_us: 0,
+                fine_until_us: 0,
                 tap,
                 _vd: vd,
             }
@@ -163,10 +181,21 @@ mod tests {
             }
         }
 
+        fn tick_us(&self) -> u64 {
+            if self.vd_now_us < self.fine_until_us {
+                FINE_TICK_US
+            } else {
+                TICK_US
+            }
+        }
+
         /// Lets VD live up to `until_us`.
         fn run_vd(&mut self, until_us: u64) {
+            for frame in std::mem::take(&mut *self.tap.forged.lock().unwrap()) {
+                self.incoming.push_front((0, frame));
+            }
             loop {
-                let tick = self.vd_now_us + TICK_US;
+                let tick = self.vd_now_us + self.tick_us();
                 match self.outgoing.front() {
                     Some((at, _)) if *at <= until_us && *at <= tick => {
                         let (at, bytes) = self.outgoing.pop_front().expect("just seen");
@@ -189,15 +218,27 @@ mod tests {
             let now = self.clock.now_us();
             self.host_line_free_us =
                 self.host_line_free_us.max(now) + data.len() as u64 * BYTE_NS / 1_000;
+            if let (Some(dest), Some(rf)) = (dest64_from_tx_request(data), rf_data_from_tx_request(data)) {
+                if dest != BROADCAST_ADDRESS_64 {
+                    self.fine_until_us = self.host_line_free_us + TX_STATUS_WINDOW_US;
+                }
+                if rf[1] == FragmentType::Data as u8 {
+                    self.tap.fragments.lock().unwrap().push(dest);
+                }
+            }
             self.tap.written.fetch_add(data.len() as u64, Ordering::Relaxed);
             if self.tap.reboot.load(Ordering::Relaxed) {
                 if let Some(address) = dest64_from_tx_request(data) {
                     self.tap.reboot.store(false, Ordering::Relaxed);
                     let request = encode_reboot(HOST_ID, DEVICE).expect("one device");
-                    for fragment in fragments_with_msg_id(&request, 60_000) {
+                    let [fragment] = &fragments_with_msg_id(&request, 60_000)[..] else {
+                        panic!("a reboot fits one fragment");
+                    };
+                    // A poor link loses some of them; the board is deaf to those after the first.
+                    for _ in 0..6 {
                         let frame = FrameBuilder::new().build_tx_request(&TxRequestFrame {
                             dest_address64: address,
-                            rf_data: fragment,
+                            rf_data: fragment.clone(),
                             ..TxRequestFrame::default()
                         });
                         self.outgoing
@@ -214,7 +255,7 @@ mod tests {
         }
 
         fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, SerialError> {
-            for wait in [0, TICK_US] {
+            for wait in [0, self.tick_us()] {
                 self.clock.sleep_us(wait);
                 let now = self.clock.now_us();
                 self.run_vd(now);
@@ -572,9 +613,13 @@ mod tests {
                 "" => Vec::new(),
                 rf => vec![format!("rf={rf},seed:{seed}")],
             };
+            Self::with(vd, &[DEVICE], &faults).await
+        }
+
+        async fn with(vd: &PathBuf, devices: &[u8], faults: &[String]) -> Self {
             let clock = AppClock::new_virtual();
             let tap = Arc::<Tap>::default();
-            let link = LockstepLink::tapped(vd, &faults, clock.clone(), Arc::clone(&tap));
+            let link = LockstepLink::tapped(vd, devices, faults, clock.clone(), Arc::clone(&tap));
             let dir = tempfile::tempdir().expect("a temp dir");
             let state = Arc::new(AppState::new(dir.path().to_path_buf()));
             let service = SerialService::new(
@@ -619,6 +664,29 @@ mod tests {
             }
         }
 
+        /// Has ACC take `address` for the device's: an answer of the device comes from there.
+        async fn believe(&self, address: u64) {
+            let answer = [DEVICE, HOST_ID, BinaryCommand::Pong.as_u8(), 0, 0, 0];
+            let fragments = fragments_with_msg_id(&answer, 40_000);
+            let frame = rx_packet_frame(&fragments[0], address);
+            self.tap.forged.lock().unwrap().push(frame);
+            let mut service = live_service(&self.state).await.expect("connected");
+            service.xbee_mut().discard_stale_messages().expect("the port works");
+            assert_eq!(Some(address), service.xbee().unicast_address(DEVICE));
+        }
+
+        /// Where the fragments sent since the last call went, as runs of one address.
+        fn went_to(&self) -> Vec<(u64, usize)> {
+            let mut runs: Vec<(u64, usize)> = Vec::new();
+            for dest in std::mem::take(&mut *self.tap.fragments.lock().unwrap()) {
+                match runs.last_mut() {
+                    Some((last, count)) if *last == dest => *count += 1,
+                    _ => runs.push((dest, 1)),
+                }
+            }
+            runs
+        }
+
         /// Pushes until the device has `at` bytes, then does `cut`. The link works again afterwards.
         async fn cut_push(&self, bytes: &[u8], at: usize, cut: Cut) -> MotionPushDto {
             let (state, tap) = (Arc::clone(&self.state), Arc::clone(&self.tap));
@@ -652,7 +720,8 @@ mod tests {
                 let request = encode_read_file_chunk(HOST_ID, DEVICE, path, offset, PIECE);
                 let answer = service
                     .send_binary_query_accepting(DEVICE, BinaryCommand::ReadFileChunk, &request, |frame| {
-                        is_fresh_motion_answer(BinaryCommand::ReadFileChunk, Some(offset), frame)
+                        // Exactly this piece: the pull before may still have an answer on its way.
+                        echoed_key(BinaryCommand::ReadFileChunk, frame).is_none_or(|echoed| echoed == offset)
                     })
                     .await
                     .expect("the port works");
@@ -806,6 +875,143 @@ mod tests {
             let gone = choice(&site.push(PATH, &edited, RESUME).await.dto);
             assert_eq!(MotionPushChoiceState::NothingHeld, gone.state);
             assert_eq!((0, 9_000), (gone.held_bytes, gone.total_bytes));
+        });
+    }
+
+    // ── unicast, and what it falls back to ──────────────────────────
+
+    /// VD's address for a device: `vd_core::device_address64`.
+    fn address_of(device: u8) -> u64 {
+        0x0013_A200_5644_0000 | u64::from(device)
+    }
+
+    /// 64 KB as unicasts paced by the TX Status, and with the module's reports withheld, which leaves
+    /// the fixed pauses that every push had before.
+    #[test]
+    fn a_push_paced_by_the_radio_beats_the_fixed_pauses_and_does_without_reports() {
+        let Some(vd) = vd_serve() else { return };
+        let bytes = show(65_536);
+        for profile in PushProfile::all() {
+            let push = |faults: Vec<String>| {
+                let (vd, bytes) = (&vd, &bytes);
+                let mut ms = 0;
+                virtually(async {
+                    let site = Site { profile, ..Site::with(vd, &[DEVICE], &faults).await };
+                    let started = site.clock.now_us();
+                    let pushed = site.push(PATH, bytes, None).await;
+                    ms = (site.clock.now_us() - started) / 1_000;
+                    assert!(pushed.dto.success, "{:?}", pushed.dto);
+                    assert_eq!(crc32_iso_hdlc(bytes), pushed.dto.device_crc32);
+                    // Until the device has answered once its address is not known.
+                    let [(first, 2), (rest, _)] = site.went_to()[..] else {
+                        panic!("one broadcast, then unicasts");
+                    };
+                    assert_eq!((BROADCAST_ADDRESS_64, address_of(DEVICE)), (first, rest));
+                });
+                ms
+            };
+            let (reported, silent) = (push(Vec::new()), push(vec!["tx-status=off".to_owned()]));
+            let estimate =
+                estimate_push(&profile, bytes.len(), PATH.len(), DEFAULT_RESPONSE_TIMEOUT_MS, 0.0);
+            eprintln!(
+                "64 KB, level {}: {reported} ms on TX Status (estimate {}), {silent} ms without",
+                profile.level, estimate.duration_ms
+            );
+            assert!(reported * 100 < silent * 85, "level {}", profile.level);
+            let ratio = reported as f64 / estimate.duration_ms as f64;
+            assert!((0.95..1.05).contains(&ratio), "level {}: {ratio}", profile.level);
+            // What the push took before it waited for reports, measured on the engine of then.
+            let before = [78_000, 79_100, 91_900, 118_700, 155_400][usize::from(profile.level) - 1];
+            assert!(silent < before * 101 / 100, "level {}: {silent} ms", profile.level);
+        }
+    }
+
+    /// The address ACC knows is of a radio that is gone, or of another device's. The first command
+    /// finds out without failing, and everything after it goes to the right radio.
+    #[test]
+    fn a_push_to_a_stale_address_finds_the_device_and_stores_the_file() {
+        let Some(vd) = vd_serve() else { return };
+        let bytes = show(20_000);
+        const OTHER: u8 = 1;
+        let gone = 0x0013_A200_DEAD_BEEF;
+        for (stale, rf) in [
+            (gone, ""),
+            (address_of(OTHER), ""),
+            (gone, POOR.rf),
+            (address_of(OTHER), POOR.rf),
+        ] {
+            virtually(async {
+                let faults = match rf {
+                    "" => Vec::new(),
+                    rf => vec![format!("rf={rf},seed:3")],
+                };
+                let site = Site::with(&vd, &[OTHER, DEVICE], &faults).await;
+                site.believe(stale).await;
+                let started = site.clock.now_us();
+                let pushed = site.push(PATH, &bytes, None).await;
+                let ms = (site.clock.now_us() - started) / 1_000;
+                let went = site.went_to();
+                eprintln!("stale {stale:016X} over '{rf}': {ms} ms, {:?}", &went[..went.len().min(4)]);
+                assert!(pushed.dto.success, "{:?}", pushed.dto);
+                assert_eq!(crc32_iso_hdlc(&bytes), pushed.dto.device_crc32);
+                assert_eq!([(stale, 2), (BROADCAST_ADDRESS_64, 2)], went[..2]);
+                if rf.is_empty() {
+                    assert_eq!((3, address_of(DEVICE)), (went.len(), went[2].0));
+                }
+                // On a poor link the other device may still get a repair it asks for, until the right
+                // one's first answer arrives.
+                let to_stale: usize =
+                    went.iter().filter(|(dest, _)| *dest == stale).map(|(_, count)| count).sum();
+                assert!(to_stale < 20, "{to_stale}");
+
+                assert_eq!(bytes, site.pull(PATH).await);
+                site.went_to();
+                assert!(site.push("Motion/b.bin", &bytes, None).await.dto.success);
+                if rf.is_empty() {
+                    assert_eq!(1, site.went_to().len(), "the next push is unicast throughout");
+                }
+            });
+        }
+    }
+
+    /// The same poor air, with a module that repeats an unacknowledged unicast ten times (`RR`'s
+    /// default): what is left for ACC to repair is next to nothing.
+    #[test]
+    fn the_radios_own_retries_carry_a_push_over_poor_air() {
+        let Some(vd) = vd_serve() else { return };
+        const RETRYING: Air = Air {
+            name: "poor, RR",
+            rf: "loss:200,corrupt:10,truncate:5,cca:20,jitter:40,mac:10",
+        };
+        for level in [1, 2] {
+            let plain = simulate(&vd, POOR, level, 32_768, 0..8);
+            let retrying = simulate(&vd, RETRYING, level, 32_768, 0..8);
+            eprintln!("{}", summary(POOR, level, 32_768, &plain));
+            eprintln!("{}", summary(RETRYING, level, 32_768, &retrying));
+            let resent = |runs: &[Run]| runs.iter().map(|run| run.nacked_fragments).sum::<u32>();
+            assert_eq!(8, successes(&retrying), "level {level}");
+            // Damaged and cut frames are not repeated by the radio.
+            assert!(resent(&retrying) * 2 < resent(&plain), "level {level}");
+        }
+    }
+
+    /// Resuming is a unicast like the rest of a push, and so are the chunks after it.
+    #[test]
+    fn a_push_is_resumed_over_unicasts() {
+        let Some(vd) = vd_serve() else { return };
+        let bytes = show(40_000);
+        virtually(async {
+            let site = Site::new(&vd, CLEAN, 0).await;
+            let ended = site.cut_push(&bytes, 20_000, Cut::Cancel).await;
+            assert_eq!(Some("pushPartialKept"), ended.outcome.as_deref());
+            site.went_to();
+            let rest = site.push(PATH, &bytes, RESUME).await;
+            assert!(rest.dto.success, "{:?}", rest.dto);
+            assert!(rest.resumed_from >= 20_000);
+            assert_eq!(crc32_iso_hdlc(&bytes), rest.dto.device_crc32);
+            let went = site.went_to();
+            assert_eq!([address_of(DEVICE)], went.iter().map(|run| run.0).collect::<Vec<_>>()[..]);
+            assert_eq!(bytes, site.pull(PATH).await);
         });
     }
 

@@ -87,6 +87,25 @@ fn is_motion_file_command(cmd: u8) -> bool {
     )
 }
 
+/// Whether a request is sent to the device's own radio when its address is known, rather than
+/// broadcast: the four motion file writes, `0x26`-`0x29`.
+///
+/// They are the only requests long enough for their fragments' pacing to matter, and each is safe to
+/// send again (`docs/motion-file-transfer.md` §8), which the broadcast after an unanswered unicast
+/// relies on. Everything else is a few fragments and stays a broadcast.
+#[must_use]
+pub fn prefers_unicast(cmd: u8) -> bool {
+    matches!(
+        BinaryCommand::from_u8(cmd),
+        Some(
+            BinaryCommand::WriteFileBegin
+                | BinaryCommand::WriteFileChunk
+                | BinaryCommand::WriteFileCommit
+                | BinaryCommand::WriteFileResume
+        )
+    )
+}
+
 /// The commands a `CMD_ERROR` (`0xFF`) frame may complete — see
 /// [`ResponseCorrelator::take_cmd_error`].
 ///

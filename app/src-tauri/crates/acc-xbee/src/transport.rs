@@ -11,13 +11,11 @@ use std::time::{Duration, Instant};
 
 use acc_core::traffic::{TrafficDirection, TrafficTap};
 
+use crate::clock::Clock;
 use crate::device::{at_register_u32, DeviceEvent, XBeeDevice};
 use crate::error::SerialError;
 use crate::frame::{AtCommandResponseFrame, TxStatusFrame};
 use crate::port::{SerialLink, READ_CHUNK_SIZE};
-
-/// `SendDataAsync`'s default `timeoutMs`.
-pub const TX_STATUS_TIMEOUT_MS: u64 = 5_000;
 
 /// `SendAtCommandAsync`'s default `timeoutMs`.
 pub const AT_COMMAND_TIMEOUT_MS: u64 = 2_000;
@@ -100,24 +98,62 @@ impl<L: SerialLink> XBeeTransport<L> {
         Ok(built.frame_id)
     }
 
-    /// `SendDataAsync` — write a TX Request and pump the port until its TX Status arrives.
-    /// `Ok(None)` is the C# timeout result.
-    pub fn send_data(
+    /// [`XBeeTransport::send_data_no_wait`], except that the TX Status is still expected, until
+    /// [`XBeeTransport::forget_tx_statuses`], and [`XBeeTransport::poll`] returns it.
+    pub fn send_data_unawaited(
         &mut self,
         dest_address64: u64,
         data: &[u8],
-        timeout: Duration,
+    ) -> Result<(), SerialError> {
+        let built = self.device.begin_send_data(dest_address64, data);
+        self.write(&built.bytes)
+    }
+
+    /// `SendDataAsync` — write a TX Request and pump the port until its TX Status arrives.
+    /// `Ok(None)` is the C# timeout result.
+    ///
+    /// Unlike C#, a status that misses the timeout is still expected afterwards, until
+    /// [`XBeeTransport::forget_tx_statuses`]. If it reports a failure, the send it arrives during
+    /// returns it at once, under the frame id it came with; a late success says nothing about the
+    /// frame being waited for and is left for the next [`XBeeTransport::poll`].
+    pub fn send_data<C: Clock>(
+        &mut self,
+        dest_address64: u64,
+        data: &[u8],
+        timeout_ms: u64,
+        clock: &C,
     ) -> Result<Option<TxStatusFrame>, SerialError> {
         let built = self.device.begin_send_data(dest_address64, data);
         let frame_id = built.frame_id;
+        self.write(&built.bytes)?;
 
-        let result = self.write_then_wait(&built.bytes, timeout, |event| match event {
-            DeviceEvent::TxStatus(status) if status.frame_id == frame_id => Some(*status),
-            _ => None,
-        });
+        let deadline = clock.now_ms().saturating_add(timeout_ms);
+        loop {
+            let before = clock.now_ms();
+            if before >= deadline {
+                return Ok(None);
+            }
+            let status = self.read_until(|event| match event {
+                DeviceEvent::TxStatus(status)
+                    if status.frame_id == frame_id || !status.is_success() =>
+                {
+                    Some(*status)
+                }
+                _ => None,
+            })?;
+            if status.is_some() {
+                return Ok(status);
+            }
+            // The read normally waits for bytes. A link that does not must not stop the clock.
+            if clock.now_ms() == before {
+                clock.sleep_ms(1);
+            }
+        }
+    }
 
-        self.device.forget_tx_status(frame_id);
-        result
+    /// Stop expecting the TX Status of every frame sent so far.
+    pub fn forget_tx_statuses(&mut self) {
+        self.device.forget_tx_statuses();
     }
 
     /// `SendAtCommandAsync` — write an AT Command and pump the port until its response arrives.
@@ -185,19 +221,15 @@ impl<L: SerialLink> XBeeTransport<L> {
         Ok(self.address64)
     }
 
-    /// One pass of `SerialPortWrapper.ReadLoop`: drain anything queued by an earlier wait, then
-    /// read once from the port and parse it. The read blocks for at most
-    /// [`READ_TIMEOUT_MS`](crate::port::READ_TIMEOUT_MS).
+    /// One pass of `SerialPortWrapper.ReadLoop`: anything queued by an earlier wait, or else
+    /// one read from the port, parsed. The read blocks for at most
+    /// [`READ_TIMEOUT_MS`](crate::port::READ_TIMEOUT_MS), which queued events do not wait for.
     pub fn poll(&mut self) -> Result<Vec<DeviceEvent>, SerialError> {
-        let mut events: Vec<DeviceEvent> = self.queued.drain(..).collect();
-
-        let read = self.link.read_chunk(&mut self.read_buffer)?;
-        if read > 0 {
-            self.record_rx(&self.read_buffer[..read]);
-            events.extend(self.device.handle_bytes(&self.read_buffer[..read]));
+        if self.queued.is_empty() {
+            self.read()
+        } else {
+            Ok(self.queued.drain(..).collect())
         }
-
-        Ok(events)
     }
 
     /// [`SerialLink::bytes_available`].
@@ -225,33 +257,49 @@ impl<L: SerialLink> XBeeTransport<L> {
     where
         F: FnMut(&DeviceEvent) -> Option<T>,
     {
-        self.record_tx(frame);
-        self.link.write_frame(frame)?;
+        self.write(frame)?;
 
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
-            let read = self.link.read_chunk(&mut self.read_buffer)?;
-            if read == 0 {
-                continue;
-            }
-            self.record_rx(&self.read_buffer[..read]);
-
-            let mut matched = None;
-            for event in self.device.handle_bytes(&self.read_buffer[..read]) {
-                if matched.is_none() {
-                    if let Some(value) = matcher(&event) {
-                        matched = Some(value);
-                        continue;
-                    }
-                }
-                self.queued.push_back(event);
-            }
-
+            let matched = self.read_until(&mut matcher)?;
             if matched.is_some() {
                 return Ok(matched);
             }
         }
 
         Ok(None)
+    }
+
+    fn write(&mut self, frame: &[u8]) -> Result<(), SerialError> {
+        self.record_tx(frame);
+        self.link.write_frame(frame)
+    }
+
+    /// Read once from the port and parse it.
+    fn read(&mut self) -> Result<Vec<DeviceEvent>, SerialError> {
+        let read = self.link.read_chunk(&mut self.read_buffer)?;
+        if read == 0 {
+            return Ok(Vec::new());
+        }
+        self.record_rx(&self.read_buffer[..read]);
+        Ok(self.device.handle_bytes(&self.read_buffer[..read]))
+    }
+
+    /// Read once, take the first event `matcher` accepts and queue the others.
+    fn read_until<T, F>(&mut self, mut matcher: F) -> Result<Option<T>, SerialError>
+    where
+        F: FnMut(&DeviceEvent) -> Option<T>,
+    {
+        let mut matched = None;
+        for event in self.read()? {
+            if matched.is_none() {
+                matched = matcher(&event);
+                if matched.is_some() {
+                    continue;
+                }
+            }
+            self.queued.push_back(event);
+        }
+        Ok(matched)
     }
 }

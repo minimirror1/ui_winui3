@@ -587,7 +587,7 @@
   "DeviceDetail_MotionReliability_settings": "Transfer settings at this level",
   "DeviceDetail_MotionReliability_chunk": "Sent at a time",
   "DeviceDetail_MotionReliability_chunkValue": "{{size}} ({{frames}} radio frames), {{chunks}} in all",
-  "DeviceDetail_MotionReliability_spacing": "Gap between radio frames",
+  "DeviceDetail_MotionReliability_spacing": "Gap between radio frames (without XBee send reports)",
   "DeviceDetail_MotionReliability_ackWait": "Wait for receipt (ACK)",
   "DeviceDetail_MotionReliability_responseWait": "Wait for the device's answer",
   "DeviceDetail_MotionReliability_secondsExact": "{{seconds}} s",

@@ -61,8 +61,10 @@ The radios are configured `AP=2`, so the framing rules are:
 `acc-link` fragments through the builder and parser, where a header length field or CRC byte
 landing on `0x11` would otherwise be lost rather than merely mis-compared.
 
-Broadcast is `0x000000000000FFFF` with 16-bit destination `0xFFFE`; every host → device command
-in this product is a broadcast.
+Broadcast is `0x000000000000FFFF` with 16-bit destination `0xFFFE`. Host → device commands are
+broadcasts, except the motion file writes `0x26`-`0x29`: once a response has shown the device's 64-bit
+address they go there, paced by the TX Status, and fall back to a broadcast
+(`docs/motion-file-transfer.md` §12). Retransmissions a device asks for go to that device.
 
 ## Serial defaults
 
@@ -162,7 +164,8 @@ crate.
 
 - **`SendDataNoWait`'s frame id 0 never reaches the wire.** It asks for "no response expected",
   but `BuildTxRequest` replaces a zero frame id with the next counter value, so the radio does
-  answer with a TX Status — and nothing is waiting for it, so it is dropped. Changing this would
+  answer with a TX Status — and nothing is waiting for it, so it is dropped. (Unicast motion writes
+  do wait for theirs, through `XBeeTransport::send_data`.) Changing this would
   alter RF traffic, so it is preserved and pinned by
   `tests/device.rs::send_data_no_wait_does_not_await_a_tx_status`.
 - **Unsolicited TX Status and AT responses are dropped silently**, because the C# dictionary

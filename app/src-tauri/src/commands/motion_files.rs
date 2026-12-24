@@ -287,7 +287,7 @@ pub struct MotionPushLevelDto {
     pub chunk_fragments: u32,
     /// Chunks this file takes.
     pub chunk_count: u32,
-    /// Pause between two frames of a full chunk.
+    /// Pause between two frames of a full chunk where they are not paced by the radio's reports.
     #[ts(type = "number")]
     pub fragment_spacing_ms: u64,
     /// How long a chunk waits for the device's receipt or its next request for missing frames.

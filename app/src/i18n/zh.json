@@ -587,7 +587,7 @@
   "DeviceDetail_MotionReliability_settings": "此级别使用的传输设置",
   "DeviceDetail_MotionReliability_chunk": "每次发送的大小",
   "DeviceDetail_MotionReliability_chunkValue": "{{size}}（{{frames}} 个无线帧），共 {{chunks}} 次",
-  "DeviceDetail_MotionReliability_spacing": "无线帧间隔",
+  "DeviceDetail_MotionReliability_spacing": "无线帧间隔（无 XBee 发送报告时）",
   "DeviceDetail_MotionReliability_ackWait": "等待接收确认（ACK）",
   "DeviceDetail_MotionReliability_responseWait": "等待设备应答",
   "DeviceDetail_MotionReliability_secondsExact": "{{seconds}} 秒",

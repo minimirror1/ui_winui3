@@ -10,6 +10,14 @@
 //! The two things `acc-link` deliberately left to this layer land here as well: the `SendPlan`
 //! pacing (`Task.Delay` between fragments, `Thread.Sleep` every five retransmissions) and the
 //! wait for DONE, both measured on an injected [`Clock`].
+//!
+//! # Unicasts are paced by the radio, not by the clock
+//!
+//! A message sent to one radio's address goes out *on credit*: the next fragment is written when the
+//! module's TX Status says it is done with this one ([`XBeeService::send_on_credit`]). A broadcast
+//! keeps the fixed pauses: its status says nothing about who heard it. When a status reports that a
+//! unicast was not delivered, the rest of the message is broadcast. A failed or unanswered unicast is
+//! followed by a broadcast before the address is used again ([`XBeeService::unicast_address`]).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -29,6 +37,7 @@ use acc_protocol::parse_unicast_device_id;
 use crate::clock::{Clock, SystemClock};
 use crate::device::DeviceEvent;
 use crate::error::SerialError;
+use crate::frame::BROADCAST_ADDRESS_64;
 use crate::parser::ParseError;
 use crate::port::{SerialLink, SerialPortLink};
 use crate::transport::{XBeeTransport, AT_COMMAND_TIMEOUT_MS};
@@ -85,6 +94,59 @@ pub enum ServiceEvent {
 /// never goes quiet cannot hold up the next request. Far more than a port buffers.
 const STALE_READ_PASSES: usize = 64;
 
+/// How long a fragment sent on credit waits for its TX Status. A module that has a route reports
+/// within some tens of milliseconds, MAC retries included.
+pub const TX_STATUS_WAIT_MS: u64 = 200;
+
+/// Fragments in a row without a TX Status in time after which the fixed pauses take over, for good if
+/// the module never reports: a status that does come lets the next message try once more.
+const MAX_MISSED_STATUSES: u32 = 3;
+
+/// Least time from one fragment on credit to the next: the closest spacing a board has ever been
+/// sent, whatever the module reports.
+const MIN_CREDIT_PERIOD_MS: u64 = 10;
+
+/// Failed unicasts to a device, without an answered one between, after which it gets none for
+/// [`UNICAST_PAUSE_MS`]. Each may have cost a DONE or response timeout.
+const MAX_UNICAST_FAILURES: u32 = 3;
+const UNICAST_PAUSE_MS: u64 = 60_000;
+
+/// The radio a device was last heard from.
+#[derive(Debug, Clone, Copy)]
+struct Peer {
+    address: u64,
+    /// A unicast to it failed, and no response has come since.
+    suspect: bool,
+    /// See [`MAX_UNICAST_FAILURES`].
+    failures: u32,
+    paused_until: Millis,
+    /// Whether anything at all has come from `address` since the last unicast to it was started.
+    heard: bool,
+}
+
+impl Peer {
+    fn new(address: u64) -> Self {
+        Self {
+            address,
+            suspect: false,
+            failures: 0,
+            paused_until: 0,
+            heard: true,
+        }
+    }
+}
+
+/// What became of a fragment sent on credit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Credit {
+    /// The other radio acknowledged it.
+    Delivered,
+    /// The module gave up on it, or on one before it.
+    Failed,
+    /// The module has not said, or was not asked.
+    Unknown,
+}
+
 /// How [`XBeeService::send_request`] recognises the response to what it is sending.
 ///
 /// The peer's DONE can be lost while its response gets through, and the response is just as good
@@ -114,11 +176,18 @@ pub struct XBeeService<L: SerialLink, C: Clock = SystemClock> {
     /// writing and reset by every NACK-driven retransmission, and it is what
     /// [`XBeeService::wait_for_done`] measures its DONE deadline from.
     last_tx_fragment: Option<(u16, Millis)>,
-    /// The radio each device id last answered from. Requests are broadcast, so this is what
-    /// tells the target's DONE and NACK from another radio's.
-    device_addresses: HashMap<u8, u64>,
+    /// The radio each device id last answered from. It tells the target's DONE and NACK from
+    /// another radio's, and is where a unicast goes.
+    peers: HashMap<u8, Peer>,
     /// `tar_id` of the request whose TX session is live.
     tx_target: Option<u8>,
+    /// Whether that session's fragments go to one radio, on credit.
+    tx_on_credit: bool,
+    /// A TX Status reported one of its fragments undelivered after the wait for it was over.
+    tx_undelivered: bool,
+    /// Fragments on credit since the module last reported on one in time. See
+    /// [`MAX_MISSED_STATUSES`].
+    missed_statuses: u32,
     /// Floor under the pause between two fragments; 0 leaves the C# pacing alone. See
     /// [`ExchangeTuning`](crate::ExchangeTuning).
     min_fragment_spacing_ms: u64,
@@ -154,8 +223,11 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             clock,
             pending: VecDeque::new(),
             last_tx_fragment: None,
-            device_addresses: HashMap::new(),
+            peers: HashMap::new(),
             tx_target: None,
+            tx_on_credit: false,
+            tx_undelivered: false,
+            missed_statuses: 0,
             min_fragment_spacing_ms: 0,
             missed_probe: None,
             last_cleanup_ms,
@@ -260,6 +332,52 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         self.pending.clear();
     }
 
+    /// Where a unicast to `device_id` goes, if one may be tried: its radio is known from a response,
+    /// the last unicast to it did not fail, and not too many have before.
+    #[must_use]
+    pub fn unicast_address(&self, device_id: u8) -> Option<u64> {
+        self.peers
+            .get(&device_id)
+            .filter(|peer| !peer.suspect && self.clock.now_ms() >= peer.paused_until)
+            .map(|peer| peer.address)
+    }
+
+    /// A unicast to `device_id` did not get through, or got no answer: the next request to it is a
+    /// broadcast, whose response shows which radio it has now. The address is still trusted to tell its DONE and
+    /// NACK from another radio's.
+    pub fn suspect_address(&mut self, device_id: u8) {
+        let now = self.clock.now_ms();
+        let Some(peer) = self.peers.get_mut(&device_id) else {
+            return;
+        };
+        peer.suspect = true;
+        peer.failures += 1;
+        if peer.failures >= MAX_UNICAST_FAILURES {
+            peer.failures = 0;
+            peer.paused_until = now.saturating_add(UNICAST_PAUSE_MS);
+        }
+        tracing::warn!(
+            device_id,
+            address = format_args!("{:016X}", peer.address),
+            "link: unicast failed, broadcasting"
+        );
+    }
+
+    /// A broadcast to `device_id` was not answered. That is no better than an unanswered unicast, so
+    /// the next attempt may be one again. But a radio not heard at all since the last unicast to it
+    /// is forgotten: were the device on another one now, that one's NACKs would be ignored and
+    /// nothing it misses repaired.
+    pub fn broadcast_unanswered(&mut self, device_id: u8) {
+        let Some(peer) = self.peers.get_mut(&device_id) else {
+            return;
+        };
+        peer.suspect = false;
+        if !peer.heard {
+            self.peers.remove(&device_id);
+            tracing::warn!(device_id, "link: radio address forgotten");
+        }
+    }
+
     /// Forget the link state held for `source_address`: that radio's device said it is about to
     /// reboot, so its message ids start over and its half-received messages never finish.
     ///
@@ -309,6 +427,9 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     /// `data` goes out as given, to `dest_address64`, but DONE and NACK are accepted by its
     /// `tar_id`: once a response has shown which radio that device is, another radio's are
     /// ignored. Until then, and for a protocol broadcast, every radio's count.
+    ///
+    /// Unless `dest_address64` is the broadcast address the message goes out on credit, and falls
+    /// back to broadcasting when the module cannot deliver it; see the module doc.
     pub fn send_request(
         &mut self,
         data: &[u8],
@@ -324,6 +445,12 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         };
 
         self.tx_target = try_parse_request_header(data).map(|header| header.tar_id);
+        self.tx_on_credit = dest_address64 != BROADCAST_ADDRESS_64;
+        self.tx_undelivered = false;
+        let target = self.tx_target.filter(|_| self.tx_on_credit);
+        if let Some(peer) = target.and_then(|target| self.peers.get_mut(&target)) {
+            peer.heard = false;
+        }
         let msg_id = plan.msg_id;
         let deadline = start.saturating_add(timeout_ms);
         let acknowledged = self.send_plan(&plan, dest_address64, deadline, done_timeout_ms, reply);
@@ -332,6 +459,8 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         self.sessions.complete_tx_session(msg_id, false);
         self.last_tx_fragment = None;
         self.tx_target = None;
+        self.tx_on_credit = false;
+        self.transport.forget_tx_statuses();
         acknowledged
     }
 
@@ -354,7 +483,7 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     pub fn discard_stale_messages(&mut self) -> Result<Vec<Vec<u8>>, SerialError> {
         let mut events = Vec::new();
         for _ in 0..STALE_READ_PASSES {
-            if self.transport.bytes_available()? == 0 {
+            if !self.transport.has_queued_events() && self.transport.bytes_available()? == 0 {
                 break;
             }
             self.pump_once(&mut events)?;
@@ -431,24 +560,100 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     ) -> Result<bool, SerialError> {
         let last = plan.fragments.len().saturating_sub(1);
         let spacing_ms = plan.inter_fragment_delay_ms.max(self.min_fragment_spacing_ms);
-        for (index, fragment) in plan.fragments.iter().enumerate() {
+        // Fragments, from the first one, that the module has reported delivered.
+        let mut delivered = 0;
+        let mut index = 0;
+        while let Some(fragment) = plan.fragments.get(index) {
             // C# checks `ct.IsCancellationRequested` before each fragment.
             if self.clock.now_ms() >= deadline {
                 return Ok(false);
             }
 
-            self.transport.send_data_no_wait(dest_address64, fragment)?;
-
-            if index < last {
-                self.clock.sleep_ms(spacing_ms);
+            let pause_ms = if index < last { spacing_ms } else { 0 };
+            if self.tx_on_credit {
+                match self.send_on_credit(dest_address64, fragment, pause_ms)? {
+                    Credit::Delivered if delivered == index => delivered += 1,
+                    Credit::Failed => {
+                        self.broadcast_from_here();
+                        index = delivered;
+                        continue;
+                    }
+                    Credit::Delivered | Credit::Unknown => {}
+                }
+            } else {
+                self.transport.send_data_no_wait(BROADCAST_ADDRESS_64, fragment)?;
+                self.clock.sleep_ms(pause_ms);
             }
+            index += 1;
         }
 
         // `session->last_send_tick`: the DONE deadline counts silence from here, not from the
         // start of a send that may have taken seconds to pace out.
         self.last_tx_fragment = Some((plan.msg_id, self.clock.now_ms()));
 
-        self.wait_for_done(plan.msg_id, deadline, done_timeout_ms, reply)
+        let done = self.wait_for_done(plan.msg_id, deadline, done_timeout_ms, reply)?;
+        if !done && self.tx_undelivered {
+            // Reported after the last fragment: broadcast the whole message after all.
+            self.broadcast_from_here();
+            return self.send_plan(plan, BROADCAST_ADDRESS_64, deadline, done_timeout_ms, reply);
+        }
+        Ok(done)
+    }
+
+    /// The live message was not delivered as unicasts: the rest of it is broadcast.
+    fn broadcast_from_here(&mut self) {
+        self.tx_on_credit = false;
+        self.tx_undelivered = false;
+        if let Some(target) = self.tx_target {
+            self.suspect_address(target);
+        }
+    }
+
+    /// Send a fragment to one radio and wait until the module is done with it, which is when it has
+    /// room for the next one.
+    ///
+    /// A module that does not say is given [`TX_STATUS_WAIT_MS`], and after
+    /// [`MAX_MISSED_STATUSES`] of those `blind_pause_ms` instead, so the message goes on either way.
+    /// The spacing floor of a push level does not apply: it is there to not overrun the module.
+    fn send_on_credit(
+        &mut self,
+        address64: u64,
+        fragment: &[u8],
+        blind_pause_ms: u64,
+    ) -> Result<Credit, SerialError> {
+        if self.missed_statuses >= MAX_MISSED_STATUSES {
+            self.transport.send_data_unawaited(address64, fragment)?;
+            self.clock.sleep_ms(blind_pause_ms);
+            return Ok(Credit::Unknown);
+        }
+
+        let written = self.clock.now_ms();
+        let status =
+            self.transport
+                .send_data(address64, fragment, TX_STATUS_WAIT_MS, &self.clock)?;
+        let elapsed = self.clock.now_ms().saturating_sub(written);
+        // One that came in during the last read, after the time was up, is as good as none: a module
+        // that is always this late would pace a long message past its session timeout.
+        if status.is_some() && elapsed <= TX_STATUS_WAIT_MS {
+            self.missed_statuses = 0;
+        } else {
+            self.missed_statuses += 1;
+            tracing::debug!(missed = self.missed_statuses, elapsed, "link: no TX Status in time");
+        }
+        let Some(status) = status else {
+            return Ok(Credit::Unknown);
+        };
+        if !status.is_success() {
+            tracing::warn!(
+                delivery_status = status.delivery_status,
+                retries = status.transmit_retry_count,
+                "link: fragment not delivered"
+            );
+            return Ok(Credit::Failed);
+        }
+        self.clock
+            .sleep_ms(MIN_CREDIT_PERIOD_MS.saturating_sub(elapsed));
+        Ok(Credit::Delivered)
     }
 
     /// `await session.Completion.Task.WaitAsync(linked.Token)`, where `linked` is the caller's
@@ -517,6 +722,10 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
             if let Some(result) = result {
                 return Ok(result);
             }
+
+            if self.tx_undelivered {
+                return Ok(false);
+            }
         }
     }
 
@@ -549,6 +758,9 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
         for event in self.transport.poll()? {
             match event {
                 DeviceEvent::RxPacket(rx) => {
+                    for peer in self.peers.values_mut() {
+                        peer.heard |= peer.address == rx.source_address64;
+                    }
                     let now = self.clock.now_ms();
                     let rx_events = self.receiver.process_rf_data(
                         &mut self.sessions,
@@ -562,10 +774,15 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
                     tracing::warn!(?err, "link: frame parse error");
                     events.push(ServiceEvent::ParseError(err));
                 }
-                // Nothing here awaits a TX Status or an AT response: the AT reads in
-                // `initialize` and `local_radio_lost` wait inside the transport. So there is
-                // none to correlate — the C# dictionary lookup misses in exactly the same way.
-                DeviceEvent::TxStatus(_) | DeviceEvent::AtResponse(_) => {}
+                // Of a fragment nobody waits for any more. A failure is still news, and so is that
+                // the module reports at all.
+                DeviceEvent::TxStatus(status) => {
+                    self.missed_statuses = self.missed_statuses.min(MAX_MISSED_STATUSES - 1);
+                    self.tx_undelivered |= self.tx_on_credit && !status.is_success();
+                }
+                // Nothing here awaits an AT response: the reads in `initialize` and
+                // `local_radio_lost` wait inside the transport.
+                DeviceEvent::AtResponse(_) => {}
             }
         }
 
@@ -675,26 +892,48 @@ impl<L: SerialLink, C: Clock> XBeeService<L, C> {
     /// Whether the live request's target is known to be a radio other than `source_address`.
     fn is_another_radio(&self, source_address: u64) -> bool {
         self.tx_target
-            .and_then(|target| self.device_addresses.get(&target))
-            .is_some_and(|&address| address != source_address)
+            .and_then(|target| self.peers.get(&target))
+            .is_some_and(|peer| peer.address != source_address)
     }
 
     /// A response names its sender in `src_id`. Every one is learned from, as a swapped radio
     /// changes the address. Only unicast ids are kept: a broadcast target is never pinned to one
-    /// radio.
+    /// radio. It is also what makes a suspect address good for unicasts again.
     fn learn_address(&mut self, message: &[u8], source_address: u64) {
         let Some(header) = try_parse_response_header(message) else {
             return;
         };
         if let Ok(device_id) = parse_unicast_device_id(i32::from(header.src_id)) {
-            self.device_addresses.insert(device_id, source_address);
+            let now = self.clock.now_ms();
+            let peer = self.peers.entry(device_id).or_insert_with(|| Peer::new(source_address));
+            if peer.address != source_address {
+                *peer = Peer::new(source_address);
+            }
+            // The response to a broadcast that had to stand in for a unicast, or that was sent
+            // because too many had failed, does not show that unicasts work.
+            if !peer.suspect && now >= peer.paused_until {
+                peer.failures = 0;
+            }
+            peer.suspect = false;
         }
     }
 
     /// `HandleNack`'s retransmission loop, including its `Thread.Sleep(20)` every five frames. A
     /// spacing floor replaces that burst: the radio that lost these frames gets them no faster
     /// than the first time.
+    ///
+    /// For a message on credit so are these. One that is not delivered is left to the device's next
+    /// NACK: the address is good, as this one came from it.
     fn retransmit(&mut self, frames: &[Vec<u8>], dest_address64: u64) -> Result<(), SerialError> {
+        if self.tx_on_credit {
+            let blind_pause_ms = self.min_fragment_spacing_ms.max(MIN_CREDIT_PERIOD_MS);
+            for frame in frames {
+                self.send_on_credit(dest_address64, frame, blind_pause_ms)?;
+            }
+            self.transport.forget_tx_statuses();
+            return Ok(());
+        }
+
         for (sent, frame) in frames.iter().enumerate() {
             self.transport.send_data_no_wait(dest_address64, frame)?;
             if self.min_fragment_spacing_ms > 0 {

@@ -18,7 +18,7 @@ chunkFragments: number,
  */
 chunkCount: number, 
 /**
- * Pause between two frames of a full chunk.
+ * Pause between two frames of a full chunk where they are not paced by the radio's reports.
  */
 fragmentSpacingMs: number, 
 /**

@@ -68,8 +68,8 @@ impl XBeeDevice {
     }
 
     /// `SendDataAsync`'s framing half: build the TX Request and record its frame id so the
-    /// matching TX Status is surfaced. The caller writes [`BuiltFrame::bytes`] and, when it
-    /// gives up waiting, calls [`XBeeDevice::forget_tx_status`].
+    /// matching TX Status is surfaced. The caller writes [`BuiltFrame::bytes`] and, when it no
+    /// longer cares, calls [`XBeeDevice::forget_tx_statuses`].
     pub fn begin_send_data(&mut self, dest_address64: u64, data: &[u8]) -> BuiltFrame {
         let built = self.builder.build_tx_request(&TxRequestFrame {
             dest_address64,
@@ -78,6 +78,11 @@ impl XBeeDevice {
         });
         self.pending_tx_status.insert(built.frame_id);
         built
+    }
+
+    /// Stop expecting the TX Status of every frame sent so far.
+    pub fn forget_tx_statuses(&mut self) {
+        self.pending_tx_status.clear();
     }
 
     /// `SendDataNoWait`'s framing half.
@@ -99,11 +104,6 @@ impl XBeeDevice {
         let built = self.builder.build_at_command(frame_id, command, parameter);
         self.pending_at_response.insert(built.frame_id);
         built
-    }
-
-    /// Stop expecting a TX Status for `frame_id` — the `finally` block of `SendDataAsync`.
-    pub fn forget_tx_status(&mut self, frame_id: u8) {
-        self.pending_tx_status.remove(&frame_id);
     }
 
     /// Stop expecting an AT Command Response for `frame_id` — the `finally` block of

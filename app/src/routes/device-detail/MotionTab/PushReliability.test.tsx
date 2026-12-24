@@ -121,7 +121,7 @@ describe("PushReliability", () => {
     expect(row("나쁨")).toEqual(["약 4분 0초", "99%"]);
     expect(row("매우 나쁨")).toEqual(["약 7분 20초", "67%"]);
     expect(setting("한 번에 보내는 크기")).toBe("2.0 KB (무선 프레임 70개), 총 32회");
-    expect(setting("무선 프레임 간격")).toBe("30 ms");
+    expect(setting("무선 프레임 간격 (XBee 송신 보고가 없을 때)")).toBe("30 ms");
     expect(setting("수신 확인(ACK) 대기")).toBe("2.0초");
     expect(setting("장치 응답 대기")).toBe("2.0초");
     expect(setting("응답이 없을 때 최대 시도")).toBe("6회");
@@ -135,7 +135,7 @@ describe("PushReliability", () => {
     expect(slider()).toHaveAttribute("aria-valuetext", "매우 열악한 무선용");
     expect(row("매우 나쁨")).toEqual(["약 1시간 57분", ">99%"]);
     expect(setting("한 번에 보내는 크기")).toBe("256 B (무선 프레임 10개), 총 256회");
-    expect(setting("무선 프레임 간격")).toBe("60 ms");
+    expect(setting("무선 프레임 간격 (XBee 송신 보고가 없을 때)")).toBe("60 ms");
     expect(setting("수신 확인(ACK) 대기")).toBe("4.0초");
     expect(setting("장치 응답 대기")).toBe("3.0초");
     expect(setting("응답이 없을 때 최대 시도")).toBe("12회");

@@ -12,7 +12,10 @@
 //!   ([`MAX_NACK_INDICES`]), so it needs several NACK rounds and each can be lost as well.
 //! * **Fragment spacing** — a floor under the fixed table of
 //!   [`inter_fragment_delay_ms`]. A broadcast occupies the air longer than its bytes occupy the
-//!   UART, and a radio whose buffer is full drops the frame without a word.
+//!   UART, and a radio whose buffer is full drops the frame without a word. It holds where fragments
+//!   go out blind: broadcasts, and a module that sends no TX Status. The unicasts of a push wait for
+//!   the TX Status instead, which says the buffer is free, at every level alike
+//!   ([`XBeeService`](crate::XBeeService)).
 //! * **DONE wait** — how long a request stays open for the device's next NACK. The device repeats a
 //!   lost NACK only 0.5 to 1 s later, so the firmware's own 1 s forgives next to none.
 //! * **Response wait** — a floor under the operator's `ResponseTimeoutSeconds`.
@@ -25,6 +28,11 @@
 //! worse than the same average loss spread evenly, so the figure is a comparison between levels and
 //! never a promise. `commands::motion_push_radio_tests` (the app crate) checks it against the real
 //! engine talking to the VD simulator.
+//!
+//! A message none of whose fragments is lost is taken to go out as unicasts, each waiting for its TX
+//! Status; one that loses any, as a broadcast with the fixed spacing. That is the slow side of what
+//! the engine does: it broadcasts from the lost fragment on, and a radio repeats a lost unicast
+//! several times before it is lost to the engine at all.
 
 use acc_link::fragment::{
     CRC_SIZE, DONE_TIMEOUT_MS, FRAGMENT_TIMEOUT_MS, HEADER_SIZE, MAX_NACK_INDICES, MAX_NACK_ROUNDS,
@@ -170,6 +178,13 @@ pub struct PushEstimate {
 /// setting: one DigiMesh hop with nobody else on the air.
 const ASSUMED_RADIO_LATENCY_MS: f64 = 20.0;
 
+/// From a unicast fragment's last byte on the UART to its TX Status, likewise assumed: what VD's
+/// `air_time_ms` gives for a full fragment, from Digi's published throughput.
+const ASSUMED_UNICAST_AIR_MS: f64 = 21.0;
+
+/// A TX Status frame, delimiter to checksum.
+const TX_STATUS_BYTES: f64 = 11.0;
+
 /// The device looks for a stalled message every 500 ms and wants more than 500 ms of silence, so a
 /// repeated NACK follows the previous one by about this much.
 const NACK_REPEAT_MS: f64 = 2.0 * FRAGMENT_TIMEOUT_MS as f64;
@@ -190,6 +205,13 @@ fn uart_ms(payload: usize) -> f64 {
     // The delimiter is never escaped.
     let escaped = 1.0 + (raw - 1.0) * (1.0 + ESCAPED_SHARE);
     escaped * 10.0 * 1_000.0 / f64::from(DEFAULT_BAUD_RATE)
+}
+
+/// Milliseconds from one unicast fragment to the next: over the UART, across the air, reported back.
+fn credit_period_ms(frame_ms: f64) -> f64 {
+    frame_ms
+        + ASSUMED_UNICAST_AIR_MS
+        + TX_STATUS_BYTES * 10.0 * 1_000.0 / f64::from(DEFAULT_BAUD_RATE)
 }
 
 fn fragments_of(message_len: usize) -> usize {
@@ -349,7 +371,7 @@ fn attempt(
 
     let sent_at = (fragments - 1) as f64 * (spacing + frame_ms) + frame_ms + ASSUMED_RADIO_LATENCY_MS;
     let first = binomial(fragments, loss);
-    delivered(&mut out, first[0], sent_at);
+    delivered(&mut out, first[0], fragments as f64 * credit_period_ms(frame_ms));
     for (missing, &p) in first.iter().enumerate().skip(1) {
         if missing == fragments {
             // Nothing arrived, so the device does not know there is anything to ask for.
@@ -514,6 +536,8 @@ mod tests {
             let backoff: u64 = (1..profile.attempts).filter_map(|n| profile.retry_delay_ms(n)).sum();
             let silence = u64::from(profile.attempts)
                 * (send + profile.tuning.min_done_timeout_ms + profile.response_timeout_ms(RESPONSE_MS))
+                // A unicast may wait in vain for a few TX Statuses.
+                + 3 * crate::service::TX_STATUS_WAIT_MS
                 + backoff;
             assert!(silence < 180_000, "level {}: {silence} ms", profile.level);
         }

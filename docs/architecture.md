@@ -283,6 +283,9 @@ app/src-tauri/
              → Rust: serialport / tokio-serial
 ```
 
+> 이식 후 달라진 것: 모션 파일 쓰기(`0x26`–`0x29`)는 장치의 64비트 주소를 알면 그 주소로 보내고
+> TX Status `0x8B` 로 속도를 맞춘다(`docs/motion-file-transfer.md` §12). 아래는 WinUI 의 동작이다.
+
 주소 지정: 모든 송신이 **브로드캐스트 64비트 주소 `0x000000000000FFFF`**
 (`Core/Transport/ApiFrameTypes.cs:37`) 로 나가고, 애플리케이션 헤더의 `tar_id` 로
 장치를 구분한다 (`SerialService.cs:111,153`). 장치 자신의 주소는 연결 시

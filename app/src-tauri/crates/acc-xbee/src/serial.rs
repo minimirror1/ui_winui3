@@ -3,7 +3,9 @@
 //! Every method branches on virtual mode first: with it on, requests go to an in-process
 //! [`VirtualDeviceManager`] and come straight back; with it off, they are broadcast through
 //! [`XBeeService`] and the matching response is awaited under the
-//! [`DeviceCommandGate`] with the [`SlidingDeadline`] that fragment traffic pushes back.
+//! [`DeviceCommandGate`] with the [`SlidingDeadline`] that fragment traffic pushes back. Only the
+//! motion file writes go to the device's own radio first, once its address is known
+//! ([`prefers_unicast`]).
 //!
 //! Two shapes differ from the C#:
 //!
@@ -43,7 +45,8 @@ use crate::blocking::run_blocking;
 use crate::clock::Clock;
 use crate::comm_log::{emit_exchange, emit_unsupported, CommScope, Outcome};
 use crate::correlation::{
-    command_from_packet, done_timeout_ms, session_timeout_ms, ResponseKey, SlidingDeadline,
+    command_from_packet, done_timeout_ms, prefers_unicast, session_timeout_ms, ResponseKey,
+    SlidingDeadline,
 };
 use crate::error::SerialError;
 use crate::frame::BROADCAST_ADDRESS_64;
@@ -689,10 +692,9 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         packet: &[u8],
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
-        self.record_tx(packet);
-        let started = self.clock.now_ms();
-
         if self.config.virtual_mode {
+            self.record_tx(packet);
+            let started = self.clock.now_ms();
             self.clock.sleep_ms(VIRTUAL_RESPONSE_DELAY_MS);
             let response = self.virtual_devices.process_binary_command(packet);
             if let Some(data) = &response {
@@ -706,6 +708,35 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             return result;
         }
 
+        let unicast = prefers_unicast(cmd.as_u8())
+            .then(|| self.xbee.unicast_address(device_id))
+            .flatten();
+        let dest_address64 = unicast.unwrap_or(BROADCAST_ADDRESS_64);
+        let response = self.exchange_with(dest_address64, device_id, cmd, packet, accept)?;
+        if response.is_none() {
+            // The address may be of a radio the device no longer has. A unicast nobody answers makes
+            // the caller's next attempt a broadcast. That broadcast is not sent here: a Stop waits
+            // for the port, and gets it between two attempts.
+            if unicast.is_some() && self.xbee.unicast_address(device_id).is_some() {
+                self.xbee.suspect_address(device_id);
+            } else {
+                self.xbee.broadcast_unanswered(device_id);
+            }
+        }
+        Ok(response)
+    }
+
+    /// Sends one request to `dest_address64` and waits for its response.
+    fn exchange_with(
+        &mut self,
+        dest_address64: u64,
+        device_id: u8,
+        cmd: BinaryCommand,
+        packet: &[u8],
+        accept: &dyn Fn(&[u8]) -> bool,
+    ) -> Result<Option<ReceivedResponse>, SerialError> {
+        self.record_tx(packet);
+        let started = self.clock.now_ms();
         let key = ResponseKey::for_request(device_id, cmd.as_u8());
         self.correlator.register(key);
 
@@ -718,7 +749,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
             let answers = |data: &[u8]| opens(data) && accept(data);
             self.xbee.send_request(
                 packet,
-                BROADCAST_ADDRESS_64,
+                dest_address64,
                 session_timeout_ms(cmd.as_u8()),
                 done_timeout_ms(cmd.as_u8()).max(self.tuning.min_done_timeout_ms),
                 Reply {

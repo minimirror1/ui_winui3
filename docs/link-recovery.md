@@ -91,7 +91,8 @@
   가 존재하는 경우다.
 * **조각 간격**(`fragment_spacing_ms` / `inter_fragment_delay_ms`, 10–30 ms)은 이 인터벌이
   **아니다.** 두 간격(≤ 60 ms)은 DigiMesh MAC 재시도와 라우팅 지연보다 짧아 상시 오작동하고,
-  펌웨어도 그것을 손실 탐지기로 쓰지 않는다.
+  펌웨어도 그것을 손실 탐지기로 쓰지 않는다. 유니캐스트로 나가는 모션 파일 쓰기가 조각마다
+  TX Status 를 기다리는 시간(최대 200 ms, `docs/motion-file-transfer.md` §12)도 이 인터벌이 아니다.
 * **2 인터벌의 적용 범위는 `0x24`–`0x29` 과 응답을 기다리지 않는 명령 4종**(`MOTION_CTRL`,
   `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`)이다. PING 은 `SHORT_SESSION_TIMEOUT_MS` 전송 예산이 먼저
   끝난다. 4종은 DONE 결과로 판단하지 않고 뒤따르는 PING·폴링이
@@ -117,7 +118,7 @@
   UART 가 조각 송신 간격을 따라가지 못하면 버퍼에 남은 분량만큼 DONE 이 늦어져, 큰 저장이
   전달되고도 실패로 보고될 수 있다. 계산상 9600 baud 에서 약 2.5 KB 이상의 메시지가 해당한다
   (실측 아님). 기본값 115200 baud 에서는 UART 가 조각 간격보다 빨라 밀리지 않는다.
-* **DONE 과 NACK 은 대상 장치의 것만 센다.** 모든 요청은 broadcast 이고 펌웨어는 `tar_id` 를
+* **DONE 과 NACK 은 대상 장치의 것만 센다.** 요청은 모션 파일 쓰기(`0x26`–`0x29`)를 빼면 broadcast 이고 펌웨어는 `tar_id` 를
   보기 전에 DONE 을 보내므로, 켜진 다른 장치(그리고 같은 PAN 의 다른 ACC)도 답한다. ACC 는 응답의
   `src_id` 와 그 응답을 보낸 64비트 주소를 연결마다 기억하고, 응답을 받을 때마다 갱신한다(무선
   모듈을 바꾸면 주소가 달라진다). 대상의 주소를 알면 다른 주소의 DONE 과 NACK 은 버린다. 전송을
@@ -125,7 +126,8 @@
   프로토콜 broadcast(`0xFF`)이면 지금까지처럼 누구의 것이든 센다(`XBeeService::send_request`).
   그래서 주소를 아는 꺼진 장치는 다른 장치가 켜져 있어도 위의 DONE 기한까지 기다린 뒤 전달 안 됨이
   된다. **알려진 한계**: 무선 모듈을 바꾼 직후에는 새 모듈이 응답을 한 번 보낼 때까지 그 DONE 과
-  NACK 이 버려진다. PING 응답이 오면 바로 풀린다.
+  NACK 이 버려진다. PING 응답이 오면 바로 풀린다. 모션 파일 쓰기에서는 유니캐스트와 다음 시도의
+  broadcast 가 모두 답이 없고 그동안 옛 주소에서 아무것도 들리지 않았으면 주소를 잊어서도 풀린다.
 * **DONE 을 잃어도 응답이 오면 전달된 것이다.** 응답을 기다리는 명령(조회·저장·PING·모션 파일)은
   DONE 대기 중에 대상 장치와 명령이 일치하는 응답(상관기의 규칙 그대로, `CMD_ERROR` 접기 포함,
   모션은 §3.2 의 수용 술어까지 통과)이 조립되면 DONE 기한을 기다리지 않고 그 응답을 쓴다. 기한이
@@ -319,6 +321,7 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 | DONE 없는 모션 전송이 30 초 예산이 아니라 2 인터벌 직후에 `Ok(false)` 를 돌려주고, 기한에 **정확히** 도착한 DONE 은 받아들인다 | ACC `acc-xbee/tests/service.rs` |
 | NACK 재전송이 DONE 시계를 되돌린다 (되돌리지 않으면 같은 DONE 이 늦는다) | ACC `acc-xbee/tests/service.rs` |
 | 조회·저장 명령은 3 초, PING 은 기존 DONE 기한 그대로, fire-and-forget 4종은 2 인터벌 | ACC `acc-xbee/tests/correlation.rs` |
+| 유니캐스트가 전달되지 않거나 답이 없으면 broadcast 로 다시 보내고 주소를 고친다 | ACC `acc-xbee/tests/unicast.rs` |
 | 주소를 아는 대상에게는 다른 무선기의 DONE·NACK 이 무효이고, 주소를 모르거나 broadcast 면 유효하다 | ACC `acc-xbee/tests/serial_service.rs` |
 | 응답 없는 장치에 보낸 조회·저장은 마지막 조각 뒤 약 3 초에 포기하고, NACK 재전송이 있으면 그 시계가 다시 시작한다 | ACC `acc-xbee/tests/serial_service.rs` |
 | 응답 없는 장치에 보낸 Stop 은 약 1 초 만에 포기하고 재전송하지 않는다 | ACC `acc-xbee/tests/serial_service.rs` |

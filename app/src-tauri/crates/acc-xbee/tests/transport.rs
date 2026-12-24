@@ -1,5 +1,6 @@
 //! `XBeeTransport` against an in-memory link, so nothing here opens `/dev/tty*`.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use acc_xbee::builder::build_frame;
 use acc_xbee::device::DeviceEvent;
 use acc_xbee::frame::BROADCAST_ADDRESS_64;
 use acc_xbee::port::SerialLink;
-use acc_xbee::{SerialError, XBeeTransport};
+use acc_xbee::{Clock, SerialError, SystemClock, XBeeTransport};
 
 /// A link that replays canned chunks and records what was written. Empty reads sleep a
 /// millisecond, the way a real port's 100 ms read timeout paces a polling loop.
@@ -55,6 +56,25 @@ impl SerialLink for FakeLink {
     }
 }
 
+/// A clock that only moves when it is slept on, which `send_data` does for 1 ms after an empty read.
+#[derive(Default)]
+struct ManualClock(Cell<u64>);
+
+impl Clock for ManualClock {
+    fn now_ms(&self) -> u64 {
+        self.0.get()
+    }
+
+    fn sleep_ms(&self, duration_ms: u64) {
+        self.0.set(self.0.get() + duration_ms);
+    }
+}
+
+/// Reads that find nothing, which take `ms` on a [`ManualClock`].
+fn silence(ms: usize) -> impl Iterator<Item = Vec<u8>> {
+    std::iter::repeat_n(Vec::new(), ms)
+}
+
 fn tx_status(frame_id: u8) -> Vec<u8> {
     build_frame(&[0x8B, frame_id, 0xFF, 0xFE, 0x00, 0x00, 0x00])
 }
@@ -97,7 +117,7 @@ fn send_data_waits_for_the_matching_tx_status() {
     let mut transport = XBeeTransport::new(link);
 
     let status = transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
         .expect("no serial error")
         .expect("a status before the timeout");
 
@@ -111,7 +131,7 @@ fn rf_data_arriving_during_a_wait_is_kept_for_the_next_poll() {
     let mut transport = XBeeTransport::new(link);
 
     assert!(transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
         .expect("no serial error")
         .is_some());
 
@@ -127,10 +147,74 @@ fn send_data_times_out_without_a_status() {
     let mut transport = XBeeTransport::new(FakeLink::default());
 
     let status = transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(30))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 30, &SystemClock::new())
         .expect("no serial error");
 
     assert!(status.is_none(), "C# returns null on timeout");
+}
+
+/// The first frame's status comes while the second one's is awaited.
+#[test]
+fn a_late_success_does_not_stand_in_for_the_next_frames_status() {
+    let link = FakeLink::with_reads(silence(10).chain([tx_status(1)]).chain(silence(9)).chain([
+        tx_status(2),
+        tx_status(3),
+    ]));
+    let (mut transport, clock) = (XBeeTransport::new(link), ManualClock::default());
+    let mut send = || {
+        transport
+            .send_data(BROADCAST_ADDRESS_64, b"payload", 10, &clock)
+            .expect("no serial error")
+            .map(|status| status.frame_id)
+    };
+
+    assert_eq!(send(), None);
+    assert_eq!(send(), None, "frame 2 is still unaccounted for");
+    assert_eq!(send(), Some(3));
+}
+
+#[test]
+fn a_late_failure_is_reported_at_once_until_it_is_forgotten() {
+    let failed = build_frame(&[0x8B, 1, 0xFF, 0xFE, 0x0A, 0x21, 0x00]);
+    for (forget, expected) in [(false, 1), (true, 2)] {
+        let link =
+            FakeLink::with_reads(silence(10).chain([failed.clone(), tx_status(2)]));
+        let (mut transport, clock) = (XBeeTransport::new(link), ManualClock::default());
+        let send = |transport: &mut XBeeTransport<FakeLink>| {
+            transport
+                .send_data(BROADCAST_ADDRESS_64, b"payload", 10, &clock)
+                .expect("no serial error")
+        };
+        assert_eq!(send(&mut transport), None);
+        if forget {
+            transport.forget_tx_statuses();
+        }
+        let status = send(&mut transport).expect("a status");
+        assert_eq!((status.frame_id, status.is_success()), (expected, forget));
+    }
+}
+
+/// The wait is over when the injected clock says so, even on a link that never blocks.
+#[test]
+fn the_wait_for_a_status_runs_on_the_injected_clock() {
+    let clock = ManualClock::default();
+    let mut transport = XBeeTransport::new(FakeLink::default());
+    let status = transport.send_data(BROADCAST_ADDRESS_64, b"payload", 200, &clock);
+    assert_eq!(status.expect("no serial error"), None);
+    assert_eq!(clock.now_ms(), 200);
+}
+
+#[test]
+fn queued_events_are_handed_out_without_reading_the_port() {
+    let link = FakeLink::with_reads([rx_packet(b"async"), tx_status(1), rx_packet(b"later")]);
+    let mut transport = XBeeTransport::new(link);
+    transport
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
+        .expect("no serial error")
+        .expect("a status");
+
+    assert_eq!(transport.poll().expect("no serial error").len(), 1);
+    assert_eq!(transport.link().reads.len(), 1, "the later packet is still in the port");
 }
 
 #[test]
@@ -188,7 +272,7 @@ fn no_comraw_tap_attached_does_not_panic() {
     let mut transport = XBeeTransport::new(link);
 
     transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
         .expect("no serial error");
     transport.poll().expect("no serial error");
 }
@@ -200,7 +284,7 @@ fn comraw_tap_records_tx_and_rx_when_capture_enabled() {
     let mut transport = XBeeTransport::new(link).with_comraw_tap(Arc::clone(&tap));
 
     transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
         .expect("no serial error")
         .expect("a status before the timeout");
 
@@ -229,7 +313,7 @@ fn comraw_tap_default_capture_off_records_nothing() {
     let mut transport = XBeeTransport::new(link).with_comraw_tap(Arc::clone(&tap));
 
     transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
         .expect("no serial error")
         .expect("a status before the timeout");
 
@@ -261,7 +345,7 @@ fn reset_drops_queued_events() {
     let link = FakeLink::with_reads([rx_packet(b"stale"), tx_status(1)]);
     let mut transport = XBeeTransport::new(link);
     transport
-        .send_data(BROADCAST_ADDRESS_64, b"payload", Duration::from_millis(500))
+        .send_data(BROADCAST_ADDRESS_64, b"payload", 500, &SystemClock::new())
         .expect("no serial error")
         .expect("a status");
 
