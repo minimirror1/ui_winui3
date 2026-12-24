@@ -1,9 +1,12 @@
-# Motion File Transfer — chunked binary path (`0x24`–`0x28`)
+# Motion File Transfer — chunked binary path (`0x24`–`0x29`)
+
+§1–§8 은 stage 1(protocol)이다. 끊긴 push 를 이어받는 `0x29` 는 **§11** 에 있고, **`0x29` 를 지원하는
+장치에는 §11 이 §8.5·§8.9·§9.5·§9.7 보다 우선한다.**
 
 Stage 1 of 3: **protocol only**. 이 문서는 ACC `acc-protocol` 과 VD(`../vd`) 가 함께 구현하는
 청크 전송 계약이다. UI(Motion 탭, 파일 피커, i18n)는 stage 2 의 몫이며 여기에는 없다.
 
-> **이 다섯 opcode 는 현재 `stm32_xbee_com` 에 없다.** `.ref/stm32_xbee_com` 의 `Inc/binary_com.h`
+> **이 여섯 opcode 는 현재 `stm32_xbee_com` 에 없다.** `.ref/stm32_xbee_com` 의 `Inc/binary_com.h`
 > 는 `0x24`–`0x2F` 를 비워 두고 있고, 이 문서는 **STM32 가 나중에 구현해야 할 계약**이다. 지금
 > 이 계약을 실제로 말하는 것은 VD(가상 장치)뿐이다. 실제 보드는 SD 카드에 쓰게 되며, VD 의
 > 인메모리 `SdCard` 가 그 대역이다.
@@ -303,7 +306,7 @@ Tauri 명령:
 
 ## 7. VD 쪽
 
-VD(`../vd`)가 `0x24`–`0x28` 을 가상 SD 카드 위에서 처리한다. `crates/vd-core/src/sd.rs` 의
+VD(`../vd`)가 `0x24`–`0x29` 을 가상 SD 카드 위에서 처리한다. `crates/vd-core/src/sd.rs` 의
 `SdCard` 가 바이트 저장소가 되고(내부 NUL 과 2048 초과를 담기 위해), `crates/vd-core/src/device.rs`
 가 핸들러와 장치당 쓰기 세션 하나를 들고 있다. 각 장치는 `Motion/` 아래에 최소 두 개의 파일을
 가지고 시작한다. `docs/motion-file-transfer.md` (VD) 에 같은 내용이 적혀 있다.
@@ -330,7 +333,7 @@ VD(`../vd`)가 `0x24`–`0x28` 을 가상 SD 카드 위에서 처리한다. `cra
 * 거절 프레임의 `cmd` 는 요청한 opcode 가 아니라 **`CMD_ERROR (0xFF)`** 다 — 펌웨어는
   `SendBinaryResponse(ctx, tar_id, (uint8_t)CMD_ERROR, ...)` 로 답하고 VD 도 그대로 따른다.
   그래서 상관 키 `(장치 id, cmd)` 로는 걸리지 않으므로, ACC 의 상관기는 **같은 장치에서 온
-  `0xFF` 프레임을 그 장치에 떠 있는 `0x24`–`0x28` 대기자에 맞춰 준다**
+  `0xFF` 프레임을 그 장치에 떠 있는 `0x24`–`0x29` 대기자에 맞춰 준다**
   (`crates/acc-xbee/src/correlation.rs`). 이것은 침묵이 아니라 응답이다 — 재시도는 걸리지 않고
   (`retries` 가 0 인 채로) 장치가 보낸 `ERR_*` 문장이 그대로 UI 에 올라간다. `0x24`–`0x28` 이
   아닌 명령이 대기 중일 때 온 `0xFF` 는 지금처럼 맞추지 않고 버린다.
@@ -383,6 +386,8 @@ ACC 는 재전송하기 전과 지연 중(100 ms 간격)에 사용자 취소와 
 
 ### 8.5 포기 시 정리 — abort COMMIT
 
+> `0x29` 를 지원하지 않는 장치에만 적용한다. 지원하는 장치에는 abort 를 보내지 않는다(§11.5).
+
 * BEGIN(`0x26`) 또는 CHUNK(`0x27`) 에서 포기하면, ACC 는 같은 경로로 abort
   `CMD_WRITE_FILE_COMMIT (0x28)` 를 **최대 2번** 보낸다(첫 응답에서 멈춤. 취소나 정지·전원 명령이
   기다리고 있으면 1번만 보낸다. 마지막 청크와 0바이트 BEGIN 은 그래도 2번이다). 목적은 장치가 열어 둔
@@ -422,6 +427,8 @@ ACC 는 재전송하기 전과 지연 중(100 ms 간격)에 사용자 취소와 
 답이 돌아온다.
 
 ### 8.9 180초 쓰기 세션 비활성 폐기
+
+> `0x29` 를 지원하는 장치는 세션만 닫고 받은 부분은 보관한다(§11.4).
 
 장치가 쓰기 세션을 연 채로 180초 동안 `CMD_WRITE_FILE_CHUNK` 도 `CMD_WRITE_FILE_COMMIT` 도
 하나도 받지 못하면, 목적지 파일을 지우고 세션을 비운다 — 끊긴 전송이 부분 파일이나 잠긴
@@ -468,7 +475,8 @@ stage 3. **전선 위에서 바뀌는 것은 아무것도 없다** — opcode �
 |------|------|------|
 | `deviceId` | `i32` | 이 전송의 대상 장치 |
 | `path` | `string` | 이 전송의 경로 |
-| `transferredBytes` | `u32` | **이 전송이 실제로 옮긴 바이트 수** |
+| `transferredBytes` | `u32` | 상대가 가진 것이 확인된 바이트 수. 이어받은 push 는 `resumedFromBytes` 에서 시작한다 |
+| `resumedFromBytes` | `u32` | 이 전송이 시작한 위치. 이어받은 push 만 0 이 아니다. 속도와 ETA 는 여기서부터 센다 |
 | `totalBytes` | `u32?` | 전체 크기. 모르면 `null` (§9.2) |
 | `retries` | `u32` | **이 전송의** 명령 재전송 횟수 (§9.3) |
 
@@ -522,6 +530,8 @@ stage 3. **전선 위에서 바뀌는 것은 아무것도 없다** — opcode �
 
 ### 9.5 push 취소 — 취소를 받아들이는 지점이 안전장치다
 
+> `0x29` 를 지원하지 않는 장치의 규칙이다. 지원하는 장치에는 §11.5 가 적용된다.
+
 abort COMMIT 은 **평범한 COMMIT 이다**: 장치는 버퍼에 담긴 것을 CRC32 해서 BEGIN 이 선언한
 `expected_crc32` 와 비교한다(§3.5). 그래서 **언제 취소를 받아들이느냐가 결과를 결정한다.**
 
@@ -559,6 +569,8 @@ abort 프로토콜을 **새로 만들지 않는다.**
 없다.
 
 ### 9.7 장치가 들고 있던 것을 버리는 두 가지 길
+
+> `0x29` 를 지원하지 않는 장치의 규칙이다. 지원하는 장치에는 §11.4 가 적용된다.
 
 ACC 가 push 하고 장치가 임시 버퍼에 받는 중일 때, 그 버퍼가 사라지는 경우는 둘뿐이다.
 
@@ -676,3 +688,153 @@ download 도 upload 도 **ACC 에서만** 시작된다. VD 는 이 교환에서 
 | `src/commands/motion_push_radio_tests.rs` | ACC ↔ VD 종단 시험 |
 | `src/routes/device-detail/MotionTab/PushReliability.tsx` | 슬라이더, 추정표, 설정 표 |
 | `src/i18n/{ko,en,zh}.json` | `DeviceDetail_MotionReliability*` |
+
+---
+
+## 11. 이어받기 (`CMD_WRITE_FILE_RESUME = 0x29`)
+
+끊긴 push 를 이어 보낸다. 두 가지를 지킨다.
+
+1. **ACC 는 이어받을지 사용자에게 묻고, 대답을 듣기 전에는 아무것도 보내지 않는다.**
+2. **장치는 처음부터 받는지 이어받는지 안다.** `0x26` BEGIN 은 항상 0 부터이고, `0x29` op 1 은 항상
+   `resume_offset` 부터다. 세션을 여는 다른 길은 없다.
+
+바이트 배치·상태·오류는 `protocols/binary-protocol-spec.md` §4.13 이 정한다. `0x26`–`0x28` 의 형식과
+프로토콜 버전 번호는 바뀌지 않았다.
+
+### 11.1 흐름
+
+```
+ACC                                              장치
+ │ 0x29 op 0 (path, size, crc)  ───────────────▶ │  읽기만 한다
+ │ ◀─────────────── state, offset, prefix, held  │
+ │                                               │
+ │ state 0 ──────────────▶ 0x26 BEGIN …          │  0 부터
+ │ state 1·2·3·4 ────────▶ 사용자에게 묻고 멈춘다 │
+ │                                               │
+ │ 이어받기:  0x29 op 0 → 다시 확인              │
+ │            0x29 op 1 (offset, prefix) ──────▶ │  세션을 이어받기로 연다
+ │            0x27 CHUNK (offset 부터) … 0x28    │
+ │ 처음부터:  0x29 op 0 → 다시 확인              │
+ │            0x29 op 2 (held size, crc) ──────▶ │  그 부분 파일만 지운다
+ │            0x26 BEGIN → 0x27 (0 부터) … 0x28  │  0 부터
+ │ 취소:      아무것도 보내지 않는다             │  부분 파일은 그대로
+```
+
+장치가 모든 바이트를 갖고 있고 COMMIT 만 못 받았으면 `resume_offset == total_size` 다. op 1 뒤에 청크
+없이 바로 COMMIT 한다.
+
+### 11.2 무엇을 묻는가
+
+ACC 는 `state = 1` 이어도 **자기 파일의 앞 `resume_offset` 바이트의 CRC32** 를 장치의 `prefix_crc32` 와 비교한
+뒤에만 이어받기를 권한다. BEGIN 만 받아 0바이트를 가진 상태(`state = 1`, `resume_offset = 0`)는 이어받을 것이
+없으므로 묻지 않고 BEGIN 으로 보낸다. 물을 것이 있으면 `device_push_motion_file` 은 outcome `pushNeedsChoice` 와
+`choice` 를 돌려주고 끝난다. 장치에서 바뀐 것은 없다.
+
+| `choice.state` | 언제 | 선택지 |
+|---|---|---|
+| `resumable` | 이 파일의 앞부분이 있고 CRC32 가 맞다 | **이어받기**(기본) · 처음부터 다시 보내기 · 취소 |
+| `alreadyStored` | 같은 파일이 이미 저장되어 있다 | **보내지 않기**(기본) · 다시 보내기 |
+| `otherPartial` | 다른 파일의 부분 파일이 있다 | **취소**(기본) · 지우고 처음부터 보내기 |
+| `otherPartialActive` | 위와 같고 지금 세션이 열려 있다 | 위와 같음. 다른 전송이 중단된다고 경고한다 |
+| `mismatch` | 크기와 CRC32 는 같다는데 앞부분의 내용이 다르다 | 취소 · 처음부터 다시 보내기 |
+| `nothingHeld` | 이어받으라고 했는데 그 사이 부분 파일이 없어졌다 | 취소 · 처음부터 보내기 |
+
+대답은 같은 명령을 `start` 를 붙여 다시 부르는 것이다: `{kind:"resume"}` 또는
+`{kind:"startOver", heldTotalBytes, heldCrc32}`.
+
+**push 자신이 다시 확인한다.** `start` 가 있어도 먼저 op 0 으로 조회하고, 화면에 보여 준 것과 달라졌으면
+다시 묻는다. "처음부터" 는 `heldTotalBytes`·`heldCrc32` 가 가리키는 **그 부분 파일만** 지운다. 조회와 다음 명령
+사이에 상태가 바뀌면 조회부터 최대 3번 되풀이한다.
+
+### 11.3 지원하지 않는 장치
+
+* `0xFD` 나 `ERR_UNKNOWN_CMD` 로 거절하면 곧바로 §3·§8 의 방식으로 보낸다: BEGIN 으로 0 부터, 포기하면
+  abort COMMIT.
+* op 0 에 끝까지 응답이 없으면 PING 을 3번까지 보낸다. PONG 이 오면 op 0 을 한 번 더 시도하고, 그래도 조용하면
+  모르는 명령을 무시하는 보드로 보고 같은 방식으로 보낸다. PONG 도 없으면 아무것도 보내지 않고 실패로 끝낸다.
+* 남은 위험: `0x29` 를 아는 장치가 op 0 에는 끝까지 답하지 못하고 PING 에만 답한 경우, BEGIN 이 부분 파일을
+  묻지 않고 대신한다. 저장된 파일은 영향받지 않는다.
+
+### 11.4 장치 규칙
+
+1. 받은 바이트는 **숨긴 임시 파일**에 쓴다. `GET_FILES` 에 나오지 않고 읽을 수도 없다. 경로·`total_size`·
+   `expected_crc32`·받은 바이트의 CRC32 를 함께 둔다. CRC32 는 청크마다 이어서 계산해 조회에 바로 답한다.
+2. 목적지의 기존 파일은 COMMIT 의 CRC32 가 맞을 때까지 **그대로** 둔다. 맞으면 한 번에 바꿔치기한다.
+3. 부분 파일은 장치마다 **하나**다.
+
+| 사건 | 세션 | 부분 파일 | 목적지 파일 |
+|---|---|---|---|
+| COMMIT, CRC32 일치 | 닫힘 | 파일이 된다 | 바뀐다 |
+| COMMIT, CRC32 불일치 (옛 ACC 의 abort 포함) | 닫힘 | 지운다 | 유지 |
+| `0x29` op 2, 식별값 일치 | 닫힘 | 지운다 | 유지 |
+| `0x26` BEGIN (같은 경로이거나 열린 세션이 없음) | 0 부터 새로 | 빈 것으로 바뀐다 | 유지 |
+| 180초 동안 청크 없음 | 닫힘 | **유지** | 유지 |
+| MCU 재부팅 (`0x08`) | 닫힘 | **유지** | 유지 |
+
+4. BEGIN 이나 op 1 이 세션을 열면 기억해 둔 마지막 COMMIT 결과(§8.7)를 지운다. 새 전송의 COMMIT 이 옛 결과로
+   답해지면 안 된다.
+5. 다른 파일의 세션이 열려 있을 때의 BEGIN 은 전처럼 `ERR_TX_BUSY` 다. op 2 로 그 부분 파일을 지우면 세션도
+   닫힌다.
+
+옛 ACC 는 달라진 것을 느끼지 못한다. 그 BEGIN 은 남은 부분 파일을 묻지 않고 대신하고, abort COMMIT 은
+부분 파일을 지운다.
+
+### 11.5 취소와 포기
+
+`0x29` 에 답한 장치에는 **abort COMMIT 을 보내지 않는다.** 그래서 마지막 청크를 포함해 모든 청크에서 취소를
+받아들일 수 있다.
+
+| 끝난 이유 | 보고 |
+|---|---|
+| 취소·무응답, 장치가 받은 바이트가 있음 | `pushPartialKept` + `keptBytes` |
+| 취소, 받은 바이트가 없음 | `pushCancelled` |
+| 무응답, 받은 바이트가 없음 | `pushNotStored` |
+| 장치가 청크나 COMMIT 을 거절 | 다시 조회한다. 부분 파일이 있으면 실제 위치로 `pushPartialKept`, 이미 저장됐으면 `pushStoredVerified`, 아니면 `pushDeviceError` |
+| COMMIT 에 무응답 | `pushUnconfirmed` (전과 같다). 다시 보내면 조회가 답을 준다 |
+
+`keptBytes` 는 장치가 확인해 준 바이트 수다. 마지막 응답만 유실됐다면 장치는 청크 하나를 더 갖고 있을 수 있고,
+이어받을 위치는 항상 다음 조회가 정한다.
+
+묻기만 하고 끝난 push(`pushNeedsChoice`)는 작업 이력에 남기지 않는다.
+
+### 11.6 휴대폰 웹
+
+업로드가 끝난 뒤에야 장치를 조회할 수 있어서, 서버가 대신 정하지 않고 휴대폰에 되묻는다.
+
+```
+PUT /api/devices/{id}/motions?name=<이름>                                        묻기 전
+PUT /api/devices/{id}/motions?name=<이름>&start=resume                           이어받기
+PUT /api/devices/{id}/motions?name=<이름>&start=over&heldTotalBytes=&heldCrc32=  처음부터
+```
+
+* `start` 없이 보낸 파일을 장치가 이미 갖고 있으면 `transferDone` 이벤트가 `outcome: "pushNeedsChoice"` 와
+  `choice`(§11.2 와 같은 필드)를 싣는다. 장치에는 아무것도 보내지 않은 상태다.
+* 페이지는 고른 파일을 그대로 들고 바이트 수와 비율을 보여 주며 묻고, 대답을 `start` 로 붙여 다시 올린다.
+* 다른 값이나 빠진 값은 `400 badStart` 다. **`start` 가 없을 때 이어받는 일은 없다.**
+
+### 11.7 측정
+
+`motion_push_radio_tests.rs` 가 실제 엔진과 `vd-serve` 로 40,000바이트 파일을 약 10·50·95 % 에서 끊고(취소,
+무응답, MCU 재부팅) 이어받는다. 모두 장치의 CRC32 가 일치했고, 처음부터 보낼 때보다 적게 보냈다. 취소로 끊은
+경우 UART 로 쓴 바이트는 다음과 같다.
+
+| 무선 | 처음부터 | 10 % 에서 이어받기 | 50 % | 95 % |
+|---|---|---|---|---|
+| 정상 | 96,151 | 86,323 | 47,117 | 4,272 |
+| 나쁨 | 170,651 | 148,049 | 83,000 | 11,426 |
+| 매우 나쁨 | 263,695 | 212,265 | 113,079 | 7,066 |
+
+실제 XBee 와 STM32 로는 재지 못했다.
+
+### 11.8 구현 위치
+
+| 위치 | 내용 |
+|------|------|
+| `crates/acc-protocol/src/write_resume.rs` | 요청·응답 코덱. VD 도 같은 것을 쓴다 |
+| `src/commands/motion_resume.rs` | 조회 결과와 사용자의 대답으로 할 일을 정하는 `plan()` |
+| `src/commands/motion_files.rs` | `Push`: 조회·이어받기·폐기·전송·취소 |
+| `crates/acc-lan-web/src/server/files.rs`, `mobile/app.js` | 휴대폰 업로드와 질문 |
+| `src/stores/motionTransferStore.ts` | `pushPrompt`, `answerPush` |
+| `src/routes/device-detail/MotionTab/PushChoiceDialog.tsx` | 질문 창 |
+| `vd/crates/vd-core/src/{sd,device}.rs` | 부분 파일과 세션 |

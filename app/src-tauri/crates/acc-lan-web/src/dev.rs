@@ -40,6 +40,20 @@ const SIM_CHUNK: usize = 4000;
 /// The device's files: path → bytes (a directory is implied by its files).
 type DeviceFiles = BTreeMap<String, Vec<u8>>;
 
+/// An upload a cancel cut off: what the device still holds, and of what.
+struct SimPartial {
+    path: String,
+    file: Vec<u8>,
+    held: usize,
+}
+
+/// Which file a partial is part of. The real one is the CRC32 of the file; the phone only passes it
+/// back.
+fn sim_crc32(file: &[u8]) -> u32 {
+    file.iter()
+        .fold(0x811C_9DC5, |hash, byte| (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193))
+}
+
 fn seed_files() -> DeviceFiles {
     let mt_sc: String = (0..7)
         .map(|day| if day == 6 { "10:00,22:00,0\r\n" } else { "10:00,22:00,1\r\n" })
@@ -169,6 +183,7 @@ pub struct SimHost {
     /// Wall-clock delay per scanned id, so a test or the harness can watch progress.
     pub scan_step: Duration,
     files: Mutex<HashMap<i32, DeviceFiles>>,
+    partials: Mutex<HashMap<i32, SimPartial>>,
     transfer_active: AtomicBool,
     transfer_cancel: AtomicBool,
     /// Wall-clock delay per motion file chunk.
@@ -253,6 +268,7 @@ impl Default for SimHost {
             scan_cancel: AtomicBool::new(false),
             scan_step: Duration::from_millis(5),
             files: Mutex::new((1..=3).map(|id| (id, seed_files())).collect()),
+            partials: Mutex::default(),
             transfer_active: AtomicBool::new(false),
             transfer_cancel: AtomicBool::new(false),
             transfer_step: Duration::from_millis(5),
@@ -308,6 +324,40 @@ impl SimHost {
     /// A transfer started on the PC (or ended), as `MotionTransferControl` would report it.
     pub fn set_pc_transfer(&self, active: bool) {
         self.transfer_active.store(active, Ordering::SeqCst);
+    }
+
+    /// The PC's `motion_resume::plan`: the offset to send from, or the question to ask first.
+    fn motion_upload_start(
+        &self,
+        id: i32,
+        path: &str,
+        bytes: &[u8],
+        start: Option<MotionUploadStart>,
+    ) -> Result<usize, Value> {
+        let mut partials = self.partials.lock().unwrap();
+        let held = partials.get(&id);
+        let (held_bytes, held_total, held_crc32) =
+            held.map_or((0, 0, 0), |p| (p.held, p.file.len() as u32, sim_crc32(&p.file)));
+        let state = if self.device_file(id, path).is_some_and(|stored| stored == bytes) {
+            "alreadyStored"
+        } else {
+            match held {
+                None if start == Some(MotionUploadStart::Resume) => "nothingHeld",
+                None => return Ok(0),
+                Some(p) if p.path == path && p.file == bytes => "resumable",
+                Some(_) => "otherPartial",
+            }
+        };
+        let agreed = MotionUploadStart::StartOver { held_total_bytes: held_total, held_crc32 };
+        if start == Some(MotionUploadStart::Resume) && state == "resumable" {
+            return Ok(held_bytes);
+        }
+        if start == Some(agreed) {
+            partials.remove(&id);
+            return Ok(0);
+        }
+        Err(json!({"state": state, "heldBytes": held_bytes, "totalBytes": bytes.len(),
+            "heldTotalBytes": held_total, "heldCrc32": held_crc32}))
     }
 
     /// `device_get_files` + `device_get_file` on the simulated card.
@@ -838,11 +888,12 @@ impl Host for SimHost {
         id: i32,
         path: String,
         bytes: Vec<u8>,
+        start: Option<MotionUploadStart>,
         _actor: Actor,
     ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>> {
         Box::pin(async move {
             let outcome = |success: bool, cancelled: bool, code: &str, detail: &str| MotionUploadOutcome {
-                success, cancelled, matched: success, outcome: code.into(), detail: detail.into(), path: path.clone(),
+                success, cancelled, matched: success, outcome: code.into(), detail: detail.into(), path: path.clone(), choice: None,
             };
             let name = path.strip_prefix(crate::device_files::MOTION_DIR).unwrap_or_default();
             if bytes.len() > crate::device_files::MAX_MOTION_BYTES || crate::device_files::motion_path(name).as_deref() != Some(path.as_str()) {
@@ -851,23 +902,40 @@ impl Host for SimHost {
             if self.connected(id).is_err() {
                 return Ok(outcome(false, false, "pushGaveUp", "no answer"));
             }
+            let resumed_at = match self.motion_upload_start(id, &path, &bytes, start) {
+                Ok(offset) => offset,
+                Err(choice) => {
+                    return Ok(MotionUploadOutcome {
+                        choice: Some(choice),
+                        ..outcome(false, false, "pushNeedsChoice", "")
+                    })
+                }
+            };
             self.transfer_cancel.store(false, Ordering::SeqCst);
             self.transfer_active.store(true, Ordering::SeqCst);
             let total = bytes.len() as u32;
             let send = |done: u32| {
                 let _ = self.events.send(HostEvent::Transfer { device_id: id, path: path.clone(), done, total: Some(total) });
             };
-            send(0);
-            let mut done = 0u32;
-            for chunk in bytes.chunks(SIM_CHUNK) {
+            let mut done = resumed_at as u32;
+            send(done);
+            for chunk in bytes[resumed_at..].chunks(SIM_CHUNK) {
                 if self.transfer_cancel.swap(false, Ordering::SeqCst) {
+                    let held = done as usize;
+                    let kept = held > 0;
+                    if kept {
+                        let partial = SimPartial { path: path.clone(), file: bytes, held };
+                        self.partials.lock().unwrap().insert(id, partial);
+                    }
                     self.transfer_active.store(false, Ordering::SeqCst);
-                    return Ok(outcome(false, true, "pushCancelled", ""));
+                    let code = if kept { "pushPartialKept" } else { "pushCancelled" };
+                    return Ok(outcome(false, true, code, ""));
                 }
                 tokio::time::sleep(self.transfer_step).await;
                 done += chunk.len() as u32;
                 send(done);
             }
+            self.partials.lock().unwrap().remove(&id);
             self.files.lock().unwrap().entry(id).or_default().insert(path.clone(), bytes);
             self.transfer_active.store(false, Ordering::SeqCst);
             Ok(outcome(true, false, "pushOk", ""))

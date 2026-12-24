@@ -162,7 +162,7 @@ describe("PushReliability", () => {
       fireEvent.click(screen.getByRole("button", { name: "전송" }));
     });
 
-    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/clip.bin", expect.any(Array), 4);
+    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/clip.bin", expect.any(Array), 4, null);
     expect(slider()).toBeDisabled();
   });
 
@@ -182,7 +182,7 @@ describe("PushReliability", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "전송" }));
     });
-    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/clip.bin", expect.any(Array), null);
+    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/clip.bin", expect.any(Array), null, null);
   });
 });
 

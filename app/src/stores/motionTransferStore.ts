@@ -5,7 +5,9 @@ import {
   devicePushMotionFile,
 } from "@/ipc/motionFiles";
 import type { MotionPullDto } from "@/ipc/MotionPullDto";
+import type { MotionPushChoiceDto } from "@/ipc/MotionPushChoiceDto";
 import type { MotionPushDto } from "@/ipc/MotionPushDto";
+import type { MotionPushStart } from "@/ipc/MotionPushStart";
 import type { MotionTransferProgressPayload } from "@/ipc/MotionTransferProgressPayload";
 import type { TransferSample } from "@/routes/device-detail/MotionTab/transferProgress";
 
@@ -71,6 +73,9 @@ export interface ActiveMotionTransfer {
   /** `"pull"` labels the panel "Receiving", `"push"` labels it "Sending". */
   direction: "pull" | "push";
   name: string;
+  /** When it began: tells one transfer from the next. */
+  startedAt: number;
+  /** Where speed and ETA count from: a resumed push starts at the bytes the device already had. */
   start: TransferSample;
   latest: TransferSample;
   /**
@@ -82,6 +87,16 @@ export interface ActiveMotionTransfer {
   /** Command retransmissions in **this** transfer, straight from the event. Resets with it. */
   retries: number;
 }
+
+/** A push waiting for the user: the device already holds something, and nothing has been sent. */
+export interface PushPrompt {
+  deviceId: number;
+  file: File;
+  name: string;
+  choice: MotionPushChoiceDto;
+}
+
+export type PushAnswer = "resume" | "startOver" | "cancel";
 
 /** The last finished pull/push for one device — kept after the Motion tab unmounts. */
 export interface DeviceMotionResults {
@@ -108,6 +123,7 @@ export const EMPTY_MOTION_RESULTS: DeviceMotionResults = {
 interface MotionTransferState {
   /** One at a time, app-wide: the backend has a single serial link. */
   active: ActiveMotionTransfer | null;
+  pushPrompt: PushPrompt | null;
   /** The most recently finished transfer, for the shell's one-shot "finished" announcement. */
   lastFinished: { direction: "pull" | "push"; name: string; outcome: MotionOutcome } | null;
   results: Record<number, DeviceMotionResults>;
@@ -115,7 +131,9 @@ interface MotionTransferState {
   reliability: number | null;
   setReliability: (level: number) => void;
   pull: (deviceId: number, path: string, name: string, listedSize: number) => Promise<void>;
-  push: (deviceId: number, file: File, name: string) => Promise<void>;
+  push: (deviceId: number, file: File, name: string, start?: MotionPushStart) => Promise<void>;
+  /** "cancel" sends nothing: what the device holds stays there. */
+  answerPush: (answer: PushAnswer) => Promise<void>;
   cancel: () => Promise<void>;
   applyProgress: (payload: MotionTransferProgressPayload) => void;
   clearPush: (deviceId: number) => void;
@@ -143,11 +161,13 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
         deviceId,
         direction,
         name,
+        startedAt: atMs,
         start: { bytes: 0, atMs },
         latest: { bytes: 0, atMs },
         totalBytes,
         retries: 0,
       },
+      pushPrompt: null,
       lastFinished: null,
     });
   }
@@ -162,6 +182,7 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
 
   return {
     active: null,
+    pushPrompt: null,
     lastFinished: null,
     results: {},
     reliability: null,
@@ -196,7 +217,7 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
       finish("pull", name, outcome);
     },
 
-    push: async (deviceId, file, name) => {
+    push: async (deviceId, file, name, start) => {
       if (get().active !== null) {
         return;
       }
@@ -223,8 +244,13 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
           `Motion/${trimmedName}`,
           bytes,
           reliability,
+          start ?? null,
         );
         if (gen !== generation) return;
+        if (result.outcome === "pushNeedsChoice" && result.choice) {
+          set({ active: null, pushPrompt: { deviceId, file, name: trimmedName, choice: result.choice } });
+          return;
+        }
         const previous = get().results[deviceId] ?? EMPTY_MOTION_RESULTS;
         patchResults(deviceId, {
           pushResult: result,
@@ -239,6 +265,22 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
         });
       }
       finish("push", trimmedName, outcome);
+    },
+
+    answerPush: async (answer) => {
+      const prompt = get().pushPrompt;
+      set({ pushPrompt: null });
+      if (prompt === null || answer === "cancel") {
+        return;
+      }
+      const { deviceId, file, name, choice } = prompt;
+      const { heldTotalBytes, heldCrc32 } = choice;
+      await get().push(
+        deviceId,
+        file,
+        name,
+        answer === "resume" ? { kind: "resume" } : { kind: "startOver", heldTotalBytes, heldCrc32 },
+      );
     },
 
     /**
@@ -264,10 +306,13 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
       if (active === null || payload.deviceId !== active.deviceId) {
         return;
       }
+      const atMs = Date.now();
+      const resumed = payload.resumedFromBytes;
       set({
         active: {
           ...active,
-          latest: { bytes: payload.transferredBytes, atMs: Date.now() },
+          start: resumed === active.start.bytes ? active.start : { bytes: resumed, atMs },
+          latest: { bytes: payload.transferredBytes, atMs },
           // A pull's real total only arrives with the end-of-file chunk; until then the listing
           // size stays in place rather than being overwritten with null.
           totalBytes: payload.totalBytes ?? active.totalBytes,
@@ -280,7 +325,7 @@ export const useMotionTransferStore = create<MotionTransferState>((set, get) => 
 
     reset: () => {
       generation += 1;
-      set({ active: null, lastFinished: null, results: {}, reliability: null });
+      set({ active: null, pushPrompt: null, lastFinished: null, results: {}, reliability: null });
     },
   };
 });

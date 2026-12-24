@@ -92,7 +92,7 @@
 * **조각 간격**(`fragment_spacing_ms` / `inter_fragment_delay_ms`, 10–30 ms)은 이 인터벌이
   **아니다.** 두 간격(≤ 60 ms)은 DigiMesh MAC 재시도와 라우팅 지연보다 짧아 상시 오작동하고,
   펌웨어도 그것을 손실 탐지기로 쓰지 않는다.
-* **2 인터벌의 적용 범위는 `0x24`–`0x28` 과 응답을 기다리지 않는 명령 4종**(`MOTION_CTRL`,
+* **2 인터벌의 적용 범위는 `0x24`–`0x29` 과 응답을 기다리지 않는 명령 4종**(`MOTION_CTRL`,
   `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`)이다. PING 은 `SHORT_SESSION_TIMEOUT_MS` 전송 예산이 먼저
   끝난다. 4종은 DONE 결과로 판단하지 않고 뒤따르는 PING·폴링이
   실제 상태를 알려 주며 **재전송하지 않는다**. 꺼진 장치에 보낸 Stop 은 약 1 초 + PING 2 초만
@@ -179,7 +179,7 @@ VD 의 `0x27` 중복 재-ack(§6)의 **호스트 쪽 거울**이다.
 | 명령당 시도 횟수 | **5** (최초 1 + 재시도 4). push 는 신뢰도 단계에 따라 5–12 (`docs/motion-file-transfer.md` §10) |
 | 재시도 1·2·3·4 직전 대기 | **500 / 1000 / 2000 / 4000 ms** |
 | 시도별 타이머 | **기존 값 그대로** |
-| DONE 기한 (`0x24`–`0x28`, `MOTION_CTRL`·`POWER_CTRL`·`ERROR_CLEAR`·`MOVE`) | **`DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` = 1000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
+| DONE 기한 (`0x24`–`0x29`, `MOTION_CTRL`·`POWER_CTRL`·`ERROR_CLEAR`·`MOVE`) | **`DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` = 1000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
 | 조회·저장 명령의 DONE 기한 | **`QUERY_DONE_TIMEOUT_MS` = 3000 ms**, 마지막 조각부터, 엄격한 `>`, NACK 재전송마다 재시작 (§3.1) |
 | PING 의 DONE 기한 | **`SESSION_TIMEOUT_MS` 그대로** (2000 ms 전송 예산이 먼저 건다) |
 | 명령당 최악 지연 | 5 × (1000 + 2000) + 7500 = **22.5 초**. push 2–5단계는 DONE·응답 대기와 시도 횟수가 늘어 더 길다 |
@@ -189,7 +189,7 @@ VD 의 `0x27` 중복 재-ack(§6)의 **호스트 쪽 거울**이다.
 `MAX_PAYLOAD_SIZE = 30`. `DONE_TIMEOUT_MS` 는 새 숫자가 아니라
 `FRAGMENT_TIMEOUT_MS` 에서 **파생된 이름**이다.
 
-재전송은 이 파일이 소유한 모션 opcode — `0x24`, `0x25`, `0x26`, `0x27`, `0x28` — 에만 걸린다.
+재전송은 이 파일이 소유한 모션 opcode — `0x24`, `0x25`, `0x26`, `0x27`, `0x28`, `0x29` — 에만 걸린다.
 `MOTION_CTRL` 과 `SAVE_FILE` 은 재전송되지 않는다: 그래서 재시도 루프가 범용
 `SerialService` 안이 아니라 `motion_files.rs` 안에 있다. `device_list_motion_files` 가 쓰는
 `GET_FILES (0x20)` 도 재전송 대상이 아니다.
@@ -197,6 +197,9 @@ VD 의 `0x27` 중복 재-ack(§6)의 **호스트 쪽 거울**이다.
 ---
 
 ## 5. 포기(give-up) 처리
+
+> **`0x29` 를 지원하지 않는 장치에만 적용한다.** 지원하는 장치에는 abort COMMIT 을 보내지 않고 받은 부분을
+> 남겨 두며, 180초 뒤에도 세션만 닫힌다. `motion-file-transfer.md` §11.4·§11.5.
 
 | 포기 시점 | 보고 | 추가 전송 |
 |---|---|---|
@@ -281,7 +284,7 @@ opcode `0x24`–`0x28` 번호와 payload 레이아웃, 30바이트 fragment payl
 |---|---|---|
 | ACC | `app/src-tauri/src/commands/motion_files.rs` | 재시도 루프, 대기 시간, abort COMMIT, 저장을 주장하지 않는 결과 문구, 순수 헬퍼의 단위 테스트, 취소 플래그와 취소 지점, 진행 이벤트, 에코된 offset 수용 규칙(§3.2) |
 | ACC | `app/src-tauri/crates/acc-link/src/fragment.rs` | `DONE_TIMEOUT_MS = 2 * FRAGMENT_TIMEOUT_MS` — 파생 이름 하나 (§3.1) |
-| ACC | `app/src-tauri/crates/acc-xbee/src/correlation.rs` | `done_timeout_ms(cmd)` — `0x24`–`0x28` 과 fire-and-forget 4종은 2 인터벌, PING 은 `SESSION_TIMEOUT_MS`, 나머지는 `QUERY_DONE_TIMEOUT_MS` |
+| ACC | `app/src-tauri/crates/acc-xbee/src/correlation.rs` | `done_timeout_ms(cmd)` — `0x24`–`0x29` 과 fire-and-forget 4종은 2 인터벌, PING 은 `SESSION_TIMEOUT_MS`, 나머지는 `QUERY_DONE_TIMEOUT_MS` |
 | ACC | `app/src-tauri/crates/acc-xbee/src/service.rs` | `send_message` 의 DONE 기한 인자, 마지막 조각 시각, NACK 재전송 시 재시작, 엄격한 `>` |
 | ACC | `app/src-tauri/crates/acc-xbee/src/serial.rs` | `send_binary_query_accepting` 수용 술어, `query_locked` 가 `done_timeout_ms(cmd)` 를 넘김 |
 | ACC | `app/src-tauri/src/state.rs` | `AppState::motion_transfer` — 취소 플래그. `live_serial` 과 **별도**여야 취소가 전송 중에 도달한다 |

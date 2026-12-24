@@ -29,6 +29,7 @@ pub mod packet_decoder;
 pub mod proto;
 pub mod relay;
 pub mod serializer;
+pub mod write_resume;
 
 mod wire;
 

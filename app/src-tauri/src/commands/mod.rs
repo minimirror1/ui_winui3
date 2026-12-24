@@ -10,6 +10,7 @@ pub mod diagnostics;
 pub mod files;
 pub mod legacy_import;
 pub mod motion_files;
+pub mod motion_resume;
 pub mod ops;
 pub mod power;
 pub mod saved_devices;

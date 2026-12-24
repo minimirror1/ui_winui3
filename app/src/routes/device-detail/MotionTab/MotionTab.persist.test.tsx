@@ -40,6 +40,7 @@ async function emitProgress(payload: Partial<MotionTransferProgressPayload>) {
     deviceId: 3,
     path: "Motion/clip.bin",
     transferredBytes: 0,
+    resumedFromBytes: 0,
     totalBytes: null,
     retries: 0,
     ...payload,
@@ -329,6 +330,7 @@ describe("motionTransferStore", () => {
       deviceId: 3,
       path: "Motion/x",
       transferredBytes: 10,
+      resumedFromBytes: 0,
       totalBytes: 10,
       retries: 0,
     });
@@ -344,6 +346,7 @@ describe("motionTransferStore", () => {
       deviceId: 9,
       path: "Motion/a.bin",
       transferredBytes: 50,
+      resumedFromBytes: 0,
       totalBytes: 100,
       retries: 0,
     });

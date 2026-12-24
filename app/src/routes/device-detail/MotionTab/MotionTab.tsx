@@ -17,6 +17,7 @@ import {
   transferEtaSeconds,
   transferPercent,
 } from "./transferProgress";
+import { PushChoiceDialog } from "./PushChoiceDialog";
 import { PushReliability } from "./PushReliability";
 import { listingStatusText, pullResultText, pushResultText } from "./motionResultText";
 
@@ -37,7 +38,8 @@ function TransferSuccess({ headline, detail }: { headline: string; detail: strin
  * Stage 2 of motion file transfer: the Motion tab. Direction 1 (device → ACC) lists
  * `Motion/`-folder files and pulls one via `device_pull_motion_file`, downloading it on a CRC32
  * match. Direction 2 (ACC → device) picks a host file and pushes it via
- * `device_push_motion_file`. Both use the existing `0x24`-`0x28` commands untouched.
+ * `device_push_motion_file`. When the device already
+ * holds part of a file, the push comes back unsent and `PushChoiceDialog` asks how to go on.
  *
  * The transfer itself, its progress and its last result per device live in
  * `motionTransferStore`, so leaving this tab (or the device page) mid-transfer loses nothing:
@@ -62,6 +64,7 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
   const results = useMotionTransferStore((state) => state.results[deviceId] ?? EMPTY_MOTION_RESULTS);
   const { pullResult, pullDone, pullError, pushResult, pushDone, pushError, listingVersion } =
     results;
+  const pushPrompt = useMotionTransferStore((state) => state.pushPrompt);
   // The panel is this device's; another device's transfer only blocks starting a new one.
   const transfer = active?.deviceId === deviceId ? active : null;
 
@@ -148,6 +151,13 @@ export function MotionTab({ deviceId }: { deviceId: number }) {
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      {pushPrompt?.deviceId === deviceId && (
+        <PushChoiceDialog
+          prompt={pushPrompt}
+          onAnswer={(answer) => void useMotionTransferStore.getState().answerPush(answer)}
+        />
+      )}
+
       {active && !transfer && (
         <p className="text-sm text-muted-foreground lg:col-span-2">
           {t("DeviceDetail_MotionBusyElsewhere")}

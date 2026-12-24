@@ -75,7 +75,8 @@ pub enum RebootReply {
 
 /// Whether an error response says the device does not know the command: `CMD_UNSUPPORTED`, or
 /// `ERR_UNKNOWN_CMD` from firmware older than it.
-fn refuses_opcode(response: &[u8]) -> bool {
+#[must_use]
+pub fn refuses_opcode(response: &[u8]) -> bool {
     parse_unsupported_response(response).is_some()
         || response.get(RESPONSE_HEADER_SIZE..).is_some_and(|payload| {
             parse_error_response(payload).0 == BinaryErrorCode::UnknownCmd.as_u8()

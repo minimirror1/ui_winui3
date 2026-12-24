@@ -3,6 +3,7 @@ import { deviceErrorDetail } from "@/ipc/backendErrors";
 import type { MotionFileListingDto } from "@/ipc/MotionFileListingDto";
 import type { MotionPullDto } from "@/ipc/MotionPullDto";
 import type { MotionPushDto } from "@/ipc/MotionPushDto";
+import { formatByteSize } from "@/lib/format";
 
 /**
  * Localizes a push transfer result. Falls back to `dto.statusMessage` (English) when
@@ -23,6 +24,10 @@ export function pushResultText(dto: MotionPushDto, t: TFunction): string {
       return t("DeviceDetail_Motion_pushCrcMismatch");
     case "pushCancelled":
       return t("DeviceDetail_Motion_pushCancelled");
+    case "pushPartialKept":
+      return t("DeviceDetail_Motion_pushPartialKept", { size: formatByteSize(dto.keptBytes ?? 0) });
+    case "pushNeedsChoice":
+      return t("DeviceDetail_Motion_pushNeedsChoice");
     case "pushValidationFailed":
       return t("DeviceDetail_Motion_pushValidationFailed", { detail: deviceErrorDetail(dto.errorDetail) });
     case "pushDeviceError":

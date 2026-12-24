@@ -127,7 +127,7 @@ u16 LE 다.
 
 지금 현장의 보드는 `CMD_UNSUPPORTED` 도 모르므로 `0xFF` (`CMD_ERROR`) + `ERR_UNKNOWN_CMD` 로 답한다.
 그 프레임에는 거절한 opcode 가 없어서, `acc-xbee` 의 상관기는 같은 장치의 **`0x07` 또는
-`0x24`–`0x28`** 대기자에게만 그것을 접어 넣는다 (`folds_cmd_error`).
+`0x24`–`0x29`** 대기자에게만 그것을 접어 넣는다 (`folds_cmd_error`).
 
 바뀌지 않는 것:
 

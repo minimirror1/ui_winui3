@@ -65,6 +65,7 @@ function activeTransfer(name = "clip.bin"): ActiveMotionTransfer {
     deviceId: 3,
     direction: "push",
     name,
+    startedAt: 1,
     start: { bytes: 0, atMs: 1 },
     latest: { bytes: 0, atMs: 1 },
     totalBytes: 1000,
@@ -336,7 +337,7 @@ describe("useStatusAnnouncements — motion transfer", () => {
       act(() =>
         useMotionTransferStore
           .getState()
-          .applyProgress({ deviceId: 3, path: "Motion/clip.bin", transferredBytes: i * 100, totalBytes: 1000, retries: 0 }),
+          .applyProgress({ deviceId: 3, path: "Motion/clip.bin", transferredBytes: i * 100, resumedFromBytes: 0, totalBytes: 1000, retries: 0 }),
       );
       advance(300);
     }

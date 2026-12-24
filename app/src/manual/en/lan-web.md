@@ -183,6 +183,9 @@ Use the **Dashboard**, **Schedule**, **Files**, **Wallpaper** and **Settings** t
 | **Wallpaper** | [Change the PC wallpaper](#웹-바탕화면) |
 | **Settings** | End sessions, store/server **Connection test**, USB receiver **Reconnect** and **Disconnect**, audit log |
 
+- When you send a motion file and the device still holds part of an earlier transfer, the page shows how much
+  (bytes and %) and lets you choose **Resume**, **Start over** or **Cancel**. Nothing is sent to the device
+  before you choose. → [Resuming](manual:device-files#이어받기)
 - Device detail is split into three tabs: **Playback**, **Power** and **Inspect**.
 - On the **Power** view of device detail, turn on **Unlock relay**, then within 15 seconds press and hold
   **Power on** or **Power off** for 1.5 seconds. → [The PC Power tab](manual:device-power#안전-잠금)

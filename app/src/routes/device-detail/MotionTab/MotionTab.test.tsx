@@ -48,6 +48,7 @@ async function emitProgress(payload: Partial<MotionTransferProgressPayload>) {
     deviceId: 3,
     path: "Motion/big.bin",
     transferredBytes: 0,
+    resumedFromBytes: 0,
     totalBytes: null,
     retries: 0,
     ...payload,
@@ -275,7 +276,7 @@ describe("MotionTab", () => {
     });
 
     await waitFor(() => expect(pushMotionFile).toHaveBeenCalledTimes(1));
-    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/renamed.bin", expect.any(Array), null);
+    expect(pushMotionFile).toHaveBeenCalledWith(3, "Motion/renamed.bin", expect.any(Array), null, null);
   });
 
   it("refuses to push a file over the 2MB cap without calling devicePushMotionFile", async () => {

@@ -16,7 +16,7 @@ use crate::wire::round_half_even;
 // ── 공통 헤더 빌더 ────────────────────────────────────────────────────
 
 /// `BuildRequest` — `src(1) tar(1) cmd(1) payload_len(2, LE)` followed by the payload.
-fn build_request(src_id: u8, tar_id: u8, cmd: BinaryCommand, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn build_request(src_id: u8, tar_id: u8, cmd: BinaryCommand, payload: &[u8]) -> Vec<u8> {
     let length = (payload.len() as u16).to_le_bytes();
     let mut buf = Vec::with_capacity(REQUEST_HEADER_SIZE + payload.len());
     buf.extend_from_slice(&[src_id, tar_id, cmd.as_u8(), length[0], length[1]]);

@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `PING` | `trace` | `Scan`: `debug` (the scan summary replaces it) · `StatusPoll`: `debug` (tracker-governed) · otherwise `warn` |
 //! | `GET_MOTOR_STATE` | `trace` | `debug` in every scope (tracker-governed) |
-//! | `READ_FILE_CHUNK`, `FILE_CRC32`, `WRITE_FILE_BEGIN`, `WRITE_FILE_CHUNK`, `WRITE_FILE_COMMIT` | `trace` | `debug` (the transfer summary reports it) |
+//! | `READ_FILE_CHUNK`, `FILE_CRC32`, `WRITE_FILE_BEGIN`, `WRITE_FILE_CHUNK`, `WRITE_FILE_COMMIT`, `WRITE_FILE_RESUME` | `trace` | `debug` (the transfer summary reports it) |
 //! | everything else | `info` | `warn` |
 //!
 //! "Tracker-governed" failures are logged per attempt at `debug` only; the user-visible lines
@@ -158,7 +158,7 @@ fn screaming_snake(pascal: &str) -> String {
     out
 }
 
-/// The five chunked motion-file-transfer opcodes (`0x24`-`0x28`). Same set as the private
+/// The six chunked motion-file-transfer opcodes (`0x24`-`0x29`). Same set as the private
 /// `correlation::is_motion_file_command`.
 fn is_file_chunk_family(command: Option<BinaryCommand>) -> bool {
     matches!(
@@ -169,6 +169,7 @@ fn is_file_chunk_family(command: Option<BinaryCommand>) -> bool {
                 | BinaryCommand::WriteFileBegin
                 | BinaryCommand::WriteFileChunk
                 | BinaryCommand::WriteFileCommit
+                | BinaryCommand::WriteFileResume
         )
     )
 }
@@ -620,6 +621,7 @@ mod tests {
                 | "WRITE_FILE_BEGIN"
                 | "WRITE_FILE_CHUNK"
                 | "WRITE_FILE_COMMIT"
+                | "WRITE_FILE_RESUME"
         );
         if success {
             return if quiet { Level::TRACE } else { Level::INFO };
@@ -630,7 +632,7 @@ mod tests {
                 _ => Level::WARN,
             },
             "GET_MOTOR_STATE" | "READ_FILE_CHUNK" | "FILE_CRC32" | "WRITE_FILE_BEGIN"
-            | "WRITE_FILE_CHUNK" | "WRITE_FILE_COMMIT" => Level::DEBUG,
+            | "WRITE_FILE_CHUNK" | "WRITE_FILE_COMMIT" | "WRITE_FILE_RESUME" => Level::DEBUG,
             _ => Level::WARN,
         }
     }
@@ -638,7 +640,7 @@ mod tests {
     #[test]
     fn classify_matches_the_table_for_every_command_outcome_and_scope() {
         let commands = defined_commands();
-        assert_eq!(commands.len(), 23, "a new command needs a table decision");
+        assert_eq!(commands.len(), 24, "a new command needs a table decision");
         for command in commands {
             let name = command_name(command.as_u8());
             for outcome in ALL_OUTCOMES {
@@ -726,10 +728,11 @@ mod tests {
         assert!(!names.contains(&"UNKNOWN"));
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 23);
+        assert_eq!(names.len(), 24);
         assert_eq!(command_name(0x05), "POWER_CTRL");
         assert_eq!(command_name(0x08), "REBOOT");
         assert_eq!(command_name(0x11), "GET_MOTOR_STATE");
+        assert_eq!(command_name(0x29), "WRITE_FILE_RESUME");
     }
 
     #[test]

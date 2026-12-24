@@ -310,3 +310,121 @@ describe("LAN web mobile inspection", () => {
     expect(rows["장치 종류"]).toBe("—");
   });
 });
+
+describe("LAN web mobile motion upload", () => {
+  const CHOICE = { state: "resumable", heldBytes: 419, totalBytes: 1000, heldTotalBytes: 1000, heldCrc32: 77 };
+  type Socket = { onmessage?: (event: { data: string }) => void; send: () => void };
+
+  /** Signs in as admin, picks clip.bin for device 3 and sends it. */
+  async function sendClip() {
+    document.body.innerHTML = '<div id="root"></div><div id="toasts"></div><dialog id="dialog"></dialog>';
+    const dialog = document.getElementById("dialog") as HTMLDialogElement;
+    dialog.showModal = () => {}; // jsdom has no modal dialogs.
+    dialog.close = () => {
+      dialog.innerHTML = "";
+    };
+    window.scrollTo = () => {};
+    const state = {
+      connection: { connected: true },
+      devices: [{ id: 3, name: "Clip", isConnected: true, motionState: "Stopped", powerStatus: "OFF" }],
+    };
+    const replies: Record<string, unknown> = {
+      "/api/info": { signedIn: true, host: "acc-01.local" },
+      "/api/auth/session": { role: "admin", expiresAt: "2999-01-01T00:00:00Z" },
+      "/api/state": { state, seq: 0, serverStartId: "s" },
+      "/api/devices/3/files": { entries: [] },
+      "/api/devices/3/motions": { files: [] },
+    };
+    const sockets: Socket[] = [];
+    const puts: string[] = [];
+    const globals = {
+      window: { ACC_STRINGS: STRINGS },
+      location: { href: "", host: "acc-01.local", search: "" },
+      fetch: async (url: string) => ({ ok: true, status: 200, json: async () => replies[url] ?? {} }),
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      WebSocket: class {
+        constructor() {
+          sockets.push(this);
+        }
+        onmessage = undefined;
+        send() {}
+        close() {}
+      },
+      XMLHttpRequest: class {
+        upload = {};
+        status = 202;
+        responseText = "{}";
+        onload?: () => void;
+        open(_method: string, url: string) {
+          puts.push(url);
+        }
+        setRequestHeader() {}
+        send() {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+      setInterval: () => 0,
+    };
+    new Function(...Object.keys(globals), APP)(...Object.values(globals));
+
+    const press = async (action: string) => {
+      const button = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+        expect(found, action).not.toBeNull();
+        expect(found!.disabled, action).toBe(false);
+        return found!;
+      });
+      button.click();
+    };
+    const receive = (message: object) => sockets.at(-1)!.onmessage!({ data: JSON.stringify(message) });
+    await vi.waitFor(() => expect(sockets).not.toHaveLength(0));
+    receive({ t: "snapshot", seq: 1, state });
+    await press("tab:files");
+    await press("fdev:3");
+    await press("fview:motions");
+    const input = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>("#mfile");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    await new Promise((resolve) => setTimeout(resolve)); // The list arrived and the view is final.
+    const picker = document.querySelector<HTMLInputElement>("#mfile") ?? input;
+    Object.defineProperty(picker, "files", { value: [new File(["x".repeat(1000)], "clip.bin")] });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await press("mupload");
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    const done = (payload: object) =>
+      receive({ t: "event", seq: 2, kind: "transferDone", actor: { sessionId: 1 }, payload: { deviceId: 3, path: "Motion/clip.bin", ok: false, ...payload } });
+    return { dialog, press, puts, done };
+  }
+
+  it("asks with the amount the device holds, and resumes only when told to", async () => {
+    const { dialog, press, puts, done } = await sendClip();
+    expect(puts).toEqual(["/api/devices/3/motions?name=clip.bin"]);
+
+    done({ outcome: "pushNeedsChoice", choice: CHOICE });
+    expect(dialog.textContent).toContain("419 / 1,000");
+    expect(dialog.textContent).toContain("41%");
+    expect(puts).toHaveLength(1);
+
+    await press("ask-yes");
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toBe("/api/devices/3/motions?name=clip.bin&start=resume");
+  });
+
+  it("starts over naming the partial that was shown", async () => {
+    const { press, puts, done } = await sendClip();
+    done({ outcome: "pushNeedsChoice", choice: CHOICE });
+    await press("ask-over");
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toBe("/api/devices/3/motions?name=clip.bin&start=over&heldTotalBytes=1000&heldCrc32=77");
+  });
+
+  it("sends nothing after cancel", async () => {
+    const { press, puts, done } = await sendClip();
+    done({ outcome: "pushNeedsChoice", choice: { ...CHOICE, state: "otherPartial", heldTotalBytes: 2000 } });
+    await press("ask-no");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(puts).toHaveLength(1);
+  });
+});

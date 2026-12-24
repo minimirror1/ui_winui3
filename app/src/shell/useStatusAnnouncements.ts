@@ -126,9 +126,12 @@ function timeSyncMessage(from: string, to: string): string | null {
 }
 
 /** Progress events only touch `active.latest`, which is not part of the key. */
-function motionKey({ active, lastFinished }: MotionState): string {
+function motionKey({ active, pushPrompt, lastFinished }: MotionState): string {
   if (active) {
-    return `active:${active.deviceId}:${active.direction}:${active.name}:${active.start.atMs}`;
+    return `active:${active.deviceId}:${active.direction}:${active.name}:${active.startedAt}`;
+  }
+  if (pushPrompt) {
+    return `asking:${objectId(pushPrompt)}`;
   }
   return lastFinished ? `done:${objectId(lastFinished)}` : "idle";
 }
@@ -139,10 +142,13 @@ const MOTION_DONE_KEYS = {
   cancelled: "MotionIndicator_Cancelled",
 } as const;
 
-function motionMessage(_from: string, _to: string, { active, lastFinished }: MotionState): string | null {
+function motionMessage(_from: string, _to: string, { active, pushPrompt, lastFinished }: MotionState): string | null {
   if (active) {
     const key = active.direction === "pull" ? "MotionIndicator_ReceiveStarted" : "MotionIndicator_SendStarted";
     return i18n.t(key, { name: active.name });
+  }
+  if (pushPrompt) {
+    return i18n.t("MotionIndicator_NeedsChoice", { name: pushPrompt.name });
   }
   return lastFinished ? i18n.t(MOTION_DONE_KEYS[lastFinished.outcome], { name: lastFinished.name }) : null;
 }

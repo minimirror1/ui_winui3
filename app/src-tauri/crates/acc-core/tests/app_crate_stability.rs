@@ -207,7 +207,7 @@ fn a_stop_interrupts_scan_and_both_motion_transfers() {
         (
             &motion,
             "push_motion_file",
-            "for slice in bytes.chunks(step)",
+            "for slice in bytes[offset as usize..].chunks(step)",
             transfer,
         ),
     ] {

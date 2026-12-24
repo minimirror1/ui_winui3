@@ -404,6 +404,28 @@
     dialog.showModal();
     return new Promise(resolve => { confirmResolve = resolve; });
   }
+  /** The device already holds something: asks how to send `file`, then sends it that way. Cancel sends nothing. */
+  async function askMotionStart({ deviceId, name, file }, c) {
+    const of = c.state.startsWith("other") ? c.heldTotalBytes : c.totalBytes;
+    const vars = { name, held: c.heldBytes.toLocaleString(), total: of.toLocaleString(), percent: of ? Math.floor(c.heldBytes / of * 100) : 0 };
+    const over = `&start=over&heldTotalBytes=${c.heldTotalBytes}&heldCrc32=${c.heldCrc32}`;
+    confirmResolve?.(false);
+    let start = null;
+    if (c.state === "resumable") {
+      dialog.innerHTML = `<h2>${esc(ta("motion.resume.title"))}</h2><p>${esc(ta("motion.resume.body", vars))}</p><div class="row gap2">${b("ask-no", ta("confirm.cancel"))}${b("ask-over", ta("motion.resume.over"))}${b("ask-yes", ta("motion.resume.yes"), "pri", "autofocus")}</div>`;
+      dialog.showModal();
+      const answer = await new Promise(resolve => { confirmResolve = resolve; });
+      start = answer === "over" ? over : answer ? "&start=resume" : null;
+    } else if (c.state === "alreadyStored") {
+      const body = ta("motion.stored", vars) + (c.heldBytes ? " " + ta("motion.storedAlsoHeld") : "");
+      if (await ask(body, ta("motion.sendAgain"))) start = over;
+    } else {
+      const other = c.state.startsWith("other");
+      const body = other ? ta("motion.other", vars) + (c.state === "otherPartialActive" ? " " + ta("motion.otherActive") : "") : ta(c.state === "mismatch" ? "motion.mismatch" : "motion.nothingHeld", vars);
+      if (await ask(body, ta(other ? "motion.replace" : "motion.resume.over"), other)) start = over;
+    }
+    if (start) await putMotion(deviceId, name, file, start);
+  }
 
 
   // ── Files (spec §6.3 Admin › 파일: device picker → 장치 파일 · 모션 파일) ─────────
@@ -526,12 +548,16 @@
     if (!file.size) { toast(ta("files.err.empty"), "error"); return; }
     if (!target || target.startsWith(".") || /[\/\\\u0000-\u001f]/.test(target)) { toast(ta("files.err.badName"), "error"); return; }
     if ((mlist || []).some(f => f.name === target) && !await ask(ta("motion.overwrite", { name: target }), ta("motion.send"), true)) return;
-    const id = fdev;
-    transfer = { deviceId: id, path: "Motion/" + target, stage: "upload", done: 0, total: file.size }; render();
+    await putMotion(fdev, target, file);
+  }
+  /** `start`: the user's answer as query parameters; without it a device that holds something is left alone and asked about. */
+  async function putMotion(id, name, file, start = "") {
+    if (transfer) { toast(ta("motion.busy"), "error"); return; }
+    const sent = transfer = { deviceId: id, path: "Motion/" + name, name, file, stage: "upload", done: 0, total: file.size }; render();
     try {
-      await upload(`/devices/${id}/motions?name=${encodeURIComponent(target)}`, file, "application/octet-stream", (done, total) => { if (transfer) { transfer.done = done; transfer.total = total; showTransfer(); } });
-      if (transfer) { transfer.stage = "device"; transfer.done = 0; transfer.total = file.size; }
-    } catch (e) { transfer = null; toast(e.error === "busy" ? ta("motion.busy") : errText(e), "error"); }
+      await upload(`/devices/${id}/motions?name=${encodeURIComponent(name)}${start}`, file, "application/octet-stream", (done, total) => { if (transfer === sent) { sent.done = done; sent.total = total; showTransfer(); } });
+      if (transfer === sent) { transfer.stage = "device"; transfer.done = 0; transfer.total = file.size; }
+    } catch (e) { if (transfer === sent) transfer = null; toast(e.error === "busy" ? ta("motion.busy") : errText(e), "error"); }
     render();
   }
 
@@ -677,8 +703,11 @@
     if (m.kind === "transferDone") {
       other = null;
       if (transfer && transfer.deviceId === p.deviceId && transfer.path === p.path) {
-        transfer = null; mfile = null; mname = "";
-        toast(p.ok ? ta("motion.done", { path: p.path }) : p.cancelled ? ta("motion.cancelled") : ta("motion.failed", { code: p.outcome || "" }), p.ok ? "ok" : "error");
+        const sent = transfer, kept = p.outcome === "pushPartialKept";
+        transfer = null;
+        if (p.outcome === "pushNeedsChoice" && p.choice) { render(); askMotionStart(sent, p.choice); return; }
+        if (!kept) { mfile = null; mname = ""; }
+        toast(p.ok ? ta("motion.done", { path: p.path }) : kept ? ta("motion.kept") : p.cancelled ? ta("motion.cancelled") : ta("motion.failed", { code: p.outcome || "" }), p.ok ? "ok" : "error");
         if (adminTab === "files" && fdev === p.deviceId) loadMotions().then(() => { if (!editor && !view) render(); });
       }
     }
@@ -823,7 +852,7 @@
       if (action === "peer" && value) location.href = `http://${value}:${motion}/?from=${encodeURIComponent(info.host)}&role=${encodeURIComponent(session.role)}`;
       if (action === "peer-ip-submit") { const ip = document.getElementById("peer-ip")?.value.trim(); if (ip) location.href = `${/^https?:\/\//.test(ip) ? ip : `http://${ip}`}/?from=${encodeURIComponent(info.host)}&role=${encodeURIComponent(session.role)}`; }
       if (action === "close") dialog.close();
-      if (action === "ask-yes" || action === "ask-no") { const resolve = confirmResolve; confirmResolve = null; dialog.close(); resolve?.(action === "ask-yes"); }
+      if (action === "ask-yes" || action === "ask-no" || action === "ask-over") { const resolve = confirmResolve; confirmResolve = null; dialog.close(); resolve?.(action === "ask-over" ? "over" : action === "ask-yes"); }
       if (action === "unlock") { unlocked = Date.now() < unlocked ? 0 : Date.now() + 60000; tick(); }
       if (action === "stop") modal(t("stopAll.confirmTitle"), t("stopAll.confirmBody", { count: state.devices.length }), true);
       if (action === "confirm-stop" && live && !busy) {

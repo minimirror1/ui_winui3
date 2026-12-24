@@ -351,6 +351,21 @@ pub struct MotionUploadOutcome {
     pub outcome: String,
     pub detail: String,
     pub path: String,
+    /// With outcome `pushNeedsChoice`: the PC's `MotionPushChoiceDto`, passed on as it is. Nothing was
+    /// sent; the phone asks and uploads again with a [`MotionUploadStart`].
+    pub choice: Option<serde_json::Value>,
+}
+
+/// `MotionPushStart`: what the person holding the phone decided about data the device already has. An
+/// upload without one never resumes and never deletes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotionUploadStart {
+    Resume,
+    /// Names the partial it replaces, from `choice`.
+    StartOver {
+        held_total_bytes: u32,
+        held_crc32: u32,
+    },
 }
 
 /// Implemented by the app (and by [`crate::dev::SimHost`] for tests and the dev harness).
@@ -467,6 +482,7 @@ pub trait Host: Send + Sync + 'static {
         device_id: i32,
         path: String,
         bytes: Vec<u8>,
+        start: Option<MotionUploadStart>,
         actor: Actor,
     ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>>;
     /// `device_cancel_motion_transfer`: whether a transfer was running.

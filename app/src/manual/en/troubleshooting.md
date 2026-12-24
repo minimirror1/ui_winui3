@@ -4,7 +4,7 @@ title: Troubleshooting
 section: troubleshoot
 order: 5
 summary: Use the error message on screen to find the probable cause, what to check and how to fix it.
-keywords: [troubleshooting, error message, error, server connection test error#서버-연결-테스트-오류, connection wizard error#마법사-오류, port in use#시리얼-포트-사용-중, port not found#시리얼-포트-없음, device connection lost#시리얼-연결-끊김, scan failed#검색-실패, missing devices#검색-누락-장치, stop all failed#전체-정지-실패, motion file transfer failed#모션-전송-오류, CRC32#모션-저장-안-됨, 2MB#모션-전송-거부, save blocked#파일-저장-실패, relay lock#전원-잠금-거부, MCU reboot#전원-재부팅-미확인, operating hours error#운영시간-오류, update failed#업데이트-오류, signature check#업데이트-서명, version lookup#버전-조회-실패, 0.0.0.0#버전-조회-실패, time server#시간-동기화-실패-오류, HTTP 401#서버-인증, HTTP 403#서버-인증, HTTP 404#서버-http, HTTP 5xx#일반-서버-응답, timeout#일반-시간-초과, unexpected error#일반-알-수-없음]
+keywords: [troubleshooting, error message, error, server connection test error#서버-연결-테스트-오류, connection wizard error#마법사-오류, port in use#시리얼-포트-사용-중, port not found#시리얼-포트-없음, device connection lost#시리얼-연결-끊김, scan failed#검색-실패, missing devices#검색-누락-장치, stop all failed#전체-정지-실패, motion file transfer failed#모션-전송-오류, CRC32#모션-저장-안-됨, resume transfer#모션-이어받기, 2MB#모션-전송-거부, save blocked#파일-저장-실패, relay lock#전원-잠금-거부, MCU reboot#전원-재부팅-미확인, operating hours error#운영시간-오류, update failed#업데이트-오류, signature check#업데이트-서명, version lookup#버전-조회-실패, 0.0.0.0#버전-조회-실패, time server#시간-동기화-실패-오류, HTTP 401#서버-인증, HTTP 403#서버-인증, HTTP 404#서버-http, HTTP 5xx#일반-서버-응답, timeout#일반-시간-초과, unexpected error#일반-알-수-없음]
 ---
 
 # Troubleshooting
@@ -26,7 +26,7 @@ supports you can be taken from the [Diagnostic log](manual:diagnostics-status#�
 - [Serial connection errors](#시리얼-오류): [Another program is using the port](#시리얼-포트-사용-중) · [The port cannot be found](#시리얼-포트-없음) · [The port could not be opened or timed out](#시리얼-포트-열기-실패) · [Connection lost or not connected](#시리얼-연결-끊김)
 - [Device scan errors](#검색-오류): [No response from an ID](#검색-응답-없음) · [Scan failed](#검색-실패) · [Saved devices not found by the scan](#검색-누락-장치)
 - [Stop all partly failed](#전체-정지-실패)
-- [Motion file transfer errors](#모션-전송-오류): [Could not confirm whether the file was stored](#모션-저장-미확인) · [Transfer failed — not stored](#모션-저장-안-됨) · [Transfer rejected — blocked before sending](#모션-전송-거부) · [The device answered with an error](#모션-장치-오류) · [Receive failed](#모션-수신-실패) · [Loading the list failed](#모션-목록-실패)
+- [Motion file transfer errors](#모션-전송-오류): [Could not confirm whether the file was stored](#모션-저장-미확인) · [Transfer failed — not stored](#모션-저장-안-됨) · [Transfer stopped — can be resumed](#모션-이어받기) · [Transfer rejected — blocked before sending](#모션-전송-거부) · [The device answered with an error](#모션-장치-오류) · [Receive failed](#모션-수신-실패) · [Loading the list failed](#모션-목록-실패)
 - [Device files errors](#장치-파일-오류): [The file list or contents could not be loaded](#파일-불러오기-실패) · [Save failed or save blocked](#파일-저장-실패) · [Verification failed](#파일-검증-실패)
 - [Power relay errors](#전원-오류): [The relay is not unlocked](#전원-잠금-거부) · [The power could not be switched on or off](#전원-실패) · [The error could not be cleared](#전원-에러-클리어-실패) · [Device not confirmed after a reboot](#전원-재부팅-미확인) · [MCU reboot not accepted](#전원-재부팅-미지원)
 - [Operating hours errors](#운영시간-오류): [Operating hours could not be loaded from the server](#운영시간-서버-로드) · [Invalid time values](#운영시간-잘못된-시간) · [Device not responding or device error](#운영시간-장치-오류) · [Mismatch or batch send/compare failed](#운영시간-불일치)
@@ -724,11 +724,13 @@ Messages shown:
 
 ### Probable cause {#모션-저장-안-됨-원인}
 
-- No response — the device did not answer 5 times in a row during sending. Because the device did not
-  receive everything, the program sends an abort request and the device deletes the incomplete file.
+- No response — the device did not answer 5 times in a row during sending. If the device does not support
+  resuming, the program sends an abort request and the device deletes the incomplete file.
 - CRC32 mismatch — the device checked what it received, found it differed from what the PC sent, and
   discarded it. The data was corrupted during transfer.
 - Cancelled — **Cancel transfer** was pressed. Nothing is left on the device.
+
+If the device kept the part it received, you see [Transfer stopped — can be resumed](#모션-이어받기) instead.
 
 ### Checkpoints {#모션-저장-안-됨-점검}
 
@@ -739,6 +741,29 @@ Messages shown:
 
 1. Check the device side, then **Send** the same file again.
 2. If the CRC32 mismatch keeps happening, improve the wireless conditions; if it continues, pass on a [Serial monitor](manual:serial-monitor) log.
+
+## Transfer stopped — can be resumed {#모션-이어받기}
+
+Messages shown:
+
+- **Transfer stopped. The device kept …; send the same file again to resume.**
+- **The device already holds data. Choose how to send the file. Nothing has been sent yet.**
+
+### Probable cause {#모션-이어받기-원인}
+
+- The device stopped answering during sending, or **Cancel transfer** was pressed. The device keeps the part it received.
+- A file of the same name already on the device has not changed.
+
+### Checkpoints {#모션-이어받기-점검}
+
+- If the answers stopped, check the distance and obstacles between the device and the USB receiver, and the device power.
+- Check that the file is the same one you sent first. If its contents or name differ, it cannot be resumed.
+
+### Resolution {#모션-이어받기-해결}
+
+1. **Send** the same file under the same name again.
+2. Press **Resume** in the **Resume the transfer?** window, or **Start over** to send from the beginning.
+   → [Resuming](manual:device-files#이어받기)
 
 ## Transfer rejected — blocked before sending {#모션-전송-거부}
 

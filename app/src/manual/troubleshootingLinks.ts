@@ -215,6 +215,8 @@ export type MotionFailureCode =
   | "pushNotStored"
   | "pushCrcMismatch"
   | "pushCancelled"
+  | "pushPartialKept"
+  | "pushNeedsChoice"
   | "pushValidationFailed"
   | "pushDeviceError"
   | "pullCrcMismatch"
@@ -233,6 +235,8 @@ export const MOTION_LINKS: Record<MotionFailureCode, TroubleshootingLink> = {
   pushNotStored: link("모션-저장-안-됨"),
   pushCrcMismatch: link("모션-저장-안-됨"),
   pushCancelled: link("모션-저장-안-됨"),
+  pushPartialKept: link("모션-이어받기"),
+  pushNeedsChoice: link("모션-이어받기"),
   pushValidationFailed: link("모션-전송-거부"),
   pushDeviceError: link("모션-장치-오류"),
   pullCrcMismatch: link("모션-수신-실패"),

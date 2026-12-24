@@ -1,5 +1,6 @@
 //! The LAN server owns no WebView dependency: commands reach the same live Rust services.
 use crate::oplog::{self, FileOp, FileRef, MotionKind, OpAction, OpActor, OpEntry, OpOutcome};
+use crate::commands::motion_resume::MotionPushStart;
 use crate::commands::{
     connection_test, date_override, device, files, motion_files, ops, ops::OperatingHoursDayDto,
     power, serial, wallpaper, wallpaper_phone,
@@ -873,6 +874,7 @@ impl Host for AppHost {
         id: i32,
         path: String,
         bytes: Vec<u8>,
+        start: Option<MotionUploadStart>,
         actor: Actor,
     ) -> BoxFuture<'_, Result<MotionUploadOutcome, CommandError>> {
         Box::pin(async move {
@@ -889,11 +891,20 @@ impl Host for AppHost {
                     }
                     // The PC's own push: pre-flight checks, chunks, CRC32, abort COMMIT on give-up/cancel,
                     // and `motion://transfer-progress` (relayed to phones as `transfer`).
-                    let pushed = motion_files::device_push_motion_file_inner(self.0.clone(), self.0.state(), id, path, bytes, None)
+                    let start = start.map(|start| match start {
+                        MotionUploadStart::Resume => MotionPushStart::Resume,
+                        MotionUploadStart::StartOver { held_total_bytes, held_crc32 } => {
+                            MotionPushStart::StartOver { held_total_bytes, held_crc32 }
+                        }
+                    });
+                    let pushed = motion_files::device_push_motion_file_inner(self.0.clone(), self.0.state(), id, path, bytes, None, start)
                         .await
                         .map_err(CommandError::Device)?;
-                    self.tell_pc(&actor, "motionUpload", Some(id), pushed.success);
+                    if pushed.choice.is_none() {
+                        self.tell_pc(&actor, "motionUpload", Some(id), pushed.success);
+                    }
                     Ok(MotionUploadOutcome {
+                        choice: pushed.choice.and_then(|choice| serde_json::to_value(choice).ok()),
                         success: pushed.success,
                         cancelled: pushed.cancelled,
                         matched: pushed.matched,
@@ -902,14 +913,20 @@ impl Host for AppHost {
                         path: pushed.path,
                     })
                 },
-                |r| OpEntry::file(
-                    FileOp::Upload,
-                    oplog::byte(id),
-                    Some(FileRef { path: &log_path, bytes: Some(log_bytes), crc32: None }),
-                )
-                .outcome(oplog::lan_outcome(r, |pushed| {
-                    oplog::transfer_outcome(pushed.success, pushed.cancelled, Some(&pushed.outcome).filter(|o| !o.is_empty()).map(String::as_str), &pushed.detail)
-                })),
+                |r| {
+                    if r.as_ref().is_ok_and(|pushed| pushed.choice.is_some()) {
+                        return None;
+                    }
+                    let entry = OpEntry::file(
+                        FileOp::Upload,
+                        oplog::byte(id),
+                        Some(FileRef { path: &log_path, bytes: Some(log_bytes), crc32: None }),
+                    )
+                    .outcome(oplog::lan_outcome(r, |pushed| {
+                        oplog::transfer_outcome(pushed.success, pushed.cancelled, Some(&pushed.outcome).filter(|o| !o.is_empty()).map(String::as_str), &pushed.detail)
+                    }));
+                    Some(entry)
+                },
             )
             .await
         })
@@ -1430,6 +1447,7 @@ mod tests {
             device_id: 4,
             path: "Motion/a.bin".into(),
             transferred_bytes: 4083,
+            resumed_from_bytes: 0,
             total_bytes: Some(9000),
             retries: 1,
         })

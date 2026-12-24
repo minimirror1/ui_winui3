@@ -42,7 +42,7 @@ pub fn session_timeout_ms(cmd: u8) -> u64 {
 
 /// How long the sender waits for a DONE after its last fragment went out, by command.
 ///
-/// The five motion file opcodes (`0x24`-`0x28`) and the four fire-and-forget commands
+/// The six motion file opcodes (`0x24`-`0x29`) and the four fire-and-forget commands
 /// (`MOTION_CTRL`, `POWER_CTRL`, `ERROR_CLEAR`, `MOVE`) get the firmware's own two-interval
 /// give-up, [`DONE_TIMEOUT_MS`]; every query and save gets [`QUERY_DONE_TIMEOUT_MS`]
 /// (`docs/link-recovery.md` §3). A single-fragment request lost on the air has no RX
@@ -72,7 +72,7 @@ pub fn done_timeout_ms(cmd: u8) -> u64 {
     }
 }
 
-/// The five chunked motion-file-transfer opcodes, `0x24`-`0x28`.
+/// The six chunked motion-file-transfer opcodes, `0x24`-`0x29`.
 fn is_motion_file_command(cmd: u8) -> bool {
     matches!(
         BinaryCommand::from_u8(cmd),
@@ -82,6 +82,7 @@ fn is_motion_file_command(cmd: u8) -> bool {
                 | BinaryCommand::WriteFileBegin
                 | BinaryCommand::WriteFileChunk
                 | BinaryCommand::WriteFileCommit
+                | BinaryCommand::WriteFileResume
         )
     )
 }
@@ -208,7 +209,7 @@ impl ResponseCorrelator {
     /// The firmware refuses a request with its own `CMD_ERROR` command byte rather than the one
     /// it was asked with — `SendBinaryResponse(ctx, tar_id, (uint8_t)CMD_ERROR, ...)`, which VD's
     /// `DeviceSim::error` reproduces — so the frame carries a key no request ever registered and
-    /// would be dropped. For `0x24`-`0x28` that is the difference between showing the device's
+    /// would be dropped. For `0x24`-`0x29` that is the difference between showing the device's
     /// own refusal and reading it as silence: the stop-and-wait of
     /// `docs/motion-file-transfer.md` §8.1 would re-send the identical frame five times and then
     /// report that the device stopped answering. For `CMD_GET_VERSION` (`0x07`) it is the whole

@@ -1,4 +1,4 @@
-//! The three chunked motion-file-transfer commands (`0x24`-`0x28`): `device_list_motion_files`,
+//! The three chunked motion-file-transfer commands (`0x24`-`0x29`): `device_list_motion_files`,
 //! `device_pull_motion_file`, `device_push_motion_file`. See `docs/motion-file-transfer.md`.
 //!
 //! This is a separate path from the Files tab's four commands in `files.rs`. `0x20`-`0x23` keep
@@ -47,10 +47,18 @@ use acc_protocol::serializer::{
     encode_file_crc32, encode_get_files, encode_read_file_chunk, encode_write_file_begin,
     encode_write_file_chunk, encode_write_file_commit,
 };
+use acc_protocol::write_resume::{
+    encode_write_file_resume, parse_write_file_resume_response, FileIdentity,
+    WriteFileResumeStatus, WriteResumeAction, WriteResumeState,
+};
 use acc_protocol::{BinaryCommand, HOST_ID};
+use acc_xbee::serial::refuses_opcode;
 use acc_xbee::{estimate_push, ExchangeTuning, PushProfile};
 
 use crate::commands::device::{live_service, response_timeout_ms, LiveService};
+use crate::commands::motion_resume::{
+    self, MotionPushChoiceDto, MotionPushChoiceState, MotionPushStart, PushPlan,
+};
 use crate::commands::serial::note_link_error;
 use crate::commands::unicast_target;
 use crate::events::MOTION_TRANSFER_PROGRESS;
@@ -146,7 +154,10 @@ fn transfer_cancelled(state: &AppState, stops: u64) -> bool {
 pub struct MotionTransferProgressPayload {
     pub device_id: i32,
     pub path: String,
+    /// Includes `resumed_from_bytes`: this is how much of the file the device has.
     pub transferred_bytes: u32,
+    /// Where a resumed push started, 0 otherwise. Speed and time left are about the bytes after it.
+    pub resumed_from_bytes: u32,
     /// The transfer's total size, once it is known. A push knows it from the host buffer before
     /// the first byte goes out. A pull does **not**: `CMD_READ_FILE_CHUNK (0x24)` never states a
     /// file length, so this stays `null` until the end-of-file chunk arrives and the UI falls
@@ -238,8 +249,18 @@ pub struct MotionPushDto {
     pub status_message: String,
     pub error_detail: String,
     /// Structured outcome code for UI localization. See `app/src/routes/device-detail/MotionTab/motionResultText.ts`.
+    #[ts(optional = nullable)]
     pub outcome: Option<String>,
+    /// With outcome `pushNeedsChoice`: what to ask. Send the same push again with the answer.
+    #[ts(optional = nullable)]
+    pub choice: Option<MotionPushChoiceDto>,
+    /// With outcome `pushPartialKept`: bytes of this file the device is known to have kept.
+    #[ts(optional = nullable)]
+    pub kept_bytes: Option<u32>,
 }
+
+/// The push stopped to ask. Nothing on the device has changed and nothing has failed.
+pub(crate) const PUSH_NEEDS_CHOICE: &str = "pushNeedsChoice";
 
 /// What one reliability level is expected to do at one assumed loss rate.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -604,6 +625,9 @@ async fn pull_motion_file(
 ///
 /// `reliability` is a [`PushProfile`] level: how much time the push may spend on surviving a bad
 /// link. `None` is [`PushProfile::DEFAULT`]; a level that does not exist is an `Err`.
+///
+/// `start` is the user's answer when the device already holds something of a push. Without one, a
+/// device that does is left as it is and the result is `pushNeedsChoice` ([`motion_resume`]).
 #[tauri::command]
 pub async fn device_push_motion_file(
     app: AppHandle,
@@ -612,6 +636,7 @@ pub async fn device_push_motion_file(
     path: String,
     bytes: Vec<u8>,
     reliability: Option<u8>,
+    start: Option<MotionPushStart>,
 ) -> Result<MotionPushDto, String> {
     let log_path = path.clone();
     let log_bytes = bytes.len() as u64;
@@ -625,9 +650,14 @@ pub async fn device_push_motion_file(
             path,
             bytes,
             reliability,
+            start,
         ),
         |r| {
-            OpEntry::file(
+            // A question is not an operation yet; the push that answers it is.
+            if r.as_ref().is_ok_and(|dto| dto.choice.is_some()) {
+                return None;
+            }
+            let entry = OpEntry::file(
                 FileOp::Upload,
                 oplog::byte(device_id),
                 Some(FileRef {
@@ -638,7 +668,8 @@ pub async fn device_push_motion_file(
             )
             .outcome(oplog::outcome(r, |dto| {
                 oplog::transfer_outcome(dto.success, dto.cancelled, dto.outcome.as_deref(), &dto.error_detail)
-            }))
+            }));
+            Some(entry)
         },
     )
     .await
@@ -652,6 +683,7 @@ pub(crate) async fn device_push_motion_file_inner(
     path: String,
     bytes: Vec<u8>,
     reliability: Option<u8>,
+    start: Option<MotionPushStart>,
 ) -> Result<MotionPushDto, String> {
     let profile = push_profile(reliability)?;
     let started = Instant::now();
@@ -661,19 +693,12 @@ pub(crate) async fn device_push_motion_file_inner(
         path = %path,
         bytes = bytes.len(),
         reliability = profile.level,
+        start = ?start,
         "motion push started"
     );
     let mut progress = TransferProgress::new(device_id, &path, Some(bytes.len() as u32));
-    let result = push_motion_file(
-        &app,
-        &state,
-        device_id,
-        &path,
-        &bytes,
-        profile,
-        &mut progress,
-    )
-    .await;
+    let result =
+        push_motion_file(&app, &state, device_id, &bytes, profile, start, &mut progress).await;
     let end = result.as_ref().map(|dto| TransferEnd {
         success: dto.success,
         cancelled: dto.cancelled,
@@ -697,12 +722,12 @@ async fn push_motion_file(
     app: &AppHandle<impl Runtime>,
     state: &AppState,
     device_id: i32,
-    path: &str,
     bytes: &[u8],
     profile: PushProfile,
+    start: Option<MotionPushStart>,
     progress: &mut TransferProgress,
 ) -> Result<MotionPushDto, String> {
-    let path = path.to_owned();
+    let path = progress.path.clone();
     // Pre-flight: reject locally, before anything goes on the wire, exactly what
     // CMD_WRITE_FILE_BEGIN would reject on the device anyway (§3.3) — catching it here just
     // saves the round trip and avoids opening a session that will be refused.
@@ -730,73 +755,105 @@ async fn push_motion_file(
     // deletes the partial file.
     let cancelled = || transfer_cancelled(state, stops);
 
-    let begin_packet =
-        encode_write_file_begin(HOST_ID, target, &path, bytes.len() as u32, host_crc32);
-    // An empty file's buffer is complete as soon as BEGIN lands, so the abort COMMIT a cancel
-    // owes would store it: its BEGIN is retried to the end.
-    let begin_interrupted = || total_bytes > 0 && cancelled();
-    let echoed_path = match motion_query(
-        &mut service,
+    let push = Push {
+        state,
         target,
-        BinaryCommand::WriteFileBegin,
-        &begin_packet,
-        None,
-        Retries {
-            profile,
-            state,
-            count: &mut progress.retries,
-            interrupted: &begin_interrupted,
-        },
-        MotionReply {
-            parse: deserializer::parse_write_file_begin_response,
-            malformed: "Malformed CMD_WRITE_FILE_BEGIN response.",
-        },
-    )
-    .await?
-    {
-        Ok(echoed_path) => echoed_path,
-        Err(QueryFail::Interrupted) => {
-            abort_push(
+        path: &path,
+        bytes,
+        host_crc32,
+        profile,
+        cancelled: &cancelled,
+    };
+    // Where the device starts receiving: BEGIN is always byte 0, a resume is the only other way.
+    // A device that knows 0x29 keeps what it has when a push ends early, so such a push just stops:
+    // no abort COMMIT, and no moment at which a cancel has to wait.
+    let (resumed_at, keeps_partial) = match push.open(&mut service, start, progress).await? {
+        PushOpening::Begin { keeps_partial } => (None, keeps_partial),
+        PushOpening::Resumed { offset } => (Some(offset), true),
+        PushOpening::Ended(dto) => return Ok(*dto),
+    };
+
+    if let Some(offset) = resumed_at {
+        progress.transferred_bytes = offset;
+        progress.resumed_from_bytes = offset;
+        progress.emit(app);
+    } else {
+        let begin_packet =
+            encode_write_file_begin(HOST_ID, target, &path, bytes.len() as u32, host_crc32);
+        // An empty file's buffer is complete as soon as BEGIN lands, so the abort COMMIT a cancel
+        // owes would store it: its BEGIN is retried to the end.
+        let begin_interrupted = || {
+            if keeps_partial {
+                cancelled()
+            } else {
+                total_bytes > 0 && cancelled()
+            }
+        };
+        let echoed_path = match motion_query(
+            &mut service,
+            target,
+            BinaryCommand::WriteFileBegin,
+            &begin_packet,
+            None,
+            Retries {
+                profile,
                 state,
-                &mut service,
-                target,
-                &path,
-                PushPhase::Begin,
-                &begin_interrupted,
-            )
-            .await;
-            return Ok(push_cancelled(&path, host_crc32));
-        }
-        Err(QueryFail::GaveUp) => {
-            let abort = abort_push(
-                state,
-                &mut service,
-                target,
-                &path,
-                PushPhase::Begin,
-                &begin_interrupted,
-            )
-            .await;
-            let verdict = push_give_up_verdict(
-                PushGaveUpOn::Begin { total_bytes },
-                &abort,
+                count: &mut progress.retries,
+                interrupted: &begin_interrupted,
+            },
+            MotionReply {
+                parse: deserializer::parse_write_file_begin_response,
+                malformed: "Malformed CMD_WRITE_FILE_BEGIN response.",
+            },
+        )
+        .await?
+        {
+            Ok(echoed_path) => echoed_path,
+            Err(QueryFail::Interrupted) if keeps_partial => return Ok(push.stopped(0, true)),
+            Err(QueryFail::Interrupted) => {
+                abort_push(
+                    state,
+                    &mut service,
+                    target,
+                    &path,
+                    PushPhase::Begin,
+                    &begin_interrupted,
+                )
+                .await;
+                return Ok(push_cancelled(&path, host_crc32));
+            }
+            Err(QueryFail::GaveUp) if keeps_partial => return Ok(push.stopped(0, false)),
+            Err(QueryFail::GaveUp) => {
+                let abort = abort_push(
+                    state,
+                    &mut service,
+                    target,
+                    &path,
+                    PushPhase::Begin,
+                    &begin_interrupted,
+                )
+                .await;
+                let verdict = push_give_up_verdict(
+                    PushGaveUpOn::Begin { total_bytes },
+                    &abort,
+                    &path,
+                    host_crc32,
+                );
+                let dto = push_give_up_result(&path, host_crc32, PushPhase::Begin, profile, verdict);
+                return Ok(dto);
+            }
+            Err(QueryFail::Detail(detail)) => {
+                return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
+            }
+        };
+        if echoed_path != path {
+            return Ok(push_failure(
                 &path,
                 host_crc32,
-            );
-            let dto = push_give_up_result(&path, host_crc32, PushPhase::Begin, profile, verdict);
-            return Ok(dto);
+                format!("Device began a different path (\"{echoed_path}\") than requested."),
+                "pushDeviceError",
+            ));
         }
-        Err(QueryFail::Detail(detail)) => {
-            return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
-        }
-    };
-    if echoed_path != path {
-        return Ok(push_failure(
-            &path,
-            host_crc32,
-            format!("Device began a different path (\"{echoed_path}\") than requested."),
-            "pushDeviceError",
-        ));
     }
 
     let step = profile.chunk_len(path.len());
@@ -809,10 +866,13 @@ async fn push_motion_file(
         ));
     }
 
-    let mut offset: u32 = 0;
-    for slice in bytes.chunks(step) {
-        // **A cancel is honoured once a session is open only while the device's buffer is
-        // certainly short of `total_bytes`**, which is what makes the abort COMMIT *delete* the
+    let mut offset = resumed_at.unwrap_or(0);
+    for slice in bytes[offset as usize..].chunks(step) {
+        if keeps_partial && cancelled() {
+            return Ok(push.stopped(offset, true));
+        }
+        // **Without 0x29, a cancel is honoured once a session is open only while the device's
+        // buffer is certainly short of `total_bytes`**, which makes the abort COMMIT *delete* the
         // partial file instead of committing it: here, before this chunk goes out, and between
         // the retries of a chunk that is not the last. See
         // [`cancel_abort_discards_the_partial_file`] for why a check after the last chunk has
@@ -824,7 +884,13 @@ async fn push_motion_file(
         }
 
         let is_last_chunk = offset + slice.len() as u32 == total_bytes;
-        let chunk_interrupted = || !is_last_chunk && cancelled();
+        let chunk_interrupted = || {
+            if keeps_partial {
+                cancelled()
+            } else {
+                !is_last_chunk && cancelled()
+            }
+        };
 
         let chunk_packet = encode_write_file_chunk(HOST_ID, target, &path, offset, slice);
         let ack = match motion_query(
@@ -847,6 +913,9 @@ async fn push_motion_file(
         .await?
         {
             Ok(ack) => ack,
+            Err(QueryFail::Interrupted) if keeps_partial => {
+                return Ok(push.stopped(offset, true))
+            }
             Err(QueryFail::Interrupted) => {
                 abort_push(
                     state,
@@ -859,6 +928,7 @@ async fn push_motion_file(
                 .await;
                 return Ok(push_cancelled(&path, host_crc32));
             }
+            Err(QueryFail::GaveUp) if keeps_partial => return Ok(push.stopped(offset, false)),
             // If this was the last chunk and only its ACKs were lost, the device holds every
             // byte and the abort COMMIT *stores* the file — see `push_give_up_verdict`.
             Err(QueryFail::GaveUp) => {
@@ -881,6 +951,9 @@ async fn push_motion_file(
                     push_give_up_result(&path, host_crc32, PushPhase::Chunk, profile, verdict);
                 return Ok(dto);
             }
+            Err(QueryFail::Detail(detail)) if keeps_partial => {
+                return push.refused(&mut service, detail, progress).await
+            }
             Err(QueryFail::Detail(detail)) => {
                 return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
             }
@@ -896,8 +969,8 @@ async fn push_motion_file(
     }
 
     // No cancel check here, before or between COMMIT's retries: every byte is already in the
-    // device's buffer, so an abort COMMIT would match the CRC and *store* the file — see
-    // [`cancel_abort_discards_the_partial_file`]. From here the transfer finishes and reports
+    // device's buffer, so without 0x29 an abort COMMIT would match the CRC and *store* the file
+    // — see [`cancel_abort_discards_the_partial_file`]. From here the transfer finishes and reports
     // what the device actually did.
     let commit_packet = encode_write_file_commit(HOST_ID, target, &path);
     let commit = match motion_query(
@@ -930,12 +1003,295 @@ async fn push_motion_file(
                 "pushUnconfirmed",
             ));
         }
+        Err(QueryFail::Detail(detail)) if keeps_partial => {
+            return push.refused(&mut service, detail, progress).await
+        }
         Err(QueryFail::Detail(detail)) => {
             return Ok(push_failure(&path, host_crc32, detail, "pushDeviceError"))
         }
     };
 
     Ok(build_push_result(path, host_crc32, commit))
+}
+
+/// What a push is about, for the steps it takes besides the plain transfer.
+struct Push<'a> {
+    state: &'a AppState,
+    target: u8,
+    path: &'a str,
+    bytes: &'a [u8],
+    host_crc32: u32,
+    profile: PushProfile,
+    cancelled: &'a (dyn Fn() -> bool + Sync),
+}
+
+/// How a push gets to its first chunk.
+enum PushOpening {
+    /// `CMD_WRITE_FILE_BEGIN` comes next, so the device receives from byte 0. `keeps_partial`: it
+    /// knows `0x29`, and keeps what it has when the push ends early.
+    Begin { keeps_partial: bool },
+    /// The device has opened its session at `offset` and is waiting for that byte.
+    Resumed { offset: u32 },
+    /// The push ends here: with a question, a cancel or a failure. Nothing was sent.
+    Ended(Box<MotionPushDto>),
+}
+
+/// Why a `0x29` got no usable answer.
+enum ResumeFail {
+    /// The board does not know the command.
+    Unsupported,
+    Query(QueryFail),
+}
+
+/// How often [`Push::open`] asks again when the device's state changed between two commands.
+const RESUME_ROUNDS: u32 = 3;
+/// Pings that decide whether a board that ignores `0x29` is there at all.
+const PRESENCE_PINGS: u32 = 3;
+
+impl Push<'_> {
+    fn file(&self) -> FileIdentity {
+        FileIdentity {
+            total_size: self.bytes.len() as u32,
+            crc32: self.host_crc32,
+        }
+    }
+
+    /// One `0x29`, stop-and-wait.
+    async fn resume_command(
+        &self,
+        service: &mut LiveService<'_>,
+        file: FileIdentity,
+        action: WriteResumeAction,
+        profile: PushProfile,
+        progress: &mut TransferProgress,
+    ) -> Result<Result<WriteFileResumeStatus, ResumeFail>, String> {
+        let packet = encode_write_file_resume(HOST_ID, self.target, self.path, file, action);
+        let answer = send_motion_command(
+            service,
+            self.target,
+            BinaryCommand::WriteFileResume,
+            &packet,
+            Some(u32::from(action.op().as_u8())),
+            Retries {
+                profile,
+                state: self.state,
+                count: &mut progress.retries,
+                interrupted: self.cancelled,
+            },
+        )
+        .await?;
+        Ok(answer.map_err(ResumeFail::Query).and_then(|frame| {
+            let detail = |detail| ResumeFail::Query(QueryFail::Detail(detail));
+            let payload = firmware::try_ok_payload(Some(&frame)).map_err(|refusal| {
+                if refuses_opcode(&frame) {
+                    ResumeFail::Unsupported
+                } else {
+                    detail(refusal)
+                }
+            })?;
+            parse_write_file_resume_response(&payload)
+                .filter(|status| status.path == self.path)
+                .ok_or_else(|| detail("Malformed CMD_WRITE_FILE_RESUME response.".to_owned()))
+        }))
+    }
+
+    /// Asks what the device holds and does what [`motion_resume::plan`] makes of it, up to the point
+    /// where the device is ready for the first byte or the user has to be asked.
+    async fn open(
+        &self,
+        service: &mut LiveService<'_>,
+        start: Option<MotionPushStart>,
+        progress: &mut TransferProgress,
+    ) -> Result<PushOpening, String> {
+        let mut profile = self.profile;
+        let mut refusal = "The device's partial file kept changing.".to_owned();
+        for _ in 0..RESUME_ROUNDS {
+            let query = self
+                .resume_command(service, self.file(), WriteResumeAction::Query, profile, progress)
+                .await?;
+            let held = match query {
+                Ok(held) => held,
+                Err(ResumeFail::Unsupported) => {
+                    return Ok(PushOpening::Begin { keeps_partial: false })
+                }
+                // Silence from a board that does answer pings: one that ignores what it does not
+                // know. BEGIN deletes a partial, so it takes one more question, now that the link is
+                // known to work, before this is believed.
+                Err(ResumeFail::Query(QueryFail::GaveUp)) => {
+                    if profile.attempts == 1 {
+                        return Ok(PushOpening::Begin { keeps_partial: false });
+                    }
+                    if !self.answers_a_ping(service).await? {
+                        return Ok(self.ended(self.stopped(0, (self.cancelled)())));
+                    }
+                    profile.attempts = 1;
+                    continue;
+                }
+                Err(ResumeFail::Query(QueryFail::Interrupted)) => {
+                    return Ok(self.ended(self.stopped(0, true)))
+                }
+                Err(ResumeFail::Query(QueryFail::Detail(detail))) => {
+                    return Ok(self.ended(self.failed(detail)))
+                }
+            };
+
+            let (file, action) = match motion_resume::plan(&held, self.bytes, start) {
+                PushPlan::Begin => return Ok(PushOpening::Begin { keeps_partial: true }),
+                PushPlan::Ask(state) => return Ok(self.ended(self.needs_choice(state, &held))),
+                PushPlan::Resume {
+                    offset: resume_offset,
+                    prefix_crc32,
+                } => (
+                    self.file(),
+                    WriteResumeAction::Resume {
+                        resume_offset,
+                        prefix_crc32,
+                    },
+                ),
+                PushPlan::DiscardThenBegin(partial) => (partial, WriteResumeAction::Discard),
+            };
+            let answer = self
+                .resume_command(service, file, action, self.profile, progress)
+                .await?;
+            match (answer, action) {
+                (Ok(now), WriteResumeAction::Resume { resume_offset, .. })
+                    if now.state == WriteResumeState::Resumable
+                        && now.resume_offset == resume_offset =>
+                {
+                    return Ok(PushOpening::Resumed {
+                        offset: resume_offset,
+                    })
+                }
+                (Ok(now), WriteResumeAction::Discard) if !now.holds_partial() => {
+                    return Ok(PushOpening::Begin { keeps_partial: true })
+                }
+                // Not what the query promised a moment ago: look again.
+                (Ok(_), _) => {}
+                (Err(ResumeFail::Query(QueryFail::Detail(detail))), _) => refusal = detail,
+                (Err(ResumeFail::Unsupported), _) => {
+                    return Ok(PushOpening::Begin { keeps_partial: false })
+                }
+                (Err(ResumeFail::Query(fail)), _) => {
+                    let kept = match action {
+                        WriteResumeAction::Resume { resume_offset, .. } => resume_offset,
+                        _ => 0,
+                    };
+                    let cancelled = matches!(fail, QueryFail::Interrupted);
+                    return Ok(self.ended(self.stopped(kept, cancelled)));
+                }
+            }
+            profile = self.profile;
+        }
+        Ok(self.ended(self.failed(refusal)))
+    }
+
+    /// Whether the device answers at all.
+    async fn answers_a_ping(&self, service: &mut LiveService<'_>) -> Result<bool, String> {
+        for _ in 0..PRESENCE_PINGS {
+            if (self.cancelled)() {
+                return Ok(false);
+            }
+            let pong = service
+                .ping_device(self.target)
+                .await
+                .map_err(|err| note_link_error(self.state, service, &err))?;
+            if pong.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The device refused a chunk or the COMMIT. After a restart it has no session any more, but it
+    /// still has the bytes, or the finished file; it is asked which.
+    async fn refused(
+        &self,
+        service: &mut LiveService<'_>,
+        detail: String,
+        progress: &mut TransferProgress,
+    ) -> Result<MotionPushDto, String> {
+        let query = self
+            .resume_command(service, self.file(), WriteResumeAction::Query, self.profile, progress)
+            .await?;
+        Ok(match query {
+            Ok(held)
+                if held.state == WriteResumeState::Resumable
+                    && held.resume_offset > 0
+                    && motion_resume::prefix_matches(&held, self.bytes) =>
+            {
+                let mut dto = self.stopped(held.resume_offset, false);
+                dto.error_detail = detail;
+                dto
+            }
+            // Only the COMMIT's own answer was lost: every byte had been acknowledged.
+            Ok(held)
+                if held.state == WriteResumeState::AlreadyStored
+                    && progress.transferred_bytes as usize == self.bytes.len() =>
+            {
+                push_give_up_result(
+                    self.path,
+                    self.host_crc32,
+                    PushPhase::Commit,
+                    self.profile,
+                    PushGiveUpVerdict::StoredVerified {
+                        device_crc32: self.host_crc32,
+                    },
+                )
+            }
+            _ => self.failed(detail),
+        })
+    }
+
+    /// A push that ended early on a device that keeps its partial. `kept` is what it is known to have.
+    fn stopped(&self, kept: u32, cancelled: bool) -> MotionPushDto {
+        let dto = if cancelled {
+            push_cancelled(self.path, self.host_crc32)
+        } else {
+            let detail = push_give_up_detail(PushPhase::Chunk, self.profile);
+            push_failure(self.path, self.host_crc32, detail, "pushNotStored")
+        };
+        if kept == 0 {
+            return dto;
+        }
+        MotionPushDto {
+            status_message: format!(
+                "The motion file transfer ended early. The device keeps {kept} of {} bytes, and \
+                 the push can be resumed.",
+                self.bytes.len()
+            ),
+            outcome: Some("pushPartialKept".to_owned()),
+            kept_bytes: Some(kept),
+            ..dto
+        }
+    }
+
+    fn failed(&self, detail: String) -> MotionPushDto {
+        push_failure(self.path, self.host_crc32, detail, "pushDeviceError")
+    }
+
+    fn needs_choice(
+        &self,
+        state: MotionPushChoiceState,
+        held: &WriteFileResumeStatus,
+    ) -> MotionPushDto {
+        MotionPushDto {
+            status_message: "The device already holds data. Choose how to send the file.".to_owned(),
+            error_detail: String::new(),
+            outcome: Some(PUSH_NEEDS_CHOICE.to_owned()),
+            choice: Some(MotionPushChoiceDto {
+                state,
+                held_bytes: held.resume_offset,
+                total_bytes: self.bytes.len() as u32,
+                held_total_bytes: held.held.total_size,
+                held_crc32: held.held.crc32,
+            }),
+            ..self.failed(String::new())
+        }
+    }
+
+    fn ended(&self, dto: MotionPushDto) -> PushOpening {
+        PushOpening::Ended(Box::new(dto))
+    }
 }
 
 /// Asks the motion file transfer in flight to stop.
@@ -984,6 +1340,7 @@ struct TransferProgress {
     path: String,
     total_bytes: Option<u32>,
     transferred_bytes: u32,
+    resumed_from_bytes: u32,
     retries: u32,
 }
 
@@ -994,6 +1351,7 @@ impl TransferProgress {
             path: path.to_owned(),
             total_bytes,
             transferred_bytes: 0,
+            resumed_from_bytes: 0,
             retries: 0,
         }
     }
@@ -1007,6 +1365,7 @@ impl TransferProgress {
                 device_id: self.device_id,
                 path: self.path.clone(),
                 transferred_bytes: self.transferred_bytes,
+                resumed_from_bytes: self.resumed_from_bytes,
                 total_bytes: self.total_bytes,
                 retries: self.retries,
             },
@@ -1025,9 +1384,11 @@ struct TransferEnd<'a> {
 /// The one `acc::comm` line that closes a transfer (the start line is written by the command).
 /// Every return path of a pull or push goes through here, so a transfer cannot end silently.
 ///
-/// `info` for a success or a cancel the user asked for, `warn` for anything else. The chunk
+/// `info` for a success, a cancel the user asked for or a push that stopped to ask, `warn` for
+/// anything else. The chunk
 /// frames themselves are `trace` (see `acc_xbee::comm_log::classify`); `retries` counts this
-/// transfer's stop-and-wait retransmissions, `transferred` the bytes the wire moved.
+/// transfer's stop-and-wait retransmissions, `transferred` the bytes the device has, of which
+/// `resumed_from` were there before.
 fn log_transfer_end(
     kind: &str,
     device_id: i32,
@@ -1038,26 +1399,27 @@ fn log_transfer_end(
 ) {
     let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let transferred = progress.transferred_bytes;
+    let resumed_from = progress.resumed_from_bytes;
     let retries = progress.retries;
     match end {
         Ok(end) => {
             let outcome = end.outcome.unwrap_or(if end.success { "ok" } else { "failed" });
             let crc32 = (end.host_crc32 != 0).then(|| format!("{:08x}", end.host_crc32));
-            if end.success || end.cancelled {
+            if end.success || end.cancelled || outcome == PUSH_NEEDS_CHOICE {
                 tracing::info!(
                     target: "acc::comm", kind, dev = device_id, path = %path, outcome,
-                    transferred, retries, ms, crc32 = crc32.as_deref(), "motion transfer finished"
+                    transferred, resumed_from, retries, ms, crc32 = crc32.as_deref(), "motion transfer finished"
                 );
             } else {
                 tracing::warn!(
                     target: "acc::comm", kind, dev = device_id, path = %path, outcome,
-                    transferred, retries, ms, crc32 = crc32.as_deref(), "motion transfer failed"
+                    transferred, resumed_from, retries, ms, crc32 = crc32.as_deref(), "motion transfer failed"
                 );
             }
         }
         Err(error) => tracing::warn!(
             target: "acc::comm", kind, dev = device_id, path = %path, outcome = "error",
-            transferred, retries, ms, error = %error, "motion transfer failed"
+            transferred, resumed_from, retries, ms, error = %error, "motion transfer failed"
         ),
     }
 }
@@ -1105,8 +1467,8 @@ async fn backoff_interrupted(delay_ms: u64, interrupted: &(dyn Fn() -> bool + Sy
 /// transfer's own counter, which is what keeps the number on screen scoped to this transfer.
 ///
 /// `requested_offset` is the offset `0x24`/`0x27` asked about, and is what lets a stale answer to
-/// a previous attempt be told apart from this one's — see [`is_fresh_motion_answer`]. `None` for
-/// the three commands whose answers carry no offset.
+/// a previous attempt be told apart from this one's — see [`is_fresh_motion_answer`]. For `0x29` it
+/// is the `op`; `None` for the three commands whose answers carry neither.
 async fn send_motion_command(
     service: &mut LiveService<'_>,
     target: u8,
@@ -1294,15 +1656,23 @@ fn fold_read_chunk(
 ///
 /// Anything with no offset to read — the other three opcodes, an `ERR_*` frame, a malformed
 /// payload — is accepted, leaving every existing verdict exactly where it was.
-fn is_fresh_motion_answer(cmd: BinaryCommand, requested_offset: Option<u32>, frame: &[u8]) -> bool {
-    let (Some(requested), Some(echoed)) = (requested_offset, echoed_offset(cmd, frame)) else {
+///
+/// `0x29` has the same problem between its operations and echoes its `op` instead: "this can be
+/// resumed" must not pass for "resumed". There an answer to any other `op` is a stale one.
+fn is_fresh_motion_answer(cmd: BinaryCommand, requested: Option<u32>, frame: &[u8]) -> bool {
+    let (Some(requested), Some(echoed)) = (requested, echoed_key(cmd, frame)) else {
         return true;
     };
-    echoed >= requested
+    if cmd == BinaryCommand::WriteFileResume {
+        echoed == requested
+    } else {
+        echoed >= requested
+    }
 }
 
-/// The offset a `0x24` or `0x27` answer echoes, or `None` when there is none to read.
-fn echoed_offset(cmd: BinaryCommand, frame: &[u8]) -> Option<u32> {
+/// The offset a `0x24` or `0x27` answer echoes or the `op` of a `0x29` one, or `None` when there is
+/// none to read.
+fn echoed_key(cmd: BinaryCommand, frame: &[u8]) -> Option<u32> {
     let payload = firmware::try_ok_payload(Some(frame)).ok()?;
     match cmd {
         BinaryCommand::ReadFileChunk => {
@@ -1310,6 +1680,9 @@ fn echoed_offset(cmd: BinaryCommand, frame: &[u8]) -> Option<u32> {
         }
         BinaryCommand::WriteFileChunk => {
             deserializer::parse_write_file_chunk_response(&payload).map(|ack| ack.offset)
+        }
+        BinaryCommand::WriteFileResume => {
+            parse_write_file_resume_response(&payload).map(|status| status.op.as_u8().into())
         }
         _ => None,
     }
@@ -1503,6 +1876,8 @@ fn build_push_result(
         host_crc32,
         device_crc32: commit.device_crc32,
         cancelled: false,
+        choice: None,
+        kept_bytes: None,
     }
 }
 
@@ -1573,6 +1948,8 @@ fn push_give_up_result(
                 .to_owned(),
             error_detail: String::new(),
             outcome: Some("pushStoredVerified".to_owned()),
+            choice: None,
+            kept_bytes: None,
         },
     }
 }
@@ -1588,6 +1965,8 @@ fn push_failure(path: &str, host_crc32: u32, detail: String, outcome: &str) -> M
         status_message: format!("Failed to push motion file: {detail}"),
         error_detail: detail,
         outcome: Some(outcome.to_owned()),
+        choice: None,
+        kept_bytes: None,
     }
 }
 
@@ -1606,6 +1985,8 @@ fn push_cancelled(path: &str, host_crc32: u32) -> MotionPushDto {
         status_message: "Motion file transfer cancelled. The file was not stored.".to_owned(),
         error_detail: String::new(),
         outcome: Some("pushCancelled".to_owned()),
+        choice: None,
+        kept_bytes: None,
     }
 }
 
@@ -2587,8 +2968,12 @@ mod retry_tests {
             let mut message = vec![DEVICE, HOST_ID, cmd.as_u8(), 0];
             message.extend_from_slice(&(payload.len() as u16).to_le_bytes());
             message.extend_from_slice(&payload);
+            self.send(&message);
+        }
+
+        fn send(&mut self, message: &[u8]) {
             self.replies_sent += 1;
-            for fragment in fragments_with_msg_id(&message, self.replies_sent) {
+            for fragment in fragments_with_msg_id(message, self.replies_sent) {
                 self.inbound
                     .push_back(rx_packet_frame(&fragment, PEER_ADDRESS));
             }
@@ -2615,6 +3000,12 @@ mod retry_tests {
                 return Err(SerialError::Write(std::io::Error::other("peer gone")));
             }
             if header.frag_idx + 1 != header.frag_cnt {
+                return Ok(());
+            }
+
+            // A board from before 0x29, whatever else it still answers.
+            if self.opened == BinaryCommand::WriteFileResume.as_u8() {
+                self.send(&[DEVICE, HOST_ID, 0xFD, 1, 1, 0, self.opened]);
                 return Ok(());
             }
 
@@ -2735,7 +3126,7 @@ mod retry_tests {
                 let bytes = vec![0x5A; len];
                 let mut progress = TransferProgress::new(i32::from(DEVICE), PATH, Some(len as u32));
                 let dto =
-                    push_motion_file(&app, &state, i32::from(DEVICE), PATH, &bytes, PushProfile::BASELINE, &mut progress)
+                    push_motion_file(&app, &state, i32::from(DEVICE), &bytes, PushProfile::BASELINE, None, &mut progress)
                         .await
                         .expect("the link works");
                 (dto, progress.retries)
@@ -2983,7 +3374,7 @@ mod retry_tests {
                 .map(|dto| format!("{:?}", dto.outcome)),
             Some(len) => {
                 let bytes = vec![0x5A; len];
-                push_motion_file(app, &rig.state, device, PATH, &bytes, PushProfile::BASELINE, &mut progress)
+                push_motion_file(app, &rig.state, device, &bytes, PushProfile::BASELINE, None, &mut progress)
                     .await
                     .map(|dto| format!("{:?}", dto.outcome))
             }

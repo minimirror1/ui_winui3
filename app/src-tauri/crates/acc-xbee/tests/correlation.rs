@@ -87,7 +87,7 @@ fn unsolicited_and_truncated_messages_are_dropped() {
     assert_eq!(correlator.take_match(&[0x01, 0x00, 0x02]), None);
 }
 
-// ── a `CMD_ERROR` refusal of a motion command (`0x24`-`0x28`) ─────────────────────
+// ── a `CMD_ERROR` refusal of a motion command (`0x24`-`0x29`) ─────────────────────
 
 #[test]
 fn a_cmd_error_frame_answers_the_read_file_chunk_that_asked() {
@@ -380,7 +380,7 @@ fn ping_gets_the_short_session_timeout() {
 }
 
 #[test]
-fn the_five_motion_file_opcodes_get_the_two_interval_done_bound() {
+fn the_six_motion_file_opcodes_get_the_two_interval_done_bound() {
     assert_eq!(DONE_TIMEOUT_MS, 2 * FRAGMENT_TIMEOUT_MS);
 
     for cmd in [
@@ -389,6 +389,7 @@ fn the_five_motion_file_opcodes_get_the_two_interval_done_bound() {
         BinaryCommand::WriteFileBegin,
         BinaryCommand::WriteFileChunk,
         BinaryCommand::WriteFileCommit,
+        BinaryCommand::WriteFileResume,
     ] {
         assert_eq!(done_timeout_ms(cmd.as_u8()), DONE_TIMEOUT_MS);
     }
@@ -433,7 +434,7 @@ fn queries_and_saves_get_the_query_done_bound_and_ping_keeps_its_own() {
 
     // The bytes either side of the motion range are not motion opcodes.
     assert_eq!(done_timeout_ms(0x24 - 1), QUERY_DONE_TIMEOUT_MS);
-    assert_eq!(done_timeout_ms(0x28 + 1), QUERY_DONE_TIMEOUT_MS);
+    assert_eq!(done_timeout_ms(0x29 + 1), QUERY_DONE_TIMEOUT_MS);
 }
 
 #[test]

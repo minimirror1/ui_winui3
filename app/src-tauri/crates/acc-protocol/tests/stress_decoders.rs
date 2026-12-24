@@ -4,6 +4,7 @@
 use acc_protocol::deserializer::*;
 use acc_protocol::packet_decoder::decode;
 use acc_protocol::serializer::{encode_get_files, encode_ping, encode_save_file};
+use acc_protocol::write_resume::*;
 
 struct Rng(u64);
 impl Rng {
@@ -36,6 +37,8 @@ fn hammer(p: &[u8]) {
     let _ = parse_write_file_begin_response(p);
     let _ = parse_write_file_chunk_response(p);
     let _ = parse_write_file_commit_response(p);
+    let _ = parse_write_file_resume_response(p);
+    let _ = parse_write_file_resume_request(p);
     let _ = parse_set_operate_time_response(p);
     let _ = parse_move_response(p);
     let _ = parse_motion_ctrl_response(p);
@@ -63,6 +66,13 @@ fn truncated_and_bit_flipped_frames_never_panic() {
         encode_ping(0, 1),
         encode_get_files(0, 1),
         encode_save_file(0, 1, "Media/MT_1.CSV", &content),
+        encode_write_file_resume(
+            0,
+            1,
+            "Motion/a.bin",
+            FileIdentity { total_size: 9, crc32: 7 },
+            WriteResumeAction::Resume { resume_offset: 4, prefix_crc32: 5 },
+        ),
     ];
     for frame in &seeds {
         for cut in 0..=frame.len() {

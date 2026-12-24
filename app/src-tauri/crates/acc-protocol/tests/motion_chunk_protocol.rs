@@ -431,13 +431,14 @@ fn write_file_commit_response_carries_the_device_crc32_through() {
 // ── 9. opcode 가드 ──────────────────────────────────────────────────────
 
 #[test]
-fn the_five_new_opcodes_are_0x24_through_0x28_and_round_trip_through_from_u8() {
+fn the_motion_opcodes_are_0x24_through_0x29_and_round_trip_through_from_u8() {
     let expected = [
         (0x24u8, BinaryCommand::ReadFileChunk),
         (0x25u8, BinaryCommand::FileCrc32),
         (0x26u8, BinaryCommand::WriteFileBegin),
         (0x27u8, BinaryCommand::WriteFileChunk),
         (0x28u8, BinaryCommand::WriteFileCommit),
+        (0x29u8, BinaryCommand::WriteFileResume),
     ];
 
     for (byte, command) in expected {

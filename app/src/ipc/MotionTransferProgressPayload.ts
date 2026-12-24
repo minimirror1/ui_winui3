@@ -9,7 +9,15 @@
  * and their arrival times, so a stalled transfer shows a stalled bar rather than a bar that
  * keeps creeping.
  */
-export type MotionTransferProgressPayload = { deviceId: number, path: string, transferredBytes: number, 
+export type MotionTransferProgressPayload = { deviceId: number, path: string, 
+/**
+ * Includes `resumed_from_bytes`: this is how much of the file the device has.
+ */
+transferredBytes: number, 
+/**
+ * Where a resumed push started, 0 otherwise. Speed and time left are about the bytes after it.
+ */
+resumedFromBytes: number, 
 /**
  * The transfer's total size, once it is known. A push knows it from the host buffer before
  * the first byte goes out. A pull does **not**: `CMD_READ_FILE_CHUNK (0x24)` never states a

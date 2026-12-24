@@ -12,6 +12,10 @@ use crate::proto::{
     RESPONSE_HEADER_SIZE,
 };
 use crate::wire::{read_i16_le, read_u16_le};
+use crate::write_resume::{
+    parse_write_file_resume_request, parse_write_file_resume_response, WriteResumeAction,
+    WriteResumeRequestError,
+};
 
 /// Separator between detail lines.
 ///
@@ -297,6 +301,7 @@ fn decode_response_payload(header: &ResponseHeader, payload: &[u8]) -> String {
         Some(BinaryCommand::GetMotorState) => decode_motor_list(payload, header, false),
         Some(BinaryCommand::GetFiles) => decode_files(payload, header),
         Some(BinaryCommand::GetFile) => decode_file(payload, header),
+        Some(BinaryCommand::WriteFileResume) => decode_write_file_resume(payload, header),
         _ => {
             let mut lines = response_header_lines(header);
             lines.push(format!("raw={}", to_hex(payload)));
@@ -474,6 +479,22 @@ fn decode_file(payload: &[u8], header: &ResponseHeader) -> String {
     join(&lines)
 }
 
+fn decode_write_file_resume(payload: &[u8], header: &ResponseHeader) -> String {
+    let Some(status) = parse_write_file_resume_response(payload) else {
+        return malformed_payload(header, payload, "invalid WRITE_FILE_RESUME payload");
+    };
+    let mut lines = response_header_lines(header);
+    lines.push(format!("op={:?}({})", status.op, status.op.as_u8()));
+    lines.push(format!("path={}", status.path));
+    lines.push(format!("state={:?}({})", status.state, status.state.as_u8()));
+    lines.push(format!("resume_offset={}", status.resume_offset));
+    lines.push(format!("prefix_crc32=0x{:08X}", status.prefix_crc32));
+    lines.push(format!("held_total_size={}", status.held.total_size));
+    lines.push(format!("held_expected_crc32=0x{:08X}", status.held.crc32));
+    lines.push(format!("raw={}", to_hex(payload)));
+    join(&lines)
+}
+
 fn malformed_payload(header: &ResponseHeader, payload: &[u8], error: &str) -> String {
     let mut lines = response_header_lines(header);
     lines.push(format!("payload_error={error}"));
@@ -509,6 +530,7 @@ fn decode_request_payload(header: &RequestHeader, payload: &[u8]) -> String {
             request_header_lines(header),
             "description=reset the device MCU (not the power relay)",
         ),
+        Some(BinaryCommand::WriteFileResume) => decode_write_file_resume_request(payload, header),
         _ => {
             let mut lines = request_header_lines(header);
             lines.push(format!("raw={}", to_hex(payload)));
@@ -524,6 +546,35 @@ fn decode_reboot(payload: &[u8], mut lines: Vec<String>, description: &str) -> S
     } else {
         "payload_error=invalid REBOOT payload".to_owned()
     });
+    lines.push(format!("raw={}", to_hex(payload)));
+    join(&lines)
+}
+
+fn decode_write_file_resume_request(payload: &[u8], header: &RequestHeader) -> String {
+    let mut lines = request_header_lines(header);
+    match parse_write_file_resume_request(payload) {
+        Ok(request) => {
+            let op = request.action.op();
+            lines.push(format!("op={op:?}({})", op.as_u8()));
+            lines.push(format!("path={}", request.path));
+            lines.push(format!("total_size={}", request.identity.total_size));
+            lines.push(format!("expected_crc32=0x{:08X}", request.identity.crc32));
+            if let WriteResumeAction::Resume {
+                resume_offset,
+                prefix_crc32,
+            } = request.action
+            {
+                lines.push(format!("resume_offset={resume_offset}"));
+                lines.push(format!("prefix_crc32=0x{prefix_crc32:08X}"));
+            }
+        }
+        Err(WriteResumeRequestError::UnknownOp(op)) => {
+            lines.push(format!("payload_error=unknown WRITE_FILE_RESUME op {op}"));
+        }
+        Err(WriteResumeRequestError::Malformed) => {
+            lines.push("payload_error=invalid WRITE_FILE_RESUME payload".to_owned());
+        }
+    }
     lines.push(format!("raw={}", to_hex(payload)));
     join(&lines)
 }
@@ -632,6 +683,7 @@ fn protocol_command_name(cmd: u8) -> String {
         Some(BinaryCommand::WriteFileBegin) => "WRITE_FILE_BEGIN".to_owned(),
         Some(BinaryCommand::WriteFileChunk) => "WRITE_FILE_CHUNK".to_owned(),
         Some(BinaryCommand::WriteFileCommit) => "WRITE_FILE_COMMIT".to_owned(),
+        Some(BinaryCommand::WriteFileResume) => "WRITE_FILE_RESUME".to_owned(),
         Some(BinaryCommand::MotionCtrl) => "MOTION_CTRL".to_owned(),
         Some(BinaryCommand::PowerCtrl) => "POWER_CTRL".to_owned(),
         _ => BinaryCommand::label(cmd).to_uppercase(),

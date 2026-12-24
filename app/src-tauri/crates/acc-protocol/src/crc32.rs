@@ -14,23 +14,55 @@
 //! mismatch can only ever mean the bytes differ.
 
 /// `crc32_iso_hdlc(b"123456789") == 0xCBF4_3926`, `crc32_iso_hdlc(b"") == 0`.
-///
-/// Plain bitwise per-byte loop rather than a lookup table — this function runs once per file
-/// transfer, not in a hot loop, so correctness-by-inspection is worth more here than the speed a
-/// table would buy.
 pub fn crc32_iso_hdlc(bytes: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if (crc & 1) != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
+    let mut crc = Crc32::new();
+    crc.update(bytes);
+    crc.value()
+}
+
+/// The same CRC32 over bytes that arrive in pieces. A device keeps one next to the partial it is
+/// receiving, so `CMD_WRITE_FILE_RESUME (0x29)` can report the CRC32 of the bytes held without
+/// reading them back from the card.
+///
+/// Plain bitwise per-byte loop rather than a lookup table — it runs once per file transfer, not in
+/// a hot loop, so correctness-by-inspection is worth more here than the speed a table would buy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Crc32(u32);
+
+impl Default for Crc32 {
+    fn default() -> Self {
+        Self::new()
     }
-    crc ^ 0xFFFF_FFFF
+}
+
+impl Crc32 {
+    /// Of no bytes yet.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(0xFFFF_FFFF)
+    }
+
+    /// Takes in the next bytes.
+    pub fn update(&mut self, bytes: &[u8]) {
+        let mut crc = self.0;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if (crc & 1) != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        self.0 = crc;
+    }
+
+    /// The CRC32 of everything taken in so far.
+    #[must_use]
+    pub const fn value(self) -> u32 {
+        self.0 ^ 0xFFFF_FFFF
+    }
 }
 
 #[cfg(test)]
@@ -45,5 +77,15 @@ mod tests {
     #[test]
     fn empty_input_is_zero() {
         assert_eq!(0, crc32_iso_hdlc(b""));
+    }
+
+    #[test]
+    fn a_running_crc_is_the_crc_of_every_prefix() {
+        let data = b"123456789";
+        let mut running = Crc32::new();
+        for end in 0..=data.len() {
+            assert_eq!(crc32_iso_hdlc(&data[..end]), running.value());
+            running.update(&data[end..(end + 1).min(data.len())]);
+        }
     }
 }

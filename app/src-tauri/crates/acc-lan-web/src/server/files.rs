@@ -22,7 +22,7 @@ use super::Shared;
 use crate::device_files::{
     content_hash, motion_path, valid_device_path, MAX_MOTION_BYTES, MAX_TEXT_BODY_BYTES,
 };
-use crate::host::{CommandError, FileSaveOutcome};
+use crate::host::{CommandError, FileSaveOutcome, MotionUploadStart};
 use crate::Session;
 
 fn error_reply(error: &CommandError) -> Reply {
@@ -165,9 +165,28 @@ pub(super) async fn content(
     }
 }
 
-/// `PUT /api/devices/{id}/motions?name=`: the raw file. Answered once the PC holds the bytes
+/// What an upload says about data the device already has: `start=resume`, or
+/// `start=over&heldTotalBytes=&heldCrc32=` with the two numbers of the `choice` it answers. `Err` for
+/// anything else, because a misread answer could delete a partial nobody gave up.
+fn upload_start(request: &Request<Incoming>) -> Result<Option<MotionUploadStart>, ()> {
+    let number = |name| query_param(request, name).and_then(|value| value.parse().ok()).ok_or(());
+    match query_param(request, "start").as_deref() {
+        None => Ok(None),
+        Some("resume") => Ok(Some(MotionUploadStart::Resume)),
+        Some("over") => Ok(Some(MotionUploadStart::StartOver {
+            held_total_bytes: number("heldTotalBytes")?,
+            held_crc32: number("heldCrc32")?,
+        })),
+        Some(_) => Err(()),
+    }
+}
+
+/// `PUT /api/devices/{id}/motions?name=[&start=]`: the raw file. Answered once the PC holds the bytes
 /// (`202`); the device transfer reports over the socket (`transfer` progress, then
 /// `transferDone`), so a phone that locks its screen does not abort it.
+///
+/// When the device already holds something, `transferDone` carries `pushNeedsChoice` and a `choice`
+/// instead of a result. The phone still has the file, asks, and uploads it again with `start`.
 pub(super) async fn upload(
     request: Request<Incoming>,
     shared: Arc<Shared>,
@@ -176,6 +195,9 @@ pub(super) async fn upload(
 ) -> Reply {
     let Some(path) = query_param(&request, "name").and_then(|name| motion_path(&name)) else {
         return failure(StatusCode::BAD_REQUEST, "badName");
+    };
+    let Ok(start) = upload_start(&request) else {
+        return failure(StatusCode::BAD_REQUEST, "badStart");
     };
     if shared.hub.device(id).is_none() {
         return failure(StatusCode::NOT_FOUND, "notFound");
@@ -204,18 +226,21 @@ pub(super) async fn upload(
     tokio::spawn(async move {
         let result = task
             .host
-            .motion_upload(id, path.clone(), bytes.to_vec(), actor.clone())
+            .motion_upload(id, path.clone(), bytes.to_vec(), start, actor.clone())
             .await;
         task.transferring.store(false, Ordering::SeqCst);
         let payload = match &result {
             Ok(outcome) => json!({"deviceId": id, "path": path, "ok": outcome.success,
-                "cancelled": outcome.cancelled, "outcome": outcome.outcome, "detail": outcome.detail}),
+                "cancelled": outcome.cancelled, "outcome": outcome.outcome, "detail": outcome.detail, "choice": outcome.choice}),
             Err(error) => json!({"deviceId": id, "path": path, "ok": false, "cancelled": false,
                 "outcome": "pushDeviceError", "detail": error.to_string()}),
         };
         let ok = result.as_ref().is_ok_and(|o| o.success);
         task.hub.event("transferDone", &actor, payload);
-        announce(&task, &session, "motionUpload", Some(id), ok);
+        // A question is not a result: nothing was uploaded and nothing failed.
+        if !result.is_ok_and(|o| o.choice.is_some()) {
+            announce(&task, &session, "motionUpload", Some(id), ok);
+        }
     });
     json_reply(
         StatusCode::ACCEPTED,

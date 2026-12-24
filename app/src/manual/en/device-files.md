@@ -6,7 +6,7 @@ order: 20
 parent: device-detail
 summary: Open and edit the settings files stored on the device in the Files tab, and send motion files to and from the device in the Motion files tab.
 firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
-keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#스케쥴-편집기, schedule editor#스케쥴-편집기, undo#파일-도구, save to PC#파일-도구, load from PC#파일-도구, file tools#파일-도구, review changes#변경-내용-확인, compare#변경-내용-확인, send with errors#변경-내용-확인, save blocked#저장-차단됨, verify, CRC, 2MB]
+keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, resume transfer#이어받기, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#스케쥴-편집기, schedule editor#스케쥴-편집기, undo#파일-도구, save to PC#파일-도구, load from PC#파일-도구, file tools#파일-도구, review changes#변경-내용-확인, compare#변경-내용-확인, send with errors#변경-내용-확인, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
 
@@ -302,12 +302,42 @@ cancel either.
 2. Check the **File name**. The file is stored in the device's `Motion` folder under this name.
    You can change the name if you need to.
 3. Press **Send**.
-4. On success the list is re-read automatically.
+4. If the device already holds data, you are asked how to send. → [Resuming](#이어받기)
+5. On success the list is re-read automatically.
 
 Two things are checked before sending.
 
 - **The file exceeds the 2 MB limit.** — 2 MB is the most you can send at once.
 - **Enter a valid file name.** — you cannot send if the name is empty or contains `/`, `\` or `..`.
+
+### Resuming a transfer {#이어받기}
+
+When a transfer is cut off or cancelled, the device keeps the part it received, even across an MCU
+reboot. When you **Send** the same file under the same name again, the program first checks what is
+left on the device and, if there is something, opens **Resume the transfer?**. Nothing is sent before
+you answer.
+
+- The window shows how much is on the device, in bytes and as a percentage.
+- **Resume** — sends only the remaining part. This is the default.
+- **Start over** — deletes the part left on the device and sends from the beginning.
+- **Cancel** — sends nothing. The part on the device stays there.
+
+Other windows can appear depending on the situation.
+
+- **The device already has this file** — a file with the same contents is already stored. Press
+  **Don't send** to finish, or **Send again** to send it anyway.
+- **Delete the other transfer data on the device?** — the device keeps only one unfinished transfer. If
+  data of another file is left, it has to be deleted before the new file can be sent. Files already
+  stored are not deleted.
+- **This transfer cannot be resumed** — the data left on the device differs from the file you picked. It
+  has to be sent from the beginning.
+
+A file of the same name already on the device stays as it is while the new one arrives. The new file
+replaces it only after everything has been received and has passed the CRC32 check.
+
+> [!NOTE]
+> The device must support the resume command. A device that does not is sent the file from the
+> beginning without asking.
 
 ### Transfer progress {#전송-진행}
 
@@ -317,11 +347,14 @@ Its heading is **Receiving** or **Sending** followed by the file name (for examp
 
 - Alongside the progress bar you get `bytes transferred / total bytes` as numbers.
 - **Speed**, **Time remaining** and **Retries** are shown too. **Retries** counts only this transfer.
+  When resuming, the bar starts filled to what the device already had, and speed and time remaining are
+  worked out only from what is sent this time.
 - **Cancel transfer** can be pressed at any time while the box is up. Pressing it after the
   transfer has already finished does not cause an error.
 
 > [!NOTE]
-> Cancelling midway through a send does not leave a half-written file on the device.
+> Cancelling midway through a send does not leave a half-written file in the list. A device that supports
+> resuming keeps the received part separately; one that does not deletes it.
 
 The transfer keeps going if you switch to another tab or screen. Meanwhile "Sending motion …%" or
 "Receiving motion …%" shows under the left menu; click it to reopen that device's **Motion files**

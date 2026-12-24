@@ -132,12 +132,15 @@ JSON                          → Binary
 | `0x21` | CMD_GET_FILE | `"get_file"` | REQ/RESP |
 | `0x22` | CMD_SAVE_FILE | `"save_file"` | REQ/RESP |
 | `0x23` | CMD_VERIFY_FILE | `"verify_file"` | REQ/RESP |
+| `0x24`–`0x28` | 모션 파일 청크 전송 (`../motion-file-transfer.md` §3) | (없음) | REQ/RESP |
+| `0x29` | CMD_WRITE_FILE_RESUME | (없음) | REQ/RESP |
 | `0xFD` | CMD_UNSUPPORTED | (없음) | RESP only |
 | `0xFF` | CMD_ERROR | `"error"` | RESP only |
 
 > **`0x07` CMD_GET_VERSION, `0x08` CMD_REBOOT, `0xFD` CMD_UNSUPPORTED 는 현재 `stm32_xbee_com` 에 아직 없다.**
 > `0x07` 은 펌웨어 버전·프로토콜 버전·장치 종류를 묻는 질의(응답 9바이트)이고, 요청·응답
-> 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에 있다. `0x08` 은 §4.12 에 있다. 지금 현장의 보드는 모르는 명령을 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
+> 바이트와 STM32 가 추가해야 할 것은 `../device-version.md` 에 있다. `0x08` 은 §4.12 에 있다.
+> `0x24`–`0x29` 도 `stm32_xbee_com` 에 없다(`0x29` 는 §4.13). 지금 현장의 보드는 모르는 명령을 `CMD_ERROR` + `ERR_UNKNOWN_CMD` 로 거절한다.
 
 > **예약 범위 (현재 사용 금지):**
 > - `0xE0~0xEF` — 향후 STM32→PC 비요청 이벤트(Push) 명령 블록 (§2.1 참조)
@@ -892,6 +895,97 @@ ACK        : 01 00 08 00 00 00
 
 ---
 
+### 4.13 WRITE_FILE_RESUME (0x29) — 끊긴 파일 전송 조회·이어받기·폐기
+
+장치가 받다 만 파일(이하 **부분 파일**)을 조회하고, 이어받거나, 버린다. 흐름과 장치 규칙은
+`../motion-file-transfer.md` §11 에 있다.
+
+**장치가 처음부터 받는지 이어받는지는 세션을 연 명령으로 정해진다.** 세션을 여는 명령은 둘뿐이다.
+
+| 세션을 연 명령 | 장치가 받기 시작하는 곳 |
+|---|---|
+| `CMD_WRITE_FILE_BEGIN` (`0x26`) | **항상 0** |
+| `CMD_WRITE_FILE_RESUME` (`0x29`) `op = 1`, 응답 `state = 1` | **`resume_offset`** |
+
+#### Request
+
+모든 정수는 little-endian이다. `N = path_len`.
+
+| payload offset | 크기 | 필드 | op | 내용 |
+|---|---|---|---|---|
+| 0 | 1 | `op` | 전부 | `0` 조회, `1` 이어받기, `2` 폐기 |
+| 1 | 2 | `path_len` | 전부 | |
+| 3 | N | `path` | 전부 | `Motion/` 바로 아래 파일. NUL 종단 없음 |
+| 3+N | 4 | `total_size` | 전부 | op 0·1: 보내려는 파일의 크기. op 2: 버릴 부분 파일의 `held_total_size` |
+| 7+N | 4 | `expected_crc32` | 전부 | op 0·1: 보내려는 파일 전체의 CRC32. op 2: `held_expected_crc32` |
+| 11+N | 4 | `resume_offset` | 1만 | 다음 청크가 시작할 위치 |
+| 15+N | 4 | `prefix_crc32` | 1만 | **PC가 가진** 파일의 앞 `resume_offset` 바이트의 CRC32 |
+
+payload 길이는 op 0·2가 정확히 **11+N**, op 1이 정확히 **19+N**이다. 모자라거나 남으면 오류다.
+
+#### Response (성공)
+
+세 op의 응답 배치가 같다. payload 길이는 정확히 **20+N**이다.
+
+| payload offset | 크기 | 필드 | 내용 |
+|---|---|---|---|
+| 0 | 1 | `op` | 요청의 `op` 그대로 |
+| 1 | 2 | `path_len` | |
+| 3 | N | `path` | 요청의 `path` 그대로 |
+| 3+N | 1 | `state` | 아래 표 |
+| 4+N | 4 | `resume_offset` | 장치가 가진 바이트 수 |
+| 8+N | 4 | `prefix_crc32` | 그 바이트들의 CRC32 |
+| 12+N | 4 | `held_total_size` | 부분 파일이 속한 파일의 전체 크기 |
+| 16+N | 4 | `held_expected_crc32` | 그 파일 전체의 CRC32 |
+
+`resume_offset`부터 끝까지는 항상 **장치가 가진 부분 파일**을 말하며, 없으면 모두 0이다. 이어받을 위치로 써도
+되는 것은 `state = 1`일 때뿐이다.
+
+`op`를 되돌려 주는 이유: 다시 보낸 조회에는 응답이 두 번 올 수 있다. 늦게 온 조회 응답(`state = 1`)이 이어받기
+응답으로 읽히면 PC는 세션이 열렸다고 잘못 믿는다. PC는 `op`가 다른 응답을 버린다.
+
+| `state` | 이름 | 뜻 |
+|---|---|---|
+| `0` | NothingHeld | 부분 파일이 없다 |
+| `1` | Resumable | 이 파일(경로·크기·CRC32 일치)의 앞 `resume_offset` 바이트를 갖고 있다. **op 1의 응답이면 세션이 열렸다** |
+| `2` | AlreadyStored | 같은 크기·CRC32의 파일이 그 경로에 이미 저장되어 있다. 다른 상태보다 먼저 판정한다 |
+| `3` | DifferentPartialSuspended | 다른 파일(또는 같은 이름의 다른 내용)의 부분 파일이 있고, 열린 세션은 없다 |
+| `4` | DifferentPartialActive | 위와 같고, 그 세션이 지금 열려 있다 |
+
+#### op별 동작
+
+- **op 0 조회** — 읽기만 한다. 세션을 열거나 닫지 않고, 부분 파일·유휴 시간·마지막 COMMIT 결과를 바꾸지 않는다.
+  몇 번을 보내도 된다.
+- **op 1 이어받기** — 경로·크기·CRC32가 부분 파일과 같고 `resume_offset`과 `prefix_crc32`도 장치의 값과 같으면
+  세션을 이어받기로 열고 `state = 1`로 답한다. 다시 보내도 같은 답이다. 그 밖에는 **아무것도 열지 않는다**: 파일이
+  다르면 `STATUS_OK`에 `state` 0·2·3·4, 파일은 같은데 위치나 CRC32가 다르면 `ERR_INVALID_PARAM`이다.
+- **op 2 폐기** — `total_size`와 `expected_crc32`가 부분 파일의 `held_*`와 같을 때만 지우고, 지운 뒤의 상태로
+  답한다. 이미 없으면 성공이다. 다르면 지우지 않고 `state` 3·4(또는 2)와 실제 `held_*`로 답한다. 경로는 비교하지 않는다
+  (PC는 다른 파일의 경로를 모른다).
+
+#### 오류
+
+| 경우 | 응답 |
+|---|---|
+| 길이가 틀림 | `ERR_INVALID_INPUT` |
+| 정의되지 않은 `op`, 잘못된 경로, 2 MiB 초과, op 1의 위치·CRC32 불일치 | `ERR_INVALID_PARAM` |
+| 명령을 모름 | `CMD_UNSUPPORTED`(§4.11) 또는 `ERR_UNKNOWN_CMD`. PC는 `0x26`으로 처음부터 보낸다 |
+
+#### 예
+
+`Motion/a.bin`(N = 12, 크기 10, CRC32 `0xA684C7C6`)의 앞 4바이트 `"0123"`(CRC32 `0xA6669D7D`)이 장치에 있다.
+
+```
+조회 요청 : 00 01 29 17 00 | 00 0C 00 4D 6F 74 69 6F 6E 2F 61 2E 62 69 6E 0A 00 00 00 C6 C7 84 A6
+응답      : 01 00 29 00 20 00 | 00 0C 00 (path) 01 04 00 00 00 7D 9D 66 A6 0A 00 00 00 C6 C7 84 A6
+이어받기  : 00 01 29 1F 00 | 01 0C 00 (path) 0A 00 00 00 C6 C7 84 A6 04 00 00 00 7D 9D 66 A6
+응답      : 01 00 29 00 20 00 | 01 0C 00 (path) 01 04 00 00 00 7D 9D 66 A6 0A 00 00 00 C6 C7 84 A6
+```
+
+> **참조 펌웨어 `stm32_xbee_com` 은 아직 `0x29` 를 구현하지 않는다.** 지금 이 명령을 구현한 것은 VD뿐이다.
+
+---
+
 ## 5. JSON ↔ Binary 필드 매핑 총괄표
 
 | JSON 필드 | JSON 타입 | Binary 필드 | Binary 타입 | 위치 | 변환 규칙 |
@@ -1351,3 +1445,4 @@ Payload:
 | v1.0r2 | 2026-04-14 | 2차 수정 — 프로토콜 버전 협상(§2.0), 통신 방향 모델(§2.1), 미지 Enum 처리 규칙(§3), ARM unaligned access 주의사항(§6), msg_len 범위 정정(§4.10), 매핑표 변환 규칙 보완(§5), 예약 cmd 범위 명시(§3.1) |
 | v1.0r3 | 2026-12-24 | 프로토콜 버전 1.0.0.0 기준 — `CMD_GET_VERSION` 응답을 9바이트(펌웨어 버전·프로토콜 버전·장치 종류)로 확정, `CMD_UNSUPPORTED (0xFD)` 추가(§4.11). 이전 8바이트 버전 응답과는 호환하지 않음 |
 | v1.0r4 | 2026-12-24 | `CMD_REBOOT (0x08)` 추가(§4.12) — 장치 MCU 재부팅. 프로토콜 버전 번호는 올리지 않음 |
+| v1.0r5 | 2026-12-24 | `CMD_WRITE_FILE_RESUME (0x29)` 추가(§4.13) — 끊긴 파일 전송의 조회·이어받기·폐기. `0x26`–`0x28`의 형식과 프로토콜 버전 번호는 그대로 |

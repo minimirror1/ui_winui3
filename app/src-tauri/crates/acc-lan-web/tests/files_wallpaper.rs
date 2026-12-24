@@ -390,9 +390,50 @@ async fn motion_upload_limits_progress_and_one_transfer_at_a_time() {
     let done = event_of(&mut ws, "transferDone").await;
     assert_eq!(done["payload"]["ok"], false);
     assert_eq!(done["payload"]["cancelled"], true);
+    assert_eq!(done["payload"]["outcome"], "pushPartialKept");
+    assert_eq!(done["payload"]["choice"], Value::Null);
     assert!(rig.host.device_file(1, "Motion/wave.bin").is_none());
 
+    // Part of the first file is still there. Another one does not replace it without being told to,
+    // and neither does an answer that cannot be read.
     let accepted = rig.raw(&upload("wave.bin"), &admin, "application/octet-stream", vec![9; 9000]).await;
+    assert_eq!(accepted.status(), 202);
+    let asked = event_of(&mut ws, "transferDone").await;
+    assert_eq!(asked["payload"]["outcome"], "pushNeedsChoice");
+    let choice = &asked["payload"]["choice"];
+    assert_eq!(choice["state"], "otherPartial");
+    assert_eq!(choice["heldTotalBytes"], bytes.len());
+    assert!(rig.host.device_file(1, "Motion/wave.bin").is_none());
+    for start in ["", "yes", "over", "over&heldTotalBytes=1", "over&heldTotalBytes=x&heldCrc32=1"] {
+        let bad = rig
+            .raw(&format!("{}&start={start}", upload("wave.bin")), &admin, "application/octet-stream", vec![9; 10])
+            .await;
+        assert_eq!(bad.status(), 400, "{start}");
+        assert_eq!(bad.json::<Value>().await.unwrap()["error"], "badStart");
+    }
+
+    // The same file asks too, and goes on from there once told to.
+    let accepted = rig.raw(&upload("wave.bin"), &admin, "application/octet-stream", bytes.clone()).await;
+    assert_eq!(accepted.status(), 202);
+    let asked = event_of(&mut ws, "transferDone").await;
+    let choice = asked["payload"]["choice"].clone();
+    assert_eq!(choice["state"], "resumable");
+    assert!(choice["heldBytes"].as_u64().unwrap() > 0);
+    let resume = format!("{}&start=resume", upload("wave.bin"));
+    assert_eq!(rig.raw(&resume, &admin, "application/octet-stream", bytes.clone()).await.status(), 202);
+    let first = event_of(&mut ws, "transfer").await;
+    assert_eq!(first["payload"]["done"], choice["heldBytes"]);
+    rig.json(Method::POST, "/api/devices/1/motions/cancel", &admin, json!({})).await;
+    let done = event_of(&mut ws, "transferDone").await;
+    assert_eq!(done["payload"]["outcome"], "pushPartialKept");
+
+    let over = format!(
+        "{}&start=over&heldTotalBytes={}&heldCrc32={}",
+        upload("wave.bin"),
+        choice["heldTotalBytes"],
+        choice["heldCrc32"]
+    );
+    let accepted = rig.raw(&over, &admin, "application/octet-stream", vec![9; 9000]).await;
     assert_eq!(accepted.status(), 202);
     let done = event_of(&mut ws, "transferDone").await;
     assert_eq!(done["payload"]["ok"], true);
