@@ -12,6 +12,10 @@ use acc_xbee::parser::{FrameParser, ParseEvent};
 /// Where `tar_id` sits in a request packet.
 const TAR_ID: usize = 1;
 
+/// Where `cmd` and `status` sit in a response packet.
+const CMD: usize = 2;
+const STATUS: usize = 3;
+
 pub struct FakeBoard {
     pub id: u8,
     parser: FrameParser,
@@ -89,9 +93,13 @@ impl FakeBoard {
             return Vec::new();
         }
         request[TAR_ID] = self.id;
-        let Some(response) = self.devices.process_binary_command(&request) else {
+        let Some(mut response) = self.devices.process_binary_command(&request) else {
             return Vec::new();
         };
+        // The firmware refuses under `CMD_ERROR`, where the device model keeps the request's byte.
+        if response[STATUS] != 0 {
+            response[CMD] = 0xFF;
+        }
         let plan = self
             .transmitter
             .begin_send(&mut self.sessions, &response, self.now_ms)

@@ -1516,6 +1516,144 @@ async fn an_unsupported_motor_query_is_an_error_rather_than_an_empty_list() {
     );
 }
 
+/// An OK answer to `cmd` with no payload, or with an empty file list.
+fn ok_read(msg_id: u16, cmd: BinaryCommand) -> Vec<u8> {
+    let payload: &[u8] = if cmd == BinaryCommand::GetFiles {
+        &[0, 0]
+    } else {
+        &[]
+    };
+    let fragments =
+        support::fragments_with_msg_id(&response_frame(DEVICE_ID, cmd, payload), msg_id);
+    support::rx_packet_frame(&fragments[0], PEER_ADDRESS)
+}
+
+/// The PONG a simulated `device_id` sends, as the peer's eighth message.
+fn pong_read(device_id: u8) -> Vec<u8> {
+    let pong = acc_core::VirtualDeviceManager::with_clock(Box::new(|| 0))
+        .process_binary_command(&encode_ping(HOST_ID, device_id))
+        .expect("the simulator answers PING");
+    let fragments = support::fragments_with_msg_id(&pong, 8);
+    support::rx_packet_frame(&fragments[0], PEER_ADDRESS)
+}
+
+#[tokio::test]
+async fn a_refused_query_returns_the_firmwares_reason_without_waiting_out_the_timeout() {
+    let clock = ManualClock::new();
+    let refusal = error_read(DEVICE_ID, BinaryErrorCode::FileNotFound.as_u8());
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [vec![(0, support::done_frame(1)), (0, refusal)]],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetFile, b"request")
+        .await
+        .expect("no serial error");
+
+    assert_eq!(
+        acc_protocol::firmware::try_ok_payload(response.as_deref()).unwrap_err(),
+        "File not found."
+    );
+    assert!(clock.now_ms() < 500, "took {} ms", clock.now_ms());
+}
+
+#[tokio::test]
+async fn a_late_refusal_of_a_command_is_not_taken_for_the_next_querys_answer() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [
+            vec![(0, support::done_frame(1))],
+            vec![
+                (0, support::done_frame(2)),
+                // The motion command's refusal, only now getting through.
+                (100, error_read(DEVICE_ID, BinaryErrorCode::Unknown.as_u8())),
+                (200, ok_read(7, BinaryCommand::GetFiles)),
+            ],
+        ],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    assert!(service
+        .motion_ctrl(DEVICE_ID, BinaryMotionAction::Play, None)
+        .await
+        .expect("no serial error"));
+    let response = service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetFiles, b"request")
+        .await
+        .expect("no serial error")
+        .expect("the listing");
+
+    assert!(ok_payload(&response, BinaryCommand::GetFiles).is_some());
+}
+
+/// A PLAY, then `wait_ms` of nothing, then a GET_FILE the device refuses after replying to the
+/// PLAY with `play_reply`, if at all. Returns what the GET_FILE got.
+async fn refused_read_after_a_play(wait_ms: u64, play_reply: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let clock = ManualClock::new();
+    let mut first = vec![(0, support::done_frame(1))];
+    first.extend(play_reply.map(|reply| (0, reply)));
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [
+            first,
+            vec![
+                (0, support::done_frame(2)),
+                (
+                    0,
+                    error_read(DEVICE_ID, BinaryErrorCode::FileNotFound.as_u8()),
+                ),
+            ],
+        ],
+    );
+    let mut service = scripted_service(&clock, link);
+    service
+        .motion_ctrl(DEVICE_ID, BinaryMotionAction::Play, None)
+        .await
+        .expect("no serial error");
+    clock.advance(wait_ms);
+
+    service
+        .send_binary_query(DEVICE_ID, BinaryCommand::GetFile, b"request")
+        .await
+        .expect("no serial error")
+}
+
+#[tokio::test]
+async fn an_answered_command_leaves_the_next_refusal_to_the_query() {
+    let reply = ok_read(7, BinaryCommand::MotionCtrl);
+    assert!(refused_read_after_a_play(0, Some(reply)).await.is_some());
+}
+
+#[tokio::test]
+async fn an_unanswered_command_stops_absorbing_refusals_after_a_response_timeout() {
+    assert!(refused_read_after_a_play(5_000, None).await.is_some());
+    // Within it, the refusal could still be the PLAY's.
+    assert!(refused_read_after_a_play(0, None).await.is_none());
+}
+
+#[tokio::test]
+async fn a_ping_waits_for_its_pong_past_a_refusal() {
+    let clock = ManualClock::new();
+    let link = ScriptedLink::replying(
+        clock.clone(),
+        [vec![
+            (0, support::done_frame(1)),
+            (0, error_read(DEVICE_ID, BinaryErrorCode::Unknown.as_u8())),
+            (100, pong_read(DEVICE_ID)),
+        ]],
+    );
+    let mut service = scripted_service(&clock, link);
+
+    assert!(service
+        .ping_device(DEVICE_ID)
+        .await
+        .expect("no serial error")
+        .is_some());
+}
+
 /// A `CMD_UNSUPPORTED` answer, wrapped as an RX Packet from the peer.
 fn unsupported_read(device_id: u8, refused_cmd: u8) -> Vec<u8> {
     let frame = encode_unsupported_response(device_id, HOST_ID, refused_cmd);

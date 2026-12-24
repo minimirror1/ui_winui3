@@ -107,15 +107,13 @@ pub fn prefers_unicast(cmd: u8) -> bool {
 }
 
 /// The commands a `CMD_ERROR` (`0xFF`) frame may complete — see
-/// [`ResponseCorrelator::take_cmd_error`].
+/// [`ResponseCorrelator::take_cmd_error`]. Every command but `PING`.
 ///
-/// Deliberately a *different* set from the one [`done_timeout_ms`] gives the two-interval
-/// give-up: `CMD_GET_VERSION` and `CMD_REBOOT` fold a refusal but wait like any other query,
-/// because they do not retry on silence (`docs/link-recovery.md` §3).
+/// A `PING` reports nothing but a PONG: [`SerialService::ping_device`](crate::SerialService) reads
+/// a refusal and silence alike as "no device". Folding it would only let a late refusal of some
+/// earlier request end a PING whose PONG is on the way, and show a live device as offline.
 fn folds_cmd_error(cmd: u8) -> bool {
-    is_motion_file_command(cmd)
-        || cmd == BinaryCommand::GetVersion.as_u8()
-        || cmd == BinaryCommand::Reboot.as_u8()
+    cmd != BinaryCommand::Ping.as_u8()
 }
 
 /// `GetCmdFromPacket` — the command byte of a request packet, or
@@ -170,6 +168,9 @@ impl ResponseKey {
 #[derive(Debug, Clone, Default)]
 pub struct ResponseCorrelator {
     pending: HashSet<ResponseKey>,
+    /// Commands sent without waiting that the device has not been seen to answer, oldest first,
+    /// each with when it was sent.
+    unawaited: Vec<(ResponseKey, Millis)>,
 }
 
 impl ResponseCorrelator {
@@ -203,6 +204,40 @@ impl ResponseCorrelator {
         self.pending.len()
     }
 
+    /// A command went out at `now` with nobody waiting. The firmware answers it all the same, and
+    /// a `CMD_ERROR` does not say which command it refuses, so until that answer is seen the
+    /// device's next `CMD_ERROR` is taken to be it rather than a waiting request's.
+    pub fn expect_unawaited(&mut self, key: ResponseKey, now: Millis) {
+        self.unawaited.push((key, now));
+    }
+
+    /// Stop expecting answers to commands sent before `sent_before`: they are not coming.
+    pub fn forget_unawaited(&mut self, sent_before: Millis) {
+        self.unawaited
+            .retain(|&(_, sent_at)| sent_at >= sent_before);
+    }
+
+    /// Takes `data` as the answer to a command nobody waits for, if it can be one: its own reply,
+    /// its `CMD_UNSUPPORTED`, or else a `CMD_ERROR` from that device. A device answers in the
+    /// order it was asked, so a `CMD_ERROR` goes to the oldest.
+    pub fn settle_unawaited(&mut self, data: &[u8]) -> bool {
+        let Some(header) = try_parse_response_header(data) else {
+            return false;
+        };
+        let replied_to = match parse_unsupported_response(data) {
+            Some(refused_cmd) => ResponseKey::for_request(header.src_id, refused_cmd),
+            None => ResponseKey::for_response(&header),
+        };
+        let found = self.unawaited.iter().position(|&(key, _)| {
+            if header.cmd == BinaryCommand::Error.as_u8() {
+                key.device_id == header.src_id
+            } else {
+                key == replied_to
+            }
+        });
+        found.map(|index| self.unawaited.remove(index)).is_some()
+    }
+
     /// `HandleBinaryReceived` — the key this message completes, removing it.
     ///
     /// `None` when the payload is too short to hold a response header, or when nothing was
@@ -214,7 +249,11 @@ impl ResponseCorrelator {
         let header = try_parse_response_header(data)?;
         if let Some(refused_cmd) = parse_unsupported_response(data) {
             let key = ResponseKey::for_request(header.src_id, refused_cmd);
-            return self.pending.remove(&key).then_some(key);
+            if self.pending.remove(&key) {
+                return Some(key);
+            }
+            self.settle_unawaited(data);
+            return None;
         }
         let key = ResponseKey::for_response(&header);
         if self.pending.remove(&key) {
@@ -228,6 +267,9 @@ impl ResponseCorrelator {
         {
             return Some(any_device);
         }
+        if self.settle_unawaited(data) {
+            return None;
+        }
         self.take_cmd_error(&header)
     }
 
@@ -236,19 +278,15 @@ impl ResponseCorrelator {
     /// The firmware refuses a request with its own `CMD_ERROR` command byte rather than the one
     /// it was asked with — `SendBinaryResponse(ctx, tar_id, (uint8_t)CMD_ERROR, ...)`, which VD's
     /// `DeviceSim::error` reproduces — so the frame carries a key no request ever registered and
-    /// would be dropped. For `0x24`-`0x29` that is the difference between showing the device's
-    /// own refusal and reading it as silence: the stop-and-wait of
-    /// `docs/motion-file-transfer.md` §8.1 would re-send the identical frame five times and then
-    /// report that the device stopped answering. For `CMD_GET_VERSION` (`0x07`) it is the whole
-    /// answer a board that predates `CMD_UNSUPPORTED` can give — `ERR_UNKNOWN_CMD` — and dropping
-    /// it would make an old board indistinguishable from a silent one for a response timeout
-    /// (`docs/device-version.md` §4).
+    /// would be dropped, and the request would time out and report silence instead of the
+    /// device's own reason. The stop-and-wait of `docs/motion-file-transfer.md` §8.1 would
+    /// re-send the identical frame five times first.
     ///
-    /// Only the commands in [`folds_cmd_error`] fold it; a `CMD_ERROR` arriving while any other
-    /// command is pending stays unmatched, as before. The
+    /// Every command in [`folds_cmd_error`] folds it, once [`ResponseCorrelator::settle_unawaited`]
+    /// has had the frame. Only the refusing device's waiters are candidates. The
     /// [`DeviceCommandGate`](crate::gate::DeviceCommandGate) holds one request per device at a
-    /// time, so there is normally exactly one candidate — when there is more than one the lowest
-    /// command byte is taken, so that one waiter and nothing else is ever consumed.
+    /// time, so there is normally exactly one — when there is more than one the lowest command
+    /// byte is taken, so that one waiter and nothing else is ever consumed.
     fn take_cmd_error(&mut self, header: &ResponseHeader) -> Option<ResponseKey> {
         if header.cmd != BinaryCommand::Error.as_u8() {
             return None;

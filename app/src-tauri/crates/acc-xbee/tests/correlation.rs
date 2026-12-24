@@ -130,22 +130,118 @@ fn a_cmd_error_frame_answers_the_write_file_begin_that_asked() {
 }
 
 #[test]
-fn a_cmd_error_frame_is_still_unmatched_while_a_non_motion_command_waits() {
-    // Only the five opcodes that retry on silence fold `CMD_ERROR`; everything else keeps the
-    // behaviour it has always had, which is to drop the frame.
+fn a_cmd_error_frame_answers_whichever_query_is_waiting() {
     let mut correlator = ResponseCorrelator::new();
-    for cmd in [BinaryCommand::GetFiles, BinaryCommand::Ping] {
+    for cmd in [
+        BinaryCommand::GetMotors,
+        BinaryCommand::GetMotorState,
+        BinaryCommand::GetFiles,
+        BinaryCommand::GetFile,
+        BinaryCommand::SaveFile,
+        BinaryCommand::VerifyFile,
+        BinaryCommand::SetOperateTime,
+        BinaryCommand::GetOperateTime,
+    ] {
         let key = ResponseKey::for_request(1, cmd.as_u8());
         assert!(correlator.register(key));
 
         assert_eq!(
             correlator.take_match(&error_response(1, BinaryErrorCode::InvalidParam)),
-            None,
-            "{cmd} must not be completed by a CMD_ERROR frame"
+            Some(key),
+            "{cmd} is refused under CMD_ERROR too"
         );
-        assert!(correlator.is_pending(key), "the waiter is untouched");
-        assert!(correlator.cancel(key));
+        assert_eq!(correlator.pending_count(), 0);
     }
+}
+
+#[test]
+fn a_cmd_error_frame_does_not_answer_a_ping() {
+    let mut correlator = ResponseCorrelator::new();
+    let key = ResponseKey::for_request(1, BinaryCommand::Ping.as_u8());
+    assert!(correlator.register(key));
+
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::InvalidParam)),
+        None
+    );
+    assert!(correlator.is_pending(key), "the PONG may still come");
+}
+
+/// The command nobody waits for, sent at `0` to device 1.
+fn unawaited_play(correlator: &mut ResponseCorrelator) {
+    correlator.expect_unawaited(
+        ResponseKey::for_request(1, BinaryCommand::MotionCtrl.as_u8()),
+        0,
+    );
+}
+
+/// A GET_FILES waiter on device 1.
+fn waiting_files(correlator: &mut ResponseCorrelator) -> ResponseKey {
+    let key = ResponseKey::for_request(1, BinaryCommand::GetFiles.as_u8());
+    assert!(correlator.register(key));
+    key
+}
+
+#[test]
+fn an_unawaited_commands_refusal_is_not_the_next_querys_answer() {
+    let mut correlator = ResponseCorrelator::new();
+    unawaited_play(&mut correlator);
+    let key = waiting_files(&mut correlator);
+    let refusal = error_response(1, BinaryErrorCode::Unknown);
+
+    assert_eq!(correlator.take_match(&refusal), None, "the play's");
+    assert!(correlator.is_pending(key));
+    assert_eq!(
+        correlator.take_match(&refusal),
+        Some(key),
+        "the query's own"
+    );
+}
+
+#[test]
+fn an_unawaited_commands_reply_leaves_the_next_refusal_to_the_query() {
+    for reply in [
+        response(1, BinaryCommand::MotionCtrl),
+        encode_unsupported_response(1, 0, BinaryCommand::MotionCtrl.as_u8()),
+    ] {
+        let mut correlator = ResponseCorrelator::new();
+        unawaited_play(&mut correlator);
+        let key = waiting_files(&mut correlator);
+
+        assert_eq!(correlator.take_match(&reply), None);
+        assert_eq!(
+            correlator.take_match(&error_response(1, BinaryErrorCode::Unknown)),
+            Some(key)
+        );
+    }
+}
+
+#[test]
+fn another_devices_unawaited_command_does_not_absorb_a_refusal() {
+    let mut correlator = ResponseCorrelator::new();
+    correlator.expect_unawaited(
+        ResponseKey::for_request(2, BinaryCommand::MotionCtrl.as_u8()),
+        0,
+    );
+    let key = waiting_files(&mut correlator);
+
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::Unknown)),
+        Some(key)
+    );
+}
+
+#[test]
+fn a_forgotten_unawaited_command_no_longer_absorbs_a_refusal() {
+    let mut correlator = ResponseCorrelator::new();
+    unawaited_play(&mut correlator);
+    correlator.forget_unawaited(1);
+    let key = waiting_files(&mut correlator);
+
+    assert_eq!(
+        correlator.take_match(&error_response(1, BinaryErrorCode::Unknown)),
+        Some(key)
+    );
 }
 
 #[test]
@@ -198,8 +294,8 @@ fn a_cmd_error_frame_consumes_one_motion_waiter_and_nothing_else() {
     let read = ResponseKey::for_request(1, BinaryCommand::ReadFileChunk.as_u8());
     let commit = ResponseKey::for_request(1, BinaryCommand::WriteFileCommit.as_u8());
     let other_device = ResponseKey::for_request(2, BinaryCommand::WriteFileBegin.as_u8());
-    let non_motion = ResponseKey::for_request(1, BinaryCommand::GetFiles.as_u8());
-    for key in [read, commit, other_device, non_motion] {
+    let ping = ResponseKey::for_request(1, BinaryCommand::Ping.as_u8());
+    for key in [read, commit, other_device, ping] {
         assert!(correlator.register(key));
     }
 
@@ -209,7 +305,7 @@ fn a_cmd_error_frame_consumes_one_motion_waiter_and_nothing_else() {
     );
     assert!(correlator.is_pending(commit));
     assert!(correlator.is_pending(other_device));
-    assert!(correlator.is_pending(non_motion));
+    assert!(correlator.is_pending(ping));
     assert_eq!(correlator.pending_count(), 3);
 }
 

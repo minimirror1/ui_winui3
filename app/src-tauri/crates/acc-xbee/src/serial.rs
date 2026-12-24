@@ -408,6 +408,11 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 session_timeout_ms(cmd),
                 done_timeout_ms(cmd),
             );
+            // The device answers this too; see `ResponseCorrelator::expect_unawaited`.
+            self.correlator.expect_unawaited(
+                ResponseKey::for_request(device_id, cmd),
+                self.clock.now_ms(),
+            );
             match &sent {
                 Ok(true) => self.log_exchange(device_id, cmd, Outcome::Ok, started, None),
                 Ok(false) => {
@@ -831,8 +836,21 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
                 self.record_rx(&data);
             }
             log_unmatched_refusal(&data);
+            self.correlator.settle_unawaited(&data);
         }
+        // Only here, so that what is still expected as a request goes out stays expected however
+        // long that request takes.
+        let window_ms = self.response_timeout_ms();
+        self.correlator
+            .forget_unawaited(self.clock.now_ms().saturating_sub(window_ms));
         Ok(())
+    }
+
+    /// The response window in force: the configured one, or a push's longer one.
+    fn response_timeout_ms(&self) -> u64 {
+        self.config
+            .response_timeout_ms
+            .max(self.tuning.min_response_timeout_ms)
     }
 
     /// Logs the end of a query from what [`SerialService::exchange_locked`] is about to return.
@@ -872,10 +890,7 @@ impl<L: SerialLink, C: Clock + Clone> SerialService<L, C> {
         key: ResponseKey,
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Result<Option<ReceivedResponse>, SerialError> {
-        let response_timeout_ms = self
-            .config
-            .response_timeout_ms
-            .max(self.tuning.min_response_timeout_ms);
+        let response_timeout_ms = self.response_timeout_ms();
         let mut deadline = SlidingDeadline::with_hard_cap(
             self.clock.now_ms(),
             response_timeout_ms,

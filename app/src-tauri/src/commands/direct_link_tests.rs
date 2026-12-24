@@ -20,9 +20,12 @@ mod tests {
     use acc_core::LinkKind;
     use acc_xbee::port::DEFAULT_BAUD_RATE;
     use serialport::{SerialPort, TTYPort};
+    use tauri::test::mock_app;
+    use tauri::Manager;
 
     use super::fake_board::FakeBoard;
     use crate::commands::device::{discover_cabled_board, live_service, ping};
+    use crate::commands::files::{device_get_file, device_verify_file};
     use crate::commands::serial::{connect, disconnect, SerialConnectRequest};
     use crate::polling::check_board;
     use crate::state::AppState;
@@ -173,6 +176,33 @@ mod tests {
         let status = check_board(&state, &mut 0).await.expect("a direct cable");
         assert_eq!(status.board_responding, Some(true));
         disconnect(&state).await.unwrap();
+    }
+
+    /// The board's `CMD_ERROR` is the answer: its own reason, not "No response from device.".
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_file_command_shows_the_boards_reason() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let state = AppState::new(dir.path().to_path_buf());
+        let cable = Cable::new();
+        connect(&state, request(&cable.path, LinkKind::Direct))
+            .await
+            .expect("the pty opens");
+        let app = mock_app();
+        app.manage(state);
+        let path = "Setting/NOPE.TXT".to_owned();
+
+        let read = device_get_file(app.state(), BOARD_ID.into(), path.clone(), 0)
+            .await
+            .unwrap();
+        assert_eq!(read.error_detail, "File not found");
+        assert!(read.is_save_blocked && read.save_token.is_none());
+
+        let verified = device_verify_file(app.state(), BOARD_ID.into(), path, "x".to_owned())
+            .await
+            .unwrap();
+        assert_eq!(verified.error_detail, "File not found");
+
+        disconnect(&app.state::<AppState>()).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
