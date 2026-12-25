@@ -20,6 +20,9 @@ screen. Start here when something goes wrong. From the top it is laid out as **S
 The connection between the PC and the devices.
 
 - When connected it reads **Connected — COM3 · 115200**; when not, **Disconnected**.
+- Over a [direct cable](manual:serial-connection#유선-직결), **Connected** is replaced by
+  **Cable open · checking board**, **Cable open · board responding** or
+  **Cable open · board not responding**.
 - The **Rx** · **Tx** dots blink while data flows. If both are quiet, nothing is being exchanged.
 - The **Open connection panel** button raises the connect/disconnect panel directly.
   → [Serial connection settings](manual:serial-connection#연결-패널)

@@ -38,7 +38,7 @@ A single line at the top of the screen gathers the summary for that device.
 | **Power** | Power relay ON/OFF → [Power tab](manual:device-power) |
 | **Files** | Opening and editing the settings files on the device → [Files tab](manual:device-files#장치-파일-고급) |
 | **Motion files** | Sending and receiving motion files, transfer progress → [Motion files tab](manual:device-files#모션-파일) |
-| **Inspect** | Motor status, device information, PING statistics → [Inspect tab](manual:device-inspect) |
+| **Inspect** | Motor status, device information, PING statistics, firmware compliance test → [Inspect tab](manual:device-inspect) |
 
 The **?** (**Help**) button at the right end of the tab row opens the help for the tab that is
 currently open, and so does `F1`. Switch tabs and the help switches with it. **Files** and

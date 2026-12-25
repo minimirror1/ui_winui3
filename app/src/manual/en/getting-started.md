@@ -48,6 +48,9 @@ when not connected it shows **Disconnected**. Hover over the chip to see the bau
 **Connection status** panel, where you can connect or disconnect right away. For details, see
 [Serial connection settings](manual:serial-connection#연결-패널).
 
+Over a [direct cable](manual:serial-connection#유선-직결) the chip shows how the board is answering:
+`COM3 checking board`, `COM3 board OK` or `COM3 no board`.
+
 When a connection fails, the error text is shown in red to the right of the chip.
 
 ### Devices n/n · Errors n {#device-counts}

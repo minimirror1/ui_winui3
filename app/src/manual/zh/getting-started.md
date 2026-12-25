@@ -46,6 +46,9 @@ keywords: [入门, 界面布局, 标题栏#titlebar, 顶部栏#titlebar, 状态�
 可在其中直接连接或断开。详情请参阅
 [串口连接设置](manual:serial-connection#연결-패널)。
 
+使用[有线直连](manual:serial-connection#유선-직결)时，标签显示主板的应答状态，如 `COM3 正在检查主板`、
+`COM3 主板正常`、`COM3 主板无响应`。
+
 连接失败时，标签右侧会以红字一并显示错误内容。
 
 ### 设备 n/n · 错误 n {#device-counts}

@@ -4,7 +4,7 @@ title: Serial connection settings
 section: setup
 order: 10
 summary: Set the COM port and baud rate, and configure auto-connect, the scan range and the saved device list.
-keywords: [connection, COM port, port, baud rate, 115200, auto-connect#연결-설정, scan range#스캔-범위, saved device list#저장-장치-목록, virtual mode#가상-모드, connection panel#연결-패널]
+keywords: [connection, COM port, port, baud rate, 115200, auto-connect#연결-설정, scan range#스캔-범위, saved device list#저장-장치-목록, virtual mode#가상-모드, connection panel#연결-패널, link type#유선-직결, direct cable#유선-직결, virtual XBee#유선-직결, board not responding#유선-직결]
 screens: [setup/connection]
 ---
 
@@ -45,17 +45,49 @@ when you press the connection chip in the title bar. The **Connect** button on
 2. To use a path that is not in the list, type it in **Manual port path**.
    A value typed there takes priority.
 3. Recently used ports stay below as small buttons (up to 5). Press one to pick it right away.
-4. Check the **Baud rate**.
+4. Check the **Link type** and the **Baud rate**. Change the **Link type** only when you connect to
+   a board directly by cable → [Direct cable](#유선-직결)
 5. Press **Connect**. Once connected the button turns into **Disconnect**.
 
 If the connection fails, the cause is shown verbatim in red at the bottom of the panel.
 → [Troubleshooting FAQ](manual:faq#포트-열기-실패)
 
+### Direct cable (virtual XBee) {#유선-직결}
+
+This connects the PC to a single board 1:1 with a USB-UART cable, without XBee modules. Connect only
+one board to a cable.
+
+In the **Connection status** panel, choose **XBee radio** or **Direct cable (virtual XBee)** under
+**Link type**, then press **Connect**. A change made while connected does not affect the current
+connection; it applies from the next connection. To apply it now, press **Disconnect**, change it and
+press **Connect** again.
+
+With a direct cable, "connected" only means that **the port is open**. The connection succeeds even
+when the board is powered off or wired wrongly. So a successful connection is announced as
+**Cable opened on COM3**, and whether the board answers is shown separately.
+
+| Panel · **Setup › Connection** · **Diagnostics › Connection status** | Connection chip in the title bar | Meaning |
+|------|------|----|
+| **Cable open · checking board** | **COM3 checking board** | No answer from the board has been checked yet. |
+| **Cable open · board responding** | **COM3 board OK** | The board answers. |
+| **Cable open · board not responding** | **COM3 no board** (red) | The port is open but the board does not answer. |
+
+- The board is checked every 3 seconds. A board that had been answering turns **not responding** after
+  two checks in a row without an answer.
+- The port stays open while the board does not answer. Once the power or the wiring is fixed, it turns
+  to **board responding** without reconnecting.
+- If **board not responding** persists, check the board's power, the cable wiring and the **Baud rate**.
+- The **Link type** of a successful connection is saved. **Auto-connect previous port** uses the same
+  one when it connects again.
+- **Scan devices** first asks the board on the cable for its ID. If the board answers, it is found
+  regardless of the **Scan range** and the scan ends. If not, the range is scanned one ID at a time, as
+  with XBee radio.
+
 ### Virtual mode {#가상-모드}
 
 Turn **Virtual mode** on to exercise the program against virtual devices without any real
-hardware (*Enable virtual device simulation*). While it is on, the **COM port** and
-**Baud rate** pickers are disabled.
+hardware (*Enable virtual device simulation*). While it is on, the **COM port**,
+**Link type** and **Baud rate** pickers are disabled.
 
 > [!WARNING]
 > In virtual mode nothing is sent to real devices. Leave it off while the store is operating.

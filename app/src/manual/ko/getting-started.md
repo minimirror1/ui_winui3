@@ -46,6 +46,9 @@ keywords: [시작하기, 화면 구성, 제목 줄#titlebar, 타이틀바#titleb
 여기에서 바로 연결하거나 끊을 수 있습니다. 자세한 내용은
 [시리얼 연결 설정](manual:serial-connection#연결-패널)을 보십시오.
 
+[유선 직결](manual:serial-connection#유선-직결)로 연결하면 `COM3 보드 확인 중` · `COM3 보드 응답함` ·
+`COM3 보드 응답 없음`처럼 보드의 응답 상태가 나옵니다.
+
 연결이 실패했을 때는 칩 오른쪽에 빨간 글씨로 오류 내용이 함께 표시됩니다.
 
 ### 장치 n/n · 오류 n {#device-counts}

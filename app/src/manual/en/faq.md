@@ -17,6 +17,8 @@ To look up an error message you see on screen, use [Troubleshooting](manual:trou
 
 1. Look at the connection chip in the title bar. If it says **Disconnected**, connect first.
    → [Serial connection settings](manual:serial-connection#연결-패널)
+   Over a direct cable, **COM3 no board** on the chip means the cable is open but the board does not
+   answer. Check the board's power, the wiring and the **Baud rate**. → [Direct cable](manual:serial-connection#유선-직결)
 2. Check that the device has power. If the badge on its **Overview** card says **Power OFF**,
    start with the power.
 3. Run **Scan devices** again from **Overview**.

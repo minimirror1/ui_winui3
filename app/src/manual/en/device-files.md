@@ -6,7 +6,7 @@ order: 20
 parent: device-detail
 summary: Open and edit the settings files stored on the device in the Files tab, and send motion files to and from the device in the Motion files tab.
 firmware: "Receiving and sending motion files requires chunked-transfer command support in the board firmware (listing already works)"
-keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, resume transfer#이어받기, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#스케쥴-편집기, schedule editor#스케쥴-편집기, undo#파일-도구, save to PC#파일-도구, load from PC#파일-도구, file tools#파일-도구, review changes#변경-내용-확인, compare#변경-내용-확인, send with errors#변경-내용-확인, save blocked#저장-차단됨, verify, CRC, 2MB]
+keywords: [files#장치-파일-고급, motion files#모션-파일, motion files tab#모션-파일, change file#모션-파일, motion transfer#전송-진행, transfer progress#전송-진행, send file#장치로-보내기, receive file#장치에서-받기, send#장치로-보내기, transfer reliability#전송-신뢰도, receive#장치에서-받기, progress#전송-진행, cancel transfer#전송-진행, resume transfer#이어받기, retries#전송-진행, device files#장치-파일-고급, favorites#즐겨찾기, motor settings#모터설정-편집기, MT_ST#모터설정-편집기, schedule#즐겨찾기, MT_SC#스케쥴-편집기, schedule editor#스케쥴-편집기, undo#파일-도구, save to PC#파일-도구, load from PC#파일-도구, file tools#파일-도구, review changes#변경-내용-확인, compare#변경-내용-확인, send with errors#변경-내용-확인, save blocked#저장-차단됨, verify, CRC, 2MB]
 screens: [device/files]
 ---
 
@@ -309,6 +309,29 @@ Two things are checked before sending.
 
 - **The file exceeds the 2 MB limit.** — 2 MB is the most you can send at once.
 - **Enter a valid file name.** — you cannot send if the name is empty or contains `/`, `\` or `..`.
+
+### Transfer reliability {#전송-신뢰도}
+
+Once you pick a file with **Choose file**, the **Transfer reliability** panel appears above the **Send**
+button. It sets how much extra time a transfer may spend on getting through a poor radio link. It does
+not apply to **Receive**.
+
+- The slider has five levels: **Fast** · **Balanced** · **Careful** · **Safe** ·
+  **For a very poor link**. The left end is **Less time**, the right end **More success**. If you do not
+  choose, it is **Balanced**.
+- The table gives the **Estimated time** and **Estimated success** for each **Assumed radio link**
+  (**Good** · **Poor** · **Very poor**, 0 · 20 · 30% lost). When there is practically no chance of
+  success, the time reads **—**. These are estimates, not a measurement of the current link, and they do
+  not apply to virtual mode.
+- **Transfer settings at this level** lists:
+  - **Sent at a time** — the size, the number of radio frames it is split into, and how many times in all
+  - **Gap between radio frames (without XBee send reports)**
+  - **Wait for receipt (ACK)** · **Wait for the device's answer**
+  - **Attempts without an answer**
+
+When frames are addressed to one device, each radio frame waits for the XBee send report (TX Status)
+before the next one goes out. The gap shown applies when frames are sent to all devices (broadcast) or no
+send report arrives.
 
 ### Resuming a transfer {#이어받기}
 
