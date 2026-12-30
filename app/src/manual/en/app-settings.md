@@ -87,6 +87,23 @@ the server) becomes the **default** for these fields.
 - If the store details cannot be read from the server (no key, offline), only the store country
   saved on this PC is compared.
 
+A store's time zone on the server may be only an offset number, such as `-7`, `-8` or `UTC-8`. That
+may not be enough to choose a region: the regions at that offset can change their clocks differently
+during the year (a US store with `-7`, for example). In that case:
+
+- The country and time zone are not applied automatically, and a yellow box
+  **The store's time zone needs checking** appears
+  (*Store '{store}' only gives an offset ({offset}), which doesn't identify one region. Choose the store's region in the time zone box above.*).
+  Pick the store's region under **Time zone**.
+- There is no offset warning and no **Match the store** button. If the country differs,
+  **The time zone doesn't match the store's region** can still appear, also without the button.
+- The box stays while the server value is unchanged, even after you pick a region. Updating the
+  program does not automatically change settings already saved on this PC.
+
+Values that do identify a region, such as `9` (South Korea) or `8` (China, Singapore), are still
+applied automatically. Where the country has only one daylight saving rule for the value (`1` in
+France, `0` in the UK), that country's time zone is used in every season.
+
 ```guide
 id: time-zone-search
 ```

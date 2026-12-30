@@ -148,7 +148,9 @@ created again. When it is done, the **Connection complete** screen offers **Go t
 hours** and **Fix device links**.
 
 Once registration connects this program to a store, that store's region (country and time zone)
-is applied once as the default under **Setup › App** › **Country & time zone**
+is applied once as the default under **Setup › App** › **Country & time zone**. If the store's time
+zone does not identify a region, it is not applied, and a notice under **Setup › App**
+(**The store's time zone needs checking**) asks you to pick the region
 → [Store-based default](manual:app-settings#매장-기준)
 
 Errors show **one-line cause + how to fix + action button** (e.g. **The API key doesn't match** →
@@ -180,11 +182,20 @@ only when you press Register on the last step.**
 - **Country** — type a code (`SG`) or a country name in Korean, English or a common alias to get
   suggestions (e.g. **singa** → **Singapore / 싱가포르 / SG**). After you pick one, its name shows under the field. A value not in the list shows
   **Please pick a country from the list.**
-- **Store name** (required) — the name on the sign is enough.
+- **Store name** (required) — the name on the sign is enough. When the store is created, leading and
+  trailing spaces are removed and runs of spaces inside the name become one. Names of stores already
+  on the server are not changed.
 - **Address** (required)
-- **More details (optional)** — opens **Time zone** (pre-filled with this PC's time zone, e.g.
-  `Asia/Seoul`) and **Latitude** · **Longitude** (numbers, e.g. `37.5245`). Leave them blank to fix
-  later on the server.
+- **More details (optional)** — opens **Time zone** and **Latitude** · **Longitude** (numbers, e.g.
+  `37.5245`). Leave latitude and longitude blank to fix them later on the server.
+  - **Time zone** is picked from the same search list as in **Setup › App**
+    ([How to search](manual:app-settings#지역-검색)), with the chosen country's zones listed first.
+  - It starts out as this PC's time zone (such as **South Korea (UTC+9)**), with
+    *Pre-filled with this PC's time zone.* below.
+  - If this PC's time zone is not in the list, the time zone set under **Setup › App** is filled in
+    (`Asia/Seoul` if that cannot be used either), with
+    *This PC's time zone is not in the list, so another one is filled in. Check the store's time zone.*
+  - Changing the country does not change the time zone, so check that it is the store's.
 
 If a field is missing or wrong when you press **Continue with the new store**, a
 **Fields to check: N** box appears at the top of the form; click a field name to jump to it.
@@ -214,7 +225,8 @@ For an existing store, **Which PC is this?** lists every PC registered in that s
   register (**Rename PC** in the progress list).
 - **Register as a new PC** pre-fills the name from the computer name (or `{store} PC {n}`); keep it or
   change it. If the store already has a PC with that name, you are told to pick it in the list above.
-  The PC is created when you press Register.
+  The PC is created when you press Register. The store name in `{store} PC {n}` has its extra spaces
+  tidied up.
 
 ```guide
 id: server-wizard-pc-match
@@ -308,11 +320,13 @@ These are the values this PC uses to announce itself to the server.
 Below it, **Store & PC identifiers** holds **Store ID** · **Store name** ·
 **Store country code** · **PC ID**. The connection wizard usually fills these in, so you rarely
 need to edit them yourself.
+Leading and trailing spaces in **Store name** are removed when saved.
 *Changing these by hand can break the server connection. Normally use “Edit registration” above.*
 
 **Compare with server**, at the right of the card heading, checks these values against the server
 values and shows a summary plus per-item results in the **Comparison result** box at the bottom
-of the card. Items that do not match are in red. For three of them — **Software version** ·
+of the card. Items that do not match are in red. A **Store name** that differs only in leading or
+trailing spaces counts as matching. For three of them — **Software version** ·
 **Store country code** · **PC ID** — the reason also appears directly under the input field.
 
 ## Object mapping {#오브제-매핑}

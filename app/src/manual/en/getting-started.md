@@ -137,7 +137,9 @@ After installing on a new store PC, work through the steps below.
    (server → API key → store → this PC → link devices → review → register). If the store does not exist
    yet, create it in the wizard.
    → [Connection wizard](manual:server-setup#등록-마법사)
-   Once registered, **Setup › App**'s country and time zone follow the store.
+   Once registered, **Setup › App**'s country and time zone follow the store. If the store's time zone
+   does not identify a region, they are left as they are and a notice under **Setup › App** asks you to
+   pick the region.
    → [Store-based default](manual:app-settings#매장-기준)
 5. On **Setup › Operating hours**, load the server schedule and send it to the devices.
    → [Operating hours sync](manual:operating-hours)
