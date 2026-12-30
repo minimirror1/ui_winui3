@@ -1,3 +1,4 @@
+import { newStoreTimeZone } from "./commitPlan";
 import {
   IDLE,
   type Created,
@@ -153,13 +154,18 @@ export function loadProgress(now: number = Date.now()): SavedProgress | null {
 }
 
 /** Rebuilds a wizard state from saved progress. Checks start idle and re-run on their screen. */
-export function restoreState(saved: SavedProgress): WizardState {
+export function restoreState(saved: SavedProgress, pingTimeZoneId?: string): WizardState {
+  // Progress saved while the time zone was free text can hold "-7" or "".
+  const choice =
+    saved.storeChoice?.kind === "new"
+      ? { ...saved.storeChoice, timezone: newStoreTimeZone(saved.storeChoice.timezone, pingTimeZoneId) }
+      : (saved.storeChoice ?? null);
   return {
     mode: saved.mode,
     step: saved.step,
     server: { baseUrl: saved.baseUrl, check: IDLE },
     key: { choice: saved.keyChoice === "replace" ? "replace" : "keep", check: IDLE },
-    store: { country: saved.country, choice: saved.storeChoice ?? null, detail: null, load: IDLE, pendingChange: null },
+    store: { country: saved.country, choice, detail: null, load: IDLE, pendingChange: null },
     pc: { choice: saved.pcChoice ?? null },
     devices: { rows: saved.rows ?? {}, suggested: Boolean(saved.devicesSuggested), released: null },
     sync: { enabled: saved.syncEnabled !== false },

@@ -144,7 +144,7 @@ function WizardBody({
           {...common}
           saved={saved}
           onStart={() => dispatch({ type: "NEXT" })}
-          onResume={() => saved && dispatch({ type: "RESTORE", state: restoreState(saved) })}
+          onResume={() => saved && dispatch({ type: "RESTORE", state: restoreState(saved, env.pingTimeZoneId) })}
           onRestart={() => {
             clearProgress();
             setSaved(null);

@@ -234,6 +234,7 @@ export function StoreStep({ state, dispatch, onBack, onLater, env }: StepProps &
       {formOpen && (
         <NewStoreFields
           form={newStore}
+          country={state.store.country}
           onShowInList={() => {
             setQuery(newStore.form.name.trim());
             setFormOpen(false);

@@ -1524,6 +1524,7 @@
   "RegWizard_Store_More": "更多信息（可选）",
   "RegWizard_Store_Timezone": "时区",
   "RegWizard_Store_TimezoneHelp": "已按本机时区预填。",
+  "RegWizard_Store_TimezoneHelpFallback": "本机时区不在列表中，已预填其他时区。请确认门店的时区。",
   "RegWizard_Store_Lat": "纬度",
   "RegWizard_Store_Lng": "经度",
   "RegWizard_Store_ErrorSummary": "有 {{count}} 项需要检查",

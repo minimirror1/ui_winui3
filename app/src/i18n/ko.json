@@ -1536,6 +1536,7 @@
   "RegWizard_Store_More": "더 입력하기 (선택)",
   "RegWizard_Store_Timezone": "시간대",
   "RegWizard_Store_TimezoneHelp": "이 PC의 시간대로 미리 채웠습니다.",
+  "RegWizard_Store_TimezoneHelpFallback": "이 PC의 시간대가 목록에 없어 다른 시간대로 채웠습니다. 매장의 시간대를 확인해 주십시오.",
   "RegWizard_Store_Lat": "위도",
   "RegWizard_Store_Lng": "경도",
   "RegWizard_Store_ErrorSummary": "확인이 필요한 항목 {{count}}개",

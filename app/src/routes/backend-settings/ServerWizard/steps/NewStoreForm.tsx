@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { TimeZoneCombobox } from "@/components/TimeZoneCombobox";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
@@ -43,7 +44,15 @@ export function NewStoreErrorSummary({ form }: { form: NewStoreFormApi }) {
 }
 
 /** The new-store fields, with the duplicate-name second confirmation under the name. */
-export function NewStoreFields({ form, onShowInList }: { form: NewStoreFormApi; onShowInList: () => void }) {
+export function NewStoreFields({
+  form,
+  country,
+  onShowInList,
+}: {
+  form: NewStoreFormApi;
+  country: string;
+  onShowInList: () => void;
+}) {
   const { t } = useTranslation();
   const { form: draft, errors, refs, change, blurCheck } = form;
   return (
@@ -125,9 +134,20 @@ export function NewStoreFields({ form, onShowInList }: { form: NewStoreFormApi; 
       </WizardField>
       <Disclosure summary={t("RegWizard_Store_More")} open={form.moreOpen} onOpenChange={form.setMoreOpen}>
         <div className="mt-3 space-y-3">
-          <WizardField id="wizard-store-timezone" label={t("RegWizard_Store_Timezone")} help={t("RegWizard_Store_TimezoneHelp")}>
+          <WizardField
+            id="wizard-store-timezone"
+            label={t("RegWizard_Store_Timezone")}
+            help={t(form.pcZoneListed ? "RegWizard_Store_TimezoneHelp" : "RegWizard_Store_TimezoneHelpFallback")}
+          >
             {(field) => (
-              <Input {...field} className="w-full" value={draft.timezone} onChange={(event) => form.setForm({ ...draft, timezone: event.target.value })} />
+              <TimeZoneCombobox
+                id={field.id}
+                aria-describedby={field["aria-describedby"]}
+                className="w-full"
+                currentCountry={country}
+                value={draft.timezone}
+                onChange={(timezone) => form.setForm({ ...draft, timezone })}
+              />
             )}
           </WizardField>
           <div className="grid grid-cols-2 gap-3">

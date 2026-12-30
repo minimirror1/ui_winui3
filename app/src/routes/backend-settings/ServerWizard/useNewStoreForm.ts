@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { BackendStoreSummaryDto } from "@/ipc/BackendStoreSummaryDto";
+import { newStoreTimeZone, pcCatalogTimeZone } from "./commitPlan";
 import type { WizardEnv } from "./constants";
 import { parseInvariantFloat } from "./invariantFloat";
 import type { NewStoreDraft, StoreChoice } from "./machine";
@@ -16,14 +17,6 @@ export interface FormErrors {
 
 /** Form order — the error summary lists invalid fields in this order. */
 export const FIELD_KEYS = ["name", "address", "lat", "lng"] as const;
-
-function defaultTimezone(env: WizardEnv): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || env.pingTimeZoneId;
-  } catch {
-    return env.pingTimeZoneId;
-  }
-}
 
 /**
  * The store screen's "new store" form: the draft, its validation, and the duplicate-name second
@@ -45,7 +38,7 @@ export function useNewStoreForm({
   const [form, setForm] = useState<NewStoreDraft>(
     choice?.kind === "new"
       ? choice
-      : { kind: "new", name: "", address: "", timezone: defaultTimezone(env), lat: "", lng: "" },
+      : { kind: "new", name: "", address: "", timezone: newStoreTimeZone(null, env.pingTimeZoneId), lat: "", lng: "" },
   );
   const [errors, setErrors] = useState<FormErrors>({});
   // Counts failed 계속 presses; the error summary shows only after one (0 = not tried yet).
@@ -207,6 +200,7 @@ export function useNewStoreForm({
     invalidKeys,
     moreOpen,
     setMoreOpen,
+    pcZoneListed: pcCatalogTimeZone() !== null,
     duplicateName,
     duplicateAsk,
     endDuplicateAsk: () => setDuplicateAsk(false),

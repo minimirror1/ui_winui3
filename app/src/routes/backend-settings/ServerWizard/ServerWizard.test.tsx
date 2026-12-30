@@ -1420,9 +1420,8 @@ describe("ServerWizard", () => {
     });
 
     it.each([
-      ["no time zone, no coordinates", { timezone: "", lat: "", lng: "" }, "기본 운영시간 매일 09:00–18:00"],
-      ["latitude only", { timezone: "", lat: "37.5", lng: " " }, "위도 37.5 · 기본 운영시간 매일 09:00–18:00"],
-      ["time zone only", { timezone: "Asia/Seoul", lat: "", lng: "" }, "시간대 Asia/Seoul · 기본 운영시간 매일 09:00–18:00"],
+      ["no coordinates", { timezone: "Asia/Seoul", lat: "", lng: "" }, "시간대 Asia/Seoul · 기본 운영시간 매일 09:00–18:00"],
+      ["latitude only", { timezone: "Asia/Seoul", lat: "37.5", lng: " " }, "시간대 Asia/Seoul · 위도 37.5 · 기본 운영시간 매일 09:00–18:00"],
     ])("review store row for a new store (%s) leaves out absent parts", async (_label, optional, details) => {
       const base = readyToRegister();
       seedProgress({ ...base, store: { ...base.store, choice: { kind: "new", name: "Seongsu", address: "Seoul", ...optional } } });
@@ -1431,6 +1430,24 @@ describe("ServerWizard", () => {
       expect(await heading("이대로 등록하시겠습니까?")).toBeInTheDocument();
       expect(screen.getByText(details)).toBeInTheDocument();
       expect(screen.queryByText(/시간대\s*·|위도\s*,|경도\s*·|위도 0|경도 0/)).not.toBeInTheDocument();
+    });
+
+    it.each(["-7", ""])("a restored draft whose time zone is %j is reviewed and registered with a catalog id", async (timezone) => {
+      vi.stubEnv("TZ", "Asia/Tokyo");
+      const base = readyToRegister();
+      seedProgress({
+        ...base,
+        store: { ...base.store, choice: { kind: "new", name: "Seongsu", address: "Seoul", timezone, lat: "", lng: "" } },
+      });
+      renderWizard();
+      await resume();
+      expect(await heading("이대로 등록하시겠습니까?")).toBeInTheDocument();
+      expect(screen.getByText("시간대 Asia/Tokyo · 기본 운영시간 매일 09:00–18:00")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "등록하기" }));
+
+      await waitFor(() => expect(createStore).toHaveBeenCalledWith(expect.objectContaining({ timezone: "Asia/Tokyo" })));
+      vi.unstubAllEnvs();
     });
 
     it("review store row for an existing store stays a single 기존 매장 line", async () => {

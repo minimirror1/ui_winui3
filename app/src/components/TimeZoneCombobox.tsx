@@ -16,6 +16,9 @@ export interface TimeZoneComboboxProps {
   currentCountry?: string;
   id?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
+  /** Overrides the wrapper's default width. */
+  className?: string;
 }
 
 /**
@@ -35,6 +38,8 @@ export function TimeZoneCombobox({
   currentCountry,
   id,
   "aria-label": ariaLabel,
+  "aria-describedby": describedBy,
+  className,
 }: TimeZoneComboboxProps) {
   const { t, i18n } = useTranslation();
   const listboxId = useId();
@@ -110,7 +115,7 @@ export function TimeZoneCombobox({
   };
 
   return (
-    <div className="relative w-80">
+    <div className={cn("relative w-80", className)}>
       <Input
         id={id}
         role="combobox"
@@ -119,7 +124,7 @@ export function TimeZoneCombobox({
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-activedescendant={activeOption ? optionId(activeIndex) : undefined}
-        aria-describedby={open && (hidden > 0 || visible.length === 0) ? hintId : undefined}
+        aria-describedby={[describedBy, open && (hidden > 0 || visible.length === 0) && hintId].filter(Boolean).join(" ") || undefined}
         autoComplete="off"
         spellCheck={false}
         placeholder={t("TimeZoneCombobox_Placeholder")}

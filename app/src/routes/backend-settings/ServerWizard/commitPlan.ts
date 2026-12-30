@@ -3,6 +3,8 @@ import type { BackendObjectSummaryDto } from "@/ipc/BackendObjectSummaryDto";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import type { BackendStoreCreateRequestDto } from "@/ipc/BackendStoreCreateRequestDto";
 import type { ObjetNameEntry } from "@/lib/savedDeviceNames";
+import { catalogTimeZoneId } from "@/lib/storeRegion";
+import { DEFAULT_TIME_ZONE_ID } from "@/lib/time";
 import { parseInvariantFloat } from "./invariantFloat";
 import { isRegisterOnly, newObjectName, type NewStoreDraft, type WizardState } from "./machine";
 import { uniqueObjects } from "./suggestMappings";
@@ -104,6 +106,23 @@ export function objectsOfChosenPc(state: WizardState): BackendObjectSummaryDto[]
   return uniqueObjects(state.store.detail?.pcs.find((pc) => pc.pcId === choice.pcId)?.objects ?? []);
 }
 
+/** This PC's zone as a catalog id, or null when the catalog has no such zone ("UTC", "Etc/GMT-8"). */
+export function pcCatalogTimeZone(): string | null {
+  try {
+    return catalogTimeZoneId(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The catalog id a new store is created with: `value` when it names a catalog zone, else this PC's
+ * zone, else the app's PING zone, else Asia/Seoul.
+ */
+export function newStoreTimeZone(value?: string | null, pingTimeZoneId?: string): string {
+  return catalogTimeZoneId(value) ?? pcCatalogTimeZone() ?? catalogTimeZoneId(pingTimeZoneId) ?? DEFAULT_TIME_ZONE_ID;
+}
+
 /** `POST /stores` for a new store. Blank coordinates go as `0` (§F Q2); 09:00–18:00 every day. */
 export function buildStoreRequest(choice: NewStoreDraft, country: string): BackendStoreCreateRequestDto {
   return {
@@ -112,7 +131,7 @@ export function buildStoreRequest(choice: NewStoreDraft, country: string): Backe
     address: choice.address.trim(),
     latitude: parseInvariantFloat(choice.lat) ?? 0,
     longitude: parseInvariantFloat(choice.lng) ?? 0,
-    timezone: choice.timezone.trim(),
+    timezone: newStoreTimeZone(choice.timezone),
     operateTimes: WEEK.map((dayOfWeek) => ({ dayOfWeek, openTime: DEFAULT_OPEN, closeTime: DEFAULT_CLOSE })),
   };
 }

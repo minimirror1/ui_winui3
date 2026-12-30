@@ -393,6 +393,63 @@ describe("StoreStep — new store form", () => {
   });
 });
 
+describe("StoreStep — new store time zone", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** Opens the form on a PC set to `pcZone`, with a valid name and address typed in. */
+  async function openForm(pcZone: string) {
+    vi.stubEnv("TZ", pcZone);
+    getStoreList.mockResolvedValue([]);
+    renderStep();
+    await screen.findByText("대한민국에는 아직 등록된 매장이 없습니다");
+    fireEvent.click(primary());
+    fireEvent.change(screen.getByLabelText(/매장 이름/), { target: { value: "Busan" } });
+    fireEvent.change(screen.getByLabelText(/주소/), { target: { value: "부산" } });
+    fireEvent.click(screen.getByRole("button", { name: /더 입력하기/ }));
+    return screen.getByRole("combobox", { name: "시간대" });
+  }
+
+  const sentTimezone = () => {
+    fireEvent.click(primary());
+    const event = events.find((e) => e.type === "STORE_CHOICE");
+    return event?.type === "STORE_CHOICE" && event.choice.kind === "new" ? event.choice.timezone : undefined;
+  };
+
+  it("is a picker: typed text is never the value, a picked zone's id is", async () => {
+    const zone = await openForm("Asia/Tokyo");
+
+    fireEvent.change(zone, { target: { value: "-7" } });
+    fireEvent.blur(zone);
+    expect(zone).toHaveValue("일본 (UTC+9)");
+
+    fireEvent.change(zone, { target: { value: "new york" } });
+    fireEvent.keyDown(zone, { key: "Enter" });
+    // Enter picked the zone; it did not also submit the form.
+    expect(events).toEqual([]);
+    expect(sentTimezone()).toBe("America/New_York");
+  });
+
+  it.each([
+    ["a catalog zone", "Europe/Paris", "Europe/Paris"],
+    ["an ICU alias", "Asia/Calcutta", "Asia/Kolkata"],
+    ["the catalog spelling of that alias", "Asia/Kolkata", "Asia/Kolkata"],
+  ])("pre-fills this PC's zone: %s", async (_label, pcZone, expected) => {
+    const zone = await openForm(pcZone);
+
+    expect(zone).toHaveAccessibleDescription("이 PC의 시간대로 미리 채웠습니다.");
+    expect(sentTimezone()).toBe(expected);
+  });
+
+  it.each(["UTC", "Etc/GMT-8"])("fills the app's PING zone and says so when the PC is on %s", async (pcZone) => {
+    const zone = await openForm(pcZone);
+
+    expect(zone).toHaveAccessibleDescription(/이 PC의 시간대가 목록에 없어/);
+    expect(sentTimezone()).toBe("Asia/Seoul");
+  });
+});
+
 describe("StoreStep — changing a store already created on the server", () => {
   const created = () =>
     storeState({

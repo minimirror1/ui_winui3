@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BackendSettingsDto } from "@/ipc/BackendSettingsDto";
 import {
   buildCommitPlan,
@@ -6,6 +6,7 @@ import {
   buildObjectRequest,
   buildSettingsDto,
   buildStoreRequest,
+  newStoreTimeZone,
   createdObjetNames,
   linkedObjetNames,
 } from "./commitPlan";
@@ -111,6 +112,29 @@ describe("request builders", () => {
     expect(request).toMatchObject({ storeName: "Dosan", countryCode: "KR", address: "Seoul", latitude: 0, longitude: 127.5, timezone: "Asia/Seoul" });
     expect(request.operateTimes).toHaveLength(7);
     expect(request.operateTimes[0]).toEqual({ dayOfWeek: "MON", openTime: "09:00", closeTime: "18:00" });
+  });
+
+  it.each([
+    ["-7", "Asia/Tokyo"],
+    ["+09:00", "Asia/Tokyo"],
+    ["", "Asia/Tokyo"],
+    ["UTC", "Asia/Tokyo"],
+    ["Mars/Olympus", "Asia/Tokyo"],
+    [" asia/seoul ", "Asia/Seoul"],
+    ["Asia/Calcutta", "Asia/Kolkata"],
+  ])("a new store never sends a non-catalog time zone: %j → %s", (timezone, sent) => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    const choice = { kind: "new" as const, name: "Dosan", address: "Seoul", timezone, lat: "", lng: "" };
+    expect(buildStoreRequest(choice, "KR").timezone).toBe(sent);
+    vi.unstubAllEnvs();
+  });
+
+  it("falls back to the PING zone, then Seoul, when the PC's zone is not in the catalog", () => {
+    vi.stubEnv("TZ", "UTC");
+    expect(newStoreTimeZone("-7", "Europe/London")).toBe("Europe/London");
+    expect(newStoreTimeZone("-7", "UTC")).toBe("Asia/Seoul");
+    expect(newStoreTimeZone("-7")).toBe("Asia/Seoul");
+    vi.unstubAllEnvs();
   });
 
   it("a new object's name is sent trimmed", () => {

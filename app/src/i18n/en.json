@@ -1536,6 +1536,7 @@
   "RegWizard_Store_More": "More details (optional)",
   "RegWizard_Store_Timezone": "Time zone",
   "RegWizard_Store_TimezoneHelp": "Pre-filled with this PC's time zone.",
+  "RegWizard_Store_TimezoneHelpFallback": "This PC's time zone is not in the list, so another one is filled in. Check the store's time zone.",
   "RegWizard_Store_Lat": "Latitude",
   "RegWizard_Store_Lng": "Longitude",
   "RegWizard_Store_ErrorSummary": "Fields to check: {{count}}",

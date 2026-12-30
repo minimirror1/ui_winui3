@@ -113,6 +113,12 @@ function findCatalogOption(id: string): TimeZoneOption | undefined {
   return canonicalCatalog.get(id.toLowerCase());
 }
 
+/** The catalog id `raw` names (Intl aliases included), or null — offsets and non-catalog zones are not one. */
+export function catalogTimeZoneId(raw: string | null | undefined): string | null {
+  const parsed = parseStoreTimeZone(raw);
+  return parsed?.kind === "iana" ? (findCatalogOption(parsed.id)?.timeZoneId ?? null) : null;
+}
+
 const yearOffsetsCache = new Map<string, number[]>();
 
 /** `timeZoneId`'s offset on the 1st and 15th of every month of `year` — enough to tell DST rules apart. */
