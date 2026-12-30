@@ -351,6 +351,8 @@
   "LocaleStore_Mismatch_Current": "이 PC 설정: {{region}}",
   "LocaleStore_Mismatch_Body": "운영시간과 시각 표시가 어긋날 수 있습니다.",
   "LocaleStore_Mismatch_Apply": "매장 기준으로 맞추기",
+  "LocaleStore_Ambiguous_Title": "매장 시간대를 확인해야 합니다",
+  "LocaleStore_Ambiguous_Body": "매장 '{{store}}'의 시간대 값({{offset}})만으로는 지역을 정할 수 없습니다. 위의 시간대 목록에서 매장이 있는 지역을 직접 선택해 주십시오.",
   "PingPreview_Header.Header": "페이로드 미리보기",
   "TimeSync_Header.Header": "시간 동기화 상태",
   "TimeSync_Desc.Text": "장치로 보내는 시간의 출처와 상태",

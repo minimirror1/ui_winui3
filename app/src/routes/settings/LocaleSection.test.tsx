@@ -415,6 +415,46 @@ describe("Settings — LocaleSection", () => {
     });
   });
 
+  describe("ambiguous store offset", () => {
+    const TITLE = "매장 시간대를 확인해야 합니다";
+    const MISMATCH = "매장 지역과 시간대가 다릅니다";
+    const APPLY = "매장 기준으로 맞추기";
+
+    beforeEach(() => {
+      backendSettingsMock.mockResolvedValue(assignedStore({ storeCountryCode: "US" }));
+      storeDetailMock.mockResolvedValue(storeDetail({ countryCode: "US", timezone: "-7" }));
+      getAppSettingsMock.mockResolvedValue(settings({ pingCountryCode: "US", pingTimeZoneId: "America/Los_Angeles" }));
+    });
+
+    it.each([null, "lab-4f"])(
+      "asks to pick the zone, without a mismatch warning or apply button, saving nothing (marker %j)",
+      async (marker) => {
+        if (marker) localStorage.setItem(STORE_REGION_MARKER_KEY, marker);
+        render(<LocaleSection />);
+
+        const notice = await screen.findByRole("status");
+        expect(notice).toHaveTextContent(TITLE);
+        expect(notice).toHaveTextContent("매장 'LAB_4F'의 시간대 값(UTC-07:00)");
+        expect(screen.queryByText(MISMATCH)).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: APPLY })).not.toBeInTheDocument();
+        expect(screen.getByLabelText("시간대")).toHaveValue(zoneLabel("America/Los_Angeles"));
+        expect(settingsPatchMock).not.toHaveBeenCalled();
+        expect(localStorage.getItem(STORE_REGION_MARKER_KEY)).toBe(marker);
+      },
+    );
+
+    it("still warns about a different country, without the apply button", async () => {
+      getAppSettingsMock.mockResolvedValue(settings());
+      render(<LocaleSection />);
+
+      expect(await screen.findByText(MISMATCH)).toBeInTheDocument();
+      expect(screen.getByText(TITLE)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: APPLY })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("국가 코드")).toHaveValue("KR");
+      expect(settingsPatchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Chinese UI", () => {
     beforeEach(async () => {
       await act(async () => {

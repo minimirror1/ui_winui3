@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRegionMismatch, parseStoreTimeZone, resolveStoreRegion } from "./storeRegion";
+import { describeRegionMismatch, parseStoreTimeZone, resolveStoreRegion, storeClockZone } from "./storeRegion";
 
 // US Eastern is UTC-5 (-300) in November and UTC-4 (-240) in July.
 const NOV = new Date(Date.UTC(2026, 10, 28, 3, 0, 0));
@@ -96,17 +96,42 @@ describe("resolveStoreRegion", () => {
     });
   });
 
-  it("offset matching is date-aware (DST)", () => {
-    expect(resolveStoreRegion({ timezone: "-5" }, NOV)).toEqual({
-      countryCode: "US",
-      timeZoneId: "America/New_York",
-      offsetMinutes: -300,
-    });
-    expect(resolveStoreRegion({ timezone: "-5" }, JUL)).toEqual({
-      countryCode: "US",
-      timeZoneId: "America/Chicago",
-      offsetMinutes: -300,
-    });
+  it.each([
+    ["US", "-7", -420],
+    ["US", "-8", -480],
+    ["US", "UTC-8", -480],
+    [null, "UTC-8", -480],
+    ["US", "-5", -300],
+    [null, "-4", -240],
+  ])("ambiguous offset: %s %s names no zone, winter or summer", (countryCode, timezone, minutes) => {
+    for (const now of [NOV, JUL]) {
+      expect(resolveStoreRegion({ countryCode, timezone }, now)).toEqual({
+        countryCode,
+        timeZoneId: null,
+        offsetMinutes: minutes,
+        ambiguousZoneIds: expect.any(Array),
+      });
+    }
+  });
+
+  it.each([
+    ["KR", "9", "Asia/Seoul"],
+    [null, "9", "Asia/Seoul"],
+    ["CN", "8", "Asia/Shanghai"],
+    ["SG", "8", "Asia/Singapore"],
+  ])("unambiguous offset: %s %s maps to %s, winter or summer", (countryCode, timezone, timeZoneId) => {
+    for (const now of [NOV, JUL]) {
+      const region = resolveStoreRegion({ countryCode, timezone }, now);
+      expect(region?.timeZoneId).toBe(timeZoneId);
+      expect(region?.ambiguousZoneIds).toBeUndefined();
+    }
+  });
+
+  it("candidates are every zone of the store's country that is at the offset at some time of year", () => {
+    for (const now of [NOV, JUL]) {
+      const ids = resolveStoreRegion({ countryCode: "US", timezone: "-7" }, now)!.ambiguousZoneIds!;
+      expect([...ids].sort()).toEqual(["America/Boise", "America/Denver", "America/Los_Angeles", "America/Phoenix"]);
+    }
   });
 
   it("offset with no catalog zone keeps the offset but no zone id", () => {
@@ -203,7 +228,7 @@ describe("describeRegionMismatch", () => {
   });
 
   it("flags a different offset with the same country", () => {
-    const store = resolveStoreRegion({ countryCode: "US", timezone: "-5" }, NOV)!;
+    const store = resolveStoreRegion({ countryCode: "US", timezone: "America/New_York" }, NOV)!;
     const pacific = { countryCode: "US", timeZoneId: "America/Los_Angeles" };
     expect(describeRegionMismatch(store, pacific, NOV)).toEqual({ countryDiffers: false, offsetDiffers: true });
   });
@@ -220,10 +245,16 @@ describe("describeRegionMismatch", () => {
   });
 
   it("compares the current zone's offset at `now` (DST)", () => {
-    const store = resolveStoreRegion({ timezone: "-4" }, JUL)!;
+    const store = { countryCode: null, timeZoneId: null, offsetMinutes: -240 };
     const eastern = { countryCode: "US", timeZoneId: "America/New_York" };
     expect(describeRegionMismatch(store, eastern, JUL)).toBeNull();
     expect(describeRegionMismatch({ ...store }, eastern, NOV)).toEqual({ countryDiffers: false, offsetDiffers: true });
+  });
+
+  it("flags only the country for an ambiguous offset", () => {
+    const store = resolveStoreRegion({ countryCode: "US", timezone: "-7" }, NOV)!;
+    expect(describeRegionMismatch(store, { countryCode: "US", timeZoneId: "America/New_York" }, NOV)).toBeNull();
+    expect(describeRegionMismatch(store, seoul, NOV)).toEqual({ countryDiffers: true, offsetDiffers: false });
   });
 
   it("ignores the country when the store has none", () => {
@@ -237,5 +268,49 @@ describe("describeRegionMismatch", () => {
     const store = resolveStoreRegion({ countryCode: "US" }, NOV)!;
     const pacific = { countryCode: "us", timeZoneId: "America/Los_Angeles" };
     expect(describeRegionMismatch(store, pacific, NOV)).toBeNull();
+  });
+});
+
+describe("storeClockZone", () => {
+  const us7 = { countryCode: "US", timezone: "-7" };
+  const fixed = { kind: "offset", minutes: -420 };
+
+  it.each(["America/Los_Angeles", "America/Denver", "America/Phoenix"])(
+    "an ambiguous offset takes the PC's zone when it is a candidate (%s)",
+    (pc) => {
+      for (const now of [NOV, JUL]) {
+        expect(storeClockZone(us7, pc, now)).toEqual({ kind: "iana", id: pc });
+      }
+    },
+  );
+
+  it.each(["Asia/Seoul", "America/New_York", "America/Vancouver", "", null])(
+    "an ambiguous offset stays fixed when the PC's zone (%j) is not a candidate",
+    (pc) => {
+      expect(storeClockZone(us7, pc, NOV)).toEqual(fixed);
+    },
+  );
+
+  it("without a country, any catalog candidate counts", () => {
+    expect(storeClockZone({ timezone: "-7" }, "America/Vancouver", NOV)).toEqual({
+      kind: "iana",
+      id: "America/Vancouver",
+    });
+  });
+
+  it("unambiguous offsets and IANA zones ignore the PC's zone", () => {
+    expect(storeClockZone({ countryCode: "KR", timezone: "9" }, "Asia/Tokyo", NOV)).toEqual({
+      kind: "offset",
+      minutes: 540,
+    });
+    expect(storeClockZone({ timezone: "America/Chicago" }, "America/Denver", NOV)).toEqual({
+      kind: "iana",
+      id: "America/Chicago",
+    });
+  });
+
+  it("no usable store zone → the PC's zone, else null", () => {
+    expect(storeClockZone({ timezone: null }, "Asia/Seoul", NOV)).toEqual({ kind: "iana", id: "Asia/Seoul" });
+    expect(storeClockZone({ timezone: "garbage" }, undefined, NOV)).toBeNull();
   });
 });

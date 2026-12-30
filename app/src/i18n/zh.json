@@ -351,6 +351,8 @@
   "LocaleStore_Mismatch_Current": "本机设置：{{region}}",
   "LocaleStore_Mismatch_Body": "运营时间和显示的时间可能不一致。",
   "LocaleStore_Mismatch_Apply": "与门店保持一致",
+  "LocaleStore_Ambiguous_Title": "需要确认门店时区",
+  "LocaleStore_Ambiguous_Body": "门店“{{store}}”的时区值（{{offset}}）无法确定具体地区。请在上方的时区列表中选择门店所在地区。",
   "PingPreview_Header.Header": "负载预览",
   "TimeSync_Header.Header": "时间同步状态",
   "TimeSync_Desc.Text": "发送到设备的时间的来源和状态",

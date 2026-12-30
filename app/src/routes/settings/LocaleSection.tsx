@@ -56,6 +56,7 @@ function regionLabel(countryCode: string | null, offsetMinutes: number | null, l
  *
  * With a store assigned, the store's region (`storeRegionDefault.ts`) is applied once as the default,
  * named under the fields, and a non-blocking warning appears while the settings differ from it.
+ * A store whose bare offset is ambiguous applies nothing and asks the user to pick the zone.
  */
 export function LocaleSection({
   onTimeZoneChange,
@@ -219,6 +220,21 @@ export function LocaleSection({
         <p className="text-xs text-muted-foreground">
           {t("LocaleStore_Info", { store: store.name, region: storeRegionLabel })}
         </p>
+      )}
+
+      {store && region?.ambiguousZoneIds && region.offsetMinutes !== null && (
+        <div
+          role="status"
+          className="space-y-2 rounded-md border border-[var(--conn-caution-fg)] bg-[var(--conn-caution-bg)] p-3"
+        >
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <AlertTriangle size={16} aria-hidden="true" className="text-[var(--conn-caution-fg)]" />
+            {t("LocaleStore_Ambiguous_Title")}
+          </p>
+          <p className="text-sm">
+            {t("LocaleStore_Ambiguous_Body", { store: store.name, offset: formatOffset(region.offsetMinutes) })}
+          </p>
+        </div>
       )}
 
       {store && mismatch && (

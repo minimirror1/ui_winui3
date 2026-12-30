@@ -33,15 +33,20 @@ const FROM_SERVER: OperatingHoursLoadResultDto = {
   schedule: SCHEDULE,
 };
 
-function backend({ storeId = "store-1", load = FROM_SERVER as OperatingHoursLoadResultDto | Error } = {}) {
+function backend({
+  storeId = "store-1",
+  storeCountryCode = "",
+  pingTimeZoneId = "Asia/Seoul",
+  load = FROM_SERVER as OperatingHoursLoadResultDto | Error,
+} = {}) {
   invoke.mockImplementation((command: string) => {
     switch (command) {
       case "backend_get_settings":
-        return Promise.resolve({ storeId });
+        return Promise.resolve({ storeId, storeCountryCode });
       case "ops_load_from_server":
         return load instanceof Error ? Promise.reject(load) : Promise.resolve(load);
       case "get_app_settings":
-        return Promise.resolve({ pingTimeZoneId: "Asia/Seoul" });
+        return Promise.resolve({ pingTimeZoneId });
       default:
         return Promise.reject(new Error(`unexpected command ${command}`));
     }
@@ -124,6 +129,25 @@ describe("OperatingHoursSummary", () => {
     render(<OperatingHoursSummary />);
 
     expect(await screen.findByText("오늘 휴무")).toBeInTheDocument();
+  });
+
+  // Monday 16:30 UTC: 09:30 (open) at a fixed UTC-7, 08:30 (before opening) on a UTC-8 clock.
+  it.each([
+    ["the PC's zone, a candidate for the offset", "store-1", "America/Los_Angeles", "영업 전"],
+    ["the fixed offset when the PC's zone is not a candidate", "store-1", "Asia/Seoul", "영업 중"],
+    ["the fixed offset when the store's country rules the PC's zone out", "store-1", "America/Tijuana", "영업 중"],
+    ["no country from another store's settings", "store-2", "America/Tijuana", "영업 전"],
+  ])("reads an ambiguous offset on %s", async (_name, storeId, pingTimeZoneId, phase) => {
+    vi.setSystemTime(new Date("2026-11-30T16:30:00Z"));
+    backend({
+      storeId,
+      storeCountryCode: "US",
+      pingTimeZoneId,
+      load: { ...FROM_SERVER, schedule: { ...SCHEDULE, timezone: "-7" } },
+    });
+    render(<OperatingHoursSummary />);
+
+    expect(await screen.findByText(`오늘 09:00–22:00 · ${phase}`)).toBeInTheDocument();
   });
 
   it("marks a cached schedule with the caution tone and an icon", async () => {

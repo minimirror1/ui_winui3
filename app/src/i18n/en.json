@@ -351,6 +351,8 @@
   "LocaleStore_Mismatch_Current": "This PC's setting: {{region}}",
   "LocaleStore_Mismatch_Body": "Operating hours and displayed times may not line up.",
   "LocaleStore_Mismatch_Apply": "Match the store",
+  "LocaleStore_Ambiguous_Title": "The store's time zone needs checking",
+  "LocaleStore_Ambiguous_Body": "Store '{{store}}' only gives an offset ({{offset}}), which doesn't identify one region. Choose the store's region in the time zone box above.",
   "PingPreview_Header.Header": "Payload preview",
   "TimeSync_Header.Header": "Time sync status",
   "TimeSync_Desc.Text": "Source and status of the time sent to devices",

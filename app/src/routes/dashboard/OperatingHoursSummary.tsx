@@ -10,7 +10,7 @@ import { opsLoadFromServer } from "@/ipc/operatingHours";
 import { getAppSettings } from "@/ipc/settings";
 import { completedAtText } from "@/lib/format";
 import { opsToday, readApplyRecord, scheduleFingerprint, type OpsApplyRecord } from "@/lib/operatingHoursStatus";
-import { parseStoreTimeZone, type ParsedStoreTimeZone } from "@/lib/storeRegion";
+import { storeClockZone, type ParsedStoreTimeZone } from "@/lib/storeRegion";
 import { TONE, type StatusTone } from "@/lib/statusTone";
 import { minutesToTimeInputValue } from "@/routes/operating-hours/time";
 import { requestNavigation } from "@/shell/navigationRequest";
@@ -61,8 +61,16 @@ function useScheduleSource(): SummarySource {
             schedule: result.schedule,
             fromCache: result.fromCache,
             checkedAt: Date.now(),
-            // The store's own zone; else the PC's configured PING zone; else the PC clock.
-            zone: parseStoreTimeZone(result.schedule.timezone) ?? parseStoreTimeZone(appSettings?.pingTimeZoneId),
+            // The store's own zone; else the PC's configured PING zone; else the PC clock. The
+            // saved country narrows an offset only when it belongs to the schedule's store.
+            zone: storeClockZone(
+              {
+                countryCode: result.schedule.storeId === settings.storeId ? settings.storeCountryCode : null,
+                timezone: result.schedule.timezone,
+              },
+              appSettings?.pingTimeZoneId,
+              new Date(),
+            ),
           });
         }
       } catch {

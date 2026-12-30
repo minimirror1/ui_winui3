@@ -126,6 +126,26 @@ describe("storeRegionDefault", () => {
       expect(localStorage.getItem(STORE_REGION_MARKER_KEY)).toBeNull();
     });
 
+    it.each([
+      ["US", "-7"],
+      ["US", "-8"],
+      ["US", "UTC-8"],
+    ])("neither applies nor marks an ambiguous offset (%s %s), winter or summer", async (countryCode, timezone) => {
+      detailMock.mockResolvedValue(detail({ countryCode, timezone }));
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        for (const now of ["2026-01-15T12:00:00Z", "2026-07-15T12:00:00Z"]) {
+          vi.setSystemTime(new Date(now));
+          expect(await applyStoreRegionDefault({ storeId: "lab-4f", fallbackCountry: countryCode })).toBeNull();
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(settingsPatchMock).not.toHaveBeenCalled();
+      expect(useTimeSyncStore.getState().timeZoneId).toBe("America/New_York");
+      expect(localStorage.getItem(STORE_REGION_MARKER_KEY)).toBeNull();
+    });
+
     it("uses a region the caller already loaded instead of fetching again", async () => {
       await applyStoreRegionDefault({
         storeId: "lab-4f",
