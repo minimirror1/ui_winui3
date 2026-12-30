@@ -33,6 +33,11 @@ export interface StoreRegion {
    * null so nothing is applied on a guess.
    */
   ambiguousZoneIds?: string[];
+  /**
+   * Set only when a bare offset means one of the country's own DST clocks (FR "1"): the zone to
+   * read the store on, since its real offset moves with the season. Same id as `timeZoneId`.
+   */
+  clockZoneId?: string;
 }
 
 /** UTC-12:00 … UTC+14:00, the range of real-world offsets. */
@@ -136,15 +141,15 @@ function yearOffsets(timeZoneId: string, year: number): number[] {
 
 /**
  * The catalog zones a bare offset could mean: every zone at that offset at some time of `year`,
- * narrowed to `country` when it has any. Returned only when they don't all keep the same clock
- * through the year, so the offset alone can't say which one the store is in.
+ * narrowed to `country` when it has any (`inCountry`). `ambiguous` when they don't all keep the
+ * same clock through the year, so the offset alone can't say which one the store is in.
  */
-function ambiguousZones(minutes: number, country: string | null, year: number): string[] | undefined {
+function offsetCandidates(minutes: number, country: string | null, year: number) {
   const all = TIME_ZONE_OPTIONS.filter((o) => yearOffsets(o.timeZoneId, year).includes(minutes));
   const local = all.filter((o) => o.countryCode === country);
-  const candidates = local.length > 0 ? local : all;
-  const clocks = new Set(candidates.map((o) => yearOffsets(o.timeZoneId, year).join()));
-  return clocks.size > 1 ? candidates.map((o) => o.timeZoneId) : undefined;
+  const zones = local.length > 0 ? local : all;
+  const clocks = new Set(zones.map((o) => yearOffsets(o.timeZoneId, year).join()));
+  return { zones, inCountry: local.length > 0, ambiguous: clocks.size > 1 };
 }
 
 /**
@@ -154,8 +159,10 @@ function ambiguousZones(minutes: number, country: string | null, year: number): 
  *   and the older name ICU reports for it match (Asia/Kolkata ⇄ Asia/Calcutta). IANA id the
  *   catalog has no zone for (e.g. "UTC", "Etc/GMT-8" — not in zone.tab) → `timeZoneId` null,
  *   offset of that zone at `now`.
- * - Ambiguous numeric offset (`ambiguousZones`, over `now`'s UTC year) → `ambiguousZoneIds`, no
+ * - Ambiguous numeric offset (`offsetCandidates`, over `now`'s UTC year) → `ambiguousZoneIds`, no
  *   `timeZoneId`, and only the store's own country.
+ * - Numeric offset whose in-country candidates share a DST clock → the first of them in any season,
+ *   as `clockZoneId` too; `offsetMinutes` is that zone's offset at `now` (FR "1" in July → Paris, 120).
  * - Any other numeric offset → catalog options with that offset at `now`; prefer one in the store's country,
  *   else the first candidate (catalog order — legacy zones first — so `"9"` without a country
  *   reads as Seoul and `"8"` as Shanghai). A country with no zone at that offset (`"9"` + SG)
@@ -182,9 +189,17 @@ export function resolveStoreRegion(
   }
 
   if (parsed?.kind === "offset") {
-    const ambiguousZoneIds = ambiguousZones(parsed.minutes, storeCountry, now.getUTCFullYear());
-    if (ambiguousZoneIds) {
+    const year = now.getUTCFullYear();
+    const { zones, inCountry, ambiguous } = offsetCandidates(parsed.minutes, storeCountry, year);
+    if (ambiguous) {
+      const ambiguousZoneIds = zones.map((o) => o.timeZoneId);
       return { countryCode: storeCountry, timeZoneId: null, offsetMinutes: parsed.minutes, ambiguousZoneIds };
+    }
+    // Matching the offset at `now` would pick another country's zone in the off season.
+    if (inCountry && new Set(yearOffsets(zones[0].timeZoneId, year)).size > 1) {
+      const { timeZoneId } = zones[0];
+      const offsetMinutes = getOffsetMinutes(timeZoneId, now);
+      return { countryCode: storeCountry, timeZoneId, offsetMinutes, clockZoneId: timeZoneId };
     }
     const candidates = TIME_ZONE_OPTIONS.filter((o) => getOffsetMinutes(o.timeZoneId, now) === parsed.minutes);
     const option: TimeZoneOption | undefined =
@@ -207,9 +222,10 @@ export function resolveStoreRegion(
 }
 
 /**
- * The zone whose clock the store is read on. An ambiguous offset takes the PC's PING zone when it is
- * one of the candidates; otherwise the store's own value stands. No usable store value → the PC's
- * PING zone (null when that is unusable too).
+ * The zone whose clock the store is read on. An offset that means an in-country DST clock reads that
+ * zone. An ambiguous offset takes the PC's PING zone when it is one of the candidates; otherwise the
+ * store's own value stands. No usable store value → the PC's PING zone (null when that is unusable
+ * too).
  */
 export function storeClockZone(
   store: { countryCode?: string | null; timezone?: string | null },
@@ -221,7 +237,11 @@ export function storeClockZone(
   if (!parsed) {
     return pc;
   }
-  const candidates = resolveStoreRegion(store, now)?.ambiguousZoneIds;
+  const region = resolveStoreRegion(store, now);
+  if (region?.clockZoneId) {
+    return { kind: "iana", id: region.clockZoneId };
+  }
+  const candidates = region?.ambiguousZoneIds;
   const pcZone = pc?.kind === "iana" ? findCatalogOption(pc.id)?.timeZoneId : undefined;
   return pcZone && candidates?.includes(pcZone) ? { kind: "iana", id: pcZone } : parsed;
 }
@@ -234,7 +254,8 @@ export function storeClockZone(
  * - `offsetDiffers`: the store stated a time zone (`offsetMinutes` non-null) and the current zone's
  *   offset at `now` is different. Pass the same `now` used for `resolveStoreRegion`. Country-only
  *   regions never flag an offset — their zone is a guess (a US store with the PC on Pacific is fine).
- *   Neither do ambiguous offsets, which don't say what the store's clock reads.
+ *   Neither do ambiguous offsets, which don't say what the store's clock reads. With a
+ *   `clockZoneId` the store's offset is that zone's at this `now`.
  *
  * An unknown current zone id reads as Seoul, the same fallback the app's clocks use.
  */
@@ -249,7 +270,8 @@ export function describeRegionMismatch(
   let offsetDiffers = false;
   if (store.offsetMinutes !== null && !store.ambiguousZoneIds) {
     const currentOffset = getOffsetMinutes(findByTimeZoneIdOrDefault(current.timeZoneId).timeZoneId, now);
-    offsetDiffers = store.offsetMinutes !== currentOffset;
+    const storeOffset = store.clockZoneId ? getOffsetMinutes(store.clockZoneId, now) : store.offsetMinutes;
+    offsetDiffers = storeOffset !== currentOffset;
   }
 
   return countryDiffers || offsetDiffers ? { countryDiffers, offsetDiffers } : null;
