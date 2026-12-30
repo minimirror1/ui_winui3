@@ -1,42 +1,14 @@
-import { ArrowDown, ArrowUp, Ban, Check, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Progress } from "@/components/ui/progress";
+import { useSerialTransferView } from "@/components/useSerialTransferView";
 import { cn } from "@/lib/cn";
-import { formatByteSize } from "@/lib/format";
-import { useDeviceDisplayName } from "@/lib/useDeviceDisplayName";
 import { useMotionTransferStore } from "@/stores/motionTransferStore";
-import {
-  DONE_SHOWN_MS,
-  FAILED_SHOWN_MS,
-  progressPercent,
-  useSerialProgressStore,
-  type SerialTransfer,
-} from "@/stores/serialProgressStore";
-
-/** The fade at the end of a finished row; `serial-progress-leave` in `app.css` runs this long. */
-const LEAVE_MS = 300;
-
-const LABEL_KEYS = {
-  running: "SerialProgress_Running",
-  ok: "SerialProgress_Done",
-  failed: "SerialProgress_Failed",
-  cancelled: "SerialProgress_Cancelled",
-} as const;
-
-const OUTCOME_ICONS = { ok: Check, failed: TriangleAlert, cancelled: Ban } as const;
+import { useSerialProgressStore, type SerialTransfer } from "@/stores/serialProgressStore";
 
 function TransferRow({ transfer, onNavigate }: { transfer: SerialTransfer; onNavigate: (to: string) => void }) {
   const { t } = useTranslation();
-  const device = useDeviceDisplayName(transfer.deviceId);
-  const { operation, direction, deviceId, fileName, unit, done, total, outcome } = transfer;
-  const label = t(LABEL_KEYS[outcome ?? "running"], { operation: t(`SerialProgress_Op_${operation}`) });
-  const percent = progressPercent(transfer);
-  const amount =
-    unit === "packets"
-      ? t("SerialProgress_Packets", { done, total })
-      : [done, total].filter((bytes) => bytes !== null).map(formatByteSize).join(" / ");
-  const Icon = outcome ? OUTCOME_ICONS[outcome] : direction === "tx" ? ArrowUp : ArrowDown;
-  const shownMs = outcome === "failed" ? FAILED_SHOWN_MS : DONE_SHOWN_MS;
+  const { direction, deviceId, fileName, outcome } = transfer;
+  const { label, device, amount, percent, Icon, iconClass, bar, leaveClass, leaveStyle } = useSerialTransferView(transfer);
 
   // The button covers the whole row (`after:`) but does not contain the bar: a button's children have
   // no roles of their own, so a progressbar inside it would be lost to screen readers.
@@ -45,9 +17,9 @@ function TransferRow({ transfer, onNavigate }: { transfer: SerialTransfer; onNav
       data-testid="serial-progress-row"
       className={cn(
         "relative space-y-1 rounded-md px-3 py-1.5 transition-colors hover:bg-muted",
-        outcome && "serial-progress-leave",
+        leaveClass,
       )}
-      style={outcome ? { animationDelay: `${shownMs - LEAVE_MS}ms` } : undefined}
+      style={leaveStyle}
     >
       <button
         type="button"
@@ -65,21 +37,11 @@ function TransferRow({ transfer, onNavigate }: { transfer: SerialTransfer; onNav
         }
         className="flex w-full items-center gap-1.5 text-left text-xs after:absolute after:inset-0"
       >
-        <Icon
-          aria-hidden="true"
-          className={cn("h-3 w-3 shrink-0", outcome === "failed" ? "text-[var(--tone-fault)]" : "text-primary")}
-        />
+        <Icon aria-hidden="true" className={cn("h-3 w-3 shrink-0", iconClass)} />
         <span className="min-w-0 flex-1">{label}</span>{" "}
         {outcome === null && percent !== null && <span className="shrink-0 tabular-nums">{percent}%</span>}
       </button>
-      <Progress
-        size="xs"
-        onCanvas
-        value={percent ?? 0}
-        indeterminate={percent === null}
-        ariaLabel={`${label} · ${device}`}
-        color={outcome === "failed" ? "var(--tone-fault)" : undefined}
-      />
+      <Progress size="xs" {...bar} />
       <div className="flex justify-between gap-2 text-2xs text-muted-foreground">
         <span className="min-w-0 truncate">{device}</span>
         <span className="shrink-0 tabular-nums">{amount}</span>
