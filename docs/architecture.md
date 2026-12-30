@@ -404,7 +404,7 @@ API 키 평문은 프런트로 되돌려 주지 않고 **존재 여부만** 반�
 | `device://scan-progress` | `{ current, total, found }` | `ScanDialogViewModel.Progress` |
 | `serial://traffic` | `SerialTrafficEntry` (배치) | `ISerialTrafficTap.EntryRecorded` |
 | `serial://comraw` | `SerialTrafficEntry` (배치) | `IComRawTrafficTap.EntryRecorded` |
-| `serial://transfer-progress` | `SerialTransferProgressPayload` (패킷 3개 이상인 명령·응답, 100ms 간격 이하로 제한) | 신규 — 사이드바 하단 진행률 |
+| `serial://transfer-progress` | `SerialTransferProgressPayload` (패킷 3개 이상인 명령·응답, 100ms 간격 이하로 제한) | 신규 — 사이드바 하단 진행률, 파일 비교 창의 저장 진행률 |
 | `motion://transfer-finished` | `{ deviceId, path, outcome }` | 신규 — 휴대폰에서 시작한 모션 전송의 끝 |
 | `serial://connection-changed` | `{ connected, port }` | `SettingsViewModel.IsConnectionActive` |
 | `backend://traffic-changed` | `BackendTrafficSnapshot` | `IBackendTrafficTap.TrafficChanged` |

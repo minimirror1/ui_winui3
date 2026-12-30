@@ -122,6 +122,7 @@ export function FileEditorFrame({
         <FileCompareDialog
           open={compareOpen}
           onOpenChange={setCompareOpen}
+          deviceId={deviceId}
           fileName={selectedFile.name}
           original={original}
           content={content}

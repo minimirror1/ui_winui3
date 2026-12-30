@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { hotkeyBlocked } from "@/shell/hotkeyGuard";
 import { deferred } from "@/test/fixtures";
+import type { SerialTransferProgressPayload } from "@/ipc/SerialTransferProgressPayload";
 import type { SaveFileResult } from "@/stores/deviceDetail/types";
+import { FAILED_SHOWN_MS, SHOW_AFTER_MS, useSerialProgressStore } from "@/stores/serialProgressStore";
 import { useToastStore } from "@/stores/toastStore";
 import { FileCompareDialog, type FileCompareDialogProps } from "./FileCompareDialog";
 
@@ -23,6 +25,7 @@ function Harness(props: Partial<FileCompareDialogProps>) {
       <FileCompareDialog
         open={open}
         onOpenChange={setOpen}
+        deviceId={3}
         fileName="MT_SC.TXT"
         original={DEVICE}
         content={TO_SEND}
@@ -212,6 +215,7 @@ describe("FileCompareDialog", () => {
         <FileCompareDialog
           open={open}
           onOpenChange={setOpen}
+          deviceId={3}
           fileName="MT_SC.TXT"
           original={DEVICE}
           content={TO_SEND}
@@ -271,5 +275,211 @@ describe("FileCompareDialog", () => {
     });
     expect(onSend).toHaveBeenCalledTimes(2);
     expect(onSent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("FileCompareDialog — progress of its own save", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    act(() => {
+      useSerialProgressStore.getState().reset();
+      useToastStore.setState({ toasts: [] });
+    });
+    vi.useRealTimers();
+  });
+
+  /** One `serial://transfer-progress` event. Backend ids only grow. */
+  function exchange(payload: Partial<SerialTransferProgressPayload> = {}) {
+    act(() =>
+      useSerialProgressStore.getState().applyExchange({
+        id: 10,
+        deviceId: 3,
+        command: "SAVE_FILE",
+        direction: "tx",
+        done: 1,
+        total: 40,
+        outcome: null,
+        ...payload,
+      }),
+    );
+  }
+  const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const bar = () => within(screen.getByRole("dialog")).queryByRole("progressbar");
+
+  /** Opens the dialog and presses 보내기; every send waits for `answer`. */
+  function startSend() {
+    const answers: ((result: SaveFileResult) => void)[] = [];
+    const onSend = vi.fn(() => new Promise<SaveFileResult>((resolve) => answers.push(resolve)));
+    const { dialog } = openDialog({ onSend });
+    const press = () => fireEvent.click(within(dialog).getByRole("button", { name: "보내기" }));
+    press();
+    return { dialog, onSend, press, answer: (result: SaveFileResult) => act(async () => answers.shift()?.(result)) };
+  }
+  const FAILED: SaveFileResult = { ok: false, message: { key: "DeviceDetail_Files_SaveFailed" } };
+
+  it("shows percent, packets and a named progressbar outside the buttons, and closes when saved", async () => {
+    const { dialog, answer } = startSend();
+    expect(bar()).toBeNull();
+
+    exchange();
+    advance(SHOW_AFTER_MS - 1);
+    expect(bar()).toBeNull();
+    advance(1);
+    exchange({ done: 20 });
+
+    const progress = bar()!;
+    expect(progress).toHaveAccessibleName("파일 저장 중 · 장치 3");
+    expect(progress).toHaveAttribute("aria-valuenow", "50");
+    expect(progress).toHaveAttribute("aria-valuemin", "0");
+    expect(progress).toHaveAttribute("aria-valuemax", "100");
+    expect(progress.closest("button")).toBeNull();
+    const row = within(dialog).getByTestId("file-save-progress");
+    expect(row).toHaveTextContent("파일 저장 중");
+    expect(row).toHaveTextContent("20/40 패킷");
+    expect(row).toHaveTextContent("50%");
+    // In the footer, beside the send button.
+    expect(row.parentElement).toContainElement(within(dialog).getByRole("button", { name: "보내는 중…" }));
+
+    // All sent is not saved yet.
+    exchange({ done: 40 });
+    expect(bar()).toHaveAttribute("aria-valuenow", "99");
+
+    exchange({ done: 40, outcome: "ok" });
+    await answer({ ok: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<SerialTransferProgressPayload>]>([
+    ["another device's save", { deviceId: 4 }],
+    ["a read of the same device", { command: "GET_FILE", direction: "rx" }],
+    ["a verify of the same device", { command: "VERIFY_FILE" }],
+  ])("ignores %s", (_, payload) => {
+    startSend();
+    exchange(payload);
+    advance(SHOW_AFTER_MS);
+    expect(useSerialProgressStore.getState().exchange?.visible).toBe(true);
+    expect(bar()).toBeNull();
+  });
+
+  it("ignores a motion transfer", () => {
+    startSend();
+    act(() =>
+      useSerialProgressStore.getState().showMotion({
+        id: 99,
+        operation: "MotionSend",
+        direction: "tx",
+        deviceId: 3,
+        fileName: "dance.bin",
+        unit: "bytes",
+        done: 10,
+        total: 100,
+      }),
+    );
+    expect(bar()).toBeNull();
+  });
+
+  it("ignores a save of the same device that was not sent from here", async () => {
+    // Running when 보내기 is pressed (a phone's, over LAN web): ours comes after it.
+    exchange({ id: 9 });
+    advance(SHOW_AFTER_MS);
+    const { answer } = startSend();
+    exchange({ id: 9, done: 30 });
+    expect(bar()).toBeNull();
+    exchange({ id: 9, done: 40, outcome: "ok" });
+    expect(bar()).toBeNull();
+
+    exchange({ id: 10, done: 4 });
+    expect(bar()).toHaveAttribute("aria-valuenow", "10");
+    exchange({ id: 10, done: 4, outcome: "failed" });
+    await answer(FAILED);
+
+    // After our answer: somebody else's again.
+    exchange({ id: 11, done: 8 });
+    expect(useSerialProgressStore.getState().exchange?.visible).toBe(true);
+    expect(bar()).toBeNull();
+  });
+
+  it("shows nothing for a save that is over before the sidebar would show it", async () => {
+    const { dialog, answer } = startSend();
+    expect(within(dialog).getByRole("button", { name: "보내는 중…" })).toHaveAttribute("aria-busy", "true");
+    exchange();
+    advance(SHOW_AFTER_MS - 1);
+    exchange({ outcome: "failed" });
+    await answer(FAILED);
+    advance(SHOW_AFTER_MS);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("파일을 저장하지 못했습니다.");
+    expect(bar()).toBeNull();
+  });
+
+  it.each(["event first", "answer first"])("says 파일 저장 실패 in red, as long as the sidebar does (%s)", async (order) => {
+    const { dialog, answer } = startSend();
+    exchange();
+    advance(SHOW_AFTER_MS);
+    if (order === "answer first") await answer(FAILED);
+    exchange({ done: 14, outcome: "failed" });
+    if (order === "event first") await answer(FAILED);
+
+    const row = within(dialog).getByTestId("file-save-progress");
+    expect(row).toHaveTextContent("파일 저장 실패");
+    expect(row).toHaveTextContent("14/40 패킷");
+    expect(row).not.toHaveTextContent("%");
+    expect(bar()).toHaveAccessibleName("파일 저장 실패 · 장치 3");
+    expect(bar()!.querySelector<HTMLElement>("[data-indicator]")!.style.backgroundColor).toBe("var(--tone-fault)");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("파일을 저장하지 못했습니다.");
+
+    advance(FAILED_SHOWN_MS);
+    expect(bar()).toBeNull();
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("does not say 완료 when the device answered but the save still failed", async () => {
+    const { answer } = startSend();
+    exchange();
+    advance(SHOW_AFTER_MS);
+    exchange({ done: 40, outcome: "ok" });
+    await answer(FAILED);
+    expect(bar()).toBeNull();
+  });
+
+  it("starts over when sent again, without the last failure", async () => {
+    const { press, answer } = startSend();
+    exchange();
+    advance(SHOW_AFTER_MS);
+    exchange({ outcome: "failed" });
+    await answer(FAILED);
+    expect(bar()).not.toBeNull();
+
+    press();
+    expect(bar()).toBeNull();
+    exchange({ id: 11, done: 10 });
+    expect(bar()).toHaveAccessibleName("파일 저장 중 · 장치 3");
+    expect(bar()).toHaveAttribute("aria-valuenow", "25");
+  });
+
+  it("does not bring the failure back when closed and opened again", async () => {
+    const { dialog, answer } = startSend();
+    exchange();
+    advance(SHOW_AFTER_MS);
+    exchange({ outcome: "failed" });
+    await answer(FAILED);
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    fireEvent.click(screen.getByRole("button", { name: "장치에 저장" }));
+    expect(bar()).toBeNull();
+  });
+
+  it("sends once however often the button or Enter is pressed while it runs", () => {
+    const { dialog, onSend } = startSend();
+    exchange();
+    advance(SHOW_AFTER_MS);
+    const sending = within(dialog).getByRole("button", { name: "보내는 중…" });
+    sending.focus();
+    // A browser turns Enter on a focused button into a click.
+    for (let i = 0; i < 3; i++) {
+      fireEvent.keyDown(sending, { key: "Enter" });
+      fireEvent.click(sending);
+    }
+    expect(onSend).toHaveBeenCalledTimes(1);
   });
 });

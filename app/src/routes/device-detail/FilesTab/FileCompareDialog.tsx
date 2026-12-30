@@ -9,7 +9,9 @@ import { deviceErrorDetail } from "@/ipc/backendErrors";
 import { cn } from "@/lib/cn";
 import { completedAtText } from "@/lib/format";
 import type { SaveFileResult } from "@/stores/deviceDetail/types";
+import { useSerialProgressStore } from "@/stores/serialProgressStore";
 import { captureErrorsInline, type InlineError } from "@/stores/toastStore";
+import { FileSaveProgress, type SaveExchangeIds } from "./FileSaveProgress";
 import { DEVICE_FILE_MAX_BYTES, deviceByteLength, diffText, type DiffRow, type DiffSegment } from "./textDiff";
 
 /** MT_SC.TXT's lines the device cannot read as a schedule: the dialog warns and marks them. */
@@ -24,6 +26,8 @@ export interface SaveWarning {
 export interface FileCompareDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The device `onSend` writes to: the footer shows how far that save has got. */
+  deviceId: number;
   /** The file name (not the path) for the title. */
   fileName: string;
   /** What the device holds — the last intact read or save. */
@@ -54,6 +58,8 @@ const HATCH = {
     "repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, hsl(var(--muted-foreground)) 14%, transparent) 6px 12px)",
 };
 
+const latestExchangeId = () => useSerialProgressStore.getState().exchange?.id ?? 0;
+
 /** Spaces as `·` and tabs as `→`, so a whitespace change can be seen. */
 const visibleWhitespace = (text: string) => text.replace(/ /g, "·").replace(/\t/g, "→");
 
@@ -64,11 +70,13 @@ const visibleWhitespace = (text: string) => text.replace(/ /g, "·").replace(/\t
  *
  * Focus opens on the title (or 닫기 when nothing changed), so a stray Enter cannot send. While a
  * send runs every way out is locked; a failure stays here as an inline alert (the toast that
- * `ipc/invoke.ts` raises goes silent into the strip, `captureErrorsInline`).
+ * `ipc/invoke.ts` raises goes silent into the strip, `captureErrorsInline`). The footer repeats the
+ * sidebar's progress row for that send (`FileSaveProgress`), which this dialog covers.
  */
 export function FileCompareDialog({
   open,
   onOpenChange,
+  deviceId,
   fileName,
   original,
   content,
@@ -84,6 +92,7 @@ export function FileCompareDialog({
   const tableRef = useRef<HTMLTableElement>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
+  const [saveIds, setSaveIds] = useState<SaveExchangeIds | null>(null);
   const [activeChange, setActiveChange] = useState(0);
 
   const diff = useMemo(() => diffText(original, content), [original, content]);
@@ -96,22 +105,27 @@ export function FileCompareDialog({
   const requestClose = (next: boolean) => {
     if (next || sending) return;
     setError(null);
+    setSaveIds(null);
     setActiveChange(0);
     onOpenChange(false);
   };
 
   const send = async () => {
     if (sending || tooLarge) return;
+    const after = latestExchangeId();
     setSending(true);
+    setSaveIds({ after, upTo: Infinity });
     setError(null);
     // The toast raised meanwhile stays silent; the result's own message is what the alert shows.
     const result = await captureErrorsInline(() => {}, onSend);
     setSending(false);
     if (result.ok) {
+      setSaveIds(null);
       setActiveChange(0);
       onSent();
       return;
     }
+    setSaveIds({ after, upTo: latestExchangeId() });
     const message = result.message ?? { key: "DeviceDetail_Files_SaveFailed" };
     setError({
       message: t(message.key, message.params),
@@ -313,6 +327,7 @@ export function FileCompareDialog({
       )}
 
       <DialogFooter>
+        {saveIds && <FileSaveProgress deviceId={deviceId} ids={saveIds} />}
         {diff.identical ? (
           <>
             <Button variant="outline" onClick={() => void send()} pending={sending} icon={sending ? null : undefined} disabled={tooLarge}>

@@ -6,6 +6,7 @@ import type { FileEntryDto } from "@/ipc/FileEntryDto";
 import type { GetFileDto } from "@/ipc/GetFileDto";
 import { connectionInitialState, useConnectionStore } from "@/stores/connectionStore";
 import { useDeviceDetailStore } from "@/stores/deviceDetailStore";
+import { useSerialProgressStore } from "@/stores/serialProgressStore";
 import { FileManagementTab } from "../FileManagementTab";
 
 vi.mock("@/ipc/device");
@@ -313,6 +314,31 @@ describe("FilesTab", () => {
     expect(alert).toHaveTextContent("No response from device.");
     expect(useDeviceDetailStore.getState().fileOriginalContent).toBe("Value=1100");
     expect(within(dialog).getByRole("button", { name: "보내기" })).toBeEnabled();
+  });
+
+  it("shows how far the save to this tab's device has got, inside the compare dialog", async () => {
+    getFile.mockResolvedValue(read());
+    saveFile.mockReturnValue(new Promise(() => {}));
+    render(<FileManagementTab deviceId={3} />);
+    await openTheFile();
+    openCompare();
+    act(() => clickSend());
+
+    const progress = (id: number, deviceId: number) =>
+      act(() => {
+        useSerialProgressStore
+          .getState()
+          .applyExchange({ id, deviceId, command: "SAVE_FILE", direction: "tx", done: 10, total: 40, outcome: null });
+        // As after the 400 ms the store waits.
+        useSerialProgressStore.setState((state) => ({ exchange: state.exchange && { ...state.exchange, visible: true } }));
+      });
+    const dialog = within(screen.getByRole("dialog"));
+    progress(1, 4);
+    expect(dialog.queryByRole("progressbar")).not.toBeInTheDocument();
+    progress(2, 3);
+    expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+
+    act(() => useSerialProgressStore.getState().reset());
   });
 
   it("opens the verification dialog with the device's verdict and closes it again", async () => {
